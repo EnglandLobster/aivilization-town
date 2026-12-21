@@ -17,12 +17,8 @@ export * from './payment';
 export * from './offices';
 export * from './courts';
 
-// W3 Wave 0 contracts: the constitution grammar with the higher law, and bounded public debt.
+// W3 Wave 0 contract: tax base kinds retained for fiscal ledger.
 export * from './constitution/contracts';
-export * from './publicDebt/contracts';
-// W3 block Ⅰ: the constitution aggregate with the higher law, and the public-debt ledger.
-export * from './constitution/grammar';
-export * from './publicDebt/ledger';
 
 // W4 Wave 0 contracts (block Ⅱ): the fiscal ledger and district administration. The constitution
 // contract gains `property-holding` and the optional component `scope` in place (append-only).

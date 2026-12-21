@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { TOWN_ROAD_NETWORK_VERSION } from '@aivilization/world';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { COUNTY_G2_MAP_ID, exportCountyG2Map, rentBandOfPlace } from './map';
-import { COUNTY_V2_PLACES } from '../countyTown2024V2/spatial';
+import { COUNTY_V2_PLACES } from './base/spatial';
 
 function walkingGraph(
   links: readonly { from: string; to: string; travelDurationSeconds: number }[],

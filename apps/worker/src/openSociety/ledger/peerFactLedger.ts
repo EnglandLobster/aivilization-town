@@ -1183,41 +1183,10 @@ function addFollowChannel(
   manifest: OpenSocietyManifest,
   addFact: FactAdder,
 ): void {
-  const follow = state.followEdges;
-  if (follow === undefined) return;
-  // The follow state stores edges without an edge timestamp (cursors are read boundaries, not
-  // follow times), so the fact keeps the epoch as its honest time rather than inventing one.
-  for (const [subjectId, followers] of Object.entries(follow.followers)) {
-    if (subjectId === viewerId) {
-      for (const followerId of followers) {
-        if (followerId === viewerId) continue;
-        addFact(
-          followerId,
-          {
-            sourceId: `follow:${followerId}:${subjectId}`,
-            channel: 'follow',
-            occurredAt: 0,
-            learnedAt: 0,
-            summary: `${displayNameOf(state, manifest, followerId)}关注了你`,
-          },
-          { role: 'subject', recordKind: 'follow' },
-        );
-      }
-      continue;
-    }
-    if (!followers.includes(viewerId)) continue;
-    addFact(
-      subjectId,
-      {
-        sourceId: `follow:${viewerId}:${subjectId}`,
-        channel: 'follow',
-        occurredAt: 0,
-        learnedAt: 0,
-        summary: `你关注了${displayNameOf(state, manifest, subjectId)}`,
-      },
-      { role: 'follower', recordKind: 'follow' },
-    );
-  }
+  void state;
+  void viewerId;
+  void manifest;
+  void addFact;
 }
 
 function addContactChannel(

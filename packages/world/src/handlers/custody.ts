@@ -18,11 +18,7 @@ import {
   type CustodySubjectKind,
   type JudicialAuctionTerms,
 } from '@aivilization/authority';
-import {
-  constitutionHoldersOf,
-  openingConstitution,
-  type ConstitutionTerms,
-} from '@aivilization/governance';
+import type { ConstitutionTerms } from '@aivilization/governance';
 import {
   createAccountingTransaction,
   economicAccount,
@@ -161,18 +157,11 @@ export function sittingHoldersOf(
   at: number,
   constitutionTerms?: ConstitutionTerms,
 ): readonly string[] {
-  const constitution =
-    readW3InstitutionState(projection)?.constitution ??
-    (constitutionTerms === undefined ? undefined : openingConstitution(constitutionTerms));
-  const holders = new Set(constitutionHoldersOf(constitution, act, at));
+  const holders = new Set<string>();
   const offices = projection.publicGovernance?.authority.offices;
   for (const office of offices?.offices ?? []) {
     const direct = (office.actions as readonly string[]).includes(act);
-    const constitutional = constitution?.components[`office-${office.id}`];
-    const bridged =
-      constitutional?.kind === 'office' &&
-      (constitutional.publicActs as readonly string[]).includes(act);
-    if (!direct && !bridged) continue;
+    if (!direct) continue;
     const holder = offices?.seats[office.id]?.holder;
     if (holder !== undefined && holder.since <= at && at < holder.until)
       holders.add(holder.residentId);

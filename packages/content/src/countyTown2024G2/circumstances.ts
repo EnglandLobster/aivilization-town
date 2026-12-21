@@ -14,7 +14,7 @@ import type {
   OpeningObligationKind,
   OpeningTenancy,
 } from '@aivilization/world';
-import type { CountyV2Opening } from '../countyTown2024V2';
+import type { CountyV2Opening } from './base';
 import { fishbowlDailyWage } from './fishbowl';
 import { homeParcelOf } from './tenure';
 

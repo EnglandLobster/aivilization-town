@@ -58,7 +58,6 @@ export * from './projectionDraft';
 export * from './handlers/w1Slots';
 export * from './handlers/landTenure';
 export * from './handlers/sectorTax';
-export * from './handlers/skillTiers';
 export * from './handlers/reports';
 export * from './handlers/diningService';
 export {
@@ -148,7 +147,6 @@ export * from './residencePermit';
 export * from './residentEstateTitles';
 export * from './townDefinition';
 export * from './definitionAudit';
-export * from './definitionAuditV2';
 export * from './handlers/hazard';
 export * from './handlers/insurance';
 export * from './handlers/statistics';
@@ -171,24 +169,16 @@ export * from './w2bCommerceEvents';
 export * from './w2bCommerceApplier';
 export * from './handlers/commerceFreedom';
 export * from './w2bProjection';
-export * from './handlers/research';
-export * from './handlers/mastery';
 export * from './applierRegistry';
 export * from './worldAppliers';
 export * from './kApplier';
-export * from './handlers/attributes';
-export * from './definitionAuditV3';
 export * from './gApplier';
 export * from './handlers/charter';
 export * from './handlers/charterCommonAccounts';
 export * from './handlers/charterPorts';
 export * from './hApplier';
-export * from './handlers/skillTiersV2';
 export * from './handlers/partnership';
 export * from './handlers/lowCashReminder';
-export * from './cApplier';
-export * from './handlers/presenceServiceV2';
-export * from './handlers/householdDurables';
 
 // W2b block 2: adjudication and commons handlers, real port bindings and the optional sidecar.
 export * from './handlers/commons';
@@ -207,8 +197,6 @@ export * from './w3InstitutionPortBindings';
 export * from './handlers/custody';
 export * from './handlers/insolvency';
 export * from './handlers/claims';
-export * from './handlers/constitution';
-export * from './handlers/publicDebt';
 export { applyW3PropertyEvent } from './w3PropertyApplier';
 // W3 block Ⅱ: its slice, additive events, handlers and port bindings.
 export * from './w3PropertyApplierState';
@@ -220,8 +208,6 @@ export * from './handlers/property';
 export * from './handlers/landGrant';
 export * from './handlers/permits';
 export * from './handlers/composite';
-export * from './handlers/patents';
-export * from './handlers/franchise';
 // W3.F: the judicial sale of real property across blocks Ⅰ and Ⅱ.
 export * from './handlers/judicialPropertySale';
 export { applyW3CityEvent } from './w3CityApplier';

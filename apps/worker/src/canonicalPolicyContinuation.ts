@@ -1,4 +1,4 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import { validateEducationSystemPolicy } from '@aivilization/society';
 import { isDeepStrictEqual } from 'node:util';
 import type { WorldProjection } from '@aivilization/world';
@@ -39,7 +39,7 @@ export function resolveCanonicalPolicyContinuation(
   if (configuration.educationSystem) validateEducationSystemPolicy(configuration.educationSystem);
   // A canonical continuation is the v0 town: its manifest and policies come from v0.
   const expected: unknown = JSON.parse(
-    JSON.stringify(createAivilizationWorldPolicyManifest(configuration, TOWN_DEFINITION_V0)),
+    JSON.stringify(createAivilizationWorldPolicyManifest(configuration, COUNTY_TOWN_2024_G2_DEFINITION)),
   );
   if (!isDeepStrictEqual(expected, source.sourcePolicyManifest))
     throw new Error('canonical-policy-source-manifest-mismatch');
@@ -48,16 +48,16 @@ export function resolveCanonicalPolicyContinuation(
     configuration.agentRegistration,
     configuration,
     configuration.educationSystem ? { educationSystem: configuration.educationSystem } : undefined,
-    TOWN_DEFINITION_V0,
+    COUNTY_TOWN_2024_G2_DEFINITION,
   )(world);
   // The migrated journal is the whole-world authority. These must never run once per compute partition.
   return {
     ...policies,
     ...(configuration.townWeather
-      ? { weather: createAivilizationTownWeatherPolicy(TOWN_DEFINITION_V0) }
+      ? { weather: createAivilizationTownWeatherPolicy(COUNTY_TOWN_2024_G2_DEFINITION) }
       : {}),
     ...(configuration.townServiceQuality
-      ? { serviceQuality: createAivilizationTownServiceQualityPolicy(TOWN_DEFINITION_V0) }
+      ? { serviceQuality: createAivilizationTownServiceQualityPolicy(COUNTY_TOWN_2024_G2_DEFINITION) }
       : {}),
   };
 }

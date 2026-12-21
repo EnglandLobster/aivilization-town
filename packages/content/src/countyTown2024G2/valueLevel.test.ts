@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_G2_DEFINITION, countyG2Opening } from './definition';
 import { G2_FAKE_SERVICE_GOODS } from './fakeServices';
 import { g2ValueLevelPrice } from './valueLevel';
-import { COUNTY_V2_TIER_WAGES_PER_HOUR } from '../countyTown2024V2';
+import { COUNTY_V2_TIER_WAGES_PER_HOUR } from './base';
 
 describe('county-g2 value-level content', () => {
   const definition = COUNTY_TOWN_2024_G2_DEFINITION;

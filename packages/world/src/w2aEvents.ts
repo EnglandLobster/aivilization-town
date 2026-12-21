@@ -16,14 +16,12 @@ import type { BuiltFloor, BuiltFloorUse } from '@aivilization/premises';
 import type { EnvironmentFieldKind, NetworkConnectionMode } from '@aivilization/premises';
 import type { LifeStage } from '@aivilization/society';
 import type { EmergencyCategory } from '@aivilization/society';
-import type {
-  ApprenticeshipTerms,
-  SkillTierV2,
-  SkillTierV2Evidence,
-  SkillTierV2QualificationFact,
-} from '@aivilization/society';
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
-import type { PresenceSlotKind } from '@aivilization/commerce';
+type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
+type SkillTierV2 = string;
+type SkillTierV2Evidence = Readonly<Record<string, unknown>>;
+type SkillTierV2QualificationFact = Readonly<Record<string, unknown>>;
+type PresenceSlotKind = string;
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
 export type CharterEventPayload = {

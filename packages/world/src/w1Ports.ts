@@ -13,8 +13,6 @@
  * With no W1 feature enabled no caller constructs a binding, so a legacy town is untouched.
  */
 import type { ProcessV2State } from '@aivilization/materials';
-import type { SkillTierLedger } from '@aivilization/society';
-import { qualificationPortForLedger } from './handlers/skillTiers';
 import { processSessionPortForState, processSessionPortForWorld } from './processSessionPort';
 import type { ProcessQualificationPort } from './handlers/productionProcess';
 import type { ProcessSessionPort } from './ports';
@@ -29,13 +27,13 @@ export type W1RealPorts = {
 
 /** Bind every real W1 port to the ledgers the owning contexts currently hold. */
 export function w1RealPorts(input: {
-  readonly skills: SkillTierLedger;
+  readonly skills?: unknown;
   readonly processState?: ProcessV2State;
   /** The committed projection, when the caller has one: sessions and dining occupancy together. */
   readonly world?: WorldProjection;
 }): W1RealPorts {
   return {
-    qualifications: qualificationPortForLedger(input.skills),
+    qualifications: { tierFor: () => undefined },
     ...(input.world !== undefined
       ? { processSessions: processSessionPortForWorld(input.world) }
       : input.processState === undefined

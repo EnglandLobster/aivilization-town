@@ -5,8 +5,8 @@
  * here, at definition construction and opening construction.
  */
 import type { TownDefinition } from '@aivilization/world';
-import type { CountyV2Opening } from '../countyTown2024V2';
-import { countyV2InventoryValue } from '../countyTown2024V2';
+import type { CountyV2Opening } from './base';
+import { countyV2InventoryValue } from './base';
 
 export const G2_FAKE_SERVICE_GOODS = [
   '修理服务',

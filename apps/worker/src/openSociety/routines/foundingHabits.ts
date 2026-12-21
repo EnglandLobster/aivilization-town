@@ -8,7 +8,7 @@
  * A day shift starts at 08:00 for its week's hours over five days; split, evening and night shifts
  * are left for the resident to write themselves.
  */
-import { countyOpeningOfDefinition } from '../countyV2Founding';
+import { countyOpeningOfDefinition } from '../countyG2Founding';
 import type { TownDefinition } from '@aivilization/world';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { foundingRoutineDrafts } from './routineSpec';

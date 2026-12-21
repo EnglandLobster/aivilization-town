@@ -32,7 +32,7 @@ import {
   type CountyV2Opening,
   type CountyV2ProcessRecipe,
   type CountyV2UtilityConnection,
-} from '../countyTown2024V2';
+} from './base';
 import { deepFreeze } from '../deepFreeze';
 
 export const COUNTY_G2_WATER_LOCATION = 'county-water';

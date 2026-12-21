@@ -42,18 +42,13 @@ export * from './estateCashModel';
 export * from './estateCash';
 export * from './outsideTrader';
 export * from './outsideFees';
-export * from './outsidePortV3';
-export * from './outsidePortV3Execution';
+export * from './outsidePort';
 export * from './definitionTransfersExecution';
-export * from './definitionAuditV2';
 export * from './sectorTax';
-export * from './sectorTaxV1';
 export * from './townTerms';
 export * from './attributeSpace';
 export * from './attributes';
-export * from './sectorTaxV2';
-export * from './sectorTaxV2Execution';
-export * from './balanceOfPaymentsV2';
+export * from './balanceOfPayments';
 export * from './pensionSchedules';
 
 export * from './utilityBilling';
@@ -65,7 +60,6 @@ export * from './statistics/publication';
 export * from './insurance/outsideInsurance';
 export * from './insurance/pricing';
 export * from './insurance/audit';
-export * from './balanceOfPaymentsV3';
 export * from './regeneratingStockV1';
 
 // W3 Wave 0 contracts: custody in circulation, the outside public-debt rate law, district series
@@ -84,4 +78,3 @@ export * from './w4Metro';
 
 // W5 Wave 0 contracts (block Ⅰ): civilization custody, conservation and BoP v5 (types only).
 export * from './interTown/contracts';
-export * from './balanceOfPaymentsV5';

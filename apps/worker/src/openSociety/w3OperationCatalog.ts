@@ -7,7 +7,6 @@
  * table from here, so the dispatch gate and the help are one table, never two.
  */
 import type { FeatureOperation } from './featureCommandTool';
-import type { W3FeatureKey } from './featureRegistry';
 
 /**
  * Every operation this block knows, with the feature key that enables it. The ledger is a W2a base
@@ -44,7 +43,7 @@ export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
   'public.spend': 'public-debt-v1',
   'ledger.post': 'insolvency-procedure-v2',
   'ledger.statement': 'insolvency-procedure-v2',
-} as const satisfies Readonly<Record<string, W3FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 
 /** Every operation this block knows, with the W3 key that enables it. */
 export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
@@ -68,7 +67,7 @@ export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
   'property.lien': 'property-transfer-v1',
   'property.release': 'property-transfer-v1',
   'property.read': 'property-transfer-v1',
-} as const satisfies Readonly<Record<string, W3FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 
 /** Every operation this block knows, with the feature key that enables it. */
 export const W3_CITY_FEATURE_OPERATION_KEYS = {
@@ -94,7 +93,7 @@ export const W3_CITY_FEATURE_OPERATION_KEYS = {
   'subscription.post': 'subscriptions-v1',
   'subscription.read': 'subscriptions-v1',
   'subscription.end': 'subscriptions-v1',
-} as const satisfies Readonly<Record<string, W3FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 
 /** One line per block Ⅰ operation: what it does, then its payload as a resident writes it. */
 const W3_INSTITUTION_OPERATION_HELP: Readonly<

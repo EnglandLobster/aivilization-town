@@ -17,7 +17,7 @@ import {
   readW4BankingState,
   w3PropertyStateOf,
 } from '@aivilization/world';
-import { localLowestCounterPriceCents, outsideAskCents } from '../../affordances/sourcing';
+import { localLowestCounterPriceCents, outsideAskCents } from '../sourcing';
 import { freshId } from '../../mechanicalArguments';
 import {
   aiErr,

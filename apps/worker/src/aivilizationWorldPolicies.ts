@@ -1,4 +1,4 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   createDeterministicStrategicPlanningPolicyManifest,
   createDeterministicGlobalSynthesisPolicyManifest,
@@ -148,7 +148,7 @@ export function createAivilizationWorldCommandPolicies(
   agentRegistration?: AivilizationAgentRegistrationPolicyInput,
   experimental?: AivilizationExperimentalPolicySwitches,
   options?: AivilizationWorldCommandPolicyOptions,
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): WorldCommandPolicyResolver {
   const wage = definition.society.wage;
   // The snapshot depends on the projection only through the population's education scores, which
@@ -226,7 +226,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
   experimental?: AivilizationExperimentalPolicySwitches,
   options?: AivilizationWorldCommandPolicyOptions,
   /** Defaults to v0 for tests only; see `createAivilizationWorldCommandPolicies`. */
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): WorldCommandPolicies {
   const { economy, enterprise, credit, society } = definition;
   const { physiology, survival } = society;
@@ -586,7 +586,7 @@ export function createAivilizationWorldPolicyManifest(
     readonly educationSystem?: EducationSystemPolicy;
   } = {},
   /** Defaults to v0 for tests only; the canonical path passes v0 explicitly. */
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ) {
   const { economy, enterprise, credit, society } = definition;
   const { physiology, survival } = society;

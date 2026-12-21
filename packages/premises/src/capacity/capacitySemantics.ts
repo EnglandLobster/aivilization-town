@@ -12,7 +12,7 @@ import type {
   PremisesCapacityTermsV2,
   StorageCapacity,
   TimeSlotCapacity,
-} from '../premisesCapacityV2';
+} from '../premisesCapacity';
 
 export type TimeSlotBooking = {
   readonly bookingId: string;

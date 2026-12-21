@@ -254,6 +254,7 @@ export function decideOfferBuyNow(
     offer.kind === 'goods' &&
     offer.servedOnSite !== true &&
     offer.deliveryMode !== 'shipped' &&
+    offer.deliveryMode !== 'remote' &&
     (offer.placeId !== undefined
       ? ports.isAt?.(actorId, offer.placeId) === true
       : ports.coLocated(actorId, offer.sellerId));

@@ -80,7 +80,6 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const { runtime, manifest } = freshDefaultCountyG2(150);
 
     // 1. Default manifest flags.
-    expect(manifest.toolSet).toBe('ai-native');
     expect(manifest.enabledG2Features).toContain('resident-experience-graph');
     for (const sw of OFF_BRANCH_SWITCHES) {
       expect(manifest.enabledG2Features).not.toContain(sw);
@@ -336,7 +335,6 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const root = mkdtempSync(join(tmpdir(), 'ainative-civ-e2e-'));
     roots.push(root);
     const manifest = createTownManifest({ definition: firstDef });
-    expect(manifest.toolSet).toBe('ai-native');
     expect(manifest.enabledG2Features).toContain('resident-experience-graph');
     for (const sw of OFF_BRANCH_SWITCHES) {
       expect(manifest.enabledG2Features).not.toContain(sw);

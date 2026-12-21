@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2DefinitionFor } from '../countyTown2024V2';
+import { applyCountyV2Founding, countyTownV2DefinitionFor } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import {
   COUNTY_G2_EBIKE_GOOD,

@@ -13,7 +13,6 @@ import {
   auctionLadderFacts,
   eventBuilder,
   insolvencyDeadlineFacts,
-  publicDebtServiceFacts,
   readW3InstitutionState,
 } from '@aivilization/world';
 import { manifestEnabledFeatures } from '../featureCommandTool';
@@ -41,19 +40,9 @@ function builderFor(input: InstitutionCadenceInput, id: string) {
 
 /** `debt-service`: one settlement at the commit boundary. */
 export function advanceDebtServiceCadence(
-  input: InstitutionCadenceInput,
+  _input: InstitutionCadenceInput,
 ): OpenSocietyEffects | undefined {
-  const terms = input.manifest.townDefinition?.w3?.publicDebt;
-  if (terms === undefined || !manifestEnabledFeatures(input.manifest).includes('public-debt-v1'))
-    return undefined;
-  if (readW3InstitutionState(input.state.world)?.publicDebt === undefined) return undefined;
-  const builder = builderFor(input, 'debt-service');
-  const count = publicDebtServiceFacts(input.state.world, builder, {
-    now: input.now,
-    terms,
-    commandId: `${input.requestId}:debt-service`,
-  });
-  return count === 0 ? undefined : { worldEvents: builder.events };
+  return undefined;
 }
 
 /**

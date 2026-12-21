@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2Opening } from '../countyTown2024V2';
+import { applyCountyV2Founding, countyTownV2Opening } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { COUNTY_G2_TIMBER_ENTERPRISE_ID, COUNTY_G2_TIMBER_LOCATION } from './timber';
 

@@ -38,8 +38,6 @@ import {
   createDistrictMapPort,
   handleConstructionComplete,
   handleConstructionStart,
-  handleTeachKnowledge,
-  householdDurablesProjectionOf,
   industryStateOf,
   industryUseSpaceConfigOf,
   permitsOf,
@@ -62,7 +60,6 @@ import {
 } from '@aivilization/premises';
 import { planTransportTrip } from '@aivilization/materials';
 import { townRepresentativeOf } from './agreements/agreementPolicy';
-import { cateringConfirmRenqingEvents } from './renqing/renqingOperations';
 import { toolTimeSavingBps, toolTimeSavingFactor, type MethodSpec } from '@aivilization/industry';
 import {
   consentGate,
@@ -500,26 +497,6 @@ function repairTargetOf(
         durabilityMax: process.durabilityMax,
         damage,
         commodity: process.commodity,
-      },
-      restore,
-    };
-  }
-  const household = householdDurablesProjectionOf(world)?.entries[asset.id];
-  if (household !== undefined) {
-    if (!controlsHolding(world, household.ownerId, customerId))
-      return { ok: false, reason: 'service:repair-target-not-customer' };
-    const damage = Math.max(0, household.wornTotal - household.repairedTotal);
-    if (damage <= 1e-9) return { ok: false, reason: 'service:nothing-to-repair' };
-    const restore = Math.min(damage, repairAmount * household.initialDurability);
-    if (restore <= 0) return { ok: false, reason: 'service:nothing-to-repair' };
-    return {
-      ok: true,
-      target: {
-        kind: 'household',
-        durableId: household.durableId,
-        ownerId: household.ownerId,
-        initialDurability: household.initialDurability,
-        damage,
       },
       restore,
     };
@@ -1563,42 +1540,9 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
               Math.min(1, Math.max(0, value)),
             ]),
           );
-    const handled = handleTeachKnowledge({
-      command: {
-        id: `${context.requestId}:class`,
-        simulationId: context.manifest.simulationId,
-        actorId: providerAgentId,
-        issuedAt: now,
-        payload: {
-          copyId: `${order.orderId}:copy`,
-          artifactId: effect.artifact.id,
-          parentArtifactId: effect.artifact.id,
-          teacherId: providerAgentId,
-          learnerId: providerAgentOf(world, order.customerId) ?? order.customerId,
-          parentTechnique,
-          terms,
-          seed: context.manifest.seed,
-          fee: 0,
-        },
-      },
-      projection: world,
-      nextSequence: context.state.worldSequence + 1,
-    });
-    if (handled.status !== 'accepted') return refuse(handled.reason);
-    const copyId = `${order.orderId}:copy`;
-    const next = transitionOrder(order, 'fulfill', providerAgentId, now, copyId);
-    if (!next.ok) return refuse(next.reason);
-    const orderEvent = envelopes(context, [
-      orderChangedFact(context, next.order, 'fulfilled', copyId),
-    ]);
-    return {
-      kind: 'commit',
-      capability: 'feature.service-complete',
-      effects: {
-        worldEvents: sequenced(context, [...handled.events, ...orderEvent]),
-      },
-      data: { orderId: order.orderId, copyId, status: next.order.status },
-    };
+    void parentTechnique;
+    void terms;
+    return refuse('feature-not-enabled');
   }
 
   if (effect.kind === 'catering') {
@@ -1635,18 +1579,11 @@ function serviceConfirmOperation(context: FeatureOperationContext): FeatureOpera
   const at = nowOf(context);
   const next = transitionOrder(order, 'confirm', context.actorId, at);
   if (!next.ok) return refuse(next.reason);
-  const activityEvents = cateringConfirmRenqingEvents(
-    context.state,
-    next.order,
-    context.actorId,
-    at,
-  );
   return {
     kind: 'commit',
     capability: 'feature.service-confirm',
     effects: {
       worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'confirmed')]),
-      ...(activityEvents.length === 0 ? {} : { activityEvents }),
     },
     data: { orderId: order.orderId, status: next.order.status },
   };

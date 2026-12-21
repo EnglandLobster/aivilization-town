@@ -88,9 +88,9 @@ import {
   outsideAskCents,
   outsidePoolForCommodity,
   portQuote,
-} from '../affordances/sourcing';
-import { travelMinutesFrom } from '../affordances/travelFacts';
-import type { AffordanceContext } from '../affordances/affordances';
+} from './sourcing';
+import { travelMinutesFrom } from './travelFacts';
+import type { AffordanceContext } from './affordanceContext';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { AI_NATIVE_TOPICS, type AiNativeTopic } from './catalog';
 import {

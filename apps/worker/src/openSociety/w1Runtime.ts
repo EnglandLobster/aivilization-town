@@ -14,33 +14,15 @@ import {
   createLandTenureLedger,
   type LandTenureLedger,
 } from '@aivilization/premises';
-import {
-  applySkillTierEvent,
-  createSkillTierLedger,
-  type SkillTierLedger,
-} from '@aivilization/society';
 import { type TownDefinition, type WorldEvent } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyW1State } from './types';
-import { skillTiersV1PolicyOf } from './skillTiersV1';
 
 function initialLedgers(manifest: OpenSocietyManifest): {
-  skills: SkillTierLedger;
   leases: LandTenureLedger;
 } {
   const definition: TownDefinition | undefined = manifest.townDefinition;
-  const skillPolicy = definition === undefined ? undefined : skillTiersV1PolicyOf(definition);
-  const skills =
-    skillPolicy === undefined
-      ? undefined
-      : createSkillTierLedger(skillPolicy, definition?.w1?.skills.foundingQualifications ?? []);
   const land = definition?.w1?.land;
   return {
-    skills: skills ?? {
-      policy: { version: 'skill-tiers-v1', industryTags: [], practiceHoursToTier: [0, 0] },
-      qualifications: [],
-      revocations: [],
-      practiceHours: {},
-    },
     leases:
       land === undefined
         ? createLandTenureLedger([])
@@ -71,17 +53,7 @@ export function applyW1StateEvent(
     event.type === 'SkillTierQualificationGranted' ||
     event.type === 'SkillTierQualificationRevoked'
   ) {
-    const skillEvent =
-      event.type === 'SkillTierPracticeRecorded'
-        ? { type: event.type, ...event.payload }
-        : event.type === 'SkillTierQualificationGranted'
-          ? {
-              type: event.type,
-              qualification: event.payload.qualification,
-              evidence: event.payload.evidence,
-            }
-          : { type: event.type, revocation: event.payload.revocation };
-    next = { ...next, skills: applySkillTierEvent(next.skills, skillEvent) };
+    next = next;
   } else if (event.type === 'DefinitionTransferPosted') {
     // An operator's intervention is not a period of the definition's schedule.
     if (event.payload.kind !== 'intervention')

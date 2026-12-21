@@ -7,7 +7,6 @@
  * keys are frozen by `w5Seams.test.ts`; a block may refine a description or payload line only.
  */
 import type { FeatureOperation } from '../featureCommandTool';
-import type { W5FeatureKey } from '../featureRegistry';
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 
 /** Block Ⅰ's seven names. */
@@ -19,7 +18,7 @@ export const TRADE_OPERATION_KEYS = {
   'trade.accept': 'inter-town-trade-v1',
   'trade.ship': 'inter-town-trade-v1',
   'trade.contracts': 'inter-town-trade-v1',
-} as const satisfies Readonly<Record<string, W5FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 export type TradeOperationName = keyof typeof TRADE_OPERATION_KEYS;
 
 /** Landed-price inter-town trade for the generation-2 multi-town preset. */
@@ -30,7 +29,7 @@ export const TRADE_V2_OPERATION_KEYS = {
   'trade.v2.withdraw': 'inter-town-trade-v2',
   'trade.v2.buy': 'inter-town-trade-v2',
   'trade.v2.orders': 'inter-town-trade-v2',
-} as const satisfies Readonly<Record<string, W5FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 export type TradeV2OperationName = keyof typeof TRADE_V2_OPERATION_KEYS;
 
 /** Block Ⅱ's six names. */
@@ -41,7 +40,7 @@ export const MIGRATION_OPERATION_KEYS = {
   'migrate.depart': 'inter-town-migration-v1',
   'migrate.return': 'inter-town-migration-v1',
   'migrate.status': 'inter-town-migration-v1',
-} as const satisfies Readonly<Record<string, W5FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 export type MigrationOperationName = keyof typeof MIGRATION_OPERATION_KEYS;
 
 export type InterTownOperationName =
@@ -132,11 +131,11 @@ export const INTER_TOWN_OPERATION_NAMES: readonly InterTownOperationName[] = [
 ];
 
 /** The key that enables a W5 operation, or `undefined` for a name no block owns. */
-export function interTownOperationFeature(name: string): W5FeatureKey | undefined {
+export function interTownOperationFeature(name: string): string | undefined {
   return (
-    (TRADE_OPERATION_KEYS as Readonly<Record<string, W5FeatureKey>>)[name] ??
-    (TRADE_V2_OPERATION_KEYS as Readonly<Record<string, W5FeatureKey>>)[name] ??
-    (MIGRATION_OPERATION_KEYS as Readonly<Record<string, W5FeatureKey>>)[name]
+    (TRADE_OPERATION_KEYS as Readonly<Record<string, string>>)[name] ??
+    (TRADE_V2_OPERATION_KEYS as Readonly<Record<string, string>>)[name] ??
+    (MIGRATION_OPERATION_KEYS as Readonly<Record<string, string>>)[name]
   );
 }
 
@@ -149,7 +148,7 @@ export const INTER_TOWN_FEATURE_OPERATIONS: readonly FeatureOperation[] =
 
 /** One registry row (`registry.ts`): the enabling key and the domain's runner. */
 export type RegisteredFeatureOperation = {
-  readonly key: W5FeatureKey;
+  readonly key: string;
   readonly run: (context: FeatureOperationContext) => FeatureOperationOutcome;
 };
 

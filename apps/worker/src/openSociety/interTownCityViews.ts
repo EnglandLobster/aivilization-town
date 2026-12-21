@@ -5,11 +5,10 @@
  * `cityChannels.ts` re-exports `interTownCityViewsFor` (its one W5 line).
  */
 import type { OpenSocietyManifest } from './types';
-import type { W5FeatureKey } from './featureRegistry';
 
 export type InterTownCityView = {
   readonly id: string;
-  readonly feature: W5FeatureKey;
+  readonly feature: string;
   readonly title: string;
   readonly description: string;
 };

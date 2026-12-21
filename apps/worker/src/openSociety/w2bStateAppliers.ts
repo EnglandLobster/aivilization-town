@@ -11,7 +11,6 @@
  * carries a W2b state, so a legacy town's snapshot bytes are unchanged.
  */
 import type { WorldEvent } from '@aivilization/world';
-import { applyAttestationFamilyEvent } from './attestations/state';
 import { applyScopedVisibilityFamilyEvent } from './scopedVisibility/state';
 import { applyContactsStateEvent } from './contacts/contactsState';
 import { applyIntroductionsStateEvent } from './contacts/introductionsState';
@@ -80,7 +79,6 @@ export function applyW2bStateEvent(
 
 // A1's two information-side rows. They fold only when the town carries a W2b state, so a legacy
 // town's snapshot bytes are untouched.
-registerW2bStateApplier('attestations', applyAttestationFamilyEvent);
 registerW2bStateApplier('scopedVisibility', applyScopedVisibilityFamilyEvent);
 
 /** The registered families, in order. */

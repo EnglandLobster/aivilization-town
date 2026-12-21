@@ -1,25 +1,13 @@
 import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test, beforeAll, afterAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterEach, expect, test } from 'vitest';
 
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { digest } from '../jsonCommitments';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
-import { townDefinitionReference } from '@aivilization/world';
 import { snapshotJson } from '../journalStorage';
 import type { ResidentRoutine } from './routineTypes';
 
@@ -495,42 +483,4 @@ test('habit-v3 short account stops and hands back instead of buying on credit', 
     outcome: 'skipped',
     reason: 'insufficient-funds',
   });
-}, 60_000);
-
-test('a habit-v2 manifest keeps the old schema and has no v3 exception handback', () => {
-  const root = mkdtempSync(join(tmpdir(), 'habit-v2-archive-'));
-  roots.push(root);
-  const current = createTownManifest({
-    profile: 'county-g2',
-    count: 40,
-    seed: 'habit-v2-archive',
-    ...townV2LifeFeatures(1),
-  });
-  const definition = current.townDefinition;
-  if (definition?.gen2?.habits === undefined) throw new Error('expected habits terms');
-  const oldDefinition = {
-    ...definition,
-    gen2: {
-      ...definition.gen2,
-      habits: { ...definition.gen2.habits, version: 'habit-v2' as const },
-    },
-  };
-  const manifest = {
-    ...current,
-    townDefinition: oldDefinition,
-    provenance: {
-      ...current.provenance,
-      townDefinition: townDefinitionReference(oldDefinition),
-    },
-    enabledG2Features: (current.enabledG2Features ?? []).filter((key) => key !== 'habit-v3'),
-  };
-  const runtime = new OpenSocietyRuntime(root, manifest);
-  runtimes.push(runtime);
-  expect(runtime.state.habitTerms?.version).toBe('habit-v2');
-  const tools = runtime.discover('habits.set').tools;
-  const habitTool = tools.find((tool) => tool.name === 'habits.set');
-  expect(habitTool).toBeDefined();
-  const props = (habitTool!.inputSchema.properties ?? {}) as Record<string, unknown>;
-  expect(props).not.toHaveProperty('supplierId');
-  expect(runtime.state.world.residentCommerce).toBeDefined();
 }, 60_000);

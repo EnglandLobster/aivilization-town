@@ -21,7 +21,7 @@ import {
   type LifeCourseTerms,
   type PregnancyRecord,
 } from '@aivilization/society';
-import { countyOpeningOfDefinition } from './countyV2Founding';
+import { countyOpeningOfDefinition } from './countyG2Founding';
 import type { OpenSocietyManifest } from './types';
 import { seedLifeCourseResident } from './lifeCourseV2/ledger';
 import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';

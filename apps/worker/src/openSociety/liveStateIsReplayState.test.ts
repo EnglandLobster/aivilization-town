@@ -24,19 +24,24 @@ test('a live town is, field order included, the town a replay of its journal bui
   const root = mkdtempSync(join(tmpdir(), 'live-is-replay-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
-    profile: 'town-interdependent-v1',
-    count: 3,
-    initialization: 'newcomers',
+    profile: 'county-g2',
+    count: 40,
+    initialization: 'settled',
+    materialGrowth: true,
   });
+  const firstSource = Object.values(m.initialWorld.materials!.extraction!.sources)[0]!;
+  const workPlace = firstSource.locationId;
   const agents = Object.fromEntries(
     Object.entries(m.initialWorld.agents).map(([id, a]) => [
       id,
-      { ...a, locationId: asLocationId('workshop') },
+      { ...a, locationId: asLocationId(workPlace) },
     ]),
   );
   const r = new OpenSocietyRuntime(root, { ...m, initialWorld: { ...m.initialWorld, agents } });
   clean.push(() => r.close());
-  const [a, b] = m.residents.map((x) => x.id) as [string, string];
+  const aEntry = m.residents.find((x) => (x.acquaintances?.length ?? 0) > 0) ?? m.residents[0]!;
+  const a = aEntry.id;
+  const b = aEntry.acquaintances?.[0] ?? m.residents[1]!.id;
   let n = 0;
   const ok = (actor: string, name: string, args: Record<string, unknown>) => {
     r.beginTurn(actor);
@@ -50,11 +55,11 @@ test('a live town is, field order included, the town a replay of its journal bui
       id,
       stockId: 'shed',
       expectedRevision: materials().stocks.shed!.revision,
-      sourceId: 'source-apple',
-      sourceRevision: materials().extraction!.sources['source-apple']!.revision,
+      sourceId: firstSource.id,
+      sourceRevision: materials().extraction!.sources[firstSource.id]!.revision,
       quantity,
       workers: [a],
-      productName: '苹果',
+      productName: firstSource.commodity,
       description: '采集',
     });
     if (!work) return;
@@ -63,7 +68,7 @@ test('a live town is, field order included, the town a replay of its journal bui
     ok(a, 'production.start', { id, expectedRevision: job.revision, until });
     expect(r.advanceTime(until - r.state.world.clock.now, `work-${id}`).ok).toBe(true);
   };
-  ok(a, 'stocks.create', { id: 'shed', locationId: 'workshop', title: '棚子' });
+  ok(a, 'stocks.create', { id: 'shed', locationId: workPlace, title: '棚子' });
   // Practice first, so the next order records an expertise multiplier.
   gather('first', 30, true);
   gather('second', 2, false);
@@ -93,13 +98,16 @@ test('a town reopened from a snapshot stays the town its genesis replay builds',
   const root = mkdtempSync(join(tmpdir(), 'live-is-replay-snapshot-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
-    profile: 'town-interdependent-v1',
-    count: 3,
+    profile: 'county-g2',
+    count: 40,
     initialization: 'settled',
+    materialGrowth: true,
   });
   const r = new OpenSocietyRuntime(root, m, { snapshotBytes: 1 });
   clean.push(() => r.close());
-  const [a, b] = m.residents.map((x) => x.id) as [string, string];
+  const aEntry = m.residents.find((x) => (x.acquaintances?.length ?? 0) > 0) ?? m.residents[0]!;
+  const a = aEntry.id;
+  const b = aEntry.acquaintances?.[0] ?? m.residents[1]!.id;
   let n = 0;
   const ok = (
     runtime: OpenSocietyRuntime,

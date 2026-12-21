@@ -24,7 +24,6 @@ import type {
   AtlasOnlineTrade,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
-import { banquetExportLine } from '../../renqing/renqingViews';
 import { residentActivityStage } from '../../body/activityStage';
 import {
   buildW1Layer,
@@ -265,13 +264,7 @@ function overviewOf(
   const visitors = Object.keys(state.world.agents).filter(
     (agentId) => !Object.hasOwn(state.residents, agentId),
   ).length;
-  const banquets: readonly SocietyBanquet[] | undefined =
-    state.activity === undefined
-      ? undefined
-      : Object.values(state.activity.activities)
-          .sort((a, b) => b.startAt - a.startAt || a.id.localeCompare(b.id, 'en'))
-          .map((activity) => banquetExportLine(state, manifest, activity))
-          .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+  const banquets: readonly SocietyBanquet[] | undefined = undefined;
   return {
     population: { residents, visitors },
     enterprises: {

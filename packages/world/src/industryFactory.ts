@@ -37,7 +37,6 @@ import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { industryStateOf, productHoldsBy } from './industryProjection';
 import { serviceStateOf } from './serviceProjection';
 import { activeLicenseFor } from './handlers/composite';
-import { patentsOf } from './handlers/patents';
 import { allocateRequirementsFromInventory } from './useSpace';
 import {
   FACTORY_BATCH_VERSION,
@@ -109,18 +108,6 @@ export function mayUseProductDefinition(input: {
     productHoldsBy(input.projection, input.actorId, input.definitionId)
   )
     return true;
-  const patents = patentsOf(input.projection);
-  const patentId = patents.byArtifact[input.definitionId];
-  if (patentId !== undefined) {
-    const live = Object.values(patents.licenses).some(
-      (license) =>
-        license.patentId === patentId &&
-        (license.licenseeId === input.enterpriseId || license.licenseeId === input.actorId) &&
-        input.at >= license.grantedAt &&
-        input.at < license.grantedAt + license.termMs,
-    );
-    if (live) return true;
-  }
   return (
     activeLicenseFor(input.projection, input.enterpriseId, input.definitionId, input.at) !==
       undefined ||

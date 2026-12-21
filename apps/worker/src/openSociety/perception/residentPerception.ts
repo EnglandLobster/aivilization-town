@@ -1,6 +1,5 @@
 import type { TownWeatherKind } from '@aivilization/world';
 import { residentActivityStage } from '../body/activityStage';
-import { appointmentsContext } from '../appointments/appointmentContext';
 import { householdContext } from '../household/householdContext';
 import { moodSelfContext } from '../mood/moodTypes';
 import { countersAt, nearbyContext, publicPostsAt } from '../nearby/nearbyIndex';
@@ -259,19 +258,17 @@ export function residentPerceptionContext(
   for (const message of unreadItems)
     push('message', `未读私信（${message.senderName}）：「${message.preview}」`);
 
-  // Own appointments only.
-  const appointments = appointmentsContext(state, manifest, actorId, dayLengthMs);
-  const appointmentItems = appointments.items.slice(0, MAX_APPOINTMENTS).map((item) => ({
-    id: item.id,
-    kind: item.kind,
-    startAt: item.startAt,
-    start: item.start,
-    placeId: item.placeId,
-    placeName: placeNameOf(state, item.placeId),
-    organizer: item.organizer,
-    ...(item.note === undefined ? {} : { note: clip(item.note, 80) }),
-    ...(item.yourReply === undefined ? {} : { yourReply: item.yourReply }),
-  }));
+  const appointmentItems: {
+    readonly id: string;
+    readonly kind: string;
+    readonly startAt: number;
+    readonly start: string;
+    readonly placeId: string;
+    readonly placeName: string;
+    readonly organizer: string;
+    readonly note?: string;
+    readonly yourReply?: string;
+  }[] = [];
   for (const item of appointmentItems)
     push(
       'appointment',
@@ -354,7 +351,7 @@ export function residentPerceptionContext(
     ...(weather === undefined ? {} : { weather }),
     here,
     unread: { items: unreadItems, total: unread.length },
-    appointments: { items: appointmentItems, total: appointments.items.length },
+    appointments: { items: appointmentItems, total: appointmentItems.length },
     ...(household === undefined ? {} : { household }),
     stakes,
     attention: { items: bounded, total: ordered.length },

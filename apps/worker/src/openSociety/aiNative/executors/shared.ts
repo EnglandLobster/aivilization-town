@@ -683,9 +683,10 @@ export function isSoleEnterpriseOwner(
 
 /**
  * Check whether an actor may contribute personal inventory directly into an enterprise's warehouse:
- * - 100% sole private owners; OR
- * - for state-owned public utilities (e.g. `water-works`, `power-station`), the current manager,
- *   a delegated manager, or an active employee of that utility (strictly conserving stock transfers).
+ * - 100% sole private owners;
+ * - the enterprise's current owner/manager, a delegated manager, or any active employee; OR
+ * - a co-located supplier standing at the enterprise's location handing over verified personal stock.
+ * Strictly bilateral: zero money leaves the firm.
  */
 export function canContributeEnterpriseInventory(
   world: OpenSocietyState['world'],
@@ -693,13 +694,19 @@ export function canContributeEnterpriseInventory(
   actorId: string,
 ): boolean {
   if (isSoleEnterpriseOwner(ent, actorId)) return true;
-  const isStateOwned =
-    ent.ownership === 'state-owned' || stateOwnedRecordOf(world, ent.enterpriseId) !== undefined;
-  if (!isStateOwned) return false;
-  return (
+  if (
     ent.ownerAgentId === actorId ||
     isDelegatedManager(ent, actorId) ||
     (ent.employeeAgentIds as readonly string[]).includes(actorId)
+  ) {
+    return true;
+  }
+  const actor = world.agents[actorId];
+  return (
+    actor !== undefined &&
+    ent.placeId !== undefined &&
+    ent.placeId !== null &&
+    actor.locationId === ent.placeId
   );
 }
 

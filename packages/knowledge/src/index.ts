@@ -18,7 +18,5 @@ export * from './transfer';
 // format template with its franchise agreement.
 export * from './composite';
 export * from './compositeRegistry';
-export * from './patents';
-export * from './patentsLedger';
 export * from './formats';
 export * from './formatsLedger';

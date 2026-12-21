@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { civilizationFoundingFailures } from '@aivilization/world';
-import { applyCountyV2Founding } from '../countyTown2024V2';
+import { applyCountyV2Founding } from '../countyTown2024G2/base';
 import {
   civilization2024G2,
   civilization2024G2V2,

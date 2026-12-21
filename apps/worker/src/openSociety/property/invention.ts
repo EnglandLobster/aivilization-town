@@ -7,21 +7,10 @@
  * facts of one commit. A refusal names its reason and commits nothing.
  */
 import {
-  activeLicenseFor,
   compositesOf,
-  formatsOf,
   handleCompositeProduce,
   handleCompositeRegister,
-  handleFormatTemplateRegister,
-  handleFranchiseAgree,
-  handleFranchiseRoyalty,
-  handleFranchiseSignPost,
-  handlePatentFile,
-  handlePatentLicense,
-  infringingRuns,
-  patentsOf,
   productRecordOf,
-  w3PropertyStateOf,
 } from '@aivilization/world';
 import {
   consentGate,
@@ -106,13 +95,11 @@ export function compositeProduce(context: FeatureOperationContext): FeatureOpera
 /** The composites the caller may read: its own, its holdings and every patented (public) one. */
 export function compositeRead(context: FeatureOperationContext): FeatureOperationOutcome {
   const registry = compositesOf(context.state.world);
-  const patents = patentsOf(context.state.world);
   const visible = Object.values(registry.records)
     .filter(
       (record) =>
         record.registrantId === context.actorId ||
-        registry.holdings[`${context.actorId}/${record.spec.specificationId}`] !== undefined ||
-        patents.byArtifact[record.spec.specificationId] !== undefined,
+        registry.holdings[`${context.actorId}/${record.spec.specificationId}`] !== undefined,
     )
     .map((record) => ({
       specificationId: record.spec.specificationId,
@@ -126,263 +113,12 @@ export function compositeRead(context: FeatureOperationContext): FeatureOperatio
   return read({ composites: visible });
 }
 
-// --- patents ---------------------------------------------------------------------------------
-
-export function patentFile(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w3?.patents;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['artifactId'])) return refuse('patent:artifactId');
-  const termDays = p['termDays'] ?? terms.maximumTermMs / DAY_MS;
-  if (!isPositive(termDays)) return refuse('patent:termDays');
-  const handled = handlePatentFile({
-    projection: context.state.world,
-    terms,
-    patentId: idFrom(context, 'patentId', 'patent'),
-    artifactId: p['artifactId'],
-    applicantId: context.actorId,
-    termMs: Math.round(termDays * DAY_MS),
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.patent-file', handled.facts, handled.data);
-}
-
-/** A licence: the holder and the licensee each call with the same terms; the second performs it. */
-export function patentLicense(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.definition.w3?.patents === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['patentId'])) return refuse('patent:patentId');
-  const patent = patentsOf(context.state.world).patents[p['patentId']];
-  if (patent === undefined) return refuse('patent:unknown-patent');
-  const counterpartyId = p['counterpartyId'];
-  if (!partyExists(context.state.world, counterpartyId))
-    return refuse('patent:unknown-counterparty');
-  const licensorId = patent.grant.holderId;
-  const licenseeId = context.actorId === licensorId ? counterpartyId : context.actorId;
-  if (context.actorId !== licensorId && counterpartyId !== licensorId)
-    return refuse('patent:licensor-not-a-party');
-  const termDays = p['termDays'];
-  if (!isPositive(termDays)) return refuse('patent:termDays');
-  const rawFeeKind = p['feeKind'] ?? 'per-unit';
-  if (rawFeeKind !== 'per-unit' && rawFeeKind !== 'fixed') return refuse('patent:feeKind');
-  const feeKind: 'per-unit' | 'fixed' = rawFeeKind;
-  const fee = p['fee'] ?? 0;
-  if (!isAmount(fee)) return refuse('patent:fee');
-  const districtIds = p['districtIds'] ?? [];
-  if (!Array.isArray(districtIds) || !districtIds.every(isName))
-    return refuse('patent:districtIds');
-  const exclusive = p['exclusive'] ?? false;
-  const sublicensable = p['sublicensable'] ?? false;
-  if (typeof exclusive !== 'boolean' || typeof sublicensable !== 'boolean')
-    return refuse('patent:flags');
-  const licenseId = isName(p['licenseId'])
-    ? p['licenseId']
-    : `license:${p['patentId']}:${licenseeId}`;
-  const terms = {
-    licenseId,
-    patentId: p['patentId'],
-    licensorId,
-    licenseeId,
-    exclusive,
-    districtIds,
-    sublicensable,
-    termMs: Math.round(termDays * DAY_MS),
-    feeKind,
-    fee,
-  };
-  const gate = consentGate(context, 'patent.license', counterpartyId, terms);
-  if (!gate.ready) return gate.outcome;
-  const handled = handlePatentLicense({
-    projection: context.state.world,
-    license: { version: 'patents-v1', ...terms, grantedAt: nowOf(context) },
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.patent-license', handled.facts, handled.data, {});
-}
-
-/** Patents and licences are public facts (a patent publishes its full specification). */
-export function patentRead(context: FeatureOperationContext): FeatureOperationOutcome {
-  const patents = patentsOf(context.state.world);
-  const at = nowOf(context);
-  const runs = Object.values(w3PropertyStateOf(context.state.world).production?.runs ?? {});
-  const producers = [...new Set(runs.map((run) => run.producerId))].sort((a, b) =>
-    a.localeCompare(b, 'en'),
-  );
-  const infringements: {
-    readonly patentId: string;
-    readonly defendantId: string;
-    readonly runs: ReturnType<typeof infringingRuns>;
-    readonly totalAmount: number;
-  }[] = [];
-  for (const record of Object.values(patents.patents)) {
-    if (record.grant.holderId !== context.actorId) continue;
-    for (const defendantId of producers) {
-      if (defendantId === context.actorId) continue;
-      const found = infringingRuns(context.state.world, record.grant.patentId, defendantId);
-      if (found.length > 0) {
-        infringements.push({
-          patentId: record.grant.patentId,
-          defendantId,
-          runs: found,
-          totalAmount: found.reduce((sum, item) => sum + item.amount, 0),
-        });
-      }
-    }
-  }
-  return read({
-    patents: Object.values(patents.patents).map((record) => {
-      const productDefinition = productRecordOf(context.state.world, record.grant.artifactId);
-      return {
-        ...record.grant,
-        status: record.status,
-        specification:
-          compositesOf(context.state.world).records[record.grant.artifactId]?.spec ??
-          (productDefinition === undefined
-            ? undefined
-            : {
-                route: 'product-definition',
-                definitionId: productDefinition.definitionId,
-                displayName: productDefinition.displayName,
-                methodId: productDefinition.definition.method.methodId,
-                family: productDefinition.definition.family,
-              }),
-      };
-    }),
-    licenses: Object.values(patents.licenses).map((license) => ({
-      ...license,
-      live: at >= license.grantedAt && at < license.grantedAt + license.termMs,
-    })),
-    yourLicenses: Object.values(patents.patents)
-      .map((record) =>
-        activeLicenseFor(context.state.world, context.actorId, record.grant.artifactId, at),
-      )
-      .filter((license) => license !== undefined)
-      .map((license) => license.licenseId),
-    infringements,
-  });
-}
-
-// --- formats and franchise -------------------------------------------------------------------
-
-export function formatRegister(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.definition.w3?.franchise === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const priceTable = p['priceTable'];
-  if (!Array.isArray(priceTable)) return refuse('franchise:priceTable');
-  const bundleIds = p['bundleIds'] ?? [];
-  if (!Array.isArray(bundleIds)) return refuse('franchise:bundleIds');
-  const handled = handleFormatTemplateRegister({
-    projection: context.state.world,
-    registrantId: context.actorId,
-    template: {
-      version: 'franchise-v1',
-      templateId: idFrom(context, 'templateId', 'format'),
-      name: p['name'] as string,
-      venueFormat: p['venueFormat'] as string,
-      bundleIds: bundleIds as string[],
-      priceTable: priceTable as { itemId: string; price: number }[],
-      registeredAt: nowOf(context),
-    },
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.format-register', handled.facts, handled.data);
-}
-
-export function franchiseAgree(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w3?.franchise;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['templateId'])) return refuse('franchise:templateId');
-  const template = formatsOf(context.state.world).templates[p['templateId']];
-  if (template === undefined) return refuse('franchise:unknown-template');
-  const counterpartyId = p['counterpartyId'];
-  if (!partyExists(context.state.world, counterpartyId))
-    return refuse('franchise:unknown-counterparty');
-  const franchisorId = template.registrantId;
-  if (context.actorId !== franchisorId && counterpartyId !== franchisorId)
-    return refuse('franchise:franchisor-not-a-party');
-  const franchiseeId = context.actorId === franchisorId ? counterpartyId : context.actorId;
-  const termDays = p['termDays'];
-  if (!isPositive(termDays)) return refuse('franchise:termDays');
-  const franchiseFee = p['franchiseFee'] ?? 0;
-  const royaltyBps = p['royaltyBps'] ?? 0;
-  if (!isAmount(franchiseFee)) return refuse('franchise:franchiseFee');
-  if (typeof royaltyBps !== 'number' || !Number.isSafeInteger(royaltyBps))
-    return refuse('franchise:royaltyBps');
-  const startsAt = nowOf(context);
-  const agreed = {
-    agreementId: isName(p['agreementId'])
-      ? p['agreementId']
-      : `franchise:${template.templateId}:${franchiseeId}`,
-    templateId: template.templateId,
-    franchisorId,
-    franchiseeId,
-    franchiseFee,
-    royaltyBps,
-    termMs: Math.round(termDays * DAY_MS),
-  };
-  const gate = consentGate(context, 'franchise.agree', counterpartyId, agreed);
-  if (!gate.ready) return gate.outcome;
-  const handled = handleFranchiseAgree({
-    projection: context.state.world,
-    ceilings: terms,
-    agreement: {
-      version: 'franchise-v1',
-      agreementId: agreed.agreementId,
-      templateId: agreed.templateId,
-      franchisorId,
-      franchiseeId,
-      franchiseFee,
-      royaltyBps,
-      startsAt,
-      endsAt: startsAt + agreed.termMs,
-    },
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.franchise-agree', handled.facts, handled.data, {});
-}
-
-export function franchiseSign(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.definition.w3?.franchise === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['agreementId'])) return refuse('franchise:agreementId');
-  if (!isName(p['outletId'])) return refuse('franchise:outletId');
-  const handled = handleFranchiseSignPost({
-    projection: context.state.world,
-    signId: idFrom(context, 'signId', 'franchise-sign'),
-    agreementId: p['agreementId'],
-    outletId: p['outletId'],
-    posterId: context.actorId,
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.franchise-sign', handled.facts, handled.data);
-}
-
-export function franchiseRoyalty(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.definition.w3?.franchise === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['agreementId'])) return refuse('franchise:agreementId');
-  const agreement = formatsOf(context.state.world).agreements[p['agreementId']];
-  if (
-    agreement !== undefined &&
-    !actsFor(context, agreement.franchiseeId) &&
-    !actsFor(context, agreement.franchisorId)
-  )
-    return refuse('franchise:not-a-party');
-  const handled = handleFranchiseRoyalty({
-    projection: context.state.world,
-    agreementId: p['agreementId'],
-    actorId:
-      agreement === undefined
-        ? context.actorId
-        : actsFor(context, agreement.franchiseeId)
-          ? agreement.franchiseeId
-          : agreement.franchisorId,
-    at: nowOf(context),
-    transactionId: `${context.requestId}:franchise-royalty`,
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.franchise-royalty', handled.facts, handled.data);
-}
+const disabledInvention = (_context: FeatureOperationContext): FeatureOperationOutcome =>
+  refuse('feature-not-enabled');
+export const patentFile = disabledInvention;
+export const patentLicense = disabledInvention;
+export const patentRead = disabledInvention;
+export const formatRegister = disabledInvention;
+export const franchiseAgree = disabledInvention;
+export const franchiseSign = disabledInvention;
+export const franchiseRoyalty = disabledInvention;

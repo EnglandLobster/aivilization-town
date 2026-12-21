@@ -17,7 +17,6 @@ import { COURTS_TOOLS, HISTORY_TOOLS } from './courtsCatalog';
 import { BODY_TOOLS } from './body/bodyCatalog';
 import { ROUTINE_TOOLS } from './routines/routineCatalog';
 import { NEARBY_CAPABILITY_TOOLS } from './nearby/nearbyCatalog';
-import { FOLLOW_CAPABILITY_TOOLS } from './follow/followCatalog';
 import { REVIEW_CAPABILITY_TOOLS } from './reviews/reviewCatalog';
 import { CITY_APP_CAPABILITY_TOOLS } from './cityApps/cityAppCatalog';
 import { HOUSEHOLD_CAPABILITY_TOOLS } from './household/householdCatalog';
@@ -656,7 +655,6 @@ export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRev
   ...BODY_TOOLS,
   ...ROUTINE_TOOLS,
   ...NEARBY_CAPABILITY_TOOLS,
-  ...FOLLOW_CAPABILITY_TOOLS,
   ...REVIEW_CAPABILITY_TOOLS,
   ...CITY_APP_CAPABILITY_TOOLS,
   ...HOUSEHOLD_CAPABILITY_TOOLS,

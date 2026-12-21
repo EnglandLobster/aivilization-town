@@ -1307,44 +1307,6 @@ function addSupplementalFacts(
       summary: `家庭${label}约定 [${agreement.id}] 待签署（成员：${agreement.memberIds.join('、')}）`,
     });
   }
-  for (const appointment of Object.values(state.appointments?.items ?? {})) {
-    if (!appointment.organizerId || !appointment.inviteeIds) continue;
-    const viewerIsOrganizer = appointment.organizerId === viewerId;
-    const viewerIsInvitee = appointment.inviteeIds.includes(viewerId);
-    if (!viewerIsOrganizer && !viewerIsInvitee) continue;
-    const otherId = viewerIsOrganizer
-      ? appointment.inviteeIds.find((id) => id !== viewerId)
-      : appointment.organizerId;
-    const peerId =
-      otherId === undefined ? undefined : residentPeerOf(state, manifest, viewerId, otherId);
-    const place = state.world.locations[appointment.placeId]?.name ?? appointment.placeId;
-    const statusLabel =
-      appointment.status === 'open'
-        ? '待举行'
-        : appointment.status === 'held'
-          ? '已举行'
-          : appointment.status === 'lapsed'
-            ? '已爽约失效'
-            : '已取消';
-    add({
-      role: viewerIsOrganizer ? 'host' : 'guest',
-      ...(peerId === undefined ? {} : { peerId, peerName: displayNameOf(state, manifest, peerId) }),
-      participantIds: uniqueIds([appointment.organizerId, ...appointment.inviteeIds]),
-      source: {
-        channel: 'appointment',
-        recordKind: 'appointment',
-        recordId: appointment.id,
-        originalRef: `appointment:${appointment.id}`,
-      },
-      occurredAt: appointment.proposedAt,
-      defaultLearnedAt: appointment.proposedAt,
-      ...(appointment.closedAt === undefined ? {} : { invalidatedAt: appointment.closedAt }),
-      summary: `${viewerIsOrganizer ? '你发起的约见' : `${displayNameOf(state, manifest, appointment.organizerId)}（${appointment.organizerId}）邀你的约见`} [${appointment.id}]：${appointment.kind}，${timeText(appointment.startAt, dayLength)} 在${place}（状态：${statusLabel}${appointment.rescheduledFrom === undefined ? '' : `，改期自 ${appointment.rescheduledFrom}`}）`,
-      ...(appointment.note === undefined || appointment.note.trim() === ''
-        ? {}
-        : { originalText: appointment.note }),
-    });
-  }
   // Raw AgreementChanged/ObligationChanged/CaseChanged events -> change facts.
   addHistoryFacts(state, manifest, viewerId, add);
   // Concrete numeric wage terms from manifest/current enterprises/public employment.

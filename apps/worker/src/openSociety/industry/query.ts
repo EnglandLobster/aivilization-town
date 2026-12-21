@@ -7,7 +7,6 @@ import type { BatchProfile } from '@aivilization/industry';
 import {
   demandCallStateOf,
   industryStateOf,
-  masteryStateOf,
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
@@ -121,10 +120,7 @@ export function industryOwnerContexts(input: {
         : { maxBudgetCents: call.budget.maxTotalCents }),
       briefLine: demandCallBriefLine(input.state, input.manifest, call, now),
     }));
-  const mastery =
-    actor.job === null
-      ? 0.5
-      : (masteryStateOf(world)?.readings[`${agentId}/${actor.job}`]?.mastery ?? 0.5);
+  const mastery = 0.5;
   const location = actor.locationId === null ? undefined : world.locations[actor.locationId];
   const sites: TrialSuggestionSiteFact[] = [];
   if (location !== undefined) {

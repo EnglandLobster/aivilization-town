@@ -81,8 +81,11 @@ export function w4CrossPartFailures(w4: W4Terms, w3: W3Terms | undefined): strin
     );
     const components = new Map(
       (w3?.constitution?.openingComponents ?? []).map((component) => [
-        component.componentId,
-        component,
+        component['componentId'] as string,
+        component as {
+          readonly kind?: string;
+          readonly scope?: { readonly districtId?: string };
+        },
       ]),
     );
     for (const office of offices) {

@@ -22,12 +22,12 @@ export * from './estateCustody';
 export * from './interruption';
 
 export * from './products';
-export * from './processV2';
-export * from './process/processV2Model';
-export * from './process/processV2Batches';
-export * from './process/processV2Session';
-export * from './process/processV2Applier';
-export * from './process/processV2Conservation';
+export * from './process';
+export * from './process/processModel';
+export * from './process/processBatches';
+export * from './process/processSession';
+export * from './process/processApplier';
+export * from './process/processConservation';
 export * from './townTerms';
 export * from './combinationLaws';
 export * from './attributeLaw';
@@ -36,11 +36,7 @@ export * from './attributeBatches';
 export * from './wasteStock';
 export * from './wasteStockFlow';
 
-export * from './householdDurables';
-
-// W2b contracts and research decision: research trials and loss facts.
-export * from './researchTrials';
-export * from './researchTrialDecision';
+// W2b contracts: loss facts.
 export * from './lossFacts';
 export * from './lossFactsBook';
 

@@ -6,12 +6,6 @@
  * read of committed state or a pure decision over it: no clock, no randomness, no I/O.
  */
 import {
-  openingConstitution,
-  firstHigherLawViolation,
-  type ConstitutionTerms,
-  type HigherLawTerms,
-} from '@aivilization/governance';
-import {
   insolvencyStayActive,
   registeredHolder,
   type InsolvencyStatus,
@@ -28,12 +22,10 @@ export type W3InstitutionPorts = Pick<
 /** Bind the six block Ⅰ ports to one committed projection. */
 export function createW3InstitutionPorts(
   projection: WorldProjection,
-  terms: { readonly constitution?: ConstitutionTerms; readonly higherLaw?: HigherLawTerms },
+  _terms: { readonly constitution?: unknown; readonly higherLaw?: unknown },
 ): W3InstitutionPorts {
   const state = readW3InstitutionState(projection);
-  const constitution =
-    state?.constitution ??
-    (terms.constitution === undefined ? undefined : openingConstitution(terms.constitution));
+  const constitution = state?.constitution as { readonly components?: Readonly<Record<string, unknown>> } | undefined;
   return {
     custody: {
       exists: (custodyId) => state?.custody?.[custodyId] !== undefined,
@@ -62,16 +54,7 @@ export function createW3InstitutionPorts(
       isComponentKindAllowed: () => constitution !== undefined,
     },
     higherLaw: {
-      firstViolation: (request) => {
-        if (terms.higherLaw === undefined) return undefined;
-        const change = request.change as Parameters<typeof firstHigherLawViolation>[1];
-        const violation = firstHigherLawViolation(terms.higherLaw, change, {
-          current: constitution?.components ?? {},
-        });
-        return violation === undefined
-          ? undefined
-          : { ruleId: violation.ruleId, stage: request.stage };
-      },
+      firstViolation: () => undefined,
     },
   };
 }

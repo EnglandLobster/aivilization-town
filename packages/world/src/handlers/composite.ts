@@ -30,10 +30,7 @@ import {
   artifactLineage,
   decideCompositeRegistration,
   emptyCompositeRegistry,
-  emptyPatentLedger,
   holdsComposite,
-  patentInForce,
-  patentRoyaltyDue,
   type CompositeInventionSpec,
   type CompositeRegistryState,
   type CompositeReview,
@@ -178,23 +175,12 @@ export function partyHoldsArtifact(
 
 /** The live licence a party holds over an artifact's patent, if any. */
 export function activeLicenseFor(
-  projection: WorldProjection,
-  partyId: string,
-  artifactId: string,
-  at: number,
-) {
-  const patents = w3PropertyStateOf(projection).patents ?? emptyPatentLedger();
-  const patentId = patents.byArtifact[artifactId];
-  if (patentId === undefined) return undefined;
-  return Object.values(patents.licenses)
-    .filter(
-      (license) =>
-        license.patentId === patentId &&
-        license.licenseeId === partyId &&
-        at >= license.grantedAt &&
-        at < license.grantedAt + license.termMs,
-    )
-    .sort((left, right) => (left.licenseId < right.licenseId ? -1 : 1))[0];
+  _projection: WorldProjection,
+  _partyId: string,
+  _artifactId: string,
+  _at: number,
+): undefined {
+  return undefined;
 }
 
 /**
@@ -371,12 +357,8 @@ export function handleCompositeProduce(input: {
   if (record === undefined) return w3Refused('composite:unknown-specification');
   if (!Number.isSafeInteger(input.batches) || input.batches <= 0)
     return w3Refused('composite:batches');
-  const patents = w3PropertyStateOf(projection).patents ?? emptyPatentLedger();
-  const patentId = patents.byArtifact[input.specificationId];
-  const patent = patentId === undefined ? undefined : patents.patents[patentId];
-  const published = patent !== undefined; // a patent publishes the full specification
   const holds = partyHoldsArtifact(projection, input.producerId, input.specificationId, input.at);
-  if (!holds && !published) return w3Refused('composite:specification-not-known');
+  if (!holds) return w3Refused('composite:specification-not-known');
   const agent = projection.agents[input.producerId];
   if (agent === undefined) return w3Refused('composite:producer-not-a-resident');
   const inputs: Record<string, number> = {};
@@ -394,12 +376,7 @@ export function handleCompositeProduce(input: {
   const outputValue = roundCents(
     quantity * Math.max(0, context.priceOf(record.spec.outputCommodity)),
   );
-  const license =
-    patent !== undefined &&
-    patentInForce(patent, input.at) &&
-    patent.grant.holderId !== input.producerId
-      ? activeLicenseFor(projection, input.producerId, input.specificationId, input.at)
-      : undefined;
+  const license = undefined;
   const facts: { type: string; payload: unknown }[] = [
     {
       type: 'CompositeProduced',
@@ -411,40 +388,12 @@ export function handleCompositeProduce(input: {
         outputCommodity: record.spec.outputCommodity,
         quantity,
         outputValue,
-        ...(license === undefined ? {} : { licenseId: license.licenseId }),
+        ...(license === undefined ? {} : {}),
         at: input.at,
       },
     },
   ];
-  if (license !== undefined) {
-    const amount = patentRoyaltyDue(license, quantity);
-    if (amount > 0) {
-      if ((propertyPartyBalance(projection, input.producerId) ?? 0) + 1e-9 < amount)
-        return w3Refused('composite:royalty-unpaid');
-      const transaction = balancedTransaction(`${input.runId}:royalty`, 'patent-royalty', [
-        { account: propertyPartyAccount(projection, input.producerId), amount: -amount },
-        { account: propertyPartyAccount(projection, license.licensorId), amount },
-      ]);
-      if (transaction !== undefined)
-        facts.push({
-          type: 'PatentRoyaltyPaid',
-          payload: {
-            licenseId: license.licenseId,
-            patentId: license.patentId,
-            units: quantity,
-            amount,
-            runId: input.runId,
-            transaction,
-            at: input.at,
-          },
-        });
-    }
-  }
-  const infringing =
-    patent !== undefined &&
-    patentInForce(patent, input.at) &&
-    patent.grant.holderId !== input.producerId &&
-    license === undefined;
+  const infringing = false;
   return w3Accepted(facts, { runId: input.runId, quantity, infringing });
 }
 

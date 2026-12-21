@@ -73,7 +73,6 @@ export * from './openSociety/lifeSpine';
 export { resolvePlaceWritten, placesMeant } from './openSociety/body/bodyIntent';
 export type { WrittenPlaceMatch, PlaceResident } from './openSociety/body/bodyIntent';
 export { readCents, readQuantity, readTime, yuanText } from './openSociety/units/humanUnits';
-export { handleOf, resolveHandle } from './openSociety/affordances/affordances';
 export * from './openSociety/counterfactual/intervention';
 export {
   enabledFeatureOperations,
@@ -204,24 +203,17 @@ export type {
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefinition';
 /** The town-definition seam interfaces found, verify and export towns through. */
-export { TOWN_DEFINITION_V0 } from '@aivilization/content';
 export {
   assertTownDefinition,
   auditTownDefinition,
-  auditTownDefinitionV2,
   formatDefinitionAuditReport,
-  formatDefinitionAuditV2Report,
   DEFINITION_AUDIT_VERSION,
-  DEFINITION_AUDIT_V2_REPORT_VERSION,
   townDefinitionDigest,
   townDefinitionReference,
   type DefinitionAuditFinding,
   type DefinitionAuditInput,
   type DefinitionAuditReport,
   type DefinitionAuditSeverity,
-  type DefinitionAuditV2Input,
-  type DefinitionAuditV2Report,
-  type DefinitionAuditV2ReportFinding,
   type DefinitionAuditGate,
   type TownDefinition,
   type W1Terms,
@@ -320,71 +312,7 @@ export * from './canonicalSocietyCandidate';
 export * from './canonicalRequestHistory';
 export * from './openSociety/residentIdentity';
 export * from './openSociety/residentTurns';
-
-export {
-  w2aCountyFixture,
-  W2A_COUNTY_FIXTURE_VERSION,
-  W2A_DEFINITION_NAME_TABLES,
-} from './openSociety/goldenTown/w2aCountyFixture';
-export {
-  w2bCountyFixture,
-  W2B_COUNTY_FIXTURE_VERSION,
-  W2B_DEFINITION_NAME_TABLES,
-  type W2bCountyFixture,
-} from './openSociety/goldenTown/w2bCountyFixture';
-export {
-  w3CountyFixture,
-  W3_COUNTY_FIXTURE_VERSION,
-  W3_DEFINITION_NAME_TABLES,
-  type W3CountyFixture,
-} from './openSociety/goldenTown/w3CountyFixture';
-export {
-  w4MetroFixture,
-  W4_METRO_FIXTURE_VERSION,
-  W4_DEFINITION_NAME_TABLES,
-  type W4MetroFixture,
-} from './openSociety/goldenTown/w4MetroFixture';
-export * from './openSociety/attributeSpaceV1';
-export {
-  W1_FEATURE_REGISTRY,
-  W1_FEATURE_KEYS,
-  w1Feature,
-  type W1FeatureKey,
-  type W1FeatureRegistration,
-} from './openSociety/w1FeatureRegistry';
-export {
-  FEATURE_REGISTRY,
-  W2A_FEATURE_KEYS,
-  W2A_FEATURE_REGISTRY,
-  W2B_FEATURE_KEYS,
-  W2B_FEATURE_REGISTRY,
-  assertFeatureRegistry,
-  enabledFeatures,
-  featureRegistration,
-  type FeatureRegistration,
-  type W2aFeatureKey,
-  type W2bFeatureKey,
-  W4_FEATURE_KEYS,
-  W4_FEATURE_REGISTRY,
-  type W4FeatureKey,
-  W5_FEATURE_KEYS,
-  W5_FEATURE_REGISTRY,
-  W5_FEATURE_BLOCKS,
-  type W5FeatureKey,
-  INDUSTRY_FEATURE_KEYS,
-  INDUSTRY_FEATURE_REGISTRY,
-  type IndustryFeatureKey,
-} from './openSociety/featureRegistry';
-// W5 Wave 0 (RFC W5 §6 S8, S12, S16): selection, the golden federation and the coordinator.
-export { enabledW5FeaturesOf } from './openSociety/w5FeatureSelection';
-export { enabledG2FeaturesOf, g2Enabled } from './openSociety/g2FeatureSelection';
 export { residentMoneyView } from './openSociety/units/residentMoney';
-export { enabledIndustryFeaturesOfDefinition } from './openSociety/industryFeatureSelection';
-export {
-  civFederationFixture,
-  CIV_FEDERATION_FIXTURE_VERSION,
-  type CivFederationFixture,
-} from './openSociety/goldenTown/civFederationFixture';
 export * from './civilization/index';
 export {
   W2B_STATE_FAMILIES,

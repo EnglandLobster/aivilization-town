@@ -85,7 +85,6 @@ import {
 import { applyOpenSocietyEffects } from '../state';
 import { courtShareTransferFact } from '@aivilization/world';
 import { townSpendable } from './townDebt';
-import { g2Enabled } from '../g2FeatureSelection';
 
 /** The party id `actorId` may act for: themselves, an enterprise they manage, or the town public account as its representative. */
 function partyActorFor(
@@ -630,11 +629,6 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
         if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
         legs = args.legs.map((leg, i) => writtenLeg(state, leg, i, actorId, to, at, dayLengthMs));
       }
-      if (
-        legs.some((leg) => leg.kind === 'pay-every') &&
-        !g2Enabled(manifest, 'recurring-payments-v1')
-      )
-        throw new ToolRefusal('agreement:pay-every-not-enabled');
       // A shift is kept at a place the town knows: a habit with a name or a made-up place would
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
       // keeper's own habit at county-slaughter). Refused with the places the words may mean.

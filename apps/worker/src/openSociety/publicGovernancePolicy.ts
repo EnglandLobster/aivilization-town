@@ -16,7 +16,7 @@ import {
   type OfficeNotice,
   type PublicOffice,
 } from '@aivilization/governance';
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import type { TownDefinition, WorldProjection } from '@aivilization/world';
 import { createAivilizationTownGovernancePolicy } from '../experimentalFeatures';
 import { requireInstitutionTerms } from '../townDefinitionTerms';
@@ -42,7 +42,10 @@ export function presetPublicOffices(
     /** Generic town-rule entries: the mayor sets named rule values. */
     townRules?: boolean;
   },
-  roster: readonly PublicOffice[] = requireInstitutionTerms(TOWN_DEFINITION_V0, 'offices'),
+  roster: readonly PublicOffice[] = requireInstitutionTerms(
+    COUNTY_TOWN_2024_G2_DEFINITION,
+    'offices',
+  ),
 ): PublicOffice[] {
   return foundingPublicOffices(roster, {
     payments: true,
@@ -86,7 +89,7 @@ export function seedPublicGovernance(
     townRules?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ) {
   const residents = Object.keys(world.agents).sort();
   const authority = createPublicGovernanceState(

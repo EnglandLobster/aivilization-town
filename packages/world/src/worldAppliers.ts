@@ -10,7 +10,6 @@ import './kApplier';
 import './gApplier';
 import './bApplier';
 import './handlers/lifeCourse';
-import './cApplier';
 import './uApplier';
 import './vApplier';
 // W2b.2 seam: ten empty family modules. A Wave 2 track fills only its own module; no legacy
@@ -20,9 +19,7 @@ import './w2bHazardApplier';
 import './w2bLossApplier';
 import './w2bInsuranceApplier';
 import './w2bInformationApplier';
-import './w2bResearchApplier';
 import './w2bRegistryApplier';
-import './w2bMasteryApplier';
 import './w2bTransferApplier';
 import './w2bCommonsApplier';
 // Commercial freedom (custom venues, bundles and prepaid cards); returns undefined for any other fact.

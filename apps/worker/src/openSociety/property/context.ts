@@ -71,14 +71,7 @@ export function partyExists(world: WorldProjection, partyId: unknown): partyId i
  */
 function holderOfOffice(world: WorldProjection, officeId: string): string | undefined {
   const seat = world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
-  if (seat !== undefined) return seat;
-  const constitution = readW3InstitutionState(world)?.constitution;
-  const component = constitution?.components[officeId];
-  if (component?.kind !== 'office' || component.holderId === undefined) return undefined;
-  const since = constitution?.effectiveAt[officeId] ?? 0;
-  if (component.termMs !== undefined && world.clock.now >= since + component.termMs)
-    return undefined;
-  return world.agents[component.holderId] === undefined ? undefined : component.holderId;
+  return seat;
 }
 
 /** True when the actor holds one of the named public offices right now. */

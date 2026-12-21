@@ -1,4 +1,4 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createCanonicalRequestHistory,
@@ -92,7 +92,7 @@ export function createCanonicalSocietyCandidate(input: {
       world.projection,
       undefined,
       input.policies,
-      TOWN_DEFINITION_V0,
+      COUNTY_TOWN_2024_G2_DEFINITION,
     ),
     provenance: {
       mode: 'canonical-migration-candidate',

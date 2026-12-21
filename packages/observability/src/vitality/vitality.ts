@@ -23,7 +23,7 @@ import type {
   ObservationSpeechFact,
   ObservationTradeFact,
 } from '../society/observationFacts';
-import type { ObservationFactStreamV2, ObservationFactV2 } from '../society/observationFactsV2';
+import type { ObservationFactStreamV2, ObservationFactV2 } from '../society/observationFacts';
 import type {
   VitalityComparisonReport,
   VitalityComponent,

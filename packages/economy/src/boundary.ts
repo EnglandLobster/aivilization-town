@@ -20,7 +20,7 @@
  * line. A new outside reason is a finding: it becomes `unclassified` until classified here.
  */
 import { CIRCULATING_MONEY_SECTORS } from './accounting';
-import { bopV4CategoryOf } from './balanceOfPaymentsV4';
+import { bopV4CategoryOf } from './balanceOfPayments';
 import type { EconomicAccountSector } from './accounting';
 
 /** The closed classification of `bop-report-v1`; unknown values are never invented. */

@@ -24,11 +24,8 @@ import {
   applyWorldEvent,
   commerceFreedomStateOf,
   fireLossFact,
-  franchiseSignWithdrawalFacts,
   handleNaturalStockSettleCommand,
-  handleSettleMasteryMonth,
   outworkCadenceFacts,
-  patentExpiryFacts,
   prepaidCardExpiryFacts,
   readOutworkByAgent,
   readStandingCrops,
@@ -212,29 +209,6 @@ function boundaryFacts(
       }
     }
   }
-  if (on.mastery && definition.w2b?.craftMastery !== undefined && boundary % MONTH_MS === 0) {
-    const period = `month-${boundary / MONTH_MS}`;
-    const handled = handleSettleMasteryMonth({
-      command: {
-        id: `cadence:mastery-month-end:${period}`,
-        simulationId: manifest.simulationId,
-        issuedAt: boundary,
-        payload: { terms: definition.w2b.craftMastery, period, daysPerMonth: MONTH_MS / DAY_MS },
-      },
-      projection: world,
-      // The cadence renumbers every fact after the committed sequence; this only satisfies the
-      // envelope the handler builds.
-      nextSequence: 1,
-    });
-    if (handled.status === 'accepted')
-      for (const event of handled.events)
-        facts.push({
-          type: event.type,
-          payload: event.payload,
-          at: boundary,
-          key: `mastery-month-end:${period}`,
-        });
-  }
   if (
     on.regeneratingStock &&
     definition.w2b?.regeneratingStock !== undefined &&
@@ -289,16 +263,6 @@ function boundaryFacts(
         ...fact,
         at: fact.payload.at,
         key: `prepaid-card-expiry:${fact.payload.cardId}`,
-      });
-  if (on.patents)
-    for (const fact of patentExpiryFacts(world, boundary - DAY_MS, boundary))
-      facts.push({ ...fact, at: fact.payload.at, key: `patent-expiry:${fact.payload.patentId}` });
-  if (on.franchise)
-    for (const fact of franchiseSignWithdrawalFacts(world, boundary - DAY_MS, boundary))
-      facts.push({
-        ...fact,
-        at: fact.payload.at,
-        key: `franchise-sign-expiry:${fact.payload.signId}`,
       });
   return facts;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertOutsideTraderPolicy,
   createAmmPool,
@@ -11,8 +11,22 @@ import {
   type OutsideTraderPolicy,
 } from './index';
 
-// v0's calibration (the town definition's `economy.outsideTrader`).
-const policy: OutsideTraderPolicy = TOWN_DEFINITION_V0.economy.outsideTrader!;
+// Default outside-trader calibration.
+const policy: OutsideTraderPolicy = COUNTY_TOWN_2024_G2_DEFINITION.economy.outsideTrader ?? {
+  version: 'outside-market-trader-v1',
+  halfSpread: 0.25,
+  intervalMs: 86_400_000,
+  dailyReversion: 0.25,
+  valueAddedPremium: 0.25,
+  shock: {
+    dailyProbability: 0.1,
+    minMagnitude: 0.3,
+    maxMagnitude: 0.5,
+    minDays: 2,
+    maxDays: 4,
+  },
+  priceRecordLimit: 20,
+};
 const day = policy.intervalMs;
 
 describe('outside-market-trader-v1', () => {

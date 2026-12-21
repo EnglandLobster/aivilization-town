@@ -29,14 +29,12 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const fresh = (toolSet?: 'ai-native' | 'gen2' | 'legacy') => {
+const fresh = () => {
   const root = mkdtempSync(join(tmpdir(), 'restock-cadence-test-'));
   roots.push(root);
   const runtime = new OpenSocietyRuntime(
     root,
     createTownManifest({ profile: 'county-g2', count: 150 }),
-    undefined,
-    toolSet === undefined ? {} : { toolSet },
   );
   runtimes.push(runtime);
   return runtime;
@@ -53,7 +51,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
   });
 
   test('state-owned utilities receive default operatingPolicy at founding', () => {
-    const runtime = fresh('ai-native');
+    const runtime = fresh();
     const so = readStateOwnedState(runtime.state.world);
     expect(so).toBeDefined();
     for (const enterpriseId of Object.keys(so!.enterprises)) {
@@ -65,7 +63,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
   });
 
   test('state-owned cadence clamps out-of-band retail price and deduplicates alerts', () => {
-    const runtime = fresh('ai-native');
+    const runtime = fresh();
     const so = readStateOwnedState(runtime.state.world)!;
     const [enterpriseId, record] = Object.entries(so.enterprises)[0]!;
     const firm = runtime.state.world.enterprises[enterpriseId]!;
@@ -143,7 +141,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
   });
 
   test('private enterprise auto-restock alerts on cash-reserve and conserves money on replay', () => {
-    const runtime = fresh('ai-native');
+    const runtime = fresh();
     const soIds = new Set(Object.keys(readStateOwnedState(runtime.state.world)?.enterprises ?? {}));
     const privateFirm = Object.values(runtime.state.world.enterprises).find(
       (e) => e.status === 'active' && !soIds.has(e.enterpriseId),
@@ -208,7 +206,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
   });
 
   test('ai.business set_policy persists operatingPolicy and ai.property build validates permit', () => {
-    const runtime = fresh('ai-native');
+    const runtime = fresh();
     const so = readStateOwnedState(runtime.state.world)!;
     const [soId, soRecord] = Object.entries(so.enterprises)[0]!;
     const actor = runtime.state.world.enterprises[soId]!.ownerAgentId;
@@ -296,7 +294,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
   });
 
   test('refilling counter past prior maxQuantity at unchanged unitPrice advances revision and replays cleanly', () => {
-    const runtime = fresh('ai-native');
+    const runtime = fresh();
     const soIds = new Set(Object.keys(readStateOwnedState(runtime.state.world)?.enterprises ?? {}));
     const firms = Object.values(runtime.state.world.enterprises).filter(
       (e) => e.status === 'active' && e.placeId !== undefined && !soIds.has(e.enterpriseId),

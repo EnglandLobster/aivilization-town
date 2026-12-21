@@ -604,9 +604,6 @@ export class ObservationHistory {
           factId: `enterprise:${enterprise.enterpriseId}`,
         });
     }
-    for (const [followedId, followers] of Object.entries(state.followEdges?.followers ?? {}))
-      if (followers.includes(residentId))
-        found.push({ otherId: followedId, kind: 'follow', factId: `follow:${followedId}` });
     return found;
   }
 }

@@ -1,6 +1,5 @@
 import { CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { netOpenJobSlots } from '@aivilization/enterprise';
-import { allFollowableSpeech, subjectsFollowedBy } from '../follow/followIndex';
 import { bandCountsOf, filteredReviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
 import type { OpenSocietyState } from '../types';
 import { commerceRegistryLines } from '../publicRegistries';
@@ -199,20 +198,7 @@ function workRows(state: OpenSocietyState, actorId: string, operation: string): 
 }
 
 function lifeRows(state: OpenSocietyState, actorId: string, operation: string): Row[] | undefined {
-  if (operation === 'follow') {
-    const followed = new Set(subjectsFollowedBy(state, actorId));
-    if (followed.size === 0) return [];
-    // The one public-speech source T1 follows: posts, reviews and replies, never private channels.
-    return allFollowableSpeech(state)
-      .filter((item) => followed.has(item.authorId))
-      .map((item) => ({
-        id: `${item.kind}:${item.id}`,
-        at: item.at,
-        kind: item.kind,
-        authorId: item.authorId,
-        content: item.text,
-      }));
-  }
+  if (operation === 'follow') return [];
   return undefined;
 }
 function bankRows(state: OpenSocietyState, actorId: string, operation: string): Row[] | undefined {

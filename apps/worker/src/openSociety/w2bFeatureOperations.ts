@@ -39,8 +39,6 @@ import {
   handleBookCustomVenue,
   handleBuyBundle,
   handleBuyPrepaidCard,
-  handleCompleteResearchTrial,
-  handleLicenseKnowledge,
   handleMeteredAccessLicenseCommand,
   isAgentOnOutwork,
   marketCalendarScheduleOf,
@@ -51,20 +49,14 @@ import {
   handlePublishBundle,
   handleRedeemPrepaidCard,
   handleRefundPrepaidCard,
-  handleRegisterInvention,
-  handleStartResearchTrial,
-  handleTeachKnowledge,
   issueDirectPolicy,
-  masteryStateOf,
   productHoldsBy,
   productRecordOf,
   readW2bProjection,
   registryStateOf,
   requestInsuranceClaim,
-  researchStateOf,
   type WorldEvent,
 } from '@aivilization/world';
-import { readAttestationFamily } from './attestations/state';
 import { contactsInBook } from './contacts/contactsState';
 import {
   consentGate,
@@ -311,121 +303,19 @@ function resolvesReference(context: FeatureOperationContext, ref: string): boole
   const insurance = readInsuranceFamily(context.state.w2b?.families['insurance'] ?? {});
   if (insurance.lossFacts[ref] !== undefined) return true;
   if (commerceFreedomStateOf(world)?.sales[ref] !== undefined) return true;
-  if (registryStateOf(world)?.registry.records[ref] !== undefined) return true;
-  return researchStateOf(world)?.trials[ref] !== undefined;
+  return registryStateOf(world)?.registry.records[ref] !== undefined;
 }
 
-function attestationLedger(context: FeatureOperationContext) {
-  return readAttestationFamily(context.state.w2b?.families['attestations'] ?? {});
+function attestationIssue(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
-function attestationIssue(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = informationClause<AttestationsTerms>(context, 'attestations-v1');
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const factRefs = names(p['factRefs']);
-  const caseIds = names(p['caseIds']);
-  if (factRefs === undefined || caseIds === undefined) return refuse('attestation:refs');
-  if (!isName(p['subjectId']) || context.state.world.agents[p['subjectId']] === undefined)
-    return refuse('attestation:unknown-subject');
-  const polarity = p['polarity'] ?? 'neutral';
-  if (polarity !== 'positive' && polarity !== 'negative' && polarity !== 'neutral')
-    return refuse('attestation:polarity');
-  if (p['text'] !== undefined && typeof p['text'] !== 'string') return refuse('attestation:text');
-  const decided = issueAttestation(attestationLedger(context), {
-    attestationId: context.requestId,
-    issuerId: context.actorId,
-    subjectId: p['subjectId'],
-    polarity,
-    factRefs,
-    caseIds,
-    ...(p['text'] === undefined ? {} : { text: p['text'] }),
-    issuedAt: context.state.world.clock.now,
-    terms,
-    resolveReference: (ref) => resolvesReference(context, ref),
-  });
-  if (!decided.accepted) return refuse(`attestation:${decided.reason}`);
-  const a = decided.value.attestation;
-  return commit(
-    'feature.attestation-issue',
-    {
-      worldEvents: envelopes(context, [
-        {
-          type: 'AttestationIssued',
-          payload: {
-            attestationId: a.attestationId,
-            issuerId: a.issuerId,
-            subjectId: a.subjectId,
-            polarity: a.polarity,
-            factRefs: [...factRefs],
-            caseIds: [...caseIds],
-            issuedAt: context.state.world.clock.now,
-            ...(p['text'] === undefined ? {} : { text: p['text'] }),
-          },
-        },
-      ]),
-    },
-    { attestationId: a.attestationId },
-  );
+function attestationReply(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
-function attestationReply(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  if (!isName(p['attestationId']) || typeof p['text'] !== 'string')
-    return refuse('attestation:payload');
-  const decided = replyToAttestation(attestationLedger(context), {
-    replyId: context.requestId,
-    attestationId: p['attestationId'],
-    authorId: context.actorId,
-    text: p['text'],
-    repliedAt: context.state.world.clock.now,
-  });
-  if (!decided.accepted) return refuse(`attestation:${decided.reason}`);
-  return commit(
-    'feature.attestation-reply',
-    {
-      worldEvents: envelopes(context, [
-        {
-          type: 'AttestationReplied',
-          payload: {
-            replyId: context.requestId,
-            attestationId: p['attestationId'],
-            authorId: context.actorId,
-            text: p['text'],
-            repliedAt: context.state.world.clock.now,
-          },
-        },
-      ]),
-    },
-    { replyId: context.requestId },
-  );
-}
-
-function attestationRevoke(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  if (!isName(p['attestationId'])) return refuse('attestation:payload');
-  const decided = revokeAttestation(attestationLedger(context), {
-    attestationId: p['attestationId'],
-    by: context.actorId,
-    at: context.state.world.clock.now,
-  });
-  if (!decided.accepted) return refuse(`attestation:${decided.reason}`);
-  return commit(
-    'feature.attestation-revoke',
-    {
-      worldEvents: envelopes(context, [
-        {
-          type: 'AttestationRevoked',
-          payload: {
-            attestationId: p['attestationId'],
-            revokedAt: context.state.world.clock.now,
-            by: context.actorId,
-          },
-        },
-      ]),
-    },
-    { attestationId: p['attestationId'] },
-  );
+function attestationRevoke(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
 // --- commons ---------------------------------------------------------------------------------
@@ -686,154 +576,16 @@ function rootArtifactIds(context: FeatureOperationContext): readonly string[] {
   );
 }
 
-function researchStart(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.researchTrials;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['parentArtifactId'])) return refuse('research:parent');
-  const law = lawNamed(context, p['lawId']);
-  if (law === undefined) return refuse('research:unknown-law');
-  const substitutions = p['substitutions'];
-  if (
-    !Array.isArray(substitutions) ||
-    substitutions.length === 0 ||
-    !substitutions.every(
-      (entry) =>
-        entry !== null &&
-        typeof entry === 'object' &&
-        isName((entry as Record<string, unknown>)['commodity']) &&
-        isPositive((entry as Record<string, unknown>)['quantity']),
-    )
-  )
-    return refuse('research:substitutions');
-  const technique = p['technique'] ?? { technique: law.technique.value };
-  if (
-    technique === null ||
-    typeof technique !== 'object' ||
-    !Object.values(technique).every((value) => typeof value === 'number')
-  )
-    return refuse('research:technique');
-  const roots = rootArtifactIds(context);
-  const registry = registryStateOf(context.state.world)?.registry;
-  const handled = handleStartResearchTrial({
-    command: command(context, {
-      setting: {
-        version: 'research-trials-v1',
-        trialId: context.requestId,
-        researcherId: context.actorId,
-        parentArtifactId: p['parentArtifactId'],
-        lawId: law.lawId,
-        technique: technique as Record<string, number>,
-        substitutions: (substitutions as { commodity: string; quantity: number }[]).map(
-          (entry) => ({ commodity: entry.commodity, quantity: entry.quantity }),
-        ),
-      },
-      maxTrialsPerResident: terms.maxTrialsPerResident,
-    }),
-    projection: context.state.world,
-    parentIsRoot: roots.includes(p['parentArtifactId']),
-    holdsParent:
-      registry?.holdings[`${context.actorId}/${p['parentArtifactId']}`] !== undefined ||
-      registry?.records[p['parentArtifactId']]?.registrantId === context.actorId,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.research-start', handled.events, {
-    trialId: context.requestId,
-  });
+function researchStart(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
-function researchComplete(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const trial = researchStateOf(context.state.world)?.trials[p['trialId'] as string];
-  if (trial === undefined) return refuse('research:unknown-trial');
-  if (trial.setting.researcherId !== context.actorId) return refuse('research:not-researcher');
-  const law = lawNamed(context, trial.setting.lawId);
-  if (law === undefined) return refuse('research:unknown-law');
-  const quantity = p['quantity'] ?? 1;
-  if (!isPositive(quantity)) return refuse('research:quantity');
-  const job = context.state.world.agents[context.actorId]?.job;
-  const mastery =
-    job === null || job === undefined
-      ? 0.5
-      : (masteryStateOf(context.state.world)?.readings[`${context.actorId}/${job}`]?.mastery ??
-        0.5);
-  const handled = handleCompleteResearchTrial({
-    command: command(context, {
-      trialId: trial.setting.trialId,
-      law,
-      dimensions: context.definition.w2?.attributeSpace.dimensions ?? [],
-      inputs: inputsFor(context, trial.setting.substitutions),
-      quantity: quantity,
-      mastery,
-      seed: context.manifest.seed,
-    }),
-    projection: context.state.world,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  // The trial fact carries the inputs and the output; the attribute batch rides only with the
-  // attribute ledger, which a research trial does not open here.
-  const trialFact = handled.events.filter((event) => event.type === 'ResearchTrialCompleted');
-  return worldCommit(context, 'feature.research-complete', trialFact, {
-    trialId: trial.setting.trialId,
-    outputCommodity: law.outputCommodity,
-  });
+function researchComplete(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
-function inventionRegister(context: FeatureOperationContext): FeatureOperationOutcome {
-  const clause = informationClause<{ readonly registrationFee: number }>(
-    context,
-    'invention-registry-v1',
-  );
-  if (clause === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const trial = researchStateOf(context.state.world)?.trials[p['trialId'] as string];
-  const completed = trial?.completed;
-  if (trial === undefined || completed === undefined)
-    return refuse('invention:trial-not-completed');
-  const law = lawNamed(context, completed.lawId);
-  if (law === undefined) return refuse('invention:unknown-law');
-  const secrecy = p['secrecy'] ?? 'public';
-  if (secrecy !== 'public' && secrecy !== 'secret') return refuse('invention:secrecy');
-  const spec: ArtifactSpec = {
-    version: 'invention-registry-v1',
-    parentArtifactId: completed.parentArtifactId,
-    lawId: completed.lawId,
-    technique: completed.technique,
-    substitutions: completed.substitutions,
-  };
-  const handled = handleRegisterInvention({
-    command: command(context, {
-      spec,
-      kind: 'recipe-variant',
-      secrecy,
-      trialFactId: trial.setting.trialId,
-      rootArtifactIds: rootArtifactIds(context),
-      fee: clause.registrationFee,
-      treasuryAccountId: 'town',
-    }),
-    projection: context.state.world,
-    review: (candidate) =>
-      reviewInventionSpec({
-        spec: candidate,
-        law,
-        dimensions: context.definition.w2?.attributeSpace.dimensions ?? [],
-        inputs: inputsFor(context, completed.substitutions),
-        outputCommodity: completed.outputCommodity,
-        quantity: completed.quantity,
-        mastery: 0.5,
-        seed: context.manifest.seed,
-        trialId: trial.setting.trialId,
-        priceOf: (commodity) => referencePrice(context, commodity),
-      }),
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  const registered = handled.events.find((event) => event.type === 'InventionRegistered');
-  return worldCommit(context, 'feature.invention-register', handled.events, {
-    status: registered === undefined ? 'refused' : 'registered',
-  });
+function inventionRegister(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
 /** A two-party transfer of an artifact: both parties consent to the same exact terms. */
@@ -886,51 +638,8 @@ function knowledgeTransfer(
             Math.min(1, Math.max(0, value)),
           ]),
         );
-  const handled =
-    kind === 'teach'
-      ? handleTeachKnowledge({
-          command: command(
-            context,
-            {
-              copyId: context.requestId,
-              artifactId,
-              parentArtifactId:
-                legacyRecord !== undefined ? legacyRecord.spec.parentArtifactId : artifactId,
-              teacherId,
-              learnerId,
-              parentTechnique:
-                legacyRecord !== undefined ? legacyRecord.spec.technique : productTechnique,
-              terms: transferTerms,
-              seed: context.manifest.seed,
-              fee,
-            },
-            teacherId,
-          ),
-          projection: context.state.world,
-          nextSequence: nextSequence(context),
-        })
-      : handleLicenseKnowledge({
-          command: command(
-            context,
-            {
-              licenseId: context.requestId,
-              artifactId,
-              holderId: learnerId,
-              fee,
-            },
-            teacherId,
-          ),
-          projection: context.state.world,
-          nextSequence: nextSequence(context),
-        });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return commit(
-    `feature.knowledge-${kind}`,
-    {
-      worldEvents: sequenced(context, handled.events),
-    },
-    { artifactId, holderId: learnerId },
-  );
+  void productRecord;
+  return refuse('feature-not-enabled');
 }
 
 // --- market calendar -------------------------------------------------------------------------

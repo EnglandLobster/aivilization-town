@@ -9,7 +9,7 @@
  * firms' opening fleet. A definition without these clauses opens nothing, so every earlier town
  * stays byte-identical.
  */
-import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
+import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { diffusionStepMs, type NetworkCustomerKind } from '@aivilization/premises';
 import {
   foundW3CityWorld,
@@ -18,7 +18,6 @@ import {
   type W3CityFoundingInput,
   type WorldProjection,
 } from '@aivilization/world';
-import type { W3FeatureKey } from '../featureRegistry';
 
 export const CITY_DAY_MS = 86_400_000;
 
@@ -58,7 +57,7 @@ function openingFleet(definition: TownDefinition): readonly CarriageVehicleState
 /** The founding input for one definition and the W3 keys its manifest enabled. */
 export function w3CityFoundingInput(
   definition: TownDefinition,
-  enabled: readonly W3FeatureKey[],
+  enabled: readonly string[],
 ): W3CityFoundingInput | undefined {
   const w3 = definition.w3;
   if (w3 === undefined) return undefined;
@@ -108,7 +107,7 @@ export function w3CityFoundingInput(
 export function foundW3CityWorldSlices(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W3FeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   const input = w3CityFoundingInput(definition, enabled);
   return input === undefined ? world : foundW3CityWorld(world, input);

@@ -1,6 +1,6 @@
 /**
  * gen2 (a town with place menus): what a resident means by "say to X" and "give X money" decided
- * on the town's own state, before the request is fingerprinted or journalled (as `affordances.do`
+ * on the town's own state, before the request is fingerprinted or journalled (as routed requests
  * is). The generation-2 adapter used to read the place (`nearby.look`) and the agreements
  * (`agreements.list`) itself before each say and give; those reads were charged to the resident's
  * call budget, so a reply wake of three calls ended after one say (live run 2: all 22

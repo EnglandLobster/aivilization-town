@@ -1,5 +1,5 @@
 import type { AgentId } from '@aivilization/sim-core';
-import { getAgentDepositBalance, outstandingDebt, withdrawableDepositBalance } from './creditV2';
+import { getAgentDepositBalance, outstandingDebt, withdrawableDepositBalance } from './credit';
 import type { BankState } from './model';
 
 /**

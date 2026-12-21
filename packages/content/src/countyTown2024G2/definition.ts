@@ -28,9 +28,9 @@ import {
   type CountyV2AgeTable,
   type CountyV2Opening,
   type CountyV2Size,
-} from '../countyTown2024V2';
-import { countyTownV2bDefinitionOf } from '../countyTown2024V2b';
-import { countyTownV3DefinitionOf } from '../countyTown2024V3';
+} from './base';
+import { countyTownV2bDefinitionOf } from './base/w2b';
+import { countyTownV3DefinitionOf } from './base/w3';
 import { fishbowlCircumstances, fishbowlTenancies } from './circumstances';
 import { buildG2OpeningTenancies, withOpeningTenure } from './tenure';
 import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
@@ -599,13 +599,7 @@ function withVariant(definition: TownDefinition, variant: CountyG2Variant): Town
  */
 function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
   if (w2b === undefined) return w2b;
-  // By ROI (owner decision 2026-12-13): craft mastery is not part of a g2 town; skill is one
-  // proficiency scale (gen2.proficiency, work-proficiency-v1).
-  // S2 replaces the old research/invention triad with transformation-laws-v1 +
-  // product-registry-v1 in generation 2; generation-1 definitions keep their own clauses.
-  const { craftMastery: _mastery, researchTrials: _researchTrials, ...rest } = w2b;
-  void _mastery;
-  void _researchTrials;
+  const rest = w2b;
   const { customVenue: _customVenue, bundles: _bundles, ...commerceRest } = rest.commerce ?? {};
   void _customVenue;
   void _bundles;

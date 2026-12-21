@@ -1,10 +1,8 @@
 import type { AccountingTransaction } from '@aivilization/economy';
-import type {
-  QualificationRevocationFact,
-  SkillTierEvidence,
-  SkillTierQualificationFact,
-} from '@aivilization/society';
 import type { EventEnvelope } from '@aivilization/sim-core';
+type QualificationRevocationFact = Readonly<Record<string, unknown>>;
+type SkillTierEvidence = Readonly<Record<string, unknown>>;
+type SkillTierQualificationFact = Readonly<Record<string, unknown>>;
 
 /**
  * The W1 event payloads, frozen in Wave 0 (RFC §3, §6 W1.1).

@@ -68,7 +68,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
-import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
+import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortV3Commands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';

@@ -1,13 +1,6 @@
 import { createOpenSocietyManifest } from './manifest';
 import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './townLifeTerms';
 import {
-  COUNTY_V2_DEFAULT_SEED,
-  COUNTY_V2_SUPPORTED_SIZES,
-  countyTownV2DefinitionFor,
-} from '@aivilization/content/countyTown2024V2';
-import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
-import { countyTownV3DefinitionFor } from '@aivilization/content/countyTown2024V3';
-import {
   COUNTY_G2_VARIANTS,
   countyTownG2DefinitionFor,
   isCountyG2Size,
@@ -16,80 +9,12 @@ import {
 
 /** The fishbowl's experiment variants, for the operator's `--g2-variant` (re-exported). */
 export { COUNTY_G2_VARIANTS, type CountyG2Variant };
-import {
-  METRO_V4_CANONICAL_SIZE,
-  METRO_V4_DEFAULT_SEED,
-  isMetroV4Size,
-  metroTownV4DefinitionFor,
-} from '@aivilization/content/metro2024V4';
 
 /**
- * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
- * current town; historical profiles (society-integrated-v1..v4, society-interdependent-v1..v3)
- * remain on branch pre-cleanup-2026-11-06 together with the towns they created.
- */
-export const TOWN_PROFILE = 'town-v1';
-/**
- * The same town in an economy where residents need each other: a small public purse that only
- * taxes can refill, an outside market for raw materials only, learning by doing and regrowth.
- */
-export const TOWN_INTERDEPENDENT_PROFILE = 'town-interdependent-v1';
-/**
- * The unified comparison baseline after phase A: town-v1 with every agreed switch of the
- * experiments (addressed wake, open labor, resident provision and spending, public registries,
- * market street, the outside trader, all infrastructure) and every phase A safeguard at its
- * versioned policy. Other profiles are unchanged; a town founded on this one records it in its
- * provenance and its manifest policy versions, so two runs differ only by the profile they name.
- */
-export const TOWN_V2_PROFILE = 'town-v2';
-/**
- * `county-town-2024-v2` as a profile: the county definition (its four chains, real opening firms,
- * leases and contracts) with the current town bundles. The definition's `w1` and `w2` clauses
- * enable those mechanisms on their own; this profile supplies the definition, the town-v1 feature
- * bundle and the commerce bundle (`COUNTY_V2_COMMERCE`), so `init --profile county-v2` needs no
- * hand-assembled flags.
- */
-export const COUNTY_V2_PROFILE = 'county-v2';
-/**
- * `county-town-2024-v2b` as a profile: the county-v2 profile on the definition that mounts every
- * W2b clause and the commercial-freedom clause. `contactBook: false` founds the paired control arm
- * (no contact book, no introductions) of the W2b single-factor experiment.
- */
-export const COUNTY_V2B_PROFILE = 'county-v2b';
-/**
- * `county-town-2024-v3` as a profile: the county-v2b profile on the definition that mounts the W3
- * part. Wave 0 is a skeleton: the clauses exist, the three blocks fill their mechanisms. Existing
- * profiles are untouched.
- */
-export const COUNTY_V3_PROFILE = 'county-v3';
-/**
- * `metro-town-2024-v4` as a profile (published at W4.F): the five-district metro at N = 500 (or
- * 1,000, 3,000, 10,000 with `--count`) with every block clause mounted, so the town founds with its
- * W3 keys and all twelve W4 keys on (chosen at founding; the registry keeps every key default-off).
- * The engine benchmarks found the skeleton (`metroTownV4SkeletonFor`) through `--definition`.
- * Existing profiles are untouched.
- */
-export const METRO_V4_PROFILE = 'metro-v4';
-/**
- * `county-town-2024-g2` as a profile: the first generation-2 town (owner decision 2026-12-12). The
- * county-v3 founding with the definition's `gen2` part, so the town founds with agreements,
- * affordance menus, habits and human units on, its loans settling at their due instants, each
- * resident's stakes ledger and mood v3. `--count 40` founds the fishbowl with its opening
- * circumstances; 150 (default) and 300 the v3 opening; `--seed` is also the definition's seed.
- * Founding defaults are those of county-v3 (life, vitality, reply wake, appointments, social need;
- * `apps/residents/src/operator/founding.ts`).
+ * `county-town-2024-g2`: the sole canonical town profile.
  */
 export const COUNTY_G2_PROFILE = 'county-g2';
-const PROFILES = [
-  TOWN_PROFILE,
-  TOWN_INTERDEPENDENT_PROFILE,
-  TOWN_V2_PROFILE,
-  COUNTY_V2_PROFILE,
-  COUNTY_V2B_PROFILE,
-  COUNTY_V3_PROFILE,
-  METRO_V4_PROFILE,
-  COUNTY_G2_PROFILE,
-] as const;
+const PROFILES = [COUNTY_G2_PROFILE] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
   return PROFILES.some((profile) => profile === value);
@@ -106,11 +31,6 @@ function countyG2Definition(
     ? countyTownG2DefinitionFor(count)
     : countyTownG2DefinitionFor(count, seed);
 }
-export const INTERDEPENDENT_ECONOMY = {
-  /** Per settlement (a district of town-districts-v1). */
-  treasury: 300_000,
-  outsideMarket: 'raw-materials-only',
-} as const;
 /** Everything a current town has. Optional features need a reviewed change here, never implicit enabling. */
 export const TOWN_FEATURES = {
   cityChannels: true,
@@ -474,8 +394,7 @@ export function createTownManifest(
   } = {},
 ) {
   const {
-    profile = TOWN_PROFILE,
-    contactBook,
+    profile = COUNTY_G2_PROFILE,
     g2Variant,
     wakeStepGuardrail,
     wakeLookaheadMs,
@@ -487,65 +406,22 @@ export function createTownManifest(
   )
     throw Error('invalid-wake-step-guardrail');
   // The owner's ROI rule (2026-12-13): a generation-2 town founds without appointments and
-  // following (deferred, registered in the wiring gate), whoever asks for them.
-  const gen2Town = profile === COUNTY_G2_PROFILE || input.definition?.gen2 !== undefined;
-  const seed = gen2Town
-    ? (({ appointments: _appointments, follow: _follow, ...rest }) => {
-        void _appointments;
-        void _follow;
-        return rest;
-      })(given)
-    : given;
-  if (g2Variant !== undefined && profile !== COUNTY_G2_PROFILE)
-    throw Error('g2-variant-requires-county-g2');
+  // following.
+  const seed = (({ appointments: _appointments, follow: _follow, ...rest }) => {
+    void _appointments;
+    void _follow;
+    return rest;
+  })(given);
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
-  if (contactBook !== undefined && profile !== COUNTY_V2B_PROFILE)
-    throw Error('contact-book-option-requires-county-v2b');
-  const metroSize = seed.count ?? METRO_V4_CANONICAL_SIZE;
-  if (profile === METRO_V4_PROFILE && !isMetroV4Size(metroSize))
-    throw Error(`metro-v4-unsupported-size:${metroSize}`);
-  const countySize = (seed.count ??
-    COUNTY_V2_SUPPORTED_SIZES[0]) as (typeof COUNTY_V2_SUPPORTED_SIZES)[number];
-  const profileDefinition =
-    profile === COUNTY_V2_PROFILE
-      ? countyTownV2DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
-      : profile === COUNTY_V2B_PROFILE
-        ? countyTownV2bDefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED, {
-            contactBook: contactBook !== false,
-          })
-        : profile === COUNTY_V3_PROFILE
-          ? countyTownV3DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
-          : profile === COUNTY_G2_PROFILE
-            ? countyG2Definition(seed.count ?? 150, seed.seed, g2Variant)
-            : profile === METRO_V4_PROFILE && isMetroV4Size(metroSize)
-              ? metroTownV4DefinitionFor(metroSize, seed.seed ?? METRO_V4_DEFAULT_SEED)
-              : undefined;
-  const county =
-    profile === COUNTY_V2_PROFILE ||
-    profile === COUNTY_V2B_PROFILE ||
-    profile === COUNTY_V3_PROFILE ||
-    profile === COUNTY_G2_PROFILE ||
-    profile === METRO_V4_PROFILE;
+  const profileDefinition = countyG2Definition(seed.count ?? 150, seed.seed, g2Variant);
   const manifest = createOpenSocietyManifest({
     ...seed,
     ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
     ...(wakeLookaheadMs === undefined ? {} : { wakeLookaheadMs }),
-    ...(seed.definition !== undefined || profileDefinition === undefined
-      ? {}
-      : { definition: profileDefinition }),
+    ...(seed.definition !== undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
-    ...(county ? COUNTY_V2_COMMERCE : {}),
-    ...(profile === COUNTY_G2_PROFILE ? COUNTY_G2_PUBLIC_OFFICES : {}),
-    ...(profile === TOWN_INTERDEPENDENT_PROFILE
-      ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }
-      : {}),
-    ...(profile === TOWN_V2_PROFILE
-      ? {
-          ...TOWN_V2_FEATURES,
-          // One district unless the founder says otherwise; two or more bring the transit network.
-          ...((seed.districts ?? 1) >= 2 ? TOWN_V2_TRANSIT : {}),
-        }
-      : {}),
+    ...COUNTY_V2_COMMERCE,
+    ...COUNTY_G2_PUBLIC_OFFICES,
   });
   return { ...manifest, provenance: { ...manifest.provenance, runProfile: profile } };
 }

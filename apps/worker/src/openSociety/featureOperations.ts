@@ -17,9 +17,6 @@ import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
 import {
-  createPresenceCapacityPort,
-  type PresenceCapacityRequest,
-  type PresenceServiceTerms,
 } from '@aivilization/commerce';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
@@ -30,16 +27,13 @@ import {
 import {
   builtStockLedgerOf,
   handleAgentSignLeaseCommand,
-  handlePresenceServiceReleaseCommand,
-  handlePresenceServiceReserveCommand,
-  presenceProjectionOf,
   utilityNetworkLedgerOf,
   wasteRemovalFact,
   wasteStockLedgerOf,
   type TownDefinition,
   type WorldEvent,
 } from '@aivilization/world';
-import { countyOpeningOfDefinition } from './countyV2Founding';
+import { countyOpeningOfDefinition } from './countyG2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { constructionComplete, landGrant } from './property/land';
 import type { HouseholdRegistryState } from './household/householdTypes';
@@ -631,124 +625,12 @@ function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
-/** A capacity port holding every committed, unreleased reservation's sold slot. */
-function committedPresencePort(
-  context: FeatureOperationContext,
-  services: readonly PresenceServiceTerms[],
-) {
-  const ledger = presenceProjectionOf(context.state.world);
-  const held: PresenceCapacityRequest[] = [];
-  for (const record of Object.values(ledger?.reservations ?? {})) {
-    if (record.status !== 'reserved') continue;
-    const service = services.find((entry) => entry.serviceId === record.serviceId);
-    held.push({
-      sessionId: `${record.reservationId}:slot`,
-      processId: record.processId ?? service?.processId ?? record.serviceId,
-      stationId: record.serviceId,
-      actorId: record.customerId,
-      slot: record.slotIndex,
-      from: record.from,
-      to: record.to,
-    });
-  }
-  return createPresenceCapacityPort(held);
+function presenceReserve(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
-function presenceReserve(context: FeatureOperationContext): FeatureOperationOutcome {
-  const catalog = context.definition.w2?.presenceService;
-  if (catalog === undefined) return refuse('feature-not-defined');
-  if (presenceProjectionOf(context.state.world) === undefined)
-    return refuse('presence-service-not-enabled');
-  const serviceId = context.payload['serviceId'];
-  const service = catalog.services.find((entry) => entry.serviceId === serviceId);
-  if (service === undefined) return refuse(`presence:unknown-service:${String(serviceId)}`);
-  const now = context.state.world.clock.now;
-  const from = context.payload['from'] ?? now;
-  if (!isTime(from) || from < now) return refuse('presence:from-in-past');
-  const to = from + service.slotDurationMs;
-  const requestedSlot = context.payload['slotIndex'];
-  if (requestedSlot !== undefined && !Number.isSafeInteger(requestedSlot))
-    return refuse('presence:slotIndex');
-  // The seat or bed pool is the service itself; a resident reserves only their own presence (no
-  // kitchen or staff lane: those belong to the seller's own work).
-  const candidates =
-    requestedSlot === undefined
-      ? Array.from({ length: service.capacity }, (_, index) => index)
-      : [requestedSlot as number];
-  let last = 'presence:no-free-slot';
-  for (const slotIndex of candidates) {
-    const result = handlePresenceServiceReserveCommand({
-      command: {
-        id: context.requestId,
-        simulationId: context.manifest.simulationId,
-        issuedAt: now,
-        actorId: context.actorId,
-        order: {
-          reservationId: `presence-${context.requestId}`,
-          service,
-          customerId: context.actorId,
-          slotIndex,
-          seatStationId: service.serviceId,
-          from,
-          to,
-          companionLanes: [],
-        },
-      },
-      projection: context.state.world,
-      port: committedPresencePort(context, catalog.services),
-      nextSequence: context.state.worldSequence + 1,
-    });
-    if (result.status === 'accepted')
-      return commit(
-        'feature.presence-reserve',
-        { worldEvents: sequenced(context, [result.event]) },
-        {
-          reservationId: result.fact.reservationId,
-          serviceId: service.serviceId,
-          slotKind: service.slotKind,
-          slotIndex,
-          from,
-          to,
-          price: service.price,
-        },
-      );
-    last = result.reason;
-    // A busy customer cannot take another slot of the same interval either.
-    if (result.reason === 'presence-customer-busy') break;
-  }
-  return refuse(last);
-}
-
-function presenceRelease(context: FeatureOperationContext): FeatureOperationOutcome {
-  const catalog = context.definition.w2?.presenceService;
-  if (catalog === undefined) return refuse('feature-not-defined');
-  const ledger = presenceProjectionOf(context.state.world);
-  if (ledger === undefined) return refuse('presence-service-not-enabled');
-  const reservationId = context.payload['reservationId'];
-  if (!isName(reservationId)) return refuse('presence:reservationId');
-  const record = ledger.reservations[reservationId];
-  if (record === undefined) return refuse(`presence-unknown-reservation:${reservationId}`);
-  // Only the customer releases their own reservation from here.
-  if (record.customerId !== context.actorId) return refuse('presence:release-not-authorized');
-  const result = handlePresenceServiceReleaseCommand({
-    command: {
-      id: context.requestId,
-      simulationId: context.manifest.simulationId,
-      issuedAt: context.state.world.clock.now,
-      actorId: context.actorId,
-      reservationId,
-      reason: 'customer-released',
-    },
-    projection: context.state.world,
-    port: committedPresencePort(context, catalog.services),
-    nextSequence: context.state.worldSequence + 1,
-  });
-  if (result.status !== 'accepted') return refuse(result.reason);
-  return commit(
-    'feature.presence-release',
-    { worldEvents: sequenced(context, [result.event]) },
-    { reservationId },
-  );
+function presenceRelease(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('feature-not-enabled');
 }
 
 const isEmergencyCategory = (value: unknown): value is EmergencyCategory =>

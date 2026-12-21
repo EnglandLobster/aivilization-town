@@ -28,23 +28,7 @@ import {
   type LeaseTerms,
   type PremisesCapacityTermsV2,
 } from '@aivilization/premises';
-import {
-  assertSkillTierQualificationFact,
-  SKILL_TIERS_VERSION,
-  type SkillTierQualificationFact,
-} from '@aivilization/society';
 import type { TownDefinition } from './townDefinition';
-
-/** The standing-order mechanism's town-wide calibration (per-order terms live on the order). */
-/** The skill-tier mechanism's calibration: which industry tags exist and the practice thresholds. */
-export type SkillTierCalibration = {
-  readonly version: typeof SKILL_TIERS_VERSION;
-  readonly industryTags: readonly string[];
-  /** Practice hours from learning a tag to its skilled and professional tiers. */
-  readonly practiceHoursToTier: readonly number[];
-  /** The founding qualification facts the town starts with. */
-  readonly foundingQualifications: readonly SkillTierQualificationFact[];
-};
 
 /** A lease and the parcel it holds, as founding data. */
 export type LandTenureTerms = {
@@ -85,7 +69,6 @@ export type W1Terms = {
   readonly production: ProcessRecipeCatalogV2;
   readonly capacity: PremisesCapacityTermsV2;
   readonly land: LandTenureTerms;
-  readonly skills: SkillTierCalibration;
   readonly port: OutsidePortV3Terms;
   readonly transfers: DefinitionTransferSchedule;
   readonly sectorTax: SectorTaxSchedule;
@@ -99,7 +82,6 @@ const W1_KEYS = [
   'production',
   'capacity',
   'land',
-  'skills',
   'port',
   'transfers',
   'sectorTax',
@@ -181,26 +163,6 @@ export function assertW1Terms(terms: W1Terms): void {
     for (const lease of terms.land.leases) {
       assertLeaseTerms(lease);
       if (!parcelIds.has(lease.parcelId)) throw new Error(`unknown-parcel:${lease.parcelId}`);
-    }
-  });
-
-  part('skills', () => {
-    const skills = terms.skills;
-    if (!isRecord(skills) || skills.version !== SKILL_TIERS_VERSION) throw new Error('version');
-    if (!isArrayOf<string>(skills.industryTags) || skills.industryTags.length === 0)
-      throw new Error('tags');
-    if (!skills.industryTags.every(isName)) throw new Error('tag');
-    if (new Set(skills.industryTags).size !== skills.industryTags.length)
-      throw new Error('duplicate-tag');
-    if (!isArrayOf<number>(skills.practiceHoursToTier) || skills.practiceHoursToTier.length !== 2)
-      throw new Error('practice-hours');
-    if (!skills.practiceHoursToTier.every(nonNegative)) throw new Error('practice-hours');
-    if (!isArrayOf<SkillTierQualificationFact>(skills.foundingQualifications))
-      throw new Error('qualifications');
-    for (const fact of skills.foundingQualifications) {
-      assertSkillTierQualificationFact(fact);
-      if (!skills.industryTags.includes(fact.industryTag))
-        throw new Error(`unknown-tag:${fact.industryTag}`);
     }
   });
 

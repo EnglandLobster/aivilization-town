@@ -14,7 +14,7 @@
  */
 import type { CommodityConfig } from '@aivilization/economy';
 import { TOWN_ROAD_NETWORK_VERSION, type TownDefinition } from '@aivilization/world';
-import { COUNTY_V2B_WOODLOT_PARCEL } from '../countyTown2024V2b';
+import { COUNTY_V2B_WOODLOT_PARCEL } from './base/w2b';
 import { deepFreeze } from '../deepFreeze';
 
 export const COUNTY_G2_WOODLOT_LOCATION = 'county-woodlot';

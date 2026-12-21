@@ -56,7 +56,7 @@ import {
   type CountyV2Relationship,
   type CountyV2Resident,
   type CountyV2UtilityConnection,
-} from '../countyTown2024V2';
+} from '../countyTown2024G2/base';
 import type { FirmBlueprint, PublicPostBlueprint } from './blueprints';
 import { CIV_G2_DAY_MS, CIV_G2_EPOCH_MS, CIV_G2_STARTS_AT, namespacedId } from './namespace';
 

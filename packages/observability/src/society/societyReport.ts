@@ -89,7 +89,7 @@ function isArrayOf(value: unknown): boolean {
  * town, the clock or the write side, and the result is not part of any resident context or rule.
  * ----------------------------------------------------------------------------------------------- */
 
-import type { ObservationFactV4 } from './observationFactsV4';
+import type { ObservationFactV4 } from './observationFacts';
 
 export type SocietyReportInput = {
   readonly period: string;

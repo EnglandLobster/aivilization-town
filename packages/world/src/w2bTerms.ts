@@ -23,9 +23,7 @@ import {
 import { assertKnowledgeTransferTerms, type KnowledgeTransferTerms } from '@aivilization/knowledge';
 import {
   assertLossFactsTerms,
-  assertResearchTrialsTerms,
   type LossFactsTerms,
-  type ResearchTrialsTerms,
 } from '@aivilization/materials';
 import {
   assertHazardPhysicsTerms,
@@ -35,7 +33,6 @@ import {
   type MeteredAccessTerms,
   type NaturalStockTerms,
 } from '@aivilization/premises';
-import { assertCraftMasteryTerms, type CraftMasteryTerms } from '@aivilization/society';
 import { assertCommerceFreedomTerms, type CommerceFreedomTerms } from './w2bCommerceTerms';
 
 /**
@@ -68,8 +65,6 @@ export type W2bTerms = {
   readonly hazard?: HazardPhysicsTerms;
   readonly loss?: LossFactsTerms;
   readonly insurance?: OutsideInsuranceTerms;
-  readonly researchTrials?: ResearchTrialsTerms;
-  readonly craftMastery?: CraftMasteryTerms;
   readonly knowledgeTransfer?: KnowledgeTransferTerms;
   readonly regeneratingStock?: RegeneratingStockTerms;
   readonly naturalStock?: NaturalStockTerms;
@@ -85,8 +80,6 @@ const W2B_KEYS = [
   'hazard',
   'loss',
   'insurance',
-  'researchTrials',
-  'craftMastery',
   'knowledgeTransfer',
   'regeneratingStock',
   'naturalStock',
@@ -119,10 +112,6 @@ export function assertW2bTerms(terms: W2bTerms): void {
   if (terms.loss !== undefined) part('loss', () => assertLossFactsTerms(terms.loss!));
   if (terms.insurance !== undefined)
     part('insurance', () => assertOutsideInsuranceTerms(terms.insurance!));
-  if (terms.researchTrials !== undefined)
-    part('researchTrials', () => assertResearchTrialsTerms(terms.researchTrials!));
-  if (terms.craftMastery !== undefined)
-    part('craftMastery', () => assertCraftMasteryTerms(terms.craftMastery!));
   if (terms.knowledgeTransfer !== undefined)
     part('knowledgeTransfer', () => assertKnowledgeTransferTerms(terms.knowledgeTransfer!));
   if (terms.regeneratingStock !== undefined)

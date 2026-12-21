@@ -15,7 +15,7 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
 } from '@aivilization/world';
-import { countyOpeningOfDefinition } from '../countyV2Founding';
+import { countyOpeningOfDefinition } from '../countyG2Founding';
 import { activeKinIdsOf, activePartnersOf } from '../household/householdRegistry';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { centsToYuan, residentNameOf } from '../aiNative/selfHeal';

@@ -14,10 +14,9 @@ import {
   type OpenAgentBrainTiersPolicy,
 } from '@aivilization/agent-runtime';
 import type { BrainTierTerms, TownDefinition } from '@aivilization/world';
-import type { W4FeatureKey } from '../featureRegistry';
 
 type BrainTierPolicyInput = {
-  readonly enabledW4Features?: readonly W4FeatureKey[];
+  readonly enabledW4Features?: readonly string[];
   readonly definition?: Pick<TownDefinition, 'w4'>;
 };
 

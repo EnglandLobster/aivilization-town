@@ -11,7 +11,6 @@
 import type { WorldEvent } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import type { W5FeatureKey } from '../featureRegistry';
 import { liveCadencesEnabled } from '../w3Cadences';
 import { advanceTradeCadences, TRADE_CADENCE_ENTRIES } from '../trade/cadenceEntries';
 import { advanceMigrationCadences, MIGRATION_CADENCE_ENTRIES } from '../migration/cadenceEntries';
@@ -25,7 +24,7 @@ export type DomainCadenceEntry = {
   readonly id: string;
   readonly domain: 'trade' | 'migration';
   /** The registry key that owns the decision. */
-  readonly feature: W5FeatureKey;
+  readonly feature: string;
   readonly period: 'day';
   /** Minutes after midnight the entry falls due each day. */
   readonly atMinute: number;

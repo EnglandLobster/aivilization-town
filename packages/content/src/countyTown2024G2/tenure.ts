@@ -18,7 +18,7 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { ResidencePermitTerms } from '@aivilization/society';
 import type { OpeningTenancy, OpeningTenureTerms, TownDefinition } from '@aivilization/world';
-import type { CountyV2Opening } from '../countyTown2024V2';
+import type { CountyV2Opening } from './base';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;

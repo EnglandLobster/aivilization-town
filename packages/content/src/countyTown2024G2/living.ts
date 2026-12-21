@@ -15,7 +15,7 @@
  * Data only; what to buy, when and from whom stays the resident's.
  */
 import { consumptionRuleFromProfile } from '@aivilization/industry';
-import type { CountyV2Opening } from '../countyTown2024V2';
+import type { CountyV2Opening } from './base';
 import {
   industryUseSpaceConfigOf,
   type DurableInUse,

@@ -39,7 +39,7 @@ import {
   type CountyV2Household,
   type CountyV2Opening,
   type CountyV2Resident,
-} from '../countyTown2024V2';
+} from './base';
 
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;

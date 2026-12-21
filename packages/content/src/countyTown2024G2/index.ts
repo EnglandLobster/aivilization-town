@@ -29,4 +29,10 @@ export {
   COUNTY_RESIDENTIAL_UPGRADE_COSTS,
   COUNTY_RESIDENTIAL_UPGRADE_TERMS,
   COUNTY_RESIDENTIAL_UPKEEP_COSTS,
-} from '../countyTown2024/housing';
+} from './base/housing';
+export {
+  applyCountyV2Founding,
+  COUNTY_V2_DEFAULT_SEED,
+  type CountyV2Opening,
+  type CountyV2Size,
+} from './base';

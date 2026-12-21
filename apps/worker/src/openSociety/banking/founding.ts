@@ -19,7 +19,6 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import type { W4FeatureKey } from '../featureRegistry';
 
 function envelope(type: string, payload: unknown, sequence: number): WorldEvent {
   return createEventEnvelope({
@@ -36,7 +35,7 @@ function envelope(type: string, payload: unknown, sequence: number): WorldEvent 
 export function foundW4BankingWorldSlice(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W4FeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   const banking = definition.w4?.banking;
   if (banking === undefined) return world;

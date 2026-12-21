@@ -11,7 +11,7 @@ export type CreditModuleStatus = {
 export * from './estateCustomerModel';
 export * from './estateCustomers';
 export * from './publicBank';
-export * from './creditV2';
+export * from './credit';
 export * from './liquidAssets';
 
 // W3 Wave 0 contracts: the insolvency procedure, assignable claims and the public-bond instrument.

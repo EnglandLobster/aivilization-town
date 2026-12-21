@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { countyTownV2Opening } from '@aivilization/content/countyTown2024V2';
+import { countyG2Opening } from '@aivilization/content/countyTown2024G2';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -46,10 +46,10 @@ describe('life course across months', () => {
   test('births, threshold/stage changes, retirement and repeated pensions land and replay', () => {
     const dir = root('life-course-months-');
     const seed = 'life-course-months';
-    const manifest = createTownManifest({ profile: 'county-v2', count: 150, seed });
+    const manifest = createTownManifest({ profile: 'county-g2', count: 150, seed });
     const runtime = new OpenSocietyRuntime(dir, manifest);
     try {
-      const opening = countyTownV2Opening(150, seed);
+      const opening = countyG2Opening(150, seed);
       expect(opening.pregnancies.length).toBeGreaterThan(0);
       const elder = opening.residents
         .filter((resident) => resident.ageDays >= 60 * 365)

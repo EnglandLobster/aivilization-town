@@ -5,7 +5,7 @@
  * `【信访答复·<类别>】` (办了 or 不办 with the reason). Petitions about the same matter (the same
  * category, to the same official) are merged into one line counted in households.
  */
-import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
+import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /** A resident's household (the opening's), else the resident alone. */

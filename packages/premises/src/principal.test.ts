@@ -21,9 +21,9 @@ import {
   type PremisesEvent,
   type ConstructionEffort,
 } from './index';
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 
-const PREMISES_POLICY = createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy);
+const PREMISES_POLICY = createPremisesPolicy(COUNTY_TOWN_2024_G2_DEFINITION.premises.policy);
 function fixture(principal: ResourcePrincipal = { kind: 'enterprise', id: 'firm' }) {
   let state = applyPremisesEvent(emptyPremisesState(PREMISES_POLICY, PUBLIC_LAND_USE_POLICY), {
     type: 'ConstructionSiteRegistered',

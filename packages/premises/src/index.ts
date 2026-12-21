@@ -18,8 +18,8 @@ export * from './principalControl';
 
 export * from './constructionFacts';
 export * from './landTenure';
-export * from './landTenureV1';
-export * from './premisesCapacityV2';
+export * from './landTenure';
+export * from './premisesCapacity';
 export * from './capacity/capacitySemantics';
 export * from './townTerms';
 export * from './builtStock';
@@ -43,3 +43,4 @@ export * from './permits/contracts';
 export * from './permits/decisions';
 export * from './landGrant/index';
 export * from './propertyRegistry/index';
+export * from './landTenureLedger';

@@ -97,7 +97,7 @@ test('guarded decisions are classified as the town would run them, with the coun
   expect(sale.action?.decisionType).toBe('签约或约定');
 
   // Browsing is never checked, and no check wrote anything.
-  expect(runtime.highRiskActionCheck(a, request('affordances.look', {})).action).toBeUndefined();
+  expect(runtime.highRiskActionCheck(a, request('messages.list', {})).action).toBeUndefined();
   expect(runtime.state.revision).toBe(revision);
 });
 
@@ -160,8 +160,8 @@ test('a firm the actor cannot act for is left to the world, and no facts are rea
   );
   expect(refused.skipped).toBe('authority-refused');
   expect(refused.counterparties).toEqual([]);
-  // An unresolvable menu handle is not checked: `invoke` refuses it itself.
+  // An unknown capability produces no guarded action.
   expect(
-    runtime.highRiskActionCheck(a, request('affordances.do', { handle: 'hzzzzzzz' })).skipped,
-  ).toBe('not-resolvable');
+    runtime.highRiskActionCheck(a, request('unknown.capability', {})).action,
+  ).toBeUndefined();
 });

@@ -11,12 +11,11 @@ import {
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
-import type { W5FeatureKey } from '../featureRegistry';
 
 export function foundMigrationWorldSlice(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W5FeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   const migration = enabled.includes('inter-town-migration-v1');
   const gazette = enabled.includes('town-gazette-v1');

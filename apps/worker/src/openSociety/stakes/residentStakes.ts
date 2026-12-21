@@ -10,8 +10,79 @@ import {
 import { effectiveDemandCallStatus } from '@aivilization/commerce';
 import { demandCallBriefLine } from '../demandCalls/brief';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
-import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
-import { allFollowableSpeech } from '../follow/followIndex';
+import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+type PublicSpeechItem = {
+  readonly kind: 'post' | 'review' | 'reply';
+  readonly id: string;
+  readonly authorId: string;
+  readonly at: number;
+  readonly text: string;
+  readonly summary: string;
+  readonly documentSpaceId?: string;
+  readonly documentPath?: string;
+};
+
+const firstSpeechLine = (text: string): string => (text.split(/\r?\n/u, 1)[0] ?? '').slice(0, 240);
+
+function allPublicSpeech(state: OpenSocietyState): readonly PublicSpeechItem[] {
+  const found = new Map<string, PublicSpeechItem>();
+  const add = (item: PublicSpeechItem) => found.set(`${item.kind}|${item.id}`, item);
+  for (const document of Object.values(state.information.documents)) {
+    if (document.deleted) continue;
+    const space = state.information.spaces[document.spaceId];
+    if (space === undefined || space.visibility !== 'public') continue;
+    add({
+      kind: 'post',
+      id: document.id,
+      authorId: document.authorId,
+      at: document.createdAt,
+      text: document.content,
+      summary: document.title ?? firstSpeechLine(document.content),
+      documentSpaceId: document.spaceId,
+      documentPath: document.path,
+    });
+  }
+  for (const review of Object.values(state.reviews?.reviews ?? {}))
+    add({
+      kind: 'review',
+      id: review.id,
+      authorId: review.authorId,
+      at: review.at,
+      text: review.text,
+      summary: firstSpeechLine(review.text),
+    });
+  for (const reply of Object.values(state.reviews?.replies ?? {}))
+    add({
+      kind: 'reply',
+      id: `reply:${reply.reviewId}`,
+      authorId: reply.authorId,
+      at: reply.at,
+      text: reply.text,
+      summary: firstSpeechLine(reply.text),
+    });
+  for (const review of Object.values(state.world.residentCommerce?.market?.reviews ?? {})) {
+    add({
+      kind: 'review',
+      id: review.id,
+      authorId: review.reviewerId,
+      at: review.at,
+      text: review.content,
+      summary: firstSpeechLine(review.content),
+    });
+    if (review.reply)
+      add({
+        kind: 'reply',
+        id: `${review.id}:reply`,
+        authorId: review.sellerId,
+        at: review.reply.at,
+        text: review.reply.content,
+        summary: firstSpeechLine(review.reply.content),
+      });
+  }
+  return [...found.values()].sort(
+    (a, b) => b.at - a.at || a.kind.localeCompare(b.kind, 'en') || a.id.localeCompare(b.id, 'en'),
+  );
+}
 import { householdContext } from '../household/householdContext';
 import { householdResolver, myPetitions, openPetitionGroups } from '../gen2/petitions';
 import {
@@ -26,7 +97,6 @@ import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
-import { renqingStakeLines } from '../renqing/renqingViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /**
@@ -225,7 +295,7 @@ export function residentStakes(
           (good) => (enterprise.inventory[good] ?? 0) >= 1,
         );
         const soldOutEmpty = soldOutGoods.filter((good) => (enterprise.inventory[good] ?? 0) < 1);
-        const aiNative = manifest.toolSet === 'ai-native';
+        const aiNative = true;
         if (soldOutWithBackroom.length > 0) {
           const detail = soldOutWithBackroom
             .map((good) => `${good}（库房 ${Math.floor(enterprise.inventory[good] ?? 0)}）`)
@@ -562,12 +632,6 @@ export function residentStakes(
     ...(household?.kin.flatMap((k) => k.members) ?? []),
   ])
     if (id !== actorId) parties.add(id);
-  for (const line of renqingStakeLines(state, manifest, actorId))
-    lines.push({
-      relation: line.relation,
-      ...(line.at === undefined ? {} : { at: line.at }),
-      text: line.text,
-    });
   return {
     version: STAKES_VERSION,
     lines: [...duty, ...lines].slice(0, policy.maxLines),
@@ -581,11 +645,11 @@ function byAtThenId<T extends { readonly at: number; readonly id: string }>(a: T
 }
 
 /** Every public speech record of a state, newest first (one scan per committed state). */
-const speechOf = new WeakMap<OpenSocietyState, ReturnType<typeof allFollowableSpeech>>();
+const speechOf = new WeakMap<OpenSocietyState, ReturnType<typeof allPublicSpeech>>();
 function publicSpeech(state: OpenSocietyState) {
   let speech = speechOf.get(state);
   if (speech === undefined) {
-    speech = allFollowableSpeech(state);
+    speech = allPublicSpeech(state);
     speechOf.set(state, speech);
   }
   return speech;

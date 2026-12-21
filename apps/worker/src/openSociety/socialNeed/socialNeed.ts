@@ -53,13 +53,6 @@ export function companyEvents(
         : spokeTo.has(statement.speakerId);
     if (both) events.push({ at: statement.at, add: policy.perStatement });
   }
-  for (const appointment of Object.values(state.appointments?.items ?? {}))
-    if (
-      appointment.attendance?.[actorId] === 'attended' &&
-      appointment.startAt >= from &&
-      appointment.startAt <= now
-    )
-      events.push({ at: appointment.startAt, add: policy.perAppointment });
   return events.sort((a, b) => a.at - b.at || a.add - b.add);
 }
 

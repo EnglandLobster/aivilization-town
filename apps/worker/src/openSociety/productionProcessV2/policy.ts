@@ -1,6 +1,6 @@
 /**
  * The `production-process-v2` feature directory (W1 Track A). One feature = one policy key + one
- * directory + one registry row (`w1FeatureRegistry.ts`). The switch is the presence of
+ * One active policy module; the switch is the presence of
  * `w1.production` in the town definition; a pre-W1 definition carries none and the feature stays
  * off, byte for byte.
  */

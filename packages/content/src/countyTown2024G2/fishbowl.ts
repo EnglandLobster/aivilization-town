@@ -40,7 +40,7 @@ import {
   type CountyV2StandingCrop,
   type CountyV2UtilityConnection,
   type CountyV2Visitor,
-} from '../countyTown2024V2';
+} from './base';
 
 export const FISHBOWL_SIZE = 40;
 const DAY_MS = 86_400_000;

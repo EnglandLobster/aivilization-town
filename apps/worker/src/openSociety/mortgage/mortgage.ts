@@ -42,7 +42,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import { localLowestCounterPriceCents, outsideAskCents } from '../affordances/sourcing';
+import { localLowestCounterPriceCents, outsideAskCents } from '../aiNative/sourcing';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { centsToYuan } from '../aiNative/selfHeal';
 

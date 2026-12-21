@@ -31,7 +31,7 @@ import {
   type CountyV2Relationship,
   type CountyV2Resident,
   type CountyV2UtilityConnection,
-} from '../countyTown2024V2';
+} from '../countyTown2024G2/base';
 import { withG2EbikeOpening } from '../countyTown2024G2/ebike';
 import { withoutFakeServiceOpening } from '../countyTown2024G2/fakeServices';
 import { withStreetRentDefaults } from '../countyTown2024G2/map';

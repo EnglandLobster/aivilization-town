@@ -12,22 +12,12 @@
 import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { PropertySharesChangedPayload } from './w3PropertyEvents';
 import {
-  emptyFranchiseSignBoard,
-  withFranchiseSign,
-  withFranchiseSignWithdrawn,
-} from '@aivilization/commerce';
-import {
   emptyCompositeRegistry,
   emptyFormatLedger,
-  emptyPatentLedger,
   withCompositeRefusal,
   withFormatTemplate,
   withFranchiseAgreement,
   withFranchiseRoyalty,
-  withPatentExpired,
-  withPatentGrant,
-  withPatentLicense,
-  withPatentRoyalty,
   withRegisteredComposite,
 } from '@aivilization/knowledge';
 import { constructionLedgerConserves } from '@aivilization/materials';
@@ -231,43 +221,11 @@ export function applyW3PropertyEvent(
         return { ...state, production: { runs: { ...runs, [p.runId]: p } } };
       });
     }
-    // --- patents -------------------------------------------------------------------------------
-    case 'PatentGranted': {
-      const p = payload as W3EventPayloadByType['PatentGranted'];
-      const next = update(projection, (state) => ({
-        ...state,
-        patents: withPatentGrant(state.patents ?? emptyPatentLedger(), p.grant),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
-    case 'PatentExpired': {
-      const p = payload as W3EventPayloadByType['PatentExpired'];
-      return update(projection, (state) => ({
-        ...state,
-        patents: withPatentExpired(state.patents ?? emptyPatentLedger(), p.patentId, p.at),
-      }));
-    }
-    case 'PatentLicensed': {
-      const p = payload as W3EventPayloadByType['PatentLicensed'];
-      const next = update(projection, (state) => ({
-        ...state,
-        patents: withPatentLicense(state.patents ?? emptyPatentLedger(), p.license),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
-    case 'PatentRoyaltyPaid': {
-      const p = payload as PatentRoyaltyPaidPayload;
-      const next = update(projection, (state) => ({
-        ...state,
-        patents: withPatentRoyalty(
-          state.patents ?? emptyPatentLedger(),
-          p.licenseId,
-          p.units,
-          p.amount,
-        ),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
+    case 'PatentGranted':
+    case 'PatentExpired':
+    case 'PatentLicensed':
+    case 'PatentRoyaltyPaid':
+      return projection;
     // --- formats and franchise -----------------------------------------------------------------
     case 'FormatTemplateRegistered': {
       const p = payload as W3FormatTemplateRegisteredPayload;
@@ -301,24 +259,9 @@ export function applyW3PropertyEvent(
       }));
       return withTransaction(next, p.transaction, type);
     }
-    case 'FranchiseSignPosted': {
-      const p = payload as W3EventPayloadByType['FranchiseSignPosted'];
-      return update(projection, (state) => ({
-        ...state,
-        signs: withFranchiseSign(
-          state.signs ?? emptyFranchiseSignBoard(),
-          p.sign,
-          p.sign.validFrom,
-        ),
-      }));
-    }
-    case 'FranchiseSignWithdrawn': {
-      const p = payload as W3EventPayloadByType['FranchiseSignWithdrawn'];
-      return update(projection, (state) => ({
-        ...state,
-        signs: withFranchiseSignWithdrawn(state.signs ?? emptyFranchiseSignBoard(), p.signId, p.at),
-      }));
-    }
+    case 'FranchiseSignPosted':
+    case 'FranchiseSignWithdrawn':
+      return projection;
     // --- permits and construction ----------------------------------------------------------------
     case 'DevelopmentPermitApplied':
     case 'DevelopmentPermitDecided': {

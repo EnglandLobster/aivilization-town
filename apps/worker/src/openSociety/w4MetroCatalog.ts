@@ -5,7 +5,6 @@
  * A leaf module (types only), owned by block Ⅱ after Wave 0. The names are frozen by
  * `w4Seams.test.ts`; block Ⅱ may refine a description or payload line, never a name or its key.
  */
-import type { W4FeatureKey } from './featureRegistry';
 
 export const W4_METRO_FEATURE_OPERATION_KEYS = {
   'tax.statement': 'tax-collection-v1',
@@ -23,7 +22,7 @@ export const W4_METRO_FEATURE_OPERATION_KEYS = {
   'branch.report': 'multi-branch-enterprise-v1',
   'district.budget': 'district-administration-v1',
   'district.act': 'district-administration-v1',
-} as const satisfies Readonly<Record<string, W4FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 export type W4MetroFeatureOperation = keyof typeof W4_METRO_FEATURE_OPERATION_KEYS;
 
 /** One line per operation: what it does, then its payload as a resident writes it. */

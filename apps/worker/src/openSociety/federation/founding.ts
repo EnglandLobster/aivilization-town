@@ -10,12 +10,11 @@ import {
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
-import type { W5FeatureKey } from '../featureRegistry';
 
 export function foundFederationWorldSlice(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W5FeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   const federation = definition.civ?.trade?.federation;
   if (federation === undefined) return world;

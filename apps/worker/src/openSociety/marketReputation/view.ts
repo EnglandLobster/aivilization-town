@@ -16,7 +16,7 @@ import { canReadSpace } from '@aivilization/information';
 import { commerceFreedomStateOf, type WorldCommandPolicies } from '@aivilization/world';
 import { remainingCardValue } from '@aivilization/commerce';
 import { reviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
-import { travelMinutesFrom } from '../affordances/travelFacts';
+import { travelMinutesFrom } from '../aiNative/travelFacts';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
   centsToYuan,

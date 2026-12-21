@@ -1,3 +1,4 @@
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   COLLECTIVE_ACTION_POLICY_VERSION,
   SOCIAL_MATTERS_POLICY_VERSION,
@@ -6,7 +7,6 @@ import {
   TOWN_CONDITIONS_POLICY_VERSION,
   TOWN_CONFLICT_POLICY_VERSION,
   TOWN_CONSTRUCTION_POLICY_VERSION,
-  TOWN_DEFINITION_V0,
   TOWN_DISCOURSE_POLICY_VERSION,
   TOWN_GOVERNANCE_POLICY_VERSION,
   TOWN_LIFECYCLE_POLICY_VERSION,
@@ -145,7 +145,7 @@ export type AivilizationExperimentalFeatureSpec = {
 };
 
 export function createAivilizationTownWeatherPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownWeatherPolicy {
   const d = requireFeatureTerms(definition, 'townWeather');
   const policy: TownWeatherPolicy = {
@@ -159,7 +159,7 @@ export function createAivilizationTownWeatherPolicy(
 }
 
 export function createAivilizationTownServiceQualityPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): ServiceQualityPolicy {
   const d = requireFeatureTerms(definition, 'townServiceQuality');
   const policy: ServiceQualityPolicy = {
@@ -177,7 +177,7 @@ export function createAivilizationTownServiceQualityPolicy(
 }
 
 export function createAivilizationTownGovernancePolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownGovernancePolicy {
   const d = requireFeatureTerms(definition, 'townGovernance');
   const policy: TownGovernancePolicy = {
@@ -194,7 +194,7 @@ export function createAivilizationTownGovernancePolicy(
 }
 
 export function createAivilizationStarvationHealthDecayPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): StarvationHealthDecayPolicy {
   const d = requireFeatureTerms(definition, 'townSurvivalPressure');
   const policy: StarvationHealthDecayPolicy = {
@@ -205,7 +205,7 @@ export function createAivilizationStarvationHealthDecayPolicy(
 }
 
 export function createAivilizationRenewableResourcePolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): RenewableResourcePolicy {
   const d = requireFeatureTerms(definition, 'townCarryingCapacity');
   const policy: RenewableResourcePolicy = {
@@ -221,7 +221,7 @@ export function createAivilizationRenewableResourcePolicy(
 }
 
 export function createAivilizationTownConditionsPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownConditionsPolicy {
   const d = requireFeatureTerms(definition, 'townConditions');
   const policy: TownConditionsPolicy = {
@@ -253,7 +253,7 @@ export function createAivilizationTownConditionsPolicy(
 }
 
 export function createAivilizationTownBulletinPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownBulletinPolicy {
   const d = requireFeatureTerms(definition, 'townBulletin');
   return {
@@ -264,7 +264,7 @@ export function createAivilizationTownBulletinPolicy(
 }
 
 export function createAivilizationSocialMattersPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): SocialMattersPolicy {
   const d = requireFeatureTerms(definition, 'socialMatters');
   return {
@@ -274,7 +274,7 @@ export function createAivilizationSocialMattersPolicy(
 }
 
 export function createAivilizationTownConflictPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownConflictPolicy {
   const d = requireFeatureTerms(definition, 'townConflict');
   return {
@@ -299,7 +299,7 @@ export function createAivilizationTownConflictPolicy(
 }
 
 export function createAivilizationTownWellbeingPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): WellbeingPolicy {
   const d = requireFeatureTerms(definition, 'townWellbeing');
   const policy: WellbeingPolicy = {
@@ -320,7 +320,7 @@ export function createAivilizationTownWellbeingPolicy(
 }
 
 export function createAivilizationHousingConstructionPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): HousingConstructionPolicy {
   const d = requireFeatureTerms(definition, 'townConstruction');
   const policy: HousingConstructionPolicy = {
@@ -337,7 +337,7 @@ export function createAivilizationHousingConstructionPolicy(
 }
 
 export function createAivilizationResidentialAssignmentPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): ResidentialAssignmentPolicy {
   const d = definition.society.housing.assignment;
   const policy: ResidentialAssignmentPolicy = {
@@ -349,7 +349,7 @@ export function createAivilizationResidentialAssignmentPolicy(
 }
 
 export function createAivilizationTownCalendarPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownCalendarPolicy {
   const d = requireFeatureTerms(definition, 'townCalendar');
   const policy: TownCalendarPolicy = {
@@ -363,7 +363,7 @@ export function createAivilizationTownCalendarPolicy(
 }
 
 export function createAivilizationOutMigrationPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): OutMigrationPolicy {
   const d = requireFeatureTerms(definition, 'townMigration');
   const policy: OutMigrationPolicy = {
@@ -378,7 +378,7 @@ export function createAivilizationOutMigrationPolicy(
 }
 
 export function createAivilizationCollectiveActionPolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): CollectiveActionPolicy {
   const d = requireFeatureTerms(definition, 'townCollectiveAction');
   const policy: CollectiveActionPolicy = {
@@ -391,7 +391,7 @@ export function createAivilizationCollectiveActionPolicy(
 }
 
 export function createAivilizationTownDiscoursePolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): TownDiscoursePolicy {
   const d = requireFeatureTerms(definition, 'townDiscourse');
   const policy: TownDiscoursePolicy = {
@@ -405,7 +405,7 @@ export function createAivilizationTownDiscoursePolicy(
 }
 
 export function createAivilizationTownLifecyclePolicy(
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): LifecyclePolicy {
   const d = requireFeatureTerms(definition, 'townLifecycle');
   const policy: LifecyclePolicy = {

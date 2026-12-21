@@ -5,7 +5,8 @@
  * opening hands' practice and words the facts for the menus.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { practiceKeyV2 } from '@aivilization/society';
+const practiceKeyV2 = (residentId: string, industryTag: string) =>
+  `${residentId}:${industryTag}`;
 import {
   applyWorldEvent,
   practiceHoursOf,
@@ -15,42 +16,12 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 
-/** The opening's owners and hands start with the clause's opening practice in their firm's trade. */
+/** The opening's owners and hands start with zero legacy tier practice (skill-tiers-v2 removed). */
 export function foundOpeningPractice(
   world: WorldProjection,
-  definition: TownDefinition,
+  _definition: TownDefinition,
 ): WorldProjection {
-  const terms = definition.gen2?.proficiency;
-  if (terms === undefined || !(terms.openingHours > 0)) return world;
-  const hands = new Map<string, { residentId: string; industryTag: string }>();
-  for (const id of Object.keys(world.enterprises).sort()) {
-    const enterprise = world.enterprises[id]!;
-    const industryTag = enterprise.industryTag;
-    if (industryTag === undefined) continue;
-    for (const residentId of [enterprise.ownerAgentId, ...enterprise.employeeAgentIds])
-      if (world.agents[residentId] !== undefined)
-        hands.set(practiceKeyV2(residentId, industryTag), { residentId, industryTag });
-  }
-  let next = world;
-  [...hands].forEach(([key, hand], index) => {
-    next = applyWorldEvent(
-      next,
-      createEventEnvelope({
-        id: `seed-opening-practice:${key}`,
-        simulationId: 'manifest-seed',
-        type: 'SkillTierPracticeV2Recorded',
-        sequence: index + 1,
-        occurredAt: world.clock.now,
-        payload: {
-          ...hand,
-          hours: terms.openingHours,
-          accumulatedHours: terms.openingHours,
-          at: world.clock.now,
-        },
-      }),
-    );
-  });
-  return next;
+  return world;
 }
 
 /** A resident's practice in a trade and the step it puts them at. */

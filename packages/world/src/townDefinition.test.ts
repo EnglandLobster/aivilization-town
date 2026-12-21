@@ -1,4 +1,4 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import { createPremisesPolicy } from '@aivilization/premises';
 import { describe, expect, test } from 'vitest';
 import { FIXTURE_PREMISES_POLICY } from './testFixtures/premisesPolicy';
@@ -9,11 +9,11 @@ import {
   type TownDefinition,
 } from './index';
 
-const copy = () => structuredClone(TOWN_DEFINITION_V0);
+const copy = () => structuredClone(COUNTY_TOWN_2024_G2_DEFINITION);
 
 describe('assertTownDefinition', () => {
-  test('accepts v0 and a copy with other values', () => {
-    expect(() => assertTownDefinition(TOWN_DEFINITION_V0)).not.toThrow();
+  test('accepts county-g2 and a copy with other values', () => {
+    expect(() => assertTownDefinition(COUNTY_TOWN_2024_G2_DEFINITION)).not.toThrow();
     const village = copy();
     expect(() =>
       assertTownDefinition({
@@ -98,7 +98,7 @@ describe('townDefinitionDigest', () => {
   test('covers every part and ignores key order', () => {
     const v0 = copy();
     const reordered = Object.fromEntries(Object.entries(v0).reverse()) as TownDefinition;
-    expect(townDefinitionDigest(reordered)).toBe(townDefinitionDigest(TOWN_DEFINITION_V0));
+    expect(townDefinitionDigest(reordered)).toBe(townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION));
     const varied = {
       ...v0,
       society: {
@@ -111,9 +111,9 @@ describe('townDefinitionDigest', () => {
         },
       },
     };
-    expect(townDefinitionDigest(varied)).not.toBe(townDefinitionDigest(TOWN_DEFINITION_V0));
-    expect(townDefinitionReference(TOWN_DEFINITION_V0)).toBe(
-      `aivilization-v0@${townDefinitionDigest(TOWN_DEFINITION_V0)}`,
+    expect(townDefinitionDigest(varied)).not.toBe(townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION));
+    expect(townDefinitionReference(COUNTY_TOWN_2024_G2_DEFINITION)).toBe(
+      `county-town-2024-g2@${townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION)}`,
     );
   });
 });
@@ -197,5 +197,5 @@ test('institutions and features: optional entries, each by its owner, nothing el
 });
 
 test('the world test fixtures restate the v0 premises calibration exactly', () => {
-  expect(FIXTURE_PREMISES_POLICY).toEqual(createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy));
+  expect(FIXTURE_PREMISES_POLICY).toEqual(createPremisesPolicy(COUNTY_TOWN_2024_G2_DEFINITION.premises.policy));
 });

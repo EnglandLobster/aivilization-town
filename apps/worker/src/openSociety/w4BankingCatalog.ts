@@ -7,7 +7,6 @@
  * Every `bank.*` operation names its commercial bank explicitly (`bankId`) and never resolves to
  * the public town bank, whose static `town bank` commands stay byte-for-byte (S18).
  */
-import type { W4FeatureKey } from './featureRegistry';
 
 export const W4_BANKING_FEATURE_OPERATION_KEYS = {
   'bank.charter': 'local-commercial-bank-v1',
@@ -31,7 +30,7 @@ export const W4_BANKING_FEATURE_OPERATION_KEYS = {
   'bank.window.repay': 'bank-liquidity-v1',
   'bank.insurance.status': 'deposit-insurance-v1',
   'bank.resolution.bid': 'bank-resolution-v1',
-} as const satisfies Readonly<Record<string, W4FeatureKey>>;
+} as const satisfies Readonly<Record<string, string>>;
 type W4BankingFeatureOperation = keyof typeof W4_BANKING_FEATURE_OPERATION_KEYS;
 
 /** One line per operation: what it does, then its payload as a resident writes it. */

@@ -5,7 +5,7 @@
  * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
  */
 import type { AgreementTemplate, Gen2Terms } from '@aivilization/world';
-import { COUNTY_V2_SHELF_LIFE_MS } from '../countyTown2024V2/shelfLife';
+import { COUNTY_V2_SHELF_LIFE_MS } from './base/shelfLife';
 
 /** Starting forms; a resident may also write the legs out without one. */
 export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [

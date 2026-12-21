@@ -17,7 +17,6 @@ import {
 } from '@aivilization/world';
 import { openingContactsState } from './contacts/contactsState';
 import type { OpenSocietyManifest } from './types';
-import { W2B_STATE_FEATURE_KEYS } from './w2bFeatureSelection';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
 
 export function foundW2bWorldSlices(
@@ -42,7 +41,15 @@ type OpeningRelation = { readonly a: string; readonly b: string; readonly employ
 /** The information-side state of a town that enabled a W2b information feature, else undefined. */
 export function initialW2bState(manifest: OpenSocietyManifest): OpenSocietyW2bState | undefined {
   const enabled = manifest.enabledW2bFeatures ?? [];
-  if (!enabled.some((key) => (W2B_STATE_FEATURE_KEYS as readonly string[]).includes(key)))
+  const stateKeys = [
+    'scoped-visibility-v1',
+    'contact-book-v1',
+    'introductions-v1',
+    'place-notices-v1',
+    'encounter-recall-v1',
+    'outside-insurance-v1',
+  ];
+  if (!enabled.some((key) => stateKeys.includes(key)))
     return undefined;
   if (!enabled.includes('contact-book-v1')) return { families: {} };
   const at = manifest.initialWorld.clock.now;

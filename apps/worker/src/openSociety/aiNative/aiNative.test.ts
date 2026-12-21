@@ -192,7 +192,7 @@ describe('selfHeal helpers', () => {
 });
 
 describe('runtime integration and zero-truncation 15-topic query', () => {
-  test('ai-native mode isolates affordances/* and exposes strictly the 13 ai.* tools', () => {
+  test('ai-native exposes strictly the 13 ai.* tools and refuses removed affordances/*', () => {
     const runtime = fresh('ai-native');
     const discovered = runtime.discover('');
     expect(discovered.tools.map((t) => t.name)).toEqual([...AI_NATIVE_CAPABILITY_NAMES]);
@@ -208,7 +208,7 @@ describe('runtime integration and zero-truncation 15-topic query', () => {
       requestId: reqId('legacy-look'),
     });
     expect(lookRefused.ok).toBe(false);
-    expect(lookRefused.error).toBe('affordances-disabled-in-ai-native');
+    expect(lookRefused.error).toBe('unknown-capability');
 
     const doRefused = runtime.invoke(actor, {
       name: 'affordances.do',
@@ -216,17 +216,9 @@ describe('runtime integration and zero-truncation 15-topic query', () => {
       requestId: reqId('legacy-do'),
     });
     expect(doRefused.ok).toBe(false);
-    expect(doRefused.error).toBe('affordances-disabled-in-ai-native');
+    expect(doRefused.error).toBe('unknown-capability');
 
     runtime.finishTurn(actor, { summary: 'ai-native-isolation' });
-  });
-
-  test('legacy/gen2 mode keeps existing affordances tools untouched when ai-native is off', () => {
-    const runtime = fresh('gen2');
-    const names = new Set(runtime.discover('').tools.map((t) => t.name));
-    expect(names.has('affordances.look')).toBe(true);
-    expect(names.has('affordances.do')).toBe(true);
-    expect(names.has('ai.query')).toBe(false);
   });
 
   test('all 15 ai.query topics succeed with zero truncation on a 150-resident town', () => {

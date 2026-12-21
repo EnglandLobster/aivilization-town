@@ -11,8 +11,6 @@ import type {
   HabitTerms,
   IndustryCatalogFreeze,
 } from '@aivilization/world';
-import type { TieredHistoryState } from './tieredHistory/tieredHistory';
-import type { AppointmentsState } from './appointments/appointmentTypes';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import type { CanonicalRequestHistory } from '../canonicalRequestHistory';
 import type {
@@ -62,7 +60,6 @@ import type {
   NearbyPresence,
   NearbyPresenceIndex,
 } from './nearby/nearbyTypes';
-import type { FollowState } from './follow/followTypes';
 import type { ReviewEvent, ReviewStoreState } from './reviews/reviewTypes';
 import type { ReviewFactIndex } from './facts/factIndex';
 import type { HouseholdEvent, HouseholdRegistryState } from './household/householdTypes';
@@ -85,22 +82,11 @@ import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from '.
 import type { TownArchivePolicy, TownArchiveState } from './townArchive';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import type { LandTenureLedger } from '@aivilization/premises';
-import type { SkillTierLedger } from '@aivilization/society';
 import type { PortDayState } from '@aivilization/economy';
-import type { W1FeatureKey } from './w1FeatureRegistry';
-import type { W2aFeatureKey } from './featureRegistry';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
-import type { W2bEnabledFeature } from './w2bFeatureSelection';
 import type { OpenSocietyW3State } from './w3StateAppliers';
-import type {
-  G2FeatureKey,
-  IndustryFeatureKey,
-  W3FeatureKey,
-  W4FeatureKey,
-  W5FeatureKey,
-} from './featureRegistry';
 import type { ScaleEnginePolicy } from './scaleEngine/policy';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
@@ -143,48 +129,43 @@ export type OpenSocietyManifest = {
    * The W1 features this town explicitly enabled. Present only when its definition carries `w1`:
    * absent keeps every pre-W1 manifest byte identical, and the runtime runs no W1 cadence.
    */
-  readonly enabledW1Features?: readonly W1FeatureKey[];
+  readonly enabledW1Features?: readonly string[];
   /**
    * The W2a features a definition's `w2` clauses enable (integration wiring). Present only when a
    * definition carries `w2`; absent keeps every v0 and county-v1 manifest byte identical.
    */
-  readonly enabledW2aFeatures?: readonly W2aFeatureKey[];
+  readonly enabledW2aFeatures?: readonly string[];
   /**
    * The W2b features (and the two commercial-freedom keys) a definition's `w2b` clauses enable.
    * Present only when a definition carries `w2b`; absent keeps every earlier manifest identical.
    */
-  readonly enabledW2bFeatures?: readonly W2bEnabledFeature[];
+  readonly enabledW2bFeatures?: readonly string[];
   /**
    * The W3 features a definition's `w3` clauses enable. Present only when a definition carries
    * `w3`; absent keeps every earlier manifest byte identical.
    */
-  readonly enabledW3Features?: readonly W3FeatureKey[];
+  readonly enabledW3Features?: readonly string[];
   /**
    * The W4 features a definition's `w4` clauses enable, chosen at founding only. Present only when
    * a definition carries `w4`; absent keeps every earlier manifest byte identical.
    */
-  readonly enabledW4Features?: readonly W4FeatureKey[];
+  readonly enabledW4Features?: readonly string[];
   /**
    * The W5 features this town founded with: its definition's `civ` clauses plus the founding-time
    * policies (`policy.bankDistribution`, `policy.scaleEngine`, `policy.body.inputTolerance`).
    * Present only when at least one is on; absent keeps every earlier manifest byte identical.
    */
-  readonly enabledW5Features?: readonly W5FeatureKey[];
+  readonly enabledW5Features?: readonly string[];
   /**
    * The generation-2 features this town founded with, from its definition's `gen2` clauses.
    * Present only when at least one is on; absent keeps every generation-1 manifest byte identical.
    */
-  readonly enabledG2Features?: readonly G2FeatureKey[];
-  /**
-   * Tool surface chosen at founding (`'ai-native'` for new gen2 towns from Wave 3 onward). Absent
-   * on historical archives so replay keeps their original tool set unchanged.
-   */
-  readonly toolSet?: 'ai-native' | 'gen2' | 'legacy';
+  readonly enabledG2Features?: readonly string[];
   /**
    * The Industry S0 features a town explicitly enabled. Present only when at least one is on;
    * absent keeps every existing manifest byte identical. S0 writes no town with this field.
    */
-  readonly enabledIndustryFeatures?: readonly IndustryFeatureKey[];
+  readonly enabledIndustryFeatures?: readonly string[];
   /** Frozen seed goods / use-space / method catalog (`seed-catalog-v1`) for definitions with `industry`. */
   readonly industryCatalog?: IndustryCatalogFreeze;
   /**
@@ -308,7 +289,7 @@ export type ResidentMemories = {
  * projection never carries a second copy. Absent on every town without W1 features.
  */
 export type OpenSocietyW1State = {
-  readonly skills: SkillTierLedger;
+  readonly skills?: unknown;
   readonly leases: LandTenureLedger;
   /** The port depth used on the simulated day the last trade fell in; a later day starts empty. */
   readonly portDay: PortDayState;
@@ -353,11 +334,8 @@ export type OpenSocietyState = {
   /** resident-follow-v1: copied from the manifest policy; absent when following is off. */
   readonly follow?: OpenAgentFollowPolicy;
   /** resident-follow-v1: edges and cursors; absent when following is off. */
-  readonly followEdges?: FollowState;
   /** appointments-v1: every appointment still open or closed within a week; absent when off. */
-  readonly appointments?: AppointmentsState;
   /** tiered-history-v1: each resident's experiences folded by day; absent when off. */
-  readonly tieredHistory?: TieredHistoryState;
   /** household-registry-v1: copied from the manifest policy; absent when households are off. */
   readonly household?: OpenAgentHouseholdPolicy;
   /** household-registry-v1: partnerships, kin and agreements; absent when households are off. */
@@ -495,9 +473,7 @@ export type OpenSocietyEffects = {
   /** resident-nearby-v1: new face-to-face statements to persist (speaker and recipients only). */
   readonly inPersonStatements?: readonly InPersonStatement[];
   /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
-  readonly followEdges?: FollowState;
   /** appointments-v1: the complete appointment table after a change. */
-  readonly appointments?: AppointmentsState;
   /** agreements-v1 (gen2): agreement, obligation and case changes, each with its whole record. */
   readonly agreementEvents?: readonly AgreementEvent[];
   /** activity-v1 (gen2): activity and invitation facts. */

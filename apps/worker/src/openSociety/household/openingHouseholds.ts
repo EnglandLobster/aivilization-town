@@ -7,7 +7,7 @@
  * GAP-HOUSEHOLD-UNREGISTERED-NO-MENU). A generation-1 definition keeps the empty registry.
  */
 import type { TownDefinition } from '@aivilization/world';
-import { countyOpeningOfDefinition } from '../countyV2Founding';
+import { countyOpeningOfDefinition } from '../countyG2Founding';
 import {
   emptyHouseholdRegistry,
   type HouseholdKin,

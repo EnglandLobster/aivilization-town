@@ -3,7 +3,6 @@
  * entry files and the registry can import it without a cycle.
  */
 import type { WorldEvent } from '@aivilization/world';
-import type { W4FeatureKey } from './featureRegistry';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 export type W4CadencePeriod = 'day' | 'month';
@@ -12,7 +11,7 @@ export type W4CadenceEntry = {
   readonly id: string;
   readonly block: 'banking' | 'metro';
   /** The registry key that owns the decision; the entry runs only when it and live cadences are on. */
-  readonly feature: W4FeatureKey;
+  readonly feature: string;
   readonly period: W4CadencePeriod;
   readonly boundary: 'midnight' | 'month-start';
   readonly description: string;

@@ -9,11 +9,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  civilization2024V5,
-  CIVILIZATION_2024_V5_ID,
-  CIV_V5_DEFAULT_TOWN_SIZE,
-} from '@aivilization/content/civilization2024V5';
-import {
   civilization10TownG2,
   civilization2024G2,
   civilization2024G2V2,
@@ -29,7 +24,6 @@ import {
   CIV_G2_TOWN_SIZE,
   DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN,
 } from '@aivilization/content/civilization2024G2';
-import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '@aivilization/content/countyTown2024V2';
 import {
   civilizationDefinitionDigest,
   civilizationFoundingFailures,
@@ -53,15 +47,12 @@ export {
 };
 
 export const CIV_PRESETS = [
-  CIVILIZATION_2024_V5_ID,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
   CIVILIZATION_2024_G2_X10_ID,
   CIVILIZATION_10TOWN_G2_ID,
   CIVILIZATION_NTOWN_G2_ID,
 ] as const;
-/** Member sizes the civ-v5 preset supports (its members derive from the county opening). */
-export const CIV_V5_MEMBER_SIZES: readonly number[] = [150, 300];
 
 export type CivilizationPreset = {
   readonly definition: CivilizationDefinition;
@@ -148,16 +139,7 @@ export function civilizationPreset(
     if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
     return { definition, digest: civilizationDefinitionDigest(definition), towns };
   }
-  if (name !== CIVILIZATION_2024_V5_ID) throw new Error(`unknown-civ-preset:${name}`);
-  const count = options.count ?? CIV_V5_DEFAULT_TOWN_SIZE;
-  if (!CIV_V5_MEMBER_SIZES.includes(count)) throw new Error(`civ-v5-unsupported-size:${count}`);
-  const { definition, towns } = civilization2024V5(
-    count as CountyV2Size,
-    options.seed ?? COUNTY_V2_DEFAULT_SEED,
-  );
-  const failures = civilizationFoundingFailures(definition, Object.values(towns));
-  if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
-  return { definition, digest: civilizationDefinitionDigest(definition), towns };
+  throw new Error(`unknown-civ-preset:${name}`);
 }
 
 /** The manifest of a civilization whose member towns are founded under `root`. */

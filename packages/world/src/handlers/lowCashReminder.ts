@@ -11,7 +11,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { lowCashReminderProjectionOf } from '../hApplier';
-import type { HCommand, HHandlerResult } from './skillTiersV2';
+import type { HCommand, HHandlerResult } from './hCommand';
 
 /** One scan over every firm; produces reminders only, never a closure. */
 export function handleLowCashReminderScanCommand(input: {

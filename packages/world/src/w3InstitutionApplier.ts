@@ -16,18 +16,6 @@ import {
   type ClaimRegister,
   type InsolvencyCase,
 } from '@aivilization/credit';
-import {
-  applyConstitutionMeasure,
-  applyConstitutionRefusal,
-  applyMeasureBallot,
-  applyPublicDebtHolding,
-  applyPublicDebtIssue,
-  applyPublicDebtPaymentIndex,
-  applyPublicDebtStatus,
-  setFiscalSuspension,
-  EMPTY_PUBLIC_DEBT_LEDGER,
-  type ConstitutionState,
-} from '@aivilization/governance';
 import { applyJournalEntry } from '@aivilization/enterprise';
 import {
   calculateCirculatingMoneyDelta,
@@ -237,16 +225,6 @@ function caseOf(working: Working, caseId: string, type: string): InsolvencyCase 
 
 function putCustody(working: Working, custody: CustodyLedger): void {
   working.state = { ...working.state, custody };
-}
-
-function constitutionOf(
-  working: Working,
-  type: string,
-  opening?: ConstitutionState,
-): ConstitutionState {
-  const state = working.state.constitution ?? opening;
-  if (state === undefined) fail(type, 'constitution-not-established');
-  return state;
 }
 
 /** Restore committed W2a grants a reorganization plan brings back. */
@@ -488,144 +466,16 @@ export function applyW3InstitutionEvent(
       };
       break;
     }
-    case 'ConstitutionAmended': {
-      const p = payload as ConstitutionAmendedFact;
-      const state = constitutionOf(working, type, p.opening);
-      const next =
-        p.ballot !== undefined
-          ? applyMeasureBallot(state, p.measure.measureId, p.ballot.voterId, p.ballot.approve)
-          : applyConstitutionMeasure(state, p.measure);
-      working.state = { ...working.state, constitution: next };
-      break;
-    }
-    case 'ConstitutionAmendmentRefused': {
-      const p = payload as ConstitutionRefusedFact;
-      const state = constitutionOf(working, type, p.opening);
-      working.state = {
-        ...working.state,
-        constitution: applyConstitutionRefusal(state, {
-          measureId: p.amendmentId,
-          ruleId: p.ruleId as never,
-          reason: p.reason,
-          stage: p.stage,
-          at: p.at,
-        }),
-      };
-      break;
-    }
-    case 'PublicDebtIssued': {
-      const p = payload as PublicDebtIssuedFact;
-      const ledger = working.state.publicDebt ?? EMPTY_PUBLIC_DEBT_LEDGER;
-      if (ledger.issues[p.issuance.issuanceId] !== undefined) fail(type, 'duplicate-issuance');
-      const constitution = constitutionOf(working, type);
-      const measure = constitution.measures[p.resolutionId];
-      if (measure === undefined || measure.phase !== 'passed' || measure.usedBy !== undefined)
-        fail(type, 'resolution');
-      working.state = {
-        ...working.state,
-        publicDebt: applyPublicDebtIssue(ledger, p.issue),
-        constitution: applyConstitutionMeasure(constitution, {
-          ...measure,
-          usedBy: p.issuance.issuanceId,
-        }),
-      };
-      break;
-    }
-    case 'PublicDebtSubscribed': {
-      const p = payload as PublicDebtSubscribedFact;
-      moveMoney(working, p.transaction, type);
-      // A commercial bank's subscription is a bond position on its own book (BC2, W4.F).
-      if (p.subscriberId.startsWith('bank:'))
-        working.projection = commercialBankBondDelta(
-          working.projection,
-          p.subscriberId.slice('bank:'.length),
-          p.holding.claimId,
-          p.amount,
-          type,
-        );
-      // A subscription creates (or enlarges) a transferable bond holding in the claim register.
-      const register = working.state.claims ?? EMPTY_CLAIM_REGISTER;
-      const existing = register.entries[p.holding.claimId];
-      working.state = {
-        ...working.state,
-        publicDebt: applyPublicDebtHolding(
-          working.state.publicDebt ?? EMPTY_PUBLIC_DEBT_LEDGER,
-          p.issuanceId,
-          p.holding,
-        ),
-        claims: applyClaimRegister(register, {
-          claimId: p.holding.claimId,
-          kind: 'bond',
-          obligorId: 'treasury',
-          originalCreditorId: p.holding.subscriberId,
-          holderId: existing?.holderId ?? p.holding.subscriberId,
-          face: p.holding.principal,
-          transferRestricted: false,
-          createdAt: existing?.createdAt ?? p.at,
-        }),
-      };
-      break;
-    }
-    case 'PublicDebtPaymentMade': {
-      const p = payload as PublicDebtPaymentFact;
-      moveMoney(working, p.transaction, type);
-      // Principal repaid to a commercial bank shrinks its bond position; the coupon is income.
-      if (p.holderId.startsWith('bank:') && p.claimId !== undefined && p.principal > 0)
-        working.projection = commercialBankBondDelta(
-          working.projection,
-          p.holderId.slice('bank:'.length),
-          p.claimId,
-          -p.principal,
-          type,
-        );
-      const ledger = working.state.publicDebt ?? EMPTY_PUBLIC_DEBT_LEDGER;
-      working.state = {
-        ...working.state,
-        publicDebt:
-          p.receiverRepayment === true
-            ? applyPublicDebtStatus(ledger, {
-                status: ledger.status,
-                at: p.at,
-                advanceDelta: -(p.coupon + p.principal),
-              })
-            : applyPublicDebtPaymentIndex(ledger, p.issuanceId, p.index ?? 0),
-      };
-      break;
-    }
+    case 'ConstitutionAmended':
+    case 'ConstitutionAmendmentRefused':
+    case 'PublicDebtIssued':
+    case 'PublicDebtSubscribed':
+    case 'PublicDebtPaymentMade':
     case 'PublicDebtDefaulted':
     case 'PublicDebtTighteningStarted':
     case 'PublicDebtReceivershipStarted':
-    case 'PublicDebtRecovered': {
-      const ledger = working.state.publicDebt ?? EMPTY_PUBLIC_DEBT_LEDGER;
-      if (type === 'PublicDebtDefaulted') {
-        const p = payload as { readonly issuanceId: string; readonly at: number };
-        working.state = {
-          ...working.state,
-          publicDebt: applyPublicDebtStatus(ledger, {
-            status: 'defaulted',
-            at: p.at,
-            issuanceId: p.issuanceId,
-          }),
-        };
-        break;
-      }
-      const p = payload as PublicDebtStatusFact;
-      if (type === 'PublicDebtTighteningStarted') break; // the default fact already tightened
-      const receivership = type === 'PublicDebtReceivershipStarted';
-      const constitution = working.state.constitution;
-      working.state = {
-        ...working.state,
-        publicDebt: applyPublicDebtStatus(ledger, {
-          status: receivership ? 'receivership' : 'recovered',
-          at: p.at,
-          ...(receivership ? { advanceDelta: p.advance ?? 0 } : {}),
-        }),
-        ...(constitution === undefined
-          ? {}
-          : { constitution: setFiscalSuspension(constitution, receivership) }),
-      };
+    case 'PublicDebtRecovered':
       break;
-    }
     case 'PublicSpendingRecorded': {
       const p = payload as PublicSpendingRecordedPayload;
       moveMoney(working, p.transaction, type);

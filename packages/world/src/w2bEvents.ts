@@ -16,10 +16,11 @@ import type { BopV3Flow, InsurancePolicy, StatisticsPublication } from '@aiviliz
 import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
 import type { NaturalStockSurvey } from '@aivilization/economy';
 import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilization/premises';
-import type { ResearchSubstitution, ResearchTrialSetting } from '@aivilization/materials';
 import type { LossFact } from '@aivilization/materials';
-import type { MasteryReading } from '@aivilization/society';
 import type { InventionRecord, KnowledgeCopy } from '@aivilization/knowledge';
+type ResearchSubstitution = Readonly<Record<string, unknown>>;
+type ResearchTrialSetting = Readonly<Record<string, unknown>>;
+type MasteryReading = Readonly<Record<string, unknown>>;
 
 /** One publication of a method's monthly statistics. */
 export type StatisticsPublishedPayload = {

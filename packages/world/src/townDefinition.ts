@@ -414,31 +414,32 @@ export function assertTownDefinition(definition: TownDefinition): void {
     );
     for (const good of definition.w1.port.goods)
       if (unmarketed.has(good.commodity)) fail(`port-good-not-marketed:${good.commodity}`);
-    const tags = new Set(definition.w1.skills.industryTags);
+    const tags = new Set(definition.w1.sectorTax.items.map((item) => item.industryTag));
     for (const recipe of definition.w1.production.recipes)
       if (!tags.has(recipe.industryTag))
         fail(`unknown-industry-tag:production:${recipe.industryTag}`);
-    for (const item of definition.w1.sectorTax.items)
-      if (!tags.has(item.industryTag)) fail(`unknown-industry-tag:sector-tax:${item.industryTag}`);
   }
   if (definition.w2 !== undefined) {
-    const tags = new Set(definition.w1?.skills.industryTags ?? w2IndustryTags(definition.w2));
+    const tags = new Set([
+      ...(definition.w1?.sectorTax.items.map((item) => item.industryTag) ?? []),
+      ...w2IndustryTags(definition.w2),
+    ]);
     for (const tag of w2IndustryTags(definition.w2))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w2:${tag}`);
   }
   if (definition.w2b !== undefined) {
-    const tags = new Set(
-      definition.w1?.skills.industryTags ??
-        (definition.w2 === undefined ? [] : w2IndustryTags(definition.w2)),
-    );
+    const tags = new Set([
+      ...(definition.w1?.sectorTax.items.map((item) => item.industryTag) ?? []),
+      ...(definition.w2 === undefined ? [] : w2IndustryTags(definition.w2)),
+    ]);
     for (const tag of w2bIndustryTags(definition.w2b))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w2b:${tag}`);
   }
   if (definition.w3 !== undefined) {
-    const tags = new Set(
-      definition.w1?.skills.industryTags ??
-        (definition.w2 === undefined ? [] : w2IndustryTags(definition.w2)),
-    );
+    const tags = new Set([
+      ...(definition.w1?.sectorTax.items.map((item) => item.industryTag) ?? []),
+      ...(definition.w2 === undefined ? [] : w2IndustryTags(definition.w2)),
+    ]);
     for (const tag of w3IndustryTags(definition.w3))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w3:${tag}`);
   }

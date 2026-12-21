@@ -13,7 +13,7 @@
  * merge (W3.F), so no hot file is edited here.
  */
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
-import { countyV3FamilyOpeningOfDefinition } from './countyV2Founding';
+import { countyV3FamilyOpeningOfDefinition } from './countyG2Founding';
 import { canReadAgreedCounterparty, decideSubscription } from '@aivilization/information';
 import {
   decideNetworkExpansion,
@@ -57,7 +57,6 @@ import { migrantRoomServiceFacts } from './housing/migrantRentOrder';
 import { evaluateMigrantArrivalGate } from './outsideNode';
 import { migrantMarketFacts } from './marketFacts';
 import type { OpenSocietyEffects } from './types';
-import { g2Enabled } from './g2FeatureSelection';
 import type { AgreementLeg } from '@aivilization/agreements';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
@@ -683,21 +682,18 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
   const wagePerDayCents = roundCents(wagePerDay);
   if (!Number.isSafeInteger(wagePerDayCents) || wagePerDayCents <= 0)
     return refuse('migrant:hire-payload');
-  const recurring = g2Enabled(context.manifest, 'recurring-payments-v1');
   const dayMs = 86_400_000;
-  const extraLegs: readonly AgreementLeg[] = recurring
-    ? [
-        {
-          kind: 'pay-every',
-          from: employerId,
-          to: visitorId,
-          amountCents: wagePerDayCents,
-          everyMs: dayMs,
-          // The offer lapses within a day, so acceptance is before this first payday.
-          start: context.state.world.clock.now + dayMs,
-        },
-      ]
-    : [];
+  const extraLegs: readonly AgreementLeg[] = [
+    {
+      kind: 'pay-every',
+      from: employerId,
+      to: visitorId,
+      amountCents: wagePerDayCents,
+      everyMs: dayMs,
+      // The offer lapses within a day, so acceptance is before this first payday.
+      start: context.state.world.clock.now + dayMs,
+    },
+  ];
   const gate = consentGate(
     context,
     'migrant.hire',
@@ -722,27 +718,8 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
   );
 }
 
-function migrantPay(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (g2Enabled(context.manifest, 'recurring-payments-v1')) return refuse('migrant:pay-retired');
-  const visitorId = context.payload['visitorId'];
-  const days = context.payload['days'];
-  if (!isName(visitorId) || !isWhole(days)) return refuse('migrant:pay-payload');
-  const plan = planMigrantWage({
-    projection: context.state.world,
-    visitorId,
-    employerId: context.actorId,
-    days,
-    paymentId: context.requestId,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.migrant-pay',
-    [{ type: 'MigrantWagePaid', payload: plan.payload }],
-    {
-      amount: plan.payload.amount,
-    },
-  );
+function migrantPay(_context: FeatureOperationContext): FeatureOperationOutcome {
+  return refuse('migrant:pay-retired');
 }
 
 /**

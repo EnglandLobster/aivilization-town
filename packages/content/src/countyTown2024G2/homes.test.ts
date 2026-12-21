@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { COUNTY_V2_PLACES } from '../countyTown2024V2/spatial';
+import { COUNTY_V2_PLACES } from './base/spatial';
 import { countyG2Opening } from './definition';
 
 test('the g2 bands open every residence within its capacity', () => {

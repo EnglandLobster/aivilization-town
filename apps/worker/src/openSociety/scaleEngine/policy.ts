@@ -22,12 +22,11 @@
 import type { ScaleEngineTerms, TownDefinition } from '@aivilization/world';
 import { SCALE_ENGINE_V2_VERSION, setEngineShadow } from '@aivilization/world';
 import { SCALE_ENGINE_V3_POLICY_VERSION, type OpenAgentPolicy } from '@aivilization/agent-runtime';
-import type { W4FeatureKey } from '../featureRegistry';
 
 export type ScaleEnginePolicy = ScaleEngineTerms;
 
 type ScaleEnginePolicyInput = {
-  readonly enabledW4Features?: readonly W4FeatureKey[];
+  readonly enabledW4Features?: readonly string[];
   readonly definition?: Pick<TownDefinition, 'w4'>;
 };
 

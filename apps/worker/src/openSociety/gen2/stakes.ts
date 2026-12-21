@@ -5,7 +5,7 @@ import {
   STAKES_VERSION,
   utilityNetworkLedgerOf,
 } from '@aivilization/world';
-import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
+import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import { ledgerMoneyViewsFor, type LedgerParty } from '../ledger/ledger';

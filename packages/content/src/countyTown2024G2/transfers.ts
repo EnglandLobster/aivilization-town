@@ -17,7 +17,7 @@
  */
 import type { DefinitionTransferSchedule } from '@aivilization/economy';
 import type { TownDefinition } from '@aivilization/world';
-import { countyV2RemittanceRules, type CountyV2Opening } from '../countyTown2024V2';
+import { countyV2RemittanceRules, type CountyV2Opening } from './base';
 import { deepFreeze } from '../deepFreeze';
 
 export const COUNTY_G2_SUPERIOR_GRANT_DAILY = deepFreeze({

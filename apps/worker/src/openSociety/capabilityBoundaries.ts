@@ -1,6 +1,5 @@
 import { HABIT_TOOLS } from './routines/routineCatalog';
 import { AGREEMENT_TOOLS } from './agreements/agreementCatalog';
-import { AFFORDANCE_TOOLS } from './affordances/affordanceTools';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
@@ -8,7 +7,6 @@ import { residentCapabilityRoute } from './capabilityRoutes';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
 import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
-import { FOLLOW_CAPABILITY_TOOLS_V1 } from './follow/followCatalog';
 import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
 import { CITY_APP_CAPABILITY_TOOLS_V1 } from './cityApps/cityAppTools';
 import { HOUSEHOLD_CAPABILITY_TOOLS_V1 } from './household/householdCatalog';
@@ -53,8 +51,7 @@ type Feature =
   | 'attested-reviews'
   | 'resident-follow'
   | 'household'
-  | 'agreements'
-  | 'affordances';
+  | 'agreements';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -195,29 +192,6 @@ const declarations: readonly Declaration[] = [
       'No agreement, no delivery to a remote person, no public content, no command over another resident, and no wake of a sleeping recipient before their next checkpoint.',
   }),
   declare('nearby.speech', query('nearby/information', 'resident-nearby', ['attributed-claim'])),
-  declare('follow.follow follow.unfollow', {
-    domain: 'information/social',
-    feature: 'resident-follow',
-    records: ['attributed-claim'],
-    effects: ['followEdges'],
-    participation: 'personal-authorization',
-    changes:
-      'Only the authenticated resident’s own follow edge and its cursor; the edge is a public fact.',
-    neverImplies:
-      'Following is not agreement, a recommendation, a subscription to private channels, a claim on anyone’s attention or a change to anyone’s wake time.',
-  }),
-  declare('follow.list', query('information/social', 'resident-follow', ['attributed-claim'])),
-  declare('follow.read', {
-    domain: 'information/social',
-    feature: 'resident-follow',
-    records: ['attributed-claim'],
-    effects: ['followEdges'],
-    participation: 'personal-authorization',
-    changes:
-      'Only your own read cursor, over public posts, reviews and replies by the people you follow; it wakes nobody and ranks nothing.',
-    neverImplies:
-      'No direct message, group message or face-to-face text is included, and reading is not agreement with what was said.',
-  }),
   // [STAGE2-T3-ANCHOR] Track T3 only: `attested-reviews-v1`. These tools are invokable before
   // Wave 2 spreads `REVIEW_CAPABILITY_TOOLS_V1` into the shared catalog, exactly as the stage 1
   // body tools were; `validateCapabilityBoundaries` includes `REVIEW_TOOLS_V1` for that reason.
@@ -534,7 +508,6 @@ const declarations: readonly Declaration[] = [
       'agreementEvents',
       'activityEvents',
       'interruptPreferences',
-      'appointments',
     ]),
     changes:
       "The enabled mechanism performs its own ordinary command (a lease, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act proposes an agreement to the other party and runs only when they accept it.",
@@ -565,12 +538,6 @@ const declarations: readonly Declaration[] = [
       'Only your own habit (a routine with the generation-2 kinds and your written tolerance): terms, revision and status. A due occurrence later compiles an ordinary body intent under the same identity.',
     neverImplies:
       'A habit chooses no counterparty or price beyond the tolerance you wrote, grants no authority over resources and never runs while its status is not active.',
-  }),
-  declare('affordances.look', query('affordances', 'affordances', ['world-fact', 'consent'])),
-  declare('affordances.do', {
-    ...authority('affordances', 'affordances', ['worldEvents']),
-    changes:
-      'Nothing of its own: the handle is rewritten into the capability it names before the call is journalled, and that capability decides.',
   }),
   declare('schedule.wait schedule.configure', {
     ...authority('scheduling', 'base', ['residents', 'turns']),
@@ -845,12 +812,10 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
     ...BODY_TOOLS_V1,
     ...TRANSIT_CANCEL_TOOLS_V1,
     ...NEARBY_CAPABILITY_TOOLS_V1,
-    ...FOLLOW_CAPABILITY_TOOLS_V1,
     ...REVIEW_TOOLS_V1,
     ...CITY_APP_CAPABILITY_TOOLS_V1,
     ...HOUSEHOLD_CAPABILITY_TOOLS_V1,
     ...AGREEMENT_TOOLS,
-    ...AFFORDANCE_TOOLS,
     ...HABIT_TOOLS,
   ])
     if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
@@ -903,7 +868,6 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'resident-follow': !!state.follow,
     household: !!state.household,
     agreements: !!state.agreements,
-    affordances: !!state.affordanceMenu,
   };
   return {
     feature,

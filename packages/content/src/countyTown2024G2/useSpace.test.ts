@@ -4,10 +4,10 @@ import {
   definitionsMatchingRequirement,
   satietyRecoveryFromProfile,
 } from '@aivilization/industry';
-import { COUNTY_V2_GOOD_SPECS } from '../countyTown2024V2/catalog';
+import { COUNTY_V2_GOOD_SPECS } from './base/catalog';
 import { COUNTY_G2_FISH_GOOD } from './commons';
 import { COUNTY_G2_EBIKE_GOOD } from './ebike';
-import { COUNTY_V2B_SCRAP_GOOD } from '../countyTown2024V2b/definition';
+import { COUNTY_V2B_SCRAP_GOOD } from './base/w2b/definition';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from './definition';
 import {
   assertCountyG2UseSpaceAudit,

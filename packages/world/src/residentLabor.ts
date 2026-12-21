@@ -49,8 +49,6 @@ import {
   standingCropIdFromRecipe,
 } from './standingCrops';
 import { proficiencyStep, type WorkProficiencyTerms } from './gen2Terms';
-import { skillTierV2ProjectionOf } from './hApplier';
-import { practiceKeyV2 } from '@aivilization/society';
 import { decideStationUse } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
@@ -814,7 +812,7 @@ export function practiceHoursOf(
   residentId: string,
   industryTag: string,
 ): number {
-  return skillTierV2ProjectionOf(w)?.practiceHours[practiceKeyV2(residentId, industryTag)] ?? 0;
+  return 0;
 }
 
 /**
@@ -870,13 +868,13 @@ export function withWorkPractice(
     elapsed.set(session.id, session.elapsedMs);
     const industryTag = w.enterprises[session.enterpriseId]?.industryTag;
     if (session.elapsedMs <= before || industryTag === undefined) continue;
-    const key = practiceKeyV2(session.actorId, industryTag);
+    const key = `${session.actorId}:${industryTag}`;
     const row = practice.get(key) ?? { residentId: session.actorId, industryTag, hours: 0 };
     practice.set(key, { ...row, hours: row.hours + (session.elapsedMs - before) / 3_600_000 });
     last = event;
   }
   if (last === undefined) return [...events];
-  const recorded = skillTierV2ProjectionOf(w)?.practiceHours ?? {};
+  const recorded: Readonly<Record<string, number>> = {};
   const at = events[events.length - 1]!.occurredAt;
   const added: WorldEvent[] = [];
   for (const [key, row] of [...practice].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

@@ -133,16 +133,6 @@ function collectCandidates(
   for (const message of recentMessages)
     add(message.senderId === actorId ? message.recipientId : message.senderId, 35);
 
-  // Appointments the viewer organizes or is invited to.
-  for (const appointment of Object.values(state.appointments?.items ?? {})) {
-    if (appointment.organizerId === actorId) {
-      for (const id of appointment.inviteeIds) add(id, 40);
-    } else if (appointment.inviteeIds.includes(actorId)) {
-      add(appointment.organizerId, 40);
-      for (const id of appointment.inviteeIds) add(id, 40);
-    }
-  }
-
   const agreements = state.agreements;
   if (agreements !== undefined) {
     for (const agreement of Object.values(agreements.agreements)) {
@@ -206,14 +196,6 @@ function collectCandidates(
   if (isRecord(contactEntries))
     for (const entry of Object.values(contactEntries) as ContactEntry[])
       if (isRecord(entry) && entry.ownerId === actorId) add(entry.contactId, 80);
-
-  const follow = state.followEdges;
-  if (follow !== undefined) {
-    for (const [subjectId, followers] of Object.entries(follow.followers)) {
-      if (subjectId === actorId) for (const id of followers) add(id, 90);
-      else if (followers.includes(actorId)) add(subjectId, 90);
-    }
-  }
 
   const sightings = state.w2b?.families['encounters']?.['sightings'];
   if (isRecord(sightings)) {

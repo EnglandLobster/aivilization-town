@@ -64,9 +64,11 @@ function enactedBudget(
   constitution: ConstitutionTerms | undefined,
   componentId: string,
 ): number {
-  const current = readW3InstitutionState(projection)?.constitution?.components[componentId];
-  const component =
-    current ?? constitution?.openingComponents?.find((entry) => entry.componentId === componentId);
+  const current = readW3InstitutionState(projection)?.constitution?.components?.[componentId];
+  const component = (current ??
+    constitution?.openingComponents?.find((entry) => entry.componentId === componentId)) as
+    | { readonly kind?: string; readonly budget?: number }
+    | undefined;
   return component?.kind === 'institution' ? (component.budget ?? 0) : 0;
 }
 

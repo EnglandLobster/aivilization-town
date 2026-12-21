@@ -16,8 +16,8 @@ import {
   roadTravelSeconds,
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
-import { COUNTY_V2_PLACES } from '../countyTown2024V2/spatial';
-import type { CountyV2Opening } from '../countyTown2024V2';
+import { COUNTY_V2_PLACES } from './base/spatial';
+import type { CountyV2Opening } from './base';
 
 export const COUNTY_G2_MAP_ID = 'county-seat-streets-v1';
 export const COUNTY_G2_BUS_SPEED_M_PER_SECOND = 3.5;

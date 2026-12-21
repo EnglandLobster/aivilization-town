@@ -1,3 +1,4 @@
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 /**
  * Scenario generators of the canonical runtime (server scenario profiles, worker tests): agent
  * seeds, scenario presets and market pool seeds made from the v0 content's data. Logic that used
@@ -7,7 +8,6 @@
 import {
   aivilizationScenarioDefaults,
   aivilizationScenarioSources,
-  TOWN_DEFINITION_V0,
   townLocations,
   type ScenarioAgentSeed,
   type ScenarioMarketPoolSeed,
@@ -79,7 +79,7 @@ export function createCommodityMarketPoolSeeds(
   const source = input.source ?? aivilizationScenarioSources.activityTrade;
   assertNonEmptyString(source, 'source');
 
-  return (input.goods ?? TOWN_DEFINITION_V0.economy.goods).goods
+  return (input.goods ?? COUNTY_TOWN_2024_G2_DEFINITION.economy.goods).goods
     .filter((commodity) => commodity.marketed !== false)
     .map((commodity) => ({
       commodity: commodity.name,

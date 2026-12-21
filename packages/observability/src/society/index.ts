@@ -18,30 +18,22 @@
  */
 export * from './sectors';
 export * from './observationFacts';
-export * from './observationFactsV2';
 export * from './reports';
-export * from './definitionAuditV2';
 export * from './societyObservation';
 export * from './townAtlas';
 export * from './townStats';
 export * from './bopReport';
 export * from './vitalityReport';
-export * from './observationFactsV3';
-export * from './definitionAuditV3';
 export * from './societyW2a';
 export * from './societyW4';
 
 // W2b Wave 0 read-side contracts: the monthly report and the v4 neutral fact skeleton.
 export * from './societyReport';
-export * from './observationFactsV4';
 
 // W3 Wave 0 read-side contract: the v5 neutral fact skeleton and the read-side custody
 // reclassification of the old v2b fact pair.
-export * from './observationFactsV5';
 // W4 Wave 0 read-side contract: the v6 neutral fact skeleton (strict superset of v5).
-export * from './observationFactsV6';
 // W5 Wave 0 read-side contract: the v7 neutral fact skeleton (strict superset of v6).
-export * from './observationFactsV7';
 export * from './countyAtlas';
 export * from './residentName';
 export * from './parcelName';

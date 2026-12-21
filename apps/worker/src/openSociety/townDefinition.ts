@@ -1,5 +1,5 @@
 import { MONEY_UNIT } from '@aivilization/economy';
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertTownDefinition,
   industryCatalogFreezeMatches,
@@ -15,7 +15,7 @@ import type { OpenSocietyManifest } from './types';
 export function townDefinitionOf(
   manifest: Pick<OpenSocietyManifest, 'townDefinition'>,
 ): TownDefinition {
-  return manifest.townDefinition ?? TOWN_DEFINITION_V0;
+  return manifest.townDefinition ?? COUNTY_TOWN_2024_G2_DEFINITION;
 }
 
 /**
@@ -38,7 +38,7 @@ export function verifiedTownDefinition(
   const reference = manifest.provenance.townDefinition;
   if (recorded === undefined) {
     if (reference !== undefined) throw new Error('town-definition-missing');
-    return TOWN_DEFINITION_V0;
+    return COUNTY_TOWN_2024_G2_DEFINITION;
   }
   if (manifest.canonicalPolicyContinuation)
     throw new Error('canonical-policy-town-definition-unsupported');

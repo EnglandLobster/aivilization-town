@@ -19,7 +19,7 @@ import {
   buildCountyV2Plan,
   COUNTY_V2_RETAIL_GOODS,
   type CountyV2Opening,
-} from '../countyTown2024V2';
+} from './base';
 import { portUnitPrice } from '@aivilization/economy';
 import type { PassersByTerms, TownDefinition } from '@aivilization/world';
 import { g2ValueLevelPrice } from './valueLevel';

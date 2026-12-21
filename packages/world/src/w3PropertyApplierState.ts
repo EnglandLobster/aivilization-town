@@ -17,9 +17,9 @@ import {
 import type {
   CompositeRegistryState,
   FormatLedgerState,
-  PatentLedgerState,
 } from '@aivilization/knowledge';
-import type { FranchiseSignBoard } from '@aivilization/commerce';
+type PatentLedgerState = Readonly<{ byArtifact: Readonly<Record<string, string>>; licenses: Readonly<Record<string, unknown>> } & Record<string, unknown>>;
+type FranchiseSignBoard = Readonly<Record<string, unknown>>;
 import type { ConstructionLedger } from '@aivilization/materials';
 import type { DevelopmentPermit, LandGrant, PropertyRegistryState } from '@aivilization/premises';
 import type { WorldProjection } from './projection';

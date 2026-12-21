@@ -2,7 +2,6 @@ import { applyAgreementEvents } from '@aivilization/agreements';
 import { appendAgreementEventHistory } from './agreementEventHistory';
 import { foundingHabitDrafts } from './routines/foundingHabits';
 import { foundingAgreementsState } from './gen2/openingObligations';
-import { g2Enabled } from './g2FeatureSelection';
 import { openingWakeAt } from './scheduling/wakeWindow';
 import { canonicalCognitiveExperiences } from './canonicalCognition';
 import { canonicalMemoryExperiences } from './canonicalMemory';
@@ -61,15 +60,11 @@ import {
   presenceIndexFromResidents,
   presenceTransitsBefore,
 } from './nearby/nearbyIndex';
-import { emptyFollowState } from './follow/followTypes';
-import { emptyAppointmentsState } from './appointments/appointmentTypes';
-import { foldTieredHistory } from './tieredHistory/tieredHistory';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
 import { applyActivityEvent, emptyActivityState } from '@aivilization/society';
-import { foldActivityWorldEvents } from './renqing/renqingState';
 import { emptyLedgerState, foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
 import type {
   OpenSocietyCommit,
@@ -232,11 +227,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
           // A generation-2 county town: the opening contract's working hours, as a draft habit the
           // resident may confirm (founding habit drafts, never running unconfirmed).
           ...(() => {
-            if (
-              manifest.policy.routines === undefined ||
-              (!g2Enabled(manifest, 'habit-v2') && !g2Enabled(manifest, 'habit-v3'))
-            )
-              return {};
+            if (manifest.policy.routines === undefined) return {};
             const drafts = foundingHabitDrafts(
               manifest.townDefinition,
               resident.id,
@@ -272,42 +263,16 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.policy.attestedReviews
       ? { attestedReviews: manifest.policy.attestedReviews, reviews: emptyReviewStore() }
       : {}),
-    ...(manifest.policy.follow
-      ? { follow: manifest.policy.follow, followEdges: emptyFollowState() }
-      : {}),
-    ...(manifest.policy.appointments ? { appointments: emptyAppointmentsState() } : {}),
-    ...(g2Enabled(manifest, 'agreements-v1')
-      ? { agreements: foundingAgreementsState(manifest.townDefinition) }
-      : {}),
-    ...((g2Enabled(manifest, 'habit-v2') || g2Enabled(manifest, 'habit-v3')) &&
-    manifest.townDefinition?.gen2?.habits !== undefined
+    agreements: foundingAgreementsState(manifest.townDefinition),
+    ...(manifest.townDefinition?.gen2?.habits !== undefined
       ? { habitTerms: manifest.townDefinition.gen2.habits }
       : {}),
-    ...(g2Enabled(manifest, 'childhood-v1') &&
-    manifest.townDefinition?.gen2?.childhood !== undefined
+    ...(manifest.townDefinition?.gen2?.childhood !== undefined
       ? { childhood: manifest.townDefinition.gen2.childhood }
       : {}),
     ...(manifest.townDefinition?.gen2?.ebikes === undefined
       ? {}
       : { ebikes: manifest.townDefinition.gen2.ebikes }),
-    ...(manifest.townDefinition?.gen2?.renqing !== undefined &&
-    g2Enabled(manifest, 'renqing-customs-v1')
-      ? { activity: emptyActivityState(), ledger: emptyLedgerState() }
-      : {}),
-    ...(g2Enabled(manifest, 'affordance-menu-v1') &&
-    manifest.townDefinition?.gen2?.affordances !== undefined
-      ? { affordanceMenu: manifest.townDefinition.gen2.affordances }
-      : {}),
-    ...(manifest.policy.tieredHistory
-      ? {
-          tieredHistory: {
-            version: 'tiered-history-v1' as const,
-            dayLengthMs: manifest.rhythm?.dayLengthMs ?? 86_400_000,
-            horizonDays: manifest.policy.tieredHistory.monthDays,
-            days: {},
-          },
-        }
-      : {}),
     ...(manifest.policy.household
       ? {
           household: manifest.policy.household,
@@ -712,7 +677,6 @@ function applyUnorderedSocietyEffects(
   }
   let activity = state.activity;
   if (activity !== undefined) {
-    activity = foldActivityWorldEvents(activity, effects.worldEvents, world, households);
     if (effects.activityEvents?.length) {
       for (const event of effects.activityEvents) activity = applyActivityEvent(activity, event);
     }
@@ -738,11 +702,7 @@ function applyUnorderedSocietyEffects(
     cognition = next;
   }
   const memories = appendExperiences(state, effects.experiences ?? [], lineage);
-  // tiered-history-v1: the same experiences, counted into their day.
-  const tieredHistory =
-    state.tieredHistory === undefined || !effects.experiences?.length
-      ? state.tieredHistory
-      : foldTieredHistory(state.tieredHistory, effects.experiences);
+  // tiered-history-v1 removed.
   // scale-engine-v3 (E4 in-place commit writes): a journal commit reads its residents through an
   // overlay and defers the same writes, in order, to the lineage-owned table (O(changes), not a
   // copy of every resident per commit); every other apply keeps the copy (or a preview overlay).
@@ -781,18 +741,6 @@ function applyUnorderedSocietyEffects(
         ...sharedRecords,
         policy: { ...sharedRecords.policy, maxRecords: population },
       };
-  }
-  // resident-follow-v1: a follow change/read writes the complete edge/cursor record.
-  let followEdges = state.followEdges;
-  if (effects.followEdges !== undefined) {
-    if (state.follow === undefined) throw Error('follow-edges-require-follow');
-    followEdges = effects.followEdges;
-  }
-  // appointments-v1: a change writes the complete table.
-  let appointments = state.appointments;
-  if (effects.appointments !== undefined) {
-    if (appointments === undefined) throw Error('appointments-require-the-policy');
-    appointments = effects.appointments;
   }
   // agreements-v1 (gen2): each event carries its record whole; replay folds the same events.
   let agreements = state.agreements;
@@ -868,9 +816,6 @@ function applyUnorderedSocietyEffects(
     memories,
     residents: finalResidents,
     ...(presence === undefined ? {} : { presenceIndex: presence.presenceIndex }),
-    ...(followEdges === undefined ? {} : { followEdges }),
-    ...(appointments === undefined ? {} : { appointments }),
-    ...(tieredHistory === undefined ? {} : { tieredHistory }),
     ...(inPerson === undefined ? {} : { inPerson }),
     ...(arrivedResidents ? { arrivedResidents } : {}),
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),

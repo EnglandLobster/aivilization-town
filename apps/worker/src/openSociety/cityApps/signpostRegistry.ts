@@ -1,4 +1,3 @@
-import { followSignpostLine } from '../follow/followIndex';
 import type { SignpostLine, SignpostProvider, SignpostQuery } from './cityAppTypes';
 
 /**
@@ -88,21 +87,9 @@ const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
   ];
 };
 
-/**
- * Following's one per-resident line (D8). It reads Track T1's own index and cursor
- * (`followSignpostLine`): public posts, reviews and replies since the follower's cursor, never a
- * direct message, a group message or face-to-face talk, and it wakes nobody. With following off the
- * function returns nothing, so the line is absent rather than zero.
- */
-const FOLLOW_SIGNPOST_PROVIDER: SignpostProvider = ({ actorId, state }) => {
-  const line = followSignpostLine(state, actorId);
-  return line === undefined ? [] : [line];
-};
-
 const SIGNPOST_PROVIDERS: readonly SignpostProvider[] = [
   // [STAGE2-T4-ANCHOR] Track T4 only: append the six app providers (and only those).
   CITY_APP_SIGNPOST_PROVIDER,
-  FOLLOW_SIGNPOST_PROVIDER,
 ];
 
 export function signpostLinesFor(query: SignpostQuery): readonly SignpostLine[] {

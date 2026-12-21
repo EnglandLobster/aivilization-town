@@ -1,12 +1,6 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourseV2/legalCapacity';
-import {
-  appMenuCounts,
-  placeMenuFor,
-  withAnswerHandles,
-  type MenuObserver,
-} from './affordances/affordanceTools';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
@@ -59,16 +53,12 @@ import {
   type ResidentPerception,
 } from './perception/residentPerception';
 import { residentActivityStage } from './body/activityStage';
-import { followContext } from './follow/followIndex';
 import { householdContext } from './household/householdContext';
 import { reviewsContext } from './reviews/reviewPorts';
 import { moodSelfContext } from './mood/moodTypes';
 import { socialNeedView } from './socialNeed/socialNeed';
-import { tieredHistoryView } from './tieredHistory/tieredHistory';
-import { appointmentsContext } from './appointments/appointmentContext';
 import { overheardContext } from './nearby/overheard';
 import { residentStakes, stakesFeed } from './stakes/residentStakes';
-import { g2Enabled } from './g2FeatureSelection';
 import { foundingTemperament } from './identity/temperament';
 import { lifeSpineContextValue, type LifeSpineMilestone } from './lifeSpine';
 import { buildPeerFactsContext } from './ledger/peerFactsContext';
@@ -295,7 +285,7 @@ export function buildOpenResidentContext(
   manifest: OpenSocietyManifest,
   actorId: string,
   policies: WorldCommandPolicies,
-  observeMenu?: MenuObserver,
+  _observeMenu?: unknown,
   wakeStepGuardrail?: number,
   lifeSpine?: readonly LifeSpineMilestone[],
 ) {
@@ -353,7 +343,7 @@ export function buildOpenResidentContext(
     policy.perception === undefined
       ? undefined
       : residentPerceptionContext(state, manifest, actorId);
-  const followView = state.follow === undefined ? undefined : followContext(state, actorId);
+  const followView = undefined;
   const householdView =
     state.household === undefined ? undefined : householdContext(state, actorId);
   const reviewsView =
@@ -364,11 +354,7 @@ export function buildOpenResidentContext(
     policy.socialNeed === undefined
       ? undefined
       : socialNeedView(state, actorId, policy.socialNeed, policies.calendar?.dayLengthMs);
-  // appointments-v1: the appointments I am party to that are still open.
-  const appointmentsView =
-    state.appointments === undefined
-      ? undefined
-      : appointmentsContext(state, manifest, actorId, policies.calendar?.dayLengthMs);
+  const appointmentsView = undefined;
   // overhearing-v1 and stakes-feed-v1 read what happened since the resident's last wake began.
   const sinceLastWake = lastTurn?.startedAt ?? 0;
   const nameOf = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
@@ -402,106 +388,44 @@ export function buildOpenResidentContext(
       ? undefined
       : stakesFeed(state, manifest, actorId, stakesView, sinceLastWake, policy.stakesFeed);
   const selfFragments = residentSelfContextFragments(state, actorId);
-  const legacyAssociativeOn = g2Enabled(manifest, 'resident-associative-recall');
-  const experienceGraphOn = g2Enabled(manifest, 'resident-experience-graph');
-  const associativeOn = legacyAssociativeOn || experienceGraphOn;
-  // Legacy switch means both graph and spontaneous on; new split keeps them independent
-  // (spontaneous depends on the graph). The legacy clause's omission of the new field keeps
-  // old archive/wake bytes identical.
-  const spontaneousRecallOn =
-    associativeOn && (legacyAssociativeOn || g2Enabled(manifest, 'resident-spontaneous-recall'));
-  // memory P1: when the experience graph switch is on (legacy or new), encounter-recall's self
-  // fragments are folded into the shared associative index/gating (one "person" cue family)
-  // instead of being shown separately; old towns without the switch keep exact self bytes.
-  const associativeRecallView = associativeOn
-    ? buildAssociativeRecallContext(state, manifest, policies, actorId, {
-        ...(perceptionView === undefined ? {} : { perception: perceptionView }),
-        selfFragments,
-        ...(experienceGraphOn ? { experienceGraph: true } : {}),
-        ...(spontaneousRecallOn ? {} : { spontaneousRecall: false }),
-      })
-    : undefined;
+  const experienceGraphOn = true;
+  const associativeOn = true;
+  // Owner-retained runtime toggle: spontaneous recall on top of the experience graph.
+  const spontaneousRecallOn = manifest.enabledG2Features?.includes('resident-spontaneous-recall') ?? false;
+  const associativeRecallView = buildAssociativeRecallContext(state, manifest, policies, actorId, {
+    ...(perceptionView === undefined ? {} : { perception: perceptionView }),
+    selfFragments,
+    experienceGraph: experienceGraphOn,
+    ...(spontaneousRecallOn ? {} : { spontaneousRecall: false }),
+  });
   const self = {
     ...residentPresentSelf(state, actorId, policies),
-    // `encounter-recall-v1`: the resident's own bounded memory, shown only in its own self block.
     ...(selfFragments.length === 0 || associativeOn ? {} : { encounterRecall: selfFragments }),
   };
   const activeTurn =
     resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
   const wakeReason = activeTurn?.reason ?? resident.wakeReason;
   const wakeCause = wakeCausePerson(state, wakeReason);
-  const peerFactsView = g2Enabled(manifest, 'resident-memory-v2')
-    ? buildPeerFactsContext(state, manifest, actorId, {
-        wakeCause,
-        here: people.map((person) => person.id),
-        unreadSenders: unread.map((message) => message.senderId),
-        pendingCounterparties: pendingPeople,
-      })
-    : undefined;
-  const featureEnabled = manifestEnabledFeatures(manifest);
-  // gen2: what waits for my answer and what I can do here replace the enabled-operation list (the
-  // `town` tree still documents every operation). Each is `{lines, total}`, already human-readable.
-  const gen2 = manifest.enabledG2Features !== undefined && manifest.enabledG2Features.length > 0;
-  const envToolSet =
-    typeof process === 'undefined' ? undefined : process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  const contextToolSet: 'ai-native' | 'gen2' | undefined =
-    envToolSet === 'ai-native'
-      ? 'ai-native'
-      : envToolSet === 'gen2'
-        ? 'gen2'
-        : manifest.toolSet === 'ai-native'
-          ? 'ai-native'
-          : manifest.toolSet === 'legacy'
-            ? undefined
-            : gen2
-              ? 'gen2'
-              : undefined;
-  const aiNative = contextToolSet === 'ai-native';
+  const peerFactsView = buildPeerFactsContext(state, manifest, actorId, {
+    wakeCause,
+    here: people.map((person) => person.id),
+    unreadSenders: unread.map((message) => message.senderId),
+    pendingCounterparties: pendingPeople,
+  });
+  const contextToolSet = 'ai-native' as const;
+  const aiNative = true;
   const pendingFound =
     state.agreements === undefined
       ? undefined
       : pendingRequestsFor(state, manifest, policies, actorId);
-  // gen2 (legacy handle menus): offers carry handles; ai-native omits handles completely.
-  const pendingRequests =
-    pendingFound === undefined || state.affordanceMenu === undefined || aiNative
-      ? pendingFound
-      : {
-          ...pendingFound,
-          lines: withAnswerHandles({ state, manifest, policies, actorId }, pendingFound.lines),
-        };
-  const placeMenu =
-    state.affordanceMenu === undefined || aiNative
-      ? undefined
-      : placeMenuFor(
-          state,
-          manifest,
-          townDefinitionOf(manifest),
-          policies,
-          actorId,
-          true,
-          observeMenu,
-        );
-  const appMenus =
-    state.affordanceMenu === undefined || aiNative
-      ? undefined
-      : appMenuCounts(state, manifest, policies, actorId);
-  const featureOperations =
-    gen2 || aiNative || featureEnabled.length === 0
-      ? undefined
-      : enabledFeatureOperations(featureEnabled).map((operation) => ({
-          name: operation.name,
-          with: `town feature ${operation.name}`,
-          description: operation.description,
-          ...(operation.payload === undefined ? {} : { payload: operation.payload }),
-        }));
+  const pendingRequests = pendingFound;
+  const placeMenu = undefined;
+  const appMenus = undefined;
+  const featureOperations = undefined;
   const context = {
-    ...(contextToolSet === undefined ? {} : { toolSet: contextToolSet }),
-    // resident-memory-v2: the founding switch marks the scenario dossier read-side (old towns
-    // have no such key and keep their dossier bytes unchanged).
-    ...(g2Enabled(manifest, 'resident-memory-v2')
-      ? { memoryVersion: 'resident-memory-v2' as const }
-      : {}),
-    ...(g2Enabled(manifest, 'resident-memory-v2') && lifeSpine !== undefined && lifeSpine.length > 0
+    toolSet: contextToolSet,
+    memoryVersion: 'resident-memory-v2' as const,
+    ...(lifeSpine !== undefined && lifeSpine.length > 0
       ? { lifeSpine: lifeSpineContextValue(lifeSpine) }
       : {}),
     ...(associativeRecallView === undefined ? {} : { associativeRecall: associativeRecallView }),
@@ -685,18 +609,7 @@ export function buildOpenResidentContext(
             total: cognition.length,
           },
         }),
-    // tiered-history-v1: the raw list is cut and the past is shown folded by day, week and month.
-    ...(state.tieredHistory === undefined || policy.tieredHistory === undefined
-      ? {}
-      : {
-          history: tieredHistoryView(
-            state.tieredHistory,
-            actorId,
-            state.world.clock.now,
-            policy.tieredHistory,
-            (id) => residentIdentity(state, manifest, id)?.displayName ?? id,
-          ),
-        }),
+    // tiered-history-v1 removed (dead feature).
     memories: {
       items: memories
         .slice(0, Math.min(policy.contextMemories, policy.tieredHistory?.recentItems ?? Infinity))

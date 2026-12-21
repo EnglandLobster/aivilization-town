@@ -20,7 +20,7 @@ const root = () => {
 
 test('a pre-fix enabled snapshot without interruptClock restores and verifies from genesis', () => {
   const dir = root();
-  const manifest = createTownManifest({ profile: 'town-v2', count: 2, ...TOWN_V2_BODY });
+  const manifest = createTownManifest({ profile: 'county-g2', count: 2, ...TOWN_V2_BODY });
   const storage = { segmentBytes: 16 * 1024, snapshotBytes: 1 };
   const live = new OpenSocietyRuntime(dir, manifest, storage);
   const [a] = manifest.residents.map((resident) => resident.id) as [string, string];

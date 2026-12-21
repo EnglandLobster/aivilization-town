@@ -16,7 +16,7 @@ import {
   type CountyV2Enterprise,
   type CountyV2FoundingFact,
   type CountyV2Opening,
-} from '../countyTown2024V2';
+} from './base';
 import { deepFreeze } from '../deepFreeze';
 
 const DAY_MS = 86_400_000;

@@ -67,8 +67,10 @@ function constitutionRateTable(
     );
   const ids = Object.keys(components).sort();
   for (const id of ids) {
-    const component = components[id]!;
-    if (component.kind === 'tax-base' && component.taxBase === base) return component.rateTable;
+    const component = components[id] as
+      | { readonly kind?: string; readonly taxBase?: string; readonly rateTable?: never }
+      | undefined;
+    if (component?.kind === 'tax-base' && component.taxBase === base) return component.rateTable;
   }
   return undefined;
 }

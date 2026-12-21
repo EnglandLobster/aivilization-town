@@ -77,17 +77,9 @@ import {
   SKILLED_WORK_POLICY,
 } from '@aivilization/materials';
 import { materialsPolicyOf } from './materialPolicy';
-import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
-import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
 import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
-import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
-import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { foundW3CityWorldSlices } from './city/founding';
 import { foundOpeningTitles } from './housing/openingTenure';
-import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
-import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
-import { enabledG2FeaturesOf } from './g2FeatureSelection';
-import { enabledIndustryFeaturesOfDefinition } from './industryFeatureSelection';
 import { industryCatalogFreezeOf } from '@aivilization/world';
 import { foundW4WorldSlices } from './w4Founding';
 import { foundOpeningPractice } from './workProficiency';
@@ -96,7 +88,176 @@ import { brainTierPolicyOf } from './brainTier/policy';
 import { scaleEnginePolicyOf } from './scaleEngine/policy';
 import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
-import { countyV2FoundingSeed } from './countyV2Founding';
+import { foundFederationWorldSlice } from './federation/founding';
+import { foundMigrationWorldSlice } from './migration/founding';
+import { W2B_INFORMATION_CLAUSE_KEYS } from '@aivilization/world';
+
+function enabledW1FeaturesOfDefinition(definition: TownDefinition | undefined): readonly string[] {
+  const w1 = definition?.w1;
+  if (w1 === undefined) return [];
+  const keys: string[] = [];
+  keys.push('production-process-v2', 'premises-capacity-v2', 'land-tenure-v1', 'outside-port-v3', 'sector-tax-v1');
+  if (w1.openingBalanceSheet !== undefined) keys.push('enterprise-pnl-v1', 'household-ledger-v1');
+  return keys;
+}
+
+function enabledW2aFeaturesOfDefinition(definition: TownDefinition | undefined): readonly string[] {
+  const w2 = definition?.w2;
+  if (w2 === undefined) return [];
+  return [
+    'charter-kernel-v1',
+    'built-stock-v1',
+    'life-course-v2',
+    'partnership-v1',
+    'visitors-v1',
+    'utility-network-v1',
+    'waste-stock-v1',
+    'environment-field-v1',
+    'sector-tax-v2',
+    'interrupt-filter-v1',
+  ];
+}
+
+function enabledW2bFeaturesOfDefinition(definition: TownDefinition | undefined): readonly string[] {
+  const w2b = definition?.w2b;
+  if (w2b === undefined) return [];
+  const keys: string[] = [];
+  if (w2b.statistics !== undefined) keys.push('public-statistics-v1');
+  if (w2b.hazard !== undefined) keys.push('hazard-physics-v1');
+  if (w2b.loss !== undefined) keys.push('loss-facts-v1');
+  if (w2b.insurance !== undefined) keys.push('outside-insurance-v1');
+  if (w2b.knowledgeTransfer !== undefined) keys.push('knowledge-transfer-v1');
+  if (w2b.regeneratingStock !== undefined && w2b.naturalStock !== undefined) keys.push('regenerating-stock-v1');
+  if (w2b.meteredAccess !== undefined) keys.push('metered-access-v1');
+  for (const key of W2B_INFORMATION_CLAUSE_KEYS)
+    if (w2b.information?.[key] !== undefined) keys.push(key);
+  if (w2b.commerce?.customVenue !== undefined) keys.push('custom-venue-v1');
+  if (w2b.commerce?.bundles !== undefined) keys.push('bundles-v1');
+  return keys;
+}
+
+function enabledW3FeaturesOfDefinition(definition: TownDefinition | undefined): readonly string[] {
+  const w3 = definition?.w3;
+  if (w3 === undefined) return [];
+  const keys: string[] = [];
+  if (w3.custody !== undefined) keys.push('court-custody-v1');
+  if (w3.insolvency !== undefined) keys.push('insolvency-procedure-v2');
+  if (w3.claims !== undefined) keys.push('transferable-claims-v1');
+  if (w3.permits !== undefined) keys.push('development-permit-v1');
+  if (w3.property !== undefined) keys.push('property-transfer-v1');
+  if (w3.districts !== undefined) keys.push('functional-districts-v1');
+  if (w3.transit !== undefined) keys.push('cross-district-transit-v1');
+  if (w3.diffusion !== undefined) keys.push('field-diffusion-v1');
+  if (w3.carriage !== undefined) keys.push('private-carriage-v1');
+  if (w3.migrantLabor !== undefined) keys.push('migrant-labor-v1');
+  if (w3.naturalization !== undefined) keys.push('naturalization-v1');
+  if (Object.keys(w3).length > 0) keys.push('live-cadences-v1');
+  return keys;
+}
+
+function enabledW4FeaturesOfDefinition(definition: TownDefinition | undefined): readonly string[] {
+  const w4 = definition?.w4;
+  if (w4 === undefined) return [];
+  const keys: string[] = [];
+  if (w4.banking !== undefined)
+    keys.push(
+      'local-commercial-bank-v1',
+      'bank-liquidity-v1',
+      'deposit-insurance-v1',
+      'bank-resolution-v1',
+    );
+  if (w4.metro !== undefined)
+    keys.push(
+      'tax-collection-v1',
+      'tiered-public-services-v1',
+      'multi-branch-enterprise-v1',
+      'district-administration-v1',
+    );
+  if (w4.brain !== undefined) keys.push('heterogeneous-brain-v1', 'scale-engine-v2');
+  return keys;
+}
+
+function enabledW5FeaturesOf(input: {
+  readonly definition?: Pick<TownDefinition, 'civ'>;
+  readonly policy?: {
+    readonly bankDistribution?: unknown;
+    readonly scaleEngine?: unknown;
+    readonly body?: { readonly inputTolerance?: unknown } | object | undefined;
+  };
+}): readonly string[] {
+  const keys: string[] = [];
+  const civ = input.definition?.civ;
+  if (civ?.trade?.federation !== undefined) keys.push('civilization-federation-v1');
+  if (civ?.trade?.trade !== undefined) keys.push('inter-town-trade-v2');
+  if (civ?.migration?.migration !== undefined) keys.push('inter-town-migration-v1');
+  if (civ?.migration?.gazette !== undefined) keys.push('town-gazette-v1');
+  if (input.policy?.bankDistribution !== undefined) keys.push('bank-capital-distribution-v1');
+  if (input.policy?.scaleEngine !== undefined) keys.push('scale-engine-v3');
+  if (
+    input.policy?.body !== undefined &&
+    'inputTolerance' in input.policy.body &&
+    input.policy.body.inputTolerance !== undefined
+  )
+    keys.push('body-input-v2');
+  return keys;
+}
+
+function foundCivWorldSlices(
+  world: WorldProjection,
+  definition: TownDefinition,
+  enabled: readonly string[],
+): WorldProjection {
+  if (!enabled.includes('civilization-federation-v1')) return world;
+  return foundMigrationWorldSlice(
+    foundFederationWorldSlice(world, definition, enabled),
+    definition,
+    enabled,
+  );
+}
+
+function enabledG2FeaturesOf(definition: TownDefinition | undefined): readonly string[] {
+  const gen2 = definition?.gen2;
+  if (gen2 === undefined) return [];
+  const keys: string[] = [];
+  if (gen2.agreements !== undefined) keys.push('agreements-v1');
+  if (gen2.recurringPayments !== undefined) keys.push('recurring-payments-v1');
+  if (gen2.marketCalendar !== undefined) keys.push('market-calendar-v1');
+  if (gen2.townRules !== undefined) keys.push('town-rules-v1');
+  if (gen2.habits !== undefined) keys.push('habit-v3');
+  if (gen2.overhearing !== undefined) keys.push('overhearing-v1');
+  if (gen2.stakesFeed !== undefined) keys.push('stakes-feed-v1');
+  if (gen2.opening !== undefined) keys.push('opening-circumstances-v1');
+  if (gen2.stakes !== undefined) keys.push('stakes-v1');
+  if (gen2.mood !== undefined) keys.push('resident-mood-v3');
+  if (gen2.childhood !== undefined) keys.push('childhood-v1');
+  if (gen2.aging !== undefined) keys.push('life-course-aging-v2');
+  if (gen2.memory !== undefined) keys.push('resident-memory-v2');
+  if (gen2.experienceGraph !== undefined) keys.push('resident-experience-graph');
+  if (gen2.spontaneousRecall !== undefined) keys.push('resident-spontaneous-recall');
+  if (gen2.perception !== undefined) keys.push('resident-perception-v1');
+  if (gen2.scheduling !== undefined) keys.push('wake-window-v1', 'life-scheduler-v1');
+  if (gen2.temperament !== undefined) keys.push('resident-temperament-v1');
+  if (gen2.intentions !== undefined) keys.push('resident-intentions-v1');
+  if (gen2.governance !== undefined) keys.push('town-voice-v1');
+  keys.push('human-units-v1');
+  return keys;
+}
+
+function enabledIndustryFeaturesOfDefinition(
+  definition: TownDefinition | undefined,
+): readonly string[] {
+  const ind = definition?.industry;
+  if (ind === undefined) return [];
+  return [
+    'use-space-v1',
+    'transformation-laws-v1',
+    'product-registry-v1',
+    'factory-lines-v1',
+    'demand-calls-v1',
+    'service-orders-v1',
+  ];
+}
+import { countyG2FoundingSeed } from './countyG2Founding';
 import {
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,
@@ -135,7 +296,8 @@ import {
 } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
-import { CITY_CHANNELS_VERSION, TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { CITY_CHANNELS_VERSION } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertTownDefinition,
   DEFAULT_TOWN_MAX_RESIDENTS,
@@ -145,7 +307,6 @@ import {
   minimumTownSettlements,
   newcomerGenerator,
   RESIDENT_INITIALIZATION_VERSION,
-  townDefinitionDigest,
   townDefinitionReference,
   townMaxResidents,
 } from '@aivilization/world';
@@ -256,14 +417,6 @@ export type OpenSocietyEconomyShape = {
   readonly treasury: number;
   readonly outsideMarket: 'all-commodities' | 'raw-materials-only';
 };
-let v0Digest: string | undefined;
-/** Whether `definition` is v0 (by digest): only another definition is recorded in a manifest. */
-export function isTownDefinitionV0(definition: TownDefinition): boolean {
-  if (definition === TOWN_DEFINITION_V0) return true;
-  v0Digest ??= townDefinitionDigest(TOWN_DEFINITION_V0);
-  return townDefinitionDigest(definition) === v0Digest;
-}
-
 /**
  * The world policies of an open town: assembled from its definition (`definition`), then shaped by
  * what the town has enabled in its world. A canonical continuation is a v0 town by construction
@@ -275,7 +428,7 @@ export function openWorldPolicies(
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
   canonicalSource?: CanonicalPolicyContinuation,
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ) {
   assertEducationAuthorityState(world);
   if (canonicalSource && rhythm) throw new Error('canonical-policy-rhythm-transition-required');
@@ -339,7 +492,7 @@ export function serializableWorldPolicy(
   rhythm?: ResidentRhythmPolicy,
   canonicalSource?: CanonicalPolicyContinuation,
   /** Defaults to v0 for tests only, as in `openWorldPolicies`. */
-  definition: TownDefinition = TOWN_DEFINITION_V0,
+  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): Readonly<Record<string, unknown>> {
   // Callback implementations are pinned by worldPolicyAdapter below; data parameters are recorded in full.
   // The town's catalogs (goods, occupations) are town-definition data, not mechanism parameters:
@@ -775,15 +928,15 @@ export function createOpenSocietyManifest(input: {
       input.programActions === false)
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
-  const definition = input.definition ?? TOWN_DEFINITION_V0;
+  const definition = input.definition ?? COUNTY_TOWN_2024_G2_DEFINITION;
   const outsidePortV3Commands =
     input.outsidePortV3Commands ??
     (definition.gen2 !== undefined && definition.w1?.port !== undefined);
   const phaseBProvision = input.publicServiceProvision
     ? (definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision)
     : undefined;
-  const recordsDefinition = !isTownDefinitionV0(definition);
-  if (recordsDefinition) assertTownDefinition(definition);
+  const recordsDefinition = true;
+  assertTownDefinition(definition);
   assertDefinitionCovers(definition, input);
   const population = definition.founding.population;
   // A definition may size its own town (scale.capacity). Every definition without it keeps the
@@ -868,7 +1021,7 @@ export function createOpenSocietyManifest(input: {
   );
   const pools = input.outsideTrader ? valueAddedPools(seededPools, definition) : seededPools;
   const processed = processedGoods(definition.economy.goods);
-  const countyV2 = countyV2FoundingSeed(definition);
+  const countyV2 = countyG2FoundingSeed(definition);
   const lifeStageByResident =
     countyV2 === undefined
       ? undefined
@@ -1743,9 +1896,6 @@ export function createOpenSocietyManifest(input: {
     ...(enabledG2FeaturesOf(definition).length === 0
       ? {}
       : { enabledG2Features: enabledG2FeaturesOf(definition) }),
-    ...(enabledG2FeaturesOf(definition).includes('resident-experience-graph')
-      ? { toolSet: 'ai-native' as const }
-      : {}),
     ...(enabledIndustryFeaturesOfDefinition(definition).length === 0
       ? {}
       : { enabledIndustryFeatures: enabledIndustryFeaturesOfDefinition(definition) }),

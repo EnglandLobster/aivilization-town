@@ -35,18 +35,12 @@ import {
 } from '@aivilization/society';
 import {
   assertLifeCourseTerms,
-  assertSkillTiersV2Terms,
   assertVisitorIdentity,
   type LifeCourseTerms,
-  type SkillTiersV2Terms,
   type VisitorIdentity,
 } from '@aivilization/society';
 import { assertPartnershipTerms, type PartnershipTerms } from '@aivilization/enterprise';
 import { assertLowCashReminderPolicy, type LowCashReminderPolicy } from '@aivilization/enterprise';
-import {
-  assertPresenceServiceCatalogV2,
-  type PresenceServiceCatalogV2,
-} from '@aivilization/commerce';
 
 /** Every W2a clause a definition may carry. */
 export type W2Terms = {
@@ -56,9 +50,7 @@ export type W2Terms = {
   readonly charter: CharterKernel;
   readonly builtStock: BuiltStockTerms;
   readonly lifeCourse: LifeCourseTerms;
-  readonly skillTiers: SkillTiersV2Terms;
   readonly partnership: PartnershipTerms;
-  readonly presenceService: PresenceServiceCatalogV2;
   readonly visitors: readonly VisitorIdentity[];
   readonly utilityNetwork: UtilityNetworkTerms;
   readonly environmentField: EnvironmentFieldTerms;
@@ -75,9 +67,7 @@ const W2_KEYS = [
   'charter',
   'builtStock',
   'lifeCourse',
-  'skillTiers',
   'partnership',
-  'presenceService',
   'visitors',
   'utilityNetwork',
   'environmentField',
@@ -139,9 +129,7 @@ export function assertW2Terms(terms: W2Terms): void {
   part('charter', () => assertCharterKernel(terms.charter));
   part('builtStock', () => assertBuiltStockTerms(terms.builtStock));
   part('lifeCourse', () => assertLifeCourseTerms(terms.lifeCourse));
-  part('skillTiers', () => assertSkillTiersV2Terms(terms.skillTiers));
   part('partnership', () => assertPartnershipTerms(terms.partnership));
-  part('presenceService', () => assertPresenceServiceCatalogV2(terms.presenceService));
   part('visitors', () => {
     if (!isArrayOf(terms.visitors)) throw new Error('visitors');
     const ids = new Set<string>();
@@ -177,7 +165,6 @@ export function w2IndustryTags(terms: W2Terms): string[] {
   return [
     ...new Set([
       ...terms.sectorTax.items.map((item) => item.industryTag),
-      ...terms.skillTiers.apprenticeships.map((apprenticeship) => apprenticeship.industryTag),
     ]),
   ];
 }

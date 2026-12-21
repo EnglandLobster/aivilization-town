@@ -6,7 +6,7 @@
  * Data only; historical v2/v2b/v3 definitions are untouched.
  */
 import type { StandingCropOpening, StandingCropsTerms, TownDefinition } from '@aivilization/world';
-import type { CountyV2Opening } from '../countyTown2024V2';
+import type { CountyV2Opening } from './base';
 
 const DAY_MS = 86_400_000;
 

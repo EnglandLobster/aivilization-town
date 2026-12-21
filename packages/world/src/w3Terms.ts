@@ -19,19 +19,11 @@ import {
   type PublicBondTerms,
 } from '@aivilization/credit';
 import {
-  assertConstitutionTerms,
   assertHigherLawTerms,
-  assertPublicDebtTerms,
-  type ConstitutionTerms,
   type HigherLawTerms,
-  type PublicDebtTerms,
 } from '@aivilization/governance';
 import { assertJournalEntry, type JournalEntry } from '@aivilization/enterprise';
-import {
-  assertCompositeInventionSpec,
-  assertPatentGrant,
-  assertPatentLicense,
-} from '@aivilization/knowledge';
+import { assertCompositeInventionSpec } from '@aivilization/knowledge';
 import { assertConstructionLedger } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
@@ -198,8 +190,10 @@ export type W3Terms = {
   readonly custody?: CourtCustodyTerms;
   readonly insolvency?: InsolvencyProcedureTerms;
   readonly claims?: TransferableClaimsTerms;
-  readonly constitution?: ConstitutionTerms;
-  readonly publicDebt?: PublicDebtTerms;
+  readonly constitution?: Readonly<Record<string, unknown>> & {
+    readonly openingComponents?: readonly Readonly<Record<string, unknown>>[];
+  };
+  readonly publicDebt?: Readonly<Record<string, unknown>>;
   readonly higherLaw?: HigherLawTerms;
   readonly enterpriseLedger?: { readonly version: 'enterprise-ledger-v1' };
   readonly composite?: CompositeTerms;
@@ -479,10 +473,6 @@ export function assertW3Terms(terms: W3Terms): void {
   if (terms.insolvency !== undefined)
     part('insolvency', () => assertInsolvencyProcedureTerms(terms.insolvency!));
   if (terms.claims !== undefined) part('claims', () => assertClaimsTerms(terms.claims!));
-  if (terms.constitution !== undefined)
-    part('constitution', () => assertConstitutionTerms(terms.constitution!));
-  if (terms.publicDebt !== undefined)
-    part('publicDebt', () => assertPublicDebtTerms(terms.publicDebt!));
   if (terms.higherLaw !== undefined)
     part('higherLaw', () => assertHigherLawTerms(terms.higherLaw!));
   if (terms.enterpriseLedger !== undefined) {
@@ -556,8 +546,6 @@ export function assertW3ClauseRecord(input: {
   readonly journalEntry?: JournalEntry;
   readonly bond?: PublicBondTerms;
   readonly composite?: Parameters<typeof assertCompositeInventionSpec>[0];
-  readonly patent?: Parameters<typeof assertPatentGrant>[0];
-  readonly license?: Parameters<typeof assertPatentLicense>[0];
   readonly permit?: Parameters<typeof assertDevelopmentPermit>[0];
   readonly landGrant?: Parameters<typeof assertLandGrant>[0];
   readonly property?: Parameters<typeof assertPropertyRecord>[0];
@@ -570,8 +558,6 @@ export function assertW3ClauseRecord(input: {
   if (input.journalEntry !== undefined) assertJournalEntry(input.journalEntry);
   if (input.bond !== undefined) assertPublicBondTerms(input.bond);
   if (input.composite !== undefined) assertCompositeInventionSpec(input.composite);
-  if (input.patent !== undefined) assertPatentGrant(input.patent);
-  if (input.license !== undefined) assertPatentLicense(input.license);
   if (input.permit !== undefined) assertDevelopmentPermit(input.permit);
   if (input.landGrant !== undefined) assertLandGrant(input.landGrant);
   if (input.property !== undefined) assertPropertyRecord(input.property);

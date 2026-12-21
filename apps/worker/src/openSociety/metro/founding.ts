@@ -28,9 +28,8 @@ import {
   type W4MetroState,
   type WorldProjection,
 } from '@aivilization/world';
-import type { W4FeatureKey } from '../featureRegistry';
 
-const METRO_KEYS: readonly W4FeatureKey[] = [
+const METRO_KEYS: readonly string[] = [
   'tax-collection-v1',
   'tiered-public-services-v1',
   'multi-branch-enterprise-v1',
@@ -81,7 +80,7 @@ function foundMetroOpeningSector(
 export function foundW4MetroWorldSlice(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W4FeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   const metro = definition.w4?.metro;
   const on = new Set(enabled.filter((key) => METRO_KEYS.includes(key)));

@@ -17,8 +17,8 @@ import {
 } from './growth';
 import { assertMaterialReservationsPolicy } from './reservationModel';
 import { applyResidentProductEvent } from './products';
-import { applyProcessV2Event } from './process/processV2Applier';
-import { isProcessV2Event } from './process/processV2Model';
+import { applyProcessV2Event } from './process/processApplier';
+import { isProcessV2Event } from './process/processModel';
 import {
   emptyMaterialsState,
   validInventory,

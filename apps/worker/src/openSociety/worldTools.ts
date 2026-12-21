@@ -22,7 +22,7 @@ import type { OpenSocietyManifest, OpenSocietyState, ResidentExperience } from '
 import { applyOpenSocietyEffects } from './state';
 import { digest } from './journal';
 import { ToolRefusal } from './arguments';
-import { tradeReceiptFromWorldEvents } from './affordances/tradeReceipt';
+import { tradeReceiptFromWorldEvents } from './aiNative/tradeReceipt';
 import { medicalReviewFact } from './facts/factIndex';
 import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts';
 import { activeExportOverridesForState } from './outsideNode';

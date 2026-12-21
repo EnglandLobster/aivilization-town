@@ -7,14 +7,13 @@
  * file does not change during W4.
  */
 import type { TownDefinition, WorldProjection } from '@aivilization/world';
-import type { W4FeatureKey } from './featureRegistry';
 import { foundW4BankingWorldSlice } from './banking/founding';
 import { foundW4MetroWorldSlice } from './metro/founding';
 
 export function foundW4WorldSlices(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W4FeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   if (enabled.length === 0) return world;
   return foundW4MetroWorldSlice(

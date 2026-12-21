@@ -28,7 +28,6 @@ import { settleLegs } from './settlement';
 import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
 import { sameShift } from '../routines/routineSpec';
-import { renqingPendingLines } from '../renqing/renqingViews';
 
 type Names = (id: string) => string;
 const clip = (text: string, max: number) =>
@@ -460,7 +459,6 @@ export function pendingRequestLines(
         `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）——appeal {"action":"rule","ref":"${c.id}","text":"理由","remedies":[{"kind":"dismiss"}]}（remedies 1-6 项，可选 dismiss/transfer/fine/judgment-obligation/discharge/share-transfer，字段见 appeal 说明）`,
       );
   }
-  lines.push(...renqingPendingLines(state, manifest, actorId));
   lines.push(...permitLines(state, manifest, actorId, name));
   return lines;
 }

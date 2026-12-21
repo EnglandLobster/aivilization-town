@@ -12,7 +12,6 @@
  */
 import type { WorldEvent } from '@aivilization/world';
 import type { OpenSocietyManifest } from './types';
-import { W3_STATE_FEATURE_KEYS } from './w3FeatureSelection';
 import { applyCityLedgerStateEvent, applySubscriptionsStateEvent } from './city/cityState';
 
 /**
@@ -57,7 +56,7 @@ export function applyW3StateEvent(
 /** The founding state of a town that enabled a W3 information feature, else undefined. */
 export function initialW3State(manifest: OpenSocietyManifest): OpenSocietyW3State | undefined {
   const enabled = manifest.enabledW3Features ?? [];
-  if (!enabled.some((key) => (W3_STATE_FEATURE_KEYS as readonly string[]).includes(key)))
+  if (!enabled.includes('functional-districts-v1'))
     return undefined;
   return { families: {} };
 }

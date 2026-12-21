@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2Opening } from '../countyTown2024V2';
+import { applyCountyV2Founding, countyTownV2Opening } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { G2_BUILD_LABOR_PER_SQM_CENTS } from './valueLevel';
 

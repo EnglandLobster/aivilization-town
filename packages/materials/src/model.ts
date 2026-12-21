@@ -13,7 +13,7 @@ import type {
   MaterialAllocation,
 } from './reservationModel';
 import type { ResidentProductEvent, ResidentProductsState } from './products';
-import type { ProcessV2Event, ProcessV2State } from './process/processV2Model';
+import type { ProcessV2Event, ProcessV2State } from './process/processModel';
 import type { AttributeBatchLedger } from './attributeBatches';
 import type { Inventory } from '@aivilization/economy';
 import {

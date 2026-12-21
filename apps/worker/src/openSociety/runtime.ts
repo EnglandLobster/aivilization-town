@@ -34,8 +34,6 @@ import {
 } from './leisureFeatureOperations';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
-import { runRenqingFeatureOperation } from './renqing/renqingOperations';
-import { isRenqingFeatureOperation } from './renqing/renqingOperationCatalog';
 import {
   isDemandCallFeatureOperation,
   runDemandCallFeatureOperation,
@@ -90,18 +88,6 @@ import { migrantRentObligations } from './housing/migrantRent';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
 import { dayLengthOf } from './agreements/agreementPolicy';
-import {
-  AFFORDANCE_TOOLS,
-  AFFORDANCE_TOOLS_BY_NAME,
-  appMenuFor,
-  lookAround,
-  placeMenuFor,
-  routeAffordanceDo,
-} from './affordances/affordanceTools';
-import { menuArgumentHint, type SeenTerms } from './affordances/affordances';
-import { doReceiptData } from './affordances/doReceipt';
-import { tradeAccountOf, tradeReceipt } from './affordances/tradeReceipt';
-import { g2Enabled } from './g2FeatureSelection';
 import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs, timeText, yuanText } from './units/humanUnits';
 import {
@@ -114,18 +100,7 @@ import { residentMine, residentRoles, roleHolders } from './standing/residentSta
 import { featureGateOf, featureGroupOf } from './featureGroups';
 import { chargeReplyWake, replyWakeSpeaker } from './interrupts/replyWake';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
-import { executeFollowTool } from './follow/followTools';
-import { FOLLOW_TOOLS_BY_NAME } from './follow/followCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
-import {
-  isAppointmentOperation,
-  runAppointmentOperation,
-} from './appointments/appointmentOperations';
-import {
-  nextAppointmentBoundary,
-  seedAppointmentDepartures,
-  settleAppointments,
-} from './appointments/appointmentScheduler';
 import {
   INTERVENTION_CAPABILITY,
   planWindfall,
@@ -167,12 +142,7 @@ import {
   residentArrivedEvent,
   transferScheduleProjectionOf,
   handleLowCashReminderScanCommand,
-  handleAttributeRevealCommand,
   handleCharterIssueGrantCommand,
-  handleSkillTierV2PracticeCommand,
-  handleApprenticeshipAgreementCommand,
-  handleVocationalTrainingCommand,
-  handleHouseholdDurableRepairCommand,
   readAgentLaborCapacity,
   residentCommerceEvent,
   planPensionTransfer,
@@ -646,93 +616,7 @@ export class OpenSocietyRuntime {
   /** The latest day the children's keep was settled (the journal guards a restart). */
   private wardSupportDay = -1;
   private recoveringBody = false;
-  /**
-   * Terms last shown to each resident, by handle: what a buyer/seller saw on a menu line. A later
-   * `do` compares the live price and stock against this baseline; it is a read-model memory, not
-   * a world fact and is never journalled.
-   */
-  private readonly seenTermsByActor = new Map<string, Map<string, SeenTerms>>();
-  /** The exact menu line text each generated line carried, keyed to its terms: a later do is
-   *  consented only for lines the resident model was actually delivered, not merely generated. */
-  private readonly menuTermsByActor = new Map<string, Map<string, Map<string, SeenTerms>>>();
-  private seenTermsFor(actorId: string): Map<string, SeenTerms> {
-    let map = this.seenTermsByActor.get(actorId);
-    if (map === undefined) {
-      map = new Map<string, SeenTerms>();
-      this.seenTermsByActor.set(actorId, map);
-    }
-    return map;
-  }
-  private rememberMenuTerms(
-    actorId: string,
-    items: readonly {
-      readonly handle: string;
-      readonly label?: string;
-      readonly needs?: 'quantity' | 'amount';
-      readonly asks?: readonly ('to' | 'when' | 'text')[];
-      readonly unitPriceCents?: number;
-      readonly availableQuantity?: number;
-    }[],
-    lines?: readonly string[],
-  ): void {
-    if (this.aiNativeToolSet) return;
-    const map = this.seenTermsFor(actorId);
-    let byLine = this.menuTermsByActor.get(actorId);
-    if (byLine === undefined) {
-      byLine = new Map<string, Map<string, SeenTerms>>();
-      this.menuTermsByActor.set(actorId, byLine);
-    }
-    const keepLine = (line: string, terms: ReadonlyMap<string, SeenTerms>) => {
-      byLine.delete(line);
-      byLine.set(line, new Map(terms));
-      while (byLine.size > 2_000) {
-        const oldest = byLine.keys().next().value;
-        if (oldest === undefined) break;
-        byLine.delete(oldest);
-      }
-    };
-    for (const item of items) {
-      if (item.unitPriceCents === undefined && item.availableQuantity === undefined) continue;
-      const terms: SeenTerms = {
-        ...(item.unitPriceCents === undefined ? {} : { unitPriceCents: item.unitPriceCents }),
-        ...(item.availableQuantity === undefined
-          ? {}
-          : { availableQuantity: item.availableQuantity }),
-      };
-      map.set(item.handle, terms);
-      if (item.label === undefined) continue;
-      const line = `[${item.handle}] ${item.label}${menuArgumentHint({
-        label: item.label,
-        ...(item.needs === undefined ? {} : { needs: item.needs }),
-        ...(item.asks === undefined ? {} : { asks: item.asks }),
-      })}`;
-      keepLine(line, new Map([[item.handle, terms]]));
-    }
-    // Inline [handle] mentions in a shown status line: remember the whole line text so only a
-    // complete delivered line consents, exactly like a menu line.
-    for (const line of lines ?? []) {
-      const handles = [...line.matchAll(/\[(h[0-9a-z]{6,})\]/gu)].map((match) => match[1]!);
-      const terms = new Map<string, SeenTerms>();
-      for (const handle of new Set(handles)) {
-        const found = map.get(handle);
-        if (found !== undefined) terms.set(handle, found);
-      }
-      if (terms.size > 0) keepLine(line, terms);
-    }
-  }
-  /** Terms for the complete lines the model was actually sent; an empty list proves none seen. */
-  private seenTermsFromLines(actorId: string, lines: readonly string[]): Map<string, SeenTerms> {
-    if (this.aiNativeToolSet) return new Map<string, SeenTerms>();
-    const map = new Map<string, SeenTerms>();
-    const byLine = this.menuTermsByActor.get(actorId);
-    if (byLine === undefined) return map;
-    for (const line of lines) {
-      const terms = byLine.get(line);
-      if (terms === undefined) continue;
-      for (const [handle, seen] of terms) map.set(handle, seen);
-    }
-    return map;
-  }
+
   /**
    * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
    * carries `brainTiers`; undefined for every other town, whose commits are then exactly as before.
@@ -781,7 +665,6 @@ export class OpenSocietyRuntime {
     return next.events;
   }
   private lifeSpineFor(actorId: string): readonly LifeSpineMilestone[] | undefined {
-    if (!g2Enabled(this.manifest, 'resident-memory-v2')) return undefined;
     return projectLifeSpine({
       actorId,
       events: this.lifeSpineSources(),
@@ -811,7 +694,7 @@ export class OpenSocietyRuntime {
         if (!canContributeEnterpriseInventory(state.world, ent, actorId)) {
           return aiErr(
             'sole-owner-required',
-            `为避免多股东混账，仅 100% 独资私企主或国营公用事业现任负责人/在职管事员工可将随身物资直接划入「${ent.name}」店仓。`,
+            `仅企业主、授权管事、在职员工或到场供货方可将随身物资直接划入「${ent.name}」店仓。`,
             `若需采购，请直接传 asEnterpriseId:"${enterpriseId}" 调用 trade({act:"import"/"buy", ...})。`,
           );
         }
@@ -2121,11 +2004,7 @@ export class OpenSocietyRuntime {
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
-    this.aiNativeToolSet = isAiNativeToolSetEnabled(
-      options.toolSet,
-      typeof process === 'undefined' ? {} : process.env,
-      this.journal.manifest.toolSet,
-    );
+    this.aiNativeToolSet = true;
     this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
     const storedManifest = this.journal.manifest;
@@ -2536,35 +2415,19 @@ export class OpenSocietyRuntime {
       this.manifest,
       actorId,
       this.policies(),
-      (items, lines) => this.rememberMenuTerms(actorId, items, lines),
+      undefined,
       this.wakeStepGuardrail,
       this.lifeSpineFor(actorId),
     );
     // money-cents-v1: the resident reads world amounts in 元.
     return residentMoneyView(
       context,
-      g2Enabled(this.manifest, 'human-units-v1')
-        ? { kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' }
-        : { kind: 'number' },
+      { kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' },
     ) as typeof context;
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
-    if (g2Enabled(this.manifest, 'resident-associative-recall'))
-      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL;
-    if (g2Enabled(this.manifest, 'resident-experience-graph'))
-      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH;
-    const intentions = g2Enabled(this.manifest, 'resident-intentions-v1');
-    const temperament = g2Enabled(this.manifest, 'resident-temperament-v1');
-    if (intentions && temperament)
-      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT;
-    if (intentions) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS;
-    if (temperament) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT;
-    if (g2Enabled(this.manifest, 'resident-memory-v2'))
-      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2;
-    return this.manifest.balanceOfPaymentsPolicy === undefined
-      ? OPEN_CAPABILITY_CATALOG_VERSION
-      : OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS;
+    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH;
   }
   /** The town's stable facts, rebuilt only when something it reads has changed. */
   townReference(): TownReference {
@@ -2581,28 +2444,11 @@ export class OpenSocietyRuntime {
   }
   /** Material-backed housing replaced the legacy stock `housing build` command. */
   private get hidesLegacyHousingBuild(): boolean {
-    return (
-      (this.manifest.enabledW3Features?.includes('development-permit-v1') ?? false) ||
-      (this.manifest.enabledW1Features?.includes('premises-capacity-v2') ?? false)
-    );
+    return true;
   }
-  /** The base catalog plus the shared entry when any mechanism is enabled (none for a v0 town). */
+  /** Sole canonical resident capability surface: 13 ai.* tools. */
   private get featureCapabilityTools(): readonly OpenToolDefinition[] {
-    if (this.aiNativeToolSet) return AI_NATIVE_TOOLS;
-    const enabled = manifestEnabledFeatures(this.manifest);
-    const base = this.hidesLegacyHousingBuild
-      ? OPEN_SOCIETY_TOOLS.filter((tool) => tool.name !== 'world.build_housing')
-      : OPEN_SOCIETY_TOOLS;
-    const gen2 = [
-      ...(g2Enabled(this.manifest, 'agreements-v1') ? AGREEMENT_TOOLS : []),
-      ...(g2Enabled(this.manifest, 'affordance-menu-v1') ? AFFORDANCE_TOOLS : []),
-      ...(g2Enabled(this.manifest, 'habit-v3')
-        ? HABIT_TOOLS_V3
-        : g2Enabled(this.manifest, 'habit-v2')
-          ? HABIT_TOOLS
-          : []),
-    ];
-    return enabled.length > 0 ? [...base, ...gen2, featureCommandToolFor(enabled)] : base;
+    return AI_NATIVE_TOOLS;
   }
   discover(query = '') {
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -2890,7 +2736,6 @@ export class OpenSocietyRuntime {
   runDueBody(): void {
     if (this.state.body === undefined) return;
     // appointments-v1: a party whose walk must start now sets off, through the same executor.
-    seedAppointmentDepartures(this.appointmentPorts());
     const stateOf = () => this.state;
     runDueBody({
       // The executor commits between steps; it must always read the state after its own commit.
@@ -2976,104 +2821,30 @@ export class OpenSocietyRuntime {
   private resolveInvokeRequest(
     actorId: string,
     request: OpenToolRequest,
-    observe: boolean,
+    _observe: boolean,
   ):
     | {
         readonly request: OpenToolRequest;
-        readonly viaDo: boolean;
-        readonly doApp: string | undefined;
-        readonly doRouting:
-          | {
-              readonly label: string;
-              readonly source: string;
-              readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
-            }
-          | undefined;
       }
     | { readonly failure: OpenToolResult } {
-    // city-apps-v2 (RFC D4): the facade exists only in a town that enabled it. Gate `city.act`
-    // before rewriting or the idempotency lookup, then rewrite an enabled act before the request is
-    // fingerprinted, journalled or dispatched, so the app path and the old path produce the same
-    // entry, world events and resulting state.
+    // city-apps-v2 (RFC D4): the facade exists only in a town that enabled it.
     if (request.name === 'city.act' && this.state.cityLedgers === undefined)
       return { failure: this.failure('city-ledgers-not-enabled') };
     const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
     if (routed !== undefined && 'error' in routed) return { failure: this.failure(routed.error) };
     if (routed !== undefined) request = routed.request;
-    if (
-      this.aiNativeToolSet &&
-      (request.name === 'affordances.do' || request.name === 'affordances.look')
-    )
-      return { failure: this.failure('affordances-disabled-in-ai-native') };
-    // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
-    // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
-    const viaDo = request.name === 'affordances.do';
-    const deliveredLines = viaDo ? request.seenLines : undefined;
-    const doAppArg =
-      viaDo && typeof request.arguments.app === 'string' ? request.arguments.app : undefined;
-    let doApp = doAppArg;
-    let doRouting:
-      | {
-          readonly label: string;
-          readonly source: string;
-          readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
-        }
-      | undefined;
-    if (viaDo) {
-      if (this.state.affordanceMenu === undefined)
-        return { failure: this.failure('affordances-not-enabled') };
-      try {
-        const routedDo = routeAffordanceDo({
-          state: this.state,
-          manifest: this.manifest,
-          definition: this.townDefinition,
-          policies: this.policies(),
-          actorId,
-          request,
-          seenTerms:
-            deliveredLines === undefined
-              ? observe
-                ? this.seenTermsFor(actorId)
-                : new Map(this.seenTermsByActor.get(actorId))
-              : this.seenTermsFromLines(actorId, deliveredLines),
-          ...(observe
-            ? { observeMenu: (items, lines) => this.rememberMenuTerms(actorId, items, lines) }
-            : {}),
-        });
-        request = routedDo.request;
-        doApp = routedDo.menuApp ?? doAppArg;
-        doRouting = {
-          label: routedDo.label,
-          source:
-            routedDo.request.name === 'feature.invoke' &&
-            typeof routedDo.request.arguments.operation === 'string'
-              ? `feature:${routedDo.request.arguments.operation}`
-              : routedDo.request.name,
-          ...(routedDo.priceChanged === undefined ? {} : { priceChanged: routedDo.priceChanged }),
-        };
-      } catch (error) {
-        if (!(error instanceof ToolRefusal)) throw error;
-        return {
-          failure: {
-            ...this.failure(error.reason),
-            ...(error.data === undefined ? {} : { data: this.humanized(error.data) }),
-          },
-        };
-      }
-    }
     // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
     request = routeGen2Request(this.state, actorId, request);
     // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
-    if (g2Enabled(this.manifest, 'human-units-v1'))
-      request = {
-        ...request,
-        arguments: readableInputs(
-          request.arguments,
-          this.state.world.clock.now,
-          dayLengthOf(this.policies()),
-        ),
-      };
-    return { request, viaDo, doApp, doRouting };
+    request = {
+      ...request,
+      arguments: readableInputs(
+        request.arguments,
+        this.state.world.clock.now,
+        dayLengthOf(this.policies()),
+      ),
+    };
+    return { request };
   }
   /**
    * Memory architecture phase 2 (lane B): the read-only pre-commit check of one call. The call is
@@ -3160,16 +2931,13 @@ export class OpenSocietyRuntime {
     const resolved = this.resolveInvokeRequest(actorId, request, true);
     if ('failure' in resolved) return resolved.failure;
     request = resolved.request;
-    const { viaDo, doApp, doRouting } = resolved;
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const cached = this.journal.lookup(actorId, request.requestId);
     if (cached !== undefined) {
       if (cached.fingerprint !== fingerprint) return this.failure('request-id-conflict');
       const result =
         request.name === 'feature.invoke' ? this.featureMoneyView(cached.result) : cached.result;
-      return viaDo && doRouting !== undefined
-        ? this.withDoReceipt(actorId, result, doRouting, doApp)
-        : result;
+      return result;
     }
     if (request.name === 'feature.invoke') {
       // The institutional operations (land, credit, firms, family law, …) are an adult's.
@@ -3177,9 +2945,7 @@ export class OpenSocietyRuntime {
       if (refused !== undefined)
         return { ...this.failure(refused.reason), data: this.humanized(refused.data) };
       const result = this.featureInvoke(actorId, request);
-      return viaDo && doRouting !== undefined
-        ? this.withDoReceipt(actorId, result, doRouting, doApp)
-        : result;
+      return result;
     }
     const resident = this.state.residents[actorId]!;
     const activeTurn =
@@ -3210,7 +2976,6 @@ export class OpenSocietyRuntime {
         CITY_APP_TOOLS_BY_NAME_V1.get(request.name) ??
         BODY_TOOLS_BY_NAME.get(request.name) ??
         NEARBY_TOOLS_BY_NAME.get(request.name) ??
-        FOLLOW_TOOLS_BY_NAME.get(request.name) ??
         TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name) ??
         // [STAGE2-T3-ANCHOR] attested-reviews-v1 tools are invokable before Wave 2 adds them to
         // the shared catalog, exactly as the stage 1 body tools were.
@@ -3220,10 +2985,7 @@ export class OpenSocietyRuntime {
         HOUSEHOLD_TOOLS_BY_NAME_V1.get(request.name) ??
         // gen2: agreements and the affordance menu, refused by name where the town lacks them.
         AGREEMENT_TOOLS_BY_NAME.get(request.name) ??
-        AFFORDANCE_TOOLS_BY_NAME.get(request.name) ??
-        (g2Enabled(this.manifest, 'habit-v3') ? HABIT_TOOLS_V3_BY_NAME : HABIT_TOOLS_BY_NAME).get(
-          request.name,
-        );
+        HABIT_TOOLS_V3_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       if (definition.name === 'world.build_housing' && this.hidesLegacyHousingBuild)
         throw new ToolRefusal('unknown-capability');
@@ -3282,22 +3044,7 @@ export class OpenSocietyRuntime {
           requestId: request.requestId,
           ports: this.agreementPorts(),
         });
-      else if (request.name === 'affordances.look') {
-        if (this.state.affordanceMenu === undefined)
-          throw new ToolRefusal('affordances-not-enabled');
-        execution = {
-          data: lookAround({
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            policies: this.policies(),
-            actorId,
-            args,
-            observeMenu: (items, lines) => this.rememberMenuTerms(actorId, items, lines),
-          }),
-          effects: {},
-        };
-      } else if (request.name.startsWith('rules.'))
+      else if (request.name.startsWith('rules.'))
         execution = executeRulebookTool(
           this.state,
           this.manifest,
@@ -3569,26 +3316,16 @@ export class OpenSocietyRuntime {
           args,
           this.manifest.policy.addressedWake !== undefined,
         );
-      // [STAGE2-T1-ANCHOR] Track T1 only: `nearby.*` / `follow.*` branch, before the information
-      // fallback because these names are not in the live v90 catalog yet.
-      else if (request.name.startsWith('nearby.') || request.name.startsWith('follow.'))
-        execution = request.name.startsWith('follow.')
-          ? executeFollowTool(
-              this.state,
-              actorId,
-              request.name,
-              args,
-              this.manifest.policy.maxResultChars,
-            )
-          : executeNearbyTool(
-              this.state,
-              actorId,
-              request.name,
-              args,
-              request.requestId,
-              this.manifest.policy.interrupts?.replyWake === undefined
-                ? undefined
-                : {
+      else if (request.name.startsWith('nearby.'))
+        execution = executeNearbyTool(
+          this.state,
+          actorId,
+          request.name,
+          args,
+          request.requestId,
+          this.manifest.policy.interrupts?.replyWake === undefined
+            ? undefined
+            : {
                     policy: this.manifest.policy.interrupts.replyWake,
                     interrupts: this.manifest.policy.interrupts,
                     dayLengthMs: this.interruptClock().dayLengthMs,
@@ -3745,12 +3482,6 @@ export class OpenSocietyRuntime {
         instruction: 'Result exceeds the configured budget. Reduce limit or read one record.',
         originalCharacters: JSON.stringify(data).length,
       };
-      // A truncated read must never acknowledge content the resident did not receive.
-      if (request.name === 'follow.read') {
-        const { followEdges: dropped, ...rest } = effects;
-        void dropped;
-        effects = rest;
-      }
     }
     const result: OpenToolResult = {
       ok: error === undefined,
@@ -3773,122 +3504,9 @@ export class OpenSocietyRuntime {
     this.afterLifeCommit();
     // gen2: every do exit (including feature.invoke) uses one concise receipt: result, time,
     // differences and source first, then the current menu here/app as it now stands.
-    return viaDo && doRouting !== undefined
-      ? this.withDoReceipt(actorId, committed, doRouting, doApp)
-      : committed;
+    return committed;
   }
-  /**
-   * A structured trade receipt for a successful local counter purchase (`orders.buy-now`), the
-   * same shape `world.import`/`world.export` already places in `data.receipt`; non-trade do calls
-   * get undefined and keep their existing receipt shape.
-   */
-  private tradeReceiptForDo(
-    actorId: string,
-    source: string,
-    data: unknown,
-  ): Readonly<Record<string, unknown>> | undefined {
-    const isRecord = (value: unknown): value is Record<string, unknown> =>
-      value !== null && typeof value === 'object' && !Array.isArray(value);
-    if (!isRecord(data)) return undefined;
-    if (isRecord(data.receipt)) return data.receipt;
-    if (source !== 'orders.buy-now') return undefined;
-    const order = isRecord(data.order) ? data.order : data;
-    if (
-      typeof order.commodity !== 'string' ||
-      typeof order.quantity !== 'number' ||
-      !(order.quantity > 0) ||
-      typeof order.total !== 'number' ||
-      !(order.total > 0)
-    )
-      return undefined;
-    const buyerAccount =
-      isRecord(order.buyerAccount) &&
-      order.buyerAccount.kind === 'enterprise' &&
-      typeof order.buyerAccount.id === 'string'
-        ? order.buyerAccount.id
-        : undefined;
-    return tradeReceipt({
-      market: 'local-counter',
-      direction: 'buy',
-      commodity: order.commodity,
-      quantity: order.quantity,
-      unitPriceCents: order.total / order.quantity,
-      totalCents: order.total,
-      account: tradeAccountOf(this.state, this.manifest, actorId, buyerAccount),
-      reason: 'orders.buy-now',
-      currency: this.townDefinition.currencyUnit ?? '元',
-    });
-  }
-  /**
-   * One concise receipt for every successful `do`: result, time, differences, source, then the
-   * current menu (`menuNow`). A reading only, never journalled.
-   */
-  private withDoReceipt(
-    actorId: string,
-    result: OpenToolResult,
-    routing: {
-      readonly label: string;
-      readonly source: string;
-      readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
-    },
-    doApp: string | undefined,
-  ): OpenToolResult {
-    if (!result.ok) return result;
-    const receipt = this.tradeReceiptForDo(actorId, routing.source, result.data);
-    const observe = (
-      items: Parameters<typeof this.rememberMenuTerms>[1],
-      lines?: readonly string[],
-    ) => this.rememberMenuTerms(actorId, items, lines);
-    const menu =
-      doApp === undefined
-        ? placeMenuFor(
-            this.state,
-            this.manifest,
-            this.townDefinition,
-            this.policies(),
-            actorId,
-            false,
-            observe,
-          )
-        : appMenuFor(
-            this.state,
-            this.manifest,
-            this.townDefinition,
-            this.policies(),
-            actorId,
-            doApp,
-            false,
-            observe,
-          );
-    const dayLength = this.policies().calendar?.dayLengthMs;
-    const currency = this.townDefinition.currencyUnit ?? '元';
-    const differences =
-      routing.priceChanged === undefined
-        ? []
-        : [
-            {
-              field: 'unitPrice' as const,
-              ...(routing.priceChanged.fromCents === undefined
-                ? {}
-                : { from: yuanText(routing.priceChanged.fromCents, currency) }),
-              to: yuanText(routing.priceChanged.toCents, currency),
-            },
-          ];
-    return {
-      ...result,
-      data: doReceiptData({
-        result: result.data ?? null,
-        ...(receipt === undefined ? {} : { receipt }),
-        at:
-          dayLength === undefined
-            ? result.simulationTime
-            : timeText(result.simulationTime, dayLength),
-        differences,
-        source: routing.source,
-        menuNow: menu?.lines ?? [],
-      }),
-    };
-  }
+
   /**
    * [STAGE2-T1-ANCHOR] Stage 2 post-commit hook, called after every resident command commit. T1
    * keeps it a strict no-op: the presence record and per-location index are derived by the state
@@ -3986,7 +3604,7 @@ export class OpenSocietyRuntime {
         simulationId: this.manifest.simulationId,
         requestId,
         nextSequence: this.state.worldSequence + 1,
-        legacyCostShare: !g2Enabled(this.manifest, 'recurring-payments-v1'),
+        legacyCostShare: false,
       });
       if (!plan.worldEvents.length && !plan.householdEvents.length) return;
       this.systemCommit(
@@ -4214,7 +3832,7 @@ export class OpenSocietyRuntime {
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ) ?? requested,
       // appointments-v1: a departure, a start without an answer, or a start plus grace.
-      nextAppointmentBoundary(working, this.manifest) ?? requested,
+      requested,
       // gathering-v1: a card table settles at its end instant.
       nextGatheringSettlementBoundary(working.world) ?? requested,
     );
@@ -4595,7 +4213,6 @@ export class OpenSocietyRuntime {
     this.settleBodySleep();
     this.settleLowCashReminders();
     this.settleTownStats();
-    settleAppointments(this.appointmentPorts());
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
     // intent, which the one body executor then carries out at this same boundary.
     this.fireDueRoutines();
@@ -5989,8 +5606,6 @@ export class OpenSocietyRuntime {
    */
   private humanized(data: unknown): unknown {
     const currency = this.townDefinition.currencyUnit ?? '元';
-    if (!g2Enabled(this.manifest, 'human-units-v1'))
-      return residentMoneyView(data, { kind: 'number' });
     return humanize(
       residentMoneyView(data, { kind: 'text', currency }),
       dayLengthOf(this.policies()),
@@ -6186,9 +5801,7 @@ export class OpenSocietyRuntime {
   /** A feature result's world amounts in 元, as every other tool result reads (money-cents-v1). */
   private featureMoneyView(result: OpenToolResult): OpenToolResult {
     if (result.data === undefined) return result;
-    const style = g2Enabled(this.manifest, 'human-units-v1')
-      ? ({ kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' } as const)
-      : ({ kind: 'number' } as const);
+    const style = { kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' } as const;
     return { ...result, data: residentMoneyView(result.data, style) };
   }
   private featureInvokeOperation(
@@ -6238,64 +5851,7 @@ export class OpenSocietyRuntime {
         simulationTime: this.state.world.clock.now,
       };
     }
-    // appointments-v1: a founding-time policy, not a definition feature.
-    if (isAppointmentOperation(operation)) {
-      if (this.manifest.policy.appointments === undefined)
-        return this.failure('feature-not-enabled');
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runAppointmentOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }),
-        fingerprint,
-      );
-    }
-    if (operation === 'attributes.reveal') {
-      if (!this.manifest.enabledW2aFeatures?.includes('attribute-space-v1'))
-        return this.failure('feature-not-enabled');
-      const batchId = payload['batchId'];
-      if (typeof batchId !== 'string') return this.failure('feature-payload-invalid');
-      const at = this.state.world.clock.now;
-      const revealPayload: {
-        batchId: string;
-        timing: 'on-use' | 'on-inspection';
-        remoteOrder?: true;
-      } = {
-        batchId,
-        timing:
-          payload['timing'] === 'on-use' || payload['timing'] === 'on-inspection'
-            ? payload['timing']
-            : 'on-inspection',
-      };
-      if (payload['remoteOrder'] === true) revealPayload.remoteOrder = true;
-      const result = handleAttributeRevealCommand({
-        command: {
-          id: request.requestId,
-          simulationId: this.manifest.simulationId,
-          issuedAt: at,
-          actorId,
-          payload: revealPayload,
-        },
-        projection: this.state.world,
-        nextSequence: this.state.worldSequence + 1,
-      });
-      if (result.status !== 'accepted') return this.failure(result.reason);
-      return this.systemCommit(
-        actorId,
-        request.requestId,
-        'feature.attributes-reveal',
-        { worldEvents: [result.event] },
-        { batchId },
-        fingerprint,
-      );
-    }
+    if (operation === 'attributes.reveal') return this.failure('feature-not-enabled');
     const w2a = this.manifest.enabledW2aFeatures ?? [];
     const definition = this.townDefinition;
     const commitEvents = (events: readonly WorldEvent[], capability: string, data: unknown) =>
@@ -6326,41 +5882,7 @@ export class OpenSocietyRuntime {
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents(result.events, 'feature.charter-grant', { grant: payload['grantId'] });
     }
-    if (operation.startsWith('skill.') || operation === 'skill.practice') {
-      if (!w2a.includes('skill-tiers-v2')) return this.failure('feature-not-enabled');
-      const terms = definition?.w2?.skillTiers;
-      if (terms === undefined) return this.failure('feature-not-defined');
-      const command = {
-        id: request.requestId,
-        simulationId: this.manifest.simulationId,
-        issuedAt: this.state.world.clock.now,
-        actorId,
-        payload,
-      };
-      const result =
-        operation === 'skill.apprenticeship'
-          ? handleApprenticeshipAgreementCommand({
-              command,
-              projection: this.state.world,
-              terms,
-              nextSequence: this.state.worldSequence + 1,
-            })
-          : operation === 'skill.training'
-            ? handleVocationalTrainingCommand({
-                command,
-                projection: this.state.world,
-                terms,
-                nextSequence: this.state.worldSequence + 1,
-              })
-            : handleSkillTierV2PracticeCommand({
-                command,
-                projection: this.state.world,
-                terms,
-                nextSequence: this.state.worldSequence + 1,
-              });
-      if (result.status !== 'accepted') return this.failure(result.reason);
-      return commitEvents(result.events, `feature.${operation}`, { operation });
-    }
+    if (operation.startsWith('skill.')) return this.failure('feature-not-enabled');
     if (isPartnershipFeatureOperation(operation)) {
       return this.featureOutcome(
         actorId,
@@ -6377,36 +5899,8 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
-    if (operation === 'durable.repair') {
-      if (!w2a.includes('household-durables-v1')) return this.failure('feature-not-enabled');
-      const result = handleHouseholdDurableRepairCommand({
-        command: {
-          id: request.requestId,
-          simulationId: this.manifest.simulationId,
-          issuedAt: this.state.world.clock.now,
-          actorId,
-          payload: {
-            durableId: payload['durableId'],
-            ownerId: actorId,
-            points: payload['points'],
-          } as never,
-        },
-        projection: this.state.world,
-        nextSequence: this.state.worldSequence + 1,
-      });
-      if (result.status !== 'accepted') return this.failure(result.reason);
-      return commitEvents([result.event], 'feature.durable-repair', { operation });
-    }
-    if (operation === 'attributes.inspect') {
-      if (!w2a.includes('attribute-space-v1')) return this.failure('feature-not-enabled');
-      const batchId = payload['batchId'];
-      return {
-        ok: true,
-        data: { batchId },
-        revision: this.state.revision,
-        simulationTime: this.state.world.clock.now,
-      };
-    }
+    if (operation === 'durable.repair' || operation === 'attributes.inspect')
+      return this.failure('feature-not-enabled');
     if (isBatch4FeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       const enabled: readonly string[] = [...w1, ...w2a];
@@ -6495,25 +5989,6 @@ export class OpenSocietyRuntime {
             requestId: request.requestId,
             payload,
           }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
-        fingerprint,
-      );
-    }
-    if (isRenqingFeatureOperation(operation)) {
-      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
-      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runRenqingFeatureOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }),
         fingerprint,
       );
     }

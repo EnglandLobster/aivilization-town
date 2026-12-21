@@ -381,9 +381,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
           expectRealisticYuan(`${tag}.passersBy.${item.commodity}`, item.maxUnitPrice, 5, 1_000);
         }
       }
-      for (const svc of def.w2?.presenceService.services ?? []) {
-        expectRealisticYuan(`${tag}.presence.${svc.serviceId}`, svc.price, 2, 500);
-      }
       for (const [commodity, repl] of Object.entries(
         def.w2b?.loss?.replacementPriceByCommodity ?? {},
       )) {

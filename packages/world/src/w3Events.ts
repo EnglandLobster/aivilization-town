@@ -23,19 +23,17 @@ import type {
   InsolvencyProcedureRecord,
   PublicBondTerms,
 } from '@aivilization/credit';
-import type {
-  ConstitutionAmendment,
-  PublicDebtIssuance,
-  PublicDebtReading,
-} from '@aivilization/governance';
+import type { ConstitutionAmendment } from '@aivilization/governance';
+type PublicDebtIssuance = Readonly<Record<string, unknown>>;
+type PublicDebtReading = Readonly<Record<string, unknown>>;
 import type { JournalEntry } from '@aivilization/enterprise';
 import type {
   CompositeInventionSpec,
   FormatTemplate,
   FranchiseAgreement,
-  PatentGrant,
-  PatentLicense,
 } from '@aivilization/knowledge';
+type PatentGrant = Readonly<Record<string, unknown>>;
+type PatentLicense = Readonly<Record<string, unknown>>;
 import type { CompositeProcessSpec } from '@aivilization/materials';
 import type {
   DevelopmentPermit,

@@ -7,9 +7,9 @@
  * appliers register themselves through `worldAppliers.ts` (RFC W2b §8).
  */
 import type { InventionRegistryState, KnowledgeCopy } from '@aivilization/knowledge';
-import type { ResearchTrialSetting } from '@aivilization/materials';
-import type { MasteryLedger } from '@aivilization/society';
 import type { WorldProjection } from './projection';
+type ResearchTrialSetting = Readonly<Record<string, unknown>>;
+type MasteryLedger = Readonly<Record<string, unknown>>;
 
 /** One started or completed trial, kept so a registration can cite its own committed fact. */
 export type ResearchTrialRecord = {

@@ -123,7 +123,11 @@ export const advanceW4MetroCadences: W4BlockCadenceAdvance = (input) => {
     arrivals(midnight);
     const monthStart = midnight % periodMs === 0;
     if (tax !== undefined && monthStart) {
-      taxAssessmentFacts(world, builder, { terms: tax, constitution, monthStart: midnight });
+      taxAssessmentFacts(world, builder, {
+        terms: tax,
+        constitution: constitution as never,
+        monthStart: midnight,
+      });
       settle();
     }
     if (tax !== undefined) {
@@ -141,7 +145,7 @@ export const advanceW4MetroCadences: W4BlockCadenceAdvance = (input) => {
     if (districts !== undefined && monthStart) {
       districtBudgetFacts(world, builder, {
         terms: districts,
-        constitution,
+        constitution: constitution as never,
         monthStart: midnight,
         ...(metro.tax?.periodDays === undefined ? {} : { periodDays: metro.tax.periodDays }),
         ...(metro.tax?.basePeriod === undefined ? {} : { basePeriod: metro.tax.basePeriod }),

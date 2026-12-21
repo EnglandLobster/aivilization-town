@@ -38,8 +38,8 @@ function scriptedTown() {
   const root = mkdtempSync(join(tmpdir(), 'commit-draft-lineage-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createTownManifest({
-    profile: 'town-v2',
-    count: 4,
+    profile: 'county-g2',
+    count: 40,
     initialization: 'settled',
     ...townV2LifeFeatures(1),
     publicRegistries: true,

@@ -15,7 +15,6 @@
  * their process ledger; tariffs, depreciation and billing period) the definition does not carry
  * yet, and inventing one here would be content written in code.
  */
-import { emptyPresenceLedger } from '@aivilization/commerce';
 import { applyWasteFact } from '@aivilization/premises';
 import {
   enableEnvironmentFields,
@@ -25,19 +24,16 @@ import {
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
-import type { W2aFeatureKey } from './featureRegistry';
 
 export function foundW2aWorldSlices(
   world: WorldProjection,
   definition: TownDefinition,
-  enabled: readonly W2aFeatureKey[],
+  enabled: readonly string[],
 ): WorldProjection {
   const w2 = definition.w2;
   if (w2 === undefined) return world;
   let next = world;
-  if (enabled.includes('presence-service-v2') && w2.presenceService !== undefined)
-    next = { ...next, w2aPresence: emptyPresenceLedger() } as WorldProjection;
-  if (enabled.includes('waste-stock-v1') && w2.wasteStock !== undefined && next.premises) {
+  if (w2.wasteStock !== undefined && next.premises) {
     next = enableWasteStock(next);
     let ledger = wasteStockLedgerOf(next)!;
     for (const stock of w2.wasteStock.stocks)

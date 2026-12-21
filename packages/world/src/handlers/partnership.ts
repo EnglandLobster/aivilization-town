@@ -17,7 +17,7 @@ import type { W2AEventPayloadByType, W2aEventType } from '../w2aEvents';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { partnershipProjectionOf } from '../hApplier';
-import type { HCommand, HHandlerResult } from './skillTiersV2';
+import type { HCommand, HHandlerResult } from './hCommand';
 
 /** The operations the enterprise context exposes to the shared charter kernel (opaque ids). */
 export const PARTNERSHIP_OPERATIONS = {

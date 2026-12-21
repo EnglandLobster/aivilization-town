@@ -21,7 +21,7 @@ import {
   type CountyV2LeaseTerms,
   type CountyV2Opening,
   type CountyV2Resident,
-} from '../countyTown2024V2';
+} from './base';
 import { deepFreeze } from '../deepFreeze';
 
 export const COUNTY_G2_TIMBER_ENTERPRISE_ID = 'timber-farm';

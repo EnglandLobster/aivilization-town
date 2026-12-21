@@ -724,67 +724,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
     }
   }
 
-  // Appointments.
-  for (const appointment of Object.values(state.appointments?.items ?? {})) {
-    const viewerIsOrganizer = appointment.organizerId === viewerId;
-    const viewerIsInvitee = appointment.inviteeIds.includes(viewerId);
-    if (!viewerIsOrganizer && !viewerIsInvitee) continue;
-    const fact = factOf('appointment', appointment.id, `appointment:${appointment.id}`);
-    if (fact === undefined) continue;
-    const participants = [appointment.organizerId, ...appointment.inviteeIds];
-    const otherId = viewerIsOrganizer
-      ? appointment.inviteeIds.find((id) => id !== viewerId)
-      : appointment.organizerId;
-    const peerId = fact.peerId ?? otherId;
-    if (appointment.status === 'open') {
-      const myReply = appointment.replies[viewerId] ?? 'pending';
-      if (viewerIsInvitee && myReply === 'pending') {
-        add({
-          category: 'pending-response',
-          line: `待你回应的约见 [${appointment.id}]：${timeText(appointment.startAt, dayLength)} ${appointment.kind}`,
-          fact,
-          originalRef: fact.originalRef,
-          participantIds: participants,
-          ...(peerId === undefined ? {} : { peerId }),
-        });
-      }
-      if (
-        viewerIsOrganizer &&
-        appointment.inviteeIds.some((id) => (appointment.replies[id] ?? 'pending') === 'pending')
-      ) {
-        add({
-          category: 'pending-response',
-          line: `等待回应的约见 [${appointment.id}]：${timeText(appointment.startAt, dayLength)} ${appointment.kind}`,
-          fact,
-          originalRef: fact.originalRef,
-          participantIds: participants,
-          ...(peerId === undefined ? {} : { peerId }),
-        });
-      }
-      if (appointment.startAt <= now + dayLength) {
-        const overdue = appointment.startAt < now;
-        add({
-          category: overdue ? 'overdue' : 'due-soon',
-          line: `${overdue ? '已逾期' : '一日内'}约见 [${appointment.id}]：${timeText(appointment.startAt, dayLength)} ${appointment.kind}`,
-          fact,
-          originalRef: fact.originalRef,
-          participantIds: participants,
-          ...(peerId === undefined ? {} : { peerId }),
-          dueAt: appointment.startAt,
-          overdue,
-        });
-      }
-    } else if (appointment.status === 'cancelled' || appointment.rescheduledFrom !== undefined) {
-      add({
-        category: 'change-or-cancel',
-        line: `约见变更/取消 [${appointment.id}]（${appointment.status === 'cancelled' ? '已取消' : '已改期'}）`,
-        fact,
-        originalRef: fact.originalRef,
-        participantIds: participants,
-        ...(peerId === undefined ? {} : { peerId }),
-      });
-    }
-  }
+  // Appointments removed (deferred by ROI).
 
   // Orders with the viewer that are still open or disputed.
   for (const order of Object.values(state.world.residentCommerce?.orders ?? {})) {

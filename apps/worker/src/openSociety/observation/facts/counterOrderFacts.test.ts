@@ -26,7 +26,7 @@ afterAll(() => {
 test('a completed counter order is a trade fact in every observation-facts version', () => {
   const root = mkdtempSync(join(tmpdir(), 'counter-order-facts-'));
   roots.push(root);
-  const manifest = createTownManifest({ profile: 'town-v2', count: 3 });
+  const manifest = createTownManifest({ profile: 'county-g2', count: 3 });
   const runtime = new OpenSocietyRuntime(root, manifest, {
     segmentBytes: 16 * 1024,
     snapshotBytes: 1,

@@ -18,16 +18,10 @@ import {
   type AccountingTransaction,
   type EconomicAccountSector,
 } from '@aivilization/economy';
-import type { ApprenticeshipTerms, SkillTierV2QualificationFact } from '@aivilization/society';
-import {
-  apprenticeshipKey,
-  assertApprenticeshipTermsV2,
-  assertSkillTierV2Evidence,
-  assertSkillTierV2QualificationFact,
-  practiceKeyV2,
-  type VocationalTrainingSession,
-} from '@aivilization/society';
 import type { PartnershipTerms } from '@aivilization/enterprise';
+type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
+type SkillTierV2QualificationFact = Readonly<Record<string, unknown>>;
+type VocationalTrainingSession = Readonly<Record<string, unknown>>;
 import { assertPartnershipTerms } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -150,175 +144,6 @@ export function lowCashRemindersVisibleTo(
   const state = lowCashReminderProjectionOf(projection);
   if (state === undefined) return [];
   return Object.values(state.reminders).filter((reminder) => reminder.ownerAgentId === viewerId);
-}
-
-function qualificationKey(fact: SkillTierV2QualificationFact): string {
-  return JSON.stringify([fact.residentId, fact.industryTag, fact.tier, fact.earnedAt, fact.origin]);
-}
-
-function applyApprenticeshipAgreed(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'ApprenticeshipAgreed' }>,
-): WorldProjection {
-  const payload = event.payload;
-  assertApprenticeshipTermsV2(payload.terms);
-  if (!isName(payload.apprenticeshipId)) throw new Error('h-apprenticeship:id');
-  if (!isTime(payload.at)) throw new Error('h-apprenticeship:at');
-  if (payload.apprenticeshipId !== apprenticeshipKey(payload.terms))
-    throw new Error('h-apprenticeship:id-mismatch');
-  const state = skillTierV2ProjectionOf(projection) ?? emptySkillTiersV2();
-  if (state.apprenticeships[payload.apprenticeshipId] !== undefined)
-    throw new Error(`h-apprenticeship:duplicate:${payload.apprenticeshipId}`);
-  const next: HProjection = {
-    ...projection,
-    w2aSkillTiersV2: {
-      ...state,
-      apprenticeships: {
-        ...state.apprenticeships,
-        [payload.apprenticeshipId]: structuredClone(payload.terms),
-      },
-    },
-  };
-  return next;
-}
-
-function applyPracticeV2(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'SkillTierPracticeV2Recorded' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (!isName(payload.residentId) || !isName(payload.industryTag))
-    throw new Error('h-skill-tier:practice-identity');
-  if (!isFinite(payload.hours) || payload.hours <= 0)
-    throw new Error('h-skill-tier:practice-hours');
-  if (!isTime(payload.at) || !isFinite(payload.accumulatedHours) || payload.accumulatedHours <= 0)
-    throw new Error('h-skill-tier:practice-time');
-  const state = skillTierV2ProjectionOf(projection) ?? emptySkillTiersV2();
-  const key = practiceKeyV2(payload.residentId, payload.industryTag);
-  const previous = state.practiceHours[key] ?? 0;
-  if (Math.abs(previous + payload.hours - payload.accumulatedHours) > EPSILON)
-    throw new Error('h-skill-tier:practice-total');
-  let trainingHours = state.trainingHours;
-  if (payload.apprenticeshipId !== undefined) {
-    if (!isName(payload.apprenticeshipId)) throw new Error('h-skill-tier:apprenticeship-id');
-    const counted = payload.countedTrainingHours;
-    if (counted === undefined || !isFinite(counted) || counted < 0)
-      throw new Error('h-skill-tier:counted-hours');
-    if (payload.masterPresent === false && counted !== 0)
-      throw new Error('h-skill-tier:absent-master-counted');
-    if (payload.masterPresent !== true && payload.masterPresent !== false)
-      throw new Error('h-skill-tier:master-present');
-    const previousTraining = state.trainingHours[payload.apprenticeshipId] ?? 0;
-    const accumulated = payload.accumulatedTrainingHours;
-    if (accumulated === undefined || !isFinite(accumulated) || accumulated < 0)
-      throw new Error('h-skill-tier:training-total');
-    if (Math.abs(previousTraining + counted - accumulated) > EPSILON)
-      throw new Error('h-skill-tier:training-total-mismatch');
-    trainingHours = { ...state.trainingHours, [payload.apprenticeshipId]: accumulated };
-  }
-  const next: HProjection = {
-    ...projection,
-    w2aSkillTiersV2: {
-      ...state,
-      practiceHours: { ...state.practiceHours, [key]: payload.accumulatedHours },
-      trainingHours,
-    },
-  };
-  return next;
-}
-
-function addQualification(
-  state: SkillTierV2ProjectionState,
-  fact: SkillTierV2QualificationFact,
-): SkillTierV2ProjectionState {
-  assertSkillTierV2QualificationFact(fact);
-  const key = qualificationKey(fact);
-  if (state.qualifications[key] !== undefined)
-    throw new Error(`h-skill-tier:duplicate-qualification:${key}`);
-  return {
-    ...state,
-    qualifications: { ...state.qualifications, [key]: structuredClone(fact) },
-  };
-}
-
-function applyCertificateV2(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'SkillTierCertificateV2Granted' }>,
-): WorldProjection {
-  const payload = event.payload;
-  assertSkillTierV2Evidence(payload.evidence);
-  if (payload.evidence.kind !== payload.qualification.origin)
-    throw new Error('h-skill-tier:evidence-mismatch');
-  const state = skillTierV2ProjectionOf(projection) ?? emptySkillTiersV2();
-  const next: HProjection = {
-    ...projection,
-    w2aSkillTiersV2: addQualification(state, payload.qualification),
-  };
-  return next;
-}
-
-function applyVocationalTraining(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'VocationalTrainingCompleted' }>,
-): WorldProjection {
-  const payload = event.payload;
-  const session = payload;
-  if (
-    !isName(session.sessionId) ||
-    !isName(session.classroomId) ||
-    !isName(session.traineeId) ||
-    !isName(session.industryTag) ||
-    !isFinite(session.hours) ||
-    session.hours <= 0 ||
-    !isFinite(session.fee) ||
-    session.fee < 0 ||
-    !isTime(session.at)
-  )
-    throw new Error('h-skill-tier:vocational-session');
-  let state = skillTierV2ProjectionOf(projection) ?? emptySkillTiersV2();
-  if (state.vocationalSessions[session.sessionId] !== undefined)
-    throw new Error(`h-skill-tier:duplicate-session:${session.sessionId}`);
-  let next = projection;
-  if (payload.transaction !== undefined) {
-    if (
-      Math.abs(payload.transaction.entries.reduce((sum, entry) => sum + entry.amount, 0)) > EPSILON
-    )
-      throw new Error('h-skill-tier:vocational-fee-unbalanced');
-    next = applyBalancedTransactionH(next, payload.transaction, 'vocational-training-fee');
-  }
-  const record: VocationalTrainingSession = {
-    sessionId: session.sessionId,
-    classroomId: session.classroomId,
-    traineeId: session.traineeId,
-    industryTag: session.industryTag,
-    tier: session.tier,
-    hours: session.hours,
-    fee: session.fee,
-    at: session.at,
-  };
-  state = {
-    ...state,
-    vocationalSessions: { ...state.vocationalSessions, [record.sessionId]: record },
-  };
-  if (payload.qualification !== undefined) {
-    if (payload.qualification.origin !== 'vocational')
-      throw new Error('h-skill-tier:vocational-origin');
-    state = addQualification(state, payload.qualification);
-  }
-  const completed: HProjection = { ...next, w2aSkillTiersV2: state };
-  return completed;
-}
-
-function applySkillTierV2Event(
-  projection: WorldProjection,
-  event: WorldEvent,
-): WorldProjection | undefined {
-  if (event.type === 'ApprenticeshipAgreed') return applyApprenticeshipAgreed(projection, event);
-  if (event.type === 'SkillTierPracticeV2Recorded') return applyPracticeV2(projection, event);
-  if (event.type === 'SkillTierCertificateV2Granted') return applyCertificateV2(projection, event);
-  if (event.type === 'VocationalTrainingCompleted')
-    return applyVocationalTraining(projection, event);
-  return undefined;
 }
 
 function creditAccountH(
@@ -574,8 +399,6 @@ export function applyHProjectionEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {
-  const skill = applySkillTierV2Event(projection, event);
-  if (skill !== undefined) return skill;
   const partnership = applyPartnershipEvent(projection, event);
   if (partnership !== undefined) return partnership;
   return applyLowCashEvent(projection, event);

@@ -16,7 +16,7 @@
  * A cadence only enumerates boundaries and calls the owning decision through a `world` handler; it
  * never carries a formula. It touches only due entities and catches up boundary by boundary.
  */
-import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
+import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import {
   economicAccount,
   planDistrictSeriesPublication,
@@ -43,7 +43,6 @@ import { encountersFromView } from '../nearby/encounterRecall';
 import { verifiedTownDefinition } from '../townDefinition';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { CITY_DAY_MS } from './founding';
-import { g2Enabled } from '../g2FeatureSelection';
 import { periodAccumulator, periodLabel, periodReceipts, readCityLedgerFamily } from './cityState';
 
 type W3CityCadenceInput = {
@@ -496,13 +495,5 @@ export function advanceW3CityCadences(
     districtSeries(input, definition, sink.push);
   if (implemented.has('encounter-realtime') && enabled.has('functional-districts-v1'))
     encounters(input, definition, sink.push);
-  // New g2 towns settle migrant wages as ordinary agreements-v1 pay-every obligations; the old
-  // daily-wage cadence stays only for archives/towns founded before that clause.
-  if (
-    implemented.has('migrant-wage-day') &&
-    enabled.has('migrant-labor-v1') &&
-    !g2Enabled(input.manifest, 'recurring-payments-v1')
-  )
-    migrantWages(input, sink.push);
   return sink.events.length === 0 ? undefined : { worldEvents: sink.events };
 }

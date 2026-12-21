@@ -680,11 +680,8 @@ const memoryV2Hook: ResidentMemoryHook = {
 };
 
 /**
- * Resolves a memory policy to its adapter. A new policy (e.g. `resident-memory-v2`) adds its
- * implementation here; the unified compaction driver only calls this interface.
+ * Resolves to the single active memory adapter (`memoryV2Hook` / experience graph).
  */
-export function memoryHookFor(policy: string): ResidentMemoryHook {
-  if (policy === MEMORY_CONTINUITY_VERSION) return memoryContinuityHook;
-  if (policy === RESIDENT_MEMORY_V2_VERSION) return memoryV2Hook;
-  throw new Error(`unknown resident memory policy: ${policy}`);
+export function memoryHookFor(_policy?: string): ResidentMemoryHook {
+  return memoryV2Hook;
 }

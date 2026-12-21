@@ -36,21 +36,16 @@ export const AI_NATIVE_TOOL_SET = 'ai-native' as const;
 export const RESIDENT_TOOL_SET_ENV = 'AIVILIZATION_RESIDENT_TOOL_SET';
 export const AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME = 'submit_feedback' as const;
 
-export type ResidentToolSet = 'gen2' | 'ai-native' | undefined;
+export type ResidentToolSet = 'ai-native';
 
 /**
- * Resolve the active resident tool set from explicit driver configuration or env var.
+ * The single active resident tool set (`ai-native`: 26 snake_case tools, + optional debug `submit_feedback`).
  */
 export function resolveResidentToolSet(
-  explicit?: string,
-  env: Readonly<Record<string, string | undefined>> = typeof process === 'undefined'
-    ? {}
-    : process.env,
+  _explicit?: string,
+  _env?: Readonly<Record<string, string | undefined>>,
 ): ResidentToolSet {
-  const candidate = explicit ?? env[RESIDENT_TOOL_SET_ENV];
-  if (candidate === AI_NATIVE_TOOL_SET) return AI_NATIVE_TOOL_SET;
-  if (candidate === 'gen2') return 'gen2';
-  return undefined;
+  return AI_NATIVE_TOOL_SET;
 }
 
 const strictObj = (properties: Record<string, unknown>, required: readonly string[] = []) => ({

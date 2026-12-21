@@ -637,7 +637,7 @@ async function runTokensChild() {
     runtime = new OpenSocietyRuntime(townRoot);
     const openMs = performance.now() - openAt;
     const system = RESIDENT_AGENT_SYSTEM_PROMPT_G2;
-    const tools = residentAgentToolsFor('gen2', 'resident-memory-v2');
+    const tools = residentAgentToolsFor('ai-native');
     const staticPrefixTokens = estimateRequestTokens([{ role: 'system', content: system }], tools);
     const systemPromptTokens = estimateTokens(system);
     const toolSchemaTokens = estimateTokens(JSON.stringify(tools));

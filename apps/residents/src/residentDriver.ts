@@ -1,4 +1,4 @@
-import { RESIDENT_MEMORY_POLICIES, type ResidentMemoryPolicy } from './memory/workingMemory';
+import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
 import { join } from 'node:path';
 import {
   createChatCompletionClient,
@@ -33,10 +33,7 @@ import {
 } from './residentAgent';
 export { resolveBackendCompactionLimits, type BackendCompactionTier };
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
-import {
-  RESIDENT_AGENT_PROMPT_VERSION,
-  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
-} from './residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE } from './residentAgentPrompt';
 import {
   AI_NATIVE_TOOL_SET,
   RESIDENT_TOOL_SET_ENV,
@@ -44,13 +41,7 @@ import {
   type ResidentToolSet,
 } from './residentAgentToolsAiNative';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
-import { DEFAULT_DOSSIER_BUDGET, type DossierBudget } from './brainInput/dossier';
-import {
-  createDossierResidentDriver,
-  RESIDENT_PROMPT_POLICIES,
-  type ResidentPromptPolicy,
-} from './brainInput/dossierDriver';
-import { RESIDENT_DOSSIER_PROMPT_VERSION } from './brainInput/dossierPrompt';
+import type { DossierBudget } from './brainInput/dossier';
 import type { TownConnection } from './townConnection';
 import type { ResidentDriver } from './residentWakeResult';
 import {
@@ -98,13 +89,9 @@ export type ResidentDriverConfig =
       readonly toolSoftCompactChars?: number;
       /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
       readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
-      /**
-       * What a wake reads: the unified continuing conversation with in-place soft compaction
-       * (`continuing-v1`, default for every model tier) or `dossier-v1`, kept only as a
-       * historical-compatibility mode for old archives (`replay-bench` / `fork-at`).
-       */
-      readonly promptPolicy?: ResidentPromptPolicy;
-      /** The historical dossier mode's budget; ignored by the unified path. */
+      /** Unified continuing conversation (`continuing-v1`). */
+      readonly promptPolicy?: 'continuing-v1';
+      /** Unused legacy field kept optional for call-site compatibility. */
       readonly dossierBudget?: DossierBudget;
       /**
        * memory-continuity-v1 (default off): one memory per resident for both paths, plugged into
@@ -213,43 +200,24 @@ function backendCompactionFrom(
   return result;
 }
 /**
- * A generation-2 town's default memory is chosen by its founding switch: `resident-memory-v2`
- * towns default to `resident-memory-v2`; older generation-2 towns keep `memory-continuity-v1`
- * (wiring audit P2-6: a county-g2 town run with the defaults had no memory across wakes).
- * `AIVILIZATION_RESIDENT_MEMORY=off` leaves it out. Other towns keep the run setting as given.
+ * Default resident configuration uses the single `ai-native` toolset and
+ * `resident-memory-v2` unconditionally (no `manifest.enabledG2Features` gating).
  */
 export function withTownMemoryDefault<T extends ResidentDriverConfig>(
   config: T,
-  manifest: {
-    readonly enabledG2Features?: readonly string[];
+  _manifest?: {
     readonly toolSet?: string;
   },
-  env: Readonly<Record<string, string | undefined>> = process.env,
+  _env: Readonly<Record<string, string | undefined>> = process.env,
 ): T {
   if (config.kind !== 'agent') return config;
-  const resolvedToolSet =
-    config.toolSet !== undefined
-      ? config.toolSet
-      : manifest.toolSet === AI_NATIVE_TOOL_SET
-        ? AI_NATIVE_TOOL_SET
-        : undefined;
-  const needToolSet = config.toolSet === undefined && resolvedToolSet !== undefined;
-  const features = manifest.enabledG2Features ?? [];
-  const needMemory =
-    config.memory === undefined &&
-    env.AIVILIZATION_RESIDENT_MEMORY !== 'off' &&
-    features.length > 0;
+  const needToolSet = config.toolSet !== AI_NATIVE_TOOL_SET;
+  const needMemory = config.memory === undefined;
   if (!needToolSet && !needMemory) return config;
   return {
     ...config,
-    ...(needToolSet ? { toolSet: resolvedToolSet } : {}),
-    ...(needMemory
-      ? {
-          memory: features.includes('resident-memory-v2')
-            ? 'resident-memory-v2'
-            : 'memory-continuity-v1',
-        }
-      : {}),
+    ...(needToolSet ? { toolSet: AI_NATIVE_TOOL_SET } : {}),
+    ...(needMemory ? { memory: RESIDENT_MEMORY_V2_VERSION } : {}),
   };
 }
 
@@ -393,33 +361,7 @@ export function resolveResidentDriver(
   const reasoning = env.AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES || 'keep';
   if (!(REASONING_ACROSS_WAKES as readonly string[]).includes(reasoning))
     throw new Error('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
-  const promptPolicy = env.AIVILIZATION_RESIDENT_PROMPT_POLICY || 'continuing-v1';
-  if (!(RESIDENT_PROMPT_POLICIES as readonly string[]).includes(promptPolicy))
-    throw new Error('AIVILIZATION_RESIDENT_PROMPT_POLICY must be continuing-v1 or dossier-v1');
-  const dossierBudget = dossierBudgetFrom(env);
-  // `off` keeps a generation-2 town's run without the memory it has by default.
-  const memory =
-    env.AIVILIZATION_RESIDENT_MEMORY === 'off'
-      ? undefined
-      : env.AIVILIZATION_RESIDENT_MEMORY || undefined;
-  if (memory !== undefined && !(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
-    throw new Error(
-      `AIVILIZATION_RESIDENT_MEMORY must be ${RESIDENT_MEMORY_POLICIES.join(' or ')}`,
-    );
-  if (dossierBudget !== undefined && promptPolicy !== 'dossier-v1')
-    throw new Error('AIVILIZATION_RESIDENT_REQUEST_TOKENS and the like need dossier-v1');
-  if (
-    (contextWindowTokens !== undefined ||
-      backendCompaction !== undefined ||
-      softCompactTokens !== undefined ||
-      softCompactLowTokens !== undefined ||
-      tailTokens !== undefined ||
-      toolSoftCompactChars !== undefined) &&
-    promptPolicy === 'dossier-v1'
-  )
-    throw new Error(
-      'AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS and the like need continuing-v1 (dossier-v1 is historical compatibility)',
-    );
+  const memory: ResidentMemoryPolicy = RESIDENT_MEMORY_V2_VERSION;
   const effectiveCompact = compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const effectiveHard = hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
   if (effectiveCompact >= effectiveHard)
@@ -443,21 +385,13 @@ export function resolveResidentDriver(
       'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS must not exceed AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
     );
   const rawToolSet = input.toolSet ?? env[RESIDENT_TOOL_SET_ENV];
-  if (
-    rawToolSet !== undefined &&
-    rawToolSet !== '' &&
-    rawToolSet !== 'ai-native' &&
-    rawToolSet !== 'gen2'
-  )
-    throw new Error(`--tool-set (or ${RESIDENT_TOOL_SET_ENV}) must be ai-native or gen2`);
   const toolSet = resolveResidentToolSet(rawToolSet === '' ? undefined : rawToolSet, env);
-  const debugFeedback =
-    toolSet === AI_NATIVE_TOOL_SET ? resolveDebugFeedbackEnabled(undefined, env) : undefined;
+  const debugFeedback = resolveDebugFeedbackEnabled(undefined, env);
   const common = {
     kind: 'agent' as const,
     model: model!,
-    ...(toolSet === undefined ? {} : { toolSet }),
-    ...(debugFeedback === undefined ? {} : { debugFeedback }),
+    toolSet,
+    debugFeedback,
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
@@ -468,9 +402,7 @@ export function resolveResidentDriver(
     ...(tailTokens === undefined ? {} : { tailTokens }),
     ...(toolSoftCompactChars === undefined ? {} : { toolSoftCompactChars }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
-    ...(promptPolicy === 'dossier-v1' ? { promptPolicy: 'dossier-v1' as const } : {}),
-    ...(dossierBudget === undefined ? {} : { dossierBudget }),
-    ...(memory === undefined ? {} : { memory: memory as ResidentMemoryPolicy }),
+    memory,
     ...(extraBody === undefined ? {} : { extraBody }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
@@ -621,41 +553,6 @@ export function endpointsFromEnvironment(
     };
   });
 }
-/**
- * The dossier tier's budget from the environment, when any of it is set: the cold first request
- * (AIVILIZATION_RESIDENT_COLD_TOKENS), any request (..._REQUEST_TOKENS), the most the dossier and
- * the wake may take (..._DOSSIER_TOKENS, ..._WAKE_TOKENS), one tool result's characters
- * (..._TOOL_RESULT_CHARS) and the reference's form (..._REFERENCE index|full). Unset parts keep
- * their defaults. The wake step guardrail is not a dossier budget: AIVILIZATION_RESIDENT_WAKE_STEPS
- * (default 40) is read by the town runtime and carried to the driver in `context.budget`.
- */
-function dossierBudgetFrom(env: Readonly<Record<string, string | undefined>>) {
-  const read = (name: string) =>
-    positive(env[`AIVILIZATION_RESIDENT_${name}`], `AIVILIZATION_RESIDENT_${name}`);
-  const parts = {
-    coldTokens: read('COLD_TOKENS'),
-    requestTokens: read('REQUEST_TOKENS'),
-    dossierTokens: read('DOSSIER_TOKENS'),
-    wakeTokens: read('WAKE_TOKENS'),
-    toolResultChars: read('TOOL_RESULT_CHARS'),
-  };
-  const reference = env.AIVILIZATION_RESIDENT_REFERENCE || undefined;
-  if (reference !== undefined && reference !== 'index' && reference !== 'full')
-    throw new Error('AIVILIZATION_RESIDENT_REFERENCE must be index or full');
-  if (reference === undefined && Object.values(parts).every((value) => value === undefined))
-    return undefined;
-  const budget: DossierBudget = {
-    coldTokens: parts.coldTokens ?? DEFAULT_DOSSIER_BUDGET.coldTokens,
-    requestTokens: parts.requestTokens ?? DEFAULT_DOSSIER_BUDGET.requestTokens,
-    dossierTokens: parts.dossierTokens ?? DEFAULT_DOSSIER_BUDGET.dossierTokens,
-    wakeTokens: parts.wakeTokens ?? DEFAULT_DOSSIER_BUDGET.wakeTokens,
-    toolResultChars: parts.toolResultChars ?? DEFAULT_DOSSIER_BUDGET.toolResultChars,
-    reference: reference ?? DEFAULT_DOSSIER_BUDGET.reference,
-  };
-  if (budget.coldTokens > budget.requestTokens)
-    throw new Error('AIVILIZATION_RESIDENT_COLD_TOKENS must not exceed ..._REQUEST_TOKENS');
-  return budget;
-}
 /** Evidence directory of one resident under a town root: `agent/<id>` or `opencode/<id>`. */
 export function residentDriverDirectory(root: string, kind: ResidentDriverKind, actorId: string) {
   return join(root, kind, actorId);
@@ -672,14 +569,9 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     model: config.model,
     endpointHost: new URL(config.client.url).host,
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-    promptVersion:
-      config.toolSet === AI_NATIVE_TOOL_SET
-        ? RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE
-        : RESIDENT_AGENT_PROMPT_VERSION,
-    ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
-    ...(config.toolSet === AI_NATIVE_TOOL_SET
-      ? { debugFeedback: config.debugFeedback ?? resolveDebugFeedbackEnabled() }
-      : {}),
+    promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+    toolSet: AI_NATIVE_TOOL_SET,
+    debugFeedback: config.debugFeedback ?? resolveDebugFeedbackEnabled(),
     townReference: config.townReference === false ? 'off' : 'on',
     compactTokens,
     hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
@@ -693,13 +585,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     tailTokens: config.tailTokens ?? DEFAULT_TAIL_TOKENS,
     toolSoftCompactChars: config.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS,
     reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
-    promptPolicy: config.promptPolicy ?? 'continuing-v1',
-    ...(config.promptPolicy === 'dossier-v1'
-      ? {
-          dossierPromptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
-          dossierBudget: config.dossierBudget ?? DEFAULT_DOSSIER_BUDGET,
-        }
-      : {}),
+    promptPolicy: 'continuing-v1' as const,
     ...(config.memory === undefined ? {} : { memory: config.memory }),
     ...(config.brain === undefined
       ? {}
@@ -736,22 +622,6 @@ export function createResidentDriver(
     ...(input.loadMemoryShadowDetail && { loadMemoryShadowDetail: input.loadMemoryShadowDetail }),
   };
   const task = input.task === undefined ? {} : { task: input.task };
-  if (config.kind === 'agent' && config.promptPolicy === 'dossier-v1')
-    // Each wake reads a bounded dossier; nothing of a wake continues into the next.
-    return createDossierResidentDriver({
-      connection: input.connection,
-      client: config.client,
-      ...ports,
-      model: config.model,
-      directory: input.directory,
-      ...(config.dossierBudget === undefined ? {} : { budget: config.dossierBudget }),
-      ...(config.memory === undefined ? {} : { memory: config.memory }),
-      ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
-      ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
-      ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
-      ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
-      ...task,
-    });
   if (config.kind === 'agent')
     // The resident's conversation continues from its file in `directory`; provider session IDs
     // are per conversation by default, or sticky per resident when `sessionScope` is `resident`.

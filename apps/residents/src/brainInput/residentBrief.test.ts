@@ -400,20 +400,22 @@ describe('four-column brief (resident-experience-graph)', () => {
       [
         {
           id: 'c1',
-          name: 'propose',
+          name: 'propose_agreement',
           arguments: JSON.stringify({
-            to: 'r2',
+            to_person: 'r2',
+            template: 'promise',
             text: '明早送货',
-            legs: [{ kind: 'pay', from: 'me', amount: '10 元' }],
+            amount_yuan: 10,
           }),
         },
         {
           id: 'c2',
-          name: 'propose',
+          name: 'propose_agreement',
           arguments: JSON.stringify({
-            to: 'r3',
+            to_person: 'r3',
+            template: 'promise',
             text: '明早送货',
-            legs: [{ kind: 'pay', from: 'me', amount: '10 元' }],
+            amount_yuan: 10,
           }),
         },
       ],
@@ -470,13 +472,13 @@ describe('four-column brief (resident-experience-graph)', () => {
         maxSteps: 4,
         compactTokens: 100_000,
         hardLimitTokens: 200_000,
-        toolSet: 'gen2',
+        toolSet: 'ai-native',
         highRiskCheck,
       },
       [{ role: 'system', content: 'sys' }, userMessage],
     );
     // r2 was rendered in full in the brief -> runs directly with no extra supplement step.
-    expect(invoked).toEqual(['agreements.propose:r2']);
+    expect(invoked).toEqual(['ai.propose:r2']);
     // r3 overflowed behind recall -> checked and held once before running.
     expect(outcome.necessaryChecks?.checks).toBe(2);
     expect(outcome.necessaryChecks?.supplements).toBe(1);
@@ -484,18 +486,18 @@ describe('four-column brief (resident-experience-graph)', () => {
 });
 
 describe('graph strategy shared prefix', () => {
-  test('one first-person prefix and tool table for every graph wake; legacy prefixes unchanged', async () => {
+  test('one first-person prefix and 26-tool table for every wake', async () => {
     const prompt = await import('../residentAgentPrompt');
-    const graph = prompt.residentAgentStaticPrompt('gen2', 'resident-memory-v2', true, true);
-    expect(graph.version).toBe(prompt.RESIDENT_AGENT_PROMPT_VERSION_GRAPH);
-    expect(graph.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256_GRAPH);
+    const graph = prompt.residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true, true);
+    expect(graph.version).toBe(prompt.RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE);
+    expect(graph.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
     expect(graph.system.startsWith('我生活在这个镇上')).toBe(true);
     // The four columns are explained once, here, and never per wake.
     for (const title of Object.values(RESIDENT_BRIEF_TITLES))
       expect(graph.system.split(title).length - 1).toBe(1);
-    const legacy = prompt.residentAgentStaticPrompt('gen2', 'resident-memory-v2', true, false);
-    expect(legacy.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE);
-    expect(legacy.tools).toBe(graph.tools);
+    const same = prompt.residentAgentStaticPrompt('ai-native', 'resident-memory-v2', false, false);
+    expect(same.sha256).toBe(graph.sha256);
+    expect(same.tools).toBe(graph.tools);
     const layout = layoutResidentBrief({
       context: context(),
       mode: 'wake',

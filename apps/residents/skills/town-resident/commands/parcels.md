@@ -27,6 +27,8 @@ Send goods by parcel from the pickup point where you are (present and idle) to a
 --order-id <string> (optional) maxLength=96 A paid shipped order you sell
 --expected-revision <integer> (optional) min=0 max=9007199254740991 The order’s current revision
 --note <string> (optional) maxLength=300 Your own note to the recipient; no effect
+--gig-delivery <boolean> (optional) When true, dispatch a paid goods order into the local crowdsourced gig delivery queue
+--bounty-cents <integer> (optional) min=0 max=9007199254740991 Optional gig courier bounty in whole cents
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -37,6 +39,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town parcels collect [flags]
 Collect a parcel that waits for you, where it waits, while present and idle: as recipient at its pickup point until its holding period ends, or as sender at its origin once it has come back. Collecting a shipped order’s parcel delivers the order.
 --id <string> (required) maxLength=96 Parcel ID (parcel-N)
+--gig-deliver <boolean> (optional) When true, accept and complete crowdsourced gig delivery of an open parcel to its recipient
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createTownObserver } from '@aivilization/worker/observation';
-import { Gen2Harness, GEN2_LOOP_DEFINITIONS } from '../gen2LoopAudit';
 import { townFileDigests } from '../counterfactualFork';
 import { serveObserverRequest } from '../observer/routes';
 import { perspectives } from './perspectives';
@@ -115,34 +114,3 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-test(
-  'the scripted wedding has a real venue through the confirmed restaurant order',
-  { timeout: 90000 },
-  async () => {
-    const loop = GEN2_LOOP_DEFINITIONS.find(
-      (l) => l.id === 'renqing.marriage-banquet-invite-gift-return',
-    )!;
-    const prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-    process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-    const h = new Gen2Harness('loop-audit-s0', loop);
-    try {
-      const check = await loop.run(h);
-      expect(check.ok).toBe(true);
-      const o = createTownObserver({ root: h.dir });
-      o.refresh();
-      const rows = o.history.incidents.recent(o.history.revision, 200);
-      const held = rows.find((r) => r.title === '已举办 · 婚礼')!;
-      expect(held.location).toBeTruthy();
-      expect(o.atlas({ commit: held.commit }).scenes).toContainEqual(
-        expect.objectContaining({ location: held.location, kind: 'banquet' }),
-      );
-      expect(o.atlas({ commit: held.commit - 1 }).scenes).toEqual([]);
-      expect(rows.some((r) => r.title.startsWith('赠礼'))).toBe(true);
-    } finally {
-      if (prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-      else process.env.AIVILIZATION_RESIDENT_TOOL_SET = prevToolSet;
-      h.close();
-    }
-  },
-);

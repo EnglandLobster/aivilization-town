@@ -632,13 +632,13 @@ function evaluateItems(
     readonly after: string;
   },
 ): SpontaneousCompareResult {
-  const staticOff = residentAgentStaticPrompt('gen2', 'resident-memory-v2', true);
-  const staticOn = residentAgentStaticPrompt('gen2', 'resident-memory-v2', true);
+  const staticOff = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true);
+  const staticOn = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true);
   const toolsOffSha = sha256(
-    JSON.stringify(residentAgentToolsFor('gen2', 'resident-memory-v2', true)),
+    JSON.stringify(residentAgentToolsFor('ai-native', 'resident-memory-v2', true)),
   );
   const toolsOnSha = sha256(
-    JSON.stringify(residentAgentToolsFor('gen2', 'resident-memory-v2', true)),
+    JSON.stringify(residentAgentToolsFor('ai-native', 'resident-memory-v2', true)),
   );
   const accOff = makeArmAccumulator('graph-on-spont-off', staticOff.sha256, toolsOffSha);
   const accFacts = makeArmAccumulator('graph-on-spont-on-facts', staticOn.sha256, toolsOnSha);

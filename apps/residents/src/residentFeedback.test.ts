@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { benchConfig } from './benchDriver';
-import { dossierPrefix } from './brainInput/dossierPrompt';
 import { episodeOf, recentTranscript } from './memory/memoryLog';
 import { OPERATOR_HELP } from './operator/help';
 import { operatorCommand } from './operator/registry';
@@ -96,7 +95,6 @@ describe('debug feedback switch and single-prefix contract', () => {
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false, false),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, false),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, false),
-      dossierPrefix(AI_NATIVE_TOOL_SET, undefined, 'resident-memory-v2', undefined, false),
     ];
     expect(new Set(offVariants.map((v) => v.sha256))).toEqual(
       new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE]),
@@ -114,14 +112,6 @@ describe('debug feedback switch and single-prefix contract', () => {
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, true),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, false, true),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, true),
-      dossierPrefix(
-        AI_NATIVE_TOOL_SET,
-        undefined,
-        'resident-memory-v2',
-        { intentions: true, temperament: true, associativeRecall: true },
-        true,
-      ),
-      dossierPrefix(AI_NATIVE_TOOL_SET, 'light', 'resident-memory-v2', undefined, true),
     ];
     expect(new Set(onVariants.map((v) => v.sha256))).toEqual(
       new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG]),

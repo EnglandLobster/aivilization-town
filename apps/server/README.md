@@ -122,19 +122,7 @@ The same runbook covers replay-safe participant pseudonymization and the
 subject IDs and retires only registered, unchanged, deadline-expired source or backup roots after a
 healthy anonymized target is explicitly activated.
 
-Layout v2 is the only writable runtime format. After stopping and backing up a layout-v1 writer,
-migrate into a new path with:
-
-```sh
-pnpm migrate:runtime-data-v1-to-v2 -- \
-  --source-root-dir /absolute/path/to/stopped-layout-v1 \
-  --target-root-dir /absolute/path/to/new-layout-v2 \
-  --confirm-source-stopped
-```
-
-The command never mutates the source. It verifies source-tree stability, compact idempotency records,
-relocated projection snapshot references, target hydration, and an immutable migration artifact before
-the target is accepted. Rollback restores the untouched v1 copy with its compatible binary.
+Layout v2 is the only writable runtime format.
 
 ## Produce backend soak evidence
 

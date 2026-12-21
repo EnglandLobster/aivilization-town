@@ -85,7 +85,6 @@ export function brainRoutedDriverFactory(
         ? {
             ...config,
             model,
-            ...(promptPolicy === undefined ? {} : { promptPolicy }),
             ...(memory === undefined ? {} : { memory }),
           }
         : { ...config, model },

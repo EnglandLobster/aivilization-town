@@ -1,6 +1,6 @@
 import {
-  RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
 } from './residentAgentPrompt';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,6 @@ test('archive settings win over defaults, legacy dossier and explicit policy are
   const root = mkdtempSync(join(tmpdir(), 'bench-config-'));
   try {
     expect(benchConfig({}, root).promptPolicy).toBe('continuing-v1');
-    expect(benchConfig({}, root, { promptPolicy: 'dossier-v1' }).promptPolicy).toBe('dossier-v1');
     const settings = {
       promptPolicy: 'continuing-v1',
       memory: 'resident-memory-v2',
@@ -28,8 +27,6 @@ test('archive settings win over defaults, legacy dossier and explicit policy are
     };
     writeFileSync(join(root, 'run.json'), JSON.stringify({ driver: settings }));
     expect(benchConfig({}, root)).toMatchObject(settings);
-    expect(benchConfig({ promptPolicy: 'dossier-v1' }, root).promptPolicy).toBe('dossier-v1');
-    expect(() => benchConfig({ promptPolicy: 'bogus' }, root)).toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -43,7 +40,7 @@ test('historical replay restores earlier messages in numeric order without the t
     mkdirSync(dir, { recursive: true });
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, 'conversation.json'), 'future');
-    const key = RESIDENT_AGENT_PROMPT_SHA256.slice(0, 16);
+    const key = RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE.slice(0, 16);
     writeFileSync(join(root, 'agent', 'system-prompt-' + key + '.txt'), 'system');
     writeFileSync(join(root, 'agent', 'tools-' + key + '.json'), '[]');
     for (const [i, n] of [8, 10, 15, 20].entries()) {
@@ -57,7 +54,7 @@ test('historical replay restores earlier messages in numeric order without the t
         JSON.stringify({
           model: 'stub',
           driverVersion: 'agent',
-          promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
+          promptSha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
           conversation: {
             id: 'conversation',
             startIndex: i === 0 ? 0 : i * 2 + 1,
@@ -116,7 +113,7 @@ test('historical replay restores earlier messages in numeric order without the t
     ).check();
     expect(evidence.source).toContain('turn-8-r');
     expect(loadResidentConversation(directory)?.messages.map((m) => m.content)).toEqual([
-      RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+      'system',
       'wake 8',
       'reply 8',
       'wake 10',

@@ -5,11 +5,11 @@ import { createFileOnce } from './durableFile';
 import type { ChatMessage } from '@aivilization/llm';
 import type { TownReferenceText } from './residentConversation';
 import {
-  RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_PROMPT_VERSION,
-  RESIDENT_AGENT_SYSTEM_PROMPT,
+  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
 } from './residentAgentPrompt';
-import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
+import { AI_NATIVE_RESIDENT_TOOLS } from './residentAgentTools';
 import type { ToolTrace } from './residentAgentWake';
 
 /**
@@ -38,7 +38,7 @@ export function traceMessages(input: {
   readonly tools: ReadonlyMap<number, ToolTrace>;
   /** The opening (and reference when one led it), when this wake opened a conversation. */
   readonly openedWith: { readonly reference?: TownReferenceText; readonly opening: string } | null;
-  /** The static prompt version of this wake; defaults to the generation-1 prompt. */
+  /** The static prompt version of this wake; defaults to the current AI-Native prompt. */
   readonly promptVersion?: string;
 }) {
   return input.messages.slice(input.startIndex).map((message, offset) => {
@@ -46,7 +46,7 @@ export function traceMessages(input: {
     if (index === 0)
       return {
         role: 'system',
-        promptVersion: input.promptVersion ?? RESIDENT_AGENT_PROMPT_VERSION,
+        promptVersion: input.promptVersion ?? RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
       };
     if (index === 1 && input.openedWith !== null)
       return {
@@ -73,9 +73,9 @@ export type StaticPrompt = {
   readonly tools: readonly unknown[];
 };
 const CONTINUING_PROMPT: StaticPrompt = {
-  sha256: RESIDENT_AGENT_PROMPT_SHA256,
-  system: RESIDENT_AGENT_SYSTEM_PROMPT,
-  tools: RESIDENT_AGENT_TOOLS,
+  sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+  system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+  tools: AI_NATIVE_RESIDENT_TOOLS,
 };
 
 export function writeResidentAgentTrace(

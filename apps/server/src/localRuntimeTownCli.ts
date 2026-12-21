@@ -32,11 +32,6 @@ import {
 } from './localRuntimeTownOrchestration';
 import { createCanonicalLocalRuntimeTownResolvedRunManifest } from './localRuntimeTownResolvedRunManifest';
 import {
-  assertLocalRuntimeTownDataMoneyUnit,
-  inspectLocalRuntimeTownDataCompatibility,
-  registerLocalRuntimeTownDataCompatibility,
-} from './localRuntimeTownDataCompatibility';
-import {
   createLocalRuntimeTownDaemonScenarioProfile,
   createLocalRuntimeTownEducationSystemPolicyOverride,
   type LocalRuntimeTownDaemonScenarioProfileId,
@@ -446,10 +441,6 @@ export async function startLocalRuntimeTownCli(
     readonly ownedPartitionKeys?: readonly string[];
   } = {},
 ): Promise<LocalRuntimeTownCliApplication> {
-  const dataCompatibility = inspectLocalRuntimeTownDataCompatibility({
-    rootDir: config.rootDir,
-  });
-  assertLocalRuntimeTownDataMoneyUnit(dataCompatibility, config.rootDir);
   const serverInput = createCanonicalLocalRuntimeTownServerInput(config, Date.now(), options);
   const resolvedRunManifest = serverInput.resolvedRunManifest;
   if (resolvedRunManifest === undefined) {
@@ -458,22 +449,6 @@ export async function startLocalRuntimeTownCli(
   const ownership = acquireCanonicalRuntimeOwnership(config.rootDir, 'writer');
   // Bootstrap failure may leave other Promise.all branches writing: retain ownership until explicit recovery.
   const runtime = await createLocalRuntimeTownNodeHttpServer(serverInput);
-  try {
-    registerLocalRuntimeTownDataCompatibility({
-      rootDir: config.rootDir,
-      sourceRevision: config.sourceRevision,
-      registeredAt: Date.now(),
-      hadUnversionedData: dataCompatibility.hadUnversionedData,
-    });
-  } catch (error) {
-    try {
-      await shutdownLocalRuntimeTownOrchestration(runtime.runtimeOrchestration);
-    } catch (shutdownError) {
-      throw new AggregateError([error, shutdownError], 'runtime-startup-cleanup-failed');
-    }
-    ownership.release();
-    throw error;
-  }
   let address: AddressInfo;
   try {
     address = await listen(runtime, config.host, config.port);

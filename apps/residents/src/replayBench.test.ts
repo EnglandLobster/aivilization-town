@@ -231,7 +231,7 @@ describe('archive replay and fork-at', () => {
     });
     const wake = result.samples[0]!;
     expect(wake.error).toBeNull();
-    expect(wake.check?.policy).toBe('dossier-v1');
+    expect(wake.check?.policy).toBe('continuing-v1');
     expect(wake.stubExhausted).toBe(false);
     expect(wake.stubMessagesUsed).toBe(1);
   });

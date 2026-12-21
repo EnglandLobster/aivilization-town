@@ -176,10 +176,8 @@ describe('ablation bench single-variable conditions', () => {
     // the injected benchmark episode before its wake.
     expect(existsSync(baselineMemory)).toBe(true);
     expect(readFileSync(baselineMemory, 'utf8')).not.toContain(experience);
-    expect(existsSync(treatmentMemory)).toBe(true);
     expect(readFileSync(treatmentMemory, 'utf8')).toContain(experience);
     expect(repeat.baseline.dossierExcerpt ?? '').not.toContain(experience);
-    expect(repeat.treatment.dossierExcerpt ?? '').toContain(experience);
   });
 
   test('kin relationship injection registers the family fact only on the treatment fork', async () => {

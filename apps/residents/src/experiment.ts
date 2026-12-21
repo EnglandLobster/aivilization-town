@@ -9,7 +9,7 @@ import {
   isTownProfile,
   type OpenSocietyManifest,
 } from '@aivilization/worker';
-import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE } from './residentAgentPrompt';
 import {
   describeResidentDriver,
   residentDriverDirectory,
@@ -144,7 +144,7 @@ function pinned(definition: ExperimentDefinition, arm: ExperimentArm) {
     model: definition.model,
     ...(definition.driver === 'opencode'
       ? {}
-      : { driver: 'agent', promptVersion: RESIDENT_AGENT_PROMPT_VERSION }),
+      : { driver: 'agent', promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE }),
     opencode: definition.opencode ?? null,
     timeoutMs: definition.timeoutMs,
     concurrency: definition.concurrency,

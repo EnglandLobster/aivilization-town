@@ -429,17 +429,21 @@ describe('phase-3 spontaneous recall on shared graph — hard invariants', () =>
     expect(graphOnly).toEqual({ graph: true, spontaneous: false, strategy: 'split' });
     expect(graphAndSpont).toEqual({ graph: true, spontaneous: true, strategy: 'split' });
 
-    const staticOff = residentAgentStaticPrompt('gen2', 'resident-memory-v2', graphOnly.graph);
-    const staticOn = residentAgentStaticPrompt('gen2', 'resident-memory-v2', graphAndSpont.graph);
+    const staticOff = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', graphOnly.graph);
+    const staticOn = residentAgentStaticPrompt(
+      'ai-native',
+      'resident-memory-v2',
+      graphAndSpont.graph,
+    );
     expect(staticOn.sha256).toBe(staticOff.sha256);
     expect(staticOn.system).toBe(staticOff.system);
     expect(
       JSON.stringify(
-        residentAgentToolsFor('gen2', 'resident-memory-v2', graphOnFlag(graphOnly.graph)),
+        residentAgentToolsFor('ai-native', 'resident-memory-v2', graphOnFlag(graphOnly.graph)),
       ),
     ).toBe(
       JSON.stringify(
-        residentAgentToolsFor('gen2', 'resident-memory-v2', graphOnFlag(graphAndSpont.graph)),
+        residentAgentToolsFor('ai-native', 'resident-memory-v2', graphOnFlag(graphAndSpont.graph)),
       ),
     );
   });

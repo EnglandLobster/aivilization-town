@@ -180,12 +180,7 @@ test('in-town migrant sees every open room offer and gets one extra housing chan
           outcome.visitorId === visitor && outcome.operation === 'migrant.rent' && outcome.ok,
       ),
     ).toBe(true);
-    const features = manifest.enabledG2Features ?? [];
-    const expectedTools = residentAgentToolsFor(
-      features.length > 0 ? 'gen2' : undefined,
-      features.includes('resident-memory-v2') ? 'resident-memory-v2' : undefined,
-      features.includes('resident-memory-v2') && features.includes('resident-associative-recall'),
-    );
+    const expectedTools = residentAgentToolsFor('ai-native', undefined, false, true);
     expect(targetRequests.length).toBeGreaterThan(0);
     for (const request of targetRequests) {
       expect(request.toolChoice).toBeUndefined();

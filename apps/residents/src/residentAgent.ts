@@ -18,7 +18,7 @@ import {
 } from './conversationRecords';
 import {
   FREE_ACTIVITY_TASK,
-  RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
   residentAgentBrief,
@@ -710,12 +710,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     (options.memory === undefined ? undefined : memoryHookFor(options.memory));
   const memoryV2 = memoryHook?.policy === RESIDENT_MEMORY_V2_VERSION;
   const memoryBudget = options.memoryBudget ?? LARGE_TIER_MEMORY_BUDGET;
-  // The system prompt is the same with or without memory (it is the pinned, shared prefix).
-  // New generation-2 conversations record their own static prompt hash below; the key here keeps
-  // the historical generation-1 hash as the base and migrates old generation-2 continuations.
   const key: ConversationKey = {
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-    promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
+    promptSha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
     model: options.model,
     townReference: referenceSetting,
   };
@@ -727,46 +724,28 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         input.context,
         'function',
       );
-      const toolSet: ResidentToolSet =
-        options.toolSet ??
-        (rawContext.toolSet === AI_NATIVE_TOOL_SET
-          ? AI_NATIVE_TOOL_SET
-          : resolveResidentToolSet(undefined) === AI_NATIVE_TOOL_SET
-            ? AI_NATIVE_TOOL_SET
-            : rawContext.toolSet === 'gen2'
-              ? 'gen2'
-              : undefined);
-      const isGen2Like = toolSet === 'gen2' || toolSet === AI_NATIVE_TOOL_SET;
+      const toolSet: ResidentToolSet = AI_NATIVE_TOOL_SET;
+      const isGen2Like = true;
       const context: Readonly<Record<string, unknown>> =
-        toolSet === AI_NATIVE_TOOL_SET && rawContext.toolSet !== AI_NATIVE_TOOL_SET
+        rawContext.toolSet !== AI_NATIVE_TOOL_SET
           ? { ...rawContext, toolSet: AI_NATIVE_TOOL_SET }
           : rawContext;
       const associativeMode = associativeRecallModeOf(context);
-      const associativeOn = memoryV2 && isGen2Like && associativeMode.graph;
+      const associativeOn = memoryV2 && associativeMode.graph;
       const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
         typeof budget?.maxCallsPerTurn === 'number'
           ? budget.maxCallsPerTurn
           : DEFAULT_WAKE_STEP_GUARDRAIL;
-      // The reference leads a conversation's first user message so the cached prefix (system
-      // prompt, tools, then reference) is the same for every resident; a failed read omits it.
-      // AI-Native residents read complete tables via `query` instead of the legacy town reference.
-      let reference: TownReferenceText | undefined;
-      let referenceError: string | undefined;
-      if (referenceSetting === 'on' && toolSet !== AI_NATIVE_TOOL_SET) {
-        try {
-          reference = await (options.loadTownReference ?? fetchTownReference)(options.connection);
-        } catch (caught) {
-          referenceError = caught instanceof Error ? caught.message : String(caught);
-        }
-      }
+      // AI-Native residents read complete tables via `query_table` instead of the legacy town reference.
+      const reference: TownReferenceText | undefined = undefined;
+      const referenceError: string | undefined = undefined;
 
       // Continue the saved conversation, or open a new one.
       // A damaged file is moved aside and the wake opens a new conversation.
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
-      const debugFeedback =
-        toolSet === AI_NATIVE_TOOL_SET && (options.debugFeedback ?? resolveDebugFeedbackEnabled());
+      const debugFeedback = options.debugFeedback ?? resolveDebugFeedbackEnabled();
       const promptStatic = residentAgentStaticPrompt(
         toolSet,
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
@@ -785,22 +764,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         : undefined;
       const toolsStatic = promptStatic.tools;
       const system = promptStatic.system;
-      // The trace names the actual static prefix used this wake, not just the generation-1 one.
       const promptVersion = promptStatic.version;
       const promptSha256 = promptStatic.sha256;
-      // The conversation key keeps its historical generation-1 hash for a continuation opened by
-      // an earlier build of the same generation-2 town, so an upgrade does not reopen every
-      // resident's conversation; new conversations record the static prompt hash below.
       const conversationKey: ConversationKey = {
         ...key,
         promptSha256,
       };
-      const savedConversation =
-        saved !== undefined &&
-        saved.promptSha256 === RESIDENT_AGENT_PROMPT_SHA256 &&
-        promptSha256 !== RESIDENT_AGENT_PROMPT_SHA256
-          ? { ...saved, promptSha256 }
-          : saved;
+      const savedConversation = saved;
       const initialBackend = savedConversation?.lastBackend;
       const initialLimits = resolveBackendCompactionLimits(
         baseLimits,
@@ -1492,10 +1462,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           if (notes.length > 0) openingParts.push(notes.map((note) => `NOTE: ${note}`).join('\n'));
           openingText = openingParts.join('\n\n');
         }
-        const compactedOpening =
-          isGen2Like || reference === undefined
-            ? openingText
-            : `${reference.text}\n\n${openingText}`;
+        const compactedOpening = openingText;
         const tailOffset = 2;
         const remappedCalls: HeldCall[] = [];
         for (const call of [...(continued?.heldCalls ?? []), ...wake.heldCalls]) {
@@ -1597,17 +1564,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           );
         recordMemory();
       }
-      if (reference !== undefined) storeTownReference(options.directory, reference);
-      const townReference =
-        referenceSetting === 'off'
-          ? 'off'
-          : reference === undefined
-            ? { error: referenceError }
-            : {
-                version: reference.version,
-                digest: reference.digest,
-                chars: reference.text.length,
-              };
+      const townReference = 'off' as const;
       writeResidentAgentTrace(
         options.directory,
         options.connection.token,

@@ -241,16 +241,6 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
       },
     ),
   ).toThrow(/SOFT_COMPACT_LOW_TOKENS/u);
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_PROMPT_POLICY: 'dossier-v1',
-        AIVILIZATION_RESIDENT_TAIL_TOKENS: '5000',
-      },
-    ),
-  ).toThrow(/need continuing-v1/u);
 });
 
 test('AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS and AIVILIZATION_LLM_SESSION_SCOPE parse, validate and record cleanly', () => {
@@ -426,14 +416,4 @@ test('AIVILIZATION_RESIDENT_BACKEND_COMPACTION parses, validates, describes only
       },
     ),
   ).toThrow(/trimmed/u);
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_PROMPT_POLICY: 'dossier-v1',
-        AIVILIZATION_RESIDENT_BACKEND_COMPACTION: JSON.stringify(configuredMap),
-      },
-    ),
-  ).toThrow(/need continuing-v1/u);
 });

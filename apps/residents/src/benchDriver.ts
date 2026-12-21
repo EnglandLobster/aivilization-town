@@ -8,8 +8,8 @@ import {
 } from '@aivilization/worker';
 import { estimateRequestTokens } from './softCompaction';
 import {
-  RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
 } from './residentAgentPrompt';
 import { MEMORY_SHADOW_VERSION } from './memory/shadowRecall';
 import type { ChatMessage } from '@aivilization/llm';
@@ -25,8 +25,7 @@ import {
   saveResidentConversation,
   residentConversationPath,
 } from './residentConversation';
-import { RESIDENT_MEMORY_POLICIES, type ResidentMemoryPolicy } from './memory/workingMemory';
-import { RESIDENT_PROMPT_POLICIES, type ResidentPromptPolicy } from './brainInput/dossierDriver';
+import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
 
 export function counterfactualRunOptions({
   runtime,
@@ -112,7 +111,7 @@ const shape = (system: string, tools: string, user: string) => ({
 });
 type Shape = ReturnType<typeof shape>;
 export type BenchCheck = {
-  policy: ResidentPromptPolicy;
+  policy: 'continuing-v1';
   memory: ResidentMemoryPolicy;
   source: string;
   history: string;
@@ -158,18 +157,8 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
       : {};
   const run = typeof raw.driver === 'object' ? raw.driver : raw;
   const config = { ...t.conversation, ...run };
-  const memory = (options.memory ??
-    run.memory ??
-    t.memory?.policy ??
-    'resident-memory-v2') as ResidentMemoryPolicy;
-  const policy = (options.promptPolicy ??
-    run.promptPolicy ??
-    t.promptPolicy ??
-    (t.promptVersion?.includes('dossier')
-      ? 'dossier-v1'
-      : 'continuing-v1')) as ResidentPromptPolicy;
-  if (!RESIDENT_PROMPT_POLICIES.includes(policy) || !RESIDENT_MEMORY_POLICIES.includes(memory))
-    throw new Error('invalid-archive-driver-policy');
+  const memory: ResidentMemoryPolicy = RESIDENT_MEMORY_V2_VERSION;
+  const policy = 'continuing-v1' as const;
   const limits: Partial<Record<(typeof thresholds)[number], number>> = {};
   for (const key of thresholds) {
     const n = config[key];
@@ -254,12 +243,7 @@ function restore(directory: string, root: string, prior: string[], atTip: boolea
     messages.unshift(opening);
   }
   if (!messages.length) return '无可恢复消息';
-  // Before G2 traces got their own digest the archive labelled G2 conversations
-  // with the generation-one prompt. Mirror the live driver's key migration.
-  const system =
-    gen2 && t.promptSha256 === RESIDENT_AGENT_PROMPT_SHA256
-      ? RESIDENT_AGENT_SYSTEM_PROMPT_G2
-      : prefix.system;
+  const system = prefix.system;
   saveResidentConversation(directory, {
     version: RESIDENT_CONVERSATION_VERSION,
     id: c.id,
@@ -312,16 +296,13 @@ export function benchDriver(
     );
   const source = sample || matches(t) ? t : next ? readTrace(join(dir, next)) : undefined;
   const cfg = benchConfig(options, root, t ?? source);
-  const history =
-    cfg.promptPolicy === 'dossier-v1'
-      ? '独立简报'
-      : restore(
-          ports.directory,
-          root,
-          prior,
-          !sample && before.length === paths.length,
-          ports.gen2 === true,
-        );
+  const history = restore(
+    ports.directory,
+    root,
+    prior,
+    !sample && before.length === paths.length,
+    ports.gen2 === true,
+  );
   // A stub changes transport only. Switching the model key would discard saved reasoning.
   const config: Agent = {
     kind: 'agent',
@@ -355,8 +336,6 @@ export function benchDriver(
     const same = sample !== undefined || matches(source);
     const prefix = source && same ? archivedPrefix(root, source) : undefined;
     const archived = prefix ? shape(prefix.system, prefix.tools, user) : null;
-    if (ports.gen2 && source?.promptSha256 === RESIDENT_AGENT_PROMPT_SHA256)
-      differences.push('旧二代轨迹引用一代静态文件，不能证明实际请求字节');
     if (!same) differences.push('无同居民同时刻轨迹');
     else if (!archived) differences.push('缺归档前缀');
     if (!first) differences.push('未发请求');

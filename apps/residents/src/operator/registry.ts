@@ -14,10 +14,7 @@ import { ablationBenchCommand } from './ablationBench';
 import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
 import { feedbackReportCommand } from './feedbackReport';
-import { associativeRecomputeCommand } from './associativeRecompute';
 import { memoryBriefCompareCommand } from './memoryBriefCompare';
-import { associativeCompareCommand } from './associativeCompare';
-import { memoryArchCompareCommand } from './memoryArchCompare';
 import { milestoneBriefCommand } from './milestoneBrief';
 import { labCommand } from './lab';
 import { initCommand } from './init';
@@ -69,10 +66,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   memoryExamV2Command,
   diversityReportCommand,
   feedbackReportCommand,
-  associativeRecomputeCommand,
   memoryBriefCompareCommand,
-  associativeCompareCommand,
-  memoryArchCompareCommand,
   milestoneBriefCommand,
   interveneCommand,
   labCommand,

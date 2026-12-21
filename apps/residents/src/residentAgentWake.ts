@@ -617,12 +617,10 @@ function guardrailNotice(
   commands: number,
   maxSteps: number,
   remaining: number,
-  toolSet: ResidentToolSet,
+  _toolSet?: ResidentToolSet,
 ): string {
-  const waitTool =
-    toolSet === AI_NATIVE_TOOL_SET ? 'wait_until' : toolSet === 'gen2' ? 'wait' : 'schedule_wait';
-  const body = `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 ${waitTool}（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
-  return toolSet === AI_NATIVE_TOOL_SET ? `<system-reminder>${body}</system-reminder>` : body;
+  const body = `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 wait_until（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
+  return `<system-reminder>${body}</system-reminder>`;
 }
 
 const DUPLICATE_CALL_NOTE =
@@ -899,8 +897,7 @@ export async function runResidentAgentWake(
         const from = input.now();
         const outcome = await executeResidentAgentTool(call, input.connection, invoke, {
           balanceOfPayments: input.balanceOfPayments === true,
-          ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
-          ...(input.toolSet === 'gen2' ? { seenLines: [...delivered] } : {}),
+          toolSet: AI_NATIVE_TOOL_SET,
           ...(input.memory === undefined ? {} : { memory: input.memory }),
         });
         if (outcome.capability !== undefined) commands++;
@@ -976,8 +973,7 @@ export async function runResidentAgentWake(
             gate === undefined ? noting : gate.invokeFor(noting),
             {
               balanceOfPayments: input.balanceOfPayments === true,
-              ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
-              ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
+              toolSet: AI_NATIVE_TOOL_SET,
               ...(input.memory === undefined ? {} : { memory: input.memory }),
               ...(input.debugFeedback === undefined ? {} : { debugFeedback: input.debugFeedback }),
               ...(input.feedback === undefined ? {} : { feedback: input.feedback }),

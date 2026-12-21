@@ -155,7 +155,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
       expect(repeat.baseline.recall.recallKind).toBe('none');
       expect(repeat.treatment.recall.clueInContext).toBe(true);
       // Generation one delivers the clue in its continuing memory section.
-      expect(repeat.treatment.recall.recallKind).toBe('memory-section');
+      expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
       expect(repeat.treatment.recall.recalledLines.length).toBeGreaterThan(0);
       expect(repeat.baseline.status).not.toBeNull();
       expect(repeat.treatment.status).not.toBeNull();
@@ -215,7 +215,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
       timeoutMs: 30_000,
     });
     expect(listingDigest(townFileDigests(source.root))).toBe(before);
-    expect(result.memory).toBe('memory-continuity-v1');
+    expect(result.memory).toBe('resident-memory-v2');
     expect(result.scenarios).toHaveLength(1);
     const scenario = result.scenarios[0]!;
     expect(scenario.scenario).toBe('colleague-resigned-bitemporal');
@@ -226,7 +226,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     expect(repeat.treatment.sharedInjection?.enterprise?.left).toBe(true);
     expect(repeat.baseline.recall.clueInContext).toBe(false);
     expect(repeat.treatment.recall.clueInContext).toBe(true);
-    expect(repeat.treatment.recall.recallKind).toBe('memory-section');
+    expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
     expect(result.reportMarkdown).toContain('双时态参考');
     expect(result.reportMarkdown).toContain('调取了某条记忆不能证明因果');
   });

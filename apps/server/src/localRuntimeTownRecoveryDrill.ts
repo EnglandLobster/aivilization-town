@@ -14,13 +14,6 @@ import {
   type LocalRuntimeTownServerInput,
 } from './localRuntimeTownServer';
 import { stopLocalRuntimeTownOrchestration } from './localRuntimeTownOrchestration';
-import {
-  createLocalRuntimeTownDataCompatibilityPolicy,
-  inspectLocalRuntimeTownDataCompatibility,
-  registerLocalRuntimeTownDataCompatibility,
-  type LocalRuntimeTownDataCompatibilityMarker,
-  type LocalRuntimeTownDataCompatibilityPolicy,
-} from './localRuntimeTownDataCompatibility';
 
 export const LOCAL_RUNTIME_TOWN_RECOVERY_DRILL_SCHEMA_VERSION = 'local-runtime-recovery-drill-v1';
 
@@ -41,10 +34,6 @@ export type LocalRuntimeTownRecoveryDrillArtifactPayload = {
   readonly profileId: 'recovery-drill-25';
   readonly manifestId: string;
   readonly runManifestId: string;
-  readonly dataCompatibility: {
-    readonly policy: LocalRuntimeTownDataCompatibilityPolicy;
-    readonly marker: LocalRuntimeTownDataCompatibilityMarker;
-  };
   readonly checkpointRestore: {
     readonly beforeRestart: RecoveryDrillCheckpointEvidence;
     readonly restoredBeforeContinuation: RecoveryDrillCheckpointEvidence;
@@ -78,9 +67,6 @@ export async function runLocalRuntimeTownRecoveryDrill(input: {
   const startedAt = clock.now();
   assertTimestamp(startedAt, 'startedAt');
   const drillInstanceId = `recovery-drill-${Math.trunc(startedAt)}`;
-  const compatibilityInspection = inspectLocalRuntimeTownDataCompatibility({
-    rootDir: input.rootDir,
-  });
   const config = resolveLocalRuntimeTownCliConfig({
     argv: [
       '--llm-mode',
@@ -99,12 +85,6 @@ export async function runLocalRuntimeTownRecoveryDrill(input: {
   const firstRuntime = await createDrillRuntime(config);
   let beforeRestart: RecoveryDrillCheckpointEvidence;
   try {
-    registerLocalRuntimeTownDataCompatibility({
-      rootDir: input.rootDir,
-      sourceRevision: input.sourceRevision,
-      registeredAt: startedAt,
-      hadUnversionedData: compatibilityInspection.hadUnversionedData,
-    });
     const firstRun = await firstRuntime.supervisor.runCycles({
       operationId: `${drillInstanceId}:before-restart`,
       requestedAt: startedAt,
@@ -116,12 +96,6 @@ export async function runLocalRuntimeTownRecoveryDrill(input: {
     stopLocalRuntimeTownOrchestration(firstRuntime.runtimeOrchestration);
   }
 
-  const reopenedCompatibility = inspectLocalRuntimeTownDataCompatibility({
-    rootDir: input.rootDir,
-  });
-  if (reopenedCompatibility.marker === undefined) {
-    throw new Error('data compatibility marker disappeared before restart');
-  }
   const secondRuntime = await createDrillRuntime(config);
   try {
     const restoredBeforeContinuation = await captureCheckpointEvidence(secondRuntime);
@@ -162,10 +136,6 @@ export async function runLocalRuntimeTownRecoveryDrill(input: {
       profileId: 'recovery-drill-25',
       manifestId: secondRuntime.host.manifestId,
       runManifestId: configToRunManifestId(secondRuntime),
-      dataCompatibility: {
-        policy: createLocalRuntimeTownDataCompatibilityPolicy(),
-        marker: reopenedCompatibility.marker,
-      },
       checkpointRestore: {
         beforeRestart,
         restoredBeforeContinuation,

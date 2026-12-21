@@ -12,7 +12,6 @@ import {
 import { createTownManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { benchConfig } from './benchDriver';
 import { renderWake } from './brainInput/dossier';
-import { dossierPrefix, dossierReference } from './brainInput/dossierPrompt';
 import { layoutResidentBrief } from './brainInput/residentBrief';
 import { HighRiskGate } from './highRiskGate';
 import { episodeOf, wentToSleep } from './memory/memoryLog';
@@ -148,7 +147,6 @@ describe('Coding-Agent-Native static schema & single-source-of-truth prompt', ()
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false, false),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, false),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, false),
-      dossierPrefix(AI_NATIVE_TOOL_SET, undefined, 'resident-memory-v2', undefined, false),
     ];
     expect(new Set(variants.map((v) => v.sha256))).toEqual(
       new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE]),
@@ -161,12 +159,11 @@ describe('Coding-Agent-Native static schema & single-source-of-truth prompt', ()
     ).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG);
     expect(residentAgentToolsFor(AI_NATIVE_TOOL_SET, undefined, false, false)).toHaveLength(26);
     expect(residentAgentToolsFor(AI_NATIVE_TOOL_SET, undefined, false, true)).toHaveLength(27);
-    expect(dossierReference('TOWN REFERENCE', 'index', AI_NATIVE_TOOL_SET)).toBeUndefined();
   });
 
   test('resolveResidentToolSet, resolveResidentDriver, and benchConfig thread toolSet=ai-native', () => {
-    expect(resolveResidentToolSet(undefined, {})).toBeUndefined();
-    expect(resolveResidentToolSet('gen2', {})).toBe('gen2');
+    expect(resolveResidentToolSet(undefined, {})).toBe('ai-native');
+    expect(resolveResidentToolSet('gen2', {})).toBe('ai-native');
     expect(resolveResidentToolSet('ai-native', {})).toBe('ai-native');
     expect(resolveResidentToolSet(undefined, { [RESIDENT_TOOL_SET_ENV]: 'ai-native' })).toBe(
       'ai-native',
@@ -181,12 +178,6 @@ describe('Coding-Agent-Native static schema & single-source-of-truth prompt', ()
       promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
     });
     expect(benchConfig({ toolSet: 'ai-native' }, '/nonexistent-dir', {}).toolSet).toBe('ai-native');
-    expect(() =>
-      resolveResidentDriver(
-        { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1', toolSet: 'bogus' },
-        { AIVILIZATION_LLM_API_KEY: 'test-key' },
-      ),
-    ).toThrow(/ai-native/u);
   });
 });
 

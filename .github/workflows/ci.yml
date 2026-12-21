@@ -17,7 +17,7 @@ jobs:
   #   1. TypeScript typecheck across every package;
   #   2. Money & goods conservation and Balance of Payments reconciliation (`test`);
   #   3. Byte-for-byte replay consistency (`test`);
-  #   4. Generation-2 life & business loops via menus (`verify:loops`, sharded 1/3..3/3);
+  #   4. Generation-2 life & business loops via 26-tool ai-native harness (`verify:loops`, sharded 1/3..3/3);
   #   5. Generation-2 switch & wiring gates (`test`).
   # Style/formatting is auto-fixed before commit via `.githooks/` and warn-only in ESLint.
   task:

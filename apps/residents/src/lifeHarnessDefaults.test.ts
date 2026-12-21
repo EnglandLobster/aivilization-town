@@ -25,16 +25,10 @@ test('a county-g2 town founds with notebook memory, without appointments or foll
     ResidentDriverConfig,
     { kind: 'agent' }
   >;
+  // Single unconditional toolset & memory default (no manifest.enabledG2Features gating).
   expect(withTownMemoryDefault(config, manifest, {}).memory).toBe('resident-memory-v2');
-  expect(
-    withTownMemoryDefault(config, manifest, { AIVILIZATION_RESIDENT_MEMORY: 'off' }).memory,
-  ).toBeUndefined();
-  // An older g2 town without the resident-memory-v2 switch keeps the old memory default.
-  expect(withTownMemoryDefault(config, { enabledG2Features: ['agreements-v1'] }, {}).memory).toBe(
-    'memory-continuity-v1',
-  );
-  // A first-generation town keeps the run setting as given.
-  expect(withTownMemoryDefault(config, {}, {}).memory).toBeUndefined();
+  expect(withTownMemoryDefault(config, manifest, {}).toolSet).toBe('ai-native');
+  expect(withTownMemoryDefault(config, {}, {}).memory).toBe('resident-memory-v2');
 });
 
 test('the wake step guardrail defaults to 40 and can be recorded at founding', () => {

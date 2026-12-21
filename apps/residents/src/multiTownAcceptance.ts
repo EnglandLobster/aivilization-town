@@ -35,7 +35,7 @@ import {
   readInterTownTradeState,
   w3PropertyStateOf,
 } from '@aivilization/world';
-import { executeG2Tool } from './residentAgentToolsG2';
+import { executeAiNativeTool } from './residentAgentToolsAiNative';
 import type { TownConnection } from './townConnection';
 
 const EPOCHS = 7 * 24;
@@ -658,7 +658,7 @@ class MultiTownScript {
     };
     runtime.beginTurn(actorId);
     try {
-      const outcome = await executeG2Tool(toolName, args, connection, invoke);
+      const outcome = await executeAiNativeTool(toolName, args, connection, invoke);
       const parsed = parseJson(outcome.content);
       const error =
         typeof parsed?.error === 'string' ? parsed.error : outcome.ok ? undefined : outcome.content;

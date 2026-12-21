@@ -50,7 +50,6 @@ import {
 } from './localRuntimeTownScenarioProfile';
 import type { LocalRuntimeTownCliConfig } from './localRuntimeTownCli';
 import { createLocalRuntimeTownProductionSloPolicy } from './localRuntimeTownProductionSlo';
-import { createLocalRuntimeTownDataCompatibilityPolicy } from './localRuntimeTownDataCompatibility';
 import { createLocalRuntimeTownParticipantAccessManifest } from './localRuntimeTownParticipantAccess';
 
 export function createCanonicalLocalRuntimeTownResolvedRunManifest(
@@ -237,7 +236,6 @@ export function createCanonicalLocalRuntimeTownResolvedRunManifest(
           schedulerIntervalMs: profile.runtimeScheduler.scheduleIntervalMs ?? 1_000,
           recoveryIntervalMs: profile.runtimeRecovery.recoveryIntervalMs ?? 1_000,
         }),
-        dataCompatibility: createLocalRuntimeTownDataCompatibilityPolicy(),
         projectionSnapshots: createLocalProjectionSnapshotRetentionPolicy(),
         simulationClock: {
           policyVersion: SCENARIO_TIME_SCALE_POLICY_VERSION,

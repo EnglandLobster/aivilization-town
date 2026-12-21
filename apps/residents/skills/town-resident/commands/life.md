@@ -69,7 +69,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town life online-trade [flags]
 online-trade-v1: buy from the online shop (buy), pick up an arrived order (pickup), request/start/complete a station delivery, return an order within its window, list or withdraw own goods for outside buyers (list, withdraw_listing), or run a parcel station (set_pickup_fee, set_delivery_fee, post_courier_job, join_courier, dismiss_courier).
---action <buy|pickup|request_delivery|start_delivery|complete_delivery|return|list|withdraw_listing|set_pickup_fee|set_delivery_fee|post_courier_job|join_courier|dismiss_courier> (required)
+--action <buy|pickup|request_delivery|start_delivery|complete_delivery|gig_deliver|return|list|withdraw_listing|set_pickup_fee|set_delivery_fee|post_courier_job|join_courier|dismiss_courier> (required)
 --commodity <string> (optional) maxLength=96 Good
 --quantity <number> (optional) min=0.000001 max=1000000 Quantity
 --order-id <string> (optional) maxLength=96 Online order ID (online-order-N)

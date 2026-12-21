@@ -5,7 +5,6 @@ import { heldRecordSources, type HeldCall } from '../conversationRecords';
 import { personCardsOf, standingOf } from '../residentAgentBrief';
 import { capabilityFunctionName } from '@aivilization/worker';
 import { residentAgentCapability, toolCallCapability } from '../residentAgentTools';
-import { G2_TOOL_NAMES, g2Call } from '../residentAgentToolsG2';
 import { RESIDENT_FEEDBACK_TOOL_NAME } from '../residentFeedback';
 import {
   AI_NATIVE_MUTATING_TOOLS,
@@ -211,21 +210,12 @@ function capabilityOf(
       mutates: AI_NATIVE_MUTATING_TOOLS.has(call.name),
     };
   }
-  const gen2 = toolSet === true || toolSet === 'gen2';
-  // resident-memory-v2: remember/recall are the resident's own memory, never town acts.
-  if (gen2 && (call.name === 'remember' || call.name === 'recall'))
-    return { name: `memory.${call.name}`, mutates: false };
-  if (gen2 && G2_TOOL_NAMES.has(call.name)) {
-    const args = parsed(call.arguments);
-    if (!isObject(args)) return undefined;
-    if (call.name === 'org')
-      return toolCallCapability('town', JSON.stringify({ command: args.command }), true);
-    const made = g2Call(call.name, args);
-    if ('error' in made) return undefined;
-    const definition = residentAgentCapability(capabilityFunctionName(made.name), true);
-    return { name: made.name, mutates: definition?.mutates ?? made.name !== 'affordances.look' };
+  if (toolSet === true || toolSet === 'gen2') {
+    if (call.name === 'remember' || call.name === 'recall')
+      return { name: `memory.${call.name}`, mutates: false };
+    return undefined;
   }
-  return toolCallCapability(call.name, call.arguments, gen2);
+  return toolCallCapability(call.name, call.arguments, false);
 }
 
 /** Readable place names this wake's context mentions (standing, travel, appointments). */

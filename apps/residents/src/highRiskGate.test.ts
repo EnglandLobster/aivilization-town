@@ -86,34 +86,34 @@ function check(
 /** The stub town's read-only check: propose = contract, give ≥ 100 元 = large payment. */
 const stubCheck = (request: OpenToolRequest): Promise<HighRiskActionCheck> => {
   const args = request.arguments;
-  if (request.name === 'agreements.propose')
-    return Promise.resolve(check('签约或约定', String(args.to)));
-  if (request.name === 'payments.transfer') {
-    if (Number(args.amount) < 100)
+  if (request.name === 'ai.propose') return Promise.resolve(check('签约或约定', String(args.to)));
+  if (request.name === 'ai.pay') {
+    if (Number(args.amountYuan) < 100)
       return Promise.resolve({
         version: HIGH_RISK_ACTION_CHECK_VERSION,
         skipped: 'below-large-threshold',
         threshold: { cents: 10_000, source: 'occupation-base-wage' },
         counterparties: [],
       });
-    return Promise.resolve(check('大额付款转账', String(args.targetId)));
+    return Promise.resolve(check('大额付款转账', String(args.to)));
   }
   return Promise.resolve({ version: HIGH_RISK_ACTION_CHECK_VERSION, counterparties: [] });
 };
 
 const propose = (id: string, to: string): ChatToolCall => ({
   id,
-  name: 'propose',
+  name: 'propose_agreement',
   arguments: JSON.stringify({
-    to,
+    to_person: to,
+    template: 'promise',
     text: '合伙开店',
-    legs: [{ kind: 'pay', from: 'me', amount: '10 元' }],
+    amount_yuan: 10,
   }),
 });
 const give = (id: string, to: string, amount: number): ChatToolCall => ({
   id,
-  name: 'give',
-  arguments: JSON.stringify({ to, amount }),
+  name: 'transfer_pay',
+  arguments: JSON.stringify({ to_account: to, amount_yuan: amount }),
 });
 
 type Run = {
@@ -179,7 +179,7 @@ async function wake(
       maxSteps: 12,
       compactTokens: 1_000_000,
       hardLimitTokens: 1_000_000,
-      toolSet: 'gen2',
+      toolSet: 'ai-native',
       ...(options.fit === undefined ? {} : { fit: options.fit }),
       ...(options.gate === false ? {} : { highRiskCheck: options.load ?? stubCheck }),
     },
@@ -192,7 +192,13 @@ const toolAnswer = (run: Run, callId: string): string => {
   const answer = run.messages.find((m) => m.role === 'tool' && m.toolCallId === callId);
   return typeof answer?.content === 'string' ? answer.content : '';
 };
-const textOf = (content: string): string => (JSON.parse(content) as { text?: string }).text ?? '';
+const textOf = (content: string): string => {
+  try {
+    return (JSON.parse(content) as { text?: string }).text ?? content;
+  } catch {
+    return content;
+  }
+};
 
 describe('pre-commit necessary facts: once per wake and person, only when this request missed them', () => {
   test('a gap holds the call with 没有执行 and the facts; the resident asking again runs it with no other step', async () => {
@@ -200,8 +206,8 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
     const first = textOf(toolAnswer(run, 'c1'));
     expect(first.startsWith('没有执行。')).toBe(true);
     expect(first).toContain('王五上次迟交两天，后来已补齐。');
-    expect(run.executed.map((r) => r.name)).toEqual(['agreements.propose']);
-    expect(JSON.parse(toolAnswer(run, 'c2'))).toMatchObject({ ok: true });
+    expect(run.executed.map((r) => r.name)).toEqual(['ai.propose']);
+    expect(toolAnswer(run, 'c2')).toContain('完成');
     // The held call never reached the town: no command counted for it.
     expect(run.outcome.commands).toBe(1);
     expect(run.outcome.necessaryChecks).toMatchObject({ supplements: 1, sameBatch: 0 });
@@ -209,8 +215,8 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
 
   test('a small ordinary payment is never held', async () => {
     const run = await wake([[give('c1', B, 5)]]);
-    expect(run.executed.map((r) => r.name)).toEqual(['payments.transfer']);
-    expect(JSON.parse(toolAnswer(run, 'c1'))).toMatchObject({ ok: true });
+    expect(run.executed.map((r) => r.name)).toEqual(['ai.pay']);
+    expect(toolAnswer(run, 'c1')).toContain('完成');
     expect(run.outcome.necessaryChecks).toMatchObject({ supplements: 0, checks: 1 });
   });
 
@@ -263,12 +269,12 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
     expect(textOf(toolAnswer(run, 'c2'))).toBe('本批未执行，见同批回执。');
     expect(textOf(toolAnswer(run, 'c4'))).toBe('本批未执行，见同批回执。');
     // Another person with no facts to supply runs in the same batch.
-    expect(JSON.parse(toolAnswer(run, 'c3'))).toMatchObject({ ok: true });
+    expect(toolAnswer(run, 'c3')).toContain('完成');
     // The next output runs both for 王五, the payment included: no second supply this wake.
-    expect(run.executed.map((r) => [r.name, r.arguments.to ?? r.arguments.targetId])).toEqual([
-      ['payments.transfer', C],
-      ['agreements.propose', B],
-      ['payments.transfer', B],
+    expect(run.executed.map((r) => [r.name, r.arguments.to])).toEqual([
+      ['ai.pay', C],
+      ['ai.propose', B],
+      ['ai.pay', B],
     ]);
     expect(run.outcome.necessaryChecks).toMatchObject({ supplements: 1, sameBatch: 2 });
     // A held call is not a failure of the town: the loop guardrail did not count it.

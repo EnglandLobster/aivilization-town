@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+// Verifies every core societal closed loop strictly through the single 26-tool snake_case
+// `ai-native` resident harness + money conservation check.
+//
+//   pnpm --filter @aivilization/residents verify:loops [--shard=i/n] [--seed S] [--loop ID]
+import assert from 'node:assert/strict';
+import { runVerifyLoops, VERIFY_LOOP_DEFINITIONS } from '../dist/index.js';
+
+const argv = process.argv.slice(2);
+const readFlag = (prefix) => {
+  const inline = argv.find((a) => a.startsWith(`${prefix}=`));
+  if (inline !== undefined) return inline.slice(prefix.length + 1);
+  const idx = argv.indexOf(prefix);
+  return idx >= 0 ? argv[idx + 1] : undefined;
+};
+
+const shardRaw = readFlag('--shard');
+const seed = readFlag('--seed') ?? 'verify-loops-v1';
+const loopId = readFlag('--loop');
+
+let loopIds;
+if (loopId !== undefined) {
+  loopIds = loopId
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+} else if (shardRaw !== undefined) {
+  const m = /^(\d+)\/(\d+)$/u.exec(shardRaw);
+  assert.ok(m !== null, `invalid --shard value: ${shardRaw} (expected i/n)`);
+  const shardIndex = Number(m[1]);
+  const shardCount = Number(m[2]);
+  assert.ok(
+    shardIndex >= 1 && shardIndex <= shardCount,
+    `invalid --shard range: ${shardIndex}/${shardCount}`,
+  );
+  loopIds = VERIFY_LOOP_DEFINITIONS.filter((_, idx) => idx % shardCount === shardIndex - 1).map(
+    (loop) => loop.id,
+  );
+}
+
+const report = await runVerifyLoops({
+  seed,
+  ...(loopIds === undefined ? {} : { loopIds }),
+});
+
+for (const result of report.results) {
+  const mark = result.ok ? 'PASS' : 'FAIL';
+  process.stdout.write(
+    `[${mark}] ${result.id} (${result.domain}) — ${result.steps} calls, ${result.durationMs}ms${result.error ? ` — ${result.error}` : ''}\n`,
+  );
+}
+process.stdout.write(
+  `verify:loops: ${report.passed}/${report.total} passed (moneyConservation=${report.moneyConservationOk ? 'ok' : 'FAIL'})\n`,
+);
+
+if (report.failed > 0 || !report.moneyConservationOk) {
+  process.exitCode = 1;
+}

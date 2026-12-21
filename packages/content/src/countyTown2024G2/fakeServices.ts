@@ -5,7 +5,7 @@
  * here, at definition construction and opening construction.
  */
 import type { TownDefinition } from '@aivilization/world';
-import type { CountyV2Opening } from './base';
+import type { CountyOpening } from './base';
 import { countyV2InventoryValue } from './base';
 
 export const G2_FAKE_SERVICE_GOODS = [
@@ -27,7 +27,7 @@ export function withoutFakeServiceInventory(
 }
 
 /** Strip the removed goods from an opening transcript (enterprise and resident inventories). */
-export function withoutFakeServiceOpening(opening: CountyV2Opening): CountyV2Opening {
+export function withoutFakeServiceOpening(opening: CountyOpening): CountyOpening {
   const enterprises = opening.enterprises.map((enterprise) => ({
     ...enterprise,
     inventory: withoutFakeServiceInventory(enterprise.inventory),

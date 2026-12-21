@@ -9,9 +9,7 @@
 import { digest } from '../jsonCommitments';
 import {
   BRAIN_MEMORY_POLICIES,
-  BRAIN_PROMPT_POLICIES,
   BRAIN_TIER_LEDGER_VERSION,
-  type BrainPromptPolicy,
   type BrainTier,
   type BrainTierAssignment,
   type BrainTierRouting,
@@ -39,19 +37,6 @@ export function parseBrainTierRouting(value: unknown): BrainTierRouting {
     if (!isModel(byTier[tier])) throw new Error(`invalid-brain-tiers:model:${tier}`);
   if (record['uniform'] !== undefined && record['uniform'] !== true)
     throw new Error('invalid-brain-tiers:uniform');
-  const policies = record['promptPolicies'];
-  if (
-    policies !== undefined &&
-    (policies === null ||
-      typeof policies !== 'object' ||
-      Array.isArray(policies) ||
-      Object.entries(policies).some(
-        ([tier, policy]) =>
-          !(TIERS as readonly string[]).includes(tier) ||
-          !(BRAIN_PROMPT_POLICIES as readonly unknown[]).includes(policy),
-      ))
-  )
-    throw new Error('invalid-brain-tiers:prompt-policies');
   const memoryPolicy = record['memoryPolicy'];
   if (
     memoryPolicy !== undefined &&
@@ -62,11 +47,6 @@ export function parseBrainTierRouting(value: unknown): BrainTierRouting {
     version: BRAIN_TIER_LEDGER_VERSION,
     models: { A: byTier['A'] as string, B: byTier['B'] as string, C: byTier['C'] as string },
     ...(record['uniform'] === true ? { uniform: true as const } : {}),
-    ...(policies === undefined
-      ? {}
-      : {
-          promptPolicies: policies,
-        }),
     ...(memoryPolicy === undefined
       ? {}
       : { memoryPolicy: memoryPolicy as (typeof BRAIN_MEMORY_POLICIES)[number] }),
@@ -86,19 +66,6 @@ export function uniformBrainTierRouting(model: string): BrainTierRouting {
 /** The id a run's wake lines carry: equal ids, comparable runs (AC7). */
 export function brainRoutingId(routing: BrainTierRouting): string {
   return `brain-routing-${digest(routing).slice(0, 16)}`;
-}
-
-/** What one wake reads under the routing: its tier's prompt policy, when the routing names one. */
-export function promptPolicyForAssignment(
-  routing: BrainTierRouting,
-  assignment: Pick<BrainTierAssignment, 'tier' | 'overflow'>,
-): BrainPromptPolicy | undefined {
-  const tier = routing.uniform
-    ? 'B'
-    : assignment.tier === 'A' && assignment.overflow
-      ? 'B'
-      : assignment.tier;
-  return routing.promptPolicies?.[tier];
 }
 
 /** The model one wake runs on: the tier's, B's for an A overflow, the one model when uniform. */

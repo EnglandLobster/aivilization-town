@@ -33,7 +33,7 @@ import {
   type CountyV2Household,
   type CountyV2LandParcel,
   type CountyV2LeaseTerms,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2PublicEmployer,
   type CountyV2Relationship,
   type CountyV2Resident,
@@ -305,7 +305,7 @@ const publicTemplate = (id: string) => {
  * occupation with no seat is no public post.
  */
 export function openingPublicPosts(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   openings: Readonly<Record<string, number>> = {},
   /** When given, the seats are the employers' template posts at this scale (their 编制). */
   establishmentScale?: number,
@@ -365,7 +365,7 @@ const scaledStock = (inventory: Readonly<Record<string, number>>) =>
 
 /** Everything the circumstances need to name roles: role key → resident id, and the opening. */
 export type FishbowlOpening = {
-  readonly opening: CountyV2Opening;
+  readonly opening: CountyOpening;
   readonly idOfRole: Readonly<Record<string, string>>;
 };
 

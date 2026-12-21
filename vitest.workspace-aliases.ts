@@ -34,26 +34,11 @@ export const workspaceAliases = {
     new URL('packages/agent-runtime/src/index.ts', workspaceRoot),
   ),
   '@aivilization/api': fileURLToPath(new URL('apps/api/src/index.ts', workspaceRoot)),
-  '@aivilization/content/countyTown2024V2b': fileURLToPath(
-    new URL('packages/content/src/countyTown2024V2b/index.ts', workspaceRoot),
-  ),
-  '@aivilization/content/countyTown2024V3': fileURLToPath(
-    new URL('packages/content/src/countyTown2024V3/index.ts', workspaceRoot),
-  ),
   '@aivilization/content/countyTown2024G2': fileURLToPath(
     new URL('packages/content/src/countyTown2024G2/index.ts', workspaceRoot),
   ),
-  '@aivilization/content/metro2024V4': fileURLToPath(
-    new URL('packages/content/src/metro2024V4/index.ts', workspaceRoot),
-  ),
-  '@aivilization/content/civilization2024V5': fileURLToPath(
-    new URL('packages/content/src/civilization2024V5/index.ts', workspaceRoot),
-  ),
   '@aivilization/content/civilization2024G2': fileURLToPath(
     new URL('packages/content/src/civilization2024G2/index.ts', workspaceRoot),
-  ),
-  '@aivilization/content/countyTown2024V2': fileURLToPath(
-    new URL('packages/content/src/countyTown2024V2/index.ts', workspaceRoot),
   ),
   '@aivilization/content': fileURLToPath(new URL('packages/content/src/index.ts', workspaceRoot)),
   '@aivilization/agreements': fileURLToPath(

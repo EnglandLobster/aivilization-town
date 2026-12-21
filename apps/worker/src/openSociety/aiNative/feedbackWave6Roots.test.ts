@@ -331,7 +331,6 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
       earnedPayroll: {
         policyVersion: 'enterprise-earned-payroll-v1' as const,
         revision: 2,
-        legacyUnattributedAmount: 0,
         claims: { [activeClaim1.id]: activeClaim1 },
       },
     };

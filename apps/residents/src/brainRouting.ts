@@ -54,7 +54,6 @@ export function describeBrainRouting(routing: BrainTierRouting) {
     brainRoutingId: brainRoutingId(routing),
     models: routing.models,
     ...(routing.uniform ? { uniform: true } : {}),
-    ...(routing.promptPolicies === undefined ? {} : { promptPolicies: routing.promptPolicies }),
     ...(routing.memoryPolicy === undefined ? {} : { memoryPolicy: routing.memoryPolicy }),
   };
 }

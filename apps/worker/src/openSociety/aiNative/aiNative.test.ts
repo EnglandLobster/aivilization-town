@@ -1120,7 +1120,6 @@ describe('lr42/lr43 6h real failure regressions', () => {
             earnedPayroll: {
               policyVersion: 'enterprise-earned-payroll-v1' as const,
               revision: 1,
-              legacyUnattributedAmount: 0,
               claims: {
                 'claim-1': {
                   id: 'claim-1',

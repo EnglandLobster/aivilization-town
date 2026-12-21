@@ -2435,8 +2435,12 @@ export function createSimulationWideAuthority(input: {
             (event) =>
               event.type === 'LoanRepaid' ||
               event.type === 'LoanDefaulted' ||
+              event.type === 'LoanInstallmentCollected' ||
+              event.type === 'DefaultedDebtSetOff' ||
               event.type === 'DepositInterestPaid' ||
+              event.type === 'TimeWeightedDepositInterestPaid' ||
               event.type === 'LoanWrittenOff' ||
+              event.type === 'DefaultedLoanWrittenOff' ||
               event.type === 'DepositForfeited',
           );
           if (creditAccrued) {
@@ -3201,7 +3205,12 @@ function createInboxDeliveries(
         );
       }
       for (const event of operation.events) {
-        if (event.type === 'LoanRepaid' || event.type === 'LoanDefaulted') {
+        if (
+          event.type === 'LoanRepaid' ||
+          event.type === 'LoanDefaulted' ||
+          event.type === 'LoanInstallmentCollected' ||
+          event.type === 'DefaultedDebtSetOff'
+        ) {
           const owner = ownerPartitionKeyByAgentId[event.payload.borrowerAgentId];
           if (owner !== undefined && !fullRecipients.has(owner)) addEvents(owner, [event]);
           continue;
@@ -3211,6 +3220,15 @@ function createInboxDeliveries(
             const owner = ownerPartitionKeyByAgentId[payment.agentId];
             if (owner === undefined || fullRecipients.has(owner)) continue;
             addEvents(owner, [createBankInterestCreditedEvent(event, payment)]);
+          }
+          continue;
+        }
+        if (event.type === 'TimeWeightedDepositInterestPaid') {
+          for (const settlement of event.payload.settlements) {
+            if (!(settlement.amount > 0)) continue;
+            const owner = ownerPartitionKeyByAgentId[settlement.agentId];
+            if (owner === undefined || fullRecipients.has(owner)) continue;
+            addEvents(owner, [createBankInterestCreditedEvent(event, settlement)]);
           }
         }
       }
@@ -3355,7 +3373,21 @@ function createPartitionCreditTimeEvents(
         .filter((payment) => ownerPartitionKeyByAgentId[payment.agentId] === partitionKey)
         .map((payment) => createBankInterestCreditedEvent(event, payment));
     }
-    if (event.type === 'LoanRepaid' || event.type === 'LoanDefaulted') {
+    if (event.type === 'TimeWeightedDepositInterestPaid') {
+      return event.payload.settlements
+        .filter(
+          (settlement) =>
+            settlement.amount > 0 &&
+            ownerPartitionKeyByAgentId[settlement.agentId] === partitionKey,
+        )
+        .map((settlement) => createBankInterestCreditedEvent(event, settlement));
+    }
+    if (
+      event.type === 'LoanRepaid' ||
+      event.type === 'LoanDefaulted' ||
+      event.type === 'LoanInstallmentCollected' ||
+      event.type === 'DefaultedDebtSetOff'
+    ) {
       return ownerPartitionKeyByAgentId[event.payload.borrowerAgentId] === partitionKey
         ? [event]
         : [];
@@ -3366,7 +3398,11 @@ function createPartitionCreditTimeEvents(
     // These lifecycle events only mutate the bank aggregate. The following
     // TownBankSnapshotRecorded event carries the authoritative result without
     // exposing a deceased Agent owned by another partition.
-    if (event.type === 'LoanWrittenOff' || event.type === 'DepositForfeited') {
+    if (
+      event.type === 'LoanWrittenOff' ||
+      event.type === 'DefaultedLoanWrittenOff' ||
+      event.type === 'DepositForfeited'
+    ) {
       return [];
     }
     return [event];
@@ -3374,8 +3410,16 @@ function createPartitionCreditTimeEvents(
 }
 
 function createBankInterestCreditedEvent(
-  event: Extract<WorldEvent, { readonly type: 'DepositInterestPaid' }>,
-  payment: (typeof event.payload.payments)[number],
+  event: Extract<
+    WorldEvent,
+    { readonly type: 'DepositInterestPaid' | 'TimeWeightedDepositInterestPaid' }
+  >,
+  payment: {
+    readonly agentId: AgentId;
+    readonly amount: number;
+    readonly previousBalance: number;
+    readonly nextBalance: number;
+  },
 ): WorldEvent {
   return createEventEnvelope({
     id: `${event.id}:credit:${payment.agentId}`,

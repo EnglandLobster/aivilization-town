@@ -26,7 +26,7 @@ import {
   type CountyV2Household,
   type CountyV2LandParcel,
   type CountyV2LeaseTerms,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2PublicEmployer,
   type CountyV2Relationship,
   type CountyV2Resident,
@@ -375,7 +375,7 @@ function firmData(firm: FirmBlueprint) {
 export function civG2TownOpening(
   townId: CivG2TownId,
   seed: string = 'civ-g2-default',
-): CountyV2Opening {
+): CountyOpening {
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('civ-g2-seed-required');
   const blueprint = civG2BlueprintFor(townId);
   const people = generatePeople(townId, seed);
@@ -856,7 +856,7 @@ export function civG2TownOpening(
     ],
   };
 
-  const baseOpening: CountyV2Opening = {
+  const baseOpening: CountyOpening = {
     n: CIV_G2_TOWN_SIZE,
     seed,
     households,
@@ -912,7 +912,7 @@ export function civG2OpeningOfDefinition(definition: {
   readonly id: string;
   readonly founding: { readonly population: unknown };
   readonly gen2?: { readonly opening?: { readonly size?: unknown; readonly seed?: unknown } };
-}): CountyV2Opening | undefined {
+}): CountyOpening | undefined {
   const match = /^(civilization-2024-g2(?:-v2|-x10)?)\/([^/:]+)(?::n(\d+):(.+))?$/u.exec(
     definition.id,
   );
@@ -950,12 +950,12 @@ export function civG2OpeningOfDefinition(definition: {
   return opening;
 }
 
-export const CIV_G2_TOWN_OPENINGS: Readonly<Record<CivG2CoreTownId, CountyV2Opening>> =
+export const CIV_G2_TOWN_OPENINGS: Readonly<Record<CivG2CoreTownId, CountyOpening>> =
   Object.fromEntries(
     CIV_G2_TOWNS.map(({ townId }) => [townId, civG2TownOpening(townId)]),
-  ) as Readonly<Record<CivG2CoreTownId, CountyV2Opening>>;
+  ) as Readonly<Record<CivG2CoreTownId, CountyOpening>>;
 
-export const CIV_G2_X10_TOWN_OPENINGS: Readonly<Record<CivG2TownId, CountyV2Opening>> =
+export const CIV_G2_X10_TOWN_OPENINGS: Readonly<Record<CivG2TownId, CountyOpening>> =
   Object.fromEntries(
     CIV_G2_X10_TOWNS.map(({ townId }) => [townId, civG2TownOpening(townId)]),
-  ) as Readonly<Record<CivG2TownId, CountyV2Opening>>;
+  ) as Readonly<Record<CivG2TownId, CountyOpening>>;

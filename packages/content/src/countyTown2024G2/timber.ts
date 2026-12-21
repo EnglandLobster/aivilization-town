@@ -19,7 +19,7 @@ import {
   type CountyV2FoundingFact,
   type CountyV2LandParcel,
   type CountyV2LeaseTerms,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2Resident,
 } from './base';
 import { deepFreeze } from '../deepFreeze';
@@ -29,7 +29,7 @@ export const COUNTY_G2_TIMBER_LOCATION = 'county-woodlot';
 const YEAR_MS = 365 * 86_400_000;
 
 /** Add the small private north-slope timber farm to a 150/300 county opening. */
-export function withG2TimberOpening(opening: CountyV2Opening): CountyV2Opening {
+export function withG2TimberOpening(opening: CountyOpening): CountyOpening {
   if (opening.n === 40) return opening;
   if (opening.enterprises.some((enterprise) => enterprise.id === COUNTY_G2_TIMBER_ENTERPRISE_ID))
     return opening;

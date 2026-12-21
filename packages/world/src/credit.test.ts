@@ -62,11 +62,15 @@ function createAgent(agentId: string, balance: number) {
   };
 }
 
+function createTimedBank(reserves: number) {
+  return { ...createBankState({ reserves }), depositAccrual: {} };
+}
+
 function createBankingProjection() {
   return createWorldProjection({
     agents: [createAgent('agent-saver', 2_000), createAgent('agent-borrower', 500)],
     moneySupply: 12_500,
-    bank: createBankState({ reserves: 10_000 }),
+    bank: createTimedBank(10_000),
     clock: { now: 0, tickDurationMs: 1000 },
   });
 }
@@ -117,7 +121,10 @@ describe('town bank commands', () => {
       policies,
       nextSequence: 1,
     });
-    expect(events.map((event) => event.type)).toEqual(['DepositMade', 'ShortTermMemoryRecorded']);
+    expect(events.map((event) => event.type)).toEqual([
+      'TimedDepositMade',
+      'ShortTermMemoryRecorded',
+    ]);
     expect(events[0]?.payload).toMatchObject({
       agentId: 'agent-saver',
       amount: 1_000,
@@ -221,7 +228,7 @@ describe('town bank commands', () => {
       nextSequence: 20,
     });
     expect(withdrawn.map((event) => event.type)).toEqual([
-      'WithdrawalMade',
+      'TimedWithdrawalMade',
       'ShortTermMemoryRecorded',
     ]);
     projection = withdrawn.reduce(applyWorldEvent, projection);
@@ -295,7 +302,7 @@ describe('town bank commands', () => {
     const depositHeavyProjection = createWorldProjection({
       agents: [createAgent('agent-saver', 12_000), createAgent('agent-borrower', 500)],
       moneySupply: 22_500,
-      bank: createBankState({ reserves: 10_000 }),
+      bank: createTimedBank(10_000),
     });
     const deposited = dispatchWorldCommand({
       command: makeCommand({
@@ -390,13 +397,14 @@ describe('town bank daily credit cadence', () => {
     const day1 = run(makeTimeAdvance('advance-day-1', 1));
     expect(day1.map((event) => event.type)).toEqual([
       'SimulationTimeAdvanced',
-      'LoanRepaid',
-      'DepositInterestPaid',
+      'LoanInstallmentCollected',
+      'TimeWeightedDepositInterestPaid',
     ]);
     expect(day1[1]?.payload).toMatchObject({
       loanId: 'loan-1:loan:0',
       interestAccrued: 3,
-      paidAmount: 103,
+      cashPaid: 103,
+      depositSetOff: 0,
       interestPaid: 3,
       principalPaid: 100,
       missedPayments: 0,
@@ -406,23 +414,25 @@ describe('town bank daily credit cadence', () => {
     });
     expect(day1[2]?.payload).toMatchObject({
       paidAt: DAY_MS,
-      payments: [{ agentId: 'agent-saver', amount: 1, previousBalance: 1_000, nextBalance: 1_001 }],
+      settlements: [
+        { agentId: 'agent-saver', amount: 1, previousBalance: 1_000, nextBalance: 1_001 },
+      ],
     });
     expect(projection.moneySupply).toBe(12_500);
 
     // Day 2: accrue 200×1% = 2; due 102.
     const day2 = run(makeTimeAdvance('advance-day-2', 2));
-    expect(day2[1]?.payload).toMatchObject({ paidAmount: 102, status: 'active' });
+    expect(day2[1]?.payload).toMatchObject({ cashPaid: 102, status: 'active' });
 
     // Day 3: final installment closes the loan; the borrower earns history.
     const day3 = run(makeTimeAdvance('advance-day-3', 3));
     expect(day3.map((event) => event.type)).toEqual([
       'SimulationTimeAdvanced',
-      'LoanRepaid',
+      'LoanInstallmentCollected',
       'ShortTermMemoryRecorded',
-      'DepositInterestPaid',
+      'TimeWeightedDepositInterestPaid',
     ]);
-    expect(day3[1]?.payload).toMatchObject({ paidAmount: 101, status: 'repaid' });
+    expect(day3[1]?.payload).toMatchObject({ cashPaid: 101, status: 'repaid' });
 
     expect(projection.agents['agent-borrower']?.balance).toBe(494);
     expect(projection.agents['agent-saver']?.balance).toBe(1_003);
@@ -466,7 +476,7 @@ describe('town bank daily credit cadence', () => {
     let projection = createWorldProjection({
       agents: [createAgent('agent-broke', 0)],
       moneySupply: 10_000,
-      bank: createBankState({ reserves: 10_000 }),
+      bank: createTimedBank(10_000),
       clock: { now: 0, tickDurationMs: 1000 },
     });
     let nextSequence = 1;
@@ -499,25 +509,31 @@ describe('town bank daily credit cadence', () => {
 
     for (const day of [1, 2, 3]) {
       const events = run(makeTimeAdvance(`advance-day-${day}`, day));
-      expect(events.map((event) => event.type)).toEqual(['SimulationTimeAdvanced', 'LoanRepaid']);
-      expect(events[1]?.payload).toMatchObject({ paidAmount: 0, missedPayments: day });
+      expect(events.map((event) => event.type)).toEqual([
+        'SimulationTimeAdvanced',
+        'LoanInstallmentCollected',
+      ]);
+      expect(events[1]?.payload).toMatchObject({ cashPaid: 0, missedPayments: day });
     }
 
     const day4 = run(makeTimeAdvance('advance-day-4', 4));
     expect(day4.map((event) => event.type)).toEqual([
       'SimulationTimeAdvanced',
-      'LoanDefaulted',
+      'LoanInstallmentCollected',
       'ShortTermMemoryRecorded',
     ]);
     expect(day4[1]?.payload).toMatchObject({
       loanId: 'loan-1:loan:0',
       missedPayments: 4,
-      outstandingPrincipal: 300,
-      outstandingInterest: 12,
+      status: 'defaulted',
       borrowerPreviousBalance: 0,
       borrowerNextBalance: 0,
     });
-    expect(projection.bank?.loans['loan-1:loan:0']).toMatchObject({ status: 'defaulted' });
+    expect(projection.bank?.loans['loan-1:loan:0']).toMatchObject({
+      status: 'defaulted',
+      principal: 300,
+      accruedInterest: 12,
+    });
     expect(projection.bank?.creditHistoryByAgent['agent-broke']).toEqual({
       repaidCount: 0,
       defaultedCount: 1,
@@ -545,7 +561,10 @@ describe('town bank daily credit cadence', () => {
     });
     expect(afterDefault[0]).toMatchObject({
       type: 'ActionRejected',
-      payload: { reason: 'loan amount exceeds credit limit 2500' },
+      payload: {
+        reason:
+          'borrower has defaulted debt outstanding (312); new loans need it recovered or written off',
+      },
     });
   });
 
@@ -555,7 +574,7 @@ describe('town bank daily credit cadence', () => {
       createWorldProjection({
         agents: [createAgent('agent-a', 2_000), createAgent('agent-b', 500)],
         moneySupply: 12_500,
-        bank: createBankState({ reserves: 10_000 }),
+        bank: createTimedBank(10_000),
         clock: { now: 0, tickDurationMs: 1000 },
       });
     const runScript = (runPolicies: WorldCommandPolicies, days: number) => {

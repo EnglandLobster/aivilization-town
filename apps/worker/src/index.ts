@@ -92,12 +92,6 @@ export {
 } from './openSociety/standing/residentStanding';
 export * from './openSociety/townReference';
 export * from './openSociety/roundSchedule';
-// What each brain tier reads (prompt policy), re-exported by the wake seam (attention.ts).
-export {
-  BRAIN_PROMPT_POLICIES,
-  promptPolicyForAssignment,
-  type BrainPromptPolicy,
-} from './openSociety/attention';
 export * from './openSociety/societyMetrics';
 export { createEconomicCompositionPayload } from './marketMetrics';
 export * from './openSociety/commandGrammar';

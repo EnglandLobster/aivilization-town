@@ -363,7 +363,6 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
           earnedPayroll: {
             policyVersion: 'enterprise-earned-payroll-v1',
             revision: 1,
-            legacyUnattributedAmount: 0,
             claims: {
               [claimId]: {
                 id: claimId,

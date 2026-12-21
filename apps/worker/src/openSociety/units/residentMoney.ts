@@ -261,7 +261,6 @@ const MONEY_RESULTS = new Set([
   'inputCost',
   'inventoryValue',
   'lapsed',
-  'legacyUnattributedAmount',
   'maxLoanAmount',
   'maxSalaryPerDay',
   'maxTuition',

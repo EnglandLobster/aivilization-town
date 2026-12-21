@@ -17,9 +17,9 @@ import {
   COUNTY_WASTE,
 } from './premises';
 import { COUNTY_DAILY_WAGE_ANCHORS, COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX } from './society';
-import type { CountyV2Opening } from './types';
+import type { CountyOpening } from './types';
 
-function firstAdult(opening: CountyV2Opening, predicate?: (id: string) => boolean): string {
+function firstAdult(opening: CountyOpening, predicate?: (id: string) => boolean): string {
   const resident = opening.residents.find(
     (entry) =>
       entry.ageDays >= 18 * 365 &&
@@ -30,7 +30,7 @@ function firstAdult(opening: CountyV2Opening, predicate?: (id: string) => boolea
   return resident.id;
 }
 
-export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
+export function countyV2W2Terms(opening: CountyOpening): W2Terms {
   const manager = opening.enterprises.find((enterprise) => enterprise.id === 'noodle-shop');
   if (manager === undefined) throw new Error('county-v2-opening-lacks-noodle-shop');
   const managerId = manager.ownerId;

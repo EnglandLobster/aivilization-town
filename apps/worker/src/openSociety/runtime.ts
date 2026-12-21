@@ -1390,9 +1390,6 @@ export class OpenSocietyRuntime {
         if (ent.ownerAgentId !== actorId) {
           return { ok: false, reason: 'only-owner-may-settle-for-dividend' };
         }
-        if (ent.earnedPayroll.legacyUnattributedAmount > 0) {
-          return { ok: false, reason: 'legacy-unattributed-wage-arrears-present' };
-        }
         const arrearsCents = earnedPayrollArrears(ent.earnedPayroll);
         const reserveCents = activePayrollReserveCents(ent);
         if (arrearsCents <= 0) return { ok: true, settledCents: 0, paidCount: 0 };

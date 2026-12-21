@@ -15,7 +15,7 @@ import {
   type CountyV2EmploymentContract,
   type CountyV2Enterprise,
   type CountyV2FoundingFact,
-  type CountyV2Opening,
+  type CountyOpening,
 } from './base';
 import { deepFreeze } from '../deepFreeze';
 
@@ -154,7 +154,7 @@ function inventoryValue(
  * Add the g2 appliance shop (`retail-appliance` at `county-appliance`) with electric bikes on its
  * opening stock, staffed by one adult the opening left without work. Idempotent.
  */
-export function withG2EbikeOpening(opening: CountyV2Opening, seed: string): CountyV2Opening {
+export function withG2EbikeOpening(opening: CountyOpening, seed: string): CountyOpening {
   const terms = COUNTY_G2_EBIKE_TERMS;
   if (opening.enterprises.some((enterprise) => enterprise.id === terms.shopEnterpriseId))
     return opening;

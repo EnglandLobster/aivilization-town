@@ -9,7 +9,6 @@ import {
   assertCourtTerms,
   publicCourtsGrant,
   townCourtsPolicy,
-  type CourtScale,
 } from './courts';
 import {
   assertOfficeScale,

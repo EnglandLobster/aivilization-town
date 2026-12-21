@@ -752,15 +752,9 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
             (c) =>
               `${residentNameOf(input.state, c.actorId, input.manifest)}（${c.actorId}）${centsToYuan(unpaidEarnedCents(c))}元`,
           );
-          if (firm.earnedPayroll.legacyUnattributedAmount > 0) {
-            detailParts.push(
-              `历史未归属欠薪 ${centsToYuan(firm.earnedPayroll.legacyUnattributedAmount)}元`,
-            );
-          }
           const detailText =
             detailParts.length > 0 ? detailParts.join('、') : `${centsToYuan(arrearsCents)}元`;
           const canAutoSettle =
-            firm.earnedPayroll.legacyUnattributedAmount === 0 &&
             firm.ownerAgentId === input.actorId &&
             firm.balance >= arrearsCents + reserveCents + requestedDividendCents &&
             input.hooks?.onSettleEarnedWagesForDividend !== undefined;

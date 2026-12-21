@@ -127,7 +127,7 @@ describe('simulation-wide authority', () => {
       deltaMs: 86_400_000,
     });
     expect(advanced.flatMap((operation) => operation.events).map((event) => event.type)).toContain(
-      'DepositInterestPaid',
+      'TimeWeightedDepositInterestPaid',
     );
     expect(advanced.flatMap((operation) => operation.events).at(-1)?.type).toBe(
       'TownBankSnapshotRecorded',
@@ -542,7 +542,8 @@ describe('simulation-wide authority', () => {
     expect(
       [sourceAdvance, destinationAdvance].flatMap(
         (delivery) =>
-          delivery?.events.filter((event) => event.type === 'DepositInterestPaid') ?? [],
+          delivery?.events.filter((event) => event.type === 'TimeWeightedDepositInterestPaid') ??
+          [],
       ),
     ).toEqual([]);
     expect(

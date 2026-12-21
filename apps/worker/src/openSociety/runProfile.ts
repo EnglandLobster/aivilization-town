@@ -93,9 +93,6 @@ export const COUNTY_G2_COMMERCE = {
 export const COUNTY_G2_PUBLIC_OFFICES = {
   publicPayments: true,
   publicOffices: true,
-  // credit-v2: the town bank's own terms for a default (time-weighted interest, a defaulted loan
-  // repaid from cash, deposits held against it, dead loans written off).
-  creditV2: true,
   residentSpending: true,
   officeChecks: true,
   officeNotice: true,
@@ -221,9 +218,7 @@ export function createTownManifest(
     readonly enterpriseClosureTax?: boolean;
     readonly liquidAssets?: boolean;
     readonly outsideTraderV2?: boolean;
-    readonly creditV2?: boolean;
     readonly officeChecks?: boolean;
-    readonly courtChecks?: boolean;
     readonly orderSettlement?: boolean;
     readonly transitDemand?: boolean;
     /**

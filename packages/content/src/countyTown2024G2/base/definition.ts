@@ -26,7 +26,7 @@ import {
   countyV2RemittanceRules,
   type CountyV2Size,
 } from './opening';
-import type { CountyV2Opening } from './types';
+import type { CountyOpening } from './types';
 
 const source = 'county-town-2024-v2 (2024 central-China county slice, province-weighted)';
 
@@ -77,7 +77,7 @@ export function countyTownV2DefinitionFor(
  * The county-v2 definition built on any opening transcript (a v2 slice, or a later generation's
  * own opening such as the gen2 fishbowl): every part is a function of the opening's data.
  */
-export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): TownDefinition {
+export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): TownDefinition {
   const n = opening.n;
   const v0 = COUNTY_BASE_DEFAULTS;
   const { outsideTrader: _v0OutsideTrader, ...v0Economy } = v0.economy;

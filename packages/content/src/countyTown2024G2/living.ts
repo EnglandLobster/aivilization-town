@@ -15,7 +15,7 @@
  * Data only; what to buy, when and from whom stays the resident's.
  */
 import { consumptionRuleFromProfile } from '@aivilization/industry';
-import type { CountyV2Opening } from './base';
+import type { CountyOpening } from './base';
 import {
   industryUseSpaceConfigOf,
   type DurableInUse,
@@ -87,7 +87,7 @@ const HOUSEHOLD: readonly { readonly good: string; readonly count: number }[] = 
 /** Every founding resident with the durables they already have in use (see the module note). */
 export function withDurablesInUse(
   definition: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): TownDefinition {
   const population = definition.founding.population;
   if (population.kind !== 'explicit') return definition;

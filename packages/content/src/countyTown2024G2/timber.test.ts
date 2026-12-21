@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2Opening } from './base';
+import { applyCountyFounding, countyTownV2Opening } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { COUNTY_G2_TIMBER_ENTERPRISE_ID, COUNTY_G2_TIMBER_LOCATION } from './timber';
 
@@ -44,7 +44,7 @@ describe('county-g2 north-slope timber farm opening', () => {
       expect(recipe?.skillRequirements[0]?.workMs).toBeLessThanOrEqual(4 * 3_600_000);
       for (const [good, need] of Object.entries(recipe!.inputs))
         expect(farm!.inventory[good] ?? 0, good).toBeGreaterThanOrEqual(need > 0 ? need : 0);
-      const founded = applyCountyV2Founding(opening);
+      const founded = applyCountyFounding(opening);
       expect(founded.enterprises.get(COUNTY_G2_TIMBER_ENTERPRISE_ID)).toBeDefined();
     });
   }

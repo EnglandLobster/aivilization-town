@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2DefinitionFor } from './base';
+import { applyCountyFounding, countyTownV2DefinitionFor } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import {
   COUNTY_G2_EBIKE_GOOD,
@@ -88,7 +88,7 @@ describe('generation-2 electric bikes', () => {
     const owner = opening.residents.find((resident) => resident.id === shop?.ownerId);
     expect(owner?.job).toBe('店主');
     expect(owner?.employerId).toBe(shop?.id);
-    expect(() => applyCountyV2Founding(opening)).not.toThrow();
+    expect(() => applyCountyFounding(opening)).not.toThrow();
 
     // Generation-1 county definitions keep their own catalog and opening.
     const v2 = countyTownV2DefinitionFor(150, SEED);

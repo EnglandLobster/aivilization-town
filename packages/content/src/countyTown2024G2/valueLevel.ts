@@ -20,7 +20,7 @@
  * period cost of the lease, never a recipe input.
  */
 import type { TownDefinition } from '@aivilization/world';
-import { COUNTY_WHOLESALE_PRICES, type CountyV2Opening } from './base';
+import { COUNTY_WHOLESALE_PRICES, type CountyOpening } from './base';
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_G2_EBIKE_GOOD_NAME, COUNTY_G2_EBIKE_WHOLESALE_PRICE } from './ebike';
 
@@ -179,7 +179,7 @@ function valueInventory(inventory: Readonly<Record<string, number>>): number {
 }
 
 /** Revalue an opening's enterprise inventories at the calibrated reference prices. */
-export function withG2ValueLevelOpening(opening: CountyV2Opening): CountyV2Opening {
+export function withG2ValueLevelOpening(opening: CountyOpening): CountyOpening {
   const inventoryValueOf = new Map(
     opening.enterprises.map((enterprise) => [enterprise.id, valueInventory(enterprise.inventory)]),
   );

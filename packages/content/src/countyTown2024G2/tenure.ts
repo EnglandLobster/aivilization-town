@@ -18,7 +18,7 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { ResidencePermitTerms } from '@aivilization/society';
 import type { OpeningTenancy, OpeningTenureTerms, TownDefinition } from '@aivilization/world';
-import type { CountyV2Opening } from './base';
+import type { CountyOpening } from './base';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -33,7 +33,7 @@ export const G2_OPENING_MAX_RENT_CENTS = 60_000;
 export const homeParcelOf = (householdId: string) => `parcel-h-${householdId}`;
 
 /** The household's head: its first partner, else its eldest adult, else its first member. */
-function headOf(opening: CountyV2Opening, householdId: string): string {
+function headOf(opening: CountyOpening, householdId: string): string {
   const household = opening.households.find((entry) => entry.householdId === householdId)!;
   if (household.partnerIds !== undefined) return household.partnerIds[0];
   const adults = household.memberIds
@@ -52,7 +52,7 @@ function headOf(opening: CountyV2Opening, householdId: string): string {
  * stopping once tenant-household working-age adults reach `targetAdultShare` (default ~33%).
  */
 export function g2OpeningTenantHouseholds(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   seed: string,
   targetAdultShare: number = G2_OPENING_TENANT_ADULT_SHARE,
 ): ReadonlySet<string> {
@@ -117,7 +117,7 @@ export function g2OpeningTenantHouseholds(
  * owners) from other households; rents are 300–600 yuan/month with staggered first due dates.
  */
 export function buildG2OpeningTenancies(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   seed: string,
 ): readonly OpeningTenancy[] {
   const tenantHouseholds = g2OpeningTenantHouseholds(opening, seed);
@@ -173,7 +173,7 @@ export function buildG2OpeningTenancies(
 /** The definition with the opening's tenure: titles, tenancies, the town's land rent collected. */
 export function withOpeningTenure(
   definition: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   tenancies: readonly OpeningTenancy[],
   /** The calibrated monthly rent of a firm's land lease, by lessee; absent: the opening's. */
   landRents: ReadonlyMap<string, number> = new Map(),

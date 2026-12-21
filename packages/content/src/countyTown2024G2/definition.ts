@@ -26,7 +26,7 @@ import {
   COUNTY_DEFAULT_SEED,
   countyTownV2Opening,
   type CountyV2AgeTable,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2Size,
 } from './base';
 import { countyTownV2bDefinitionOf } from './base/w2b';
@@ -196,7 +196,7 @@ function g2Institutions(base: TownDefinition['institutions']): TownDefinition['i
 function g2Spatial(
   base: TownDefinition['spatial'],
   n: number,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): TownDefinition['spatial'] {
   if (base.layout !== 'explicit-areas') return base;
   const includeWater = opening.enterprises.some(
@@ -298,7 +298,7 @@ function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
  */
 function countyBandPublicEmployment(
   v3: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): Pick<TownDefinition, 'society' | 'institutions'> {
   // The establishment (编制) is the public employers' own: their template posts at this size. Who
   // fills a vacant seat, and how fast, is the town's recruitment (its terms, the mayor's to set).
@@ -490,7 +490,7 @@ export function countyG2Opening(
   n: CountyG2Size,
   seed: string,
   ageTable: CountyV2AgeTable = 'g2-adjusted',
-): CountyV2Opening {
+): CountyOpening {
   // The 150/300 bands open as a working small town: each private firm opens with the few hands its
   // trade needs, working capital for their first weeks, and households with purses that match
   // their station (`opening.ts`, owner request 2026-12-14). The 40 fishbowl is assembled by hand.
@@ -735,7 +735,7 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
  * the enterprise income tax rules' minimum lives and common practice), carrying a 5% return (about
  * a one-year bank loan rate), over one 8-hour shift on 300 days a year.
  */
-function g2Equipment(opening: CountyV2Opening): EquipmentTerms {
+function g2Equipment(opening: CountyOpening): EquipmentTerms {
   return {
     version: 'equipment-depreciation-v1',
     annualDepreciation: 0.1,
@@ -921,7 +921,7 @@ export function countyTownG2DefinitionFor(
  * circumstances or calibrated fishbowl rents. Existing single-town definitions are untouched.
  */
 export function countyTownG2DefinitionForOpening(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   options: {
     readonly id: string;
     readonly seed: string;
@@ -1038,9 +1038,7 @@ export const COUNTY_TOWN_2024_G2_DEFINITION: TownDefinition = countyTownG2Defini
 );
 
 /** The opening a g2 definition was founded on (any other definition: undefined). */
-export function countyG2OpeningOfDefinition(
-  definition: TownDefinition,
-): CountyV2Opening | undefined {
+export function countyG2OpeningOfDefinition(definition: TownDefinition): CountyOpening | undefined {
   const opening = definition.gen2?.opening;
   if (definition.id !== COUNTY_G2_DEFINITION_ID || opening === undefined) return undefined;
   const population = definition.founding.population;

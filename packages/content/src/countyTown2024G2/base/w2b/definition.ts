@@ -22,7 +22,7 @@ import {
   countyTownV2DefinitionOf,
   countyTownV2Opening,
   type CountyV2Size,
-  type CountyV2Opening,
+  type CountyOpening,
 } from '..';
 import { ATTESTATIONS_CLAUSE } from './clauses/attestations';
 import { CONDITION_SOURCES_CLAUSE } from './clauses/conditionSources';
@@ -112,7 +112,7 @@ export function countyV2bNewcomerHouseholds(
 
 /** The W2b part for one opening; the contact clauses only in the treatment arm. */
 function w2bPart(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   seed: string,
   contactBook: boolean,
   definitionGoods: ReadonlySet<string>,
@@ -226,7 +226,7 @@ export function countyTownV2bDefinitionFor(
 
 /** The v2b definition on any opening transcript (see `countyTownV2DefinitionOf`). */
 export function countyTownV2bDefinitionOf(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   seed: string,
   id: string,
   contactBook = true,

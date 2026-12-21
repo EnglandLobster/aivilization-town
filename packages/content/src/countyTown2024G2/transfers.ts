@@ -17,7 +17,7 @@
  */
 import type { DefinitionTransferSchedule } from '@aivilization/economy';
 import type { TownDefinition } from '@aivilization/world';
-import { countyV2RemittanceRules, type CountyV2Opening } from './base';
+import { countyV2RemittanceRules, type CountyOpening } from './base';
 import { deepFreeze } from '../deepFreeze';
 
 export const COUNTY_G2_SUPERIOR_GRANT_DAILY = deepFreeze({
@@ -30,7 +30,7 @@ export const COUNTY_G2_SUPERIOR_GRANT_DAILY = deepFreeze({
 });
 
 /** The generation-2 transfer schedule for one opening (daily superior grant + monthly remittances). */
-export function countyG2TransferSchedule(opening: CountyV2Opening): DefinitionTransferSchedule {
+export function countyG2TransferSchedule(opening: CountyOpening): DefinitionTransferSchedule {
   return deepFreeze({
     version: 'definition-transfers-v2' as const,
     currency: 'CNY',
@@ -41,7 +41,7 @@ export function countyG2TransferSchedule(opening: CountyV2Opening): DefinitionTr
 /** Replace a G2 definition's transfers with the versioned daily superior-grant schedule. */
 export function withG2Transfers(
   definition: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): TownDefinition {
   if (definition.w1 === undefined) return definition;
   return {

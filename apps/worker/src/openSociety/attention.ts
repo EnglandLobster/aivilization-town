@@ -27,10 +27,6 @@ import { MENTION, mentionedMember } from './publicRegistries';
 import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
 import { agreementAddressedRequests } from './agreements/agreementCadence';
 
-// What each brain tier reads (owner-approved 2026-12-12): the runner reaches it through here.
-export { promptPolicyForAssignment } from './brainTier/routing';
-export { BRAIN_PROMPT_POLICIES, type BrainPromptPolicy } from './brainTier/contracts';
-
 /**
  * A wake still owed to a remote private message (`message:ID`, or the interrupt hook's
  * `interrupt:addressed:message:ID`). These are the only wakes `deferRemoteMessagesDuringSleep`

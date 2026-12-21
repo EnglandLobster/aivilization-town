@@ -123,19 +123,11 @@ export type BrainTierRouting = {
   /** `--brain-routing uniform`: one model for all tiers; wake rules and logs unchanged. */
   readonly uniform?: true;
   /**
-   * What each tier reads (owner-approved 2026-12-12): `continuing-v1` keeps one conversation per
-   * resident, `dossier-v1` gives every wake a bounded dossier. Absent: the run's own setting for
-   * every tier. A run setting like the models; the town never sees it.
-   */
-  readonly promptPolicies?: Readonly<Partial<Record<BrainTier, BrainPromptPolicy>>>;
-  /**
    * memory-continuity-v1: one memory per resident across every tier (soft compaction instead of a
    * handoff). A run setting for all tiers at once, so a resident moving between tiers keeps it.
    * Absent: the run's own setting.
    */
   readonly memoryPolicy?: BrainMemoryPolicy;
 };
-export const BRAIN_PROMPT_POLICIES = ['continuing-v1', 'dossier-v1'] as const;
-export type BrainPromptPolicy = (typeof BRAIN_PROMPT_POLICIES)[number];
 export const BRAIN_MEMORY_POLICIES = ['memory-continuity-v1', 'resident-memory-v2'] as const;
 export type BrainMemoryPolicy = (typeof BRAIN_MEMORY_POLICIES)[number];

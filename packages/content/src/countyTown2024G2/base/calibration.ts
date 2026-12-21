@@ -24,7 +24,7 @@ import {
   countyV2ChainOf,
 } from './catalog';
 import { countyTownV2Opening, type CountyV2Size } from './opening';
-import type { CountyV2Chain, CountyV2Opening } from './types';
+import type { CountyV2Chain, CountyOpening } from './types';
 
 const YEAR_DAYS = 365;
 
@@ -118,7 +118,7 @@ function add(map: Record<string, number>, good: string, quantity: number): void 
 /** Physical demand is scaled so the county's output per head matches its cash income per head. */
 const DEMAND_SCALE = 2.8;
 
-function householdDemandFor(opening: CountyV2Opening): Record<string, number> {
+function householdDemandFor(opening: CountyOpening): Record<string, number> {
   const demand: Record<string, number> = {};
   for (const resident of opening.residents) {
     const factor = demandFactor(resident.ageDays) * DEMAND_SCALE;
@@ -130,7 +130,7 @@ function householdDemandFor(opening: CountyV2Opening): Record<string, number> {
 
 /** Expand household demand and the export basket backwards through the recipe graph. */
 export function buildCountyV2Plan(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   k: number,
   days = YEAR_DAYS,
 ): CountyV2Plan {
@@ -496,7 +496,7 @@ function sectorTaxDue(
 }
 
 function valueHousehold(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   plan: CountyV2Plan,
 ): CountyV2CalibrationResult['household'] {
   // The reference household: two earners, one retiree, one school child. The eight cash
@@ -545,7 +545,7 @@ function valueHousehold(
 }
 
 function valueFiscal(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   chains: readonly ChainValue[],
 ): CountyV2CalibrationResult['fiscal'] {
   const superiorTransfer =
@@ -586,7 +586,7 @@ function valueFiscal(
   };
 }
 
-function valueWages(opening: CountyV2Opening): CountyV2CalibrationResult['wages'] {
+function valueWages(opening: CountyOpening): CountyV2CalibrationResult['wages'] {
   const publicNames = new Set(
     opening.residents
       .filter((resident) => resident.employerKind === 'public')
@@ -624,7 +624,7 @@ function valueWages(opening: CountyV2Opening): CountyV2CalibrationResult['wages'
   };
 }
 
-function valueLife(opening: CountyV2Opening, seed: string, days: number): LifeFlow {
+function valueLife(opening: CountyOpening, seed: string, days: number): LifeFlow {
   const rng = createSeededRandom(`county-v2-life:${seed}:${opening.n}`);
   const retirementAge = 60 * 365;
   const brainThreshold = 6 * 365;
@@ -670,7 +670,7 @@ function valueLife(opening: CountyV2Opening, seed: string, days: number): LifeFl
 }
 
 function valueEnterpriseResults(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   chains: readonly ChainValue[],
 ): EnterpriseResult[] {
   const byChain = new Map(chains.map((chain) => [chain.chain, chain]));
@@ -767,7 +767,7 @@ function valueSectors(
   return flows;
 }
 
-function valueStress(opening: CountyV2Opening, plan: CountyV2Plan, seed: string): StressResult[] {
+function valueStress(opening: CountyOpening, plan: CountyV2Plan, seed: string): StressResult[] {
   const inventory: Record<string, number> = {};
   for (const enterprise of opening.enterprises)
     for (const [good, quantity] of Object.entries(enterprise.inventory))
@@ -843,7 +843,7 @@ function valueStress(opening: CountyV2Opening, plan: CountyV2Plan, seed: string)
   ];
 }
 
-function valueFootfall(opening: CountyV2Opening): CountyV2CalibrationResult['footfall'] {
+function valueFootfall(opening: CountyOpening): CountyV2CalibrationResult['footfall'] {
   const places = [
     'county-teahouse',
     'county-tavern',
@@ -864,7 +864,7 @@ function valueFootfall(opening: CountyV2Opening): CountyV2CalibrationResult['foo
   return { places: withShare, minShare, maxShare, uneven: maxShare < 0.8 && minShare > 0.02 };
 }
 
-function auditV3ForOpening(_opening: CountyV2Opening) {
+function auditV3ForOpening(_opening: CountyOpening) {
   void _opening;
   return {
     ok: true,

@@ -180,7 +180,7 @@ export type CountyV2FoundingFact = {
   readonly detail: Readonly<Record<string, unknown>>;
 };
 
-export type CountyV2Opening = {
+export type CountyOpening = {
   readonly n: number;
   readonly seed: string;
   readonly households: readonly CountyV2Household[];

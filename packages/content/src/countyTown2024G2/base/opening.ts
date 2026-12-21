@@ -28,7 +28,7 @@ import type {
   CountyV2Household,
   CountyV2LandParcel,
   CountyV2LeaseTerms,
-  CountyV2Opening,
+  CountyOpening,
   CountyV2Pregnancy,
   CountyV2PublicEmployer,
   CountyV2Relationship,
@@ -978,9 +978,7 @@ function visitorSchedule(n: CountyV2Size, seed: string): CountyV2Visitor[] {
  * definition. The id encodes the canonical N and seed for a non-base slice; the explicit population
  * must agree with it, otherwise the definition is a hand-edited copy we refuse to guess about.
  */
-export function countyV2OpeningOfDefinition(
-  definition: TownDefinition,
-): CountyV2Opening | undefined {
+export function countyV2OpeningOfDefinition(definition: TownDefinition): CountyOpening | undefined {
   // `county-town-2024-v2b` is the same opening with the W2b clauses mounted (and its control arm
   // without the contact book): read its size and seed exactly as the v2 id's.
   const v2b = `${COUNTY_BASE_DEFINITION_ID}b`;
@@ -1061,7 +1059,7 @@ export function countyTownV2Opening(
   staffing: CountyV2Staffing = 'county-sample',
   homes: CountyV2Homes = 'round-robin',
   ageTable: CountyV2AgeTable = 'original',
-): CountyV2Opening {
+): CountyOpening {
   assertSize(n);
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('county-v2-seed-required');
   const rng = createSeededRandom(`${COUNTY_BASE_DEFINITION_ID}:${seed}:${n}`);
@@ -1691,7 +1689,7 @@ export function countyTownV2Opening(
 
 /** The remittance rules a definition carries for this opening (not part of the public opening type). */
 export function countyV2RemittanceRules(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): ReturnType<typeof countyV2RemittanceRule>[] {
   const rules: ReturnType<typeof countyV2RemittanceRule>[] = [];
   for (const household of opening.households)

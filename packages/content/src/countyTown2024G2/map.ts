@@ -17,7 +17,7 @@ import {
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_PLACES } from './base/spatial';
-import type { CountyV2Opening } from './base';
+import type { CountyOpening } from './base';
 
 export const COUNTY_G2_MAP_ID = 'county-seat-streets-v1';
 export const COUNTY_G2_BUS_SPEED_M_PER_SECOND = 3.5;
@@ -612,7 +612,7 @@ const STATIC_PARCELS: RoadNetworkSpatial['parcels'] = deepFreeze([
   },
 ]);
 
-function openingParcels(opening: CountyV2Opening): RoadNetworkSpatial['parcels'] {
+function openingParcels(opening: CountyOpening): RoadNetworkSpatial['parcels'] {
   const geometry = new Map(COUNTY_G2_PLACE_GEOMETRY.map((place) => [place.locationId, place]));
   const parcels: RoadNetworkSpatial['parcels'][number][] = [];
   const homeIndexByPlace = new Map<string, number>();
@@ -655,7 +655,7 @@ function openingParcels(opening: CountyV2Opening): RoadNetworkSpatial['parcels']
 }
 
 export type BuildCountyG2MapInput = {
-  readonly opening: CountyV2Opening;
+  readonly opening: CountyOpening;
   readonly homeCapacity: number;
   readonly includeWater: boolean;
 };
@@ -792,7 +792,7 @@ export function rentBandOfPlace(locationId: string): 'prime' | 'main' | 'side' |
  * frontage and the main street dearer, back lanes and outer production land cheaper. This is
  * opening definition data only; the engine never calculates a landlord's rent from a formula.
  */
-export function withStreetRentDefaults(opening: CountyV2Opening): CountyV2Opening {
+export function withStreetRentDefaults(opening: CountyOpening): CountyOpening {
   const adjustedRent = (
     base: number,
     locationId: string | undefined,

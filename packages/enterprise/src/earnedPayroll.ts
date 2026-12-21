@@ -33,12 +33,10 @@ export const unpaidEarnedCents = (c: EarnedWageClaim) =>
 export type EarnedPayrollState = {
   readonly policyVersion: typeof EARNED_PAYROLL_POLICY.version;
   readonly revision: number;
-  /** Historical money stays exact and unassigned; migration does not invent creditors. */
-  readonly legacyUnattributedAmount: number;
   readonly claims: Readonly<Record<string, EarnedWageClaim>>;
 };
 export type EarnedPayrollEvent =
-  | { readonly type: 'EnterpriseEarnedPayrollEnabled'; readonly legacyUnattributedAmount: number }
+  | { readonly type: 'EnterpriseEarnedPayrollEnabled' }
   | {
       readonly type: 'EnterpriseEarnedWageRecorded';
       readonly previousRevision: number;
@@ -79,9 +77,8 @@ export function earnedPayrollArrears(s: EarnedPayrollState): number {
     unpaid += unpaidEarnedCents(claim);
     if (!integer(unpaid)) throw Error('earned-payroll-obligation-overflow');
   }
-  const total = s.legacyUnattributedAmount + unpaid;
-  if (!Number.isFinite(total) || total < 0) throw Error('earned-payroll-obligation-overflow');
-  return total;
+  if (!integer(unpaid)) throw Error('earned-payroll-obligation-overflow');
+  return unpaid;
 }
 
 export function assertEarnedPayrollState(s: EarnedPayrollState): void {
@@ -89,8 +86,6 @@ export function assertEarnedPayrollState(s: EarnedPayrollState): void {
     s.policyVersion !== EARNED_PAYROLL_POLICY.version ||
     !integer(s.revision) ||
     s.revision < 1 ||
-    !Number.isFinite(s.legacyUnattributedAmount) ||
-    s.legacyUnattributedAmount < 0 ||
     Object.keys(s.claims).length > EARNED_PAYROLL_POLICY.maxClaims
   )
     throw Error('invalid-earned-payroll-state');
@@ -138,12 +133,9 @@ export function assertEarnedPayrollState(s: EarnedPayrollState): void {
 export function decideEnableEarnedPayroll(enterprise: EnterpriseState): Decision {
   if (enterprise.earnedPayroll) return reject('earned-payroll-already-enabled');
   if (enterprise.status === 'closed') return reject('enterprise-is-closed');
-  const legacyUnattributedAmount = enterprise.wageArrears ?? 0;
-  if (!Number.isFinite(legacyUnattributedAmount) || legacyUnattributedAmount < 0)
-    return reject('invalid-legacy-wage-arrears');
   return {
     accepted: true,
-    event: { type: 'EnterpriseEarnedPayrollEnabled', legacyUnattributedAmount },
+    event: { type: 'EnterpriseEarnedPayrollEnabled' },
   };
 }
 
@@ -251,16 +243,10 @@ export function applyEarnedPayrollEvent(
   event: EarnedPayrollEvent,
 ): EnterpriseState {
   if (event.type === 'EnterpriseEarnedPayrollEnabled') {
-    if (
-      e.earnedPayroll ||
-      e.status === 'closed' ||
-      event.legacyUnattributedAmount !== (e.wageArrears ?? 0)
-    )
-      throw Error('invalid-earned-payroll-activation');
+    if (e.earnedPayroll || e.status === 'closed') throw Error('invalid-earned-payroll-activation');
     const earnedPayroll: EarnedPayrollState = {
       policyVersion: EARNED_PAYROLL_POLICY.version,
       revision: 1,
-      legacyUnattributedAmount: event.legacyUnattributedAmount,
       claims: {},
     };
     assertEarnedPayrollState(earnedPayroll);

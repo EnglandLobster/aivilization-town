@@ -15,7 +15,7 @@
  * purchases − the hands' wages (26 working days, 8 hours; the owner draws no wage). Content data
  * only, no behaviour.
  */
-import { buildCountyV2Plan, COUNTY_RETAIL_GOODS, type CountyV2Opening } from './base';
+import { buildCountyV2Plan, COUNTY_RETAIL_GOODS, type CountyOpening } from './base';
 import { portUnitPrice } from '@aivilization/economy';
 import type { PassersByTerms, TownDefinition } from '@aivilization/world';
 import { g2ValueLevelPrice } from './valueLevel';
@@ -57,7 +57,7 @@ const retailOf = (good: string) =>
 
 export function fishbowlFirmMonths(
   definition: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   /** passers-by-v1: diners from the road, shared evenly by the firms that make their dishes. */
   passersBy?: PassersByTerms,
 ): readonly FirmMonth[] {

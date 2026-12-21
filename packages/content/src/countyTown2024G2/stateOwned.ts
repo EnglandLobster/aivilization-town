@@ -29,7 +29,7 @@ import {
   countyV2InventoryValue,
   countyV2OccupationWage,
   type CountyV2Enterprise,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2ProcessRecipe,
   type CountyV2UtilityConnection,
 } from './base';
@@ -115,7 +115,7 @@ export const COUNTY_G2_STATE_OWNED_TERMS: StateOwnedTerms = deepFreeze({
  * mode (no forced diesel-burning line) and `water-works` is founded as a state-owned utility at
  * `county-water`. Deterministic and balance-sheet-exact.
  */
-export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Opening {
+export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
   const hasPower = opening.enterprises.some((e) => e.id === COUNTY_G2_POWER_ENTERPRISE_ID);
   if (!hasPower) return opening;
 
@@ -301,7 +301,7 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
 /** Attach `county-water` place, district membership, and `gen2.stateOwned` terms to county-g2. */
 export function withG2StateOwned(
   definition: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): TownDefinition {
   const hasWater = opening.enterprises.some((e) => e.id === COUNTY_G2_WATER_ENTERPRISE_ID);
   const hasPower = opening.enterprises.some((e) => e.id === COUNTY_G2_POWER_ENTERPRISE_ID);

@@ -14,7 +14,7 @@ import type {
   OpeningObligationKind,
   OpeningTenancy,
 } from '@aivilization/world';
-import type { CountyV2Opening } from './base';
+import type { CountyOpening } from './base';
 import { fishbowlDailyWage } from './fishbowl';
 import { homeParcelOf } from './tenure';
 
@@ -178,7 +178,7 @@ const DISPUTES = [
 
 /** Monthly earnings in the month before the town opened, by what the person did then. */
 function referenceIncome(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   residentId: string,
   rng: { nextFloat(): number },
 ): number | undefined {
@@ -196,7 +196,7 @@ function referenceIncome(
 }
 
 export function fishbowlCircumstances(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   idOfRole: Readonly<Record<string, string>>,
   seed: string,
 ): OpeningCircumstancesTerms {
@@ -267,7 +267,7 @@ const TENANCIES = [
 
 /** The fishbowl's tenancies (`opening-tenure-v1`), each matched to the rent its tenant owes. */
 export function fishbowlTenancies(
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   idOfRole: Readonly<Record<string, string>>,
   circumstances: OpeningCircumstancesTerms,
 ): readonly OpeningTenancy[] {

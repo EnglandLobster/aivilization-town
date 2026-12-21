@@ -51,7 +51,7 @@ import {
   type CountyV2Household,
   type CountyV2LandParcel,
   type CountyV2LeaseTerms,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2PublicEmployer,
   type CountyV2Relationship,
   type CountyV2Resident,
@@ -960,7 +960,7 @@ function rebindName(firmName: string, fromTownName: string, toTownName: string):
 export function buildArchetypeTownOpening(
   node: MultiTownTopologyNode,
   options: { readonly seed: string; readonly residentsPerTown: number },
-): CountyV2Opening {
+): CountyOpening {
   const size = options.residentsPerTown;
   if (!Number.isInteger(size) || size < 40 || size > 150) {
     throw new Error(`invalid-residents-per-town:${String(size)}`);
@@ -1528,7 +1528,7 @@ export function buildArchetypeTownOpening(
     ],
   };
 
-  const baseOpening: CountyV2Opening = {
+  const baseOpening: CountyOpening = {
     n: size,
     seed: options.seed,
     households,

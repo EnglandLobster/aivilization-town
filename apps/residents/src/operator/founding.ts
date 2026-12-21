@@ -97,9 +97,7 @@ export const SAFEGUARD_FLAGS = [
   ['enterprise-closure-tax', 'enterpriseClosureTax'],
   ['liquid-assets', 'liquidAssets'],
   ['outside-trader-v2', 'outsideTraderV2'],
-  ['credit-v2', 'creditV2'],
   ['office-checks', 'officeChecks'],
-  ['court-checks', 'courtChecks'],
   ['order-settlement', 'orderSettlement'],
   ['transit-demand', 'transitDemand'],
 ] as const;
@@ -254,7 +252,6 @@ export function foundingManifest(
       PHASE_B_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
     ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),
     ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
-    ...(values['court-checks'] ? { publicPayments: true, publicOffices: true, courts: true } : {}),
     ...(memberFeatures ?? {}),
   });
 }

@@ -5,25 +5,25 @@ import type { EnterpriseState } from '@aivilization/enterprise';
 import type { TownDefinition } from '@aivilization/world';
 import { civG2OpeningOfDefinition } from '@aivilization/content/civilization2024G2';
 import {
-  applyCountyV2Founding,
+  applyCountyFounding,
   countyG2OpeningOfDefinition,
-  type CountyV2Opening,
+  type CountyOpening,
 } from '@aivilization/content/countyTown2024G2';
 
 /** The county opening a G2 definition (single-town or civ-g2 member) was founded on. */
-export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2Opening | undefined {
+export function countyOpeningOfDefinition(definition: TownDefinition): CountyOpening | undefined {
   return countyG2OpeningOfDefinition(definition) ?? civG2OpeningOfDefinition(definition);
 }
 
 /** Alias kept for W3 readers on G2 towns. */
 export function countyV3FamilyOpeningOfDefinition(
   definition: TownDefinition,
-): CountyV2Opening | undefined {
+): CountyOpening | undefined {
   return countyOpeningOfDefinition(definition);
 }
 
 type CountyG2FoundingSeed = {
-  readonly opening: CountyV2Opening;
+  readonly opening: CountyOpening;
   readonly enterprises: readonly EnterpriseState[];
   /** Cash the founding enterprises hold; circulating money must include it. */
   readonly enterpriseCash: number;
@@ -39,7 +39,7 @@ export function countyG2FoundingSeed(
   if (definition === undefined) return undefined;
   const opening = countyOpeningOfDefinition(definition);
   if (opening === undefined) return undefined;
-  const result = applyCountyV2Founding(opening);
+  const result = applyCountyFounding(opening);
   return {
     opening,
     enterprises: [...result.enterprises.values()],

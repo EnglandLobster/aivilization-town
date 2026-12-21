@@ -19,7 +19,7 @@ import {
 import { asAgentId } from '@aivilization/sim-core';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_WHOLESALE_PRICES } from './catalog';
-import type { CountyV2Opening } from './types';
+import type { CountyOpening } from './types';
 
 export const COUNTY_FOUNDING_TRANSCRIPT_VERSION = 'county-v2-founding-transcript-v1' as const;
 
@@ -42,7 +42,7 @@ export type CountyV2FoundingTranscript = {
   readonly version: typeof COUNTY_FOUNDING_TRANSCRIPT_VERSION;
   readonly definitionId: string;
   readonly firms: readonly CountyV2FoundingFirm[];
-  readonly publicContracts: CountyV2Opening['employmentContracts'];
+  readonly publicContracts: CountyOpening['employmentContracts'];
   readonly eventCount: number;
 };
 
@@ -60,7 +60,7 @@ function firmPolicy(maxEmployees: number): EnterprisePolicy {
  * facility is the `fundedAmount`; inventory is bought at wholesale and leaves the firm's cash at
  * exactly the planned opening cash.
  */
-export function countyV2FoundingTranscript(opening: CountyV2Opening): CountyV2FoundingTranscript {
+export function countyV2FoundingTranscript(opening: CountyOpening): CountyV2FoundingTranscript {
   const firms: CountyV2FoundingFirm[] = opening.enterprises.map((enterprise) => {
     const contract = opening.employmentContracts.find(
       (entry) => entry.employerId === enterprise.id && entry.employeeId === enterprise.ownerId,
@@ -121,7 +121,7 @@ export type CountyV2FoundingResult = {
  * firm's cash or employee list does not end where the opening says: a partial materialisation is a
  * bug, never a quietly smaller private sector.
  */
-export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2FoundingResult {
+export function applyCountyFounding(opening: CountyOpening): CountyV2FoundingResult {
   const transcript = countyV2FoundingTranscript(opening);
   const enterprises = new Map<string, EnterpriseState>();
   const events: EnterpriseDomainEvent[] = [];

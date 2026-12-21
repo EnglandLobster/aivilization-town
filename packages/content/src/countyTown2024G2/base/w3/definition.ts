@@ -11,7 +11,7 @@ import { deepFreeze } from '../../../deepFreeze';
 import {
   COUNTY_DEFAULT_SEED,
   countyTownV2Opening,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2Size,
 } from '..';
 import { countyTownV2bDefinitionFor } from '../w2b';
@@ -56,7 +56,7 @@ function publishedTariffNetwork(base: TownDefinition): Pick<TownDefinition, 'w2'
  */
 function openingFirmsWorkWhereTheyStand(
   base: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): Partial<Pick<TownDefinition, 'spatial'>> {
   const spatial = base.spatial;
   if (spatial.layout !== 'explicit-areas') return {};
@@ -92,7 +92,7 @@ export function countyTownV3DefinitionFor(
 /** The v3 definition on any v2b definition and the opening it was built on. */
 export function countyTownV3DefinitionOf(
   base: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
   id: string,
 ): TownDefinition {
   return deepFreeze({

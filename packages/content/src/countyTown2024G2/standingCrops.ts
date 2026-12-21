@@ -6,7 +6,7 @@
  * Data only; historical v2/v2b/v3 definitions are untouched.
  */
 import type { StandingCropOpening, StandingCropsTerms, TownDefinition } from '@aivilization/world';
-import type { CountyV2Opening } from './base';
+import type { CountyOpening } from './base';
 
 const DAY_MS = 86_400_000;
 
@@ -21,7 +21,7 @@ function harvestWorkMsPerUnitOf(commodity: string): number {
 }
 
 /** Build `gen2.standingCrops` from an opening's `standingCrops`, leases and enterprises. */
-export function openingStandingCrops(opening: CountyV2Opening): StandingCropsTerms | undefined {
+export function openingStandingCrops(opening: CountyOpening): StandingCropsTerms | undefined {
   if (opening.standingCrops.length === 0) return undefined;
   const leaseByParcel = new Map(opening.leases.map((lease) => [lease.parcelId, lease]));
   const enterpriseById = new Map(opening.enterprises.map((firm) => [firm.id, firm]));
@@ -54,7 +54,7 @@ export function openingStandingCrops(opening: CountyV2Opening): StandingCropsTer
 /** Attach `gen2.standingCrops` to a generation-2 definition from its opening. */
 export function withG2StandingCrops(
   definition: TownDefinition,
-  opening: CountyV2Opening,
+  opening: CountyOpening,
 ): TownDefinition {
   const standingCrops = openingStandingCrops(opening);
   if (standingCrops === undefined || definition.gen2 === undefined) return definition;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { civilizationFoundingFailures } from '@aivilization/world';
-import { applyCountyV2Founding } from '../countyTown2024G2/base';
+import { applyCountyFounding } from '../countyTown2024G2/base';
 import {
   civilization2024G2,
   civilization2024G2V2,
@@ -69,7 +69,7 @@ describe('civilization-2024-g2 opening and definitions', () => {
         opening.openingBalanceSheet.accounts.find((account) => account.sector === 'enterprise')
           ?.cash,
       ).toBe(enterpriseCash);
-      expect(applyCountyV2Founding(opening).enterprises.size).toBe(opening.enterprises.length);
+      expect(applyCountyFounding(opening).enterprises.size).toBe(opening.enterprises.length);
       for (const enterprise of opening.enterprises) {
         expect(enterprise.cash, `${townId}:${enterprise.id}`).toBeGreaterThan(0);
       }

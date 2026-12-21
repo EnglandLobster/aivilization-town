@@ -5,7 +5,6 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import {
-  asAgentId,
   asLocationId,
   createEventEnvelope,
   isCents,

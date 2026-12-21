@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2Opening } from './base';
+import { applyCountyFounding, countyTownV2Opening } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { G2_BUILD_LABOR_PER_SQM_CENTS } from './valueLevel';
 
@@ -53,7 +53,7 @@ describe('county-g2 opening tune', () => {
       }
 
       // The founding transcript applies through the ordinary enterprise aggregate unchanged.
-      const founded = applyCountyV2Founding(opening);
+      const founded = applyCountyFounding(opening);
       expect(founded.enterprises.size).toBe(opening.enterprises.length);
       expect(founded.privateEmployeeCount).toBe(
         opening.enterprises.reduce((sum, enterprise) => sum + enterprise.employeeIds.length, 0),

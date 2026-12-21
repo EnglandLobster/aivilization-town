@@ -37,7 +37,7 @@ import {
   type CountyV2Enterprise,
   type CountyV2FoundingFact,
   type CountyV2Household,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2Resident,
 } from './base';
 
@@ -147,7 +147,7 @@ function within(rng: { nextFloat(): number }, lowCents: number, highCents: numbe
  * utilities and the e-bike appliance shop) has been founded and staffed, so owners, homeowner
  * wage earners, tenant/starting youth, and unemployed adults stay exact with zero stale owners.
  */
-export function applyG2OpeningTierCash(opening: CountyV2Opening, seed: string): CountyV2Opening {
+export function applyG2OpeningTierCash(opening: CountyOpening, seed: string): CountyOpening {
   const rng = createSeededRandom(`${seed}:g2-tier-cash:${opening.n}`);
   const tenantHouseholds = g2OpeningTenantHouseholds(opening, seed);
   const ownerByResident = new Map<string, CountyV2Enterprise>();
@@ -206,7 +206,7 @@ export function applyG2OpeningTierCash(opening: CountyV2Opening, seed: string): 
 }
 
 /** Attach the opening's private hands and working capital, then set household cash by station. */
-export function withG2OpeningTune(opening: CountyV2Opening, seed: string): CountyV2Opening {
+export function withG2OpeningTune(opening: CountyOpening, seed: string): CountyOpening {
   const scale = opening.n / 150;
   const rng = createSeededRandom(`${seed}:g2-opening-tune:${opening.n}`);
   const templateOf = new Map(COUNTY_ENTERPRISE_TEMPLATES.map((entry) => [entry.id, entry]));
@@ -374,7 +374,7 @@ export function withG2OpeningTune(opening: CountyV2Opening, seed: string): Count
   // 3. Tenant adults / starting youth & job-seekers: 600–2,500 yuan, real monthly rent lease.
   // Minors keep pocket money (100–600 yuan); retired elders keep modest savings (4,000–12,000 own,
   // 1,500–3,500 tenant).
-  const interimOpening: CountyV2Opening = {
+  const interimOpening: CountyOpening = {
     ...opening,
     households,
     residents,

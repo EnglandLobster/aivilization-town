@@ -145,8 +145,6 @@ import {
   foundingWorld,
   generatedArrivals,
 } from './townFounding';
-import type {
-  RESIDENT_MOOD_POLICY_VERSION} from '@aivilization/agent-runtime';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
   RESIDENT_MESSAGE_PACING_POLICY,
@@ -658,11 +656,8 @@ export function createOpenSocietyManifest(input: {
    * - liquidAssets (liquid-asset-assessment-v1): the safety net counts withdrawable deposits.
    * - outsideTraderV2 (outside-market-trader-v2, needs outsideTrader): log-symmetric shocks that
    *   end without a step.
-   * - creditV2 (credit-v2): no new loan while defaulted debt is outstanding, the deposit held
-   *   against delinquent debt and set off, deposit interest on the time-weighted balance.
    * - officeChecks (public-offices-v3, needs publicOffices): no paying firms or collectives the
    *   holder belongs to, a daily pay cap, a bounded parameter step, no seat without a ballot.
-   * - courtChecks (town-courts-v3, needs courts): rulings bounded by the record itself.
    * - orderSettlement (order-settlement-v2, needs commerce): delivered orders confirm themselves
    *   after their window; goods default to parcel delivery where the network runs.
    * - transitDemand (town-transit-v3, needs transit): departures nobody booked do not run.
@@ -674,9 +669,7 @@ export function createOpenSocietyManifest(input: {
   enterpriseClosureTax?: boolean;
   liquidAssets?: boolean;
   outsideTraderV2?: boolean;
-  creditV2?: boolean;
   officeChecks?: boolean;
-  courtChecks?: boolean;
   orderSettlement?: boolean;
   transitDemand?: boolean;
 }): OpenSocietyManifest {
@@ -686,7 +679,6 @@ export function createOpenSocietyManifest(input: {
     throw Error('external-trade-v2-requires-outside-trader-or-amm-twap');
   if (input.officeChecks && !input.publicOffices)
     throw Error('office-checks-require-public-offices');
-  if (input.courtChecks && !input.courts) throw Error('court-checks-require-courts');
   if (input.orderSettlement && input.life === false)
     throw Error('order-settlement-requires-commerce');
   if (input.transitDemand && !input.transit) throw Error('transit-demand-requires-transit');

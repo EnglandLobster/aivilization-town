@@ -31,8 +31,8 @@ export {
   COUNTY_RESIDENTIAL_UPKEEP_COSTS,
 } from './base/housing';
 export {
-  applyCountyV2Founding,
+  applyCountyFounding,
   COUNTY_DEFAULT_SEED,
-  type CountyV2Opening,
+  type CountyOpening,
   type CountyV2Size,
 } from './base';

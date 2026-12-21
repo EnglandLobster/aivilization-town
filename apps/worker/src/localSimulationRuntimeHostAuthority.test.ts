@@ -503,7 +503,7 @@ describe('local simulation runtime host simulation-wide authority wiring', () =>
         partitionKey: 'world-main',
       })
     ).events;
-    const depositIndex = events.findIndex((event) => event.type === 'DepositMade');
+    const depositIndex = events.findIndex((event) => event.type === 'TimedDepositMade');
     const interestIndex = events.findIndex((event) => event.type === 'BankInterestCredited');
     const localTimeIndex = events.findIndex((event) => event.type === 'SimulationTimeAdvanced');
     expect(depositIndex).toBeGreaterThanOrEqual(0);

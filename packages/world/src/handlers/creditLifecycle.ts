@@ -1,5 +1,4 @@
-import { formatYuan } from '@aivilization/economy';
-import type { evaluateDailyCreditAccrual} from '../credit';
+import type { evaluateDailyCreditAccrual } from '../credit';
 import { type CreditPolicy, type WorldBankState } from '../credit';
 import { calculateCompletedRecruitmentCycleNumbers } from '@aivilization/society';
 import {

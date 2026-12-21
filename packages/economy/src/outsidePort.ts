@@ -1,27 +1,19 @@
-import {
-  createSeededRandom,
-  roundCents,
-} from '@aivilization/sim-core';
+import { createSeededRandom, roundCents } from '@aivilization/sim-core';
 
-// --- from outsidePortV3.ts ---
 /**
- * `outside-port-v3` contract (W1.1): the outside as a priced counterparty per commodity, replacing
- * the AMM "market pool as outside". Each good has a replayable reference-price path, a two-sided
- * markup, a unit weight and a port distance (freight), and a per-direction daily depth.
- *
- * Contract only: the pricing function, path generation and settlement belong to a later track.
- * Old towns keep `external-trade-v1/v2`; this contract is absent from every pre-W1 definition.
+ * `outside-port` contract and execution: the outside as a priced counterparty per commodity.
+ * Each good has a replayable reference-price path, a two-sided markup, a unit weight and a port
+ * distance (freight), and a per-direction daily depth. Pure function of the definition terms, an
+ * audit seed and the day index.
  */
 
-export const OUTSIDE_PORT_V3_VERSION = 'outside-port-v3' as const;
-export type OutsidePortV3Version = typeof OUTSIDE_PORT_V3_VERSION;
+export const OUTSIDE_PORT_VERSION = 'outside-port-v3' as const;
+export type OutsidePortVersion = typeof OUTSIDE_PORT_VERSION;
 
 /** The bounded, mean-reverting reference path seeded from the definition. */
 export type PortReferencePricePath = {
   readonly referencePrice: number;
-  /** Pull back toward the reference per day, in (0, 1]. */
   readonly meanReversion: number;
-  /** Fractional daily volatility of the path. */
   readonly volatility: number;
   readonly min: number;
   readonly max: number;
@@ -30,26 +22,19 @@ export type PortReferencePricePath = {
 /** One good's port terms. */
 export type PortGoodTerms = {
   readonly commodity: string;
-  /** Freight is charged per kilogram of the good's unit weight. */
   readonly unitWeightKg: number;
   readonly path: PortReferencePricePath;
-  /** Added to the reference on import, as a fraction of the reference. */
   readonly importMarkup: number;
-  /** Subtracted from the reference on export, as a fraction of the reference. */
   readonly exportDiscount: number;
-  /** Most quantity one day may import. */
   readonly dailyImportDepth: number;
-  /** Most quantity one day may export. */
   readonly dailyExportDepth: number;
 };
 
 /** The whole port's terms. */
-export type OutsidePortV3Terms = {
-  readonly version: OutsidePortV3Version;
+export type OutsidePortTerms = {
+  readonly version: OutsidePortVersion;
   readonly currency: string;
-  /** One-way distance from the town gate to the port, in kilometres (freight basis). */
   readonly portDistanceKm: number;
-  /** Freight cost per kilogram-kilometre. */
   readonly freightPerKgKm: number;
   readonly goods: readonly PortGoodTerms[];
 };
@@ -70,7 +55,6 @@ const positive = (value: unknown): value is number => finiteNonNegative(value) &
 const fraction = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 
-/** Throws `invalid-port-path:<detail>`. */
 export function assertPortReferencePricePath(path: PortReferencePricePath): void {
   if (!isRecord(path)) throw new Error('invalid-port-path:shape');
   if (!positive(path.referencePrice)) throw new Error('invalid-port-path:reference');
@@ -82,7 +66,6 @@ export function assertPortReferencePricePath(path: PortReferencePricePath): void
     throw new Error('invalid-port-path:reference-outside-bounds');
 }
 
-/** Throws `invalid-port-good:<detail>`. */
 export function assertPortGoodTerms(terms: PortGoodTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-port-good:shape');
   if (!isName(terms.commodity)) throw new Error('invalid-port-good:commodity');
@@ -94,10 +77,9 @@ export function assertPortGoodTerms(terms: PortGoodTerms): void {
   if (!positive(terms.dailyExportDepth)) throw new Error('invalid-port-good:export-depth');
 }
 
-/** Throws `invalid-port-terms:<detail>`. */
-export function assertOutsidePortV3Terms(terms: OutsidePortV3Terms): void {
+export function assertOutsidePortTerms(terms: OutsidePortTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-port-terms:shape');
-  if (terms.version !== OUTSIDE_PORT_V3_VERSION)
+  if (terms.version !== OUTSIDE_PORT_VERSION)
     throw new Error(`invalid-port-terms:version:${String(terms.version)}`);
   if (!isName(terms.currency)) throw new Error('invalid-port-terms:currency');
   if (!finiteNonNegative(terms.portDistanceKm)) throw new Error('invalid-port-terms:distance');
@@ -119,18 +101,12 @@ export function assertOutsidePortV3Terms(terms: OutsidePortV3Terms): void {
   }
 }
 
-/** Freight for one unit of a good over the port distance. */
-export function portFreightPerUnit(terms: OutsidePortV3Terms, good: PortGoodTerms): number {
+export function portFreightPerUnit(terms: OutsidePortTerms, good: PortGoodTerms): number {
   return good.unitWeightKg * terms.portDistanceKm * terms.freightPerKgKm;
 }
 
-/**
- * The landed price of one unit at the town gate: reference plus import markup plus freight on
- * import, or reference minus export discount minus freight on export. Pure arithmetic; a negative
- * export price is clamped at zero (never a payment to export).
- */
 export function portUnitPrice(
-  terms: OutsidePortV3Terms,
+  terms: OutsidePortTerms,
   good: PortGoodTerms,
   direction: 'import' | 'export',
   referencePrice: number,
@@ -141,23 +117,11 @@ export function portUnitPrice(
     : Math.max(0, referencePrice * (1 - good.exportDiscount) - freight);
 }
 
-// --- from outsidePortV3Execution.ts ---
-/**
- * `outside-port-v3` execution (Track D): the deterministic reference-price path, the landed
- * two-sided price, and the per-good per-direction daily depth. The contract in
- * `outsidePortV3.ts` says what a port *is*; this file says how one day's price and one trade are
- * decided. Everything is a pure function of the definition terms, an audit seed and the day
- * index: no clock, no environment, no random source the caller cannot replay.
- */
-
-/** One simulated day of depth and reference-price evolution. */
 export const PORT_DAY_MS = 86_400_000;
-
 const EPSILON = 1e-9;
 
 export type PortTradeDirection = 'import' | 'export';
 
-/** Depth used today, keyed by commodity then direction. */
 export type PortDepthUsage = Readonly<
   Record<string, Readonly<Partial<Record<PortTradeDirection, number>>>>
 >;
@@ -180,33 +144,18 @@ export type PortTradeDecision =
       readonly accepted: false;
       readonly reason: 'invalid-quantity' | 'unknown-good' | 'depth-exceeded';
       readonly detail: string;
-      /** The depth that would still be allowed today, on rejection. */
       readonly remaining: number;
     };
 
-/** The zero-based simulated day an instant falls in. */
 export function portDayOf(at: number): number {
   if (!Number.isFinite(at) || at < 0) throw new Error('invalid-port-instant');
   return Math.floor(at / PORT_DAY_MS);
 }
 
-/** The port terms of one commodity, or `undefined` when the port does not trade it. */
-export function portGoodOf(
-  terms: OutsidePortV3Terms,
-  commodity: string,
-): PortGoodTerms | undefined {
+export function portGoodOf(terms: OutsidePortTerms, commodity: string): PortGoodTerms | undefined {
   return terms.goods.find((good) => good.commodity === commodity);
 }
 
-/**
- * The bounded, mean-reverting daily reference path. Day 0 is the definition's reference price;
- * each later day pulls toward the reference by `meanReversion` and adds a seeded shock whose
- * magnitude is at most `volatility × referencePrice`, clamped into `[min, max]`.
- *
- * Seeding is `${seed}:${commodity}` through the shared deterministic generator, so the same
- * definition seed and commodity produce the same byte-identical series on every machine and
- * after every restart. `days = 0` returns an empty series.
- */
 export function portReferencePriceSeries(
   good: PortGoodTerms,
   seed: string,
@@ -226,14 +175,12 @@ export function portReferencePriceSeries(
   return prices;
 }
 
-/** The reference price on one day, recomputed deterministically from day 0. */
 export function portReferencePriceAt(good: PortGoodTerms, seed: string, day: number): number {
   if (!Number.isSafeInteger(day) || day < 0) throw new Error('invalid-port-day');
   const series = portReferencePriceSeries(good, seed, day + 1);
   return series[day]!;
 }
 
-/** How much of one direction remains today for a commodity. */
 export function portDepthRemaining(
   good: PortGoodTerms,
   direction: PortTradeDirection,
@@ -245,7 +192,6 @@ export function portDepthRemaining(
   return Math.max(0, depth - used);
 }
 
-/** The depth usage after accepting `quantity`; never exceeds the day's depth. */
 export function addPortDepthUsage(
   usage: PortDepthUsage,
   commodity: string,
@@ -268,17 +214,8 @@ export type PortExportOverride = {
   readonly dailyDepth: number;
 };
 
-/**
- * Decides one trade. The price always comes from the day's reference price and the definition's
- * freight and markup; depth is checked before any quantity is accepted, so a rejected trade
- * changes nothing and tells the caller what remains.
- *
- * When `exportOverride` is supplied for an export (e.g. an active Outside World Node 0 demand
- * wave), the override can raise the export price and daily depth while enforcing the strict
- * anti-arbitrage ceiling (`<= Math.max(baseExport, Math.floor(importPrice * 0.98))`).
- */
 export function decidePortTrade(input: {
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly commodity: string;
   readonly direction: PortTradeDirection;
   readonly quantity: number;
@@ -345,11 +282,6 @@ export function decidePortTrade(input: {
   };
 }
 
-/**
- * One period of trading as a pure fold: the reference price of each day and the depth used that
- * day. `at` boundaries are whole days from the port epoch. This is the shape a replay or a
- * monthly import table folds; the caller never has to remember a mutable "today".
- */
 export type PortDayState = {
   readonly day: number;
   readonly usage: PortDepthUsage;
@@ -359,9 +291,16 @@ export function initialPortDayState(at: number): PortDayState {
   return { day: portDayOf(at), usage: {} };
 }
 
-/** Rolls a day state to `at`, clearing depth when the day changed and never going backwards. */
 export function rollPortDayState(state: PortDayState, at: number): PortDayState {
   const day = portDayOf(at);
   if (day < state.day) throw new Error('port-day-went-backwards');
   return day === state.day ? state : { day, usage: {} };
 }
+
+// -----------------------------------------------------------------------------
+// Compile-bridge aliases for Track D2 (remove once world/content drop V3 names)
+// -----------------------------------------------------------------------------
+export const OUTSIDE_PORT_V3_VERSION = OUTSIDE_PORT_VERSION;
+export type OutsidePortV3Version = OutsidePortVersion;
+export type OutsidePortV3Terms = OutsidePortTerms;
+export const assertOutsidePortV3Terms = assertOutsidePortTerms;

@@ -55,6 +55,7 @@ export const validController = (c: Controller) =>
   ['resident', 'collective'].includes(c.kind) && validControllerId(c.id);
 export const sameController = (a: ResourcePrincipal, b: ResourcePrincipal) =>
   a.kind === b.kind && a.id === b.id;
+// Compile-bridge overload for Track D2 (remove once worker/enterprise migrate to PrincipalControl)
 export function effectiveController(r: LegacyControlledResource): Controller;
 export function effectiveController(r: ControlledResource): ResourcePrincipal;
 export function effectiveController(r: ControlledResource): ResourcePrincipal {
@@ -115,10 +116,6 @@ export function decideResourceControl(input: {
   const no = (reason: string) => ({ accepted: false as const, reason });
   if (r.control?.policyVersion === 'resource-principals-v2')
     return no('versioned-principal-control-required');
-  const legacy: LegacyControlledResource = {
-    ownerId: r.ownerId,
-    ...(r.control ? { control: r.control } : {}),
-  };
   if (
     !validControllerId(actorId) ||
     !input.available({ kind: 'resident', id: actorId }) ||
@@ -129,8 +126,8 @@ export function decideResourceControl(input: {
     return no('invalid-control-actor-or-time');
   if (c.expectedVersion !== controlVersion(r)) return no('control-version-conflict');
   if (c.expectedVersion >= Number.MAX_SAFE_INTEGER) return no('control-version-limit');
-  const controller = effectiveController(legacy),
-    offer = legacy.control?.offer;
+  const controller = effectiveController(r) as Controller,
+    offer = r.control?.offer;
   const subject = c.type === 'accept' ? offer?.target : controller;
   if (!subject) return no('control-offer-not-found');
   const grant = authorizeController(subject, actorId, input.authorize);

@@ -104,7 +104,7 @@ export type PrincipalControl = {
   readonly authorization: PrincipalAuthorization<PrincipalRequest>;
   readonly offer?: PrincipalControlOffer;
 };
-/** Includes legacy custody as an explicit read input. A v2 event is required to change it. */
+/** Control snapshot read input. A principal-control event is required to change it. */
 export type PrincipalControlSnapshot = {
   readonly controller: ResourcePrincipal;
   readonly version: number;

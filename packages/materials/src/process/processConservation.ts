@@ -1,14 +1,14 @@
 /**
- * Mass conservation for `production-process-v2` (RFC §8.3): for every commodity,
+ * Mass conservation for production processes: for every commodity,
  *
  *   opening + produced + imported = closing + consumed + exported + spoiled
  *
  * A byproduct is a produced flow; spoilage leaves usable stock but is recorded in the byproduct
- * ledger, so it is a named out-flow, never a silent disappearance (AGENTS.md §5).
+ * ledger, so it is a named out-flow, never a silent disappearance (`AGENTS.md` §5).
  */
 import type { Inventory } from '@aivilization/economy';
 
-export type ProcessV2Conservation = {
+export type ProcessConservation = {
   readonly opening: Inventory;
   readonly produced: Inventory;
   readonly imported: Inventory;
@@ -23,8 +23,8 @@ const total = (items: Inventory, commodity: string): number => {
   return Number.isFinite(value) ? value : Number.NaN;
 };
 
-/** Throws `process-v2-conservation-violated:<commodity>` on the first imbalance. */
-export function assertProcessV2Conservation(flow: ProcessV2Conservation): void {
+/** Throws `process-conservation-violated:<commodity>` on the first imbalance. */
+export function assertProcessConservation(flow: ProcessConservation): void {
   const commodities = new Set([
     ...Object.keys(flow.opening),
     ...Object.keys(flow.produced),
@@ -45,6 +45,12 @@ export function assertProcessV2Conservation(flow: ProcessV2Conservation): void {
       total(flow.exported, commodity) +
       total(flow.spoiled, commodity);
     if (!Number.isFinite(left) || !Number.isFinite(right) || Math.abs(left - right) > 1e-8)
-      throw new Error(`process-v2-conservation-violated:${commodity}`);
+      throw new Error(`process-conservation-violated:${commodity}`);
   }
 }
+
+// -----------------------------------------------------------------------------
+// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
+// -----------------------------------------------------------------------------
+export type ProcessV2Conservation = ProcessConservation;
+export const assertProcessV2Conservation = assertProcessConservation;

@@ -19,11 +19,11 @@ import type {
   ObservationEnterpriseLifecycleFact,
   ObservationFact,
   ObservationFactStream,
+  ObservationFactStreamV2, // Compile-bridge for apps/residents/src/observation/vitality.ts
   ObservationMovementArrivalFact,
   ObservationSpeechFact,
   ObservationTradeFact,
 } from '../society/observationFacts';
-import type { ObservationFactStreamV2, ObservationFactV2 } from '../society/observationFacts';
 import type {
   VitalityComparisonReport,
   VitalityComponent,
@@ -103,7 +103,6 @@ export type VitalityResidentDriven = {
 export type VitalityInput = {
   readonly source: VitalitySource;
   readonly window: { readonly from: number; readonly to: number };
-  /** A v1 stream, or a v2 stream which still carries every v1 fact unchanged. */
   readonly facts: ObservationFactStream | ObservationFactStreamV2;
   readonly currency: string;
   readonly population: number;
@@ -143,12 +142,8 @@ const EPSILON = 1e-9;
 const MIN_PRICE_TRADES = 3;
 const MIN_RATE_WINDOW_DAYS = 30;
 
-type AnyObservationFact = ObservationFactV2;
-/**
- * A v1 stream and a v2 stream are read through one array type: v2 is a superset of v1's facts, so
- * every v1 fold here is unchanged when the caller supplies the W1 contract.
- */
-const factsOf = (input: VitalityInput): readonly ObservationFactV2[] => input.facts.facts;
+type AnyObservationFact = ObservationFact;
+const factsOf = (input: VitalityInput): readonly ObservationFact[] => input.facts.facts;
 const isTrade = (fact: AnyObservationFact): fact is ObservationTradeFact => fact.kind === 'trade';
 const isEmployment = (fact: AnyObservationFact): fact is ObservationEmploymentChangeFact =>
   fact.kind === 'employment-change';

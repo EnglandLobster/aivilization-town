@@ -25,10 +25,8 @@ import { publicServicesGrant, publicTransitGrant } from './housing';
 import {
   assertPublicCommonsRuleTerms,
   assertPublicLandTenureTerms,
-  assertPublicTownRuleTerms,
   assertPublicSectorTaxTerms,
   assertPublicStateOwnedTerms,
-  PUBLIC_TOWN_RULE_PARAMETER_VERSION,
 } from './publicParameters';
 import {
   assertValidTaxPolicy,
@@ -557,12 +555,7 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     keys(a, ['kind', 'expectedRevision', 'terms']);
     require(a.expectedRevision >= 1);
     try {
-      const version = (a.terms as { readonly version?: unknown } | undefined)?.version;
-      // Explicit replay compatibility: towns archived before the unified registry carry the
-      // single-rule `public-town-rule-v1` action terms; new actions always carry the full set.
-      if (version === PUBLIC_TOWN_RULE_PARAMETER_VERSION)
-        assertPublicTownRuleTerms(a.terms as never);
-      else assertTownRuleSetTerms(a.terms);
+      assertTownRuleSetTerms(a.terms);
     } catch {
       require(false);
     }

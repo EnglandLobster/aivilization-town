@@ -7,10 +7,10 @@
  *   per-tick scan (RFC §4 D5). Expired quantity moves to the byproduct ledger, so it never simply
  *   disappears (AGENTS.md §5, RFC §8.3).
  */
-import type { OwnedPerishableBatch, ProcessV2Event, ProcessV2State } from './processModel';
+import type { OwnedPerishableBatch, ProcessEvent, ProcessState } from './processModel';
 
 export type PerishableConsumption = {
-  readonly events: readonly ProcessV2Event[];
+  readonly events: readonly ProcessEvent[];
   /** How much the tracked batches supplied; any shortfall is untracked inventory. */
   readonly fromBatches: number;
   /** The first batch a lien refused; the containing command must reject. */
@@ -21,7 +21,7 @@ const byProductionOrder = (a: OwnedPerishableBatch, b: OwnedPerishableBatch): nu
   a.producedAt - b.producedAt || (a.batchId < b.batchId ? -1 : a.batchId > b.batchId ? 1 : 0);
 
 export const perishableBatchesOf = (
-  state: ProcessV2State,
+  state: ProcessState,
   ownerId: string,
   commodity: string,
 ): readonly OwnedPerishableBatch[] =>
@@ -34,7 +34,7 @@ export const perishableBatchesOf = (
  * quantity FIFO. It never scans an unrelated commodity.
  */
 export function consumePerishableBatches(
-  state: ProcessV2State,
+  state: ProcessState,
   ownerId: string,
   commodity: string,
   quantity: number,
@@ -42,7 +42,7 @@ export function consumePerishableBatches(
   inventoryDelta: boolean,
   mayConsume?: (batchId: string, remainingQuantity: number, wholeQuantity: number) => boolean,
 ): PerishableConsumption {
-  const events: ProcessV2Event[] = [];
+  const events: ProcessEvent[] = [];
   let remaining = quantity;
   let fromBatches = 0;
   for (const batch of perishableBatchesOf(state, ownerId, commodity)) {
@@ -81,7 +81,7 @@ export function consumePerishableBatches(
 }
 
 export type PerishableExportPlan = {
-  readonly events: readonly ProcessV2Event[];
+  readonly events: readonly ProcessEvent[];
   /** How much the tracked batches supplied; the rest is untracked inventory. */
   readonly fromBatches: number;
   readonly untracked: number;
@@ -96,7 +96,7 @@ export type PerishableExportPlan = {
  * never be spoiled again later.
  */
 export function planPerishableExport(
-  state: ProcessV2State,
+  state: ProcessState,
   ownerId: string,
   commodity: string,
   quantity: number,
@@ -131,11 +131,11 @@ export function planPerishableExport(
  * a long advance visits each daily boundary instead of scanning the store every tick.
  */
 export function perishableSpoilageAt(
-  state: ProcessV2State,
+  state: ProcessState,
   from: number,
   to: number,
-): readonly ProcessV2Event[] {
-  const events: ProcessV2Event[] = [];
+): readonly ProcessEvent[] {
+  const events: ProcessEvent[] = [];
   for (const batch of Object.values(state.perishableBatches).sort(byProductionOrder))
     if (batch.expiresAt !== undefined && batch.expiresAt <= to && batch.expiresAt > from)
       events.push({

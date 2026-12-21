@@ -19,8 +19,9 @@ import { assertPublicGrant, publicId, publicText, publicTime } from './validatio
  * limit and the docket's capacity are town parameters residents set (`set-courts`).
  */
 const DAY = 86_400_000;
+export const TOWN_COURTS_VERSION = 'town-courts-v3' as const;
 export const TOWN_COURTS_POLICY = {
-  version: 'town-courts-v1',
+  version: TOWN_COURTS_VERSION,
   bounds: {
     /** Money paid to the treasury to file a case. */
     filingFee: { min: 0, max: 50_000 },
@@ -35,34 +36,19 @@ export const TOWN_COURTS_POLICY = {
   maxRemedySoughtChars: 500,
   maxAnswerChars: 2_000,
 } as const;
-/**
- * A town's money scale for its court, from its definition: the largest payment one ruling may
- * order. A town whose definition gives one runs `town-courts-v2`, the same court with that bound;
- * without one it runs `town-courts-v1` and its bounds above, unchanged.
- */
+/** A town's money scale for its court, from its definition: the largest payment one ruling may order. */
 export type CourtScale = { readonly maxOrderedPayment: number };
-export const TOWN_COURTS_SCALED_VERSION = 'town-courts-v2';
-/**
- * town-courts-v3: town-courts-v2 (with the scale's bound, or v1's without one) whose rulings are
- * checked against the record itself (`CourtRecordFacts`): an ordered payment never exceeds what
- * the record is for (the order's total, the deposit, the amount requested), and a payment request
- * alone binds nobody: a respondent who never agreed to it and paid nothing on it cannot be ordered
- * to pay on it (the judge may dismiss, or order the claimant to pay).
- */
-export const TOWN_COURTS_CHECKED_VERSION = 'town-courts-v3';
 type CourtBounds = {
   readonly [K in keyof (typeof TOWN_COURTS_POLICY)['bounds']]: {
     readonly min: number;
     readonly max: number;
   };
 };
-export type TownCourtsPolicy =
-  | typeof TOWN_COURTS_POLICY
-  | (Omit<typeof TOWN_COURTS_POLICY, 'version' | 'bounds'> & {
-      readonly version: typeof TOWN_COURTS_SCALED_VERSION | typeof TOWN_COURTS_CHECKED_VERSION;
-      readonly bounds: CourtBounds;
-    });
-export type TownCourtsVersion = TownCourtsPolicy['version'];
+export type TownCourtsPolicy = Omit<typeof TOWN_COURTS_POLICY, 'version' | 'bounds'> & {
+  readonly version: TownCourtsVersion;
+  readonly bounds: CourtBounds;
+};
+export type TownCourtsVersion = 'town-courts-v1' | 'town-courts-v2' | typeof TOWN_COURTS_VERSION;
 /** Throws `invalid-court-scale`. */
 export function assertCourtScale(scale: CourtScale): void {
   if (
@@ -74,21 +60,17 @@ export function assertCourtScale(scale: CourtScale): void {
   )
     throw Error('invalid-court-scale');
 }
-/**
- * The court policy a town runs: v1 without a scale, v2 with the scale's bound; asked for
- * `town-courts-v3`, v3 with the scale's bound (v1's bound without one).
- */
+/** Unified court policy with optional scale bound. */
 export function townCourtsPolicy(
   scale?: CourtScale,
-  version?: typeof TOWN_COURTS_CHECKED_VERSION,
+  version?: typeof TOWN_COURTS_VERSION,
 ): TownCourtsPolicy {
-  if (version !== undefined && version !== TOWN_COURTS_CHECKED_VERSION)
+  if (version !== undefined && version !== TOWN_COURTS_VERSION)
     throw Error('invalid-court-policy-version');
-  if (scale === undefined && version === undefined) return TOWN_COURTS_POLICY;
   if (scale !== undefined) assertCourtScale(scale);
   return {
     ...TOWN_COURTS_POLICY,
-    version: version ?? TOWN_COURTS_SCALED_VERSION,
+    version: TOWN_COURTS_VERSION,
     bounds: {
       ...TOWN_COURTS_POLICY.bounds,
       maxOrderedPayment: {
@@ -98,28 +80,28 @@ export function townCourtsPolicy(
     },
   };
 }
-/** The scale a court policy was made from (undefined for v1; v3 always records its bound). */
-export function courtScaleOf(policy: TownCourtsPolicy): CourtScale | undefined {
-  return policy.version === TOWN_COURTS_POLICY.version
-    ? undefined
-    : { maxOrderedPayment: policy.bounds.maxOrderedPayment.max };
+/** The scale a court policy was made from. */
+export function courtScaleOf(policy: TownCourtsPolicy): CourtScale {
+  return { maxOrderedPayment: policy.bounds.maxOrderedPayment.max };
 }
-/**
- * The court grant of a town of this scale (v2 records the scale its terms are checked against);
- * asked for `town-courts-v3`, the v3 grant, recording the scale (v1's bound without one).
- */
+/** Unified court grant, recording the scale. */
 export function publicCourtsGrant(
   scale?: CourtScale,
-  version?: typeof TOWN_COURTS_CHECKED_VERSION,
+  version?: typeof TOWN_COURTS_VERSION,
 ): PublicCourtsGrant {
-  if (scale === undefined && version === undefined) return PUBLIC_COURTS_GRANT;
   const policy = townCourtsPolicy(scale, version);
   return {
     ...PUBLIC_COURTS_GRANT,
-    version: version ?? TOWN_COURTS_SCALED_VERSION,
+    version: TOWN_COURTS_VERSION,
     scale: { maxOrderedPayment: policy.bounds.maxOrderedPayment.max },
   };
 }
+
+// -----------------------------------------------------------------------------
+// Compile-bridge aliases for Track D2 (remove once worker drops V2/V3 names)
+// -----------------------------------------------------------------------------
+export const TOWN_COURTS_SCALED_VERSION = 'town-courts-v2';
+export const TOWN_COURTS_CHECKED_VERSION = TOWN_COURTS_VERSION;
 export type CourtTerms = {
   readonly filingFee: number;
   readonly maxOrderedPayment: number;
@@ -539,7 +521,7 @@ export function decideCourtRuling(
     };
   } else if (r.kind === 'payment') {
     if (r.amount > s.terms.terms.maxOrderedPayment) return no('court-payment-above-maximum');
-    if (s.policy.version === TOWN_COURTS_CHECKED_VERSION) {
+    if (input.record !== undefined || s.policy.version === TOWN_COURTS_CHECKED_VERSION) {
       const f = input.record;
       if (!courtRecordFactsValid(f)) return no('court-record-facts-required');
       if (r.amount > f.principalAmount) return no('court-payment-above-record-amount');

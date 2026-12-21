@@ -482,15 +482,19 @@ function workspaceLayerRules() {
 function warnOnly(configs) {
   return configs.map((entry) => {
     if (!entry.rules) return entry;
-    const rules = Object.fromEntries(
-      Object.entries(entry.rules).map(([name, setting]) => {
-        if (setting === 'error' || setting === 2) return [name, 'warn'];
-        if (Array.isArray(setting) && (setting[0] === 'error' || setting[0] === 2)) {
-          return [name, ['warn', ...setting.slice(1)]];
-        }
-        return [name, setting];
-      }),
-    );
+    /** @type {Record<string, import('eslint').Linter.RuleEntry>} */
+    const rules = {};
+    for (const [name, setting] of Object.entries(entry.rules)) {
+      if (setting === 'error' || setting === 2) {
+        rules[name] = 'warn';
+      } else if (Array.isArray(setting) && (setting[0] === 'error' || setting[0] === 2)) {
+        /** @type {unknown[]} */
+        const rest = setting.slice(1);
+        rules[name] = /** @type {import('eslint').Linter.RuleEntry} */ (['warn', ...rest]);
+      } else {
+        rules[name] = setting;
+      }
+    }
     return { ...entry, rules };
   });
 }

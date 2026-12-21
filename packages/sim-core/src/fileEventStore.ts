@@ -30,17 +30,7 @@ import type {
 } from './eventStore';
 import type { EventEnvelope } from './event';
 
-type StoredLegacyIdempotencyRecord<TEvent extends EventEnvelope> = {
-  readonly idempotencyKey: string;
-  readonly streamName: EventStreamName;
-  readonly expectedVersion?: number;
-  readonly eventFingerprint: string;
-  readonly appendedEvents: readonly TEvent[];
-  readonly streamVersion: number;
-};
-
 export const FILE_EVENT_IDEMPOTENCY_RECORD_SCHEMA_VERSION = 'file-event-idempotency-v2';
-export const FILE_EVENT_IDEMPOTENCY_LEGACY_PATH = 'idempotency.jsonl';
 export const FILE_EVENT_IDEMPOTENCY_COMPACT_PATH = 'idempotency.deflate';
 export const FILE_EVENT_PENDING_APPEND_PATH = 'append-transaction.pending.json';
 
@@ -56,10 +46,6 @@ type StoredCompactIdempotencyRecord = {
   readonly recordSha256: string;
 };
 
-type StoredIdempotencyRecord<TEvent extends EventEnvelope> =
-  | StoredLegacyIdempotencyRecord<TEvent>
-  | StoredCompactIdempotencyRecord;
-
 export const FILE_EVENT_STORE_RUNTIME_INDEX_POLICY_VERSION = 'file-event-store-runtime-index-v4';
 export const FILE_EVENT_STORE_RECENT_EVENT_LIMIT = 1_024;
 export const FILE_EVENT_STORE_SPARSE_CHECKPOINT_INTERVAL = 1_024;
@@ -71,11 +57,11 @@ export const FILE_EVENT_STORE_IDEMPOTENCY_COMPACTION_FRAME_RECORD_LIMIT = 1_024;
 const FILE_EVENT_STORE_IDEMPOTENCY_BLOOM_HASH_COUNT = 7;
 export const FILE_EVENT_STREAM_COMPACT_SUFFIX = '.deflate';
 
-export type FileEventStreamWriterFormat = 'compact-deflate-frames-v1' | 'legacy-jsonl-v1';
+export type FileEventStreamWriterFormat = 'compact-deflate-frames-v1';
 
 export type FileEventStoreRuntimeIndexPolicyManifest = {
   readonly policyVersion: typeof FILE_EVENT_STORE_RUNTIME_INDEX_POLICY_VERSION;
-  readonly eventStreamRule: 'legacy-jsonl-plus-compact-deflate-frames-with-bounded-runtime-index';
+  readonly eventStreamRule: 'compact-deflate-frames-with-bounded-runtime-index';
   readonly recentEventLimit: number;
   readonly sparseCheckpointInterval: number;
   readonly maxSparseCheckpointCount: number;
@@ -83,22 +69,21 @@ export type FileEventStoreRuntimeIndexPolicyManifest = {
   readonly recentIdempotencyLimit: number;
   readonly idempotencyBloomBitCount: number;
   readonly idempotencyBloomHashCount: number;
-  readonly coldReadRule: 'union-read-legacy-jsonl-and-compact-frames-from-nearest-checkpoint';
+  readonly coldReadRule: 'scan-compact-frames-from-nearest-checkpoint';
   readonly eventStreamWriterFormat: 'uint32be-length-prefixed-deflate-raw-jsonl-batch-v1';
   readonly idempotencyPayloadRule: 'sha256-request-plus-event-sequence-reference';
   readonly idempotencyWriterFormat: 'uint32be-length-prefixed-deflate-raw-json-v1';
   readonly idempotencyCompactionRule: 'single-writer-atomic-streaming-repack-into-batched-jsonl-frames';
   readonly appendAtomicityRule: 'single-writer-write-ahead-pending-append-with-startup-roll-forward';
   readonly pendingAppendPath: typeof FILE_EVENT_PENDING_APPEND_PATH;
-  readonly legacyIdempotencyReadPath: typeof FILE_EVENT_IDEMPOTENCY_LEGACY_PATH;
   readonly compactIdempotencyWritePath: typeof FILE_EVENT_IDEMPOTENCY_COMPACT_PATH;
-  readonly diskLayout: 'layout-v4-write-ahead-append-plus-v3-compact-readers';
+  readonly diskLayout: 'layout-v4-write-ahead-append-compact-only';
 };
 
 export function createFileEventStoreRuntimeIndexPolicyManifest(): FileEventStoreRuntimeIndexPolicyManifest {
   return {
     policyVersion: FILE_EVENT_STORE_RUNTIME_INDEX_POLICY_VERSION,
-    eventStreamRule: 'legacy-jsonl-plus-compact-deflate-frames-with-bounded-runtime-index',
+    eventStreamRule: 'compact-deflate-frames-with-bounded-runtime-index',
     recentEventLimit: FILE_EVENT_STORE_RECENT_EVENT_LIMIT,
     sparseCheckpointInterval: FILE_EVENT_STORE_SPARSE_CHECKPOINT_INTERVAL,
     maxSparseCheckpointCount: FILE_EVENT_STORE_MAX_SPARSE_CHECKPOINT_COUNT,
@@ -106,27 +91,17 @@ export function createFileEventStoreRuntimeIndexPolicyManifest(): FileEventStore
     recentIdempotencyLimit: FILE_EVENT_STORE_RECENT_IDEMPOTENCY_LIMIT,
     idempotencyBloomBitCount: FILE_EVENT_STORE_IDEMPOTENCY_BLOOM_BIT_COUNT,
     idempotencyBloomHashCount: FILE_EVENT_STORE_IDEMPOTENCY_BLOOM_HASH_COUNT,
-    coldReadRule: 'union-read-legacy-jsonl-and-compact-frames-from-nearest-checkpoint',
+    coldReadRule: 'scan-compact-frames-from-nearest-checkpoint',
     eventStreamWriterFormat: 'uint32be-length-prefixed-deflate-raw-jsonl-batch-v1',
     idempotencyPayloadRule: 'sha256-request-plus-event-sequence-reference',
     idempotencyWriterFormat: 'uint32be-length-prefixed-deflate-raw-json-v1',
     idempotencyCompactionRule: 'single-writer-atomic-streaming-repack-into-batched-jsonl-frames',
     appendAtomicityRule: 'single-writer-write-ahead-pending-append-with-startup-roll-forward',
     pendingAppendPath: FILE_EVENT_PENDING_APPEND_PATH,
-    legacyIdempotencyReadPath: FILE_EVENT_IDEMPOTENCY_LEGACY_PATH,
     compactIdempotencyWritePath: FILE_EVENT_IDEMPOTENCY_COMPACT_PATH,
-    diskLayout: 'layout-v4-write-ahead-append-plus-v3-compact-readers',
+    diskLayout: 'layout-v4-write-ahead-append-compact-only',
   };
 }
-
-export type FileEventStoreIdempotencyMigrationResult = {
-  readonly schemaVersion: 'file-event-idempotency-migration-v1';
-  readonly rootDir: string;
-  readonly status: 'migrated' | 'already-v2' | 'empty';
-  readonly recordCount: number;
-  readonly legacyByteLength: number;
-  readonly compactByteLength: number;
-};
 
 export const FILE_EVENT_STORE_EXACT_STRING_REDACTION_POLICY_VERSION =
   'file-event-store-exact-string-redaction-v1';
@@ -137,14 +112,12 @@ export type FileEventStoreExactStringRedactionResult = {
   readonly streamFileCount: number;
   readonly streamRecordCount: number;
   readonly replacementCount: number;
-  readonly legacyIdempotencyRecordCount: number;
   readonly compactIdempotencyRecordCount: number;
 };
 
 /**
  * Rewrites exact string values in an offline file event store while preserving
  * sequence numbers and rebuilding every integrity-bound idempotency record.
- * The caller must operate on a disposable copy of a stopped runtime root.
  */
 export function redactFileEventStoreExactString(input: {
   readonly rootDir: string;
@@ -158,9 +131,8 @@ export function redactFileEventStoreExactString(input: {
     throw new Error('event-store redaction replacement must differ from target');
   }
   const streamsDir = join(input.rootDir, 'streams');
-  const legacyPath = join(input.rootDir, FILE_EVENT_IDEMPOTENCY_LEGACY_PATH);
   const compactPath = join(input.rootDir, FILE_EVENT_IDEMPOTENCY_COMPACT_PATH);
-  if (!existsSync(streamsDir) || !existsSync(legacyPath) || !existsSync(compactPath)) {
+  if (!existsSync(streamsDir) || !existsSync(compactPath)) {
     throw new Error(`event-store redaction requires a complete file event store: ${input.rootDir}`);
   }
 
@@ -168,54 +140,19 @@ export function redactFileEventStoreExactString(input: {
   let replacementCount = 0;
   const streamBasenames = [
     ...new Set(
-      readdirSync(streamsDir).flatMap((name) =>
-        name.endsWith('.jsonl')
-          ? [name.slice(0, -'.jsonl'.length)]
-          : name.endsWith(FILE_EVENT_STREAM_COMPACT_SUFFIX)
-            ? [name.slice(0, -FILE_EVENT_STREAM_COMPACT_SUFFIX.length)]
-            : [],
-      ),
+      readdirSync(streamsDir)
+        .filter((name) => name.endsWith(FILE_EVENT_STREAM_COMPACT_SUFFIX))
+        .map((name) => name.slice(0, -FILE_EVENT_STREAM_COMPACT_SUFFIX.length)),
     ),
   ].sort();
   for (const basename of streamBasenames) {
-    const legacyStreamPath = join(streamsDir, `${basename}.jsonl`);
-    if (existsSync(legacyStreamPath)) {
-      const rewritten = rewriteJsonLinesExactString({
-        path: legacyStreamPath,
-        target: input.target,
-        replacement: input.replacement,
-      });
-      streamRecordCount += rewritten.recordCount;
-      replacementCount += rewritten.replacementCount;
-    }
     const compactStreamPath = join(streamsDir, `${basename}${FILE_EVENT_STREAM_COMPACT_SUFFIX}`);
-    if (existsSync(compactStreamPath)) {
-      const rewritten = rewriteCompactEventFramesExactString({
-        path: compactStreamPath,
-        target: input.target,
-        replacement: input.replacement,
-      });
-      streamRecordCount += rewritten.recordCount;
-      replacementCount += rewritten.replacementCount;
-    }
-  }
-
-  let legacyIdempotencyRecordCount = 0;
-  if (statSync(legacyPath).size > 0) {
-    const rewritten = rewriteJsonLinesExactString({
-      path: legacyPath,
+    const rewritten = rewriteCompactEventFramesExactString({
+      path: compactStreamPath,
       target: input.target,
       replacement: input.replacement,
-      finalize: (value) => {
-        const record = value as StoredLegacyIdempotencyRecord<EventEnvelope>;
-        assertValidStoredIdempotencyRecord(record, legacyPath);
-        return {
-          ...record,
-          eventFingerprint: fingerprintEvents(record.appendedEvents),
-        };
-      },
     });
-    legacyIdempotencyRecordCount = rewritten.recordCount;
+    streamRecordCount += rewritten.recordCount;
     replacementCount += rewritten.replacementCount;
   }
 
@@ -240,7 +177,7 @@ export function redactFileEventStoreExactString(input: {
         if (redactedRecord.streamName !== record.streamName) {
           throw new Error('event-store redaction cannot rename an event stream');
         }
-        const events = migrationStreamFile({
+        const events = openCompactStreamFile({
           streamName: redactedRecord.streamName,
           streamsDir,
           streamFiles,
@@ -301,96 +238,8 @@ export function redactFileEventStoreExactString(input: {
     streamFileCount: streamBasenames.length,
     streamRecordCount,
     replacementCount,
-    legacyIdempotencyRecordCount,
     compactIdempotencyRecordCount,
   };
-}
-
-export function migrateFileEventStoreIdempotencyV1ToV2(input: {
-  readonly rootDir: string;
-}): FileEventStoreIdempotencyMigrationResult {
-  assertNonEmpty(input.rootDir, 'rootDir');
-  const legacyPath = join(input.rootDir, FILE_EVENT_IDEMPOTENCY_LEGACY_PATH);
-  const compactPath = join(input.rootDir, FILE_EVENT_IDEMPOTENCY_COMPACT_PATH);
-  const streamsDir = join(input.rootDir, 'streams');
-  if (!existsSync(legacyPath)) {
-    throw new Error(`legacy event idempotency file is missing: ${legacyPath}`);
-  }
-  mkdirSync(streamsDir, { recursive: true });
-  if (!existsSync(compactPath)) {
-    writeFileSync(compactPath, '');
-  }
-  const legacyByteLength = statSync(legacyPath).size;
-  const compactByteLength = statSync(compactPath).size;
-  if (legacyByteLength === 0) {
-    const recordCount = validateCompactIdempotencyFile({ compactPath, streamsDir });
-    return {
-      schemaVersion: 'file-event-idempotency-migration-v1',
-      rootDir: input.rootDir,
-      status: compactByteLength === 0 ? 'empty' : 'already-v2',
-      recordCount,
-      legacyByteLength,
-      compactByteLength,
-    };
-  }
-  if (compactByteLength !== 0) {
-    throw new Error(
-      `event idempotency migration requires an empty compact target when legacy rows exist: ${compactPath}`,
-    );
-  }
-
-  const temporaryPath = `${compactPath}.migrating`;
-  if (existsSync(temporaryPath)) {
-    throw new Error(`event idempotency migration staging file already exists: ${temporaryPath}`);
-  }
-  writeFileSync(temporaryPath, '', { flag: 'wx' });
-  let recordCount = 0;
-  const seenKeys = new Set<string>();
-  const streamFiles = new Map<EventStreamName, IndexedEventStreamFile<EventEnvelope>>();
-  try {
-    const scan = scanJsonLines<StoredLegacyIdempotencyRecord<EventEnvelope>>({
-      path: legacyPath,
-      fromByte: 0,
-      toByte: legacyByteLength,
-      onRecord: (record) => {
-        assertValidStoredIdempotencyRecord(record, legacyPath);
-        if (seenKeys.has(record.idempotencyKey)) {
-          throw new Error(`duplicate legacy event idempotency key: ${record.idempotencyKey}`);
-        }
-        seenKeys.add(record.idempotencyKey);
-        const compactRecord = compactRecordFromLegacy({ record, streamsDir, streamFiles });
-        appendCompactIdempotencyRecord(temporaryPath, compactRecord);
-        recordCount += 1;
-      },
-    });
-    if (scan.consumedBytes !== legacyByteLength) {
-      throw new Error(
-        `legacy event idempotency JSONL has an incomplete trailing row: ${legacyPath}`,
-      );
-    }
-    const validatedCount = validateCompactIdempotencyFile({
-      compactPath: temporaryPath,
-      streamsDir,
-    });
-    if (validatedCount !== recordCount) {
-      throw new Error('compact event idempotency migration validation count mismatch');
-    }
-    renameSync(temporaryPath, compactPath);
-    writeFileSync(legacyPath, '');
-    return {
-      schemaVersion: 'file-event-idempotency-migration-v1',
-      rootDir: input.rootDir,
-      status: 'migrated',
-      recordCount,
-      legacyByteLength,
-      compactByteLength: statSync(compactPath).size,
-    };
-  } catch (error) {
-    if (existsSync(temporaryPath)) {
-      unlinkSync(temporaryPath);
-    }
-    throw error;
-  }
 }
 
 export type FileEventStoreRuntimeIndexDiagnostics = {
@@ -403,15 +252,15 @@ export class FileEventStore<
 > implements EventStore<TEvent> {
   private readonly rootDir: string;
   private readonly streamsDir: string;
-  private readonly legacyIdempotencyPath: string;
   private readonly compactIdempotencyPath: string;
   private readonly pendingAppendPath: string;
   private readonly pendingAppendStagingPath: string;
   private readonly recentEventLimit: number;
   private readonly sparseCheckpointInterval: number;
   private readonly maxSparseCheckpointCount: number;
-  private readonly eventStreamWriterFormat: FileEventStreamWriterFormat;
-  private readonly idempotencyFile: FileEventIdempotencyIndex<TEvent>;
+  private readonly eventStreamWriterFormat: FileEventStreamWriterFormat =
+    'compact-deflate-frames-v1';
+  private readonly idempotencyFile: FileEventIdempotencyIndex;
   private readonly streamFiles = new Map<EventStreamName, IndexedEventStreamFile<TEvent>>();
 
   constructor(input: {
@@ -430,19 +279,16 @@ export class FileEventStore<
       input.sparseCheckpointInterval ?? FILE_EVENT_STORE_SPARSE_CHECKPOINT_INTERVAL;
     this.maxSparseCheckpointCount =
       input.maxSparseCheckpointCount ?? FILE_EVENT_STORE_MAX_SPARSE_CHECKPOINT_COUNT;
-    this.eventStreamWriterFormat = input.eventStreamWriterFormat ?? 'compact-deflate-frames-v1';
     assertPositiveSafeInteger(this.recentEventLimit, 'recentEventLimit');
     assertPositiveSafeInteger(this.sparseCheckpointInterval, 'sparseCheckpointInterval');
     assertPositiveSafeInteger(this.maxSparseCheckpointCount, 'maxSparseCheckpointCount');
     this.rootDir = input.rootDir;
     this.streamsDir = join(input.rootDir, 'streams');
-    this.legacyIdempotencyPath = join(input.rootDir, FILE_EVENT_IDEMPOTENCY_LEGACY_PATH);
     this.compactIdempotencyPath = join(input.rootDir, FILE_EVENT_IDEMPOTENCY_COMPACT_PATH);
     this.pendingAppendPath = join(input.rootDir, FILE_EVENT_PENDING_APPEND_PATH);
     this.pendingAppendStagingPath = `${this.pendingAppendPath}.staging`;
     this.ensureStorage();
     this.idempotencyFile = new FileEventIdempotencyIndex({
-      legacyPath: this.legacyIdempotencyPath,
       compactPath: this.compactIdempotencyPath,
       recentLimit: input.recentIdempotencyLimit ?? FILE_EVENT_STORE_RECENT_IDEMPOTENCY_LIMIT,
       bloomBitCount: input.idempotencyBloomBitCount ?? FILE_EVENT_STORE_IDEMPOTENCY_BLOOM_BIT_COUNT,
@@ -516,15 +362,13 @@ export class FileEventStore<
 
   getIdempotentAppend(idempotencyKey: string): IdempotentEventStreamAppend<TEvent> | undefined {
     assertNonEmpty(idempotencyKey, 'idempotencyKey');
-    const record = this.getIdempotencyRecord(idempotencyKey);
+    const record = this.idempotencyFile.get(idempotencyKey);
     if (record === undefined) return undefined;
     return {
       idempotencyKey,
       streamName: record.streamName,
       ...(record.expectedVersion === undefined ? {} : { expectedVersion: record.expectedVersion }),
-      appendedEvents: isCompactIdempotencyRecord(record)
-        ? this.resolveCompactIdempotencyEvents(record)
-        : record.appendedEvents,
+      appendedEvents: this.resolveCompactIdempotencyEvents(record),
       streamVersion: record.streamVersion,
     };
   }
@@ -538,9 +382,7 @@ export class FileEventStore<
         ...(record.expectedVersion === undefined
           ? {}
           : { expectedVersion: record.expectedVersion }),
-        appendedEvents: isCompactIdempotencyRecord(record)
-          ? this.resolveCompactIdempotencyEvents(record)
-          : record.appendedEvents,
+        appendedEvents: this.resolveCompactIdempotencyEvents(record),
         streamVersion: record.streamVersion,
       }),
     );
@@ -561,7 +403,7 @@ export class FileEventStore<
       return undefined;
     }
 
-    const existing = this.getIdempotencyRecord(request.idempotencyKey);
+    const existing = this.idempotencyFile.get(request.idempotencyKey);
     if (existing === undefined) {
       return undefined;
     }
@@ -569,9 +411,7 @@ export class FileEventStore<
     const isSameRequest =
       existing.streamName === request.streamName &&
       existing.expectedVersion === request.expectedVersion &&
-      (isCompactIdempotencyRecord(existing)
-        ? existing.eventFingerprintSha256 === fingerprintEventsSha256(request.events)
-        : existing.eventFingerprint === fingerprintEvents(request.events));
+      existing.eventFingerprintSha256 === fingerprintEventsSha256(request.events);
 
     if (!isSameRequest) {
       throw new Error(
@@ -579,11 +419,8 @@ export class FileEventStore<
       );
     }
 
-    const appendedEvents = isCompactIdempotencyRecord(existing)
-      ? this.resolveCompactIdempotencyEvents(existing)
-      : existing.appendedEvents;
     return {
-      appendedEvents,
+      appendedEvents: this.resolveCompactIdempotencyEvents(existing),
       streamVersion: existing.streamVersion,
       idempotentReplay: true,
     };
@@ -683,12 +520,6 @@ export class FileEventStore<
     if (existsSync(this.pendingAppendPath)) unlinkSync(this.pendingAppendPath);
   }
 
-  private getIdempotencyRecord(
-    idempotencyKey: string,
-  ): StoredIdempotencyRecord<TEvent> | undefined {
-    return this.idempotencyFile.get(idempotencyKey);
-  }
-
   private resolveCompactIdempotencyEvents(
     record: StoredCompactIdempotencyRecord,
   ): readonly TEvent[] {
@@ -714,16 +545,11 @@ export class FileEventStore<
     if (existing !== undefined) {
       return existing;
     }
-    const path = this.streamPath(streamName);
-    if (!existsSync(path)) {
-      writeFileSync(path, '');
-    }
     const compactPath = this.compactStreamPath(streamName);
     if (!existsSync(compactPath)) {
       writeFileSync(compactPath, '');
     }
     const created = new IndexedEventStreamFile<TEvent>({
-      path,
       compactPath,
       writerFormat: this.eventStreamWriterFormat,
       recentLimit: this.recentEventLimit,
@@ -732,10 +558,6 @@ export class FileEventStore<
     });
     this.streamFiles.set(streamName, created);
     return created;
-  }
-
-  private streamPath(streamName: EventStreamName): string {
-    return join(this.streamsDir, `${encodeURIComponent(streamName)}.jsonl`);
   }
 
   private compactStreamPath(streamName: EventStreamName): string {
@@ -748,9 +570,6 @@ export class FileEventStore<
   private ensureStorage(): void {
     mkdirSync(this.rootDir, { recursive: true });
     mkdirSync(this.streamsDir, { recursive: true });
-    if (!existsSync(this.legacyIdempotencyPath)) {
-      writeFileSync(this.legacyIdempotencyPath, '');
-    }
     if (!existsSync(this.compactIdempotencyPath)) {
       writeFileSync(this.compactIdempotencyPath, '');
     }
@@ -759,10 +578,8 @@ export class FileEventStore<
 
 export type IndexedEventStreamDiagnostics = {
   readonly recordCount: number;
-  readonly legacyRecordCount: number;
   readonly compactRecordCount: number;
   readonly compactFrameCount: number;
-  readonly legacyByteLength: number;
   readonly compactByteLength: number;
   readonly writerFormat: FileEventStreamWriterFormat;
   readonly recentEventCount: number;
@@ -773,33 +590,26 @@ export type IndexedEventStreamDiagnostics = {
 };
 
 class IndexedEventStreamFile<TEvent extends EventEnvelope> {
-  private readonly path: string;
   private readonly compactPath: string;
   private readonly writerFormat: FileEventStreamWriterFormat;
   private readonly recentLimit: number;
   private readonly sparseCheckpointInterval: number;
   private readonly maxSparseCheckpointCount: number;
-  private committedBytes = 0;
   private committedCompactBytes = 0;
   private recordCount = 0;
-  private legacyRecordCount = 0;
   private compactRecordCount = 0;
   private compactFrameCount = 0;
-  private signature: JsonLinesFileSignature | undefined;
-  private compactSignature: JsonLinesFileSignature | undefined;
+  private compactSignature: FileSignature | undefined;
   private readonly recentEvents: TEvent[] = [];
-  private legacySparseCheckpoints: SequencedByteCheckpoint[] = [];
   private compactSparseCheckpoints: SequencedByteCheckpoint[] = [];
 
   constructor(input: {
-    readonly path: string;
     readonly compactPath: string;
     readonly writerFormat: FileEventStreamWriterFormat;
     readonly recentLimit: number;
     readonly sparseCheckpointInterval: number;
     readonly maxSparseCheckpointCount: number;
   }) {
-    this.path = input.path;
     this.compactPath = input.compactPath;
     this.writerFormat = input.writerFormat;
     this.recentLimit = input.recentLimit;
@@ -812,20 +622,10 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
       return;
     }
     this.refresh();
-    if (
-      statSync(this.path).size !== this.committedBytes ||
-      statSync(this.compactPath).size !== this.committedCompactBytes
-    ) {
-      throw new Error(`event stream JSONL has an incomplete trailing row: ${this.path}`);
+    if (statSync(this.compactPath).size !== this.committedCompactBytes) {
+      throw new Error(`compact event stream has an incomplete trailing frame: ${this.compactPath}`);
     }
-    if (this.writerFormat === 'legacy-jsonl-v1') {
-      if (this.compactRecordCount > 0) {
-        throw new Error('legacy event stream writer cannot append after compact event frames');
-      }
-      appendJsonLines(this.path, events);
-    } else {
-      appendCompactEventBatch(this.compactPath, events);
-    }
+    appendCompactEventBatch(this.compactPath, events);
     this.refresh();
   }
 
@@ -846,49 +646,26 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
       return [];
     }
     const events: TEvent[] = [];
-    if (afterSequence < this.legacyRecordCount) {
-      const checkpoint = this.resolveScanStart(this.legacySparseCheckpoints, afterSequence + 1);
-      let expectedSequence = checkpoint.sequence - 1;
-      scanJsonLines<TEvent>({
-        path: this.path,
-        fromByte: checkpoint.byteOffset,
-        toByte: this.committedBytes,
-        onRecord: (event) => {
+    const checkpoint = this.resolveScanStart(afterSequence + 1);
+    let expectedSequence = checkpoint.sequence - 1;
+    scanCompactEventBatches<TEvent>({
+      path: this.compactPath,
+      fromByte: checkpoint.byteOffset,
+      toByte: this.committedCompactBytes,
+      onBatch: (batch) => {
+        for (const event of batch) {
           expectedSequence += 1;
           assertStoredEventSequence(event, expectedSequence);
           if (event.sequence > afterSequence) {
             events.push(event);
-          }
-          return options.limit === undefined || events.length < options.limit;
-        },
-      });
-    }
-    if (options.limit !== undefined && events.length >= options.limit) {
-      return events.slice(0, options.limit);
-    }
-    if (this.compactRecordCount > 0) {
-      const requiredSequence = Math.max(afterSequence + 1, this.legacyRecordCount + 1);
-      const checkpoint = this.resolveScanStart(this.compactSparseCheckpoints, requiredSequence);
-      let expectedSequence = checkpoint.sequence - 1;
-      scanCompactEventBatches<TEvent>({
-        path: this.compactPath,
-        fromByte: checkpoint.byteOffset,
-        toByte: this.committedCompactBytes,
-        onBatch: (batch) => {
-          for (const event of batch) {
-            expectedSequence += 1;
-            assertStoredEventSequence(event, expectedSequence);
-            if (event.sequence > afterSequence) {
-              events.push(event);
-              if (options.limit !== undefined && events.length >= options.limit) {
-                return false;
-              }
+            if (options.limit !== undefined && events.length >= options.limit) {
+              return false;
             }
           }
-          return true;
-        },
-      });
-    }
+        }
+        return true;
+      },
+    });
     return events;
   }
 
@@ -896,35 +673,28 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
     this.refresh();
     return {
       recordCount: this.recordCount,
-      legacyRecordCount: this.legacyRecordCount,
       compactRecordCount: this.compactRecordCount,
       compactFrameCount: this.compactFrameCount,
-      legacyByteLength: this.committedBytes,
       compactByteLength: this.committedCompactBytes,
       writerFormat: this.writerFormat,
       recentEventCount: this.recentEvents.length,
       recentEventLimit: this.recentLimit,
-      sparseCheckpointCount:
-        this.legacySparseCheckpoints.length + this.compactSparseCheckpoints.length,
+      sparseCheckpointCount: this.compactSparseCheckpoints.length,
       sparseCheckpointInterval: this.sparseCheckpointInterval,
       maxSparseCheckpointCount: this.maxSparseCheckpointCount,
     };
   }
 
   private refresh(): void {
-    const nextSignature = readJsonLinesFileSignature(this.path);
-    const nextCompactSignature = readJsonLinesFileSignature(this.compactPath);
+    const nextCompactSignature = readFileSignature(this.compactPath);
     if (
-      sameJsonLinesFileSignature(this.signature, nextSignature) &&
-      sameJsonLinesFileSignature(this.compactSignature, nextCompactSignature) &&
-      this.committedBytes === nextSignature.size &&
+      sameFileSignature(this.compactSignature, nextCompactSignature) &&
       this.committedCompactBytes === nextCompactSignature.size
     ) {
       return;
     }
     if (
-      requiresJsonLinesProjectionRebuild(this.signature, nextSignature, this.committedBytes) ||
-      requiresJsonLinesProjectionRebuild(
+      requiresProjectionRebuild(
         this.compactSignature,
         nextCompactSignature,
         this.committedCompactBytes,
@@ -932,17 +702,7 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
     ) {
       this.reset();
     }
-    if (this.committedCompactBytes > 0 && nextSignature.size > this.committedBytes) {
-      throw new Error(`legacy event stream JSONL must not grow after compact frames: ${this.path}`);
-    }
     try {
-      const scan = scanJsonLines<TEvent>({
-        path: this.path,
-        fromByte: this.committedBytes,
-        toByte: nextSignature.size,
-        onRecord: (event, byteOffset) => this.indexLegacyEvent(event, byteOffset),
-      });
-      this.committedBytes += scan.consumedBytes;
       const compactScan = scanCompactEventBatches<TEvent>({
         path: this.compactPath,
         fromByte: this.committedCompactBytes,
@@ -950,31 +710,12 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
         onBatch: (events, byteOffset) => this.indexCompactBatch(events, byteOffset),
       });
       this.committedCompactBytes += compactScan.consumedBytes;
-      this.signature = nextSignature;
       this.compactSignature = nextCompactSignature;
     } catch (error) {
       this.reset();
-      this.signature = undefined;
       this.compactSignature = undefined;
       throw error;
     }
-  }
-
-  private indexLegacyEvent(event: TEvent, byteOffset: number): void {
-    const expectedSequence = this.recordCount + 1;
-    assertStoredEventSequence(event, expectedSequence);
-    this.recordCount = expectedSequence;
-    this.legacyRecordCount += 1;
-    if ((expectedSequence - 1) % this.sparseCheckpointInterval === 0) {
-      this.legacySparseCheckpoints.push({ sequence: expectedSequence, byteOffset });
-      if (this.legacySparseCheckpoints.length > this.maxSparseCheckpointCount) {
-        this.legacySparseCheckpoints.splice(
-          0,
-          this.legacySparseCheckpoints.length - this.maxSparseCheckpointCount,
-        );
-      }
-    }
-    this.retainRecentEvent(event);
   }
 
   private indexCompactBatch(events: readonly TEvent[], byteOffset: number): void {
@@ -1012,12 +753,9 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
     }
   }
 
-  private resolveScanStart(
-    checkpoints: readonly SequencedByteCheckpoint[],
-    requiredSequence: number,
-  ): SequencedByteCheckpoint {
-    for (let index = checkpoints.length - 1; index >= 0; index -= 1) {
-      const checkpoint = checkpoints[index];
+  private resolveScanStart(requiredSequence: number): SequencedByteCheckpoint {
+    for (let index = this.compactSparseCheckpoints.length - 1; index >= 0; index -= 1) {
+      const checkpoint = this.compactSparseCheckpoints[index];
       if (checkpoint !== undefined && checkpoint.sequence <= requiredSequence) {
         return checkpoint;
       }
@@ -1026,14 +764,11 @@ class IndexedEventStreamFile<TEvent extends EventEnvelope> {
   }
 
   private reset(): void {
-    this.committedBytes = 0;
     this.committedCompactBytes = 0;
     this.recordCount = 0;
-    this.legacyRecordCount = 0;
     this.compactRecordCount = 0;
     this.compactFrameCount = 0;
     this.recentEvents.splice(0);
-    this.legacySparseCheckpoints = [];
     this.compactSparseCheckpoints = [];
   }
 }
@@ -1048,7 +783,6 @@ function assertStoredEventSequence(event: EventEnvelope, expectedSequence: numbe
 
 export type FileEventIdempotencyDiagnostics = {
   readonly recordCount: number;
-  readonly legacyRecordCount: number;
   readonly compactRecordCount: number;
   readonly compactByteLength: number;
   readonly recentRecordCount: number;
@@ -1057,26 +791,21 @@ export type FileEventIdempotencyDiagnostics = {
   readonly bloomByteLength: number;
 };
 
-class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
-  private readonly legacyPath: string;
+class FileEventIdempotencyIndex {
   private readonly compactPath: string;
   private readonly recentLimit: number;
   private readonly bloomBitCount: number;
   private readonly compactionIncrementBytes: number;
   private bloom: FixedBloomFilter;
-  private committedLegacyBytes = 0;
   private committedCompactBytes = 0;
   private recordCount = 0;
-  private legacyRecordCount = 0;
   private compactRecordCount = 0;
-  private legacySignature: JsonLinesFileSignature | undefined;
-  private compactSignature: JsonLinesFileSignature | undefined;
+  private compactSignature: FileSignature | undefined;
   private nextCompactionByteLength: number;
-  private readonly recentRecords: StoredIdempotencyRecord<TEvent>[] = [];
-  private readonly recentRecordByKey = new Map<string, StoredIdempotencyRecord<TEvent>>();
+  private readonly recentRecords: StoredCompactIdempotencyRecord[] = [];
+  private readonly recentRecordByKey = new Map<string, StoredCompactIdempotencyRecord>();
 
   constructor(input: {
-    readonly legacyPath: string;
     readonly compactPath: string;
     readonly recentLimit: number;
     readonly bloomBitCount: number;
@@ -1088,7 +817,6 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
       input.compactionIncrementBytes,
       'idempotencyCompactionIncrementBytes',
     );
-    this.legacyPath = input.legacyPath;
     this.compactPath = input.compactPath;
     this.recentLimit = input.recentLimit;
     this.bloomBitCount = input.bloomBitCount;
@@ -1112,37 +840,24 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
     this.compactSingleWriterIfNeeded();
   }
 
-  get(idempotencyKey: string): StoredIdempotencyRecord<TEvent> | undefined {
+  get(idempotencyKey: string): StoredCompactIdempotencyRecord | undefined {
     this.refresh();
     const recent = this.recentRecordByKey.get(idempotencyKey);
     if (recent !== undefined || !this.bloom.mightContain(idempotencyKey)) {
       return recent;
     }
-    return findIdempotencyRecord<TEvent>({
-      legacyPath: this.legacyPath,
-      legacyToByte: this.committedLegacyBytes,
+    return findIdempotencyRecord({
       compactPath: this.compactPath,
       compactToByte: this.committedCompactBytes,
       idempotencyKey,
     });
   }
 
-  readAll(): readonly StoredIdempotencyRecord<TEvent>[] {
+  readAll(): readonly StoredCompactIdempotencyRecord[] {
     this.refresh();
-    if (
-      statSync(this.legacyPath).size !== this.committedLegacyBytes ||
-      statSync(this.compactPath).size !== this.committedCompactBytes
-    )
+    if (statSync(this.compactPath).size !== this.committedCompactBytes)
       throw new Error('idempotency-history-incomplete-tail');
-    const records: StoredIdempotencyRecord<TEvent>[] = [];
-    scanJsonLines<StoredLegacyIdempotencyRecord<TEvent>>({
-      path: this.legacyPath,
-      fromByte: 0,
-      toByte: this.committedLegacyBytes,
-      onRecord: (record) => {
-        records.push(record);
-      },
-    });
+    const records: StoredCompactIdempotencyRecord[] = [];
     scanCompactIdempotencyRecords({
       path: this.compactPath,
       fromByte: 0,
@@ -1158,7 +873,6 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
     this.refresh();
     return {
       recordCount: this.recordCount,
-      legacyRecordCount: this.legacyRecordCount,
       compactRecordCount: this.compactRecordCount,
       compactByteLength: this.committedCompactBytes,
       recentRecordCount: this.recentRecords.length,
@@ -1169,23 +883,15 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
   }
 
   private refresh(): void {
-    const nextLegacySignature = readJsonLinesFileSignature(this.legacyPath);
-    const nextCompactSignature = readJsonLinesFileSignature(this.compactPath);
+    const nextCompactSignature = readFileSignature(this.compactPath);
     if (
-      sameJsonLinesFileSignature(this.legacySignature, nextLegacySignature) &&
-      sameJsonLinesFileSignature(this.compactSignature, nextCompactSignature) &&
-      this.committedLegacyBytes === nextLegacySignature.size &&
+      sameFileSignature(this.compactSignature, nextCompactSignature) &&
       this.committedCompactBytes === nextCompactSignature.size
     ) {
       return;
     }
     if (
-      requiresJsonLinesProjectionRebuild(
-        this.legacySignature,
-        nextLegacySignature,
-        this.committedLegacyBytes,
-      ) ||
-      requiresJsonLinesProjectionRebuild(
+      requiresProjectionRebuild(
         this.compactSignature,
         nextCompactSignature,
         this.committedCompactBytes,
@@ -1193,30 +899,14 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
     ) {
       this.reset();
     }
-    if (this.committedCompactBytes > 0 && nextLegacySignature.size > this.committedLegacyBytes) {
-      throw new Error(
-        `legacy event idempotency JSONL must not grow after compact v2 records: ${this.legacyPath}`,
-      );
-    }
     try {
-      const legacyScan = scanJsonLines<StoredLegacyIdempotencyRecord<TEvent>>({
-        path: this.legacyPath,
-        fromByte: this.committedLegacyBytes,
-        toByte: nextLegacySignature.size,
-        onRecord: (record, byteOffset) => this.indexRecord(record, 'legacy', byteOffset),
-      });
-      if (this.committedLegacyBytes + legacyScan.consumedBytes !== nextLegacySignature.size) {
-        throw new Error(`incomplete legacy event idempotency JSONL record: ${this.legacyPath}`);
-      }
-      this.committedLegacyBytes += legacyScan.consumedBytes;
       const compactScan = scanCompactIdempotencyRecords({
         path: this.compactPath,
         fromByte: this.committedCompactBytes,
         toByte: nextCompactSignature.size,
-        onRecord: (record, byteOffset) => this.indexRecord(record, 'compact', byteOffset),
+        onRecord: (record, byteOffset) => this.indexRecord(record, byteOffset),
       });
       this.committedCompactBytes += compactScan.consumedBytes;
-      this.legacySignature = nextLegacySignature;
       this.compactSignature = nextCompactSignature;
     } catch (error) {
       this.reset();
@@ -1224,23 +914,14 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
     }
   }
 
-  private indexRecord(
-    record: StoredIdempotencyRecord<TEvent>,
-    source: 'legacy' | 'compact',
-    byteOffset: number,
-  ): void {
-    assertValidStoredIdempotencyRecord(
-      record,
-      source === 'legacy' ? this.legacyPath : this.compactPath,
-    );
+  private indexRecord(record: StoredCompactIdempotencyRecord, byteOffset: number): void {
+    assertValidStoredIdempotencyRecord(record, this.compactPath);
     if (
       this.recentRecordByKey.has(record.idempotencyKey) ||
       (this.bloom.mightContain(record.idempotencyKey) &&
-        findIdempotencyRecord<TEvent>({
-          legacyPath: this.legacyPath,
-          legacyToByte: source === 'legacy' ? byteOffset : this.committedLegacyBytes,
+        findIdempotencyRecord({
           compactPath: this.compactPath,
-          compactToByte: source === 'compact' ? byteOffset : this.committedCompactBytes,
+          compactToByte: byteOffset,
           idempotencyKey: record.idempotencyKey,
         }) !== undefined)
     ) {
@@ -1248,11 +929,7 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
     }
     this.bloom.add(record.idempotencyKey);
     this.recordCount += 1;
-    if (source === 'legacy') {
-      this.legacyRecordCount += 1;
-    } else {
-      this.compactRecordCount += 1;
-    }
+    this.compactRecordCount += 1;
     this.recentRecords.push(record);
     this.recentRecordByKey.set(record.idempotencyKey, record);
     while (this.recentRecords.length > this.recentLimit) {
@@ -1264,13 +941,10 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
   }
 
   private reset(): void {
-    this.committedLegacyBytes = 0;
     this.committedCompactBytes = 0;
     this.recordCount = 0;
-    this.legacyRecordCount = 0;
     this.compactRecordCount = 0;
     this.bloom = this.createBloom();
-    this.legacySignature = undefined;
     this.compactSignature = undefined;
     this.recentRecords.splice(0);
     this.recentRecordByKey.clear();
@@ -1348,7 +1022,7 @@ class FileEventIdempotencyIndex<TEvent extends EventEnvelope> {
   }
 }
 
-type JsonLinesFileSignature = {
+type FileSignature = {
   readonly device: number;
   readonly inode: number;
   readonly size: number;
@@ -1358,7 +1032,7 @@ type JsonLinesFileSignature = {
 
 type SequencedByteCheckpoint = { readonly sequence: number; readonly byteOffset: number };
 
-function readJsonLinesFileSignature(path: string): JsonLinesFileSignature {
+function readFileSignature(path: string): FileSignature {
   const stats = statSync(path);
   return {
     device: stats.dev,
@@ -1369,10 +1043,7 @@ function readJsonLinesFileSignature(path: string): JsonLinesFileSignature {
   };
 }
 
-function sameJsonLinesFileSignature(
-  left: JsonLinesFileSignature | undefined,
-  right: JsonLinesFileSignature,
-): boolean {
+function sameFileSignature(left: FileSignature | undefined, right: FileSignature): boolean {
   return (
     left !== undefined &&
     left.device === right.device &&
@@ -1383,9 +1054,9 @@ function sameJsonLinesFileSignature(
   );
 }
 
-function requiresJsonLinesProjectionRebuild(
-  previous: JsonLinesFileSignature | undefined,
-  next: JsonLinesFileSignature,
+function requiresProjectionRebuild(
+  previous: FileSignature | undefined,
+  next: FileSignature,
   committedBytes: number,
 ): boolean {
   if (previous === undefined) {
@@ -1404,18 +1075,16 @@ function requiresJsonLinesProjectionRebuild(
   );
 }
 
-function findIdempotencyRecord<TEvent extends EventEnvelope>(input: {
-  readonly legacyPath: string;
-  readonly legacyToByte: number;
+function findIdempotencyRecord(input: {
   readonly compactPath: string;
   readonly compactToByte: number;
   readonly idempotencyKey: string;
-}): StoredIdempotencyRecord<TEvent> | undefined {
-  let match: StoredIdempotencyRecord<TEvent> | undefined;
-  scanJsonLines<StoredLegacyIdempotencyRecord<TEvent>>({
-    path: input.legacyPath,
+}): StoredCompactIdempotencyRecord | undefined {
+  let match: StoredCompactIdempotencyRecord | undefined;
+  scanCompactIdempotencyRecords({
+    path: input.compactPath,
     fromByte: 0,
-    toByte: input.legacyToByte,
+    toByte: input.compactToByte,
     onRecord: (record) => {
       if (record.idempotencyKey === input.idempotencyKey) {
         match = record;
@@ -1424,20 +1093,6 @@ function findIdempotencyRecord<TEvent extends EventEnvelope>(input: {
       return true;
     },
   });
-  if (match === undefined) {
-    scanCompactIdempotencyRecords({
-      path: input.compactPath,
-      fromByte: 0,
-      toByte: input.compactToByte,
-      onRecord: (record) => {
-        if (record.idempotencyKey === input.idempotencyKey) {
-          match = record;
-          return false;
-        }
-        return true;
-      },
-    });
-  }
   return match;
 }
 
@@ -1545,9 +1200,10 @@ function readExact(file: number, buffer: Buffer, position: number, path: string)
 }
 
 function assertValidStoredIdempotencyRecord(
-  record: StoredIdempotencyRecord<EventEnvelope>,
+  record: StoredCompactIdempotencyRecord,
   path: string,
 ): void {
+  const { recordSha256, ...unsigned } = record;
   if (
     typeof record.idempotencyKey !== 'string' ||
     record.idempotencyKey.length === 0 ||
@@ -1556,80 +1212,19 @@ function assertValidStoredIdempotencyRecord(
     (record.expectedVersion !== undefined &&
       (!Number.isSafeInteger(record.expectedVersion) || record.expectedVersion < 0)) ||
     !Number.isSafeInteger(record.streamVersion) ||
-    record.streamVersion < 1
+    record.streamVersion < 1 ||
+    record.schemaVersion !== FILE_EVENT_IDEMPOTENCY_RECORD_SCHEMA_VERSION ||
+    !/^[a-f0-9]{64}$/u.test(record.eventFingerprintSha256) ||
+    !Number.isSafeInteger(record.firstSequence) ||
+    record.firstSequence < 1 ||
+    !Number.isSafeInteger(record.eventCount) ||
+    record.eventCount < 1 ||
+    record.streamVersion !== record.firstSequence + record.eventCount - 1 ||
+    !/^[a-f0-9]{64}$/u.test(recordSha256) ||
+    sha256(JSON.stringify(unsigned)) !== recordSha256
   ) {
-    throw new Error(`event idempotency record is invalid: ${path}`);
+    throw new Error(`compact event idempotency record is invalid: ${path}`);
   }
-  if (isCompactIdempotencyRecord(record)) {
-    const { recordSha256, ...unsigned } = record;
-    if (
-      record.schemaVersion !== FILE_EVENT_IDEMPOTENCY_RECORD_SCHEMA_VERSION ||
-      !/^[a-f0-9]{64}$/u.test(record.eventFingerprintSha256) ||
-      !Number.isSafeInteger(record.firstSequence) ||
-      record.firstSequence < 1 ||
-      !Number.isSafeInteger(record.eventCount) ||
-      record.eventCount < 1 ||
-      record.streamVersion !== record.firstSequence + record.eventCount - 1 ||
-      !/^[a-f0-9]{64}$/u.test(recordSha256) ||
-      sha256(JSON.stringify(unsigned)) !== recordSha256
-    ) {
-      throw new Error(`compact event idempotency record is invalid: ${path}`);
-    }
-    return;
-  }
-  if (typeof record.eventFingerprint !== 'string' || !Array.isArray(record.appendedEvents)) {
-    throw new Error(`legacy event idempotency record is invalid: ${path}`);
-  }
-}
-
-function isCompactIdempotencyRecord<TEvent extends EventEnvelope>(
-  record: StoredIdempotencyRecord<TEvent>,
-): record is StoredCompactIdempotencyRecord {
-  return 'schemaVersion' in record;
-}
-
-function compactRecordFromLegacy(input: {
-  readonly record: StoredLegacyIdempotencyRecord<EventEnvelope>;
-  readonly streamsDir: string;
-  readonly streamFiles: Map<EventStreamName, IndexedEventStreamFile<EventEnvelope>>;
-}): StoredCompactIdempotencyRecord {
-  const { record } = input;
-  assertNonEmptyBatch(record.appendedEvents);
-  if (
-    record.eventFingerprint !== fingerprintEvents(record.appendedEvents) ||
-    record.appendedEvents.some(
-      (event, index) => event.sequence !== record.appendedEvents[0]!.sequence + index,
-    ) ||
-    record.appendedEvents.at(-1)!.sequence !== record.streamVersion ||
-    (record.expectedVersion !== undefined &&
-      record.expectedVersion + record.appendedEvents.length !== record.streamVersion)
-  ) {
-    throw new Error(`legacy event idempotency record is inconsistent: ${record.idempotencyKey}`);
-  }
-  const firstSequence = record.appendedEvents[0]!.sequence;
-  const authoritativeEvents = migrationStreamFile({
-    streamName: record.streamName,
-    streamsDir: input.streamsDir,
-    streamFiles: input.streamFiles,
-  }).read({ afterSequence: firstSequence - 1, limit: record.appendedEvents.length });
-  if (
-    authoritativeEvents.length !== record.appendedEvents.length ||
-    fingerprintEvents(authoritativeEvents) !== record.eventFingerprint
-  ) {
-    throw new Error(
-      `legacy event idempotency record does not match authoritative stream: ${record.idempotencyKey}`,
-    );
-  }
-  return createCompactIdempotencyRecord({
-    schemaVersion: FILE_EVENT_IDEMPOTENCY_RECORD_SCHEMA_VERSION,
-    idempotencyKey: record.idempotencyKey,
-    streamName: record.streamName,
-    ...(record.expectedVersion === undefined ? {} : { expectedVersion: record.expectedVersion }),
-    eventFingerprintSha256: fingerprintEventsSha256(authoritativeEvents),
-    firstSequence,
-    eventCount: authoritativeEvents.length,
-    streamVersion: record.streamVersion,
-  });
 }
 
 function validateCompactIdempotencyFile(input: {
@@ -1650,7 +1245,7 @@ function validateCompactIdempotencyFile(input: {
         throw new Error(`duplicate compact event idempotency key: ${record.idempotencyKey}`);
       }
       seenKeys.add(record.idempotencyKey);
-      const authoritativeEvents = migrationStreamFile({
+      const authoritativeEvents = openCompactStreamFile({
         streamName: record.streamName,
         streamsDir: input.streamsDir,
         streamFiles,
@@ -1675,7 +1270,7 @@ function validateCompactIdempotencyFile(input: {
   return recordCount;
 }
 
-function migrationStreamFile(input: {
+function openCompactStreamFile(input: {
   readonly streamName: EventStreamName;
   readonly streamsDir: string;
   readonly streamFiles: Map<EventStreamName, IndexedEventStreamFile<EventEnvelope>>;
@@ -1684,19 +1279,14 @@ function migrationStreamFile(input: {
   if (existing !== undefined) {
     return existing;
   }
-  const path = join(input.streamsDir, `${encodeURIComponent(input.streamName)}.jsonl`);
   const compactPath = join(
     input.streamsDir,
     `${encodeURIComponent(input.streamName)}${FILE_EVENT_STREAM_COMPACT_SUFFIX}`,
   );
-  if (!existsSync(path)) {
-    throw new Error(`event stream referenced by idempotency record is missing: ${path}`);
-  }
   if (!existsSync(compactPath)) {
-    writeFileSync(compactPath, '');
+    throw new Error(`event stream referenced by idempotency record is missing: ${compactPath}`);
   }
   const created = new IndexedEventStreamFile<EventEnvelope>({
-    path,
     compactPath,
     writerFormat: 'compact-deflate-frames-v1',
     recentLimit: FILE_EVENT_STORE_RECENT_EVENT_LIMIT,
@@ -1727,108 +1317,6 @@ function scanCompactEventBatches<TEvent extends EventEnvelope>(input: {
     toByte: input.toByte,
     onFrame: input.onBatch,
   });
-}
-
-function scanJsonLines<TValue>(input: {
-  readonly path: string;
-  readonly fromByte: number;
-  readonly toByte: number;
-  readonly onRecord: (value: TValue, byteOffset: number) => boolean | void;
-}): { readonly consumedBytes: number } {
-  if (input.toByte <= input.fromByte) {
-    return { consumedBytes: 0 };
-  }
-  const file = openSync(input.path, 'r');
-  const chunkSize = 64 * 1024;
-  let position = input.fromByte;
-  let pending = Buffer.alloc(0);
-  let pendingOffset = input.fromByte;
-  try {
-    while (position < input.toByte) {
-      const chunk = Buffer.allocUnsafe(Math.min(chunkSize, input.toByte - position));
-      const bytesRead = readSync(file, chunk, 0, chunk.byteLength, position);
-      if (bytesRead === 0) {
-        break;
-      }
-      const combined =
-        pending.length === 0
-          ? chunk.subarray(0, bytesRead)
-          : Buffer.concat([pending, chunk.subarray(0, bytesRead)]);
-      const combinedOffset = pendingOffset;
-      let lineStart = 0;
-      for (
-        let newline = combined.indexOf(0x0a);
-        newline >= 0;
-        newline = combined.indexOf(0x0a, lineStart)
-      ) {
-        const line = combined.subarray(lineStart, newline);
-        if (line.length > 0) {
-          const shouldContinue = input.onRecord(
-            JSON.parse(line.toString('utf8')) as TValue,
-            combinedOffset + lineStart,
-          );
-          if (shouldContinue === false) {
-            return { consumedBytes: combinedOffset + newline + 1 - input.fromByte };
-          }
-        }
-        lineStart = newline + 1;
-      }
-      pending = combined.subarray(lineStart);
-      pendingOffset = combinedOffset + lineStart;
-      position += bytesRead;
-    }
-    return { consumedBytes: pendingOffset - input.fromByte };
-  } finally {
-    closeSync(file);
-  }
-}
-
-function appendJsonLines(path: string, values: readonly unknown[]): void {
-  if (values.length === 0) {
-    return;
-  }
-  appendFileSync(path, `${values.map((value) => JSON.stringify(value)).join('\n')}\n`);
-}
-
-function rewriteJsonLinesExactString(input: {
-  readonly path: string;
-  readonly target: string;
-  readonly replacement: string;
-  readonly finalize?: (value: unknown) => unknown;
-}): { readonly recordCount: number; readonly replacementCount: number } {
-  const size = statSync(input.path).size;
-  const temporaryPath = `${input.path}.redacting`;
-  if (existsSync(temporaryPath)) {
-    throw new Error(`JSONL redaction staging file already exists: ${temporaryPath}`);
-  }
-  writeFileSync(temporaryPath, '', { flag: 'wx' });
-  let recordCount = 0;
-  let replacementCount = 0;
-  try {
-    const scan = scanJsonLines<unknown>({
-      path: input.path,
-      fromByte: 0,
-      toByte: size,
-      onRecord: (value) => {
-        const redacted = redactExactStringValue(value, input.target, input.replacement);
-        appendJsonLines(temporaryPath, [
-          input.finalize === undefined ? redacted.value : input.finalize(redacted.value),
-        ]);
-        recordCount += 1;
-        replacementCount += redacted.replacementCount;
-      },
-    });
-    if (scan.consumedBytes !== size) {
-      throw new Error(`JSONL redaction encountered an incomplete trailing row: ${input.path}`);
-    }
-    renameSync(temporaryPath, input.path);
-  } catch (error) {
-    if (existsSync(temporaryPath)) {
-      unlinkSync(temporaryPath);
-    }
-    throw error;
-  }
-  return { recordCount, replacementCount };
 }
 
 function rewriteCompactEventFramesExactString(input: {
@@ -1982,12 +1470,8 @@ function validateReadOptions(options: EventStreamReadOptions): void {
   }
 }
 
-function fingerprintEvents(events: readonly EventEnvelope[]): string {
-  return JSON.stringify(events);
-}
-
 function fingerprintEventsSha256(events: readonly EventEnvelope[]): string {
-  return sha256(fingerprintEvents(events));
+  return sha256(JSON.stringify(events));
 }
 
 function sha256(value: string): string {

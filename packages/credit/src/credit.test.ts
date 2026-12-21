@@ -8,25 +8,25 @@ import {
   type CreditDecision,
 } from './aggregate';
 import {
-  applyCreditV2DomainEvent,
-  assertCreditV2RiskPolicy,
-  CREDIT_V2_RISK_POLICY,
-  decideDepositV2,
-  decideIssueLoanV2,
-  decideLiquidateDeceasedCustomerV2,
+  applyCreditEvent,
+  assertCreditRiskPolicy,
+  CREDIT_RISK_POLICY,
+  decideTimedDeposit,
+  decideIssueLoanChecked,
+  decideLiquidateCustomer,
   decideRecoverDefaultedLoan,
   decideStartTimeWeightedDepositAccrual,
-  decideWithdrawV2,
+  decideTimedWithdraw,
   decideWriteOffDefaultedLoan,
   delinquentDebt,
-  evaluateDailyCreditAccrualV2,
+  evaluateDailyCreditAccrualTimed,
   outstandingDebt,
-  resolveCreditLimitV2,
+  resolveCreditLimitForBank,
   unresolvedDefaultedDebt,
   withdrawableDepositBalance,
-  type CreditV2Decision,
-  type CreditV2DomainEvent,
-  type CreditV2RiskPolicy,
+  type CreditDecisionResult,
+  type CreditEvent,
+  type CreditRiskPolicy,
 } from './credit';
 import { evaluateDailyCreditAccrual } from './lifecycle';
 import { createBankState, normalizeBankState, type BankState, type LoanState } from './model';
@@ -36,7 +36,7 @@ const DAY = 86_400_000;
 const borrower = asAgentId('borrower');
 const shop = asAgentId('shop');
 const saver = asAgentId('saver');
-const risk = CREDIT_V2_RISK_POLICY;
+const risk = CREDIT_RISK_POLICY;
 const rich = { [saver]: 100_000 };
 
 const policy: CreditPolicy = {
@@ -64,7 +64,7 @@ const policy: CreditPolicy = {
 class Town {
   bank: BankState | undefined;
   readonly wallets = new Map<AgentId, number>();
-  readonly log: CreditV2DomainEvent[] = [];
+  readonly log: CreditEvent[] = [];
   private readonly supply: number;
 
   constructor(bank: BankState | undefined, wallets: Record<string, number>) {
@@ -86,15 +86,15 @@ class Town {
     this.move(to, amount);
   }
 
-  accept(decision: CreditDecision | CreditV2Decision): readonly CreditV2DomainEvent[] {
+  accept(decision: CreditDecision | CreditDecisionResult): readonly CreditEvent[] {
     if (decision.status !== 'accepted') throw new Error(`rejected: ${decision.reason}`);
     for (const event of decision.events) this.apply(event);
     return decision.events;
   }
 
-  apply(event: CreditV2DomainEvent): void {
+  apply(event: CreditEvent): void {
     const before = this.bank;
-    this.bank = applyCreditV2DomainEvent(this.bank, event);
+    this.bank = applyCreditEvent(this.bank, event);
     this.log.push(event);
     switch (event.type) {
       case 'LoanIssued':
@@ -137,7 +137,7 @@ class Town {
     expect(this.moneySupply()).toBeCloseTo(this.supply, 6);
   }
 
-  cadenceV1(now: number): readonly CreditV2DomainEvent[] {
+  cadenceV1(now: number): readonly CreditEvent[] {
     const decision = evaluateDailyCreditAccrual({
       bank: this.mustBank(),
       now,
@@ -148,8 +148,8 @@ class Town {
     return decision.events;
   }
 
-  cadenceV2(now: number, settles?: (id: AgentId) => boolean): readonly CreditV2DomainEvent[] {
-    const decision = evaluateDailyCreditAccrualV2({
+  cadenceV2(now: number, settles?: (id: AgentId) => boolean): readonly CreditEvent[] {
+    const decision = evaluateDailyCreditAccrualTimed({
       bank: this.mustBank(),
       now,
       policy,
@@ -232,7 +232,7 @@ describe('credit-v2 closes the default loop', () => {
   test('set-off collects installments from the same-bank deposit, so parking the loan cannot default', () => {
     const town = v2Town({ [borrower]: 0 });
     town.accept(
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: town.bank,
         loanId: asLoanId('loan-1'),
         borrowerAgentId: borrower,
@@ -243,7 +243,7 @@ describe('credit-v2 closes the default loop', () => {
       }),
     );
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: borrower,
         amount: 5000,
@@ -273,7 +273,7 @@ describe('credit-v2 closes the default loop', () => {
   test('a defaulter cannot borrow, cannot withdraw held deposit, and new deposits are set off', () => {
     const town = v2Town({ [borrower]: 0, [shop]: 10_000 });
     town.accept(
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: town.bank,
         loanId: asLoanId('loan-1'),
         borrowerAgentId: borrower,
@@ -284,7 +284,7 @@ describe('credit-v2 closes the default loop', () => {
       }),
     );
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: borrower,
         amount: 5000,
@@ -294,7 +294,7 @@ describe('credit-v2 closes the default loop', () => {
     );
     // While the loan is current the deposit is the borrower's to withdraw.
     town.accept(
-      decideWithdrawV2({
+      decideTimedWithdraw({
         bank: town.bank,
         agentId: borrower,
         amount: 5000,
@@ -309,9 +309,9 @@ describe('credit-v2 closes the default loop', () => {
     expect(bank.creditHistoryByAgent[borrower]).toEqual({ repaidCount: 0, defaultedCount: 1 });
 
     // No new loan: effective limit 0 (v1 would still offer 2500).
-    expect(resolveCreditLimitV2({ bank, borrowerAgentId: borrower, policy })).toBe(0);
+    expect(resolveCreditLimitForBank({ bank, borrowerAgentId: borrower, policy })).toBe(0);
     expect(resolveCreditLimit({ history: bank.creditHistoryByAgent[borrower], policy })).toBe(2500);
-    const reborrow = decideIssueLoanV2({
+    const reborrow = decideIssueLoanChecked({
       bank,
       loanId: asLoanId('loan-2'),
       borrowerAgentId: borrower,
@@ -326,7 +326,7 @@ describe('credit-v2 closes the default loop', () => {
     // Fresh income deposited is held against the debt and swept at the next cadence.
     town.pay(shop, borrower, 1000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: borrower,
         amount: 1000,
@@ -336,7 +336,7 @@ describe('credit-v2 closes the default loop', () => {
     );
     expect(withdrawableDepositBalance(town.bank, borrower)).toBe(0);
     expect(
-      decideWithdrawV2({
+      decideTimedWithdraw({
         bank: town.bank,
         agentId: borrower,
         amount: 1,
@@ -379,11 +379,11 @@ describe('credit-v2 closes the default loop', () => {
     expect(town.wallet(borrower)).toBeCloseTo(0, 9);
     expect(unresolvedDefaultedDebt(town.mustBank(), borrower)).toBe(0);
     expect(loanOf(town, 'loan-1').status).toBe('defaulted');
-    expect(resolveCreditLimitV2({ bank: town.mustBank(), borrowerAgentId: borrower, policy })).toBe(
-      2500,
-    );
+    expect(
+      resolveCreditLimitForBank({ bank: town.mustBank(), borrowerAgentId: borrower, policy }),
+    ).toBe(2500);
     town.accept(
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: town.bank,
         loanId: asLoanId('loan-2'),
         borrowerAgentId: borrower,
@@ -398,7 +398,7 @@ describe('credit-v2 closes the default loop', () => {
   test('write-off is the bank-side resolution: book loss, no cash, block lifted, history kept', () => {
     const town = v2Town({ [borrower]: 0, [shop]: 0 });
     town.accept(
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: town.bank,
         loanId: asLoanId('loan-1'),
         borrowerAgentId: borrower,
@@ -432,7 +432,7 @@ describe('credit-v2 closes the default loop', () => {
       }),
     ).toMatchObject({ status: 'rejected' });
     expect(
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: town.bank,
         loanId: asLoanId('loan-2'),
         borrowerAgentId: borrower,
@@ -447,7 +447,7 @@ describe('credit-v2 closes the default loop', () => {
   test('an overdue active loan holds the deposit up to the outstanding debt', () => {
     const town = v2Town({ [borrower]: 0, [shop]: 0 });
     town.accept(
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: town.bank,
         loanId: asLoanId('loan-1'),
         borrowerAgentId: borrower,
@@ -464,7 +464,7 @@ describe('credit-v2 closes the default loop', () => {
     expect(debt).toBeCloseTo(3030, 9);
     town.pay(shop, borrower, 3000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: borrower,
         amount: 3000,
@@ -474,7 +474,7 @@ describe('credit-v2 closes the default loop', () => {
     );
     expect(withdrawableDepositBalance(town.bank, borrower)).toBe(0);
     expect(
-      decideWithdrawV2({
+      decideTimedWithdraw({
         bank: town.bank,
         agentId: borrower,
         amount: 1,
@@ -489,7 +489,7 @@ describe('credit-v2 closes the default loop', () => {
     const free = withdrawableDepositBalance(town.bank, borrower);
     expect(free).toBe(town.mustBank().deposits[borrower]);
     town.accept(
-      decideWithdrawV2({
+      decideTimedWithdraw({
         bank: town.bank,
         agentId: borrower,
         amount: free,
@@ -506,7 +506,7 @@ describe('credit-v2 closes the default loop', () => {
       creditLimitDefaultPenaltyRatio: 1,
     };
     const issue = (loans: Record<string, LoanState>) =>
-      decideIssueLoanV2({
+      decideIssueLoanChecked({
         bank: normalizeBankState({
           ...createBankState({ reserves: 10_000 }),
           depositAccrual: {},
@@ -577,7 +577,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
   test('credit-v2: deposit 1 ms before the boundary and withdraw 1 ms after earns ~0', () => {
     const town = v2Town(rich, 1000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: saver,
         amount: 100_000,
@@ -587,7 +587,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
     );
     const first = town.cadenceV2(DAY);
     town.accept(
-      decideWithdrawV2({
+      decideTimedWithdraw({
         bank: town.bank,
         agentId: saver,
         amount: 100_000,
@@ -619,7 +619,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
   test('a full day earns the full rate, and partial balances earn pro rata', () => {
     const town = v2Town(rich, 1000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: saver,
         amount: 100_000,
@@ -630,7 +630,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
     town.cadenceV2(DAY);
     expect(town.wallet(saver)).toBeCloseTo(100, 9);
     town.accept(
-      decideWithdrawV2({
+      decideTimedWithdraw({
         bank: town.bank,
         agentId: saver,
         amount: 50_000,
@@ -650,7 +650,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
   test('a skipped cadence keeps the period open and pays it at the next one', () => {
     const town = v2Town(rich, 1000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: saver,
         amount: 100_000,
@@ -675,7 +675,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
       riskPolicy: risk,
     });
     if (start.status !== 'accepted') throw new Error('start rejected');
-    const bank = start.events.reduce(applyCreditV2DomainEvent, v1Bank);
+    const bank = start.events.reduce(applyCreditEvent, v1Bank);
     expect(bank.depositAccrual).toEqual({
       saver: { periodStartedAt: 5 * DAY, lastChangedAt: 5 * DAY, weightedBalanceMs: 0 },
     });
@@ -688,7 +688,7 @@ describe('E-07: deposit interest on time-weighted balance', () => {
     const town = v2Town({ a: 100_000, b: 100_000 }, 0);
     for (const id of ['a', 'b']) {
       town.accept(
-        decideDepositV2({
+        decideTimedDeposit({
           bank: town.bank,
           agentId: asAgentId(id),
           amount: 100_000,
@@ -717,7 +717,7 @@ describe('credit-v2 guards and replay checks', () => {
   test('v1 banks are byte-identical: no depositAccrual key appears', () => {
     const bank = normalizeBankState(createBankState({ reserves: 10 }));
     expect(Object.keys(bank)).toEqual(['balance', 'deposits', 'loans', 'creditHistoryByAgent']);
-    const after = applyCreditV2DomainEvent(bank, {
+    const after = applyCreditEvent(bank, {
       type: 'DepositMade',
       agentId: saver,
       amount: 5,
@@ -739,7 +739,7 @@ describe('credit-v2 guards and replay checks', () => {
   test('v1 deposit forfeiture drops the open interest period with the deposit', () => {
     const town = v2Town(rich, 1000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: saver,
         amount: 100,
@@ -747,7 +747,7 @@ describe('credit-v2 guards and replay checks', () => {
         riskPolicy: risk,
       }),
     );
-    const bank = applyCreditV2DomainEvent(town.bank, {
+    const bank = applyCreditEvent(town.bank, {
       type: 'DepositForfeited',
       agentId: saver,
       forfeitedAmount: 100,
@@ -757,7 +757,7 @@ describe('credit-v2 guards and replay checks', () => {
   });
 
   test('the first timed deposit bootstraps a time-weighted bank', () => {
-    const decision = decideDepositV2({
+    const decision = decideTimedDeposit({
       bank: undefined,
       agentId: saver,
       amount: 50,
@@ -765,10 +765,7 @@ describe('credit-v2 guards and replay checks', () => {
       riskPolicy: risk,
     });
     if (decision.status !== 'accepted') throw new Error('rejected');
-    const bank = decision.events.reduce(
-      applyCreditV2DomainEvent,
-      undefined as BankState | undefined,
-    );
+    const bank = decision.events.reduce(applyCreditEvent, undefined as BankState | undefined);
     expect(bank).toMatchObject({
       balance: 50,
       deposits: { saver: 50 },
@@ -779,13 +776,13 @@ describe('credit-v2 guards and replay checks', () => {
   test('v2 decisions and cadence refuse a bank without the time-weighted ledger', () => {
     const bank = createBankState({ reserves: 100 });
     expect(
-      decideDepositV2({ bank, agentId: saver, amount: 1, madeAt: 0, riskPolicy: risk }),
+      decideTimedDeposit({ bank, agentId: saver, amount: 1, madeAt: 0, riskPolicy: risk }),
     ).toMatchObject({ status: 'rejected' });
     expect(
-      decideWithdrawV2({ bank, agentId: saver, amount: 1, withdrawnAt: 0, riskPolicy: risk }),
+      decideTimedWithdraw({ bank, agentId: saver, amount: 1, withdrawnAt: 0, riskPolicy: risk }),
     ).toMatchObject({ status: 'rejected' });
     expect(() =>
-      evaluateDailyCreditAccrualV2({
+      evaluateDailyCreditAccrualTimed({
         bank,
         now: DAY,
         policy,
@@ -794,7 +791,7 @@ describe('credit-v2 guards and replay checks', () => {
       }),
     ).toThrow(/time-weighted/);
     expect(() =>
-      applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(bank, {
         type: 'TimedWithdrawalMade',
         agentId: saver,
         amount: 1,
@@ -806,7 +803,7 @@ describe('credit-v2 guards and replay checks', () => {
   test('replay rejects payloads that do not match the ledger', () => {
     const town = v2Town(rich, 1000);
     town.accept(
-      decideDepositV2({
+      decideTimedDeposit({
         bank: town.bank,
         agentId: saver,
         amount: 1000,
@@ -822,7 +819,7 @@ describe('credit-v2 guards and replay checks', () => {
       amount: 1,
     };
     const paid = (settlements: readonly (typeof settlement)[]) =>
-      applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(bank, {
         type: 'TimeWeightedDepositInterestPaid',
         paidAt: DAY,
         policyVersion: 'credit-v2',
@@ -835,7 +832,7 @@ describe('credit-v2 guards and replay checks', () => {
     expect(() => paid([{ ...settlement, interestBearingBalanceMs: 3000 * DAY }])).toThrow(/within/);
     expect(() => paid([{ ...settlement, amount: 5000 }])).toThrow(/exceeds bank cash/);
     expect(() =>
-      applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(bank, {
         type: 'TimedDepositMade',
         agentId: saver,
         amount: 1,
@@ -843,8 +840,8 @@ describe('credit-v2 guards and replay checks', () => {
       }),
     ).toThrow();
     expect(() =>
-      applyCreditV2DomainEvent(
-        applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(
+        applyCreditEvent(bank, {
           type: 'TimedDepositMade',
           agentId: saver,
           amount: 1,
@@ -854,7 +851,7 @@ describe('credit-v2 guards and replay checks', () => {
       ),
     ).toThrow(/backwards/);
     expect(() =>
-      applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(bank, {
         type: 'TimedWithdrawalMade',
         agentId: saver,
         amount: 2000,
@@ -887,30 +884,28 @@ describe('credit-v2 guards and replay checks', () => {
       status: 'active',
       policyVersion: 'credit-v2',
     } as const;
-    expect(applyCreditV2DomainEvent(bank, installment).deposits['borrower']).toBe(40);
-    expect(() => applyCreditV2DomainEvent(bank, { ...installment, principalPaid: 5 })).toThrow(
-      /equal/,
-    );
-    expect(() => applyCreditV2DomainEvent(bank, { ...installment, status: 'repaid' })).toThrow(
+    expect(applyCreditEvent(bank, installment).deposits['borrower']).toBe(40);
+    expect(() => applyCreditEvent(bank, { ...installment, principalPaid: 5 })).toThrow(/equal/);
+    expect(() => applyCreditEvent(bank, { ...installment, status: 'repaid' })).toThrow(
       /outstanding/,
     );
     expect(() =>
-      applyCreditV2DomainEvent(bank, { ...installment, depositSetOff: 60, principalPaid: 69 }),
+      applyCreditEvent(bank, { ...installment, depositSetOff: 60, principalPaid: 69 }),
     ).toThrow(/exceeds deposit/);
-    expect(() => applyCreditV2DomainEvent(bank, { ...installment, loanId: asLoanId('d') })).toThrow(
+    expect(() => applyCreditEvent(bank, { ...installment, loanId: asLoanId('d') })).toThrow(
       /defaulted loan/,
     );
-    expect(() => applyCreditV2DomainEvent(bank, { ...installment, borrowerAgentId: shop })).toThrow(
+    expect(() => applyCreditEvent(bank, { ...installment, borrowerAgentId: shop })).toThrow(
       /borrower/,
     );
     expect(() =>
-      applyCreditV2DomainEvent(bank, { ...installment, cashPaid: 200, principalPaid: 209 }),
+      applyCreditEvent(bank, { ...installment, cashPaid: 200, principalPaid: 209 }),
     ).toThrow(/overpays/);
-    expect(() => applyCreditV2DomainEvent(bank, { ...installment, missedPayments: 0.5 })).toThrow(
+    expect(() => applyCreditEvent(bank, { ...installment, missedPayments: 0.5 })).toThrow(
       /integer/,
     );
     expect(() =>
-      applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(bank, {
         type: 'DefaultedDebtSetOff',
         loanId: asLoanId('d'),
         borrowerAgentId: borrower,
@@ -921,7 +916,7 @@ describe('credit-v2 guards and replay checks', () => {
       }),
     ).toThrow(/equal/);
     expect(() =>
-      applyCreditV2DomainEvent(bank, {
+      applyCreditEvent(bank, {
         type: 'DefaultedLoanWrittenOff',
         loanId: asLoanId('d'),
         borrowerAgentId: borrower,
@@ -951,9 +946,9 @@ describe('credit-v2 guards and replay checks', () => {
   });
 
   test('the risk policy constant is exact', () => {
-    expect(() => assertCreditV2RiskPolicy(risk)).not.toThrow();
-    const drifted = { ...risk, setOff: 'none' } as unknown as CreditV2RiskPolicy;
-    expect(() => assertCreditV2RiskPolicy(drifted)).toThrow(/unsupported/);
+    expect(() => assertCreditRiskPolicy(risk)).not.toThrow();
+    const drifted = { ...risk, setOff: 'none' } as unknown as CreditRiskPolicy;
+    expect(() => assertCreditRiskPolicy(drifted)).toThrow(/unsupported/);
   });
 });
 
@@ -978,14 +973,14 @@ function loanFixture(
 describe('leaving the town with a time-weighted position', () => {
   const started = (): BankState => {
     let bank = normalizeBankState({ ...createBankState({ reserves: 10_000 }), depositAccrual: {} });
-    bank = applyCreditV2DomainEvent(bank, {
+    bank = applyCreditEvent(bank, {
       type: 'TimedDepositMade',
       agentId: shop,
       amount: 50,
       madeAt: 0,
     });
     // The shop empties its deposit: a zero-balance interest period stays open until a cadence.
-    bank = applyCreditV2DomainEvent(bank, {
+    bank = applyCreditEvent(bank, {
       type: 'TimedWithdrawalMade',
       agentId: shop,
       amount: 50,
@@ -1015,21 +1010,21 @@ describe('leaving the town with a time-weighted position', () => {
   test('a leftover zero-balance period is closed, with nothing paid, and cannot linger', () => {
     const bank = started();
     expect(bank.depositAccrual![shop]).toBeDefined();
-    const decision = decideLiquidateDeceasedCustomerV2({ bank, agentId: shop, settledAt: 5_000 });
+    const decision = decideLiquidateCustomer({ bank, agentId: shop, settledAt: 5_000 });
     expect(decision.status).toBe('accepted');
     if (decision.status !== 'accepted') return;
     expect(decision.events.map((e) => e.type)).toEqual(['TimeWeightedDepositInterestPaid']);
-    const settled = decision.events.reduce(applyCreditV2DomainEvent, bank);
+    const settled = decision.events.reduce(applyCreditEvent, bank);
     expect(settled.depositAccrual).toEqual({});
     expect(settled.balance).toBe(bank.balance);
     // An agent with a deposit keeps the v1 shape: forfeiture drops its period along with it.
-    const funded = applyCreditV2DomainEvent(bank, {
+    const funded = applyCreditEvent(bank, {
       type: 'TimedDepositMade',
       agentId: saver,
       amount: 80,
       madeAt: 2_000,
     });
-    const forfeit = decideLiquidateDeceasedCustomerV2({
+    const forfeit = decideLiquidateCustomer({
       bank: funded,
       agentId: saver,
       settledAt: 5_000,
@@ -1042,13 +1037,13 @@ describe('leaving the town with a time-weighted position', () => {
   test('defaulted debt still on the book is written off too, so nothing stays blocked behind the dead', () => {
     const bank = withDefault(started());
     expect(unresolvedDefaultedDebt(bank, shop)).toBe(310);
-    const decision = decideLiquidateDeceasedCustomerV2({ bank, agentId: shop, settledAt: 5_000 });
+    const decision = decideLiquidateCustomer({ bank, agentId: shop, settledAt: 5_000 });
     if (decision.status !== 'accepted') throw Error(decision.reason);
     expect(decision.events.map((e) => e.type)).toEqual([
       'DefaultedLoanWrittenOff',
       'TimeWeightedDepositInterestPaid',
     ]);
-    const settled = decision.events.reduce(applyCreditV2DomainEvent, bank);
+    const settled = decision.events.reduce(applyCreditEvent, bank);
     expect(settled.loans.d1).toMatchObject({ status: 'written-off' });
     expect(unresolvedDefaultedDebt(settled, shop)).toBe(0);
     expect(settled.depositAccrual).toEqual({});
@@ -1056,7 +1051,7 @@ describe('leaving the town with a time-weighted position', () => {
 
   test('a v1 bank is liquidated exactly as before', () => {
     const v1 = createBankState({ reserves: 100 });
-    const decision = decideLiquidateDeceasedCustomerV2({ bank: v1, agentId: shop, settledAt: 1 });
+    const decision = decideLiquidateCustomer({ bank: v1, agentId: shop, settledAt: 1 });
     expect(decision).toEqual({ status: 'accepted', events: [] });
   });
 });

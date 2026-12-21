@@ -11,7 +11,6 @@ import {
   decideIssueLoan,
   decideLiquidateDeceasedCustomer,
   splitLoanPayment,
-  type CreditDecision,
   type CreditDomainEvent,
 } from './aggregate';
 import type { DailyCreditAccrualInput } from './lifecycle';
@@ -54,7 +53,7 @@ import { resolveCreditLimit, validateCreditPolicy, type CreditPolicy } from './p
  *   the settlement instant), less the delinquent debt held against the deposit
  *   over the elapsed period; encumbered deposit earns nothing.
  */
-export const CREDIT_V2_RISK_POLICY = {
+export const CREDIT_RISK_POLICY = {
   version: 'credit-v2',
   newLoans: 'blocked-while-defaulted-debt-outstanding',
   loanCount: 'active-plus-defaulted-with-debt-outstanding',
@@ -64,13 +63,13 @@ export const CREDIT_V2_RISK_POLICY = {
   cashRead: 'one-actual-source-read-per-customer-per-cadence',
 } as const;
 
-export type CreditV2RiskPolicy = typeof CREDIT_V2_RISK_POLICY;
+export type CreditRiskPolicy = typeof CREDIT_RISK_POLICY;
 
-export function assertCreditV2RiskPolicy(policy: CreditV2RiskPolicy): void {
-  const expected = Object.entries(CREDIT_V2_RISK_POLICY);
+export function assertCreditRiskPolicy(policy: CreditRiskPolicy): void {
+  const expected = Object.entries(CREDIT_RISK_POLICY);
   if (
     Object.keys(policy).length !== expected.length ||
-    expected.some(([key, value]) => policy[key as keyof CreditV2RiskPolicy] !== value)
+    expected.some(([key, value]) => policy[key as keyof CreditRiskPolicy] !== value)
   ) {
     throw new Error('unsupported-credit-v2-risk-policy');
   }
@@ -81,12 +80,12 @@ export function assertCreditV2RiskPolicy(policy: CreditV2RiskPolicy): void {
  * untimed deposit facts (`DepositMade`, `WithdrawalMade`, `DepositInterestPaid`),
  * which the shared applier refuses once the bank is time-weighted.
  */
-export type CreditV2OnlyDomainEvent =
+export type CreditExtendedDomainEvent =
   | {
       /** Opens the time-weighted ledger: every current depositor starts a period now. */
       readonly type: 'TimeWeightedDepositAccrualStarted';
       readonly startedAt: number;
-      readonly policyVersion: CreditV2RiskPolicy['version'];
+      readonly policyVersion: CreditRiskPolicy['version'];
     }
   | {
       readonly type: 'TimedDepositMade';
@@ -118,7 +117,7 @@ export type CreditV2OnlyDomainEvent =
       readonly principalPaid: number;
       readonly missedPayments: number;
       readonly status: 'active' | 'repaid' | 'defaulted';
-      readonly policyVersion: CreditV2RiskPolicy['version'];
+      readonly policyVersion: CreditRiskPolicy['version'];
     }
   | {
       /** Defaulted debt reduced by setting off the borrower's deposit (no cash moves). */
@@ -160,7 +159,7 @@ export type CreditV2OnlyDomainEvent =
        */
       readonly type: 'TimeWeightedDepositInterestPaid';
       readonly paidAt: number;
-      readonly policyVersion: CreditV2RiskPolicy['version'];
+      readonly policyVersion: CreditRiskPolicy['version'];
       readonly settlements: readonly {
         readonly agentId: AgentId;
         readonly weightedBalanceMs: number;
@@ -169,10 +168,10 @@ export type CreditV2OnlyDomainEvent =
       }[];
     };
 
-export type CreditV2DomainEvent = CreditDomainEvent | CreditV2OnlyDomainEvent;
+export type CreditEvent = CreditDomainEvent | CreditExtendedDomainEvent;
 
-export type CreditV2Decision =
-  | { readonly status: 'accepted'; readonly events: readonly CreditV2DomainEvent[] }
+export type CreditDecisionResult =
+  | { readonly status: 'accepted'; readonly events: readonly CreditEvent[] }
   | { readonly status: 'rejected'; readonly reason: string };
 
 // ---------------------------------------------------------------------------
@@ -238,7 +237,7 @@ export function countedLoansByBorrower(bank: BankState, agentId: AgentId): reado
 }
 
 /** credit-v2 credit limit: 0 while defaulted debt is outstanding, otherwise the v1 schedule. */
-export function resolveCreditLimitV2(input: {
+export function resolveCreditLimitForBank(input: {
   readonly bank: BankState;
   readonly borrowerAgentId: AgentId;
   readonly policy: CreditPolicy;
@@ -261,9 +260,9 @@ export function isTimeWeightedBank(bank: BankState | undefined): boolean {
 export function decideStartTimeWeightedDepositAccrual(input: {
   readonly bank: BankState | undefined;
   readonly startedAt: number;
-  readonly riskPolicy: CreditV2RiskPolicy;
-}): CreditV2Decision {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+  readonly riskPolicy: CreditRiskPolicy;
+}): CreditDecisionResult {
+  assertCreditRiskPolicy(input.riskPolicy);
   if (input.bank === undefined) return rejected('bank is not initialized');
   if (input.bank.depositAccrual !== undefined) {
     return rejected('time-weighted deposit accrual already started');
@@ -276,14 +275,14 @@ export function decideStartTimeWeightedDepositAccrual(input: {
   });
 }
 
-export function decideDepositV2(input: {
+export function decideTimedDeposit(input: {
   readonly bank: BankState | undefined;
   readonly agentId: AgentId;
   readonly amount: number;
   readonly madeAt: number;
-  readonly riskPolicy: CreditV2RiskPolicy;
-}): CreditV2Decision {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+  readonly riskPolicy: CreditRiskPolicy;
+}): CreditDecisionResult {
+  assertCreditRiskPolicy(input.riskPolicy);
   if (input.bank !== undefined && input.bank.depositAccrual === undefined) {
     return rejected('credit-v2 deposits require time-weighted deposit accrual');
   }
@@ -299,15 +298,15 @@ export function decideDepositV2(input: {
   });
 }
 
-/** Withdrawal limited to the deposit above delinquent debt (credit-v2 hold). */
-export function decideWithdrawV2(input: {
+/** Withdrawal limited to the deposit above delinquent debt. */
+export function decideTimedWithdraw(input: {
   readonly bank: BankState | undefined;
   readonly agentId: AgentId;
   readonly amount: number;
   readonly withdrawnAt: number;
-  readonly riskPolicy: CreditV2RiskPolicy;
-}): CreditV2Decision {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+  readonly riskPolicy: CreditRiskPolicy;
+}): CreditDecisionResult {
+  assertCreditRiskPolicy(input.riskPolicy);
   const bank = requireTimeWeightedBank(input.bank);
   if (typeof bank === 'string') return rejected(bank);
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
@@ -335,21 +334,17 @@ export function decideWithdrawV2(input: {
   });
 }
 
-/**
- * v1 issuance rules (limit, concurrency cap, reserve requirement) plus the
- * credit-v2 default block and the defaulted-loan count. Emits the v1
- * `LoanIssued` fact, so issuance replays identically under either applier.
- */
-export function decideIssueLoanV2(input: {
+/** Loan issuance with default block and defaulted-loan count. */
+export function decideIssueLoanChecked(input: {
   readonly bank: BankState | undefined;
   readonly loanId: LoanId;
   readonly borrowerAgentId: AgentId;
   readonly amount: number;
   readonly issuedAt: number;
   readonly policy: CreditPolicy;
-  readonly riskPolicy: CreditV2RiskPolicy;
-}): CreditV2Decision {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+  readonly riskPolicy: CreditRiskPolicy;
+}): CreditDecisionResult {
+  assertCreditRiskPolicy(input.riskPolicy);
   validateCreditPolicy(input.policy);
   if (input.bank !== undefined) {
     const bank = normalizeAndValidate(input.bank);
@@ -364,7 +359,7 @@ export function decideIssueLoanV2(input: {
       return rejected(`borrower already has ${counted} open loans`);
     }
   }
-  return fromV1(decideIssueLoan(input));
+  return decideIssueLoan(input);
 }
 
 /** Borrower-initiated cash repayment of defaulted debt (interest first). */
@@ -373,9 +368,9 @@ export function decideRecoverDefaultedLoan(input: {
   readonly loanId: LoanId;
   readonly amount: number;
   readonly recoveredAt: number;
-  readonly riskPolicy: CreditV2RiskPolicy;
-}): CreditV2Decision {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+  readonly riskPolicy: CreditRiskPolicy;
+}): CreditDecisionResult {
+  assertCreditRiskPolicy(input.riskPolicy);
   if (input.bank === undefined) return rejected('bank is not initialized');
   const loan = normalizeAndValidate(input.bank).loans[input.loanId];
   if (loan === undefined) return rejected(`loan ${input.loanId} does not exist`);
@@ -406,9 +401,9 @@ export function decideWriteOffDefaultedLoan(input: {
   readonly bank: BankState | undefined;
   readonly loanId: LoanId;
   readonly writtenOffAt: number;
-  readonly riskPolicy: CreditV2RiskPolicy;
-}): CreditV2Decision {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+  readonly riskPolicy: CreditRiskPolicy;
+}): CreditDecisionResult {
+  assertCreditRiskPolicy(input.riskPolicy);
   if (input.bank === undefined) return rejected('bank is not initialized');
   const loan = normalizeAndValidate(input.bank).loans[input.loanId];
   if (loan === undefined) return rejected(`loan ${input.loanId} does not exist`);
@@ -437,7 +432,7 @@ export function closeIdleDepositAccrualEvent(
   bank: BankState | undefined,
   agentId: AgentId,
   at: number,
-): Extract<CreditV2OnlyDomainEvent, { type: 'TimeWeightedDepositInterestPaid' }> | undefined {
+): Extract<CreditExtendedDomainEvent, { type: 'TimeWeightedDepositInterestPaid' }> | undefined {
   const accrual = bank?.depositAccrual?.[agentId];
   if (bank === undefined || accrual === undefined) return undefined;
   if ((bank.deposits[agentId] ?? 0) > CREDIT_AMOUNT_EPSILON) return undefined;
@@ -445,7 +440,7 @@ export function closeIdleDepositAccrualEvent(
   return {
     type: 'TimeWeightedDepositInterestPaid',
     paidAt,
-    policyVersion: CREDIT_V2_RISK_POLICY.version,
+    policyVersion: CREDIT_RISK_POLICY.version,
     settlements: [
       {
         agentId,
@@ -457,20 +452,15 @@ export function closeIdleDepositAccrualEvent(
   };
 }
 
-/**
- * credit-v2 liquidation of a customer who leaves the town for good with their estate not settled
- * through the bank (no cash moves): active loans are written off, defaulted debt still on the book
- * is written off, the deposit is forfeited, and an idle zero-balance interest period is closed.
- * v1 facts for what v1 already had, so a replay of those folds as before.
- */
-export function decideLiquidateDeceasedCustomerV2(input: {
+/** Liquidation of a customer who leaves the town for good. */
+export function decideLiquidateCustomer(input: {
   readonly bank: BankState | undefined;
   readonly agentId: AgentId;
   readonly settledAt: number;
-}): CreditV2Decision {
+}): CreditDecisionResult {
   const v1 = decideLiquidateDeceasedCustomer(input);
   if (v1.status === 'rejected' || input.bank === undefined) return v1;
-  const events: CreditV2DomainEvent[] = [...v1.events];
+  const events: CreditEvent[] = [...v1.events];
   for (const loan of loansOf(input.bank, input.agentId).filter(isUnresolvedDefault)) {
     events.push({
       type: 'DefaultedLoanWrittenOff',
@@ -486,41 +476,19 @@ export function decideLiquidateDeceasedCustomerV2(input: {
   return { status: 'accepted', events };
 }
 
-// ---------------------------------------------------------------------------
-// Daily cadence
-// ---------------------------------------------------------------------------
-
-/**
- * One credit-v2 accrual cadence, in deterministic order:
- * 1. Active loans (loanId order): interest accrues and the installment (the
- *    v1 amortization share plus accrued interest) is collected from the
- *    borrower's cash, then the shortfall from the borrower's deposit. A cash
- *    budget is read once per customer and shared across their loans. Coverage
- *    counts both sources; the missed-payment counter and default threshold
- *    are v1's.
- * 2. Defaulted debt (loanId order): set off against any deposit the borrower
- *    holds (e.g. deposited after the default).
- * 3. Deposit interest (agentId order) on the time-weighted balance less the
- *    delinquent debt held against it, paid from post-collection bank cash
- *    (a bank short of cash pays what it has, as in v1).
- *
- * `borrowerBalance` keeps the v1 contract: `undefined` means the customer does
- * not settle this cadence, and all three steps skip them. Their interest
- * period simply stays open, so a skipped cadence is paid at the next one.
- */
-export function evaluateDailyCreditAccrualV2(
-  input: DailyCreditAccrualInput & { readonly riskPolicy: CreditV2RiskPolicy },
-): { readonly events: readonly CreditV2DomainEvent[] } {
-  assertCreditV2RiskPolicy(input.riskPolicy);
+export function evaluateDailyCreditAccrualTimed(
+  input: DailyCreditAccrualInput & { readonly riskPolicy: CreditRiskPolicy },
+): { readonly events: readonly CreditEvent[] } {
+  assertCreditRiskPolicy(input.riskPolicy);
   validateCreditPolicy(input.policy);
   if (!isTime(input.now)) throw new Error('credit accrual now must be non-negative finite');
   const initial = requireTimeWeightedBank(input.bank);
   if (typeof initial === 'string') throw new Error(initial);
   let bank: BankState = initial;
-  const events: CreditV2DomainEvent[] = [];
-  const emit = (event: CreditV2DomainEvent) => {
+  const events: CreditEvent[] = [];
+  const emit = (event: CreditEvent) => {
     events.push(event);
-    bank = applyCreditV2DomainEvent(bank, event);
+    bank = applyCreditEvent(bank, event);
   };
   const remainingCash = new Map<AgentId, number | undefined>();
   const cashOf = (agentId: AgentId): number | undefined => {
@@ -651,10 +619,7 @@ export function evaluateDailyCreditAccrualV2(
  * the bank cash account and a customer's cash, or a book entry inside the bank
  * (set-off, write-off) that moves no cash, so the money supply never changes.
  */
-export function applyCreditV2DomainEvent(
-  state: BankState | undefined,
-  event: CreditV2DomainEvent,
-): BankState {
+export function applyCreditEvent(state: BankState | undefined, event: CreditEvent): BankState {
   switch (event.type) {
     case 'TimeWeightedDepositAccrualStarted': {
       const current = requireState(state, event.type);
@@ -965,10 +930,6 @@ function normalizeAndValidate(state: BankState): BankState {
   return normalized;
 }
 
-function fromV1(decision: CreditDecision): CreditV2Decision {
-  return decision;
-}
-
 function isTime(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
@@ -987,10 +948,27 @@ function assertNonNegative(value: number, name: string): void {
   }
 }
 
-function accepted(event: CreditV2DomainEvent): CreditV2Decision {
+function accepted(event: CreditEvent): CreditDecisionResult {
   return { status: 'accepted', events: [event] };
 }
 
-function rejected(reason: string): CreditV2Decision {
+function rejected(reason: string): CreditDecisionResult {
   return { status: 'rejected', reason };
 }
+
+// -----------------------------------------------------------------------------
+// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
+// -----------------------------------------------------------------------------
+export const CREDIT_V2_RISK_POLICY = CREDIT_RISK_POLICY;
+export type CreditV2RiskPolicy = CreditRiskPolicy;
+export const assertCreditV2RiskPolicy = assertCreditRiskPolicy;
+export type CreditV2OnlyDomainEvent = CreditExtendedDomainEvent;
+export type CreditV2DomainEvent = CreditEvent;
+export type CreditV2Decision = CreditDecisionResult;
+export const resolveCreditLimitV2 = resolveCreditLimitForBank;
+export const decideDepositV2 = decideTimedDeposit;
+export const decideWithdrawV2 = decideTimedWithdraw;
+export const decideIssueLoanV2 = decideIssueLoanChecked;
+export const decideLiquidateDeceasedCustomerV2 = decideLiquidateCustomer;
+export const evaluateDailyCreditAccrualV2 = evaluateDailyCreditAccrualTimed;
+export const applyCreditV2DomainEvent = applyCreditEvent;

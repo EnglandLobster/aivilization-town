@@ -10,7 +10,6 @@
  */
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 import type { Inventory } from '@aivilization/economy';
-import type { MaterialRecipe } from './model';
 
 export const PROCESS_RECIPE_VERSION = 'production-process-v2' as const;
 export type ProcessRecipeVersion = typeof PROCESS_RECIPE_VERSION;
@@ -38,7 +37,7 @@ export type ProcessRecipeInputRequirement = {
 };
 
 /** One data-driven process recipe (a meal, a mill run, a kiln firing, a repair, a class). */
-export type ProcessRecipeV2 = {
+export type ProcessRecipe = {
   readonly version: ProcessRecipeVersion;
   readonly id: string;
   readonly inputs: Inventory;
@@ -71,9 +70,9 @@ export type ProcessRecipeV2 = {
 };
 
 /** A group of recipes a town's definition may carry; absent from every pre-W1 definition. */
-export type ProcessRecipeCatalogV2 = {
+export type ProcessRecipeCatalog = {
   readonly version: ProcessRecipeVersion;
-  readonly recipes: readonly ProcessRecipeV2[];
+  readonly recipes: readonly ProcessRecipe[];
 };
 
 /** A durable batch (a tool or machine) with the durability it has left. */
@@ -138,7 +137,7 @@ export function coversSkillTier(held: ProcessSkillTier, required: ProcessSkillTi
 }
 
 /** Throws `invalid-process-recipe:<detail>`. */
-export function assertProcessRecipeV2(recipe: ProcessRecipeV2): void {
+export function assertProcessRecipe(recipe: ProcessRecipe): void {
   if (!isRecord(recipe)) throw new Error('invalid-process-recipe:shape');
   if (recipe.version !== PROCESS_RECIPE_VERSION)
     throw new Error(`invalid-process-recipe:version:${String(recipe.version)}`);
@@ -207,16 +206,16 @@ export function assertProcessRecipeV2(recipe: ProcessRecipeV2): void {
 }
 
 /** Throws `invalid-process-catalog:<detail>`. */
-export function assertProcessRecipeCatalogV2(catalog: ProcessRecipeCatalogV2): void {
+export function assertProcessRecipeCatalog(catalog: ProcessRecipeCatalog): void {
   if (!isRecord(catalog)) throw new Error('invalid-process-catalog:shape');
   if (catalog.version !== PROCESS_RECIPE_VERSION)
     throw new Error(`invalid-process-catalog:version:${String(catalog.version)}`);
-  if (!isArrayOf<ProcessRecipeV2>(catalog.recipes))
+  if (!isArrayOf<ProcessRecipe>(catalog.recipes))
     throw new Error('invalid-process-catalog:recipes');
   const ids = new Set<string>();
   for (const recipe of catalog.recipes) {
     try {
-      assertProcessRecipeV2(recipe);
+      assertProcessRecipe(recipe);
     } catch (error) {
       throw new Error(
         `invalid-process-catalog:${error instanceof Error ? error.message : String(error)}`,
@@ -268,21 +267,10 @@ export function assertByproductLedgerEntry(entry: ByproductLedgerEntry): void {
     throw new Error('invalid-byproduct-entry:process');
 }
 
-/**
- * Reads a pre-W1 recipe as a v2 process: general labor, no tools, no byproducts, no shelf life and
- * a one-slot site capacity calibrated from its work time. Existing definitions digest unchanged
- * because their recipes are never rewritten; this is a read-side normalization for a new town.
- */
-export function normalizeProcessRecipeV2(recipe: MaterialRecipe): ProcessRecipeV2 {
-  return {
-    version: PROCESS_RECIPE_VERSION,
-    id: recipe.id,
-    inputs: { ...recipe.inputs },
-    outputs: { ...recipe.outputs },
-    byproducts: {},
-    skillRequirements: [{ tier: 'general', workMs: recipe.workMs }],
-    siteCapacity: { semantics: 'time-slot', slots: 1, msPerSlot: recipe.workMs },
-    tools: [],
-    industryTag: 'general',
-  };
-}
+// -----------------------------------------------------------------------------
+// Compile-bridge aliases for Track D2 (remove once world/content drop V2 names)
+// -----------------------------------------------------------------------------
+export type ProcessRecipeV2 = ProcessRecipe;
+export type ProcessRecipeCatalogV2 = ProcessRecipeCatalog;
+export const assertProcessRecipeV2 = assertProcessRecipe;
+export const assertProcessRecipeCatalogV2 = assertProcessRecipeCatalog;

@@ -13,7 +13,7 @@ import type {
   MaterialAllocation,
 } from './reservationModel';
 import type { ResidentProductEvent, ResidentProductsState } from './products';
-import type { ProcessV2Event, ProcessV2State } from './process/processModel';
+import type { ProcessEvent, ProcessState } from './process/processModel';
 import type { AttributeBatchLedger } from './attributeBatches';
 import type { Inventory } from '@aivilization/economy';
 import {
@@ -169,7 +169,7 @@ export type MaterialReceipt = {
 };
 export type MaterialsState = {
   /** `production-process-v2`: process sessions, batches and the byproduct ledger; absent when off. */
-  readonly processV2?: ProcessV2State;
+  readonly processV2?: ProcessState;
   /**
    * `attribute-space-v1`: quantified attribute batch keys and reveals. Optional and absent on every
    * pre-W2a snapshot; totals stay in the process/inventory tables, this slice only answers what the
@@ -198,7 +198,7 @@ export type MaterialEvent =
   | ResidentProductEvent
   | MaterialReservationEvent
   | { readonly type: 'MaterialsEnabled'; readonly policy: MaterialsPolicy }
-  | ProcessV2Event
+  | ProcessEvent
   | { readonly type: 'MaterialStockChanged'; readonly stock: MaterialStock }
   | { readonly type: 'MaterialProductionChanged'; readonly production: MaterialProduction }
   | { readonly type: 'MaterialReceiptRecorded'; readonly receipt: MaterialReceipt };

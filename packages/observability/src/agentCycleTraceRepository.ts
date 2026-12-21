@@ -4,7 +4,6 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readSync,
   statSync,
   writeFileSync,
@@ -16,7 +15,6 @@ import {
   brotliDecompressSync,
   constants as zlibConstants,
   deflateRawSync,
-  gunzipSync,
   inflateRawSync,
 } from 'node:zlib';
 import { FixedBloomFilter } from '@aivilization/sim-core';
@@ -68,51 +66,40 @@ const AGENT_CYCLE_TRACE_DEDUPLICATION_BLOOM_HASH_COUNT = 7;
 export type AgentCycleTraceStoragePolicyManifest = {
   readonly policyVersion: typeof AGENT_CYCLE_TRACE_STORAGE_POLICY_VERSION;
   readonly payload: 'lossless-full-agent-cycle-traces';
-  readonly writerFormat: 'legacy-gzip-prefix-plus-length-prefixed-brotli-jsonl-batches';
+  readonly writerFormat: 'length-prefixed-brotli-jsonl-batches';
   readonly repositoryBatchBoundary: 'one-brotli-frame-per-record-many-call';
   readonly canonicalWorkerBatchBoundary: 'available-agent-traces-per-simulation-tick';
   readonly compressionQuality: 6;
   readonly sampling: 'none';
-  readonly legacyReadPath: 'agent-cycle-traces.jsonl';
   readonly compressedWritePath: 'agent-cycle-traces.jsonl.gz';
-  readonly mixedCodecCompatibility: 'v1-v4-gzip-index-rows-plus-v5-brotli-index-rows';
-  readonly legacyBatchIndexPath: 'agent-cycle-trace-batches.jsonl';
   readonly compactBatchIndexPath: 'agent-cycle-trace-batches.deflate';
   readonly compactBatchIndexFormat: 'uint32be-length-prefixed-deflate-raw-json-v1';
-  readonly indexCompatibilityRule: 'union-read-legacy-jsonl-and-compact-deflate-with-covered-range-deduplication';
   readonly recentBatchLimit: number;
   readonly deduplicationBloomBitCount: number;
   readonly deduplicationBloomHashCount: number;
   readonly runtimeIndexRule: 'bounded-recent-batches-plus-fixed-bloom-with-exact-cold-scan';
   readonly queryRule: 'serve-provably-complete-latest-window-else-filter-complete-index';
-  readonly incompleteIndexRecovery: 'hash-and-index-complete-gzip-or-framed-brotli-tail-or-fail-closed';
-  readonly rollbackBoundary: 'pre-v2-runtime-starts-but-cannot-query-post-upgrade-compressed-traces';
+  readonly incompleteIndexRecovery: 'hash-and-index-complete-framed-brotli-tail-or-fail-closed';
 };
 
 export function createAgentCycleTraceStoragePolicyManifest(): AgentCycleTraceStoragePolicyManifest {
   return {
     policyVersion: AGENT_CYCLE_TRACE_STORAGE_POLICY_VERSION,
     payload: 'lossless-full-agent-cycle-traces',
-    writerFormat: 'legacy-gzip-prefix-plus-length-prefixed-brotli-jsonl-batches',
+    writerFormat: 'length-prefixed-brotli-jsonl-batches',
     repositoryBatchBoundary: 'one-brotli-frame-per-record-many-call',
     canonicalWorkerBatchBoundary: 'available-agent-traces-per-simulation-tick',
     compressionQuality: 6,
     sampling: 'none',
-    legacyReadPath: 'agent-cycle-traces.jsonl',
     compressedWritePath: 'agent-cycle-traces.jsonl.gz',
-    mixedCodecCompatibility: 'v1-v4-gzip-index-rows-plus-v5-brotli-index-rows',
-    legacyBatchIndexPath: 'agent-cycle-trace-batches.jsonl',
     compactBatchIndexPath: 'agent-cycle-trace-batches.deflate',
     compactBatchIndexFormat: 'uint32be-length-prefixed-deflate-raw-json-v1',
-    indexCompatibilityRule:
-      'union-read-legacy-jsonl-and-compact-deflate-with-covered-range-deduplication',
     recentBatchLimit: AGENT_CYCLE_TRACE_RECENT_BATCH_LIMIT,
     deduplicationBloomBitCount: AGENT_CYCLE_TRACE_DEDUPLICATION_BLOOM_BIT_COUNT,
     deduplicationBloomHashCount: AGENT_CYCLE_TRACE_DEDUPLICATION_BLOOM_HASH_COUNT,
     runtimeIndexRule: 'bounded-recent-batches-plus-fixed-bloom-with-exact-cold-scan',
     queryRule: 'serve-provably-complete-latest-window-else-filter-complete-index',
-    incompleteIndexRecovery: 'hash-and-index-complete-gzip-or-framed-brotli-tail-or-fail-closed',
-    rollbackBoundary: 'pre-v2-runtime-starts-but-cannot-query-post-upgrade-compressed-traces',
+    incompleteIndexRecovery: 'hash-and-index-complete-framed-brotli-tail-or-fail-closed',
   };
 }
 
@@ -129,7 +116,6 @@ export function agentCycleTraceCompressedStorageContainsUtf8(input: {
   }
   const batches = readOrRecoverAgentCycleTraceBatchIndex({
     compressedTracesPath,
-    legacyBatchIndexPath: join(input.rootDir, 'agent-cycle-trace-batches.jsonl'),
     compactBatchIndexPath: join(input.rootDir, 'agent-cycle-trace-batches.deflate'),
   });
   return batches.some((batch) =>
@@ -193,14 +179,11 @@ export type FileAgentCycleTraceStorageDiagnostics = {
 };
 
 export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository {
-  private readonly legacyTracesPath: string;
   private readonly compressedTracesPath: string;
-  private readonly legacyBatchIndexPath: string;
   private readonly compactBatchIndexPath: string;
   private readonly recentBatchLimit: number;
   private readonly deduplicationBloomBitCount: number;
   private indexedTraceIdBloom?: FixedBloomFilter;
-  private indexedLegacyTraces?: readonly PersistedAgentCycleTrace[];
   private indexedBatchCount = 0;
   private indexedRecentBatches?: PersistedAgentCycleTraceBatchIndex[];
   private indexedRecentBatchByTraceId?: Map<string, PersistedAgentCycleTraceBatchIndex>;
@@ -218,12 +201,8 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
       input.deduplicationBloomBitCount ?? AGENT_CYCLE_TRACE_DEDUPLICATION_BLOOM_BIT_COUNT;
     assertPositiveSafeInteger(this.recentBatchLimit, 'recentBatchLimit');
     assertPositiveSafeInteger(this.deduplicationBloomBitCount, 'deduplicationBloomBitCount');
-    this.legacyTracesPath = join(input.rootDir, 'agent-cycle-traces.jsonl');
     this.compressedTracesPath = join(input.rootDir, 'agent-cycle-traces.jsonl.gz');
-    this.legacyBatchIndexPath = join(input.rootDir, 'agent-cycle-trace-batches.jsonl');
     this.compactBatchIndexPath = join(input.rootDir, 'agent-cycle-trace-batches.deflate');
-    ensureFile(this.legacyTracesPath, input.rootDir);
-    ensureFile(this.legacyBatchIndexPath, input.rootDir);
     ensureFile(this.compactBatchIndexPath, input.rootDir);
   }
 
@@ -261,9 +240,7 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
       this.indexedBatchCount += 1;
       this.retainRecentBatch(batch);
       this.indexedStoreSignature = createAgentCycleTraceStoreSignature({
-        legacyTracesPath: this.legacyTracesPath,
         compressedTracesPath: this.compressedTracesPath,
-        legacyBatchIndexPath: this.legacyBatchIndexPath,
         compactBatchIndexPath: this.compactBatchIndexPath,
       });
     });
@@ -273,19 +250,10 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
     return Promise.resolve().then(() => {
       assertNonEmpty(traceId, 'traceId');
       this.refreshTraceIdIndex();
-      const legacyTrace = this.indexedLegacyTraces!.find(
-        (candidate) => candidate.traceId === traceId,
-      );
-      if (legacyTrace !== undefined) {
-        return cloneTrace(legacyTrace);
-      }
       const batch =
         this.indexedRecentBatchByTraceId!.get(traceId) ??
         (this.indexedTraceIdBloom!.mightContain(traceId)
-          ? findAgentCycleTraceBatchByTraceId(
-              [this.legacyBatchIndexPath, this.compactBatchIndexPath],
-              traceId,
-            )
+          ? findAgentCycleTraceBatchByTraceId(this.compactBatchIndexPath, traceId)
           : undefined);
       const trace =
         batch === undefined
@@ -310,7 +278,6 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
       }
       const allBatches = readOrRecoverAgentCycleTraceBatchIndex({
         compressedTracesPath: this.compressedTracesPath,
-        legacyBatchIndexPath: this.legacyBatchIndexPath,
         compactBatchIndexPath: this.compactBatchIndexPath,
       });
       return queryTraces(this.queryBatches({ query, batches: allBatches }), query);
@@ -336,8 +303,8 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
     readonly query: AgentCycleTraceQuery;
     readonly batches: readonly PersistedAgentCycleTraceBatchIndex[];
   }): PersistedAgentCycleTrace[] {
-    const traces = [...this.indexedLegacyTraces!];
-    const seenTraceIds = new Set(traces.map((trace) => trace.traceId));
+    const traces: PersistedAgentCycleTrace[] = [];
+    const seenTraceIds = new Set<string>();
     const batches = input.batches
       .filter((batch) => batchMayMatchQuery(batch, input.query))
       .sort(compareBatchLatestFirst);
@@ -388,20 +355,14 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
       return false;
     }
     return (
-      this.indexedLegacyTraces!.some((trace) => trace.traceId === traceId) ||
       this.indexedRecentBatchByTraceId!.has(traceId) ||
-      findAgentCycleTraceBatchByTraceId(
-        [this.legacyBatchIndexPath, this.compactBatchIndexPath],
-        traceId,
-      ) !== undefined
+      findAgentCycleTraceBatchByTraceId(this.compactBatchIndexPath, traceId) !== undefined
     );
   }
 
   private refreshTraceIdIndex(): void {
     const storeSignature = createAgentCycleTraceStoreSignature({
-      legacyTracesPath: this.legacyTracesPath,
       compressedTracesPath: this.compressedTracesPath,
-      legacyBatchIndexPath: this.legacyBatchIndexPath,
       compactBatchIndexPath: this.compactBatchIndexPath,
     });
     if (
@@ -410,24 +371,18 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
     ) {
       return;
     }
-    const legacyTraces = readJsonLines<PersistedAgentCycleTrace>(this.legacyTracesPath);
     const batches = readOrRecoverAgentCycleTraceBatchIndex({
       compressedTracesPath: this.compressedTracesPath,
-      legacyBatchIndexPath: this.legacyBatchIndexPath,
       compactBatchIndexPath: this.compactBatchIndexPath,
     });
     this.indexedTraceIdBloom = new FixedBloomFilter({
       bitCount: this.deduplicationBloomBitCount,
       hashCount: AGENT_CYCLE_TRACE_DEDUPLICATION_BLOOM_HASH_COUNT,
     });
-    this.indexedLegacyTraces = legacyTraces;
     this.indexedBatchCount = batches.length;
     this.indexedRecentBatches = [];
     this.indexedRecentBatchByTraceId = new Map();
     this.maximumEvictedCycleStartedAt = undefined;
-    for (const trace of legacyTraces) {
-      this.indexedTraceIdBloom.add(trace.traceId);
-    }
     for (const batch of batches) {
       for (const traceId of batch.traceIds) {
         this.indexedTraceIdBloom.add(traceId);
@@ -435,9 +390,7 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
       this.retainRecentBatch(batch);
     }
     this.indexedStoreSignature = createAgentCycleTraceStoreSignature({
-      legacyTracesPath: this.legacyTracesPath,
       compressedTracesPath: this.compressedTracesPath,
-      legacyBatchIndexPath: this.legacyBatchIndexPath,
       compactBatchIndexPath: this.compactBatchIndexPath,
     });
   }
@@ -462,11 +415,12 @@ export class FileAgentCycleTraceRepository implements AgentCycleTraceRepository 
   }
 }
 
-const AGENT_CYCLE_TRACE_BATCH_INDEX_LEGACY_SCHEMA_VERSION = 'agent-cycle-trace-batch-index-v1';
 const AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION = 'agent-cycle-trace-batch-index-v2';
 const AGENT_CYCLE_TRACE_BROTLI_CODEC = 'brotli-quality-6-length-prefixed-v1';
 
-type PersistedAgentCycleTraceBatchIndexCommon = {
+type PersistedAgentCycleTraceBatchIndex = {
+  readonly schemaVersion: typeof AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION;
+  readonly compression: typeof AGENT_CYCLE_TRACE_BROTLI_CODEC;
   readonly batchId: string;
   readonly compressedOffset: number;
   readonly compressedByteLength: number;
@@ -481,30 +435,10 @@ type PersistedAgentCycleTraceBatchIndexCommon = {
   readonly maximumCycleStartedAt: number;
 };
 
-type PersistedAgentCycleTraceBatchIndex = PersistedAgentCycleTraceBatchIndexCommon &
-  (
-    | {
-        readonly schemaVersion: typeof AGENT_CYCLE_TRACE_BATCH_INDEX_LEGACY_SCHEMA_VERSION;
-      }
-    | {
-        readonly schemaVersion: typeof AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION;
-        readonly compression: typeof AGENT_CYCLE_TRACE_BROTLI_CODEC;
-      }
-  );
-
 type UnsignedPersistedAgentCycleTraceBatchIndex = Omit<
-  PersistedAgentCycleTraceBatchIndexCommon,
+  PersistedAgentCycleTraceBatchIndex,
   'indexSha256'
-> &
-  (
-    | {
-        readonly schemaVersion: typeof AGENT_CYCLE_TRACE_BATCH_INDEX_LEGACY_SCHEMA_VERSION;
-      }
-    | {
-        readonly schemaVersion: typeof AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION;
-        readonly compression: typeof AGENT_CYCLE_TRACE_BROTLI_CODEC;
-      }
-  );
+>;
 
 type AgentCycleTraceFileSignature = {
   readonly device: number;
@@ -515,81 +449,23 @@ type AgentCycleTraceFileSignature = {
 };
 
 type AgentCycleTraceStoreSignature = {
-  readonly legacy: AgentCycleTraceFileSignature | undefined;
   readonly compressed: AgentCycleTraceFileSignature | undefined;
-  readonly legacyBatchIndex: AgentCycleTraceFileSignature | undefined;
   readonly compactBatchIndex: AgentCycleTraceFileSignature | undefined;
 };
 
 function findAgentCycleTraceBatchByTraceId(
-  paths: readonly [legacyBatchIndexPath: string, compactBatchIndexPath: string],
+  compactBatchIndexPath: string,
   traceId: string,
 ): PersistedAgentCycleTraceBatchIndex | undefined {
   let match: PersistedAgentCycleTraceBatchIndex | undefined;
-  const onBatch = (batch: PersistedAgentCycleTraceBatchIndex): boolean => {
+  scanCompactAgentCycleTraceBatchIndex(compactBatchIndexPath, (batch) => {
     if (batch.traceIds.includes(traceId)) {
       match = batch;
       return false;
     }
     return true;
-  };
-  scanLegacyAgentCycleTraceBatchIndex(paths[0], onBatch);
-  if (match === undefined) {
-    scanCompactAgentCycleTraceBatchIndex(paths[1], onBatch);
-  }
+  });
   return match;
-}
-
-function scanLegacyAgentCycleTraceBatchIndex(
-  path: string,
-  onBatch: (batch: PersistedAgentCycleTraceBatchIndex) => boolean,
-): void {
-  if (!existsSync(path) || statSync(path).size === 0) {
-    return;
-  }
-  const file = openSync(path, 'r');
-  const chunkSize = 64 * 1024;
-  let position = 0;
-  let pending = Buffer.alloc(0);
-  try {
-    while (true) {
-      const chunk = Buffer.allocUnsafe(chunkSize);
-      const bytesRead = readSync(file, chunk, 0, chunk.byteLength, position);
-      if (bytesRead === 0) {
-        break;
-      }
-      position += bytesRead;
-      const combined =
-        pending.length === 0
-          ? chunk.subarray(0, bytesRead)
-          : Buffer.concat([pending, chunk.subarray(0, bytesRead)]);
-      let lineStart = 0;
-      for (
-        let newline = combined.indexOf(0x0a);
-        newline >= 0;
-        newline = combined.indexOf(0x0a, lineStart)
-      ) {
-        const line = combined.subarray(lineStart, newline);
-        lineStart = newline + 1;
-        if (
-          line.length > 0 &&
-          !onBatch(JSON.parse(line.toString('utf8')) as PersistedAgentCycleTraceBatchIndex)
-        ) {
-          return;
-        }
-      }
-      pending = combined.subarray(lineStart);
-    }
-    if (pending.length > 0) {
-      throw new Error(`compressed agent cycle trace index has an incomplete trailing row: ${path}`);
-    }
-  } catch (error) {
-    throw new Error(`compressed agent cycle trace index contains invalid JSONL: ${path}`, {
-      cause: error,
-    });
-  } finally {
-    closeSync(file);
-  }
 }
 
 function scanCompactAgentCycleTraceBatchIndex(
@@ -637,15 +513,11 @@ function scanCompactAgentCycleTraceBatchIndex(
 }
 
 function createAgentCycleTraceStoreSignature(input: {
-  readonly legacyTracesPath: string;
   readonly compressedTracesPath: string;
-  readonly legacyBatchIndexPath: string;
   readonly compactBatchIndexPath: string;
 }): AgentCycleTraceStoreSignature {
   return {
-    legacy: createAgentCycleTraceFileSignature(input.legacyTracesPath),
     compressed: createAgentCycleTraceFileSignature(input.compressedTracesPath),
-    legacyBatchIndex: createAgentCycleTraceFileSignature(input.legacyBatchIndexPath),
     compactBatchIndex: createAgentCycleTraceFileSignature(input.compactBatchIndexPath),
   };
 }
@@ -671,9 +543,7 @@ function sameAgentCycleTraceStoreSignature(
   right: AgentCycleTraceStoreSignature,
 ): boolean {
   return (
-    sameAgentCycleTraceFileSignature(left?.legacy, right.legacy) &&
     sameAgentCycleTraceFileSignature(left?.compressed, right.compressed) &&
-    sameAgentCycleTraceFileSignature(left?.legacyBatchIndex, right.legacyBatchIndex) &&
     sameAgentCycleTraceFileSignature(left?.compactBatchIndex, right.compactBatchIndex)
   );
 }
@@ -740,23 +610,16 @@ function appendCompressedAgentCycleTraceBatch(input: {
 
 function readOrRecoverAgentCycleTraceBatchIndex(input: {
   readonly compressedTracesPath: string;
-  readonly legacyBatchIndexPath: string;
   readonly compactBatchIndexPath: string;
 }): readonly PersistedAgentCycleTraceBatchIndex[] {
   const compressedByteLength = existsSync(input.compressedTracesPath)
     ? statSync(input.compressedTracesPath).size
     : 0;
   const batches = canonicalizeAgentCycleTraceBatchIndexes({
-    indexes: [
-      ...readLegacyAgentCycleTraceBatchIndex(input.legacyBatchIndexPath).map((batch) => ({
-        batch,
-        path: input.legacyBatchIndexPath,
-      })),
-      ...readCompactAgentCycleTraceBatchIndex(input.compactBatchIndexPath).map((batch) => ({
-        batch,
-        path: input.compactBatchIndexPath,
-      })),
-    ],
+    indexes: readCompactAgentCycleTraceBatchIndex(input.compactBatchIndexPath).map((batch) => ({
+      batch,
+      path: input.compactBatchIndexPath,
+    })),
   });
   const indexedByteLength = batches.reduce(
     (maximum, batch) => Math.max(maximum, batch.compressedOffset + batch.compressedByteLength),
@@ -787,23 +650,6 @@ function recoverAgentCycleTraceTail(input: {
   readonly compressedByteLength: number;
 }): readonly PersistedAgentCycleTraceBatchIndex[] {
   const tail = readFileSegment(input);
-  if (tail[0] === 0x1f && tail[1] === 0x8b) {
-    const traces = decodeCompressedAgentCycleTraceSegment({
-      ...input,
-      compression: 'legacy-gzip',
-    });
-    const payload = serializePersistedAgentCycleTraces(traces);
-    return [
-      createAgentCycleTraceBatchIndex({
-        traces,
-        compressedOffset: input.compressedOffset,
-        compressedByteLength: input.compressedByteLength,
-        payload,
-        compression: 'legacy-gzip',
-      }),
-    ];
-  }
-
   const recovered: PersistedAgentCycleTraceBatchIndex[] = [];
   let position = 0;
   while (position < tail.byteLength) {
@@ -839,18 +685,6 @@ function recoverAgentCycleTraceTail(input: {
     position += frameByteLength;
   }
   return recovered;
-}
-
-function readLegacyAgentCycleTraceBatchIndex(
-  path: string,
-): readonly PersistedAgentCycleTraceBatchIndex[] {
-  try {
-    return readJsonLines<PersistedAgentCycleTraceBatchIndex>(path);
-  } catch (error) {
-    throw new Error(`compressed agent cycle trace index contains invalid JSONL: ${path}`, {
-      cause: error,
-    });
-  }
 }
 
 function readCompactAgentCycleTraceBatchIndex(
@@ -916,10 +750,6 @@ function readCompressedAgentCycleTraceBatch(
     path,
     compressedOffset: batch.compressedOffset,
     compressedByteLength: batch.compressedByteLength,
-    compression:
-      batch.schemaVersion === AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION
-        ? batch.compression
-        : 'legacy-gzip',
   });
   const payload = serializePersistedAgentCycleTraces(traces);
   if (
@@ -942,23 +772,18 @@ function decodeCompressedAgentCycleTraceSegment(input: {
   readonly path: string;
   readonly compressedOffset: number;
   readonly compressedByteLength: number;
-  readonly compression: typeof AGENT_CYCLE_TRACE_BROTLI_CODEC | 'legacy-gzip';
 }): readonly PersistedAgentCycleTrace[] {
   const compressed = readFileSegment(input);
   let content: string;
   try {
-    if (input.compression === 'legacy-gzip') {
-      content = gunzipSync(compressed).toString('utf8').trim();
-    } else {
-      if (compressed.byteLength < 5) {
-        throw new Error('Brotli frame is missing its header or payload');
-      }
-      const compressedByteLength = compressed.readUInt32BE(0);
-      if (compressedByteLength !== compressed.byteLength - 4) {
-        throw new Error('Brotli frame length does not match its index');
-      }
-      content = brotliDecompressSync(compressed.subarray(4)).toString('utf8').trim();
+    if (compressed.byteLength < 5) {
+      throw new Error('Brotli frame is missing its header or payload');
     }
+    const compressedByteLength = compressed.readUInt32BE(0);
+    if (compressedByteLength !== compressed.byteLength - 4) {
+      throw new Error('Brotli frame length does not match its index');
+    }
+    content = brotliDecompressSync(compressed.subarray(4)).toString('utf8').trim();
   } catch (error) {
     throw new Error(`compressed agent cycle trace store is corrupt: ${input.path}`, {
       cause: error,
@@ -1028,11 +853,12 @@ function createAgentCycleTraceBatchIndex(input: {
   readonly compressedOffset: number;
   readonly compressedByteLength: number;
   readonly payload: Buffer;
-  readonly compression?: 'legacy-gzip';
 }): PersistedAgentCycleTraceBatchIndex {
   const payloadSha256 = sha256(input.payload);
   const cycleStartedAt = input.traces.map((trace) => trace.cycleStartedAt);
-  const common = {
+  const unsignedIndex: UnsignedPersistedAgentCycleTraceBatchIndex = {
+    schemaVersion: AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION,
+    compression: AGENT_CYCLE_TRACE_BROTLI_CODEC,
     batchId: `agent-cycle-trace-batch:sha256:${payloadSha256}`,
     compressedOffset: input.compressedOffset,
     compressedByteLength: input.compressedByteLength,
@@ -1045,17 +871,6 @@ function createAgentCycleTraceBatchIndex(input: {
     minimumCycleStartedAt: Math.min(...cycleStartedAt),
     maximumCycleStartedAt: Math.max(...cycleStartedAt),
   };
-  const unsignedIndex: UnsignedPersistedAgentCycleTraceBatchIndex =
-    input.compression === 'legacy-gzip'
-      ? {
-          schemaVersion: AGENT_CYCLE_TRACE_BATCH_INDEX_LEGACY_SCHEMA_VERSION,
-          ...common,
-        }
-      : {
-          schemaVersion: AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION,
-          compression: AGENT_CYCLE_TRACE_BROTLI_CODEC,
-          ...common,
-        };
   return {
     ...unsignedIndex,
     indexSha256: sha256(Buffer.from(JSON.stringify(unsignedIndex), 'utf8')),
@@ -1068,9 +883,8 @@ function assertValidAgentCycleTraceBatchIndex(
 ): void {
   const { indexSha256, ...unsignedIndex } = batch;
   if (
-    (batch.schemaVersion !== AGENT_CYCLE_TRACE_BATCH_INDEX_LEGACY_SCHEMA_VERSION &&
-      (batch.schemaVersion !== AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION ||
-        batch.compression !== AGENT_CYCLE_TRACE_BROTLI_CODEC)) ||
+    batch.schemaVersion !== AGENT_CYCLE_TRACE_BATCH_INDEX_SCHEMA_VERSION ||
+    batch.compression !== AGENT_CYCLE_TRACE_BROTLI_CODEC ||
     !Number.isSafeInteger(batch.compressedOffset) ||
     batch.compressedOffset < 0 ||
     !Number.isSafeInteger(batch.compressedByteLength) ||
@@ -1930,17 +1744,6 @@ function ensureFile(filePath: string, rootDir: string): void {
   if (!existsSync(filePath)) {
     writeFileSync(filePath, '');
   }
-}
-
-function readJsonLines<TValue>(path: string): readonly TValue[] {
-  if (!existsSync(path)) {
-    return [];
-  }
-  const content = readFileSync(path, 'utf8').trim();
-  if (content.length === 0) {
-    return [];
-  }
-  return content.split('\n').map((line) => JSON.parse(line) as TValue);
 }
 
 function assertNonEmpty(value: string, name: string): void {

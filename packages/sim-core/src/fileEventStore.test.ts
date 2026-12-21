@@ -1,21 +1,14 @@
-import {
-  appendFileSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { appendDeflatedJsonLinesFrame } from './deflatedJsonLinesFrames';
 import {
   FileEventStore,
   FILE_EVENT_PENDING_APPEND_PATH,
+  FILE_EVENT_STREAM_COMPACT_SUFFIX,
   createEventEnvelope,
   createSimulationPartition,
-  migrateFileEventStoreIdempotencyV1ToV2,
   redactFileEventStoreExactString,
   type EventEnvelope,
 } from './index';
@@ -62,10 +55,7 @@ function timeAdvancedEvent(input: {
 describe('FileEventStore', () => {
   test('rolls forward an event append interrupted between stream and idempotency writes', () => {
     const rootDir = createRootDir();
-    const store = new FileEventStore({
-      rootDir,
-      eventStreamWriterFormat: 'legacy-jsonl-v1',
-    });
+    const store = new FileEventStore({ rootDir });
     store.appendToStream({
       streamName: partition.eventStreamName,
       expectedVersion: 0,
@@ -85,9 +75,13 @@ describe('FileEventStore', () => {
         ...interruptedRequest,
       })}\n`,
     );
-    appendFileSync(
-      join(rootDir, 'streams', `${encodeURIComponent(partition.eventStreamName)}.jsonl`),
-      `${JSON.stringify(interruptedRequest.events[0])}\n`,
+    appendDeflatedJsonLinesFrame(
+      join(
+        rootDir,
+        'streams',
+        `${encodeURIComponent(partition.eventStreamName)}${FILE_EVENT_STREAM_COMPACT_SUFFIX}`,
+      ),
+      interruptedRequest.events,
     );
 
     const recovered = new FileEventStore({ rootDir });
@@ -127,45 +121,6 @@ describe('FileEventStore', () => {
     ]);
   });
 
-  test('union-reads a legacy JSONL prefix and compact event-frame tail', () => {
-    const rootDir = createRootDir();
-    const legacyStore = new FileEventStore({
-      rootDir,
-      eventStreamWriterFormat: 'legacy-jsonl-v1',
-    });
-    legacyStore.appendToStream({
-      streamName: partition.eventStreamName,
-      expectedVersion: 0,
-      idempotencyKey: 'legacy-prefix',
-      events: [
-        timeAdvancedEvent({ id: 'evt-1', sequence: 1, now: 1000 }),
-        timeAdvancedEvent({ id: 'evt-2', sequence: 2, now: 2000 }),
-      ],
-    });
-
-    const upgraded = new FileEventStore({ rootDir });
-    upgraded.appendToStream({
-      streamName: partition.eventStreamName,
-      expectedVersion: 2,
-      idempotencyKey: 'compact-tail',
-      events: [timeAdvancedEvent({ id: 'evt-3', sequence: 3, now: 3000 })],
-    });
-
-    expect(upgraded.readStream(partition.eventStreamName).map((event) => event.id)).toEqual([
-      'evt-1',
-      'evt-2',
-      'evt-3',
-    ]);
-    expect(
-      upgraded.getRuntimeIndexDiagnostics(partition.eventStreamName).eventStream,
-    ).toMatchObject({
-      legacyRecordCount: 2,
-      compactRecordCount: 1,
-      compactFrameCount: 1,
-      writerFormat: 'compact-deflate-frames-v1',
-    });
-  });
-
   test('compresses event batches and fails closed on an incomplete compact frame', () => {
     const rootDir = createRootDir();
     const store = new FileEventStore({ rootDir });
@@ -190,7 +145,7 @@ describe('FileEventStore', () => {
     const compactPath = join(
       rootDir,
       'streams',
-      `${encodeURIComponent(partition.eventStreamName)}.deflate`,
+      `${encodeURIComponent(partition.eventStreamName)}${FILE_EVENT_STREAM_COMPACT_SUFFIX}`,
     );
     writeFileSync(compactPath, Buffer.from([0, 0, 0]));
     expect(() =>
@@ -217,7 +172,6 @@ describe('FileEventStore', () => {
       idempotentReplay: true,
     });
     expect(restartedStore.readStream(partition.eventStreamName)).toHaveLength(1);
-    expect(readFileSync(join(rootDir, 'idempotency.jsonl'), 'utf8')).toBe('');
     expect(statSync(join(rootDir, 'idempotency.deflate')).size).toBeGreaterThan(0);
   });
 
@@ -327,87 +281,6 @@ describe('FileEventStore', () => {
     );
   });
 
-  test('migrates legacy inline idempotency to compact event references idempotently', () => {
-    const rootDir = createRootDir();
-    const request = {
-      streamName: partition.eventStreamName,
-      expectedVersion: 0,
-      idempotencyKey: 'legacy-append-1',
-      events: [timeAdvancedEvent({ id: 'evt-legacy-1', sequence: 1, now: 1000 })],
-    } as const;
-    new FileEventStore({ rootDir }).appendToStream(request);
-    writeFileSync(join(rootDir, 'idempotency.deflate'), '');
-    const legacyRecord = {
-      idempotencyKey: request.idempotencyKey,
-      streamName: request.streamName,
-      expectedVersion: request.expectedVersion,
-      eventFingerprint: JSON.stringify(request.events),
-      appendedEvents: request.events,
-      streamVersion: 1,
-    };
-    const legacySerialized = `${JSON.stringify(legacyRecord)}\n`;
-    writeFileSync(join(rootDir, 'idempotency.jsonl'), legacySerialized, 'utf8');
-
-    expect(new FileEventStore({ rootDir }).readIdempotentAppends()).toEqual([
-      {
-        idempotencyKey: request.idempotencyKey,
-        streamName: request.streamName,
-        expectedVersion: 0,
-        appendedEvents: request.events,
-        streamVersion: 1,
-      },
-    ]);
-    expect(readFileSync(join(rootDir, 'idempotency.jsonl'), 'utf8')).toBe(legacySerialized);
-    const migrated = migrateFileEventStoreIdempotencyV1ToV2({ rootDir });
-    expect(migrated).toMatchObject({
-      schemaVersion: 'file-event-idempotency-migration-v1',
-      status: 'migrated',
-      recordCount: 1,
-      legacyByteLength: Buffer.byteLength(legacySerialized),
-    });
-    expect(readFileSync(join(rootDir, 'idempotency.jsonl'), 'utf8')).toBe('');
-    expect(migrated.compactByteLength).toBeLessThan(Buffer.byteLength(legacySerialized));
-    expect(new FileEventStore({ rootDir }).appendToStream(request)).toMatchObject({
-      idempotentReplay: true,
-      streamVersion: 1,
-      appendedEvents: [{ id: 'evt-legacy-1' }],
-    });
-
-    expect(migrateFileEventStoreIdempotencyV1ToV2({ rootDir })).toEqual({
-      ...migrated,
-      status: 'already-v2',
-      legacyByteLength: 0,
-    });
-  });
-
-  test('rejects migration when legacy idempotency disagrees with the authoritative stream', () => {
-    const rootDir = createRootDir();
-    const request = {
-      streamName: partition.eventStreamName,
-      expectedVersion: 0,
-      idempotencyKey: 'legacy-mismatch',
-      events: [timeAdvancedEvent({ id: 'evt-authoritative', sequence: 1, now: 1000 })],
-    } as const;
-    new FileEventStore({ rootDir }).appendToStream(request);
-    writeFileSync(join(rootDir, 'idempotency.deflate'), '');
-    const mismatchedEvents = [timeAdvancedEvent({ id: 'evt-forged', sequence: 1, now: 1000 })];
-    const legacySerialized = `${JSON.stringify({
-      idempotencyKey: request.idempotencyKey,
-      streamName: request.streamName,
-      expectedVersion: 0,
-      eventFingerprint: JSON.stringify(mismatchedEvents),
-      appendedEvents: mismatchedEvents,
-      streamVersion: 1,
-    })}\n`;
-    writeFileSync(join(rootDir, 'idempotency.jsonl'), legacySerialized, 'utf8');
-
-    expect(() => migrateFileEventStoreIdempotencyV1ToV2({ rootDir })).toThrow(
-      'does not match authoritative stream',
-    );
-    expect(readFileSync(join(rootDir, 'idempotency.jsonl'), 'utf8')).toBe(legacySerialized);
-    expect(readFileSync(join(rootDir, 'idempotency.deflate')).byteLength).toBe(0);
-  });
-
   test('rejects persisted idempotency key reuse for a different event batch', () => {
     const rootDir = createRootDir();
     new FileEventStore({ rootDir }).appendToStream({
@@ -426,22 +299,6 @@ describe('FileEventStore', () => {
         events: [timeAdvancedEvent({ id: 'evt-2', sequence: 2, now: 2000 })],
       }),
     ).toThrow('idempotency key append-1 was already used for a different append request');
-  });
-
-  test('rejects an incomplete legacy idempotency row before appending new events', () => {
-    const rootDir = createRootDir();
-    const store = new FileEventStore({ rootDir });
-    writeFileSync(join(rootDir, 'idempotency.jsonl'), '{"idempotencyKey":"partial"', 'utf8');
-
-    expect(() =>
-      store.appendToStream({
-        streamName: partition.eventStreamName,
-        expectedVersion: 0,
-        idempotencyKey: 'append-after-partial',
-        events: [timeAdvancedEvent({ id: 'evt-1', sequence: 1, now: 1000 })],
-      }),
-    ).toThrow('incomplete legacy event idempotency JSONL record');
-    expect(store.readStream(partition.eventStreamName)).toEqual([]);
   });
 
   test('preserves read windows after restart', () => {
@@ -503,7 +360,6 @@ describe('FileEventStore', () => {
       },
       idempotency: {
         recordCount: 6,
-        legacyRecordCount: 0,
         compactRecordCount: 6,
         recentRecordCount: 2,
         recentRecordLimit: 2,
@@ -576,16 +432,10 @@ describe('FileEventStore', () => {
       }),
     ).toThrow('event sequence 3 must equal next stream sequence 2');
   });
-});
 
-test('exports complete original receipts beyond the hot cache in both formats, refusing incomplete tails', () => {
-  for (const format of ['legacy-jsonl-v1', 'compact-deflate-frames-v1'] as const) {
+  test('exports complete original receipts beyond the hot cache and refuses incomplete tails', () => {
     const rootDir = createRootDir();
-    const store = new FileEventStore({
-      rootDir,
-      eventStreamWriterFormat: format,
-      recentIdempotencyLimit: 1,
-    });
+    const store = new FileEventStore({ rootDir, recentIdempotencyLimit: 1 });
     const expected = Array.from({ length: 4 }, (_, i) => ({
       streamName: partition.eventStreamName,
       expectedVersion: i,
@@ -604,5 +454,5 @@ test('exports complete original receipts beyond the hot cache in both formats, r
     const path = join(rootDir, 'idempotency.deflate');
     appendFileSync(path, Buffer.from([0, 0, 0]));
     expect(() => restarted.readIdempotentAppends()).toThrow('incomplete frame header');
-  }
+  });
 });

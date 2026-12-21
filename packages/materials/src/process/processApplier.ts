@@ -4,14 +4,10 @@
  * already in the event (AGENTS.md §2). Object key order is canonical so a re-serialized journal
  * applies identically.
  */
-import {
-  assertByproductLedgerEntry,
-  assertDurableBatch,
-  assertPerishableBatch,
-} from '../process';
+import { assertByproductLedgerEntry, assertDurableBatch, assertPerishableBatch } from '../process';
 import {
   activeSessions,
-  assertProcessV2Policy,
+  assertProcessPolicy,
   intervalOverlaps,
   lanesOverlap,
   positiveAmount,
@@ -20,8 +16,8 @@ import {
   safeTime,
   validName,
   type ProcessSessionRecord,
-  type ProcessV2Event,
-  type ProcessV2State,
+  type ProcessEvent,
+  type ProcessState,
 } from './processModel';
 
 const canonical = (value: unknown): string =>
@@ -72,7 +68,7 @@ function invalid(detail: string): never {
 }
 
 const conflict = (
-  state: ProcessV2State,
+  state: ProcessState,
   session: ProcessSessionRecord,
   exclude?: string,
 ): string | undefined => {
@@ -96,7 +92,7 @@ const conflict = (
   return undefined;
 };
 
-function validateStarted(state: ProcessV2State, session: ProcessSessionRecord): void {
+function validateStarted(state: ProcessState, session: ProcessSessionRecord): void {
   if (session.status !== 'active') invalid('started-status');
   if (state.sessions[session.sessionId] !== undefined) invalid('duplicate-session');
   if (!safeTime(session.startedAt) || !safeTime(session.workMs) || session.workMs < 1)
@@ -120,7 +116,7 @@ function validateStarted(state: ProcessV2State, session: ProcessSessionRecord): 
   if (busy !== undefined) invalid(busy);
 }
 
-function validateCompleted(state: ProcessV2State, session: ProcessSessionRecord): void {
+function validateCompleted(state: ProcessState, session: ProcessSessionRecord): void {
   const old = state.sessions[session.sessionId];
   if (old === undefined || old.status !== 'active') invalid('completed-not-active');
   if (session.status !== 'completed') invalid('completed-status');
@@ -135,7 +131,7 @@ function validateCompleted(state: ProcessV2State, session: ProcessSessionRecord)
     invalid('completed-byproducts');
 }
 
-function completeLedger(state: ProcessV2State, session: ProcessSessionRecord): ProcessV2State {
+function completeLedger(state: ProcessState, session: ProcessSessionRecord): ProcessState {
   const entries = { ...state.byproductLedger };
   for (const [commodity, quantity] of Object.entries(session.byproducts ?? {})) {
     const entryId = `${session.sessionId}:${commodity}`;
@@ -154,13 +150,13 @@ function completeLedger(state: ProcessV2State, session: ProcessSessionRecord): P
 }
 
 /** Rebuilds the process-v2 state from one event; throws `invalid-process-v2-event:<detail>`. */
-export function applyProcessV2Event(
-  state: ProcessV2State | undefined,
-  event: ProcessV2Event,
-): ProcessV2State {
+export function applyProcessEvent(
+  state: ProcessState | undefined,
+  event: ProcessEvent,
+): ProcessState {
   if (event.type === 'MaterialProcessV2Enabled') {
     if (state !== undefined) invalid('already-enabled');
-    assertProcessV2Policy(event.policy);
+    assertProcessPolicy(event.policy);
     return {
       policy: event.policy,
       sessions: {},
@@ -312,3 +308,6 @@ export function applyProcessV2Event(
     }
   }
 }
+
+// Compile-bridge alias for Track D2
+export const applyProcessV2Event = applyProcessEvent;

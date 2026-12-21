@@ -12,23 +12,23 @@ import type { Inventory } from '@aivilization/economy';
 import {
   PROCESS_RECIPE_VERSION,
   PROCESS_SKILL_TIERS,
-  assertProcessRecipeCatalogV2,
+  assertProcessRecipeCatalog,
   coversSkillTier,
   type ByproductLedgerEntry,
   type DurableBatch,
   type PerishableBatch,
-  type ProcessRecipeCatalogV2,
-  type ProcessRecipeV2,
+  type ProcessRecipeCatalog,
+  type ProcessRecipe,
   type ProcessSkillRequirement,
   type ProcessSkillTier,
 } from '../process';
 
-export const PROCESS_V2_POLICY_VERSION = PROCESS_RECIPE_VERSION;
+export const PROCESS_POLICY_VERSION = PROCESS_RECIPE_VERSION;
 
 /** A town's process-v2 calibration: the recipes plus the aggregation and checkpoint bounds. */
-export type ProcessV2Policy = {
-  readonly version: typeof PROCESS_V2_POLICY_VERSION;
-  readonly recipes: ProcessRecipeCatalogV2;
+export type ProcessPolicy = {
+  readonly version: typeof PROCESS_POLICY_VERSION;
+  readonly recipes: ProcessRecipeCatalog;
   readonly maxOpenSessions: number;
   /** Spoilage is settled only at a multiple of this interval (a day in a real town). */
   readonly spoilageCheckpointMs: number;
@@ -78,8 +78,8 @@ export type ProcessSessionRecord = {
   readonly reason?: string;
 };
 
-export type ProcessV2State = {
-  readonly policy: ProcessV2Policy;
+export type ProcessState = {
+  readonly policy: ProcessPolicy;
   readonly sessions: Readonly<Record<string, ProcessSessionRecord>>;
   readonly durableBatches: Readonly<Record<string, OwnedDurableBatch>>;
   readonly perishableBatches: Readonly<Record<string, OwnedPerishableBatch>>;
@@ -89,8 +89,8 @@ export type ProcessV2State = {
 };
 
 /** A process-v2 domain fact. These ride inside the existing materials commit event. */
-export type ProcessV2Event =
-  | { readonly type: 'MaterialProcessV2Enabled'; readonly policy: ProcessV2Policy }
+export type ProcessEvent =
+  | { readonly type: 'MaterialProcessV2Enabled'; readonly policy: ProcessPolicy }
   | { readonly type: 'ProcessSessionStarted'; readonly session: ProcessSessionRecord }
   | { readonly type: 'ProcessSessionCompleted'; readonly session: ProcessSessionRecord }
   | { readonly type: 'ProcessSessionInterrupted'; readonly session: ProcessSessionRecord }
@@ -131,7 +131,7 @@ export type ProcessV2Event =
     }
   | { readonly type: 'ProcessCheckpointReached'; readonly at: number };
 
-export type ProcessV2Command =
+export type ProcessCommand =
   | {
       readonly type: 'add-durable-batch';
       readonly batch: OwnedDurableBatch;
@@ -173,12 +173,12 @@ export type ProcessV2Command =
       readonly at: number;
     };
 
-export type ProcessV2Decision =
-  | { readonly accepted: true; readonly events: readonly ProcessV2Event[] }
+export type ProcessDecision =
+  | { readonly accepted: true; readonly events: readonly ProcessEvent[] }
   | { readonly accepted: false; readonly reason: string };
 
 /** Queries the executor asks the world and the owning contexts; no I/O and no clock. */
-export type ProcessV2Ports = {
+export type ProcessPorts = {
   readonly inventoryOf: (actorId: string) => Inventory;
   readonly present: (actorId: string, stationId: string) => boolean;
   readonly skillTier: (actorId: string, industryTag: string) => ProcessSkillTier | undefined;
@@ -224,20 +224,20 @@ const isTime = (value: unknown): value is number =>
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
 
-export const noProcess = (reason: string): ProcessV2Decision => ({ accepted: false, reason });
+export const noProcess = (reason: string): ProcessDecision => ({ accepted: false, reason });
 
 export const processRecipeOf = (
-  policy: ProcessV2Policy,
+  policy: ProcessPolicy,
   processId: string,
-): ProcessRecipeV2 | undefined => policy.recipes.recipes.find((recipe) => recipe.id === processId);
+): ProcessRecipe | undefined => policy.recipes.recipes.find((recipe) => recipe.id === processId);
 
 /** Throws `invalid-process-v2-policy:<detail>`. */
-export function assertProcessV2Policy(policy: ProcessV2Policy): void {
-  if (!isRecord(policy) || policy.version !== PROCESS_V2_POLICY_VERSION)
+export function assertProcessPolicy(policy: ProcessPolicy): void {
+  if (!isRecord(policy) || policy.version !== PROCESS_POLICY_VERSION)
     throw new Error('invalid-process-v2-policy:version');
   if (!Array.isArray(policy.recipes?.recipes)) throw new Error('invalid-process-v2-policy:recipes');
   // The catalog validator is owned by the frozen contract; reuse it rather than copy it.
-  assertProcessRecipeCatalogV2(policy.recipes);
+  assertProcessRecipeCatalog(policy.recipes);
   if (!Number.isSafeInteger(policy.maxOpenSessions) || policy.maxOpenSessions < 1)
     throw new Error('invalid-process-v2-policy:max-open-sessions');
   if (!Number.isSafeInteger(policy.spoilageCheckpointMs) || policy.spoilageCheckpointMs < 1)
@@ -245,7 +245,7 @@ export function assertProcessV2Policy(policy: ProcessV2Policy): void {
 }
 
 /** The lowest tier a worker must hold for a recipe: the first requirement in ascending order. */
-export function minimumSkillTier(recipe: ProcessRecipeV2): ProcessSkillTier {
+export function minimumSkillTier(recipe: ProcessRecipe): ProcessSkillTier {
   const first = recipe.skillRequirements[0]?.tier ?? 'general';
   return recipe.skillRequirements.reduce<ProcessSkillTier>(
     (lowest, requirement) =>
@@ -261,7 +261,7 @@ export function minimumSkillTier(recipe: ProcessRecipeV2): ProcessSkillTier {
  * its own (shorter) requirement; a lower tier may never cover a higher one (RFC §4 D2).
  */
 export function resolveSkillRequirement(
-  recipe: ProcessRecipeV2,
+  recipe: ProcessRecipe,
   held: ProcessSkillTier,
 ): ProcessSkillRequirement | undefined {
   let chosen: ProcessSkillRequirement | undefined;
@@ -274,7 +274,7 @@ export function resolveSkillRequirement(
   return chosen;
 }
 
-export const isProcessV2Event = (event: { readonly type: string }): event is ProcessV2Event =>
+export const isProcessEvent = (event: { readonly type: string }): event is ProcessEvent =>
   event.type === 'MaterialProcessV2Enabled' ||
   event.type === 'ProcessSessionStarted' ||
   event.type === 'ProcessSessionCompleted' ||
@@ -299,7 +299,7 @@ export const lanesOverlap = (
   bSlots: number,
 ): boolean => aSlot < bSlot + bSlots && bSlot < aSlot + aSlots;
 
-export const activeSessions = (state: ProcessV2State): readonly ProcessSessionRecord[] =>
+export const activeSessions = (state: ProcessState): readonly ProcessSessionRecord[] =>
   Object.values(state.sessions).filter((session) => session.status === 'active');
 
 export const validTier = (tier: unknown): tier is ProcessSkillTier =>
@@ -308,3 +308,16 @@ export const validTier = (tier: unknown): tier is ProcessSkillTier =>
 export const safeTime = isTime;
 export const positiveAmount = isAmount;
 export const validName = isName;
+
+// -----------------------------------------------------------------------------
+// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
+// -----------------------------------------------------------------------------
+export const PROCESS_V2_POLICY_VERSION = PROCESS_POLICY_VERSION;
+export type ProcessV2Policy = ProcessPolicy;
+export type ProcessV2State = ProcessState;
+export type ProcessV2Event = ProcessEvent;
+export type ProcessV2Command = ProcessCommand;
+export type ProcessV2Decision = ProcessDecision;
+export type ProcessV2Ports = ProcessPorts;
+export const assertProcessV2Policy = assertProcessPolicy;
+export const isProcessV2Event = isProcessEvent;

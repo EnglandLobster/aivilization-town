@@ -89,35 +89,35 @@ function isArrayOf(value: unknown): boolean {
  * town, the clock or the write side, and the result is not part of any resident context or rule.
  * ----------------------------------------------------------------------------------------------- */
 
-import type { ObservationFactV4 } from './observationFacts';
+import type { ObservationFact } from './observationFacts';
 
 export type SocietyReportInput = {
   readonly period: string;
   readonly generatedAt: number;
   readonly window: { readonly from: number; readonly to: number };
-  readonly facts: readonly ObservationFactV4[];
+  readonly facts: readonly ObservationFact[];
   /** The feature keys this town has explicitly enabled; an absent key is reported as off. */
   readonly enabledFeatures: readonly string[];
 };
 
 type FactRecord = Readonly<Record<string, unknown>>;
 
-const asRecord = (fact: ObservationFactV4): FactRecord => fact;
+const asRecord = (fact: ObservationFact): FactRecord => fact;
 
-const numberField = (fact: ObservationFactV4, key: string): number => {
+const numberField = (fact: ObservationFact, key: string): number => {
   const value = asRecord(fact)[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 };
 
-const stringField = (fact: ObservationFactV4, key: string): string | undefined => {
+const stringField = (fact: ObservationFact, key: string): string | undefined => {
   const value = asRecord(fact)[key];
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 };
 
-const count = (facts: readonly ObservationFactV4[], kind: string): number =>
+const count = (facts: readonly ObservationFact[], kind: string): number =>
   facts.filter((fact) => fact.kind === kind).length;
 
-const sum = (facts: readonly ObservationFactV4[], kind: string, key = 'amount'): number =>
+const sum = (facts: readonly ObservationFact[], kind: string, key = 'amount'): number =>
   facts
     .filter((fact) => fact.kind === kind)
     .reduce((total, fact) => total + numberField(fact, key), 0);
@@ -126,7 +126,7 @@ function sectionFor(
   id: SocietyReportSectionId,
   input: SocietyReportInput,
   enabled: ReadonlySet<string>,
-  facts: readonly ObservationFactV4[],
+  facts: readonly ObservationFact[],
 ): SocietyReportSection {
   switch (id) {
     case 'sources-and-uses': {

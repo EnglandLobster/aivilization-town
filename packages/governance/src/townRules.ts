@@ -114,14 +114,13 @@ function validBounds(bounds: unknown): bounds is TownRuleBounds | undefined {
 
 function assertRuleRecord(entry: TownRuleEntry, value: unknown, fail: (detail: string) => never) {
   if (!isRecord(value)) fail('record');
-  const record = value as Readonly<Record<string, unknown>>;
-  const keys = Object.keys(record);
+  const keys = Object.keys(value);
   if (keys.length === 0 || keys.length > 12) fail('record-size');
   for (const key of keys) {
     if (!isName(key) || key.length > 64) fail('record-key');
     if (entry.bounds?.keys !== undefined && !entry.bounds.keys.includes(key))
       fail('record-unknown-key');
-    const item = record[key];
+    const item = value[key];
     if (typeof item === 'string') {
       if (item.length > 240) fail('record-value');
     } else if (typeof item === 'number') {
@@ -207,7 +206,18 @@ export function assertTownRulesTerms(terms: unknown): asserts terms is TownRules
     if (!validBounds(entry.bounds)) fail('bounds');
     if (seen.has(entry.key as string)) fail(`duplicate:${String(entry.key)}`);
     seen.add(entry.key as string);
-    assertTownRuleValue(entry as unknown as TownRuleEntry, entry.defaultValue);
+    assertTownRuleValue(
+      {
+        key: entry.key as string,
+        label: entry.label as string,
+        description: entry.description as string,
+        kind: entry.kind as TownRuleKind,
+        defaultValue: entry.defaultValue as TownRuleValue,
+        changeBy: entry.changeBy as TownRuleChangeBy,
+        ...(entry.bounds === undefined ? {} : { bounds: entry.bounds as TownRuleBounds }),
+      },
+      entry.defaultValue,
+    );
   }
 }
 
@@ -228,8 +238,8 @@ export function assertTownRuleSetTerms(terms: unknown): asserts terms is TownRul
     const value = values[key];
     const isPlainRecord =
       isRecord(value) &&
-      Object.keys(value as object).length > 0 &&
-      Object.entries(value as Record<string, unknown>).every(
+      Object.keys(value).length > 0 &&
+      Object.entries(value).every(
         ([entryKey, item]) =>
           isName(entryKey) &&
           (typeof item === 'string' ||

@@ -7,12 +7,8 @@
  * releases every occupancy that has not been consumed. Inputs must be complete before work starts.
  */
 import type { Inventory } from '@aivilization/economy';
-import {
-  assertDurableBatch,
-  assertPerishableBatch,
-  type ProcessToolRequirement,
-} from '../process';
-import { applyProcessV2Event } from './processApplier';
+import { assertDurableBatch, assertPerishableBatch, type ProcessToolRequirement } from '../process';
+import { applyProcessEvent } from './processApplier';
 import {
   activeSessions,
   intervalOverlaps,
@@ -26,11 +22,11 @@ import {
   type OwnedDurableBatch,
   type OwnedPerishableBatch,
   type ProcessSessionRecord,
-  type ProcessV2Command,
-  type ProcessV2Decision,
-  type ProcessV2Event,
-  type ProcessV2Ports,
-  type ProcessV2State,
+  type ProcessCommand,
+  type ProcessDecision,
+  type ProcessEvent,
+  type ProcessPorts,
+  type ProcessState,
 } from './processModel';
 import {
   checkpointsBetween,
@@ -40,7 +36,7 @@ import {
 
 const inputQuantity = (items: Inventory, commodity: string): number => items[commodity] ?? 0;
 
-const spoiledQuantity = (events: readonly ProcessV2Event[], commodity: string): number =>
+const spoiledQuantity = (events: readonly ProcessEvent[], commodity: string): number =>
   events.reduce(
     (sum, event) =>
       event.type === 'BatchSpoiled' && event.commodity === commodity ? sum + event.quantity : sum,
@@ -57,7 +53,7 @@ const overlapOf = (session: ProcessSessionRecord, at: number, until: number): bo
 
 /** The full active interval is exclusive: same worker, same station lane, same tool. */
 function occupancyConflict(
-  state: ProcessV2State,
+  state: ProcessState,
   actorId: string,
   stationId: string,
   siteSlot: number,
@@ -80,7 +76,7 @@ function occupancyConflict(
 }
 
 function chooseTool(
-  state: ProcessV2State,
+  state: ProcessState,
   requirement: ProcessToolRequirement,
   requested: readonly string[] | undefined,
   used: readonly string[],
@@ -99,11 +95,11 @@ function chooseTool(
 }
 
 function startProcess(
-  state: ProcessV2State,
-  command: Extract<ProcessV2Command, { readonly type: 'start-process' }>,
+  state: ProcessState,
+  command: Extract<ProcessCommand, { readonly type: 'start-process' }>,
   at: number,
-  ports: ProcessV2Ports,
-): ProcessV2Decision {
+  ports: ProcessPorts,
+): ProcessDecision {
   if (!safeTime(at)) return noProcess('process-invalid-time');
   if (!validName(command.sessionId) || !validName(command.processId))
     return noProcess('process-invalid-session-or-process');
@@ -189,7 +185,7 @@ function startProcess(
 
   if (!validInventoryInput(recipe.inputs)) return noProcess('process-inputs-invalid');
   const inventory = ports.inventoryOf(command.actorId);
-  const batchEvents: ProcessV2Event[] = [];
+  const batchEvents: ProcessEvent[] = [];
   for (const [commodity, required] of Object.entries(recipe.inputs)) {
     const consumption = consumePerishableBatches(
       state,
@@ -209,7 +205,7 @@ function startProcess(
   }
 
   const wearByBatch: Record<string, number> = {};
-  const wearEvents: ProcessV2Event[] = [];
+  const wearEvents: ProcessEvent[] = [];
   for (const [index, tool] of recipe.tools.entries()) {
     const batch = selectedTools[index];
     if (batch === undefined) return noProcess(`process-tool-missing:${tool.commodity}`);
@@ -270,7 +266,7 @@ function startProcess(
   };
 }
 
-function completeProcess(state: ProcessV2State, sessionId: string, at: number): ProcessV2Decision {
+function completeProcess(state: ProcessState, sessionId: string, at: number): ProcessDecision {
   const session = state.sessions[sessionId];
   if (session === undefined || session.status !== 'active')
     return noProcess('process-session-not-active');
@@ -284,7 +280,7 @@ function completeProcess(state: ProcessV2State, sessionId: string, at: number): 
     outputs: { ...recipe.outputs },
     byproducts: { ...recipe.byproducts },
   };
-  const events: ProcessV2Event[] = [{ type: 'ProcessSessionCompleted', session: completed }];
+  const events: ProcessEvent[] = [{ type: 'ProcessSessionCompleted', session: completed }];
   if (recipe.shelfLifeMs !== undefined)
     for (const [commodity, quantity] of Object.entries(recipe.outputs))
       events.push({
@@ -318,11 +314,11 @@ function completeProcess(state: ProcessV2State, sessionId: string, at: number): 
 }
 
 function interruptProcess(
-  state: ProcessV2State,
+  state: ProcessState,
   sessionId: string,
   at: number,
   reason: string | undefined,
-): ProcessV2Decision {
+): ProcessDecision {
   const session = state.sessions[sessionId];
   if (session === undefined || session.status !== 'active')
     return noProcess('process-session-not-active');
@@ -344,7 +340,7 @@ function interruptProcess(
   };
 }
 
-function advanceProcesses(state: ProcessV2State, at: number): ProcessV2Decision {
+function advanceProcesses(state: ProcessState, at: number): ProcessDecision {
   if (!safeTime(at)) return noProcess('process-invalid-time');
   const due = activeSessions(state)
     .filter((session) => session.endsAt <= at)
@@ -361,27 +357,27 @@ function advanceProcesses(state: ProcessV2State, at: number): ProcessV2Decision 
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
   if (timeline.length === 0) return { accepted: true, events: [] };
-  const events: ProcessV2Event[] = [];
+  const events: ProcessEvent[] = [];
   let next = state;
   for (const step of timeline) {
     if (step.kind === 'checkpoint') {
-      const settled: ProcessV2Event[] = [
+      const settled: ProcessEvent[] = [
         { type: 'ProcessCheckpointReached', at: step.time },
         ...perishableSpoilageAt(next, step.time - state.policy.spoilageCheckpointMs, step.time),
       ];
-      for (const event of settled) next = applyProcessV2Event(next, event);
+      for (const event of settled) next = applyProcessEvent(next, event);
       events.push(...settled);
     } else {
       const decision = completeProcess(next, step.id, step.time);
       if (!decision.accepted) return decision;
-      for (const event of decision.events) next = applyProcessV2Event(next, event);
+      for (const event of decision.events) next = applyProcessEvent(next, event);
       events.push(...decision.events);
     }
   }
   return { accepted: true, events };
 }
 
-function checkPerishables(state: ProcessV2State, at: number): ProcessV2Decision {
+function checkPerishables(state: ProcessState, at: number): ProcessDecision {
   if (!safeTime(at)) return noProcess('process-invalid-time');
   const checkpoints = checkpointsBetween(
     state.lastCheckpointAt,
@@ -389,7 +385,7 @@ function checkPerishables(state: ProcessV2State, at: number): ProcessV2Decision 
     state.policy.spoilageCheckpointMs,
   );
   if (checkpoints.length === 0) return noProcess('process-no-checkpoint-due');
-  const events: ProcessV2Event[] = [];
+  const events: ProcessEvent[] = [];
   for (const checkpoint of checkpoints) {
     events.push({ type: 'ProcessCheckpointReached', at: checkpoint });
     events.push(
@@ -399,7 +395,7 @@ function checkPerishables(state: ProcessV2State, at: number): ProcessV2Decision 
   return { accepted: true, events };
 }
 
-function addDurableBatch(state: ProcessV2State, batch: OwnedDurableBatch): ProcessV2Decision {
+function addDurableBatch(state: ProcessState, batch: OwnedDurableBatch): ProcessDecision {
   if (state.durableBatches[batch.batchId] !== undefined)
     return noProcess('process-durable-batch-exists');
   try {
@@ -413,7 +409,7 @@ function addDurableBatch(state: ProcessV2State, batch: OwnedDurableBatch): Proce
   return { accepted: true, events: [{ type: 'DurableBatchAdded', batch }] };
 }
 
-function addPerishableBatch(state: ProcessV2State, batch: OwnedPerishableBatch): ProcessV2Decision {
+function addPerishableBatch(state: ProcessState, batch: OwnedPerishableBatch): ProcessDecision {
   if (state.perishableBatches[batch.batchId] !== undefined)
     return noProcess('process-perishable-batch-exists');
   try {
@@ -426,10 +422,10 @@ function addPerishableBatch(state: ProcessV2State, batch: OwnedPerishableBatch):
 }
 
 function consumePerishableDecision(
-  state: ProcessV2State,
-  command: Extract<ProcessV2Command, { readonly type: 'consume-perishable' }>,
-  ports: ProcessV2Ports,
-): ProcessV2Decision {
+  state: ProcessState,
+  command: Extract<ProcessCommand, { readonly type: 'consume-perishable' }>,
+  ports: ProcessPorts,
+): ProcessDecision {
   if (!positiveAmount(command.quantity) || !safeTime(command.at))
     return noProcess('process-consumption-invalid');
   const inventory = ports.inventoryOf(command.ownerId);
@@ -451,9 +447,9 @@ function consumePerishableDecision(
 }
 
 function restoreDurableBatch(
-  state: ProcessV2State,
-  command: Extract<ProcessV2Command, { readonly type: 'restore-durable-batch' }>,
-): ProcessV2Decision {
+  state: ProcessState,
+  command: Extract<ProcessCommand, { readonly type: 'restore-durable-batch' }>,
+): ProcessDecision {
   const batch = state.durableBatches[command.batchId];
   if (batch === undefined) return noProcess('process-durable-batch-unknown');
   if (!positiveAmount(command.amount) || !safeTime(command.at))
@@ -475,12 +471,12 @@ function restoreDurableBatch(
 }
 
 /** The single decision entry point; the world handler and tests share it. */
-export function decideProcessV2(
-  state: ProcessV2State | undefined,
-  command: ProcessV2Command,
+export function decideProcess(
+  state: ProcessState | undefined,
+  command: ProcessCommand,
   at: number,
-  ports: ProcessV2Ports,
-): ProcessV2Decision {
+  ports: ProcessPorts,
+): ProcessDecision {
   if (command.type === 'add-durable-batch')
     return state === undefined
       ? noProcess('process-not-enabled')
@@ -507,3 +503,6 @@ export function decideProcessV2(
       return restoreDurableBatch(state, command);
   }
 }
+
+// Compile-bridge alias for Track D2
+export const decideProcessV2 = decideProcess;

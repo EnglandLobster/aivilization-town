@@ -55,10 +55,8 @@ import {
 
 export type FileShortTermMemoryStorageDiagnostics = {
   readonly committedBytes: number;
-  readonly legacyByteLength: number;
   readonly compactByteLength: number;
   readonly recordCount: number;
-  readonly legacyRecordCount: number;
   readonly compactRecordCount: number;
   readonly compactFrameCount: number;
   readonly writerFormat: FileShortTermMemoryWriterFormat;
@@ -75,45 +73,37 @@ export type FileShortTermMemoryStorageDiagnostics = {
 export const FILE_SHORT_TERM_MEMORY_STORAGE_POLICY_VERSION = 'file-short-term-memory-storage-v2';
 export const FILE_SHORT_TERM_MEMORY_COMPACT_PATH = 'short-term-memory.deflate';
 
-export type FileShortTermMemoryWriterFormat = 'compact-deflate-frames-v1' | 'legacy-jsonl-v1';
+export type FileShortTermMemoryWriterFormat = 'compact-deflate-frames-v1';
 
 export type FileShortTermMemoryStoragePolicyManifest = {
   readonly policyVersion: typeof FILE_SHORT_TERM_MEMORY_STORAGE_POLICY_VERSION;
   readonly writerFormat: typeof DEFLATED_JSON_LINES_FRAME_FORMAT;
-  readonly compatibilityRule: 'ordered-union-read-of-legacy-jsonl-prefix-and-compact-frame-tail';
-  readonly appendRule: 'legacy-jsonl-must-not-grow-after-first-compact-frame';
   readonly hotIndexRule: 'bounded-recent-records-per-agent-plus-bounded-sparse-checkpoints';
-  readonly coldReadRule: 'exact-ledger-scan-from-nearest-retained-cross-format-checkpoint';
-  readonly corruptionRule: 'fail-closed-on-incomplete-or-invalid-jsonl-or-deflate-frame';
+  readonly coldReadRule: 'exact-ledger-scan-from-nearest-retained-checkpoint';
+  readonly corruptionRule: 'fail-closed-on-incomplete-or-invalid-deflate-frame';
 };
 
 export function createFileShortTermMemoryStoragePolicyManifest(): FileShortTermMemoryStoragePolicyManifest {
   return {
     policyVersion: FILE_SHORT_TERM_MEMORY_STORAGE_POLICY_VERSION,
     writerFormat: DEFLATED_JSON_LINES_FRAME_FORMAT,
-    compatibilityRule: 'ordered-union-read-of-legacy-jsonl-prefix-and-compact-frame-tail',
-    appendRule: 'legacy-jsonl-must-not-grow-after-first-compact-frame',
     hotIndexRule: 'bounded-recent-records-per-agent-plus-bounded-sparse-checkpoints',
-    coldReadRule: 'exact-ledger-scan-from-nearest-retained-cross-format-checkpoint',
-    corruptionRule: 'fail-closed-on-incomplete-or-invalid-jsonl-or-deflate-frame',
+    coldReadRule: 'exact-ledger-scan-from-nearest-retained-checkpoint',
+    corruptionRule: 'fail-closed-on-incomplete-or-invalid-deflate-frame',
   };
 }
 
 export class FileShortTermMemoryRepository implements ShortTermMemoryRepository {
-  private readonly recordsPath: string;
   private readonly compactRecordsPath: string;
-  private readonly writerFormat: FileShortTermMemoryWriterFormat;
+  private readonly writerFormat: FileShortTermMemoryWriterFormat = 'compact-deflate-frames-v1';
   private readonly recentBufferLimitPerAgent: number;
   private readonly sparseCheckpointInterval: number;
   private readonly maxSparseCheckpointCount: number;
-  private committedLegacyBytes = 0;
   private committedCompactBytes = 0;
   private recordCount = 0;
-  private legacyRecordCount = 0;
   private compactRecordCount = 0;
   private compactFrameCount = 0;
-  private legacySignature: JsonLinesFileSignature | undefined;
-  private compactSignature: JsonLinesFileSignature | undefined;
+  private compactSignature: FileSignature | undefined;
   private sparseCheckpoints: ShortTermMemorySparseCheckpoint[] = [];
   private readonly recordCountByAgentId = new Map<AgentId, number>();
   private readonly recentEntriesByAgentId = new Map<AgentId, SequencedShortTermMemoryRecord[]>();
@@ -132,13 +122,10 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
       input.sparseCheckpointInterval ?? SHORT_TERM_MEMORY_SPARSE_CHECKPOINT_INTERVAL;
     this.maxSparseCheckpointCount =
       input.maxSparseCheckpointCount ?? SHORT_TERM_MEMORY_MAX_SPARSE_CHECKPOINT_COUNT;
-    this.writerFormat = input.writerFormat ?? 'compact-deflate-frames-v1';
     assertPositiveSafeInteger(this.recentBufferLimitPerAgent, 'recentBufferLimitPerAgent');
     assertPositiveSafeInteger(this.sparseCheckpointInterval, 'sparseCheckpointInterval');
     assertPositiveSafeInteger(this.maxSparseCheckpointCount, 'maxSparseCheckpointCount');
-    this.recordsPath = join(input.rootDir, 'short-term-memory.jsonl');
     this.compactRecordsPath = join(input.rootDir, FILE_SHORT_TERM_MEMORY_COMPACT_PATH);
-    ensureFile(this.recordsPath, input.rootDir);
     ensureFile(this.compactRecordsPath, input.rootDir);
   }
 
@@ -151,24 +138,14 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
       return Promise.resolve();
     }
     this.refreshAgentIndex();
-    if (
-      statSync(this.recordsPath).size !== this.committedLegacyBytes ||
-      statSync(this.compactRecordsPath).size !== this.committedCompactBytes
-    ) {
+    if (statSync(this.compactRecordsPath).size !== this.committedCompactBytes) {
       throw new Error('short-term memory storage has an incomplete trailing record');
     }
-    if (this.writerFormat === 'legacy-jsonl-v1') {
-      if (this.compactRecordCount > 0) {
-        throw new Error('legacy short-term memory writer cannot append after compact frames');
-      }
-      appendJsonLines(this.recordsPath, records);
-    } else {
-      for (let offset = 0; offset < records.length; offset += this.sparseCheckpointInterval) {
-        appendDeflatedJsonLinesFrame(
-          this.compactRecordsPath,
-          records.slice(offset, offset + this.sparseCheckpointInterval),
-        );
-      }
+    for (let offset = 0; offset < records.length; offset += this.sparseCheckpointInterval) {
+      appendDeflatedJsonLinesFrame(
+        this.compactRecordsPath,
+        records.slice(offset, offset + this.sparseCheckpointInterval),
+      );
     }
     this.refreshAgentIndex();
     return Promise.resolve();
@@ -246,19 +223,7 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
       }
       return remainingStateCount > 0;
     };
-    if (scanStart.source === 'legacy') {
-      scanJsonLines<ShortTermMemoryRecord>({
-        path: this.recordsPath,
-        fromByte: scanStart.byteOffset,
-        toByte: this.committedLegacyBytes,
-        onRecord: projectRecord,
-      });
-      if (remainingStateCount > 0 && this.compactRecordCount > 0) {
-        this.scanCompactRecords(0, projectRecord);
-      }
-    } else {
-      this.scanCompactRecords(scanStart.byteOffset, projectRecord);
-    }
+    this.scanCompactRecords(scanStart.byteOffset, projectRecord);
     return Promise.resolve(states.map((state) => ({ entries: state.entries })));
   }
 
@@ -269,11 +234,9 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
       0,
     );
     return {
-      committedBytes: this.committedLegacyBytes + this.committedCompactBytes,
-      legacyByteLength: this.committedLegacyBytes,
+      committedBytes: this.committedCompactBytes,
       compactByteLength: this.committedCompactBytes,
       recordCount: this.recordCount,
-      legacyRecordCount: this.legacyRecordCount,
       compactRecordCount: this.compactRecordCount,
       compactFrameCount: this.compactFrameCount,
       writerFormat: this.writerFormat,
@@ -302,43 +265,23 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
   }
 
   private refreshAgentIndex(): void {
-    const nextLegacySignature = readJsonLinesFileSignature(this.recordsPath);
-    const nextCompactSignature = readJsonLinesFileSignature(this.compactRecordsPath);
+    const nextCompactSignature = readFileSignature(this.compactRecordsPath);
     if (
-      sameJsonLinesFileSignature(this.legacySignature, nextLegacySignature) &&
-      sameJsonLinesFileSignature(this.compactSignature, nextCompactSignature) &&
-      this.committedLegacyBytes === nextLegacySignature.size &&
+      sameFileSignature(this.compactSignature, nextCompactSignature) &&
       this.committedCompactBytes === nextCompactSignature.size
     ) {
       return;
     }
-    const rebuild =
-      requiresJsonLinesProjectionRebuild(
-        this.legacySignature,
-        nextLegacySignature,
-        this.committedLegacyBytes,
-      ) ||
-      requiresJsonLinesProjectionRebuild(
+    if (
+      requiresProjectionRebuild(
         this.compactSignature,
         nextCompactSignature,
         this.committedCompactBytes,
-      );
-    if (rebuild) {
+      )
+    ) {
       this.resetAgentIndex();
     }
-    if (this.committedCompactBytes > 0 && nextLegacySignature.size > this.committedLegacyBytes) {
-      throw new Error(
-        `legacy short-term memory JSONL must not grow after compact frames: ${this.recordsPath}`,
-      );
-    }
     try {
-      const scan = scanJsonLines<ShortTermMemoryRecord>({
-        path: this.recordsPath,
-        fromByte: this.committedLegacyBytes,
-        toByte: nextLegacySignature.size,
-        onRecord: (record, byteOffset) => this.indexLegacyRecord(record, byteOffset),
-      });
-      this.committedLegacyBytes += scan.consumedBytes;
       const compactScan = scanDeflatedJsonLinesFrames<ShortTermMemoryRecord>({
         path: this.compactRecordsPath,
         fromByte: this.committedCompactBytes,
@@ -346,37 +289,22 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
         onFrame: (records, byteOffset) => this.indexCompactFrame(records, byteOffset),
       });
       this.committedCompactBytes += compactScan.consumedBytes;
-      this.legacySignature = nextLegacySignature;
       this.compactSignature = nextCompactSignature;
     } catch (error) {
-      // A failed incremental parse may already have projected earlier rows from the same scan.
-      // Drop the projection so a repaired file is always rebuilt from one coherent prefix.
       this.resetAgentIndex();
-      this.legacySignature = undefined;
       this.compactSignature = undefined;
       throw error;
     }
   }
 
   private resetAgentIndex(): void {
-    this.committedLegacyBytes = 0;
     this.committedCompactBytes = 0;
     this.recordCount = 0;
-    this.legacyRecordCount = 0;
     this.compactRecordCount = 0;
     this.compactFrameCount = 0;
     this.sparseCheckpoints = [];
     this.recordCountByAgentId.clear();
     this.recentEntriesByAgentId.clear();
-  }
-
-  private indexLegacyRecord(record: ShortTermMemoryRecord, byteOffset: number): void {
-    this.indexRecord(record, {
-      source: 'legacy',
-      byteOffset,
-      allowCheckpoint: true,
-    });
-    this.legacyRecordCount += 1;
   }
 
   private indexCompactFrame(records: readonly ShortTermMemoryRecord[], byteOffset: number): void {
@@ -386,44 +314,21 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
       latestCheckpoint === undefined ||
       firstAppendSequence - latestCheckpoint.appendSequence >= this.sparseCheckpointInterval
     ) {
-      this.retainSparseCheckpoint({
-        appendSequence: firstAppendSequence,
-        source: 'compact',
-        byteOffset,
-      });
+      this.retainSparseCheckpoint({ appendSequence: firstAppendSequence, byteOffset });
     }
     for (const record of records) {
-      this.indexRecord(record, {
-        source: 'compact',
-        byteOffset,
-        allowCheckpoint: false,
-      });
+      this.indexRecord(record);
       this.compactRecordCount += 1;
     }
     this.compactFrameCount += 1;
   }
 
-  private indexRecord(
-    record: ShortTermMemoryRecord,
-    location: {
-      readonly source: ShortTermMemoryStorageSource;
-      readonly byteOffset: number;
-      readonly allowCheckpoint: boolean;
-    },
-  ): void {
+  private indexRecord(record: ShortTermMemoryRecord): void {
     const appendSequence = ++this.recordCount;
     this.recordCountByAgentId.set(
       record.agentId,
       (this.recordCountByAgentId.get(record.agentId) ?? 0) + 1,
     );
-    if (location.allowCheckpoint && (appendSequence - 1) % this.sparseCheckpointInterval === 0) {
-      this.retainSparseCheckpoint({
-        appendSequence,
-        source: location.source,
-        byteOffset: location.byteOffset,
-      });
-    }
-
     const recentEntries = this.recentEntriesByAgentId.get(record.agentId) ?? [];
     recentEntries.push({ appendSequence, record });
     if (recentEntries.length > this.recentBufferLimitPerAgent) {
@@ -470,11 +375,7 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
         return checkpoint;
       }
     }
-    return {
-      appendSequence: this.legacyRecordCount > 0 ? 1 : this.legacyRecordCount + 1,
-      source: this.legacyRecordCount > 0 ? 'legacy' : 'compact',
-      byteOffset: 0,
-    };
+    return { appendSequence: 1, byteOffset: 0 };
   }
 
   private resolveRecentLedgerEntries(
@@ -506,7 +407,7 @@ export class FileShortTermMemoryRepository implements ShortTermMemoryRepository 
   }
 }
 
-type JsonLinesFileSignature = {
+type FileSignature = {
   readonly device: number;
   readonly inode: number;
   readonly size: number;
@@ -516,11 +417,8 @@ type JsonLinesFileSignature = {
 
 type ShortTermMemorySparseCheckpoint = {
   readonly appendSequence: number;
-  readonly source: ShortTermMemoryStorageSource;
   readonly byteOffset: number;
 };
-
-type ShortTermMemoryStorageSource = 'legacy' | 'compact';
 
 type ShortTermMemoryLedgerQueryState = {
   readonly query: ShortTermMemoryLedgerQuery;
@@ -528,7 +426,7 @@ type ShortTermMemoryLedgerQueryState = {
   complete: boolean;
 };
 
-function readJsonLinesFileSignature(path: string): JsonLinesFileSignature {
+function readFileSignature(path: string): FileSignature {
   const stats = statSync(path);
   return {
     device: stats.dev,
@@ -539,10 +437,7 @@ function readJsonLinesFileSignature(path: string): JsonLinesFileSignature {
   };
 }
 
-function sameJsonLinesFileSignature(
-  left: JsonLinesFileSignature | undefined,
-  right: JsonLinesFileSignature,
-): boolean {
+function sameFileSignature(left: FileSignature | undefined, right: FileSignature): boolean {
   return (
     left !== undefined &&
     left.device === right.device &&
@@ -553,9 +448,9 @@ function sameJsonLinesFileSignature(
   );
 }
 
-function requiresJsonLinesProjectionRebuild(
-  current: JsonLinesFileSignature | undefined,
-  next: JsonLinesFileSignature,
+function requiresProjectionRebuild(
+  current: FileSignature | undefined,
+  next: FileSignature,
   committedBytes: number,
 ): boolean {
   if (current === undefined) {
@@ -627,14 +522,11 @@ function scanJsonLines<TValue>(input: {
   }
 }
 
-export const AGENT_INTENTION_LEDGER_LEGACY_OPERATION_VERSION = 'agent-intention-ledger-v2';
 export const AGENT_INTENTION_LEDGER_POLICY_VERSION = 'agent-intention-ledger-v3';
 
 export type AgentIntentionLedgerPolicyManifest = {
   readonly policyVersion: typeof AGENT_INTENTION_LEDGER_POLICY_VERSION;
   readonly writerFormat: 'typed-incremental-operation-per-jsonl-row';
-  readonly legacyReadFormat: 'full-state-snapshots-and-v2-operation-rows';
-  readonly replayRule: 'ordered-union-replay-of-legacy-snapshots-v2-and-v3-operations';
   readonly growthRule: 'standard-mutations-append-only-changed-payload';
   readonly hotIndexRule: 'latest-bounded-state-per-agent-without-retaining-replayed-rows';
   readonly completedObjectiveRetentionLimit: number;
@@ -647,8 +539,6 @@ export function createAgentIntentionLedgerPolicyManifest(): AgentIntentionLedger
   return {
     policyVersion: AGENT_INTENTION_LEDGER_POLICY_VERSION,
     writerFormat: 'typed-incremental-operation-per-jsonl-row',
-    legacyReadFormat: 'full-state-snapshots-and-v2-operation-rows',
-    replayRule: 'ordered-union-replay-of-legacy-snapshots-v2-and-v3-operations',
     growthRule: 'standard-mutations-append-only-changed-payload',
     hotIndexRule: 'latest-bounded-state-per-agent-without-retaining-replayed-rows',
     completedObjectiveRetentionLimit: AGENT_INTENTION_COMPLETED_OBJECTIVE_RETENTION_LIMIT,
@@ -661,7 +551,6 @@ export function createAgentIntentionLedgerPolicyManifest(): AgentIntentionLedger
 export type FileAgentIntentionStorageDiagnostics = {
   readonly committedBytes: number;
   readonly recordCount: number;
-  readonly legacySnapshotRecordCount: number;
   readonly incrementalRecordCount: number;
   readonly indexedAgentCount: number;
   readonly totalCompletedObjectiveCount: number;
@@ -670,30 +559,26 @@ export type FileAgentIntentionStorageDiagnostics = {
   readonly maximumRecordBytes: number;
 };
 
-type AgentIntentionLedgerVersion =
-  | typeof AGENT_INTENTION_LEDGER_LEGACY_OPERATION_VERSION
-  | typeof AGENT_INTENTION_LEDGER_POLICY_VERSION;
-
 export type AgentIntentionLedgerRecord =
   | {
-      readonly schemaVersion: AgentIntentionLedgerVersion;
+      readonly schemaVersion: typeof AGENT_INTENTION_LEDGER_POLICY_VERSION;
       readonly operation: 'replace-state';
       readonly state: AgentIntentionState;
     }
   | {
-      readonly schemaVersion: AgentIntentionLedgerVersion;
+      readonly schemaVersion: typeof AGENT_INTENTION_LEDGER_POLICY_VERSION;
       readonly operation: 'set-objective';
       readonly agentId: AgentId;
       readonly objective: LongHorizonObjective;
     }
   | {
-      readonly schemaVersion: AgentIntentionLedgerVersion;
+      readonly schemaVersion: typeof AGENT_INTENTION_LEDGER_POLICY_VERSION;
       readonly operation: 'upsert-scheduled-intentions';
       readonly agentId: AgentId;
       readonly scheduledIntentions: readonly ScheduledIntention[];
     }
   | {
-      readonly schemaVersion: AgentIntentionLedgerVersion;
+      readonly schemaVersion: typeof AGENT_INTENTION_LEDGER_POLICY_VERSION;
       readonly operation: 'complete-objective';
       readonly agentId: AgentId;
       readonly request: CompleteLongHorizonObjectiveRequest;
@@ -703,10 +588,9 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
   private readonly statesPath: string;
   private committedBytes = 0;
   private recordCount = 0;
-  private legacySnapshotRecordCount = 0;
   private incrementalRecordCount = 0;
   private maximumRecordBytes = 0;
-  private signature: JsonLinesFileSignature | undefined;
+  private signature: FileSignature | undefined;
   private readonly latestStateByAgentId = new Map<AgentId, AgentIntentionState>();
 
   constructor(input: { readonly rootDir: string }) {
@@ -720,7 +604,7 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
     readonly {
       agentId: AgentId;
       sourceOrdinal: number;
-      record: AgentIntentionState | AgentIntentionLedgerRecord;
+      record: AgentIntentionLedgerRecord;
     }[]
   > {
     this.refreshLatestStateIndex();
@@ -729,7 +613,7 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
     const result: {
       agentId: AgentId;
       sourceOrdinal: number;
-      record: AgentIntentionState | AgentIntentionLedgerRecord;
+      record: AgentIntentionLedgerRecord;
     }[] = [];
     let sourceOrdinal = 0;
     scanJsonLines<unknown>({
@@ -738,13 +622,8 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
       toByte: this.committedBytes,
       onRecord: (raw) => {
         sourceOrdinal++;
-        const record = isLegacyAgentIntentionState(raw)
-          ? raw
-          : parseAgentIntentionLedgerRecord(raw, this.statesPath);
-        const owner =
-          'operation' in record && record.operation === 'replace-state'
-            ? record.state.agentId
-            : record.agentId;
+        const record = parseAgentIntentionLedgerRecord(raw, this.statesPath);
+        const owner = record.operation === 'replace-state' ? record.state.agentId : record.agentId;
         if (owner === agentId)
           result.push({ agentId, sourceOrdinal, record: structuredClone(record) });
       },
@@ -830,7 +709,6 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
     return {
       committedBytes: this.committedBytes,
       recordCount: this.recordCount,
-      legacySnapshotRecordCount: this.legacySnapshotRecordCount,
       incrementalRecordCount: this.incrementalRecordCount,
       indexedAgentCount: this.latestStateByAgentId.size,
       totalCompletedObjectiveCount: [...this.latestStateByAgentId.values()].reduce(
@@ -852,9 +730,9 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
   }
 
   private refreshLatestStateIndex(): void {
-    const nextSignature = readJsonLinesFileSignature(this.statesPath);
+    const nextSignature = readFileSignature(this.statesPath);
     if (
-      sameJsonLinesFileSignature(this.signature, nextSignature) &&
+      sameFileSignature(this.signature, nextSignature) &&
       this.committedBytes === nextSignature.size
     ) {
       return;
@@ -890,12 +768,6 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
   private projectRecord(record: unknown, byteLength: number): void {
     this.recordCount += 1;
     this.maximumRecordBytes = Math.max(this.maximumRecordBytes, byteLength);
-    if (isLegacyAgentIntentionState(record)) {
-      this.legacySnapshotRecordCount += 1;
-      this.latestStateByAgentId.set(record.agentId, cloneState(record));
-      return;
-    }
-
     const operation = parseAgentIntentionLedgerRecord(record, this.statesPath);
     this.incrementalRecordCount += 1;
     if (operation.operation === 'replace-state') {
@@ -915,7 +787,7 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
     this.latestStateByAgentId.set(operation.agentId, cloneState(updated));
   }
 
-  private requiresRebuild(nextSignature: JsonLinesFileSignature): boolean {
+  private requiresRebuild(nextSignature: FileSignature): boolean {
     if (this.signature === undefined) {
       return true;
     }
@@ -936,7 +808,6 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
   private resetIndex(): void {
     this.committedBytes = 0;
     this.recordCount = 0;
-    this.legacySnapshotRecordCount = 0;
     this.incrementalRecordCount = 0;
     this.maximumRecordBytes = 0;
     this.latestStateByAgentId.clear();
@@ -947,10 +818,6 @@ export class FileAgentIntentionRepository implements AgentIntentionRepository {
   }
 }
 
-function isLegacyAgentIntentionState(value: unknown): value is AgentIntentionState {
-  return isPlainRecord(value) && !('schemaVersion' in value) && isAgentIntentionStatePayload(value);
-}
-
 function parseAgentIntentionLedgerRecord(
   value: unknown,
   source: string,
@@ -958,10 +825,7 @@ function parseAgentIntentionLedgerRecord(
   if (!isPlainRecord(value)) {
     throw new Error(`agent intention ledger record must be an object: ${source}`);
   }
-  if (
-    value.schemaVersion !== AGENT_INTENTION_LEDGER_LEGACY_OPERATION_VERSION &&
-    value.schemaVersion !== AGENT_INTENTION_LEDGER_POLICY_VERSION
-  ) {
+  if (value.schemaVersion !== AGENT_INTENTION_LEDGER_POLICY_VERSION) {
     throw new Error(
       `unsupported agent intention ledger version ${String(value.schemaVersion)}: ${source}`,
     );

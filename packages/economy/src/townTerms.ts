@@ -1,10 +1,4 @@
-import {
-  isExternalTradePolicyV2,
-  validateExternalTradePolicy,
-  validateExternalTradePolicyV2,
-  type ExternalTradePolicy,
-  type ExternalTradePolicyV2,
-} from './externalTrade';
+import { validateExternalTradePolicy, type ExternalTradePolicy } from './externalTrade';
 import { assertGoodsCatalog, type GoodsCatalog } from './goods';
 import {
   assertValidExternalMarketLiquidityPolicy,
@@ -28,9 +22,8 @@ export type ProductionEfficiencyTerms = Required<ProductionEfficiencyPolicy> & {
 export type EconomyTerms = {
   readonly goods: GoodsCatalog;
   readonly productionEfficiency: ProductionEfficiencyTerms;
-  /** Import/export pricing against the outside (rolling net-export balance). */
-  /** v1 by default; a definition may name external-trade-v2 (anchored, path-priced). */
-  readonly externalTrade: ExternalTradePolicy | ExternalTradePolicyV2;
+  /** Import/export pricing against the outside (anchored, path-priced). */
+  readonly externalTrade: ExternalTradePolicy;
   /** Reserve floors and ceilings the outside keeps in the town's market pools. */
   readonly externalMarket: ExternalMarketLiquidityPolicy;
   /**
@@ -92,8 +85,6 @@ export function assertEconomyTerms(terms: EconomyTerms): void {
     throw new Error(`invalid-economy-terms:production-efficiency:${efficiencyError}`);
   if (typeof terms.productionEfficiency.source !== 'string')
     throw new Error('invalid-economy-terms:production-efficiency:source');
-  if (isExternalTradePolicyV2(terms.externalTrade))
-    validateExternalTradePolicyV2(terms.externalTrade);
-  else validateExternalTradePolicy(terms.externalTrade);
+  validateExternalTradePolicy(terms.externalTrade);
   assertValidExternalMarketLiquidityPolicy(terms.externalMarket);
 }

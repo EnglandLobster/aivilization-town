@@ -22,7 +22,6 @@ import {
   AI_NATIVE_DEBUG_TOOL_NAMES,
   AI_NATIVE_RESIDENT_TOOLS,
   AI_NATIVE_RESIDENT_TOOLS_DEBUG,
-  AI_NATIVE_TOOL_SET,
   executeResidentAgentTool,
   residentAgentToolsFor,
 } from './residentAgentTools';
@@ -91,11 +90,7 @@ describe('debug feedback switch and single-prefix contract', () => {
     expect(AI_NATIVE_WORKER_TOOLS.size).toBe(23);
 
     // Off across all stages strictly matches base 26-tool contract.
-    const offVariants = [
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false, false),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, false),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, false),
-    ];
+    const offVariants = [residentAgentStaticPrompt(false), residentAgentStaticPrompt()];
     expect(new Set(offVariants.map((v) => v.sha256))).toEqual(
       new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE]),
     );
@@ -106,13 +101,8 @@ describe('debug feedback switch and single-prefix contract', () => {
       new Set([RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE]),
     );
 
-    // On across all stages shares one unique 17-tool prefix (prefixVariants === 1).
-    const onVariants = [
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false, true),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, true),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, false, true),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, true),
-    ];
+    // On across all stages shares one unique 27-tool prefix.
+    const onVariants = [residentAgentStaticPrompt(true)];
     expect(new Set(onVariants.map((v) => v.sha256))).toEqual(
       new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG]),
     );
@@ -125,9 +115,7 @@ describe('debug feedback switch and single-prefix contract', () => {
     expect(new Set(onVariants.map((v) => sha256(v.tools)))).toEqual(
       new Set([sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG)]),
     );
-    expect(
-      sha256(residentAgentToolsFor(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true)),
-    ).toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
+    expect(sha256(residentAgentToolsFor(true))).toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
     expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(27);
     expect(AI_NATIVE_DEBUG_LOCAL_TOOLS.has('submit_feedback')).toBe(true);
     expect(AI_NATIVE_DEBUG_TOOL_NAMES.size).toBe(27);
@@ -160,31 +148,26 @@ describe('debug feedback switch and single-prefix contract', () => {
 
   test('resolveResidentDriver, describeResidentDriver, and benchConfig thread debugFeedback', () => {
     const onCfg = resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1', toolSet: 'ai-native' },
+      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
       { AIVILIZATION_LLM_API_KEY: 'k' },
     );
     expect(onCfg.kind === 'agent' ? onCfg.debugFeedback : undefined).toBe(true);
     expect(describeResidentDriver(onCfg)).toMatchObject({
-      toolSet: 'ai-native',
       debugFeedback: true,
     });
 
     const offCfg = resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1', toolSet: 'ai-native' },
+      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
       { AIVILIZATION_LLM_API_KEY: 'k', [RESIDENT_FEEDBACK_ENV]: 'off' },
     );
     expect(offCfg.kind === 'agent' ? offCfg.debugFeedback : undefined).toBe(false);
     expect(describeResidentDriver(offCfg)).toMatchObject({
-      toolSet: 'ai-native',
       debugFeedback: false,
     });
 
     const benchDir = makeTempDir('feedback-bench-');
-    writeFileSync(
-      join(benchDir, 'run.json'),
-      JSON.stringify({ toolSet: 'ai-native', debugFeedback: false }),
-    );
-    expect(benchConfig({ toolSet: 'ai-native' }, benchDir, {}).debugFeedback).toBe(false);
+    writeFileSync(join(benchDir, 'run.json'), JSON.stringify({ debugFeedback: false }));
+    expect(benchConfig({}, benchDir, {}).debugFeedback).toBe(false);
   });
 });
 
@@ -197,7 +180,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       },
       CONNECTION,
       () => Promise.resolve({ ok: true }),
-      { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: false },
+      { debugFeedback: false },
     );
     expect(out.ok).toBe(false);
     expect(out.content).toContain('Error [unknown-tool:submit_feedback]:');
@@ -209,7 +192,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'bogus', what: 'hi' }) },
       CONNECTION,
       () => Promise.resolve({ ok: true }),
-      { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: true, feedback: session },
+      { debugFeedback: true, feedback: session },
     );
     expect(badKind.ok).toBe(false);
     expect(badKind.content).toContain('Error [invalid-feedback-kind]:');
@@ -218,7 +201,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'state_bug', what: '   ' }) },
       CONNECTION,
       () => Promise.resolve({ ok: true }),
-      { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: true, feedback: session },
+      { debugFeedback: true, feedback: session },
     );
     expect(emptyWhat.ok).toBe(false);
     expect(emptyWhat.content).toContain('Error [invalid-feedback-what]:');
@@ -329,7 +312,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         maxSteps: 5,
         compactTokens: 100_000,
         hardLimitTokens: 120_000,
-        toolSet: AI_NATIVE_TOOL_SET,
         debugFeedback: true,
         feedback,
       },
@@ -392,7 +374,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         },
         CONNECTION,
         () => Promise.resolve({ ok: true }),
-        { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: true, feedback: session },
+        { debugFeedback: true, feedback: session },
       );
       results.push({ ok: out.ok, content: out.content });
     }

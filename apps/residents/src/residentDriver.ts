@@ -34,14 +34,7 @@ import {
 export { resolveBackendCompactionLimits, type BackendCompactionTier };
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
 import { RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE } from './residentAgentPrompt';
-import {
-  AI_NATIVE_TOOL_SET,
-  RESIDENT_TOOL_SET_ENV,
-  resolveResidentToolSet,
-  type ResidentToolSet,
-} from './residentAgentToolsAiNative';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
-import type { DossierBudget } from './brainInput/dossier';
 import type { TownConnection } from './townConnection';
 import type { ResidentDriver } from './residentWakeResult';
 import {
@@ -91,8 +84,6 @@ export type ResidentDriverConfig =
       readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
       /** Unified continuing conversation (`continuing-v1`). */
       readonly promptPolicy?: 'continuing-v1';
-      /** Unused legacy field kept optional for call-site compatibility. */
-      readonly dossierBudget?: DossierBudget;
       /**
        * memory-continuity-v1 (default off): one memory per resident for both paths, plugged into
        * the unified compaction hook (`memory/compactionHook.ts`).
@@ -109,9 +100,7 @@ export type ResidentDriverConfig =
         readonly gateway: ModelGatewayConfig;
         readonly weight?: number;
       }[];
-      /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
-      readonly toolSet?: ResidentToolSet;
-      /** Debug-phase local `feedback` tool override (`ai-native`); defaults to env (`on`). */
+      /** Debug-phase local `feedback` tool override; defaults to env (`on`). */
       readonly debugFeedback?: boolean;
       /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
       readonly townRoot?: string;
@@ -200,22 +189,20 @@ function backendCompactionFrom(
   return result;
 }
 /**
- * Default resident configuration uses the single `ai-native` toolset and
- * `resident-memory-v2` unconditionally (no `manifest.enabledG2Features` gating).
+ * Default resident configuration uses `resident-memory-v2` unconditionally.
  */
 export function withTownMemoryDefault<T extends ResidentDriverConfig>(
   config: T,
   _manifest?: unknown,
-  _env: Readonly<Record<string, string | undefined>> = process.env,
+  _env?: Readonly<Record<string, string | undefined>>,
 ): T {
+  void _manifest;
+  void _env;
   if (config.kind !== 'agent') return config;
-  const needToolSet = config.toolSet !== AI_NATIVE_TOOL_SET;
-  const needMemory = config.memory === undefined;
-  if (!needToolSet && !needMemory) return config;
+  if (config.memory !== undefined) return config;
   return {
     ...config,
-    ...(needToolSet ? { toolSet: AI_NATIVE_TOOL_SET } : {}),
-    ...(needMemory ? { memory: RESIDENT_MEMORY_V2_VERSION } : {}),
+    memory: RESIDENT_MEMORY_V2_VERSION,
   };
 }
 
@@ -237,8 +224,6 @@ export function resolveResidentDriver(
     readonly softCompactTokens?: string | undefined;
     /** Level-1 batch low watermark; else AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS. */
     readonly softCompactLowTokens?: string | undefined;
-    /** Resident tool surface: ai-native or gen2. Else AIVILIZATION_RESIDENT_TOOL_SET. */
-    readonly toolSet?: string | undefined;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
@@ -382,13 +367,10 @@ export function resolveResidentDriver(
     throw new Error(
       'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS must not exceed AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
     );
-  const rawToolSet = input.toolSet ?? env[RESIDENT_TOOL_SET_ENV];
-  const toolSet = resolveResidentToolSet(rawToolSet === '' ? undefined : rawToolSet, env);
   const debugFeedback = resolveDebugFeedbackEnabled(undefined, env);
   const common = {
     kind: 'agent' as const,
     model: model!,
-    toolSet,
     debugFeedback,
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
@@ -568,7 +550,6 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     endpointHost: new URL(config.client.url).host,
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
     promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
-    toolSet: AI_NATIVE_TOOL_SET,
     debugFeedback: config.debugFeedback ?? resolveDebugFeedbackEnabled(),
     townReference: config.townReference === false ? 'off' : 'on',
     compactTokens,
@@ -629,7 +610,6 @@ export function createResidentDriver(
       ...ports,
       model: config.model,
       directory: input.directory,
-      ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
       ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
       ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
       ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),

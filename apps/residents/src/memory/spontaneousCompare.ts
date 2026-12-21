@@ -467,7 +467,6 @@ function buildFixtureWakeItems(): EvalWakeItem[] {
     mode: 'off' | 'facts' | 'thought',
   ): Record<string, unknown> => ({
     identity: { id: actorId, displayName: actorId === 'r1' ? '周宁' : '林平' },
-    toolSet: 'gen2',
     memoryVersion: 'resident-memory-v2',
     simulationTime: simTime,
     associativeRecall: {
@@ -632,14 +631,10 @@ function evaluateItems(
     readonly after: string;
   },
 ): SpontaneousCompareResult {
-  const staticOff = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true);
-  const staticOn = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true);
-  const toolsOffSha = sha256(
-    JSON.stringify(residentAgentToolsFor('ai-native', 'resident-memory-v2', true)),
-  );
-  const toolsOnSha = sha256(
-    JSON.stringify(residentAgentToolsFor('ai-native', 'resident-memory-v2', true)),
-  );
+  const staticOff = residentAgentStaticPrompt();
+  const staticOn = residentAgentStaticPrompt();
+  const toolsOffSha = sha256(JSON.stringify(residentAgentToolsFor()));
+  const toolsOnSha = sha256(JSON.stringify(residentAgentToolsFor()));
   const accOff = makeArmAccumulator('graph-on-spont-off', staticOff.sha256, toolsOffSha);
   const accFacts = makeArmAccumulator('graph-on-spont-on-facts', staticOn.sha256, toolsOnSha);
   const accThought = makeArmAccumulator('graph-on-spont-on-thought', staticOn.sha256, toolsOnSha);

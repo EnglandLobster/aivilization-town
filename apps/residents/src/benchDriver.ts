@@ -7,13 +7,8 @@ import {
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import { estimateRequestTokens } from './softCompaction';
-import {
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
-} from './residentAgentPrompt';
 import { MEMORY_SHADOW_VERSION } from './memory/shadowRecall';
 import type { ChatMessage } from '@aivilization/llm';
-import { AI_NATIVE_TOOL_SET, resolveResidentToolSet } from './residentAgentToolsAiNative';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import {
   createResidentDriver,
@@ -65,18 +60,15 @@ export type BenchOptions = {
   readonly promptPolicy?: string;
   readonly runConfig?: string;
   readonly memory?: ResidentMemoryPolicy;
-  readonly toolSet?: string;
 };
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 const sequence = (file: string) => Number(/^turn-(\d+)-/u.exec(file)?.[1]);
 type Trace = {
   turnId?: string;
   simulationTime?: number;
-  budget?: Agent['dossierBudget'];
   promptPolicy?: string;
   promptVersion?: string;
   promptSha256?: string;
-  toolSet?: string;
   driverVersion?: string;
   model?: string;
   townReference?: unknown;
@@ -167,30 +159,23 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
       throw new Error('invalid-archive-limit-' + key);
     limits[key] = n;
   }
-  const dossierBudget = run.dossierBudget ?? t.budget;
+  const debugFeedback = run.debugFeedback ?? resolveDebugFeedbackEnabled();
   const reasoning = config.reasoningAcrossWakes;
   if (reasoning !== undefined && reasoning !== 'keep' && reasoning !== 'drop')
     throw new Error('invalid-reasoning-setting');
-  const toolSet = resolveResidentToolSet(options.toolSet ?? run.toolSet ?? t.toolSet);
-  const debugFeedback =
-    toolSet === AI_NATIVE_TOOL_SET
-      ? (run.debugFeedback ?? resolveDebugFeedbackEnabled())
-      : undefined;
   return {
     memory,
     promptPolicy: policy,
-    ...(toolSet === undefined ? {} : { toolSet }),
-    ...(debugFeedback === undefined ? {} : { debugFeedback }),
+    debugFeedback,
     ...limits,
     ...(reasoning === undefined ? {} : { reasoningAcrossWakes: reasoning }),
     townReference: (run.townReference ?? t.townReference) !== 'off' && run.townReference !== false,
-    ...(dossierBudget ? { dossierBudget } : {}),
   };
 }
 
 // Old archives only retained the latest full conversation. Never carry that file backwards.
 // Restore whole completed wakes from the same conversation, stopping at a compaction boundary.
-function restore(directory: string, root: string, prior: string[], atTip: boolean, gen2: boolean) {
+function restore(directory: string, root: string, prior: string[], atTip: boolean) {
   const file = residentConversationPath(directory);
   if (atTip && existsSync(file)) return '档尾会话';
   rmSync(file, { force: true });
@@ -268,8 +253,8 @@ export function benchDriver(
   actor: string,
   turnId: string,
   at: number,
-  agent: Pick<Agent, 'model' | 'client' | 'dossierBudget'>,
-  ports: Parameters<typeof createResidentDriver>[1] & { gen2?: boolean },
+  agent: Pick<Agent, 'model' | 'client'>,
+  ports: Parameters<typeof createResidentDriver>[1],
   sample?: string,
 ) {
   const dir = join(root, 'agent', actor);
@@ -296,13 +281,7 @@ export function benchDriver(
     );
   const source = sample || matches(t) ? t : next ? readTrace(join(dir, next)) : undefined;
   const cfg = benchConfig(options, root, t ?? source);
-  const history = restore(
-    ports.directory,
-    root,
-    prior,
-    !sample && before.length === paths.length,
-    ports.gen2 === true,
-  );
+  const history = restore(ports.directory, root, prior, !sample && before.length === paths.length);
   // A stub changes transport only. Switching the model key would discard saved reasoning.
   const config: Agent = {
     kind: 'agent',

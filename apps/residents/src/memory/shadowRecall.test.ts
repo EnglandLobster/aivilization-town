@@ -476,11 +476,11 @@ describe('prepareResidentMemoryGraph', () => {
       actorId: 'r1',
       turnId: 'turn-prep',
       directory: dir,
-      loadShadowProjection: async () => shadowOf(projection),
-      loadShadowDetail: async (_connection, originalRef) => {
+      loadShadowProjection: () => Promise.resolve(shadowOf(projection)),
+      loadShadowDetail: (_connection, originalRef) => {
         detailCalls.push(originalRef);
-        if (originalRef !== 'agreement:a2') return null;
-        return { access: 'full', fact: scopedFact };
+        if (originalRef !== 'agreement:a2') return Promise.resolve(null);
+        return Promise.resolve({ access: 'full' as const, fact: scopedFact });
       },
     });
     expect(prepared).toBeDefined();
@@ -572,7 +572,7 @@ describe('prepareResidentMemoryGraph', () => {
         actorId: 'r1',
         turnId: 'turn-scope',
         directory: dir,
-        loadShadowProjection: async () => shadowOf(projection),
+        loadShadowProjection: () => Promise.resolve(shadowOf(projection)),
         loadShadowDetail,
       });
       expect(prepared).toBeDefined();
@@ -590,28 +590,28 @@ describe('prepareResidentMemoryGraph', () => {
       });
     };
 
-    expect(await candidateOf(async () => ({ access: 'full', fact: scopedFact }))).toEqual({
+    expect(await candidateOf(() => Promise.resolve({ access: 'full', fact: scopedFact }))).toEqual({
       access: 'full',
       originalText: '受限原文紫藤花',
     });
-    expect(await candidateOf(async () => null)).toBeUndefined();
+    expect(await candidateOf(() => Promise.resolve(null))).toBeUndefined();
+    expect(await candidateOf(() => Promise.reject(new Error('shadow-route-down')))).toBeUndefined();
     expect(
-      await candidateOf(async () => {
-        throw new Error('shadow-route-down');
-      }),
-    ).toBeUndefined();
-    expect(
-      await candidateOf(async () => ({
-        access: 'learned-only',
-        reason: 'permission-revoked',
-        fact: scopedFact,
-      })),
+      await candidateOf(() =>
+        Promise.resolve({
+          access: 'learned-only',
+          reason: 'permission-revoked',
+          fact: scopedFact,
+        }),
+      ),
     ).toEqual({ access: 'learned-only', reason: 'permission-revoked' });
     expect(
-      await candidateOf(async () => ({
-        access: 'full',
-        fact: { ...scopedFact, viewerId: 'r2' },
-      })),
+      await candidateOf(() =>
+        Promise.resolve({
+          access: 'full',
+          fact: { ...scopedFact, viewerId: 'r2' },
+        }),
+      ),
     ).toBeUndefined();
   });
 
@@ -636,12 +636,8 @@ describe('prepareResidentMemoryGraph', () => {
       actorId: 'r1',
       turnId: 'turn-fail',
       directory: dir,
-      loadShadowProjection: async () => {
-        throw new Error('shadow-route-down');
-      },
-      loadShadowDetail: async () => {
-        throw new Error('must-not-be-called');
-      },
+      loadShadowProjection: () => Promise.reject(new Error('shadow-route-down')),
+      loadShadowDetail: () => Promise.reject(new Error('must-not-be-called')),
     });
     expect(prepared).toBeDefined();
     expect(prepared?.wakeSnapshot).toMatchObject({
@@ -670,8 +666,10 @@ describe('prepareResidentMemoryGraph', () => {
       actorId: 'r1',
       turnId: 'turn-foreign',
       directory: dir,
-      loadShadowProjection: async () =>
-        shadowOf(foreign, { townId: 'foreign-town', simTime: 700_000, revision: 11 }),
+      loadShadowProjection: () =>
+        Promise.resolve(
+          shadowOf(foreign, { townId: 'foreign-town', simTime: 700_000, revision: 11 }),
+        ),
     });
     expect(withForeign).toBeDefined();
     expect(withForeign?.wakeSnapshot).toMatchObject({

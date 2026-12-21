@@ -17,7 +17,6 @@ import {
   brainRoutingId,
   modelForAssignment,
   parseBrainTierRouting,
-  promptPolicyForAssignment,
   uniformBrainTierRouting,
   wakeReasonCategory,
   type BrainTierRouting,
@@ -76,8 +75,6 @@ export function brainRoutedDriverFactory(
     const assignment = runtime.brainTierAssignment(input.actorId);
     if (assignment === undefined) return plain(input);
     const model = modelForAssignment(routing, assignment);
-    // A tier may read a bounded dossier (small models) or keep its conversation (large ones).
-    const promptPolicy = promptPolicyForAssignment(routing, assignment);
     // A memory policy in the tiers file holds for every tier: one memory per resident.
     const memory = routing.memoryPolicy;
     const driver = residentDriverFactory(

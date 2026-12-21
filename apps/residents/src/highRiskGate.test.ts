@@ -179,7 +179,6 @@ async function wake(
       maxSteps: 12,
       compactTokens: 1_000_000,
       hardLimitTokens: 1_000_000,
-      toolSet: 'ai-native',
       ...(options.fit === undefined ? {} : { fit: options.fit }),
       ...(options.gate === false ? {} : { highRiskCheck: options.load ?? stubCheck }),
     },

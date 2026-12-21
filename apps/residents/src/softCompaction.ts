@@ -19,19 +19,14 @@ const MESSAGE_OVERHEAD = 4;
  * In-place soft compaction of a bulky earlier tool result: keeps ok/error/next and compact key
  * facts (place, app, agreement/record IDs, counts) instead of wiping the result or dropping whole
  * steps. Returns the original string if already compact. The character threshold is a deployment
- * parameter (`thresholdChars`); the unified path also asks for `preserveReferences` (nested record
- * and citation ids kept as anchors), while the historical dossier path keeps its legacy bytes.
+ * parameter (`thresholdChars`).
  */
 export function softCompactToolResult(
   content: string,
   thresholdChars: number = DEFAULT_TOOL_SOFT_COMPACT_CHARS,
   options: {
     readonly preserveReferences?: boolean;
-    /**
-     * Split new policy: also keep the receipt's scalar result/object/reason target and its
-     * lookup/citation/entry dereference anchors. Kept off by default so the legacy path stays
-     * byte-identical.
-     */
+    /** Keep the receipt's scalar result/object/reason target and dereference anchors. */
     readonly preserveOutcomeFields?: boolean;
   } = {},
 ): string {
@@ -63,8 +58,6 @@ export function softCompactToolResult(
           if (typeof val === 'string' && val !== '') parts.push(`${key}:${val.slice(0, 50)}`);
         }
         if (typeof data.at === 'string') parts.push(`at:${data.at.slice(0, 30)}`);
-        // The legacy dossier-v1 order and shape stay byte-identical unless references are asked
-        // for by the unified continuing-conversation path.
         if (Array.isArray(data.menu)) parts.push(`menu:${data.menu.length}项`);
         if (Array.isArray(outcome.items)) parts.push(`items:${outcome.items.length}项`);
         if (Array.isArray(data.menuNow)) parts.push(`menuNow:${data.menuNow.length}项`);
@@ -177,7 +170,7 @@ export function softCompactOldToolResults(
     readonly keepLastStep?: boolean;
     readonly tokenBudget?: number;
     readonly tokenEstimate?: (messages: readonly ChatMessage[]) => number;
-    /** Split new policy: keep receipt result/object/reason and dereference entry fields. */
+    /** Keep receipt result/object/reason and dereference entry fields. */
     readonly preserveOutcomeFields?: boolean;
   },
 ): { readonly changed: boolean; readonly compacted: number } {
@@ -232,10 +225,7 @@ export function selectVerbatimTail(
     readonly fromIndex: number;
     readonly endIndex: number;
     readonly tailTokens: number;
-    /**
-     * Split new policy: never start the tail with an orphaned tool answer whose assistant call
-     * was cut off. Kept off by default so the legacy tail bytes are unchanged.
-     */
+    /** Never start the tail with an orphaned tool answer whose assistant call was cut off. */
     readonly dialogueOnly?: boolean;
   },
 ): {

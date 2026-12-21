@@ -1,11 +1,11 @@
 /**
- * Coding-Agent-native plain-text & compact TSV receipt formatter for `ai-native-v2`.
+ * Coding-Agent-native plain-text & compact TSV receipt formatter for the resident harness.
  *
- * Unwraps the Worker's double-nested JSON envelope (`OpenToolResult { ok, data: AiToolOk | AiToolErr }`)
- * BEFORE serializing `role: "tool"` content fed to the LLM:
+ * Reads the Worker's single-layer `OpenToolResult` envelope BEFORE serializing `role: "tool"`
+ * content fed to the LLM:
  * - Mutation success -> 1–4 concise Chinese lines with human times, key IDs, and effects (saves 60%–85%).
  * - `query_table` read -> compact TSV tables (header + rows, empty columns omitted) + `<system>` footer.
- * - Failure -> `Error [<code>]: <message>\nNext: <v2 snake_case hint>\nCandidates:\n- <id>: ...`.
+ * - Failure -> `Error [<code>]: <message>\nNext: <snake_case hint>\nCandidates:\n- <id>: ...`.
  *
  * Raw structured payloads remain untouched in telemetry / trace / turn logs.
  */
@@ -29,319 +29,12 @@ const SKIP_RAW_META_KEYS = new Set([
 
 const RAW_MS_TIME_KEY_RE = /(?:At|Time|Timestamp|Until|Expires)$/u;
 
-const CAMEL_TO_SNAKE_PARAMS: readonly (readonly [RegExp, string])[] = [
-  [/\basEnterpriseId\b/gu, 'as_enterprise_id'],
-  [/\bmaxBudgetYuan\b/gu, 'max_budget_yuan'],
-  [/\bmaxPriceYuan\b/gu, 'max_price_yuan'],
-  [/\bmaxFareYuan\b/gu, 'max_fare_yuan'],
-  [/\bamountYuan\b/gu, 'amount_yuan'],
-  [/\bpriceYuan\b/gu, 'unit_price_yuan'],
-  [/\bareaSqm\b/gu, 'area_sqm'],
-  [/\brateBps\b/gu, 'rate_bps'],
-  [/\bfirmId\b/gu, 'firm_id'],
-  [/\bparcelId\b/gu, 'parcel_id'],
-  [/\bbankId\b/gu, 'bank_id'],
-  [/\breplyTo\b/gu, 'reply_to_id'],
-  [/\bretailPriceYuan\b/gu, 'retail_price_yuan'],
-  [/\btargetShelf\b/gu, 'target_shelf'],
-  [/\btargetStock\b/gu, 'target_stock'],
-  [/\bmaxBuyPriceYuan\b/gu, 'max_buy_price_yuan'],
-  [/\bcashReserveYuan\b/gu, 'cash_reserve_yuan'],
-  [/\bautoRestock\b/gu, 'auto_restock'],
-  [/\bpreferLocal\b/gu, 'prefer_local'],
-];
-
-/** Rewrite legacy v1 `tool({act:...})` hints in Worker self-heal messages into exact v2 snake_case calls. */
-export function rewriteV1HintsToV2(text: string): string {
-  let out = text;
-
-  // Query hints
-  out = out.replace(/\bquery\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\btarget\s*:/gu, 'filter_target=')
-      .replace(/\bplace\s*:/gu, 'place_id=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `query_table(${rewritten})`;
-  });
-
-  // Recall / Remember / Wait / Habit
-  out = out.replace(/\brecall\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner.replace(/\bplace\s*:/gu, 'place_id=').replace(/\b(\w+)\s*:/gu, '$1=');
-    return `recall_memory(${rewritten})`;
-  });
-  out = out.replace(/\bremember\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner.replace(/\bref\s*:/gu, 'ref_id=').replace(/\b(\w+)\s*:/gu, '$1=');
-    return `remember_note(${rewritten})`;
-  });
-  out = out.replace(/\bwait\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner.replace(/\buntil\s*:/gu, 'until_time=').replace(/\b(\w+)\s*:/gu, '$1=');
-    return `wait_until(${rewritten})`;
-  });
-  out = out.replace(/\bhabit\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\bat\s*:/gu, 'at_time=')
-      .replace(/\buntil\s*:/gu, 'until_time=')
-      .replace(/\bbelow\s*:/gu, 'below_threshold=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `manage_habit(${rewritten})`;
-  });
-
-  // Go
-  out = out.replace(/\bgo\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\bto\s*:/gu, 'destination=')
-      .replace(/\bhow\s*:/gu, 'mode=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `go_to(${rewritten})`;
-  });
-
-  // Live -> decomposed v2 tools
-  out = out.replace(/\blive\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const actMatch = /\bact\s*:\s*["']([^"']+)["']/u.exec(inner);
-    const act = actMatch?.[1];
-    const clean = inner.replace(/\bact\s*:\s*["'][^"']+["']\s*,?\s*/gu, '').trim();
-    if (act === 'eat' || act === 'consume') {
-      const args = clean.replace(/\btarget\s*:/gu, 'item=').replace(/\b(\w+)\s*:/gu, '$1=');
-      return `eat_or_use(${args})`;
-    }
-    if (act === 'sleep' || act === 'wake' || act === 'play' || act === 'repair') {
-      const args = clean
-        .replace(/\bquantity\s*:/gu, 'hours=')
-        .replace(/\btarget\s*:/gu, 'target_item=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `sleep_or_rest(action="${act}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'doctor' || act === 'study' || act === 'exam') {
-      const args = clean
-        .replace(/\btarget\s*:/gu, 'subject_or_level=')
-        .replace(/\bquantity\s*:/gu, 'hours=')
-        .replace(/\bplace\s*:/gu, 'place_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `health_or_study(action="${act}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'work' || act === 'stop') {
-      const v2Act = act === 'work' ? 'start' : 'stop';
-      const args = clean
-        .replace(/\btarget\s*:/gu, 'recipe_id=')
-        .replace(/\bquantity\s*:/gu, 'hours=')
-        .replace(/\bplace\s*:/gu, 'firm_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `work_shift(action="${v2Act}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'outwork_depart' || act === 'outwork_return' || act === 'outwork_leave') {
-      const v2Act = act.replace(/^outwork_/u, '');
-      const args = clean
-        .replace(/\btarget\s*:/gu, 'destination_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `outwork_trip(action="${v2Act}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'outwork_stay') {
-      return 'wait_until(summary="继续在外打工")';
-    }
-    if (act === 'home_move' || act === 'home_leave' || act === 'utility_connect') {
-      const args = clean
-        .replace(/\b(?:place|target)\s*:/gu, 'parcel_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `manage_property(action="${act}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'migrate' || act === 'naturalize') {
-      const args = clean.replace(/\b(\w+)\s*:/gu, '$1=');
-      return `civic_governance(action="${act}"${args ? `, ${args}` : ''})`;
-    }
-    return `work_shift(${clean.replace(/\b(\w+)\s*:/gu, '$1=')})`;
-  });
-
-  // Trade -> decomposed v2 tools
-  out = out.replace(/\btrade\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const actMatch = /\bact\s*:\s*["']([^"']+)["']/u.exec(inner);
-    const act = actMatch?.[1];
-    const clean = inner.replace(/\bact\s*:\s*["'][^"']+["']\s*,?\s*/gu, '').trim();
-    if (act === 'buy' || act === 'online_buy') {
-      const args = clean
-        .replace(/\bitem\s*:/gu, 'item_or_offer_id=')
-        .replace(/\bpriceYuan\s*:/gu, 'max_price_yuan=')
-        .replace(/\bplace\s*:/gu, 'place_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      const online = act === 'online_buy' ? ', online=true' : '';
-      return `market_buy(${args}${online})`;
-    }
-    if (act === 'sell' || act === 'reprice' || act === 'withdraw' || act === 'stall') {
-      const v2Act = act === 'sell' ? 'list' : act;
-      const args = clean
-        .replace(
-          /\bitem\s*:/gu,
-          act === 'reprice' || act === 'withdraw' ? 'offer_id=' : 'commodity=',
-        )
-        .replace(/\bpriceYuan\s*:/gu, 'unit_price_yuan=')
-        .replace(/\bplace\s*:/gu, 'place_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `market_sell(action="${v2Act}"${args ? `, ${args}` : ''})`;
-    }
-    if (
-      act === 'import' ||
-      act === 'export' ||
-      act === 'intertown_buy' ||
-      act === 'intertown_sell'
-    ) {
-      const args = clean
-        .replace(/\bitem\s*:/gu, 'commodity=')
-        .replace(/\bpriceYuan\s*:/gu, 'unit_price_yuan=')
-        .replace(/\bplace\s*:/gu, 'partner_town_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `port_or_intertown_trade(action="${act}"${args ? `, ${args}` : ''})`;
-    }
-    if (
-      act === 'order_deliver' ||
-      act === 'order_confirm' ||
-      act === 'order_refund' ||
-      act === 'online_pickup' ||
-      act === 'online_deliver' ||
-      act === 'online_return'
-    ) {
-      const map: Record<string, string> = {
-        order_deliver: 'deliver',
-        order_confirm: 'confirm_receipt',
-        order_refund: 'refund',
-        online_pickup: 'pickup_online',
-        online_deliver: 'deliver_gig',
-        online_return: 'return_online',
-      };
-      const args = clean.replace(/\bitem\s*:/gu, 'order_id=').replace(/\b(\w+)\s*:/gu, '$1=');
-      return `fulfill_order(action="${map[act]}"${args ? `, ${args}` : ''})`;
-    }
-    return `market_buy(${clean.replace(/\b(\w+)\s*:/gu, '$1=')})`;
-  });
-
-  // Business -> job_employment / set_shop_policy / manage_enterprise
-  out = out.replace(/\bbusiness\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const actMatch = /\bact\s*:\s*["']([^"']+)["']/u.exec(inner);
-    const act = actMatch?.[1];
-    const clean = inner.replace(/\bact\s*:\s*["'][^"']+["']\s*,?\s*/gu, '').trim();
-    if (act === 'apply_job' || act === 'join' || act === 'leave' || act === 'claim_wage') {
-      const v2Act = act === 'apply_job' ? 'apply' : act;
-      const args = clean.replace(/\b(\w+)\s*:/gu, '$1=');
-      return `job_employment(action="${v2Act}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'set_policy') {
-      const args = clean.replace(/\b(\w+)\s*:/gu, '$1=');
-      return `set_shop_policy(${args})`;
-    }
-    const args = clean
-      .replace(/\btarget\s*:/gu, act === 'layoff' ? 'employee_id=' : 'recipe_id=')
-      .replace(/\bquantity\s*:/gu, 'open_slots=')
-      .replace(/\bnote\s*:/gu, 'place_id=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `manage_enterprise(${act ? `action="${act}"${args ? ', ' : ''}` : ''}${args})`;
-  });
-
-  // Gov -> civic_governance / court_case
-  out = out.replace(/\bgov\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const actMatch = /\bact\s*:\s*["']([^"']+)["']/u.exec(inner);
-    const act = actMatch?.[1];
-    const clean = inner.replace(/\bact\s*:\s*["'][^"']+["']\s*,?\s*/gu, '').trim();
-    if (
-      act === 'case_file' ||
-      act === 'file_case' ||
-      act === 'case_answer' ||
-      act === 'case_rule' ||
-      act === 'case_withdraw'
-    ) {
-      const v2Act = act === 'file_case' ? 'case_file' : act;
-      const mapped = v2Act.replace(/^case_/u, '') === 'file' ? 'file_case' : v2Act;
-      const args = clean
-        .replace(/\b(?:target|ref)\s*:/gu, 'target_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `court_case(action="${mapped}"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'elect') {
-      const args = clean
-        .replace(/\btarget\s*:/gu, 'office=')
-        .replace(/\bvalue\s*:/gu, 'candidate_id=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `civic_governance(action="vote_election"${args ? `, ${args}` : ''})`;
-    }
-    if (act === 'vote') {
-      const args = clean
-        .replace(/\btarget\s*:/gu, 'bill_or_target_id=')
-        .replace(/\bvalue\s*:/gu, 'choice=')
-        .replace(/\b(\w+)\s*:/gu, '$1=');
-      return `civic_governance(action="vote_bill"${args ? `, ${args}` : ''})`;
-    }
-    const v2Act =
-      act === 'propose' ? 'propose_bill' : act === 'object' ? 'object_bill' : (act ?? undefined);
-    const args = clean
-      .replace(
-        /\btarget\s*:/gu,
-        act === 'stand' || act === 'withdraw_candidacy' ? 'office=' : 'bill_or_target_id=',
-      )
-      .replace(/\buntil\s*:/gu, 'until_time=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `civic_governance(${v2Act ? `action="${v2Act}"${args ? ', ' : ''}` : ''}${args})`;
-  });
-
-  // Social / Finance / Property
-  out = out.replace(/\bsay\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner.replace(/\bto\s*:/gu, 'to_person=').replace(/\b(\w+)\s*:/gu, '$1=');
-    return `speak_or_post(${rewritten})`;
-  });
-  out = out.replace(/\bpay\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner.replace(/\bto\s*:/gu, 'to_account=').replace(/\b(\w+)\s*:/gu, '$1=');
-    return `transfer_pay(${rewritten})`;
-  });
-  out = out.replace(/\bpropose\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\bto\s*:/gu, 'to_person=')
-      .replace(/\bcounter\s*:/gu, 'counter_ref_id=')
-      .replace(/\bexpires\s*:/gu, 'expires_time=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `propose_agreement(${rewritten})`;
-  });
-  out = out.replace(/\brespond\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\bref\s*:/gu, 'ref_id=')
-      .replace(/\bdue\s*:/gu, 'due_time=')
-      .replace(/\bto\s*:/gu, 'to_person=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `respond_agreement(${rewritten})`;
-  });
-  out = out.replace(/\bproperty\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\bact\s*:/gu, 'action=')
-      .replace(/\buse\s*:/gu, 'building_use=')
-      .replace(/\bspec\s*:/gu, 'spec_or_decision=')
-      .replace(/\bto\s*:/gu, 'to_person=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `manage_property(${rewritten})`;
-  });
-  out = out.replace(/\bbank\(\{([^}]*)\}\)/gu, (_m, inner: string) => {
-    const rewritten = inner
-      .replace(/\bact\s*:/gu, 'action=')
-      .replace(/\btarget\s*:/gu, 'target_id=')
-      .replace(/\b(\w+)\s*:/gu, '$1=');
-    return `bank_account(${rewritten})`;
-  });
-
-  // Standalone snake_case parameter normalization in remaining prose
-  for (const [pattern, replacement] of CAMEL_TO_SNAKE_PARAMS) {
-    out = out.replace(pattern, replacement);
-  }
-  out = out.replace(/\border_confirm\b/gu, 'fulfill_order(action="confirm_receipt")');
-  out = out.replace(/\border_deliver\b/gu, 'fulfill_order(action="deliver")');
-  out = out.replace(/\border_refund\b/gu, 'fulfill_order(action="refund")');
-  out = out.replace(/\bset_policy\b/gu, 'set_shop_policy');
-  out = out.replace(/\bapply_job\b/gu, 'job_employment(action="apply")');
-
-  return out;
-}
-
 /**
- * Unwrap the Worker's double-nested envelope:
- * `{ ok, data: { ok, tool, data, effects, error, message, next, candidates }, revision, simulationTime }`
- * -> `{ ok, payload, effects, errorObj }`.
+ * Unwrap the Worker's single-layer `OpenToolResult` envelope into
+ * `{ ok, data, effects, errorObj }`.
  */
 export function unwrapWorkerEnvelope(raw: Record<string, unknown>): {
   readonly ok: boolean;
-  readonly innerOk: boolean;
   readonly data: unknown;
   readonly effects: readonly string[];
   readonly errorObj: Record<string, unknown> | undefined;
@@ -349,7 +42,6 @@ export function unwrapWorkerEnvelope(raw: Record<string, unknown>): {
   if (raw.ok !== true) {
     return {
       ok: false,
-      innerOk: false,
       data: raw.data,
       effects: [],
       errorObj: raw,
@@ -358,7 +50,6 @@ export function unwrapWorkerEnvelope(raw: Record<string, unknown>): {
 
   return {
     ok: true,
-    innerOk: true,
     data: raw.data !== undefined ? raw.data : raw,
     effects: Array.isArray(raw.effects)
       ? raw.effects.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
@@ -448,7 +139,7 @@ function renderCompactTsvTable(rows: readonly unknown[]): { text: string; count:
 }
 
 /** Render `query_table` structured output as compact TSV tables + `<system>` metadata footer. */
-export function formatQueryTableV2(
+export function formatQueryTable(
   data: unknown,
   topic: string,
   args: Readonly<Record<string, unknown>> = {},
@@ -514,7 +205,7 @@ export function formatQueryTableV2(
   if (filterTarget !== undefined) footerBits.push(`filter=${filterTarget}`);
   if (placeId !== undefined) footerBits.push(`place=${placeId}`);
 
-  const body = rewriteV1HintsToV2(sections.join('\n\n'));
+  const body = sections.join('\n\n');
   return `${body}\n<system>${footerBits.join(' ')}</system>`;
 }
 
@@ -569,7 +260,7 @@ const KEY_FACT_PRIORITY = [
 ] as const;
 
 /** Render a mutation tool's success result as 1–4 concise Chinese plain-text lines. */
-export function formatMutationReceiptV2(
+export function formatMutationReceipt(
   toolName: string,
   data: unknown,
   effects: readonly string[] = [],
@@ -577,7 +268,7 @@ export function formatMutationReceiptV2(
   const lines: string[] = [];
 
   for (const eff of effects) {
-    lines.push(rewriteV1HintsToV2(eff.trim()));
+    lines.push(eff.trim());
   }
 
   if (isRecord(data)) {
@@ -592,7 +283,7 @@ export function formatMutationReceiptV2(
       const formatted = formatCellValue(val);
       if (formatted === '') continue;
       if (key === 'message' || key === 'note') {
-        if (!lines.some((l) => l.includes(formatted))) lines.push(rewriteV1HintsToV2(formatted));
+        if (!lines.some((l) => l.includes(formatted))) lines.push(formatted);
       } else {
         picked.push(`${key}=${formatted}`);
       }
@@ -626,22 +317,22 @@ export function formatMutationReceiptV2(
       else if (lines.length < 3) lines.push(compactLine);
     }
   } else if (typeof data === 'string' && data.trim() !== '') {
-    lines.push(rewriteV1HintsToV2(data.trim()));
+    lines.push(data.trim());
   }
 
   if (lines.length === 0) return `${toolName} 完成。`;
   return lines.slice(0, 4).join('\n');
 }
 
-/** Render a failure envelope in crisp Coding-Agent style with v2 snake_case `Next:` hints. */
-export function formatErrorReceiptV2(errObj: Readonly<Record<string, unknown>>): string {
+/** Render a failure envelope in crisp Coding-Agent style with `Next:` hints passed straight through. */
+export function formatErrorReceipt(errObj: Readonly<Record<string, unknown>>): string {
   const code = NON_EMPTY_STR(errObj.error) ?? 'error';
   const rawMessage = NON_EMPTY_STR(errObj.message) ?? code;
   const rawNext = NON_EMPTY_STR(errObj.next);
-  const lines = [`Error [${code}]: ${rewriteV1HintsToV2(rawMessage)}`];
+  const lines = [`Error [${code}]: ${rawMessage}`];
 
   if (rawNext !== undefined) {
-    lines.push(`Next: ${rewriteV1HintsToV2(rawNext)}`);
+    lines.push(`Next: ${rawNext}`);
   }
 
   if (Array.isArray(errObj.candidates) && errObj.candidates.length > 0) {
@@ -671,8 +362,8 @@ export function formatErrorReceiptV2(errObj: Readonly<Record<string, unknown>>):
   return lines.join('\n');
 }
 
-/** Format a raw Worker tool response into concise v2 plain text (or TSV table for `query_table`). */
-export function formatWorkerReceiptV2(
+/** Format a raw Worker tool response into concise plain text (or TSV table for `query_table`). */
+export function formatWorkerReceipt(
   toolName: string,
   raw: Record<string, unknown>,
   v2Args: Readonly<Record<string, unknown>> = {},
@@ -681,24 +372,24 @@ export function formatWorkerReceiptV2(
   if (!unwrapped.ok || unwrapped.errorObj !== undefined) {
     return {
       ok: false,
-      content: formatErrorReceiptV2(unwrapped.errorObj ?? { error: 'error', message: '操作失败' }),
+      content: formatErrorReceipt(unwrapped.errorObj ?? { error: 'error', message: '操作失败' }),
     };
   }
   if (toolName === 'query_table') {
     const topic = NON_EMPTY_STR(v2Args.topic) ?? 'query';
     return {
       ok: true,
-      content: formatQueryTableV2(unwrapped.data, topic, v2Args),
+      content: formatQueryTable(unwrapped.data, topic, v2Args),
     };
   }
   return {
     ok: true,
-    content: formatMutationReceiptV2(toolName, unwrapped.data, unwrapped.effects),
+    content: formatMutationReceipt(toolName, unwrapped.data, unwrapped.effects),
   };
 }
 
 /** Format a plain-text error directly from Residents validation/routing. */
-export function formatLocalErrorV2(
+export function formatLocalError(
   code: string,
   message: string,
   next?: string,
@@ -706,7 +397,7 @@ export function formatLocalErrorV2(
 ): { readonly ok: false; readonly content: string } {
   return {
     ok: false,
-    content: formatErrorReceiptV2({
+    content: formatErrorReceipt({
       error: code,
       message,
       ...(next === undefined ? {} : { next }),
@@ -716,7 +407,7 @@ export function formatLocalErrorV2(
 }
 
 /** Format a local `memory.recall` / `memory.remember` / `schedule.wait` outcome into crisp text. */
-export function formatLocalReceiptV2(
+export function formatLocalReceipt(
   toolName: string,
   rawContent: string,
   fallbackOk: boolean,
@@ -726,7 +417,7 @@ export function formatLocalReceiptV2(
     const parsed: unknown = JSON.parse(rawContent);
     if (!isRecord(parsed)) return { ok: fallbackOk, content: rawContent };
     if (parsed.ok === false || !fallbackOk) {
-      return { ok: false, content: formatErrorReceiptV2(parsed) };
+      return { ok: false, content: formatErrorReceipt(parsed) };
     }
     if (toolName === 'recall_memory') {
       const items = Array.isArray(parsed.items)
@@ -747,7 +438,7 @@ export function formatLocalReceiptV2(
           content: `${rendered.text}\n<system>topic=memory rows=${rendered.count} total=${total}</system>`,
         };
       }
-      return { ok: true, content: formatQueryTableV2(parsed.data ?? parsed, 'memory') };
+      return { ok: true, content: formatQueryTable(parsed.data ?? parsed, 'memory') };
     }
     if (toolName === 'remember_note') {
       const id =
@@ -775,10 +466,10 @@ export function formatLocalReceiptV2(
     }
     return {
       ok: true,
-      content: formatMutationReceiptV2(toolName, parsed.data ?? parsed),
+      content: formatMutationReceipt(toolName, parsed.data ?? parsed),
     };
   } catch {
-    return { ok: fallbackOk, content: rewriteV1HintsToV2(rawContent) };
+    return { ok: fallbackOk, content: rawContent };
   }
 }
 

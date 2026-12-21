@@ -268,7 +268,7 @@ export function classifyIdentity(input: {
   const { actorId, firstLine, fullText, roles } = input;
   if (roles.mayor.has(actorId)) return '镇长';
   if (roles.judge.has(actorId)) return '法官';
-  if (actorId.startsWith('county-v3-migrants-') || fullText.includes('你是开镇后迁入这个镇的'))
+  if (actorId.startsWith('county-g2-migrants-') || fullText.includes('你是开镇后迁入这个镇的'))
     return '外来工';
   if (/（(?:婴幼儿|儿童|少年)）/u.test(firstLine)) return '孩子';
   if (firstLine.includes('（老年人）')) return '老人';
@@ -988,7 +988,7 @@ async function replayOneWake(input: {
         sample.turnId,
         capture.startedAt,
         { client, model: modelName, ...(budget && { dossierBudget: budget }) },
-        { ...options, directory, gen2: false },
+        { ...options, directory },
         sample.traceFile,
       );
       const outcome = await runResidentWake({

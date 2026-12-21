@@ -3,11 +3,10 @@
  * W5 §3 建镇入口, §4 文明目录).
  *
  * Founds every member town of the preset under `towns/<townId>/`, each the ordinary way (`init`'s
- * own founding path, the member definition, the county commerce bundle and the county-v3 defaults:
- * life, vitality, reply wake, appointments, social need), plus the W5 founding-time policies the
- * preset opens: the bank dividend guard, `scale-engine-v3` and `body-input-v2` (the members found
- * with a body). Then it writes `civilization.json`. The ledger file is created by the first epoch.
- * A preset that fails CF1–CF6, or a directory that already holds a civilization, is refused.
+ * own founding path, the member definition and default life/vitality/reply-wake/social-need
+ * terms), plus the W5 founding-time policies the preset opens (`scale-engine-v3` and bank dividend
+ * guard when enabled). Then it writes `civilization.json`. The ledger file is created by the first
+ * epoch. A preset that fails CF1–CF6, or a directory that already holds a civilization, is refused.
  */
 import {
   assertCivilizationRootFree,
@@ -62,7 +61,6 @@ export function civMemberManifest(
       ...(g2 ? { 'resident-memory': true } : { appointments: true }),
       'social-need': true,
       ...(g2 ? {} : { 'bank-distribution-guard': true }),
-      'body-input-v2': true,
       engine: 'scale-engine-v3',
     },
     definition,
@@ -91,12 +89,6 @@ function civEnabledKeysOf(
   if (civ?.migration?.gazette !== undefined) result.push('town-gazette-v1');
   if (manifest.policy.bankDistribution !== undefined) result.push('bank-capital-distribution-v1');
   if (manifest.policy.scaleEngine !== undefined) result.push('scale-engine-v3');
-  if (
-    manifest.policy.body !== undefined &&
-    'inputTolerance' in manifest.policy.body &&
-    manifest.policy.body.inputTolerance !== undefined
-  )
-    result.push('body-input-v2');
   return result;
 }
 

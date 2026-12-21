@@ -8,7 +8,6 @@ import {
 import { integer } from './command';
 import {
   COUNTY_G2_VARIANTS,
-  COUNTY_V2_COMMERCE,
   type CountyG2Variant,
   type TownDefinition,
 } from '@aivilization/worker';
@@ -61,17 +60,13 @@ export function immigrationOption(values: OperatorValues) {
 }
 
 /**
- * Profiles that found with the stage 2 life layer and resident vitality by default (W4.F, W3 soak
- * P2-1): a plain `init --profile county-v3` or `--profile metro-v4` lets residents see who is
- * nearby and talk face to face (`nearby-not-enabled` was the soak's commonest refusal), exactly as
- * if `--life --vitality` had been given. Older profiles keep their own defaults byte for byte.
+ * `county-g2` founds with the stage 2 life layer, resident vitality, reply wake, social need, and
+ * resident memory by default so residents can see who is nearby and talk face to face.
  */
-const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-v3', 'metro-v4', 'county-g2'];
+const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-g2'];
 
 /**
- * The operator's flags with a life-default profile's `--life`, `--vitality` and (resident-harness-v2)
- * `--reply-wake` filled in: a county or metro town founded from now on lets an awake listener answer
- * face-to-face speech. Towns already founded keep the terms they were founded with.
+ * The operator's flags with `county-g2` defaults filled in.
  */
 function withProfileDefaults(values: OperatorValues): OperatorValues {
   if (values.profile === undefined || !LIFE_DEFAULT_PROFILES.includes(values.profile))
@@ -81,12 +76,8 @@ function withProfileDefaults(values: OperatorValues): OperatorValues {
     life: true,
     vitality: true,
     'reply-wake': true,
-    // social-lab-v1: typed appointments (not in a generation-2 town: deferred by ROI) and company
-    // as a body state (both default-off elsewhere).
-    ...(values.profile === 'county-g2' ? {} : { appointments: true }),
     'social-need': true,
-    // A generation-2 town keeps each resident's notebook windows (resident-memory-v1) by default.
-    ...(values.profile === 'county-g2' ? { 'resident-memory': true } : {}),
+    'resident-memory': true,
   };
 }
 
@@ -117,21 +108,23 @@ export function foundingManifest(
     (values.definition !== undefined
       ? readTownDefinitionFile(resolve(values.definition))
       : undefined);
-  // Only a definition that declares `w1.auditGate` is gated; v0 and old profiles pass through.
+  // Only a definition that declares `w1.auditGate` is gated.
   if (definition !== undefined) assertDefinitionAuditGate(definition);
-  if (values['contact-book'] && values['no-contact-book'])
-    throw new Error('contact-book-and-no-contact-book-conflict');
-  const contactBook = values['no-contact-book']
-    ? { contactBook: false }
-    : values['contact-book']
-      ? { contactBook: true }
-      : {};
-  if (Object.keys(contactBook).length > 0 && values.profile !== 'county-v2b')
-    throw new Error('contact-book-option-requires-county-v2b');
+  const memberCommerce =
+    member === undefined
+      ? {}
+      : {
+          publicRegistries: true,
+          marketStreet: true,
+          enterpriseSellers: true,
+          counterSales: true,
+          openLabor: true,
+          orderSettlement: true,
+          ammExecution: true,
+        };
   return createTownManifest({
     ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
-    ...(member === undefined ? {} : COUNTY_V2_COMMERCE),
-    ...contactBook,
+    ...memberCommerce,
     ...(definition === undefined
       ? {
           count: integer(values.count ?? '3', 1, OPEN_SOCIETY_MAX_RESIDENTS),
@@ -158,9 +151,8 @@ export function foundingManifest(
     ...(values['resident-memory'] ? { residentMemory: true } : {}),
     // tiered-history-v1 (small-model contexts): off unless given, in every profile.
     ...(values['tiered-history'] ? { tieredHistory: true } : {}),
-    // W5 founding-time policies (RFC W5 §3): off unless given, in every profile.
+    // W5 founding-time policies (RFC W5 §3): off unless given.
     ...(values['bank-distribution-guard'] ? { bankDistributionGuard: true } : {}),
-    ...(values['body-input-v2'] ? { bodyInputV2: true } : {}),
     ...engineOption(values.engine),
     ...scheduleOrderOption(values['schedule-order']),
     ...g2VariantOption(values['g2-variant']),
@@ -193,11 +185,11 @@ export function foundingManifest(
     ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
     ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
     ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
-    // Phase A safeguards: each its own versioned opt-in (the town-v2 profile gives them all).
+    // Phase A safeguards: each its own versioned opt-in.
     ...(Object.fromEntries(
       SAFEGUARD_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
     ) as Partial<Record<(typeof SAFEGUARD_FLAGS)[number][1], true>>),
-    // Phase B: each its own versioned opt-in (the town-v2 profile gives them all).
+    // Phase B: each its own versioned opt-in.
     ...(Object.fromEntries(
       PHASE_B_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
     ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),

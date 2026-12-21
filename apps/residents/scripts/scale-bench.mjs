@@ -48,7 +48,6 @@ import {
   residentIds,
   runCivEpoch,
   COUNTY_TOWN_2024_G2_DEFINITION,
-  townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import {
@@ -59,7 +58,7 @@ import {
   percentileSummary,
   profileConfig,
   renderDossier,
-  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
   residentAgentToolsFor,
@@ -204,11 +203,10 @@ async function runSingleChild() {
     };
     const manifestStart = performance.now();
     const manifest = createTownManifest({
-      profile: 'town-v2',
+      profile: 'county-g2',
       count,
       initialization: 'settled',
       definition,
-      ...townV2LifeFeatures(1),
       publicRegistries: true,
       marketStreet: true,
       journalGroupCommit: true,
@@ -636,8 +634,8 @@ async function runTokensChild() {
     const openAt = performance.now();
     runtime = new OpenSocietyRuntime(townRoot);
     const openMs = performance.now() - openAt;
-    const system = RESIDENT_AGENT_SYSTEM_PROMPT_G2;
-    const tools = residentAgentToolsFor('ai-native');
+    const system = RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE;
+    const tools = residentAgentToolsFor();
     const staticPrefixTokens = estimateRequestTokens([{ role: 'system', content: system }], tools);
     const systemPromptTokens = estimateTokens(system);
     const toolSchemaTokens = estimateTokens(JSON.stringify(tools));
@@ -762,8 +760,8 @@ async function runTokensChild() {
       promptPolicy: {
         task: 'residentAgentGen2Opening / residentAgentGen2Wake (continuing-v1 slim, 6c7d113b)',
         memory: 'empty resident-memory-v2 working memory',
-        systemPrompt: 'RESIDENT_AGENT_SYSTEM_PROMPT_G2',
-        tools: 'residentAgentToolsFor(gen2, resident-memory-v2)',
+        systemPrompt: 'RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE',
+        tools: 'residentAgentToolsFor()',
       },
     };
   } finally {
@@ -1221,7 +1219,7 @@ async function main() {
       'Runs use scripted residents through the real runtime/journal with no model or network; they measure engine and storage capacity, not society dynamics or model quality.',
       'Token counts are estimates from estimateTokens/estimateRequestTokens on slim gen2 opening/wake prompts built from real contexts; C0/C1 prefix caching behavior is not measured here.',
       'Capacity extrapolations cite model rates and KV size from town-throughput.mjs (measured elsewhere) and are explicitly extrapolated.',
-      'Single-town ladder uses town-v2 --life (v0 definition with capacity override), not the county-g2 roster; token probe uses a real civilization-2024-g2-v2 member.',
+      'Single-town ladder uses county-g2 (with capacity override); token probe uses a real civilization-2024-g2-v2 member.',
     ],
     outputs: {},
   };

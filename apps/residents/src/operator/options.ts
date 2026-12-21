@@ -38,7 +38,6 @@ export const OPERATOR_OPTIONS = {
   // replay-bench: the resident memory policy the current code runs with.
   memory: { type: 'string' },
   'prompt-policy': { type: 'string' },
-  'tool-set': { type: 'string' },
   'run-config': { type: 'string' },
   // associative-compare/associative-recompute: wording variant (facts | thought).
   variant: { type: 'string' },
@@ -76,7 +75,6 @@ export const OPERATOR_OPTIONS = {
   'tiered-history': { type: 'boolean' },
   // W5 founding-time policies (init only), each default-off and never a profile default.
   'bank-distribution-guard': { type: 'boolean' },
-  'body-input-v2': { type: 'boolean' },
   engine: { type: 'string' },
   // schedule-order-v1 (experiment substrate): the same-instant ordering of due residents.
   'schedule-order': { type: 'string' },

@@ -4,7 +4,7 @@
 // 1. The block Ⅰ and W5.F moats (vitest): the coordinator over the golden federation (trade
 //    chain, CV1–CV3 at every checkpoint, crash recovery exactly once, CA1–CA4, each town replays
 //    alone), the bank dividend guard (Item 27 regression) and the cross-block run on the real
-//    members (trade + migration + gazette + guard + body-input-v2 + observatory + replay).
+//    members (trade + migration + gazette + guard + observatory + replay).
 // 2. The compiled CLI on the real preset: `civ init --preset civilization-2024-v5` founds three
 //    150-person member towns with every W5 key; a second init is refused; `civ run --mode clock`
 //    runs 26 one-hour epochs (each town publishes its midnight gazette to both neighbours); a second
@@ -65,7 +65,6 @@ try {
   for (const town of Object.values(founded.towns)) assert.equal(town.residents, 150);
   assert.deepEqual(founded.civilization.enabledKeys, [
     'bank-capital-distribution-v1',
-    'body-input-v2',
     'civilization-federation-v1',
     'inter-town-migration-v1',
     'inter-town-trade-v1',

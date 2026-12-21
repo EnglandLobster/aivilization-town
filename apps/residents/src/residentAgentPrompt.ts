@@ -13,15 +13,10 @@ import { cutToTokens } from './brainInput/tokens';
 import {
   RESIDENT_MEMORY_V2_VERSION,
   todayJotTexts,
-  type ResidentMemoryPolicy,
   type WorkingMemory,
 } from './memory/workingMemory';
 import { identityBrief, personCardsOf, personCardsText, statusHeader } from './residentAgentBrief';
-import {
-  AI_NATIVE_RESIDENT_TOOLS,
-  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
-  type ResidentToolSet,
-} from './residentAgentTools';
+import { AI_NATIVE_RESIDENT_TOOLS, AI_NATIVE_RESIDENT_TOOLS_DEBUG } from './residentAgentTools';
 import { RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG_ADDENDUM } from './residentFeedback';
 
 /** The AI-Native Coding-Agent-native static prompt version (the single active prompt). */
@@ -77,15 +72,9 @@ export const RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG = staticPromptSha256(
 );
 
 /**
- * The single static resident prompt (`ai-native` 26 tools, or 27 with debug `submit_feedback`).
+ * The single static resident prompt (26 snake_case tools, or 27 with debug `submit_feedback`).
  */
-export function residentAgentStaticPrompt(
-  _toolSet?: ResidentToolSet,
-  _memory?: ResidentMemoryPolicy,
-  _associativeRecall = false,
-  _experienceGraph = false,
-  debugFeedback = false,
-): {
+export function residentAgentStaticPrompt(debugFeedback = false): {
   readonly version: string;
   readonly sha256: string;
   readonly system: string;
@@ -241,12 +230,10 @@ export function residentAgentWakeMessage(input: {
 }
 
 /**
- * Gen2 (`toolSet === 'gen2'`) continuing-v1 briefs: the generation-2 resident already has the
- * shared static rules in the system prompt and inspects places, menus, recipes and offices on
- * demand with the gen2 tools. A new conversation therefore opens with the clean, bounded Chinese
- * dossier and wake brief (handles included) instead of an 18k-character town reference and a raw
- * JSON dump of the whole context; a later wake appends a compact Chinese update instead of a raw
- * JSON diff. Non-gen2 towns keep the original opening and wake message bytes unchanged.
+ * Gen2 continuing-v1 briefs: the resident already has the shared static rules in the system
+ * prompt and inspects places, menus, recipes and offices on demand with the native tools. A new
+ * conversation opens with a clean, bounded Chinese dossier and wake brief instead of a raw JSON
+ * dump of the whole context; a later wake appends a compact Chinese update instead of a raw diff.
  */
 const GEN2_OPENING_DOSSIER_TOKENS = 2_400;
 const GEN2_OPENING_WAKE_TOKENS = 1_000;

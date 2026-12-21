@@ -94,7 +94,7 @@ describe('replay bench sampling', () => {
     expect(classifyIdentity({ actorId: 'mayor', firstLine: '', fullText: '', roles })).toBe('镇长');
     expect(
       classifyIdentity({
-        actorId: 'county-v3-migrants-0001',
+        actorId: 'county-g2-migrants-0001',
         firstLine: '',
         fullText: '你是开镇后迁入这个镇的',
         roles,

@@ -62,8 +62,8 @@ export const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
     '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做，也可以去店里打工；签约、申请公岗、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
 };
 
-/** Map a legacy town-tree role entry string to the closest AI-Native tool entry. */
-function aiNativeRoleEntry(entry: string): string {
+/** Map a role entry string to its resident tool entry. */
+function roleEntry(entry: string): string {
   const lower = entry.toLowerCase();
   if (/(?:property|housing|land|permit|build|construction)/u.test(lower)) return 'manage_property';
   if (/(?:bank|deposit|credit|loan)/u.test(lower)) return 'bank_account';
@@ -75,35 +75,22 @@ function aiNativeRoleEntry(entry: string): string {
 }
 
 /** One role as a line: what you are, since when, what you govern, where its operations are. */
-export function roleLine(role: StandingRole, aiNative = false): string {
+export function roleLine(role: StandingRole): string {
   const since = role.sinceDay === undefined ? '' : `（第 ${role.sinceDay} 天起）`;
   const powers = role.powers.length === 0 ? '' : `你管：${role.powers.join('、')}。`;
-  if (aiNative) {
-    const mapped = [...new Set(role.entries.map(aiNativeRoleEntry))];
-    const entries =
-      mapped.length === 0 ? '入口：query_table(topic="gov")' : `入口：${mapped.join('、')}`;
-    return `你是${role.title}${since}。${powers}${entries}`;
-  }
+  const mapped = [...new Set(role.entries.map(roleEntry))];
   const entries =
-    role.entries.length === 0
-      ? '入口：town mine'
-      : `入口：${role.entries.map((entry) => `town ${entry}`).join('、')}`;
+    mapped.length === 0 ? '入口：query_table(topic="gov")' : `入口：${mapped.join('、')}`;
   return `你是${role.title}${since}。${powers}${entries}`;
 }
 
-function roleLines(standing: ResidentStanding, aiNative = false): string[] {
+function roleLines(standing: ResidentStanding): string[] {
   if (standing.rolesTotal === 0)
-    return [
-      aiNative
-        ? '职权：普通居民，没有额外职权（可随时用 query({topic:"gov"}) 查看）'
-        : '职权：普通居民，没有额外职权（town mine 可查）',
-    ];
+    return ['职权：普通居民，没有额外职权（可随时用 query_table(topic="gov") 查看）'];
   const more = standing.rolesTotal - standing.roles.length;
   return [
-    ...standing.roles.map((role) => roleLine(role, aiNative)),
-    ...(more > 0
-      ? [aiNative ? `另有 ${more} 项职权：query({topic:"gov"})` : `另有 ${more} 项职权：town mine`]
-      : []),
+    ...standing.roles.map((role) => roleLine(role)),
+    ...(more > 0 ? [`另有 ${more} 项职权：query_table(topic="gov")`] : []),
   ];
 }
 
@@ -123,17 +110,16 @@ const people = (
  * The status header (3–6 lines plus one per role, at most five roles): the full state, every wake.
  * `mood` is the resident's own mood slice when the town has one.
  */
-function outworkLine(standing: ResidentStanding, aiNative: boolean): string | undefined {
+function outworkLine(standing: ResidentStanding): string | undefined {
   const ow = 'outwork' in standing ? standing.outwork : undefined;
   if (ow === undefined) return undefined;
   const eta = ow.etaText ?? (ow.etaAt === undefined ? undefined : `simulationTime ${ow.etaAt}`);
   if (ow.phase === 'departing') {
-    return `外出务工：正在去外地「${ow.destinationName}」的路上${eta === undefined ? '' : `，预计 ${eta} 到达`}（计划干 ${ow.stayDays} 天）；离镇期间不在镇上，请用 wait 等待到达，到达后方可提前回镇或探亲。`;
+    return `外出务工：正在去外地「${ow.destinationName}」的路上${eta === undefined ? '' : `，预计 ${eta} 到达`}（计划干 ${ow.stayDays} 天）；离镇期间不在镇上，请用 wait_until 等待到达，到达后方可提前回镇或探亲。`;
   }
   if (ow.phase === 'working') {
-    const how = aiNative
-      ? '工钱按日自动结算无需调用 work_shift；若想提前回镇可调 outwork_trip(action="return")（已干天数按比例结算），临时回家探亲可调 outwork_trip(action="leave")，或 wait_until 等打工期满'
-      : '工钱按日自动结算；若想提前回镇或探亲可在「外地」菜单操作，或等待打工期满';
+    const how =
+      '工钱按日自动结算无需调用 work_shift；若想提前回镇可调 outwork_trip(action="return")（已干天数按比例结算），临时回家探亲可调 outwork_trip(action="leave")，或 wait_until 等打工期满';
     return `外出务工：正在外地「${ow.destinationName}」打工（已结 ${ow.settledDays}/${ow.stayDays} 天工钱${eta === undefined ? '' : `，预计 ${eta} 返乡`}）；离镇期间不在镇上，${how}。`;
   }
   if (ow.phase === 'returning') {
@@ -145,16 +131,11 @@ function outworkLine(standing: ResidentStanding, aiNative: boolean): string | un
   if (ow.phase === 'returning-to-work') {
     return `外出务工：正在从镇上坐车回外地「${ow.destinationName}」继续打工途中${eta === undefined ? '' : `，预计 ${eta} 到岗`}；请用 wait_until 等待抵达。`;
   }
-  const leaveHow = aiNative
-    ? '可调 outwork_trip(action="return") 回去继续打工，或直接 wait_until 等待'
-    : '可在「外地」菜单选择回去上工或留在镇上';
+  const leaveHow = '可调 outwork_trip(action="return") 回去继续打工，或直接 wait_until 等待';
   return `外出务工：正在镇上临时探亲（外地「${ow.destinationName}」工位保留，已结 ${ow.settledDays}/${ow.stayDays} 天工钱）；${leaveHow}。`;
 }
 
-export function statusHeader(
-  context: Readonly<Record<string, unknown>>,
-  aiNative = context.toolSet === 'ai-native',
-): string | undefined {
+export function statusHeader(context: Readonly<Record<string, unknown>>): string | undefined {
   const standing = standingOf(context);
   if (standing === undefined) return undefined;
   const unit = unitOf(context);
@@ -185,7 +166,7 @@ export function statusHeader(
         ? `外地·${ow.destinationName}`
         : `路上（外地务工·${ow.destinationName}）`
       : place(standing.place);
-  const owLine = outworkLine(standing, aiNative);
+  const owLine = outworkLine(standing);
   return [
     `时间：${time}；地点：${placeText}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
     `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${moodText}；${accounts.join('，')}`,
@@ -197,7 +178,7 @@ export function statusHeader(
       : [
           `家人：${people(standing.household)}${standing.householdTotal > standing.household.length ? ` 等 ${standing.householdTotal} 人` : ''}`,
         ]),
-    ...roleLines(standing, aiNative),
+    ...roleLines(standing),
     ...stakesLinesOf(context),
   ].join('\n');
 }
@@ -333,7 +314,6 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
 export function standingChanges(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>,
-  aiNative = after.toolSet === 'ai-native',
 ): string[] {
   const old = standingOf(before);
   const now = standingOf(after);
@@ -345,7 +325,7 @@ export function standingChanges(
   for (const [id, role] of newRoles)
     if (!oldRoles.has(id))
       lines.push(
-        `+ 新职权${role.sinceDay === undefined ? '' : `（自第 ${role.sinceDay} 天起）`}：${roleLine(role, aiNative)}`,
+        `+ 新职权${role.sinceDay === undefined ? '' : `（自第 ${role.sinceDay} 天起）`}：${roleLine(role)}`,
       );
   for (const [id, role] of oldRoles) if (!newRoles.has(id)) lines.push(`- 不再担任：${role.title}`);
   if (jobText(old) !== jobText(now))

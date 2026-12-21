@@ -386,9 +386,7 @@ export function associativeSliceOf(
 /**
  * The two split switches as seen by the resident driver from the wake context: the graph switch
  * enables the extended active `recall` fields (L3) and prompt/tool extension; the spontaneous
- * switch only allows L1/L2 natural-wake surfacing. The legacy switch sends a slice without the
- * `experienceGraph`/`spontaneousRecall` fields, so it keeps both on and its old trace-backed
- * activation behavior; split slices carry `experienceGraph: true`.
+ * switch (`spontaneousRecall`) allows L1/L2 natural-wake surfacing.
  */
 export function associativeRecallModeOf(context: Readonly<Record<string, unknown>>): {
   readonly graph: boolean;

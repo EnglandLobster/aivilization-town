@@ -22,7 +22,7 @@ test('civ run --mode free --brain uses the offline brain and each member town me
   vi.stubEnv('AIVILIZATION_LLM_MAX_CONCURRENCY', '');
   const root = mkdtempSync(join(tmpdir(), 'civ-run-brain-'));
   roots.push(root);
-  civInit({
+  await civInit({
     root,
     roots: [root],
     positionals: ['civ', 'init'],

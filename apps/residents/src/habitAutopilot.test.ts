@@ -21,11 +21,7 @@ import {
   RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
   residentAgentStaticPrompt,
 } from './residentAgentPrompt';
-import {
-  AI_NATIVE_RESIDENT_TOOLS,
-  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
-  AI_NATIVE_TOOL_SET,
-} from './residentAgentTools';
+import { AI_NATIVE_RESIDENT_TOOLS, AI_NATIVE_RESIDENT_TOOLS_DEBUG } from './residentAgentTools';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -1252,12 +1248,10 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
   test('26-tool core and 27-tool debug prefix share single static surface across lifecycle stages', () => {
     expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
     expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(27);
-    expect(
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, false).sha256,
-    ).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
-    expect(
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, true).sha256,
-    ).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG);
+    expect(residentAgentStaticPrompt(false).sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
+    expect(residentAgentStaticPrompt(true).sha256).toBe(
+      RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
+    );
     expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).not.toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
   });
 });

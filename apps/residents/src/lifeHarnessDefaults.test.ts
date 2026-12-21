@@ -25,9 +25,8 @@ test('a county-g2 town founds with notebook memory, without appointments or foll
     ResidentDriverConfig,
     { kind: 'agent' }
   >;
-  // Single unconditional toolset & memory default (no manifest.enabledG2Features gating).
+  // Single unconditional memory default.
   expect(withTownMemoryDefault(config, manifest, {}).memory).toBe('resident-memory-v2');
-  expect(withTownMemoryDefault(config, manifest, {}).toolSet).toBe('ai-native');
   expect(withTownMemoryDefault(config, {}, {}).memory).toBe('resident-memory-v2');
 });
 
@@ -83,7 +82,6 @@ test('civilization-2024-g2-v2 members carry the county-g2 town-office bundle; th
 
 test('the dossier says who can be messaged and whom one met lately', () => {
   const context = {
-    toolSet: 'gen2',
     identity: { id: 'r1', displayName: '李四' },
     simulationTime: 0,
     clock: { now: 'Day 1 · 09:00', nowMs: 32_400_000, dayLengthMs: 86_400_000 },

@@ -4,7 +4,7 @@
 // RSS — not cognition; its numbers say nothing about what a real society does.
 //
 //   node scripts/bench-resident-agent.mjs [--count 300] [--concurrency 100] [--latency-ms 50]
-//     [--opportunities N (default: 3 per resident, about one simulated hour in town-v1)]
+//     [--opportunities N (default: 3 per resident, about one simulated hour)]
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

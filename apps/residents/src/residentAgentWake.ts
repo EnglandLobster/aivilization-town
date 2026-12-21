@@ -14,15 +14,11 @@ import { holdsAnswer, type HeldCall } from './conversationRecords';
 import { softCompactToolResult } from './softCompaction';
 import {
   AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME,
-  AI_NATIVE_TOOL_SET,
   executeResidentAgentTool,
   invokeTown,
-  residentAgentCapability,
   residentAgentToolsFor,
-  toolCallCapability,
   type ResidentAgentInvoke,
   type ResidentAgentToolOutcome,
-  type ResidentToolSet,
 } from './residentAgentTools';
 import { extractToolErrorCode } from './residentAgentReceipt';
 import type { TownConnection } from './townConnection';
@@ -104,11 +100,6 @@ const textOnlyClosingPrompt = (prompt: string): string =>
  */
 export const NOTEBOOK_ONLY_STEP =
   'CONVERSATION CLOSING: before your handoff, one step in which only cognition_update runs (your notebook, e.g. a person-<id> page about someone you met). Do not call any other tools; everything else will not run. Write what you want to keep, or reply with text only and no tool call.';
-const NOT_RUN_NOTEBOOK_ONLY = JSON.stringify({
-  ok: false,
-  error: 'not-run-notebook-only-step',
-  message: 'Only cognition_update runs in this step.',
-});
 const NOT_RUN_WAKE_ENDED = JSON.stringify({ ok: false, error: 'not-run-wake-ended' });
 /** The answer to each call of a reply cut at the output limit. */
 const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
@@ -247,8 +238,6 @@ export type ToolTrace = {
   readonly capability: string | null;
   /** The mechanism operation a `feature.invoke` call ran (tool-diagnostics-v1). */
   readonly operation?: string;
-  /** An older spelling routed to its current path (tool-diagnostics-v1 counts them). */
-  readonly legacy?: string;
   readonly ok: boolean;
   readonly elapsedMs: number;
   readonly output: string;
@@ -302,13 +291,10 @@ type WakeInput = {
   /** Cap on one tool result kept in the messages (default `MAX_TOOL_OUTPUT_CHARS`). */
   readonly maxToolOutputChars?: number;
   /**
-   * The messages one request sends, from the wake's messages: a bounded wake (dossier-v1) sends a
-   * shortened copy within its budget; the wake's own messages, and so its trace, stay whole.
+   * The messages one request sends, from the wake's messages.
    * Absent: the messages as they are (a continuing conversation never rewrites them).
    */
   readonly fit?: (messages: ChatMessage[]) => readonly ChatMessage[];
-  /** Tool set: `'ai-native'` | `'gen2'` | legacy (its context's `toolSet`). */
-  readonly toolSet?: ResidentToolSet;
   /**
    * Unified pipeline: past `compactTokens` or at `hardLimitTokens`, ask for the handoff/fold and
    * report `compaction` so the caller compacts this conversation in place; do not close it
@@ -516,11 +502,7 @@ const READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set([
 /** Whether a successful call is a read-only one (never money, goods, body or a record change). */
 function isReadOnlyOutcome(callName: string, outcome: ResidentAgentToolOutcome): boolean {
   if (!outcome.ok) return false;
-  if (outcome.capability !== undefined) {
-    if (READ_ONLY_CAPABILITIES.has(outcome.capability)) return true;
-    const definition = residentAgentCapability(outcome.capability);
-    return definition !== undefined && definition.mutates === false;
-  }
+  if (outcome.capability !== undefined) return READ_ONLY_CAPABILITIES.has(outcome.capability);
   return callName === 'read_guide' || callName === 'town' || callName === 'org';
 }
 
@@ -601,22 +583,12 @@ function normalizedRead(content: string): string {
 }
 
 const UNCHANGED_READ_NOTE = '跟你这次醒来前面看到的一样，没有变化。';
-function unchangedReadContent(full: string): string {
-  return JSON.stringify({
-    ok: true,
-    unchanged: true,
-    sameAsEarlierInWake: true,
-    note: UNCHANGED_READ_NOTE,
-    summary: readSummary(full),
-  });
-}
 
 function guardrailNotice(
   step: number,
   commands: number,
   maxSteps: number,
   remaining: number,
-  _toolSet?: ResidentToolSet,
 ): string {
   const body = `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 wait_until（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
   return `<system-reminder>${body}</system-reminder>`;
@@ -681,11 +653,7 @@ export async function runResidentAgentWake(
 ): Promise<WakeOutcome> {
   // Tool results with their full output by message index, for the trace.
   const tools = new Map<number, ToolTrace>();
-  const memoryV2 = input.memory?.policy === 'resident-memory-v2';
-  const aiNative = input.toolSet === AI_NATIVE_TOOL_SET;
-  const offered =
-    input.tools ??
-    residentAgentToolsFor(input.toolSet, input.memory?.policy, false, input.debugFeedback === true);
+  const offered = input.tools ?? residentAgentToolsFor(input.debugFeedback === true);
   const capped = cappedAt(
     input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS,
     input.softCompact === true,
@@ -729,9 +697,7 @@ export async function runResidentAgentWake(
         : reason === 'hard-limit'
           ? HARD_LIMIT_COMPACTION_PROMPT
           : CONVERSATION_FULL
-      : memoryV2 || aiNative
-        ? CONVERSATION_FULL_V2
-        : CONVERSATION_FULL);
+      : CONVERSATION_FULL_V2);
   let closingText: string | undefined;
   let closingAt: number | undefined;
   // The request ID of the call being run, once the town has answered it. The driver generates
@@ -746,14 +712,6 @@ export async function runResidentAgentWake(
   // After the step guardrail, loop guardrail, soft deadline or hard size limit, one closing
   // completion keeps the same tools prefix and asks for the handoff in its user message.
   let closing: 'step-limit' | 'loop-stopped' | 'time-limit' | 'conversation-full' | undefined;
-  let lastLoopFailure:
-    | {
-        readonly signature: string;
-        readonly attempts: number;
-        readonly tool: string;
-        readonly error?: string;
-      }
-    | undefined;
   let aiSameToolFailure:
     | {
         readonly tool: string;
@@ -774,7 +732,6 @@ export async function runResidentAgentWake(
     // Every call needs an answer before the conversation can go on.
     for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
-  const delivered = new Set<string>();
   const gate =
     input.highRiskCheck === undefined ? undefined : new HighRiskGate(input.highRiskCheck);
   const requestMeasurements: RequestMeasurement[] = [];
@@ -790,7 +747,6 @@ export async function runResidentAgentWake(
         recovered === undefined
           ? (input.fit?.(messages) ?? messages)
           : [...recovered, ...messages.slice(resumeAt)];
-      if (!aiNative) for (const line of deliveredMenuLines(sent)) delivered.add(line);
       gate?.observeRequest(sent);
       const from = input.now();
       const measurement = {
@@ -881,50 +837,10 @@ export async function runResidentAgentWake(
       return { message, text, cut: endedAtOutputLimit(result.finishReason) };
     }
   };
-  // The one notebook-only step before a handoff; on a provider failure the step is dropped and the
-  // handoff is asked for as before.
-  const notebookStep = async () => {
-    const before = messages.length;
-    messages.push({ role: 'user', content: NOTEBOOK_ONLY_STEP });
-    try {
-      const { message, cut } = await complete();
-      for (const call of message.toolCalls ?? []) {
-        if (cut || toolCallCapability(call.name, call.arguments)?.name !== 'cognition.update') {
-          append({ role: 'tool', toolCallId: call.id, content: NOT_RUN_NOTEBOOK_ONLY });
-          continue;
-        }
-        const from = input.now();
-        const outcome = await executeResidentAgentTool(call, input.connection, invoke, {
-          balanceOfPayments: input.balanceOfPayments === true,
-          toolSet: AI_NATIVE_TOOL_SET,
-          ...(input.memory === undefined ? {} : { memory: input.memory }),
-        });
-        if (outcome.capability !== undefined) commands++;
-        tools.set(messages.length, {
-          callId: call.id,
-          tool: call.name,
-          arguments: call.arguments,
-          capability: outcome.capability ?? null,
-          ...(outcome.operation === undefined ? {} : { operation: outcome.operation }),
-          ...(outcome.legacy === undefined ? {} : { legacy: outcome.legacy }),
-          ok: outcome.ok,
-          elapsedMs: input.now() - from,
-          output: outcome.content,
-        });
-        append({ role: 'tool', toolCallId: call.id, content: capped(outcome.content) });
-      }
-    } catch (caught) {
-      if (!(caught instanceof ProviderFailure)) throw caught;
-      messages.length = before;
-    }
-  };
   try {
     for (let step = 1; ; step++) {
       const before = lastText;
       const { message, text, cut } = await complete();
-      // The model's calls in this reply saw exactly what this request carried: a sibling call's
-      // result is not in this snapshot, and neither is a line cut before reaching the model.
-      const seenNow = [...delivered];
       const calls = message.toolCalls ?? [];
       if (closing || calls.length === 0) {
         answerUnrun(calls);
@@ -972,7 +888,6 @@ export async function runResidentAgentWake(
             gate === undefined ? noting : gate.invokeFor(noting),
             {
               balanceOfPayments: input.balanceOfPayments === true,
-              toolSet: AI_NATIVE_TOOL_SET,
               ...(input.memory === undefined ? {} : { memory: input.memory }),
               ...(input.debugFeedback === undefined ? {} : { debugFeedback: input.debugFeedback }),
               ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
@@ -1011,7 +926,6 @@ export async function runResidentAgentWake(
           arguments: call.arguments,
           capability: outcome.capability ?? null,
           ...(outcome.operation === undefined ? {} : { operation: outcome.operation }),
-          ...(outcome.legacy === undefined ? {} : { legacy: outcome.legacy }),
           ok: outcome.ok,
           elapsedMs: duplicate ? 0 : input.now() - from,
           output: outcome.content,
@@ -1022,9 +936,7 @@ export async function runResidentAgentWake(
           const normalized = normalizedRead(outcome.content);
           const earlier = seenReads.get(readSignature);
           if (earlier !== undefined && earlier === normalized) {
-            callContent = aiNative
-              ? `<system-reminder>${UNCHANGED_READ_NOTE}</system-reminder>\n${readSummary(outcome.content)}`
-              : unchangedReadContent(outcome.content);
+            callContent = `<system-reminder>${UNCHANGED_READ_NOTE}</system-reminder>\n${readSummary(outcome.content)}`;
           } else {
             seenReads.set(readSignature, normalized);
           }
@@ -1043,13 +955,12 @@ export async function runResidentAgentWake(
           });
         const budgetRefusal = errorOf(outcome.content) === 'turn-budget-exhausted';
         if (outcome.ok) {
-          lastLoopFailure = undefined;
           aiSameToolFailure = undefined;
           aiTotalConsecutiveErrors = 0;
         } else if (!budgetRefusal && !held) {
           const errorValue = errorOf(outcome.content);
           const errorText = typeof errorValue === 'string' ? errorValue : undefined;
-          if (aiNative) {
+          {
             const sameAttempts =
               aiSameToolFailure?.tool === call.name ? aiSameToolFailure.attempts + 1 : 1;
             aiSameToolFailure = {
@@ -1071,24 +982,6 @@ export async function runResidentAgentWake(
               stop = 'loop-stopped';
             } else if (sameAttempts >= AI_NATIVE_LOOP_REMIND_AT) {
               callContent = `${callContent}\n${AI_NATIVE_LOOP_REMINDER_TAG}`;
-            }
-          } else {
-            const signature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
-            const attempts =
-              lastLoopFailure?.signature === signature ? lastLoopFailure.attempts + 1 : 1;
-            lastLoopFailure = {
-              signature,
-              attempts,
-              tool: call.name,
-              ...(errorText === undefined ? {} : { error: errorText }),
-            };
-            if (attempts >= REPEATED_FAILURE_GUARDRAIL) {
-              loopStop = {
-                tool: call.name,
-                attempts,
-                ...(errorText === undefined ? {} : { error: errorText }),
-              };
-              stop = 'loop-stopped';
             }
           }
         }
@@ -1134,7 +1027,6 @@ export async function runResidentAgentWake(
         if (input.softCompact === true) compaction = 'hard-limit';
         else compactNext = true;
         closingAt = messages.length;
-        if (!memoryV2 && !aiNative) await notebookStep();
         messages.push({
           role: 'user',
           content: textOnlyClosingPrompt(closingPrompt('hard-limit')),
@@ -1157,7 +1049,7 @@ export async function runResidentAgentWake(
           guardrailNoticed = true;
           append({
             role: 'user',
-            content: guardrailNotice(step, commands, input.maxSteps, remaining, input.toolSet),
+            content: guardrailNotice(step, commands, input.maxSteps, remaining),
           });
         }
       }
@@ -1174,7 +1066,6 @@ export async function runResidentAgentWake(
       if (!deterministic) {
         const before = messages.length;
         closingAt = before;
-        if (!memoryV2 && !aiNative) await notebookStep();
         messages.push({ role: 'user', content: textOnlyClosingPrompt(closingPrompt('threshold')) });
         try {
           const { message, text } = await complete();

@@ -429,23 +429,12 @@ describe('phase-3 spontaneous recall on shared graph — hard invariants', () =>
     expect(graphOnly).toEqual({ graph: true, spontaneous: false, strategy: 'split' });
     expect(graphAndSpont).toEqual({ graph: true, spontaneous: true, strategy: 'split' });
 
-    const staticOff = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', graphOnly.graph);
-    const staticOn = residentAgentStaticPrompt(
-      'ai-native',
-      'resident-memory-v2',
-      graphAndSpont.graph,
-    );
+    const staticOff = residentAgentStaticPrompt();
+    const staticOn = residentAgentStaticPrompt();
     expect(staticOn.sha256).toBe(staticOff.sha256);
     expect(staticOn.system).toBe(staticOff.system);
-    expect(
-      JSON.stringify(
-        residentAgentToolsFor('ai-native', 'resident-memory-v2', graphOnFlag(graphOnly.graph)),
-      ),
-    ).toBe(
-      JSON.stringify(
-        residentAgentToolsFor('ai-native', 'resident-memory-v2', graphOnFlag(graphAndSpont.graph)),
-      ),
-    );
+    expect(JSON.stringify(residentAgentToolsFor())).toBe(JSON.stringify(residentAgentToolsFor()));
+    void graphOnFlag;
   });
 
   test('Lane-A brief slot contract carries typed provenance and lookupBasis only when shown', () => {

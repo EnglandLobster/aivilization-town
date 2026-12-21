@@ -3,14 +3,11 @@ import { join } from 'node:path';
 import type { ChatMessage } from '@aivilization/llm';
 import { heldRecordSources, type HeldCall } from '../conversationRecords';
 import { personCardsOf, standingOf } from '../residentAgentBrief';
-import { capabilityFunctionName } from '@aivilization/worker';
-import { residentAgentCapability, toolCallCapability } from '../residentAgentTools';
 import { RESIDENT_FEEDBACK_TOOL_NAME } from '../residentFeedback';
 import {
   AI_NATIVE_MUTATING_TOOLS,
   AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME,
   AI_NATIVE_TOOL_NAMES,
-  AI_NATIVE_TOOL_SET,
 } from '../residentAgentToolsAiNative';
 import {
   dailyIncomeOf,
@@ -188,20 +185,18 @@ function returnedId(data: unknown): string | undefined {
 /** Not acts: the wait (its summary is the handoff), the notebook and the v2 memory tools. */
 const NOT_ACTS = /^(schedule\.wait|cognition\.|memory\.)/u;
 /**
- * The capability a call ran and whether it changes something: a generation-2 tool by the call it
- * makes (`org` is the tree), any other through the town's catalogue.
+ * The capability a call ran and whether it changes something.
  */
-function capabilityOf(
-  call: { readonly name: string; readonly arguments: string },
-  toolSet: boolean | 'gen2' | 'ai-native',
-): { readonly name: string; readonly mutates: boolean } | undefined {
+function capabilityOf(call: {
+  readonly name: string;
+}): { readonly name: string; readonly mutates: boolean } | undefined {
   // Debug-phase local feedback box never becomes a resident experience/act.
   if (
     call.name === RESIDENT_FEEDBACK_TOOL_NAME ||
     call.name === AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME
   )
     return undefined;
-  if (toolSet === AI_NATIVE_TOOL_SET && AI_NATIVE_TOOL_NAMES.has(call.name)) {
+  if (AI_NATIVE_TOOL_NAMES.has(call.name)) {
     if (call.name === 'remember_note' || call.name === 'recall_memory')
       return { name: `memory.${call.name}`, mutates: false };
     if (call.name === 'wait_until') return { name: 'schedule.wait', mutates: false };
@@ -210,12 +205,7 @@ function capabilityOf(
       mutates: AI_NATIVE_MUTATING_TOOLS.has(call.name),
     };
   }
-  if (toolSet === true || toolSet === 'gen2') {
-    if (call.name === 'remember' || call.name === 'recall')
-      return { name: `memory.${call.name}`, mutates: false };
-    return undefined;
-  }
-  return toolCallCapability(call.name, call.arguments, false);
+  return undefined;
 }
 
 /** Readable place names this wake's context mentions (standing, travel, appointments). */
@@ -295,15 +285,10 @@ export function episodeOf(input: {
   for (const message of wake) {
     if (message.role !== 'assistant') continue;
     for (const call of message.toolCalls ?? []) {
-      const activeToolSet =
-        context.toolSet === AI_NATIVE_TOOL_SET ? AI_NATIVE_TOOL_SET : context.toolSet === 'gen2';
-      const capability = capabilityOf(call, activeToolSet);
+      const capability = capabilityOf(call);
       const rawAnswer = answers.get(call.id) ?? '';
       const answer = parsed(rawAnswer);
-      const ok =
-        activeToolSet === AI_NATIVE_TOOL_SET
-          ? rawAnswer !== '' && !rawAnswer.startsWith('Error [')
-          : isObject(answer) && answer.ok === true;
+      const ok = rawAnswer !== '' && !rawAnswer.startsWith('Error [');
       if (!capability?.mutates || !ok) continue;
       const args = parsed(call.arguments);
       for (const text of stringsIn(args)) if (known.has(text)) people.add(text);
@@ -373,7 +358,7 @@ export function wentToSleep(wake: readonly ChatMessage[]): boolean {
       message.role === 'assistant' &&
       (message.toolCalls ?? []).some((call) => {
         if (!accepted.has(call.id)) return false;
-        const ai = capabilityOf(call, AI_NATIVE_TOOL_SET);
+        const ai = capabilityOf(call);
         if (ai?.name === 'ai.sleep_or_rest' || ai?.name === 'ai.manage_habit') {
           const args = parsed(call.arguments);
           if (isObject(args)) {
@@ -382,8 +367,7 @@ export function wentToSleep(wake: readonly ChatMessage[]): boolean {
               return true;
           }
         }
-        const name = capabilityOf(call, true)?.name;
-        return name === 'world.sleep' || (name === 'body.plan' && /sleep/iu.test(call.arguments));
+        return false;
       }),
   );
 }

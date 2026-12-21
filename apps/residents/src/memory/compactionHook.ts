@@ -1,15 +1,11 @@
 import type { ChatCompletionClient, ChatMessage, ChatTool } from '@aivilization/llm';
 import type { HeldCall } from '../conversationRecords';
-import { MEMORY_CONTINUITY_NOTE } from '../residentAgentPrompt';
-import { personCardsOf } from '../residentAgentBrief';
-import { estimateTokens } from '../brainInput/tokens';
 import {
   appendMemoryEvent,
   contextPlaceNames,
   episodeOf,
   knownPeople,
   loadWorkingMemory,
-  recentTranscript,
   townRoster,
   wentToSleep,
 } from './memoryLog';
@@ -21,14 +17,10 @@ import {
   dailyIncomeOf,
   episodeLine,
   episodeVisible,
-  foldRequest,
-  memorySections,
   memoryText,
-  MEMORY_CONTINUITY_VERSION,
   recordStaleNote,
   referencedEpisodeSeqs,
   RESIDENT_MEMORY_V2_VERSION,
-  parseCheckpoint,
   rosterOf,
   type Episode,
   type Jot,
@@ -128,132 +120,6 @@ function rosterNameOf(context: Readonly<Record<string, unknown>>) {
     return name === undefined || name === id ? id : `${name}（${id}）`;
   };
 }
-
-/** The town's settlements of this resident's money obligations (context `townMoney.lines`). */
-function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly string[] {
-  const block = context.townMoney;
-  if (block === null || typeof block !== 'object') return [];
-  const lines = (block as { lines?: unknown }).lines;
-  return Array.isArray(lines)
-    ? lines.filter((line): line is string => typeof line === 'string')
-    : [];
-}
-
-const memoryContinuityHook: ResidentMemoryHook = {
-  policy: MEMORY_CONTINUITY_VERSION,
-  load: loadWorkingMemory,
-  newConversationOpening(state, reading) {
-    const nameOf = rosterNameOf(reading.context);
-    const sections = memorySections(state, {
-      involved: personCardsOf(reading.context).map((card) => card.id),
-      nameOf,
-      townMoney: townMoneyLines(reading.context),
-    });
-    const text = memoryText(sections, reading.budget.memoryTokens, reading.budget.episodeTokens);
-    const tail = state.checkpoint?.tail;
-    return [
-      MEMORY_CONTINUITY_NOTE,
-      "MY MEMORY (your own words and acts, not the town's records; [E12] is your twelfth wake; memory_search reads the original records):",
-      text === '' ? '（还没有记忆：这是你第一次醒来。）' : text,
-      ...(tail === undefined || tail === ''
-        ? []
-        : [`【上一段对话收起前最后几次醒来】（几乎原样，结果截短）\n${tail}`]),
-      `MEMORY: this wake is E${reading.seq}.`,
-    ].join('\n\n');
-  },
-  continuedWakeSuffix(state, reading) {
-    const nameOf = rosterNameOf(reading.context);
-    const missed = state.episodes.filter(
-      (episode) => reading.through !== undefined && episode.seq > reading.through,
-    );
-    return [
-      ...(missed.length === 0
-        ? []
-        : [
-            `LIVED OUTSIDE THIS CONVERSATION since your last wake here (your memory entries, as you wrote them):\n${missed
-              .map((episode) => episodeLine(episode, nameOf))
-              .join('\n')}`,
-          ]),
-      `MEMORY: this wake is E${reading.seq}.`,
-    ].join('\n');
-  },
-  compactionPrompt(state, reading) {
-    return foldRequest(state, {
-      checkpointChars: reading.budget.checkpointChars,
-      // Flush experiences with their record ids and commitments intact; the conversation holds
-      // the full text, this is the citable line each episode contributes to memory.
-      episodeTokens: Math.min(300, reading.budget.episodeTokens),
-      inConversation: true,
-      known: townRoster(reading.context),
-      townMoney: townMoneyLines(reading.context),
-    });
-  },
-  recordWake(input) {
-    const ownEnd = input.closingAt ?? input.messages.length;
-    const episode = episodeOf({
-      seq: input.current.nextSeq,
-      turnId: input.turnId,
-      context: input.context,
-      end: input.end,
-      handoff: input.status === 'completed' ? input.summary || input.lastText : input.lastText,
-      wake: input.messages.slice(input.startIndex, ownEnd),
-      heldCalls: input.heldCalls
-        .filter((call) => call.message < ownEnd)
-        .map((call) => ({ ...call, message: call.message - input.startIndex })),
-      tier: 'continuing',
-    });
-    appendMemoryEvent(input.directory, episode);
-    const trace: {
-      policy: string;
-      episode: number;
-      checkpoint?: Record<string, unknown>;
-    } = { policy: input.policy, episode: episode.seq };
-    if (input.closingText !== undefined) {
-      const checkpoint = parseCheckpoint(input.closingText, {
-        lastSeq: episode.seq,
-        material: JSON.stringify(input.messages.slice(0, ownEnd)),
-        roster: rosterOf(input.current, townRoster(input.context)),
-      });
-      if (checkpoint.ok)
-        appendMemoryEvent(input.directory, {
-          type: 'checkpoint',
-          through: episode.seq,
-          turnId: input.turnId,
-          at: episode.at,
-          ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
-          text: checkpoint.text,
-          tail: recentTranscript(input.messages.slice(0, ownEnd), input.tailTokens, estimateTokens),
-          unknownRefs: checkpoint.unknownRefs,
-          ...(checkpoint.wrongNames.length === 0 ? {} : { wrongNames: checkpoint.wrongNames }),
-          promptVersion: input.promptVersion,
-        });
-      trace.checkpoint = checkpoint.ok
-        ? { kept: true, unknownRefs: checkpoint.unknownRefs }
-        : { kept: false, missing: checkpoint.missing };
-    }
-    return {
-      trace,
-      state: loadWorkingMemory(input.directory),
-      episodeSeq: episode.seq,
-    };
-  },
-  compactionOpening(state, reading) {
-    const nameOf = rosterNameOf(reading.context);
-    const sections = memorySections(state, {
-      involved: personCardsOf(reading.context).map((card) => card.id),
-      nameOf,
-      townMoney: townMoneyLines(reading.context),
-    });
-    const text = memoryText(sections, reading.budget.memoryTokens, reading.budget.episodeTokens);
-    const latest = state.episodes.at(-1)?.seq ?? 0;
-    return [
-      MEMORY_CONTINUITY_NOTE,
-      `MY MEMORY (your own words and acts, not the town's records; refreshed from disk when this conversation was softly compacted in place, through E${latest}; memory_search reads the original records):`,
-      text === '' ? '（还没有记忆：这是你第一次醒来。）' : text,
-      `MEMORY: this conversation holds your memory through E${latest}.`,
-    ].join('\n\n');
-  },
-};
 
 const MEMORY_V2_NOTE =
   "HOW YOUR MEMORY WORKS IN THIS TOWN: you keep your own memory with remember (one append-only sentence: an impression, a plan, a promise) and search it with recall. Each wake also becomes one experience (E1, E2, …): your handoff, what the town accepted from you and who was involved. When you sleep, or a simulated day passes with new material, your own model consolidates your experiences and remembered sentences into four blocks (我、人、门道、心事) in the background; the original log stays and recall reads it. When this conversation grows long, bulky earlier tool results are shortened, your memory is refreshed from disk, and your most recent turns are kept nearly verbatim while the same conversation continues. Your memory is yours, not the town's record; facts are the town's records.";
@@ -683,5 +549,6 @@ const memoryV2Hook: ResidentMemoryHook = {
  * Resolves to the single active memory adapter (`memoryV2Hook` / experience graph).
  */
 export function memoryHookFor(_policy?: string): ResidentMemoryHook {
+  void _policy;
   return memoryV2Hook;
 }

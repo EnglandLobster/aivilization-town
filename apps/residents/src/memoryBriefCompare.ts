@@ -78,7 +78,7 @@ function archivedRequest(sample: ArchiveWakeSample): {
   readonly mode: ResidentBriefMode;
 } {
   const trace = JSON.parse(readFileSync(sample.traceFile, 'utf8')) as Record<string, unknown>;
-  const messages = Array.isArray(trace.messages) ? trace.messages : [];
+  const messages: readonly unknown[] = Array.isArray(trace.messages) ? trace.messages : [];
   const user = messages.find((message) => isObject(message) && message.role === 'user');
   const brief = isObject(user) && typeof user.content === 'string' ? user.content : '';
   const conversation = isObject(trace.conversation) ? trace.conversation : {};
@@ -185,12 +185,10 @@ export function compareMemoryBriefs(options: MemoryBriefCompareOptions): MemoryB
           );
           // Match OpenSocietyRuntime.context(): residents read world amounts in 元, never cents.
           const context = residentCliContext(
-            residentMoneyView(
-              rawContext,
-              true
-                ? { kind: 'text', currency: storedManifest.townDefinition?.currencyUnit ?? '元' }
-                : { kind: 'number' },
-            ),
+            residentMoneyView(rawContext, {
+              kind: 'text',
+              currency: storedManifest.townDefinition?.currencyUnit ?? '元',
+            }),
             'function',
           ) as Readonly<Record<string, unknown>>;
           const { brief: oldBrief, mode } = archivedRequest(sample);

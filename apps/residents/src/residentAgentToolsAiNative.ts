@@ -26,27 +26,9 @@ import {
 import type { ResidentMemorySession } from './memory/memorySession';
 import type { TownConnection } from './townConnection';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from './residentAgentTools';
-import {
-  formatLocalErrorV2,
-  formatLocalReceiptV2,
-  formatWorkerReceiptV2,
-} from './residentAgentReceipt';
+import { formatLocalError, formatLocalReceipt, formatWorkerReceipt } from './residentAgentReceipt';
 
-export const AI_NATIVE_TOOL_SET = 'ai-native' as const;
-export const RESIDENT_TOOL_SET_ENV = 'AIVILIZATION_RESIDENT_TOOL_SET';
 export const AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME = 'submit_feedback' as const;
-
-export type ResidentToolSet = 'ai-native';
-
-/**
- * The single active resident tool set (`ai-native`: 26 snake_case tools, + optional debug `submit_feedback`).
- */
-export function resolveResidentToolSet(
-  _explicit?: string,
-  _env?: Readonly<Record<string, string | undefined>>,
-): ResidentToolSet {
-  return AI_NATIVE_TOOL_SET;
-}
 
 const strictObj = (properties: Record<string, unknown>, required: readonly string[] = []) => ({
   type: 'object',
@@ -1325,7 +1307,7 @@ export function translateV2ToWorkerCall(
       if (topic === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-topic',
             'query_table 需要必填参数 topic。',
             '例如 query_table(topic="market")。',
@@ -1350,7 +1332,7 @@ export function translateV2ToWorkerCall(
       if (destination === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-destination',
             'go_to 需要必填参数 destination。',
             '例如 go_to(destination="county-market")。',
@@ -1373,7 +1355,7 @@ export function translateV2ToWorkerCall(
       if (item === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-item',
             'eat_or_use 需要必填参数 item。',
             '例如 eat_or_use(item="大米饭", quantity=1)。',
@@ -1397,7 +1379,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-action',
             'sleep_or_rest 需要 action（sleep|wake|play|repair）。',
             '例如 sleep_or_rest(action="sleep", hours=8)。',
@@ -1421,7 +1403,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-action',
             'health_or_study 需要 action（doctor|study|exam）。',
             '例如 health_or_study(action="doctor")。',
@@ -1445,7 +1427,7 @@ export function translateV2ToWorkerCall(
       if (action !== 'start' && action !== 'stop') {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'invalid-action',
             'work_shift.action 必须是 start 或 stop。',
             '例如 work_shift(action="start", firm_id="firm-1", hours=4)。',
@@ -1469,7 +1451,7 @@ export function translateV2ToWorkerCall(
       if (action !== 'depart' && action !== 'return' && action !== 'leave') {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'invalid-action',
             'outwork_trip.action 必须是 depart、return 或 leave（继续在外打工直接调 wait_until）。',
             '例如 outwork_trip(action="return")。',
@@ -1491,7 +1473,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-action',
             'manage_habit 需要 action（set|pause|resume|cancel|confirm）。',
             '例如 manage_habit(action="set", kind="eat", target="大米饭", below_threshold=40)。',
@@ -1518,7 +1500,7 @@ export function translateV2ToWorkerCall(
       if (text === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-text',
             'speak_or_post.text 不能为空。',
             '请提供非空 text 内容后重试。',
@@ -1544,7 +1526,7 @@ export function translateV2ToWorkerCall(
       if (toAccount === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-recipient',
             'transfer_pay 需要必填参数 to_account。',
             '例如 transfer_pay(to_account="r2", amount_yuan=20, purpose="debt")。',
@@ -1569,7 +1551,7 @@ export function translateV2ToWorkerCall(
       if (item === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-item',
             'market_buy 需要必填参数 item_or_offer_id。',
             '例如 market_buy(item_or_offer_id="大米", quantity=2)。',
@@ -1602,7 +1584,7 @@ export function translateV2ToWorkerCall(
       if (workerAct === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'invalid-action',
             'market_sell.action 必须是 list、reprice、withdraw 或 stall。',
           ),
@@ -1633,7 +1615,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined || commodity === undefined || quantity === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-trade-args',
             'port_or_intertown_trade 需要 action、commodity 和 quantity。',
             '例如 port_or_intertown_trade(action="import", commodity="小麦", quantity=10)。',
@@ -1669,7 +1651,7 @@ export function translateV2ToWorkerCall(
       if (workerAct === undefined || orderId === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-order-args',
             'fulfill_order 需要必填参数 action 与 order_id。',
             '例如 fulfill_order(action="deliver", order_id="order-123")。',
@@ -1700,7 +1682,7 @@ export function translateV2ToWorkerCall(
       if (workerAct === undefined || firmId === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-job-args',
             'job_employment 需要必填参数 action 与 firm_id。',
             '例如 job_employment(action="apply", firm_id="firm-1")。',
@@ -1719,7 +1701,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2('missing-action', 'manage_enterprise 需要必填参数 action。'),
+          outcome: formatLocalError('missing-action', 'manage_enterprise 需要必填参数 action。'),
         };
       }
       const firmId =
@@ -1757,7 +1739,7 @@ export function translateV2ToWorkerCall(
       if (firmId === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-firm',
             'set_shop_policy 需要必填参数 firm_id。',
             '先调用 query_table(topic="business", scope="mine") 查看企业 ID。',
@@ -1831,7 +1813,7 @@ export function translateV2ToWorkerCall(
       if (toPerson === undefined || template === undefined || text === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-agreement-args',
             'propose_agreement 需要必填参数 to_person、template 与非空 text。',
             '例如 propose_agreement(to_person="r2", template="loan", text="借200元三天后还210元", amount_yuan=200, repay_yuan=210, due_time="3 天后")。',
@@ -1867,7 +1849,7 @@ export function translateV2ToWorkerCall(
       if (refId === undefined || answer === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-respond-args',
             'respond_agreement 需要必填参数 ref_id 与 answer。',
             '例如 respond_agreement(ref_id="A12", answer="accept")。',
@@ -1891,7 +1873,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2('missing-action', 'manage_property 需要必填参数 action。'),
+          outcome: formatLocalError('missing-action', 'manage_property 需要必填参数 action。'),
         };
       }
       // Route housing/utility actions cohesively to ai.live
@@ -1927,7 +1909,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2('missing-action', 'bank_account 需要必填参数 action。'),
+          outcome: formatLocalError('missing-action', 'bank_account 需要必填参数 action。'),
         };
       }
       const termDays = finiteNum(args.term_days);
@@ -1950,7 +1932,7 @@ export function translateV2ToWorkerCall(
       if (action === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2('missing-action', 'civic_governance 需要必填参数 action。'),
+          outcome: formatLocalError('missing-action', 'civic_governance 需要必填参数 action。'),
         };
       }
       if (action === 'migrate' || action === 'naturalize') {
@@ -1971,7 +1953,7 @@ export function translateV2ToWorkerCall(
         if (office === undefined || candidateId === undefined) {
           return {
             ok: false,
-            outcome: formatLocalErrorV2(
+            outcome: formatLocalError(
               'candidate-required',
               'vote_election 必须同时提供 office（mayor|judge）和 candidate_id。',
               '先调用 query_table(topic="gov") 查看当前候选人 ID，再调用 civic_governance(action="vote_election", office="mayor", candidate_id="<ID>")。',
@@ -1990,7 +1972,7 @@ export function translateV2ToWorkerCall(
         if (billId === undefined) {
           return {
             ok: false,
-            outcome: formatLocalErrorV2(
+            outcome: formatLocalError(
               'missing-bill-id',
               'vote_bill 需要必填参数 bill_or_target_id（提案 ID）。',
               '先调用 query_table(topic="gov") 查看投票中提案 ID。',
@@ -2039,7 +2021,7 @@ export function translateV2ToWorkerCall(
       if (workerAct === undefined || targetId === undefined) {
         return {
           ok: false,
-          outcome: formatLocalErrorV2(
+          outcome: formatLocalError(
             'missing-case-args',
             'court_case 需要必填参数 action 与 target_id。',
             '例如 court_case(action="file_case", target_id="A12", text="逾期未还")。',
@@ -2073,7 +2055,7 @@ export function translateV2ToWorkerCall(
     default:
       return {
         ok: false,
-        outcome: formatLocalErrorV2(
+        outcome: formatLocalError(
           `unknown-tool:${name}`,
           `没有名为 ${name} 的工具。`,
           '请从当前 26 个 v2 snake_case 工具中选择（如 query_table、go_to、eat_or_use、market_buy、fulfill_order、civic_governance）。',
@@ -2104,7 +2086,7 @@ export async function executeAiNativeTool(
   if (name === AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME && feedbackEnabled) {
     const kind = args.kind;
     if (!isFeedbackKind(kind)) {
-      return formatLocalErrorV2(
+      return formatLocalError(
         'invalid-feedback-kind',
         `submit_feedback.kind 必须是 ${FEEDBACK_KINDS.join(' / ')} 之一。`,
         '请指定正确 kind 后再提交。',
@@ -2112,7 +2094,7 @@ export async function executeAiNativeTool(
     }
     const what = nonEmptyStr(args.what);
     if (what === undefined) {
-      return formatLocalErrorV2(
+      return formatLocalError(
         'invalid-feedback-what',
         'submit_feedback.what 不能为空。',
         '请简述想做什么以及遇到的不合理、缺入口或卡点。',
@@ -2140,7 +2122,7 @@ export async function executeAiNativeTool(
   }
 
   if (!AI_NATIVE_TOOL_NAMES.has(name)) {
-    return formatLocalErrorV2(
+    return formatLocalError(
       `unknown-tool:${name}`,
       `没有名为 ${name} 的工具。`,
       '请使用 snake_case 工具（如 query_table、go_to、eat_or_use、market_buy、fulfill_order、civic_governance、wait_until）。',
@@ -2150,7 +2132,7 @@ export async function executeAiNativeTool(
   // Local: recall_memory
   if (name === 'recall_memory') {
     if (memory === undefined) {
-      return formatLocalErrorV2(
+      return formatLocalError(
         'memory-session-unavailable',
         '当前会话未挂载个人记忆库，无法执行 recall_memory。',
         '如需查看当前镇内事实，改用 query_table(topic="...")。',
@@ -2165,8 +2147,8 @@ export async function executeAiNativeTool(
       recallArgs.provenance = nonEmptyStr(args.provenance);
     if (finiteNum(args.offset) !== undefined) recallArgs.offset = finiteNum(args.offset);
     if (finiteNum(args.limit) !== undefined) recallArgs.limit = finiteNum(args.limit);
-    const out = await memory.recall(recallArgs);
-    const formatted = formatLocalReceiptV2('recall_memory', out.content, out.ok);
+    const out = memory.recall(recallArgs);
+    const formatted = formatLocalReceipt('recall_memory', out.content, out.ok);
     return { ...out, ...formatted };
   }
 
@@ -2174,21 +2156,21 @@ export async function executeAiNativeTool(
   if (name === 'remember_note') {
     const text = nonEmptyStr(args.text);
     if (text === undefined) {
-      return formatLocalErrorV2(
+      return formatLocalError(
         'missing-text',
         'remember_note.text 不能为空白。',
         '请传入非空简短记录内容，例如 remember_note(text="王婶的大米便宜")。',
       );
     }
     if (memory === undefined) {
-      return formatLocalErrorV2(
+      return formatLocalError(
         'memory-session-unavailable',
         '当前会话未挂载个人记忆库，无法执行 remember_note。',
         '如需保留下一步交接，可写入 wait_until(summary="...")。',
       );
     }
     const out = await memory.remember(adaptV2RememberArgs(args), connection, invoke);
-    const formatted = formatLocalReceiptV2('remember_note', out.content, out.ok);
+    const formatted = formatLocalReceipt('remember_note', out.content, out.ok);
     return { ...out, ...formatted };
   }
 
@@ -2196,7 +2178,7 @@ export async function executeAiNativeTool(
   if (name === 'wait_until') {
     const summary = nonEmptyStr(args.summary);
     if (summary === undefined) {
-      return formatLocalErrorV2(
+      return formatLocalError(
         'missing-summary',
         'wait_until.summary 不能为空。',
         '请用一句简短中文写明你停在哪里，例如 wait_until(summary="吃饱了，明天继续干活")。',
@@ -2213,14 +2195,14 @@ export async function executeAiNativeTool(
       if (!isRecord(result)) {
         return {
           ...reached,
-          ...formatLocalErrorV2(
+          ...formatLocalError(
             'invalid-response',
             'wait_until 未收到有效回执。',
             '请稍后重试 wait_until(summary="...")。',
           ),
         };
       }
-      const formatted = formatLocalReceiptV2(
+      const formatted = formatLocalReceipt(
         'wait_until',
         JSON.stringify(result),
         result.ok === true,
@@ -2230,7 +2212,7 @@ export async function executeAiNativeTool(
       const message = error instanceof Error ? error.message : 'transport-error';
       return {
         ...reached,
-        ...formatLocalErrorV2(
+        ...formatLocalError(
           message,
           `wait_until 发送失败：${message}`,
           '请先核对状态后再决定是否重新调用 wait_until。',
@@ -2253,20 +2235,20 @@ export async function executeAiNativeTool(
     if (!isRecord(result)) {
       return {
         ...reached,
-        ...formatLocalErrorV2(
+        ...formatLocalError(
           'invalid-response',
           `${name} 未收到有效回执。`,
           `可先用 query_table 核对当前状态，再决定是否重试 ${name}。`,
         ),
       };
     }
-    const formatted = formatWorkerReceiptV2(name, result, args);
+    const formatted = formatWorkerReceipt(name, result, args);
     return { ...reached, ...formatted };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'transport-error';
     return {
       ...reached,
-      ...formatLocalErrorV2(
+      ...formatLocalError(
         message,
         `${name} 请求失败：${message}`,
         '请先用 query_table 核对结果是否已生效，再决定是否重试。',

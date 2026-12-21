@@ -13,7 +13,7 @@
 //   compute — step/commit latency percentiles, founding time, genesis replay and snapshot replay,
 //             and memory peaks.
 //
-//   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--life] [--profile town-v2]
+//   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--life] [--profile county-g2]
 //     [--breakdown] [--concurrency N (default: everyone due at once)]
 //     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
 //     [--resident-memory (resident-memory-v1 context; residents also write notes)]
@@ -27,7 +27,7 @@
 //     [--engine w2a-s2|scale-engine-v2|scale-engine-v3] (RFC W4 §10, W5 §7.1: which engine
 //     computes the town; same bytes) [--engine-off SWITCH,...] (v3 switches turned off, for A/B)
 //     [--rss-abort-mb N] (abort, recorded as a failure, once resident memory passes N MB)
-//     [--w4-brain] (metro-v4: found with w4.brain: heterogeneous-brain-v1 + scale-engine-v2 terms)
+//     [--w4-brain] (found with w4.brain: heterogeneous-brain-v1 + scale-engine-v2 terms)
 //     [--hours H] (simulate H hours instead of --days)
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
@@ -56,7 +56,6 @@ import {
   postRoundAdvanceMs,
   residentIds,
   COUNTY_TOWN_2024_G2_DEFINITION,
-  townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import {
@@ -75,7 +74,7 @@ const { values } = parseArgs({
   options: {
     count: { type: 'string', default: '8' },
     days: { type: 'string', default: '1' },
-    profile: { type: 'string', default: 'town-interdependent-v1' },
+    profile: { type: 'string', default: 'county-g2' },
     life: { type: 'boolean', default: false },
     breakdown: { type: 'boolean', default: false },
     concurrency: { type: 'string' },
@@ -142,10 +141,8 @@ const rssAbortMb =
 // A controlled run above the v0 bound must come from a definition that declares the capacity:
 // the manifest refuses the count otherwise (RFC W1 D15).
 const capacity = values.capacity === undefined ? undefined : Number(values.capacity);
-const metro = values.profile === 'metro-v4';
-// --w4-brain: the metro definition with block Ⅲ's terms mounted (the values of the content clause
-// `METRO_V4_BRAIN_TERMS`, which W4.F mounts on the canonical slice).
-const METRO_V4_BRAIN_TERMS = {
+// --w4-brain: definition terms for heterogeneous-brain-v1 + scale-engine-v2.
+const W4_BRAIN_TERMS = {
   brainTiers: {
     version: 'heterogeneous-brain-v1',
     tierAShareCapBps: 1000,
@@ -172,10 +169,10 @@ const withW4Brain = (manifest) => {
   if (!values['w4-brain']) return manifest;
   // W4.F: the published metro definition already carries the brain clause; founding chose it.
   if (manifest.policy?.brainTiers?.version === 'heterogeneous-brain-v1') return manifest;
-  const t = METRO_V4_BRAIN_TERMS.brainTiers;
+  const t = W4_BRAIN_TERMS.brainTiers;
   return {
     ...manifest,
-    scaleEnginePolicy: METRO_V4_BRAIN_TERMS.scaleEngine,
+    scaleEnginePolicy: W4_BRAIN_TERMS.scaleEngine,
     policy: {
       ...manifest.policy,
       brainTiers: {
@@ -191,10 +188,9 @@ const withW4Brain = (manifest) => {
     },
   };
 };
-const definition = metro
-  ? undefined
-  : capacity === undefined
-    ? undefined
+const definition =
+  capacity === undefined
+    ? COUNTY_TOWN_2024_G2_DEFINITION
     : {
         ...COUNTY_TOWN_2024_G2_DEFINITION,
         scale: {
@@ -274,9 +270,7 @@ try {
     count,
     initialization: 'settled',
     ...(definition === undefined ? {} : { definition }),
-    ...(values.life
-      ? { ...townV2LifeFeatures(districts ?? 1), publicRegistries: true, marketStreet: true }
-      : {}),
+    ...(values.life ? { publicRegistries: true, marketStreet: true } : {}),
     ...(districts === undefined ? {} : { districts }),
     ...(values.vitality ? { vitality: true } : {}),
     ...(values['group-commit'] ? { journalGroupCommit: true } : {}),

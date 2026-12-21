@@ -13,7 +13,7 @@ import { createTownManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createResidentMemorySession } from './memory/memorySession';
 import { projectWorkingMemory } from './memory/workingMemory';
 import type { ResidentAgentToolOutcome } from './residentAgentTools';
-import { AI_NATIVE_TOOL_SET, executeAiNativeTool } from './residentAgentToolsAiNative';
+import { executeAiNativeTool } from './residentAgentToolsAiNative';
 import type { TownConnection } from './townConnection';
 
 const HOUR_MS = 3_600_000;
@@ -120,7 +120,6 @@ class LoopContext {
       ? createResidentMemorySession({
           directory: join(this.memoryDir, actorId),
           context: {
-            toolSet: AI_NATIVE_TOOL_SET,
             simulationTime: this.runtime.state.world.clock.now,
             identity: { id: actorId },
           },

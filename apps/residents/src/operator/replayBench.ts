@@ -55,7 +55,6 @@ export const replayBenchCommand: OperatorCommand = {
         kind: 'real',
         client: resolved.client,
         model: resolved.model,
-        ...(resolved.dossierBudget === undefined ? {} : { budget: resolved.dossierBudget }),
       };
     }
     const timeoutMs = integer(values.timeout ?? '180000', 1000, 600_000);

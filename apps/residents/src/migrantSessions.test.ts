@@ -7,12 +7,7 @@ import type {
   ChatCompletionClient,
   ChatCompletionRequest,
 } from '@aivilization/llm';
-import {
-  createTownManifest,
-  legalCapacityOf,
-  OpenSocietyRuntime,
-  townV2LifeFeatures,
-} from '@aivilization/worker';
+import { createTownManifest, legalCapacityOf, OpenSocietyRuntime } from '@aivilization/worker';
 import { readW3CityProjection } from '@aivilization/world';
 import { runMigrantLightSessions } from './migrantSessions';
 import { residentAgentToolsFor } from './residentAgentTools';
@@ -34,7 +29,6 @@ test('in-town migrant sees every open room offer and gets one extra housing chan
     profile: 'county-g2',
     count: 40,
     seed: 'migrant-housing-session-s0',
-    ...townV2LifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   try {
@@ -180,7 +174,7 @@ test('in-town migrant sees every open room offer and gets one extra housing chan
           outcome.visitorId === visitor && outcome.operation === 'migrant.rent' && outcome.ok,
       ),
     ).toBe(true);
-    const expectedTools = residentAgentToolsFor('ai-native', undefined, false, true);
+    const expectedTools = residentAgentToolsFor(true);
     expect(targetRequests.length).toBeGreaterThan(0);
     for (const request of targetRequests) {
       expect(request.toolChoice).toBeUndefined();

@@ -87,6 +87,7 @@ function scripted(
     url: 'https://llm.example.test/v1/chat/completions',
     complete: (req) => {
       const { signal: _signal, ...rest } = req;
+      void _signal;
       requests.push(structuredClone(rest));
       const step = steps.shift();
       if (step === undefined) throw new Error('script exhausted');
@@ -109,8 +110,8 @@ function scripted(
 }
 
 test('single ai-native static prefix & 26 tools stay byte-identical across memory settings', () => {
-  const a = residentAgentStaticPrompt('ai-native', undefined, false, false, false);
-  const b = residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true, true, false);
+  const a = residentAgentStaticPrompt(false);
+  const b = residentAgentStaticPrompt();
   expect(a.version).toBe(RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE);
   expect(a.sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
   expect(b.sha256).toBe(a.sha256);

@@ -244,20 +244,11 @@ const LINE_TOKENS = {
 } as const;
 const cutLine = (text: string, tokens: number) => cutToTokens(oneLine(text), tokens);
 
-const ROUTES = {
-  menu: 'look 带 more=true 看全',
-  pending: 'town {"command": "mine"} 可查',
-  messages: 'town {"command": "messages list"} 读全文',
-} as const;
 const AI_NATIVE_ROUTES = {
   menu: 'query_table(topic="market", scope="mine") 可查',
   pending: 'query_table(topic="agreements", scope="open") 可查',
   messages: 'query_table(topic="messages", scope="mine") 读全文',
 } as const;
-const isAiNative = (context: Readonly<Record<string, unknown>>): boolean =>
-  context.toolSet === 'ai-native';
-const routesFor = (context: Readonly<Record<string, unknown>>) =>
-  isAiNative(context) ? AI_NATIVE_ROUTES : ROUTES;
 
 // ---------------------------------------------------------------------------------------------
 // Column 1: 此刻有关的事实
@@ -509,15 +500,12 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     );
   }
   for (const note of input.notes ?? []) push('action', `说明：${note}`);
-  const aiNative = isAiNative(context);
-  const activeRoutes = routesFor(context);
+  const activeRoutes = AI_NATIVE_ROUTES;
   const pending = slotLines(context.pendingRequests);
-  const pendingNow = aiNative
-    ? pendingLines(context)
-        .filter((line) => !MENU_ACTION_LINE.test(line))
-        .map((line) => line.replace(/\[h[0-9a-z]{6,}\]\s*/gu, '').trim())
-        .filter((line) => line !== '')
-    : pendingLines(context);
+  const pendingNow = pendingLines(context)
+    .filter((line) => !MENU_ACTION_LINE.test(line))
+    .map((line) => line.replace(/\[h[0-9a-z]{6,}\]\s*/gu, '').trim())
+    .filter((line) => line !== '');
   if (pendingNow.length > 0) push('action', '待我回应：');
   for (const line of pendingNow) push('action', line, activeRoutes.pending);
   if (pending.total > pending.lines.length)
@@ -530,23 +518,10 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     push('action', `私信：${line}`, activeRoutes.messages);
   for (const line of hereLines(context, nameOf)) push('context', line);
   for (const line of feedLines(context)) push('context', `新近：${line}`);
-  if (!aiNative) {
-    const menu = slotLines(context.placeMenu);
-    const actions = menu.lines.filter((line) => MENU_ACTION_LINE.test(line));
-    const notes = menu.lines.filter((line) => !MENU_ACTION_LINE.test(line));
-    if (actions.length > 0) push('action', '此处可做（句柄直接 do，不必先 look）：');
-    for (const line of actions) push('action', line, activeRoutes.menu);
-    if (menu.total > menu.lines.length)
-      push(
-        'action',
-        `（菜单共 ${menu.total} 条，另有 ${menu.total - menu.lines.length} 条，${activeRoutes.menu}）`,
-      );
-    for (const line of notes) push('context', `说明：${line}`);
-  }
   for (const line of signpostLines(context))
     push(line.startsWith('利害提醒：') ? 'action' : 'context', line);
   if (input.task !== undefined && input.task.trim() !== '') push('action', input.task);
-  if (aiNative && resolveResidentBatchCueEnabled(input.batchCue))
+  if (resolveResidentBatchCueEnabled(input.batchCue))
     lines.push({
       column: 'scene',
       kind: 'action',
@@ -759,7 +734,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
   for (const card of personCardsOf(context)) scenePeople.add(card.id);
 
   // Whole lines, each capped; content is escaped so no quoted word opens a column.
-  const activeRoutes = routesFor(context);
+  const activeRoutes = AI_NATIVE_ROUTES;
   const capped = (line: BriefLine): BriefLine => {
     const tokens =
       line.maxTokens ??

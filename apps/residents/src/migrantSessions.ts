@@ -17,12 +17,7 @@
 import type { ChatCompletionClient, ChatTool } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import { readW3CityProjection } from '@aivilization/world';
-import {
-  AI_NATIVE_RESIDENT_TOOLS,
-  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
-  AI_NATIVE_TOOL_SET,
-  type ResidentToolSet,
-} from './residentAgentTools';
+import { AI_NATIVE_RESIDENT_TOOLS, AI_NATIVE_RESIDENT_TOOLS_DEBUG } from './residentAgentTools';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
 
@@ -120,8 +115,6 @@ export async function runMigrantLightSessions(input: {
   readonly memory?: ResidentMemoryPolicy | null;
   /** Legacy unused prompt policy override. */
   readonly promptPolicy?: 'continuing-v1';
-  /** Resident tool surface override (`ai-native`). */
-  readonly toolSet?: ResidentToolSet;
 }): Promise<readonly MigrantSessionOutcome[]> {
   const { runtime, client } = input;
   const cohort = runtime.townDefinition.w3?.migrantLabor;

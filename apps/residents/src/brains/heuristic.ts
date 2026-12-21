@@ -191,7 +191,7 @@ function readPostingsToday(messages: readonly ChatMessage[], now: number): boole
  * 看病..."). Gen2 place menus name the place and its location id; a resident at or near the clinic
  * can travel there, then see the doctor.
  */
-function clinicOffered(messages: readonly ChatMessage[]): 'here' | string | undefined {
+function clinicOffered(messages: readonly ChatMessage[]): string | undefined {
   const message = [...messages].reverse().find((entry) => entry.role === 'user');
   if (message === undefined || typeof message.content !== 'string') return undefined;
   if (/在这里看病[，,]/u.test(message.content)) return 'here';

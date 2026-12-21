@@ -914,7 +914,7 @@ async function runArm(input: {
           model: armClient.modelName,
           ...(armClient.budget && { dossierBudget: armClient.budget }),
         },
-        { ...options, directory, gen2: false },
+        { ...options, directory },
       );
       let abortReason: string | null = null,
         lastModelText: string | null = null;

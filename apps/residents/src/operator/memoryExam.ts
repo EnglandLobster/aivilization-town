@@ -89,7 +89,6 @@ export const memoryExamCommand: OperatorCommand = {
         kind: 'real',
         client: resolved.client,
         model: resolved.model,
-        ...(resolved.dossierBudget === undefined ? {} : { budget: resolved.dossierBudget }),
       };
     }
     let lastProgress = 0;

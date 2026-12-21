@@ -116,7 +116,6 @@ export const ablationBenchCommand: OperatorCommand = {
         kind: 'real',
         client: resolved.client,
         model: resolved.model,
-        ...(resolved.dossierBudget === undefined ? {} : { budget: resolved.dossierBudget }),
       };
     }
 

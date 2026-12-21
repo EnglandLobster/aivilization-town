@@ -1,7 +1,4 @@
-import {
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
-} from './residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from './residentAgentPrompt';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -81,7 +78,7 @@ test('historical replay restores earlier messages in numeric order without the t
           },
         },
       },
-      { directory, gen2: true, connection: { endpoint: 'in-process://test', token: 'token' } },
+      { directory, connection: { endpoint: 'in-process://test', token: 'token' } },
       join(dir, 'turn-15-r.json'),
     );
     const tip = join(root, 'tip');

@@ -15,9 +15,7 @@
  * - `notRun`: the driver answered without running it (an output cut at the limit, a closing step).
  *
  * `corrected` counts failures or refusals followed, in the same wake, by an ok call of the same key:
- * the resident read the error and got it right. `legacy` counts older spellings the harness routed
- * (`feature_invoke`, `feature.invoke` as a command, a group prefix in front of an operation name).
- * The OpenCode driver's traces are not read.
+ * the resident read the error and got it right. The OpenCode driver's traces are not read.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -46,7 +44,6 @@ export type ToolDiagnosticsReport = {
   readonly totals: Readonly<Record<Outcome | 'calls', number>>;
   /** Most calls first; ties by key. */
   readonly tools: readonly ToolDiagnosticsRow[];
-  readonly legacy: { readonly total: number; readonly byForm: Readonly<Record<string, number>> };
 };
 
 type Message = Readonly<Record<string, unknown>>;
@@ -151,7 +148,6 @@ export function toolDiagnosticsOfWakes(
   wakes: readonly (readonly Message[])[],
 ): ToolDiagnosticsReport {
   const rows = new Map<string, Bag>();
-  const legacy = new Map<string, number>();
   const row = (key: string) => {
     const found = rows.get(key);
     if (found !== undefined) return found;
@@ -185,8 +181,6 @@ export function toolDiagnosticsOfWakes(
       const { outcome, error } = toolDiagnosticsOutcome(message);
       entry.calls++;
       entry[outcome]++;
-      if (typeof message.legacy === 'string')
-        legacy.set(message.legacy, (legacy.get(message.legacy) ?? 0) + 1);
       if (outcome === 'ok') {
         const missed = open.get(key) ?? 0;
         if (missed > 0) {
@@ -230,10 +224,6 @@ export function toolDiagnosticsOfWakes(
       notRun: sum('notRun'),
     },
     tools,
-    legacy: {
-      total: [...legacy.values()].reduce((total, count) => total + count, 0),
-      byForm: Object.fromEntries([...legacy.entries()].sort((a, b) => a[0].localeCompare(b[0]))),
-    },
   };
 }
 

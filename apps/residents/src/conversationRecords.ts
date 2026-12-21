@@ -1,5 +1,4 @@
 import type { ChatMessage } from '@aivilization/llm';
-import { toolCallCapability } from './residentAgentTools';
 
 /**
  * Which records under the context's `memories` a conversation already holds, so a wake's diff
@@ -37,20 +36,6 @@ const parsed = (text: string): unknown => {
   }
 };
 
-/** The capability each tool call of the conversation named, by call ID. */
-function capabilitiesByCall(messages: readonly ChatMessage[]) {
-  const byCall = new Map<string, { readonly name: string; readonly worldCommand: boolean }>();
-  for (const message of messages) {
-    if (message.role !== 'assistant') continue;
-    for (const call of message.toolCalls ?? []) {
-      const definition = toolCallCapability(call.name, call.arguments);
-      if (definition !== undefined)
-        byCall.set(call.id, { name: definition.name, worldCommand: 'commandType' in definition });
-    }
-  }
-  return byCall;
-}
-
 /** The calls whose result is still at its noted place in these messages. */
 export function heldCallsIn(
   messages: readonly ChatMessage[],
@@ -63,34 +48,13 @@ export function heldCallsIn(
 }
 
 /**
- * Sources of the records that the tool calls in these messages produced: as their results state,
- * and as noted for the calls in `calls`.
+ * Sources of the records that the tool calls in these messages produced, as noted for `calls`.
  */
 export function heldRecordSources(
   messages: readonly ChatMessage[],
   calls: readonly HeldCall[] = [],
 ): Set<string> {
-  const capabilities = capabilitiesByCall(messages);
-  const held = new Set(heldCallsIn(messages, calls).map((call) => call.source));
-  for (const message of messages) {
-    if (message.role !== 'tool') continue;
-    const capability = capabilities.get(message.toolCallId);
-    if (capability === undefined) continue;
-    // A result cut at the conversation's size cap does not parse, and holds nothing.
-    const result = parsed(message.content);
-    if (!isObject(result) || !isObject(result.data)) continue;
-    const data = result.data;
-    if (capability.worldCommand && Array.isArray(data.events)) {
-      for (const event of data.events as unknown[])
-        if (isObject(event) && typeof event.id === 'string') held.add(event.id);
-    } else if (
-      capability.name === 'messages.send' &&
-      result.ok === true &&
-      typeof data.id === 'string'
-    )
-      held.add(data.id);
-  }
-  return held;
+  return new Set(heldCallsIn(messages, calls).map((call) => call.source));
 }
 
 /**

@@ -32,13 +32,7 @@ import { buildExperienceGraph, updateExperienceGraph } from './experienceGraph';
 import { createResidentMemorySession } from './memorySession';
 import { buildStructuredDossierMemory } from './structuredScene';
 import { layoutResidentBrief } from '../brainInput/residentBrief';
-import {
-  projectWorkingMemory,
-  type Episode,
-  type Jot,
-  type MemoryEvent,
-  type WorkingMemory,
-} from './workingMemory';
+import { projectWorkingMemory, type Episode, type Jot, type MemoryEvent } from './workingMemory';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DAY = 86_400_000;

@@ -12,7 +12,7 @@ import { openOperatorRuntime } from './runtime';
 export const initCommand: OperatorCommand = {
   name: 'init',
   help: [
-    '  init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1 | town-v2 (every phase A safeguard, one district; --districts 2+ adds transit) | county-v2 (the county-town-2024-v2 definition: four chains, 24 opening firms with leases and contracts; its w1/w2 clauses enable those mechanisms, count 150 or 300) | county-v2b (county-v2 with every W2b clause and the commercial-freedom clause; --no-contact-book founds the paired control arm, --contact-book the treatment, which is the default) | county-v3 (county-town-2024-v3: county-v2b plus the W3 clauses, three districts; every W3 key is reached only through town feature) | metro-v4 (metro-town-2024-v4: five districts, count 500, 1000, 3000 or 10000; its W3 clauses and all twelve W4 keys are reached through town feature) | county-g2 (county-town-2024-g2, the first generation-2 town: county-v3 plus agreements, place menus, habits and human units, loans settling at their due instants, a stakes ledger and mood v3; count 150 or 300, or 40 for the fishbowl with its opening debts, bills, rivals and an old dispute; generation-1 towns run at git tag society-gen1). county-v3, metro-v4 and county-g2 found with --life --vitality by default]',
+    '  init    --root DIR --count 40 (40 for the fishbowl, or 150/300) --initialization settled|newcomers [--profile county-g2 (county-town-2024-g2: agreements, place menus, habits and human units, loans settling at their due instants, stakes ledger and mood v3; founds with --life --vitality --reply-wake --resident-memory --social-need by default)]',
     '          [--seed STRING (a founding seed; the same seed and inputs found the same town, omitted keeps open-residents-v1)]',
     '          [--definition FILE.json (found the town from a town definition, see definition below; absent is aivilization-v0.',
     '          The definition decides what the town is; flags may only choose what it leaves open, and a contradiction is',
@@ -116,8 +116,6 @@ export const initCommand: OperatorCommand = {
     '          [--transit-demand (town-transit-v3, needs --transit: departures nobody booked do not run)]',
     '          [--bank-distribution-guard (bank-capital-distribution-v1: a bank dividend may not exceed retained earnings and',
     '          must leave the bank within its reserve and capital floors; no profile turns it on)]',
-    '          [--body-input-v2 (body-input-v2, needs a body: scalar travel, a recoverable leg kind and an unambiguous stock are',
-    '          normalized and reported back; an amount you consent to is never filled in; no profile turns it on)]',
     '          [--engine scale-engine-v3 (the W5 engine: changes how the town is computed, never what it commits)]',
     '          [--schedule-order seeded-shuffle|reversed[:SEED] (schedule-order-v1, an experiment arm: residents due at the',
     '          same instant start in a seeded per-instant permutation, or longest-waiting first with ties by descending id;',

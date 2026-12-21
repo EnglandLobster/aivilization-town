@@ -26,17 +26,14 @@ import {
   RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
   residentAgentStaticPrompt,
 } from './residentAgentPrompt';
-import { formatWorkerReceiptV2, rewriteV1HintsToV2 } from './residentAgentReceipt';
+import { formatWorkerReceipt } from './residentAgentReceipt';
 import {
   AI_NATIVE_LOCAL_TOOLS,
   AI_NATIVE_RESIDENT_TOOLS,
   AI_NATIVE_RESIDENT_TOOLS_DEBUG,
-  AI_NATIVE_TOOL_SET,
   AI_NATIVE_WORKER_TOOLS,
   executeResidentAgentTool,
-  RESIDENT_TOOL_SET_ENV,
   residentAgentToolsFor,
-  resolveResidentToolSet,
 } from './residentAgentTools';
 import { normalizeAiNativeArgs } from './residentAgentToolsAiNative';
 import {
@@ -143,41 +140,29 @@ describe('Coding-Agent-Native static schema & single-source-of-truth prompt', ()
     expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE).not.toContain('live({act');
     expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE).toContain('wait_until');
 
-    const variants = [
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false, false),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, false),
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, false),
-    ];
+    const variants = [residentAgentStaticPrompt(false), residentAgentStaticPrompt()];
     expect(new Set(variants.map((v) => v.sha256))).toEqual(
       new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE]),
     );
     expect(new Set(variants.map((v) => sha256(v.tools)))).toEqual(
       new Set([sha256(AI_NATIVE_RESIDENT_TOOLS)]),
     );
-    expect(
-      residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, true).sha256,
-    ).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG);
-    expect(residentAgentToolsFor(AI_NATIVE_TOOL_SET, undefined, false, false)).toHaveLength(26);
-    expect(residentAgentToolsFor(AI_NATIVE_TOOL_SET, undefined, false, true)).toHaveLength(27);
+    expect(residentAgentStaticPrompt(true).sha256).toBe(
+      RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
+    );
+    expect(residentAgentToolsFor(false)).toHaveLength(26);
+    expect(residentAgentToolsFor(true)).toHaveLength(27);
   });
 
-  test('resolveResidentToolSet, resolveResidentDriver, and benchConfig thread toolSet=ai-native', () => {
-    expect(resolveResidentToolSet(undefined, {})).toBe('ai-native');
-    expect(resolveResidentToolSet('gen2', {})).toBe('ai-native');
-    expect(resolveResidentToolSet('ai-native', {})).toBe('ai-native');
-    expect(resolveResidentToolSet(undefined, { [RESIDENT_TOOL_SET_ENV]: 'ai-native' })).toBe(
-      'ai-native',
-    );
-
+  test('resolveResidentDriver and describeResidentDriver use single prompt surface', () => {
     const fromFlag = resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1', toolSet: 'ai-native' },
+      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
       { AIVILIZATION_LLM_API_KEY: 'test-key' },
     );
     expect(fromFlag.kind === 'agent' ? describeResidentDriver(fromFlag) : undefined).toMatchObject({
-      toolSet: 'ai-native',
       promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
     });
-    expect(benchConfig({ toolSet: 'ai-native' }, '/nonexistent-dir', {}).toolSet).toBe('ai-native');
+    expect(benchConfig({}, '/nonexistent-dir', {}).promptPolicy).toBe('continuing-v1');
   });
 });
 
@@ -225,7 +210,7 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
       { name: 'remember_note', arguments: JSON.stringify({ text: '   ' }) },
       CONNECTION,
       () => Promise.resolve({ ok: true }),
-      { toolSet: AI_NATIVE_TOOL_SET, memory },
+      { memory },
     );
     expect(blankOut.ok).toBe(false);
     expect(blankOut.content).toContain('Error [missing-text]:');
@@ -236,7 +221,7 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
         { name: oldName, arguments: '{}' },
         CONNECTION,
         () => Promise.resolve({ ok: true }),
-        { toolSet: AI_NATIVE_TOOL_SET },
+        {},
       );
       expect(out.ok).toBe(false);
       expect(out.content).toContain(`Error [unknown-tool:${oldName}]:`);
@@ -314,7 +299,7 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
           ok: false,
           error: 'not-at-location',
           message: '当前不在中心集市',
-          next: '先调用 go({to:"county-market"}) 再重试 trade({act:"buy", item:"offer-1", priceYuan:5.5})',
+          next: '先调用 go_to(destination="county-market") 再重试 market_buy(item_or_offer_id="offer-1", max_price_yuan=5.5)',
           candidates: [
             { id: 'county-market', name: '中心集市', kind: 'place', detail: '距 200 米' },
           ],
@@ -328,7 +313,7 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
     let newTotal = 0;
     for (const c of cases) {
       oldTotal += JSON.stringify(c.raw).length;
-      const formatted = formatWorkerReceiptV2(c.name, c.raw, c.args);
+      const formatted = formatWorkerReceipt(c.name, c.raw, c.args);
       newTotal += formatted.content.length;
       expect(formatted.content).not.toContain('"revision"');
       expect(formatted.content).not.toContain('"simulationTime"');
@@ -336,15 +321,13 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
     }
     expect(1 - newTotal / oldTotal).toBeGreaterThanOrEqual(0.45);
 
-    const errRes = formatWorkerReceiptV2(cases[4]!.name, cases[4]!.raw, cases[4]!.args);
+    const errRes = formatWorkerReceipt(cases[4]!.name, cases[4]!.raw, cases[4]!.args);
     expect(errRes.ok).toBe(false);
-    expect(errRes.content).toContain('go_to(destination="county-market")');
-    expect(errRes.content).toContain('market_buy(item_or_offer_id="offer-1", max_price_yuan=5.5)');
-    expect(rewriteV1HintsToV2('请改用 gov({act:"elect", target:"mayor", value:"r1"})')).toContain(
-      'civic_governance(action="vote_election", office="mayor", candidate_id="r1")',
+    expect(errRes.content).toContain(
+      'Next: 先调用 go_to(destination="county-market") 再重试 market_buy(item_or_offer_id="offer-1", max_price_yuan=5.5)',
     );
 
-    const bigTable = formatWorkerReceiptV2(
+    const bigTable = formatWorkerReceipt(
       'query_table',
       {
         ok: true,
@@ -416,7 +399,6 @@ describe('Kimi-style loop breaker, brief isolation, HighRiskGate & memoryLog', (
         maxSteps: 12,
         compactTokens: 100_000,
         hardLimitTokens: 120_000,
-        toolSet: AI_NATIVE_TOOL_SET,
       },
       messages,
     );
@@ -438,7 +420,7 @@ describe('Kimi-style loop breaker, brief isolation, HighRiskGate & memoryLog', (
       entries: ['governance', 'land', 'bank', 'enterprise'],
       sinceDay: 2,
     };
-    const aiRole = roleLine(role, true);
+    const aiRole = roleLine(role);
     expect(aiRole).toContain('civic_governance');
     expect(aiRole).toContain('manage_property');
     expect(aiRole).toContain('bank_account');
@@ -492,7 +474,6 @@ describe('Kimi-style loop breaker, brief isolation, HighRiskGate & memoryLog', (
 
     const brief = layoutResidentBrief({
       context: {
-        toolSet: AI_NATIVE_TOOL_SET,
         simulationTime: 1000,
         wakeReason: 'free-time',
         placeMenu: { lines: ['[h7x9k2] 买大米'], total: 3 },
@@ -588,7 +569,7 @@ describe('Kimi-style loop breaker, brief isolation, HighRiskGate & memoryLog', (
       episodeOf({
         seq: 1,
         turnId: 't1',
-        context: { toolSet: AI_NATIVE_TOOL_SET, simulationTime: 1000, identity: { id: 'r1' } },
+        context: { simulationTime: 1000, identity: { id: 'r1' } },
         end: 'waiting',
         handoff: '睡了',
         wake,
@@ -624,7 +605,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       { name: 'query_table', arguments: JSON.stringify({ topic: 'market' }) },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(qMarket.ok).toBe(true);
     expect(qMarket.content).toContain('<system>topic=market');
@@ -637,7 +618,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       { name: 'go_to', arguments: JSON.stringify({ destination: dest }) },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(goRes.ok).toBe(true);
     expect(goRes.capability).toBe('ai.go');
@@ -646,7 +627,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       { name: 'sleep_or_rest', arguments: JSON.stringify({ action: 'sleep', hours: 1 }) },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(sleepRes.capability).toBe('ai.live');
 
@@ -654,7 +635,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       { name: 'eat_or_use', arguments: JSON.stringify({ item: '不存在的食物' }) },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(eatRes.ok).toBe(false);
     expect(eatRes.content).toContain('Error [');
@@ -671,7 +652,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(foundRes.capability).toBe('ai.business');
 
@@ -696,7 +677,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
         },
         CONNECTION,
         invoke,
-        { toolSet: AI_NATIVE_TOOL_SET },
+        {},
       );
       expect(flatPolicy.capability).toBe('ai.business');
 
@@ -710,7 +691,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
         },
         CONNECTION,
         invoke,
-        { toolSet: AI_NATIVE_TOOL_SET },
+        {},
       );
       expect(arrPolicy.capability).toBe('ai.business');
     }
@@ -729,7 +710,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(propRes.capability).toBe('ai.propose');
 
@@ -740,7 +721,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(badVote.ok).toBe(false);
     expect(badVote.content).toContain('Error [candidate-required]:');
@@ -757,7 +738,7 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       },
       CONNECTION,
       invoke,
-      { toolSet: AI_NATIVE_TOOL_SET },
+      {},
     );
     expect(caseRes.capability).toBe('ai.gov');
   });

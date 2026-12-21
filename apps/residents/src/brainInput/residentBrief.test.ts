@@ -202,11 +202,11 @@ describe('four-column brief (resident-experience-graph)', () => {
       expect(notice!.includes(`about=${entry.details.ref}〕`) || notice!.includes('person=')).toBe(
         true,
       );
-    // The menu's handles stay; explanations and optional memory give way first.
-    expect(tight.text).toContain('[habcdef1]');
+    // Legacy menu handles are no longer emitted into the brief.
+    expect(tight.text).not.toContain('[habcdef1]');
   });
 
-  test('a long place menu gives way behind its route before the status, identity or necessary items', () => {
+  test('a long place menu never crowds out status, identity or necessary items', () => {
     const menu = Array.from(
       { length: 40 },
       (_, index) =>
@@ -222,7 +222,7 @@ describe('four-column brief (resident-experience-graph)', () => {
     expect(layout.text).toContain('时间：Day 4 · 09:00');
     expect(layout.text).toContain('我叫周宁');
     expect(layout.text).toContain(item(1).line);
-    expect(layout.text).toMatch(/（另有 \d+ 条，look 带 more=true 看全）/u);
+    expect(layout.text).not.toContain('look 带 more=true');
   });
 
   test('a necessary line that does not name its counterparty says who it is with', () => {
@@ -472,7 +472,6 @@ describe('four-column brief (resident-experience-graph)', () => {
         maxSteps: 4,
         compactTokens: 100_000,
         hardLimitTokens: 200_000,
-        toolSet: 'ai-native',
         highRiskCheck,
       },
       [{ role: 'system', content: 'sys' }, userMessage],
@@ -488,14 +487,14 @@ describe('four-column brief (resident-experience-graph)', () => {
 describe('graph strategy shared prefix', () => {
   test('one first-person prefix and 26-tool table for every wake', async () => {
     const prompt = await import('../residentAgentPrompt');
-    const graph = prompt.residentAgentStaticPrompt('ai-native', 'resident-memory-v2', true, true);
+    const graph = prompt.residentAgentStaticPrompt();
     expect(graph.version).toBe(prompt.RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE);
     expect(graph.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
     expect(graph.system.startsWith('我生活在这个镇上')).toBe(true);
     // The four columns are explained once, here, and never per wake.
     for (const title of Object.values(RESIDENT_BRIEF_TITLES))
       expect(graph.system.split(title).length - 1).toBe(1);
-    const same = prompt.residentAgentStaticPrompt('ai-native', 'resident-memory-v2', false, false);
+    const same = prompt.residentAgentStaticPrompt(false);
     expect(same.sha256).toBe(graph.sha256);
     expect(same.tools).toBe(graph.tools);
     const layout = layoutResidentBrief({
@@ -552,16 +551,7 @@ describe('AI-Native batching cue', () => {
     expect(resolveResidentBatchCueEnabled(false, { [RESIDENT_BATCH_CUE_ENV]: 'on' })).toBe(false);
     expect(resolveResidentBatchCueEnabled(true, { [RESIDENT_BATCH_CUE_ENV]: 'off' })).toBe(true);
 
-    // gen2 never gets the AI-Native batch cue, even if opted in.
-    const gen2 = layoutResidentBrief({
-      context: context({ toolSet: 'gen2' }),
-      mode: 'wake',
-      structured: emptyStructured,
-      batchCue: true,
-    });
-    expect(gen2.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
-
-    // ai-native defaults to a clean natural four-column brief with no batching coercion.
+    // Single active harness: batch cue is opt-in via batchCue: true (or env).
     const prev = process.env[RESIDENT_BATCH_CUE_ENV];
     delete process.env[RESIDENT_BATCH_CUE_ENV];
     try {

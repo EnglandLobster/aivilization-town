@@ -41,7 +41,6 @@ const REPO_ROOT = resolve(HERE, '..', '..', '..');
 const CLI = resolve(HERE, '..', 'dist', 'cli.js');
 const SELF = fileURLToPath(import.meta.url);
 const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
 const MIN_AVAILABLE_MIB = 8192;
 
 const PRESETS = {
@@ -73,20 +72,6 @@ const PRESETS = {
     timeoutMs: 300000,
   },
 };
-
-const SCRIPT_CHECK_NAMES = [
-  'run-completed',
-  'simulated-days-reached',
-  'money-conservation-every-sample',
-  'inventory-invariants-every-sample',
-  'journal-replay-matches-live',
-  'journal-snapshots-valid',
-  'reopen-digest-matches-live',
-  'balance-of-payments-reconciled',
-  'no-provider-errors',
-  'no-request-rejections',
-  'no-unreadable-traces',
-];
 
 const EVENT_FIELDS = [
   'worldEvents',
@@ -133,14 +118,7 @@ Options:
 `;
 
 function sleep(ms) {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
-
-function parseNonNegativeInt(text, name) {
-  const value = Number(text);
-  if (!Number.isSafeInteger(value) || value < 0)
-    throw new Error(`${name} must be a non-negative integer`);
-  return value;
+  return new Promise((resolveSleep) => globalThis.setTimeout(resolveSleep, ms));
 }
 
 function parsePositiveInt(text, name) {
@@ -854,7 +832,7 @@ function recordOpportunityEvent(townState, event) {
   }
 }
 
-function collectTownMetrics(townState, phase) {
+function collectTownMetrics(townState) {
   const runtime = townState.runtime;
   const newCommits = scanCommits(townState);
   scanTraces(townState);
@@ -2027,7 +2005,7 @@ async function runTripleChild(ctx, controller) {
 
 async function mainChild(options) {
   const ctx = createChildContext(options);
-  const controller = new AbortController();
+  const controller = new globalThis.AbortController();
   const stop = () => {
     if (ctx.stopReason === undefined) ctx.stopReason = 'SIGINT/SIGTERM';
     controller.abort('preflight-stopped');
@@ -2035,7 +2013,7 @@ async function mainChild(options) {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  const timer = setInterval(() => {
+  const timer = globalThis.setInterval(() => {
     ctx.extraProgress = { ...ctx.extraProgress, timerTick: Date.now() };
     ctx.writeProgress();
   }, 2000);
@@ -2070,7 +2048,7 @@ async function mainChild(options) {
       final: compactFinalSummary(ctx.samples[ctx.samples.length - 1]),
     };
   } finally {
-    clearInterval(timer);
+    globalThis.clearInterval(timer);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
   }
@@ -2136,7 +2114,6 @@ function tailOfFile(path, maxChars = 4000) {
 }
 
 async function runScenarioParent(scenario, options) {
-  const preset = PRESETS[scenario];
   const scenarioOut = join(options.outDir, scenario);
   mkdirSync(options.outDir, { recursive: true });
   const dataRoot = join(scenarioOut, scenario === 'single' ? 'town' : 'civ');

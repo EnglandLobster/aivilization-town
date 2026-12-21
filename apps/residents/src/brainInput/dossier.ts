@@ -453,218 +453,7 @@ function stakeLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   });
 }
 
-function personLines(context: Readonly<Record<string, unknown>>, budget: number): string[] {
-  const WHY: Readonly<Record<string, string>> = {
-    'woke-you': '引起这次醒来',
-    'unread-message': '给你发了未读消息',
-    'pending-decision': '你待决事项的对方',
-    here: '此刻在你身边',
-  };
-  const each = Math.max(60, Math.floor(budget / 5));
-  const cards = personCardsOf(context)
-    .slice(0, 5)
-    .map((card) => {
-      const page =
-        card.page === undefined ? '你没写过他的页' : `你写的：${oneLine(card.page.text)}`;
-      // Who can be reached by message, and where you last met (encounter-recall): a phone book
-      // and a memory of faces (live runs 5–6: 80 messages to people the sender could not reach).
-      const reach =
-        card.reach === 'message'
-          ? '能私信；'
-          : card.reach === 'in-person'
-            ? '没有联系方式，私信发不到（见面时在此地菜单把你的联系方式给 TA，TA 来消息后你就能回）；'
-            : '';
-      const met =
-        card.met === undefined
-          ? ''
-          : `见过 ${card.met.count} 次，最近 ${txt(card.met.lastAt)}${card.met.lastPlace === undefined ? '' : ` 在 ${card.met.lastPlace}`}；`;
-      const facts =
-        card.facts.length === 0
-          ? ''
-          : `；镇上记下的来往（新→旧）：${card.facts.map((fact) => `${fact.at} ${oneLine(fact.fact)}`).join('；')}`;
-      return cutToTokens(
-        `${card.name}（${card.id}，${card.why.map((why) => WHY[why] ?? why).join('、')}）：${reach}${met}${page}${facts}`,
-        each,
-      );
-    });
-  return [...cards, ...encounterLines(context, new Set(personCardsOf(context).map((c) => c.id)))];
-}
-
-/**
- * encounter-recall-v1: the people met lately that no card shows, as one line (the town records
- * every meeting; the dossier never showed them, wiring audit P1-11): whom, how often, last where.
- */
-function encounterLines(
-  context: Readonly<Record<string, unknown>>,
-  carded: ReadonlySet<string>,
-): string[] {
-  const self = isObject(context.self) ? context.self : {};
-  const fragments = list(self.encounterRecall)
-    .map((fragment) => (isObject(fragment.values) ? fragment.values : {}))
-    .filter((values) => typeof values.otherId === 'string' && !carded.has(values.otherId));
-  if (fragments.length === 0) return [];
-  const nameOf = namesIn(context);
-  const timeLabel = clockLabel(context);
-  return [
-    `近来碰见过：${fragments
-      .map(
-        (values) =>
-          `${nameOf(txt(values.otherId))} ${txt(values.metCount)} 次，最近 ${timeLabel(values.lastSeenAt, undefined)}${typeof values.lastPlaceId === 'string' ? ` 在 ${values.lastPlaceId}` : ''}`,
-      )
-      .join('；')}`,
-  ];
-}
-
-function notebookLines(context: Readonly<Record<string, unknown>>): string[] {
-  const notebook = isObject(context.notebook) ? context.notebook : undefined;
-  if (notebook !== undefined) {
-    const self = isObject(notebook.selfPage) ? notebook.selfPage : undefined;
-    const goals = isObject(notebook.goals) ? list(notebook.goals.items) : [];
-    const index = isObject(notebook.index) ? list(notebook.index.items) : [];
-    return [
-      self === undefined ? '自述页：还没写' : `自述页：${oneLine(txt(self.statement ?? ''))}`,
-      ...goals.map((goal) => `目标（${txt(goal.key)}）：${oneLine(txt(goal.statement ?? ''))}`),
-      ...(index.length === 0
-        ? []
-        : [
-            `其余页（键：标题）：${index.map((entry) => `${txt(entry.key)}：${txt(entry.title ?? '')}`).join('；')}`,
-          ]),
-    ];
-  }
-  const cognition = isObject(context.cognition) ? list(context.cognition.items) : [];
-  const isSelf = (entry: Record<string, unknown>) =>
-    entry.kind === 'self' || (entry.kind === 'note' && entry.key === 'self');
-  const isGoal = (entry: Record<string, unknown>) =>
-    entry.kind === 'goal' || (entry.kind === 'note' && entry.key === 'goal');
-  const pinned = cognition.filter((entry) => isSelf(entry) || isGoal(entry));
-  const rest = cognition.filter((entry) => !isSelf(entry) && !isGoal(entry));
-  return [
-    ...pinned.map(
-      (entry) =>
-        `${isSelf(entry) ? '自述页' : '目标'}（${txt(entry.key)}）：${oneLine(txt(entry.statement ?? ''))}`,
-    ),
-    ...(rest.length === 0
-      ? []
-      : [
-          `其余页（键：标题）：${rest.map((entry) => `${txt(entry.key)}：${oneLine(txt(entry.statement ?? '')).slice(0, 40)}`).join('；')}`,
-        ]),
-  ];
-}
-
-function historyLines(context: Readonly<Record<string, unknown>>): string[] {
-  const timeLabel = clockLabel(context);
-  const lines: string[] = [];
-  const history = isObject(context.history) ? list(context.history.spans) : [];
-  for (const span of history.slice(0, 4)) {
-    const counts = isObject(span.counts)
-      ? Object.entries(span.counts)
-          .map(([kind, count]) => `${kind} ${txt(count)}`)
-          .join('、')
-      : '';
-    lines.push(`${txt(span.span)}：${counts}`);
-  }
-  const memories = isObject(context.memories) ? list(context.memories.items) : [];
-  for (const entry of memories.slice(0, 8))
-    lines.push(`${timeLabel(entry.at, entry.atLabel)} ${oneLine(txt(entry.summary ?? ''))}`);
-  return lines;
-}
-
-/** How much of the previous handoff the dossier shows; it must not cost a tool call to read. */
-const HANDOFF_PREVIEW_TOKENS = 140;
-
-/** The previous handoff as one bounded line, without sending the model to read a hidden key. */
-function handoffLines(context: Readonly<Record<string, unknown>>): readonly LineItem[] {
-  const full = str(context.previousHandoff);
-  if (full === undefined) return [];
-  return [cutToTokens(full, HANDOFF_PREVIEW_TOKENS)];
-}
-
-/**
- * The dossier part (who I am … my last handoff) within `budget` tokens. The previous handoff is
- * shown even with memory (memory-continuity-v1: the lines of `memoryText`) as its own bounded
- * line; it is never turned into a note key the resident must read back. The memory comes last,
- * so when the whole is over budget it gives up lines first: the town's facts, notebook and
- * handoff keep their room.
- */
-export function renderDossier(
-  context: Readonly<Record<string, unknown>>,
-  budget: number,
-  memory?: readonly string[],
-): RenderedPart {
-  const identity = identityBrief(context);
-  const perception = perceptionLines(context);
-  // Keep the dedicated section's line (e.g. the stakes ledger) when the same fact also appears
-  // in an earlier summary copy.
-  return renderPart(
-    dedupeSections(
-      [
-        {
-          title: '【我是谁】',
-          lines:
-            identity === undefined
-              ? [oneLine(JSON.stringify(context.identity ?? null))]
-              : identity.split('\n'),
-          share: 0.14,
-        },
-        ...(perception.length === 0
-          ? []
-          : [
-              {
-                title: '【此刻感知】（睁眼即知的身体、身边与自身事实；关注什么由你定）',
-                lines: perception,
-                share: 0.18,
-              },
-            ]),
-        { title: '【此刻】', lines: nowLines(context), share: 0.14 },
-        {
-          title: '【我的利害账】（镇上已提交的事实，按到期或时间排）',
-          lines: stakeLines(context),
-          share: 0.14,
-        },
-        {
-          title: '【上次醒来时你留给自己的交接】',
-          lines: handoffLines(context),
-          share: 0.16,
-        },
-        {
-          title: '【这次牵涉的人】（你自己写的页，和镇上记下的来往）',
-          lines: personLines(context, Math.floor(budget * 0.22)),
-          share: 0.22,
-        },
-        {
-          title: '【我的笔记本】（只有你写，只有你看）',
-          lines: notebookLines(context),
-          share: 0.16,
-          more: isG2(context) ? 'note 带 list=true 读全文' : 'cognition_list 读全文',
-        },
-        {
-          title: '【近来经历】（新→旧）',
-          lines: historyLines(context),
-          // With memory, the resident's own entries carry their acts; the archive keeps less room.
-          share: memory === undefined ? 0.1 : 0.06,
-          more: isG2(context) ? 'note 带 search 查' : 'memory_search / memory_read',
-        },
-        ...(memory === undefined
-          ? []
-          : [
-              {
-                title:
-                  '【我的记忆】（我自己写的，不是镇上的记录。每次醒来记成一条 E编号：我写的交接、镇上接受的事、牵涉的人；睡前或攒多了会请我把新的几条并进整理过的记忆）',
-                lines: memory,
-                share: 0.18,
-                more: isG2(context)
-                  ? 'note 带 search 查原始经历'
-                  : 'memory_search 按时间查原始经历',
-              },
-            ]),
-      ],
-      'last',
-    ),
-    budget,
-  );
-}
-
-export type DossierV2Input = {
+export type DossierInput = {
   readonly memory?: WorkingMemory;
   /** Today's `remember` sentences not yet folded into a block (step 2 writes them). */
   readonly todayJots?: readonly string[];
@@ -1236,7 +1025,7 @@ type ScenePersonCard = {
 /** The people this wake involves (those here and the town's cards, at most three), as merged cards. */
 function scenePeopleLines(
   context: Readonly<Record<string, unknown>>,
-  input: DossierV2Input,
+  input: DossierInput,
   sections: ReadonlyMap<string, readonly string[]>,
   shownPromises: Set<string>,
 ): string[] {
@@ -1437,7 +1226,7 @@ function scenePeopleLines(
 
 function scenePromiseLines(
   context: Readonly<Record<string, unknown>>,
-  input: DossierV2Input,
+  input: DossierInput,
   sections: ReadonlyMap<string, readonly string[]>,
   shownPromises: Set<string>,
 ): string[] {
@@ -1519,7 +1308,7 @@ const relatedOnCard = (shown: ReadonlySet<string>, line: string): boolean =>
 
 function scenePlaceLines(
   context: Readonly<Record<string, unknown>>,
-  input: DossierV2Input,
+  input: DossierInput,
   sections: ReadonlyMap<string, readonly string[]>,
 ): string[] {
   const places: { id?: string; name?: string }[] = [];
@@ -1587,7 +1376,7 @@ function scenePlaceLines(
 
 function sceneWorryLines(
   context: Readonly<Record<string, unknown>>,
-  input: DossierV2Input,
+  input: DossierInput,
   sections: ReadonlyMap<string, readonly string[]>,
   shownPromises: ReadonlySet<string>,
 ): string[] {
@@ -1617,7 +1406,7 @@ function sceneWorryLines(
  */
 function sceneRecallLines(
   context: Readonly<Record<string, unknown>>,
-  input: DossierV2Input,
+  input: DossierInput,
   sections: ReadonlyMap<string, readonly string[]>,
   shownPlaceLines: readonly string[] = [],
 ): string[] {
@@ -1722,7 +1511,7 @@ function sceneRecallLines(
  */
 function sceneIntentionLines(
   context: Readonly<Record<string, unknown>>,
-  input: DossierV2Input,
+  input: DossierInput,
 ): string[] {
   if (context.intentionsVersion !== 'resident-intentions-v1') return [];
   return triggeredIntentions(input.memory?.intentions, context).map((entry) =>
@@ -1916,10 +1705,10 @@ function fitResidentV2(sections: readonly V2Section[], budget: number): FittedV2
  * scene, in the fixed order people before me, commitments due, where I am, time-due worries; what
  * does not fit says how many lines are left for `recall`.
  */
-export function renderDossierV2(
+export function renderDossier(
   context: Readonly<Record<string, unknown>>,
   budget: number,
-  input: DossierV2Input = {},
+  input: DossierInput = {},
 ): RenderedPart {
   const identity = identityBrief(
     applyTemperamentChanges(context, input.memory?.temperamentChanges),

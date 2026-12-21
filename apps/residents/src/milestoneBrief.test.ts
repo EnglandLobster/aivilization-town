@@ -3,11 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { WorldEvent } from '@aivilization/world';
-import {
-  createOpenSocietyManifest,
-  OpenSocietyRuntime,
-  type OpenSocietyManifest,
-} from '@aivilization/worker';
+import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { listingDigest, townFileDigests } from './counterfactualFork';
 import {
   buildMilestoneBrief,
@@ -225,94 +221,14 @@ describe('milestone-brief', () => {
     );
   });
 
-  test('seen counts place menus and look app data.menu together with a place/app breakdown', () => {
-    const { root, actorId } = makeTown('app-seen-', 'app-seen', 3);
-    const agentDir = join(root, 'agent', actorId);
-    // A pure app turn without a user menu: the bank app menu arrives as JSON text in data.menu.
-    writeFileSync(
-      join(agentDir, 'turn-test-2.json'),
-      JSON.stringify({
-        turnId: 'test-2',
-        actorId,
-        status: 'completed',
-        end: 'reply',
-        steps: [{}],
-        messages: [
-          {
-            role: 'tool',
-            capability: 'affordances.look',
-            tool: 'look',
-            ok: true,
-            arguments: { app: '银行' },
-            output: JSON.stringify({
-              ok: true,
-              data: {
-                app: '银行',
-                menu: [
-                  '[h1] 向镇银行借钱（写金额）',
-                  '[h2] 向一个人借钱：to=对方 ID',
-                  '[h3] 存钱到镇银行（写金额）',
-                ],
-              },
-            }),
-          },
-        ],
-      }),
-    );
-    // The same turn exposes a place menu and an app menu: lines add up, turns do not double count.
-    writeFileSync(
-      join(agentDir, 'turn-test-3.json'),
-      JSON.stringify({
-        turnId: 'test-3',
-        actorId,
-        status: 'completed',
-        end: 'reply',
-        steps: [{}],
-        messages: [
-          {
-            role: 'user',
-            content: [
-              '【此刻的你】',
-              '时间：Day 1',
-              '【此处可做】',
-              '[m1] 向镇银行借钱（写金额）',
-            ].join('\n'),
-          },
-          {
-            role: 'tool',
-            capability: 'affordances.look',
-            tool: 'look',
-            ok: true,
-            arguments: { app: '银行' },
-            output: {
-              ok: true,
-              data: { app: '银行', menu: ['[h4] 向镇银行借钱（写金额）'] },
-            },
-          },
-        ],
-      }),
-    );
-    const result = buildMilestoneBrief({ root });
-    const loan = result.current.sectionB.rows.find((row) => row.id === 'loan')!;
-    expect(loan.seen.placeMenuLines).toBe(1);
-    expect(loan.seen.placeTurns).toBe(1);
-    expect(loan.seen.appMenuLines).toBe(3);
-    expect(loan.seen.appTurns).toBe(2);
-    expect(loan.seen.menuLines).toBe(4);
-    expect(loan.seen.turns).toBe(2);
-    expect(loan.seen.basis).toContain('place');
-    expect(loan.seen.basis).toContain('app');
-    expect(renderMilestoneBriefMarkdown(result)).toContain('place 1 行/1 turns + app 3 行/2 turns');
-  });
-
   test('loan lists accepted private-loan agreements beside bank loans; leisure counts Gathering and participation events', () => {
     const root = tempDir('stats-events-');
-    const base = createOpenSocietyManifest({ count: 3, seed: 'stats-events' });
-    const manifest: OpenSocietyManifest = { ...base, enabledG2Features: ['agreements-v1'] };
+    const manifest = createOpenSocietyManifest({ count: 3, seed: 'stats-events' });
     const actorId = manifest.residents[0]!.id;
     const guestId = manifest.residents[1]!.id;
     const runtime = new OpenSocietyRuntime(root, manifest);
     const at = runtime.state.world.clock.now;
+    const seq0 = runtime.state.worldSequence;
     const openGathering = {
       version: 'gathering-v1' as const,
       gatheringId: 'g-open',
@@ -366,14 +282,14 @@ describe('milestone-brief', () => {
       {
         type: 'GatheringOpened',
         id: 'ev-open',
-        sequence: 1,
+        sequence: seq0 + 1,
         occurredAt: at,
         payload: { gathering: openGathering },
       },
       {
         type: 'GatheringJoined',
         id: 'ev-join',
-        sequence: 2,
+        sequence: seq0 + 2,
         occurredAt: at,
         payload: {
           gathering: {
@@ -385,7 +301,7 @@ describe('milestone-brief', () => {
       {
         type: 'AgentActivityTimeCommitted',
         id: 'ev-part',
-        sequence: 3,
+        sequence: seq0 + 3,
         occurredAt: at,
         payload: {
           agentId: guestId,
@@ -401,7 +317,7 @@ describe('milestone-brief', () => {
       {
         type: 'GatheringPlayed',
         id: 'ev-play',
-        sequence: 4,
+        sequence: seq0 + 4,
         occurredAt: at + 7_200_000,
         payload: { gathering: playedGathering },
       },

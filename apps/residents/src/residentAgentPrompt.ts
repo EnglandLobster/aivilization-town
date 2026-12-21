@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
-import { renderDossierV2, renderWake } from './brainInput/dossier';
+import { renderDossier, renderWake } from './brainInput/dossier';
 import type { NecessaryFactsResult } from '@aivilization/memory';
 import type { SpontaneousRecallBriefSlot } from './memory/associativeRecall';
 import type { StructuredDossierMemory } from './memory/structuredScene';
@@ -341,7 +341,7 @@ function gen2DossierParts(
   memory: WorkingMemory | undefined,
 ): { readonly memory: string; readonly perception: string } {
   const todayJots = gen2TodayJots(context, memory);
-  const dossier = renderDossierV2(context, GEN2_MEMORY_DOSSIER_TOKENS, {
+  const dossier = renderDossier(context, GEN2_MEMORY_DOSSIER_TOKENS, {
     ...(memory === undefined ? {} : { memory }),
     ...(todayJots === undefined ? {} : { todayJots }),
   });
@@ -399,7 +399,7 @@ export function residentAgentGen2Opening(input: {
   const context = input.context;
   const memory = input.memory?.memory;
   const todayJots = gen2TodayJots(context, memory);
-  const dossier = renderDossierV2(context, GEN2_OPENING_DOSSIER_TOKENS, {
+  const dossier = renderDossier(context, GEN2_OPENING_DOSSIER_TOKENS, {
     ...(memory === undefined ? {} : { memory }),
     ...(todayJots === undefined ? {} : { todayJots }),
   });

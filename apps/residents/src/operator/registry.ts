@@ -11,7 +11,7 @@ import { interveneCommand } from './intervene';
 import { replayBenchCommand } from './replayBench';
 import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
-import { memoryExamV2Command } from './memoryExamV2';
+import { memoryExamCommand } from './memoryExam';
 import { diversityReportCommand } from './diversityReport';
 import { feedbackReportCommand } from './feedbackReport';
 import { memoryBriefCompareCommand } from './memoryBriefCompare';
@@ -63,7 +63,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   replayBenchCommand,
   decisionTraceCommand,
   ablationBenchCommand,
-  memoryExamV2Command,
+  memoryExamCommand,
   diversityReportCommand,
   feedbackReportCommand,
   memoryBriefCompareCommand,

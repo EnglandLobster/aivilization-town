@@ -671,13 +671,13 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
       mutableState.residents[actorId]!.routines = [
         defaultEatHabit({
           whenSatietyBelow: 90,
-          foods: [{ commodity: 'Apple', from: 'inventory' }],
+          foods: [{ commodity: '大米', from: 'inventory' }],
         }),
       ];
       mutableState.residents[actorId]!.wakeReason = 'free-time';
       mutableState.world.agents[actorId]!.balance = 100_000;
       mutableState.world.agents[actorId]!.job = '工人';
-      mutableState.world.agents[actorId]!.inventory = { Apple: 5 };
+      mutableState.world.agents[actorId]!.inventory = { 大米: 5 };
       mutableState.world.agents[actorId]!.physiology = { satiety: 40, energy: 90, health: 95 };
 
       let llmCalls = 0;

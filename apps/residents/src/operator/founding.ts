@@ -4,7 +4,6 @@ import {
   createTownManifest,
   isTownProfile,
   OPEN_SOCIETY_MAX_RESIDENTS,
-  TOWN_INFRASTRUCTURE,
 } from '@aivilization/worker';
 import { integer } from './command';
 import {
@@ -194,8 +193,6 @@ export function foundingManifest(
     ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
     ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
     ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
-    // The umbrella: every infrastructure policy and the flags they imply, nothing else.
-    ...(values.infrastructure ? TOWN_INFRASTRUCTURE : {}),
     // Phase A safeguards: each its own versioned opt-in (the town-v2 profile gives them all).
     ...(Object.fromEntries(
       SAFEGUARD_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),

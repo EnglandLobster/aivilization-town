@@ -26,7 +26,7 @@ import {
   type OpenSocietyManifest,
   type OpenSocietyState,
 } from '@aivilization/worker';
-import { renderDossierV2, renderWake } from '../brainInput/dossier';
+import { renderDossier, renderWake } from '../brainInput/dossier';
 import { planAssociativeRecallForWake, withAssociativeShown } from './associativeRecall';
 import { buildExperienceGraph, updateExperienceGraph } from './experienceGraph';
 import { createResidentMemorySession } from './memorySession';
@@ -953,7 +953,7 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
     expect(uniqueText.text).toContain('必要事实：茶馆欠款明天到期');
 
     // Legacy raw path still reads the old WorkingMemory when no structured result is given.
-    const legacyRaw = renderDossierV2(context, 2_600, {
+    const legacyRaw = renderDossier(context, 2_600, {
       memory: decoy,
       todayJots: [`旧随手记${decoyFragment}`],
     });

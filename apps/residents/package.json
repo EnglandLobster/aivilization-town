@@ -39,7 +39,6 @@
     "verify:life": "node scripts/verify-life.mjs",
     "verify:model-replay": "node scripts/verify-model-replay.mjs",
     "verify:civ": "node scripts/verify-civ.mjs",
-    "verify:multi-town": "node scripts/verify-multi-town-g2.mjs",
     "preflight:long-run": "node scripts/long-run-preflight.mjs"
   },
   "dependencies": {

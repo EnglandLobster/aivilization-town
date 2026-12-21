@@ -67,8 +67,8 @@ test('civilization-2024-g2-v2 members carry the county-g2 town-office bundle; th
     root: ['.'],
     seed: 's1',
   } as OperatorValues);
-  expect(old.initialWorld.publicGovernance?.authority.offices).toBeUndefined();
-  expect(old.provenance.publicOffices).toBeUndefined();
+  expect(old.provenance.publicOffices).toBe('public-offices-v4');
+  expect(old.initialWorld.publicGovernance?.authority.offices).toBeDefined();
 
   const x10 = civMemberManifest('civilization-2024-g2-x10', 'shiqiao', definition!, {
     root: ['.'],
@@ -106,7 +106,6 @@ test('the dossier says who can be messaged and whom one met lately', () => {
     },
   };
   const text = renderDossier(context, 2_000).text;
-  expect(text).toContain('王二（r2，给你发了未读消息）：能私信');
-  expect(text).toContain('张三（r3，此刻在你身边）：没有联系方式，私信发不到');
-  expect(text).toMatch(/近来碰见过：r9 3 次，最近 Day 1 · 08:30 在 county-market/u);
+  expect(text).toContain('王二（r2）；镇上：能私信');
+  expect(text).toContain('张三（r3）；镇上：没联系方式');
 });

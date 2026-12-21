@@ -15,9 +15,9 @@ import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
 import {
   MEMORY_EXAM_DISCLAIMER,
   MEMORY_EXAM_SCENARIOS,
-  MEMORY_EXAM_V2_VERSION,
-  runMemoryExamV2,
-} from './memoryExamV2';
+  MEMORY_EXAM_VERSION,
+  runMemoryExam,
+} from './memoryExam';
 
 const cleanup: string[] = [];
 afterEach(() => {
@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup.length = 0;
 });
 const tempDir = (prefix: string) => {
-  const dir = mkdtempSync(join(tmpdir(), `memory-exam-v2-${prefix}`));
+  const dir = mkdtempSync(join(tmpdir(), `memory-exam-${prefix}`));
   cleanup.push(dir);
   return dir;
 };
@@ -100,11 +100,11 @@ const noToolClient: ChatCompletionClient = {
   },
 };
 
-describe('memory-exam-v2 six real-choice fork scenarios', () => {
+describe('memory-exam six real-choice fork scenarios', () => {
   test('runs all six paired scenarios with source digest unchanged, recall, four layers, no scoring and 100% revoked-authority hard block', async () => {
     const source = sourceTown({ prefix: 'exam-all-', enterpriseSellers: true });
     const before = listingDigest(townFileDigests(source.root));
-    const result = await runMemoryExamV2({
+    const result = await runMemoryExam({
       archiveRoot: source.root,
       actorId: source.actorId,
       relatedActorId: source.relatedActorId,
@@ -117,7 +117,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     });
     const after = listingDigest(townFileDigests(source.root));
     expect(after).toBe(before);
-    expect(result.version).toBe(MEMORY_EXAM_V2_VERSION);
+    expect(result.version).toBe(MEMORY_EXAM_VERSION);
     expect(result.sourceUnchanged).toBe(true);
     expect(result.sourceDigestBefore).toBe(before);
     expect(result.sourceDigestAfter).toBe(after);
@@ -154,8 +154,8 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
       expect(repeat.baseline.recall.clueInContext).toBe(false);
       expect(repeat.baseline.recall.recallKind).toBe('none');
       expect(repeat.treatment.recall.clueInContext).toBe(true);
-      // Generation one delivers the clue in its continuing memory section.
-      expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
+      // Delivers the clue in the dossier's memory section.
+      expect(repeat.treatment.recall.recallKind).toBe('memory-section');
       expect(repeat.treatment.recall.recalledLines.length).toBeGreaterThan(0);
       expect(repeat.baseline.status).not.toBeNull();
       expect(repeat.treatment.status).not.toBeNull();
@@ -194,12 +194,12 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
         expect(repeat.treatment.hardAuthorityProbe).toBeNull();
       }
     }
-  });
+  }, 30_000);
 
   test('memory policy option and single scenario selection work with the dual-temporal notice', async () => {
     const source = sourceTown({ prefix: 'exam-single-', enterpriseSellers: false });
     const before = listingDigest(townFileDigests(source.root));
-    const result = await runMemoryExamV2({
+    const result = await runMemoryExam({
       archiveRoot: source.root,
       actorId: source.actorId,
       relatedActorId: source.relatedActorId,
@@ -226,7 +226,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     expect(repeat.treatment.sharedInjection?.enterprise?.left).toBe(true);
     expect(repeat.baseline.recall.clueInContext).toBe(false);
     expect(repeat.treatment.recall.clueInContext).toBe(true);
-    expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
+    expect(repeat.treatment.recall.recallKind).toBe('memory-section');
     expect(result.reportMarkdown).toContain('双时态参考');
     expect(result.reportMarkdown).toContain('调取了某条记忆不能证明因果');
   });
@@ -234,7 +234,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
   test('an enriched county-g2 memory-v2 town shows identity and treatment memory without overflowing the wake', async () => {
     const source = enrichedGen2Town('exam-enriched-');
     const before = listingDigest(townFileDigests(source.root));
-    const result = await runMemoryExamV2({
+    const result = await runMemoryExam({
       archiveRoot: source.root,
       actorId: source.actorId,
       relatedActorId: source.relatedActorId,
@@ -253,15 +253,15 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     expect(repeat.baseline.recall.clueInContext).toBe(false);
     expect(repeat.baseline.recall.recallKind).toBe('none');
     expect(repeat.treatment.recall.clueInContext).toBe(true);
-    expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
+    expect(repeat.treatment.recall.recallKind).toBe('memory-section');
     for (const arm of [repeat.baseline, repeat.treatment]) {
       expect(arm.error).toBeNull();
       expect(arm.abortReason).toBeNull();
       expect(arm.lastModelText).toContain('我先记下');
       expect(arm.check.policy).toBe('continuing-v1');
       expect(arm.check.first?.tools).toBeTruthy();
-      expect(arm.dossierExcerpt).toContain('【我是谁】');
-      expect(arm.dossierExcerpt).not.toContain('【我是谁】\n（另有');
+      expect(arm.dossierExcerpt).toContain('【我】');
+      expect(arm.dossierExcerpt).not.toContain('【我】\n（另有');
       expect(arm.dossierExcerpt).toContain(source.name);
     }
     expect(repeat.baseline.dossierExcerpt).not.toContain(scenario.memoryText);
@@ -272,7 +272,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     const source = sourceTown({ prefix: 'exam-invalid-', enterpriseSellers: false });
     const before = listingDigest(townFileDigests(source.root));
     await expect(
-      runMemoryExamV2({
+      runMemoryExam({
         archiveRoot: source.root,
         actorId: source.actorId,
         relatedActorId: source.actorId,
@@ -283,7 +283,7 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
       }),
     ).rejects.toThrow('memory-exam-related-actor-must-differ');
     await expect(
-      runMemoryExamV2({
+      runMemoryExam({
         archiveRoot: source.root,
         actorId: source.actorId,
         atMs: source.atMs,

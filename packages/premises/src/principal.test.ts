@@ -15,6 +15,7 @@ import {
   managePremises,
   initialPublicSiteGrant,
   decidePremisesPrincipalControl,
+  planConstruction,
   type PremisesPorts,
   type PrincipalCreateConstruction,
   type ConstructionWorkDecision,
@@ -24,6 +25,15 @@ import {
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 
 const PREMISES_POLICY = createPremisesPolicy(COUNTY_TOWN_2024_G2_DEFINITION.premises.policy);
+const HOME_BLUEPRINT = {
+  primaryUse: 'residence' as const,
+  floorArea: 8,
+  capacity: 2,
+  fixtures: { workstations: 0, careStations: 0, teachingStations: 0, storageUnits: 0 },
+};
+const HOME_PLAN = planConstruction(PREMISES_POLICY, HOME_BLUEPRINT, 'build')!;
+const HOME_WORK_MS = HOME_PLAN.workMs;
+const QUARTER_WORK_MS = Math.floor(HOME_WORK_MS / 4);
 function fixture(principal: ResourcePrincipal = { kind: 'enterprise', id: 'firm' }) {
   let state = applyPremisesEvent(emptyPremisesState(PREMISES_POLICY, PUBLIC_LAND_USE_POLICY), {
     type: 'ConstructionSiteRegistered',
@@ -46,8 +56,8 @@ function fixture(principal: ResourcePrincipal = { kind: 'enterprise', id: 'firm'
     stockId: 's',
     beneficiary: principal,
     consumer: { domain: 'premises', id: 'p' },
-    original: { Wood: 8 },
-    held: { Wood: 8 },
+    original: { ...HOME_PLAN.materials },
+    held: { ...HOME_PLAN.materials },
     allocated: {},
     returned: {},
     createdBy: 'donor',
@@ -91,12 +101,7 @@ function fixture(principal: ResourcePrincipal = { kind: 'enterprise', id: 'firm'
     controller: principal,
     title: '居民自行定义的住宅',
     description: '真实建设',
-    blueprint: {
-      primaryUse: 'residence',
-      floorArea: 8,
-      capacity: 2,
-      fixtures: { workstations: 0, careStations: 0, teachingStations: 0, storageUnits: 0 },
-    },
+    blueprint: HOME_BLUEPRINT,
     workers: ['worker'],
     reservations: [{ id: 'r', revision: 1 }],
   };
@@ -118,9 +123,9 @@ function fixture(principal: ResourcePrincipal = { kind: 'enterprise', id: 'firm'
     enable();
     commit(createConstruction(state, 'manager', 0, 'create', c, ports, true));
     reservation = { ...reservation, status: 'bound', revision: 2, boundBy: 'manager' };
-    commit(startConstruction(state, 'worker', 0, 'p', 1, 480000, ports));
-    commit(progressConstruction(state, 'worker', 480000, 'p', 'work', ports));
-    commit(finalizeConstruction(state, 'worker', 480000, 'p', 'complete', ports));
+    commit(startConstruction(state, 'worker', 0, 'p', 1, HOME_WORK_MS, ports));
+    commit(progressConstruction(state, 'worker', HOME_WORK_MS, 'p', 'work', ports));
+    commit(finalizeConstruction(state, 'worker', HOME_WORK_MS, 'p', 'complete', ports));
   };
   return {
     get state() {
@@ -176,7 +181,7 @@ test('enterprise and public construction require separate authority, real worker
             condition: 1000,
             status: 'operational',
             access: { entry: 'public', visitors: [], operators: [], residents: [] },
-            embodied: { Wood: 8 },
+            embodied: { ...HOME_PLAN.materials },
             salvage: {},
             footprintReleased: false,
             wearSettledAt: 0,
@@ -196,17 +201,17 @@ test('actual completion creates principal-controlled building; old creator/worke
   expect(b.control.controller).toEqual({ kind: 'enterprise', id: 'firm' });
   expect(b.ownerId).toBe('manager');
   expect(b.control.version).toBe(1);
-  expect(b.embodied).toEqual({ Wood: 8 });
-  expect(t.state.projects.p!.progressMs).toBe(480000);
+  expect(b.embodied).toEqual(HOME_PLAN.materials);
+  expect(t.state.projects.p!.progressMs).toBe(HOME_WORK_MS);
   expect(t.state.sites.site!.occupiedFloorArea).toBe(8);
   expect(
-    managePremises(t.state, 'worker', 480000, 'home', 1, { type: 'close' }, t.ports),
+    managePremises(t.state, 'worker', HOME_WORK_MS, 'home', 1, { type: 'close' }, t.ports),
   ).toMatchObject({ accepted: false });
   expect(
     managePremises(
       t.state,
       'manager',
-      480000,
+      HOME_WORK_MS,
       'home',
       1,
       { type: 'close' },
@@ -216,7 +221,7 @@ test('actual completion creates principal-controlled building; old creator/worke
   const d = managePremises(
     t.state,
     'manager',
-    480000,
+    HOME_WORK_MS,
     'home',
     1,
     {
@@ -239,22 +244,30 @@ test('actual completion creates principal-controlled building; old creator/worke
     managePremises(
       t.state,
       'manager',
-      480000,
+      HOME_WORK_MS,
       'home',
       2,
       { type: 'close' },
       { ...t.ports, occupiedOrReserved: () => 1 },
     ),
   ).toMatchObject({ accepted: false, reason: 'premises-unsettled' });
-  t.commit(managePremises(t.state, 'manager', 480000, 'home', 2, { type: 'close' }, t.ports));
+  t.commit(managePremises(t.state, 'manager', HOME_WORK_MS, 'home', 2, { type: 'close' }, t.ports));
   t.replay();
 });
 test('cancel preserves real partial effort, releases the project and returns source obligations without producing a building', () => {
   const t = fixture();
   t.enable();
   t.commit(createConstruction(t.state, 'manager', 0, 'create', t.c, t.ports, true));
-  t.commit(startConstruction(t.state, 'worker', 0, 'p', 1, 480000, t.ports));
-  const d = progressConstruction(t.state, 'manager', 120000, 'p', 'cancel', t.ports, 'cancel');
+  t.commit(startConstruction(t.state, 'worker', 0, 'p', 1, HOME_WORK_MS, t.ports));
+  const d = progressConstruction(
+    t.state,
+    'manager',
+    QUARTER_WORK_MS,
+    'p',
+    'cancel',
+    t.ports,
+    'cancel',
+  );
   if (!d.accepted) throw Error(d.reason);
   // Application composes both domain decisions in one atomic commit.
   const interim = d.events.reduce(applyPremisesEvent, t.state),
@@ -263,7 +276,7 @@ test('cancel preserves real partial effort, releases the project and returns sou
   const final = finalizeConstruction(
     interim,
     'manager',
-    120000,
+    QUARTER_WORK_MS,
     'p',
     'cancel',
     {
@@ -282,7 +295,7 @@ test('cancel preserves real partial effort, releases the project and returns sou
     ),
   ).toThrow('principal-construction-cancel-proof-required');
   t.commit({ ...d, events: [...d.events, ...final.events], materials: final.materials });
-  expect(t.state.projects.p).toMatchObject({ status: 'cancelled', progressMs: 120000 });
+  expect(t.state.projects.p).toMatchObject({ status: 'cancelled', progressMs: QUARTER_WORK_MS });
   expect(t.state.buildings).toEqual({});
   expect(t.state.sites.site!.reservedFloorArea).toBe(0);
   expect(final.materials[0]!.authorization).toMatchObject({ finish: true });
@@ -299,7 +312,7 @@ test('maximum valid building identifiers still allow uniquely versioned principa
   const d = managePremises(
     state,
     'manager',
-    480000,
+    HOME_WORK_MS,
     id,
     old.revision,
     { type: 'configure', title: '长标识', access: old.access },
@@ -328,7 +341,7 @@ test('bilateral building custody preserves physical facts and historical project
     controlVersion: state.buildings.home!.control.version,
     command,
   });
-  const decide = (actorId: string, command: PrincipalControlCommand, at = 480000) =>
+  const decide = (actorId: string, command: PrincipalControlCommand, at = HOME_WORK_MS) =>
     decidePremisesPrincipalControl({
       state,
       actorId,
@@ -349,18 +362,18 @@ test('bilateral building custody preserves physical facts and historical project
     type: 'offer',
     target: { kind: 'resident', id: 'worker' },
     terms: '不抹掉任何义务',
-    expiresAt: 490000,
+    expiresAt: HOME_WORK_MS + 10_000,
   });
   if (!offer.accepted) throw Error(offer.reason);
   apply(offer.event);
   expect(state.buildings.home!.control.controller).toEqual(original.control.controller);
   expect(decide('manager', { type: 'accept' }).accepted).toBe(false);
-  expect(decide('worker', { type: 'accept' }, 490000).accepted).toBe(false);
+  expect(decide('worker', { type: 'accept' }, HOME_WORK_MS + 10_000).accepted).toBe(false);
   expect(
     managePremises(
       state,
       'manager',
-      480000,
+      HOME_WORK_MS,
       'home',
       state.buildings.home!.revision,
       { type: 'close' },
@@ -380,7 +393,7 @@ test('bilateral building custody preserves physical facts and historical project
   expect(() =>
     applyPremisesCommit(t.state, [
       offer.event,
-      { type: 'PremisesBuildingChanged', building: { ...original, revision: 2, at: 480000 } },
+      { type: 'PremisesBuildingChanged', building: { ...original, revision: 2, at: HOME_WORK_MS } },
     ]),
   ).toThrow();
   expect(

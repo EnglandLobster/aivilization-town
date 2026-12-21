@@ -50,8 +50,4 @@ test('civ member towns pass the override through founding; invalid or unsupporte
   expect(() =>
     foundingManifest(values({ profile: 'county-g2', count: '40', 'wake-lookahead-minutes': '1' })),
   ).toThrow(/invalid-wake-lookahead/u);
-  // A town without `gen2.scheduling` has no wake window to override: refused, never ignored.
-  expect(() =>
-    foundingManifest(values({ profile: 'town-v1', 'wake-lookahead-minutes': '120' })),
-  ).toThrow(/wake-lookahead-requires-wake-window/u);
 });

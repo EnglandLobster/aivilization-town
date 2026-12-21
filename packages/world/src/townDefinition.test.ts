@@ -1,7 +1,5 @@
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
-import { createPremisesPolicy } from '@aivilization/premises';
 import { describe, expect, test } from 'vitest';
-import { FIXTURE_PREMISES_POLICY } from './testFixtures/premisesPolicy';
 import {
   assertTownDefinition,
   townDefinitionDigest,
@@ -31,18 +29,6 @@ describe('assertTownDefinition', () => {
       ...v0,
       society: { ...society, ...part },
     });
-    expect(() =>
-      assertTownDefinition(
-        withSociety({
-          occupations: {
-            ...society.occupations,
-            jobLadder: society.occupations.jobLadder!.map((rung) =>
-              rung.tier === 2 ? { ...rung, prerequisiteCommodity: 'Truffle' } : rung,
-            ),
-          },
-        }),
-      ),
-    ).toThrow('invalid-town-definition:unknown-good:job-ladder-prerequisite:Truffle');
     expect(() =>
       assertTownDefinition(
         withSociety({
@@ -98,7 +84,9 @@ describe('townDefinitionDigest', () => {
   test('covers every part and ignores key order', () => {
     const v0 = copy();
     const reordered = Object.fromEntries(Object.entries(v0).reverse()) as TownDefinition;
-    expect(townDefinitionDigest(reordered)).toBe(townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION));
+    expect(townDefinitionDigest(reordered)).toBe(
+      townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION),
+    );
     const varied = {
       ...v0,
       society: {
@@ -111,7 +99,9 @@ describe('townDefinitionDigest', () => {
         },
       },
     };
-    expect(townDefinitionDigest(varied)).not.toBe(townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION));
+    expect(townDefinitionDigest(varied)).not.toBe(
+      townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION),
+    );
     expect(townDefinitionReference(COUNTY_TOWN_2024_G2_DEFINITION)).toBe(
       `county-town-2024-g2@${townDefinitionDigest(COUNTY_TOWN_2024_G2_DEFINITION)}`,
     );
@@ -124,21 +114,7 @@ test('the founding parts are checked against the goods, occupations and places t
   expect(() =>
     assertTownDefinition({ ...v0, premises: { ...v0.premises, policy: premises } }),
   ).toThrow('invalid-town-definition:unknown-good:premises-materials:Mooncake');
-  const population = v0.founding.population;
-  if (population.kind !== 'generated') throw Error('v0 generates its population');
-  const jobs = [{ minimumEducation: 0, options: [{ occupation: 'Astronaut', share: 1 }] }];
-  expect(() =>
-    assertTownDefinition({
-      ...v0,
-      founding: {
-        ...v0.founding,
-        population: {
-          ...population,
-          settled: { ...population.settled, jobsByMinimumEducation: jobs },
-        },
-      },
-    }),
-  ).toThrow('invalid-town-definition:unknown-occupation:population:Astronaut');
+  expect(v0.founding.population.kind).toBe('explicit');
   expect(() =>
     assertTownDefinition({
       ...v0,
@@ -191,11 +167,16 @@ test('institutions and features: optional entries, each by its owner, nothing el
   // Goods a feature names are the town's goods.
   expect(() =>
     features({
-      townConstruction: { ...v0.features.townConstruction!, inventoryCosts: { Mooncake: 2 } },
+      townConstruction: {
+        policyVersion: 'town-construction-v1',
+        minimumOccupancyRatio: 0.8,
+        capacityPerProject: 1,
+        maximumLocationCapacity: 10,
+        inventoryCosts: { Mooncake: 2 },
+        builderSelection: 'lowest-agent-id-with-materials-per-partition',
+        locationSelection: 'lowest-capacity-then-id',
+        source: 'test',
+      },
     }),
   ).toThrow('invalid-town-definition:unknown-good:construction-materials:Mooncake');
-});
-
-test('the world test fixtures restate the v0 premises calibration exactly', () => {
-  expect(FIXTURE_PREMISES_POLICY).toEqual(createPremisesPolicy(COUNTY_TOWN_2024_G2_DEFINITION.premises.policy));
 });

@@ -79,6 +79,27 @@ export function civMemberManifest(
   );
 }
 
+function civEnabledKeysOf(
+  definition: TownDefinition,
+  manifest: OpenSocietyManifest,
+): readonly string[] {
+  const result: string[] = [];
+  const civ = definition.civ;
+  if (civ?.trade?.federation !== undefined) result.push('civilization-federation-v1');
+  if (civ?.trade?.trade !== undefined) result.push('inter-town-trade-v2');
+  if (civ?.migration?.migration !== undefined) result.push('inter-town-migration-v1');
+  if (civ?.migration?.gazette !== undefined) result.push('town-gazette-v1');
+  if (manifest.policy.bankDistribution !== undefined) result.push('bank-capital-distribution-v1');
+  if (manifest.policy.scaleEngine !== undefined) result.push('scale-engine-v3');
+  if (
+    manifest.policy.body !== undefined &&
+    'inputTolerance' in manifest.policy.body &&
+    manifest.policy.body.inputTolerance !== undefined
+  )
+    result.push('body-input-v2');
+  return result;
+}
+
 export const civInit: CivSubcommand = ({ root, values }) => {
   const rawTownCount = values['town-count'];
   const presetName =
@@ -114,7 +135,7 @@ export const civInit: CivSubcommand = ({ root, values }) => {
     const manifest = civMemberManifest(preset.definition.id, townId, definition, values);
     const { runtime } = openOperatorRuntime(paths.town(townId), manifest);
     try {
-      keys.push(...(runtime.manifest.enabledW5Features ?? []));
+      keys.push(...civEnabledKeysOf(definition, runtime.manifest));
       towns[townId] = {
         residents: runtime.manifest.residents.length,
         townDefinition: runtime.manifest.provenance.townDefinition ?? null,

@@ -5,7 +5,7 @@
  * the decision-time recall section brings back similar prior experience with its source.
  */
 import { expect, test } from 'vitest';
-import { renderDossierV2 } from '../brainInput/dossier';
+import { renderDossier } from '../brainInput/dossier';
 import { provenanceTag, type MemoryProvenance } from './provenance';
 import type {
   Consolidation,
@@ -161,7 +161,7 @@ test('people card brings shared history, recent interaction, unfinished favor an
     doors: [],
     worries: [],
   };
-  const text = renderDossierV2(context({ simulationTime: now }), 2_600, {
+  const text = renderDossier(context({ simulationTime: now }), 2_600, {
     memory: memoryOf(episodes, jots, blocks),
   }).text;
   expect(text).toContain('看：嘴上凶，其实讲理。');
@@ -187,7 +187,7 @@ test('a promise due within the next 24 simulated hours rises in 有约要履行 
       provenance: 'told' as MemoryProvenance,
     }),
   ];
-  const text = renderDossierV2(context({ simulationTime: now }), 2_600, {
+  const text = renderDossier(context({ simulationTime: now }), 2_600, {
     memory: memoryOf(episodes, [], blocks),
   }).text;
   expect(text).toContain('【有约要履行】');
@@ -216,7 +216,7 @@ test('decision-time recall brings back a similar experience and lesson with cita
       nature: '见闻',
     }),
   ];
-  const text = renderDossierV2(
+  const text = renderDossier(
     context({
       simulationTime: now,
       wakeReason: 'free-activity',
@@ -279,7 +279,7 @@ test('person cards show guess/看法 dimensions and stale notes; life spine and 
       peerIds: [],
     },
   ];
-  const text = renderDossierV2(
+  const text = renderDossier(
     context({
       simulationTime: now,
       task: '去茶馆找王二谈茶钱',
@@ -383,7 +383,7 @@ test('peerFacts surfaces an automatic person card with objective facts beside vi
     standing: { ...standing, household: [], householdTotal: 0 },
     peerFacts,
   });
-  const rendered = renderDossierV2(ctx, 2_600, {
+  const rendered = renderDossier(ctx, 2_600, {
     memory: memoryOf(episodes, jots, blocks),
   });
   const text = rendered.text;
@@ -412,7 +412,7 @@ test('peerFacts surfaces an automatic person card with objective facts beside vi
 
 test('old dossier context without peerFacts keeps its bytes and adds no 往来事实 line', () => {
   const ctx = context({ simulationTime: now });
-  const rendered = renderDossierV2(ctx, 2_600, {
+  const rendered = renderDossier(ctx, 2_600, {
     memory: memoryOf([ep(1, 'Day 99 · 09:00 醒来。在茶馆。')]),
   });
   expect(rendered.text).not.toContain('往来事实');

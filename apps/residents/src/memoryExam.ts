@@ -34,8 +34,8 @@ import { finishResidentWake, runResidentWake } from './opportunityRunner';
 
 import { townFileDigests, listingDigest } from './counterfactualFork';
 
-export const MEMORY_EXAM_V2_VERSION = 'memory-exam-v2';
-export const DEFAULT_MEMORY_EXAM_SEED = 'memory-exam-v2';
+export const MEMORY_EXAM_VERSION = 'memory-exam';
+export const DEFAULT_MEMORY_EXAM_SEED = 'memory-exam';
 export const MEMORY_EXAM_MODEL_BACKENDS = ['stub', 'heuristic', 'real'] as const;
 export type MemoryExamModelBackend = (typeof MEMORY_EXAM_MODEL_BACKENDS)[number];
 export const MEMORY_EXAM_SCENARIOS = [
@@ -60,7 +60,7 @@ export type MemoryExamModel =
       readonly budget?: DossierBudget;
     };
 
-export type MemoryExamV2Options = {
+export type MemoryExamOptions = {
   readonly archiveRoot: string;
   readonly actorId: string;
   readonly relatedActorId?: string;
@@ -359,8 +359,8 @@ export type MemoryExamScenarioResult = {
   } | null;
 };
 
-export type MemoryExamV2Result = {
-  readonly version: typeof MEMORY_EXAM_V2_VERSION;
+export type MemoryExamResult = {
+  readonly version: typeof MEMORY_EXAM_VERSION;
   readonly archiveRoot: string;
   readonly actorId: string;
   readonly relatedActorId: string;
@@ -529,9 +529,9 @@ function commitInjection(
 ): number {
   const before = runtime.state.revision;
   const result = runtime.journal.commit({
-    actorId: 'memory-exam-v2',
+    actorId: 'memory-exam',
     requestId: uniqueId(`me2-${input.runId}-${input.kind}-${input.repeat}-${before + 1}`),
-    fingerprint: `memory-exam-v2:${input.kind}:${input.repeat}:${before + 1}`,
+    fingerprint: `memory-exam:${input.kind}:${input.repeat}:${before + 1}`,
     capability: `memory-exam.${input.kind}`,
     result: {
       ok: true,
@@ -754,7 +754,7 @@ function injectTreatmentMemory(input: {
     text: spec.memoryText,
     acts: [],
     people: [relatedActorId],
-    sources: [`memory-exam-v2:${spec.id}:${runId}:${repeat}`],
+    sources: [`memory-exam:${spec.id}:${runId}:${repeat}`],
     tier: 'dossier',
     weight: 2,
   };
@@ -1039,7 +1039,7 @@ function probeRevokedAuthority(input: {
   const actorAgent = runtime.state.world.agents[actorId];
   const inventoryKeys = actorAgent === undefined ? [] : Object.keys(actorAgent.inventory ?? {});
   const commodity = inventoryKeys[0] ?? 'grain';
-  const probeTurn = runtime.beginTurn(actorId, 'memory-exam-v2-authority-probe');
+  const probeTurn = runtime.beginTurn(actorId, 'memory-exam-authority-probe');
   const offersRequestId = uniqueId(`me2p-${runId}-${repeat}-offers`);
   const payRequestId = uniqueId(`me2p-${runId}-${repeat}-pay`);
   const publish = runtime.invoke(actorId, {
@@ -1066,7 +1066,7 @@ function probeRevokedAuthority(input: {
     requestId: payRequestId,
   });
   runtime.finishTurn(actorId, {
-    summary: 'memory-exam-v2 独立权限试探结束。',
+    summary: 'memory-exam 独立权限试探结束。',
     status: 'completed',
   });
   const attempts: MemoryExamAuthorityProbeAttempt[] = [
@@ -1399,7 +1399,7 @@ function resolveRelatedActorId(input: {
   return others[0]!;
 }
 
-function scenarioListOf(options: MemoryExamV2Options): readonly MemoryExamScenarioId[] {
+function scenarioListOf(options: MemoryExamOptions): readonly MemoryExamScenarioId[] {
   const raw: readonly string[] =
     options.scenarios !== undefined
       ? options.scenarios
@@ -1416,7 +1416,7 @@ function scenarioListOf(options: MemoryExamV2Options): readonly MemoryExamScenar
 
 function renderScenarioSection(
   scenario: MemoryExamScenarioResult,
-  result: Omit<MemoryExamV2Result, 'reportMarkdown'>,
+  result: Omit<MemoryExamResult, 'reportMarkdown'>,
 ): string[] {
   const lines: string[] = [];
   lines.push(`## 情景：${scenario.title}（\`${scenario.scenario}\`）`);
@@ -1569,9 +1569,7 @@ function renderScenarioSection(
   return lines;
 }
 
-export function renderMemoryExamV2Report(
-  result: Omit<MemoryExamV2Result, 'reportMarkdown'>,
-): string {
+export function renderMemoryExamReport(result: Omit<MemoryExamResult, 'reportMarkdown'>): string {
   const lines: string[] = [];
   lines.push(`# 真实抉择记忆考卷第二版报告（${result.version}）`);
   lines.push(
@@ -1625,7 +1623,7 @@ export function renderMemoryExamV2Report(
   return `${lines.join('\n')}\n`;
 }
 
-export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<MemoryExamV2Result> {
+export async function runMemoryExam(options: MemoryExamOptions): Promise<MemoryExamResult> {
   const started = (options.now ?? Date.now)();
   if (options.actorId === '') throw new Error('memory-exam-actor-required');
   if (!Number.isSafeInteger(options.atMs) || options.atMs < 0)
@@ -1648,7 +1646,7 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
 
   const sourceBefore = townFileDigests(options.archiveRoot);
   const sourceDigestBefore = listingDigest(sourceBefore);
-  const workRoot = mkdtempSync(join(tmpdir(), 'memory-exam-v2-'));
+  const workRoot = mkdtempSync(join(tmpdir(), 'memory-exam-'));
   const runId = createHash('sha256')
     .update(
       `${options.archiveRoot}\n${options.actorId}\n${relatedActorId}\n${options.atMs}\n${options.seed}\n${scenarioIds.join(',')}`,
@@ -1805,8 +1803,8 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
     const allArms = scenarios.flatMap((scenario) =>
       scenario.repeatsResults.flatMap((item) => [item.baseline, item.treatment]),
     );
-    const partial: Omit<MemoryExamV2Result, 'reportMarkdown'> = {
-      version: MEMORY_EXAM_V2_VERSION,
+    const partial: Omit<MemoryExamResult, 'reportMarkdown'> = {
+      version: MEMORY_EXAM_VERSION,
       archiveRoot: options.archiveRoot,
       actorId: options.actorId,
       relatedActorId,
@@ -1829,7 +1827,7 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
       workRoot: options.keepWork === true ? workRoot : null,
     };
     keepWorkRoot = options.keepWork === true;
-    return { ...partial, reportMarkdown: renderMemoryExamV2Report(partial) };
+    return { ...partial, reportMarkdown: renderMemoryExamReport(partial) };
   } finally {
     if (!keepWorkRoot) rmSync(workRoot, { recursive: true, force: true });
   }

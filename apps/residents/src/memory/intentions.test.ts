@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { renderDossierV2 } from '../brainInput/dossier';
+import { renderDossier } from '../brainInput/dossier';
 import { identityBrief } from '../residentAgentBrief';
 import { createResidentMemorySession } from './memorySession';
 import { appendMemoryEvent, loadWorkingMemory, readMemoryLog } from './memoryLog';
@@ -364,7 +364,7 @@ describe('cue-triggered reminders', () => {
       '时间到了',
     ]);
 
-    const rendered = renderDossierV2(context, 2_600, { memory });
+    const rendered = renderDossier(context, 2_600, { memory });
     expect(rendered.text).toContain('【此刻想起】');
     expect(rendered.text).toContain('当面问王二工钱');
     expect(rendered.text).toContain('去茶馆找老板');
@@ -377,7 +377,7 @@ describe('cue-triggered reminders', () => {
     expect(rendered.tokens).toBeLessThanOrEqual(2_600);
 
     // A town without the intentions clause never shows the scene section or reminders.
-    const legacy = renderDossierV2({ ...context, intentionsVersion: undefined }, 2_600, { memory });
+    const legacy = renderDossier({ ...context, intentionsVersion: undefined }, 2_600, { memory });
     expect(legacy.text).not.toContain('【此刻想起】');
     expect(legacy.text).not.toContain('当面问王二工钱');
   });

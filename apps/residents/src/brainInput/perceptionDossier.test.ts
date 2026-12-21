@@ -3,7 +3,7 @@
  * the town sends them; legacy context keeps the historical dossier and wake bytes.
  */
 import { describe, expect, test } from 'vitest';
-import { renderDossier, renderDossierV2, renderWake } from './dossier';
+import { renderDossier, renderWake } from './dossier';
 import { wakeReasonText } from './plainText';
 import { estimateTokens } from './tokens';
 
@@ -75,21 +75,17 @@ const perception = (total = 14) => ({
 describe('natural perception dossier', () => {
   test('legacy contexts keep their dossier without the perception section', () => {
     const context = baseContext();
-    const v1 = renderDossier(context, 3_600);
-    const v2 = renderDossierV2(context, 3_600);
-    expect(v1.text).not.toContain('【此刻感知】');
-    expect(v2.text).not.toContain('【此刻感知】');
+    expect(renderDossier(context, 3_600).text).not.toContain('【此刻感知】');
   });
 
-  test('both dossier versions render the sent perception section, critical lines and bounded rest', () => {
+  test('renders the sent perception section, critical lines and bounded rest', () => {
     const context = baseContext({ perception: perception(14) });
-    for (const rendered of [renderDossier(context, 3_600), renderDossierV2(context, 3_600)]) {
-      expect(rendered.text).toContain('【此刻感知】');
-      expect(rendered.text).toContain('身体：饱腹 10，精力 35，健康 80');
-      expect(rendered.text).toContain('未读私信（王二）：「今晚对账」');
-      expect(rendered.text).toContain('另有 11 条感知未列出');
-      expect(rendered.tokens).toBeLessThanOrEqual(3_600);
-    }
+    const rendered = renderDossier(context, 3_600);
+    expect(rendered.text).toContain('【此刻感知】');
+    expect(rendered.text).toContain('身体：饱腹 10，精力 35，健康 80');
+    expect(rendered.text).toContain('未读私信（王二）：「今晚对账」');
+    expect(rendered.text).toContain('另有 11 条感知未列出');
+    expect(rendered.tokens).toBeLessThanOrEqual(3_600);
   });
 
   test('a critical perception line survives a very small budget', () => {

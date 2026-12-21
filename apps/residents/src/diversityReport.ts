@@ -255,7 +255,7 @@ function isResidentEndpoint(id: string, residentIds: ReadonlySet<string>): boole
   if (id === '' || RESERVED_ENDPOINTS.has(id) || id.startsWith('enterprise:')) return false;
   if (residentIds.has(id)) return true;
   // Synthetic/older manifests may omit the residents list; use a conservative fallback.
-  return !/^(?:enterprise|system|memory-exam-v2|public|escrow)[:-]/u.test(id);
+  return !/^(?:enterprise|system|memory-exam|public|escrow)[:-]/u.test(id);
 }
 
 const PAID_ORDER_STATUSES = new Set(['paid', 'shipped', 'delivered', 'completed', 'settled']);

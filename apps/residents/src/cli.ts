@@ -73,7 +73,6 @@ const INIT_ONLY_OPTIONS = [
   'balance-of-payments',
   'contact-book',
   'no-contact-book',
-  'infrastructure',
   'bank-distribution-guard',
   'body-input-v2',
   'engine',
@@ -91,7 +90,7 @@ const OUT_COMMANDS: readonly string[] = [
   'replay-bench',
   'decision-trace',
   'ablation-bench',
-  'memory-exam-v2',
+  'memory-exam',
   'diversity-report',
   'feedback-report',
   'associative-recompute',
@@ -139,7 +138,7 @@ async function main() {
     !(
       command === 'run' ||
       (command === 'civ' && civSubcommand === 'run') ||
-      command === 'memory-exam-v2' ||
+      command === 'memory-exam' ||
       command === 'replay-bench' ||
       command === 'ablation-bench'
     )
@@ -187,7 +186,7 @@ async function main() {
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
     throw new Error(
-      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-feedback-report-associative-recompute-associative-compare-memory-arch-compare-memory-brief-compare-or-lab',
+      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-diversity-report-feedback-report-associative-recompute-associative-compare-memory-arch-compare-memory-brief-compare-or-lab',
     );
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&

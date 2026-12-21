@@ -1494,7 +1494,6 @@ function scanTraces(root: string): TraceScan {
       if (steps > result.maxSteps) result.maxSteps = steps;
       const messages = Array.isArray(trace.messages) ? trace.messages : [];
       let userContent: string | null = null;
-      const appMenuLines: string[] = [];
       for (const message of messages) {
         if (!isObject(message)) continue;
         if (message.role === 'user' && userContent === null && typeof message.content === 'string')
@@ -1512,23 +1511,6 @@ function scanTraces(root: string): TraceScan {
         if (remember) {
           result.rememberCalls += 1;
           if (message.ok === true) result.rememberOk += 1;
-        }
-        if (capability === 'affordances.look' || tool === 'look') {
-          let output: unknown = message.output;
-          if (typeof output === 'string') {
-            try {
-              output = JSON.parse(output) as unknown;
-            } catch {
-              output = undefined;
-            }
-          }
-          const data = isObject(output) && isObject(output.data) ? output.data : undefined;
-          const menu = data !== undefined && Array.isArray(data.menu) ? data.menu : [];
-          for (const item of menu) {
-            if (typeof item !== 'string') continue;
-            const line = item.trim();
-            if (/^\[[^\]]+\]\s/u.test(line)) appMenuLines.push(line);
-          }
         }
       }
       if (userContent !== null) {
@@ -1560,18 +1542,10 @@ function scanTraces(root: string): TraceScan {
       for (const pattern of SEEN_PATTERNS) {
         let placeHits = 0;
         for (const line of placeMenuLines) if (pattern.pattern.test(line)) placeHits += 1;
-        let appHits = 0;
-        for (const line of appMenuLines) if (pattern.pattern.test(line)) appHits += 1;
         if (placeHits > 0) {
           increment(result.seenPlaceLines, pattern.id, placeHits);
           increment(result.seenPlaceTurns, pattern.id);
-        }
-        if (appHits > 0) {
-          increment(result.seenAppLines, pattern.id, appHits);
-          increment(result.seenAppTurns, pattern.id);
-        }
-        if (placeHits > 0 || appHits > 0) {
-          increment(result.seenLines, pattern.id, placeHits + appHits);
+          increment(result.seenLines, pattern.id, placeHits);
           increment(result.seenTurns, pattern.id);
         }
       }

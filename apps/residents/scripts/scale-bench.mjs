@@ -58,7 +58,7 @@ import {
   KV_CACHE_TOKENS_SINGLE_PRO_6000,
   percentileSummary,
   profileConfig,
-  renderDossierV2,
+  renderDossier,
   RESIDENT_AGENT_SYSTEM_PROMPT_G2,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
@@ -412,7 +412,7 @@ async function runSingleChild() {
         samples.context.push(contextMs);
         if (samples.dossier.length < 500 || (turns + 1) % 25 === 0) {
           const dossierAt = performance.now();
-          renderDossierV2(context, 2400);
+          renderDossier(context, 2400);
           const dossierMs = performance.now() - dossierAt;
           spent.dossier += dossierMs;
           samples.dossier.push(dossierMs);
@@ -677,7 +677,7 @@ async function runTokensChild() {
       const context = runtime.context(actorId);
       tokenInput.contextMs.push(performance.now() - at);
       const dossierAt = performance.now();
-      const dossier = renderDossierV2(context, 2400);
+      const dossier = renderDossier(context, 2400);
       tokenInput.dossierMs.push(performance.now() - dossierAt);
       tokenInput.dossierTokens.push(estimateTokens(dossier.text));
       const opening = residentAgentGen2Opening({ context, memory: memoryMeta });
@@ -716,7 +716,7 @@ async function runTokensChild() {
         tokenInput.contextMs.push(performance.now() - contextAt);
         if (wakesSamples < 400 || wakesSamples % 10 === 0) {
           const dossierAt = performance.now();
-          const dossier = renderDossierV2(context, 2400);
+          const dossier = renderDossier(context, 2400);
           tokenInput.dossierMs.push(performance.now() - dossierAt);
           tokenInput.dossierTokens.push(estimateTokens(dossier.text));
         }
@@ -1056,9 +1056,9 @@ function renderMarkdown(report) {
   for (const [label, summary] of [
     ['opening user message tokens (slim gen2)', tokens.tokenStats.openingMessageTokens],
     ['wake user message tokens (slim gen2)', tokens.tokenStats.wakeMessageTokens],
-    ['dossier tokens (renderDossierV2, 2,400 budget)', tokens.tokenStats.dossierTokens],
+    ['dossier tokens (renderDossier, 2,400 budget)', tokens.tokenStats.dossierTokens],
     ['context build ms', tokens.tokenStats.contextMs],
-    ['renderDossierV2 ms', tokens.tokenStats.dossierMs],
+    ['renderDossier ms', tokens.tokenStats.dossierMs],
   ]) {
     lines.push(
       `| ${label} | ${summary.mean} | ${summary.p50} | ${summary.p95} | ${summary.max} | ${summary.count} |`,

@@ -5,25 +5,25 @@ import {
   DEFAULT_MEMORY_EXAM_SEED,
   MEMORY_EXAM_MODEL_BACKENDS,
   MEMORY_EXAM_SCENARIOS,
-  MEMORY_EXAM_V2_VERSION,
-  runMemoryExamV2,
+  MEMORY_EXAM_VERSION,
+  runMemoryExam,
   type MemoryExamModel,
   type MemoryExamModelBackend,
   type MemoryExamScenarioId,
-} from '../memoryExamV2';
+} from '../memoryExam';
 import { resolveResidentDriver } from '../residentDriver';
 import { integer, type OperatorCommand } from './command';
 
 /**
- * `memory-exam-v2` — run six real-choice fork scenarios on temporary copies of a stopped archive:
+ * `memory-exam` — run six real-choice fork scenarios on temporary copies of a stopped archive:
  * identical shared trigger/fact injection in both arms, one benchmark-labelled memory episode only
  * in the treatment arm, one wake per arm, four-layer neutral reporting and an independent engine
  * hard-authority probe for the revoked-authority scenario.
  */
-export const memoryExamV2Command: OperatorCommand = {
-  name: 'memory-exam-v2',
+export const memoryExamCommand: OperatorCommand = {
+  name: 'memory-exam',
   help: [
-    '  memory-exam-v2 --root ARCHIVE_COPY --actor ID --at-ms SIM_TIME',
+    '  memory-exam --root ARCHIVE_COPY --actor ID --at-ms SIM_TIME',
     '          [--prompt-policy continuing-v1|dossier-v1] [--run-config FILE]',
     '          [--related-actor ID] [--scenario all|friend-unemployed|defaulter-returns|',
     '          rich-after-loan-denied|colleague-resigned-bitemporal|old-grudge-reunion|',
@@ -31,7 +31,7 @@ export const memoryExamV2Command: OperatorCommand = {
     '          [--memory resident-memory-v2|memory-continuity-v1]',
     '          [--model-backend stub|heuristic|real] [--brain-steps STEPS] [--timeout MS]',
     '          [--out REPORT.md] [--file RESULT.json] [--keep-work]',
-    '          (memory-exam-v2: forks the source archive twice per repeat and scenario at the quiescent',
+    '          (memory-exam: forks the source archive twice per repeat and scenario at the quiescent',
     '          commit at or before --at-ms; both arms receive the same shared trigger/fact injection,',
     '          only the treatment arm gets one benchmark-labelled memory episode, then one wake per arm',
     '          runs with the coupled seed for that repeat. Six scenarios cover friend-unemployed,',
@@ -45,8 +45,8 @@ export const memoryExamV2Command: OperatorCommand = {
   ],
   async run({ root, values }) {
     const actorId = values.actor;
-    if (actorId === undefined || actorId === '') throw new Error('memory-exam-v2-needs-actor');
-    if (values['at-ms'] === undefined) throw new Error('memory-exam-v2-needs-at-ms');
+    if (actorId === undefined || actorId === '') throw new Error('memory-exam-needs-actor');
+    if (values['at-ms'] === undefined) throw new Error('memory-exam-needs-at-ms');
     const atMs = integer(values['at-ms'], 0, Number.MAX_SAFE_INTEGER);
     const rawScenario = values.scenario ?? 'all';
     if (
@@ -57,7 +57,7 @@ export const memoryExamV2Command: OperatorCommand = {
     const scenario = rawScenario as MemoryExamScenarioId | 'all';
     const repeats = integer(values.repeats ?? '1', 1, 100);
     const seed = values['ablation-seed'] ?? DEFAULT_MEMORY_EXAM_SEED;
-    if (seed === '') throw new Error('memory-exam-v2-seed-must-not-be-empty');
+    if (seed === '') throw new Error('memory-exam-seed-must-not-be-empty');
     const rawMemory = values.memory ?? 'resident-memory-v2';
     if (!(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(rawMemory))
       throw new Error('memory-must-be-resident-memory-v2-or-memory-continuity-v1');
@@ -84,7 +84,7 @@ export const memoryExamV2Command: OperatorCommand = {
         softCompactTokens: values['soft-compact-tokens'],
         softCompactLowTokens: values['soft-compact-low-tokens'],
       });
-      if (resolved.kind !== 'agent') throw new Error('memory-exam-v2-real-needs-agent-driver');
+      if (resolved.kind !== 'agent') throw new Error('memory-exam-real-needs-agent-driver');
       model = {
         kind: 'real',
         client: resolved.client,
@@ -93,7 +93,7 @@ export const memoryExamV2Command: OperatorCommand = {
       };
     }
     let lastProgress = 0;
-    const result = await runMemoryExamV2({
+    const result = await runMemoryExam({
       archiveRoot: root,
       actorId,
       ...(values['related-actor'] === undefined || values['related-actor'] === ''
@@ -112,7 +112,7 @@ export const memoryExamV2Command: OperatorCommand = {
       onProgress: (done, total, label) => {
         if (done === total || done - lastProgress >= Math.max(1, Math.floor(total / 10))) {
           lastProgress = done;
-          process.stderr.write(`memory-exam-v2 ${done}/${total} ${label}\n`);
+          process.stderr.write(`memory-exam ${done}/${total} ${label}\n`);
         }
       },
     });
@@ -123,5 +123,5 @@ export const memoryExamV2Command: OperatorCommand = {
   },
 };
 
-export const MEMORY_EXAM_V2_COMMAND_VERSION = MEMORY_EXAM_V2_VERSION;
+export const MEMORY_EXAM_COMMAND_VERSION = MEMORY_EXAM_VERSION;
 export type { MemoryExamModelBackend };

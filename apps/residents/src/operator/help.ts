@@ -9,7 +9,7 @@ import { interveneCommand } from './intervene';
 import { replayBenchCommand } from './replayBench';
 import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
-import { memoryExamV2Command } from './memoryExamV2';
+import { memoryExamCommand } from './memoryExam';
 import { diversityReportCommand } from './diversityReport';
 import { feedbackReportCommand } from './feedbackReport';
 import { milestoneBriefCommand } from './milestoneBrief';
@@ -57,7 +57,7 @@ export const OPERATOR_HELP =
     ...replayBenchCommand.help,
     ...decisionTraceCommand.help,
     ...ablationBenchCommand.help,
-    ...memoryExamV2Command.help,
+    ...memoryExamCommand.help,
     ...diversityReportCommand.help,
     ...feedbackReportCommand.help,
     ...milestoneBriefCommand.help,

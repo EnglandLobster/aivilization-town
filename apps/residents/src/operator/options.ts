@@ -43,7 +43,7 @@ export const OPERATOR_OPTIONS = {
   // associative-compare/associative-recompute: wording variant (facts | thought).
   variant: { type: 'string' },
   'at-ms': { type: 'string' },
-  // memory-exam-v2: scenario selection; diversity-report: observation window in days.
+  // memory-exam: scenario selection; diversity-report: observation window in days.
   scenario: { type: 'string' },
   days: { type: 'string' },
   // milestone-brief: baseline town, explicit resident ids, and separate output paths.
@@ -125,7 +125,6 @@ export const OPERATOR_OPTIONS = {
   'balance-of-payments': { type: 'boolean' },
   'contact-book': { type: 'boolean' },
   'no-contact-book': { type: 'boolean' },
-  infrastructure: { type: 'boolean' },
   'amm-twap': { type: 'boolean' },
   'external-trade-v2': { type: 'boolean' },
   'amm-execution': { type: 'boolean' },

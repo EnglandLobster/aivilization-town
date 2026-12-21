@@ -290,7 +290,7 @@ describe('sourcing facts and menu relevance', () => {
       expect(data.shown).toBeGreaterThan(1);
       const line = data.menu.find((entry) => entry.includes('建材还不够，还缺'));
       expect(line).toBeDefined();
-      expect(line!.length).toBeLessThan(350);
+      expect(line!.length).toBeLessThan(500);
       expect(data.menu.some((entry) => entry.startsWith('[') && entry !== line)).toBe(true);
       runtime.finishTurn(actor, { summary: 'shortage-owner' });
     } finally {

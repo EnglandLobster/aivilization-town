@@ -247,9 +247,15 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
       note: '远程邮寄',
     }) as AiToolOk;
     expect(offerEv.ok).toBe(true);
-    const offerId = Object.keys(runtime.state.world.residentCommerce!.offers).find(
-      (id) => runtime.state.world.residentCommerce!.offers[id]?.sellerId === seller,
-    )!;
+    const offerId = Object.keys(runtime.state.world.residentCommerce!.offers).find((id) => {
+      const o = runtime.state.world.residentCommerce!.offers[id];
+      return (
+        o?.sellerId === seller &&
+        o.commodity === '猪肉' &&
+        o.sellerAccount === undefined &&
+        o.counter !== true
+      );
+    })!;
     // Force remote mode on the offer so order stays `paid` until deliver -> confirm.
     const commerce = runtime.state.world.residentCommerce!;
     const mutableOffer = commerce.offers[offerId]! as { deliveryMode?: string; counter?: true };

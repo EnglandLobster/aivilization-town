@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { digest } from '../jsonCommitments';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
@@ -28,7 +28,7 @@ function makeTown(seed = 'habit-v3-test') {
     profile: 'county-g2',
     count: 40,
     seed,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

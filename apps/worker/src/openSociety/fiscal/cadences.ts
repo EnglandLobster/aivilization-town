@@ -10,8 +10,8 @@
  *     carrier's supply/rationing/outside-purchase plan (`planUtilityPeriodInWorld`), bills active
  *     connections into the treasury, and converts unpaid bills into `utility` obligations owed to
  *     `public` (no overdraft, money supply conserved).
- *   - `sector-tax-v1` & `sector-tax-v2`: assesses monthly enterprise sales against the effective
- *     public/definition sector-tax schedule (`chargeSectorTax` into treasury; `planSectorSubsidy`
+ *   - `sector-tax`: assesses monthly enterprise sales against the effective unified
+ *     public/definition sector-tax/subsidy schedule (`chargeSectorTax` into treasury; `planSectorSubsidy`
  *     from named public budget accounts).
  *
  * Runs only in generation-2 towns (`definition.gen2 !== undefined`), boundary by boundary in time
@@ -57,7 +57,6 @@ import {
   readW3CityProjection,
   resolveMarketPool,
   sectorTaxScheduleOf,
-  sectorTaxScheduleV2Of,
   stateOwnedSupplierForCarrier,
   townExternalTradeAnchors,
   utilityNetworkLedgerOf,
@@ -69,7 +68,7 @@ import {
 import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
-import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortCommands';
+import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -254,8 +253,8 @@ export function advanceFiscalCadences(input: {
     definition.w2 !== undefined && environmentFieldLedgerOf(input.state.world) !== undefined;
   const utilityOn =
     definition.w2 !== undefined && utilityNetworkLedgerOf(input.state.world) !== undefined;
-  const sectorTaxOn =
-    definition.w1?.sectorTax !== undefined && definition.w2?.sectorTax !== undefined;
+  const sectorTaxSeed = definition.w2?.sectorTax ?? definition.w1?.sectorTax;
+  const sectorTaxOn = sectorTaxSeed !== undefined;
   const stateOwnedOn = readStateOwnedState(input.state.world) !== undefined;
 
   if (!envOn && !utilityOn && !sectorTaxOn && !stateOwnedOn) return undefined;
@@ -263,8 +262,8 @@ export function advanceFiscalCadences(input: {
   let world = input.state.world;
   const worldEvents: WorldEvent[] = [];
   const agreementEvents: AgreementEvent[] = [];
-  const portTerms = outsidePortV3TermsOf(input.manifest);
-  const portSeed = outsidePortV3SeedOf(input.manifest);
+  const portTerms = outsidePortTermsOf(input.manifest);
+  const portSeed = outsidePortSeedOf(input.manifest);
   let portUsageDay = -1;
   let portUsage: PortDepthUsage = {};
   const cityLedger = readCityLedgerFamily(input.state.w3?.families.cityLedger);
@@ -791,8 +790,8 @@ export function advanceFiscalCadences(input: {
       }
     }
 
-    // 3. Monthly sector tax (sector-tax-v1) & sector subsidy (sector-tax-v2).
-    if (sectorTaxOn && boundary % MONTH_MS === 0) {
+    // 3. Monthly sector tax & subsidy (unified `sector-tax` schedule).
+    if (sectorTaxOn && sectorTaxSeed !== undefined && boundary % MONTH_MS === 0) {
       const monthIndex = boundary / MONTH_MS;
       const period = periodLabel(
         monthIndex - 1,
@@ -801,8 +800,7 @@ export function advanceFiscalCadences(input: {
       const startDay = (monthIndex - 1) * MONTH_DAYS;
       const endDay = monthIndex * MONTH_DAYS;
       const salesByFirm = periodEnterpriseSales(cityLedger, startDay, endDay);
-      const scheduleV1 = sectorTaxScheduleOf(world, definition.w1.sectorTax);
-      const scheduleV2 = sectorTaxScheduleV2Of(world, definition.w2.sectorTax);
+      const schedule = sectorTaxScheduleOf(world, sectorTaxSeed);
 
       const firms = Object.values(world.enterprises)
         .filter((firm) => firm.status === 'active' && firm.industryTag !== undefined)
@@ -813,77 +811,71 @@ export function advanceFiscalCadences(input: {
         const base = Math.round(salesByFirm[firm.enterpriseId] ?? 0);
         if (base <= 0) continue;
 
-        if (definition.w1?.sectorTax !== undefined) {
-          const assessmentId = `sector-tax:${period}:${firm.enterpriseId}`;
-          const charged = chargeSectorTax({
-            schedule: scheduleV1,
-            assessmentId,
-            subject: { kind: 'process', id: firm.enterpriseId, industryTag, base },
-            payer: { kind: 'enterprise', id: firm.enterpriseId },
-            treasuryAccountId: 'public-treasury',
-            at: boundary,
-          });
-          if (charged.accepted && charged.charge.amount > 0) {
-            const dueCents = Math.round(charged.charge.amount);
-            const currentFirm = world.enterprises[firm.enterpriseId]!;
-            const collectCents = Math.min(dueCents, Math.floor(Math.max(0, currentFirm.balance)));
-            if (collectCents > 0) {
-              emit(
-                'SectorTaxCharged',
-                {
-                  ...charged.charge,
+        const assessmentId = `sector-tax:${period}:${firm.enterpriseId}`;
+        const charged = chargeSectorTax({
+          schedule,
+          assessmentId,
+          subject: { kind: 'process', id: firm.enterpriseId, industryTag, base },
+          payer: { kind: 'enterprise', id: firm.enterpriseId },
+          treasuryAccountId: 'public-treasury',
+          at: boundary,
+        });
+        if (charged.accepted && charged.charge.amount > 0) {
+          const dueCents = Math.round(charged.charge.amount);
+          const currentFirm = world.enterprises[firm.enterpriseId]!;
+          const collectCents = Math.min(dueCents, Math.floor(Math.max(0, currentFirm.balance)));
+          if (collectCents > 0) {
+            emit(
+              'SectorTaxCharged',
+              {
+                ...charged.charge,
+                amount: collectCents,
+                transaction: createMoneyTransfer({
+                  transactionId: `${assessmentId}:sector-tax`,
+                  reason: 'sector-tax',
+                  from: economicAccount('enterprise', firm.enterpriseId),
+                  to: economicAccount('treasury', 'public-treasury'),
                   amount: collectCents,
-                  transaction: createMoneyTransfer({
-                    transactionId: `${assessmentId}:sector-tax`,
-                    reason: 'sector-tax',
-                    from: economicAccount('enterprise', firm.enterpriseId),
-                    to: economicAccount('treasury', 'public-treasury'),
-                    amount: collectCents,
-                  }),
-                },
-                boundary,
-                `sector-tax:${period}:${firm.enterpriseId}`,
-              );
-            }
+                }),
+              },
+              boundary,
+              `sector-tax:${period}:${firm.enterpriseId}`,
+            );
           }
         }
 
-        if (definition.w2?.sectorTax !== undefined) {
-          const line = scheduleV2.items.find(
-            (item) =>
-              item.industryTag === industryTag &&
-              item.rate < 0 &&
-              item.budgetAccountId !== undefined,
-          );
-          if (line !== undefined) {
-            // Round base to 100-cent granularity when computing fractional subsidy so transfers are whole cents.
-            const rawAmount =
-              base <= line.threshold ? 0 : Math.round((base - line.threshold) * -line.rate);
-            if (rawAmount > 0) {
-              // Ensure exact integer cents match assessSectorSubsidy((alignedBase - threshold) * -rate).
-              const alignedBase = line.threshold + Math.round(rawAmount / -line.rate);
-              const planned = planSectorSubsidy({
-                schedule: scheduleV2,
-                industryTag,
-                base: alignedBase,
-                budgetAccountId: line.budgetAccountId!,
-                recipientId: firm.enterpriseId,
-                recipientKind: 'enterprise',
-                period,
-                at: boundary,
-                projection: world,
-                simulationId: input.manifest.simulationId,
-                requestId: `cadence:sector-subsidy:${period}:${firm.enterpriseId}`,
-                nextSequence: input.state.worldSequence + 1 + worldEvents.length,
-              });
-              if (planned.status === 'paid' || planned.status === 'refused') {
-                emit(
-                  planned.event.type,
-                  planned.event.payload,
-                  boundary,
-                  `sector-subsidy:${period}:${firm.enterpriseId}`,
-                );
-              }
+        const line = schedule.items.find(
+          (item) =>
+            item.industryTag === industryTag && item.rate < 0 && item.budgetAccountId !== undefined,
+        );
+        if (line !== undefined) {
+          // Round base to 100-cent granularity when computing fractional subsidy so transfers are whole cents.
+          const rawAmount =
+            base <= line.threshold ? 0 : Math.round((base - line.threshold) * -line.rate);
+          if (rawAmount > 0) {
+            // Ensure exact integer cents match assessSectorSubsidy((alignedBase - threshold) * -rate).
+            const alignedBase = line.threshold + Math.round(rawAmount / -line.rate);
+            const planned = planSectorSubsidy({
+              schedule,
+              industryTag,
+              base: alignedBase,
+              budgetAccountId: line.budgetAccountId!,
+              recipientId: firm.enterpriseId,
+              recipientKind: 'enterprise',
+              period,
+              at: boundary,
+              projection: world,
+              simulationId: input.manifest.simulationId,
+              requestId: `cadence:sector-subsidy:${period}:${firm.enterpriseId}`,
+              nextSequence: input.state.worldSequence + 1 + worldEvents.length,
+            });
+            if (planned.status === 'paid' || planned.status === 'refused') {
+              emit(
+                planned.event.type,
+                planned.event.payload,
+                boundary,
+                `sector-subsidy:${period}:${firm.enterpriseId}`,
+              );
             }
           }
         }

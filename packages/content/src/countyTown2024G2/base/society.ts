@@ -8,7 +8,7 @@
  *
  * Data only. Wage, tax and transfer mechanisms are code plus policy versions.
  */
-import type { SectorTaxScheduleV2, DefinitionTransferSchedule } from '@aivilization/economy';
+import type { SectorTaxSchedule, DefinitionTransferSchedule } from '@aivilization/economy';
 import type { OccupationCatalog } from '@aivilization/society';
 import { deepFreeze } from '../../deepFreeze';
 
@@ -328,9 +328,9 @@ export const COUNTY_V2_INDUSTRY_TAGS: readonly string[] = deepFreeze([
   'public-service',
 ]);
 
-/** The v2 classification schedule; public services, health and education collect nothing. */
-export const COUNTY_V2_SECTOR_TAX: SectorTaxScheduleV2 = deepFreeze({
-  version: 'sector-tax-v2',
+/** The unified classification tax/subsidy schedule; public services, health and education collect nothing. */
+export const COUNTY_V2_SECTOR_TAX: SectorTaxSchedule = deepFreeze({
+  version: 'sector-tax',
   items: [
     { industryTag: 'agriculture', rate: 0.01, threshold: 800_000 },
     { industryTag: 'food-processing', rate: 0.03, threshold: 1_500_000 },

@@ -1,21 +1,21 @@
 /**
- * `sector-tax-v1` world handler (W1 Track E): the application edge around the pure sector-tax
- * assessment. It maps the public action's terms onto the existing economy schedule, assesses one
- * process or good, and produces a balanced `AccountingTransaction` from the payer's own account
- * (an individual's agent account or a firm's enterprise account) to the treasury. Collection moves
+ * `sector-tax` world handler: the application edge around the pure unified sector-tax/subsidy
+ * schedule. It maps the public action's terms onto the economy schedule, assesses one process or
+ * good, and produces a balanced `AccountingTransaction` from the payer's own account (an
+ * individual's agent account or a firm's enterprise account) to the treasury. Collection moves
  * existing money only: the circulating total is unchanged.
  *
  * The public setting itself is a `set-sector-tax` decision. Its revision and terms are derived
  * from committed proposals, so replay needs no second ledger.
  */
 import {
+  SECTOR_TAX_VERSION,
   createMoneyTransfer,
   economicAccount,
   assessSectorTax,
   type AccountingTransaction,
   type SectorTaxPayer,
   type SectorTaxSchedule,
-  type SectorTaxScheduleV2,
   type SectorTaxSubject,
 } from '@aivilization/economy';
 import {
@@ -81,56 +81,23 @@ export function sectorTaxScheduleOf(
   }
   if (latestTerms === undefined) return seed;
   return {
-    version: 'sector-tax-v1',
-    currency: latestTerms.currency,
-    items: latestTerms.items.map((item) => ({ ...item })),
-  };
-}
-
-/**
- * The v2 sector schedule in force: overlays any enacted `set-sector-tax` public rates/thresholds
- * onto the definition's v2 schedule while preserving defined negative-rate subsidy lines whose
- * tag stays at 0 bps in the v1 public setting.
- */
-export function sectorTaxScheduleV2Of(
-  world: PublicParameterWorld,
-  seed: SectorTaxScheduleV2,
-): SectorTaxScheduleV2 {
-  const v1Seed: SectorTaxSchedule = {
-    version: 'sector-tax-v1',
-    currency: 'CNY',
-    items: seed.items.map((item) => ({
+    version: SECTOR_TAX_VERSION,
+    items: latestTerms.items.map((item) => ({
       industryTag: item.industryTag,
-      rateBps: Math.max(0, Math.round(item.rate * 10_000)),
+      rate: item.rate,
       threshold: item.threshold,
+      ...(item.budgetAccountId === undefined ? {} : { budgetAccountId: item.budgetAccountId }),
     })),
-  };
-  const activeV1 = sectorTaxScheduleOf(world, v1Seed);
-  if (activeV1 === v1Seed) return seed;
-  const byTag = new Map(activeV1.items.map((item) => [item.industryTag, item]));
-  return {
-    version: 'sector-tax-v2',
-    items: seed.items.map((item) => {
-      const override = byTag.get(item.industryTag);
-      if (override === undefined) return { ...item };
-      if (item.rate < 0 && override.rateBps === 0) return { ...item };
-      return {
-        industryTag: item.industryTag,
-        rate: override.rateBps / 10_000,
-        threshold: override.threshold,
-        ...(item.budgetAccountId === undefined ? {} : { budgetAccountId: item.budgetAccountId }),
-      };
-    }),
   };
 }
 
 export type SectorTaxCharge = {
-  readonly version: 'sector-tax-v1';
+  readonly version: typeof SECTOR_TAX_VERSION;
   readonly assessmentId: string;
   readonly industryTag: string;
   readonly base: number;
   readonly threshold: number;
-  readonly rateBps: number;
+  readonly rate: number;
   readonly amount: number;
   readonly payerKind: SectorTaxPayer['kind'];
   readonly payerId: string;
@@ -163,12 +130,12 @@ export function chargeSectorTax(input: {
     return {
       accepted: true,
       charge: {
-        version: 'sector-tax-v1',
+        version: SECTOR_TAX_VERSION,
         assessmentId: input.assessmentId,
         industryTag: assessment.industryTag,
         base: assessment.base,
         threshold: assessment.threshold,
-        rateBps: assessment.rateBps,
+        rate: assessment.rate,
         amount: 0,
         payerKind: input.payer.kind,
         payerId: input.payer.id,
@@ -186,12 +153,12 @@ export function chargeSectorTax(input: {
   return {
     accepted: true,
     charge: {
-      version: 'sector-tax-v1',
+      version: SECTOR_TAX_VERSION,
       assessmentId: input.assessmentId,
       industryTag: assessment.industryTag,
       base: assessment.base,
       threshold: assessment.threshold,
-      rateBps: assessment.rateBps,
+      rate: assessment.rate,
       amount: assessment.amount,
       payerKind: input.payer.kind,
       payerId: input.payer.id,

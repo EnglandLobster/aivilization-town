@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { hasOwnedEbike } from '@aivilization/world';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { OpenSocietyRuntime } from '../runtime';
 import { residentStakes } from '../stakes/residentStakes';
@@ -32,7 +32,7 @@ function bootCountyG2(options?: { readonly withLife?: boolean; readonly count?: 
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: options?.count ?? 150,
-    ...(options?.withLife === true ? townV2LifeFeatures(1) : {}),
+    ...(options?.withLife === true ? townLifeFeatures(1) : {}),
   });
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);
@@ -224,7 +224,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
   });
 
   test('#4 co-located say(talk) routes face-to-face via nearby.speak without no-contact and contact_exchange is truthful', () => {
-    // Nearby ON (live county-g2 with townV2LifeFeatures): co-located say(talk) bypasses remote contact gate.
+    // Nearby ON (live county-g2 with townLifeFeatures): co-located say(talk) bypasses remote contact gate.
     const { runtime } = bootCountyG2({ withLife: true });
     const a = 'ctv2-r078';
     const b = 'ctv2-r073';

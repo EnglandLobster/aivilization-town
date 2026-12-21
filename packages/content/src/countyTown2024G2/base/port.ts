@@ -33,7 +33,7 @@ function portGood(spec: CountyV2GoodSpec): PortGoodTerms {
 }
 
 export const COUNTY_V2_PORT: OutsidePortTerms = deepFreeze({
-  version: 'outside-port-v3',
+  version: 'outside-port',
   currency: 'CNY',
   portDistanceKm: COUNTY_V2_PORT_DISTANCE_KM,
   freightPerKgKm: COUNTY_V2_FREIGHT_PER_KG_KM,

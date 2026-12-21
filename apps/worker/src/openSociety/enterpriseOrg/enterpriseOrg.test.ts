@@ -19,7 +19,7 @@ import {
 import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
 import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
 import { advanceEnterpriseOrgCadences, settlePieceworkBonusesForEvents } from './cadence';
@@ -38,7 +38,7 @@ const freshTown = (withLifeRoutines = false) => {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...(withLifeRoutines ? townV2LifeFeatures(1) : {}),
+    ...(withLifeRoutines ? townLifeFeatures(1) : {}),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

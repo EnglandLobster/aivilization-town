@@ -14,7 +14,7 @@ import { portDayOf, portReferencePriceAt, roundCents } from '@aivilization/econo
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
 import { readW3CityProjection, type WorldEvent } from '@aivilization/world';
-import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortCommands';
+import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { computeOutsideBalanceOfPayments } from './bopFold';
 import { computeOutsideDemandWaves, type OutsideDemandWavesSnapshot } from './demandWaves';
@@ -216,8 +216,8 @@ export function planOutsideNodeTouristEvent(input: {
   if (commerce.passersByServedAt !== undefined && at < commerce.passersByServedAt) return undefined;
   if (at > state.world.clock.now) return undefined;
 
-  const portTerms = outsidePortV3TermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
-  const seed = outsidePortV3SeedOf(manifest);
+  const portTerms = outsidePortTermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
+  const seed = outsidePortSeedOf(manifest);
   const day = portDayOf(at);
   const portGoods = new Map((portTerms?.goods ?? []).map((g) => [g.commodity, g]));
 

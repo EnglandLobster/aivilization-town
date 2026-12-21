@@ -135,7 +135,7 @@ export type FactoryLinePlanResult =
   | { readonly status: 'rejected'; readonly reason: string };
 
 function processRecipeOf(projection: WorldProjection, recipeId: string): ProcessRecipe | undefined {
-  return projection.materials?.processV2?.policy.recipes.recipes.find(
+  return projection.materials?.process?.policy.recipes.recipes.find(
     (recipe) => recipe.id === recipeId,
   );
 }
@@ -456,7 +456,7 @@ function calendarEntries(projection: WorldProjection): readonly ActiveCalendarEn
           : session.evaluation.evaluation.toolWear.map((wear) => wear.batchId),
     }),
   );
-  const processState = projection.materials?.processV2;
+  const processState = projection.materials?.process;
   if (processState !== undefined)
     for (const session of Object.values(processState.sessions))
       if (session.status === 'active')

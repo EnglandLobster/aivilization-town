@@ -24,7 +24,7 @@ import { isAgentOnOutwork, readOutworkByAgent } from '@aivilization/world';
 import { statusHeader } from '../../../../residents/src/residentAgentBrief';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { computeOutsideBalanceOfPayments } from '../outsideNode/bopFold';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { dueResidents, hasUrgentOutworkInflection } from '../roundSchedule';
 import { OpenSocietyRuntime } from '../runtime';
 import { openWorldPolicies } from '../manifest';
@@ -45,7 +45,7 @@ const freshLingkou = () => {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

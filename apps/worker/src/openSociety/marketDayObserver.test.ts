@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { parseSocietyObservationDocument } from '@aivilization/observability';
 import { createTownObserver } from './observation/live';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
 const HOUR_MS = 3_600_000;
@@ -17,7 +17,7 @@ describe('market-calendar-v1 read-only fishbowl export', () => {
     () => {
       const dir = mkdtempSync(join(tmpdir(), 'g2-market-observer-'));
       try {
-        const life = townV2LifeFeatures(1);
+        const life = townLifeFeatures(1);
         const manifest = createTownManifest({
           profile: 'county-g2',
           count: 40,

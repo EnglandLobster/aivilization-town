@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { isAgentOnOutwork, isResidentPresent } from '@aivilization/world';
 import { digest } from '../journal';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { initialOpenSocietyState } from '../state';
 
@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe('body settlement commits', () => {
   test('meals and sleep for several residents at one instant batch into one commit each and replay', () => {
-    const life = townV2LifeFeatures(1);
+    const life = townLifeFeatures(1);
     const base = createTownManifest({
       profile: 'county-g2',
       count: 40,

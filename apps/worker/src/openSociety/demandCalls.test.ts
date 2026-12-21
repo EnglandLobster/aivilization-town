@@ -7,7 +7,7 @@ import { effectiveDemandCallStatus, type DemandCall } from '@aivilization/commer
 import { demandCallStateOf, parseEnterprisePartyId } from '@aivilization/world';
 import { demandCallBriefFormatter } from './demandCalls/brief';
 import { matchingSuppliesForActor, profileMeetsRequirement } from './demandCalls/matching';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
@@ -21,7 +21,7 @@ function makeRuntime(): OpenSocietyRuntime {
   roots.push(dir);
   return new OpenSocietyRuntime(
     dir,
-    createTownManifest({ profile: 'county-g2', count: 40, ...townV2LifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures(1) }),
   );
 }
 

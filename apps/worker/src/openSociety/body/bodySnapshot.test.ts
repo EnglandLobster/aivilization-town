@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { OpenSocietyRuntime } from '../runtime';
-import { createTownManifest, TOWN_V2_BODY } from '../runProfile';
+import { createTownManifest, TOWN_BODY_FEATURES } from '../runProfile';
 import { verifyOpenSocietyJournal } from '../journal';
 import { snapshotJson, writeSnapshotFile } from '../journalStorage';
 
@@ -20,7 +20,7 @@ const root = () => {
 
 test('a pre-fix enabled snapshot without interruptClock restores and verifies from genesis', () => {
   const dir = root();
-  const manifest = createTownManifest({ profile: 'county-g2', count: 40, ...TOWN_V2_BODY });
+  const manifest = createTownManifest({ profile: 'county-g2', count: 40, ...TOWN_BODY_FEATURES });
   const storage = { segmentBytes: 16 * 1024, snapshotBytes: 1 };
   const live = new OpenSocietyRuntime(dir, manifest, storage);
   const [a] = manifest.residents.map((resident) => resident.id) as [string, string];

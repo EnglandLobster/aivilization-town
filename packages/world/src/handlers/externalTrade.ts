@@ -45,7 +45,7 @@ import {
  * the definition's port terms, the definition id as the reference-path seed, and the day's
  * committed depth usage. Absent on old towns: they keep the AMM external trade byte-for-byte.
  */
-export type OutsidePortV3Execution = {
+export type OutsidePortExecution = {
   readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly usage: PortDepthUsage;
@@ -59,7 +59,7 @@ export function handleAgentExportCommodityCommand(input: {
   readonly policy: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
-  readonly outsidePort?: OutsidePortV3Execution;
+  readonly outsidePort?: OutsidePortExecution;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const payloadResult = parsePayload(() =>
@@ -77,7 +77,7 @@ export function handleAgentImportCommodityCommand(input: {
   readonly policy: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
-  readonly outsidePort?: OutsidePortV3Execution;
+  readonly outsidePort?: OutsidePortExecution;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const payloadResult = parsePayload(() =>
@@ -99,7 +99,7 @@ function settleOutsidePortTrade(
     readonly quantity: number;
     readonly asEnterpriseId?: string;
   },
-  outsidePort: OutsidePortV3Execution,
+  outsidePort: OutsidePortExecution,
 ): WorldEvent[] {
   const commandType = direction === 'export' ? 'AgentExportCommodity' : 'AgentImportCommodity';
   const command = input.command;
@@ -185,7 +185,7 @@ function settleExternalTrade(
     readonly policy: ExternalTradePolicy;
     readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly regionalMarketsEnabled?: boolean;
-    readonly outsidePort?: OutsidePortV3Execution;
+    readonly outsidePort?: OutsidePortExecution;
   },
   direction: 'export' | 'import',
   payload: {

@@ -634,7 +634,7 @@ export type WorldProjection = {
   readonly materials?: MaterialsState;
   /**
    * W1 dining occupancy on the shared process calendar (seat, kitchen lane and chef). Absent on
-   * every pre-W1 town, so its bytes are unchanged; kept beside `materials.processV2` so a port
+   * every pre-W1 town, so its bytes are unchanged; kept beside `materials.process` so a port
    * rebuilt from committed facts sees both kinds of reservation.
    */
   readonly w1Dining?: {

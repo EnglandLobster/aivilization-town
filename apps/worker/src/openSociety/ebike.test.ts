@@ -11,7 +11,7 @@ import {
 } from '@aivilization/content/countyTown2024G2';
 import { resolveSpatialRoute, utilityNetworkLedgerOf } from '@aivilization/world';
 import { forEachCommittedRecord } from './journal';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
@@ -35,7 +35,7 @@ function makeRuntime(count: 40 | 150 = 150): { runtime: OpenSocietyRuntime; dir:
       profile: 'county-g2',
       count,
       seed: count === 40 ? 's0' : 'county-town-2024-v2',
-      ...townV2LifeFeatures(1),
+      ...townLifeFeatures(1),
     }),
   );
   runtimes.push(runtime);

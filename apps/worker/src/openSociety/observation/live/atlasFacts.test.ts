@@ -5,7 +5,7 @@ import {
   applyPublicOfficeAppointedProjection,
   publicOfficeAppointedEvent,
 } from '@aivilization/world';
-import { createTownManifest, townV2LifeFeatures } from '../../runProfile';
+import { createTownManifest, townLifeFeatures } from '../../runProfile';
 import { initialOpenSocietyState } from '../../state';
 import { atlasFacts, officeHolders } from './atlasFacts';
 import { atlasMoment, AtlasAddresses } from './atlas';
@@ -14,7 +14,7 @@ function town() {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   return { state: initialOpenSocietyState(manifest), id: manifest.residents[0]!.id };
 }

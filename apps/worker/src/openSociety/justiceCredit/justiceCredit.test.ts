@@ -35,7 +35,7 @@ import {
 } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { residentIdentity } from '../residentIdentity';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { AI_NATIVE_CAPABILITY_NAMES } from '../aiNative/catalog';
 import {
@@ -59,7 +59,7 @@ function freshCountyG2(count: 40 | 150 = 40) {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);

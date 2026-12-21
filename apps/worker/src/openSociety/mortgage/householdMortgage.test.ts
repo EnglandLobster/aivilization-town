@@ -26,7 +26,7 @@ import {
 } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { balanceOfPaymentsReportOf } from '../boundary/committed';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
 import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
@@ -52,7 +52,7 @@ function freshCountyG2(count: 40 | 150 = 40, seed?: string) {
     profile: 'county-g2',
     count,
     ...(seed === undefined ? {} : { seed }),
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);

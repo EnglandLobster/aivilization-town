@@ -11,7 +11,7 @@ import {
   createOpenSocietyManifest,
   OpenSocietyRuntime,
   residentIds,
-  townV2LifeFeatures,
+  townLifeFeatures,
 } from '@aivilization/worker';
 import { readObservationFacts } from '@aivilization/worker/observation';
 import {
@@ -63,7 +63,7 @@ function goldenTown() {
     seed: 'society-observe-e2e-v1',
     simulationId: 'society-observe-e2e-v1',
     continuity: true,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,

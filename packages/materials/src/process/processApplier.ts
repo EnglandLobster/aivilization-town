@@ -154,7 +154,7 @@ export function applyProcessEvent(
   state: ProcessState | undefined,
   event: ProcessEvent,
 ): ProcessState {
-  if (event.type === 'MaterialProcessV2Enabled') {
+  if (event.type === 'MaterialProcessEnabled') {
     if (state !== undefined) invalid('already-enabled');
     assertProcessPolicy(event.policy);
     return {

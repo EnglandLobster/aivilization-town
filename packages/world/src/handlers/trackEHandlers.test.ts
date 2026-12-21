@@ -71,9 +71,8 @@ const sectorTaxAction: PublicAction = {
   kind: 'set-sector-tax',
   expectedRevision: 1,
   terms: {
-    version: 'public-sector-tax-v1',
-    currency: 'CNY',
-    items: [{ industryTag: 'milling', rateBps: 300, threshold: 0 }],
+    version: 'public-sector-tax',
+    items: [{ industryTag: 'milling', rate: 0.03, threshold: 0 }],
   },
 };
 const landAction: PublicAction = {
@@ -323,9 +322,8 @@ describe('land-tenure handler', () => {
 
 describe('sector-tax handler', () => {
   const schedule: SectorTaxSchedule = {
-    version: 'sector-tax-v1',
-    currency: 'CNY',
-    items: [{ industryTag: 'milling', rateBps: 300, threshold: 100 }],
+    version: 'sector-tax',
+    items: [{ industryTag: 'milling', rate: 0.03, threshold: 100 }],
   };
 
   test('an enterprise assessment moves exactly its tax from the firm to the treasury', () => {
@@ -401,9 +399,8 @@ describe('sector-tax handler', () => {
           kind: 'set-sector-tax',
           expectedRevision: 1,
           terms: {
-            version: 'public-sector-tax-v1',
-            currency: 'USD',
-            items: [{ industryTag: 'baking', rateBps: 100, threshold: 0 }],
+            version: 'public-sector-tax',
+            items: [{ industryTag: 'baking', rate: 0.01, threshold: 0 }],
           },
         },
         'p1',
@@ -412,9 +409,8 @@ describe('sector-tax handler', () => {
       ),
     });
     expect(sectorTaxScheduleOf(executed, schedule)).toEqual({
-      version: 'sector-tax-v1',
-      currency: 'USD',
-      items: [{ industryTag: 'baking', rateBps: 100, threshold: 0 }],
+      version: 'sector-tax',
+      items: [{ industryTag: 'baking', rate: 0.01, threshold: 0 }],
     });
     expect(sectorTaxScheduleOf(world({}), schedule)).toBe(schedule);
     expect(
@@ -431,7 +427,7 @@ describe('sector-tax handler', () => {
           expectedRevision: 1,
           terms: {
             ...sectorTaxAction.terms,
-            items: [{ industryTag: 'x', rateBps: -1, threshold: 0 }],
+            items: [{ industryTag: 'x', rate: -0.01, threshold: 0 }],
           },
         }),
       ),

@@ -1809,7 +1809,7 @@ export function createOpenSocietyManifest(input: {
     provenance: {
       ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
       ...(definition.w1?.port !== undefined
-        ? { outsidePortV3: OUTSIDE_PORT_V3_COMMANDS_PROVENANCE }
+        ? { outsidePort: OUTSIDE_PORT_COMMANDS_PROVENANCE }
         : {}),
       // A founding override of the definition's wake window, kept so a recorded town says why
       // its policy differs from the definition's terms (only when given; old manifests have none).
@@ -2280,7 +2280,7 @@ import {
   type TownRuleValue,
 } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
-import { OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } from '@aivilization/world';
+import { OUTSIDE_PORT_COMMANDS_PROVENANCE } from '@aivilization/world';
 import {
   deriveValueAddedReferencePrices,
   OUTSIDE_MARKET_TRADER_VERSION,

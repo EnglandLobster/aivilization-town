@@ -1,5 +1,5 @@
 /**
- * `sector-tax-v2` subsidy handler (Track V, RFC §4 D13).
+ * `sector-tax` subsidy handler (Track V, RFC §4 D13).
  *
  * A negative classified rate is a subsidy. It is planned against the named budget account's current
  * balance: a sufficient balance pays a balanced domestic transfer and leaves the circulating supply
@@ -10,7 +10,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   planSectorSubsidyPayment,
   type SectorSubsidyRecipientKind,
-  type SectorTaxScheduleV2,
+  type SectorTaxSchedule,
 } from '@aivilization/economy';
 import type { WorldProjection } from '../projection';
 import type { W2AEventOf } from '../w2aEvents';
@@ -35,7 +35,7 @@ export function budgetBalanceOf(projection: WorldProjection, budgetAccountId: st
  * threshold and budget account come from the definition's schedule, never from the recipient.
  */
 export function planSectorSubsidy(input: {
-  readonly schedule: SectorTaxScheduleV2;
+  readonly schedule: SectorTaxSchedule;
   readonly industryTag: string;
   readonly base: number;
   readonly budgetAccountId: string;

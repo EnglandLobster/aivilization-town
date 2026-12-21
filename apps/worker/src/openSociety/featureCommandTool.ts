@@ -429,11 +429,11 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
   const keys: string[] = [];
   if (def?.w1 !== undefined) {
     keys.push(
-      'production-process-v2',
+      'production-process',
       'premises-capacity-v2',
       'land-tenure-v1',
-      'outside-port-v3',
-      'sector-tax-v1',
+      'outside-port',
+      'sector-tax',
     );
     if (def.w1.openingBalanceSheet !== undefined)
       keys.push('enterprise-pnl-v1', 'household-ledger-v1');
@@ -448,7 +448,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
       'utility-network-v1',
       'waste-stock-v1',
       'environment-field-v1',
-      'sector-tax-v2',
       'interrupt-filter-v1',
     );
   }

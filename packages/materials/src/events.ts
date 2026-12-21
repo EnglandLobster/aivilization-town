@@ -53,12 +53,12 @@ export function applyMaterialEvent(
   }
   if (!s) throw new Error('materials-not-enabled');
   if (isProcessEvent(e)) {
-    if (e.type === 'MaterialProcessV2Enabled') {
-      if (s.processV2 !== undefined) throw new Error('process-v2-already-enabled');
-      return { ...s, processV2: applyProcessEvent(undefined, e) };
+    if (e.type === 'MaterialProcessEnabled') {
+      if (s.process !== undefined) throw new Error('process-already-enabled');
+      return { ...s, process: applyProcessEvent(undefined, e) };
     }
-    if (s.processV2 === undefined) throw new Error('process-v2-not-enabled');
-    return { ...s, processV2: applyProcessEvent(s.processV2, e) };
+    if (s.process === undefined) throw new Error('process-not-enabled');
+    return { ...s, process: applyProcessEvent(s.process, e) };
   }
   if (
     e.type === 'MaterialResourcePrincipalsEnabled' ||

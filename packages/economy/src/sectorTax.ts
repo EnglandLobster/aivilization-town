@@ -7,9 +7,9 @@ import { createMoneyTransfer, economicAccount, type AccountingTransaction } from
  * collect into the treasury. All transfers are balanced domestic transfers (`AGENTS.md` §5).
  */
 
-export const SECTOR_TAX_V2_VERSION = 'sector-tax-v2' as const;
-export type SectorTaxV2Version = typeof SECTOR_TAX_V2_VERSION;
-export const SECTOR_SUBSIDY_VERSION = 'sector-subsidy-v1' as const;
+export const SECTOR_TAX_VERSION = 'sector-tax' as const;
+export type SectorTaxVersion = typeof SECTOR_TAX_VERSION;
+export const SECTOR_SUBSIDY_VERSION = 'sector-subsidy' as const;
 export type SectorSubsidyVersion = typeof SECTOR_SUBSIDY_VERSION;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -25,7 +25,7 @@ const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 
 /** One classified rate. A negative rate is a subsidy and must name the budget account it draws on. */
-export type SectorTaxItemV2 = {
+export type SectorTaxItem = {
   readonly industryTag: string;
   /** Fraction of the tax base; `[-1, 1]`. Negative is a bounded subsidy. */
   readonly rate: number;
@@ -34,46 +34,136 @@ export type SectorTaxItemV2 = {
 };
 
 /** The unified sector-tax/subsidy schedule. */
-export type SectorTaxScheduleV2 = {
-  readonly version: SectorTaxV2Version;
-  readonly items: readonly SectorTaxItemV2[];
+export type SectorTaxSchedule = {
+  readonly version: SectorTaxVersion;
+  readonly items: readonly SectorTaxItem[];
 };
 
-export function assertSectorTaxScheduleV2(schedule: SectorTaxScheduleV2): void {
-  if (!isRecord(schedule)) throw new Error('invalid-sector-tax-v2:shape');
-  if (schedule.version !== SECTOR_TAX_V2_VERSION)
-    throw new Error(`invalid-sector-tax-v2:version:${String(schedule.version)}`);
-  if (!isArrayOf(schedule.items) || schedule.items.length === 0)
-    throw new Error('invalid-sector-tax-v2:items');
+export function assertSectorTaxItem(item: SectorTaxItem): void {
+  if (!isRecord(item)) throw new Error('invalid-sector-tax:item');
+  if (!isName(item.industryTag)) throw new Error('invalid-sector-tax:industry-tag');
+  if (
+    typeof item.rate !== 'number' ||
+    !Number.isFinite(item.rate) ||
+    item.rate < -1 ||
+    item.rate > 1
+  )
+    throw new Error(`invalid-sector-tax:rate:${item.industryTag}`);
+  if (typeof item.threshold !== 'number' || !Number.isFinite(item.threshold) || item.threshold < 0)
+    throw new Error(`invalid-sector-tax:threshold:${item.industryTag}`);
+  if (item.rate < 0 && !isName(item.budgetAccountId))
+    throw new Error(`invalid-sector-tax:subsidy-without-budget:${item.industryTag}`);
+  if (item.budgetAccountId !== undefined && !isName(item.budgetAccountId))
+    throw new Error(`invalid-sector-tax:budget:${item.industryTag}`);
+}
+
+export function assertSectorTaxSchedule(schedule: SectorTaxSchedule): void {
+  if (!isRecord(schedule)) throw new Error('invalid-sector-tax:shape');
+  if (schedule.version !== SECTOR_TAX_VERSION)
+    throw new Error(`invalid-sector-tax:version:${String(schedule.version)}`);
+  if (!isArrayOf<SectorTaxItem>(schedule.items) || schedule.items.length === 0)
+    throw new Error('invalid-sector-tax:items');
   const tags = new Set<string>();
   for (const item of schedule.items) {
-    if (!isRecord(item)) throw new Error('invalid-sector-tax-v2:item');
-    if (!isName(item.industryTag)) throw new Error('invalid-sector-tax-v2:industry-tag');
+    assertSectorTaxItem(item);
     if (tags.has(item.industryTag))
-      throw new Error(`invalid-sector-tax-v2:duplicate:${item.industryTag}`);
+      throw new Error(`invalid-sector-tax:duplicate:${item.industryTag}`);
     tags.add(item.industryTag);
-    if (
-      typeof item.rate !== 'number' ||
-      !Number.isFinite(item.rate) ||
-      item.rate < -1 ||
-      item.rate > 1
-    )
-      throw new Error(`invalid-sector-tax-v2:rate:${item.industryTag}`);
-    if (
-      typeof item.threshold !== 'number' ||
-      !Number.isFinite(item.threshold) ||
-      item.threshold < 0
-    )
-      throw new Error(`invalid-sector-tax-v2:threshold:${item.industryTag}`);
-    if (item.rate < 0 && !isName(item.budgetAccountId))
-      throw new Error(`invalid-sector-tax-v2:subsidy-without-budget:${item.industryTag}`);
-    if (item.budgetAccountId !== undefined && !isName(item.budgetAccountId))
-      throw new Error(`invalid-sector-tax-v2:budget:${item.industryTag}`);
   }
 }
 
-export function scheduleHasSubsidy(schedule: SectorTaxScheduleV2): boolean {
+export function scheduleHasSubsidy(schedule: SectorTaxSchedule): boolean {
   return schedule.items.some((item) => item.rate < 0);
+}
+
+export function sectorTaxLineForTag(
+  schedule: SectorTaxSchedule,
+  industryTag: string,
+): SectorTaxItem | undefined {
+  return schedule.items.find((item) => item.industryTag === industryTag);
+}
+
+/** Positive tax due for one line; zero/negative rates collect no tax (subsidies use `assessSectorSubsidy`). */
+export function sectorTaxDue(item: SectorTaxItem, base: number): number {
+  if (item.rate <= 0 || base <= item.threshold) return 0;
+  return (base - item.threshold) * item.rate;
+}
+
+export type SectorTaxSubjectKind = 'process' | 'good';
+
+export type SectorTaxSubject = {
+  readonly kind: SectorTaxSubjectKind;
+  readonly id: string;
+  readonly industryTag: string;
+  readonly base: number;
+};
+
+export type SectorTaxPayer =
+  | { readonly kind: 'agent'; readonly id: string }
+  | { readonly kind: 'enterprise'; readonly id: string };
+
+export function sectorTaxSaleBase(input: {
+  readonly unitPrice: number;
+  readonly quantity: number;
+}): number {
+  if (!Number.isFinite(input.unitPrice) || input.unitPrice < 0)
+    throw new Error('sector-tax:invalid-unit-price');
+  if (!Number.isFinite(input.quantity) || input.quantity < 0)
+    throw new Error('sector-tax:invalid-quantity');
+  return input.unitPrice * input.quantity;
+}
+
+export type SectorTaxAssessment = {
+  readonly version: SectorTaxVersion;
+  readonly subjectKind: SectorTaxSubjectKind;
+  readonly subjectId: string;
+  readonly industryTag: string;
+  readonly base: number;
+  readonly threshold: number;
+  readonly rate: number;
+  readonly amount: number;
+};
+
+export type SectorTaxDecision =
+  | { readonly status: 'accepted'; readonly assessment: SectorTaxAssessment }
+  | { readonly status: 'rejected'; readonly reason: string };
+
+export function assessSectorTax(input: {
+  readonly schedule: SectorTaxSchedule;
+  readonly subject: SectorTaxSubject;
+}): SectorTaxDecision {
+  if (!Number.isFinite(input.subject.base) || input.subject.base < 0)
+    return { status: 'rejected', reason: 'sector-tax:negative-base' };
+  if (input.subject.industryTag.trim() === '')
+    return { status: 'rejected', reason: 'sector-tax:missing-tag' };
+  const line = sectorTaxLineForTag(input.schedule, input.subject.industryTag);
+  if (line === undefined || line.rate <= 0)
+    return {
+      status: 'accepted',
+      assessment: {
+        version: SECTOR_TAX_VERSION,
+        subjectKind: input.subject.kind,
+        subjectId: input.subject.id,
+        industryTag: input.subject.industryTag,
+        base: input.subject.base,
+        threshold: line?.threshold ?? 0,
+        rate: line?.rate ?? 0,
+        amount: 0,
+      },
+    };
+  return {
+    status: 'accepted',
+    assessment: {
+      version: SECTOR_TAX_VERSION,
+      subjectKind: input.subject.kind,
+      subjectId: input.subject.id,
+      industryTag: input.subject.industryTag,
+      base: input.subject.base,
+      threshold: line.threshold,
+      rate: line.rate,
+      amount: sectorTaxDue(line, input.subject.base),
+    },
+  };
 }
 
 export type SectorSubsidyRecipientKind = 'agent' | 'enterprise';
@@ -94,17 +184,17 @@ export type SectorSubsidyDecision =
   | { readonly status: 'accepted'; readonly assessment: SectorSubsidyAssessment };
 
 export function assessSectorSubsidy(input: {
-  readonly schedule: SectorTaxScheduleV2;
+  readonly schedule: SectorTaxSchedule;
   readonly industryTag: string;
   readonly base: number;
   readonly budgetAccountId?: string;
 }): SectorSubsidyDecision {
-  assertSectorTaxScheduleV2(input.schedule);
+  assertSectorTaxSchedule(input.schedule);
   if (!Number.isFinite(input.base) || input.base < 0)
     return { status: 'rejected', reason: 'sector-subsidy:negative-base' };
   if (input.industryTag.trim() === '')
     return { status: 'rejected', reason: 'sector-subsidy:missing-tag' };
-  const line = input.schedule.items.find((item) => item.industryTag === input.industryTag);
+  const line = sectorTaxLineForTag(input.schedule, input.industryTag);
   if (line === undefined) return { status: 'none' };
   if (line.rate >= 0) return { status: 'rejected', reason: 'sector-subsidy:not-a-subsidy' };
   if (line.budgetAccountId === undefined)
@@ -141,7 +231,7 @@ export type SectorSubsidyPayment =
     };
 
 export function planSectorSubsidyPayment(input: {
-  readonly schedule: SectorTaxScheduleV2;
+  readonly schedule: SectorTaxSchedule;
   readonly industryTag: string;
   readonly base: number;
   readonly budgetAccountId: string;
@@ -171,144 +261,4 @@ export function planSectorSubsidyPayment(input: {
     amount: assessment.amount,
   });
   return { status: 'accepted', assessment, transaction };
-}
-
-export type SectorTaxSubjectKind = 'process' | 'good';
-
-export type SectorTaxSubject = {
-  readonly kind: SectorTaxSubjectKind;
-  readonly id: string;
-  readonly industryTag: string;
-  readonly base: number;
-};
-
-export type SectorTaxPayer =
-  | { readonly kind: 'agent'; readonly id: string }
-  | { readonly kind: 'enterprise'; readonly id: string };
-
-export function sectorTaxSaleBase(input: {
-  readonly unitPrice: number;
-  readonly quantity: number;
-}): number {
-  if (!Number.isFinite(input.unitPrice) || input.unitPrice < 0)
-    throw new Error('sector-tax:invalid-unit-price');
-  if (!Number.isFinite(input.quantity) || input.quantity < 0)
-    throw new Error('sector-tax:invalid-quantity');
-  return input.unitPrice * input.quantity;
-}
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/content drop v1 bps)
-// -----------------------------------------------------------------------------
-export const SECTOR_TAX_VERSION = 'sector-tax-v1' as const;
-export type SectorTaxVersion = typeof SECTOR_TAX_VERSION;
-
-export type SectorTaxItem = {
-  readonly industryTag: string;
-  readonly rateBps: number;
-  readonly threshold: number;
-};
-
-export type SectorTaxSchedule = {
-  readonly version: SectorTaxVersion;
-  readonly currency: string;
-  readonly items: readonly SectorTaxItem[];
-};
-
-export type SectorTaxAssessment = {
-  readonly version: 'sector-tax-v1';
-  readonly subjectKind: SectorTaxSubjectKind;
-  readonly subjectId: string;
-  readonly industryTag: string;
-  readonly base: number;
-  readonly threshold: number;
-  readonly rateBps: number;
-  readonly amount: number;
-};
-
-export type SectorTaxDecision =
-  | { readonly status: 'accepted'; readonly assessment: SectorTaxAssessment }
-  | { readonly status: 'rejected'; readonly reason: string };
-
-export function assertSectorTaxItem(item: SectorTaxItem): void {
-  if (!isRecord(item)) throw new Error('invalid-sector-tax:shape');
-  if (!isName(item.industryTag)) throw new Error('invalid-sector-tax:tag');
-  if (!Number.isSafeInteger(item.rateBps) || item.rateBps < 0)
-    throw new Error('invalid-sector-tax:negative-rate');
-  if (item.rateBps > 10_000) throw new Error('invalid-sector-tax:rate-range');
-  if (typeof item.threshold !== 'number' || !Number.isFinite(item.threshold) || item.threshold < 0)
-    throw new Error('invalid-sector-tax:threshold');
-}
-
-export function assertSectorTaxSchedule(schedule: SectorTaxSchedule): void {
-  if (!isRecord(schedule)) throw new Error('invalid-sector-taxes:shape');
-  if (schedule.version !== SECTOR_TAX_VERSION)
-    throw new Error(`invalid-sector-taxes:version:${String(schedule.version)}`);
-  if (!isName(schedule.currency)) throw new Error('invalid-sector-taxes:currency');
-  if (!isArrayOf<SectorTaxItem>(schedule.items)) throw new Error('invalid-sector-taxes:items');
-  const tags = new Set<string>();
-  for (const item of schedule.items) {
-    try {
-      assertSectorTaxItem(item);
-    } catch (error) {
-      throw new Error(
-        `invalid-sector-taxes:${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    if (tags.has(item.industryTag))
-      throw new Error(`invalid-sector-taxes:duplicate-tag:${item.industryTag}`);
-    tags.add(item.industryTag);
-  }
-}
-
-export function sectorTaxDue(item: SectorTaxItem, base: number): number {
-  if (base <= item.threshold) return 0;
-  return ((base - item.threshold) * item.rateBps) / 10_000;
-}
-
-export function sectorTaxLineForTag(
-  schedule: SectorTaxSchedule,
-  industryTag: string,
-): SectorTaxItem | undefined {
-  return schedule.items.find((item) => item.industryTag === industryTag);
-}
-
-export function assessSectorTax(input: {
-  readonly schedule: SectorTaxSchedule;
-  readonly subject: SectorTaxSubject;
-}): SectorTaxDecision {
-  if (!Number.isFinite(input.subject.base) || input.subject.base < 0)
-    return { status: 'rejected', reason: 'sector-tax:negative-base' };
-  if (input.subject.industryTag.trim() === '')
-    return { status: 'rejected', reason: 'sector-tax:missing-tag' };
-  const line = sectorTaxLineForTag(input.schedule, input.subject.industryTag);
-  if (line === undefined)
-    return {
-      status: 'accepted',
-      assessment: {
-        version: 'sector-tax-v1',
-        subjectKind: input.subject.kind,
-        subjectId: input.subject.id,
-        industryTag: input.subject.industryTag,
-        base: input.subject.base,
-        threshold: 0,
-        rateBps: 0,
-        amount: 0,
-      },
-    };
-  if (!Number.isSafeInteger(line.rateBps) || line.rateBps < 0)
-    return { status: 'rejected', reason: 'sector-tax:negative-rate' };
-  return {
-    status: 'accepted',
-    assessment: {
-      version: 'sector-tax-v1',
-      subjectKind: input.subject.kind,
-      subjectId: input.subject.id,
-      industryTag: input.subject.industryTag,
-      base: input.subject.base,
-      threshold: line.threshold,
-      rateBps: line.rateBps,
-      amount: sectorTaxDue(line, input.subject.base),
-    },
-  };
 }

@@ -31,8 +31,8 @@ import {
 } from '@aivilization/world';
 import {
   currentPortDepthUsage,
-  outsidePortV3SeedOf,
-  outsidePortV3TermsOf,
+  outsidePortSeedOf,
+  outsidePortTermsOf,
 } from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -67,7 +67,7 @@ function effectiveMaterialsForTown(
   manifest: OpenSocietyManifest,
   spec: PublicInfraSpec,
 ): Readonly<Record<string, number>> {
-  const portTerms = outsidePortV3TermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
+  const portTerms = outsidePortTermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
   const portGoods = new Set((portTerms?.goods ?? []).map((g) => g.commodity));
   const localGoods = new Set(
     Object.values(state.world.residentCommerce?.offers ?? {})
@@ -172,7 +172,7 @@ function estimateProcurement(
   actorId: string,
   materials: Readonly<Record<string, number>>,
 ) {
-  const portTerms = outsidePortV3TermsOf(manifest);
+  const portTerms = outsidePortTermsOf(manifest);
   const extPolicy =
     state.world.townSafeguards?.policy.externalTrade ??
     manifest.townDefinition?.economy.externalTrade;
@@ -188,7 +188,7 @@ function estimateProcurement(
       ? {}
       : {
           portTerms,
-          portSeed: outsidePortV3SeedOf(manifest),
+          portSeed: outsidePortSeedOf(manifest),
           portUsage: currentPortDepthUsage(state),
         }),
     ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
@@ -329,7 +329,7 @@ export function planPublicInfraUpgrade(input: {
 
   // 4. Real material procurement via shared `planMarketProcurement` (local counters first).
   const materials = effectiveMaterialsForTown(state, manifest, spec);
-  const portTerms = outsidePortV3TermsOf(manifest);
+  const portTerms = outsidePortTermsOf(manifest);
   const extPolicy =
     w.townSafeguards?.policy.externalTrade ?? manifest.townDefinition?.economy.externalTrade;
   const plan = planMarketProcurement({
@@ -344,7 +344,7 @@ export function planPublicInfraUpgrade(input: {
       ? {}
       : {
           portTerms,
-          portSeed: outsidePortV3SeedOf(manifest),
+          portSeed: outsidePortSeedOf(manifest),
           portUsage: currentPortDepthUsage(state),
         }),
     ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),

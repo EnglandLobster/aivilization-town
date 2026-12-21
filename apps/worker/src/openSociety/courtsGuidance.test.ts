@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
 const dirs: string[] = [];
@@ -16,7 +16,7 @@ function town() {
   dirs.push(dir);
   const runtime = new OpenSocietyRuntime(
     dir,
-    createTownManifest({ profile: 'county-g2', count: 40, ...townV2LifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures(1) }),
   );
   let n = 0;
   const call = (actor: string, name: string, args: Record<string, unknown>) => {

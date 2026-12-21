@@ -24,10 +24,10 @@ import {
 } from '@aivilization/world';
 import { yuanText } from '../units/humanUnits';
 import {
-  outsidePortV3DisplayQuote,
-  outsidePortV3MaxBuyQty,
-  outsidePortV3SeedOf,
-  outsidePortV3TermsOf,
+  outsidePortDisplayQuote,
+  outsidePortMaxBuyQty,
+  outsidePortSeedOf,
+  outsidePortTermsOf,
 } from '../outsidePortCommands';
 import type { AffordanceContext } from './affordanceContext';
 import { travelFactsFrom } from './travelFacts';
@@ -243,11 +243,11 @@ export function maxPortImportQty(
 
 /** Effective outside ask (cents per unit) for a commodity, or undefined when untraded. */
 export function outsideAskCents(c: AffordanceContext, commodity: string): number | undefined {
-  const portTerms = outsidePortV3TermsOf(c.manifest);
+  const portTerms = outsidePortTermsOf(c.manifest);
   if (portTerms !== undefined) {
-    const quote = outsidePortV3DisplayQuote({
+    const quote = outsidePortDisplayQuote({
       terms: portTerms,
-      seed: outsidePortV3SeedOf(c.manifest),
+      seed: outsidePortSeedOf(c.manifest),
       state: c.state,
       commodity,
       direction: 'import',
@@ -275,17 +275,17 @@ export function enterpriseOutsideMaxBuyQty(
 ): number {
   const firm = c.state.world.enterprises[enterpriseId];
   if (firm === undefined) return 0;
-  const portTerms = outsidePortV3TermsOf(c.manifest);
+  const portTerms = outsidePortTermsOf(c.manifest);
   if (portTerms !== undefined) {
-    const quote = outsidePortV3DisplayQuote({
+    const quote = outsidePortDisplayQuote({
       terms: portTerms,
-      seed: outsidePortV3SeedOf(c.manifest),
+      seed: outsidePortSeedOf(c.manifest),
       state: c.state,
       commodity,
       direction: 'import',
     });
     if (quote === undefined) return 0;
-    return outsidePortV3MaxBuyQty(quote.unitPrice, Math.round(firm.balance), quote.remaining);
+    return outsidePortMaxBuyQty(quote.unitPrice, Math.round(firm.balance), quote.remaining);
   }
   const pool = outsidePoolForCommodity(c, commodity);
   if (pool === undefined || askCents <= 0) return 0;
@@ -429,11 +429,11 @@ export function outsideSourcingFact(
 ): string {
   const ask = outsideAskCents(c, commodity);
   if (ask === undefined) return '外地无报价';
-  const portTerms = outsidePortV3TermsOf(c.manifest);
+  const portTerms = outsidePortTermsOf(c.manifest);
   if (portTerms !== undefined) {
-    const quote = outsidePortV3DisplayQuote({
+    const quote = outsidePortDisplayQuote({
       terms: portTerms,
-      seed: outsidePortV3SeedOf(c.manifest),
+      seed: outsidePortSeedOf(c.manifest),
       state: c.state,
       commodity,
       direction: 'import',
@@ -495,13 +495,13 @@ export function compactSourcingFacts(
   let outside: string;
   if (ask === undefined) outside = '外地无';
   else {
-    const portTerms = outsidePortV3TermsOf(c.manifest);
+    const portTerms = outsidePortTermsOf(c.manifest);
     const quote =
       portTerms === undefined
         ? undefined
-        : outsidePortV3DisplayQuote({
+        : outsidePortDisplayQuote({
             terms: portTerms,
-            seed: outsidePortV3SeedOf(c.manifest),
+            seed: outsidePortSeedOf(c.manifest),
             state: c.state,
             commodity,
             direction: 'import',

@@ -10,7 +10,7 @@ import { createOpenSocietyManifest, serializableWorldPolicy } from '../../manife
 import { OpenSocietyRuntime } from '../../runtime';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import type { OpenSocietyManifest } from '../../types';
-import { createTownManifest, townV2LifeFeatures } from '../../runProfile';
+import { createTownManifest, townLifeFeatures } from '../../runProfile';
 import { AtlasAddresses, atlasMoment, journeyOf } from './atlas';
 import { createTownObserver } from './service';
 import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
@@ -270,7 +270,7 @@ describe('read-only observation of a committed town', () => {
 
 test('county atlas records trade metadata and keeps the bank separate from physical locations', () => {
   const state = initialOpenSocietyState(
-    createTownManifest({ profile: 'county-g2', count: 40, ...townV2LifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures(1) }),
   );
   const addresses = new AtlasAddresses();
   addresses.record(state);
@@ -353,7 +353,7 @@ test('the observer exports this town’s road map and reads the day pair at the 
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());

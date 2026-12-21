@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { snapshotJson } from './journalStorage';
 import { OpenSocietyRuntime } from './runtime';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { planResidentRound, postRoundAdvanceMs } from './roundSchedule';
 import {
   applyOpenSocietyCommit,
@@ -41,7 +41,7 @@ function scriptedTown() {
     profile: 'county-g2',
     count: 40,
     initialization: 'settled',
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
     publicRegistries: true,
     marketStreet: true,
   });

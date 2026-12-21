@@ -6,7 +6,7 @@ import { afterEach, expect, test } from 'vitest';
 import { propertyRegistryOf, readW3CityProjection } from '@aivilization/world';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { livingCostLine, marketFactLine, migrantMarketFacts } from './marketFacts';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
 const roots: string[] = [];
@@ -21,7 +21,7 @@ function founded(count: 40 | 150) {
     profile: 'county-g2',
     count,
     seed: 'market-facts-test',
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   return { runtime: new OpenSocietyRuntime(root, manifest), manifest };
 }

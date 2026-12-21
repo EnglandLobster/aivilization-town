@@ -72,9 +72,9 @@ export const TOWN_LIFE_TERMS = {
 } as const;
 
 /**
- * The interrupt terms a `--life` town is founded with (see `townV2LifeFeatures`). They are the
+ * The interrupt terms a `--life` town is founded with (see `townLifeFeatures`). They are the
  * stage 1 defaults plus two life-layer choices, so a town founded without them (including every
- * `--body` town, `TOWN_V2_BODY` and `TOWN_BODY_TERMS`) keeps its manifest byte-for-byte:
+ * `--body` town, `TOWN_BODY_FEATURES` and `TOWN_BODY_TERMS`) keeps its manifest byte-for-byte:
  *
  * - a remote private message waits for the natural end of the recipient's sleep; emergency
  *   signals (body thresholds, illness, food-out) still wake at once;

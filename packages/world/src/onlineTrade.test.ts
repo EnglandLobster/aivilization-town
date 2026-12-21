@@ -27,7 +27,7 @@ const TERMS: OnlineTradeTerms = {
 };
 
 const PORT: OutsidePortTerms = {
-  version: 'outside-port-v3',
+  version: 'outside-port',
   currency: 'CNY',
   portDistanceKm: 35,
   freightPerKgKm: 0.12,

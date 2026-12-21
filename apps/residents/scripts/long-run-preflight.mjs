@@ -440,9 +440,9 @@ function collectInventoryViolations(state) {
       for (const field of ['original', 'held', 'allocated', 'returned'])
         inventoryIssues(reservation[field], `reservation.${id}.${field}`, issues);
     }
-    const processV2 = materials.processV2;
-    if (processV2) {
-      for (const [id, session] of Object.entries(processV2.sessions ?? {})) {
+    const processState = materials.process;
+    if (processState) {
+      for (const [id, session] of Object.entries(processState.sessions ?? {})) {
         inventoryIssues(session.inputsHeld, `process.${id}.inputsHeld`, issues);
         inventoryIssues(session.outputs, `process.${id}.outputs`, issues);
         inventoryIssues(session.byproducts, `process.${id}.byproducts`, issues);
@@ -457,7 +457,7 @@ function collectInventoryViolations(state) {
             issues.push(`process.${id}.wear.${batchId}=${String(wear)}`);
         }
       }
-      for (const [id, batch] of Object.entries(processV2.durableBatches ?? {})) {
+      for (const [id, batch] of Object.entries(processState.durableBatches ?? {})) {
         if (
           typeof batch.quantity !== 'number' ||
           !Number.isFinite(batch.quantity) ||
@@ -473,7 +473,7 @@ function collectInventoryViolations(state) {
             issues.push(`durable.${id}.${field}=${String(batch[field])}`);
         }
       }
-      for (const [id, batch] of Object.entries(processV2.perishableBatches ?? {})) {
+      for (const [id, batch] of Object.entries(processState.perishableBatches ?? {})) {
         if (
           typeof batch.quantity !== 'number' ||
           !Number.isFinite(batch.quantity) ||
@@ -481,7 +481,7 @@ function collectInventoryViolations(state) {
         )
           issues.push(`perishable.${id}.quantity=${String(batch.quantity)}`);
       }
-      for (const [id, entry] of Object.entries(processV2.byproductLedger ?? {})) {
+      for (const [id, entry] of Object.entries(processState.byproductLedger ?? {})) {
         if (
           typeof entry.quantity !== 'number' ||
           !Number.isFinite(entry.quantity) ||

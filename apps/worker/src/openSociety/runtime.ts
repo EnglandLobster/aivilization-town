@@ -307,8 +307,8 @@ import {
 } from '@aivilization/world';
 import {
   currentPortDepthUsage,
-  outsidePortV3SeedOf,
-  outsidePortV3TermsOf,
+  outsidePortSeedOf,
+  outsidePortTermsOf,
 } from './outsidePortCommands';
 import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
@@ -1134,7 +1134,7 @@ export class OpenSocietyRuntime {
                 : 'residential';
         const processId = `turnkey:${requestId}`;
         const buildingId = `bldg:${parcelId}:${state.worldSequence + 1}`;
-        const portTerms = outsidePortV3TermsOf(this.manifest);
+        const portTerms = outsidePortTermsOf(this.manifest);
         const extPolicy =
           state.world.townSafeguards?.policy.externalTrade ??
           this.townDefinition.economy.externalTrade;
@@ -1159,7 +1159,7 @@ export class OpenSocietyRuntime {
             ? {}
             : {
                 portTerms,
-                portSeed: outsidePortV3SeedOf(this.manifest),
+                portSeed: outsidePortSeedOf(this.manifest),
                 portUsage: currentPortDepthUsage(state),
               }),
           ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
@@ -1947,10 +1947,10 @@ export class OpenSocietyRuntime {
   private ensureW1ProcessProduction(): void {
     if (this.manifest.townDefinition?.w1 === undefined) return;
     if (this.state.world.materials === undefined) return;
-    if (this.state.world.materials.processV2 !== undefined) return;
+    if (this.state.world.materials.process !== undefined) return;
     const policy = productionProcessPolicyOf(this.townDefinition);
     if (policy === undefined) return;
-    const requestId = 'w1-initial-process-v2';
+    const requestId = 'w1-initial-process';
     if (this.journal.lookup('system', requestId) !== undefined) return;
     const event = createEventEnvelope({
       id: `${requestId}:event`,
@@ -1960,13 +1960,13 @@ export class OpenSocietyRuntime {
       sequence: this.state.worldSequence + 1,
       payload: {
         policyVersion: 'resident-materials-v2' as const,
-        events: [{ type: 'MaterialProcessV2Enabled' as const, policy }],
+        events: [{ type: 'MaterialProcessEnabled' as const, policy }],
       },
     });
     this.systemCommit(
       'system',
       requestId,
-      'system.w1-process-v2',
+      'system.w1-process',
       { worldEvents: [event] },
       { enabled: true, policy: policy.version },
     );
@@ -2050,7 +2050,7 @@ export class OpenSocietyRuntime {
     ordinal: number,
   ): OpenSocietyEffects {
     const w1 = working.w1;
-    const processState = working.world.materials?.processV2;
+    const processState = working.world.materials?.process;
     if (w1 === undefined || processState === undefined) return {};
     const at = working.world.clock.now;
     if (at <= w1.lastSpoilageCheckpointAt) return {};

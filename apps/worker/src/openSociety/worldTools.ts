@@ -28,8 +28,8 @@ import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts'
 import { activeExportOverridesForState } from './outsideNode';
 import {
   currentPortDepthUsage,
-  outsidePortV3SeedOf,
-  outsidePortV3TermsOf,
+  outsidePortSeedOf,
+  outsidePortTermsOf,
 } from './outsidePortCommands';
 
 export function dispatchOpenWorldCommand(input: {
@@ -51,7 +51,7 @@ export function dispatchOpenWorldCommand(input: {
       ? residencePermitPort(input.state, input.policies)
       : undefined;
   const commandId = `open-${digest([input.actorId, input.requestId]).slice(0, 32)}`;
-  const portTerms = outsidePortV3TermsOf(input.manifest);
+  const portTerms = outsidePortTermsOf(input.manifest);
   const exportOverrides =
     portTerms !== undefined && input.commandType === 'AgentExportCommodity'
       ? activeExportOverridesForState(input.state, input.manifest)
@@ -61,7 +61,7 @@ export function dispatchOpenWorldCommand(input: {
       ? undefined
       : {
           terms: portTerms,
-          seed: outsidePortV3SeedOf(input.manifest),
+          seed: outsidePortSeedOf(input.manifest),
           usage: currentPortDepthUsage(input.state),
           ...(exportOverrides === undefined ? {} : { exportOverrides }),
         };

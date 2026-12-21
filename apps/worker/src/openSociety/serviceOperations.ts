@@ -195,7 +195,7 @@ function authorizeAsset(
   | { readonly ok: true; readonly locationId?: string }
   | { readonly ok: false; readonly reason: string } {
   const world = context.state.world;
-  const process = world.materials?.processV2;
+  const process = world.materials?.process;
   if (asset.kind === 'durable-batch' || asset.kind === 'equipment') {
     const durable = process?.durableBatches[asset.id];
     if (durable !== undefined)
@@ -479,7 +479,7 @@ function repairTargetOf(
   | { readonly ok: true; readonly target: RepairTarget; readonly restore: number }
   | { readonly ok: false; readonly reason: string } {
   const world = context.state.world;
-  const process = world.materials?.processV2?.durableBatches[asset.id];
+  const process = world.materials?.process?.durableBatches[asset.id];
   if (process !== undefined) {
     if (!controlsHolding(world, process.ownerId, customerId))
       return { ok: false, reason: 'service:repair-target-not-customer' };
@@ -1321,7 +1321,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
       (entry) => entry.venueId === venueId && entry.from < to && now < entry.to,
     );
     if (venueBusy) return refuse('service:venue-busy');
-    const processSessions = Object.values(world.materials?.processV2?.sessions ?? {}).filter(
+    const processSessions = Object.values(world.materials?.process?.sessions ?? {}).filter(
       (session) =>
         session.status === 'active' &&
         session.stationId === venueId &&

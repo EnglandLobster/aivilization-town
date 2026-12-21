@@ -13,7 +13,7 @@ import {
   type AttributeSpaceTerms,
   type HedonicPricing,
 } from '@aivilization/economy';
-import { assertSectorTaxScheduleV2, type SectorTaxScheduleV2 } from '@aivilization/economy';
+import { assertSectorTaxSchedule, type SectorTaxSchedule } from '@aivilization/economy';
 import { assertCharterKernel, type CharterKernel } from '@aivilization/authority';
 import {
   assertCombinationLaw,
@@ -55,7 +55,7 @@ export type W2Terms = {
   readonly utilityNetwork: UtilityNetworkTerms;
   readonly environmentField: EnvironmentFieldTerms;
   readonly wasteStock: WasteStockTerms;
-  readonly sectorTax: SectorTaxScheduleV2;
+  readonly sectorTax: SectorTaxSchedule;
   readonly interruptFilter: InterruptFilterPreferences;
   readonly lowCashReminder: LowCashReminderPolicy;
 };
@@ -142,7 +142,7 @@ export function assertW2Terms(terms: W2Terms): void {
   part('utilityNetwork', () => assertUtilityNetworkTerms(terms.utilityNetwork));
   part('environmentField', () => assertEnvironmentFieldTerms(terms.environmentField));
   part('wasteStock', () => assertWasteStockTerms(terms.wasteStock));
-  part('sectorTax', () => assertSectorTaxScheduleV2(terms.sectorTax));
+  part('sectorTax', () => assertSectorTaxSchedule(terms.sectorTax));
   part('interruptFilter', () => assertInterruptFilterPreferences(terms.interruptFilter));
   part('lowCashReminder', () => assertLowCashReminderPolicy(terms.lowCashReminder));
 }
@@ -162,11 +162,7 @@ export function w2NamedGoods(terms: W2Terms): string[] {
 
 /** Every industry tag the W2a clauses introduce. */
 export function w2IndustryTags(terms: W2Terms): string[] {
-  return [
-    ...new Set([
-      ...terms.sectorTax.items.map((item) => item.industryTag),
-    ]),
-  ];
+  return [...new Set([...terms.sectorTax.items.map((item) => item.industryTag)])];
 }
 
 /** True when a W2a name is a non-empty, trimmed label; used by the golden fixture checks. */

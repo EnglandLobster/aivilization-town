@@ -18,7 +18,7 @@ import {
   computeOutsideValveScale,
   type WorldEvent,
 } from '@aivilization/world';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import {
   activeExportOverridesForState,
@@ -49,7 +49,7 @@ function withTempTown(
       profile: 'county-g2',
       count: 40,
       seed: 'outside-node-seed',
-      ...townV2LifeFeatures(1),
+      ...townLifeFeatures(1),
       ...options,
     });
     runtime = new OpenSocietyRuntime(dir, manifest);

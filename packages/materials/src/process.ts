@@ -11,7 +11,7 @@
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 import type { Inventory } from '@aivilization/economy';
 
-export const PROCESS_RECIPE_VERSION = 'production-process-v2' as const;
+export const PROCESS_RECIPE_VERSION = 'production-process' as const;
 export type ProcessRecipeVersion = typeof PROCESS_RECIPE_VERSION;
 
 /** The three earned skill tiers (a higher tier may cover a lower tier's work, never the reverse). */

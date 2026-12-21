@@ -17,7 +17,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { computeOutsideBalanceOfPayments, foldOutsideBopWorldEvent } from '../outsideNode';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { buildInfrastructureProjectsView, type InfrastructureProjectView } from './index';
 
@@ -36,7 +36,7 @@ function freshTown(treasuryCents = 20_000_000, count = 40) {
     profile: 'county-g2',
     count,
     seed: 'public-infra-seed',
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

@@ -17,7 +17,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { countyG2Opening, countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 import { createOpenSocietyManifest } from './manifest';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { COUNTY_V2_COMMERCE, TOWN_FEATURES } from './runProfile';
+import { COUNTY_G2_COMMERCE, TOWN_FEATURES } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { digest, forEachCommittedRecord } from './journal';
 import { residentIdentity } from './residentIdentity';
@@ -52,7 +52,7 @@ describe('life course across months', () => {
       count: 150,
       seed,
       ...TOWN_FEATURES,
-      ...COUNTY_V2_COMMERCE,
+      ...COUNTY_G2_COMMERCE,
     });
     const runtime = new OpenSocietyRuntime(dir, manifest);
     try {

@@ -7,7 +7,7 @@ import {
   COUNTY_G2_ACTIVITIES_TERMS,
   countyTownG2DefinitionFor,
 } from '@aivilization/content/countyTown2024G2';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { readObservationFacts } from './observation/facts/translate';
@@ -55,7 +55,7 @@ function makeRuntime(): OpenSocietyRuntime {
       profile: 'county-g2',
       count: 150,
       definition: def,
-      ...townV2LifeFeatures(1),
+      ...townLifeFeatures(1),
     }),
   );
 }

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { largePaymentThreshold } from './highRiskAction';
 
@@ -24,7 +24,7 @@ function town(): { runtime: OpenSocietyRuntime; a: string; b: string } {
   roots.push(root);
   const runtime = new OpenSocietyRuntime(
     root,
-    createTownManifest({ profile: 'county-g2', count: 150, ...townV2LifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 150, ...townLifeFeatures(1) }),
   );
   runtimes.push(runtime);
   const adults = Object.keys(runtime.state.residents)

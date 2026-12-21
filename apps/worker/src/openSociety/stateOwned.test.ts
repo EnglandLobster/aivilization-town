@@ -19,7 +19,7 @@ import { publicParameterRevision } from '@aivilization/governance';
 import { applyWorldEvent, readStateOwnedState } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
 
@@ -54,7 +54,7 @@ function g2CountyTown(seed: string) {
     profile: 'county-g2',
     count: 150,
     seed,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   let seq = 0;

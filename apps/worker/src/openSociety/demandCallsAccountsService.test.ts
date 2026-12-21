@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { demandCallStateOf, readW3CityProjection, serviceStateOf } from '@aivilization/world';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
@@ -17,7 +17,7 @@ function makeRuntime(): OpenSocietyRuntime {
   roots.push(dir);
   return new OpenSocietyRuntime(
     dir,
-    createTownManifest({ profile: 'county-g2', count: 150, ...townV2LifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 150, ...townLifeFeatures(1) }),
   );
 }
 

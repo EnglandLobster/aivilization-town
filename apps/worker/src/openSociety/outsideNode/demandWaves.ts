@@ -21,8 +21,8 @@ import {
 import { createSeededRandom } from '@aivilization/sim-core';
 import {
   currentPortDepthUsage,
-  outsidePortV3SeedOf,
-  outsidePortV3TermsOf,
+  outsidePortSeedOf,
+  outsidePortTermsOf,
 } from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { computeOutsideBalanceOfPayments, type OutsideBalanceOfPayments } from './bopFold';
@@ -103,7 +103,7 @@ export function computeOutsideDemandWaves(input: {
     };
   }
 
-  const portTerms = outsidePortV3TermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
+  const portTerms = outsidePortTermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
   if (portTerms === undefined) {
     return {
       active: false,
@@ -119,7 +119,7 @@ export function computeOutsideDemandWaves(input: {
     };
   }
 
-  const seed = outsidePortV3SeedOf(manifest);
+  const seed = outsidePortSeedOf(manifest);
   const day = portDayOf(now);
   const usage = currentPortDepthUsage(state);
 
@@ -246,7 +246,7 @@ export function activeExportOverridesForState(
 ): Readonly<Record<string, PortExportOverride>> | undefined {
   const config = resolveOutsideWorldNodeConfig(manifest, configOverride);
   if (config.outsideScale <= 0) return undefined;
-  const portTerms = outsidePortV3TermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
+  const portTerms = outsidePortTermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
   if (portTerms === undefined) return undefined;
   const bop = computeOutsideBalanceOfPayments(state);
   const waves = computeOutsideDemandWaves({ state, manifest, config, bop });

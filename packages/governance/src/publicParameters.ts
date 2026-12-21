@@ -11,17 +11,17 @@
  */
 import type { PublicAction, PublicProposal } from './model';
 
-export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax-v1' as const;
+export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax' as const;
 export const PUBLIC_LAND_TENURE_PARAMETER_VERSION = 'public-land-tenure-v1' as const;
 export const PUBLIC_COMMONS_RULE_PARAMETER_VERSION = 'public-commons-rule-v1' as const;
 export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as const;
 
 /** The code bounds every sector-tax term is checked against. */
 export const PUBLIC_SECTOR_TAX_BOUNDS = {
-  version: 'public-sector-tax-bounds-v1',
-  /** W1 collects only: a negative rate is a subsidy and belongs to W2. */
-  minimumRateBps: 0,
-  maximumRateBps: 10_000,
+  version: 'public-sector-tax-bounds',
+  /** Fraction of the tax base; negative is a bounded subsidy requiring `budgetAccountId`. */
+  minimumRate: -1,
+  maximumRate: 1,
   maximumThreshold: 1_000_000_000,
   maximumItems: 128,
 } as const;
@@ -34,18 +34,18 @@ export const PUBLIC_LAND_TENURE_BOUNDS = {
   maximumBasePremium: 1_000_000_000,
 } as const;
 
-/** One sector-tax line, as a public setting: an industry tag, a basis-point rate and a threshold. */
+/** One sector-tax line, as a public setting: an industry tag, a fractional rate and a threshold. */
 export type PublicSectorTaxItem = {
   readonly industryTag: string;
-  /** Basis points: 100 = 1%. W1 refuses a negative value. */
-  readonly rateBps: number;
+  /** Fraction of the tax base in `[-1, 1]`. Negative is a subsidy requiring `budgetAccountId`. */
+  readonly rate: number;
   readonly threshold: number;
+  readonly budgetAccountId?: string;
 };
 
 /** The whole sector-tax schedule a public decision sets. */
 export type PublicSectorTaxTerms = {
   readonly version: typeof PUBLIC_SECTOR_TAX_PARAMETER_VERSION;
-  readonly currency: string;
   readonly items: readonly PublicSectorTaxItem[];
 };
 
@@ -145,12 +145,11 @@ const isName = (value: unknown): value is string =>
 const isWhole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value);
 
-/** Throws `invalid-public-sector-tax:<detail>`; a negative rate is refused explicitly. */
+/** Throws `invalid-public-sector-tax:<detail>`; a negative rate requires `budgetAccountId`. */
 export function assertPublicSectorTaxTerms(terms: PublicSectorTaxTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-public-sector-tax:shape');
   if (terms.version !== PUBLIC_SECTOR_TAX_PARAMETER_VERSION)
     throw new Error(`invalid-public-sector-tax:version:${String(terms.version)}`);
-  if (!isName(terms.currency)) throw new Error('invalid-public-sector-tax:currency');
   if (!Array.isArray(terms.items) || terms.items.length === 0)
     throw new Error('invalid-public-sector-tax:items');
   if (terms.items.length > PUBLIC_SECTOR_TAX_BOUNDS.maximumItems)
@@ -159,10 +158,17 @@ export function assertPublicSectorTaxTerms(terms: PublicSectorTaxTerms): void {
   for (const item of terms.items) {
     if (!isRecord(item)) throw new Error('invalid-public-sector-tax:item');
     if (!isName(item.industryTag)) throw new Error('invalid-public-sector-tax:tag');
-    if (!isWhole(item.rateBps) || item.rateBps < PUBLIC_SECTOR_TAX_BOUNDS.minimumRateBps)
-      throw new Error('invalid-public-sector-tax:negative-rate');
-    if (item.rateBps > PUBLIC_SECTOR_TAX_BOUNDS.maximumRateBps)
+    if (
+      typeof item.rate !== 'number' ||
+      !Number.isFinite(item.rate) ||
+      item.rate < PUBLIC_SECTOR_TAX_BOUNDS.minimumRate ||
+      item.rate > PUBLIC_SECTOR_TAX_BOUNDS.maximumRate
+    )
       throw new Error('invalid-public-sector-tax:rate-range');
+    if (item.rate < 0 && !isName(item.budgetAccountId))
+      throw new Error('invalid-public-sector-tax:subsidy-without-budget');
+    if (item.budgetAccountId !== undefined && !isName(item.budgetAccountId))
+      throw new Error('invalid-public-sector-tax:budget');
     if (
       !isWhole(item.threshold) ||
       item.threshold < 0 ||

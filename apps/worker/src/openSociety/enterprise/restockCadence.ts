@@ -44,8 +44,8 @@ import {
 } from '@aivilization/world';
 import {
   currentPortDepthUsage,
-  outsidePortV3SeedOf,
-  outsidePortV3TermsOf,
+  outsidePortSeedOf,
+  outsidePortTermsOf,
 } from '../outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -618,9 +618,9 @@ export function advanceEnterpriseRestockCadences(input: {
   const boundaries = enumerateRestockBoundaries(input.from, input.now);
   if (boundaries.length === 0) return undefined;
 
-  const portTerms = outsidePortV3TermsOf(input.manifest);
+  const portTerms = outsidePortTermsOf(input.manifest);
   void portTerms;
-  void outsidePortV3SeedOf;
+  void outsidePortSeedOf;
 
   let working = input.state.world;
   let seq = input.state.worldSequence + 1;

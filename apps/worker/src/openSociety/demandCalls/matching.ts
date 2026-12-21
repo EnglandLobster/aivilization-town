@@ -190,7 +190,7 @@ function serviceProviderResidents(state: OpenSocietyState, call: DemandCall): Re
   } else if (effect.kind === 'use-right') {
     const asset = effect.asset;
     if (asset.kind === 'durable-batch' || asset.kind === 'equipment') {
-      const durable = world.materials?.processV2?.durableBatches[asset.id];
+      const durable = world.materials?.process?.durableBatches[asset.id];
       if (durable !== undefined) add(durable.ownerId);
       const batch = industryStateOf(world).batches[asset.id];
       if (batch !== undefined) add(batch.ownerId);

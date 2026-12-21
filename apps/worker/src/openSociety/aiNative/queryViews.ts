@@ -76,9 +76,9 @@ import {
   computeActorCreditFacts,
 } from '../justiceCredit';
 import {
-  outsidePortV3DisplayQuote,
-  outsidePortV3TermsOf,
-  outsidePortV3SeedOf,
+  outsidePortDisplayQuote,
+  outsidePortTermsOf,
+  outsidePortSeedOf,
   currentPortDepthUsage,
 } from '../outsidePortCommands';
 import { officeHolder } from '../property/context';
@@ -396,13 +396,13 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   // Online import quotes (when online-trade-v1 enabled and not mineOnly).
   const onlineTerms = manifest.townDefinition?.gen2?.onlineTrade;
   if (!mineOnly && onlineTerms !== undefined && sideFilter !== 'buy') {
-    const portTerms = outsidePortV3TermsOf(manifest);
-    const seed = outsidePortV3SeedOf(manifest);
+    const portTerms = outsidePortTermsOf(manifest);
+    const seed = outsidePortSeedOf(manifest);
     const commodities =
       args.target !== undefined ? [args.target] : (portTerms?.goods ?? []).map((g) => g.commodity);
     if (portTerms !== undefined) {
       for (const commodity of commodities) {
-        const quote = outsidePortV3DisplayQuote({
+        const quote = outsidePortDisplayQuote({
           terms: portTerms,
           seed,
           state,
@@ -426,14 +426,14 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
 
   // Outside port buy/sell quotes + remaining daily quota.
   if (!mineOnly) {
-    const portTerms = outsidePortV3TermsOf(manifest);
-    const seed = outsidePortV3SeedOf(manifest);
+    const portTerms = outsidePortTermsOf(manifest);
+    const seed = outsidePortSeedOf(manifest);
     const usage = currentPortDepthUsage(state);
     if (portTerms !== undefined) {
       for (const good of portTerms.goods) {
         if (args.target !== undefined && !matchesText(good.commodity, args.target)) continue;
         if (sideFilter === 'all' || sideFilter === 'sell') {
-          const buyFromPort = outsidePortV3DisplayQuote({
+          const buyFromPort = outsidePortDisplayQuote({
             terms: portTerms,
             seed,
             state,
@@ -451,7 +451,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           }
         }
         if (sideFilter === 'all' || sideFilter === 'buy') {
-          const sellToPort = outsidePortV3DisplayQuote({
+          const sellToPort = outsidePortDisplayQuote({
             terms: portTerms,
             seed,
             state,

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createOpenSocietyManifest } from '../../manifest';
-import { townV2LifeFeatures } from '../../runProfile';
+import { townLifeFeatures } from '../../runProfile';
 import { OpenSocietyRuntime } from '../../runtime';
 import { readObservationFacts, taxDebitSectorOf, exactTimeSettlementFlows } from './translate';
 import { type BoundaryFlow } from '@aivilization/economy';
@@ -27,7 +27,7 @@ function town() {
     seed: 'observation-facts-test',
     simulationId: 'observation-facts-test',
     continuity: true,
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,

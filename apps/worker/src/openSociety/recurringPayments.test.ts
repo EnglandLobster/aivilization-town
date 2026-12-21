@@ -17,7 +17,7 @@ import {
 } from '@aivilization/world';
 import { courtFactsFor } from './agreements/agreementViews';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
 const DAY_MS = 86_400_000;
@@ -36,7 +36,7 @@ function freshWithRoot(options: { readonly legacy?: boolean; readonly life?: boo
     profile: 'county-g2',
     count: 40,
     seed: 'recurring-payments',
-    ...(options.life === true ? townV2LifeFeatures(1) : {}),
+    ...(options.life === true ? townLifeFeatures(1) : {}),
   });
   if (options.legacy === true) {
     const definition = manifest.townDefinition;

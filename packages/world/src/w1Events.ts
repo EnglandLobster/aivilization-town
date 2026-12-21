@@ -89,13 +89,13 @@ export type LeaseEventPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/** A sector-tax assessment collected into the treasury (sector-tax-v1). */
+/** A sector-tax assessment collected into the treasury (`sector-tax`). */
 export type SectorTaxChargedPayload = {
   readonly assessmentId: string;
   readonly industryTag: string;
   readonly base: number;
   readonly threshold: number;
-  readonly rateBps: number;
+  readonly rate: number;
   readonly amount: number;
   readonly payerKind: 'agent' | 'enterprise';
   readonly payerId: string;

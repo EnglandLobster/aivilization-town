@@ -39,7 +39,7 @@ import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 
 /** Manifest provenance value: this town's `world.import`/`world.export` use this port handler. */
-export const OUTSIDE_PORT_V3_COMMANDS_PROVENANCE = 'outside-port-v3-commands-v1' as const;
+export const OUTSIDE_PORT_COMMANDS_PROVENANCE = 'outside-port-commands' as const;
 
 export type PortTradeCommandPayload = {
   readonly commodity: string;
@@ -209,7 +209,7 @@ export function handleAgentTradePortCommand(input: {
         remaining: quote.depthRemaining,
       };
   } else {
-    const processState = input.projection.materials?.processV2;
+    const processState = input.projection.materials?.process;
     if (processState !== undefined) {
       const plan = planPerishableExport(
         processState,
@@ -325,10 +325,10 @@ function applyPortBatchMovements(
   movements: readonly PortBatchMovement[],
 ): WorldProjection {
   const materials = projection.materials;
-  const state = materials?.processV2;
+  const state = materials?.process;
   if (materials === undefined || state === undefined)
     throw new Error('port-trade-batches-without-process-state');
-  let processV2 = state;
+  let processState = state;
   let next = projection;
   for (const movement of movements) {
     if (!Number.isFinite(movement.quantity) || movement.quantity <= 0)
@@ -353,7 +353,7 @@ function applyPortBatchMovements(
             at: movement.at,
             ownerId: movement.ownerId,
           };
-    processV2 = applyProcessEvent(processV2, event);
+    processState = applyProcessEvent(processState, event);
     if (movement.type === 'BatchSpoiled') {
       const agent = next.agents[ownerId];
       const enterprise = next.enterprises[ownerId];
@@ -376,7 +376,7 @@ function applyPortBatchMovements(
       else throw new Error('port-trade-batch-owner-missing');
     }
   }
-  return { ...next, materials: { ...materials, processV2 } };
+  return { ...next, materials: { ...materials, process: processState } };
 }
 
 /**

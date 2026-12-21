@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { digest } from './journal';
 import type { OpenSocietyState } from './types';
@@ -26,7 +26,7 @@ describe('death settlement batches at one instant', () => {
       profile: 'county-g2',
       count: 40,
       seed: 'death-batch-seed',
-      ...townV2LifeFeatures(1),
+      ...townLifeFeatures(1),
       vitality: true,
     });
     const runtime = new OpenSocietyRuntime(dir, manifest);
@@ -74,7 +74,7 @@ describe('death settlement batches at one instant', () => {
       profile: 'county-g2',
       count: 40,
       seed: 'death-old-age-seed',
-      ...townV2LifeFeatures(1),
+      ...townLifeFeatures(1),
       vitality: true,
     });
     const runtime = new OpenSocietyRuntime(dir, manifest);

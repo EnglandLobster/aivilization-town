@@ -24,7 +24,7 @@ import { householdCareInterruptSource, householdCareReasons } from '../household
 import { wardCareUrgentSource } from '../household/wardUrgentSignals';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { OpenSocietyState } from '../types';
 import type { AiToolErr, AiToolOk } from './selfHeal';
@@ -46,7 +46,7 @@ function bootCountyG2(options?: { readonly withLife?: boolean; readonly count?: 
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: options?.count ?? 150,
-    ...(options?.withLife === true ? townV2LifeFeatures(1) : {}),
+    ...(options?.withLife === true ? townLifeFeatures(1) : {}),
   });
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);

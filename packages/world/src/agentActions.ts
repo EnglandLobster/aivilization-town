@@ -108,7 +108,7 @@ import {
 import {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
-  type OutsidePortV3Execution,
+  type OutsidePortExecution,
 } from './handlers/externalTrade';
 import { handleRegisterAgentCommand } from './handlers/registration';
 import { handleAdvanceSimulationTimeCommand } from './handlers/timeAdvance';
@@ -459,7 +459,7 @@ export type DispatchWorldCommandInput = {
   /** residence-permit-v1: tenancies and registered family, which the world does not keep. */
   readonly residencePermit?: ResidencePermitPort;
   /** outside-port-v3: when present, world.import/world.export settle through the port handler. */
-  readonly outsidePort?: OutsidePortV3Execution;
+  readonly outsidePort?: OutsidePortExecution;
 };
 
 /** Every world command's events; work-proficiency-v1 appends the practice the labor in them did. */

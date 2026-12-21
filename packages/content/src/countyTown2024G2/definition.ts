@@ -681,7 +681,7 @@ function g2W3(w3: TownDefinition['w3']): TownDefinition['w3'] {
  */
 function g2SectorTax(definition: TownDefinition): TownDefinition {
   if (definition.w1 === undefined || definition.w2 === undefined) return definition;
-  const v2Items = definition.w2.sectorTax.items.map((item) => {
+  const items = definition.w2.sectorTax.items.map((item) => {
     if (item.industryTag === 'agriculture')
       return {
         industryTag: 'agriculture',
@@ -696,12 +696,7 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
       threshold: 50_000,
     };
   });
-  const v1Items = v2Items.map((item) => ({
-    industryTag: item.industryTag,
-    rateBps: item.rate > 0 ? Math.round(item.rate * 10_000) : 0,
-    threshold: item.rate > 0 ? item.threshold : 0,
-  }));
-  const subsidyAccounts = v2Items
+  const subsidyAccounts = items
     .map((item) => item.budgetAccountId)
     .filter((id): id is string => id !== undefined && id !== '');
   const townGovernance = definition.features.townGovernance;
@@ -714,6 +709,10 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
             ...new Set([...townGovernance.allowedBudgetServices, ...subsidyAccounts]),
           ],
         };
+  const schedule = {
+    version: 'sector-tax' as const,
+    items,
+  };
   return {
     ...definition,
     ...(nextTownGovernance === undefined
@@ -721,18 +720,11 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
       : { features: { ...definition.features, townGovernance: nextTownGovernance } }),
     w1: {
       ...definition.w1,
-      sectorTax: {
-        version: 'sector-tax-v1' as const,
-        currency: definition.w1.sectorTax.currency,
-        items: v1Items,
-      },
+      sectorTax: schedule,
     },
     w2: {
       ...definition.w2,
-      sectorTax: {
-        version: 'sector-tax-v2' as const,
-        items: v2Items,
-      },
+      sectorTax: schedule,
     },
   };
 }

@@ -168,8 +168,8 @@ export type MaterialReceipt = {
   readonly efforts: readonly MaterialEffort[];
 };
 export type MaterialsState = {
-  /** `production-process-v2`: process sessions, batches and the byproduct ledger; absent when off. */
-  readonly processV2?: ProcessState;
+  /** `production-process`: process sessions, batches and the byproduct ledger; absent when off. */
+  readonly process?: ProcessState;
   /**
    * `attribute-space-v1`: quantified attribute batch keys and reveals. Optional and absent on every
    * pre-W2a snapshot; totals stay in the process/inventory tables, this slice only answers what the

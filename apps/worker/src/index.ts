@@ -52,10 +52,10 @@ export type {
 } from './openSociety/boundary';
 export { balanceOfPaymentsOfTown, replayBalanceOfPayments } from './openSociety/boundary/offline';
 export {
-  OUTSIDE_PORT_V3_POLICY,
-  OUTSIDE_PORT_V3_POLICY_VERSION,
+  OUTSIDE_PORT_POLICY,
+  OUTSIDE_PORT_POLICY_VERSION,
   applyPortTradeToMonthlyImports,
-  assertOutsidePortV3Policy,
+  assertOutsidePortPolicy,
   importMonthIndex,
   importMonthKey,
   initialMonthlyImports,
@@ -66,7 +66,7 @@ export type {
   MonthlyImportLine,
   MonthlyImportPeriod,
   MonthlyImportTable,
-  OutsidePortV3Policy,
+  OutsidePortPolicy,
 } from './openSociety/boundary/outsidePort';
 export * from './openSociety/runtime';
 export { buildOpenResidentContext, buildAssociativeRecallContext } from './openSociety/context';

@@ -20,7 +20,7 @@ import { createEconomicCompositionPayload } from '../marketMetrics';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import { digest, forEachCommittedRecord } from './journal';
 import { committedWorldEventFlows } from './moneyBoundaryFlows';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
 
@@ -70,7 +70,7 @@ describe('county-g2 idle money conservation gate', () => {
             profile: 'county-g2',
             count,
             ...(seed === undefined ? {} : { seed }),
-            ...townV2LifeFeatures(1),
+            ...townLifeFeatures(1),
           });
           const runtime = new OpenSocietyRuntime(dir, manifest);
           try {
@@ -149,7 +149,7 @@ describe('county-g2 idle money conservation gate', () => {
           profile: 'county-g2',
           count: 150,
           seed: 'money-conservation-7d',
-          ...townV2LifeFeatures(1),
+          ...townLifeFeatures(1),
         });
         runtime = new OpenSocietyRuntime(dir, manifest);
         const startMoney = runtime.state.world.moneySupply;
@@ -214,7 +214,7 @@ describe('county-g2 idle money conservation gate', () => {
         profile: 'county-g2',
         count: 40,
         seed: 'passers-bop',
-        ...townV2LifeFeatures(1),
+        ...townLifeFeatures(1),
       });
       const runtime = new OpenSocietyRuntime(dir, manifest);
       try {

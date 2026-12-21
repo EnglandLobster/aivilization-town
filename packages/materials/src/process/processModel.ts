@@ -90,7 +90,7 @@ export type ProcessState = {
 
 /** A process-v2 domain fact. These ride inside the existing materials commit event. */
 export type ProcessEvent =
-  | { readonly type: 'MaterialProcessV2Enabled'; readonly policy: ProcessPolicy }
+  | { readonly type: 'MaterialProcessEnabled'; readonly policy: ProcessPolicy }
   | { readonly type: 'ProcessSessionStarted'; readonly session: ProcessSessionRecord }
   | { readonly type: 'ProcessSessionCompleted'; readonly session: ProcessSessionRecord }
   | { readonly type: 'ProcessSessionInterrupted'; readonly session: ProcessSessionRecord }
@@ -275,7 +275,7 @@ export function resolveSkillRequirement(
 }
 
 export const isProcessEvent = (event: { readonly type: string }): event is ProcessEvent =>
-  event.type === 'MaterialProcessV2Enabled' ||
+  event.type === 'MaterialProcessEnabled' ||
   event.type === 'ProcessSessionStarted' ||
   event.type === 'ProcessSessionCompleted' ||
   event.type === 'ProcessSessionInterrupted' ||
@@ -308,16 +308,3 @@ export const validTier = (tier: unknown): tier is ProcessSkillTier =>
 export const safeTime = isTime;
 export const positiveAmount = isAmount;
 export const validName = isName;
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
-// -----------------------------------------------------------------------------
-export const PROCESS_V2_POLICY_VERSION = PROCESS_POLICY_VERSION;
-export type ProcessV2Policy = ProcessPolicy;
-export type ProcessV2State = ProcessState;
-export type ProcessV2Event = ProcessEvent;
-export type ProcessV2Command = ProcessCommand;
-export type ProcessV2Decision = ProcessDecision;
-export type ProcessV2Ports = ProcessPorts;
-export const assertProcessV2Policy = assertProcessPolicy;
-export const isProcessV2Event = isProcessEvent;

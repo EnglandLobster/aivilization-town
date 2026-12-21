@@ -125,9 +125,9 @@ export function processSessionPortForState(state: ProcessState): ProcessSessionP
 /** Both kinds of committed occupancy: process sessions and served-meal reservations. */
 export function processSessionPortForWorld(world: WorldProjection): ProcessSessionPort {
   return createProjectedProcessSessionPort([
-    ...(world.materials?.processV2 === undefined
+    ...(world.materials?.process === undefined
       ? []
-      : processSessionRequests(world.materials.processV2)),
+      : processSessionRequests(world.materials.process)),
     ...factorySessionRequests(world),
     ...diningReservationRequests(world),
   ]);

@@ -22,12 +22,12 @@ import {
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 /** The town's port terms from its definition. */
-export function outsidePortV3TermsOf(manifest: OpenSocietyManifest): OutsidePortTerms | undefined {
+export function outsidePortTermsOf(manifest: OpenSocietyManifest): OutsidePortTerms | undefined {
   return manifest.townDefinition?.w1?.port;
 }
 
 /** Reference-path seed: the definition id, as the content calibration uses. */
-export function outsidePortV3SeedOf(manifest: OpenSocietyManifest): string {
+export function outsidePortSeedOf(manifest: OpenSocietyManifest): string {
   return manifest.townDefinition?.id ?? manifest.seed;
 }
 
@@ -38,7 +38,7 @@ export function currentPortDepthUsage(state: OpenSocietyState): PortDepthUsage {
   return portDay !== undefined && portDay.day === day ? portDay.usage : {};
 }
 
-export function outsidePortV3ReferencePriceAt(input: {
+export function outsidePortReferencePriceAt(input: {
   readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly commodity: string;
@@ -50,7 +50,7 @@ export function outsidePortV3ReferencePriceAt(input: {
     : portReferencePriceAt(good, input.seed, portDayOf(input.at));
 }
 
-export type OutsidePortV3DisplayQuote = {
+export type OutsidePortDisplayQuote = {
   readonly unitPrice: number;
   readonly referencePrice: number;
   readonly freight: number;
@@ -59,13 +59,13 @@ export type OutsidePortV3DisplayQuote = {
 };
 
 /** Display quote for a menu line: landed unit price and the depth still available today. */
-export function outsidePortV3DisplayQuote(input: {
+export function outsidePortDisplayQuote(input: {
   readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly state: OpenSocietyState;
   readonly commodity: string;
   readonly direction: 'import' | 'export';
-}): OutsidePortV3DisplayQuote | undefined {
+}): OutsidePortDisplayQuote | undefined {
   const good = portGoodOf(input.terms, input.commodity);
   if (good === undefined) return undefined;
   const now = input.state.world.clock.now;
@@ -80,12 +80,12 @@ export function outsidePortV3DisplayQuote(input: {
   };
 }
 
-export type OutsidePortV3QuoteResult =
+export type OutsidePortQuoteResult =
   | { readonly ok: true; readonly quote: PortTradeQuote }
   | { readonly ok: false; readonly reason: string; readonly remaining: number };
 
 /** Decide one real port trade (used by the menu/probe paths that need an exact quote). */
-export function quoteOutsidePortV3(input: {
+export function quoteOutsidePort(input: {
   readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly state: OpenSocietyState;
@@ -93,7 +93,7 @@ export function quoteOutsidePortV3(input: {
   readonly direction: 'import' | 'export';
   readonly quantity: number;
   readonly now?: number;
-}): OutsidePortV3QuoteResult {
+}): OutsidePortQuoteResult {
   const at = input.now ?? input.state.world.clock.now;
   const good = portGoodOf(input.terms, input.commodity);
   if (good === undefined)
@@ -113,7 +113,7 @@ export function quoteOutsidePortV3(input: {
 }
 
 /** Units a purse and today's depth allow together. */
-export function outsidePortV3MaxBuyQty(
+export function outsidePortMaxBuyQty(
   unitPriceCents: number,
   balanceCents: number,
   remainingDepth: number,

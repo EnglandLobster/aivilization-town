@@ -194,8 +194,7 @@ export type PublicAction =
     }
   | {
       /**
-       * `sector-tax-v1`: the industry-tag schedule a town collects. W1 refuses a negative rate
-       * (a subsidy is a W2 feature); the threshold and basis-point range are code bounds.
+       * `sector-tax`: the unified industry-tag tax/subsidy schedule a town collects and pays.
        */
       readonly kind: 'set-sector-tax';
       readonly expectedRevision: number;

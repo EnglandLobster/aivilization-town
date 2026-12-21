@@ -9,7 +9,6 @@
  * untouched.
  */
 import type { FeatureTerms, InstitutionTerms, TownDefinition } from '@aivilization/world';
-import type { SectorTaxSchedule } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_BASE_DEFAULTS } from './countyDefaults';
 import { COUNTY_V2_GOODS, COUNTY_V2_GOOD_SPECS } from './catalog';
@@ -30,18 +29,6 @@ import {
 import type { CountyV2Opening } from './types';
 
 const source = 'county-town-2024-v2 (2024 central-China county slice, province-weighted)';
-
-function v1SectorTax(): SectorTaxSchedule {
-  return deepFreeze({
-    version: 'sector-tax-v1',
-    currency: 'CNY',
-    items: COUNTY_V2_SECTOR_TAX.items.map((item) => ({
-      industryTag: item.industryTag,
-      rateBps: Math.round(item.rate * 10_000),
-      threshold: item.threshold,
-    })),
-  });
-}
 
 function features(v0: Pick<TownDefinition, 'features'>): FeatureTerms {
   return {
@@ -245,7 +232,7 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         currency: 'CNY',
         rules: [COUNTY_V2_SUPERIOR_GRANT, ...remittanceRules],
       },
-      sectorTax: v1SectorTax(),
+      sectorTax: COUNTY_V2_SECTOR_TAX,
       openingBalanceSheet: opening.openingBalanceSheet,
       auditGate: { version: 'definition-audit-v2', requireZeroErrors: true },
     },

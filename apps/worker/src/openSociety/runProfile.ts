@@ -66,67 +66,13 @@ export const TOWN_FEATURES = {
   wakeGrid: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /**
- * What town-v2 adds to the town-v1 features. Each is a reviewed, versioned policy that is off in
- * every other profile (see the manifest input for what each one does):
- * amm-twap-v1, external-trade-v2, amm-execution-v1, outside-market-trader-v2,
- * price-index-winsorized-v1, credit-v2, public-offices-v3, town-courts-v3, order-settlement-v2,
- * enterprise-closure-dividend-tax-v1 and liquid-asset-assessment-v1. town-transit-v3 is not here:
- * the town is founded as one district, and a transit network needs two or more (see
- * `TOWN_V2_TRANSIT`).
- */
-export const TOWN_V2_SAFEGUARDS = {
-  ammTwap: true,
-  externalTradeV2: true,
-  ammExecution: true,
-  outsideTraderV2: true,
-  priceIndexWinsor: true,
-  creditV2: true,
-  officeChecks: true,
-  courtChecks: true,
-  orderSettlement: true,
-  enterpriseClosureTax: true,
-  liquidAssets: true,
-} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/**
- * Everything of the infrastructure umbrella a one-district town can run. Transit (a stop at each
- * district's town square) is the one policy that needs two or more districts.
- */
-const TOWN_V2_INFRASTRUCTURE = {
-  logistics: true,
-  publicServices: true,
-  publicPayments: true,
-  publicOffices: true,
-  courts: true,
-  publicRegistries: true,
-  townArchive: true,
-} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/** Added to town-v2 only when the founder names two or more districts: town-transit-v3. */
-export const TOWN_V2_TRANSIT = { transit: true, transitDemand: true } as const;
-/**
- * Phase B of town-v2: public services staffed by real posts, the directional outside fee with
- * price-preserving liquidity, enterprise sellers, one-step counters, the live electorate,
- * published office acts and the governance roll call. Each is its own versioned opt-in; a town
- * founded before this joined keeps its manifest and replays unchanged.
- */
-export const TOWN_V2_PHASE_B = {
-  publicServiceProvision: true,
-  outsideDirectionalFee: true,
-  enterpriseSellers: true,
-  counterSales: true,
-  liveElectorate: true,
-  officeNotice: true,
-} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/**
- * What county-v2 adds to the town-v1 features so its residents can run a business the way the
+ * What county-g2 adds to the base town features so its residents can run a business the way the
  * definition's opening firms do: places of sale with service on site (a meal eaten there) and
- * order reviews (market-street-v1, which needs public-registries-v1), offers published by an
- * enterprise's management (commerce-enterprise-sellers-v1), goods on a shelf taken in one step
- * (commerce-counter-v1), hiring without tier gates (open-labor-v1), order settlement v2 and
- * price-limited outside trades (amm-execution-v1, which needs no terms). The public institutions,
- * outside trader and other safeguards of town-v2 need terms the county definition does not carry,
- * so they stay off. Every other profile is unchanged.
+ * order reviews (`marketStreet`, which needs `publicRegistries`), offers published by an
+ * enterprise's management, goods on a shelf taken in one step, hiring without tier gates, order
+ * settlement and price-limited outside trades.
  */
-export const COUNTY_V2_COMMERCE = {
+export const COUNTY_G2_COMMERCE = {
   publicRegistries: true,
   marketStreet: true,
   enterpriseSellers: true,
@@ -139,8 +85,7 @@ export const COUNTY_V2_COMMERCE = {
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /**
  * county-g2: the elected offices of the definition's roster (a mayor and a judge), paid from the
- * treasury, so the town has a judge for its cases and seats to stand for. Live run 2: no judge
- * (every case without an arbitrator refused `case:no-judge`) and an empty town-hall app.
+ * treasury, so the town has a judge for its cases and seats to stand for.
  * `residentSpending` (`resident-public-spending-v1`) starts public budget allocations at zero so
  * the inherited v0 hourly allocations (30 元/h across education/healthcare/infrastructure) do not
  * drain the treasury into unspent service accounts; residents or the mayor enact any budget.
@@ -149,8 +94,7 @@ export const COUNTY_G2_PUBLIC_OFFICES = {
   publicPayments: true,
   publicOffices: true,
   // credit-v2: the town bank's own terms for a default (time-weighted interest, a defaulted loan
-  // repaid from cash, deposits held against it, dead loans written off). The bank app was written
-  // for it; without it a defaulted borrower could neither repay nor borrow again.
+  // repaid from cash, deposits held against it, dead loans written off).
   creditV2: true,
   residentSpending: true,
   officeChecks: true,
@@ -161,70 +105,41 @@ export const COUNTY_G2_PUBLIC_OFFICES = {
   residentProvision: true,
   logistics: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-export const TOWN_V2_FEATURES = {
-  addressedWake: true,
-  openLabor: true,
-  residentProvision: true,
-  residentSpending: true,
-  marketStreet: true,
-  outsideTrader: true,
-  ...TOWN_V2_INFRASTRUCTURE,
-  ...TOWN_V2_SAFEGUARDS,
-  ...TOWN_V2_PHASE_B,
+/** Unified founding feature bundle for the sole canonical `county-g2` profile. */
+export const COUNTY_G2_FEATURES = {
+  ...TOWN_FEATURES,
+  ...COUNTY_G2_COMMERCE,
+  ...COUNTY_G2_PUBLIC_OFFICES,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/**
- * Stage 1 umbrella: the body executor, routines, the interrupt hook and readable time. It is not
- * part of `TOWN_V2_FEATURES` or any profile: a town founded without this bundle (including every
- * town-v2 founded so far) keeps its manifest byte-for-byte. The interrupt hook requires message
- * pacing and the wake grid, which TOWN_FEATURES already provides.
- */
-export const TOWN_V2_BODY = {
+/** Body layer bundle: body executor, routines, interrupt hook and readable time. */
+export const TOWN_BODY_FEATURES = {
   body: true,
   routines: true,
   interrupts: true,
   readableTime: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/**
- * The extra switch a body town with two or more districts also needs: transit exists there, and
- * a waiting rider may cancel before departure. Kept separate so a one-district body town (no
- * transit) never records it and never fails its dependency check.
- */
-export const TOWN_V2_BODY_TRANSIT = {
-  transitRideCancel: true,
-} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /** The body bundle for a town of `districts` districts; transit cancellation joins at two. */
-export function townV2BodyFeatures(districts = 1): {
+export function townBodyFeatures(districts = 1): {
   readonly body: true;
   readonly routines: true;
   readonly interrupts: true;
   readonly readableTime: true;
   readonly transitRideCancel?: true;
 } {
-  return districts >= 2 ? { ...TOWN_V2_BODY, ...TOWN_V2_BODY_TRANSIT } : TOWN_V2_BODY;
+  return districts >= 2
+    ? { ...TOWN_BODY_FEATURES, transitRideCancel: true as const }
+    : TOWN_BODY_FEATURES;
 }
-/**
- * Stage 2 umbrella: presence and face-to-face talk, mood/stress and illness, the six city app
- * ledgers, attested reviews, following and households. It is not part of `TOWN_V2_FEATURES` or any
- * profile: a town founded without this bundle keeps its manifest byte-for-byte. Five of the six
- * features need `interrupts` and/or the stage 1 registries and market street, which
- * `townV2LifeFeatures` brings along through `TOWN_V2_BODY` and `town-v2`.
- */
-export const TOWN_V2_LIFE = {
-  nearby: true,
-  mood: true,
-  cityLedgers: true,
-  attestedReviews: true,
-  follow: true,
-  household: true,
-} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/** The stage 1 body bundle and the stage 2 life bundle together; transit cancellation joins at two districts. */
-export function townV2LifeFeatures(districts = 1) {
+/** The body and life layers together; transit cancellation joins at two districts. */
+export function townLifeFeatures(districts = 1) {
   return {
-    ...townV2BodyFeatures(districts),
-    ...TOWN_V2_LIFE,
-    // `--life` towns only: remote private messages wait for sleep to end and social wakes are
-    // capped at six a day; the friendly leg/routine input tier is recorded in the body and routine
-    // policies. `TOWN_V2_BODY` and a plain `--body` town keep the stage 1 terms.
+    ...townBodyFeatures(districts),
+    nearby: true as const,
+    mood: true as const,
+    cityLedgers: true as const,
+    attestedReviews: true as const,
+    follow: true as const,
+    household: true as const,
     body: TOWN_LIFE_BODY,
     routines: TOWN_LIFE_ROUTINES,
     interrupts: TOWN_LIFE_INTERRUPTS,
@@ -331,7 +246,7 @@ export function createTownManifest(
     readonly bankDistributionGuard?: boolean;
     readonly bodyInputV2?: boolean;
     readonly engine?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['engine']>;
-    /** Stage 1 body layer; all off unless given (see `TOWN_V2_BODY`). */
+    /** Body layer bundle; all off unless given (see `TOWN_BODY_FEATURES`). */
     readonly body?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['body']>;
     readonly routines?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['routines']>;
     readonly interrupts?: NonNullable<
@@ -340,13 +255,12 @@ export function createTownManifest(
     readonly readableTime?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['readableTime']
     >;
-    /** Waiting-ride cancellation; requires transit (see `TOWN_V2_BODY_TRANSIT`). */
+    /** Waiting-ride cancellation; requires transit (two or more districts). */
     readonly transitRideCancel?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['transitRideCancel']
     >;
     /**
-     * Stage 2 life layer; all off unless given (see `TOWN_V2_LIFE`). Their hard dependencies are
-     * the same as the manifest inputs of these names.
+     * Life layer flags; all off unless given (see `townLifeFeatures`).
      */
     readonly nearby?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['nearby']>;
     readonly mood?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['mood']>;
@@ -405,9 +319,7 @@ export function createTownManifest(
     ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
     ...(wakeLookaheadMs === undefined ? {} : { wakeLookaheadMs }),
     ...(seed.definition !== undefined ? {} : { definition: profileDefinition }),
-    ...TOWN_FEATURES,
-    ...COUNTY_V2_COMMERCE,
-    ...COUNTY_G2_PUBLIC_OFFICES,
+    ...COUNTY_G2_FEATURES,
   });
   return { ...manifest, provenance: { ...manifest.provenance, runProfile: profile } };
 }

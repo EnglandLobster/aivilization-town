@@ -47,7 +47,7 @@ export const COUNTY_G2_WATER_RECIPE_ID = 'supply-water';
  * labour (0.5h skilled @ 2,100 cents/h) = 1,050 cents; positive gross margin at county prices.
  */
 export const COUNTY_G2_WATER_RECIPE: CountyV2ProcessRecipe = deepFreeze({
-  version: 'production-process-v2',
+  version: 'production-process',
   id: COUNTY_G2_WATER_RECIPE_ID,
   inputs: { 电: 8, 柴油: 0.2 },
   outputs: { 水: 10 },

@@ -81,7 +81,7 @@ export function seedPublicGovernance(
     courtChecks?: boolean;
     /** agreements-v1 (gen2): the judge's seat rules the town's cases. */
     cases?: boolean;
-    /** sector-tax-v1/v2 (gen2): the electorate and mayor may amend the sector-tax schedule. */
+    /** sector-tax (gen2): the electorate and mayor may amend the sector-tax/subsidy schedule. */
     sectorTax?: boolean;
     /** state-owned-v1 (gen2): the electorate and mayor govern state-owned utility enterprises. */
     stateOwned?: boolean;

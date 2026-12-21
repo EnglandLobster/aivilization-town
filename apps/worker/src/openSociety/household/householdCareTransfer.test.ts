@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { applyOpenSocietyEffects, initialOpenSocietyState } from '../state';
 import { executeHouseholdTool } from './householdTools';
 import {
@@ -13,7 +13,7 @@ function manifest() {
     profile: 'county-g2',
     count: 40,
     seed: 'household-care-test',
-    ...townV2LifeFeatures(1),
+    ...townLifeFeatures(1),
   });
   const baseDef = base.townDefinition!;
   return {

@@ -17,7 +17,7 @@ import type {
   CountyV2ProcessSkillTier,
 } from './types';
 
-const PROCESS_RECIPE_VERSION = 'production-process-v2' as const;
+const PROCESS_RECIPE_VERSION = 'production-process' as const;
 
 /** Wages the recipes are costed at, in cents per hour (the founding occupation anchors / 8 h). */
 export const COUNTY_V2_TIER_WAGES_PER_HOUR = deepFreeze({

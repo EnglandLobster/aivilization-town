@@ -193,7 +193,7 @@ function verifyRecipeEvaluation(
   source: Extract<FactorySessionRecord['source'], { readonly kind: 'recipe' }>,
   projection: WorldProjection,
 ): void {
-  const recipe = projection.materials?.processV2?.policy.recipes.recipes.find(
+  const recipe = projection.materials?.process?.policy.recipes.recipes.find(
     (candidate) => candidate.id === source.recipeId,
   );
   if (recipe === undefined) invalid(`unknown-recipe:${source.recipeId}`);
@@ -274,7 +274,7 @@ function validateCalendar(projection: WorldProjection, session: FactorySessionRe
       if (toolWearOf(session.evaluation).some((wear) => used.has(wear.batchId)))
         invalid('tool-busy');
     }
-  const processState = projection.materials?.processV2;
+  const processState = projection.materials?.process;
   if (processState !== undefined)
     for (const active of Object.values(processState.sessions))
       if (

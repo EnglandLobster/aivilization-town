@@ -35,7 +35,7 @@ import { WARD_CARE_COST_CENTS } from './household/lifeCourseGuardianship';
 import { forEachCommittedRecord } from './journal';
 import { pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createPensionSchedulePort } from './lifeCourse/pensionPort';
-import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';
 
@@ -195,7 +195,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         profile: 'county-g2',
         count: 40,
         seed: 'magnitude-guard',
-        ...townV2LifeFeatures(1),
+        ...townLifeFeatures(1),
       });
       const runtime = new OpenSocietyRuntime(dir, manifest);
       try {

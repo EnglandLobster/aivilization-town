@@ -1,6 +1,9 @@
 import type { OpenSocietyManifest } from '@aivilization/worker';
 import { SCHEDULE_ORDERS, type ScheduleOrder } from '@aivilization/agent-runtime';
 import {
+  TOWN_REPLY_WAKE,
+  townBodyFeatures,
+  townLifeFeatures,
   createTownManifest,
   isTownProfile,
   OPEN_SOCIETY_MAX_RESIDENTS,
@@ -12,11 +15,68 @@ import {
   type TownDefinition,
 } from '@aivilization/worker';
 import type { OperatorValues } from './options';
-import { townLayerFlags } from '../townLayers';
 import { townSeedOption } from '../seedOption';
 import { readTownDefinitionFile } from '../townDefinitionFile';
 import { assertDefinitionAuditGate } from '../definitionAuditGate';
 import { resolve } from 'node:path';
+
+/**
+ * Body/life layer flags selected by one `init` command. The base bundle is chosen once so optional
+ * `--nearby`/`--mood` flags never overwrite `--life` policy objects with bare `true`.
+ */
+type TownInitInput = NonNullable<Parameters<typeof createTownManifest>[0]>;
+
+function townLayerFlags(
+  values: Readonly<Record<string, unknown>>,
+  districts: number,
+): Partial<TownInitInput> {
+  const stage2 = {
+    ...(values['attested-reviews']
+      ? {
+          publicRegistries: true as const,
+          marketStreet: true as const,
+          attestedReviews: true as const,
+        }
+      : {}),
+    ...(values['city-ledgers']
+      ? {
+          publicRegistries: true as const,
+          marketStreet: true as const,
+          attestedReviews: true as const,
+          cityLedgers: true as const,
+        }
+      : {}),
+    ...(values.follow ? { publicRegistries: true as const, follow: true as const } : {}),
+    ...(values.household ? { household: true as const } : {}),
+  };
+  if (values.life) {
+    const life = townLifeFeatures(districts);
+    return {
+      ...life,
+      publicRegistries: true as const,
+      marketStreet: true as const,
+      ...stage2,
+      ...(values.nearby ? { nearby: true as const } : {}),
+      ...(values.mood ? { mood: true as const } : {}),
+      ...(values['reply-wake']
+        ? { interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE } }
+        : {}),
+      ...(values.appointments ? { appointments: true as const } : {}),
+      ...(values['social-need'] ? { socialNeed: true as const } : {}),
+    };
+  }
+  if (values['reply-wake']) throw new Error('reply-wake-requires-life');
+  if (values.appointments) throw new Error('appointments-require-life');
+  if (values['social-need']) throw new Error('social-need-requires-life');
+  const body =
+    values.body || values.nearby || values.mood ? townBodyFeatures(districts) : undefined;
+  return {
+    ...body,
+    ...(values.nearby ? { nearby: true as const } : {}),
+    ...(values.mood ? { mood: true as const } : {}),
+    ...stage2,
+  };
+}
 
 /** Phase B flags and the town-founding input each one sets (every one off unless given). */
 export const PHASE_B_FLAGS = [
@@ -160,7 +220,7 @@ export function foundingManifest(
       ? {}
       : { wakeStepGuardrail: integer(values['wake-steps'], 1, 10_000) }),
     ...wakeLookaheadOption(values['wake-lookahead-minutes']),
-    // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
+    // Body/life layer: the base bundle is chosen once (`townLayerFlags`), so an optional
     // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(
       values,

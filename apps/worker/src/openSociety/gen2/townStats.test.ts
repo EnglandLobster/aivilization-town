@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { balanceOfPaymentsOfTown } from '../boundary/offline';
 import { createTownObserver } from '../observation/live';
-import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { householdResolver } from './petitions';
 import { townNumbers } from './townNumbers';
@@ -34,7 +34,7 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
         const manifest = createTownManifest({
           profile: 'county-g2',
           count: 40,
-          ...townV2LifeFeatures(1),
+          ...townLifeFeatures(1),
         });
         const runtime = new OpenSocietyRuntime(dir, manifest);
         try {

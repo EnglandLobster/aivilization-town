@@ -7,7 +7,7 @@ import { createSeededRandom, roundCents } from '@aivilization/sim-core';
  * audit seed and the day index.
  */
 
-export const OUTSIDE_PORT_VERSION = 'outside-port-v3' as const;
+export const OUTSIDE_PORT_VERSION = 'outside-port' as const;
 export type OutsidePortVersion = typeof OUTSIDE_PORT_VERSION;
 
 /** The bounded, mean-reverting reference path seeded from the definition. */

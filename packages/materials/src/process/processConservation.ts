@@ -48,9 +48,3 @@ export function assertProcessConservation(flow: ProcessConservation): void {
       throw new Error(`process-conservation-violated:${commodity}`);
   }
 }
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
-// -----------------------------------------------------------------------------
-export type ProcessV2Conservation = ProcessConservation;
-export const assertProcessV2Conservation = assertProcessConservation;

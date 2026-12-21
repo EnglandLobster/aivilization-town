@@ -44,14 +44,14 @@ export function enableProductionProcessEvent(input: {
   readonly policy: ProcessPolicy;
 }): WorldEvent {
   return createEventEnvelope({
-    id: `${input.requestId}:process-v2-enabled`,
+    id: `${input.requestId}:process-enabled`,
     simulationId: input.simulationId,
     type: 'ResidentMaterialsCommitted',
     sequence: input.nextSequence,
     occurredAt: input.at,
     payload: {
       policyVersion: 'resident-materials-v2' as const,
-      events: [{ type: 'MaterialProcessV2Enabled' as const, policy: input.policy }],
+      events: [{ type: 'MaterialProcessEnabled' as const, policy: input.policy }],
     },
   });
 }
@@ -60,8 +60,8 @@ export function enableProductionProcessEvent(input: {
 export function handleAgentStartProcessCommand(
   input: ProductionProcessHandlerInput,
 ): ProductionProcessHandlerResult {
-  const state = input.projection.materials?.processV2;
-  if (state === undefined) return { accepted: false, reason: 'process-v2-not-enabled' };
+  const state = input.projection.materials?.process;
+  if (state === undefined) return { accepted: false, reason: 'process-not-enabled' };
   const decision = decideProcess(state, input.request, input.at, {
     inventoryOf: (actorId) => input.projection.agents[actorId]?.inventory ?? {},
     present: (actorId, stationId) => input.projection.agents[actorId]?.locationId === stationId,

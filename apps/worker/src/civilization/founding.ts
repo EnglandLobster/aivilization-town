@@ -14,19 +14,26 @@ import {
   CIV_V5_DEFAULT_TOWN_SIZE,
 } from '@aivilization/content/civilization2024V5';
 import {
+  civilization10TownG2,
   civilization2024G2,
   civilization2024G2V2,
   civilization2024G2X10,
-  CIV_G2_DEFAULT_SEED,
-  CIV_G2_TOWN_SIZE,
+  civilizationNTownG2,
+  CIVILIZATION_10TOWN_G2_ID,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
   CIVILIZATION_2024_G2_X10_ID,
+  CIVILIZATION_NTOWN_G2_ID,
+  CIVILIZATION_NTOWN_G2_PREFIX,
+  CIV_G2_DEFAULT_SEED,
+  CIV_G2_TOWN_SIZE,
+  DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN,
 } from '@aivilization/content/civilization2024G2';
 import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '@aivilization/content/countyTown2024V2';
 import {
   civilizationDefinitionDigest,
   civilizationFoundingFailures,
+  computeOutsideValveScale,
   type CivilizationDefinition,
   type TownDefinition,
 } from '@aivilization/world';
@@ -37,13 +44,21 @@ import {
   type CivilizationManifest,
 } from './civManifest';
 
-export { CIVILIZATION_2024_G2_V2_ID, CIVILIZATION_2024_G2_X10_ID };
+export {
+  CIVILIZATION_10TOWN_G2_ID,
+  CIVILIZATION_2024_G2_V2_ID,
+  CIVILIZATION_2024_G2_X10_ID,
+  CIVILIZATION_NTOWN_G2_ID,
+  CIVILIZATION_NTOWN_G2_PREFIX,
+};
 
 export const CIV_PRESETS = [
   CIVILIZATION_2024_V5_ID,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
   CIVILIZATION_2024_G2_X10_ID,
+  CIVILIZATION_10TOWN_G2_ID,
+  CIVILIZATION_NTOWN_G2_ID,
 ] as const;
 /** Member sizes the civ-v5 preset supports (its members derive from the county opening). */
 export const CIV_V5_MEMBER_SIZES: readonly number[] = [150, 300];
@@ -57,8 +72,64 @@ export type CivilizationPreset = {
 /** A preset by name, for `count` people per town and a county seed; refuses CF1–CF6 failures. */
 export function civilizationPreset(
   name: string,
-  options: { readonly count?: number; readonly seed?: string } = {},
+  options: {
+    readonly count?: number;
+    readonly seed?: string;
+    readonly townCount?: number;
+    readonly outsideValveScale?: number;
+  } = {},
 ): CivilizationPreset {
+  if (name === CIVILIZATION_10TOWN_G2_ID) {
+    const residentsPerTown = options.count ?? DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN;
+    if (options.townCount !== undefined && options.townCount !== 10) {
+      const built = civilizationNTownG2(options.townCount, {
+        residentsPerTown,
+        ...(options.seed === undefined ? {} : { seed: options.seed }),
+        ...(options.outsideValveScale === undefined
+          ? {}
+          : { outsideValveScale: options.outsideValveScale }),
+      });
+      const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
+      if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
+      return {
+        definition: built.definition,
+        digest: civilizationDefinitionDigest(built.definition),
+        towns: built.towns,
+      };
+    }
+    const built = civilization10TownG2({
+      residentsPerTown,
+      ...(options.seed === undefined ? {} : { seed: options.seed }),
+      ...(options.outsideValveScale === undefined
+        ? {}
+        : { outsideValveScale: options.outsideValveScale }),
+    });
+    const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
+    if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
+    return {
+      definition: built.definition,
+      digest: civilizationDefinitionDigest(built.definition),
+      towns: built.towns,
+    };
+  }
+  if (name === CIVILIZATION_NTOWN_G2_ID) {
+    const townCount = options.townCount ?? 10;
+    const residentsPerTown = options.count ?? DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN;
+    const built = civilizationNTownG2(townCount, {
+      residentsPerTown,
+      ...(options.seed === undefined ? {} : { seed: options.seed }),
+      ...(options.outsideValveScale === undefined
+        ? {}
+        : { outsideValveScale: options.outsideValveScale }),
+    });
+    const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
+    if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
+    return {
+      definition: built.definition,
+      digest: civilizationDefinitionDigest(built.definition),
+      towns: built.towns,
+    };
+  }
   if (
     name === CIVILIZATION_2024_G2_ID ||
     name === CIVILIZATION_2024_G2_V2_ID ||
@@ -94,6 +165,9 @@ export function civilizationManifestFor(
   preset: CivilizationPreset,
   enabledKeys: readonly string[],
 ): CivilizationManifest {
+  const townCount = preset.definition.townCount ?? preset.definition.towns.length;
+  const outsideValveScale =
+    preset.definition.outsideValveScale ?? computeOutsideValveScale(townCount);
   return {
     version: CIVILIZATION_MANIFEST_VERSION,
     definitionId: preset.definition.id,
@@ -106,6 +180,8 @@ export function civilizationManifestFor(
     enabledKeys: [...new Set(enabledKeys)].sort(),
     epochMs: preset.definition.epochMs,
     foundedAt: preset.definition.startsAt,
+    townCount,
+    outsideValveScale,
   };
 }
 

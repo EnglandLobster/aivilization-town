@@ -15,7 +15,7 @@
  *     agri/mining/building raw materials scarce.
  */
 import type { PortGoodTerms } from '@aivilization/economy';
-import type { TownDefinition } from '@aivilization/world';
+import { computeOutsideValveScale, type TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { CIV_G2_TOWN_ARCHETYPES } from './blueprints';
 import {
@@ -161,8 +161,8 @@ export type CivG2TownEndowment = CivG2EndowmentProfile & {
 
 /** Default `outsideScale` for a civilization preset. */
 export function civG2OutsideScaleOf(civilizationId: string): number {
-  if (civilizationId === CIVILIZATION_2024_G2_X10_ID) return 0.45;
-  if (civilizationId === CIVILIZATION_2024_G2_V2_ID) return 0.75;
+  if (civilizationId === CIVILIZATION_2024_G2_X10_ID) return computeOutsideValveScale(10);
+  if (civilizationId === CIVILIZATION_2024_G2_V2_ID) return computeOutsideValveScale(3);
   return 1.0;
 }
 

@@ -41,9 +41,12 @@ export const civStatus: CivSubcommand = ({ root }) => {
   for (const envelope of civLedgerEnvelopes(records))
     byKind[envelope.kind] = (byKind[envelope.kind] ?? 0) + 1;
   const last = [...records].reverse().find((record) => record.kind === 'epoch');
+  const townIds = Object.keys(manifest.towns).sort();
   print({
     definitionId: manifest.definitionId,
-    towns: Object.keys(manifest.towns).sort(),
+    towns: townIds,
+    townCount: manifest.townCount ?? townIds.length,
+    outsideValveScale: manifest.outsideValveScale ?? null,
     enabledKeys: manifest.enabledKeys,
     epochMs: manifest.epochMs,
     records: records.length,

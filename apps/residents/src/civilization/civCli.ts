@@ -30,6 +30,8 @@ export const civCommand: OperatorCommand = {
     '          replays alone. init --preset civilization-2024-v5 founds the three-town preset;',
     '          init --preset civilization-2024-g2-v2 founds the 3×100 generation-2 towns with county-g2 town offices;',
     '          init --preset civilization-2024-g2-x10 founds ten 100-person generation-2 towns on a complete route network;',
+    '          init --preset civilization-10town-g2 [--residents-per-town 50] founds ten differentiated county-endowment towns on a hub-and-corridor highway graph;',
+    '          init --town-count N (2..100) [--residents-per-town 50] [--outside-valve-scale S] founds an N-town ring-and-hub civilization with scale-tapering Outside Node 0 valve;',
     "          [--wake-lookahead-minutes N] replaces only the members' wake window lookahead in whole minutes;",
     '          run --mode free: [--wake-locality mru|off] (or AIVILIZATION_WAKE_LOCALITY; default mru) orders each',
     "          town's ready queue with the bounded hot cohort while keeping frontier/fairness bounds;",

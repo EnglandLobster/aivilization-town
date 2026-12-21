@@ -103,6 +103,9 @@ export const OPERATOR_OPTIONS = {
   shard: { type: 'string' },
   // W5 `civ`: the civilization preset (`civ init`) and the pre-registered scorecard (`civ observe`).
   preset: { type: 'string' },
+  'town-count': { type: 'string' },
+  'residents-per-town': { type: 'string' },
+  'outside-valve-scale': { type: 'string' },
   scorecard: { type: 'boolean' },
   'town-facilities': { type: 'boolean' },
   'public-payments': { type: 'boolean' },

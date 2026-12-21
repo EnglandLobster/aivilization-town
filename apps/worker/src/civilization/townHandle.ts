@@ -96,6 +96,15 @@ export function openSocietyTownHandle(input: {
       const m0Cents = world.moneySupply;
       const openingM0Cents = opening.moneySupply;
       const population = civPopulationOf(world);
+      const bop = runtime.state.outsideBop?.lifetime;
+      const externalTradeVolumeCents =
+        bop === undefined
+          ? 0
+          : bop.exportInflowCents +
+            bop.visitorSpendInflowCents +
+            bop.portImportOutflowCents +
+            bop.onlineImportOutflowCents +
+            bop.housingImportOutflowCents;
       return {
         checkpoint: {
           worldSequence: runtime.state.worldSequence,
@@ -121,6 +130,7 @@ export function openSocietyTownHandle(input: {
         bilateral: Object.entries(flows)
           .sort(([a], [b]) => (a < b ? -1 : 1))
           .map(([counterparty, flow]) => ({ townId, counterparty, ...flow })),
+        externalTradeVolumeCents,
       };
     },
   };

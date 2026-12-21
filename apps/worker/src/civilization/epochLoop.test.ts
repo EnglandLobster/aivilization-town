@@ -200,7 +200,16 @@ describe('civilization epoch boundary deliveries', () => {
       ledger,
       state: { epoch: EPOCH, cursors: { [BUYER]: 0, [SELLER]: 0 } },
     });
-    expect(step.result).toEqual({ epoch: EPOCH, endsAt: TO, delivered: 1, sent: 2 });
+    expect(step.result).toEqual({
+      epoch: EPOCH,
+      endsAt: TO,
+      delivered: 1,
+      sent: 2,
+      outsideValveScale: 0.825,
+      interTownTradeVolumeCents: 0,
+      externalTradeVolumeCents: 0,
+      internalCirculationShare: null,
+    });
     expect(seller.received).toHaveLength(1);
     expect(seller.received[0]!.at).toBe(TO);
     expect(seller.received[0]!.envelope.envelopeId).toBe(accept.envelopeId);
@@ -261,7 +270,16 @@ describe('civilization epoch boundary deliveries', () => {
       ledger,
       state,
     });
-    expect(step.result).toEqual({ epoch: EPOCH, endsAt: TO, delivered: 1, sent: 2 });
+    expect(step.result).toEqual({
+      epoch: EPOCH,
+      endsAt: TO,
+      delivered: 1,
+      sent: 2,
+      outsideValveScale: 0.825,
+      interTownTradeVolumeCents: 0,
+      externalTradeVolumeCents: 0,
+      internalCirculationShare: null,
+    });
     expect(seller.received).toHaveLength(1);
     expect(seller.received[0]!.at).toBe(TO);
     expect(

@@ -11,8 +11,11 @@
  */
 import {
   assertCivilizationRootFree,
+  CIVILIZATION_10TOWN_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
   CIVILIZATION_2024_G2_X10_ID,
+  CIVILIZATION_NTOWN_G2_ID,
+  CIVILIZATION_NTOWN_G2_PREFIX,
   COUNTY_G2_PUBLIC_OFFICES,
   civilizationManifestFor,
   civilizationPaths,
@@ -34,8 +37,19 @@ export function civMemberManifest(
   definition: TownDefinition,
   values: OperatorValues,
 ): OpenSocietyManifest {
-  const { count: _count, ...rest } = values;
+  const {
+    count: _count,
+    'town-count': _townCount,
+    'residents-per-town': _residentsPerTown,
+    'outside-valve-scale': _outsideValveScale,
+    profile: _profile,
+    ...rest
+  } = values;
   void _count;
+  void _townCount;
+  void _residentsPerTown;
+  void _outsideValveScale;
+  void _profile;
   const g2 = definition.gen2 !== undefined;
   return foundingManifest(
     {
@@ -53,23 +67,43 @@ export function civMemberManifest(
     },
     definition,
     // The original `civilization-2024-g2` wiring passed this bundle as ignored values; the
-    // versioned preset now hands it to the manifest builder as real founding inputs.
+    // versioned presets now hand it to the manifest builder as real founding inputs (all 8
+    // Social Foundation Pillars identical to `county-g2`).
     g2 &&
       (civilizationId === CIVILIZATION_2024_G2_V2_ID ||
-        civilizationId === CIVILIZATION_2024_G2_X10_ID)
+        civilizationId === CIVILIZATION_2024_G2_X10_ID ||
+        civilizationId === CIVILIZATION_10TOWN_G2_ID ||
+        civilizationId.startsWith(CIVILIZATION_NTOWN_G2_PREFIX))
       ? COUNTY_G2_PUBLIC_OFFICES
       : undefined,
   );
 }
 
 export const civInit: CivSubcommand = ({ root, values }) => {
-  if (values.preset === undefined) throw new Error('civ-init-needs-preset');
-  if (values.definition !== undefined || values.profile !== undefined)
+  const rawTownCount = values['town-count'];
+  const presetName =
+    values.preset ??
+    values.profile ??
+    (rawTownCount !== undefined ? CIVILIZATION_NTOWN_G2_ID : undefined);
+  if (presetName === undefined) throw new Error('civ-init-needs-preset');
+  if (values.definition !== undefined) throw new Error('civ-member-definition-is-the-preset');
+  if (values.preset !== undefined && values.profile !== undefined)
     throw new Error('civ-member-definition-is-the-preset');
   assertCivilizationRootFree(root);
-  const preset = civilizationPreset(values.preset, {
-    ...(values.count === undefined ? {} : { count: integer(values.count, 1, 2000) }),
+  const rawCount = values['residents-per-town'] ?? values.count;
+  const rawScale = values['outside-valve-scale'];
+  const parsedScale = rawScale === undefined ? undefined : Number(rawScale);
+  if (
+    parsedScale !== undefined &&
+    (!Number.isFinite(parsedScale) || parsedScale < 0 || parsedScale > 2)
+  ) {
+    throw new Error(`invalid-outside-valve-scale:${rawScale}`);
+  }
+  const preset = civilizationPreset(presetName, {
+    ...(rawCount === undefined ? {} : { count: integer(rawCount, 1, 2000) }),
     ...(values.seed === undefined ? {} : { seed: values.seed }),
+    ...(rawTownCount === undefined ? {} : { townCount: integer(rawTownCount, 2, 100) }),
+    ...(parsedScale === undefined ? {} : { outsideValveScale: parsedScale }),
   });
   const paths = civilizationPaths(root);
   const keys: string[] = [];

@@ -7,14 +7,18 @@
  * demand waves, tourist visits, and job/housing-gated migrant inflows. As a civilization grows from
  * 1 town -> 3 towns -> 10+ towns, lowering `outsideScale` toward 0 retires Node 0 seamlessly.
  */
+import { computeOutsideValveScale } from '@aivilization/world';
 import type { OpenSocietyManifest } from '../types';
 
 export const OUTSIDE_WORLD_NODE_VERSION = 'outside-world-node-v1' as const;
 export const OUTSIDE_SCALE_MIN = 0;
 export const OUTSIDE_SCALE_MAX = 2.0;
-export const OUTSIDE_SCALE_SINGLE_TOWN = 1.0;
-export const OUTSIDE_SCALE_THREE_TOWN = 0.75;
-export const OUTSIDE_SCALE_TEN_TOWN = 0.45;
+export const OUTSIDE_SCALE_SINGLE_TOWN = computeOutsideValveScale(1);
+export const OUTSIDE_SCALE_THREE_TOWN = computeOutsideValveScale(3);
+export const OUTSIDE_SCALE_TEN_TOWN = computeOutsideValveScale(10);
+export const OUTSIDE_SCALE_TWENTY_TOWN = computeOutsideValveScale(20);
+export const OUTSIDE_SCALE_FIFTY_TOWN = computeOutsideValveScale(50);
+export const OUTSIDE_SCALE_HUNDRED_TOWN = computeOutsideValveScale(100);
 
 export const DEFAULT_WAVE_PERIOD_MS = 12 * 3_600_000;
 export const DEFAULT_TOURIST_CADENCE_INTERVAL_MS = 24 * 3_600_000;
@@ -140,10 +144,17 @@ export type OutsideWorldNodeConfig = {
 export function defaultOutsideScaleForDefinition(definitionId: string | undefined): number {
   if (definitionId === undefined) return OUTSIDE_SCALE_SINGLE_TOWN;
   if (
+    definitionId.startsWith('civilization-10town-g2/') ||
+    definitionId === 'civilization-10town-g2' ||
     definitionId.startsWith('civilization-2024-g2-x10/') ||
     definitionId === 'civilization-2024-g2-x10'
   ) {
     return OUTSIDE_SCALE_TEN_TOWN;
+  }
+  const nTownMatch = /^civilization-ntown-g2-n(\d+)(?:\/|$)/u.exec(definitionId);
+  if (nTownMatch !== null) {
+    const n = Number(nTownMatch[1]);
+    if (Number.isInteger(n) && n >= 1) return computeOutsideValveScale(n);
   }
   if (
     definitionId.startsWith('civilization-2024-g2-v2/') ||
@@ -218,7 +229,13 @@ export function resolveOutsideWorldNodeConfig(
   manifest: Pick<OpenSocietyManifest, 'townDefinition'>,
   override?: Partial<OutsideWorldNodeConfig>,
 ): OutsideWorldNodeConfig {
-  const defaultScale = defaultOutsideScaleForDefinition(manifest.townDefinition?.id);
+  const federation = manifest.townDefinition?.civ?.trade?.federation;
+  const defaultScale =
+    federation?.outsideValveScale !== undefined && Number.isFinite(federation.outsideValveScale)
+      ? federation.outsideValveScale
+      : federation?.townCount !== undefined && Number.isFinite(federation.townCount)
+        ? computeOutsideValveScale(federation.townCount)
+        : defaultOutsideScaleForDefinition(manifest.townDefinition?.id);
   const config: OutsideWorldNodeConfig = {
     version: OUTSIDE_WORLD_NODE_VERSION,
     outsideScale: override?.outsideScale ?? defaultScale,

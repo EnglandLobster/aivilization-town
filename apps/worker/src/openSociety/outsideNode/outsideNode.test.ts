@@ -12,7 +12,12 @@ import {
 import { decidePortTrade, portReferencePriceAt, portUnitPrice } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import { applyWorldEvent, type WorldEvent } from '@aivilization/world';
+import {
+  applyWorldEvent,
+  computeInternalCirculationShare,
+  computeOutsideValveScale,
+  type WorldEvent,
+} from '@aivilization/world';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import {
@@ -56,12 +61,60 @@ function withTempTown(
 }
 
 describe('Outside World Node 0 (outside-world-node-v1)', () => {
-  test('default outsideScale matches 1-town / 3-town / 10-town hierarchy', () => {
+  test('default outsideScale matches 1-town / 3-town / 10-town / N-town scale-tapering curve', () => {
+    expect(computeOutsideValveScale(1)).toBe(1.0);
+    expect(computeOutsideValveScale(0)).toBe(1.0);
+    expect(computeOutsideValveScale(3)).toBe(0.65);
+    expect(computeOutsideValveScale(10)).toBe(0.45);
+    expect(computeOutsideValveScale(20)).toBe(0.3);
+    expect(computeOutsideValveScale(50)).toBe(0.12);
+    expect(computeOutsideValveScale(100)).toBe(0.05);
+    expect(computeOutsideValveScale(200)).toBe(0.05);
+
+    // Strictly monotonic non-increasing across N = 1..120.
+    let prev = computeOutsideValveScale(1);
+    for (let n = 2; n <= 120; n += 1) {
+      const cur = computeOutsideValveScale(n);
+      expect(cur).toBeLessThanOrEqual(prev);
+      expect(cur).toBeGreaterThanOrEqual(0.05);
+      prev = cur;
+    }
+
     expect(defaultOutsideScaleForDefinition('county-town-2024-g2')).toBe(1.0);
-    expect(defaultOutsideScaleForDefinition('civilization-2024-g2-v2/lingkou')).toBe(0.75);
-    expect(defaultOutsideScaleForDefinition('civilization-2024-g2/chengguan')).toBe(0.75);
+    expect(defaultOutsideScaleForDefinition('civilization-2024-g2-v2/lingkou')).toBe(0.65);
+    expect(defaultOutsideScaleForDefinition('civilization-2024-g2/chengguan')).toBe(0.65);
     expect(defaultOutsideScaleForDefinition('civilization-2024-g2-x10/shiqiao')).toBe(0.45);
+    expect(defaultOutsideScaleForDefinition('civilization-10town-g2/nandu')).toBe(0.45);
+    expect(defaultOutsideScaleForDefinition('civilization-ntown-g2-n20/town-01')).toBe(0.3);
+    expect(defaultOutsideScaleForDefinition('civilization-ntown-g2-n50/town-01')).toBe(0.12);
+    expect(defaultOutsideScaleForDefinition('civilization-ntown-g2-n100/town-01')).toBe(0.05);
     expect(defaultOutsideScaleForDefinition(undefined)).toBe(1.0);
+
+    // Explicit federation terms override preset id defaults.
+    expect(
+      resolveOutsideWorldNodeConfig({
+        townDefinition: {
+          id: 'custom-town',
+          civ: { trade: { federation: { townCount: 20 } } },
+        },
+      } as unknown as Parameters<typeof resolveOutsideWorldNodeConfig>[0]).outsideScale,
+    ).toBe(0.3);
+    expect(
+      resolveOutsideWorldNodeConfig({
+        townDefinition: {
+          id: 'custom-town',
+          civ: { trade: { federation: { townCount: 20, outsideValveScale: 0.18 } } },
+        },
+      } as unknown as Parameters<typeof resolveOutsideWorldNodeConfig>[0]).outsideScale,
+    ).toBe(0.18);
+
+    // Internal circulation share handles zero safely and matches exact ratio.
+    expect(
+      computeInternalCirculationShare({ interTownVolumeCents: 0, externalVolumeCents: 0 }),
+    ).toBeNull();
+    expect(
+      computeInternalCirculationShare({ interTownVolumeCents: 600, externalVolumeCents: 400 }),
+    ).toBe(0.6);
   });
 
   test('outsideScale 1.0 -> 0.5 -> 0.0 smoothly scales down and retires completely at 0', () => {

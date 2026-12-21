@@ -4,3 +4,4 @@ export * from './blueprints';
 export * from './opening';
 export * from './endowments';
 export * from './civilization';
+export * from './tenTownG2';

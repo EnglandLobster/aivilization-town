@@ -12,6 +12,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { canonicalJsonDigest, type CivLedgerRecord } from '@aivilization/sim-core';
+import { computeInternalCirculationShare, computeOutsideValveScale } from '@aivilization/world';
 import { journeyCashFailures, type MigrationJourney } from '@aivilization/society';
 import type { TownGazette } from '@aivilization/governance';
 import { forEachCommittedRecord } from '../../openSociety/journal';
@@ -59,7 +60,18 @@ export type CivLamp = 'ok' | 'fail' | 'no-data';
 
 export type CivObservation = {
   readonly version: typeof CIVILIZATION_OBSERVATORY_VERSION;
-  readonly civilization: { readonly definitionId?: string; readonly definitionDigest?: string };
+  readonly civilization: {
+    readonly definitionId?: string;
+    readonly definitionDigest?: string;
+    readonly townCount?: number;
+    readonly outsideValveScale?: number;
+  };
+  readonly circulation?: {
+    readonly interTownTradeVolumeCents: number;
+    readonly externalTradeVolumeCents: number;
+    readonly totalCrossBoundaryVolumeCents: number;
+    readonly internalCirculationShare: number | 'no-data';
+  };
   readonly towns: readonly CivTownObservation[];
   readonly ledger:
     | 'no-data'
@@ -104,6 +116,8 @@ type TownRead = {
   readonly founded: Record<number, number>;
   readonly present: Record<number, number>;
   readonly wages: Record<number, number>;
+  readonly interTownTradeVolumeCents: number;
+  readonly externalTradeVolumeCents: number;
 };
 
 function observeTown(townId: string, root: string): TownRead {
@@ -137,9 +151,48 @@ function observeTown(townId: string, root: string): TownRead {
   const founded: Record<number, number> = {};
   const present: Record<number, number> = {};
   const wages: Record<number, number> = {};
+  let interTownTradeVolumeCents = 0;
+  let externalTradeVolumeCents = 0;
   for (const commit of commits)
     for (const event of commit.worldEvents ?? []) {
       const payload = event.payload as Record<string, unknown>;
+      if (event.type === 'InterTownSettlementReceived') {
+        const amt = payload['amountCents'];
+        if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0) {
+          interTownTradeVolumeCents += Math.round(amt);
+        }
+      }
+      if (event.type === 'PassersByServed') {
+        const servings = payload['servings'];
+        if (Array.isArray(servings)) {
+          for (const s of servings) {
+            const amt = isRecord(s) ? s['amount'] : undefined;
+            if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0) {
+              externalTradeVolumeCents += Math.round(amt);
+            }
+          }
+        }
+      }
+      const tx = isRecord(payload['accounting']) ? payload['accounting'] : undefined;
+      if (tx !== undefined && Array.isArray(tx['entries'])) {
+        const reason = typeof tx['reason'] === 'string' ? tx['reason'].toLowerCase() : '';
+        if (
+          reason.startsWith('external-trade-') ||
+          reason === 'online-purchase' ||
+          reason === 'online-sale' ||
+          reason === 'housing-construction-material' ||
+          reason === 'residential-tier-upgrade'
+        ) {
+          for (const leg of tx['entries']) {
+            if (isRecord(leg) && leg['sector'] === 'external') {
+              const amt = leg['amount'];
+              if (typeof amt === 'number' && Number.isFinite(amt) && amt !== 0) {
+                externalTradeVolumeCents += Math.round(Math.abs(amt));
+              }
+            }
+          }
+        }
+      }
       if (event.type === 'TownGazettePublished') {
         const gazette = payload['gazette'] as TownGazette;
         (day(gazette.asOf) as { gazette: CivTownDay['gazette'] }).gazette = gazette.values;
@@ -222,6 +275,8 @@ function observeTown(townId: string, root: string): TownRead {
     founded,
     present,
     wages,
+    interTownTradeVolumeCents,
+    externalTradeVolumeCents,
   };
 }
 
@@ -284,6 +339,31 @@ export function observeCivilization(
   const lamp = (failures: readonly string[], hasData: boolean): CivLamp =>
     !hasData ? 'no-data' : failures.length === 0 ? 'ok' : 'fail';
   const filesRead = (civ ? 1 : 0) + (ledger ? 1 : 0) + towns.length;
+  const townCount =
+    isRecord(civ) && typeof civ['townCount'] === 'number'
+      ? civ['townCount']
+      : towns.length > 0
+        ? towns.length
+        : undefined;
+  const outsideValveScale =
+    isRecord(civ) && typeof civ['outsideValveScale'] === 'number'
+      ? civ['outsideValveScale']
+      : townCount !== undefined
+        ? computeOutsideValveScale(townCount)
+        : undefined;
+  const interTownTradeVolumeCents = reads.reduce(
+    (sum, read) => sum + read.interTownTradeVolumeCents,
+    0,
+  );
+  const externalTradeVolumeCents = reads.reduce(
+    (sum, read) => sum + read.externalTradeVolumeCents,
+    0,
+  );
+  const totalCrossBoundaryVolumeCents = interTownTradeVolumeCents + externalTradeVolumeCents;
+  const share = computeInternalCirculationShare({
+    interTownVolumeCents: interTownTradeVolumeCents,
+    externalVolumeCents: externalTradeVolumeCents,
+  });
   return {
     version: CIVILIZATION_OBSERVATORY_VERSION,
     civilization: {
@@ -293,6 +373,14 @@ export function observeCivilization(
       ...(isRecord(civ) && typeof civ['definitionDigest'] === 'string'
         ? { definitionDigest: civ['definitionDigest'] }
         : {}),
+      ...(townCount === undefined ? {} : { townCount }),
+      ...(outsideValveScale === undefined ? {} : { outsideValveScale }),
+    },
+    circulation: {
+      interTownTradeVolumeCents,
+      externalTradeVolumeCents,
+      totalCrossBoundaryVolumeCents,
+      internalCirculationShare: share ?? 'no-data',
     },
     towns,
     ledger:

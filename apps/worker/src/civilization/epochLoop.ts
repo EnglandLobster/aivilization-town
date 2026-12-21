@@ -54,6 +54,7 @@ import { tradeCustodyFold } from './conservation/trade';
 import { forEachCommittedRecord } from '../openSociety/journal';
 import { outboxOfCommits } from '../openSociety/federation/outbox';
 import type { OpenSocietyCommit } from '../openSociety/types';
+import { computeInternalCirculationShare, computeOutsideValveScale } from '@aivilization/world';
 import { civLedgerEnvelopes, type CivLedger } from './civLedger';
 import { deliveriesFor, epochWindow } from './envelopeRouter';
 
@@ -63,6 +64,8 @@ export type CivTownReading = {
   readonly money: CivTownMoneyReading;
   readonly goods: readonly CivTownGoodsReading[];
   readonly bilateral: readonly InterTownBilateralReading[];
+  /** Cumulative external trade volume (cents) across Outside Node 0 boundary (optional). */
+  readonly externalTradeVolumeCents?: number;
 };
 
 export type CivTownHandle = {
@@ -87,6 +90,10 @@ export type CivEpochResult = {
   readonly endsAt: number;
   readonly delivered: number;
   readonly sent: number;
+  readonly outsideValveScale?: number;
+  readonly interTownTradeVolumeCents?: number;
+  readonly externalTradeVolumeCents?: number;
+  readonly internalCirculationShare?: number | null;
 };
 
 /** Where the loop stands: the next epoch and each town's outbox cursor. */
@@ -261,8 +268,30 @@ export async function runCivEpoch(input: {
     ),
     custody: civCustodyAt(ledger.records(), window.to),
   });
+  const interTownTradeVolumeCents = readings.reduce(
+    (sum, r) => sum + r.bilateral.reduce((s, f) => s + Math.max(0, f.settlementsCents), 0),
+    0,
+  );
+  const externalTradeVolumeCents = readings.reduce(
+    (sum, r) => sum + Math.max(0, r.externalTradeVolumeCents ?? 0),
+    0,
+  );
+  const outsideValveScale = computeOutsideValveScale(towns.length);
+  const internalCirculationShare = computeInternalCirculationShare({
+    interTownVolumeCents: interTownTradeVolumeCents,
+    externalVolumeCents: externalTradeVolumeCents,
+  });
   return {
-    result: { epoch: state.epoch, endsAt: window.to, delivered, sent: sentCount },
+    result: {
+      epoch: state.epoch,
+      endsAt: window.to,
+      delivered,
+      sent: sentCount,
+      outsideValveScale,
+      interTownTradeVolumeCents,
+      externalTradeVolumeCents,
+      internalCirculationShare,
+    },
     state: { epoch: state.epoch + 1, cursors },
     checkpoint,
   };

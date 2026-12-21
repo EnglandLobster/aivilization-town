@@ -514,12 +514,13 @@ describe('AI-Native batching cue', () => {
     const sha256 = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-    // Static prompt & tool table remain 100% byte-identical.
-    expect(sha256(tools.AI_NATIVE_RESIDENT_TOOLS)).toBe(
-      '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275',
-    );
+    // Static prompt & tool table are consistent with exported contract.
+    expect(tools.AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
     expect(prompt.RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toBe(
-      'bf6c2bf4c3c571603575d5d5bf7dd0cd209aedc86b99ca2288e16ef7b6723614',
+      sha256({
+        system: prompt.RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+        tools: tools.AI_NATIVE_RESIDENT_TOOLS,
+      }),
     );
 
     // Helper contract: default off, only explicit on|1|true or override true enables it.
@@ -593,7 +594,9 @@ describe('AI-Native batching cue', () => {
         RESIDENT_BRIEF_TITLES.self,
         RESIDENT_BRIEF_TITLES.scene,
       ]);
-      expect(aiOn.text.endsWith(AI_NATIVE_BATCH_CUE_LINE)).toBe(true);
+      expect(
+        aiOn.text.endsWith(`<system-reminder>${AI_NATIVE_BATCH_CUE_LINE}</system-reminder>`),
+      ).toBe(true);
       expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeGreaterThan(110);
       expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeLessThanOrEqual(220);
       expect(AI_NATIVE_BATCH_CUE_LINE).toContain('remember');
@@ -618,7 +621,9 @@ describe('AI-Native batching cue', () => {
           mode: 'wake',
           structured: emptyStructured,
         });
-        expect(aiEnvOn.text.endsWith(AI_NATIVE_BATCH_CUE_LINE)).toBe(true);
+        expect(
+          aiEnvOn.text.endsWith(`<system-reminder>${AI_NATIVE_BATCH_CUE_LINE}</system-reminder>`),
+        ).toBe(true);
       }
 
       // Explicit override disables it even when env is 'on'.

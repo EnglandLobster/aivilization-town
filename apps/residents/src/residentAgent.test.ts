@@ -2381,13 +2381,17 @@ test('multi-tool batch in one assistant message runs sequentially, handles wait/
   };
   const batch1 = scripted([
     say('一次办完', [
-      toolCall('query', { topic: 'market' }, 'q1'),
-      toolCall('query', { topic: 'jobs' }, 'q2'),
-      toolCall('habit', { action: 'set', kind: 'sleep', at: '22:00', until: '06:00' }, 'h1'),
-      toolCall('pay', { to: 'r2', amountYuan: 10 }, 'p1'),
-      toolCall('pay', { to: 'r2', amountYuan: 10 }, 'p2'),
-      toolCall('wait', { summary: '忙完睡觉' }, 'w1'),
-      toolCall('query', { topic: 'gov' }, 'q_after_wait'),
+      toolCall('query_table', { topic: 'market' }, 'q1'),
+      toolCall('query_table', { topic: 'jobs' }, 'q2'),
+      toolCall(
+        'manage_habit',
+        { action: 'set', kind: 'sleep', at_time: '22:00', until_time: '06:00' },
+        'h1',
+      ),
+      toolCall('transfer_pay', { to_account: 'r2', amount_yuan: 10 }, 'p1'),
+      toolCall('transfer_pay', { to_account: 'r2', amount_yuan: 10 }, 'p2'),
+      toolCall('wait_until', { summary: '忙完睡觉' }, 'w1'),
+      toolCall('query_table', { topic: 'gov' }, 'q_after_wait'),
     ]),
   ]);
   const messages1: ChatMessage[] = [
@@ -2414,7 +2418,7 @@ test('multi-tool batch in one assistant message runs sequentially, handles wait/
   );
   expect(outcome1.end).toBe('waiting');
   expect(outcome1.summary).toBe('忙完睡觉');
-  // Duplicate pay (p2) did not re-execute; q_after_wait did not execute after wait.
+  // Duplicate transfer_pay (p2) did not re-execute; q_after_wait did not execute after wait_until.
   expect(executed).toEqual([
     'ai.query:{"topic":"market"}',
     'ai.query:{"topic":"jobs"}',
@@ -2432,14 +2436,14 @@ test('multi-tool batch in one assistant message runs sequentially, handles wait/
     'w1',
     'q_after_wait',
   ]);
-  expect(JSON.parse(toolReplies1[4]!.content)).toMatchObject({ duplicate: true });
+  expect(toolReplies1[4]!.content).toContain('刚才已经办过');
   expect(JSON.parse(toolReplies1[6]!.content)).toMatchObject({ error: 'not-run-wake-ended' });
 
   // 2) Identical read-only queries in one batch collapse the second reply to unchanged.
   const batch2 = scripted([
     say(null, [
-      toolCall('query', { topic: 'market' }, 'r1'),
-      toolCall('query', { topic: 'market' }, 'r2'),
+      toolCall('query_table', { topic: 'market' }, 'r1'),
+      toolCall('query_table', { topic: 'market' }, 'r2'),
     ]),
     say('好了'),
   ]);
@@ -2468,15 +2472,16 @@ test('multi-tool batch in one assistant message runs sequentially, handles wait/
   );
   const toolReplies2 = toolMessages(messages2);
   expect(toolReplies2).toHaveLength(2);
-  expect(JSON.parse(toolReplies2[1]!.content)).toMatchObject({ ok: true, unchanged: true });
+  expect(toolReplies2[1]!.content).toContain('<system-reminder>');
+  expect(toolReplies2[1]!.content).toContain('没有变化');
 
   // 3) maxCalls hit mid-batch answers remaining calls with not-run-wake-ended and closes wake.
   let count3 = 0;
   const batch3 = scripted([
     say(null, [
-      toolCall('query', { topic: 'market' }, 'c1'),
-      toolCall('query', { topic: 'jobs' }, 'c2'),
-      toolCall('query', { topic: 'bank' }, 'c3'),
+      toolCall('query_table', { topic: 'market' }, 'c1'),
+      toolCall('query_table', { topic: 'jobs' }, 'c2'),
+      toolCall('query_table', { topic: 'bank' }, 'c3'),
     ]),
     say('交接'),
   ]);
@@ -2527,8 +2532,8 @@ test('multi-tool batch in one assistant message runs sequentially, handles wait/
           message:
             step === 1
               ? say(null, [
-                  toolCall('query', { topic: 'market' }, 'cut1'),
-                  toolCall('query', { topic: 'jobs' }, 'cut2'),
+                  toolCall('query_table', { topic: 'market' }, 'cut1'),
+                  toolCall('query_table', { topic: 'jobs' }, 'cut2'),
                 ])
               : say('重试完毕'),
         });

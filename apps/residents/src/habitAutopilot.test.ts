@@ -1249,17 +1249,15 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
       expect(speechWake.reasons).toContain('unread-message-or-social');
   });
 
-  test('16-tool core and 17-tool debug prefix SHA-256 hashes remain byte-identical', () => {
-    expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).toBe(
-      '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275',
-    );
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE.startsWith('bf6c2bf4')).toBe(true);
+  test('26-tool core and 27-tool debug prefix share single static surface across lifecycle stages', () => {
+    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
+    expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(27);
     expect(
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, false).sha256,
     ).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
     expect(
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true, true).sha256,
     ).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG);
-    expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(17);
+    expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).not.toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
   });
 });

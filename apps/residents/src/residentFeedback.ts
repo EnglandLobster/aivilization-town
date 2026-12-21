@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { ChatTool } from '@aivilization/llm';
 
 export const RESIDENT_FEEDBACK_ENV = 'AIVILIZATION_RESIDENT_FEEDBACK';
-export const RESIDENT_FEEDBACK_TOOL_NAME = 'feedback' as const;
+export const RESIDENT_FEEDBACK_TOOL_NAME = 'submit_feedback' as const;
 export const RESIDENT_FEEDBACK_FILE = 'feedback.jsonl' as const;
 export const MAX_FEEDBACK_PER_WAKE = 3;
 export const MAX_RECENT_TOOL_CALLS = 3;
@@ -85,6 +85,7 @@ export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
       },
       what: {
         type: 'string',
+        minLength: 1,
         maxLength: FEEDBACK_WHAT_MAX_LEN,
         description:
           'What you wanted to do and why it felt unreasonable, clumsy, missing, or broken',
@@ -102,7 +103,7 @@ export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
 
 /** Fixed Chinese addendum appended to the end of the AI-Native system prompt when debug feedback is on. */
 export const RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG_ADDENDUM = `# 调试期反馈箱（不影响镇内世界）
-我依然作为真实生活在镇上的人做决定；调试期额外配有一个不影响镇内世界的 \`feedback\` 记录口。当我在生活或经营中遇到规则或账本算起来明显不合常理、想做的事缺入口、工具或表看着别扭不顺手，或状态异常卡住时，随时调一次 \`feedback\` 实话实说记下来（不花时间不花钱，其他居民看不见）。记完继续过我的日子，一切顺畅时无需为凑数调用。`;
+我依然作为真实生活在镇上的人做决定；调试期额外配有一个不影响镇内世界的 \`submit_feedback\` 记录口。当我在生活或经营中遇到规则或账本明显不合常理、想做的事缺入口、工具别扭不顺手，或状态异常卡住时，随时调一次 \`submit_feedback\` 实话实说记下来（不花时间不花钱，其他居民看不见）。记完继续过我的日子，一切顺畅时无需凑数调用。`;
 
 export type FeedbackRecentToolCall = {
   readonly tool: string;
@@ -250,15 +251,20 @@ function summarizeRecentToolCall(call: {
 
   let error: string | undefined;
   if (!call.ok) {
-    try {
-      const parsed: unknown = JSON.parse(call.content);
-      if (isRecord(parsed)) {
-        const errCode = nonEmptyString(parsed.error);
-        const errMsg = nonEmptyString(parsed.message);
-        error = errCode ?? errMsg;
+    const plainMatch = /^Error \[([^\]]+)\]:/u.exec(call.content);
+    if (plainMatch?.[1] !== undefined) {
+      error = plainMatch[1];
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(call.content);
+        if (isRecord(parsed)) {
+          const errCode = nonEmptyString(parsed.error);
+          const errMsg = nonEmptyString(parsed.message);
+          error = errCode ?? errMsg;
+        }
+      } catch {
+        error = nonEmptyString(call.content);
       }
-    } catch {
-      error = nonEmptyString(call.content);
     }
     if (error !== undefined) error = clip(error.replace(/\s+/gu, ' '), 120);
   }

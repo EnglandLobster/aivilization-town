@@ -250,9 +250,9 @@ const ROUTES = {
   messages: 'town {"command": "messages list"} 读全文',
 } as const;
 const AI_NATIVE_ROUTES = {
-  menu: 'query({topic:"market", scope:"mine"}) 可查',
-  pending: 'query({topic:"agreements", scope:"open"}) 可查',
-  messages: 'query({topic:"messages", scope:"mine"}) 读全文',
+  menu: 'query_table(topic="market", scope="mine") 可查',
+  pending: 'query_table(topic="agreements", scope="open") 可查',
+  messages: 'query_table(topic="messages", scope="mine") 读全文',
 } as const;
 const isAiNative = (context: Readonly<Record<string, unknown>>): boolean =>
   context.toolSet === 'ai-native';
@@ -550,7 +550,7 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     lines.push({
       column: 'scene',
       kind: 'action',
-      text: oneLine(AI_NATIVE_BATCH_CUE_LINE),
+      text: `<system-reminder>${oneLine(AI_NATIVE_BATCH_CUE_LINE)}</system-reminder>`,
       maxTokens: LINE_TOKENS.batchCue,
     });
   return lines;

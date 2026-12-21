@@ -2163,7 +2163,7 @@ export function feedLines(context: Readonly<Record<string, unknown>>): string[] 
 
 /** A generation-2 town's resident has the gen2 tools, not the first generation's functions. */
 const isG2 = (context: Readonly<Record<string, unknown>>) => context.toolSet === 'gen2';
-/** An AI-Native resident uses the static 16-tool surface with zero menu handles or paging. */
+/** An AI-Native resident uses the static Coding-Agent-native tool surface with zero menu handles or paging. */
 const isAiNative = (context: Readonly<Record<string, unknown>>) => context.toolSet === 'ai-native';
 /** Whether the town was founded with `life-scheduler-v1` (plain free-time wake wording). */
 const isLifeScheduler = (context: Readonly<Record<string, unknown>>): boolean => {

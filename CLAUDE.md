@@ -15,6 +15,10 @@ Core operating principles (see `AGENTS.md` §0):
   underlying domain model to fix the true root cause. Whenever a fix would stack `if-else` bypasses
   in adapters/converters or stuff workarounds into error prompts, stop, fix the domain contract
   itself, and delete the old detour code.
+- **Delete First + Shift Left (no v1/v2 compatibility layers):** When replacing a mechanism, tool
+  layer, or contract, delete the old implementation, old dual-stack branches, old tests, and old
+  hash pins first and replace in place. Never keep v1/v2 side-by-side compatibility shells just to
+  appease obsolete tests.
 
 ## What this project is
 
@@ -127,5 +131,5 @@ Facts that are easy to get wrong:
 - **Experimental features** register once in `apps/worker/src/experimentalFeatures.ts` (one spec
   row drives CLI, manifest and policies) plus their terms in the definition's `features` part and a
   line in `deploy/systemd/runtime.env.example`. Default-off until evidence promotes them.
-- Prefer a new versioned, content-addressed contract over ad-hoc mutation; keep persisted older
-  versions replayable.
+- Prefer **Delete First** in-place replacement over stacked v1/v2 compatibility layers: delete
+  obsolete code, tests, and hash pins cleanly whenever a tool surface or contract is replaced.

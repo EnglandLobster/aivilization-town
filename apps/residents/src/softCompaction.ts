@@ -132,7 +132,15 @@ export function softCompactToolResult(
       if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;
     }
   } catch {
-    // Non-JSON tool output: fall back to head truncation below.
+    // Non-JSON tool output (e.g. ai-native-v2 plain-text/TSV): keep `<system>` footer when present.
+    const footerMatch = /<system>[\s\S]*?<\/system>/u.exec(content);
+    if (footerMatch !== null) {
+      const footer = footerMatch[0];
+      const headBudget = Math.max(80, 180 - footer.length - 1);
+      const head = content.slice(0, headBudget).replace(/\s+/gu, ' ').trim();
+      const short = `${head}…\n${footer}${SOFT_COMPACTED_SUFFIX}`;
+      if (short.length < content.length) return short;
+    }
   }
   return `${content.slice(0, 180).replace(/\s+/gu, ' ').trim()}…${SOFT_COMPACTED_SUFFIX}`;
 }

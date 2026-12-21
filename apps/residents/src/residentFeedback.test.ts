@@ -85,14 +85,13 @@ describe('debug feedback switch and single-prefix contract', () => {
     ).toThrow(RESIDENT_FEEDBACK_ENV);
   });
 
-  test('off restores exact 16-tool hash and base prompt hash; on yields single 17-tool prefix', () => {
-    const expectedCoreToolHash = '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275';
-    expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).toBe(expectedCoreToolHash);
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE.startsWith('bf6c2bf4')).toBe(true);
+  test('off gives single 26-tool prefix; on yields single 27-tool prefix with submit_feedback', () => {
+    const expectedCoreToolHash = sha256(AI_NATIVE_RESIDENT_TOOLS);
+    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
     expect(AI_NATIVE_LOCAL_TOOLS.size).toBe(3);
-    expect(AI_NATIVE_WORKER_TOOLS.size).toBe(13);
+    expect(AI_NATIVE_WORKER_TOOLS.size).toBe(23);
 
-    // Off across all stages strictly matches base 16-tool contract.
+    // Off across all stages strictly matches base 26-tool contract.
     const offVariants = [
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false, false),
       residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false, false),
@@ -139,13 +138,13 @@ describe('debug feedback switch and single-prefix contract', () => {
     expect(
       sha256(residentAgentToolsFor(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true)),
     ).toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
-    expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(17);
-    expect(AI_NATIVE_DEBUG_LOCAL_TOOLS.has('feedback')).toBe(true);
-    expect(AI_NATIVE_DEBUG_TOOL_NAMES.size).toBe(17);
+    expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(27);
+    expect(AI_NATIVE_DEBUG_LOCAL_TOOLS.has('submit_feedback')).toBe(true);
+    expect(AI_NATIVE_DEBUG_TOOL_NAMES.size).toBe(27);
     expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG).toContain(
       RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
     );
-    expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG).toContain('feedback');
+    expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG).toContain('submit_feedback');
 
     // Exact 4-parameter flat schema.
     const params = AI_NATIVE_FEEDBACK_TOOL.parameters as {
@@ -200,10 +199,10 @@ describe('debug feedback switch and single-prefix contract', () => {
 });
 
 describe('local execution, side-channel enrichment, rate limiting, and memory isolation', () => {
-  test('feedback rejected as unknown tool when disabled', async () => {
+  test('submit_feedback rejected as unknown tool when disabled', async () => {
     const out = await executeResidentAgentTool(
       {
-        name: 'feedback',
+        name: 'submit_feedback',
         arguments: JSON.stringify({ kind: 'ux_friction', what: 'should fail when off' }),
       },
       CONNECTION,
@@ -211,30 +210,28 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: false },
     );
     expect(out.ok).toBe(false);
-    expect((JSON.parse(out.content) as { error?: string }).error).toBe('unknown-tool:feedback');
+    expect(out.content).toContain('Error [unknown-tool:submit_feedback]:');
   });
 
-  test('validates feedback arguments strictly', async () => {
+  test('validates submit_feedback arguments strictly', async () => {
     const session = createResidentFeedbackSession({ actorId: 'r1' });
     const badKind = await executeResidentAgentTool(
-      { name: 'feedback', arguments: JSON.stringify({ kind: 'bogus', what: 'hi' }) },
+      { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'bogus', what: 'hi' }) },
       CONNECTION,
       () => Promise.resolve({ ok: true }),
       { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: true, feedback: session },
     );
     expect(badKind.ok).toBe(false);
-    expect((JSON.parse(badKind.content) as { error?: string }).error).toBe('invalid-feedback-kind');
+    expect(badKind.content).toContain('Error [invalid-feedback-kind]:');
 
     const emptyWhat = await executeResidentAgentTool(
-      { name: 'feedback', arguments: JSON.stringify({ kind: 'state_bug', what: '   ' }) },
+      { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'state_bug', what: '   ' }) },
       CONNECTION,
       () => Promise.resolve({ ok: true }),
       { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: true, feedback: session },
     );
     expect(emptyWhat.ok).toBe(false);
-    expect((JSON.parse(emptyWhat.content) as { error?: string }).error).toBe(
-      'invalid-feedback-what',
-    );
+    expect(emptyWhat.content).toContain('Error [invalid-feedback-what]:');
   });
 
   test('zero-error and error wakes enrich recentToolCalls into feedback.jsonl without touching worker or commands', async () => {
@@ -272,10 +269,10 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
               role: 'assistant',
               content: '',
               toolCalls: [
-                { id: 'c1', name: 'query', arguments: JSON.stringify({ topic: 'business' }) },
+                { id: 'c1', name: 'query_table', arguments: JSON.stringify({ topic: 'business' }) },
                 {
                   id: 'c2',
-                  name: 'feedback',
+                  name: 'submit_feedback',
                   arguments: JSON.stringify({
                     kind: 'unreasonable_rule',
                     target: '煮面条成本',
@@ -285,12 +282,12 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
                 },
                 {
                   id: 'c3',
-                  name: 'trade',
-                  arguments: JSON.stringify({ act: 'buy', item: 'flour', quantity: 5 }),
+                  name: 'market_buy',
+                  arguments: JSON.stringify({ item_or_offer_id: 'flour', quantity: 5 }),
                 },
                 {
                   id: 'c4',
-                  name: 'feedback',
+                  name: 'submit_feedback',
                   arguments: JSON.stringify({
                     kind: 'state_bug',
                     what: '刚卖完货余额显示却不足',
@@ -308,7 +305,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
             role: 'assistant',
             content: '',
             toolCalls: [
-              { id: 'c5', name: 'wait', arguments: JSON.stringify({ summary: '记完继续' }) },
+              { id: 'c5', name: 'wait_until', arguments: JSON.stringify({ summary: '记完继续' }) },
             ],
           },
         });
@@ -363,7 +360,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       .map((line) => JSON.parse(line) as FeedbackRecord);
     expect(records).toHaveLength(2);
 
-    // Zero-error feedback after query(business).
+    // Zero-error feedback after query_table(business).
     expect(records[0]).toMatchObject({
       townId: 'town-alpha',
       actorId: 'r1',
@@ -375,16 +372,16 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       recordedAt: '2026-12-19T12:00:00.000Z',
       kind: 'unreasonable_rule',
       target: '煮面条成本',
-      recentToolCalls: [{ tool: 'query', actOrTopic: 'business', ok: true }],
+      recentToolCalls: [{ tool: 'query_table', actOrTopic: 'business', ok: true }],
     });
 
-    // Hit-a-wall feedback after failed trade(buy); target defaulted to 'general'.
+    // Hit-a-wall feedback after failed market_buy; target defaulted to 'general'.
     expect(records[1]).toMatchObject({
       kind: 'state_bug',
       target: 'general',
       recentToolCalls: [
-        { tool: 'query', actOrTopic: 'business', ok: true },
-        { tool: 'trade', actOrTopic: 'buy', ok: false, error: 'insufficient-funds' },
+        { tool: 'query_table', actOrTopic: 'business', ok: true },
+        { tool: 'market_buy', ok: false, error: 'insufficient-funds' },
       ],
     });
   });
@@ -396,7 +393,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     for (let i = 1; i <= MAX_FEEDBACK_PER_WAKE + 2; i++) {
       const out = await executeResidentAgentTool(
         {
-          name: 'feedback',
+          name: 'submit_feedback',
           arguments: JSON.stringify({
             kind: 'ux_friction',
             target: `t${i}`,
@@ -407,19 +404,15 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         () => Promise.resolve({ ok: true }),
         { toolSet: AI_NATIVE_TOOL_SET, debugFeedback: true, feedback: session },
       );
-      results.push({ ok: out.ok, body: JSON.parse(out.content) as Record<string, unknown> });
+      results.push({ ok: out.ok, content: out.content });
     }
-    expect(results.slice(0, 3).every((r) => r.ok && r.body.recorded === true)).toBe(true);
-    expect(
-      results
-        .slice(3)
-        .every((r) => r.ok && r.body.recorded === false && typeof r.body.note === 'string'),
-    ).toBe(true);
+    expect(results.slice(0, 3).every((r) => r.ok && r.content.includes('已记录反馈'))).toBe(true);
+    expect(results.slice(3).every((r) => r.ok && r.content.includes('已达上限'))).toBe(true);
     const lines = readFileSync(join(townRoot, RESIDENT_FEEDBACK_FILE), 'utf8').trim().split('\n');
     expect(lines).toHaveLength(3);
   });
 
-  test('memoryLog ignores feedback calls in both episodeOf and recentTranscript', () => {
+  test('memoryLog ignores submit_feedback calls in both episodeOf and recentTranscript', () => {
     const wake: ChatMessage[] = [
       { role: 'user', content: 'WAKE: Day 1 08:00' },
       {
@@ -428,7 +421,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         toolCalls: [
           {
             id: 'f1',
-            name: 'feedback',
+            name: 'submit_feedback',
             arguments: JSON.stringify({
               kind: 'unreasonable_rule',
               target: 'bread',
@@ -437,20 +430,20 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
           },
           {
             id: 't1',
-            name: 'trade',
-            arguments: JSON.stringify({ act: 'buy', item: 'bread', quantity: 1 }),
+            name: 'market_buy',
+            arguments: JSON.stringify({ item_or_offer_id: 'bread', quantity: 1 }),
           },
         ],
       },
       {
         role: 'tool',
         toolCallId: 'f1',
-        content: JSON.stringify({ ok: true, recorded: true, message: '已记录，感谢反馈' }),
+        content: '已记录反馈；可继续当前计划或调用 wait_until。',
       },
       {
         role: 'tool',
         toolCallId: 't1',
-        content: JSON.stringify({ ok: true, data: { id: 'buy-1' } }),
+        content: '已购得 bread ×1（buy-1）。',
       },
     ];
     const episode = episodeOf({
@@ -463,14 +456,14 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       heldCalls: [],
       tier: 'continuing',
     });
-    expect(episode.acts).toEqual(['trade act=buy item=bread quantity=1 → buy-1']);
-    expect(JSON.stringify(episode)).not.toContain('feedback');
+    expect(episode.acts).toEqual(['market_buy item_or_offer_id=bread quantity=1']);
+    expect(JSON.stringify(episode)).not.toContain('submit_feedback');
     expect(JSON.stringify(episode)).not.toContain('面包太贵了');
 
     const transcript = recentTranscript(wake, 2000, (s) => s.length);
-    expect(transcript).toContain('我调用 trade');
-    expect(transcript).not.toContain('feedback');
-    expect(transcript).not.toContain('已记录，感谢反馈');
+    expect(transcript).toContain('我调用 market_buy');
+    expect(transcript).not.toContain('submit_feedback');
+    expect(transcript).not.toContain('已记录反馈');
   });
 
   test('resolveTownRootFromDriverDirectory matches only standard driver dirs', () => {

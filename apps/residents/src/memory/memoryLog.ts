@@ -9,6 +9,7 @@ import { G2_TOOL_NAMES, g2Call } from '../residentAgentToolsG2';
 import { RESIDENT_FEEDBACK_TOOL_NAME } from '../residentFeedback';
 import {
   AI_NATIVE_MUTATING_TOOLS,
+  AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME,
   AI_NATIVE_TOOL_NAMES,
   AI_NATIVE_TOOL_SET,
 } from '../residentAgentToolsAiNative';
@@ -196,11 +197,15 @@ function capabilityOf(
   toolSet: boolean | 'gen2' | 'ai-native',
 ): { readonly name: string; readonly mutates: boolean } | undefined {
   // Debug-phase local feedback box never becomes a resident experience/act.
-  if (call.name === RESIDENT_FEEDBACK_TOOL_NAME) return undefined;
+  if (
+    call.name === RESIDENT_FEEDBACK_TOOL_NAME ||
+    call.name === AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME
+  )
+    return undefined;
   if (toolSet === AI_NATIVE_TOOL_SET && AI_NATIVE_TOOL_NAMES.has(call.name)) {
-    if (call.name === 'remember' || call.name === 'recall')
+    if (call.name === 'remember_note' || call.name === 'recall_memory')
       return { name: `memory.${call.name}`, mutates: false };
-    if (call.name === 'wait') return { name: 'schedule.wait', mutates: false };
+    if (call.name === 'wait_until') return { name: 'schedule.wait', mutates: false };
     return {
       name: `ai.${call.name}`,
       mutates: AI_NATIVE_MUTATING_TOOLS.has(call.name),
@@ -300,17 +305,21 @@ export function episodeOf(input: {
   for (const message of wake) {
     if (message.role !== 'assistant') continue;
     for (const call of message.toolCalls ?? []) {
-      const capability = capabilityOf(
-        call,
-        context.toolSet === AI_NATIVE_TOOL_SET ? AI_NATIVE_TOOL_SET : context.toolSet === 'gen2',
-      );
-      const answer = parsed(answers.get(call.id) ?? '');
-      if (!capability?.mutates || !isObject(answer) || answer.ok !== true) continue;
+      const activeToolSet =
+        context.toolSet === AI_NATIVE_TOOL_SET ? AI_NATIVE_TOOL_SET : context.toolSet === 'gen2';
+      const capability = capabilityOf(call, activeToolSet);
+      const rawAnswer = answers.get(call.id) ?? '';
+      const answer = parsed(rawAnswer);
+      const ok =
+        activeToolSet === AI_NATIVE_TOOL_SET
+          ? rawAnswer !== '' && !rawAnswer.startsWith('Error [')
+          : isObject(answer) && answer.ok === true;
+      if (!capability?.mutates || !ok) continue;
       const args = parsed(call.arguments);
       for (const text of stringsIn(args)) if (known.has(text)) people.add(text);
       if (NOT_ACTS.test(capability.name)) continue;
       if (acts.length >= 10) continue;
-      const id = returnedId(answer.data);
+      const id = isObject(answer) ? returnedId(answer.data) : undefined;
       const name =
         call.name !== 'town'
           ? call.name
@@ -362,20 +371,24 @@ export function episodeOf(input: {
 /** Whether a wake went to sleep: an accepted sleep, or a body intent that sleeps. */
 export function wentToSleep(wake: readonly ChatMessage[]): boolean {
   const accepted = new Set<string>();
-  for (const message of wake)
-    if (message.role === 'tool' && (parsed(message.content ?? '') as { ok?: unknown })?.ok === true)
-      accepted.add(message.toolCallId);
+  for (const message of wake) {
+    if (message.role !== 'tool') continue;
+    const raw = message.content ?? '';
+    const jsonOk = (parsed(raw) as { ok?: unknown } | undefined)?.ok === true;
+    const plainOk = raw !== '' && !raw.startsWith('Error [') && !raw.trimStart().startsWith('{');
+    if (jsonOk || plainOk) accepted.add(message.toolCallId);
+  }
   return wake.some(
     (message) =>
       message.role === 'assistant' &&
       (message.toolCalls ?? []).some((call) => {
         if (!accepted.has(call.id)) return false;
         const ai = capabilityOf(call, AI_NATIVE_TOOL_SET);
-        if (ai?.name === 'ai.live' || ai?.name === 'ai.habit') {
+        if (ai?.name === 'ai.sleep_or_rest' || ai?.name === 'ai.manage_habit') {
           const args = parsed(call.arguments);
           if (isObject(args)) {
-            if (ai.name === 'ai.live' && args.act === 'sleep') return true;
-            if (ai.name === 'ai.habit' && args.action === 'set' && args.kind === 'sleep')
+            if (ai.name === 'ai.sleep_or_rest' && args.action === 'sleep') return true;
+            if (ai.name === 'ai.manage_habit' && args.action === 'set' && args.kind === 'sleep')
               return true;
           }
         }

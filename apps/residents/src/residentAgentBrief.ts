@@ -65,12 +65,13 @@ export const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
 /** Map a legacy town-tree role entry string to the closest AI-Native tool entry. */
 function aiNativeRoleEntry(entry: string): string {
   const lower = entry.toLowerCase();
-  if (/(?:property|housing|land|permit|build|construction)/u.test(lower)) return 'property';
-  if (/(?:bank|deposit|credit|loan)/u.test(lower)) return 'bank';
+  if (/(?:property|housing|land|permit|build|construction)/u.test(lower)) return 'manage_property';
+  if (/(?:bank|deposit|credit|loan)/u.test(lower)) return 'bank_account';
   if (/(?:enterprise|business|firm|shop|market|labor|production|commerce)/u.test(lower))
-    return 'business';
-  if (/(?:gov|court|case|civic|fiscal|tax|budget|elect|justice|rules)/u.test(lower)) return 'gov';
-  return 'query({topic:"gov"})';
+    return 'manage_enterprise';
+  if (/(?:gov|court|case|civic|fiscal|tax|budget|elect|justice|rules)/u.test(lower))
+    return 'civic_governance';
+  return 'query_table(topic="gov")';
 }
 
 /** One role as a line: what you are, since when, what you govern, where its operations are. */
@@ -80,7 +81,7 @@ export function roleLine(role: StandingRole, aiNative = false): string {
   if (aiNative) {
     const mapped = [...new Set(role.entries.map(aiNativeRoleEntry))];
     const entries =
-      mapped.length === 0 ? '入口：query({topic:"gov"})' : `入口：${mapped.join('、')}`;
+      mapped.length === 0 ? '入口：query_table(topic="gov")' : `入口：${mapped.join('、')}`;
     return `你是${role.title}${since}。${powers}${entries}`;
   }
   const entries =
@@ -131,21 +132,21 @@ function outworkLine(standing: ResidentStanding, aiNative: boolean): string | un
   }
   if (ow.phase === 'working') {
     const how = aiNative
-      ? '工钱按日自动结算无需调用 live.work；若想提前回镇可调 live({act:"outwork_return"})（已干天数按比例结算），临时回家探亲可调 live({act:"outwork_leave"})，或 wait 等打工期满'
+      ? '工钱按日自动结算无需调用 work_shift；若想提前回镇可调 outwork_trip(action="return")（已干天数按比例结算），临时回家探亲可调 outwork_trip(action="leave")，或 wait_until 等打工期满'
       : '工钱按日自动结算；若想提前回镇或探亲可在「外地」菜单操作，或等待打工期满';
     return `外出务工：正在外地「${ow.destinationName}」打工（已结 ${ow.settledDays}/${ow.stayDays} 天工钱${eta === undefined ? '' : `，预计 ${eta} 返乡`}）；离镇期间不在镇上，${how}。`;
   }
   if (ow.phase === 'returning') {
-    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇途中${eta === undefined ? '' : `，预计 ${eta} 回到镇口`}；无需重复调用 outwork_return，请用 wait 等待抵达。`;
+    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇途中${eta === undefined ? '' : `，预计 ${eta} 回到镇口`}；无需重复调用 outwork_trip(action="return")，请用 wait_until 等待抵达。`;
   }
   if (ow.phase === 'homeward') {
-    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇探亲途中${eta === undefined ? '' : `，预计 ${eta} 到镇口`}（外地工位保留）；请用 wait 等待抵达。`;
+    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇探亲途中${eta === undefined ? '' : `，预计 ${eta} 到镇口`}（外地工位保留）；请用 wait_until 等待抵达。`;
   }
   if (ow.phase === 'returning-to-work') {
-    return `外出务工：正在从镇上坐车回外地「${ow.destinationName}」继续打工途中${eta === undefined ? '' : `，预计 ${eta} 到岗`}；请用 wait 等待抵达。`;
+    return `外出务工：正在从镇上坐车回外地「${ow.destinationName}」继续打工途中${eta === undefined ? '' : `，预计 ${eta} 到岗`}；请用 wait_until 等待抵达。`;
   }
   const leaveHow = aiNative
-    ? '可调 live({act:"outwork_return"}) 回去继续打工，或 live({act:"outwork_stay"}) 留在镇上结束打工'
+    ? '可调 outwork_trip(action="return") 回去继续打工，或直接 wait_until 等待'
     : '可在「外地」菜单选择回去上工或留在镇上';
   return `外出务工：正在镇上临时探亲（外地「${ow.destinationName}」工位保留，已结 ${ow.settledDays}/${ow.stayDays} 天工钱）；${leaveHow}。`;
 }

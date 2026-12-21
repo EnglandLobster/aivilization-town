@@ -13,6 +13,7 @@ import { toolCallRecordSource } from '@aivilization/worker';
 import { holdsAnswer, type HeldCall } from './conversationRecords';
 import { softCompactToolResult } from './softCompaction';
 import {
+  AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME,
   AI_NATIVE_TOOL_SET,
   executeResidentAgentTool,
   invokeTown,
@@ -23,6 +24,7 @@ import {
   type ResidentAgentToolOutcome,
   type ResidentToolSet,
 } from './residentAgentTools';
+import { extractToolErrorCode } from './residentAgentReceipt';
 import type { TownConnection } from './townConnection';
 import type { ResidentMemorySession } from './memory/memorySession';
 import { RESIDENT_FEEDBACK_TOOL_NAME, type ResidentFeedbackSession } from './residentFeedback';
@@ -67,6 +69,14 @@ export const MAX_TOOL_OUTPUT_CHARS = 24_000;
 export const DEFAULT_WAKE_STEP_GUARDRAIL = 40;
 /** Identical failing tool calls in a row within one wake before the loop guardrail stops it. */
 export const REPEATED_FAILURE_GUARDRAIL = 3;
+/** Kimi-style consecutive error reminder threshold for `ai-native`. */
+export const AI_NATIVE_LOOP_REMIND_AT = 3;
+/** Kimi-style consecutive error hard-stop threshold for `ai-native`. */
+export const AI_NATIVE_LOOP_STOP_AT = 6;
+export const AI_NATIVE_LOOP_REMINDER_TAG =
+  '<system-reminder>你已连续 3 次调用该工具失败。请停止重复相同参数，按上方 Next 提示换一种做法（如先 go_to 到场、query_table 核实，或直接调用 wait_until 结束本轮等待时机）。</system-reminder>';
+export const AI_NATIVE_LOOP_HARD_STOP_TAG =
+  '<system-reminder>你已连续 6 次工具调用失败，本轮将停止继续执行工具。请根据已有信息结束本轮并等待下一步时机。</system-reminder>';
 const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply with text only; do not call any tools. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 const CONVERSATION_FULL_V2 =
@@ -410,13 +420,7 @@ const sizeOf = (
   usage !== undefined && usage.promptTokens > 0
     ? usage.promptTokens + usage.completionTokens
     : Math.ceil(requestChars(messages, tools) / CHARS_PER_TOKEN);
-const errorOf = (content: string): unknown => {
-  try {
-    return (JSON.parse(content) as { error?: unknown } | null)?.error;
-  } catch {
-    return undefined;
-  }
-};
+const errorOf = (content: string): unknown => extractToolErrorCode(content);
 const sortKeys = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (value === null || typeof value !== 'object') return value;
@@ -465,10 +469,12 @@ const scalarText = (value: unknown): string | undefined => {
 export function successfulCallKey(name: string, rawArguments: string): string | undefined {
   const args = parsedObject(rawArguments);
   if (args === undefined) return undefined;
-  if (name === 'give' || name === 'pay') {
-    const to = scalarText(args.to);
+  if (name === 'give' || name === 'pay' || name === 'transfer_pay') {
+    const to = scalarText(name === 'transfer_pay' ? args.to_account : args.to);
     if (to === undefined) return undefined;
-    const amount = numericText(name === 'pay' ? args.amountYuan : args.amount);
+    const amount = numericText(
+      name === 'transfer_pay' ? args.amount_yuan : name === 'pay' ? args.amountYuan : args.amount,
+    );
     if (amount !== undefined) return `${name}|${to}|money|${amount}`;
     const commodity = scalarText(args.commodity);
     const quantity = numericText(args.quantity);
@@ -613,8 +619,10 @@ function guardrailNotice(
   remaining: number,
   toolSet: ResidentToolSet,
 ): string {
-  const waitTool = toolSet === 'gen2' || toolSet === AI_NATIVE_TOOL_SET ? 'wait' : 'schedule_wait';
-  return `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 ${waitTool}（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
+  const waitTool =
+    toolSet === AI_NATIVE_TOOL_SET ? 'wait_until' : toolSet === 'gen2' ? 'wait' : 'schedule_wait';
+  const body = `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 ${waitTool}（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
+  return toolSet === AI_NATIVE_TOOL_SET ? `<system-reminder>${body}</system-reminder>` : body;
 }
 
 const DUPLICATE_CALL_NOTE =
@@ -749,6 +757,14 @@ export async function runResidentAgentWake(
         readonly error?: string;
       }
     | undefined;
+  let aiSameToolFailure:
+    | {
+        readonly tool: string;
+        readonly attempts: number;
+        readonly error?: string;
+      }
+    | undefined;
+  let aiTotalConsecutiveErrors = 0;
   let loopStop: LoopStop | undefined;
   // A message appended after the last completion counts toward the conversation's size at
   // once (estimated), so a step whose results are large reaches the hard limit at that step,
@@ -979,7 +995,10 @@ export async function runResidentAgentWake(
               if (trace !== undefined) tools.set(index, { ...trace, output: content });
             }
           } else {
-            if (call.name !== RESIDENT_FEEDBACK_TOOL_NAME) {
+            if (
+              call.name !== RESIDENT_FEEDBACK_TOOL_NAME &&
+              call.name !== AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME
+            ) {
               input.feedback?.noteToolCall({
                 tool: call.name,
                 arguments: call.arguments,
@@ -1008,7 +1027,9 @@ export async function runResidentAgentWake(
           const normalized = normalizedRead(outcome.content);
           const earlier = seenReads.get(readSignature);
           if (earlier !== undefined && earlier === normalized) {
-            callContent = unchangedReadContent(outcome.content);
+            callContent = aiNative
+              ? `<system-reminder>${UNCHANGED_READ_NOTE}</system-reminder>\n${readSummary(outcome.content)}`
+              : unchangedReadContent(outcome.content);
           } else {
             seenReads.set(readSignature, normalized);
           }
@@ -1025,30 +1046,58 @@ export async function runResidentAgentWake(
             toolCallId: call.id,
             source: toolCallRecordSource(input.actorId, answered),
           });
-        append({ role: 'tool', toolCallId: call.id, content: callContent });
         const budgetRefusal = errorOf(outcome.content) === 'turn-budget-exhausted';
-        if (outcome.ok) lastLoopFailure = undefined;
-        else if (!budgetRefusal && !held) {
-          const signature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
-          const attempts =
-            lastLoopFailure?.signature === signature ? lastLoopFailure.attempts + 1 : 1;
+        if (outcome.ok) {
+          lastLoopFailure = undefined;
+          aiSameToolFailure = undefined;
+          aiTotalConsecutiveErrors = 0;
+        } else if (!budgetRefusal && !held) {
           const errorValue = errorOf(outcome.content);
           const errorText = typeof errorValue === 'string' ? errorValue : undefined;
-          lastLoopFailure = {
-            signature,
-            attempts,
-            tool: call.name,
-            ...(errorText === undefined ? {} : { error: errorText }),
-          };
-          if (attempts >= REPEATED_FAILURE_GUARDRAIL) {
-            loopStop = {
+          if (aiNative) {
+            const sameAttempts =
+              aiSameToolFailure?.tool === call.name ? aiSameToolFailure.attempts + 1 : 1;
+            aiSameToolFailure = {
               tool: call.name,
-              attempts,
+              attempts: sameAttempts,
               ...(errorText === undefined ? {} : { error: errorText }),
             };
-            stop = 'loop-stopped';
+            aiTotalConsecutiveErrors++;
+            if (
+              sameAttempts >= AI_NATIVE_LOOP_STOP_AT ||
+              aiTotalConsecutiveErrors >= AI_NATIVE_LOOP_STOP_AT
+            ) {
+              callContent = `${callContent}\n${AI_NATIVE_LOOP_HARD_STOP_TAG}`;
+              loopStop = {
+                tool: call.name,
+                attempts: Math.max(sameAttempts, aiTotalConsecutiveErrors),
+                ...(errorText === undefined ? {} : { error: errorText }),
+              };
+              stop = 'loop-stopped';
+            } else if (sameAttempts >= AI_NATIVE_LOOP_REMIND_AT) {
+              callContent = `${callContent}\n${AI_NATIVE_LOOP_REMINDER_TAG}`;
+            }
+          } else {
+            const signature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
+            const attempts =
+              lastLoopFailure?.signature === signature ? lastLoopFailure.attempts + 1 : 1;
+            lastLoopFailure = {
+              signature,
+              attempts,
+              tool: call.name,
+              ...(errorText === undefined ? {} : { error: errorText }),
+            };
+            if (attempts >= REPEATED_FAILURE_GUARDRAIL) {
+              loopStop = {
+                tool: call.name,
+                attempts,
+                ...(errorText === undefined ? {} : { error: errorText }),
+              };
+              stop = 'loop-stopped';
+            }
           }
         }
+        append({ role: 'tool', toolCallId: call.id, content: callContent });
         if (outcome.capability === 'schedule.wait' && outcome.ok) {
           stop = 'waiting';
           // The handoff the resident wrote for the wait wins over text in the same reply, which

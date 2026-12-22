@@ -23,6 +23,7 @@ import { createResidentDriver } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
 import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
+import { Dealers } from './dealers';
 import { Findings, type CountedFinding, type Rule } from './findings';
 import {
   callText,
@@ -168,6 +169,7 @@ async function play(
   const residents = new Map<string, Resident>();
   const vocabulary = townWords(runtime);
   const words = new UnreadWords();
+  const dealers = new Dealers(runtime);
   const asked = new Map<BrainAct, number>();
   const thinking = brainRng(`${seed}|thinking`);
   let requests = 0;
@@ -440,6 +442,8 @@ async function play(
       seed,
       state: one.follower,
       asked,
+      dealing: (brief) =>
+        dealers.has(actorId) ? { move: dealers.next(actorId, brief) } : undefined,
       onMove: (move) => {
         one.move = move;
         one.steps += 1;
@@ -687,6 +691,10 @@ async function play(
     );
   for (const fault of auditTown(runtime, join(root, 'town')))
     report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
+  // A day and a half is time enough for every deal, with a judge in office from the first evening.
+  if (options.hours >= 30)
+    for (const { deal, who, missing } of dealers.unfinished())
+      report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
   return {
     seed,
     hours: options.hours,

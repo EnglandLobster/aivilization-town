@@ -30,6 +30,9 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
         description:
           'Template parameter values, e.g. {"amount": "500 元", "due": "第 33 天 18:00"}',
       },
+      side: choice(['provide', 'pay']),
+      asEnterprise: text('Your firm that deals, when you run several', 96),
+      theirEnterprise: text('Their firm that deals, when they run several', 96),
       legs: legItems,
       expires: text('When the offer lapses (a town time); default one day', 40),
       arbitrator: text('A resident both accept as judge of disputes (ID)', 96),
@@ -69,7 +72,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'obligations.release',
-    'As the one owed: confirm a promised deed was done, forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
+    'As the one owed: confirm a promised deed was done (its agreed price is paid now), forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
     true,
     {
       ref: ref('The obligation (A12.2)'),

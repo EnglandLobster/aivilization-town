@@ -57,6 +57,8 @@ export type FollowerState = {
   /** Something began that takes the body, and they carry on regardless. */
   busy: boolean;
   planned: number;
+  /** What this wake opened with. */
+  brief: string;
   last: Move | undefined;
   ended: boolean;
 };
@@ -69,6 +71,7 @@ const freshState = (): FollowerState => ({
   acts: 0,
   busy: false,
   planned: 0,
+  brief: '',
   last: undefined,
   ended: false,
 });
@@ -79,6 +82,8 @@ export type FollowerOptions = {
   readonly state: FollowerState;
   /** How often each act was tried so far, by everybody. */
   readonly asked: Map<BrainAct, number>;
+  /** Somebody with a deal to see through does that, and otherwise waits for its next turn. */
+  readonly dealing?: (brief: string) => { readonly move: Move | undefined } | undefined;
   /** Tells the rehearsal which move the next town call is. */
   readonly onMove: (move: Move) => void;
   /** What the resident is sent, once each. */
@@ -261,6 +266,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     const last = messages.at(-1)!;
     if (last.role === 'user' && isWakeMessage(last.content)) {
       state.acts = 0;
+      state.brief = last.content;
       // Woken on the road or in the middle of something: errands wait.
       state.busy = /地点：路上|正在做：/u.test(last.content);
       state.planned = rng.int(2, 9);
@@ -309,6 +315,15 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     }
     state.acts += 1;
     if (state.acts > MOST_ACTS) return rest(messages, rng);
+    const dealing = options.dealing?.(state.brief);
+    if (dealing !== undefined) {
+      // One thing at a time: what became of it is in the next brief.
+      if (state.acts === 1 && dealing.move !== undefined && !state.busy) return dealing.move;
+      return {
+        name: 'wait_until',
+        args: { summary: '等对方', until_time: `${rng.int(2, 4) * 10} 分钟后` },
+      };
+    }
     // Many begin by looking something up; it is also how they come to know IDs.
     if (state.acts === 1 && rng.chance(0.4))
       return { name: 'query_table', args: { topic: rng.pick(QUERY_TOPICS) } };

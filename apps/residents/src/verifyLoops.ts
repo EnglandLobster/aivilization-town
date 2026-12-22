@@ -439,10 +439,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'household-property-bank',
     domain: 'household-property-bank',
     description:
-      'Propose/accept loan agreement, bank deposit, mortgage collateral guard, property query',
+      'Propose/accept loan and paid job, confirm and pay it, bank deposit, mortgage collateral guard, property query',
     async run(ctx) {
+      // An offer is said to somebody's face: two who are in one place.
+      const placeOf = (id: string) => String(ctx.runtime.state.world.agents[id]!.locationId);
       const alice = ctx.adult(4);
-      const bob = ctx.adult(5);
+      const place = placeOf(alice);
+      const bob = ctx.wakeableIds.find((id) => id !== alice && placeOf(id) === place);
+      if (bob === undefined) throw new Error('nobody is where alice is');
       const before = ctx.totalDomesticMoneyCents();
       await ctx.fundFromRichest(alice, 500);
 
@@ -468,6 +472,24 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (ctx.runtime.state.agreements?.agreements[openAgreements[0]!.id]?.status !== 'accepted') {
         throw new Error('loan agreement did not transition to accepted');
       }
+
+      // A job for pay: the money moves when whoever pays confirms it, and not before.
+      await ctx.mustOk(alice, 'propose_agreement', {
+        to_person: bob,
+        template: 'hire',
+        text: '帮我打扫院子，20 元，扫完就付。',
+        my_side: 'pay',
+        task: '打扫院子',
+        price_yuan: 20,
+        place_id: place,
+        due_time: '3 小时后',
+      });
+      const hire = Object.values(ctx.runtime.state.agreements?.agreements ?? {}).at(-1)!.id;
+      await ctx.mustOk(bob, 'respond_agreement', { ref_id: hire, answer: 'accept' });
+      const cash = () => ctx.runtime.state.world.agents[bob]!.balance;
+      const had = cash();
+      await ctx.mustOk(alice, 'respond_agreement', { ref_id: `${hire}.1`, answer: 'confirm' });
+      if (cash() - had !== 2_000) throw new Error('the confirmed job was not paid');
 
       const bankQuery = await ctx.mustOk(alice, 'query_table', { topic: 'bank' });
       if (!bankQuery.content.includes('<system>topic=bank')) {

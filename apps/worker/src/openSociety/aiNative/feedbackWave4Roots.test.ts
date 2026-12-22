@@ -356,12 +356,17 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     }
 
     // Crossing open `hire` proposals stay allowed and carry a factual overlap hint (#137).
+    Object.assign(runtime.state.world.agents[shareholderId]!, {
+      locationId: runtime.state.world.agents[ownerId]!.locationId,
+    });
     const p1 = invokeAi(runtime, ownerId, 'propose_agreement', {
       to_person: shareholderId,
       template: 'hire',
+      my_side: 'pay',
+      place_id: 'county-restaurant',
       text: '帮忙看店一天',
       task: '看店',
-      daily_wage_yuan: 150,
+      price_yuan: 150,
       due_time: '第 3 天 12:00',
     }) as AiToolOk;
     expect(p1.ok).toBe(true);
@@ -370,9 +375,11 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     const p2 = invokeAi(runtime, shareholderId, 'propose_agreement', {
       to_person: ownerId,
       template: 'hire',
+      my_side: 'pay',
+      place_id: 'county-restaurant',
       text: '我也提个看店方案',
       task: '看店',
-      daily_wage_yuan: 160,
+      price_yuan: 160,
       due_time: '第 3 天 12:00',
     }) as AiToolOk;
     expect(p2.ok).toBe(true);

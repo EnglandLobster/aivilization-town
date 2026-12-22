@@ -88,6 +88,41 @@ export function presenceTransitsBefore(
   return arrives;
 }
 
+/**
+ * The stays this commit's journeys and departures end, from arriving to setting off. Read, like the
+ * transits, before the world events are applied.
+ */
+export function staysEnded(
+  before: OpenSocietyState,
+  effects: OpenSocietyEffects,
+): readonly {
+  readonly residentId: string;
+  readonly locationId: string;
+  readonly from: number;
+  readonly to: number;
+}[] {
+  if (before.nearby === undefined) return [];
+  const { transitByAgent, publicTransit } = before.world;
+  const setOff = new Map<string, number>();
+  const ended = new Map<string, { locationId: string; from: number; to: number }>();
+  for (const event of effects.worldEvents ?? []) {
+    if (event.type === 'AgentTravelStarted')
+      setOff.set(event.payload.agentId, event.payload.departedAt);
+    if (event.type !== 'AgentLocationChanged' && event.type !== 'ResidentOutworkDeparted') continue;
+    const id = event.payload.agentId;
+    const stay = before.residents[id]?.presence;
+    if (stay === undefined || ended.has(id)) continue;
+    const to =
+      setOff.get(id) ??
+      transitByAgent?.[id]?.departedAt ??
+      publicTransit?.rides[id]?.departureAt ??
+      event.occurredAt;
+    if (to > stay.arrivedAt)
+      ended.set(id, { locationId: stay.locationId, from: stay.arrivedAt, to });
+  }
+  return [...ended].map(([residentId, stay]) => ({ residentId, ...stay }));
+}
+
 export function derivePresenceAfter(input: {
   readonly before: OpenSocietyState;
   /** `presenceTransitsBefore(before, effects)`, read before the commit's world events applied. */
@@ -239,7 +274,7 @@ export function derivePresenceAfter(input: {
 }
 
 /** Whether the resident is physically standing at the place now (not walking, riding or gone). */
-function presentAtPlace(
+export function presentAtPlace(
   state: OpenSocietyState,
   residentId: string,
   locationId: string,

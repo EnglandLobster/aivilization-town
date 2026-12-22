@@ -8,6 +8,7 @@ declare module '@aivilization/sim-core' {
     'agreement:expired': null;
     'agreement:not-addressed-to-you': null;
     'agreement:not-yours': null;
+    'agreement:repeat-shape': null;
     'agreement:too-many-open-proposals': null;
     'agreement:unknown': null;
     'agreement:with-yourself': null;
@@ -40,6 +41,8 @@ declare module '@aivilization/sim-core' {
     'obligation:money-and-goods-are-settled-not-confirmed': null;
     'obligation:not-your-claim': null;
     'obligation:not-your-debt': null;
+    'obligation:its-price-is-theirs': null;
+    'obligation:paid-work-stays-between-you': null;
     'obligation:unknown': null;
     'security:no-default-fact': null;
     'security:none-on-this-obligation': null;

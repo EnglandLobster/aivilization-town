@@ -276,7 +276,7 @@ export function addressedRequests(
     }
   // agreements-v1 (gen2): offers, defaults and cases, through the one addressed-request port.
   if (effects.agreementEvents?.length)
-    out.push(...agreementAddressedRequests(effects.agreementEvents));
+    out.push(...agreementAddressedRequests(state, effects.agreementEvents));
   for (const e of effects.worldEvents ?? []) {
     // town-courts-v1: a case filed against me, and a ruling on a case I am a party to.
     if (e.type === 'ResidentCourtCommitted' && e.payload.event.type === 'CourtCaseFiled')

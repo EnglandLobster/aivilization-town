@@ -184,34 +184,12 @@ export type AiNativeHooks = {
     readonly detail: string;
     readonly requestId: string;
   }) => void;
-  /** Offer a standing periodic B2B supply contract backed by a bilateral agreement. */
-  readonly onProposeSupplyContract: (input: {
-    readonly actorId: string;
-    readonly counterpartyId: string;
-    readonly text: string;
-    readonly sellerEnterpriseId: string;
-    readonly buyerEnterpriseId: string;
-    readonly commodity: string;
-    readonly quantityPerDelivery: number;
-    readonly unitPriceYuan: number;
-    readonly everyDays: number;
-    readonly deliveries?: number;
-    readonly requestId: string;
-    readonly dispatch: AiNativeCallFn;
-  }) => AiToolResult;
-  /** Batch B2: post-accept hook for delegated manager employ agreements and B2B supply contracts. */
+  /** After an accepted employ agreement that names a manager: their authority over the firm. */
   readonly onAgreementAccepted: (input: {
     readonly actorId: string;
     readonly agreementId: string;
     readonly requestId: string;
   }) => readonly string[];
-  /** Batch B2: cancel linked standing supply contract when its agreement is declined/withdrawn. */
-  readonly onAgreementClosed: (input: {
-    readonly actorId: string;
-    readonly agreementId: string;
-    readonly reason: 'decline' | 'withdraw';
-    readonly requestId: string;
-  }) => void;
   /** Mark delivered direct message IDs as read once `query_table` has shown them. */
   readonly onMarkMessagesRead: (input: {
     readonly actorId: string;

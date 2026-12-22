@@ -41,7 +41,7 @@ export type ObligationChangedHistoryEntry = {
   readonly dueAt: number;
   readonly createdAt: number;
   readonly source: Obligation['source'];
-  readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security';
+  readonly by?: Extract<AgreementEvent, { type: 'ObligationChanged' }>['by'];
   readonly defaultedAt?: number;
   readonly closedAt?: number;
 };

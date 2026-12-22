@@ -7,6 +7,8 @@
  *
  * Pure read model: reuses `sourcing.ts` and `travelFacts.ts` directly without mutating state.
  */
+import { partyIdsFor } from '../agreements/agreementPolicy';
+import { attended, legTexts } from '../agreements/agreementViews';
 import {
   activeDelegatedManagerIds,
   activePayrollReserveCents,
@@ -44,8 +46,6 @@ import {
   readMarketDayState,
   readOnlineTrade,
   readOutworkByAgent,
-  readStandingSupplyAlerts,
-  readStandingSupplyContracts,
   readStateOwnedState,
   readW4BankingState,
   resolveEnterpriseTradingPlaceId,
@@ -1014,48 +1014,6 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         action: entry.action,
         detail: entry.detail,
       }));
-      const supplyContracts = Object.values(readStandingSupplyContracts(w))
-        .filter(
-          (sc) =>
-            sc.sellerEnterpriseId === firm.enterpriseId ||
-            sc.buyerEnterpriseId === firm.enterpriseId,
-        )
-        .sort((a, b) => a.contractId.localeCompare(b.contractId, 'en'))
-        .map((sc) => ({
-          contractId: sc.contractId,
-          agreementId: sc.agreementId ?? null,
-          role: sc.sellerEnterpriseId === firm.enterpriseId ? 'seller' : 'buyer',
-          status: sc.status,
-          sellerEnterpriseId: sc.sellerEnterpriseId,
-          buyerEnterpriseId: sc.buyerEnterpriseId,
-          commodity: sc.commodity,
-          quantityPerCycle: sc.quantityPerCycle,
-          unitPriceYuan: centsToYuan(sc.unitPriceCents),
-          everyDays: Math.round((sc.everyMs / dayMs) * 100) / 100,
-          nextDueAt: formatTownTime(sc.nextDueAt, dayMs),
-          completedCycles: sc.completedCycles,
-          defaultedCycles: sc.defaultedCycles,
-          remainingCycles: sc.remainingCycles ?? null,
-          lastAlertReason: sc.lastAlertReason ?? null,
-        }));
-      const supplyAlerts = readStandingSupplyAlerts(w)
-        .filter(
-          (al) =>
-            al.sellerEnterpriseId === firm.enterpriseId ||
-            al.buyerEnterpriseId === firm.enterpriseId,
-        )
-        .slice(-10)
-        .map((al) => ({
-          contractId: al.contractId,
-          commodity: al.commodity,
-          reason: al.reason,
-          neededQty: al.neededQty,
-          availableQty: al.availableQty,
-          neededYuan: centsToYuan(al.neededCents),
-          availableYuan: centsToYuan(al.availableCents),
-          cycleIndex: al.cycleIndex,
-          at: formatTownTime(al.at, dayMs),
-        }));
       return {
         enterpriseId: firm.enterpriseId,
         name: firm.name,
@@ -1075,8 +1033,6 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           ? {}
           : { pieceBonusYuan: centsToYuan(firm.operatingPolicy.pieceBonusPerBatchCents) }),
         ...(delegatedAudit.length === 0 ? {} : { delegatedAudit }),
-        ...(supplyContracts.length === 0 ? {} : { supplyContracts }),
-        ...(supplyAlerts.length === 0 ? {} : { supplyAlerts }),
         industryTag: firm.industryTag ?? null,
         placeId: firm.placeId ?? null,
         placeName: placeNameOf(state, firm.placeId),
@@ -1796,8 +1752,9 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
       obligations: [],
     };
   }
+  const mine = partyIdsFor(state, actorId);
   const mineOrAll = (parties: readonly string[]) =>
-    args.scope === 'mine' || args.scope === 'open' ? parties.includes(actorId) : true;
+    args.scope === 'mine' || args.scope === 'open' ? parties.some((id) => mine.includes(id)) : true;
   const agreements = Object.values(ag.agreements)
     .filter((a) => {
       if (!mineOrAll([a.proposerId, a.counterpartyId])) return false;
@@ -1820,6 +1777,7 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
         to: a.counterpartyId,
         toName: residentNameOf(state, a.counterpartyId, input.manifest),
         text: a.text,
+        terms: legTexts(state, input.manifest, input.policies, a.legs, actorId).join('；'),
         proposedAt: formatTownTime(a.proposedAt, dayMs),
         ...(cpCredit === undefined
           ? {}
@@ -1854,55 +1812,15 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
         o.content.kind === 'money'
           ? { kind: 'money', amountYuan: centsToYuan(o.content.amountCents) }
           : o.content,
+      ...(o.priceCents === undefined ? {} : { priceYuan: centsToYuan(o.priceCents) }),
       dueAt: formatTownTime(o.dueAt, dayMs),
-    }));
-  const myFirmIds = new Set(
-    Object.values(state.world.enterprises)
-      .filter((e) => isEnterpriseOwnerOrManager(e, actorId))
-      .map((e) => e.enterpriseId),
-  );
-  const supplyContracts = Object.values(readStandingSupplyContracts(state.world))
-    .filter((sc) => {
-      if (args.scope === 'mine' || args.scope === 'open') {
-        const involvesMe =
-          sc.sellerActorId === actorId ||
-          sc.buyerActorId === actorId ||
-          myFirmIds.has(sc.sellerEnterpriseId) ||
-          myFirmIds.has(sc.buyerEnterpriseId);
-        if (!involvesMe) return false;
-      }
-      if (args.scope === 'open' && sc.status !== 'proposed' && sc.status !== 'active') return false;
-      if (
-        args.filter !== undefined &&
-        sc.contractId !== args.filter &&
-        sc.agreementId !== args.filter
-      )
-        return false;
-      return true;
-    })
-    .sort((a, b) => a.contractId.localeCompare(b.contractId, 'en'))
-    .map((sc) => ({
-      contractId: sc.contractId,
-      agreementId: sc.agreementId ?? null,
-      status: sc.status,
-      sellerEnterpriseId: sc.sellerEnterpriseId,
-      buyerEnterpriseId: sc.buyerEnterpriseId,
-      commodity: sc.commodity,
-      quantityPerCycle: sc.quantityPerCycle,
-      unitPriceYuan: centsToYuan(sc.unitPriceCents),
-      everyDays: Math.round((sc.everyMs / dayMs) * 100) / 100,
-      nextDueAt: formatTownTime(sc.nextDueAt, dayMs),
-      completedCycles: sc.completedCycles,
-      defaultedCycles: sc.defaultedCycles,
-      remainingCycles: sc.remainingCycles ?? null,
-      lastAlertReason: sc.lastAlertReason ?? null,
+      ...attended(state, input.manifest, o, actorId, dayMs),
     }));
   return {
     topic: 'agreements',
     asOf: formatTownTime(state.world.clock.now, dayMs),
     agreements,
     obligations,
-    ...(supplyContracts.length === 0 ? {} : { supplyContracts }),
   };
 }
 

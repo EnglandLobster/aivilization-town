@@ -544,6 +544,16 @@ export function residentStakes(
     const owe = o.debtorId === actorId || householdUtilityArrears;
     const other = owe ? o.creditorId : o.debtorId;
     if (other !== PUBLIC_CREDITOR && parseEnterprisePartyId(other) === undefined) party(other);
+    // A promised deed is not a debt: what waits is its doing, its confirmation, its pay.
+    if (o.content.kind === 'deed') {
+      const pay = o.priceCents === undefined ? '' : `，做到了付 ${amount(o.priceCents)} 元`;
+      lines.push({
+        relation: owe ? 'i-owe' : 'owes-me',
+        at: o.dueAt,
+        text: `${owe ? `你答应 ${partyLabel(other)}` : `${partyLabel(other)} 答应你`}「${o.content.text}」${pay}，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} ${o.dueAt <= now ? `已到期，等${owe ? '对方' : '你'}确认` : '到期'}（义务 ${o.id}${owe ? '' : `，做到了：respond_agreement(ref_id="${o.id}", answer="confirm")`}）`,
+      });
+      continue;
+    }
     const what =
       o.content.kind === 'money'
         ? o.source.kind === 'utility'
@@ -551,9 +561,7 @@ export function residentStakes(
           : `${amount(o.content.amountCents)} 元`
         : o.content.kind === 'goods'
           ? `${o.content.commodity} ×${o.content.quantity}`
-          : o.content.kind === 'wages'
-            ? `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}欠下的工钱`
-            : `「${o.content.text}」`;
+          : `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}欠下的工钱`;
     const utilityNote =
       o.source.kind === 'utility'
         ? householdUtilityArrears
@@ -756,7 +764,7 @@ export function stakesFeed(
         kind: 'demand-call',
         partyId: call.publisherId,
         id: `${callId}:${notice.at}`,
-        text: `与你相关的新需求：${demandCallBriefLine(state, manifest, call, now)}（需求单 ${callId}${state.residents[call.publisherId] === undefined ? '' : `，能供就 propose_agreement(template="supply-demand", to_person="${call.publisherId}", …)`}）`,
+        text: `与你相关的新需求：${demandCallBriefLine(state, manifest, call, now)}（需求单 ${callId}${state.residents[call.publisherId] === undefined ? '' : `，能供就 propose_agreement(template="supply", my_side="provide", to_person="${call.publisherId}", …)`}）`,
       });
     }
   }

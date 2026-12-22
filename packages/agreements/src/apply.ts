@@ -1,4 +1,4 @@
-import type { AgreementEvent, AgreementsState } from './model';
+import type { AgreementEvent, AgreementsState, Stay } from './model';
 
 const withOpen = (list: readonly string[], id: string, open: boolean): readonly string[] => {
   const has = list.includes(id);
@@ -60,4 +60,25 @@ export function applyAgreementEvents(
   events: readonly AgreementEvent[],
 ): AgreementsState {
   return events.reduce(applyAgreementEvent, state);
+}
+
+/**
+ * A resident left a place they had been at: kept with every unfinished deed they owe there, so that
+ * both parties, and a judge, can read whether and when they came.
+ */
+export function withStay(
+  state: AgreementsState,
+  residentId: string,
+  placeId: string,
+  stay: Stay,
+): AgreementsState {
+  let attendance = state.attendance;
+  for (const id of state.openObligations) {
+    const o = state.obligations[id]!;
+    if (o.content.kind !== 'deed' || o.content.placeId !== placeId) continue;
+    if (o.debtorId !== residentId || stay.to <= o.createdAt) continue;
+    const from = Math.max(stay.from, o.createdAt);
+    attendance = { ...attendance, [id]: [...(attendance?.[id] ?? []), { from, to: stay.to }] };
+  }
+  return attendance === state.attendance ? state : { ...state, attendance: attendance! };
 }

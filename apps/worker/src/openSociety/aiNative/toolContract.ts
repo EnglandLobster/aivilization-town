@@ -738,8 +738,7 @@ export const TOWN_TOOLS = [
             'iou',
             'sale',
             'credit-sale',
-            'supply-demand',
-            'supply-contract',
+            'supply',
             'hire',
             'shift',
             'employ',
@@ -752,9 +751,20 @@ export const TOWN_TOOLS = [
             'service',
           ],
           description:
-            'loan: you lend now. iou: you owe. sale: you sell. hire: a one-off task you pay for. employ: you hire for your firm. apply-job: they hire you. pay-every: you pay regularly. rent: you rent their place. service: order a posted service offer',
+            'loan: you lend now. iou: you owe. sale: you sell now. credit-sale: you hand over now, they pay later. supply: goods later, once or repeatedly, paid as they arrive. hire: a job for pay, once or repeatedly, paid when the payer confirms it was done. employ: you hire for your firm for good. apply-job: they hire you for good. pay-every: you pay regularly whatever happens. rent: you rent their place. service: order a posted service offer',
         },
-        text: { type: 'string', maxLength: 1000, description: 'The terms in plain Chinese' },
+        text: {
+          type: 'string',
+          maxLength: 400,
+          description:
+            'The offer in plain Chinese; it is said to them, or sent as a message, at once',
+        },
+        my_side: {
+          type: 'string',
+          enum: ['provide', 'pay'],
+          description:
+            'supply/hire: provide = you deliver the goods or do the job; pay = you pay for it',
+        },
         amount_yuan: {
           type: 'number',
           minimum: 0.01,
@@ -769,34 +779,34 @@ export const TOWN_TOOLS = [
         price_yuan: {
           type: 'number',
           minimum: 0.01,
-          description: 'sale/credit-sale/supply-demand/rent: total price',
+          description: 'hire: pay for doing the job once. rent: the whole rent',
         },
         unit_price_yuan: {
           type: 'number',
           minimum: 0.01,
-          description: 'supply-contract: per unit',
+          description: 'sale/credit-sale/supply: price of one unit',
         },
         due_time: {
           type: 'string',
           maxLength: 40,
           description:
-            'When it must be paid or done, e.g. 第 7 天 18:00 or 3 天后 (loans, iou, credit-sale, supply-demand, hire, promise)',
+            'When it must be paid or done, e.g. 第 7 天 18:00 or 3 天后 (loans, iou, credit-sale, promise; hire: when the job, or the first of several, is over)',
         },
         commodity: {
           type: 'string',
           maxLength: 64,
-          description: 'sale/credit-sale/supply-demand/supply-contract: goods',
+          description: 'sale/credit-sale/supply: goods',
         },
         quantity: {
           type: 'number',
           minimum: 0.01,
-          description: 'Units of the goods (per delivery for supply-contract), or of the service',
+          description: 'Units handed over each time (goods), or units of the service',
         },
         task: { type: 'string', maxLength: 300, description: 'hire: what they will do' },
         daily_wage_yuan: {
           type: 'number',
           minimum: 0.01,
-          description: 'hire: pay for the task. employ/apply-job: daily wage',
+          description: 'employ/apply-job: daily wage',
         },
         occupation: { type: 'string', maxLength: 64, description: 'shift/employ/apply-job: job' },
         leave_at: {
@@ -812,9 +822,14 @@ export const TOWN_TOOLS = [
         every_days: {
           type: 'integer',
           minimum: 1,
-          description: 'employ/apply-job: payday every N days. pay-every/supply-contract: interval',
+          description:
+            'employ/apply-job: payday every N days. pay-every: interval. supply/hire: leave out for once',
         },
-        start_time: { type: 'string', maxLength: 40, description: 'pay-every(-times)/rent: start' },
+        start_time: {
+          type: 'string',
+          maxLength: 40,
+          description: 'pay-every(-times)/rent: start. supply: first delivery, e.g. 明天 08:00',
+        },
         until_time: {
           type: 'string',
           maxLength: 40,
@@ -823,7 +838,8 @@ export const TOWN_TOOLS = [
         times: {
           type: 'integer',
           minimum: 1,
-          description: 'pay-every-times: payments. supply-contract: deliveries',
+          description:
+            'pay-every-times: how many payments. supply/hire: how many times in all, with every_days',
         },
         plan: { type: 'string', maxLength: 300, description: 'meet: where and what' },
         at_time: { type: 'string', maxLength: 40, description: 'meet: when' },
@@ -841,10 +857,17 @@ export const TOWN_TOOLS = [
         },
         place_id: {
           ...PLACE,
-          description: 'shift/employ/apply-job: workplace. rent: place to rent',
+          description:
+            'shift/employ/apply-job: workplace. hire: where the job is done (default: the shop of whoever pays). rent: place to rent',
         },
-        seller_enterprise_id: { ...FIRM, description: 'supply-contract: selling firm' },
-        buyer_enterprise_id: { ...FIRM, description: 'supply-contract: buying firm' },
+        as_enterprise_id: {
+          ...FIRM,
+          description: 'supply: your firm, only when you run several',
+        },
+        their_enterprise_id: {
+          ...FIRM,
+          description: 'supply: their firm, only when they run several',
+        },
         is_manager: { type: 'boolean', description: 'employ: they also run the shop for you' },
         service_offer_id: { type: 'string', maxLength: 96, description: 'service: offer ID' },
         expires_time: {
@@ -891,7 +914,7 @@ export const TOWN_TOOLS = [
             'dispute',
           ],
           description:
-            'accept/decline an offer; withdraw your own; pay what you owe; confirm they did it; forgive, extend, assign or enforce what they owe you; start, complete or dispute a service order',
+            'accept/decline an offer; withdraw your own; pay (or hand over) what you owe; confirm they did it, which pays them the agreed price; forgive, extend, assign or enforce what they owe you; start, complete or dispute a service order',
         },
         due_time: { type: 'string', maxLength: 40, description: 'New due time (extend)' },
         to_person: { ...PERSON, description: 'Who takes the claim over (assign)' },
@@ -1352,27 +1375,19 @@ export const TOOL_ACTIONS: ActionTable = {
         optional: PROPOSAL,
       },
       iou: { required: ['amount_yuan', 'due_time'], optional: PROPOSAL },
-      sale: { required: ['commodity', 'quantity', 'price_yuan'], optional: PROPOSAL },
+      sale: { required: ['commodity', 'quantity', 'unit_price_yuan'], optional: PROPOSAL },
       'credit-sale': {
-        required: ['commodity', 'quantity', 'price_yuan', 'due_time'],
+        required: ['commodity', 'quantity', 'unit_price_yuan', 'due_time'],
         optional: PROPOSAL,
       },
-      'supply-demand': {
-        required: ['commodity', 'quantity', 'price_yuan', 'due_time'],
-        optional: PROPOSAL,
+      supply: {
+        required: ['my_side', 'commodity', 'quantity', 'unit_price_yuan', 'start_time'],
+        optional: ['every_days', 'times', 'as_enterprise_id', 'their_enterprise_id', ...PROPOSAL],
       },
-      'supply-contract': {
-        required: [
-          'seller_enterprise_id',
-          'buyer_enterprise_id',
-          'commodity',
-          'quantity',
-          'unit_price_yuan',
-          'every_days',
-        ],
-        optional: ['times'],
+      hire: {
+        required: ['my_side', 'task', 'price_yuan', 'due_time'],
+        optional: ['place_id', 'every_days', 'times', ...PROPOSAL],
       },
-      hire: { required: ['task', 'daily_wage_yuan', 'due_time'], optional: PROPOSAL },
       shift: {
         required: ['occupation', 'place_id', 'leave_at', 'work_until'],
         optional: PROPOSAL,

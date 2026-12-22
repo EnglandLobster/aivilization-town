@@ -1,4 +1,4 @@
-import { applyAgreementEvents } from '@aivilization/agreements';
+import { applyAgreementEvents, withStay } from '@aivilization/agreements';
 import { appendAgreementEventHistory } from './agreementEventHistory';
 import { foundingHabitDrafts } from './routines/foundingHabits';
 import { foundingAgreementsState } from './gen2/openingObligations';
@@ -59,6 +59,7 @@ import {
   derivePresenceAfter,
   presenceIndexFromResidents,
   presenceTransitsBefore,
+  staysEnded,
 } from './nearby/nearbyIndex';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
@@ -583,6 +584,7 @@ function applyUnorderedSocietyEffects(
   // resident-nearby-v1 reads the journeys in flight when this packet starts. The commit's draft
   // may write the transit table in place below, so the arrival instants are read first.
   const transits = presenceTransitsBefore(state, effects);
+  const stays = state.agreements === undefined ? [] : staysEnded(state, effects);
   // The commit's one copy-on-write draft is visible to world reducers only here: the first touch
   // of a table in the commit copies it, every later event (in this packet or a later one) writes
   // into that copy. A rejection discards the draft without touching the committed state or a
@@ -750,6 +752,10 @@ function applyUnorderedSocietyEffects(
       world.clock.now,
     );
   }
+  // Who was at the place of a job they promised, and when, is a fact both sides of it can read.
+  if (agreements !== undefined)
+    for (const { residentId, locationId, ...stay } of stays)
+      agreements = withStay(agreements, residentId, locationId, stay);
   // interrupt-filter-v1: a resident's edit replaces their whole list with a newer revision.
   let interruptPreferences = state.interruptPreferences;
   if (effects.interruptPreferences?.length) {

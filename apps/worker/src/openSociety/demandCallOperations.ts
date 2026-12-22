@@ -713,7 +713,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
   if (!profileMeetsRequirement(call.requirement, commitment.definitionId, coordinates))
     return refuse('demand:acceptance-profile-mismatch');
   const agreementId = nextAgreementId(agreements);
-  const obligationIds = [`${agreementId}.1`, `${agreementId}.2`] as const;
+  const obligationIds = [`${agreementId}.1`] as const;
   const handled = handleDemandOfferAccept({
     command: {
       id: context.requestId,
@@ -743,13 +743,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
       to: publisherParty,
       commodity: commitment.definitionId,
       quantity: data.acceptedQuantity,
-      due: offer.deliverBy,
-    },
-    {
-      kind: 'pay',
-      from: publisherParty,
-      to: supplierParty,
-      amountCents: data.acceptedTotalCents,
+      priceCents: data.acceptedTotalCents,
       due: offer.deliverBy,
     },
   ];
@@ -762,7 +756,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
         offer.supplierId);
   const buyerName = demandCallPublisherName(context.state, context.manifest, call);
   const brief = demandCallBriefLine(context.state, context.manifest, call, now);
-  const text = `需求单 ${call.demandCallId}「${brief}」成交：${supplierName} 按约供 ${data.acceptedQuantity} 件 ${commitment.definitionId} 给 ${buyerName}，总价 ${yuanText(data.acceptedTotalCents)}，${timeText(offer.deliverBy, dayLengthOfManifest(context))} 前交货付款；验收按批次画像核对。`;
+  const text = `需求单 ${call.demandCallId}「${brief}」成交：${supplierName} 按约供 ${data.acceptedQuantity} 件 ${commitment.definitionId} 给 ${buyerName}，总价 ${yuanText(data.acceptedTotalCents)}，${timeText(offer.deliverBy, dayLengthOfManifest(context))} 前交货，货到付款；验收按批次画像核对。`;
   const proposed = proposeAgreement({
     state: agreements,
     rules,
@@ -772,7 +766,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
     counterpartyId: publisherParty,
     text,
     legs,
-    templateId: 'supply-demand',
+    templateId: 'supply',
   });
   if (!proposed.ok) return refuse(proposed.reason);
   const afterPropose = applyAgreementEvents(agreements, proposed.events);

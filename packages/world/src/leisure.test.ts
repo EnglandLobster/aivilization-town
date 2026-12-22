@@ -152,9 +152,9 @@ describe('generic town rules and leisure rule reads', () => {
         }),
         RULES,
       ),
-    ).toEqual({
+    ).toMatchObject({
       accepted: false,
-      reason: 'invalid-town-rule-value:leisure.stakes:record-unknown-key',
+      reason: { code: 'invalid-town-rule-value', facts: { detail: 'record-unknown-key' } },
     });
     expect(
       decideTownRuleAction(

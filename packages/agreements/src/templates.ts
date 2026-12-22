@@ -5,23 +5,45 @@
  */
 import type { AgreementLeg } from './model';
 
-type Side = 'proposer' | 'counterparty';
+/** The two who agree, or, where either may propose, who provides (goods, work) and who pays. */
+type Side = 'proposer' | 'counterparty' | 'provider' | 'payer';
+type Repeat = { readonly everyDays: string; readonly count: string };
 export type TemplateShape = {
   readonly id: string;
   readonly parameters: readonly {
     readonly name: string;
     readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity' | 'property';
+    readonly optional?: boolean;
   }[];
   readonly legs: readonly (
-    | { readonly kind: 'pay'; readonly from: Side; readonly amount: string; readonly due?: string }
+    | {
+        readonly kind: 'pay';
+        readonly from: Side;
+        readonly amount: string;
+        /** The amount is for one of these (a unit price and a quantity). */
+        readonly per?: string;
+        readonly due?: string;
+      }
     | {
         readonly kind: 'deliver';
         readonly from: Side;
         readonly commodity: string;
         readonly quantity: string;
+        /** What the other side pays for one unit, as the goods change hands. */
+        readonly unitPrice?: string;
         readonly due?: string;
+        readonly repeat?: Repeat;
       }
-    | { readonly kind: 'deed'; readonly from: Side; readonly text: string; readonly due: string }
+    | {
+        readonly kind: 'deed';
+        readonly from: Side;
+        readonly text: string;
+        readonly place?: string;
+        /** What the other side pays for it, each time, once they confirm it was done. */
+        readonly price?: string;
+        readonly due: string;
+        readonly repeat?: Repeat;
+      }
     | {
         readonly kind: 'habit';
         readonly from: Side;
@@ -69,13 +91,18 @@ export type TemplateValues = Readonly<Record<string, number | string>>;
 
 export function instantiateTemplate(
   template: TemplateShape,
-  parties: { readonly proposerId: string; readonly counterpartyId: string },
+  parties: {
+    readonly proposerId: string;
+    readonly counterpartyId: string;
+    readonly providerId?: string;
+    readonly payerId?: string;
+  },
   values: TemplateValues,
   /** The town's day, for a period written in days. */
   dayLengthMs = 86_400_000,
 ): { readonly legs: readonly AgreementLeg[] } | { readonly missing: readonly string[] } {
   const missing = template.parameters
-    .filter((p) => values[p.name] === undefined)
+    .filter((p) => p.optional !== true && values[p.name] === undefined)
     .map((p) => p.name);
   if (missing.length > 0) return { missing };
   const units = new Map(template.parameters.map((p) => [p.name, p.unit]));
@@ -83,22 +110,47 @@ export function instantiateTemplate(
     ref.startsWith('$') ? values[ref.slice(1)]! : units.has(ref) ? values[ref]! : ref;
   const num = (ref: string) => Number(value(ref));
   const str = (ref: string) => String(value(ref));
-  const side = (from: Side) => ({
-    from: from === 'proposer' ? parties.proposerId : parties.counterpartyId,
-    to: from === 'proposer' ? parties.counterpartyId : parties.proposerId,
-  });
+  const { proposerId, counterpartyId } = parties;
+  const { providerId = proposerId, payerId = counterpartyId } = parties;
+  const side = (from: Side) => {
+    const [mine, theirs] =
+      from === 'proposer' || from === 'counterparty'
+        ? [proposerId, counterpartyId]
+        : [providerId, payerId];
+    return from === 'proposer' || from === 'provider'
+      ? { from: mine, to: theirs }
+      : { from: theirs, to: mine };
+  };
   const due = (ref: string | undefined) => (ref === undefined ? {} : { due: num(ref) });
+  const given = (ref: string | undefined): ref is string =>
+    ref !== undefined && (!ref.startsWith('$') || values[ref.slice(1)] !== undefined);
+  /** Once is not a repetition: the two values come together or not at all. */
+  const repeat = (ref: Repeat | undefined) =>
+    ref !== undefined && given(ref.everyDays) && given(ref.count) && num(ref.count) > 1
+      ? {
+          repeat: { everyMs: Math.round(num(ref.everyDays) * dayLengthMs), count: num(ref.count) },
+        }
+      : {};
   return {
     legs: template.legs.map((leg): AgreementLeg => {
       if (leg.kind === 'pay')
-        return { kind: 'pay', ...side(leg.from), amountCents: num(leg.amount), ...due(leg.due) };
+        return {
+          kind: 'pay',
+          ...side(leg.from),
+          amountCents: Math.round(num(leg.amount) * (leg.per === undefined ? 1 : num(leg.per))),
+          ...due(leg.due),
+        };
       if (leg.kind === 'deliver')
         return {
           kind: 'deliver',
           ...side(leg.from),
           commodity: str(leg.commodity),
           quantity: num(leg.quantity),
+          ...(given(leg.unitPrice)
+            ? { priceCents: Math.round(num(leg.unitPrice) * num(leg.quantity)) }
+            : {}),
           ...due(leg.due),
+          ...repeat(leg.repeat),
         };
       if (leg.kind === 'habit')
         return {
@@ -148,7 +200,15 @@ export function instantiateTemplate(
                   quantity: num(leg.quantity ?? '0'),
                 },
         };
-      return { kind: 'deed', ...side(leg.from), text: str(leg.text), due: num(leg.due) };
+      return {
+        kind: 'deed',
+        ...side(leg.from),
+        text: str(leg.text),
+        ...(given(leg.place) ? { placeId: str(leg.place) } : {}),
+        ...(given(leg.price) ? { priceCents: num(leg.price) } : {}),
+        due: num(leg.due),
+        ...repeat(leg.repeat),
+      };
     }),
   };
 }

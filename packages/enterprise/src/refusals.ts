@@ -7,7 +7,6 @@ declare module '@aivilization/sim-core' {
     'agent is not an enterprise employee': null;
     'already-employed': { readonly job: string };
     'already-making': null;
-    'buyer-insufficient-cash': null;
     'current-operational-employment-required': null;
     'delegated-manager-must-be-employee': null;
     'earned-wage-revision-conflict': null;

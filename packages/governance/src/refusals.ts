@@ -3,6 +3,14 @@ import type {} from '@aivilization/sim-core';
 
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
+    'invalid-town-rule-value': {
+      readonly label: string;
+      /** What is wrong with it, for the log. */
+      readonly detail: string;
+      readonly options?: readonly string[];
+      readonly min?: number;
+      readonly max?: number;
+    };
     'court-case-revision-conflict': null;
     'public-action-outside-grant-or-invalid': null;
     'public-office-action-not-held': null;

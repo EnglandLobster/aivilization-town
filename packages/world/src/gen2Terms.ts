@@ -117,8 +117,14 @@ export type RenqingTerms = {
   readonly defaultCeremonyLeadMs: number;
 };
 
-/** Who is on each side of a template's legs, relative to the proposal. */
-export type AgreementSide = 'proposer' | 'counterparty';
+/**
+ * Who is on each side of a template's legs: relative to the proposal, or, in a template either may
+ * propose (`eitherSide`), who provides the goods or the work and who pays for it.
+ */
+export type AgreementSide = 'proposer' | 'counterparty' | 'provider' | 'payer';
+
+/** The leg is done over: every `everyDays` days, `count` times in all, when both are given. */
+export type AgreementLegRepeat = { readonly everyDays: string; readonly count: string };
 
 /**
  * A leg pattern: what one side owes the other. `amount`, `quantity` and `due` name a template
@@ -130,6 +136,8 @@ export type AgreementTemplateLeg =
       readonly kind: 'pay';
       readonly from: AgreementSide;
       readonly amount: string;
+      /** The amount is for one of these (a unit price and a quantity). */
+      readonly per?: string;
       readonly due?: string;
     }
   | {
@@ -137,14 +145,23 @@ export type AgreementTemplateLeg =
       readonly from: AgreementSide;
       readonly commodity: string;
       readonly quantity: string;
+      /** What the other side pays for one unit, as the goods change hands. */
+      readonly unitPrice?: string;
       readonly due?: string;
+      readonly repeat?: AgreementLegRepeat;
     }
   | {
-      /** A promised act in words (show up, work a shift, teach); breach is for a judge to find. */
+      /**
+       * A promised act in words (show up, work a shift, teach); breach is for a judge to find.
+       * `price` is what the other side pays for it, each time, once they confirm it was done.
+       */
       readonly kind: 'deed';
       readonly from: AgreementSide;
       readonly text: string;
+      readonly place?: string;
+      readonly price?: string;
       readonly due: string;
+      readonly repeat?: AgreementLegRepeat;
     }
   | {
       /**
@@ -198,6 +215,7 @@ export type AgreementTemplateParameter = {
   readonly name: string;
   readonly label: string;
   readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity' | 'property';
+  readonly optional?: boolean;
 };
 
 /** A starting form in the definition's data: a label, an example and leg patterns. */
@@ -208,6 +226,10 @@ export type AgreementTemplate = {
   readonly example: string;
   readonly parameters: readonly AgreementTemplateParameter[];
   readonly legs: readonly AgreementTemplateLeg[];
+  /** Either side may propose it and says which side they are; its legs name `provider`/`payer`. */
+  readonly eitherSide?: true;
+  /** Made between businesses: a party who runs a firm deals from its account, not their own. */
+  readonly betweenFirms?: true;
 };
 
 /** The closed set of remedies a resident judge may order. */
@@ -785,16 +807,26 @@ function assertTemplate(template: AgreementTemplate): void {
   };
   if (template.legs.length === 0) throw at('no-legs');
   for (const leg of template.legs) {
-    if (leg.from !== 'proposer' && leg.from !== 'counterparty') throw at('leg-side');
+    const sides = template.eitherSide ? ['provider', 'payer'] : ['proposer', 'counterparty'];
+    if (!sides.includes(leg.from)) throw at('leg-side');
+    if ((leg.kind === 'deliver' || leg.kind === 'deed') && leg.repeat !== undefined) {
+      reference(leg.repeat.everyDays, 'everyDays');
+      reference(leg.repeat.count, 'count');
+      if (leg.due === undefined) throw at('repeat-needs-due');
+    }
     if (leg.kind === 'pay') {
       reference(leg.amount, 'amount');
+      reference(leg.per, 'per');
       reference(leg.due, 'due');
     } else if (leg.kind === 'deliver') {
       reference(leg.commodity, 'commodity');
       reference(leg.quantity, 'quantity');
+      reference(leg.unitPrice, 'unitPrice');
       reference(leg.due, 'due');
     } else if (leg.kind === 'deed') {
       reference(leg.text, 'text');
+      reference(leg.place, 'place');
+      reference(leg.price, 'price');
       reference(leg.due, 'due');
     } else if (leg.kind === 'habit') {
       if (!isRecord(leg.spec) || typeof leg.spec['kind'] !== 'string') throw at('habit-spec');

@@ -846,7 +846,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
         'agreement-deed-not-formal-employment',
         `「${matchedDeed.id}」是私人约定行为义务（「${matchedDeed.content.text}」），不属于正式受雇岗位或公岗，无需通过 work_shift(action="start") 打卡。`,
         isDebtor
-          ? `请按约定在现场完成事项后，用 speak_or_post 通知对方（${matchedDeed.creditorId}）调用 respond_agreement(ref_id="${matchedDeed.id}", answer="confirm") 确认完工；约定报酬会在到期后自动结算（或由对方提前支付）。`
+          ? `请按约定在现场完成事项后，用 speak_or_post 通知对方（${matchedDeed.creditorId}）调用 respond_agreement(ref_id="${matchedDeed.id}", answer="confirm") 确认完工；约好的钱在确认时付给你。`
           : `若对方（${matchedDeed.debtorId}）已完成约定事项，请直接调用 respond_agreement(ref_id="${matchedDeed.id}", answer="confirm") 确认完工。`,
       );
     }

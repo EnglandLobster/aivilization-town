@@ -162,9 +162,6 @@ describe('demand calls with enterprise and public accounts', () => {
       expect(settle(runtime, millOwner, accept1Data.obligationIds[0]!, 'ent-buy-deliver').ok).toBe(
         true,
       );
-      expect(settle(runtime, brickOwner, accept1Data.obligationIds[1]!, 'ent-buy-pay').ok).toBe(
-        true,
-      );
       expect(runtime.state.world.enterprises['brickworks']!.inventory['大米']).toBe(2);
       expect(runtime.state.world.enterprises['mill']!.inventory['大米']).toBe(millRice - 2);
       expect(runtime.state.world.enterprises['brickworks']!.balance).toBe(brickCash0 - 20_000);
@@ -222,7 +219,6 @@ describe('demand calls with enterprise and public accounts', () => {
       expect(settle(runtime, brickOwner, accept2Data.obligationIds[0]!, 'pub-buy-deliver').ok).toBe(
         true,
       );
-      expect(settle(runtime, mayor, accept2Data.obligationIds[1]!, 'pub-buy-pay').ok).toBe(true);
       expect(runtime.state.world.enterprises['brickworks']!.inventory['砖']).toBe(brickQty - 2);
       expect(runtime.state.world.publicInventory?.['砖']).toBe(2);
       expect(runtime.state.world.treasury).toBe(treasury0 - 80_000);
@@ -280,7 +276,6 @@ describe('demand calls with enterprise and public accounts', () => {
       expect(settle(runtime, mayor, accept3Data.obligationIds[0]!, 'pub-sell-deliver').ok).toBe(
         true,
       );
-      expect(settle(runtime, buyer, accept3Data.obligationIds[1]!, 'pub-sell-pay').ok).toBe(true);
       expect(runtime.state.world.publicInventory?.['砖']).toBe(1);
       expect(runtime.state.world.agents[buyer]!.inventory['砖']).toBe(buyerBricks2 + 1);
       expect(runtime.state.world.agents[buyer]!.balance).toBe(buyerCash2 - 30_000);

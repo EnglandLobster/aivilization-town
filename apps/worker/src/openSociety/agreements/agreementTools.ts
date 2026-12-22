@@ -11,6 +11,7 @@ import {
   answerCase,
   creditorActs,
   debtorSettles,
+  disputedSubject,
   enforceSecurity,
   fileCase,
   instantiateTemplate,
@@ -19,12 +20,14 @@ import {
   ruleCase,
   withdrawAgreement,
   withdrawCase,
+  obligationFulfilled,
   type AgreementEvent,
   type AgreementLeg,
   type AgreementsState,
   type CaseRemedy,
   type CaseSubject,
   type Decision,
+  type Obligation,
 } from '@aivilization/agreements';
 import { enterpriseMayOperate, isStateOwnedEnterprise } from '@aivilization/enterprise';
 import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
@@ -41,6 +44,7 @@ import {
   agreementRulesOf,
   courtJudgeOf,
   dayLengthOf,
+  partyIdsFor,
   townHasCourt,
   townRepresentativeOf,
 } from './agreementPolicy';
@@ -63,7 +67,14 @@ function courtJudgeFor(
   const judge = courtJudgeOf(world, [c.filerId, c.respondentId]);
   return judge === undefined ? {} : { courtJudgeId: judge };
 }
-import { describeRecord, listFor, offeredTerms, openedObligationLines } from './agreementViews';
+import {
+  describeRecord,
+  legTexts,
+  listFor,
+  offeredTerms,
+  openedObligationLines,
+  performedLine,
+} from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
@@ -71,6 +82,7 @@ import {
   mergeStepEffects,
   migrantWageSettlementEffects,
   propertyFacts as propertyFactEffects,
+  performObligation,
   settleLegs,
   settleTransfers,
   withSecurityReleases,
@@ -461,6 +473,28 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
   const dayLengthMs = dayLengthOf(ports.policies);
   const at = state.world.clock.now;
   const terms = definition.gen2!.agreements!;
+  const actingFor = (partyId: string | undefined): string =>
+    partyId === undefined ? actorId : (partyActorFor(state, actorId, partyId) ?? actorId);
+  /** An obligation performed now, and what it moved, for the receipt. */
+  const performed = (obligation: Obligation, by: 'debtor' | 'creditor'): ToolExecution => {
+    const { effects, paid } = performObligation({
+      state,
+      manifest,
+      ports,
+      obligation,
+      by,
+      graceMs: rules.graceMs,
+      requestId,
+    });
+    return {
+      data: {
+        ref: obligation.id,
+        status: 'fulfilled',
+        did: performedLine(state, manifest, obligation, paid, actorId),
+      },
+      effects,
+    };
+  };
   switch (name) {
     case 'agreements.list':
       return { data: listFor(state, manifest, definition, ports.policies, actorId), effects: {} };
@@ -487,10 +521,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             templates: terms.templates.map((t) => t.id),
           });
         canonicalTemplateId = template.id;
+        const values = templateValues(template, args.values, at, dayLengthMs);
+        if (template.legs.some((leg) => 'repeat' in leg && leg.repeat !== undefined))
+          assertRepeat(values);
         const filled = instantiateTemplate(
           template,
-          { proposerId: actorId, counterpartyId: to },
-          templateValues(template, args.values, at, dayLengthMs),
+          {
+            proposerId: actorId,
+            counterpartyId: to,
+            ...(template.eitherSide === true ? dealSides(state, template, actorId, to, args) : {}),
+          },
+          values,
           dayLengthMs,
         );
         if ('missing' in filled)
@@ -501,7 +542,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             values: Object.fromEntries(template.parameters.map((p) => [p.name, p.label])),
             example: template.example,
           });
-        legs = employingFirm(state, filled.legs, actorId);
+        legs = employingFirm(state, filled.legs, actorId).map((leg) => workplaceOf(state, leg));
       } else {
         if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
         legs = args.legs.map((leg, i) => writtenLeg(state, leg, i, actorId, to, at, dayLengthMs));
@@ -510,6 +551,15 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
       // keeper's own habit at county-slaughter). Refused with the places the words may mean.
       for (const leg of legs) {
+        if (
+          leg.kind === 'deed' &&
+          leg.placeId !== undefined &&
+          state.world.locations[leg.placeId] === undefined
+        )
+          throw new ToolRefusal(refusal('agreement:unknown-place'), {
+            place: leg.placeId,
+            meant: placesMeant(state.world.locations, leg.placeId),
+          });
         if (leg.kind === 'act') {
           ports.performAct({
             state,
@@ -650,7 +700,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         data: {
           ref: d.agreement.id,
           status: 'accepted',
-          settled: settled.summary,
+          settled: legTexts(state, manifest, ports.policies, d.immediate, actorId),
           ...(settled.acts.length === 0 ? {} : { acts: settled.acts }),
           ...laterData,
         },
@@ -686,44 +736,18 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         debtorSettles({ state: agreements, obligationId: settleRef, actorId: settlingActor, at }),
       );
       const o = d.obligation;
-      if (o.content.kind === 'wages')
-        throw new ToolRefusal(refusal('obligation:wages-are-settled-on-payday'));
       if (o.content.kind === 'money' && isMigrantWalletParty(state, o.creditorId)) {
-        const paid = migrantWageSettlementEffects({
-          state,
-          manifest,
-          obligation: o,
-          requestId,
-        });
+        const paid = migrantWageSettlementEffects({ state, manifest, obligation: o, requestId });
         if (paid === undefined) throw new ToolRefusal(refusal('not-enough-money'));
         return {
           data: { ref: o.id, status: 'fulfilled' },
-          effects: mergeStepEffects({ agreementEvents: d.events }, paid),
+          effects: mergeStepEffects(
+            { agreementEvents: [obligationFulfilled(o, at, 'debtor')] },
+            paid,
+          ),
         };
       }
-      const leg: AgreementLeg =
-        o.content.kind === 'money'
-          ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }
-          : {
-              kind: 'deliver',
-              from: o.debtorId,
-              to: o.creditorId,
-              commodity: (o.content as { commodity: string }).commodity,
-              quantity: (o.content as { quantity: number }).quantity,
-            };
-      const settled = settleLegs({
-        state,
-        manifest,
-        legs: [leg],
-        agreementId: o.id,
-        proposerId: o.debtorId,
-        counterpartyId: o.creditorId,
-        requestId,
-        ports,
-        before: { agreementEvents: d.events },
-        reason: 'obligation',
-      });
-      return { data: { ref: o.id, status: 'fulfilled' }, effects: settled.effects };
+      return performed(o, 'debtor');
     }
     case 'obligations.release': {
       const act = args.act;
@@ -788,6 +812,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
                       })(),
         }),
       );
+      if (act === 'confirm') return performed(claimObligation!, 'creditor');
       return { data: { ref, act }, effects: { agreementEvents: d.events } };
     }
     case 'cases.file': {
@@ -802,11 +827,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           throw new ToolRefusal(refusal('case:unknown-respondent'));
         subject = { kind: 'wrong', respondentId: against, refs: cite.map((c) => c.trim()) };
       } else {
-        const ref = str(args, 'ref');
-        subject =
-          agreements.obligations[ref] !== undefined
-            ? { kind: 'obligation', id: ref }
-            : { kind: 'agreement', id: ref };
+        subject = disputedSubject(agreements, str(args, 'ref'));
       }
       // The town's own claim (a debt owed to `public`, such as an unpaid rent of its land) is filed
       // by the mayor in office, for the town: the case is the town's, the fee is the treasury's
@@ -820,11 +841,15 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         citedStateOwned !== undefined &&
         isStateOwnedEnterprise(citedStateOwned) &&
         (citedStateOwned.ownerAgentId === actorId || townRepresentativeOf(state.world) === actorId);
-      const forTown =
-        cited !== undefined &&
-        (cited.creditorId === PUBLIC_CREDITOR || cited.debtorId === PUBLIC_CREDITOR) &&
-        townRepresentativeOf(state.world) === actorId;
-      const filerId = forTown ? PUBLIC_CREDITOR : forStateOwned ? cited.creditorId : actorId;
+      // Likewise a firm's claim is the firm's, filed by whoever runs it.
+      const filerId = forStateOwned
+        ? cited.creditorId
+        : ([actorId, cited?.creditorId, cited?.debtorId]
+            .filter(
+              (id) => id !== undefined && (id === cited?.creditorId || id === cited?.debtorId),
+            )
+            .find((id) => partyActorFor(state, actorId, id!) !== undefined) ?? actorId);
+      const forTown = filerId === PUBLIC_CREDITOR;
       const judgeNow = courtJudgeOf(state.world, [filerId, actorId]);
       const d = decided(
         fileCase({
@@ -873,12 +898,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         answerCase({
           state: agreements,
           caseId: str(args, 'ref'),
-          // The town's answer is given by whoever holds the mayor's seat now.
-          actorId:
-            agreements.cases[str(args, 'ref')]?.respondentId === PUBLIC_CREDITOR &&
-            townRepresentativeOf(state.world) === actorId
-              ? PUBLIC_CREDITOR
-              : actorId,
+          // The town's answer is given by whoever holds the mayor's seat now, a firm's by its head.
+          actorId: actingFor(agreements.cases[str(args, 'ref')]?.respondentId),
           answer: str(args, 'text'),
         }),
       );
@@ -893,11 +914,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         withdrawCase({
           state: agreements,
           caseId: str(args, 'ref'),
-          // The town's case is withdrawn by whoever holds the mayor's seat now.
-          actorId:
-            filed?.filerId === PUBLIC_CREDITOR && townRepresentativeOf(state.world) === actorId
-              ? PUBLIC_CREDITOR
-              : actorId,
+          actorId: actingFor(filed?.filerId),
           at,
         }),
       );
@@ -922,7 +939,9 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           available: (id) =>
             id === PUBLIC_CREDITOR
               ? townSpendable(state, definition)
-              : (state.world.agents[id]?.balance ?? 0),
+              : (state.world.agents[id]?.balance ??
+                state.world.enterprises[parseEnterprisePartyId(id) ?? id]?.balance ??
+                0),
           treasury: state.world.treasury !== undefined,
           ...courtJudgeFor(state.world, agreements.cases[ref]),
         }),
@@ -1004,4 +1023,63 @@ function employingFirm(
         ? { ...leg, spec: { ...leg.spec, occupationName: firm.occupationName } }
         : leg,
   );
+}
+
+type EitherSideTemplate = { readonly betweenFirms?: true };
+
+/**
+ * Who provides and who pays in a deal either may propose. Between firms it is their accounts: the
+ * one firm a person runs, the person when they run none; of several, the one that was named.
+ */
+function dealSides(
+  state: OpenSocietyState,
+  template: EitherSideTemplate,
+  me: string,
+  them: string,
+  args: Readonly<Record<string, unknown>>,
+): { readonly providerId: string; readonly payerId: string } {
+  const side = args.side;
+  if (side !== 'provide' && side !== 'pay') throw new ToolRefusal('agreement:side');
+  const account = (personId: string, named: string | undefined): string => {
+    if (template.betweenFirms !== true) return personId;
+    const firms = partyIdsFor(state, personId).filter((id) => parseEnterprisePartyId(id));
+    const listed = (ids: readonly string[]) =>
+      ids.map((id) => {
+        const firm = state.world.enterprises[parseEnterprisePartyId(id)!]!;
+        return `${firm.name}（${firm.enterpriseId}）`;
+      });
+    const whose = personId === me ? 'mine' : 'theirs';
+    if (named !== undefined) {
+      const chosen = firms.find((id) => parseEnterprisePartyId(id) === named);
+      if (chosen !== undefined) return chosen;
+      throw new ToolRefusal(refusal('agreement:not-their-firm', { whose, firms: listed(firms) }));
+    }
+    if (firms.length > 1)
+      throw new ToolRefusal(refusal('agreement:which-firm', { whose, firms: listed(firms) }));
+    return firms[0] ?? personId;
+  };
+  const mine = account(me, optional(args, 'asEnterprise'));
+  const theirs = account(them, optional(args, 'theirEnterprise'));
+  return side === 'provide'
+    ? { providerId: mine, payerId: theirs }
+    : { providerId: theirs, payerId: mine };
+}
+
+/** Several times needs how often as well; once needs neither. */
+function assertRepeat(values: Readonly<Record<string, number | string>>): void {
+  const { everyDays, count } = values;
+  if ((everyDays === undefined) === (count === undefined) || count === 1) return;
+  throw new ToolRefusal(refusal('agreement:repeat-needs-both'));
+}
+
+/** Paid work is done somewhere: at the one shop of whoever pays for it, unless it was said. */
+function workplaceOf(state: OpenSocietyState, leg: AgreementLeg): AgreementLeg {
+  if (leg.kind !== 'deed' || leg.priceCents === undefined || leg.placeId !== undefined) return leg;
+  const places = partyIdsFor(state, leg.to).flatMap((id) => {
+    const firm = state.world.enterprises[parseEnterprisePartyId(id) ?? ''];
+    return firm?.placeId === undefined ? [] : [firm.placeId];
+  });
+  const [placeId, ...others] = new Set(places);
+  if (placeId === undefined || others.length > 0) throw new ToolRefusal(refusal('agreement:where'));
+  return { ...leg, placeId };
 }

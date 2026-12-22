@@ -7,6 +7,7 @@
  * act, notice, invalidation) and later code reads the current value through the definition and the
  * committed public decisions. No new action kind or `office-set-*` entry is needed per rule.
  */
+import { RefusedError, refusal } from '@aivilization/sim-core';
 export const TOWN_RULES_VERSION = 'town-rules-v1' as const;
 export const TOWN_RULE_SET_VERSION = 'town-rule-set-v1' as const;
 
@@ -131,9 +132,17 @@ function assertRuleRecord(entry: TownRuleEntry, value: unknown, fail: (detail: s
 
 export function assertTownRuleValue(entry: TownRuleEntry, value: unknown): void {
   const fail = (detail: string): never => {
-    throw Error(`invalid-town-rule-value:${entry.key}:${detail}`);
+    const { options, min, max } = entry.bounds ?? {};
+    throw new RefusedError(
+      refusal('invalid-town-rule-value', {
+        label: entry.label,
+        detail,
+        ...(options === undefined ? {} : { options }),
+        ...(min === undefined ? {} : { min }),
+        ...(max === undefined ? {} : { max }),
+      }),
+    );
   };
-  if (!isRecord(entry)) fail('entry');
   const bounds = entry.bounds;
   if (entry.kind === 'integer' || entry.kind === 'cents') {
     if (!isInt(value)) fail(entry.kind);

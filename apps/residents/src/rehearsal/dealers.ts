@@ -1,0 +1,262 @@
+/**
+ * Some residents of the rehearsal have something to settle with each other: a shopkeeper and
+ * somebody without work (one job that is confirmed, one nobody confirms, which goes to the judge),
+ * and two shopkeepers over goods. They make their offers themselves; every answer, confirmation,
+ * claim and ruling is a call their own brief wrote out. Where a brief does not write it, or the
+ * call does nothing, the deal stops there and the rehearsal says so.
+ */
+import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
+import type { Because, Call, Move } from './follower';
+import { writtenCalls } from './writtenCalls';
+
+type State = OpenSocietyRuntime['state'];
+type Step = {
+  readonly who: string;
+  /** What this step brings about; the next one waits for it. */
+  readonly brings: string;
+  readonly reached: (state: State) => boolean;
+  /** The record whose settlement moved money with this step, and into whose hands. */
+  readonly paid?: (state: State) => { readonly ref: string | undefined; readonly to: string };
+} & (
+  | { readonly call: (state: State) => Call }
+  /** The call as the resident's own brief writes it. */
+  | { readonly written: (state: State) => RegExp }
+);
+type Deal = { readonly name: string; readonly steps: readonly Step[] };
+
+const agreementOf = (state: State, proposerId: string, template: string) =>
+  Object.values(state.agreements?.agreements ?? {}).find(
+    (one) => one.proposerId === proposerId && one.templateId === template,
+  );
+const obligationOf = (state: State, proposerId: string, template: string, part: string) => {
+  const agreement = agreementOf(state, proposerId, template);
+  return agreement === undefined
+    ? undefined
+    : state.agreements?.obligations[`${agreement.id}.${part}`];
+};
+const caseOver = (state: State, obligationId: string | undefined) =>
+  Object.values(state.agreements?.cases ?? {}).find(
+    ({ subject }) => subject.kind === 'obligation' && subject.id === obligationId,
+  );
+const isAt = (state: State, id: string, place: string) =>
+  state.world.agents[id]?.locationId === place && state.world.transitByAgent?.[id] === undefined;
+const judgeOf = (state: State) =>
+  state.world.publicGovernance?.authority.offices?.seats['judge']?.holder?.residentId;
+/** The deals of this town, between people who are there from its founding. */
+export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
+  const { state } = runtime;
+  const { enterprises, agents } = state.world;
+  const all = Object.values(enterprises);
+  const shops = all.filter(
+    (one) =>
+      one.status === 'active' &&
+      one.placeId !== undefined &&
+      legalCapacityOf(state, String(one.ownerAgentId)) === 'full' &&
+      all.filter((other) => other.ownerAgentId === one.ownerAgentId).length === 1,
+  );
+  const most = (shop: (typeof shops)[number]) =>
+    Object.entries(shop.inventory).sort(([, a], [, b]) => b - a)[0] ?? ['', 0];
+  const [seller, buyer, employer] = shops.sort((a, b) => most(b)[1] - most(a)[1]);
+  const hand = Object.keys(agents)
+    .sort()
+    .find(
+      (id) =>
+        agents[id]!.job === null &&
+        legalCapacityOf(state, id) === 'full' &&
+        !all.some((one) => String(one.ownerAgentId) === id),
+    );
+  if (seller === undefined || buyer === undefined || employer === undefined || hand === undefined)
+    return [];
+  const [sellerId, buyerId, boss] = [seller, buyer, employer].map((one) =>
+    String(one.ownerAgentId),
+  ) as [string, string, string];
+  const go = (who: string, place: string): Step => ({
+    who,
+    brings: `${who} 到了 ${place}`,
+    reached: (now) => isAt(now, who, place),
+    call: () => ({ name: 'go_to', args: { destination: place } }),
+  });
+  const offer = (
+    who: string,
+    template: string,
+    args: Readonly<Record<string, unknown>>,
+  ): readonly Step[] => [
+    {
+      who,
+      brings: '提出约定',
+      reached: (now) => agreementOf(now, who, template) !== undefined,
+      call: () => ({ name: 'propose_agreement', args: { template, ...args } }),
+    },
+    {
+      who: String(args.to_person),
+      brings: '对方答应',
+      reached: (now) => agreementOf(now, who, template)?.status === 'accepted',
+      written: (now) =>
+        new RegExp(`ref_id="${agreementOf(now, who, template)?.id}", answer="accept"`, 'u'),
+    },
+  ];
+  const shop = employer.placeId!;
+  const job = { task: '洗菜、打下手', price_yuan: 5 };
+  const first = (now: State) => obligationOf(now, boss, 'hire', '1');
+  const second = (now: State) => obligationOf(now, hand, 'hire', '1');
+  const [commodity] = most(seller);
+  return [
+    {
+      name: '临时工：先一次确认付钱，再一次没人确认、去讨',
+      steps: [
+        go(boss, shop),
+        go(hand, shop),
+        ...offer(boss, 'hire', {
+          ...job,
+          to_person: hand,
+          text: '店里忙，来洗菜打下手，五块钱，干完就给。',
+          my_side: 'pay',
+          due_time: '1 小时后',
+        }),
+        {
+          who: boss,
+          brings: '老板确认，工钱付了',
+          reached: (now) => first(now)?.status === 'fulfilled',
+          paid: (now) => ({ ref: first(now)?.id, to: hand }),
+          written: (now) => new RegExp(`ref_id="${first(now)?.id}", answer="confirm"`, 'u'),
+        },
+        ...offer(hand, 'hire', {
+          ...job,
+          to_person: boss,
+          text: '我再帮您洗一回菜，还是五块，干完您给我。',
+          my_side: 'provide',
+          due_time: '1 小时后',
+        }),
+        {
+          who: hand,
+          brings: '到期没人确认，起诉讨工钱',
+          reached: (now) => caseOver(now, second(now)?.id) !== undefined,
+          written: (now) => new RegExp(`action="file", against="${second(now)?.id}"`, 'u'),
+        },
+        {
+          who: 'judge',
+          brings: '法官判了，工钱付了',
+          reached: (now) => caseOver(now, second(now)?.id)?.status === 'ruled',
+          paid: (now) => ({ ref: caseOver(now, second(now)?.id)?.id, to: hand }),
+          written: (now) =>
+            new RegExp(
+              `action="rule", case_id="${caseOver(now, second(now)?.id)?.id}".*transfer`,
+              'u',
+            ),
+        },
+      ],
+    },
+    {
+      name: '供货：交了货，付了钱',
+      steps: [
+        go(buyerId, buyer.placeId!),
+        go(sellerId, buyer.placeId!),
+        ...offer(sellerId, 'supply', {
+          to_person: buyerId,
+          text: `${commodity}一次两份，每份一块，明天再送一次，货到付钱。`,
+          my_side: 'provide',
+          commodity,
+          quantity: 2,
+          unit_price_yuan: 1,
+          start_time: '2 小时后',
+          every_days: 1,
+          times: 2,
+        }),
+        {
+          who: sellerId,
+          brings: '第一批货到了，钱付了',
+          reached: (now) => obligationOf(now, sellerId, 'supply', '1.1')?.status === 'fulfilled',
+          paid: (now) => ({
+            ref: obligationOf(now, sellerId, 'supply', '1.1')?.id,
+            to: `enterprise:${seller.enterpriseId}`,
+          }),
+          call: () => ({ name: 'wait_until', args: { summary: '等交货', until_time: '1 小时后' } }),
+        },
+      ],
+    },
+  ];
+}
+
+/** Plays the deals: whose turn it is, and what they do. */
+export class Dealers {
+  private readonly deals: readonly Deal[];
+  private readonly tries = new Map<Step, number>();
+  constructor(private readonly runtime: OpenSocietyRuntime) {
+    this.deals = dealsOf(runtime);
+  }
+
+  private stepOf(deal: Deal): Step | undefined {
+    // What was reached once stays so: people walk on after they met.
+    const { state } = this.runtime;
+    let next = 0;
+    for (const [at, step] of deal.steps.entries()) if (step.reached(state)) next = at + 1;
+    return deal.steps[next];
+  }
+
+  /** Whether this resident has a part in a deal that is not over, and lives for that meanwhile. */
+  has(actorId: string): boolean {
+    return this.deals.some(
+      (deal) =>
+        this.stepOf(deal) !== undefined && deal.steps.some((step) => this.is(step, actorId)),
+    );
+  }
+
+  /** What they do next about it, if it is their turn; `brief` is what this wake opened with. */
+  next(actorId: string, brief: string): Move | undefined {
+    for (const deal of this.deals) {
+      const step = this.stepOf(deal);
+      if (step === undefined || !this.is(step, actorId)) continue;
+      if ('call' in step) return step.call(this.runtime.state);
+      const pattern = step.written(this.runtime.state);
+      const written = writtenCalls(brief).find((call) => pattern.test(call.text));
+      if (written === undefined || (this.tries.get(step) ?? 0) >= 3) continue;
+      this.tries.set(step, (this.tries.get(step) ?? 0) + 1);
+      const args = {
+        ...written.args,
+        ...Object.fromEntries(written.holes.filter(Boolean).map((hole) => [hole, '活干完了。'])),
+      };
+      const because: Because = { written, source: brief, filled: written.holes.length > 0 };
+      return { name: written.name, args, because };
+    }
+    return undefined;
+  }
+
+  /** The deals that never came to their end, and what did not happen. */
+  unfinished(): readonly {
+    readonly deal: string;
+    readonly who: string;
+    readonly missing: string;
+  }[] {
+    const { state, journal } = this.runtime;
+    // What the ledger says was paid, by the record it settled.
+    const paid = new Set(
+      journal.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .flatMap((event) =>
+          event.type === 'ResidentAgreementSettled'
+            ? event.payload.transfers.map(({ to }) => `${event.payload.ref}>${to ?? ''}`)
+            : [],
+        ),
+    );
+    return this.deals.flatMap((deal) => {
+      const next = this.stepOf(deal);
+      const unpaid = deal.steps.find((step) => {
+        const due = step.paid?.(state);
+        return due !== undefined && !paid.has(`${due.ref ?? ''}>${due.to}`);
+      });
+      const step = next ?? unpaid;
+      return step === undefined
+        ? []
+        : [
+            {
+              deal: deal.name,
+              who: this.whoOf(step) ?? '-',
+              missing: next === undefined ? `${step.brings}（账上没有这笔钱）` : step.brings,
+            },
+          ];
+    });
+  }
+
+  private whoOf = (step: Step) => (step.who === 'judge' ? judgeOf(this.runtime.state) : step.who);
+  private is = (step: Step, actorId: string) => this.whoOf(step) === actorId;
+}

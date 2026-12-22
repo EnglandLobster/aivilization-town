@@ -17,6 +17,17 @@ declare module '@aivilization/sim-core' {
     'agreement:unknown-place': null;
     'agreement:unknown-resident': null;
     'agreement:unknown-template': null;
+    'agreement:not-their-firm': {
+      readonly whose: 'mine' | 'theirs';
+      readonly firms: readonly string[];
+    };
+    'agreement:repeat-needs-both': null;
+    'agreement:where': null;
+    'agreement:which-firm': {
+      readonly whose: 'mine' | 'theirs';
+      readonly firms: readonly string[];
+    };
+    'buyer-short-of-money': { readonly cents: number };
     'cannot-speak-to-self': null;
     'case:unknown-respondent': null;
     'collateral-already-mortgaged': null;

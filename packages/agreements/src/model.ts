@@ -14,6 +14,12 @@
  * Nothing here reads a clock, draws randomness or touches balances: callers pass `at` and ports.
  */
 
+/** How often one leg is done over: the first at its `due`, then every `everyMs`, `count` in all. */
+export type LegRepeat = { readonly everyMs: number; readonly count: number };
+
+/** What the party receiving a delivery or a deed pays for it, each time, when it was performed. */
+type Priced = { readonly priceCents?: number; readonly repeat?: LegRepeat };
+
 /** One leg of an agreement: what one party owes the other. */
 export type AgreementLeg =
   | {
@@ -24,22 +30,31 @@ export type AgreementLeg =
       /** Absent: settles on acceptance. Present: an obligation due then. */
       readonly due?: number;
     }
-  | {
+  | (Priced & {
+      /**
+       * Goods. `from` and `to` are the accounts they leave and enter: the two parties, or firms
+       * they run. With a price the goods and the money change hands together or not at all.
+       */
       readonly kind: 'deliver';
       readonly from: string;
       readonly to: string;
       readonly commodity: string;
       readonly quantity: number;
       readonly due?: number;
-    }
-  | {
-      /** A promised act in words; whether it happened is the creditor's word or a judge's finding. */
+    })
+  | (Priced & {
+      /**
+       * A promised act in words; whether it happened is the creditor's word or a judge's finding,
+       * and so is whether its price is owed: no clock pays for it. `placeId` is where it is done:
+       * the town records when the promised party was there.
+       */
       readonly kind: 'deed';
       readonly from: string;
       readonly to: string;
       readonly text: string;
+      readonly placeId?: string;
       readonly due: number;
-    }
+    })
   | {
       /**
        * A security right (担保权利): the grantor pledges an asset for every obligation this
@@ -174,7 +189,7 @@ export type ObligationContent =
       readonly until: number;
     }
   | { readonly kind: 'goods'; readonly commodity: string; readonly quantity: number }
-  | { readonly kind: 'deed'; readonly text: string };
+  | { readonly kind: 'deed'; readonly text: string; readonly placeId?: string };
 
 export type ObligationStatus = 'open' | 'fulfilled' | 'defaulted' | 'forgiven' | 'discharged';
 
@@ -192,6 +207,8 @@ export type Obligation = {
   readonly debtorId: string;
   readonly creditorId: string;
   readonly content: ObligationContent;
+  /** What the creditor pays the debtor when it is performed (goods handed over, a deed confirmed). */
+  readonly priceCents?: number;
   readonly dueAt: number;
   /** After this, an unmet money or goods obligation is recorded as defaulted. */
   readonly graceUntil: number;
@@ -322,9 +339,10 @@ export type AgreementEvent =
       readonly obligation: Obligation;
       /**
        * fulfilled: who met it (`auto` is the agreed settlement at the due time); discharged:
-       * `judge` by a ruling, `security` by the enforcement of the right that secured it.
+       * `judge` by a ruling, `security` by the enforcement of the right that secured it, `unpaid`
+       * goods that stayed with their seller because the buyer could not pay for them.
        */
-      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security';
+      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security' | 'unpaid';
     }
   | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case }
   | {
@@ -344,7 +362,12 @@ export type AgreementsState = {
   /** Security rights; absent on a state that never had one. */
   readonly securities?: Readonly<Record<string, SecurityRight>>;
   readonly openSecurities?: readonly string[];
+  /** By obligation: the past stays of its debtor at the place an unfinished deed is done. */
+  readonly attendance?: Readonly<Record<string, readonly Stay[]>>;
 };
+
+/** A stay at a place, from arriving to setting off. */
+export type Stay = { readonly from: number; readonly to: number };
 
 export const EMPTY_AGREEMENTS_STATE: AgreementsState = {
   agreements: {},

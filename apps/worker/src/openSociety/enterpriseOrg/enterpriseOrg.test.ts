@@ -12,15 +12,13 @@ import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   readEnterpriseDelegatedAuditFor,
-  readStandingSupplyAlerts,
-  readStandingSupplyContracts,
   type WorldEvent,
 } from '@aivilization/world';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
-import { advanceEnterpriseOrgCadences, settlePieceworkBonusesForEvents } from './cadence';
+import { settlePieceworkBonusesForEvents } from './cadence';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -89,17 +87,6 @@ const pickPrivateFirmWithRecipe = (runtime: OpenSocietyRuntime) => {
     rows.some((r) => r.enterpriseId === e.enterpriseId && r.availableRecipes.length > 0),
   );
   return match ?? firms[0]!;
-};
-
-const findTwoPrivateFirms = (runtime: OpenSocietyRuntime) => {
-  const firms = Object.values(runtime.state.world.enterprises).filter(
-    (e) => e.status === 'active' && e.ownership !== 'state-owned',
-  );
-  const seller = firms[0]!;
-  const buyer = firms.find(
-    (e) => e.enterpriseId !== seller.enterpriseId && e.ownerAgentId !== seller.ownerAgentId,
-  )!;
-  return { seller, buyer };
 };
 
 const ensureEmployee = (runtime: OpenSocietyRuntime, firmId: string, candidateId: string) => {
@@ -453,221 +440,6 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     expect(again.events).toHaveLength(0);
   });
 
-  test('standing B2B supply contract settles automatically across cycles and emits breach alert on short stock', () => {
-    const { runtime, manifest } = freshTown();
-    const { seller, buyer } = findTwoPrivateFirms(runtime);
-    const sellerOwner = String(seller.ownerAgentId);
-    const buyerOwner = String(buyer.ownerAgentId);
-    const commodity = '面粉';
-
-    // Seed seller warehouse inventory and buyer cash through valid committed events.
-    const seedEvents: WorldEvent[] = [
-      createEventEnvelope({
-        id: 'seed-seller-stock',
-        simulationId: manifest.simulationId,
-        commandId: 'seed-b2b',
-        type: 'EnterprisePurchaseRecorded',
-        occurredAt: runtime.state.world.clock.now,
-        sequence: runtime.state.worldSequence + 1,
-        payload: {
-          enterpriseId: seller.enterpriseId,
-          agentId: sellerOwner,
-          commodityName: commodity,
-          quantity: 12,
-          amount: 0,
-          previousBalance: seller.balance,
-          nextBalance: seller.balance,
-        },
-      }) as unknown as WorldEvent,
-    ];
-    // Apply stock directly via Inventory snapshot on a test world if EnterprisePurchaseRecorded rejects 0,
-    // or fund buyer via owner account cleanly.
-    void seedEvents;
-    withTurn(runtime, buyerOwner, () => {
-      if (runtime.state.world.agents[buyerOwner]!.balance >= 50_000) {
-        runtime.invoke(buyerOwner, {
-          name: 'manage_enterprise',
-          arguments: { action: 'fund', firm_id: buyer.enterpriseId, amount_yuan: 300 },
-          requestId: 'b2b-fund-buyer',
-        });
-      }
-    });
-
-    // Buyer proposes standing supply contract (10 units @ 8元 every 1 day, 3 cycles).
-    let agreementId = '';
-    let contractId = '';
-    withTurn(runtime, buyerOwner, () => {
-      const prop = runtime.invoke(buyerOwner, {
-        name: 'propose_agreement',
-        arguments: {
-          to_person: sellerOwner,
-          template: 'supply-contract',
-          text: '长期面粉供货契约',
-          seller_enterprise_id: seller.enterpriseId,
-          buyer_enterprise_id: buyer.enterpriseId,
-          commodity: commodity,
-          quantity: 10,
-          unit_price_yuan: 8,
-          every_days: 1,
-          times: 3,
-        },
-        requestId: 'b2b-propose',
-      });
-      expect(prop.ok, prop.error).toBe(true);
-      const data = (prop as unknown as AiToolOk<{ contract_id: string; agreement_id: string }>)
-        .data;
-      agreementId = data.agreement_id;
-      contractId = data.contract_id;
-      expect(contractId).toBeTruthy();
-      expect(agreementId).toBeTruthy();
-    });
-
-    // Seller sees proposed contract in query(agreements, scope:"open") and accepts.
-    withTurn(runtime, sellerOwner, () => {
-      const agView = runtime.invoke(sellerOwner, {
-        name: 'query_table',
-        arguments: { topic: 'agreements', scope: 'open' },
-        requestId: 'b2b-seller-ag-view',
-      });
-      expect(agView.ok, agView.error).toBe(true);
-      const scRows = (
-        agView as unknown as AiToolOk<{
-          readonly supply_contracts?: readonly Record<string, unknown>[];
-        }>
-      ).data.supply_contracts;
-      expect(scRows?.some((r) => r.contract_id === contractId && r.status === 'proposed')).toBe(
-        true,
-      );
-
-      const acc = runtime.invoke(sellerOwner, {
-        name: 'respond_agreement',
-        arguments: { ref_id: agreementId, answer: 'accept' },
-        requestId: 'b2b-accept',
-      });
-      expect(acc.ok, acc.error).toBe(true);
-    });
-
-    expect(readStandingSupplyContracts(runtime.state.world)[contractId]!.status).toBe('active');
-
-    // Prepare seller stock = 12 (enough for cycle 1 of 10 units, leaving 2 -> short on cycle 2!)
-    // and ensure buyer balance >= 16000 cents (160元).
-    const baseState = runtime.state;
-    const sellerWithStock = {
-      ...baseState.world.enterprises[seller.enterpriseId]!,
-      inventory: {
-        ...baseState.world.enterprises[seller.enterpriseId]!.inventory,
-        [commodity]: 12,
-      },
-    };
-    const buyerWithCash = {
-      ...baseState.world.enterprises[buyer.enterpriseId]!,
-      balance: Math.max(baseState.world.enterprises[buyer.enterpriseId]!.balance, 20_000),
-    };
-    const seededState = {
-      ...baseState,
-      world: {
-        ...baseState.world,
-        enterprises: {
-          ...baseState.world.enterprises,
-          [seller.enterpriseId]: sellerWithStock,
-          [buyer.enterpriseId]: buyerWithCash,
-        },
-      },
-    };
-    const moneyBefore =
-      Object.values(seededState.world.agents).reduce((s, a) => s + a.balance, 0) +
-      Object.values(seededState.world.enterprises).reduce((s, e) => s + e.balance, 0) +
-      (seededState.world.treasury ?? 0);
-    const totalGoodsBefore =
-      (sellerWithStock.inventory[commodity] ?? 0) + (buyerWithCash.inventory[commodity] ?? 0);
-
-    // Cycle 1: settles automatically (10 units, 80元 = 8000 cents).
-    const activeContract = readStandingSupplyContracts(seededState.world)[contractId]!;
-    const cycle1Effects = advanceEnterpriseOrgCadences({
-      state: seededState,
-      manifest,
-      requestId: 'b2b-cycle-1',
-      from: seededState.world.clock.now,
-      now: activeContract.nextDueAt,
-    });
-    expect(cycle1Effects?.worldEvents).toHaveLength(1);
-    const worldAfter1 = cycle1Effects!.worldEvents!.reduce(applyWorldEvent, seededState.world);
-    const sellerAfter1 = worldAfter1.enterprises[seller.enterpriseId]!;
-    const buyerAfter1 = worldAfter1.enterprises[buyer.enterpriseId]!;
-    expect(sellerAfter1.inventory[commodity]).toBe(2);
-    expect(buyerAfter1.inventory[commodity]).toBe(totalGoodsBefore - 2);
-    expect(sellerAfter1.balance).toBe(sellerWithStock.balance + 8000);
-    expect(buyerAfter1.balance).toBe(buyerWithCash.balance - 8000);
-    expect(readStandingSupplyContracts(worldAfter1)[contractId]!.completedCycles).toBe(1);
-    expect(readStandingSupplyContracts(worldAfter1)[contractId]!.remainingCycles).toBe(2);
-
-    const moneyAfter1 =
-      Object.values(worldAfter1.agents).reduce((s, a) => s + a.balance, 0) +
-      Object.values(worldAfter1.enterprises).reduce((s, e) => s + e.balance, 0) +
-      (worldAfter1.treasury ?? 0);
-    expect(moneyAfter1).toBe(moneyBefore);
-
-    // Cycle 2: seller only has 2 units (< 10) -> emits StandingSupplyContractAlerted + notifies BOTH sides!
-    const contractAfter1 = readStandingSupplyContracts(worldAfter1)[contractId]!;
-    const cycle2Effects = advanceEnterpriseOrgCadences({
-      state: { ...seededState, world: worldAfter1, worldSequence: seededState.worldSequence + 1 },
-      manifest,
-      requestId: 'b2b-cycle-2',
-      from: activeContract.nextDueAt,
-      now: contractAfter1.nextDueAt,
-    });
-    expect(cycle2Effects?.worldEvents).toHaveLength(1);
-    expect((cycle2Effects!.worldEvents![0] as { type: string }).type).toBe(
-      'StandingSupplyContractAlerted',
-    );
-    expect(cycle2Effects?.informationEvents).toHaveLength(2);
-    const worldAfter2 = cycle2Effects!.worldEvents!.reduce(applyWorldEvent, worldAfter1);
-    expect(readStandingSupplyContracts(worldAfter2)[contractId]!.defaultedCycles).toBe(1);
-    expect(readStandingSupplyContracts(worldAfter2)[contractId]!.lastAlertReason).toBe(
-      'seller-short-stock',
-    );
-    const alerts = readStandingSupplyAlerts(worldAfter2);
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.neededQty).toBe(10);
-    expect(alerts[0]!.availableQty).toBe(2);
-    // Cash & goods unchanged on failed cycle.
-    expect(worldAfter2.enterprises[seller.enterpriseId]!.balance).toBe(sellerAfter1.balance);
-    expect(worldAfter2.enterprises[buyer.enterpriseId]!.balance).toBe(buyerAfter1.balance);
-
-    // Cycle 3: restock seller to 20, drain buyer cash below 8000 -> buyer-insufficient-cash breach alert!
-    const worldBefore3 = {
-      ...worldAfter2,
-      enterprises: {
-        ...worldAfter2.enterprises,
-        [seller.enterpriseId]: {
-          ...worldAfter2.enterprises[seller.enterpriseId]!,
-          inventory: {
-            ...worldAfter2.enterprises[seller.enterpriseId]!.inventory,
-            [commodity]: 20,
-          },
-        },
-        [buyer.enterpriseId]: {
-          ...worldAfter2.enterprises[buyer.enterpriseId]!,
-          balance: 1000,
-        },
-      },
-    };
-    const contractAfter2 = readStandingSupplyContracts(worldBefore3)[contractId]!;
-    const cycle3Effects = advanceEnterpriseOrgCadences({
-      state: { ...seededState, world: worldBefore3, worldSequence: seededState.worldSequence + 2 },
-      manifest,
-      requestId: 'b2b-cycle-3',
-      from: contractAfter1.nextDueAt,
-      now: contractAfter2.nextDueAt,
-    });
-    expect(cycle3Effects?.worldEvents).toHaveLength(1);
-    const worldAfter3 = cycle3Effects!.worldEvents!.reduce(applyWorldEvent, worldBefore3);
-    expect(readStandingSupplyContracts(worldAfter3)[contractId]!.lastAlertReason).toBe(
-      'buyer-insufficient-cash',
-    );
-    expect(readStandingSupplyContracts(worldAfter3)[contractId]!.defaultedCycles).toBe(2);
-  });
-
   test('propose(template="employ", is_manager=true) grants delegated manager on accept', () => {
     const { runtime } = freshTown(true);
     const firm = pickPrivateFirmWithRecipe(runtime);
@@ -681,6 +453,10 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         ),
     )!;
     let agreementId = '';
+    // An offer is made to somebody's face.
+    Object.assign(runtime.state.world.agents[candidate]!, {
+      locationId: runtime.state.world.agents[ownerId]!.locationId,
+    });
     withTurn(runtime, ownerId, () => {
       const prop = runtime.invoke(ownerId, {
         name: 'propose_agreement',

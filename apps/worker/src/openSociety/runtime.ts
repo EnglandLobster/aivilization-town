@@ -282,23 +282,16 @@ import {
   advanceEnterpriseRestockCadences,
   advanceOutsideWorldNodeCadence,
 } from './cadences/registry';
-import {
-  advanceEnterpriseOrgCadences,
-  buildDelegatedActionEvent,
-  nextEnterpriseOrgBoundary,
-} from './enterpriseOrg';
+import { advanceEnterpriseOrgCadences, buildDelegatedActionEvent } from './enterpriseOrg';
 import {
   activePayrollReserveCents,
   earnedPayrollArrears,
   ENTERPRISE_OPERATING_POLICY_VERSION,
   enterpriseManagementAuthority,
   isDelegatedManager,
-  isEnterpriseOwnerOrManager,
-  STANDING_SUPPLY_CONTRACT_VERSION,
   unpaidEarnedCents,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
-  type StandingSupplyContract,
 } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import {
@@ -306,8 +299,6 @@ import {
   handleSetEnterpriseOperatingPolicyCommand,
   handleTurnkeyConstructionStart,
   industryUseSpaceConfigOf,
-  makeEnterpriseOrgEvent,
-  readStandingSupplyContracts,
   w3PropertyStateOf,
 } from '@aivilization/world';
 import {
@@ -315,15 +306,7 @@ import {
   outsidePortSeedOf,
   outsidePortTermsOf,
 } from './outsidePortCommands';
-import {
-  aiErr,
-  aiOk,
-  centsToYuan,
-  enrichRefusal,
-  explained,
-  formatTownTime,
-  yuanToCents,
-} from './aiNative';
+import { aiErr, aiOk, centsToYuan, explained } from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -1505,167 +1488,13 @@ export class OpenSocietyRuntime {
           { enterpriseId, actorId, action },
         );
       },
-      onProposeSupplyContract: ({
-        actorId,
-        counterpartyId,
-        text,
-        sellerEnterpriseId,
-        buyerEnterpriseId,
-        commodity,
-        quantityPerDelivery: quantityPerCycle,
-        unitPriceYuan: priceYuan,
-        everyDays,
-        deliveries: cycles,
-        requestId,
-        dispatch,
-      }) => {
-        const state = this.state;
-        if (sellerEnterpriseId === buyerEnterpriseId) {
-          return aiErr(
-            'supply-contract-same-firm',
-            '供货契约的卖方与买方不能是同一家企业。',
-            '请指定两家不同的上下游企业。',
-          );
-        }
-        const seller = state.world.enterprises[sellerEnterpriseId];
-        const buyer = state.world.enterprises[buyerEnterpriseId];
-        if (seller === undefined || seller.status !== 'active') {
-          return aiErr(
-            'supply-contract-seller-missing',
-            `找不到在营卖方企业 ${sellerEnterpriseId}。`,
-            '请调用 query_table(topic="business", scope="open") 核对卖方企业 ID。',
-          );
-        }
-        if (buyer === undefined || buyer.status !== 'active') {
-          return aiErr(
-            'supply-contract-buyer-missing',
-            `找不到在营买方企业 ${buyerEnterpriseId}。`,
-            '请调用 query_table(topic="business", scope="open") 核对买方企业 ID。',
-          );
-        }
-        const actorRunsSeller = isEnterpriseOwnerOrManager(seller, actorId);
-        const actorRunsBuyer = isEnterpriseOwnerOrManager(buyer, actorId);
-        const cpRunsSeller = isEnterpriseOwnerOrManager(seller, counterpartyId);
-        const cpRunsBuyer = isEnterpriseOwnerOrManager(buyer, counterpartyId);
-        if (!((actorRunsSeller && cpRunsBuyer) || (actorRunsBuyer && cpRunsSeller))) {
-          return aiErr(
-            'supply-contract-unauthorized',
-            '发起方与接收方须分别代表卖方企业与买方企业（企业主或活跃店长）。',
-            '请核对 buyer_enterprise_id、seller_enterprise_id 与对方负责人 ID。',
-          );
-        }
-        const unitPriceCents = yuanToCents(priceYuan)!;
-        const dayMs = dayLengthOf(this.policies());
-        const everyMs = Math.max(60_000, Math.round(everyDays * dayMs));
-        const now = state.world.clock.now;
-        const dueMs = now + everyMs * (cycles ?? 30);
-        const dueDay = Math.floor(dueMs / dayMs) + 1;
-        const dueMin = Math.floor((dueMs % dayMs) / 60_000);
-        const dueText = `第 ${dueDay} 天 ${String(Math.floor(dueMin / 60)).padStart(2, '0')}:${String(dueMin % 60).padStart(2, '0')}`;
-        const summary = `${text}｜B2B供货：${seller.name}→${buyer.name}，每${everyDays}天交付 ${commodity}×${quantityPerCycle}，单价 ${priceYuan} 元${cycles === undefined ? '' : `，共 ${cycles} 期`}`;
-        const agRes = dispatch('agreements.propose', {
-          to: counterpartyId,
-          text: summary,
-          legs: [{ kind: 'deed', from: 'me', text: summary, due: dueText }],
-        });
-        if (!agRes.ok) {
-          return enrichRefusal({ ...agRes, dayMs: this.dayLengthMs() });
-        }
-        const agData = agRes.data as
-          | { readonly proposed?: unknown; readonly agreementId?: unknown; readonly id?: unknown }
-          | undefined;
-        const agreementId =
-          typeof agData?.proposed === 'string'
-            ? agData.proposed
-            : typeof agData?.agreementId === 'string'
-              ? agData.agreementId
-              : typeof agData?.id === 'string'
-                ? agData.id
-                : undefined;
-        const contractId =
-          agreementId !== undefined ? `supply-${agreementId}` : `supply-${requestId}`;
-        const contract: StandingSupplyContract = {
-          version: STANDING_SUPPLY_CONTRACT_VERSION,
-          contractId,
-          ...(agreementId === undefined ? {} : { agreementId }),
-          sellerEnterpriseId,
-          buyerEnterpriseId,
-          sellerActorId: actorRunsSeller ? actorId : counterpartyId,
-          buyerActorId: actorRunsBuyer ? actorId : counterpartyId,
-          commodity,
-          quantityPerCycle,
-          unitPriceCents,
-          everyMs,
-          nextDueAt: now + everyMs,
-          createdAt: now,
-          updatedAt: now,
-          status: 'proposed',
-          ...(cycles === undefined ? {} : { remainingCycles: cycles }),
-          completedCycles: 0,
-          defaultedCycles: 0,
-        };
-        const ev = makeEnterpriseOrgEvent({
-          id: `${requestId}:supply-propose:${this.state.worldSequence + 1}`,
-          simulationId: this.manifest.simulationId,
-          commandId: requestId,
-          type: 'StandingSupplyContractUpdated',
-          occurredAt: now,
-          sequence: this.state.worldSequence + 1,
-          payload: { contract, actorId, at: now },
-        });
-        this.systemCommit(
-          actorId,
-          `${requestId}:supply-contract`,
-          'business.supply_contract_propose',
-          { worldEvents: [ev] },
-          { contractId, agreementId: agreementId ?? null },
-        );
-        return aiOk({ contractId, agreementId: agreementId ?? null, status: 'proposed' }, [
-          `已提出长期供货契约 ${contractId}：对方接受后再过 ${everyDays} 天第一次交割，以后每 ${everyDays} 天一次${cycles === undefined ? '' : `，共 ${cycles} 次`}，每次镇上自动交 ${commodity} ×${quantityPerCycle}、付 ${centsToYuan(unitPriceCents * quantityPerCycle)} 元`,
-        ]);
-      },
-      onAgreementAccepted: ({ actorId, agreementId, requestId }) => {
+      onAgreementAccepted: ({ agreementId, requestId }) => {
         const effects: string[] = [];
         const agreement = this.state.agreements?.agreements[agreementId];
         if (agreement === undefined) return effects;
         const now = this.state.world.clock.now;
 
-        // 1. Activate linked standing B2B supply contract if any.
-        const contracts = readStandingSupplyContracts(this.state.world);
-        const linked = Object.values(contracts).find(
-          (c) => c.agreementId === agreementId && c.status === 'proposed',
-        );
-        if (linked !== undefined) {
-          const nextContract: StandingSupplyContract = {
-            ...linked,
-            status: 'active',
-            nextDueAt: now + linked.everyMs,
-            updatedAt: now,
-          };
-          const ev = makeEnterpriseOrgEvent({
-            id: `${requestId}:supply-activate:${this.state.worldSequence + 1}`,
-            simulationId: this.manifest.simulationId,
-            commandId: requestId,
-            type: 'StandingSupplyContractUpdated',
-            occurredAt: now,
-            sequence: this.state.worldSequence + 1,
-            payload: { contract: nextContract, actorId, at: now },
-          });
-          this.systemCommit(
-            actorId,
-            `${requestId}:supply-activate`,
-            'business.supply_contract_activate',
-            { worldEvents: [ev] },
-            { contractId: nextContract.contractId, agreementId },
-          );
-          const { commodity, quantityPerCycle, unitPriceCents, nextDueAt, everyMs } = nextContract;
-          const dayMs = dayLengthOf(this.policies());
-          effects.push(
-            `长期供货契约 ${nextContract.contractId} 已生效：${formatTownTime(nextDueAt, dayMs)} 第一次交割，以后每 ${everyMs / dayMs} 天一次，每次镇上自动从卖方仓库交 ${commodity} ×${quantityPerCycle}、从买方账上付 ${centsToYuan(unitPriceCents * quantityPerCycle)} 元`,
-          );
-        }
-
-        // 2. Auto-grant delegated manager authority for accepted employ agreements designating 店长/管事/经理/manager.
+        // Auto-grant delegated manager authority for accepted employ agreements designating 店长/管事/经理/manager.
         const employLeg = agreement.legs.find((leg) => leg.kind === 'employ');
         if (
           employLeg !== undefined &&
@@ -1749,33 +1578,6 @@ export class OpenSocietyRuntime {
           'query.messages_read',
           { residents: [{ ...resident, unreadMessageIds: nextUnread }] },
           { markedRead: cleared },
-        );
-      },
-      onAgreementClosed: ({ actorId, agreementId, requestId }) => {
-        const linked = Object.values(readStandingSupplyContracts(this.state.world)).find(
-          (c) => c.agreementId === agreementId && c.status === 'proposed',
-        );
-        if (linked === undefined) return;
-        const now = this.state.world.clock.now;
-        const ev = makeEnterpriseOrgEvent({
-          id: `${requestId}:supply-cancel:${this.state.worldSequence + 1}`,
-          simulationId: this.manifest.simulationId,
-          commandId: requestId,
-          type: 'StandingSupplyContractUpdated',
-          occurredAt: now,
-          sequence: this.state.worldSequence + 1,
-          payload: {
-            contract: { ...linked, status: 'cancelled', updatedAt: now },
-            actorId,
-            at: now,
-          },
-        });
-        this.systemCommit(
-          actorId,
-          `${requestId}:supply-cancel`,
-          'business.supply_contract_cancel',
-          { worldEvents: [ev] },
-          { contractId: linked.contractId, agreementId },
         );
       },
     };
@@ -2592,19 +2394,7 @@ export class OpenSocietyRuntime {
     const stop = () => {
       throw reached;
     };
-    const hooks = new Proxy({} as AiNativeHooks, {
-      get: (_, hook) =>
-        hook === 'onProposeSupplyContract'
-          ? (contract: { readonly counterpartyId: string }) => {
-              first = {
-                ...request,
-                name: 'agreements.propose',
-                arguments: { to: contract.counterpartyId, legs: [{ kind: 'deed', from: 'me' }] },
-              };
-              stop();
-            }
-          : stop,
-    });
+    const hooks = new Proxy({} as AiNativeHooks, { get: () => stop });
     try {
       runTownTool(
         this.toolContext(actorId, request.requestId, hooks),
@@ -3681,8 +3471,6 @@ export class OpenSocietyRuntime {
         ) ?? target,
         // gathering-v1: a card table settles exactly when its window ends.
         nextGatheringSettlementBoundary(working.world) ?? target,
-        // Batch B2 (enterprise-org-v1): standing B2B supply contract cycle boundaries.
-        nextEnterpriseOrgBoundary(working.world) ?? target,
       );
       const due = programRunsDueAt(working.coordination, until);
       if (
@@ -3815,8 +3603,6 @@ export class OpenSocietyRuntime {
         state: working,
         manifest: this.manifest,
         requestId,
-        from: stepFrom,
-        now: working.world.clock.now,
         emittedEvents: events,
         emittedStartIndex: stepEventStart,
       });

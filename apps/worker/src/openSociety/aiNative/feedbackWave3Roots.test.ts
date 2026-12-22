@@ -278,13 +278,16 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const employer = agents[0]!;
     const worker = agents[1]!;
 
+    Object.assign(worker, { locationId: employer.locationId });
     // Propose and accept a temporary trial-work deed agreement with money leg.
     const proposeRes = invokeAi(runtime, employer.agentId, 'propose_agreement', {
       to_person: worker.agentId,
       template: 'hire',
+      my_side: 'pay',
+      place_id: 'county-restaurant',
       text: '镇食堂临时杂工试工一天',
       task: '洗碗择菜试工一天',
-      daily_wage_yuan: 150,
+      price_yuan: 150,
       due_time: '第 2 天 16:00',
     }) as AiToolOk;
     expect(proposeRes.ok, JSON.stringify(proposeRes)).toBe(true);

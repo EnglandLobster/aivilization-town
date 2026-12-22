@@ -401,27 +401,41 @@ test('every agreement template can be proposed as its schema says', async () => 
     const alice = String(mine!.ownerAgentId);
     const bob = String(theirs!.ownerAgentId);
     const placeId = mine!.placeId!;
+    Object.assign(runtime.state.world.agents[bob]!, {
+      locationId: runtime.state.world.agents[alice]!.locationId,
+    });
     const cases: readonly Record<string, unknown>[] = [
       { template: 'loan', text: '借钱', amount_yuan: 50, repay_yuan: 52, due_time: '3 天后' },
       { template: 'iou', text: '欠条', amount_yuan: 30, due_time: '3 天后' },
-      { template: 'sale', text: '买卖', commodity: '大米', quantity: 1, price_yuan: 6 },
+      { template: 'sale', text: '买卖', commodity: '大米', quantity: 1, unit_price_yuan: 6 },
       {
         template: 'credit-sale',
         text: '赊账',
         commodity: '大米',
         quantity: 1,
-        price_yuan: 6,
+        unit_price_yuan: 6,
         due_time: '3 天后',
       },
       {
-        template: 'supply-demand',
+        template: 'supply',
         text: '供货',
+        my_side: 'provide',
         commodity: '大米',
         quantity: 1,
-        price_yuan: 6,
-        due_time: '3 天后',
+        unit_price_yuan: 6,
+        start_time: '3 天后',
+        every_days: 2,
+        times: 4,
       },
-      { template: 'hire', text: '雇人', task: '看店', daily_wage_yuan: 50, due_time: '3 天后' },
+      {
+        template: 'hire',
+        text: '雇人',
+        my_side: 'pay',
+        task: '看店',
+        price_yuan: 50,
+        due_time: '3 天后',
+        place_id: placeId,
+      },
       {
         template: 'shift',
         text: '排班',
@@ -482,7 +496,7 @@ test('every agreement template can be proposed as its schema says', async () => 
     ];
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
-    const elsewhere = ['mortgage', 'supply-contract', 'rent', 'service'];
+    const elsewhere = ['mortgage', 'rent', 'service'];
     expect([...cases.map((one) => String(one.template)), ...elsewhere].sort()).toEqual(
       [...(template as { readonly enum: readonly string[] }).enum].sort(),
     );

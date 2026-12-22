@@ -137,7 +137,6 @@ const WORDS: Dictionary = {
       'custody:payer-insufficient-funds',
       'insufficient-personal-balance',
       'insufficient-common-account-balance',
-      'buyer-insufficient-cash',
       'service:cannot-pay',
       'custom-venue:insufficient-funds',
       'bundle:insufficient-funds',
@@ -168,10 +167,51 @@ const WORDS: Dictionary = {
     message: '应聘要写对方经营的企业的地点。',
     next: '各家的老板和地点见 query_table(topic="jobs")。',
   },
-  'goods-not-handed-over': () => ({
-    message: '货没有交成：要双方在同一地点，而且货在交货人手里。',
-    next: '先去找对方：go_to(destination="<对方ID>")；手里的货见 query_table(topic="ledger", scope="mine")。',
+  'invalid-town-rule-value': ({ label, options, min, max }) => ({
+    message: `「${label}」不能定成这个值${options === undefined ? '' : `，只能从这些里选：${options.join('、')}`}${min === undefined && max === undefined ? '' : `，范围是 ${min ?? '不限'} 到 ${max ?? '不限'}`}。`,
+    next: '现在的规矩和取值见 query_table(topic="gov")。',
   }),
+  'agreement:which-firm': ({ whose, firms }) => ({
+    message: `${whose === 'mine' ? '你' : '对方'}经营着不止一家店，要说清是哪一家：${firms.join('、')}。`,
+    next: `补上 ${whose === 'mine' ? 'as_enterprise_id' : 'their_enterprise_id'} 重试；还没有提出。`,
+  }),
+  'agreement:not-their-firm': ({ whose, firms }) => ({
+    message: `${whose === 'mine' ? 'as_enterprise_id 不是你经营的店' : 'their_enterprise_id 不是对方经营的店'}${firms.length === 0 ? '（名下没有店）' : `；${whose === 'mine' ? '你' : '对方'}经营的是 ${firms.join('、')}`}。`,
+    next: '改对或去掉这个参数重试；还没有提出。',
+  }),
+  'agreement:repeat-needs-both': {
+    message: '做几次的，every_days（每几天一次）和 times（共几次）要一起写；只做一次的两个都不写。',
+    next: '补齐或去掉后重试；还没有提出。',
+  },
+  'agreement:repeat-shape': {
+    message: '次数要是 2 到 366 之间的整数。',
+    next: '改 times 后重试；还没有提出。',
+  },
+  'agreement:where': {
+    message: '要写清在哪儿干活：镇上会记下干活的人到没到场，两边都看得到。',
+    next: '补上 place_id 重试；地点见 query_table(topic="places")。',
+  },
+  'buyer-short-of-money': ({ cents }) => ({
+    message: `付钱的一方拿不出 ${cents / 100} 元，货和钱都没有动。`,
+    next: MONEY,
+  }),
+  'obligation:its-price-is-theirs': {
+    message: '这件事约好了要付钱，不能由你单方面免掉；对方的钱还悬着。',
+    next: '做到了就 respond_agreement(ref_id="<义务编号>", answer="confirm") 付钱；没做到就跟对方说清楚，对方可以放弃，也可以请法官定。',
+  },
+  'obligation:paid-work-stays-between-you': {
+    message: '这件事约好了由你付钱，不能转给别人。',
+  },
+  'goods-not-handed-over': ({ cause }) =>
+    cause === 'settlement-goods-not-held'
+      ? {
+          message: '货没有交成：店里没有这么多。',
+          next: '先补上货；店里的货见 query_table(topic="business", scope="mine")。',
+        }
+      : {
+          message: '货没有交成：要双方在同一地点，而且货在交货人手里。',
+          next: '先去找对方：go_to(destination="<对方ID>")；手里的货见 query_table(topic="ledger", scope="mine")。',
+        },
   'pledged-goods-gone': {
     message: '对方手里已经没有抵押的货了；债还在。',
     next: '可以起诉：court_case(action="file", against="<义务编号>", text="<经过和诉求>")。',

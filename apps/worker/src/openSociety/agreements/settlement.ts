@@ -5,9 +5,9 @@
  * goods through the world's hand-over (`AgentGiveResource`, both parties at one place), rights
  * through the institution's own two-party act. A refusal at any step refuses the whole step.
  */
-import { yuanText } from '../units/humanUnits';
 import { propertyShareOf } from '@aivilization/premises';
 import {
+  obligationPerformed,
   securitiesToRelease,
   type AgreementLeg,
   type Obligation,
@@ -177,23 +177,6 @@ export function settleTransfers(input: {
   );
 }
 
-const legText = (leg: AgreementLeg) =>
-  leg.kind === 'pay'
-    ? `pay ${yuanText(leg.amountCents)}`
-    : leg.kind === 'pay-every'
-      ? `pay ${yuanText(leg.amountCents)} every ${Math.round(leg.everyMs / 3_600_000)}h`
-      : leg.kind === 'deliver'
-        ? `deliver ${leg.quantity} ${leg.commodity}`
-        : leg.kind === 'employ'
-          ? `employ at ${leg.enterpriseId} as ${leg.occupation} for ${yuanText(leg.dailyCents)} a day`
-          : leg.kind === 'act'
-            ? leg.summary
-            : leg.kind === 'habit'
-              ? leg.summary
-              : leg.kind === 'pledge'
-                ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
-                : leg.text;
-
 /** The lien a property security right registers in the property registry. */
 export const securityLienId = (securityId: string) => `lien:security:${securityId}`;
 
@@ -235,7 +218,6 @@ export function settleLegs(input: {
   readonly agreementLegs?: readonly AgreementLeg[];
 }): {
   readonly effects: OpenSocietyEffects;
-  readonly summary: readonly string[];
   /** What each institution act returned, in leg order. */
   readonly acts: readonly unknown[];
 } {
@@ -271,6 +253,22 @@ export function settleLegs(input: {
     if (leg.kind === 'deliver') {
       const bothAgents =
         running.world.agents[leg.from] !== undefined && running.world.agents[leg.to] !== undefined;
+      // Goods against money: both change hands in this step, or neither does.
+      if (leg.priceCents !== undefined)
+        try {
+          add(
+            settlementEffects(running, input.manifest, {
+              ref: input.agreementId,
+              reason: input.reason ?? 'agreement-leg',
+              transfers: [{ from: leg.to, to: leg.from, amountCents: leg.priceCents }],
+              requestId: `${input.requestId}:price-${index}`,
+            }),
+          );
+        } catch (error) {
+          if (error instanceof ToolRefusal && error.reason === 'not-enough-money')
+            throw new ToolRefusal(refusal('buyer-short-of-money', { cents: leg.priceCents }));
+          throw error;
+        }
       if (!bothAgents) {
         // Enterprise and town public accounts deliver and receive through their own goods account.
         try {
@@ -404,7 +402,66 @@ export function settleLegs(input: {
       if (act.data !== undefined) acts.push(act.data);
     }
   });
-  return { effects, acts, summary: input.legs.filter((l) => l.kind !== 'deed').map(legText) };
+  return { effects, acts };
+}
+
+/**
+ * An obligation performed now, with what performing it moves: the debtor's money or goods, and for
+ * a paid delivery or deed the price the other side owes for it. Goods and their price move together
+ * or not at all. A deed is done already when it is confirmed: what its employer cannot pay at once
+ * is a debt from then on (`<obligation>.pay`).
+ */
+export function performObligation(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly ports: SettlementPorts;
+  readonly obligation: Obligation;
+  readonly by: 'auto' | 'debtor' | 'creditor';
+  readonly graceMs: number;
+  readonly requestId: string;
+}): { readonly effects: OpenSocietyEffects; readonly paid: boolean } {
+  const { obligation: o, by, graceMs } = input;
+  const at = input.state.world.clock.now;
+  const { content } = o;
+  if (content.kind === 'wages')
+    throw new ToolRefusal(refusal('obligation:wages-are-settled-on-payday'));
+  const settle = (legs: readonly AgreementLeg[], paid: boolean) =>
+    settleLegs({
+      state: input.state,
+      manifest: input.manifest,
+      legs,
+      agreementId: o.id,
+      proposerId: o.debtorId,
+      counterpartyId: o.creditorId,
+      requestId: input.requestId,
+      ports: input.ports,
+      before: { agreementEvents: obligationPerformed(o, at, by, paid, graceMs) },
+      reason: 'obligation',
+    }).effects;
+  const { debtorId: from, creditorId: to } = o;
+  if (content.kind === 'money')
+    return {
+      effects: settle([{ kind: 'pay', from, to, amountCents: content.amountCents }], true),
+      paid: true,
+    };
+  if (content.kind === 'goods') {
+    const { commodity, quantity } = content;
+    const price = o.priceCents === undefined ? {} : { priceCents: o.priceCents };
+    return {
+      effects: settle([{ kind: 'deliver', from, to, commodity, quantity, ...price }], true),
+      paid: true,
+    };
+  }
+  if (o.priceCents === undefined) return { effects: settle([], true), paid: true };
+  try {
+    return {
+      effects: settle([{ kind: 'pay', from: to, to: from, amountCents: o.priceCents }], true),
+      paid: true,
+    };
+  } catch (error) {
+    if (!(error instanceof ToolRefusal) || error.reason !== 'not-enough-money') throw error;
+    return { effects: settle([], false), paid: false };
+  }
 }
 
 const rejectionOf = (event: WorldEvent): RefusalReason =>

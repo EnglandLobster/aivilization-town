@@ -240,14 +240,14 @@ describe('demand-calls-v1 runtime wiring', () => {
       expect(filledOffer.agreementId).toBe(acceptedData.agreementId);
       const agreement = runtime.state.agreements!.agreements[acceptedData.agreementId]!;
       expect(agreement.status).toBe('accepted');
-      expect(agreement.templateId).toBe('supply-demand');
-      expect(agreement.legs.map((leg) => leg.kind)).toEqual(['deliver', 'pay']);
+      expect(agreement.templateId).toBe('supply');
+      expect(agreement.legs.map((leg) => leg.kind)).toEqual(['deliver']);
       const obligations = acceptedData.obligationIds.map(
         (id) => runtime.state.agreements!.obligations[id]!,
       );
       expect(obligations.every((obligation) => obligation.status === 'open')).toBe(true);
 
-      // Deliver in person and pay: goods and money are conserved.
+      // Delivered in person and paid for in the same act: goods and money are conserved.
       moveTo(runtime, seller, locationId);
       moveTo(runtime, buyer, locationId);
       const buyerBalanceAtSettle = runtime.state.world.agents[buyer]!.balance;
@@ -265,18 +265,6 @@ describe('demand-calls-v1 runtime wiring', () => {
         runtime.finishTurn(seller, { summary: 'deliver' });
       }
       expect(deliver.ok, deliver.error).toBe(true);
-      runtime.beginTurn(buyer);
-      let pay;
-      try {
-        pay = runtime.invoke(buyer, {
-          name: 'obligations.settle',
-          arguments: { ref: acceptedData.obligationIds[1]! },
-          requestId: 'settle-pay',
-        });
-      } finally {
-        runtime.finishTurn(buyer, { summary: 'pay' });
-      }
-      expect(pay.ok, pay.error).toBe(true);
       expect(runtime.state.world.agents[buyer]!.inventory['砖']).toBe(2);
       expect(runtime.state.world.agents[seller]!.inventory['砖'] ?? 0).toBe(supplyBefore - 2);
       expect(runtime.state.world.agents[buyer]!.balance).toBe(buyerBalanceAtSettle - 120_000);

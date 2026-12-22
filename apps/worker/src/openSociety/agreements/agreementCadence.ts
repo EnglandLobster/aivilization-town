@@ -1,10 +1,13 @@
 /**
  * The clock's part in `agreements-v1`: offers lapse at their expiry; a money or goods obligation
  * that falls due is settled as agreed when the debtor can (the money is there; for goods, both at
- * one place), retried until its grace ends, and then recorded as defaulted, a fact both parties
- * see. Deeds are never settled or defaulted by the clock. One system commit per instant.
+ * one place and their price in the buyer's hands), retried until its grace ends, and then recorded
+ * as defaulted, a fact both parties see. Deeds are never settled or defaulted by the clock, and
+ * neither is their pay: whoever they were promised to confirms them, or a judge rules. One system
+ * commit per instant.
  */
 import {
+  deliveryUnpaid,
   expireAgreements,
   obligationDefaulted,
   obligationFulfilled,
@@ -13,11 +16,14 @@ import {
   recurringObligationsToCreate,
   wagesSettled,
   type AgreementEvent,
-  type AgreementLeg,
   type Obligation,
 } from '@aivilization/agreements';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
-import type { WorldCommandPolicies, WorldEvent } from '@aivilization/world';
+import {
+  parseEnterprisePartyId,
+  type WorldCommandPolicies,
+  type WorldEvent,
+} from '@aivilization/world';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { isMigrantRoomRent, migrantRentPayment } from '../housing/migrantRent';
@@ -29,7 +35,7 @@ import {
   isMigrantWalletParty,
   mergeStepEffects,
   migrantWageSettlementEffects,
-  settleLegs,
+  performObligation,
   withSecurityReleases,
 } from './settlement';
 import { agreementRulesOf } from './agreementPolicy';
@@ -157,26 +163,14 @@ export function settleAgreementsNow(input: {
       running = applyOpenSocietyEffects(running, step);
       continue;
     }
-    const leg: AgreementLeg =
-      o.content.kind === 'money'
-        ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }
-        : {
-            kind: 'deliver',
-            from: o.debtorId,
-            to: o.creditorId,
-            commodity: o.content.kind === 'goods' ? o.content.commodity : '',
-            quantity: o.content.kind === 'goods' ? o.content.quantity : 0,
-          };
-    const fulfilled: AgreementEvent[] = [obligationFulfilled(o, at, 'auto')];
     let step: OpenSocietyEffects | undefined;
     try {
-      step = settleLegs({
+      step = performObligation({
         state: running,
         manifest: input.manifest,
-        legs: [leg],
-        agreementId: o.id,
-        proposerId: o.debtorId,
-        counterpartyId: o.creditorId,
+        obligation: o,
+        by: 'auto',
+        graceMs: rules.graceMs,
         requestId: `${input.requestId}:${o.id}`,
         ports: {
           policies: input.policies,
@@ -184,8 +178,6 @@ export function settleAgreementsNow(input: {
             throw new ToolRefusal('no-act-in-an-obligation');
           },
         },
-        before: { agreementEvents: fulfilled },
-        reason: 'obligation',
       }).effects;
     } catch (error) {
       if (!(error instanceof ToolRefusal)) throw error;
@@ -215,7 +207,16 @@ export function settleAgreementsNow(input: {
             }
           : partialSweep;
       } else {
-        step = lapsedIds.has(o.id) ? { agreementEvents: [obligationDefaulted(o, at)] } : undefined;
+        // The seller had the goods and the buyer not the money: no default of the seller's.
+        step = !lapsedIds.has(o.id)
+          ? undefined
+          : {
+              agreementEvents: [
+                error.reason === 'buyer-short-of-money' && sellerCould(running, o)
+                  ? deliveryUnpaid(o, at)
+                  : obligationDefaulted(o, at),
+              ],
+            };
       }
     }
     if (step === undefined) continue;
@@ -231,11 +232,28 @@ export function settleAgreementsNow(input: {
   });
 }
 
+/** Whether the goods of a delivery were there to be handed over. */
+function sellerCould(state: OpenSocietyState, o: Obligation): boolean {
+  if (o.content.kind !== 'goods') return false;
+  const { commodity, quantity } = o.content;
+  const firm = parseEnterprisePartyId(o.debtorId);
+  const { agents, enterprises, publicInventory } = state.world;
+  const held =
+    firm !== undefined
+      ? enterprises[firm]?.inventory
+      : (agents[o.debtorId]?.inventory ?? publicInventory);
+  return (held?.[commodity] ?? 0) + 1e-9 >= quantity;
+}
+
 /** Who a commit's agreement events ask for an answer (the addressed-request port). */
 export function agreementAddressedRequests(
+  state: OpenSocietyState,
   events: readonly AgreementEvent[],
 ): { readonly kind: string; readonly id: string; readonly to: readonly string[] }[] {
   const out: { kind: string; id: string; to: string[] }[] = [];
+  // A firm is asked in the person of its owner.
+  const personOf = (partyId: string) =>
+    String(state.world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.ownerAgentId ?? partyId);
   for (const e of events) {
     if (e.type === 'AgreementChanged' && e.change === 'proposed')
       out.push({ kind: 'agreement', id: e.agreement.id, to: [e.agreement.counterpartyId] });
@@ -256,7 +274,7 @@ export function agreementAddressedRequests(
     else if (e.type === 'CaseChanged' && e.change === 'ruled')
       out.push({ kind: 'case-ruling', id: e.case.id, to: [e.case.filerId, e.case.respondentId] });
   }
-  return out;
+  return out.map((one) => ({ ...one, to: one.to.map(personOf) }));
 }
 
 /**

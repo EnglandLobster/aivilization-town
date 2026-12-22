@@ -224,6 +224,8 @@ const LINE_TOKENS = {
   necessary: 400,
   /** Somebody's words, whole: a face-to-face line has at most 500 characters. */
   quote: 560,
+  /** What waits for their answer, whole: the terms, and at the end the calls that answer it. */
+  request: 800,
   action: 110,
   context: 90,
   optional: 60,
@@ -488,7 +490,7 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
   const pending = slotLines(context.pendingRequests);
   const pendingNow = pendingLines(context).filter((line) => line !== '');
   if (pendingNow.length > 0) push('action', '待我回应：');
-  for (const line of pendingNow) push('action', line, activeRoutes.pending);
+  for (const line of pendingNow) push('action', line, activeRoutes.pending, LINE_TOKENS.request);
   if (pending.total > pending.lines.length)
     push(
       'action',

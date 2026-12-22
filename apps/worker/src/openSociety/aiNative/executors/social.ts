@@ -3,7 +3,9 @@
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { freshId } from '../../mechanicalArguments';
-import { canMessage } from '../../communicationTools';
+import { ToolRefusal } from '../../arguments';
+import { assertDirectMessageReachable, canMessage } from '../../communicationTools';
+import { explainRefusal } from '../refusals';
 import { readTime } from '../../units/humanUnits';
 import {
   aiErr,
@@ -11,6 +13,7 @@ import {
   placeNameOf,
   resolveEnterprise,
   resolvePlace,
+  centsToYuan,
   resolveResident,
   type AiToolErr,
   type AiToolResult,
@@ -108,7 +111,11 @@ export function execSpeakOrPost(
   }
 }
 
-function talk(input: ToolInput<'speak_or_post'>, call: AiNativeCallFn): AiToolResult {
+type Talk = ToolContext & {
+  readonly args: Pick<ToolInput<'speak_or_post'>['args'], 'text' | 'to_person' | 'group_id'>;
+};
+
+function talk(input: Talk, call: AiNativeCallFn): AiToolResult {
   const { text, to_person: to, group_id: groupId } = input.args;
   if (groupId !== undefined) {
     if (to !== undefined)
@@ -198,6 +205,7 @@ export const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propos
   amount: 'amount_yuan',
   repay: 'repay_yuan',
   price: 'price_yuan',
+  unitPrice: 'unit_price_yuan',
   due: 'due_time',
   commodity: 'commodity',
   quantity: 'quantity',
@@ -220,13 +228,52 @@ export const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propos
   place: 'place_id',
 };
 
+/**
+ * An offer is made to somebody: to their face, or by private message, with the same reach, wakes
+ * and waiting as anything else one person says to another. Whoever cannot be told is not asked.
+ */
 export function execProposeAgreement(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { args } = input;
-  const to = resolveResident(input.state, args.to_person, { manifest: input.manifest });
+  const { args, state } = input;
+  const to = resolveResident(state, args.to_person, { manifest: input.manifest });
   if (!to.ok) return to.err;
+  if (!(state.nearby !== undefined && isHere(input, to.id)))
+    try {
+      assertDirectMessageReachable(state, input.actorId, to.id);
+    } catch (error) {
+      if (!(error instanceof ToolRefusal)) throw error;
+      const { message, next } = explainRefusal(error.refused, dayLengthOfState(state));
+      return aiErr(error.reason, `${message}约定没有提出。`, next ?? '先见到对方再提。');
+    }
+  const offered = offerTo(input, call, to);
+  if (!offered.ok) return offered;
+  const { proposed, already } = (offered.data ?? {}) as {
+    readonly proposed?: string;
+    readonly already?: string;
+  };
+  if (already !== undefined) return offered;
+  const said = `${args.text}（我正式提了约定${proposed === undefined ? '' : ` ${proposed}`}，等你答复）`;
+  const told = talk({ ...input, args: { text: said, to_person: to.id } }, call);
+  const { note } = ((told.ok ? told.data : undefined) ?? {}) as { readonly note?: string };
+  return {
+    ...offered,
+    effects: [
+      ...(offered.effects ?? []),
+      told.ok
+        ? `${(told.effects ?? []).join('；')}：「${said}」${note === undefined ? '' : `。${note}`}`
+        : `这份约定已经记下，但话没有带到：${told.message}`,
+    ],
+  };
+}
+
+function offerTo(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+  to: { readonly id: string; readonly name: string },
+): AiToolResult {
+  const { args } = input;
   switch (args.template) {
     case 'rent':
       return offerToRent(input, call, to);
@@ -240,26 +287,6 @@ export function execProposeAgreement(
         }),
         `向 ${to.name} 预订服务 ${args.service_offer_id}`,
       );
-    case 'supply-contract': {
-      const seller = resolveEnterprise(input.state, args.seller_enterprise_id!);
-      if (!seller.ok) return seller.err;
-      const buyer = resolveEnterprise(input.state, args.buyer_enterprise_id!);
-      if (!buyer.ok) return buyer.err;
-      return input.hooks.onProposeSupplyContract({
-        actorId: input.actorId,
-        counterpartyId: to.id,
-        text: args.text,
-        sellerEnterpriseId: seller.id,
-        buyerEnterpriseId: buyer.id,
-        commodity: args.commodity!,
-        quantityPerDelivery: args.quantity!,
-        unitPriceYuan: args.unit_price_yuan!,
-        everyDays: args.every_days!,
-        ...(args.times === undefined ? {} : { deliveries: args.times }),
-        requestId: input.requestId,
-        dispatch: call,
-      });
-    }
     default:
       return proposeFromTemplate(input, call, to);
   }
@@ -282,9 +309,22 @@ function proposeFromTemplate(
     );
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
+  const firms: Record<string, string> = {};
+  for (const [name, ref] of [
+    ['asEnterprise', args.as_enterprise_id],
+    ['theirEnterprise', args.their_enterprise_id],
+  ] as const) {
+    if (ref === undefined) continue;
+    const firm = resolveEnterprise(input.state, ref);
+    if (!firm.ok) return firm.err;
+    firms[name] = firm.id;
+  }
   const given: AgreementArgs = place === undefined ? args : { ...args, place_id: place.id };
   const values = Object.fromEntries(
-    template.parameters.map(({ name }) => [name, given[TEMPLATE_VALUE_ARGUMENTS[name]!]]),
+    template.parameters.flatMap(({ name }) => {
+      const value = given[TEMPLATE_VALUE_ARGUMENTS[name]!];
+      return value === undefined ? [] : [[name, value]];
+    }),
   );
   const result = call('agreements.propose', {
     to: to.id,
@@ -292,6 +332,8 @@ function proposeFromTemplate(
     // The town reads a store manager's appointment from the words both sides agree to.
     text: args.is_manager === true ? `${args.text}（任店长，代管日常经营）` : args.text,
     values,
+    ...(args.my_side === undefined ? {} : { side: args.my_side }),
+    ...firms,
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
     ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
   });
@@ -405,13 +447,6 @@ export function execRespondAgreement(
       call,
     );
   }
-  const close = (reason: 'decline' | 'withdraw') =>
-    input.hooks.onAgreementClosed({
-      actorId: input.actorId,
-      agreementId: ref,
-      reason,
-      requestId: input.requestId,
-    });
   switch (answer) {
     case 'accept': {
       const result = call('agreements.respond', { ref, answer });
@@ -426,18 +461,18 @@ export function execRespondAgreement(
       return { ok: true, data, effects: [`接受约定 ${ref}`, ...effects, ...later] };
     }
     case 'decline': {
-      const result = call('agreements.respond', { ref, answer });
-      if (result.ok) close('decline');
-      return wrapResult(result, `谢绝约定 ${ref}`);
+      return wrapResult(call('agreements.respond', { ref, answer }), `谢绝约定 ${ref}`);
     }
     case 'withdraw': {
-      const result = call('agreements.withdraw', { ref });
-      if (result.ok) close('withdraw');
-      return wrapResult(result, `撤回约定 ${ref}`);
+      return wrapResult(call('agreements.withdraw', { ref }), `撤回约定 ${ref}`);
     }
     case 'pay':
-      return wrapResult(call('obligations.settle', { ref }), `履行义务 ${ref}`);
+      return performance(call('obligations.settle', { ref }), `履行义务 ${ref}`);
     case 'confirm':
+      return performance(
+        call('obligations.release', { ref, act: 'confirm' }),
+        `确认对方已完成 ${ref}`,
+      );
     case 'forgive':
     case 'extend':
     case 'assign':
@@ -455,7 +490,6 @@ export function execRespondAgreement(
           ...(person === undefined ? {} : { to: person.id }),
         }),
         {
-          confirm: `确认对方已完成 ${ref}`,
           forgive: `免除义务 ${ref}`,
           extend: `义务 ${ref} 延期到 ${due}`,
           assign: `把 ${ref} 的债权转给 ${person?.name}`,
@@ -468,6 +502,13 @@ export function execRespondAgreement(
     case 'dispute':
       return workOnServiceOrder(input, call, answer);
   }
+}
+
+/** The receipt of an obligation performed: what it moved, in words. */
+function performance(result: ReturnType<AiNativeCallFn>, summary: string): AiToolResult {
+  if (!result.ok) return wrapResult(result);
+  const { did, ...data } = (result.data ?? {}) as { readonly did?: string };
+  return { ok: true, data, effects: [did === undefined ? summary : `${summary}：${did}`] };
 }
 
 /** `start`, `complete` and `dispute` belong to service orders; anything else is pointed right. */
@@ -483,9 +524,9 @@ function workOnServiceOrder(
     const isDebtor = ob.debtorId === input.actorId;
     if (ob.content.kind === 'deed') {
       if (answer === 'complete' && isCreditor) {
-        return wrapResult(
+        return performance(
           call('obligations.release', { ref, act: 'confirm' }),
-          `已确认对方完成约定行为义务 ${ref}`,
+          `确认对方已完成 ${ref}`,
         );
       }
       if (answer === 'dispute') {
@@ -495,17 +536,8 @@ function workOnServiceOrder(
           `请调用 court_case(action="file", against="${ref}", text="<争议事实与诉求>") 立案处理。`,
         );
       }
-      const siblingMoney = Object.values(input.state.agreements?.obligations ?? {}).find(
-        (o) =>
-          o.source.id === ob.source.id &&
-          o.status === 'open' &&
-          o.content.kind === 'money' &&
-          o.creditorId === ob.debtorId,
-      );
       const payNote =
-        siblingMoney !== undefined
-          ? `对应报酬义务 ${siblingMoney.id} 到期后将按约定结算（或由对方提前调用 respond_agreement(ref_id="${siblingMoney.id}", answer="pay") 支付）。`
-          : '';
+        ob.priceCents === undefined ? '' : `确认时 ${centsToYuan(ob.priceCents)} 元当场付。`;
       return aiErr(
         'agreement-deed-requires-creditor-confirm',
         `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是服务订单，不能用 answer="${answer}"。`,

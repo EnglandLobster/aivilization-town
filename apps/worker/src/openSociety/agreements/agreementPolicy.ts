@@ -1,6 +1,11 @@
 import { caseJudgeNow, type AgreementRules, type Case } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
+import {
+  parseEnterprisePartyId,
+  type TownDefinition,
+  type WorldCommandPolicies,
+  type WorldProjection,
+} from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import type { OpenSocietyState } from '../types';
@@ -40,7 +45,11 @@ export function courtJudgeOf(
   for (const office of offices?.offices ?? []) {
     if (!office.actions.includes('rule-case')) continue;
     const holder = offices!.seats[office.id]?.holder?.residentId;
-    if (holder !== undefined && !parties.includes(holder)) return holder;
+    // Whoever runs a firm is a party to its case.
+    const party = (id: string) =>
+      id === holder ||
+      String(world.enterprises[parseEnterprisePartyId(id) ?? '']?.ownerAgentId) === holder;
+    if (holder !== undefined && !parties.some(party)) return holder;
   }
   return undefined;
 }

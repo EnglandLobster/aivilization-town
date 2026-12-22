@@ -10,6 +10,7 @@ export const RULES = {
   wake: '叫醒没有必要',
   body: '身体或习惯该办的没办',
   clock: '居民思考时镇上时间没有走',
+  books: '账对不上，或重放不是同一个镇',
 } as const;
 export type Rule = keyof typeof RULES;
 

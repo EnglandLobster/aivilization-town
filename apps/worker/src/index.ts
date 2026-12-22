@@ -67,6 +67,7 @@ export {
 export * from './openSociety/roundSchedule';
 export * from './openSociety/societyMetrics';
 export { createEconomicCompositionPayload } from './marketMetrics';
+export { auditTown } from './openSociety/townAudit';
 export {
   OpenSocietyJournal,
   forEachCommittedRecord,

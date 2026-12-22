@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
+import { auditTown, OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
 import { publicPostVacancies } from '@aivilization/world';
 import type { BrainAct } from '../brains/actionSpace';
 import { brainRng } from '../brains/random';
@@ -685,6 +685,8 @@ async function play(
       `${longWakes} 次多步的醒来`,
       `只有 ${clockMovedWakes} 次钟走了`,
     );
+  for (const fault of auditTown(runtime, join(root, 'town')))
+    report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
   return {
     seed,
     hours: options.hours,

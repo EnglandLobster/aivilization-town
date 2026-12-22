@@ -3,13 +3,14 @@
  *
  * Plays every core domain through the same entry a resident's model uses
  * (`executeResidentAgentTool`) against a real `county-g2` `OpenSocietyRuntime`, and checks both the
- * receipts and what actually changed in the town, including money conservation.
+ * receipts and what actually changed in the town; each ends with the town's audit (`auditTown`):
+ * money conserved to the cent and the journal replayed to the same state.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
-import { OpenSocietyRuntime } from '@aivilization/worker';
+import { auditTown, OpenSocietyRuntime } from '@aivilization/worker';
 import { foundingManifest } from './operator/founding';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
@@ -666,6 +667,8 @@ export async function runVerifyLoops(
       const before = ctx.totalDomesticMoneyCents();
       await loop.run(ctx);
       moneyDeltaCents = ctx.totalDomesticMoneyCents() - before;
+      const faults = auditTown(runtime, root);
+      if (faults.length > 0) throw new Error(`money conservation or replay: ${faults.join('; ')}`);
       results.push({
         id: loop.id,
         domain: loop.domain,

@@ -1,12 +1,3 @@
-/**
- * The shared resident entry for enabled W1/W2a mechanisms (integration wiring).
- *
- * It is not part of the baseline catalog and not a general fragment tool: the runtime appends it
- * only when the town enabled at least one mechanism, so a v0 town's tool table stays exactly the
- * baseline. It is an ordinary tree operation, not a direct function tool.
- */
-import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { tool, text } from './capabilitySchema';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { INDUSTRY_FEATURE_OPERATIONS } from './industryOperationCatalog';
 import { SERVICE_FEATURE_OPERATIONS } from './serviceOperationCatalog';
@@ -14,24 +5,6 @@ import { DEMAND_CALL_FEATURE_OPERATIONS } from './demandCallOperationCatalog';
 import { INDUSTRY_FACTORY_FEATURE_OPERATIONS } from './industryFactoryOperationCatalog';
 import { W4_FEATURE_OPERATIONS } from './w4OperationCatalog';
 import { INTER_TOWN_FEATURE_OPERATIONS } from './featureOperations/catalog';
-
-const DESCRIPTION_PREFIX =
-  'Invoke an enabled versioned mechanism by operation name. The payload is the mechanism command as a JSON object; availability and permission are checked per call. Operation "list" returns every operation this town enabled, with its payload.';
-
-/** The entry, with its description listing the operations a town enabled (all four when none). */
-export function featureCommandToolFor(enabled: readonly string[]): OpenToolDefinition {
-  const operations = featureOperationNames(enabled).join(' | ');
-  return tool(
-    'feature.invoke',
-    `${DESCRIPTION_PREFIX} Operations: ${operations}.`,
-    true,
-    {
-      operation: text(`Mechanism operation: list | ${operations}`, 96),
-      payload: text('The operation command as a JSON object', 4000),
-    },
-    ['operation'],
-  );
-}
 
 export type FeatureOperation = {
   readonly name: string;
@@ -403,12 +376,6 @@ export function enabledFeatureOperations(enabled: readonly string[]): readonly F
       set.has(operation.feature) &&
       !(set.has('service-orders-v1') && SERVICE_ORDER_REPLACED_OPERATIONS.has(operation.name)),
   );
-}
-
-/** The operation names for the tool description, or the baseline four when nothing is enabled. */
-export function featureOperationNames(enabled: readonly string[]): readonly string[] {
-  const names = enabledFeatureOperations(enabled).map((operation) => operation.name);
-  return names.length === 0 ? ['lease.sign', 'report.period', 'attributes.reveal'] : names;
 }
 
 import { W2B_INFORMATION_CLAUSE_KEYS, type TownDefinition } from '@aivilization/world';

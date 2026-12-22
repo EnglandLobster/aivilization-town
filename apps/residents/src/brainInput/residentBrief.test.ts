@@ -14,13 +14,10 @@ import { runResidentAgentWake } from '../residentAgentWake';
 import type { ResidentAgentInvoke } from '../residentAgentTools';
 import type { StructuredDossierMemory } from '../memory/structuredScene';
 import {
-  AI_NATIVE_BATCH_CUE_LINE,
   attachBriefDeliveryMarks,
   layoutResidentBrief,
-  RESIDENT_BATCH_CUE_ENV,
   RESIDENT_BRIEF_BUDGET,
   RESIDENT_BRIEF_TITLES,
-  resolveResidentBatchCueEnabled,
 } from './residentBrief';
 import { estimateTokens } from './tokens';
 
@@ -30,15 +27,14 @@ const NOW = 3 * DAY + 9 * 3_600_000;
 const context = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   identity: { id: 'r1', displayName: '周宁', background: '面包店采购' },
   townId: 'town-1',
-  toolSet: 'gen2',
   wakeReason: 'free-activity',
   simulationTime: NOW,
   revision: 40,
-  clock: { now: 'Day 4 · 09:00', nowMs: NOW, dayLengthMs: DAY },
+  clock: { now: '第 4 天 09:00', nowMs: NOW, dayLengthMs: DAY },
   standing: {
     version: 'resident-standing-v1',
     name: '周宁',
-    now: 'Day 4 · 09:00',
+    now: '第 4 天 09:00',
     day: 4,
     place: { id: 'bakery', name: '面包店' },
     residence: { id: 'home-1', name: '南巷一号' },
@@ -219,7 +215,7 @@ describe('four-column brief (resident-experience-graph)', () => {
       necessary: necessary([item(1)]),
     });
     expect(layout.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
-    expect(layout.text).toContain('时间：Day 4 · 09:00');
+    expect(layout.text).toContain('时间：第 4 天 09:00');
     expect(layout.text).toContain('我叫周宁');
     expect(layout.text).toContain(item(1).line);
     expect(layout.text).not.toContain('look 带 more=true');
@@ -393,7 +389,7 @@ describe('four-column brief (resident-experience-graph)', () => {
 
     const invoked: string[] = [];
     const invoke: ResidentAgentInvoke = (request) => {
-      invoked.push(`${request.name}:${String(request.arguments.to)}`);
+      invoked.push(`${request.name}:${String(request.arguments.to_person)}`);
       return Promise.resolve({ ok: true, data: { agreementId: 'A-new' } });
     };
     const calls: ChatToolCall[][] = [
@@ -441,7 +437,7 @@ describe('four-column brief (resident-experience-graph)', () => {
       readonly name: string;
       readonly arguments: Readonly<Record<string, unknown>>;
     }): Promise<HighRiskActionCheck> => {
-      const peer = String(request.arguments.to);
+      const peer = String(request.arguments.to_person);
       return Promise.resolve({
         version: HIGH_RISK_ACTION_CHECK_VERSION,
         action: { decisionType: '签约或约定', capability: request.name, counterpartyIds: [peer] },
@@ -477,7 +473,7 @@ describe('four-column brief (resident-experience-graph)', () => {
       [{ role: 'system', content: 'sys' }, userMessage],
     );
     // r2 was rendered in full in the brief -> runs directly with no extra supplement step.
-    expect(invoked).toEqual(['ai.propose:r2']);
+    expect(invoked).toEqual(['propose_agreement:r2']);
     // r3 overflowed behind recall -> checked and held once before running.
     expect(outcome.necessaryChecks?.checks).toBe(2);
     expect(outcome.necessaryChecks?.supplements).toBe(1);
@@ -488,8 +484,8 @@ describe('graph strategy shared prefix', () => {
   test('one first-person prefix and 26-tool table for every wake', async () => {
     const prompt = await import('../residentAgentPrompt');
     const graph = prompt.residentAgentStaticPrompt();
-    expect(graph.version).toBe(prompt.RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE);
-    expect(graph.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
+    expect(graph.version).toBe(prompt.RESIDENT_AGENT_PROMPT_VERSION);
+    expect(graph.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256);
     expect(graph.system.startsWith('我生活在这个镇上')).toBe(true);
     // The four columns are explained once, here, and never per wake.
     for (const title of Object.values(RESIDENT_BRIEF_TITLES))
@@ -504,145 +500,5 @@ describe('graph strategy shared prefix', () => {
     });
     expect(layout.text).not.toContain('remember 记下原话');
     expect(layout.text).not.toContain('【记忆】');
-  });
-});
-
-describe('AI-Native batching cue', () => {
-  test('is off by default for natural briefs, opts in via env (on|1|true) or batchCue: true only for ai-native, stays within 2400 tokens and preserves hashes', async () => {
-    const { createHash } = await import('node:crypto');
-    const prompt = await import('../residentAgentPrompt');
-    const tools = await import('../residentAgentToolsAiNative');
-    const sha256 = (value: unknown) =>
-      createHash('sha256').update(JSON.stringify(value)).digest('hex');
-
-    // Static prompt & tool table are consistent with exported contract.
-    expect(tools.AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(prompt.RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toBe(
-      sha256({
-        system: prompt.RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
-        tools: tools.AI_NATIVE_RESIDENT_TOOLS,
-      }),
-    );
-
-    // Helper contract: default off, only explicit on|1|true or override true enables it.
-    expect(resolveResidentBatchCueEnabled(undefined, {})).toBe(false);
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: '' })).toBe(false);
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'off' })).toBe(
-      false,
-    );
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: '0' })).toBe(
-      false,
-    );
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'false' })).toBe(
-      false,
-    );
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'yes' })).toBe(
-      false,
-    );
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'on' })).toBe(
-      true,
-    );
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: ' 1 ' })).toBe(
-      true,
-    );
-    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'TRUE' })).toBe(
-      true,
-    );
-    expect(resolveResidentBatchCueEnabled(false, { [RESIDENT_BATCH_CUE_ENV]: 'on' })).toBe(false);
-    expect(resolveResidentBatchCueEnabled(true, { [RESIDENT_BATCH_CUE_ENV]: 'off' })).toBe(true);
-
-    // Single active harness: batch cue is opt-in via batchCue: true (or env).
-    const prev = process.env[RESIDENT_BATCH_CUE_ENV];
-    delete process.env[RESIDENT_BATCH_CUE_ENV];
-    try {
-      const aiDefault = layoutResidentBrief({
-        context: context({ toolSet: 'ai-native' }),
-        mode: 'wake',
-        structured: emptyStructured,
-        necessary: necessary([item(1)]),
-      });
-      expect(titlesOf(aiDefault.text)).toEqual([
-        RESIDENT_BRIEF_TITLES.facts,
-        RESIDENT_BRIEF_TITLES.self,
-        RESIDENT_BRIEF_TITLES.scene,
-      ]);
-      expect(aiDefault.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
-      expect(aiDefault.text).not.toContain('多工具并列铁律');
-      expect(aiDefault.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
-      expect(
-        aiDefault.rendered.deliveryMarks.marks.find((m) => m.counterpartyId === 'r2'),
-      ).toBeTruthy();
-
-      // Explicit override enables it at the tail of the scene column, within 2,400 tokens.
-      const aiOn = layoutResidentBrief({
-        context: context({ toolSet: 'ai-native' }),
-        mode: 'wake',
-        structured: emptyStructured,
-        necessary: necessary([item(1)]),
-        batchCue: true,
-      });
-      expect(titlesOf(aiOn.text)).toEqual([
-        RESIDENT_BRIEF_TITLES.facts,
-        RESIDENT_BRIEF_TITLES.self,
-        RESIDENT_BRIEF_TITLES.scene,
-      ]);
-      expect(
-        aiOn.text.endsWith(`<system-reminder>${AI_NATIVE_BATCH_CUE_LINE}</system-reminder>`),
-      ).toBe(true);
-      expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeGreaterThan(110);
-      expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeLessThanOrEqual(220);
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('remember_note');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('wait_until(summary="...")');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('query_table(topic="market")');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('eat_or_use(...)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('work_shift(...)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('sleep_or_rest(...)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('live(eat)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('trade(buy)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('query(market)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).not.toMatch(
-        /\b(?:handle|expectedRevision|offerRevision|look|do|town|org|read_guide)\b/iu,
-      );
-      expect(AI_NATIVE_BATCH_CUE_LINE).not.toMatch(
-        /\b(?:renqing|custom-venue|patent|franchise|composite|public-debt|constitution|insolvency|bundle|carriage|demand|commons|collective)\b/iu,
-      );
-      expect(aiOn.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
-      expect(aiOn.rendered.deliveryMarks.marks.find((m) => m.counterpartyId === 'r2')).toBeTruthy();
-
-      // Explicit env opt-in ('on' | '1' | 'true') enables it.
-      for (const value of ['on', '1', 'true']) {
-        process.env[RESIDENT_BATCH_CUE_ENV] = value;
-        const aiEnvOn = layoutResidentBrief({
-          context: context({ toolSet: 'ai-native' }),
-          mode: 'wake',
-          structured: emptyStructured,
-        });
-        expect(
-          aiEnvOn.text.endsWith(`<system-reminder>${AI_NATIVE_BATCH_CUE_LINE}</system-reminder>`),
-        ).toBe(true);
-      }
-
-      // Explicit override disables it even when env is 'on'.
-      process.env[RESIDENT_BATCH_CUE_ENV] = 'on';
-      const aiOverrideOff = layoutResidentBrief({
-        context: context({ toolSet: 'ai-native' }),
-        mode: 'wake',
-        structured: emptyStructured,
-        batchCue: false,
-      });
-      expect(aiOverrideOff.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
-
-      // Env 'off' keeps it disabled.
-      process.env[RESIDENT_BATCH_CUE_ENV] = 'off';
-      const aiEnvOff = layoutResidentBrief({
-        context: context({ toolSet: 'ai-native' }),
-        mode: 'wake',
-        structured: emptyStructured,
-      });
-      expect(aiEnvOff.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
-    } finally {
-      if (prev === undefined) delete process.env[RESIDENT_BATCH_CUE_ENV];
-      else process.env[RESIDENT_BATCH_CUE_ENV] = prev;
-    }
   });
 });

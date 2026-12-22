@@ -373,7 +373,7 @@ export function executeRoutineTool(
         at: clock,
         dayFraction,
         previous: attention.reflection.dayFraction,
-        note: 'The daily reflection signal is delivered by the interrupt hook at this day-clock time.',
+        note: '每天到这个时间会提醒你。',
       },
       effects: {
         residents: [{ ...resident, attention: next }],
@@ -469,7 +469,7 @@ export function executeRoutineTool(
         data: {
           routine: routineData(kept),
           already: 'same-shift',
-          note: 'You already keep this shift; nothing was added and it runs as before.',
+          note: '你本来就有这个班次的习惯，没有新增，照旧。',
         },
         effects: {},
       };
@@ -531,7 +531,7 @@ export function executeRoutineTool(
         data: {
           routine: routineData(kept),
           already: 'same-shift',
-          note: 'You already keep this shift; nothing was added and it runs as before.',
+          note: '你本来就有这个班次的习惯，没有新增，照旧。',
         },
         effects: {},
       };
@@ -578,7 +578,7 @@ export function executeRoutineTool(
     return {
       data: {
         routine: routineData(next),
-        note: 'Pausing affects future occurrences only; the intent and activity already running are untouched.',
+        note: '从下一次起暂停，正在做的不受影响。',
       },
       effects: {
         residents: [
@@ -621,7 +621,7 @@ export function executeRoutineTool(
     return {
       data: {
         routine: routineData(next),
-        note: 'Cancelling is final and affects future occurrences only; the intent and activity already running are untouched.',
+        note: '从下一次起取消，正在做的不受影响。',
       },
       effects: {
         residents: [

@@ -1,9 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import {
-  DEFAULT_DIVERSITY_DAYS,
-  DIVERSITY_REPORT_VERSION,
-  exportDiversityReport,
-} from '../diversityReport';
+import { DEFAULT_DIVERSITY_DAYS, exportDiversityReport } from '../diversityReport';
 import { integer, type OperatorCommand } from './command';
 
 /**
@@ -33,5 +29,3 @@ export const diversityReportCommand: OperatorCommand = {
     process.stdout.write(result.reportMarkdown);
   },
 };
-
-export const DIVERSITY_REPORT_COMMAND_VERSION = DIVERSITY_REPORT_VERSION;

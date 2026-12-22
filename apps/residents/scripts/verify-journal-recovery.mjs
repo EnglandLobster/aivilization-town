@@ -1,14 +1,13 @@
 // Offline operator recovery with a real killed writer; no mutation of an existing experiment.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
-const root = resolve(process.argv[2] ?? '.local/open-residents/journal-recovery-acceptance');
-if (existsSync(join(root, 'manifest.json'))) throw Error('use-fresh-acceptance-directory');
-mkdirSync(root, { recursive: true, mode: 0o700 });
+const root = mkdtempSync(join(tmpdir(), 'journal-recovery-'));
 const r = new OpenSocietyRuntime(
   root,
   createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 2 }),
@@ -102,7 +101,5 @@ const verification = {
   requestRetryUnchanged: true,
   manifestUnchanged: true,
 };
-writeFileSync(join(root, 'verification.json'), JSON.stringify(verification, null, 2), {
-  mode: 0o600,
-});
+rmSync(root, { recursive: true, force: true });
 console.log(JSON.stringify(verification, null, 2));

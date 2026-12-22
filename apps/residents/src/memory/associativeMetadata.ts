@@ -135,17 +135,6 @@ export function associativeTextCueWords(cues: AssociativeTextCues): string[] {
   ];
 }
 
-export function goodsCatalogEntryTerms(entry: AssociativeGoodsCatalogEntry): string[] {
-  const out = [entry.name];
-  if (entry.category !== undefined) {
-    out.push(entry.category, ...(CATEGORY_LABELS[entry.category] ?? []));
-  }
-  if (entry.subcategory !== undefined) {
-    out.push(entry.subcategory, ...(SUBCATEGORY_LABELS[entry.subcategory] ?? []));
-  }
-  return [...new Set(out.filter((value) => value !== ''))];
-}
-
 /** Goods named in `text`, with category/subcategory taxonomy from the town's own catalog. */
 export function associativeGoodsMatches(
   text: string,

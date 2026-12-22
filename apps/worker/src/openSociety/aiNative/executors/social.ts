@@ -1,634 +1,549 @@
 /**
- * Executors for `ai.say`, `ai.propose`, and `ai.respond`.
+ * Executors of the social tools: `speak_or_post`, `propose_agreement` and `respond_agreement`.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { freshId } from '../../mechanicalArguments';
 import { canMessage } from '../../communicationTools';
-import { aiErr, residentNameOf, resolveResident, type AiToolResult } from '../selfHeal';
-import { execTrade } from './trade';
+import { readTime } from '../../units/humanUnits';
+import {
+  aiErr,
+  dayLengthOfState,
+  placeNameOf,
+  resolveEnterprise,
+  resolvePlace,
+  resolveResident,
+  type AiToolErr,
+  type AiToolResult,
+} from '../selfHeal';
+import type { ToolParam } from '../toolContract';
+import { execFulfillOrder } from './trade';
 import {
   featureCall,
   filePathSlug,
-  obj,
   resolveBoardSpace,
-  str,
   wrapResult,
   type AiNativeCallFn,
-  type ExecuteAiNativeInput,
+  type ToolContext,
+  type ToolInput,
 } from './shared';
 
-export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
-  const text = str(input.args, 'text');
-  const to = str(input.args, 'to');
-  const title = str(input.args, 'title');
-  const replyTo = str(input.args, 'replyTo');
-  const kind = str(input.args, 'kind') ?? 'talk';
-  if (text === undefined) {
-    return aiErr(
-      'missing-text',
-      '发言内容 text 不能为空。',
-      '请提供 text 参数，例如 speak_or_post(to_person="here", text="大家好")。',
-    );
-  }
-
-  switch (kind) {
-    case 'talk': {
-      if (to === undefined || to === 'here') {
-        return wrapResult('say', call('nearby.speak', { content: text }), '当面发言');
-      }
-      if (to.startsWith('group:')) {
-        return wrapResult(
-          'say',
-          call('groups.send', {
-            groupId: to.slice(6),
-            content: text,
-          }),
-          '群聊发言',
-        );
-      }
-      if (to.startsWith('board:')) {
-        const board = resolveBoardSpace(input.state, to);
-        if (!board.ok) return board.err;
-        return wrapResult(
-          'say',
-          call('files.create', {
-            spaceId: board.spaceId,
-            path: filePathSlug('posts', input.actorId, input.requestId),
-            title: title ?? text.slice(0, 30),
-            content: text,
-          }),
-          '发布帖子',
-        );
-      }
-      const recipients = to
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const resolvedIds: string[] = [];
-      const disambiguatedLabels = new Map<string, string>();
-      for (const r of recipients) {
-        const match = resolveResident(input.state, r, {
-          excludeDeceased: true,
-          manifest: input.manifest,
-          preferColocatedFor: input.actorId,
-        });
-        if (!match.ok) return match.err;
-        resolvedIds.push(match.id);
-        if (match.disambiguatedColocated === true) {
-          disambiguatedLabels.set(match.id, `${match.name}（${match.id}）`);
-        }
-      }
-      if (resolvedIds.length === 1) {
-        const rid = resolvedIds[0]!;
-        const targetLabel =
-          disambiguatedLabels.get(rid) ?? residentNameOf(input.state, rid, input.manifest);
-        const meLoc = input.state.world.agents[input.actorId]?.locationId;
-        const themLoc = input.state.world.agents[rid]?.locationId;
-        const now = input.state.world.clock.now;
-        const meRide = input.state.world.publicTransit?.rides[input.actorId];
-        const themRide = input.state.world.publicTransit?.rides[rid];
-        const meInTransit =
-          input.state.world.transitByAgent?.[input.actorId] !== undefined ||
-          (meRide !== undefined && meRide.departureAt <= now);
-        const themInTransit =
-          input.state.world.transitByAgent?.[rid] !== undefined ||
-          (themRide !== undefined && themRide.departureAt <= now);
-        const colocated =
-          meLoc !== undefined &&
-          meLoc !== null &&
-          meLoc === themLoc &&
-          !meInTransit &&
-          !themInTransit;
-        if (colocated && input.state.nearby !== undefined) {
-          return wrapResult(
-            'say',
-            call('nearby.speak', { content: text, recipientIds: [rid] }),
-            `对 ${targetLabel} 说`,
-          );
-        }
-        return wrapResult(
-          'say',
-          call('messages.send', {
-            recipientId: rid,
-            content: text,
-          }),
-          colocated ? `对 ${targetLabel} 当面说` : `私信 ${targetLabel}`,
-        );
-      }
-      const multiLabel =
-        disambiguatedLabels.size > 0
-          ? `当面发言（${resolvedIds
-              .map(
-                (rid) =>
-                  disambiguatedLabels.get(rid) ?? residentNameOf(input.state, rid, input.manifest),
-              )
-              .join('、')}）`
-          : '当面发言';
-      return wrapResult(
-        'say',
-        call('nearby.speak', { content: text, recipientIds: resolvedIds }),
-        multiLabel,
-      );
-    }
+export function execSpeakOrPost(
+  input: ToolInput<'speak_or_post'>,
+  call: AiNativeCallFn,
+): AiToolResult {
+  const { args } = input;
+  const text = args.text;
+  switch (args.kind ?? 'talk') {
+    case 'talk':
+      return talk(input, call);
     case 'post': {
-      const board = resolveBoardSpace(input.state, to);
+      const board = resolveBoardSpace(input.state, args.board_id);
       if (!board.ok) return board.err;
       return wrapResult(
-        'say',
         call('files.create', {
           spaceId: board.spaceId,
           path: filePathSlug('posts', input.actorId, input.requestId),
-          title: title ?? text.slice(0, 30),
+          title: args.title ?? text!.slice(0, 30),
           content: text,
+          ...(args.post_id === undefined ? {} : { relatedTo: args.post_id }),
         }),
-        `发帖至 ${board.spaceId}`,
+        args.post_id === undefined ? `发帖到 ${board.spaceId}` : `回复帖子 ${args.post_id}`,
       );
     }
-    case 'post_update': {
-      const ref = replyTo ?? to ?? '';
-      const slash = ref.indexOf('/');
-      const spaceId = slash > 0 ? ref.slice(0, slash) : (to ?? 'app-community');
-      const path = slash > 0 ? ref.slice(slash + 1) : ref;
-      return wrapResult(
-        'say',
-        call('files.update', {
-          spaceId,
-          path,
-          content: text,
-          ...(title === undefined ? {} : { title }),
-        }),
-      );
-    }
+    case 'post_update':
     case 'post_delete': {
-      const ref = replyTo ?? to ?? '';
-      const slash = ref.indexOf('/');
-      const spaceId = slash > 0 ? ref.slice(0, slash) : (to ?? 'app-community');
-      const path = slash > 0 ? ref.slice(slash + 1) : ref;
-      return wrapResult('say', call('files.delete', { spaceId, path }));
+      const post = postAddress(input, args.post_id!, args.board_id);
+      if (!post.ok) return post.err;
+      if (args.kind === 'post_delete')
+        return wrapResult(call('files.delete', post.address), `删除帖子 ${args.post_id}`);
+      return wrapResult(
+        call('files.update', {
+          ...post.address,
+          content: text,
+          ...(args.title === undefined ? {} : { title: args.title }),
+        }),
+        `修改帖子 ${args.post_id}`,
+      );
     }
     case 'notice':
       return wrapResult(
-        'say',
-        featureCall(call, 'notice.post', {
-          body: text,
-          withContact: true,
-        }),
-        '张贴公告',
+        featureCall(call, 'notice.post', { body: text, withContact: true }),
+        '在这里张贴告示（附你的联系方式）',
       );
     case 'notice_withdraw':
       return wrapResult(
-        'say',
-        featureCall(call, 'notice.withdraw', { noticeId: replyTo ?? to }),
-        '撤下公告',
+        featureCall(call, 'notice.withdraw', { noticeId: args.notice_id }),
+        `撤下告示 ${args.notice_id}`,
       );
-    case 'review': {
-      const rawRef = replyTo ?? to ?? '';
-      const colon = rawRef.indexOf(':');
-      const reviewKind = colon > 0 ? rawRef.slice(0, colon) : 'order';
-      const sourceId = colon > 0 ? rawRef.slice(colon + 1) : rawRef;
+    case 'review':
       return wrapResult(
-        'say',
-        call('reviews.attach', { kind: reviewKind, sourceId, content: text }),
+        call('reviews.attach', {
+          kind: args.review_of ?? 'order',
+          sourceId: args.record_id,
+          content: text,
+        }),
+        `评价 ${args.record_id}`,
       );
-    }
     case 'group_create':
-      return wrapResult(
-        'say',
-        call('groups.create', {
-          id: freshId('group', input.actorId, input.requestId),
-          title: title ?? text.slice(0, 24),
-        }),
-      );
+      return createGroup(input, call);
     case 'group_invite': {
-      const target =
-        to === undefined
-          ? undefined
-          : resolveResident(input.state, to, { manifest: input.manifest });
-      if (target !== undefined && !target.ok) return target.err;
+      const person = resolveResident(input.state, args.to_person!, { manifest: input.manifest });
+      if (!person.ok) return person.err;
       return wrapResult(
-        'say',
-        call('groups.invite', {
-          ...(replyTo === undefined ? {} : { groupId: replyTo }),
-          residentId: target?.id ?? to,
-        }),
+        call('groups.invite', { groupId: args.group_id, residentId: person.id }),
+        `邀请 ${person.name} 进群 ${args.group_id}`,
       );
     }
     case 'contact_exchange': {
-      const target =
-        to === undefined
-          ? undefined
-          : resolveResident(input.state, to, { manifest: input.manifest });
-      if (target !== undefined && !target.ok) return target.err;
-      const targetId = target?.id ?? to;
-      const targetName =
-        targetId === undefined ? '' : residentNameOf(input.state, targetId, input.manifest);
-      const res = featureCall(call, 'contacts.exchange', { otherId: targetId });
-      if (!res.ok) return wrapResult('say', res, '递出联系方式');
-      const canMsgNow = targetId !== undefined && canMessage(input.state, input.actorId, targetId);
-      const meLoc = input.state.world.agents[input.actorId]?.locationId;
-      const themLoc =
-        targetId === undefined ? undefined : input.state.world.agents[targetId]?.locationId;
-      const colocated = meLoc !== undefined && meLoc !== null && meLoc === themLoc;
-      const hint = canMsgNow
-        ? `已向 ${targetName} 递出你的联系方式，双方现在可以互发远端私信。`
-        : `已向 ${targetName} 递出你的联系方式（对方现在可以私信你；在对方回递之前，${colocated ? `你俩同处一地，可直接用 speak_or_post(kind="talk", to_person="${targetId}", text="...") 当面交谈` : '如需远端私信请等对方回递，或 go_to 到对方身边当面交谈'}）。`;
-      return wrapResult('say', res, hint);
-    }
-    default:
-      return aiErr(
-        'invalid-say-kind',
-        `不支持的沟通类型「${kind}」。`,
-        '请使用 talk/post/post_update/post_delete/notice/notice_withdraw/review/group_create/group_invite/contact_exchange。',
+      const person = resolveResident(input.state, args.to_person!, { manifest: input.manifest });
+      if (!person.ok) return person.err;
+      const result = featureCall(call, 'contacts.exchange', { otherId: person.id });
+      return wrapResult(
+        result,
+        canMessage(input.state, input.actorId, person.id)
+          ? `已把联系方式给 ${person.name}，你们可以互发私信`
+          : `已把联系方式给 ${person.name}；对方也给你之后，你才能给对方发私信`,
       );
+    }
   }
 }
 
-export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
-  const toRaw = str(input.args, 'to');
-  const text = str(input.args, 'text');
-  const template = str(input.args, 'template');
-  const values = obj(input.args, 'values');
-  const expires = str(input.args, 'expires');
-  const counter = str(input.args, 'counter');
-  if (toRaw === undefined || text === undefined) {
-    return aiErr(
-      'missing-propose-args',
-      '发起约定需要 to_person 与 text。',
-      '例如 propose_agreement(to_person="<居民ID>", template="loan", text="借 500 元", amount_yuan=500, repay_yuan=520, due_time="30 天后")。',
-    );
-  }
-  const to = resolveResident(input.state, toRaw, { manifest: input.manifest });
-  if (!to.ok) return to.err;
-  if (template === 'service-order') {
-    const v = values ?? {};
-    if (typeof v.offerId === 'string' && v.offerId.trim() !== '') {
-      return wrapResult(
-        'propose',
-        featureCall(call, 'service.order', {
-          offerId: v.offerId.trim(),
-          note: text,
-          ...(typeof v.quantity === 'number' ? { quantity: v.quantity } : {}),
-        }),
-        `已向 ${to.name} 发起服务订单`,
+function talk(input: ToolInput<'speak_or_post'>, call: AiNativeCallFn): AiToolResult {
+  const { text, to_person: to, group_id: groupId } = input.args;
+  if (groupId !== undefined) {
+    if (to !== undefined)
+      return aiErr(
+        'argument-not-used-here',
+        '在群里说话和对某人说话只能选一个；没有发出。',
+        '去掉 to_person 或 group_id 后重试。',
       );
-    }
-    const dayMs = 86_400_000;
-    const now = input.state.world.clock.now;
-    const fromMs = now + 3_600_000;
-    const toMs = fromMs + dayMs;
-    const serviceEffectKind = typeof v.serviceEffect === 'string' ? v.serviceEffect : 'use-right';
-    const priceYuan =
-      typeof v.price === 'number' ? v.price : typeof v.amount === 'number' ? v.amount : 0;
-    const assetId =
-      (typeof v.property === 'string' && v.property.trim() !== ''
-        ? v.property.trim()
-        : undefined) ??
-      (typeof v.place === 'string' && v.place.trim() !== '' ? v.place.trim() : undefined) ??
-      'county-market';
-    const effect =
-      serviceEffectKind === 'catering'
-        ? {
-            kind: 'catering',
-            service: 'restaurant',
-            activityId: freshId('svc-act', input.actorId, input.requestId),
-            from: fromMs,
-            to: toMs,
-            ...(typeof v.place === 'string' && v.place.trim() !== ''
-              ? { venueId: v.place.trim() }
-              : {}),
-            note: text,
-          }
-        : {
-            kind: 'use-right',
-            asset: { kind: typeof v.property === 'string' ? 'property' : 'space', id: assetId },
-            from: fromMs,
-            to: toMs,
-          };
-    return wrapResult(
-      'propose',
-      featureCall(call, 'service.order', {
-        counterpartyId: to.id,
-        note: text,
-        effect,
-        ...(priceYuan > 0 ? { price: priceYuan } : {}),
-      }),
-      `已向 ${to.name} 发起服务订单`,
-    );
+    return wrapResult(call('groups.send', { groupId, content: text }), `在群 ${groupId} 里说`);
   }
-  const wantsSupplyContract =
-    template === 'supply-contract' ||
-    ((template === 'sale' || template === 'credit-sale' || template === undefined) &&
-      values !== undefined &&
-      (values.everyDays !== undefined || values.supplyContract === true) &&
-      (values.sellerEnterpriseId !== undefined || values.buyerEnterpriseId !== undefined));
-  if (wantsSupplyContract && values !== undefined) {
-    if (input.hooks?.onProposeSupplyContract !== undefined) {
+  if (to === undefined) return wrapResult(call('nearby.speak', { content: text }), '对在场的人说');
+  const people: { readonly id: string; readonly name: string }[] = [];
+  for (const ref of to.split(/[,，、]/u).map((part) => part.trim())) {
+    if (ref === '') continue;
+    const person = resolveResident(input.state, ref, {
+      excludeDeceased: true,
+      manifest: input.manifest,
+      preferColocatedFor: input.actorId,
+    });
+    if (!person.ok) return person.err;
+    people.push({ id: person.id, name: `${person.name}（${person.id}）` });
+  }
+  const names = people.map((person) => person.name).join('、');
+  if (people.every((person) => isHere(input, person.id)) && input.state.nearby !== undefined)
+    return wrapResult(
+      call('nearby.speak', { content: text, recipientIds: people.map((person) => person.id) }),
+      `当面对 ${names} 说`,
+    );
+  if (people.length > 1)
+    return aiErr(
+      'recipients-not-here',
+      `${names} 不都在你身边，不能当面一起说；没有发出。`,
+      '分开发私信（每次一个 to_person），或建群后用 group_id 说。',
+    );
+  return wrapResult(
+    call('messages.send', { recipientId: people[0]!.id, content: text }),
+    `私信 ${names}`,
+  );
+}
+
+/** Whether someone is at the same place as the speaker, neither of them on the way. */
+function isHere(input: ToolContext, otherId: string): boolean {
+  const { world } = input.state;
+  const placeOf = (id: string) => {
+    const ride = world.publicTransit?.rides[id];
+    const travelling =
+      world.transitByAgent?.[id] !== undefined ||
+      (ride !== undefined && ride.departureAt <= world.clock.now);
+    return travelling ? undefined : (world.agents[id]?.locationId ?? undefined);
+  };
+  const here = placeOf(input.actorId);
+  return here !== undefined && here === placeOf(otherId);
+}
+
+function createGroup(input: ToolInput<'speak_or_post'>, call: AiNativeCallFn): AiToolResult {
+  const id = freshId('group', input.actorId, input.requestId);
+  const created = call('groups.create', { id, title: input.args.title });
+  const summary = `建群「${input.args.title}」（${id}）`;
+  if (!created.ok || input.args.text === undefined) return wrapResult(created, summary);
+  const first = call('groups.send', { groupId: id, content: input.args.text });
+  return wrapResult(
+    created,
+    first.ok ? `${summary}，并发出第一条消息` : `${summary}；第一条消息没有发出`,
+  );
+}
+
+/** A post is named by `<board>/<path>`, or by its path with `board_id`. */
+function postAddress(
+  input: ToolContext,
+  postId: string,
+  boardId: string | undefined,
+):
+  | { readonly ok: true; readonly address: { readonly spaceId: string; readonly path: string } }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const slash = postId.indexOf('/');
+  const first = slash > 0 ? postId.slice(0, slash) : undefined;
+  if (first !== undefined && first !== 'posts')
+    return { ok: true, address: { spaceId: first, path: postId.slice(slash + 1) } };
+  const board = resolveBoardSpace(input.state, boardId);
+  return board.ok ? { ok: true, address: { spaceId: board.spaceId, path: postId } } : board;
+}
+
+type AgreementArgs = ToolInput<'propose_agreement'>['args'];
+
+/** Which argument carries each value a town's agreement template asks for. */
+export const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propose_agreement'>>> = {
+  amount: 'amount_yuan',
+  repay: 'repay_yuan',
+  price: 'price_yuan',
+  due: 'due_time',
+  commodity: 'commodity',
+  quantity: 'quantity',
+  task: 'task',
+  wage: 'daily_wage_yuan',
+  occupation: 'occupation',
+  leaveAt: 'leave_at',
+  workUntil: 'work_until',
+  payEvery: 'every_days',
+  everyDays: 'every_days',
+  start: 'start_time',
+  until: 'until_time',
+  count: 'times',
+  plan: 'plan',
+  at: 'at_time',
+  what: 'what',
+  collateral: 'collateral_item',
+  collateralQuantity: 'collateral_quantity',
+  property: 'property_id',
+  place: 'place_id',
+};
+
+export function execProposeAgreement(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+): AiToolResult {
+  const { args } = input;
+  const to = resolveResident(input.state, args.to_person, { manifest: input.manifest });
+  if (!to.ok) return to.err;
+  switch (args.template) {
+    case 'rent':
+      return offerToRent(input, call, to);
+    case 'service':
+      return wrapResult(
+        featureCall(call, 'service.order', {
+          offerId: args.service_offer_id,
+          note: args.text,
+          // An offer is priced per unit or per hour; the town reads the one its terms use.
+          ...(args.quantity === undefined ? {} : { quantity: args.quantity, hours: args.quantity }),
+        }),
+        `向 ${to.name} 预订服务 ${args.service_offer_id}`,
+      );
+    case 'supply-contract': {
+      const seller = resolveEnterprise(input.state, args.seller_enterprise_id!);
+      if (!seller.ok) return seller.err;
+      const buyer = resolveEnterprise(input.state, args.buyer_enterprise_id!);
+      if (!buyer.ok) return buyer.err;
       return input.hooks.onProposeSupplyContract({
-        state: input.state,
         actorId: input.actorId,
         counterpartyId: to.id,
-        text,
-        values,
+        text: args.text,
+        sellerEnterpriseId: seller.id,
+        buyerEnterpriseId: buyer.id,
+        commodity: args.commodity!,
+        quantityPerDelivery: args.quantity!,
+        unitPriceYuan: args.unit_price_yuan!,
+        everyDays: args.every_days!,
+        ...(args.times === undefined ? {} : { deliveries: args.times }),
         requestId: input.requestId,
         dispatch: call,
       });
     }
-    return aiErr(
-      'supply-contract-unavailable',
-      '当前运行时未接入长期供货契约处理器。',
-      '可先使用普通 sale 约定进行单次交易。',
-    );
+    default:
+      return proposeFromTemplate(input, call, to);
   }
-  let proposeText = text;
-  let proposeValues = values;
-  if (template === 'employ' && values !== undefined) {
-    const rawRole = typeof values.role === 'string' ? values.role.trim() : undefined;
-    const wantsManager =
-      values.manager === true ||
-      (rawRole !== undefined && /店长|管事|经理|manager/iu.test(rawRole));
-    if (wantsManager) {
-      const cleaned: Record<string, unknown> = { ...values };
-      delete cleaned.manager;
-      delete cleaned.role;
-      if (cleaned.occupation === undefined && rawRole !== undefined && rawRole !== '') {
-        cleaned.occupation = rawRole;
-      }
-      proposeValues = cleaned;
-      if (!/店长|管事|经理|manager/iu.test(proposeText)) {
-        proposeText = `${proposeText}（含店长代管授权）`;
-      }
-    }
-  }
-  const res = call('agreements.propose', {
-    to: to.id,
-    text: proposeText,
-    ...(template === undefined ? {} : { template }),
-    ...(proposeValues === undefined ? {} : { values: proposeValues }),
-    ...(expires === undefined ? {} : { expires }),
-    ...(counter === undefined ? {} : { counter }),
-  });
-  if (!res.ok && res.error === 'agreement:template-values-missing') {
-    const rawObj =
-      res.data !== null && typeof res.data === 'object'
-        ? (res.data as Readonly<Record<string, unknown>>)
-        : {};
-    const missing = Array.isArray(rawObj.missing)
-      ? rawObj.missing.filter((x): x is string => typeof x === 'string')
-      : [];
-    const labelsObj =
-      rawObj.values !== null && typeof rawObj.values === 'object' && !Array.isArray(rawObj.values)
-        ? (rawObj.values as Readonly<Record<string, unknown>>)
-        : {};
-    const TEMPLATE_VALUE_TO_SNAKE: Readonly<Record<string, string>> = {
-      amount: 'amount_yuan',
-      price: 'price_yuan',
-      repay: 'repay_yuan',
-      due: 'due_time',
-      task: 'task',
-      wage: 'daily_wage_yuan',
-      occupation: 'occupation',
-      leaveAt: 'leave_at',
-      workUntil: 'work_until',
-      payEvery: 'pay_every_days',
-      everyDays: 'pay_every_days',
-      start: 'start_time',
-      until: 'until_time',
-      count: 'count',
-      plan: 'plan',
-      at: 'at_time',
-      what: 'what',
-      collateral: 'collateral_item',
-      collateralQuantity: 'collateral_quantity',
-      property: 'property_id',
-      commodity: 'commodity',
-      quantity: 'quantity',
-      place: 'place_id',
-    };
-    const fieldDesc = missing
-      .map((k) => {
-        const snake = TEMPLATE_VALUE_TO_SNAKE[k] ?? k;
-        const lbl = labelsObj[k];
-        return typeof lbl === 'string' && lbl !== '' ? `${snake}（${lbl}）` : snake;
-      })
-      .join('、');
-    const exampleText =
-      typeof rawObj.example === 'string' && rawObj.example !== '' ? `示例：${rawObj.example}` : '';
-    return aiErr(
-      'agreement:template-values-missing',
-      `模板「${template ?? ''}」缺少必填参数：${fieldDesc || '详见 current.missing'}。`,
-      `请在 propose_agreement 中补齐以上参数后重试（不得省略金额、期限或场所）。${exampleText}`,
-      { current: res.data },
-    );
-  }
-  const newId =
-    res.ok && res.data !== null && typeof res.data === 'object'
-      ? (res.data as { readonly proposed?: string }).proposed
-      : undefined;
-  const overlappingOpenIds =
-    res.ok && template !== undefined && input.state.agreements !== undefined
-      ? Object.values(input.state.agreements.agreements)
-          .filter((a) => {
-            if (a.status !== 'open' || a.id === newId) return false;
-            if (a.templateId !== template) return false;
-            return (
-              (a.proposerId === input.actorId && a.counterpartyId === to.id) ||
-              (a.proposerId === to.id && a.counterpartyId === input.actorId)
-            );
-          })
-          .map((a) => a.id)
-          .sort((a, b) => a.localeCompare(b, 'en'))
-      : [];
-  const effectLine =
-    overlappingOpenIds.length > 0
-      ? `已向 ${to.name} 发起约定（提示：你们之间另有待回应的同类型约定 ${overlappingOpenIds.join('、')}，如只需保留一份可用 respond 拒绝或撤回另一份）`
-      : `已向 ${to.name} 发起约定`;
-  return wrapResult('propose', res, effectLine);
 }
 
-export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
-  const ref = str(input.args, 'ref');
-  const answer = str(input.args, 'answer');
-  const due = str(input.args, 'due');
-  const to = str(input.args, 'to');
-  if (ref === undefined || answer === undefined) {
+function proposeFromTemplate(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+  to: { readonly id: string; readonly name: string },
+): AiToolResult {
+  const { args } = input;
+  const template = input.manifest.townDefinition?.gen2?.agreements?.templates.find(
+    (entry) => entry.id === args.template,
+  );
+  if (template === undefined)
     return aiErr(
-      'missing-respond-args',
-      '回应约定需要 ref 与 answer。',
-      '先调用 query_table(topic="agreements", scope="open") 查看编号。',
+      'agreement-template-not-here',
+      `本镇没有「${args.template}」这种约定。`,
+      '换一个 template，或用 template="promise" 把约定写成一句承诺。',
     );
-  }
-  const commerceOrder = input.state.world.residentCommerce?.orders[ref];
-  if (
-    commerceOrder !== undefined &&
-    (answer === 'confirm' || answer === 'complete' || answer === 'accept')
-  ) {
-    const actsForEnt = (entId: string | undefined) => {
-      if (entId === undefined) return false;
-      const ent = input.state.world.enterprises[entId];
-      return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
+  const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
+  if (place !== undefined && !place.ok) return place.err;
+  const given: AgreementArgs = place === undefined ? args : { ...args, place_id: place.id };
+  const values = Object.fromEntries(
+    template.parameters.map(({ name }) => [name, given[TEMPLATE_VALUE_ARGUMENTS[name]!]]),
+  );
+  const result = call('agreements.propose', {
+    to: to.id,
+    template: template.id,
+    // The town reads a store manager's appointment from the words both sides agree to.
+    text: args.is_manager === true ? `${args.text}（任店长，代管日常经营）` : args.text,
+    values,
+    ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
+    ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
+  });
+  const proposed = (result.data as { readonly proposed?: string } | undefined)?.proposed;
+  const alike = Object.values(input.state.agreements?.agreements ?? {})
+    .filter(
+      (agreement) =>
+        agreement.status === 'open' &&
+        agreement.id !== proposed &&
+        agreement.templateId === template.id &&
+        [agreement.proposerId, agreement.counterpartyId].includes(input.actorId) &&
+        [agreement.proposerId, agreement.counterpartyId].includes(to.id),
+    )
+    .map((agreement) => agreement.id)
+    .sort((a, b) => a.localeCompare(b, 'en'));
+  return wrapResult(
+    result,
+    `已向 ${to.name} 提出「${template.label}」，等对方答复${
+      alike.length === 0
+        ? ''
+        : `。你们之间还有没答复的同类约定 ${alike.join('、')}，不要的可用 respond_agreement(ref_id="${alike[0]}", answer="withdraw") 撤回`
+    }`,
+  );
+}
+
+/** Asks the holder of a place or property for the right to use it over a period, for a price. */
+function offerToRent(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+  to: { readonly id: string; readonly name: string },
+): AiToolResult {
+  const { args } = input;
+  if ((args.property_id === undefined) === (args.place_id === undefined))
+    return aiErr(
+      'missing-argument',
+      '租房产填 property_id，租场所填 place_id，只填其中一个。',
+      '房产见 query_table(topic="property")，场所见 query_table(topic="places")。',
+    );
+  const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
+  if (place !== undefined && !place.ok) return place.err;
+  const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
+  const now = input.state.world.clock.now;
+  const from = readTime(args.start_time, now, dayMs);
+  const until = readTime(args.until_time, now, dayMs);
+  if (from === undefined || until === undefined || until <= from)
+    return aiErr(
+      'invalid-argument',
+      `租期「${args.start_time}」到「${args.until_time}」读不懂，或结束不晚于开始。`,
+      '例如 start_time="明天 08:00", until_time="第 30 天 08:00"。',
+    );
+  return wrapResult(
+    featureCall(call, 'service.order', {
+      counterpartyId: to.id,
+      note: args.text,
+      effect: {
+        kind: 'use-right',
+        asset:
+          place === undefined
+            ? { kind: 'property', id: args.property_id }
+            : { kind: 'space', id: place.id },
+        from,
+        to: until,
+      },
+      price: args.price_yuan,
+    }),
+    `向 ${to.name} 提出租用 ${place === undefined ? args.property_id : placeNameOf(input.state, place.id)}，租金共 ${args.price_yuan} 元`,
+  );
+}
+
+export function execRespondAgreement(
+  input: ToolInput<'respond_agreement'>,
+  call: AiNativeCallFn,
+): AiToolResult {
+  const { ref_id: ref, answer, due_time: due, to_person: toRef } = input.args;
+  const order = input.state.world.residentCommerce?.orders[ref];
+  if (order !== undefined) {
+    if (answer !== 'confirm' && answer !== 'accept' && answer !== 'complete')
+      return aiErr(
+        'order-not-agreement',
+        `${ref} 是买卖订单，不是约定。`,
+        `订单用 fulfill_order(action="refund", order_id="${ref}") 等动作办理。`,
+      );
+    const acts = (partyId: string, firmId: string | undefined) => {
+      const firm = firmId === undefined ? undefined : input.state.world.enterprises[firmId];
+      return (
+        partyId === input.actorId ||
+        (firm !== undefined && enterpriseMayOperate(firm, input.actorId, 'trade'))
+      );
     };
-    const isBuyer =
-      commerceOrder.buyerId === input.actorId || actsForEnt(commerceOrder.buyerAccount?.id);
-    const isSeller =
-      commerceOrder.sellerId === input.actorId || actsForEnt(commerceOrder.sellerAccount?.id);
-    const tradeAct =
-      isSeller && !isBuyer && commerceOrder.status === 'paid' ? 'order_deliver' : 'order_confirm';
-    return execTrade(
+    const sells = acts(order.sellerId, order.sellerAccount?.id);
+    const buys = acts(order.buyerId, order.buyerAccount?.id);
+    return execFulfillOrder(
       {
         ...input,
-        capability: 'ai.trade',
-        args: { act: tradeAct, item: ref },
+        args: {
+          action: sells && !buys && order.status === 'paid' ? 'deliver' : 'confirm_receipt',
+          order_id: ref,
+        },
       },
       call,
     );
   }
+  const close = (reason: 'decline' | 'withdraw') =>
+    input.hooks.onAgreementClosed({
+      actorId: input.actorId,
+      agreementId: ref,
+      reason,
+      requestId: input.requestId,
+    });
   switch (answer) {
-    case 'accept':
+    case 'accept': {
+      const result = call('agreements.respond', { ref, answer });
+      if (!result.ok) return wrapResult(result);
+      const effects = input.hooks.onAgreementAccepted({
+        actorId: input.actorId,
+        agreementId: ref,
+        requestId: input.requestId,
+      });
+      return {
+        ok: true,
+        data: result.data ?? null,
+        effects: [`接受约定 ${ref}`, ...effects],
+      };
+    }
     case 'decline': {
-      const res = call('agreements.respond', { ref, answer });
-      if (res.ok && answer === 'accept') {
-        const extraEffects =
-          input.hooks?.onAgreementAccepted?.({
-            actorId: input.actorId,
-            agreementId: ref,
-            requestId: input.requestId,
-          }) ?? [];
-        if (extraEffects.length > 0) {
-          return {
-            ok: true,
-            tool: 'respond',
-            data: res.data ?? null,
-            effects: extraEffects,
-          };
-        }
-      } else if (res.ok && answer === 'decline') {
-        input.hooks?.onAgreementClosed?.({
-          actorId: input.actorId,
-          agreementId: ref,
-          reason: 'decline',
-          requestId: input.requestId,
-        });
-      }
-      return wrapResult('respond', res);
+      const result = call('agreements.respond', { ref, answer });
+      if (result.ok) close('decline');
+      return wrapResult(result, `谢绝约定 ${ref}`);
     }
     case 'withdraw': {
-      const res = call('agreements.withdraw', { ref });
-      if (res.ok) {
-        input.hooks?.onAgreementClosed?.({
-          actorId: input.actorId,
-          agreementId: ref,
-          reason: 'withdraw',
-          requestId: input.requestId,
-        });
-      }
-      return wrapResult('respond', res);
+      const result = call('agreements.withdraw', { ref });
+      if (result.ok) close('withdraw');
+      return wrapResult(result, `撤回约定 ${ref}`);
     }
     case 'pay':
-      return wrapResult('respond', call('obligations.settle', { ref }));
+      return wrapResult(call('obligations.settle', { ref }), `履行义务 ${ref}`);
     case 'confirm':
     case 'forgive':
     case 'extend':
     case 'assign':
-    case 'enforce':
+    case 'enforce': {
+      const person =
+        toRef === undefined
+          ? undefined
+          : resolveResident(input.state, toRef, { manifest: input.manifest });
+      if (person !== undefined && !person.ok) return person.err;
       return wrapResult(
-        'respond',
         call('obligations.release', {
           ref,
           act: answer,
           ...(due === undefined ? {} : { due }),
-          ...(to === undefined ? {} : { to }),
+          ...(person === undefined ? {} : { to: person.id }),
         }),
+        {
+          confirm: `确认对方已完成 ${ref}`,
+          forgive: `免除义务 ${ref}`,
+          extend: `义务 ${ref} 延期到 ${due}`,
+          assign: `把 ${ref} 的债权转给 ${person?.name}`,
+          enforce: `对 ${ref} 收走抵押物`,
+        }[answer],
       );
+    }
     case 'start':
     case 'complete':
-    case 'dispute': {
-      // Agreements / obligations (e.g. `A19` or `A19.1`) live in the `agreements` context, not
-      // `service-orders-v1`. Route creditor deed confirmations cleanly and give exact role-aware
-      // guidance instead of falling through to a misleading `service:unknown-order:<ref>`.
-      const ob = input.state.agreements?.obligations[ref];
-      if (ob !== undefined) {
-        const isCreditor = ob.creditorId === input.actorId;
-        const isDebtor = ob.debtorId === input.actorId;
-        if (ob.content.kind === 'deed') {
-          if (answer === 'complete' && isCreditor) {
-            return wrapResult(
-              'respond',
-              call('obligations.release', { ref, act: 'confirm' }),
-              `已确认对方完成约定行为义务 ${ref}`,
-            );
-          }
-          if (answer === 'dispute') {
-            return aiErr(
-              'agreement-dispute-uses-case',
-              `「${ref}」是私人约定行为义务（「${ob.content.text}」），争议请走法院立案而非 service-order 争议通道。`,
-              `请调用 court_case(action="file_case", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
-            );
-          }
-          const siblingMoney = Object.values(input.state.agreements?.obligations ?? {}).find(
-            (o) =>
-              o.source.id === ob.source.id &&
-              o.status === 'open' &&
-              o.content.kind === 'money' &&
-              o.creditorId === ob.debtorId,
-          );
-          const payNote =
-            siblingMoney !== undefined
-              ? `对应报酬义务 ${siblingMoney.id} 到期后将按约定结算（或由对方提前调用 respond_agreement(ref_id="${siblingMoney.id}", answer="pay") 支付）。`
-              : '';
-          return aiErr(
-            'agreement-deed-requires-creditor-confirm',
-            `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是 service-order 订单或正式雇佣，不能调用 service.${answer}。`,
-            isDebtor
-              ? `你作为承诺人完成约定事项后，请用 speak_or_post 通知对方（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
-              : isCreditor
-                ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
-                : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
-          );
-        }
-        if (answer === 'dispute') {
-          return aiErr(
-            'agreement-dispute-uses-case',
-            `「${ref}」是私人约定债务义务，争议请走法院立案而非 service-order 争议通道。`,
-            `请调用 court_case(action="file_case", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
-          );
-        }
-        return aiErr(
-          'agreement-obligation-uses-pay-or-confirm',
-          `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是 service-order 订单。`,
-          isDebtor
-            ? `请调用 respond_agreement(ref_id="${ref}", answer="pay") 主动履约支付。`
-            : `请等待到期自动结算，或用 speak_or_post 提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file_case", target_id="${ref}", text="逾期未付")。`,
-        );
-      }
-      const ag = input.state.agreements?.agreements[ref];
-      if (ag !== undefined) {
-        const openObs = Object.values(input.state.agreements?.obligations ?? {})
-          .filter((o) => o.source.id === ag.id && o.status === 'open')
-          .sort((a, b) => a.id.localeCompare(b.id, 'en'));
-        const summary = openObs
-          .map((o) =>
-            o.content.kind === 'deed'
-              ? `${o.id}（行为义务：${o.content.text}，由验收人 ${o.creditorId} confirm）`
-              : o.content.kind === 'money'
-                ? `${o.id}（金钱义务：由付款方 ${o.debtorId} pay 或到期结算）`
-                : `${o.id}（${o.content.kind} 义务）`,
-          )
-          .join('；');
-        return aiErr(
-          'agreement-ref-is-not-service-order',
-          `「${ref}」是私人约定（状态：${ag.status}），不是 service-order 订单，请针对具体义务编号操作。`,
-          openObs.length > 0
-            ? `当前待履约义务：${summary}。`
-            : '当前该约定下没有待履约的 open 义务。',
-        );
-      }
-      return wrapResult('respond', featureCall(call, `service.${answer}`, { orderId: ref }));
-    }
-    default:
-      return aiErr(
-        'invalid-respond-answer',
-        `不支持的答复动作「${answer}」。`,
-        '请使用 accept/decline/withdraw/pay/confirm/forgive/extend/assign/enforce/start/complete/dispute。',
-      );
+    case 'dispute':
+      return workOnServiceOrder(input, call, answer);
   }
+}
+
+/** `start`, `complete` and `dispute` belong to service orders; anything else is pointed right. */
+function workOnServiceOrder(
+  input: ToolInput<'respond_agreement'>,
+  call: AiNativeCallFn,
+  answer: 'start' | 'complete' | 'dispute',
+): AiToolResult {
+  const ref = input.args.ref_id;
+  const ob = input.state.agreements?.obligations[ref];
+  if (ob !== undefined) {
+    const isCreditor = ob.creditorId === input.actorId;
+    const isDebtor = ob.debtorId === input.actorId;
+    if (ob.content.kind === 'deed') {
+      if (answer === 'complete' && isCreditor) {
+        return wrapResult(
+          call('obligations.release', { ref, act: 'confirm' }),
+          `已确认对方完成约定行为义务 ${ref}`,
+        );
+      }
+      if (answer === 'dispute') {
+        return aiErr(
+          'agreement-dispute-uses-case',
+          `「${ref}」是私人约定行为义务（「${ob.content.text}」），有争议要去法院起诉。`,
+          `请调用 court_case(action="file", against="${ref}", text="<争议事实与诉求>") 立案处理。`,
+        );
+      }
+      const siblingMoney = Object.values(input.state.agreements?.obligations ?? {}).find(
+        (o) =>
+          o.source.id === ob.source.id &&
+          o.status === 'open' &&
+          o.content.kind === 'money' &&
+          o.creditorId === ob.debtorId,
+      );
+      const payNote =
+        siblingMoney !== undefined
+          ? `对应报酬义务 ${siblingMoney.id} 到期后将按约定结算（或由对方提前调用 respond_agreement(ref_id="${siblingMoney.id}", answer="pay") 支付）。`
+          : '';
+      return aiErr(
+        'agreement-deed-requires-creditor-confirm',
+        `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是服务订单，不能用 answer="${answer}"。`,
+        isDebtor
+          ? `你作为承诺人完成约定事项后，请用 speak_or_post 通知对方（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
+          : isCreditor
+            ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
+            : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
+      );
+    }
+    if (answer === 'dispute') {
+      return aiErr(
+        'agreement-dispute-uses-case',
+        `「${ref}」是私人约定债务义务，有争议要去法院起诉。`,
+        `请调用 court_case(action="file", against="${ref}", text="<争议事实与诉求>") 立案处理。`,
+      );
+    }
+    return aiErr(
+      'agreement-obligation-uses-pay-or-confirm',
+      `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是服务订单。`,
+      isDebtor
+        ? `请调用 respond_agreement(ref_id="${ref}", answer="pay") 主动履约支付。`
+        : `请等待到期自动结算，或用 speak_or_post 提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file", against="${ref}", text="逾期未付")。`,
+    );
+  }
+  const ag = input.state.agreements?.agreements[ref];
+  if (ag !== undefined) {
+    const openObs = Object.values(input.state.agreements?.obligations ?? {})
+      .filter((o) => o.source.id === ag.id && o.status === 'open')
+      .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+    const summary = openObs
+      .map((o) =>
+        o.content.kind === 'deed'
+          ? `${o.id}（行为义务：${o.content.text}，做完由 ${o.creditorId} 用 answer="confirm" 确认）`
+          : o.content.kind === 'money'
+            ? `${o.id}（金钱义务：${o.debtorId} 到期自动支付）`
+            : `${o.id}（${o.content.kind} 义务）`,
+      )
+      .join('；');
+    return aiErr(
+      'agreement-ref-is-not-service-order',
+      `「${ref}」是私人约定（状态：${ag.status}），不是服务订单，请针对其中的义务编号操作。`,
+      openObs.length > 0 ? `当前待履约义务：${summary}。` : '当前该约定下没有待履约的义务。',
+    );
+  }
+  return wrapResult(
+    featureCall(call, `service.${answer}`, { orderId: ref }),
+    `服务订单 ${ref}：${{ start: '开始', complete: '完成', dispute: '提出争议' }[answer]}`,
+  );
 }

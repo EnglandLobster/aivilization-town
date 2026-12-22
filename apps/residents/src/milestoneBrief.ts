@@ -93,15 +93,6 @@ export type FunnelRow = {
   readonly id: string;
   readonly title: string;
   readonly opportunities: string;
-  readonly seen: {
-    readonly menuLines: number;
-    readonly turns: number;
-    readonly placeMenuLines: number;
-    readonly placeTurns: number;
-    readonly appMenuLines: number;
-    readonly appTurns: number;
-    readonly basis: string;
-  };
   readonly attempts: number;
   readonly successes: number;
   readonly failures: number;
@@ -414,7 +405,7 @@ const dayClock = (at: number, dayLengthMs: number) => {
   return {
     day,
     clock: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
-    label: `Day ${day} · ${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+    label: `第 ${day} 天 ${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
   };
 };
 const yuan = (cents: number | null | undefined): string => {
@@ -432,78 +423,67 @@ const num = (value: number | null | undefined, digits = 4): string =>
 const truncate = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
 
-interface SeenPattern {
+interface Funnel {
   readonly id: string;
   readonly title: string;
   readonly opportunities: string;
-  readonly pattern: RegExp;
   readonly dataScope: string;
 }
-const SEEN_PATTERNS: readonly SeenPattern[] = [
+const FUNNELS: readonly Funnel[] = [
   {
     id: 'job',
     title: '找工作 / 应聘',
-    opportunities: '公开岗位招聘周期、企业岗位与招工告示；轨迹菜单关键词命中作近似计数',
-    pattern: /应聘|求职|申请工作|找工作|报名.*(?:岗位|教师|公务员)|去.*面试/u,
-    dataScope: '轨迹菜单关键词近似 + 已提交 JobApplication/JobAssigned/EnterpriseMemberJoined 事件',
+    opportunities: '公开岗位招聘周期、企业岗位与招工告示',
+    dataScope: '已提交 JobApplication/JobAssigned/EnterpriseMemberJoined 事件',
   },
   {
     id: 'housing',
     title: '租房 / 建房',
-    opportunities: '宅基地申请、开发许可、建房、购房与租赁到期；轨迹菜单关键词命中作近似计数',
-    pattern: /租房|求租|出租|买房|购房|卖房|建房|盖房|开工盖房|开发许可|地块|宅地|许可证/u,
-    dataScope: '轨迹菜单关键词近似 + 已提交许可/批地/产权/租赁事件与快照 premises 计数',
+    opportunities: '宅基地申请、开发许可、建房、购房与租赁到期',
+    dataScope: '已提交许可/批地/产权/租赁事件与快照 premises 计数',
   },
   {
     id: 'medical',
     title: '看病 / 买药',
-    opportunities: '生病与就医菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /看病|就医|买药|药品|诊所|卫生院|医院/u,
-    dataScope: '轨迹菜单关键词近似 + 已提交 ClinicFeeCharged/ResidentIllnessChanged 事件',
+    opportunities: '生病与就医菜单',
+    dataScope: '已提交 ClinicFeeCharged/ResidentIllnessChanged 事件',
   },
   {
     id: 'loan',
     title: '贷款 / 还款',
-    opportunities: '借贷、还款与定期存款菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /贷款|借款|还款|借钱|抵押|定期存款|取款/u,
+    opportunities: '借贷、还款与定期存款菜单',
     dataScope:
       '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交借贷/定期存款事件与快照 bank.loans（activeLoansInBank）；快照 agreements 中已接受的个人借贷协议（privateLoanAgreementsAccepted）单列，不与银行贷款混同；无借贷事件时明确记 0',
   },
   {
     id: 'shop',
     title: '开店 / 进货',
-    opportunities: '办企业、商铺、进货补货与上架/生产菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /开店|盘店|办企业|注册企业|加入.*(?:企业|公司|店)|进货|补货|上架|生产/u,
-    dataScope: '轨迹菜单关键词近似 + 已提交企业/产线/居民商业 OfferChanged 事件',
+    opportunities: '办企业、商铺、进货补货与上架/生产菜单',
+    dataScope: '已提交企业/产线/居民商业 OfferChanged 事件',
   },
   {
     id: 'stall',
     title: '摆摊 / 赶集',
-    opportunities: '集日临时摊位菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /摆临时摊位|摆摊|临时摊位/u,
-    dataScope: '轨迹菜单关键词近似 + 已提交 MarketStallOpened 事件',
+    opportunities: '集日临时摊位菜单',
+    dataScope: '已提交 MarketStallOpened 事件',
   },
   {
     id: 'online',
     title: '网购 / 取货',
-    opportunities: '网上下单、快递到达与取件菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /网购|取快递|下单|快递|退换/u,
-    dataScope:
-      '轨迹菜单关键词近似 + 已提交 OnlineOrderPlaced/PickedUp/OnlineListingCreated 事件与快照 onlineTrade 状态',
+    opportunities: '网上下单、快递到达与取件菜单',
+    dataScope: '已提交 OnlineOrderPlaced/PickedUp/OnlineListingCreated 事件与快照 onlineTrade 状态',
   },
   {
     id: 'renqing',
     title: '人情 / 随礼 / 宴席',
-    opportunities: '人情往来、随礼、请客与聚会菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /人情|随礼|请客|宴席|酒席|聚会|酒会|组.*聚会|组.*宴/u,
+    opportunities: '人情往来、随礼、请客与聚会菜单',
     dataScope:
-      '轨迹菜单关键词近似 + ResourceTransferred/SocialInteractionCompleted/HouseholdCareTransferred/Gathering 事件；renqing-customs-v1 未开启时单独标注',
+      'ResourceTransferred/SocialInteractionCompleted/HouseholdCareTransferred/Gathering 事件；renqing-customs-v1 未开启时单独标注',
   },
   {
     id: 'leisure',
     title: '棋牌 / 休闲',
-    opportunities: '下棋、打牌、棋牌、休闲娱乐与散步锻炼菜单；轨迹菜单关键词命中作近似计数',
-    pattern: /下棋|打牌|棋牌|牌局|麻将|休闲|娱乐|散步|锻炼/u,
+    opportunities: '下棋、打牌、棋牌、休闲娱乐与散步锻炼菜单',
     dataScope:
       '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交 GatheringOpened/GatheringJoined/GatheringPlayed 与 AgentActivityTimeCommitted(activity=participation) 事件及快照 leisure.gameHours；免费休闲活动（发起/参加）与带彩牌局结算（gatheringsPlayed/leisureGameHoursEntries）在明细中分列；未观测到则明确记 0',
   },
@@ -1404,12 +1384,6 @@ type TraceScan = {
   turnsWithPersonCards: number;
   personCards: number;
   readonly distinctPersonCardIds: Set<string>;
-  readonly seenLines: Map<string, number>;
-  readonly seenPlaceLines: Map<string, number>;
-  readonly seenAppLines: Map<string, number>;
-  readonly seenTurns: Map<string, number>;
-  readonly seenPlaceTurns: Map<string, number>;
-  readonly seenAppTurns: Map<string, number>;
 };
 
 function sectionText(content: string, headingPrefix: string): string | null {
@@ -1452,12 +1426,6 @@ function scanTraces(root: string): TraceScan {
     turnsWithPersonCards: 0,
     personCards: 0,
     distinctPersonCardIds: new Set(),
-    seenLines: new Map(),
-    seenPlaceLines: new Map(),
-    seenAppLines: new Map(),
-    seenTurns: new Map(),
-    seenPlaceTurns: new Map(),
-    seenAppTurns: new Map(),
   };
   const agentRoot = join(root, 'agent');
   if (!existsSync(agentRoot)) return result;
@@ -1529,24 +1497,6 @@ function scanTraces(root: string): TraceScan {
             result.turnsWithPersonCards += 1;
             result.personCards += cardsThisTurn;
           }
-        }
-      }
-      const menu = userContent === null ? null : sectionText(userContent, '【此处可做】');
-      const placeMenuLines =
-        menu === null
-          ? []
-          : menu
-              .split('\n')
-              .map((line) => line.trim())
-              .filter((line) => /^\[[^\]]+\]\s/u.test(line));
-      for (const pattern of SEEN_PATTERNS) {
-        let placeHits = 0;
-        for (const line of placeMenuLines) if (pattern.pattern.test(line)) placeHits += 1;
-        if (placeHits > 0) {
-          increment(result.seenPlaceLines, pattern.id, placeHits);
-          increment(result.seenPlaceTurns, pattern.id);
-          increment(result.seenLines, pattern.id, placeHits);
-          increment(result.seenTurns, pattern.id);
         }
       }
     }
@@ -1674,25 +1624,14 @@ function rejectionCounts(
 
 function buildFunnels(input: {
   readonly scan: TownScan;
-  readonly traces: TraceScan;
   readonly state: OpenSocietyState;
   readonly world: Record<string, unknown>;
   readonly ledgerGiftEntries: number | null;
   readonly leisureGameHoursEntries: number;
   readonly renqingEnabled: boolean;
 }): readonly FunnelRow[] {
-  const { scan, traces } = input;
+  const { scan } = input;
   const count = (type: string): number => scan.eventTypes.get(type) ?? 0;
-  const seen = (id: string): FunnelRow['seen'] => ({
-    menuLines: traces.seenLines.get(id) ?? 0,
-    turns: traces.seenTurns.get(id) ?? 0,
-    placeMenuLines: traces.seenPlaceLines.get(id) ?? 0,
-    placeTurns: traces.seenPlaceTurns.get(id) ?? 0,
-    appMenuLines: traces.seenAppLines.get(id) ?? 0,
-    appTurns: traces.seenAppTurns.get(id) ?? 0,
-    basis:
-      'turn 轨迹【此处可做】地点菜单 + look(app) 返回 data.menu 的菜单行关键词近似（place 与 app 合并计 menuLines/turns，turns 按同一 turn 去重；不是完整机会数）',
-  });
   const jobRej = rejectionCounts(scan.rejectionRecords, {
     commands: new Set(['AgentApplyJob']),
     pattern: /apply.?job|应聘|求职|job.?application/iu,
@@ -1737,8 +1676,7 @@ function buildFunnels(input: {
   rows.push({
     id: 'job',
     title: '找工作 / 应聘',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'job')!.opportunities,
-    seen: seen('job'),
+    opportunities: FUNNELS.find((p) => p.id === 'job')!.opportunities,
     attempts: scan.applicationsSubmitted + jobRej.count,
     successes: scan.applicationsAccepted,
     failures: scan.applicationsRejected + jobRej.count,
@@ -1755,14 +1693,13 @@ function buildFunnels(input: {
       { counts: scan.jobRejectionReasons, source: 'JobApplicationResolved' },
       { counts: jobRej.reasons, source: 'ActionRejected' },
     ),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'job')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'job')!.dataScope,
   });
 
   rows.push({
     id: 'housing',
     title: '租房 / 建房',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'housing')!.opportunities,
-    seen: seen('housing'),
+    opportunities: FUNNELS.find((p) => p.id === 'housing')!.opportunities,
     attempts:
       scan.permitsApplied + scan.leaseSigned + scan.constructionStartedEvents + housingRej.count,
     successes: scan.permitsApproved + scan.constructionCompletedEvents,
@@ -1781,14 +1718,13 @@ function buildFunnels(input: {
       rejectedActions: housingRej.count,
     },
     topStallsOrRejections: topEntries({ counts: housingRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'housing')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'housing')!.dataScope,
   });
 
   rows.push({
     id: 'medical',
     title: '看病 / 买药',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'medical')!.opportunities,
-    seen: seen('medical'),
+    opportunities: FUNNELS.find((p) => p.id === 'medical')!.opportunities,
     attempts: scan.clinics + medicalRej.count,
     successes: scan.clinics,
     failures: medicalRej.count,
@@ -1799,7 +1735,7 @@ function buildFunnels(input: {
       rejectedActions: medicalRej.count,
     },
     topStallsOrRejections: topEntries({ counts: medicalRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'medical')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'medical')!.dataScope,
   });
 
   const bank = isObject(input.world.bank) ? input.world.bank : undefined;
@@ -1810,8 +1746,7 @@ function buildFunnels(input: {
   rows.push({
     id: 'loan',
     title: '贷款 / 还款',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'loan')!.opportunities,
-    seen: seen('loan'),
+    opportunities: FUNNELS.find((p) => p.id === 'loan')!.opportunities,
     attempts: loanEventSuccesses + loanRej.count,
     successes: loanEventSuccesses,
     failures: loanRej.count,
@@ -1824,7 +1759,7 @@ function buildFunnels(input: {
       rejectedActions: loanRej.count,
     },
     topStallsOrRejections: topEntries({ counts: loanRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'loan')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'loan')!.dataScope,
   });
 
   const enterpriseProductionLines = count('EnterpriseProductionLineSet');
@@ -1837,8 +1772,7 @@ function buildFunnels(input: {
   rows.push({
     id: 'shop',
     title: '开店 / 进货',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'shop')!.opportunities,
-    seen: seen('shop'),
+    opportunities: FUNNELS.find((p) => p.id === 'shop')!.opportunities,
     attempts: shopCommitSuccesses + shopRej.count,
     successes: shopCommitSuccesses,
     failures: shopRej.count,
@@ -1852,14 +1786,13 @@ function buildFunnels(input: {
       rejectedActions: shopRej.count,
     },
     topStallsOrRejections: topEntries({ counts: shopRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'shop')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'shop')!.dataScope,
   });
 
   rows.push({
     id: 'stall',
     title: '摆摊 / 赶集',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'stall')!.opportunities,
-    seen: seen('stall'),
+    opportunities: FUNNELS.find((p) => p.id === 'stall')!.opportunities,
     attempts: scan.marketStallsOpened + stallRej.count,
     successes: scan.marketStallsOpened,
     failures: stallRej.count,
@@ -1869,7 +1802,7 @@ function buildFunnels(input: {
       rejectedActions: stallRej.count,
     },
     topStallsOrRejections: topEntries({ counts: stallRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'stall')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'stall')!.dataScope,
   });
 
   const online = isObject(input.world.onlineTrade) ? input.world.onlineTrade : undefined;
@@ -1885,8 +1818,7 @@ function buildFunnels(input: {
   rows.push({
     id: 'online',
     title: '网购 / 取货',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'online')!.opportunities,
-    seen: seen('online'),
+    opportunities: FUNNELS.find((p) => p.id === 'online')!.opportunities,
     attempts: scan.onlineOrdersPlaced + onlineRej.count,
     successes: scan.onlineOrdersPlaced,
     failures: onlineRej.count,
@@ -1899,7 +1831,7 @@ function buildFunnels(input: {
       rejectedActions: onlineRej.count,
     },
     topStallsOrRejections: topEntries({ counts: onlineRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'online')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'online')!.dataScope,
   });
 
   const renqingSuccesses =
@@ -1911,8 +1843,7 @@ function buildFunnels(input: {
   rows.push({
     id: 'renqing',
     title: '人情 / 随礼 / 宴席',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'renqing')!.opportunities,
-    seen: seen('renqing'),
+    opportunities: FUNNELS.find((p) => p.id === 'renqing')!.opportunities,
     attempts: renqingSuccesses + renqingRej.count,
     successes: renqingSuccesses,
     failures: renqingRej.count,
@@ -1928,7 +1859,7 @@ function buildFunnels(input: {
     },
     topStallsOrRejections: topEntries({ counts: renqingRej.reasons, source: 'ActionRejected' }),
     dataScope:
-      SEEN_PATTERNS.find((p) => p.id === 'renqing')!.dataScope +
+      FUNNELS.find((p) => p.id === 'renqing')!.dataScope +
       (input.renqingEnabled
         ? ''
         : '；本档 manifest 未开启 renqing-customs-v1，随礼/活动账本未启用'),
@@ -1955,8 +1886,7 @@ function buildFunnels(input: {
   rows.push({
     id: 'leisure',
     title: '棋牌 / 休闲',
-    opportunities: SEEN_PATTERNS.find((p) => p.id === 'leisure')!.opportunities,
-    seen: seen('leisure'),
+    opportunities: FUNNELS.find((p) => p.id === 'leisure')!.opportunities,
     attempts: leisureEventSuccesses + leisureRej.count,
     successes: leisureEventSuccesses,
     failures: leisureRej.count,
@@ -1970,7 +1900,7 @@ function buildFunnels(input: {
       rejectedActions: leisureRej.count,
     },
     topStallsOrRejections: topEntries({ counts: leisureRej.reasons, source: 'ActionRejected' }),
-    dataScope: SEEN_PATTERNS.find((p) => p.id === 'leisure')!.dataScope,
+    dataScope: FUNNELS.find((p) => p.id === 'leisure')!.dataScope,
   });
   return rows;
 }
@@ -2688,7 +2618,6 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
   };
   const rows = buildFunnels({
     scan,
-    traces,
     state,
     world,
     ledgerGiftEntries,
@@ -2717,7 +2646,7 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
     sectionA,
     sectionB: {
       method:
-        '机会/触发与成功/失败计数只来自已提交 journal worldEvents 与最终快照；seen 为 turn 轨迹【此处可做】地点菜单与 look(app) 返回 data.menu 的菜单行关键词近似（place 与 app 合并计并分别标注）；轨迹缺显式记录、机制未开启或事件类型不存在时明确标注为 0/未观测，不补造。',
+        '机会/触发与成功/失败计数只来自已提交 journal worldEvents 与最终快照；机制未开启或事件类型不存在时明确标注为 0/未观测，不补造。',
       rows,
     },
     sectionC,
@@ -2946,13 +2875,13 @@ function renderSectionBMarkdown(
   for (const { label, brief } of towns) {
     lines.push(`### ${label}`, '');
     lines.push(
-      `机会/触发与成功/失败来自已提交 journal 与最终快照；seen 为轨迹【此处可做】地点菜单 + look(app) data.menu 的关键词近似（place 与 app 合并计 menuLines/turns，turns 按同一 turn 去重），不代表完整机会数，也不构成因果。${mdEscape(brief.sectionB.method)}`,
+      `机会/触发与成功/失败来自已提交 journal 与最终快照，不构成因果。${mdEscape(brief.sectionB.method)}`,
       '',
     );
     lines.push(
-      '| 闭环 | 机会/触发 | seen 菜单行（turn 数，近似） | 尝试 | 成功 | 失败 | 主要卡点/拒绝原因（Top 3） | 数据口径与限制 |',
+      '| 闭环 | 机会/触发 | 尝试 | 成功 | 失败 | 主要卡点/拒绝原因（Top 3） | 数据口径与限制 |',
     );
-    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- |');
     for (const row of brief.sectionB.rows) {
       const top =
         row.topStallsOrRejections.length === 0
@@ -2961,7 +2890,7 @@ function renderSectionBMarkdown(
               .map((item, index) => `${index + 1}. ${item.reason}×${item.count}（${item.source}）`)
               .join('；');
       lines.push(
-        `| ${mdEscape(row.title)} | ${mdEscape(row.opportunities)} | ${row.seen.menuLines}（${row.seen.turns} turns；place ${row.seen.placeMenuLines} 行/${row.seen.placeTurns} turns + app ${row.seen.appMenuLines} 行/${row.seen.appTurns} turns；${mdEscape(row.seen.basis)}） | ${row.attempts} | ${row.successes} | ${row.failures} | ${mdEscape(top)} | ${mdEscape(row.dataScope)}；明细：${mdEscape(countBreakdown(row.breakdown))} |`,
+        `| ${mdEscape(row.title)} | ${mdEscape(row.opportunities)} | ${row.attempts} | ${row.successes} | ${row.failures} | ${mdEscape(top)} | ${mdEscape(row.dataScope)}；明细：${mdEscape(countBreakdown(row.breakdown))} |`,
       );
     }
     lines.push('');
@@ -3003,7 +2932,7 @@ function renderSectionCMarkdown(
       else
         for (const item of dossier.lifeSpine)
           lines.push(
-            `- Day ${item.day} · ${item.clock}（${item.ref}，${item.category}）：${item.text}`,
+            `- 第 ${item.day} 天 ${item.clock}（${item.ref}，${item.category}）：${item.text}`,
           );
       lines.push(
         '',
@@ -3018,7 +2947,7 @@ function renderSectionCMarkdown(
         lines.push('- 转折点摘录：');
         for (const point of dossier.memory.turningPoints)
           lines.push(
-            `  - Day ${point.day} · ${point.clock}（${point.ref}/${point.source}）：${point.text}`,
+            `  - 第 ${point.day} 天 ${point.clock}（${point.ref}/${point.source}）：${point.text}`,
           );
       } else if (dossier.memory.v2Available) {
         lines.push('- 转折点摘录：（未观测到带转折标记的 jot/episode）');
@@ -3027,7 +2956,7 @@ function renderSectionCMarkdown(
         lines.push('- 最近便签（jot）：');
         for (const jot of dossier.memory.jots)
           lines.push(
-            `  - Day ${jot.day} · ${jot.clock}（J${jot.seq}${jot.turningPoint ? '，转折点' : ''}${jot.provenance ? `，${jot.provenance}` : ''}）：${jot.text}`,
+            `  - 第 ${jot.day} 天 ${jot.clock}（J${jot.seq}${jot.turningPoint ? '，转折点' : ''}${jot.provenance ? `，${jot.provenance}` : ''}）：${jot.text}`,
           );
       } else if (dossier.memory.v2Available) {
         lines.push('- 最近便签（jot）：（无）');
@@ -3035,7 +2964,7 @@ function renderSectionCMarkdown(
       const consolidation = dossier.memory.latestConsolidation;
       if (consolidation !== null) {
         lines.push(
-          `- 最近一次已接受的睡眠整理四块（Day ${consolidation.day} · ${consolidation.clock}）：`,
+          `- 最近一次已接受的睡眠整理四块（第 ${consolidation.day} 天 ${consolidation.clock}）：`,
         );
         lines.push(`  - 自己：${consolidation.blocks.self}`);
         lines.push(

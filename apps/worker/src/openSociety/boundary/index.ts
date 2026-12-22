@@ -11,4 +11,4 @@ export {
   balanceOfPaymentsReportOf,
   committedWorldEventFlows,
 } from './committed';
-export type { BalanceOfPaymentsState, BalanceOfPaymentsView } from './types';
+export type { BalanceOfPaymentsState } from './types';

@@ -1,9 +1,10 @@
-import type { ChatMessage, ChatTool } from '@aivilization/llm';
-import { brainOperations, callOf, drawArguments } from './actionSpace';
+import { QUERY_TOPICS } from '@aivilization/worker';
+import type { ChatMessage } from '@aivilization/llm';
+import { BRAIN_ACTS, drawCall } from './actionSpace';
 import {
+  callsSince,
   latestSelf,
-  latestTime,
-  toolResult,
+  succeeded,
   type ValuePools,
   type WakePosition,
 } from './perception';
@@ -13,10 +14,14 @@ import type { BrainRng } from './random';
 export type BrainReply =
   | { readonly kind: 'call'; readonly name: string; readonly arguments: string }
   | { readonly kind: 'text'; readonly content: string };
+export const reply = (name: string, args: Readonly<Record<string, unknown>>): BrainReply => ({
+  kind: 'call',
+  name,
+  arguments: JSON.stringify(args),
+});
 
 export type BrainInput = {
   readonly messages: readonly ChatMessage[];
-  readonly tools: readonly ChatTool[];
   readonly position: Extract<WakePosition, { kind: 'step' }>;
   readonly pools: ValuePools;
   /** Drawn for this request. */
@@ -56,100 +61,46 @@ export function drawActs(steps: StepsPerWake, rng: BrainRng): number {
   return Math.min(MAX_ACTS, steps.counts.length - 1);
 }
 
-/** The perception call every brain opens a wake with: its own state, as a resident reads it. */
-export const OBSERVE_SELF: BrainReply = {
-  kind: 'call',
-  name: 'city_observe',
-  arguments: JSON.stringify({ view: 'self' }),
-};
-
-/** End the wake: half of the time a chosen wait of 15 minutes to 6 hours, else a bare reply. */
-export function endWake(rng: BrainRng, now: number, summary: string): BrainReply {
-  return rng.chance(0.5)
-    ? {
-        kind: 'call',
-        name: 'schedule_wait',
-        arguments: JSON.stringify({ until: now + rng.int(15, 360) * 60_000, summary }),
-      }
-    : { kind: 'text', content: summary };
-}
-
-/** Replies of this wake after the opening observation: [call, result] pairs. */
-function actsOfWake(input: BrainInput): { readonly ok: boolean; readonly spent: number }[] {
-  const acts: { ok: boolean; spent: number }[] = [];
-  const messages = input.messages;
-  let observed = false;
-  for (let index = input.position.wakeAt + 1; index < messages.length; index++) {
-    const message = messages[index]!;
-    if (message.role !== 'assistant' || message.toolCalls === undefined) continue;
-    const call = message.toolCalls[0];
-    if (call === undefined) continue;
-    if (!observed && call.name === 'city_observe') {
-      observed = true;
-      continue;
-    }
-    const result = toolResult(messages[index + 1]);
-    acts.push({
-      ok: result?.ok === true,
-      spent: result?.ok === true ? moneyNamed(call.arguments) : 0,
-    });
-  }
-  return acts;
-}
-
-const MONEY_KEY =
-  /(price|amount|wage|budget|principal|capital|rent|fee|currency|payment|deposit)/iu;
 /** Money an accepted call named (what ZI-C keeps inside its budget for the rest of the wake). */
-function moneyNamed(raw: string): number {
-  let total = 0;
-  const walk = (value: unknown, key: string) => {
-    if (typeof value === 'number' && MONEY_KEY.test(key)) total += Math.max(0, value);
-    else if (value !== null && typeof value === 'object')
-      for (const [k, v] of Object.entries(value)) walk(v, k);
-  };
-  try {
-    walk(JSON.parse(raw), '');
-  } catch {
-    return 0;
-  }
-  return total;
-}
+const moneyIn = (args: Readonly<Record<string, unknown>>): number =>
+  Object.entries(args).reduce(
+    (sum, [key, value]) =>
+      key.endsWith('_yuan') && typeof value === 'number' ? sum + Math.max(0, value) : sum,
+    0,
+  );
 
 /**
- * `zi-u`: each act is an operation drawn uniformly from the action space with uniformly drawn
- * arguments (IDs the conversation has shown, money up to twice the cash). Refused acts count.
+ * `zi-u`: opens a wake by reading one table, then each act is drawn uniformly from the action space
+ * with uniformly drawn arguments (IDs the tables have shown, money up to twice the cash). Refused
+ * acts count.
  *
- * `zi-c`: the same draw under a budget: money arguments never exceed the cash left this wake, and
- * a refused act is redrawn (it does not use up the wake's acts; at most four draws per act).
+ * `zi-c`: the same draw under a budget: an amount never exceeds the cash left this wake, and a
+ * refused act is redrawn (it does not use up the wake's acts; at most four draws per act).
  */
 export function zeroIntelligence(constrained: boolean) {
-  return (input: BrainInput): BrainReply => {
-    const { position, messages, rng } = input;
-    if (position.step === 0) return OBSERVE_SELF;
-    const now = latestTime(messages);
-    const self = latestSelf(messages);
-    const acts = actsOfWake(input);
-    const planned = drawActs(input.stepsPerWake, input.wakeRng);
-    const counted = constrained ? acts.filter((act) => act.ok).length : acts.length;
-    const attempts = acts.length;
+  return ({ messages, position, pools, rng, wakeRng, stepsPerWake }: BrainInput): BrainReply => {
+    if (position.step === 0) return reply('query_table', { topic: rng.pick(QUERY_TOPICS) });
+    const acts = callsSince(messages, position.wakeAt).filter(({ name }) => name !== 'query_table');
+    const accepted = acts.filter(({ answer }) => succeeded(answer));
+    const planned = drawActs(stepsPerWake, wakeRng);
+    const name = constrained ? 'zi-c' : 'zi-u';
     if (
-      counted >= planned ||
-      attempts >= (constrained ? planned * 4 : planned) ||
-      attempts >= MAX_ACTS * 4
+      (constrained ? accepted : acts).length >= planned ||
+      acts.length >= Math.min(MAX_ACTS, planned * 4)
     )
-      return endWake(rng, now, constrained ? 'zi-c' : 'zi-u');
-    const operations = brainOperations(input.tools);
-    const operation = rng.pick(operations);
-    if (operation === undefined) return endWake(rng, now, 'no-operations');
-    const spent = acts.reduce((sum, act) => sum + act.spent, 0);
-    const args = drawArguments(operation, {
-      rng,
-      self,
-      pools: input.pools,
-      now,
-      ...(constrained ? { budget: Math.max(0, (self?.cash ?? 0) - spent) } : {}),
-      optionalShare: 0.25,
-    });
-    return { kind: 'call', ...callOf(operation, args) };
+      return rng.chance(0.5)
+        ? reply('wait_until', { summary: name, until_time: `${rng.int(1, 6)} 小时后` })
+        : { kind: 'text', content: name };
+    const cash = latestSelf(messages)?.cashYuan ?? 0;
+    const spent = accepted.reduce((sum, act) => sum + moneyIn(act.args), 0);
+    return {
+      kind: 'call',
+      ...drawCall(rng.pick(BRAIN_ACTS)!, {
+        rng,
+        pools,
+        mostYuan: constrained ? Math.max(0.01, cash - spent) : cash * 2,
+        optionalShare: 0.25,
+      }),
+    };
   };
 }

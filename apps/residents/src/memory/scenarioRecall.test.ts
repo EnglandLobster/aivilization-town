@@ -16,13 +16,13 @@ import type {
 } from './workingMemory';
 
 const day = 86_400_000;
-/** Day 100 · 09:00 in the town clock (Day 1 starts at 0). */
+/** 第 100 天 09:00 in the town clock (Day 1 starts at 0). */
 const now = 99 * day + 9 * 3_600_000;
 
 const standing = {
   version: 'resident-standing-v1',
   name: '徐桂英',
-  now: 'Day 100 · 09:00',
+  now: '第 100 天 09:00',
   day: 100,
   place: { id: 'county-teahouse', name: '茶馆' },
   residence: { id: 'county-home-1', name: '西街一号院' },
@@ -43,10 +43,9 @@ const standing = {
 const context = (extra: Record<string, unknown> = {}) => ({
   identity: { id: 'r1', displayName: '徐桂英', background: '', provenance: 'initial-background' },
   wakeReason: 'free-activity',
-  toolSet: 'gen2',
   simulationTime: now,
   revision: 1,
-  clock: { now: 'Day 100 · 09:00', nowMs: now, dayLengthMs: day },
+  clock: { now: '第 100 天 09:00', nowMs: now, dayLengthMs: day },
   budget: { maxCallsPerTurn: 40, usedCalls: 0 },
   standing,
   notebook: { selfPage: { statement: '我是徐桂英。' } },
@@ -55,8 +54,8 @@ const context = (extra: Record<string, unknown> = {}) => ({
       id: 'r2',
       name: '王二',
       why: ['here'],
-      facts: [{ at: 'Day 99 · 09:00', kind: 'message', fact: '王二给你发了消息：茶钱的事' }],
-      met: { count: 6, lastAt: 'Day 99 · 09:00', lastPlace: '茶馆' },
+      facts: [{ at: '第 99 天 09:00', kind: 'message', fact: '王二给你发了消息：茶钱的事' }],
+      met: { count: 6, lastAt: '第 99 天 09:00', lastPlace: '茶馆' },
       reach: 'message',
     },
   ],
@@ -76,7 +75,7 @@ const ep = (
   seq,
   turnId: `t-${seq}`,
   at: now - seq * 1_000,
-  atLabel: `Day 99 · 0${seq}:00`,
+  atLabel: `第 99 天 0${seq}:00`,
   end: 'reply',
   text,
   acts: [],
@@ -131,13 +130,13 @@ const memoryOf = (
 
 test('people card brings shared history, recent interaction, unfinished favor and hearsay with source', () => {
   const episodes = [
-    ep(1, 'Day 98 · 08:00 醒来。和王二（r2）在茶馆聊茶钱。', ['r2'], {
+    ep(1, '第 98 天 08:00 醒来。和王二（r2）在茶馆聊茶钱。', ['r2'], {
       provenance: 'witnessed' as MemoryProvenance,
     }),
-    ep(2, 'Day 98 · 12:00 醒来。听说王二最近手头紧，还在茶馆干活。', ['r2'], {
+    ep(2, '第 98 天 12:00 醒来。听说王二最近手头紧，还在茶馆干活。', ['r2'], {
       provenance: 'hearsay' as MemoryProvenance,
     }),
-    ep(3, 'Day 99 · 09:00 醒来。王二发来消息说明天还茶钱。', ['r2'], {
+    ep(3, '第 99 天 09:00 醒来。王二发来消息说明天还茶钱。', ['r2'], {
       provenance: 'told' as MemoryProvenance,
     }),
   ];
@@ -180,10 +179,10 @@ test('a promise due within the next 24 simulated hours rises in 有约要履行 
     self: '我是徐桂英。',
     people: [],
     doors: [],
-    worries: ['Day 100 · 17:00 前把茶钱还给王二（r2）｜线索：到点。[E1]'],
+    worries: ['第 100 天 17:00 前把茶钱还给王二（r2）｜线索：到点。[E1]'],
   };
   const episodes = [
-    ep(1, 'Day 99 · 09:00 醒来。答应王二明天下午还茶钱。', ['r2'], {
+    ep(1, '第 99 天 09:00 醒来。答应王二明天下午还茶钱。', ['r2'], {
       provenance: 'told' as MemoryProvenance,
     }),
   ];
@@ -191,7 +190,7 @@ test('a promise due within the next 24 simulated hours rises in 有约要履行 
     memory: memoryOf(episodes, [], blocks),
   }).text;
   expect(text).toContain('【有约要履行】');
-  expect(text).toContain('临近约定：Day 100 · 17:00 前把茶钱还给王二（r2）');
+  expect(text).toContain('临近约定：第 100 天 17:00 前把茶钱还给王二（r2）');
   expect(text).toContain('当初说：「');
   expect(text).toContain('[E1]');
 });
@@ -204,11 +203,11 @@ test('decision-time recall brings back a similar experience and lesson with cita
     worries: [],
   };
   const episodes = [
-    ep(4, 'Day 90 · 09:00 醒来。以前盘铺子没问清租期，交了押金后吃了一次亏。', [], {
+    ep(4, '第 90 天 09:00 醒来。以前盘铺子没问清租期，交了押金后吃了一次亏。', [], {
       provenance: 'witnessed' as MemoryProvenance,
       nature: '往来',
     }),
-    ep(5, 'Day 99 · 09:00 醒来。今天天气不错。', []),
+    ep(5, '第 99 天 09:00 醒来。今天天气不错。', []),
   ];
   const jots = [
     jot(2, '听说镇口那间铺子要转租，租金可能很便宜', {
@@ -253,7 +252,7 @@ test('person cards show guess/看法 dimensions and stale notes; life spine and 
     worries: [],
   };
   const episodes = [
-    ep(3, 'Day 99 · 09:00 醒来。在茶馆跟王二聊茶钱。', ['r2'], {
+    ep(3, '第 99 天 09:00 醒来。在茶馆跟王二聊茶钱。', ['r2'], {
       provenance: 'hearsay' as MemoryProvenance,
       supersededBy: 'J9',
       revisedAt,
@@ -294,15 +293,15 @@ test('person cards show guess/看法 dimensions and stale notes; life spine and 
   expect(text).toContain(provenanceTag('hearsay'));
   expect(text).toContain('猜：');
   expect(text).toContain('可能缺钱〔来源：自己猜测〕');
-  expect(text).toContain('（已过时/于 Day 99 更正）');
+  expect(text).toContain('（已过时/于第 99 天更正）');
   expect(text).toContain('【人生脉络】');
-  expect(text).toContain('Day 91 被安排做教师 [L7]');
-  expect(text).toContain('Day 92 辞去教师工作 [L8] （已过时/于 Day 99 更正）');
+  expect(text).toContain('第 91 天 被安排做教师 [L7]');
+  expect(text).toContain('第 92 天 辞去教师工作 [L8] （已过时/于第 99 天更正）');
   expect(text).toContain('【想起旧事】');
   expect(text).toContain('想起：');
   expect(text).toContain('[E3]');
   // The stale episode is annotated wherever the card/recall line appears.
-  const staleCount = text.split('（已过时/于 Day 99 更正）').length - 1;
+  const staleCount = text.split('（已过时/于第 99 天更正）').length - 1;
   expect(staleCount).toBeGreaterThanOrEqual(3);
 });
 
@@ -366,7 +365,7 @@ test('peerFacts surfaces an automatic person card with objective facts beside vi
     worries: [],
   };
   const episodes = [
-    ep(1, 'Day 99 · 09:00 醒来。听说刘三欠了别人的钱。', ['r3'], {
+    ep(1, '第 99 天 09:00 醒来。听说刘三欠了别人的钱。', ['r3'], {
       provenance: 'hearsay' as MemoryProvenance,
     }),
   ];
@@ -400,7 +399,7 @@ test('peerFacts surfaces an automatic person card with objective facts beside vi
   expect(text).toContain('已离职');
   expect(text).toContain('随礼');
   expect(text).toContain('婚宴');
-  expect(text).toContain('（已过时/于 Day 96 更正）');
+  expect(text).toContain('（已过时/于第 96 天更正）');
   // No affinity score, ranking or automatic debt settlement appears.
   expect(text).not.toMatch(/(?:好感|评分|排序分|score|rank)/iu);
   expect(text).not.toMatch(/(?:自动清算|抵债|抵扣欠款|已代为还清)/u);
@@ -413,7 +412,7 @@ test('peerFacts surfaces an automatic person card with objective facts beside vi
 test('old dossier context without peerFacts keeps its bytes and adds no 往来事实 line', () => {
   const ctx = context({ simulationTime: now });
   const rendered = renderDossier(ctx, 2_600, {
-    memory: memoryOf([ep(1, 'Day 99 · 09:00 醒来。在茶馆。')]),
+    memory: memoryOf([ep(1, '第 99 天 09:00 醒来。在茶馆。')]),
   });
   expect(rendered.text).not.toContain('往来事实');
   expect(rendered.text).not.toContain('peer-fact-ledger-v1');

@@ -8,9 +8,9 @@ import { countAgentsAtLocation, countTransitReservations } from '@aivilization/w
 import { upcomingPublicTransitDepartures, nextDepartureAt } from '@aivilization/society';
 import { cityLineFor, hasCityLines } from '../body/cityLines';
 import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from '../body/bodyRoute';
-import type { AffordanceContext } from './affordanceContext';
+import type { QueryContext } from './queryContext';
 
-function transitMs(c: AffordanceContext, here: string, destination: string): number | undefined {
+function transitMs(c: QueryContext, here: string, destination: string): number | undefined {
   const w = c.state.world;
   const now = w.clock.now;
   if (hasCityLines(w)) {
@@ -31,7 +31,7 @@ function transitMs(c: AffordanceContext, here: string, destination: string): num
 }
 
 export function travelMinutesFrom(
-  c: AffordanceContext,
+  c: QueryContext,
   destination: string,
 ): {
   readonly walkMinutes?: number;
@@ -65,7 +65,7 @@ export function travelMinutesFrom(
  *   counts that `AgentMoveTo` checks.
  */
 export function locationPresenceFact(
-  c: AffordanceContext,
+  c: QueryContext,
   destination: string,
   prefix = '此刻那里',
 ): string {
@@ -99,7 +99,7 @@ export function locationPresenceFact(
  * "从你现在的位置：走路约 12 分钟，骑车约 3 分钟，坐车约 6 分钟；此刻那里有 3 人" (or
  * "此刻那里有 30/30 人（已满）" for limited-capacity places). Only facts available.
  */
-export function travelFactsFrom(c: AffordanceContext, destination: string): string | undefined {
+export function travelFactsFrom(c: QueryContext, destination: string): string | undefined {
   const facts = travelMinutesFrom(c, destination);
   const parts: string[] = [];
   if (facts.walkMinutes !== undefined) parts.push(`走路约 ${facts.walkMinutes} 分钟`);
@@ -107,45 +107,4 @@ export function travelFactsFrom(c: AffordanceContext, destination: string): stri
   if (facts.transitMinutes !== undefined) parts.push(`坐车约 ${facts.transitMinutes} 分钟`);
   if (parts.length === 0) return undefined;
   return `从你现在的位置：${parts.join('，')}；${locationPresenceFact(c, destination)}`;
-}
-
-export function travelFactsToPlaces(
-  c: AffordanceContext,
-  placeIds: readonly string[],
-): string | undefined {
-  const places = [...new Set(placeIds)].filter(
-    (place) => c.state.world.locations[place] !== undefined,
-  );
-  if (places.length === 0) return undefined;
-  const lines = places
-    .map((place) => {
-      const facts = travelFactsFrom(c, place);
-      if (facts === undefined) return undefined;
-      const name = c.state.world.locations[place]?.name ?? place;
-      return `${name}（${place}）${facts}`;
-    })
-    .filter((line): line is string => line !== undefined);
-  if (lines.length === 0) return undefined;
-  return places.length === 1 ? lines[0]! : lines.join('；');
-}
-
-/** Convenience for menu lines that carry a destination place. */
-export function withTravelFacts(label: string, c: AffordanceContext, place: string | undefined) {
-  if (place === undefined) return label;
-  const facts = travelFactsFrom(c, place);
-  return facts === undefined ? label : `${label}；${facts}`;
-}
-
-/** Public-post workplaces for an occupation (from the live public-labor configuration). */
-export function publicPostPlacesOf(
-  c: AffordanceContext,
-  occupationName: string,
-): readonly string[] {
-  const labor = c.state.world.publicLabor?.configuration;
-  if (labor === undefined) return [];
-  return (
-    labor.occupationPlaces?.[occupationName] ??
-    labor.posts?.find((post) => post.occupations.includes(occupationName))?.locationIds ??
-    labor.locationIds
-  );
 }

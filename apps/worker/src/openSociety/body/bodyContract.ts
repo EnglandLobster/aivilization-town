@@ -60,7 +60,7 @@ export function submitBodyIntent(
     return refused('body-intent-active', {
       intentId: current.id,
       status: current.status,
-      hint: 'Finish or cancel it first, or submit with replace: true.',
+      hint: '先把手头的做完或停下来。',
     });
   return validateBodyIntent(state, actorId, input, policy.body, policy.dayLengthMs, requestId, {
     soleSettlement: policy.soleSettlement === true,

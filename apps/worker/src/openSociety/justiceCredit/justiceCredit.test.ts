@@ -6,7 +6,7 @@
  *    - Unique open obligation between parties -> auto-binds obligation `ref`!
  * 2. Defendant answer (`gov.case_answer`) + resident-judge dossier in `query(gov).cases`
  *    (claim, answer, evidence, defendantAssets, closedRemedies).
- * 3. Resident judge ruling (`gov.case_rule` with `order_pay` alias):
+ * 3. Resident judge ruling (`gov.case_rule` with `transfer`):
  *    - Immediate personal cash transfer + enterprise cash sweep + non-essential inventory seizure
  *      (sparing at least 1 edible food item on personal inventory) with 100% money & goods
  *      conservation (`domesticCirculatingMoney === moneySupply`, `moneySupplyDelta === 0`).
@@ -37,7 +37,6 @@ import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { AI_NATIVE_CAPABILITY_NAMES } from '../aiNative/catalog';
 import {
   buildPartialJudgmentSweepEffects,
   computeActorCreditFacts,
@@ -151,7 +150,7 @@ function invokeAi(
 }
 
 describe('Batch B3: plain-language court filing, forced enforcement & objective credit facts', () => {
-  test('plain filing -> answer -> judge dossier -> order_pay enforcement -> credit block -> repay unlock', () => {
+  test('plain filing -> answer -> judge dossier -> transfer enforcement -> credit block -> repay unlock', () => {
     const { runtime } = freshCountyG2(40);
     const adults = adultResidents(runtime);
     const judge = adults[0]!;
@@ -185,11 +184,11 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const fileRes = invokeAi(
       runtime,
       plaintiff,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_file',
-        target: defendantName,
-        amountYuan: 500,
+        action: 'file',
+        against: defendantName,
+        amount_yuan: 500,
         text: '委托修理损坏未赔付，请求判令赔偿 500 元',
       },
       'b3-plain-file',
@@ -204,10 +203,10 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const answerRes = invokeAi(
       runtime,
       defendant,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_answer',
-        target: caseId,
+        action: 'answer',
+        case_id: caseId,
         text: '我承认造成部分损失，但目前手头只有 100 元现金。',
       },
       'b3-answer',
@@ -218,8 +217,8 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const govQuery = invokeAi(
       runtime,
       judge,
-      'ai.query',
-      { topic: 'gov', target: caseId },
+      'query_table',
+      { topic: 'gov', filter: caseId },
       'b3-judge-query',
     );
     expect(govQuery.ok).toBe(true);
@@ -231,16 +230,16 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect((dossier.defendant_assets as { cash_yuan: number }).cash_yuan).toBe(100);
     expect(Array.isArray(dossier.closed_remedies)).toBe(true);
 
-    // 4. Judge rules order_pay 500 Yuan -> engine immediately moves 100 Yuan cash and registers 400 Yuan judgment debt!
+    // 4. Judge rules transfer 500 Yuan -> engine immediately moves 100 Yuan cash and registers 400 Yuan judgment debt!
     const ruleRes = invokeAi(
       runtime,
       judge,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_rule',
-        target: caseId,
+        action: 'rule',
+        case_id: caseId,
         text: '事实清楚，判令被告赔偿原告 500 元。',
-        remedies: [{ kind: 'order_pay', amountYuan: 500 }],
+        remedies: [{ kind: 'transfer', amount_yuan: 500 }],
       },
       'b3-rule',
     );
@@ -260,7 +259,13 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect(facts.unpaidJudgmentCaseIds).toEqual([caseId]);
 
     // 6. query(bank), query(people) & query(gov) surface dishonest record objectively.
-    const bankQuery = invokeAi(runtime, defendant, 'ai.query', { topic: 'bank' }, 'b3-bank-query');
+    const bankQuery = invokeAi(
+      runtime,
+      defendant,
+      'query_table',
+      { topic: 'bank' },
+      'b3-bank-query',
+    );
     const bankData = (
       bankQuery as unknown as AiToolOk<{
         unsecured_loan_blocked_by_judgment_debt: boolean;
@@ -274,8 +279,8 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const peopleQuery = invokeAi(
       runtime,
       plaintiff,
-      'ai.query',
-      { topic: 'people', target: defendant },
+      'query_table',
+      { topic: 'people', filter: defendant },
       'b3-people-query',
     );
     const peopleData = (
@@ -293,8 +298,8 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const blockedBorrow = invokeAi(
       runtime,
       defendant,
-      'ai.bank',
-      { act: 'borrow', amountYuan: 200 },
+      'bank_account',
+      { action: 'borrow', amount_yuan: 200 },
       'b3-borrow-blocked',
     );
     expect(blockedBorrow.ok).toBe(false);
@@ -391,11 +396,11 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const fileRes = invokeAi(
       runtime,
       plaintiff,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_file',
-        target: activeFirm.name,
-        amountYuan: 50,
+        action: 'file',
+        against: activeFirm.name,
+        amount_yuan: 50,
         text: '公司拖欠工资，请求强制执行',
       },
       'b3-wage-file',
@@ -404,16 +409,16 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const filed = (fileRes as unknown as AiToolOk<{ case: string; cited_refs: string[] }>).data;
     expect(filed.cited_refs).toContain(`wage:${claimId}`);
 
-    // Rule order_pay 50 Yuan: firm has 0 cash, so engine seizes commercial Apple inventory by title!
+    // Rule transfer 50 Yuan: firm has 0 cash, so engine seizes commercial Apple inventory by title!
     const ruleRes = invokeAi(
       runtime,
       judge,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_rule',
-        target: filed.case,
+        action: 'rule',
+        case_id: filed.case,
         text: '确认欠薪事实，判令赔偿 50 元。',
-        remedies: [{ kind: 'order_pay', amountYuan: 50 }],
+        remedies: [{ kind: 'transfer', amount_yuan: 50 }],
       },
       'b3-wage-rule',
     );
@@ -491,11 +496,11 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const fileRes = invokeAi(
       runtime,
       plaintiff,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_file',
-        target: activeFirm.name,
-        amountYuan: 200,
+        action: 'file',
+        against: activeFirm.name,
+        amount_yuan: 200,
         text: '商店未结清欠款，申请判令赔付 200 元',
       },
       'b3-firm-file',
@@ -506,12 +511,12 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const ruleRes = invokeAi(
       runtime,
       judge,
-      'ai.gov',
+      'court_case',
       {
-        act: 'case_rule',
-        target: caseId,
+        action: 'rule',
+        case_id: caseId,
         text: '判令企业主赔付 200 元。',
-        remedies: [{ kind: 'order_pay', amountYuan: 200 }],
+        remedies: [{ kind: 'transfer', amount_yuan: 200 }],
       },
       'b3-firm-rule',
     );
@@ -612,6 +617,5 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       ]);
     }
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
-    expect(AI_NATIVE_CAPABILITY_NAMES).toHaveLength(13);
   });
 });

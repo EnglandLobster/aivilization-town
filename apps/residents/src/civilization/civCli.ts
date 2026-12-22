@@ -41,7 +41,7 @@ export const civCommand: OperatorCommand = {
     '          tool-result watermark (0 disables level 1 until level 2; >= compactTokens also keeps level 1',
     '          off until level 2, with the hard limit as the only emergency);',
     '          [--soft-compact-low-tokens N] sets the level-1 batch low watermark;',
-    '          [--brain zi-u|zi-c|heuristic-v1 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v1,',
+    '          [--brain zi-u|zi-c|heuristic-v2 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v2,',
     '          agent driver, no model or network) runs every member town on an offline brain;',
     '          run advances every town',
     '          epoch by epoch; status and verify read the ledger and check CV1-CV5; observe is read-only)',

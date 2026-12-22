@@ -122,16 +122,25 @@ Facts that are easy to get wrong:
   conversations and ownership transfer. Only the single-process file-backed path is verified; read
   `docs/PAPER_ALIGNMENT_MATRIX.md` before touching authority, materializer or recovery code.
 - **Open residents** (`resident-agent-v2`, `residentAgent.ts`): no candidate-action menu. Exactly
-  **26 `snake_case` single-responsibility Coding-Agent-Native tools** (`residentAgentToolsAiNative.ts`:
+  **26 `snake_case` single-responsibility Coding-Agent-Native tools** (24 town tools in
+  `apps/worker/src/openSociety/aiNative/toolContract.ts`, two memory tools in
+  `apps/residents/src/residentAgentTools.ts`:
   `query_table`, `recall_memory`, `remember_note`, `go_to`, `eat_or_use`, `sleep_or_rest`,
   `health_or_study`, `work_shift`, `outwork_trip`, `manage_habit`, `wait_until`, `speak_or_post`,
   `transfer_pay`, `market_buy`, `market_sell`, `port_or_intertown_trade`, `fulfill_order`,
   `job_employment`, `manage_enterprise`, `set_shop_policy`, `propose_agreement`,
   `respond_agreement`, `manage_property`, `bank_account`, `civic_governance`, `court_case`; plus
   debug-only `submit_feedback` when `AIVILIZATION_RESIDENT_FEEDBACK` is enabled); a static tools
-  array for the provider cache; one continuing conversation per resident with context diffs on wake
-  and in-place soft compaction past a token threshold. Adding or changing a tool = schema +
-  translation + Worker executor + capability boundary + `verifyLoops.ts` coverage. The open society
+  array for the provider cache; one continuing conversation per resident with a brief appended on
+  wake and in-place soft compaction past a token threshold.
+- **One tool contract, owned by the Worker.** The model's schema, the validator
+  (`toolArguments.ts`) and the executors' argument types all come from `TOWN_TOOLS`; residents
+  forward name and arguments unchanged. There is no translation layer: never add one. `TOOL_ACTIONS`
+  says which arguments each action needs and can use; anything else is refused by name, never
+  dropped. `wireFormat.ts` is the only place where results become `snake_case`, 元 and 第 N 天 HH:MM;
+  `refusals.ts` the only place where a refusal code becomes words. Adding or changing a tool =
+  schema + `TOOL_ACTIONS` + executor + `verifyLoops.ts` coverage. `toolHints.test.ts` checks every
+  tool call written in any hint or prompt; `brains.test.ts` calls every action at random. The open society
   persists to its own single-writer journal, not the canonical partition authority.
 - **Experimental features** register once in `apps/worker/src/experimentalFeatures.ts` (one spec
   row drives CLI, manifest and policies) plus their terms in the definition's `features` part and a

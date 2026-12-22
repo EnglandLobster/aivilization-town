@@ -849,5 +849,3 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     },
   };
 }
-
-export type SocietyMetrics = ReturnType<ReturnType<typeof createSocietyMetrics>['result']>;

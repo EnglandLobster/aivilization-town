@@ -13,16 +13,6 @@ import { W4_METRO_FEATURE_OPERATION_KEYS, W4_METRO_OPERATION_HELP } from './w4Me
 export * from './w4BankingCatalog';
 export * from './w4MetroCatalog';
 
-/** Block Ⅰ's names, then block Ⅱ's (22 + 15 = 37). */
-const W4_BANKING_OPERATION_NAMES: readonly string[] = Object.keys(
-  W4_BANKING_FEATURE_OPERATION_KEYS,
-);
-const W4_METRO_OPERATION_NAMES: readonly string[] = Object.keys(W4_METRO_FEATURE_OPERATION_KEYS);
-export const W4_OPERATION_NAMES: readonly string[] = [
-  ...W4_BANKING_OPERATION_NAMES,
-  ...W4_METRO_OPERATION_NAMES,
-];
-
 /** The key that enables a W4 operation, or `undefined` for a name no block owns. */
 export function w4OperationFeature(name: string): string | undefined {
   return (

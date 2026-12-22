@@ -291,7 +291,7 @@ pnpm residents --help          # 所有运维命令和参数
 - 网关选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MIN_CONCURRENCY`、`_TARGET_LATENCY_MS`、`_MAX_RPM`、`_HEDGE_QUANTILE`、`_HEDGE_MIN_SAMPLES`、`_MAX_ATTEMPTS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_FIELD`、`_SESSION_HEADER`、`_MAX_BACKPRESSURE_MS`，以及 `AIVILIZATION_LLM_ENDPOINTS`（`{endpoint, maxConcurrent, weight}` 组成的 JSON 数组）。压缩阈值是 `AIVILIZATION_RESIDENT_*`（见 `--help` 里的 `run`）。
 - 一个镇子目录同一时间只能有一个写入者：先停掉 `serve` 或守护进程（`node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`），再用别的 CLI 写。这个目录里有凭据和居民的私密记录，Git 会忽略它；`credentials.json` 里的管理员令牌绝不能给居民。
 - `node apps/residents/scripts/town-throughput.mjs` 根据模型的延迟或 token 速率，估算每个模拟日要花多少墙钟时间；`scripts/bench-scheduler.mjs` 用脚本居民测槽位利用率。
-- `--driver opencode` 保留 OpenCode 作为对照驱动。
+- `pnpm --filter @aivilization/residents verify:loops --show` 打印每一次调用和居民读到的回执；`run --brain heuristic-v2`（或 `zi-c`、`zi-u`）不用模型就能跑一个镇，作对照。
 
 ## 开发
 

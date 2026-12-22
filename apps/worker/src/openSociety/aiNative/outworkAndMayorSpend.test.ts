@@ -109,13 +109,12 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     runtime.beginTurn(worker);
     const depart = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'outwork_depart', target: 'provincial-construction', quantity: 30 },
+      name: 'outwork_trip',
+      arguments: { action: 'depart', destination_id: 'provincial-construction', days: 30 },
       requestId: 'lk-depart',
     });
     expect(depart.ok, JSON.stringify(depart)).toBe(true);
     const departData = (depart as unknown as AiToolOk<Record<string, unknown>>).data;
-    expect(departData.activity).toBeNull();
     expect((departData.outwork as Record<string, unknown>).phase).toBe('departing');
     const recDeparting = readOutworkByAgent(runtime.state.world)![worker]!;
     expect(recDeparting.phase).toBe('departing');
@@ -142,8 +141,8 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // During departing: live.outwork_return returns clear outbound transit error with ETA.
     const retDeparting = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'outwork_return' },
+      name: 'outwork_trip',
+      arguments: { action: 'return' },
       requestId: 'lk-ret-departing',
     });
     expect(retDeparting.ok).toBe(false);
@@ -154,7 +153,6 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     const departingStanding = residentStanding(runtime.state, manifest, worker, policies);
     expect(departingStanding.place).toBeNull();
     const departingHeader = statusHeader({
-      toolSet: 'ai-native',
       simulationTime: runtime.state.world.clock.now,
       standing: departingStanding,
       units: { money: '元' },
@@ -164,7 +162,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // query(jobs) surfaces myOutwork.
     const jobsDuring = runtime.invoke(worker, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'jobs' },
       requestId: 'lk-jobs-departing',
     });
@@ -183,7 +181,6 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     expect(readOutworkByAgent(runtime.state.world)?.[worker]?.phase).toBe('working');
 
     const workingHeader = statusHeader({
-      toolSet: 'ai-native',
       simulationTime: runtime.state.world.clock.now,
       standing: residentStanding(runtime.state, manifest, worker, policies),
       units: { money: '元' },
@@ -193,8 +190,8 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // While working, early return succeeds!
     const retWorking = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'outwork_return' },
+      name: 'outwork_trip',
+      arguments: { action: 'return' },
       requestId: 'lk-ret-working',
     });
     expect(retWorking.ok, JSON.stringify(retWorking)).toBe(true);
@@ -203,13 +200,13 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // During returning, calling outwork_return again returns clear already-returning error with ETA.
     const retAgain = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'outwork_return' },
+      name: 'outwork_trip',
+      arguments: { action: 'return' },
       requestId: 'lk-ret-again',
     });
     expect(retAgain.ok).toBe(false);
     expect((retAgain as unknown as AiToolErr).error).toBe('outwork-already-returning');
-    expect((retAgain as unknown as AiToolErr).message).toContain('无需重复调用 outwork_return');
+    expect((retAgain as unknown as AiToolErr).message).toContain('不用再申请返程');
 
     // Advance past 12h return travel -> cleanly back in town!
     advanceTo(runtime, recReturning.returnsAt!, 'return-home');
@@ -245,7 +242,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // 1. query(gov) exposes treasuryBalanceYuan, publicSpend, and relief.
     const govQuery = runtime.invoke(mayorId!, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'gov' },
       requestId: 'gov-query-1',
     });
@@ -256,24 +253,24 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     expect((govData.public_spend as Record<string, unknown>).daily_cap_yuan).toBe(10_000);
     expect(govData.relief).toBeDefined();
 
-    // 2. Omitting target returns recipient-required (NOT feature-not-enabled).
+    // 2. Leaving out who gets it is refused by name.
     const noTarget = runtime.invoke(mayorId!, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', amountYuan: 1500, text: '临时救济：给困难户应急' },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', amount_yuan: 1500, text: '临时救济：给困难户应急' },
       requestId: 'spend-no-target',
     });
     expect(noTarget.ok).toBe(false);
-    expect((noTarget as unknown as AiToolErr).error).toBe('recipient-required');
-    expect((noTarget as unknown as AiToolErr).message).toContain('100000');
+    expect((noTarget as unknown as AiToolErr).error).toBe('missing-argument');
+    expect((noTarget as unknown as AiToolErr).message).toContain('to_account');
     expect(runtime.state.world.treasury).toBe(treasuryBefore);
 
     // 3. Valid relief payment transfers exact cents from treasury to resident; moneySupply invariant!
     const paid = runtime.invoke(mayorId!, {
-      name: 'ai.gov',
+      name: 'civic_governance',
       arguments: {
-        act: 'public_spend',
-        target: recipientId,
-        amountYuan: 500,
+        action: 'public_spend',
+        to_account: recipientId,
+        amount_yuan: 500,
         text: '临时困难救济',
       },
       requestId: 'spend-ok',
@@ -285,8 +282,8 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // 4. Self-payment rejected with zero balance change.
     const selfPay = runtime.invoke(mayorId!, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: mayorId, amountYuan: 100, text: '自拨' },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: mayorId, amount_yuan: 100, text: '自拨' },
       requestId: 'spend-self',
     });
     expect(selfPay.ok).toBe(false);
@@ -295,8 +292,13 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
 
     // 5. Exceeding daily pay cap rejected with zero balance change.
     const overCap = runtime.invoke(mayorId!, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: recipientId, amountYuan: 15_000, text: '超限额' },
+      name: 'civic_governance',
+      arguments: {
+        action: 'public_spend',
+        to_account: recipientId,
+        amount_yuan: 15_000,
+        text: '超限额',
+      },
       requestId: 'spend-over-cap',
     });
     expect(overCap.ok).toBe(false);
@@ -306,8 +308,13 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     // 6. Non-mayor rejected with zero balance change.
     runtime.beginTurn(otherCitizenId);
     const nonMayor = runtime.invoke(otherCitizenId, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: recipientId, amountYuan: 100, text: '越权' },
+      name: 'civic_governance',
+      arguments: {
+        action: 'public_spend',
+        to_account: recipientId,
+        amount_yuan: 100,
+        text: '越权',
+      },
       requestId: 'spend-non-mayor',
     });
     expect(nonMayor.ok).toBe(false);
@@ -339,8 +346,8 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
 
     runtime.beginTurn(worker);
     const depart = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'outwork_depart', target: 'provincial-construction', quantity: 10 },
+      name: 'outwork_trip',
+      arguments: { action: 'depart', destination_id: 'provincial-construction', days: 10 },
       requestId: 'i152-depart',
     });
     expect(depart.ok, JSON.stringify(depart)).toBe(true);
@@ -379,8 +386,8 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
     // 3. Calling work_shift(action="start") while working returns clear status with accrued/remaining progress.
     runtime.beginTurn(worker);
     const workAttempt = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'work', quantity: 4 },
+      name: 'work_shift',
+      arguments: { action: 'start', hours: 4 },
       requestId: 'i152-live-work',
     });
     expect(workAttempt.ok).toBe(false);
@@ -393,7 +400,6 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
     expect(workErr.next).toContain('outwork_trip(action="return")');
 
     const header = statusHeader({
-      toolSet: 'ai-native',
       simulationTime: now,
       standing: residentStanding(runtime.state, manifest, worker, policies),
       units: { money: '元' },
@@ -407,8 +413,8 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
     const halfDayNet =
       Math.floor(recWorking.dailyWageCents / 2) - Math.floor(recWorking.dailyLivingCostCents / 2);
     const ret = runtime.invoke(worker, {
-      name: 'ai.live',
-      arguments: { act: 'outwork_return' },
+      name: 'outwork_trip',
+      arguments: { action: 'return' },
       requestId: 'i152-return',
     });
     expect(ret.ok, JSON.stringify(ret)).toBe(true);
@@ -453,8 +459,8 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
 
     runtime.beginTurn(buyer);
     const buy = runtime.invoke(buyer, {
-      name: 'ai.trade',
-      arguments: { act: 'buy', item: 'offer-i152-remote-noodle', quantity: 1 },
+      name: 'market_buy',
+      arguments: { item_or_offer_id: 'offer-i152-remote-noodle', quantity: 1 },
       requestId: 'i152-buy',
     });
     expect(buy.ok, JSON.stringify(buy)).toBe(true);

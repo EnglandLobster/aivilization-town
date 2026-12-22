@@ -5,11 +5,11 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import {
   OPEN_CAPABILITY_CATALOG_VERSION,
-  RESIDENT_SKILL_VERSION,
+  TOWN_TOOL_CONTRACT_SHA256,
   isTownProfile,
   type OpenSocietyManifest,
 } from '@aivilization/worker';
-import { RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE } from './residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import {
   describeResidentDriver,
   residentDriverDirectory,
@@ -137,7 +137,7 @@ function pinned(definition: ExperimentDefinition, arm: ExperimentArm) {
     name: definition.name,
     model: definition.model,
     driver: 'agent',
-    promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+    promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
     timeoutMs: definition.timeoutMs,
     concurrency: definition.concurrency,
     arm,
@@ -171,7 +171,7 @@ function prepareExperiment(definition: ExperimentDefinition, cli: string) {
   });
   const engine = {
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
-    skill: RESIDENT_SKILL_VERSION,
+    toolContract: TOWN_TOOL_CONTRACT_SHA256,
     residentsCli: fileDigest(cli),
     worker: fileDigest(require.resolve('@aivilization/worker')),
     driver: describeResidentDriver(driver),

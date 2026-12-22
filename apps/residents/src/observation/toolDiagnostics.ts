@@ -1,27 +1,26 @@
 /**
- * `tool-diagnostics-v1`: per tool and per `town` operation, how often residents called it and how
- * each call ended, with the commonest errors in their own words (Pokhara's lesson: an average
- * success rate hides a tool that never works).
+ * `tool-diagnostics-v2`: per tool action, how often residents called it and how each call ended,
+ * with the commonest refusals (an average success rate hides a tool that never works).
  *
- * Read side, operations metadata only: it reads the native driver's per-wake traces
+ * Read side, operations metadata only: it reads the driver's per-wake traces
  * (`agent/<id>/<turn>.json`) as bytes, never the journal's state and never a resident's context, and
  * it writes nothing. Each call ends one of four ways:
  *
- * - `ok`: the town (or the tree's help) answered ok;
- * - `refused`: the town answered and refused (its answer carries a revision): a rule held; a body
- *   preview that reports the plan invalid counts here too;
- * - `failed`: the call never reached a rule: an unknown name, unreadable arguments, a transport
- *   error, a tree miss;
+ * - `ok`: it was done, or the table was read;
+ * - `refused`: the town understood it and a rule held;
+ * - `failed`: it was not a call the contract accepts, or no answer came back;
  * - `notRun`: the driver answered without running it (an output cut at the limit, a closing step).
  *
  * `corrected` counts failures or refusals followed, in the same wake, by an ok call of the same key:
- * the resident read the error and got it right. The OpenCode driver's traces are not read.
+ * the resident read the error and got it right.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isTownTool, TOOL_ACTIONS } from '@aivilization/worker';
+import { refusalCode } from '../residentAgentReceipt';
 import { traceFiles } from './brainLedger';
 
-export const TOOL_DIAGNOSTICS_VERSION = 'tool-diagnostics-v1';
+export const TOOL_DIAGNOSTICS_VERSION = 'tool-diagnostics-v2';
 const TOP_ERRORS = 5;
 
 type Outcome = 'ok' | 'refused' | 'failed' | 'notRun';
@@ -58,58 +57,31 @@ const parse = (text: unknown): unknown => {
   }
 };
 
-/** The row a traced call belongs to: a direct capability, a `town` operation, or the tree's help. */
+/** The row a traced call belongs to: the tool, and the action its arguments select. */
 export function toolDiagnosticsKey(trace: Message): string {
   const tool = typeof trace.tool === 'string' ? trace.tool : 'unknown';
-  const capability = typeof trace.capability === 'string' ? trace.capability : undefined;
-  if (capability === 'feature.invoke') {
-    const operation =
-      typeof trace.operation === 'string' ? trace.operation : operationOfArguments(trace.arguments);
-    return `town:${operation ?? 'feature.invoke'}`;
-  }
-  if (tool === 'town') return capability === undefined ? 'town:(help)' : `town:${capability}`;
-  return capability ?? tool;
+  const table = isTownTool(tool) ? TOOL_ACTIONS[tool] : undefined;
+  const args = parse(trace.arguments);
+  const action = table && isObject(args) ? (args[table.by] ?? table.default) : undefined;
+  return typeof action === 'string' ? `${tool}:${action}` : tool;
 }
 
-/** Traces before tool-diagnostics-v1 carry the operation only in the town command. */
-function operationOfArguments(raw: unknown): string | undefined {
-  const args = parse(raw);
-  if (!isObject(args)) return undefined;
-  if (typeof args.operation === 'string') return args.operation;
-  if (typeof args.command !== 'string') return undefined;
-  const words = args.command
-    .trim()
-    .split(/\s+/u)
-    .filter((word) => !['town', 'feature', 'feature.invoke'].includes(word));
-  return words.at(-1);
-}
+/** Refusals of a call that is not one the contract accepts. */
+const NOT_A_CALL =
+  /^(?:unknown-tool|malformed-arguments|(?:unknown|missing|invalid)-argument|argument-not-used-here|invalid-response|transport-error)$/u;
 
-/** How a traced call ended, and its error in the town's (or the harness's) own words. */
+/** How a traced call ended, and its refusal code. */
 export function toolDiagnosticsOutcome(trace: Message): {
   readonly outcome: Outcome;
   readonly error?: string;
 } {
-  const output = parse(trace.output);
-  // A body preview answers ok with `valid: false` when the plan it checked would be refused: the
-  // resident's plan was refused, so it counts as one (RFC W5 §7.3; Item 27 found 6 hidden here).
-  if (trace.ok === true) {
-    const data = isObject(output) && isObject(output.data) ? output.data : undefined;
-    return trace.capability === 'body.preview' &&
-      data?.valid === false &&
-      typeof data.reason === 'string'
-      ? { outcome: 'refused', error: data.reason }
-      : { outcome: 'ok' };
-  }
-  if (isObject(output)) {
-    // Instants and amounts in an error ("busy until 29100000") are grouped as N.
-    const error =
-      typeof output.error === 'string' ? output.error.replace(/\d{3,}/gu, 'N') : 'not-ok';
-    return { outcome: typeof output.revision === 'number' ? 'refused' : 'failed', error };
-  }
-  const text = typeof trace.output === 'string' ? trace.output : '';
-  // Tree misses name the word they missed; the histogram groups them by kind, not by word.
-  const first = (text.split('\n')[0] ?? '').replace(/'[^']*'/gu, "'…'").replace(/\d+/gu, 'N');
-  return { outcome: 'failed', error: first.slice(0, 100) || 'not-ok' };
+  if (trace.ok === true) return { outcome: 'ok' };
+  const code = refusalCode(typeof trace.output === 'string' ? trace.output : '') ?? 'not-ok';
+  return {
+    outcome: NOT_A_CALL.test(code) ? 'failed' : 'refused',
+    // IDs, instants and amounts in a code are grouped.
+    error: code.replace(/\d+(?:\.\d+)?/gu, 'N').slice(0, 100),
+  };
 }
 
 type Bag = {
@@ -167,9 +139,7 @@ export function toolDiagnosticsOfWakes(
       if (message.role === 'assistant' && Array.isArray(message.toolCalls)) {
         for (const call of message.toolCalls as Message[]) {
           if (traced.has(call.id)) continue;
-          const entry = row(
-            toolDiagnosticsKey({ tool: call.name, arguments: call.arguments, capability: null }),
-          );
+          const entry = row(toolDiagnosticsKey({ tool: call.name, arguments: call.arguments }));
           entry.calls++;
           entry.notRun++;
         }

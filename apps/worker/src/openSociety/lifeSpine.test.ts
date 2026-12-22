@@ -214,8 +214,8 @@ test('lifeSpine invalidates earlier milestones only when the ending fact is visi
 
   const job = late.find((entry) => entry.eventId === 'ev-job')!;
   expect(lifeSpineCurrentAt(job, occurred(20))).toBe(false);
-  expect(lifeSpineLine(job, { dayLengthMs: DAY })).toContain('（已过时/于 Day 5 更正）');
-  expect(lifeSpineLine(job, { dayLengthMs: DAY })).toContain('[L1] Day 1 ');
+  expect(lifeSpineLine(job, { dayLengthMs: DAY })).toContain('（已过时/于第 5 天更正）');
+  expect(lifeSpineLine(job, { dayLengthMs: DAY })).toContain('[L1] 第 1 天 ');
 });
 
 test('lifeSpine never leaks a fact before the resident learned it', () => {

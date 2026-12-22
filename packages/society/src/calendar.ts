@@ -187,7 +187,7 @@ export function assertValidTownCalendarPolicy(policy: TownCalendarPolicy): void 
 }
 
 /**
- * resident-readable-time-v1: the town clock as people say it. `Day N` counts from 1 on the
+ * resident-readable-time-v1: the town clock as people say it. Days count from 1 on the
  * town's first day; the time is the minute of the day the instant falls in. Integer arithmetic
  * only, scaled by the town's own `dayLengthMs` — one day is not assumed to be 24 sim hours.
  */
@@ -196,7 +196,7 @@ export type TownClockLabel = {
   readonly day: number;
   /** Minute of the day in [0, 1440). */
   readonly minuteOfDay: number;
-  /** `Day N · HH:MM`. */
+  /** `第 N 天 HH:MM`. */
   readonly label: string;
 };
 
@@ -224,7 +224,7 @@ export function formatTownClock(atMs: number, dayLengthMs: number): TownClockLab
   return {
     day: dayIndex + 1,
     minuteOfDay,
-    label: `Day ${dayIndex + 1} · ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+    label: `第 ${dayIndex + 1} 天 ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
   };
 }
 
@@ -236,8 +236,8 @@ function minuteStartMs(minuteOfDay: number, dayLengthMs: number): number {
 
 /**
  * resident-readable-time-v1: read a town clock time back to simulated milliseconds.
- * `"Day N · HH:MM"` / `"Day N HH:MM"` names a day (N starts at 1); `"HH:MM"` is the next time
- * that clock reading comes round at or after `nowMs`. Malformed text (including `Day 0`,
+ * `"第 N 天 HH:MM"` names a day (N starts at 1); `"HH:MM"` is the next time
+ * that clock reading comes round at or after `nowMs`. Malformed text (including day 0,
  * `24:00`, non-integers or a backwards range) returns `undefined`, never a guess.
  */
 export function parseTownClock(
@@ -248,7 +248,7 @@ export function parseTownClock(
   if (!Number.isFinite(dayLengthMs) || dayLengthMs <= 0 || !Number.isSafeInteger(nowMs)) return;
   if (nowMs < 0) return;
   const input = text.trim();
-  const dayMatch = /^day\s+(\d+)\s*(?:·|\s)\s*(\d{1,2}):(\d{2})$/i.exec(input);
+  const dayMatch = /^第\s*(\d+)\s*天\s*(\d{1,2}):(\d{2})$/u.exec(input);
   const timeMatch = dayMatch ?? /^(\d{1,2}):(\d{2})$/.exec(input);
   if (!timeMatch) return;
   const hasDay = dayMatch !== null;

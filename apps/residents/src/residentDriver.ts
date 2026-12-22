@@ -32,7 +32,7 @@ import {
 } from './residentAgent';
 export { resolveBackendCompactionLimits, type BackendCompactionTier };
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
-import { RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE } from './residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import type { TownConnection } from './townConnection';
 import type { ResidentDriver } from './residentWakeResult';
@@ -55,8 +55,6 @@ export type ResidentDriverConfig = {
   readonly kind: 'agent';
   readonly model: string;
   readonly client: ChatCompletionClient;
-  /** Deliver the town reference (default on); off only to compare runs without it. */
-  readonly townReference?: boolean;
   /** Level-2 soft-compaction threshold in prompt tokens; the driver's default otherwise. */
   readonly compactTokens?: number;
   /** Level-3 hard limit in prompt tokens; the driver's default otherwise. */
@@ -85,7 +83,7 @@ export type ResidentDriverConfig = {
    * the unified compaction hook (`memory/compactionHook.ts`).
    */
   readonly memory?: ResidentMemoryPolicy;
-  /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
+  /** brain-providers-v2: a non-model brain behind the same client (no endpoint, no key). */
   readonly brain?: BrainConfig;
   /**
    * The model servers and each one's gateway (its slot pool, shared by every town and seed in
@@ -206,9 +204,7 @@ export function resolveResidentDriver(
     readonly driver?: string | undefined;
     readonly model?: string | undefined;
     readonly endpoint?: string | undefined;
-    /** on (default) or off; only with the agent driver. Else AIVILIZATION_TOWN_REFERENCE. */
-    readonly townReference?: string | undefined;
-    /** brain-providers-v1: zi-u, zi-c or heuristic-v1 instead of a model (agent driver only). */
+    /** brain-providers-v2: zi-u, zi-c or heuristic-v2 instead of a model (agent driver only). */
     readonly brain?: string | undefined;
     readonly brainSeed?: string | undefined;
     /** A mean acts per wake, or a JSON histogram (`[0, 12, 30]`); the brain's default otherwise. */
@@ -259,9 +255,6 @@ export function resolveResidentDriver(
     ].filter((item) => item !== undefined);
     if (missing.length > 0) throw new Error(`the agent driver needs ${missing.join(', ')}`);
   }
-  const reference = input.townReference ?? env.AIVILIZATION_TOWN_REFERENCE ?? 'on';
-  if (reference !== 'on' && reference !== 'off')
-    throw new Error('--town-reference (or AIVILIZATION_TOWN_REFERENCE) must be on or off');
   const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
   const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
   const sessionHeader = env.AIVILIZATION_LLM_SESSION_HEADER || undefined;
@@ -353,7 +346,6 @@ export function resolveResidentDriver(
     kind: 'agent' as const,
     model: model!,
     debugFeedback,
-    ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
@@ -529,9 +521,8 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     model: config.model,
     endpointHost: new URL(config.client.url).host,
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-    promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+    promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
     debugFeedback: config.debugFeedback ?? resolveDebugFeedbackEnabled(),
-    townReference: config.townReference === false ? 'off' : 'on',
     compactTokens,
     hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
     contextWindowTokens: config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -562,7 +553,7 @@ export function createResidentDriver(
   config: ResidentDriverConfig,
   input: Pick<
     ResidentAgentDriverOptions,
-    'invoke' | 'loadTownReference' | 'loadMemoryShadowProjection' | 'loadMemoryShadowDetail'
+    'invoke' | 'loadMemoryShadowProjection' | 'loadMemoryShadowDetail'
   > & {
     readonly connection: TownConnection;
 
@@ -574,7 +565,6 @@ export function createResidentDriver(
 ): ResidentDriver {
   const ports = {
     ...(input.invoke && { invoke: input.invoke }),
-    ...(input.loadTownReference && { loadTownReference: input.loadTownReference }),
     ...(input.loadMemoryShadowProjection && {
       loadMemoryShadowProjection: input.loadMemoryShadowProjection,
     }),
@@ -592,7 +582,6 @@ export function createResidentDriver(
     ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
     ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
     ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
-    ...(config.townReference === false ? { townReference: false } : {}),
     ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
     ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
     ...(config.contextWindowTokens === undefined

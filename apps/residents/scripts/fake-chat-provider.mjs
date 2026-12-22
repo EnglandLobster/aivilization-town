@@ -1,7 +1,6 @@
 // A scripted OpenAI-compatible /chat/completions server for the native resident agent's
-// acceptance and load scripts. No model and no claim about behavior: it reads the resident's
-// identity and context from the conversation's opening and answers each wake (the opening, or a
-// later "WAKE:" message) with a fixed sequence of typed tool calls.
+// acceptance and load scripts. No model and no claim about behavior: it answers each wake with a
+// fixed sequence of tool calls.
 //
 //   node scripts/fake-chat-provider.mjs [--latency-ms 50] [--fail-first N] [--port 0] [--key KEY]
 //
@@ -36,83 +35,36 @@ const stats = {
   laterWakeMessageChars: [],
 };
 
-const section = (text, header) => {
-  const start = text.indexOf(`${header}`);
-  if (start < 0) return null;
-  const line = text.slice(text.indexOf('\n', start) + 1).split('\n')[0];
-  return JSON.parse(line);
-};
 let callIds = 0;
 const call = (name, args) => ({
   id: `fake-${++callIds}`,
   type: 'function',
   function: { name, arguments: JSON.stringify(args) },
 });
-const isWake = (message) =>
-  message?.role === 'user' &&
-  (message.content.startsWith('WAKE:') ||
-    message.content.includes('YOUR IDENTITY') ||
-    message.content.includes('WHO YOU ARE (from'));
+const isReminder = (message) => message.content.trimStart().startsWith('<system-reminder>');
+const isWake = (message) => message?.role === 'user' && !isReminder(message);
 /** The next reply for a conversation: decided only by how far this wake has got. */
 function reply(messages) {
-  const opening = messages[1]?.content ?? '';
-  const identity = section(opening, 'YOUR IDENTITY');
-  const context = section(opening, 'CURRENT AUTHENTICATED CONTEXT');
-  // resident-harness-v2 opens with a plain identity brief; the context's self names the resident.
-  const me = identity?.id ?? context.self?.agentId;
-  const wakeAt = messages.findLastIndex(isWake);
-  const wake = messages[wakeAt].content;
-  const now = wake.startsWith('WAKE:')
-    ? Number(/simulationTime (\d+)/.exec(wake)[1])
-    : context.simulationTime;
-  const step = messages.slice(wakeAt).filter((m) => m.role === 'assistant').length;
   const last = messages.at(-1);
-  if (last?.role === 'user' && !isWake(last)) return { content: `fake handoff of ${me} (closing)` };
-  // Someone nearby, else one of the first two residents (towns from `init` number them from 0001).
-  const peer =
-    context.nearbyPeople?.items?.[0]?.id ??
-    (me === 'resident-0001' ? 'resident-0002' : 'resident-0001');
+  if (last.role === 'user' && isReminder(last)) return { content: 'fake handoff (closing)' };
+  const wakeAt = messages.findLastIndex(isWake);
+  const step = messages.slice(wakeAt).filter((m) => m.role === 'assistant').length;
+  const calls = (...tool_calls) => ({ content: null, tool_calls });
   switch (step) {
     case 0: // Two calls in one reply: run in order.
-      return {
-        content: null,
-        tool_calls: [call('city_observe', { view: 'self' }), call('memory_search', { limit: 3 })],
-      };
+      return calls(
+        call('query_table', { topic: 'places' }),
+        call('recall_memory', { query: '我' }),
+      );
     case 1:
-      return {
-        content: null,
-        tool_calls: [
-          call('cognition_update', {
-            key: `fake-${now}`,
-            kind: 'note',
-            statement: `I am ${me}`,
-            confidence: 0.5,
-            expectedRevision: 0,
-            active: true,
-            evidenceIds: [],
-          }),
-        ],
-      };
-    case 2: // Through the town tree, as a capability outside the direct functions would run.
-      return {
-        content: null,
-        tool_calls: [
-          call('town', {
-            command: 'messages send',
-            args: { recipientId: peer, content: `hello from ${me}` },
-          }),
-        ],
-      };
+      return calls(call('remember_note', { text: `fake note ${callIds}` }));
+    case 2:
+      return calls(call('speak_or_post', { kind: 'post', title: 'fake', text: 'hello from fake' }));
     default:
-      // About half of the opportunities end with a chosen wait, the rest with a text handoff.
-      return (Number(/\d+$/.exec(me)?.[0] ?? 0) + Math.floor(now / 300_000)) % 2 === 0
-        ? {
-            content: null,
-            tool_calls: [
-              call('schedule_wait', { until: now + 1_800_000, summary: `fake wait of ${me}` }),
-            ],
-          }
-        : { content: `fake handoff of ${me}` };
+      // Every other wake ends with a chosen wait, the rest with a text handoff.
+      return callIds % 2 === 0
+        ? calls(call('wait_until', { summary: 'fake wait', until_time: '30 分钟后' }))
+        : { content: 'fake handoff' };
   }
 }
 /** The size of a wake's first request. */
@@ -155,7 +107,7 @@ const server = createServer((request, response) => {
       try {
         if (
           body.messages?.[0]?.role !== 'system' ||
-          !body.tools?.some((tool) => tool.function?.name === 'town')
+          !body.tools?.some((tool) => tool.function?.name === 'query_table')
         )
           return send(400, { error: { message: 'unexpected request shape' } });
         measure(raw, body.messages);

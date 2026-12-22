@@ -66,10 +66,10 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     (runtime.state.world.agents[employeeId] as { locationId: string | null }).locationId =
       'county-home-7';
     for (const target of ['county-supermarket', employeeId, '惠民超市']) {
-      const awayRes = invokeAi(runtime, employeeId, 'ai.live', {
-        act: 'work',
-        target,
-        place: 'county-supermarket',
+      const awayRes = invokeAi(runtime, employeeId, 'work_shift', {
+        action: 'start',
+        recipe_id: target,
+        firm_id: 'county-supermarket',
       }) as AiToolErr;
       expect(awayRes.ok).toBe(false);
       expect(awayRes.error).not.toContain('unknown-recipe');
@@ -81,11 +81,11 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     (runtime.state.world.agents[employeeId] as { locationId: string | null }).locationId =
       'county-supermarket';
     const moneyBefore = runtime.state.world.moneySupply;
-    const atStoreRes = invokeAi(runtime, employeeId, 'ai.live', {
-      act: 'work',
-      target: 'county-supermarket',
-      place: 'county-supermarket',
-      quantity: 2,
+    const atStoreRes = invokeAi(runtime, employeeId, 'work_shift', {
+      action: 'start',
+      recipe_id: 'county-supermarket',
+      firm_id: 'county-supermarket',
+      hours: 2,
     });
     expect(atStoreRes.ok, JSON.stringify(atStoreRes)).toBe(true);
     expect(runtime.state.world.residentLabor?.process.activeByActor[employeeId]).toBeDefined();
@@ -94,10 +94,10 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     // Non-payroll owner at retail store still receives owner-specific retail guidance (not employee instruction).
     (runtime.state.world.agents[ownerId] as { locationId: string | null }).locationId =
       'county-supermarket';
-    const ownerRes = invokeAi(runtime, ownerId, 'ai.live', {
-      act: 'work',
-      target: 'supermarket',
-      quantity: 2,
+    const ownerRes = invokeAi(runtime, ownerId, 'work_shift', {
+      action: 'start',
+      recipe_id: 'supermarket',
+      hours: 2,
     }) as AiToolErr;
     expect(ownerRes.ok).toBe(false);
     expect(ownerRes.error).toContain('owner-work-makes-a-recipe');
@@ -110,15 +110,15 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const teacher = Object.values(runtime.state.world.agents).find((a) => a.job === '教师')!;
     (teacher as { locationId: string | null }).locationId = 'county-mill';
 
-    const goRes = invokeAi(runtime, teacher.agentId, 'ai.go', {
-      to: 'county-middle',
-      how: 'auto',
+    const goRes = invokeAi(runtime, teacher.agentId, 'go_to', {
+      destination: 'county-middle',
+      mode: 'auto',
     });
     expect(goRes.ok, JSON.stringify(goRes)).toBe(true);
 
-    const workRes = invokeAi(runtime, teacher.agentId, 'ai.live', {
-      act: 'work',
-      quantity: 4,
+    const workRes = invokeAi(runtime, teacher.agentId, 'work_shift', {
+      action: 'start',
+      hours: 4,
     }) as AiToolErr;
     expect(workRes.ok).toBe(false);
     expect(workRes.error).toBe('in-transit-to:county-middle');
@@ -175,9 +175,8 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     };
 
     // OTC medicine recovers bounded health and truthfully tells resident whether illness still needs a doctor.
-    const medRes = invokeAi(runtime, patient.agentId, 'ai.live', {
-      act: 'consume',
-      target: '药品',
+    const medRes = invokeAi(runtime, patient.agentId, 'eat_or_use', {
+      item: '药品',
       quantity: 1,
     }) as AiToolOk;
     expect(medRes.ok, JSON.stringify(medRes)).toBe(true);
@@ -187,9 +186,9 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
 
     // Clinic on-call duty admits the patient and conserves money supply.
     const moneyBefore = runtime.state.world.moneySupply;
-    const docRes = invokeAi(runtime, patient.agentId, 'ai.live', {
-      act: 'doctor',
-      quantity: 1,
+    const docRes = invokeAi(runtime, patient.agentId, 'health_or_study', {
+      action: 'doctor',
+      hours: 1,
     });
     expect(docRes.ok, JSON.stringify(docRes)).toBe(true);
     expect(runtime.state.world.moneySupply).toBe(moneyBefore);
@@ -210,9 +209,9 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
         legalCapacityOf(emptyRuntime.state, a.agentId) === 'full',
     )!;
     (p2 as { locationId: string | null }).locationId = clinicId;
-    const closedRes = invokeAi(emptyRuntime, p2.agentId, 'ai.live', {
-      act: 'doctor',
-      quantity: 1,
+    const closedRes = invokeAi(emptyRuntime, p2.agentId, 'health_or_study', {
+      action: 'doctor',
+      hours: 1,
     }) as AiToolErr;
     expect(closedRes.ok).toBe(false);
     expect(closedRes.error).toBe('see-doctor-no-staff-on-duty');
@@ -227,9 +226,9 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     )!;
     (student as { locationId: string | null }).locationId = 'county-home-6';
 
-    const wrongRes = invokeAi(runtime, student.agentId, 'ai.live', {
-      act: 'study',
-      target: 'primary-school',
+    const wrongRes = invokeAi(runtime, student.agentId, 'health_or_study', {
+      action: 'study',
+      venue_id: 'primary-school',
     }) as AiToolErr;
     expect(wrongRes.ok).toBe(false);
     expect(wrongRes.message).toContain('primary-school');
@@ -238,10 +237,12 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     expect((wrongRes.candidates ?? []).map((c) => c.id)).toContain('county-school');
 
     // Moving to school then immediately calling study reports in-transit instead of opaque location error.
-    expect(invokeAi(runtime, student.agentId, 'ai.go', { to: 'county-school' }).ok).toBe(true);
-    const transitRes = invokeAi(runtime, student.agentId, 'ai.live', {
-      act: 'study',
-      target: 'county-school',
+    expect(invokeAi(runtime, student.agentId, 'go_to', { destination: 'county-school' }).ok).toBe(
+      true,
+    );
+    const transitRes = invokeAi(runtime, student.agentId, 'health_or_study', {
+      action: 'study',
+      venue_id: 'county-school',
     }) as AiToolErr;
     expect(transitRes.ok).toBe(false);
     expect(transitRes.error).toBe('in-transit-to:county-school');
@@ -255,10 +256,10 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
         runtime2.state.world.agents[a.agentId]!.balance >= 10_000,
     )!;
     (s2 as { locationId: string | null }).locationId = 'county-school';
-    const okStudy = invokeAi(runtime2, s2.agentId, 'ai.live', {
-      act: 'study',
-      target: 'county-school',
-      quantity: 1,
+    const okStudy = invokeAi(runtime2, s2.agentId, 'health_or_study', {
+      action: 'study',
+      venue_id: 'county-school',
+      hours: 1,
     });
     expect(okStudy.ok, JSON.stringify(okStudy)).toBe(true);
   });
@@ -281,16 +282,18 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const worker = agents[1]!;
 
     // Propose and accept a temporary trial-work deed agreement with money leg.
-    const proposeRes = invokeAi(runtime, employer.agentId, 'ai.propose', {
-      to: worker.agentId,
+    const proposeRes = invokeAi(runtime, employer.agentId, 'propose_agreement', {
+      to_person: worker.agentId,
       template: 'hire',
       text: '镇食堂临时杂工试工一天',
-      values: { task: '洗碗择菜试工一天', wage: 150, due: '第 2 天 16:00' },
+      task: '洗碗择菜试工一天',
+      daily_wage_yuan: 150,
+      due_time: '第 2 天 16:00',
     }) as AiToolOk;
     expect(proposeRes.ok, JSON.stringify(proposeRes)).toBe(true);
     const agId = Object.keys(runtime.state.agreements!.agreements).at(-1)!;
-    const acceptRes = invokeAi(runtime, worker.agentId, 'ai.respond', {
-      ref: agId,
+    const acceptRes = invokeAi(runtime, worker.agentId, 'respond_agreement', {
+      ref_id: agId,
       answer: 'accept',
     });
     expect(acceptRes.ok, JSON.stringify(acceptRes)).toBe(true);
@@ -301,8 +304,8 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     expect(deedOb).toBeDefined();
 
     // Debtor calling respond(start/complete) gets role-aware deed guidance instead of service:unknown-order.
-    const startRes = invokeAi(runtime, worker.agentId, 'ai.respond', {
-      ref: deedOb.id,
+    const startRes = invokeAi(runtime, worker.agentId, 'respond_agreement', {
+      ref_id: deedOb.id,
       answer: 'start',
     }) as AiToolErr;
     expect(startRes.ok).toBe(false);
@@ -311,9 +314,9 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     expect(startRes.next).toContain(`respond_agreement(ref_id="${deedOb.id}", answer="confirm")`);
 
     // Unattached worker calling live(work, target=A*.1) gets deed guidance instead of current-public-employment-required.
-    const liveDeedRes = invokeAi(runtime, worker.agentId, 'ai.live', {
-      act: 'work',
-      target: deedOb.id,
+    const liveDeedRes = invokeAi(runtime, worker.agentId, 'work_shift', {
+      action: 'start',
+      recipe_id: deedOb.id,
     }) as AiToolErr;
     expect(liveDeedRes.ok).toBe(false);
     expect(liveDeedRes.error).toBe('agreement-deed-not-formal-employment');
@@ -323,8 +326,8 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
 
     // Creditor calling respond(ref=deedOb.id, answer="complete") cleanly routes to obligations.release confirm.
     const moneyBefore = runtime.state.world.moneySupply;
-    const confirmRes = invokeAi(runtime, employer.agentId, 'ai.respond', {
-      ref: deedOb.id,
+    const confirmRes = invokeAi(runtime, employer.agentId, 'respond_agreement', {
+      ref_id: deedOb.id,
       answer: 'complete',
     });
     expect(confirmRes.ok, JSON.stringify(confirmRes)).toBe(true);

@@ -136,7 +136,7 @@ export function executeReviewTool(
           ...(review.stars === undefined ? {} : { stars: review.stars }),
           reply: null,
         },
-        note: 'One review per fact and author. The record is the same one every app shows.',
+        note: '一件事只能评一次。',
       },
       effects: { reviewEvents: [decision.event] },
     };
@@ -169,7 +169,7 @@ export function executeReviewTool(
         reply: decision.event.reply,
         reviewId,
         source: 'attested-reviews-v1',
-        note: 'One public reply by the reviewed party. The review and its reply are never edited.',
+        note: '只能公开回复一次，发出后不能改。',
       },
       effects: { reviewEvents: [decision.event] },
     };

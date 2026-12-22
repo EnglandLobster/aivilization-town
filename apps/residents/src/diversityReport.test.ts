@@ -50,7 +50,7 @@ function writeTrace(
   const userContent =
     userSimulationTime === null
       ? 'dossier'
-      : `【此刻的你】\n时间：Day ${Math.floor(userSimulationTime / DAY_MS) + 1} · 12:00（simulationTime ${userSimulationTime}）；地点：测试镇`;
+      : `【此刻的你】\n时间：第 ${Math.floor(userSimulationTime / DAY_MS) + 1} 天 12:00（simulationTime ${userSimulationTime}）；地点：测试镇`;
   writeFileSync(
     join(dir, file),
     JSON.stringify({

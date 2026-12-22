@@ -446,7 +446,7 @@ export function exportDecisionTrace(options: DecisionTraceOptions): DecisionTrac
           at,
           source,
           summary: `醒来时展示给居民的简报/上下文快照（${content.length} 字）：${excerpt(content, 400)}`,
-          data: { content, townReference: rawMessage.townReference ?? null },
+          data: { content },
         });
         continue;
       }

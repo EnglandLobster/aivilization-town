@@ -800,7 +800,6 @@ export function withOpeningEnterpriseOperatingPolicies(
       autoRestock: existing?.autoRestock ?? true,
       preferLocal: existing?.preferLocal ?? true,
       ...(existing?.managerIds === undefined ? {} : { managerIds: existing.managerIds }),
-      ...(existing?.pieceBonusBps === undefined ? {} : { pieceBonusBps: existing.pieceBonusBps }),
       ...(existing?.pieceBonusPerBatchCents === undefined
         ? {}
         : { pieceBonusPerBatchCents: existing.pieceBonusPerBatchCents }),

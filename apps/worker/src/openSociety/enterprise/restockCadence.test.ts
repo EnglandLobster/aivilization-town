@@ -213,22 +213,20 @@ describe('6-hour restock cadence (Circuit A)', () => {
 
     runtime.beginTurn(actor);
     const setRes = runtime.invoke(actor, {
-      name: 'ai.business',
+      name: 'set_shop_policy',
       arguments: {
-        act: 'set_policy',
-        firmId: soId,
-        policy: {
-          autoRestock: true,
-          preferLocal: true,
-          cashReserveYuan: 50,
-          skus: {
-            [soRecord.commodity]: {
-              retailPriceYuan: (soRecord.maxPrice + 500) / 100,
-              targetShelf: soRecord.minShelfTarget,
-              targetStock: soRecord.minShelfTarget,
-            },
+        firm_id: soId,
+        auto_restock: true,
+        prefer_local: true,
+        cash_reserve_yuan: 50,
+        skus: [
+          {
+            commodity: soRecord.commodity,
+            retail_price_yuan: (soRecord.maxPrice + 500) / 100,
+            target_shelf: soRecord.minShelfTarget,
+            target_stock: soRecord.minShelfTarget,
           },
-        },
+        ],
       },
       requestId: 'ai-biz-set-policy-1',
     });
@@ -240,12 +238,12 @@ describe('6-hour restock cadence (Circuit A)', () => {
     );
 
     const unheldBuild = runtime.invoke(actor, {
-      name: 'ai.property',
+      name: 'manage_property',
       arguments: {
-        act: 'build',
-        parcelId: 'parcel-missing-permit',
-        areaSqm: 40,
-        maxBudgetYuan: 50_000,
+        action: 'build',
+        parcel_id: 'parcel-missing-permit',
+        area_sqm: 40,
+        max_budget_yuan: 50_000,
       },
       requestId: 'ai-prop-build-unheld',
     });
@@ -278,13 +276,8 @@ describe('6-hour restock cadence (Circuit A)', () => {
     );
 
     const noPermitBuild = runtime.invoke(actor, {
-      name: 'ai.property',
-      arguments: {
-        act: 'build',
-        parcelId: heldParcel,
-        areaSqm: 40,
-        maxBudgetYuan: 50_000,
-      },
+      name: 'manage_property',
+      arguments: { action: 'build', parcel_id: heldParcel, area_sqm: 40, max_budget_yuan: 50_000 },
       requestId: 'ai-prop-build-no-permit',
     });
     expect(noPermitBuild.ok).toBe(false);

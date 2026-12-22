@@ -8,7 +8,6 @@
  * `state.w1.portDay` fold (reset when the simulated day changes).
  */
 import {
-  decidePortTrade,
   portDayOf,
   portFreightPerUnit,
   portDepthRemaining,
@@ -17,7 +16,6 @@ import {
   portUnitPrice,
   type OutsidePortTerms,
   type PortDepthUsage,
-  type PortTradeQuote,
 } from '@aivilization/economy';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
@@ -36,18 +34,6 @@ export function currentPortDepthUsage(state: OpenSocietyState): PortDepthUsage {
   const day = portDayOf(state.world.clock.now);
   const portDay = state.w1?.portDay;
   return portDay !== undefined && portDay.day === day ? portDay.usage : {};
-}
-
-export function outsidePortReferencePriceAt(input: {
-  readonly terms: OutsidePortTerms;
-  readonly seed: string;
-  readonly commodity: string;
-  readonly at: number;
-}): number | undefined {
-  const good = portGoodOf(input.terms, input.commodity);
-  return good === undefined
-    ? undefined
-    : portReferencePriceAt(good, input.seed, portDayOf(input.at));
 }
 
 export type OutsidePortDisplayQuote = {
@@ -78,46 +64,4 @@ export function outsidePortDisplayQuote(input: {
     remaining: portDepthRemaining(good, input.direction, currentPortDepthUsage(input.state)),
     day,
   };
-}
-
-export type OutsidePortQuoteResult =
-  | { readonly ok: true; readonly quote: PortTradeQuote }
-  | { readonly ok: false; readonly reason: string; readonly remaining: number };
-
-/** Decide one real port trade (used by the menu/probe paths that need an exact quote). */
-export function quoteOutsidePort(input: {
-  readonly terms: OutsidePortTerms;
-  readonly seed: string;
-  readonly state: OpenSocietyState;
-  readonly commodity: string;
-  readonly direction: 'import' | 'export';
-  readonly quantity: number;
-  readonly now?: number;
-}): OutsidePortQuoteResult {
-  const at = input.now ?? input.state.world.clock.now;
-  const good = portGoodOf(input.terms, input.commodity);
-  if (good === undefined)
-    return { ok: false, reason: `the port does not trade ${input.commodity}`, remaining: 0 };
-  const decision = decidePortTrade({
-    terms: input.terms,
-    commodity: input.commodity,
-    direction: input.direction,
-    quantity: input.quantity,
-    referencePrice: portReferencePriceAt(good, input.seed, portDayOf(at)),
-    usage: currentPortDepthUsage(input.state),
-    at,
-  });
-  return decision.accepted
-    ? { ok: true, quote: decision.quote }
-    : { ok: false, reason: decision.detail, remaining: decision.remaining };
-}
-
-/** Units a purse and today's depth allow together. */
-export function outsidePortMaxBuyQty(
-  unitPriceCents: number,
-  balanceCents: number,
-  remainingDepth: number,
-): number {
-  if (!(unitPriceCents > 0) || !(balanceCents > 0) || !(remainingDepth >= 1)) return 0;
-  return Math.min(Math.floor(remainingDepth), Math.floor(balanceCents / unitPriceCents));
 }

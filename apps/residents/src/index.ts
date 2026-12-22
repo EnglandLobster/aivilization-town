@@ -20,7 +20,6 @@ export { estimateTokens } from './brainInput/tokens';
 export { estimateRequestTokens, messageTokens } from './softCompaction';
 export * from './scaleCapacityBudget';
 export * from './residentAgentTools';
-export * from './contextDiff';
 export * from './residentDriver';
 export * from './verifyLoops';
 export * from './decisionTrace';

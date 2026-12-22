@@ -18,29 +18,6 @@ import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 import { ASSOCIATIVE_RECALL_SECTION_TITLE } from '../associativeRecallText';
-
-/**
- * resident-dossier-v1: the bounded dossier a small-model resident wakes with, rendered as plain
- * text from the context the town sends. Two parts, each within its own token budget:
- *
- * - the dossier (who I am, where I stand now, my stakes, the people involved, my own notebook,
- *   my recent past, my last handoff), the same for any wake at the same state;
- * - the wake (why I am awake, what awaits my answer, what I heard and see here, what I can do
- *   here, what changed among my stakes since my last wake, unread messages, signposts).
- *
- * Every line comes from committed facts or the resident's own words; nothing is summarized,
- * scored or ranked for them, and the order of every list is the town's (time, arrival, id). A
- * section over its share is cut from its tail with a line saying how many more there are and
- * where to read them; the budgets are parameters of the small-model tier (`DossierBudget`).
- */
-export const RESIDENT_DOSSIER_VERSION = 'resident-dossier-v3';
-/**
- * resident-memory-v2's scenario dossier: the same three town-fact sections, followed by at most
- * 450 tokens of memory (<=150 resident: my self page, where I last stopped, what I noted today;
- * <=300 by scene: people before me, commitments due, where I am, time-due worries). The old
- * `renderDossier` stays byte-identical for towns without the founding switch.
- */
-export const RESIDENT_DOSSIER_VERSION_V2 = 'resident-dossier-v4';
 export const MEMORY_V2_TOTAL_TOKENS = 450;
 export const MEMORY_V2_RESIDENT_TOKENS = 150;
 export const MEMORY_V2_SCENE_TOKENS = 300;
@@ -64,53 +41,6 @@ export type DossierBudget = {
   /** The town reference in the prefix: its topic index (`index`) or its full text (`full`). */
   readonly reference: 'index' | 'full';
 };
-/**
- * The baseline small-model budget: an 8k cold first request (the service measurement's 6–8k
- * target), at most 16k for any later request of the wake, the reference as an index.
- */
-export const DEFAULT_DOSSIER_BUDGET: DossierBudget = {
-  coldTokens: 8_000,
-  requestTokens: 16_000,
-  dossierTokens: 2_600,
-  wakeTokens: 1_500,
-  toolResultChars: 3_000,
-  reference: 'index',
-};
-
-/** The estimate runs about 3% under a provider's count (track ② report): fit to 95% of the budget. */
-export const DOSSIER_ESTIMATE_MARGIN = 0.95;
-
-/** What the dossier and the wake may take, given the prefix the cold request already carries. */
-export function partBudgets(
-  budget: DossierBudget,
-  prefixTokens: number,
-): { readonly dossier: number; readonly wake: number } {
-  const left = Math.max(0, Math.floor(budget.coldTokens * DOSSIER_ESTIMATE_MARGIN) - prefixTokens);
-  const dossier = Math.min(budget.dossierTokens, Math.floor(left * 0.63));
-  return { dossier, wake: Math.min(budget.wakeTokens, left - dossier) };
-}
-
-/**
- * resident-memory-v2: the configured dossier and wake shares are caps inside the cold request,
- * but the shared prefix (system prompt, tool table and town reference) is paid first. When a
- * feature-rich gen2 prefix leaves less than those shares need, the old 8k cold budget collapsed
- * both shares to zero and with them the identity and memory blocks. Raise the cold and request
- * limits just enough to hold the measured prefix plus the configured caps. Callers on the
- * historical gen1 / old gen2 paths do not use this, so their budgets stay byte for byte unchanged.
- */
-export function dossierBudgetForPrefix(budget: DossierBudget, prefixTokens: number): DossierBudget {
-  const neededLeft = Math.max(
-    Math.ceil(budget.dossierTokens / 0.63),
-    budget.dossierTokens + budget.wakeTokens,
-  );
-  const neededCold = Math.ceil((prefixTokens + neededLeft + 1) / DOSSIER_ESTIMATE_MARGIN);
-  if (neededCold <= budget.coldTokens) return budget;
-  return {
-    ...budget,
-    coldTokens: neededCold,
-    requestTokens: Math.max(budget.requestTokens, neededCold),
-  };
-}
 
 export type LineItem =
   | string
@@ -301,7 +231,7 @@ export function namesIn(context: Readonly<Record<string, unknown>>): (id: string
 
 export type Label = (value: unknown, label: unknown) => string;
 /**
- * Times as the town clock says them (Day N · HH:MM, day 1 first): the label the town sent, else
+ * Times as the town clock says them (第 N 天 HH:MM, day 1 first): the label the town sent, else
  * one from the town's day length; raw milliseconds only in a town without readable time.
  */
 export function clockLabel(context: Readonly<Record<string, unknown>>): Label {
@@ -315,7 +245,7 @@ export function clockLabel(context: Readonly<Record<string, unknown>>): Label {
     if (dayLengthMs === undefined) return `模拟时刻 ${value}`;
     const day = Math.floor(value / dayLengthMs);
     const minutes = Math.floor(((value - day * dayLengthMs) / dayLengthMs) * 24 * 60);
-    return `Day ${day + 1} · ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+    return `第 ${day + 1} 天 ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
   };
 }
 
@@ -495,7 +425,7 @@ const citationSuffix = (text: string): string => {
 };
 /** Plain text with its episode/jot/milestone citations moved to the end so a cut line keeps them. */
 const TRAILING_SOURCE_TAG = /\s*(〔来源：[^〕]+〕)\s*$/u;
-const TRAILING_STALE_NOTE = /\s*(（已过时(?:\/于 Day \d+ 更正)?）)\s*$/u;
+const TRAILING_STALE_NOTE = /\s*(（已过时(?:\/于第 \d+ 天更正)?）)\s*$/u;
 /** Cut a line to a token budget while never dropping its citations, source tag or stale note. */
 const cutKeepingCitations = (text: string, tokens: number): string => {
   const refs = citationSuffix(text);
@@ -508,13 +438,10 @@ const cutKeepingCitations = (text: string, tokens: number): string => {
   const bodyBudget = Math.max(1, tokens - tailTokens);
   return `${cutToTokens(body, bodyBudget)}${tail}`;
 };
-/** Drop a leading town-clock paragraph ("Day 3 17:30 结束。" / "第3天 17:30后醒来。"). */
+/** Drop a leading town-clock paragraph ("第 3 天 17:30 结束。"). */
 const stripClockLead = (text: string): string =>
   text
-    .replace(
-      /^(?:(?:Day\s*\d+\s*[·.、]?\s*\d{1,2}[:：]\d{2}|第\s*\d+\s*天\s*[·.、]?\s*\d{1,2}[:：]\d{2})[^。！？]*[。！？]?\s*)+/u,
-      '',
-    )
+    .replace(/^(?:第\s*\d+\s*天\s*[·.、]?\s*\d{1,2}[:：]\d{2}[^。！？]*[。！？]?\s*)+/u, '')
     .trim();
 
 /** The last checkpoint's section lines, keyed by heading without the leading "## ". */
@@ -653,16 +580,15 @@ function personCardView(
   return source === '' ? base : `${base} ${source}`;
 }
 
-const DAY_TIME =
-  /(?:Day\s*(\d+)\s*[·.、]?\s*(\d{1,2})[:：](\d{2})|第\s*(\d+)\s*天\s*[·.、]?\s*(\d{1,2})[:：](\d{2}))/u;
-/** A town-clock time written in a line ("Day 6 · 18:00" / "第6天 18:00") as simulation ms. */
+const DAY_TIME = /第\s*(\d+)\s*天\s*[·.、]?\s*(\d{1,2})[:：](\d{2})/u;
+/** A town-clock time written in a line ("第 6 天 18:00") as simulation ms. */
 function clockTimeIn(text: string, context: Readonly<Record<string, unknown>>): number | undefined {
   const dayLength = dayLengthOf(context);
   const match = DAY_TIME.exec(text);
   if (match === null || dayLength === undefined) return undefined;
-  const day = Number(match[1] ?? match[4]);
-  const hours = Number(match[2] ?? match[5]);
-  const minutes = Number(match[3] ?? match[6]);
+  const day = Number(match[1]);
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
   if (!Number.isFinite(day) || hours > 23 || minutes > 59) return undefined;
   return (day - 1) * dayLength + ((hours * 60 + minutes) / (24 * 60)) * dayLength;
 }
@@ -933,10 +859,7 @@ function relationOf(context: Readonly<Record<string, unknown>>, id: string): str
 function handoffLine(handoff: string): string {
   const single = oneLine(handoff);
   const withoutClock = single
-    .replace(
-      /^(?:Day\s*\d+\s*[·.、]?\s*\d{1,2}[:：]\d{2}|第\s*\d+\s*天\s*[·.、]?\s*\d{1,2}[:：]\d{2})[。.、，,\s]*/u,
-      '',
-    )
+    .replace(/^第\s*\d+\s*天\s*[·.、]?\s*\d{1,2}[:：]\d{2}[。.、，,\s]*/u, '')
     .trim();
   const sentence = firstSentence(withoutClock === '' ? single : withoutClock);
   return cutToTokens(sentence === '' ? single : sentence, 70);
@@ -1994,28 +1917,7 @@ function stakeSignpostLines(context: Readonly<Record<string, unknown>>): string[
 }
 
 export function signpostLines(context: Readonly<Record<string, unknown>>): string[] {
-  const stakeNotes = stakeSignpostLines(context);
-  // Put stake alerts (votes, firm stockouts/sold-out counters) before app counts so tight wake
-  // budgets never drop them into `（另有 1 条）` (live-run-12: 70.4% of boss signposts were cut).
-  // gen2: how many lines each city app holds for me now, so an empty one is not looked at blind.
-  const appMenus = list(context.appMenus);
-  if (appMenus.length > 0) return stakeNotes;
-  const life = isObject(context.lifeInbox) ? context.lifeInbox : {};
-  const apps = isObject(life.cityApps) ? list(life.cityApps.signposts) : [];
-  if (apps.length > 0)
-    return [
-      ...stakeNotes,
-      apps.map((app) => `${txt(app.label ?? app.app)} ${txt(app.count ?? 0)} 条`).join('；'),
-    ];
-  const signposts = isObject(context.signposts) ? list(context.signposts.places) : [];
-  return signposts.length === 0
-    ? stakeNotes
-    : [
-        ...stakeNotes,
-        signposts
-          .map((place) => `${txt(place.place)} 新 ${txt(place.newSinceYourLastLook ?? 0)}`)
-          .join('；'),
-      ];
+  return stakeSignpostLines(context);
 }
 
 function combineParts(parts: readonly RenderedPart[]): RenderedPart {
@@ -2027,7 +1929,6 @@ function combineParts(parts: readonly RenderedPart[]): RenderedPart {
     sections: kept.flatMap((part) => part.sections),
   };
 }
-const MENU_ACTION_LINE = /^\[h[0-9a-z]{6,}\]\s/u;
 
 /** The wake part (why I am awake … signposts) within `budget` tokens. */
 export function renderWake(
@@ -2068,10 +1969,7 @@ export function renderWake(
   ];
   const pending = slotLines(context.pendingRequests);
   const recalled = associativeLines(context);
-  const cleanPending = pendingLines(context)
-    .filter((line) => !MENU_ACTION_LINE.test(line))
-    .map((line) => line.replace(/\[h[0-9a-z]{6,}\]\s*/gu, '').trim())
-    .filter((line) => line !== '');
+  const cleanPending = pendingLines(context).filter((line) => line !== '');
   const urgent = renderPart(
     dedupeSections([{ title: '【为什么醒】', lines: why, share: 1 }]),
     Math.max(60, Math.floor(budget * 0.2)),

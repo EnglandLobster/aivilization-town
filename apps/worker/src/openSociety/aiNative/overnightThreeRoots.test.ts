@@ -21,12 +21,10 @@ import {
   w3PropertyStateOf,
   type WorldProjection,
 } from '@aivilization/world';
-import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
-import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { execProperty } from './executors/civic';
+import { runTownTool } from './executor';
 import { type AiToolErr, type AiToolOk } from './index';
 
 const roots: string[] = [];
@@ -64,18 +62,13 @@ const advanceTo = (runtime: OpenSocietyRuntime, targetMs: number, label: string)
 };
 
 describe('Item 122: overnight deep-run 3 root fixes', () => {
-  test('Coding-Agent-native tool surface has 26 core snake_case tools', () => {
-    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toMatch(/^[0-9a-f]{64}$/u);
-  });
-
   test('dual-town AI-Native inter-town-trade-v2 full loop + single-town refusal', () => {
     // Part A: single town hides interTown section and redirects intertown_* to import/export
     const single = freshTown({ profile: 'county-g2', count: 40 });
     const singleActor = adultActors(single.runtime)[0]!;
     single.runtime.beginTurn(singleActor);
     const singleMarket = single.runtime.invoke(singleActor, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'market' },
       requestId: 'single-market',
     });
@@ -85,17 +78,17 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     ).toBeUndefined();
 
     const singleBuy = single.runtime.invoke(singleActor, {
-      name: 'ai.trade',
-      arguments: { act: 'intertown_buy', item: 'offer-1' },
+      name: 'port_or_intertown_trade',
+      arguments: { action: 'intertown_buy', offer_id: 'offer-1' },
       requestId: 'single-intertown-buy',
     });
     expect(singleBuy.ok).toBe(false);
     expect((singleBuy as unknown as AiToolErr).error).toBe('intertown-not-enabled');
-    expect((singleBuy as unknown as AiToolErr).message).toContain('import');
+    expect((singleBuy as unknown as AiToolErr).next).toContain('import');
 
     const singleSell = single.runtime.invoke(singleActor, {
-      name: 'ai.trade',
-      arguments: { act: 'intertown_sell', item: '大米', quantity: 5, priceYuan: 6 },
+      name: 'port_or_intertown_trade',
+      arguments: { action: 'intertown_sell', commodity: '大米', quantity: 5, unit_price_yuan: 6 },
       requestId: 'single-intertown-sell',
     });
     expect(singleSell.ok).toBe(false);
@@ -163,12 +156,12 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     // 1. Seller posts TWO inter-town offers via AI-Native `trade.intertown_sell`
     townA.runtime.beginTurn(seller);
     const sellRes1 = townA.runtime.invoke(seller, {
-      name: 'ai.trade',
+      name: 'port_or_intertown_trade',
       arguments: {
-        act: 'intertown_sell',
-        item: weighableCommodity,
+        action: 'intertown_sell',
+        commodity: weighableCommodity,
         quantity: 5,
-        priceYuan: 10,
+        unit_price_yuan: 10,
       },
       requestId: 'it-sell-1',
     });
@@ -178,7 +171,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
 
     // Seller sees own posted offer in query(market, scope='mine')
     const sellerMarket = townA.runtime.invoke(seller, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'market', scope: 'mine' },
       requestId: 'it-seller-market',
     });
@@ -208,8 +201,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     // 3. Buyer sees exact offerId, freight, totalYuan, dailyCapacityKg in query(market)
     townB.runtime.beginTurn(buyer);
     const buyerMarket = townB.runtime.invoke(buyer, {
-      name: 'ai.query',
-      arguments: { topic: 'market', target: weighableCommodity },
+      name: 'query_table',
+      arguments: { topic: 'market', filter: weighableCommodity },
       requestId: 'it-buyer-market',
     });
     expect(buyerMarket.ok).toBe(true);
@@ -232,8 +225,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
 
     // 4. Buyer buys using unambiguous commodity name (instead of raw offerId!)
     const buyRes = townB.runtime.invoke(buyer, {
-      name: 'ai.trade',
-      arguments: { act: 'intertown_buy', item: weighableCommodity },
+      name: 'port_or_intertown_trade',
+      arguments: { action: 'intertown_buy', commodity: weighableCommodity },
       requestId: 'it-buy-by-name',
     });
     expect(buyRes.ok, JSON.stringify(buyRes)).toBe(true);
@@ -283,7 +276,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     // 1. query(property) exposes availableParcels, buildSpecs (40/60/100㎡), and myResidentialTier
     runtime.beginTurn(resident!);
     const qProp = runtime.invoke(resident!, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'property' },
       requestId: 'prop-q-1',
     });
@@ -340,14 +333,14 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       },
     };
 
-    // 2. land_grant without parcelId returns missing-parcel + candidates (not raw land-grant:parcelId)
+    // 2. land_grant without parcelId is refused by name
     const missingGrant = runtime.invoke(resident!, {
-      name: 'ai.property',
-      arguments: { act: 'land_grant' },
+      name: 'manage_property',
+      arguments: { action: 'land_grant' },
       requestId: 'prop-grant-missing',
     });
     expect(missingGrant.ok).toBe(false);
-    expect((missingGrant as unknown as AiToolErr).error).toBe('missing-parcel');
+    expect((missingGrant as unknown as AiToolErr).error).toBe('missing-argument');
 
     // Pick a self-serve listed/auction parcel if present; otherwise verify upgrade_home loop.
     const selfServe = propData.available_parcels.find(
@@ -356,16 +349,16 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     if (selfServe !== undefined) {
       // Omit maxBudgetYuan: executor auto-fills published floor / current auction ask!
       const granted = runtime.invoke(resident!, {
-        name: 'ai.property',
-        arguments: { act: 'land_grant', parcelId: selfServe.parcel_id },
+        name: 'manage_property',
+        arguments: { action: 'land_grant', parcel_id: selfServe.parcel_id },
         requestId: 'prop-grant-ok',
       });
       expect(granted.ok, JSON.stringify(granted)).toBe(true);
 
       // Apply for permit (heightM & floorAreaSqm auto-default cleanly!)
       const permitRes = runtime.invoke(resident!, {
-        name: 'ai.property',
-        arguments: { act: 'permit_apply', parcelId: selfServe.parcel_id, areaSqm: 40 },
+        name: 'manage_property',
+        arguments: { action: 'permit_apply', parcel_id: selfServe.parcel_id, area_sqm: 40 },
         requestId: 'prop-permit-apply',
       });
       expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
@@ -396,13 +389,13 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       // Turnkey build using spec from query(property)
       const specId = propData.build_specs[0]!.spec_id;
       const buildRes = runtime.invoke(resident!, {
-        name: 'ai.property',
+        name: 'manage_property',
         arguments: {
-          act: 'build',
-          parcelId: selfServe.parcel_id,
-          areaSqm: 40,
-          spec: specId,
-          maxBudgetYuan: 200_000,
+          action: 'build',
+          parcel_id: selfServe.parcel_id,
+          area_sqm: 40,
+          building_spec: specId,
+          max_budget_yuan: 200_000,
         },
         requestId: 'prop-turnkey-build',
       });
@@ -413,8 +406,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     //    - on a town with maxTier === 1 (like county-g2), honestly returns already-max-residential-tier
     //    - on a town with tier 2+ configured, auto-computes currentTier + 1 and succeeds!
     const upRes = runtime.invoke(resident!, {
-      name: 'ai.property',
-      arguments: { act: 'upgrade_home' },
+      name: 'manage_property',
+      arguments: { action: 'home_upgrade' },
       requestId: 'prop-upgrade-auto',
     });
     if (propData.my_residential_tier.next_tier === null) {
@@ -428,7 +421,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     // Also verify execProperty auto-derives targetResidentialTier = currentTier + 1 for multi-tier towns
     const currentBeforeMock = runtime.state.world.agents[resident!]!.residentialTier;
     const dispatchedCalls: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
-    const multiTierRes = execProperty(
+    const multiTierRes = runTownTool(
       {
         state: runtime.state,
         manifest: runtime.manifest,
@@ -442,13 +435,13 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
           },
         } as never,
         actorId: resident!,
-        capability: 'ai.property',
-        args: { act: 'upgrade_home' },
         requestId: 'unit-upgrade-auto',
-        dispatch: () => ({ ok: true, data: {}, revision: 0, simulationTime: 0 }),
+        hooks: {} as never,
       },
-      (name, args) => {
-        dispatchedCalls.push({ name, args });
+      'manage_property',
+      { action: 'home_upgrade' },
+      (request) => {
+        dispatchedCalls.push({ name: request.name, args: request.arguments });
         return {
           ok: true,
           data: { nextResidentialTier: currentBeforeMock + 1 },
@@ -476,8 +469,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       },
     };
     const upMax = runtime.invoke(resident!, {
-      name: 'ai.property',
-      arguments: { act: 'upgrade_home' },
+      name: 'manage_property',
+      arguments: { action: 'home_upgrade' },
       requestId: 'prop-upgrade-max',
     });
     expect(upMax.ok).toBe(false);
@@ -485,28 +478,28 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     runtime.finishTurn(resident!, { summary: 'prop-loop-done' });
   });
 
-  test('Governance unified ballot/vote routing (stand alias/default, vote vs elect, proposal rev)', () => {
+  test('Standing, election votes and bill votes', () => {
     const { runtime } = freshTown({ profile: 'county-g2', count: 40 });
     const [cand1, cand2, voter1, voter2] = adultActors(runtime);
 
-    // 1. stand with Chinese alias "镇长" and NO text -> succeeds with neutral default statement
+    // 1. stand with no text -> succeeds with neutral default statement
     runtime.beginTurn(cand1!);
     const s1 = runtime.invoke(cand1!, {
-      name: 'ai.gov',
-      arguments: { act: 'stand', target: '镇长' },
+      name: 'civic_governance',
+      arguments: { action: 'stand', office: 'mayor' },
       requestId: 'gov-stand-1',
     });
     expect(s1.ok, JSON.stringify(s1)).toBe(true);
     runtime.finishTurn(cand1!, { summary: 'stand-1' });
 
     const mayorSeat = runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!;
-    expect(mayorSeat.candidates[cand1!]?.statement).toBe('申请参选镇长');
+    expect(mayorSeat.candidates[cand1!]?.statement).toBe('竞选镇长');
 
     // Second candidate stands for mayor too
     runtime.beginTurn(cand2!);
     const s2 = runtime.invoke(cand2!, {
-      name: 'ai.gov',
-      arguments: { act: 'stand', target: 'mayor', text: '修好水电' },
+      name: 'civic_governance',
+      arguments: { action: 'stand', office: 'mayor', text: '修好水电' },
       requestId: 'gov-stand-2',
     });
     expect(s2.ok, JSON.stringify(s2)).toBe(true);
@@ -515,7 +508,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     // 2. query(gov) shows candidates, statements, vote counts, and myVote
     runtime.beginTurn(voter1!);
     const qGov = runtime.invoke(voter1!, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'gov' },
       requestId: 'gov-q-1',
     });
@@ -531,20 +524,10 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     const mayorView = govData.offices.find((o) => o.seat_id === 'mayor')!;
     expect(mayorView.candidates.length).toBe(2);
 
-    // 3. vote(target:"mayor", value:"yes") returns candidate-required (NEVER picks for resident!)
-    const missingCand = runtime.invoke(voter1!, {
-      name: 'ai.gov',
-      arguments: { act: 'vote', target: 'mayor', value: 'yes' },
-      requestId: 'gov-vote-no-cand',
-    });
-    expect(missingCand.ok).toBe(false);
-    expect((missingCand as unknown as AiToolErr).error).toBe('candidate-required');
-    expect((missingCand as unknown as AiToolErr).candidates?.length).toBe(2);
-
-    // 4. vote(target: cand1, value: "镇长") works (reversed order + Chinese alias + act=vote!)
+    // 3. An election vote names the office and the candidate.
     const v1 = runtime.invoke(voter1!, {
-      name: 'ai.gov',
-      arguments: { act: 'vote', target: cand1!, value: '镇长' },
+      name: 'civic_governance',
+      arguments: { action: 'vote_election', office: 'mayor', candidate_id: cand1! },
       requestId: 'gov-vote-rev-order',
     });
     expect(v1.ok, JSON.stringify(v1)).toBe(true);
@@ -554,11 +537,10 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     ).toBe(cand1);
     runtime.finishTurn(voter1!, { summary: 'voter-1' });
 
-    // 5. elect(target: cand2) auto-fills single office "mayor"!
     runtime.beginTurn(voter2!);
     const v2 = runtime.invoke(voter2!, {
-      name: 'ai.gov',
-      arguments: { act: 'elect', target: cand2! },
+      name: 'civic_governance',
+      arguments: { action: 'vote_election', office: 'mayor', candidate_id: cand2! },
       requestId: 'gov-elect-autofill',
     });
     expect(v2.ok, JSON.stringify(v2)).toBe(true);
@@ -567,7 +549,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
         ?.candidateId,
     ).toBe(cand2);
 
-    // 6. Proposal voting via both act="vote" and act="elect" auto-passes expectedRevision
+    // 4. A bill vote needs no record number.
     const propId = 'prop-item122-test';
     const propGov = runtime.state.world.publicGovernance!;
     (propGov.authority.proposals as Record<string, unknown>)[propId] = {
@@ -592,8 +574,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       },
     };
     const pv = runtime.invoke(voter2!, {
-      name: 'ai.gov',
-      arguments: { act: 'vote', target: propId, value: 'yes' },
+      name: 'civic_governance',
+      arguments: { action: 'vote_bill', bill_id: propId, choice: 'yes' },
       requestId: 'gov-prop-vote',
     });
     expect(pv.ok, JSON.stringify(pv)).toBe(true);
@@ -651,7 +633,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
 
     runtime.beginTurn(seller!);
     const qMarket = runtime.invoke(seller!, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'market', scope: 'mine' },
       requestId: 'ord-q-market',
     });
@@ -667,8 +649,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(row!.handover_hint).toContain(buyerPlace);
 
     const deliverRes = runtime.invoke(seller!, {
-      name: 'ai.trade',
-      arguments: { act: 'order_deliver', item: orderId },
+      name: 'fulfill_order',
+      arguments: { action: 'deliver', order_id: orderId },
       requestId: 'ord-deliver-coloc',
     });
     // Item 127: non-colocated paid goods orders in logistics-enabled towns auto-dispatch to gig queue.
@@ -710,8 +692,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       },
     };
     const svcFail = runtime.invoke(seller!, {
-      name: 'ai.trade',
-      arguments: { act: 'order_deliver', item: serviceOrderId },
+      name: 'fulfill_order',
+      arguments: { action: 'deliver', order_id: serviceOrderId },
       requestId: 'ord-deliver-svc-coloc',
     });
     expect(svcFail.ok).toBe(false);

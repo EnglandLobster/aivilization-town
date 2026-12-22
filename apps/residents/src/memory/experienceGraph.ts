@@ -262,11 +262,11 @@ export type UpdateExperienceGraphInput = {
 
 const PERSON_ID = /^[a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+$/u;
 const RECORD_TOKEN = /\[(E\d+|J\d+|[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,})\]/gu;
-const PERSON_ARG_KEYS =
-  /^(?:to|from|person|peer|target|resident|recipient|sender|buyer|seller|counterparty|owner|employee|employer|member|other|with|actor|about|subject|guest|host)$/iu;
-const PLACE_ARG_KEYS = /^(?:place|location|toLocation|destination|at|placeId|toPlace|origin)$/iu;
-const GOODS_ARG_KEYS = /^(?:goods|product|item|category|subcategory|experience)$/iu;
-const ACTIVITY_ARG_KEYS = /^(?:activity|pursuit|occupation)$/iu;
+/** Arguments of the resident tools (`TOWN_TOOLS`) that name a person, a place, goods or a pursuit. */
+const PERSON_ARG_KEYS = /^(?:to_person|to_account|person_id|candidate_id|employee_id|against)$/u;
+const PLACE_ARG_KEYS = /^(?:destination|place_id)$/u;
+const GOODS_ARG_KEYS = /^(?:commodity|item|item_or_offer_id|collateral_item)$/u;
+const ACTIVITY_ARG_KEYS = /^(?:occupation|public_post|recipe_id|title)$/u;
 
 const sourceKeyOf = (
   townId: string,
@@ -338,14 +338,13 @@ function provenanceOfJot(jot: Jot): MemoryProvenance | undefined {
   return jot.provenance ?? (jot.stance === 'guess' ? 'guess' : detectProvenance(jot.text));
 }
 
+/** The arguments of the call an act records: `做了什么〔tool key=value …〕` (`episodeOf`). */
 function parseArgsFromAct(act: string): { key: string; value: string }[] {
-  const out: { key: string; value: string }[] = [];
-  const colon = act.indexOf(' ');
-  const body = colon < 0 ? '' : (act.slice(colon + 1).split('→')[0] ?? '');
-  for (const match of body.matchAll(/([A-Za-z_][A-Za-z0-9_]*)=([^\s]+)/gu)) {
-    out.push({ key: match[1]!, value: match[2]! });
-  }
-  return out;
+  const call = /〔([^〕]*)〕$/u.exec(act)?.[1] ?? '';
+  return [...call.matchAll(/([a-z_]+)=(\S+)/gu)].map((match) => ({
+    key: match[1]!,
+    value: match[2]!,
+  }));
 }
 
 function goodsFields(
@@ -353,7 +352,8 @@ function goodsFields(
 ): NonNullable<RawEntityRef['goods']> | undefined {
   const category = values.category;
   const subcategory = values.subcategory;
-  const product = values.product ?? values.goods ?? values.item;
+  const product =
+    values.commodity ?? values.item ?? values.item_or_offer_id ?? values.collateral_item;
   const experience = values.experience;
   const place = values.place;
   const any = category ?? subcategory ?? product ?? experience;

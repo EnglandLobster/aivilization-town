@@ -145,12 +145,12 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     moveAgentTo(runtime, owner, homeId);
     runtime.beginTurn(owner);
 
-    const founded = invokeAi(runtime, owner, 'ai.business', {
-      act: 'found',
-      firmId: '海燕豆腐坊',
-      amountYuan: 2000,
-      quantity: 1,
-      note: 'catering',
+    const founded = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'found',
+      firm_name: '海燕豆腐坊',
+      amount_yuan: 2000,
+      max_employees: 1,
+      industry_tag: 'catering',
     });
     expect(founded.ok).toBe(true);
     const firm = Object.values(runtime.state.world.enterprises).find(
@@ -182,10 +182,10 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
       },
     });
 
-    const lineRes = invokeAi(runtime, owner, 'ai.business', {
-      act: 'set_line',
-      firmId: firm.enterpriseId,
-      target: recipe!.id,
+    const lineRes = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'set_line',
+      firm_id: firm.enterpriseId,
+      recipe_id: recipe!.id,
     });
     expect(lineRes.ok, lineRes.ok ? undefined : JSON.stringify(lineRes)).toBe(true);
 
@@ -210,9 +210,8 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     const cashBefore = runtime.state.world.enterprises[firm.enterpriseId]!.balance;
     moveAgentTo(runtime, buyer, initialMarket);
     runtime.beginTurn(buyer);
-    const bought = invokeAi(runtime, buyer, 'ai.trade', {
-      act: 'buy',
-      item: offer!.id,
+    const bought = invokeAi(runtime, buyer, 'market_buy', {
+      item_or_offer_id: offer!.id,
       quantity: 2,
     });
     expect(bought.ok, bought.ok ? undefined : JSON.stringify(bought)).toBe(true);
@@ -246,7 +245,7 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
       },
     });
     runtime.beginTurn(actor);
-    const eaten = invokeAi(runtime, actor, 'ai.live', { act: 'eat', target: '猪肉' });
+    const eaten = invokeAi(runtime, actor, 'eat_or_use', { item: '猪肉' });
     expect(eaten.ok, eaten.ok ? undefined : JSON.stringify(eaten)).toBe(true);
     expect(Object.hasOwn(runtime.state.world.agents[actor]!.inventory, '猪肉')).toBe(false);
     expect(runtime.state.world.agents[actor]!.physiology.satiety).toBeGreaterThan(40);
@@ -288,9 +287,9 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     });
 
     runtime.beginTurn(childId);
-    const childJoin = invokeAi(runtime, childId, 'ai.business', {
-      act: 'apply_job',
-      firmId: lightFirm.enterpriseId,
+    const childJoin = invokeAi(runtime, childId, 'job_employment', {
+      action: 'apply',
+      firm_id: lightFirm.enterpriseId,
     });
     expect(childJoin.ok).toBe(false);
     expect((childJoin as AiToolErr).error).toBe('no-legal-capacity');
@@ -305,9 +304,9 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
 
     // Teen can apply and join the non-hazardous local firm.
     runtime.beginTurn(teenId);
-    const teenJoin = invokeAi(runtime, teenId, 'ai.business', {
-      act: 'apply_job',
-      firmId: lightFirm.enterpriseId,
+    const teenJoin = invokeAi(runtime, teenId, 'job_employment', {
+      action: 'apply',
+      firm_id: lightFirm.enterpriseId,
     });
     expect(teenJoin.ok, teenJoin.ok ? undefined : JSON.stringify(teenJoin)).toBe(true);
     expect(hasActiveFormalEmployment(runtime.state.world, teenId)).toBe(true);
@@ -318,7 +317,7 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     )!;
     moveAgentTo(runtime, teenId, school.locationId);
     grantCash(runtime, teenId, 50_000);
-    const studied = invokeAi(runtime, teenId, 'ai.live', { act: 'study' });
+    const studied = invokeAi(runtime, teenId, 'health_or_study', { action: 'study' });
     expect(studied.ok, studied.ok ? undefined : JSON.stringify(studied)).toBe(true);
     const actTime = runtime.state.world.activityTimeByAgent[teenId];
     expect(actTime?.activity).toBe('education');
@@ -361,20 +360,17 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     });
 
     runtime.beginTurn(owner);
-    const eatRes = invokeAi(runtime, owner, 'ai.live', { act: 'eat', target: '挂面', quantity: 1 });
+    const eatRes = invokeAi(runtime, owner, 'eat_or_use', { item: '挂面', quantity: 1 });
     expect(eatRes.ok, eatRes.ok ? undefined : JSON.stringify(eatRes)).toBe(true);
     expect(runtime.state.world.activityTimeByAgent[owner]?.activity).toBe('labor');
     expect(runtime.state.world.activityTimeByAgent[owner]?.availableAt).toBe(shiftEnd);
 
-    const policyRes = invokeAi(runtime, owner, 'ai.business', {
-      act: 'set_policy',
-      firmId: firm.enterpriseId,
-      policy: {
-        autoRestock: true,
-        preferLocal: true,
-        cashReserveYuan: 100,
-        skus: { 挂面: { retailPriceYuan: 8, targetShelf: 10, targetStock: 0 } },
-      },
+    const policyRes = invokeAi(runtime, owner, 'set_shop_policy', {
+      firm_id: firm.enterpriseId,
+      auto_restock: true,
+      prefer_local: true,
+      cash_reserve_yuan: 100,
+      skus: [{ commodity: '挂面', retail_price_yuan: 8, target_shelf: 10, target_stock: 0 }],
     });
     expect(policyRes.ok, policyRes.ok ? undefined : JSON.stringify(policyRes)).toBe(true);
     expect(runtime.state.world.activityTimeByAgent[owner]?.activity).toBe('labor');
@@ -382,24 +378,23 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     runtime.finishTurn(owner, { summary: 'on-shift-ok' });
   });
 
-  test('6. execGov unifies vote & elect for offices, election:* prefix, and proposals', () => {
+  test('6. an election vote names a candidate; an unknown one lists who is standing', () => {
     const { runtime } = bootCountyG2(40);
     const [cand1, voter1, voter2] = adultIds(runtime);
     runtime.beginTurn(cand1!);
-    const stood = invokeAi(runtime, cand1!, 'ai.gov', {
-      act: 'stand',
-      target: 'mayor',
+    const stood = invokeAi(runtime, cand1!, 'civic_governance', {
+      action: 'stand',
+      office: 'mayor',
       text: '实事求是修路护农',
     });
     expect(stood.ok, stood.ok ? undefined : JSON.stringify(stood)).toBe(true);
     runtime.finishTurn(cand1!, { summary: 'stand' });
 
-    // `civic_governance(action="vote_bill", bill_or_target_id= "mayor", choice= cand1)` succeeds.
     runtime.beginTurn(voter1!);
-    const v1 = invokeAi(runtime, voter1!, 'ai.gov', {
-      act: 'vote',
-      target: 'mayor',
-      value: cand1!,
+    const v1 = invokeAi(runtime, voter1!, 'civic_governance', {
+      action: 'vote_election',
+      office: 'mayor',
+      candidate_id: cand1!,
     });
     expect(v1.ok, v1.ok ? undefined : JSON.stringify(v1)).toBe(true);
     expect(
@@ -408,21 +403,20 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     ).toBe(cand1);
     runtime.finishTurn(voter1!, { summary: 'vote-1' });
 
-    // `civic_governance(action="vote_bill", bill_or_target_id= "election=mayor", choice= cand1)` also routes cleanly.
     runtime.beginTurn(voter2!);
-    const bad = invokeAi(runtime, voter2!, 'ai.gov', {
-      act: 'vote',
-      target: 'election:mayor',
-      value: 'nonexistent-person',
+    const bad = invokeAi(runtime, voter2!, 'civic_governance', {
+      action: 'vote_election',
+      office: 'mayor',
+      candidate_id: 'nonexistent-person',
     });
     expect(bad.ok).toBe(false);
-    expect((bad as AiToolErr).error).toBe('candidate-required');
+    expect((bad as AiToolErr).error).toBe('candidate-not-found');
     expect((bad as AiToolErr).candidates?.some((c) => c.id === cand1)).toBe(true);
 
-    const v2 = invokeAi(runtime, voter2!, 'ai.gov', {
-      act: 'vote',
-      target: 'election:mayor',
-      value: cand1!,
+    const v2 = invokeAi(runtime, voter2!, 'civic_governance', {
+      action: 'vote_election',
+      office: 'mayor',
+      candidate_id: cand1!,
     });
     expect(v2.ok, v2.ok ? undefined : JSON.stringify(v2)).toBe(true);
     expect(

@@ -382,7 +382,11 @@ export function buildSellerReputationIndex(
   const recentDocs = Object.values(state.information.documents)
     .filter(
       (doc) =>
-        !doc.deleted && readablePublicSpaces.has(doc.spaceId) && doc.updatedAt >= promoCutoff,
+        !doc.deleted &&
+        // The boards' own guides are not anyone's promotion.
+        state.residents[doc.authorId] !== undefined &&
+        readablePublicSpaces.has(doc.spaceId) &&
+        doc.updatedAt >= promoCutoff,
     )
     .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id, 'en'));
 

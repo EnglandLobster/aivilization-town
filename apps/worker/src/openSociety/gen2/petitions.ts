@@ -16,31 +16,8 @@ export function householdResolver(manifest: OpenSocietyManifest): (residentId: s
       : countyV3FamilyOpeningOfDefinition(manifest.townDefinition);
   return (id) => opening?.households.find((h) => h.memberIds.includes(id))?.householdId ?? id;
 }
-
-export const PETITION_TOPICS = [
-  '吃不上饭',
-  '没工作',
-  '看病',
-  '欠费',
-  '缺货',
-  '住房',
-  '物价',
-  '纠纷',
-  '其他',
-] as const;
 const PETITION = '【信访·';
 const ANSWER = '【信访答复·';
-
-/** The category a resident wrote first (`吃不上饭：…`), else 其他. */
-export function petitionContent(text: string): string {
-  const head = /^\s*([^：:\s]{1,6})\s*[：:]/u.exec(text)?.[1];
-  const topic = (PETITION_TOPICS as readonly string[]).includes(head ?? '') ? head! : '其他';
-  const body = text.replace(/^\s*[^：:\s]{1,6}\s*[：:]/u, '').trim() || text.trim();
-  return `${PETITION}${topic}】${body}`;
-}
-export function petitionAnswerContent(topic: string, text: string): string {
-  return `${ANSWER}${topic}】${text.trim()}`;
-}
 const parse = (content: string, prefix: string) => {
   if (!content.startsWith(prefix)) return undefined;
   const end = content.indexOf('】');

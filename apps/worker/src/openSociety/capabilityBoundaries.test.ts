@@ -57,12 +57,10 @@ test('new and misclassified commands fail closed instead of inheriting a categor
   expect(capabilityBoundary(tool('records.put'))).toMatchObject({
     records: ['attributed-claim'],
     delegation: 'exact-version-limited-mandate',
-    cli: 'town records put',
   });
   expect(capabilityBoundary(tool('world.study'))).toMatchObject({
     participation: 'personal-physical-action',
     delegation: 'not-enabled',
-    cli: 'town education study',
   });
   expect(capabilityBoundary(tool('world.study')).governingRules.map((r) => r.source)).toEqual([
     'integrity',
@@ -78,7 +76,6 @@ test('residents can inspect actual boundaries without enabling effects or obtain
     data: {
       records: ['attributed-claim'],
       availability: { adapterEnabled: false },
-      cli: 'town records put',
     },
   });
   expect(t.r.state.sharedRecords).toBeUndefined();

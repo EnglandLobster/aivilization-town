@@ -266,7 +266,7 @@ export function executeNearbyTool(
           ...(namedHearers.length < alsoNamed.length
             ? { asleepDidNotHear: alsoNamed.filter((id) => !namedHearers.includes(id)) }
             : {}),
-          note: `Spoken to the first ${policy.maxSpeakingTo} (awake first); the others you named heard it standing by and are not woken to answer.`,
+          note: `直接对着前 ${policy.maxSpeakingTo} 个人说的；其余的人在旁边听到了，不会专门来回你。`,
         };
   return {
     data: {

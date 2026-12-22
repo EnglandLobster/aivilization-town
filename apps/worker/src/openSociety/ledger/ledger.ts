@@ -61,13 +61,6 @@ export type LedgerState = {
   readonly goodsPages: LedgerPages<LedgerGoodsEntry>;
 };
 
-/** The earlier flat snapshot shape; kept only so old snapshots normalize explicitly. */
-export type LegacyLedgerState = {
-  readonly version: typeof LEGACY_LEDGER_VERSION;
-  readonly money: Readonly<Record<string, LedgerMoneyEntry>>;
-  readonly goods: Readonly<Record<string, LedgerGoodsEntry>>;
-};
-
 function emptyPages<T>(): LedgerPages<T> {
   return Array.from({ length: LEDGER_PAGE_COUNT }, () => ({}));
 }

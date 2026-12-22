@@ -130,7 +130,7 @@ export function executeTransitTool(
     // Once the departure has left, the ride is a journey: no between-stop exit.
     if (w.transitByAgent?.[actorId]?.reason === 'public-transit')
       throw new ToolRefusal('transit-riding', {
-        note: 'You are already riding: get off at your stop and walk from there.',
+        note: '你已经在车上了，到站再下。',
       });
     const d = cancelPublicTransitRide({
       projection: w,
@@ -147,7 +147,7 @@ export function executeTransitTool(
       data: {
         ride,
         refund: ride?.fare ?? 0,
-        note: 'Your seat is released, the fare is back with you, and you are free now.',
+        note: '座位退了，车钱也退给你了。',
       },
       effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, actorId) },
     };
@@ -167,7 +167,7 @@ export function executeTransitTool(
   return {
     data: {
       ride,
-      note: 'You wait at the stop until the departure, then ride; you are free again on arrival. If the departure is cancelled your fare comes back and you are told.',
+      note: '到点上车，到站前做不了别的；班次取消会退车钱并告诉你。',
     },
     effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, actorId) },
   };

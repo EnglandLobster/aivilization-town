@@ -7,7 +7,6 @@
  */
 import {
   homeTitlesOf,
-  residencePermitBasis,
   serviceStateOf,
   type ResidencePermitBasis,
   type ResidencePermitPort,
@@ -96,23 +95,4 @@ export function residencePermitPort(
     }
     return undefined;
   };
-}
-
-/** The resident's right to live at `locationId` (a title, a tenancy, family), or undefined. */
-export function residenceRightAt(
-  state: OpenSocietyState,
-  policies: Pick<WorldCommandPolicies, 'residentialAssignment'>,
-  agentId: string,
-  locationId: string,
-): ResidencePermitBasis | undefined {
-  const terms = policies.residentialAssignment?.permit;
-  if (terms === undefined) return undefined;
-  const port = residencePermitPort(state, policies);
-  return residencePermitBasis({
-    projection: state.world,
-    terms,
-    agentId,
-    locationId,
-    ...(port === undefined ? {} : { port }),
-  });
 }

@@ -16,8 +16,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
 import { logisticsBountyEscrowBalance } from '@aivilization/society';
 import { readOnlineTrade, type WorldProjection } from '@aivilization/world';
-import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
-import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import type { AiToolOk } from '../aiNative';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
@@ -77,11 +75,6 @@ const runTool = (
 };
 
 describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
-  test('Coding-Agent-native tool surface has 26 core snake_case tools', () => {
-    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toMatch(/^[0-9a-f]{64}$/u);
-  });
-
   test('remote order auto-dispatches to gig queue, third resident delivers for bounty, all 3 parties conserve cash & goods', () => {
     const { root, runtime } = freshTown();
     const [seller, buyer, rider] = adultActors(runtime);
@@ -126,8 +119,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const importRes = runTool(
       runtime,
       seller!,
-      'ai.trade',
-      { act: 'import', item: '大米', quantity: 5 },
+      'port_or_intertown_trade',
+      { action: 'import', commodity: '大米', quantity: 5 },
       'gig-seed-rice',
     );
     expect(importRes.ok, JSON.stringify(importRes)).toBe(true);
@@ -146,8 +139,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const sellRes = runTool(
       runtime,
       seller!,
-      'ai.trade',
-      { act: 'sell', item: '大米', quantity: 2, priceYuan: 10 },
+      'market_sell',
+      { action: 'list', commodity: '大米', quantity: 2, unit_price_yuan: 10 },
       'gig-sell',
     );
     expect(sellRes.ok).toBe(true);
@@ -162,8 +155,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const buyRes = runTool(
       runtime,
       buyer!,
-      'ai.trade',
-      { act: 'buy', item: offerId, quantity: 2 },
+      'market_buy',
+      { item_or_offer_id: offerId, quantity: 2 },
       'gig-buy',
     );
     expect(buyRes.ok, JSON.stringify({ step: 'buy', buyRes })).toBe(true);
@@ -178,8 +171,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const deliverRes = runTool(
       runtime,
       seller!,
-      'ai.trade',
-      { act: 'order_deliver', item: order.id },
+      'fulfill_order',
+      { action: 'deliver', order_id: order.id },
       'gig-order-deliver',
     );
     expect(deliverRes.ok, JSON.stringify({ step: 'deliver', deliverRes })).toBe(true);
@@ -197,7 +190,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(domesticMoney(runtime.state)).toBe(startMoneySupply);
 
     // 4. Third resident (rider) sees deliveryGigs in query(jobs) and query(online).
-    const jobsRes = runTool(runtime, rider!, 'ai.query', { topic: 'jobs' }, 'gig-query-jobs');
+    const jobsRes = runTool(runtime, rider!, 'query_table', { topic: 'jobs' }, 'gig-query-jobs');
     expect(jobsRes.ok).toBe(true);
     const jobGigs = (
       jobsRes as unknown as AiToolOk<{
@@ -220,8 +213,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const runDeliver = runTool(
       runtime,
       rider!,
-      'ai.trade',
-      { act: 'online_deliver', item: parcelId },
+      'fulfill_order',
+      { action: 'deliver_gig', order_id: parcelId },
       'gig-rider-deliver',
     );
     expect(runDeliver.ok).toBe(true);
@@ -247,8 +240,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const confirmRes = runTool(
       runtime,
       buyer!,
-      'ai.trade',
-      { act: 'order_confirm', item: order.id },
+      'fulfill_order',
+      { action: 'confirm_receipt', order_id: order.id },
       'gig-confirm',
     );
     expect(confirmRes.ok).toBe(true);
@@ -319,8 +312,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
       runTool(
         runtime,
         seller!,
-        'ai.trade',
-        { act: 'sell', item: '大米', quantity: 1, priceYuan: 10 },
+        'market_sell',
+        { action: 'list', commodity: '大米', quantity: 1, unit_price_yuan: 10 },
         'sp-sell',
       ).ok,
     ).toBe(true);
@@ -331,14 +324,20 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     // Debug: ensure seller actually owns this offer personally.
     expect(runtime.state.world.residentCommerce!.offers[offerId]!.sellerAccount).toBeUndefined();
     expect(
-      runTool(runtime, buyer!, 'ai.trade', { act: 'buy', item: offerId, quantity: 1 }, 'sp-buy').ok,
+      runTool(runtime, buyer!, 'market_buy', { item_or_offer_id: offerId, quantity: 1 }, 'sp-buy')
+        .ok,
     ).toBe(true);
     const order = Object.values(runtime.state.world.residentCommerce!.orders).find(
       (o) => o.offerId === offerId,
     )!;
     expect(
-      runTool(runtime, seller!, 'ai.trade', { act: 'order_deliver', item: order.id }, 'sp-deliver')
-        .ok,
+      runTool(
+        runtime,
+        seller!,
+        'fulfill_order',
+        { action: 'deliver', order_id: order.id },
+        'sp-deliver',
+      ).ok,
       JSON.stringify(runtime.state.world.residentCommerce!.orders[order.id]),
     ).toBe(true);
     const parcelId = runtime.state.world.residentCommerce!.orders[order.id]!.parcelId!;
@@ -352,8 +351,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const pickupRes = runTool(
       runtime,
       buyer!,
-      'ai.trade',
-      { act: 'online_pickup', item: parcelId },
+      'fulfill_order',
+      { action: 'collect_parcel', order_id: parcelId },
       'sp-pickup',
     );
     expect(pickupRes.ok, JSON.stringify(pickupRes)).toBe(true);
@@ -369,16 +368,16 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const onlineBuy1 = runTool(
       runtime,
       buyer!,
-      'ai.trade',
-      { act: 'online_buy', item: portCommodity, quantity: 1 },
+      'market_buy',
+      { online: true, item_or_offer_id: portCommodity, quantity: 1 },
       'on-buy-1',
     );
     expect(onlineBuy1.ok).toBe(true);
     const onlineBuy2 = runTool(
       runtime,
       buyer!,
-      'ai.trade',
-      { act: 'online_buy', item: portCommodity, quantity: 1 },
+      'market_buy',
+      { online: true, item_or_offer_id: portCommodity, quantity: 1 },
       'on-buy-2',
     );
     expect(onlineBuy2.ok).toBe(true);
@@ -402,7 +401,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const afterOnlineBuyMoney = runtime.state.world.moneySupply;
 
     // Rider sees online orders in query(online).deliveryGigs and crowdsources delivery of ordDeliver!
-    const qOnline = runTool(runtime, rider!, 'ai.query', { topic: 'online' }, 'on-q');
+    const qOnline = runTool(runtime, rider!, 'query_table', { topic: 'online' }, 'on-q');
     expect(qOnline.ok).toBe(true);
     const onlineGigs = (
       qOnline as unknown as AiToolOk<{
@@ -417,8 +416,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const riderDeliverOnline = runTool(
       runtime,
       rider!,
-      'ai.trade',
-      { act: 'online_deliver', item: ordDeliver.id },
+      'fulfill_order',
+      { action: 'deliver_gig', order_id: ordDeliver.id },
       'on-gig-deliver',
     );
     expect(riderDeliverOnline.ok).toBe(true);
@@ -441,8 +440,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const buyerPickup = runTool(
       runtime,
       buyer!,
-      'ai.trade',
-      { act: 'online_pickup', item: ordPickup.id },
+      'fulfill_order',
+      { action: 'collect_parcel', order_id: ordPickup.id },
       'on-self-pickup',
     );
     expect(buyerPickup.ok).toBe(true);
@@ -457,8 +456,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const qMarket = runTool(
       runtime,
       actor,
-      'ai.query',
-      { topic: 'market', target: '运输服务' },
+      'query_table',
+      { topic: 'market', filter: '运输服务' },
       'freight-market',
     );
     expect(qMarket.ok).toBe(true);
@@ -474,8 +473,8 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const qBiz = runTool(
       runtime,
       actor,
-      'ai.query',
-      { topic: 'business', target: 'transport' },
+      'query_table',
+      { topic: 'business', filter: 'transport' },
       'freight-biz',
     );
     expect(qBiz.ok).toBe(true);

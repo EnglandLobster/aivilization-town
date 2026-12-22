@@ -57,11 +57,6 @@ import type { AgreementLeg } from '@aivilization/agreements';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
-/** The operation names, in table order. */
-export const W3_CITY_OPERATION_NAMES: readonly string[] = Object.keys(
-  W3_CITY_FEATURE_OPERATION_KEYS,
-);
-
 export function isW3CityFeatureOperation(name: string): name is W3CityFeatureOperation {
   return Object.hasOwn(W3_CITY_FEATURE_OPERATION_KEYS, name);
 }

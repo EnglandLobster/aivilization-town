@@ -13,10 +13,6 @@ import {
   type InformationEvent,
 } from '@aivilization/information';
 import type { CityChannelDirectory, OpenSocietyManifest, OpenSocietyState } from './types';
-// W4 Wave 0 (RFC W4 §6 S11): the W4 city-app read views, listed per the town's enabled W4 keys.
-export { w4CityViewsFor } from './w4CityViews';
-// W5 Wave 0 (RFC W5 §6 S14): the inter-town read views, listed per the town's enabled W5 keys.
-export { interTownCityViewsFor } from './interTownCityViews';
 
 /** Preflight all commands on a private immutable state, then commit the full installation once. */
 export function prepareCityChannelInstallation(

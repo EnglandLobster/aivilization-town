@@ -176,7 +176,7 @@ export function buildDeliveryGigs(input: {
           : { eligible: true }),
         actionHint: isRecipient
           ? canPickupActor
-            ? `这是你的包裹，请用 fulfill_order(action="pickup_online", order_id="${parcel.id}") 自提`
+            ? `这是你的包裹，请用 fulfill_order(action="collect_parcel", order_id="${parcel.id}") 自提`
             : '当前身份暂无自提权限（no-legal-capacity）'
           : !canDeliverActor
             ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
@@ -251,7 +251,7 @@ export function buildDeliveryGigs(input: {
           : { eligible: true }),
         actionHint: isRecipient
           ? canPickupActor
-            ? `这是你的网购包裹，请用 fulfill_order(action="pickup_online", order_id="${order.id}") 自提`
+            ? `这是你的网购包裹，请用 fulfill_order(action="collect_parcel", order_id="${order.id}") 自提`
             : '当前身份暂无自提权限（no-legal-capacity）'
           : !canDeliverActor
             ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'

@@ -36,10 +36,7 @@ import { personCards, wakeCausePerson } from './standing/personCards';
 import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
-import { publicSignposts } from './publicRegistries';
-import { w4CityViewsFor } from './cityChannels';
 import { residentParcels } from './logisticsTools';
-import { goodUnits } from './townReference';
 import { agentsAt, pendingRemindersOf } from './contextIndexes';
 import { bodyContext } from './body/bodyContract';
 import { routinesContext } from './routines/routineSignals';
@@ -410,17 +407,13 @@ export function buildOpenResidentContext(
     unreadSenders: unread.map((message) => message.senderId),
     pendingCounterparties: pendingPeople,
   });
-  const contextToolSet = 'ai-native' as const;
   const pendingFound =
     state.agreements === undefined
       ? undefined
       : pendingRequestsFor(state, manifest, policies, actorId);
   const pendingRequests = pendingFound;
-  const placeMenu = undefined;
-  const appMenus = undefined;
   const featureOperations = undefined;
   const context = {
-    toolSet: contextToolSet,
     memoryVersion: 'resident-memory-v2' as const,
     ...(lifeSpine !== undefined && lifeSpine.length > 0
       ? { lifeSpine: lifeSpineContextValue(lifeSpine) }
@@ -437,8 +430,6 @@ export function buildOpenResidentContext(
       ? {}
       : { intentionsVersion: 'resident-intentions-v1' as const }),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
-    ...(placeMenu === undefined ? {} : { placeMenu }),
-    ...(appMenus === undefined ? {} : { appMenus }),
     ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
@@ -683,10 +674,6 @@ export function buildOpenResidentContext(
       : {
           previousWakeNote: `上次醒来因为连续 ${lastTurn.loopStopped.attempts} 次用完全相同的参数调用「${lastTurn.loopStopped.tool}」都失败，被护栏停下（loop-stopped）；${lastTurn.loopStopped.error === undefined ? '' : `最后一次错误：${lastTurn.loopStopped.error.slice(0, 120)}。`}那不是正常收工。`,
         }),
-    // public-registries-v1: the signposts replace the static directory of city apps.
-    ...(state.publicRegistries ? { signposts: publicSignposts(state, actorId) } : {}),
-    // W4 city-app read views (RFC W4 §6 S11): present only when the town enabled W4 keys.
-    ...(w4CityViewsFor(manifest).length > 0 ? { w4CityViews: w4CityViewsFor(manifest) } : {}),
     ...(state.cityChannels === undefined || state.publicRegistries
       ? {}
       : {
@@ -755,10 +742,17 @@ export function buildOpenResidentContext(
     : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
 }
 
+/** The goods units of a town's catalog; empty for a town whose goods name none. */
+const goodUnits = (policies: WorldCommandPolicies): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    (policies.goods?.goods ?? []).flatMap((good) =>
+      good.unit === undefined ? [] : [[good.name, good.unit]],
+    ),
+  );
+
 /**
  * The units money and the goods I hold are counted in, when the town's definition names any (v0
- * names none: no key, the context as before). Amounts stay plain numbers; the town reference lists
- * every good's unit.
+ * names none: no key, the context as before). Amounts stay plain numbers.
  */
 function unitsContext(state: OpenSocietyState, actorId: string, policies: WorldCommandPolicies) {
   const byGood = goodUnits(policies);

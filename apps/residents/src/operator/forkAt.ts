@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE } from '../residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_VERSION } from '../residentAgentPrompt';
 import { countForkFiles, forkTownAt, type ForkAtCodeInfo } from '../forkAt';
 import { integer, print, type OperatorCommand } from './command';
 
@@ -15,7 +15,7 @@ function codeInfo(): ForkAtCodeInfo {
   return {
     ...(commit === undefined ? {} : { commit }),
     ...(dirty === undefined ? {} : { dirty }),
-    promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+    promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
   };
 }
 

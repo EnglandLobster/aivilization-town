@@ -17,11 +17,11 @@ import {
 } from './habitAutopilot';
 import { runResidentOpportunities } from './opportunityRunner';
 import {
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
+  RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_PROMPT_SHA256_DEBUG,
   residentAgentStaticPrompt,
 } from './residentAgentPrompt';
-import { AI_NATIVE_RESIDENT_TOOLS, AI_NATIVE_RESIDENT_TOOLS_DEBUG } from './residentAgentTools';
+import { RESIDENT_TOOLS, RESIDENT_TOOLS_WITH_FEEDBACK } from './residentAgentTools';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const HOUR = 3_600_000;
@@ -261,117 +261,80 @@ describe('autonomy invariant and calm zero-LLM habit execution', () => {
     }
   });
 
-  test('calm employed resident executes commute-work, eat, buy, and overnight sleep with 0 LLM calls', () => {
-    const commuteDecision = evaluateCalmHabitAutopilot({
-      state: makeState({
-        now: at(2, 8, 5),
-        routines: [defaultCommuteHabit(), defaultEatHabit(), defaultSleepHabit()],
-      }),
+  /** The decision for a calm resident with these habits, last awake at `woke`. */
+  const decide = (now: number, state: Parameters<typeof makeState>[0], woke = at(2, 6, 0)) => {
+    const decision = evaluateCalmHabitAutopilot({
+      state: makeState({ now, ...state }),
       actorId: 'r1',
-      now: at(2, 8, 5),
-      lastLlmWakeAt: at(2, 6, 0),
+      now,
+      lastLlmWakeAt: woke,
       config,
     });
-    expect(commuteDecision.kind).toBe('autopilot');
-    if (commuteDecision.kind === 'autopilot') {
-      expect(commuteDecision.habitKind).toBe('commute-work');
-      expect(commuteDecision.actions).toEqual([
-        { capability: 'ai.go', arguments: { to: 'factory-1', how: 'walk' } },
-        {
-          capability: 'ai.live',
-          arguments: { act: 'work', target: '工人', quantity: 7.9, place: 'factory-1' },
-        },
-      ]);
-      expect(commuteDecision.waitUntilMs).toBe(at(2, 16, 0));
-    }
+    if (decision.kind !== 'autopilot') throw new Error(JSON.stringify(decision));
+    return decision;
+  };
+  const riceOnTheShelf = {
+    'offer-rice-1': {
+      id: 'offer-rice-1',
+      active: true,
+      counter: true as const,
+      sellerId: 'merchant-1',
+      commodity: '大米',
+      placeId: 'market-1',
+      unitPrice: 550,
+      shelf: 10,
+    },
+  };
 
-    const eatDecision = evaluateCalmHabitAutopilot({
-      state: makeState({
-        now: at(2, 12, 0),
+  test('a habit elsewhere first sets out, and acts once there', () => {
+    const work = { routines: [defaultCommuteHabit(), defaultEatHabit(), defaultSleepHabit()] };
+    expect(decide(at(2, 8, 5), work)).toMatchObject({
+      habitKind: 'commute-work',
+      actions: [{ capability: 'go_to', arguments: { destination: 'factory-1', mode: 'walk' } }],
+    });
+    expect(decide(at(2, 8, 5), { ...work, locationId: 'factory-1' })).toMatchObject({
+      habitKind: 'commute-work',
+      actions: [
+        {
+          capability: 'work_shift',
+          arguments: { action: 'start', firm_id: 'factory-1', hours: 7.9 },
+        },
+      ],
+      waitUntilMs: at(2, 16, 0),
+    });
+
+    const shop = { inventory: { 大米: 1 }, offers: riceOnTheShelf, routines: [defaultBuyHabit()] };
+    expect(decide(at(2, 17, 0), shop).actions).toEqual([
+      { capability: 'go_to', arguments: { destination: 'market-1', mode: 'walk' } },
+    ]);
+    expect(decide(at(2, 17, 0), { ...shop, locationId: 'market-1' }).actions).toEqual([
+      {
+        capability: 'market_buy',
+        arguments: { item_or_offer_id: 'offer-rice-1', quantity: 4, max_price_yuan: 6 },
+      },
+    ]);
+
+    const night = { residenceLocationId: 'home-1', routines: [defaultSleepHabit()] };
+    expect(decide(at(2, 22, 40), { ...night, locationId: 'factory-1' }).actions).toEqual([
+      { capability: 'go_to', arguments: { destination: 'home-1', mode: 'walk' } },
+    ]);
+    expect(decide(at(2, 22, 40), { ...night, locationId: 'home-1' })).toMatchObject({
+      actions: [{ capability: 'sleep_or_rest', arguments: { action: 'sleep', hours: 7.8 } }],
+      waitUntilMs: at(3, 6, 0),
+    });
+  });
+
+  test('a hungry resident eats what they carry', () => {
+    expect(
+      decide(at(2, 12, 0), {
         satiety: 35,
         inventory: { 大米: 3 },
-        routines: [defaultCommuteHabit(), defaultEatHabit(), defaultSleepHabit()],
+        routines: [defaultCommuteHabit(), defaultEatHabit()],
       }),
-      actorId: 'r1',
-      now: at(2, 12, 0),
-      lastLlmWakeAt: at(2, 6, 0),
-      config,
+    ).toMatchObject({
+      habitKind: 'eat',
+      actions: [{ capability: 'eat_or_use', arguments: { item: '大米', quantity: 1 } }],
     });
-    expect(eatDecision.kind).toBe('autopilot');
-    if (eatDecision.kind === 'autopilot') {
-      expect(eatDecision.habitKind).toBe('eat');
-      expect(eatDecision.actions).toEqual([
-        { capability: 'ai.live', arguments: { act: 'eat', target: '大米', quantity: 1 } },
-      ]);
-    }
-
-    const buyDecision = evaluateCalmHabitAutopilot({
-      state: makeState({
-        now: at(2, 17, 0),
-        satiety: 80,
-        inventory: { 大米: 1 },
-        offers: {
-          'offer-rice-1': {
-            id: 'offer-rice-1',
-            active: true,
-            counter: true,
-            sellerId: 'merchant-1',
-            commodity: '大米',
-            placeId: 'market-1',
-            unitPrice: 550,
-            shelf: 10,
-          },
-        },
-        routines: [defaultBuyHabit()],
-      }),
-      actorId: 'r1',
-      now: at(2, 17, 0),
-      lastLlmWakeAt: at(2, 6, 0),
-      config,
-    });
-    expect(buyDecision.kind).toBe('autopilot');
-    if (buyDecision.kind === 'autopilot') {
-      expect(buyDecision.habitKind).toBe('buy');
-      expect(buyDecision.actions).toEqual([
-        { capability: 'ai.go', arguments: { to: 'market-1', how: 'walk' } },
-        {
-          capability: 'ai.trade',
-          arguments: {
-            act: 'buy',
-            item: 'offer-rice-1',
-            quantity: 4,
-            priceYuan: 6,
-            place: 'market-1',
-          },
-        },
-      ]);
-    }
-
-    const sleepDecision = evaluateCalmHabitAutopilot({
-      state: makeState({
-        now: at(2, 22, 40),
-        locationId: 'factory-1',
-        residenceLocationId: 'home-1',
-        routines: [defaultSleepHabit()],
-      }),
-      actorId: 'r1',
-      now: at(2, 22, 40),
-      lastLlmWakeAt: at(2, 18, 0),
-      config,
-    });
-    expect(sleepDecision.kind).toBe('autopilot');
-    if (sleepDecision.kind === 'autopilot') {
-      expect(sleepDecision.habitKind).toBe('sleep');
-      expect(sleepDecision.actions[0]).toEqual({
-        capability: 'ai.go',
-        arguments: { to: 'home-1', how: 'walk' },
-      });
-      expect(sleepDecision.actions[1]).toEqual({
-        capability: 'ai.live',
-        arguments: { act: 'sleep', quantity: 7.8 },
-      });
-      expect(sleepDecision.waitUntilMs).toBe(at(3, 6, 30));
-    }
   });
 });
 
@@ -594,6 +557,7 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
     const decision = evaluateCalmHabitAutopilot({
       state: makeState({
         now: at(2, 8, 5),
+        locationId: 'factory-1',
         routines: [defaultCommuteHabit()],
       }),
       actorId: 'r1',
@@ -608,7 +572,7 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
       decision,
       invoke: (req) => {
         calls.push(req.name);
-        if (req.name === 'ai.live') {
+        if (req.name === 'work_shift') {
           return Promise.resolve({
             ok: false,
             error: 'workplace-closed',
@@ -626,11 +590,11 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
     });
     expect(exec).toMatchObject({
       ok: false,
-      executed: 1,
-      failedCapability: 'ai.live',
+      executed: 0,
+      failedCapability: 'work_shift',
       error: 'workplace-closed',
     });
-    expect(calls).toEqual(['ai.go', 'ai.live']);
+    expect(calls).toEqual(['work_shift']);
   });
 });
 
@@ -1249,12 +1213,10 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
   });
 
   test('26-tool core and 27-tool debug prefix share single static surface across lifecycle stages', () => {
-    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(27);
-    expect(residentAgentStaticPrompt(false).sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
-    expect(residentAgentStaticPrompt(true).sha256).toBe(
-      RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
-    );
-    expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).not.toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
+    expect(RESIDENT_TOOLS).toHaveLength(26);
+    expect(RESIDENT_TOOLS_WITH_FEEDBACK).toHaveLength(27);
+    expect(residentAgentStaticPrompt(false).sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256);
+    expect(residentAgentStaticPrompt(true).sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256_DEBUG);
+    expect(sha256(RESIDENT_TOOLS)).not.toBe(sha256(RESIDENT_TOOLS_WITH_FEEDBACK));
   });
 });

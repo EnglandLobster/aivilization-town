@@ -23,16 +23,16 @@ import {
   residentStickySessionId,
 } from './residentAgent';
 import {
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+  RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_PROMPT_VERSION,
+  RESIDENT_AGENT_SYSTEM_PROMPT,
   residentAgentStaticPrompt,
 } from './residentAgentPrompt';
-import { AI_NATIVE_RESIDENT_TOOLS } from './residentAgentTools';
-import { holdsAnswer, receiptReferenceIds } from './conversationRecords';
+import { RESIDENT_TOOLS } from './residentAgentTools';
+import { holdsAnswer } from './conversationRecords';
 import { episodeOf } from './memory/memoryLog';
 import { HighRiskGate } from './highRiskGate';
-import { aiNativeLoopReminderTag, runResidentAgentWake } from './residentAgentWake';
+import { loopReminderTag, runResidentAgentWake } from './residentAgentWake';
 import { softCompactToolResult } from './softCompaction';
 import type { TownConnection } from './townConnection';
 
@@ -116,10 +116,10 @@ function scripted(
 test('single ai-native static prefix & 26 tools stay byte-identical across memory settings', () => {
   const a = residentAgentStaticPrompt(false);
   const b = residentAgentStaticPrompt();
-  expect(a.version).toBe(RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE);
-  expect(a.sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE);
+  expect(a.version).toBe(RESIDENT_AGENT_PROMPT_VERSION);
+  expect(a.sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256);
   expect(b.sha256).toBe(a.sha256);
-  expect(a.tools).toBe(AI_NATIVE_RESIDENT_TOOLS);
+  expect(a.tools).toBe(RESIDENT_TOOLS);
   expect(a.tools).toHaveLength(26);
 });
 
@@ -173,7 +173,7 @@ test('continuing conversation preserves exact system prefix and messages across 
   expect(provider.requests).toHaveLength(3);
   expect(provider.requests[0]!.messages[0]).toEqual({
     role: 'system',
-    content: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+    content: RESIDENT_AGENT_SYSTEM_PROMPT,
   });
   expect(provider.requests[0]!.tools).toHaveLength(26);
   // Wake 2 appends onto the exact byte prefix of wake 1's last request.
@@ -194,7 +194,7 @@ test('residentStickySessionId stays stable across compaction reopen and distinct
   expect(idA1).not.toBe(idB);
 });
 
-test('softCompactToolResult keeps compact <system> footer metadata and later-row IDs on long TSV query results', () => {
+test('softCompactToolResult folds a long old table to what it was, to be read again when needed', () => {
   const rows = Array.from({ length: 40 }, (_, i) => `offer-${i}\t大米\t${5 + i * 0.1}\t10`).join(
     '\n',
   );
@@ -202,9 +202,7 @@ test('softCompactToolResult keeps compact <system> footer metadata and later-row
   const compacted = softCompactToolResult(table, 180);
   expect(compacted.length).toBeLessThan(table.length);
   expect(compacted).toContain('<system>topic=market rows=40</system>');
-  expect(compacted).toContain('共 40 行');
-  expect(compacted).toContain('offer-15');
-  expect(compacted).toContain('offer-39');
+  expect(compacted).toContain('需要就再查');
 });
 
 test('softCompactToolResult keeps key=value IDs, amounts, and reminder footer on plain-text write receipts', () => {
@@ -221,27 +219,13 @@ test('softCompactToolResult keeps key=value IDs, amounts, and reminder footer on
   expect(compacted).toContain('<system-reminder>已记录到账本</system-reminder>');
 });
 
-test('holdsAnswer and receiptReferenceIds accept plain-text and TSV receipts and reject errors/NOT_RUN', () => {
+test('holdsAnswer takes receipts and tables, not refusals, calls that never ran or results cut short', () => {
   expect(holdsAnswer('status=completed order_id=ord-1 amount_yuan=12')).toBe(true);
   expect(holdsAnswer('order_id\tcommodity\norder-1\t大米\norder-2\t面粉')).toBe(true);
   expect(holdsAnswer('Error [insufficient-funds]: 余额不足')).toBe(false);
-  expect(holdsAnswer('<system-reminder>Tool not executed: wake ended</system-reminder>')).toBe(
-    false,
-  );
-  expect(holdsAnswer('没有执行。这件事牵涉的人...')).toBe(false);
-  expect(holdsAnswer('本批未执行，见同批回执。')).toBe(false);
-  expect(holdsAnswer('status=completed\n[output truncated: 100 more characters]')).toBe(false);
+  expect(holdsAnswer('<system-reminder>没有执行。</system-reminder>')).toBe(false);
+  expect(holdsAnswer('status=completed\n（没有显示全）')).toBe(false);
   expect(holdsAnswer('')).toBe(false);
-  expect(receiptReferenceIds('order_id=ord-1 agreementId=agr-2 actor_id=r1')).toEqual([
-    'ord-1',
-    'agr-2',
-  ]);
-  expect(receiptReferenceIds('order_id\tenterpriseId\norder-10\tent-a\norder-20\tent-b')).toEqual([
-    'order-10',
-    'ent-a',
-    'order-20',
-    'ent-b',
-  ]);
 });
 
 test('episodeOf extracts result IDs from plain-text receipts (snake_case and camelCase)', () => {
@@ -272,7 +256,7 @@ test('episodeOf extracts result IDs from plain-text receipts (snake_case and cam
     {
       role: 'tool',
       toolCallId: 'c3',
-      content: '<system-reminder>Tool not executed: wake ended</system-reminder>',
+      content: '<system-reminder>没有执行。</system-reminder>',
     },
   ];
   const ep = episodeOf({
@@ -289,8 +273,8 @@ test('episodeOf extracts result IDs from plain-text receipts (snake_case and cam
     tier: 'continuing',
   });
   expect(ep.acts).toHaveLength(2);
-  expect(ep.acts[0]).toContain('→ order-abc123');
-  expect(ep.acts[1]).toContain('→ agr-99');
+  expect(ep.acts[0]).toContain('id=order-abc123');
+  expect(ep.acts[1]).toContain('agr-99');
   expect(ep.sources).toEqual(['tool:r1:req-1', 'tool:r1:req-2']);
 });
 
@@ -352,12 +336,11 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
   const toolMsgs = messages
     .filter((m): m is Extract<ChatMessage, { role: 'tool' }> => m.role === 'tool')
     .map((m) => m.content ?? '');
-  expect(toolMsgs[2]).toContain(aiNativeLoopReminderTag(3, true));
-  expect(toolMsgs[3]).toContain(aiNativeLoopReminderTag(4, true));
+  expect(toolMsgs[2]).toContain(loopReminderTag(3, true));
+  expect(toolMsgs[3]).toContain(loopReminderTag(4, true));
   const userMsgs = messages.filter((m) => m.role === 'user');
   const closingUser = userMsgs[userMsgs.length - 1]?.content ?? '';
-  expect(closingUser).toContain('6 tool calls failed in a row');
-  expect(closingUser).not.toContain('identical arguments');
+  expect(closingUser).toContain('连续 6 次工具调用都失败了');
 
   // Output-limit cut reply returns plain-text <system-reminder>, never JSON.
   let cutStep = 0;
@@ -397,14 +380,14 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
     cutMsgs,
   );
   const cutTool = cutMsgs.find((m) => m.role === 'tool')?.content ?? '';
-  expect(cutTool).toContain('<system-reminder>Tool not executed:');
+  expect(cutTool).toContain('<system-reminder>没有执行：');
   expect(cutTool.trimStart().startsWith('{')).toBe(false);
 
   // HighRiskGate returns plain text, never JSON envelope.
   const gate = new HighRiskGate(() =>
     Promise.resolve({
       version: 'high-risk-action-check-v1',
-      action: { decisionType: '大额付款转账', capability: 'ai.pay', counterpartyIds: ['r2'] },
+      action: { decisionType: '大额付款转账', capability: 'transfer_pay', counterpartyIds: ['r2'] },
       counterparties: [
         {
           counterpartyId: 'r2',
@@ -449,12 +432,12 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
   );
   gate.beginBatch();
   await gate.invokeFor(() => Promise.resolve({ ok: true }))(
-    { name: 'ai.pay', arguments: { to: 'r2', amountYuan: 500 }, requestId: 'p1' },
+    { name: 'transfer_pay', arguments: { to_account: 'r2', amount_yuan: 500 }, requestId: 'p1' },
     CONNECTION,
   );
   const hold = gate.takeHold()!;
   const settled = gate.settle(hold, 0);
-  expect(settled.content.startsWith('没有执行。')).toBe(true);
+  expect(settled.content.startsWith('Error [necessary-facts]:')).toBe(true);
   expect(settled.content.trimStart().startsWith('{')).toBe(false);
 });
 
@@ -496,7 +479,7 @@ test('interrupted ai.pay retry does not double-execute transfer_pay', async () =
     invoke: () => Promise.reject(new Error('unused')),
   });
   expect(first.status).toBe('provider-error');
-  expect(calls).toEqual(['ai.pay']);
+  expect(calls).toEqual(['transfer_pay']);
 
   const second = await driver.run({
     actorId: 'r1',
@@ -506,7 +489,7 @@ test('interrupted ai.pay retry does not double-execute transfer_pay', async () =
     invoke: () => Promise.reject(new Error('unused')),
   });
   expect(second.status).toBe('completed');
-  expect(calls).toEqual(['ai.pay']);
+  expect(calls).toEqual(['transfer_pay']);
   const toolMsgs = provider.requests[2]!.messages.filter(
     (m: ChatMessage): m is Extract<ChatMessage, { role: 'tool' }> => m.role === 'tool',
   );

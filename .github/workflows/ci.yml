@@ -18,7 +18,7 @@ jobs:
   #   2. TypeScript typecheck across every package;
   #   3. Money & goods conservation and Balance of Payments reconciliation (`test`);
   #   4. Byte-for-byte replay consistency (`test`);
-  #   5. Generation-2 life & business loops via 26-tool ai-native harness (`verify:loops`, sharded 1/3..3/3);
+  #   5. Generation-2 life & business loops through the residents' own 26 tools (`verify:loops`, sharded 1/3..3/3);
   #   6. Generation-2 switch & wiring gates (`test`).
   task:
     name: ${{ matrix.task }}

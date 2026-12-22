@@ -12,8 +12,6 @@
  */
 import { associativeSnippetText, type AssociativeEntry } from '@aivilization/world';
 
-export const SPONTANEOUS_WORDING_FIXTURE_VERSION = 'spontaneous-wording-fixtures-v1' as const;
-
 export type SpontaneousWordingFixtureId =
   | 'unchanged-repeat'
   | 'equal-length-unrelated'

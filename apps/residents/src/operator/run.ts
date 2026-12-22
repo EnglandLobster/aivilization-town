@@ -6,7 +6,6 @@ import {
   residentIds,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
-import { cityAppsVerificationTask, verifyCityAppsChain } from '../cityAppsVerification';
 import { MAX_RUN_CONCURRENCY } from '../experiment';
 import {
   brainRoutedDriverFactory,
@@ -132,11 +131,11 @@ export function continuousUntil(
   return until;
 }
 
-/** `run` — drives residents' wakes (free, verification or apps-verification). */
+/** `run` — drives residents' wakes (free or verification). */
 export const runCommand: OperatorCommand = {
   name: 'run',
   help: [
-    '  run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent] [--model MODEL] [--concurrency N]',
+    '  run     --root DIR --turns 4 --mode free|verification [--driver agent] [--model MODEL] [--concurrency N]',
     '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
     '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
     '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY=N, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
@@ -164,8 +163,6 @@ export const runCommand: OperatorCommand = {
     '          [--wake-steps N] (default manifest policy maxCallsPerTurn = 40; or AIVILIZATION_RESIDENT_WAKE_STEPS=N):',
     '          one wake step guardrail shared by adult, child and reply wakes; init --wake-steps records it',
     '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
-    "          [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's",
-    '          stable facts (town-reference-v1); off only to compare runs without it',
     `          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): up to N residents due at the same simulated`,
     '          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in',
     '          rounds of N); the clock moves only when nobody is running and nobody is due, except in a gen2 town',
@@ -191,7 +188,7 @@ export const runCommand: OperatorCommand = {
     '          [--brain-tiers FILE] (heterogeneous-brain-v1 towns): {"version":"brain-ledger-v2","models":{"A":..,"B":..,"C":..}}',
     "          routes each wake to its tier's model;",
     '          [--brain-routing uniform] one model for every tier (wake rules unchanged)',
-    '          [--brain zi-u|zi-c|heuristic-v1 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v1, agent',
+    '          [--brain zi-u|zi-c|heuristic-v2 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v2, agent',
     '          driver, no model or network): zero-intelligence acts drawn from the capability catalog (zi-c: within the cash,',
     '          refused acts redrawn) or four myopic rules; acts per wake default to a geometric draw with mean 4.66',
   ],
@@ -201,7 +198,6 @@ export const runCommand: OperatorCommand = {
       driver: values.driver,
       model: values.model,
       endpoint: values.endpoint,
-      townReference: values['town-reference'],
       softCompactTokens: values['soft-compact-tokens'],
       softCompactLowTokens: values['soft-compact-low-tokens'],
       brain: values.brain,
@@ -343,9 +339,6 @@ export const runCommand: OperatorCommand = {
               advanceToPendingArrival: true,
             }
           : {}),
-        ...(values.mode === 'apps-verification'
-          ? { task: (actorId: string) => cityAppsVerificationTask(runtime, actorId) }
-          : {}),
         ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
         ...(calmHabitAutopilot.mode === 'on' ? { calmHabitAutopilot } : {}),
         signal: controller.signal,
@@ -396,11 +389,8 @@ export const runCommand: OperatorCommand = {
         await waitForPendingConsolidations();
         mkdirSync(root, { recursive: true, mode: 0o700 });
         const report = residentReport(runtime);
-        if (values.mode === 'verification' || values.mode === 'apps-verification') {
-          const verification =
-            values.mode === 'verification'
-              ? verifyResidentChain(runtime)
-              : verifyCityAppsChain(runtime);
+        if (values.mode === 'verification') {
+          const verification = verifyResidentChain(runtime);
           writeFileSync(join(root, 'verification.json'), JSON.stringify(verification, null, 2), {
             mode: 0o600,
           });

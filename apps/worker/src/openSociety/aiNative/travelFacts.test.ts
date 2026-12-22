@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { createWorldProjection } from '@aivilization/world';
-import type { AffordanceContext } from './affordanceContext';
+import type { QueryContext } from './queryContext';
 import { locationPresenceFact, travelFactsFrom } from './travelFacts';
 
 function makeContext(input: {
@@ -10,7 +10,7 @@ function makeContext(input: {
   readonly presentCount: number;
   readonly inTransitToDestination?: number;
   readonly leavingFromDestination?: number;
-}): AffordanceContext {
+}): QueryContext {
   const agents: Parameters<typeof createWorldProjection>[0]['agents'][number][] = [
     {
       agentId: asAgentId('actor'),
@@ -116,7 +116,7 @@ function makeContext(input: {
     },
     manifest: {},
     policies: {},
-  } as unknown as AffordanceContext;
+  } as unknown as QueryContext;
 }
 
 describe('travelFacts capacity & presence facts', () => {

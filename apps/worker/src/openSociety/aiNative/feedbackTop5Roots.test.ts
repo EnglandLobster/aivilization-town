@@ -71,7 +71,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
           (e) => e.ownerAgentId === a.agentId || e.employeeAgentIds.includes(a.agentId),
         ),
     )!;
-    const jobsRes = invokeAi(runtime, unemployed.agentId, 'ai.query', {
+    const jobsRes = invokeAi(runtime, unemployed.agentId, 'query_table', {
       topic: 'jobs',
       scope: 'open',
     });
@@ -83,9 +83,9 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     expect(jobsData.enterprise_jobs.some((j) => j.enterprise_id === 'supermarket')).toBe(false);
 
     // Applying to full supermarket returns zero fake candidates (none with 0 net slots).
-    const applyRes = invokeAi(runtime, unemployed.agentId, 'ai.business', {
-      act: 'apply_job',
-      firmId: 'supermarket',
+    const applyRes = invokeAi(runtime, unemployed.agentId, 'job_employment', {
+      action: 'apply',
+      firm_id: 'supermarket',
     });
     expect(applyRes.ok).toBe(false);
     expect(openEnterpriseJobCandidates(runtime.state, unemployed.agentId)).toEqual([]);
@@ -100,7 +100,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
       openSlots: supermarket.employeeAgentIds.length + 1,
     };
     expect(netOpenJobSlots(runtime.state.world.enterprises['supermarket']!)).toBe(1);
-    const openNow = invokeAi(runtime, unemployed.agentId, 'ai.query', {
+    const openNow = invokeAi(runtime, unemployed.agentId, 'query_table', {
       topic: 'jobs',
       scope: 'open',
     }) as AiToolOk;
@@ -125,9 +125,9 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
       return ageDays >= work.minAgeDays && ageDays < work.lightWorkUntilAgeDays;
     });
     if (heavyFirm !== undefined && workingMinor !== undefined) {
-      const minorJobs = invokeAi(runtime, workingMinor, 'ai.query', {
+      const minorJobs = invokeAi(runtime, workingMinor, 'query_table', {
         topic: 'jobs',
-        target: heavyFirm.enterpriseId,
+        filter: heavyFirm.enterpriseId,
       }) as AiToolOk;
       const row = (
         minorJobs.data as {
@@ -164,17 +164,19 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
 
     const moneyBefore = runtime.state.world.moneySupply;
     const targetShelf = Math.min(5, Math.floor(qty));
-    const policyRes = invokeAi(runtime, owner, 'ai.business', {
-      act: 'set_policy',
-      firmId: shop.enterpriseId,
-      policy: {
-        autoRestock: true,
-        preferLocal: true,
-        cashReserveYuan: 0,
-        skus: {
-          [sku]: { retailPriceYuan: 12, targetShelf, targetStock: targetShelf },
+    const policyRes = invokeAi(runtime, owner, 'set_shop_policy', {
+      firm_id: shop.enterpriseId,
+      auto_restock: true,
+      prefer_local: true,
+      cash_reserve_yuan: 0,
+      skus: [
+        {
+          commodity: sku,
+          retail_price_yuan: 12,
+          target_shelf: targetShelf,
+          target_stock: targetShelf,
         },
-      },
+      ],
     });
     expect(policyRes.ok, JSON.stringify(policyRes)).toBe(true);
     expect(runtime.state.world.moneySupply).toBe(moneyBefore);
@@ -202,10 +204,10 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     expect(runtime.state.world.agents[nurseId]?.job).toBe('护士');
     expect(runtime.state.world.agents[nurseId]?.locationId).toBe('county-clinic');
 
-    const workRes = invokeAi(runtime, nurseId, 'ai.live', {
-      act: 'work',
-      target: '镇卫生院',
-      quantity: 2,
+    const workRes = invokeAi(runtime, nurseId, 'work_shift', {
+      action: 'start',
+      recipe_id: '镇卫生院',
+      hours: 2,
     });
     expect(workRes.ok, JSON.stringify(workRes)).toBe(true);
 
@@ -213,10 +215,10 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     const { runtime: runtime2 } = bootCountyG2({ withLife: true });
     const mutableAgent = runtime2.state.world.agents[nurseId] as { locationId: string | null };
     mutableAgent.locationId = 'county-home-8';
-    const awayRes = invokeAi(runtime2, nurseId, 'ai.live', {
-      act: 'work',
-      target: '镇卫生院',
-      quantity: 2,
+    const awayRes = invokeAi(runtime2, nurseId, 'work_shift', {
+      action: 'start',
+      recipe_id: '镇卫生院',
+      hours: 2,
     });
     expect(awayRes.ok).toBe(false);
     expect((awayRes as AiToolErr).error).toBe('not-at-public-workplace');
@@ -230,20 +232,20 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     const b = 'ctv2-r073';
     (runtime.state.world.agents[b] as { locationId: string | null }).locationId =
       runtime.state.world.agents[a]!.locationId;
-    const speakRes = invokeAi(runtime, a, 'ai.say', {
+    const speakRes = invokeAi(runtime, a, 'speak_or_post', {
       kind: 'talk',
-      to: b,
+      to_person: b,
       text: '你好，就在你面前聊',
     });
     expect(speakRes.ok, JSON.stringify(speakRes)).toBe(true);
 
-    const exchangeRes = invokeAi(runtime, a, 'ai.say', {
+    const exchangeRes = invokeAi(runtime, a, 'speak_or_post', {
       kind: 'contact_exchange',
-      to: b,
+      to_person: b,
       text: '交换名片',
     });
     expect(exchangeRes.ok, JSON.stringify(exchangeRes)).toBe(true);
-    expect(JSON.stringify(exchangeRes)).toContain('当面交谈');
+    expect(JSON.stringify(exchangeRes)).toContain('对方也给你之后');
   });
 
   test('#5 resident who bought an ebike into inventory can ride immediately via go(how="ebike")', () => {
@@ -268,9 +270,9 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     (buyer.inventory as Record<string, number>)[terms.commodity] = 1;
     expect(hasOwnedEbike(buyer, terms.commodity, runtime.state.world.clock.now)).toBe(true);
 
-    const goRes = invokeAi(runtime, buyer.agentId, 'ai.go', {
-      to: 'county-clinic',
-      how: 'ebike',
+    const goRes = invokeAi(runtime, buyer.agentId, 'go_to', {
+      destination: 'county-clinic',
+      mode: 'ebike',
     });
     expect(goRes.ok, JSON.stringify(goRes)).toBe(true);
   });
@@ -278,11 +280,11 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
   test('#6 habit(set) activates draft routines immediately, confirm is idempotent, and unreadMessageIds clear on query/finishTurn', () => {
     const { runtime } = bootCountyG2({ withLife: true });
     const actor = 'ctv2-r056';
-    const setRes = invokeAi(runtime, actor, 'ai.habit', {
+    const setRes = invokeAi(runtime, actor, 'manage_habit', {
       action: 'set',
       kind: 'eat',
-      target: '大米',
-      below: 45,
+      item: '大米',
+      below_threshold: 45,
     });
     expect(setRes.ok, JSON.stringify(setRes)).toBe(true);
     const activeEat = (runtime.state.residents[actor]?.routines ?? []).find(
@@ -291,9 +293,9 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     expect(activeEat).toBeDefined();
 
     // Confirming an already-active habit is idempotent.
-    const confirmRes = invokeAi(runtime, actor, 'ai.habit', {
+    const confirmRes = invokeAi(runtime, actor, 'manage_habit', {
       action: 'confirm',
-      target: activeEat!.id,
+      habit_id: activeEat!.id,
     });
     expect(confirmRes.ok, JSON.stringify(confirmRes)).toBe(true);
 
@@ -303,11 +305,11 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     };
     const draft = mutableResident.routines.find((r) => r.id === activeEat!.id)!;
     draft.status = 'draft';
-    const reactivated = invokeAi(runtime, actor, 'ai.habit', {
+    const reactivated = invokeAi(runtime, actor, 'manage_habit', {
       action: 'set',
       kind: 'eat',
-      target: '大米',
-      below: 50,
+      item: '大米',
+      below_threshold: 50,
     });
     expect(reactivated.ok, JSON.stringify(reactivated)).toBe(true);
     expect(
@@ -330,7 +332,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     };
     (runtime.state.residents[actor] as unknown as { unreadMessageIds: string[] }).unreadMessageIds =
       [msgId];
-    const qMsgs = invokeAi(runtime, actor, 'ai.query', { topic: 'messages' });
+    const qMsgs = invokeAi(runtime, actor, 'query_table', { topic: 'messages' });
     expect(qMsgs.ok).toBe(true);
     expect(runtime.state.residents[actor]?.unreadMessageIds).toEqual([]);
 

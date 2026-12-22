@@ -61,20 +61,20 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     const empCount = waterWorks.employeeAgentIds.length;
     expect(waterWorks.maxEmployees).toBeGreaterThan(empCount);
 
-    const postRes = invokeAi(runtime, owner, 'ai.business', {
-      act: 'post_job',
-      firmId: 'water-works',
-      quantity: 1,
-      amountYuan: 168,
+    const postRes = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'post_job',
+      firm_id: 'water-works',
+      open_slots: 1,
+      daily_wage_yuan: 168,
     });
     expect(postRes.ok).toBe(true);
     const updated = runtime.state.world.enterprises['water-works']!;
     expect(updated.jobPosting?.openSlots).toBe(empCount + 1);
     expect(netOpenJobSlots(updated)).toBe(1);
 
-    const jobsView = invokeAi(runtime, owner, 'ai.query', {
+    const jobsView = invokeAi(runtime, owner, 'query_table', {
       topic: 'jobs',
-      target: 'water-works',
+      filter: 'water-works',
     }) as AiToolOk;
     const row = (
       jobsView.data as { enterprise_jobs: { enterprise_id: string; open_slots: number }[] }
@@ -93,7 +93,7 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
       return ageDays >= work.minAgeDays && ageDays < work.lightWorkUntilAgeDays;
     });
     if (heavyFirm !== undefined && minor !== undefined) {
-      const openMinorJobs = invokeAi(runtime, minor, 'ai.query', {
+      const openMinorJobs = invokeAi(runtime, minor, 'query_table', {
         topic: 'jobs',
         scope: 'open',
       }) as AiToolOk;
@@ -101,9 +101,9 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
         .enterpriseJobs;
       expect(openRows.some((j) => j.enterpriseId === heavyFirm.enterpriseId)).toBe(false);
 
-      const applyHeavy = invokeAi(runtime, minor, 'ai.business', {
-        act: 'apply_job',
-        firmId: heavyFirm.enterpriseId,
+      const applyHeavy = invokeAi(runtime, minor, 'job_employment', {
+        action: 'apply',
+        firm_id: heavyFirm.enterpriseId,
       }) as AiToolErr;
       expect(applyHeavy.ok).toBe(false);
       expect(applyHeavy.error).toBe('light-work-only');
@@ -131,7 +131,7 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     expect(runtime.state.world.residentLabor?.process.activeByActor[owner]).toBeDefined();
 
     // `work_shift(action="stop")` must end the active labor session instead of returning `other-activity`.
-    const stopRes = invokeAi(runtime, owner, 'ai.live', { act: 'stop' });
+    const stopRes = invokeAi(runtime, owner, 'work_shift', { action: 'stop' });
     expect(stopRes.ok).toBe(true);
     expect(runtime.state.world.residentLabor?.process.activeByActor[owner]).toBeUndefined();
 
@@ -143,11 +143,14 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
         a.locationId !== null,
     )!;
     (adult.physiology as { energy: number }).energy = 15;
-    const sleepStart = invokeAi(runtime, adult.agentId, 'ai.live', { act: 'sleep', quantity: 6 });
+    const sleepStart = invokeAi(runtime, adult.agentId, 'sleep_or_rest', {
+      action: 'sleep',
+      hours: 6,
+    });
     expect(sleepStart.ok).toBe(true);
     expect(runtime.state.world.residentRest?.activeByActor[adult.agentId]).toBeDefined();
 
-    const wakeRes = invokeAi(runtime, adult.agentId, 'ai.live', { act: 'wake' });
+    const wakeRes = invokeAi(runtime, adult.agentId, 'sleep_or_rest', { action: 'wake' });
     expect(wakeRes.ok).toBe(true);
     expect(runtime.state.world.residentRest?.activeByActor[adult.agentId]).toBeUndefined();
 
@@ -193,9 +196,8 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     expect(powerOffer).toBeDefined();
 
     // Buying electricity from home succeeds immediately over the power grid!
-    const buyElec = invokeAi(runtime, millOwner, 'ai.trade', {
-      act: 'buy',
-      item: powerOffer!.id,
+    const buyElec = invokeAi(runtime, millOwner, 'market_buy', {
+      item_or_offer_id: powerOffer!.id,
       quantity: 5,
     });
     expect(buyElec.ok, buyElec.ok ? '' : buyElec.message).toBe(true);
@@ -204,8 +206,8 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     // Contributing personal goods to sole-owned enterprise conserves total inventory.
     const personalBefore = runtime.state.world.agents[millOwner]!.inventory['电'] ?? 0;
     const firmBefore = runtime.state.world.enterprises['mill']!.inventory['电'] ?? 0;
-    const contribute = invokeAi(runtime, millOwner, 'ai.pay', {
-      to: 'enterprise:mill',
+    const contribute = invokeAi(runtime, millOwner, 'transfer_pay', {
+      to_account: 'enterprise:mill',
       commodity: '电',
       quantity: 5,
     });
@@ -219,9 +221,9 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     (runtime.state.world.agents[cementOwner]!.inventory as Record<string, number>)['水泥'] = 0;
     (cement.inventory as Record<string, number>)['水泥'] = 10;
     const firmCashBefore = cement.balance;
-    const expRes = invokeAi(runtime, cementOwner, 'ai.trade', {
-      act: 'export',
-      item: '水泥',
+    const expRes = invokeAi(runtime, cementOwner, 'port_or_intertown_trade', {
+      action: 'export',
+      commodity: '水泥',
       quantity: 2,
     });
     expect(expRes.ok, expRes.ok ? '' : expRes.message).toBe(true);
@@ -277,9 +279,9 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
       at: runtime.state.world.clock.now,
     };
 
-    const marketRes = invokeAi(runtime, buyer.agentId, 'ai.query', {
+    const marketRes = invokeAi(runtime, buyer.agentId, 'query_table', {
       topic: 'market',
-      target: '一碗面|米饭|馒头',
+      filter: '一碗面|米饭|馒头',
     }) as AiToolOk;
     const rows = (marketRes.data as { rows: { offer_id?: string; commodity: string }[] }).rows;
     expect(rows.some((r) => r.offer_id === 'offer-ghost-noodle')).toBe(false);
@@ -289,10 +291,10 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     const clinicId = 'county-clinic';
     const otherLoc = Object.keys(runtime.state.world.locations).find((id) => id !== clinicId)!;
     (buyer as { locationId: string | null }).locationId = otherLoc;
-    const goRes = invokeAi(runtime, buyer.agentId, 'ai.go', { to: clinicId });
+    const goRes = invokeAi(runtime, buyer.agentId, 'go_to', { destination: clinicId });
     expect(goRes.ok).toBe(true);
-    const transitRef = invokeAi(runtime, buyer.agentId, 'ai.live', {
-      act: 'doctor',
+    const transitRef = invokeAi(runtime, buyer.agentId, 'health_or_study', {
+      action: 'doctor',
     }) as AiToolErr;
     expect(transitRef.ok).toBe(false);
     expect(transitRef.error).toBe(`in-transit-to:${clinicId}`);

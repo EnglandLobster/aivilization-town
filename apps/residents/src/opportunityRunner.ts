@@ -28,12 +28,6 @@ import {
   type WakeLocalityConfig,
   type WakeLocalityStats,
 } from './wakeLocality';
-
-/**
- * The one runner that decides who wakes and runs their wakes in a single writer process: `run`
- * (free and verification modes), the society daemon and each town of a civilization run.
- */
-export const RESIDENT_OPPORTUNITY_RUNNER_VERSION = 'resident-opportunity-runner-v1';
 /**
  * Most wakes one runner keeps in flight: the bound of `run --concurrency`, experiments and the
  * society daemon alike. What the provider allows is a separate limit, the process's model gateway

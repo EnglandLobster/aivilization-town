@@ -19,7 +19,6 @@ import type { DemandCall } from '@aivilization/commerce';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { demandCallPublisherName } from './brief';
 
 export type MatchingSupply = {
   readonly definitionId: string;
@@ -251,15 +250,6 @@ function serviceProviderResidents(state: OpenSocietyState, call: DemandCall): Re
   return out;
 }
 
-/** Whether an actor can objectively supply this service demand (used by menus). */
-export function canSupplyServiceDemand(input: {
-  readonly state: OpenSocietyState;
-  readonly actorId: string;
-  readonly call: DemandCall;
-}): boolean {
-  return serviceProviderResidents(input.state, input.call).has(input.actorId);
-}
-
 function relatedResidents(state: OpenSocietyState, call: DemandCall): ReadonlySet<string> {
   const parties = new Set<string>();
   const publisher = call.publisherId;
@@ -390,12 +380,4 @@ export function demandOfferSupplierParty(offer: {
   if (offer.supplierAccount?.kind === 'enterprise') return `enterprise:${offer.supplierAccount.id}`;
   if (offer.supplierAccount?.kind === 'public') return 'public';
   return offer.supplierId;
-}
-
-export function demandCallLabel(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  call: DemandCall,
-): string {
-  return demandCallPublisherName(state, manifest, call);
 }

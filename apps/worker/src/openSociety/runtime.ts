@@ -183,11 +183,7 @@ import {
   isPartnershipFeatureOperation,
   runPartnershipFeatureOperation,
 } from './partnershipOperations';
-import {
-  assertCapabilityEffects,
-  validateCapabilityBoundaries,
-  boundaryAvailability,
-} from './capabilityBoundaries';
+import { assertCapabilityEffects, validateCapabilityBoundaries } from './capabilityBoundaries';
 import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingExperiences';
 import type {
   TownDefinition,
@@ -215,25 +211,23 @@ import { expireProposals } from '@aivilization/collaboration';
 import { executeCollaborationTool } from './collaborationTools';
 import {
   validateOpenToolArguments,
-  type OpenToolDefinition,
   type OpenToolRequest,
   type OpenToolResult,
 } from '@aivilization/agent-runtime';
 import { validInformationId } from '@aivilization/information';
 import { syncEnterpriseCounterShelvesNow } from './enterprise/restockCadence';
 import {
-  AI_NATIVE_TOOLS,
-  executeAiNativeTool,
-  isAiNativeCapability,
+  isTownTool,
+  runTownTool,
   type AiNativeHooks,
+  type ToolContext,
+  type TownToolName,
 } from './aiNative';
 import { canContributeEnterpriseInventory } from './aiNative/executors/shared';
 import { buildPostRulingEnforcementEffects } from './justiceCredit';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { prepareCityChannelInstallation } from './cityChannels';
-import { routeCityAppAct, CITY_APP_TOOLS_BY_NAME_V1 } from './cityApps/cityAppTools';
-import { executeCityAppTool } from './cityApps/cityAppExecute';
 import {
   OPEN_SOCIETY_TOOLS,
   OPEN_SOCIETY_TOOLS_BY_NAME,
@@ -247,7 +241,6 @@ import {
   type LifeSpineMilestone,
   type LifeSpineSourceEvent,
 } from './lifeSpine';
-import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
 import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
@@ -313,7 +306,6 @@ import {
 import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
-  parseCustomServicePolicy,
   planBookCustomVenue,
   planBuyBundle,
   planBuyPrepaidCard,
@@ -539,10 +531,19 @@ export class OpenSocietyRuntime {
       now: this.state.world.clock.now,
     });
   }
+  private toolContext(actorId: string, requestId: string, hooks: AiNativeHooks): ToolContext {
+    return {
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      actorId,
+      requestId,
+      hooks,
+    };
+  }
   private aiNativeHooks(): AiNativeHooks {
     return {
       onContributeEnterpriseInventory: ({
-        state,
         actorId,
         enterpriseId,
         commodity,
@@ -550,6 +551,7 @@ export class OpenSocietyRuntime {
         note,
         requestId,
       }) => {
+        const state = this.state;
         const ent = state.world.enterprises[enterpriseId];
         if (ent === undefined || ent.status !== 'active') {
           return aiErr(
@@ -562,14 +564,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'sole-owner-required',
             `仅企业主、授权管事、在职员工或到场供货方可将随身物资直接划入「${ent.name}」店仓。`,
-            `若需采购，请直接传 as_enterprise_id="${enterpriseId}" 调用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}")。`,
-          );
-        }
-        if (!Number.isFinite(quantity) || quantity <= 0) {
-          return aiErr(
-            'invalid-quantity',
-            '划转数量必须是大于 0 的数字。',
-            `例如 transfer_pay(to_account="enterprise:${enterpriseId}", commodity="${commodity}", quantity=10)。`,
+            `想以企业名义进货，用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}")。`,
           );
         }
         const me = state.world.agents[actorId];
@@ -606,12 +601,11 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           requestId,
-          'ai.pay.contribute_inventory',
+          'pay.contribute_inventory',
           { worldEvents: [ev] },
           { enterpriseId, commodity, quantity, ...(note === undefined ? {} : { note }) },
         );
         return aiOk(
-          'pay',
           {
             enterpriseId,
             enterpriseName: ent.name,
@@ -625,113 +619,34 @@ export class OpenSocietyRuntime {
           ],
         );
       },
-      onSetEnterprisePolicy: ({
-        state: _snapshotState,
-        actorId,
-        enterpriseId,
-        rawPolicy,
-        placeId,
-        requestId,
-      }) => {
-        void _snapshotState;
+      onSetEnterprisePolicy: ({ actorId, enterpriseId, change, requestId }) => {
         const state = this.state;
-        const existingFirm = state.world.enterprises[enterpriseId];
-        const existingPolicy = existingFirm?.operatingPolicy;
-        const actingAsDelegated =
-          existingFirm !== undefined && isDelegatedManager(existingFirm, actorId);
-        const skusInput =
-          rawPolicy.skus !== null &&
-          typeof rawPolicy.skus === 'object' &&
-          !Array.isArray(rawPolicy.skus)
-            ? (rawPolicy.skus as Readonly<Record<string, unknown>>)
-            : {};
-        // Merge incrementally over existing SKUs so updating one SKU or cash_reserve_yuan
-        // never wipes other SKUs; removal happens only via explicit `removeSkus`.
-        const skus: Record<string, EnterpriseSkuPolicy> = { ...(existingPolicy?.skus ?? {}) };
-        if (Array.isArray(rawPolicy.removeSkus)) {
-          for (const rem of rawPolicy.removeSkus) {
-            if (typeof rem === 'string' && rem.trim() !== '') {
-              delete skus[rem.trim()];
-            }
-          }
-        }
-        for (const [commodity, entry] of Object.entries(skusInput)) {
-          if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
-          const rec = entry as Readonly<Record<string, unknown>>;
-          const prev = skus[commodity];
-          const retailPriceCents =
-            rec.retailPriceYuan === undefined
-              ? prev?.retailPriceCents
-              : yuanToCents(rec.retailPriceYuan);
-          const maxBuyPriceCents =
-            rec.maxBuyPriceYuan === undefined
-              ? prev?.maxBuyPriceCents
-              : yuanToCents(rec.maxBuyPriceYuan);
-          const targetShelf =
-            typeof rec.targetShelf === 'number' && Number.isFinite(rec.targetShelf)
-              ? Math.max(0, Math.floor(rec.targetShelf))
-              : prev?.targetShelf;
-          const targetStock =
-            typeof rec.targetStock === 'number' && Number.isFinite(rec.targetStock)
-              ? Math.max(0, Math.floor(rec.targetStock))
-              : prev?.targetStock;
+        const firm = state.world.enterprises[enterpriseId];
+        const current = firm?.operatingPolicy;
+        const actingAsDelegated = firm !== undefined && isDelegatedManager(firm, actorId);
+        const removed = new Set(change.removeSkus);
+        const skus: Record<string, EnterpriseSkuPolicy> = Object.fromEntries(
+          Object.entries(current?.skus ?? {}).filter(([commodity]) => !removed.has(commodity)),
+        );
+        for (const { commodity, ...terms } of change.skus ?? [])
           skus[commodity] = {
+            ...skus[commodity],
             commodity,
-            ...(retailPriceCents === undefined ? {} : { retailPriceCents }),
-            ...(targetShelf === undefined ? {} : { targetShelf }),
-            ...(targetStock === undefined ? {} : { targetStock }),
-            ...(maxBuyPriceCents === undefined ? {} : { maxBuyPriceCents }),
+            ...Object.fromEntries(Object.entries(terms).filter(([, term]) => term !== undefined)),
           };
-        }
-        const cashReserveCents =
-          rawPolicy.cashReserveYuan === undefined
-            ? (existingPolicy?.cashReserveCents ?? 0)
-            : (yuanToCents(rawPolicy.cashReserveYuan, { allowZero: true }) ?? 0);
-        // Batch B2: optional delegated managers & output piecework bonus config.
-        // When a delegated manager updates daily prices without specifying these fields, preserve
-        // existing owner-configured values so routine updates never fail or wipe them; if a
-        // manager explicitly passes a changed value, the domain guard rejects it.
-        const rawManagerIds = Array.isArray(rawPolicy.managerIds)
-          ? rawPolicy.managerIds
-              .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-              .map((x) => asAgentId(x.trim()))
-          : undefined;
-        const managerIds = rawManagerIds !== undefined ? rawManagerIds : existingPolicy?.managerIds;
-        const rawPieceBonusBps =
-          typeof rawPolicy.pieceBonusBps === 'number' && Number.isFinite(rawPolicy.pieceBonusBps)
-            ? Math.round(rawPolicy.pieceBonusBps)
-            : undefined;
-        const pieceBonusBps =
-          rawPieceBonusBps !== undefined ? rawPieceBonusBps : existingPolicy?.pieceBonusBps;
-        const rawPieceBonusPerBatchCents =
-          rawPolicy.pieceBonusPerBatchCents !== undefined &&
-          typeof rawPolicy.pieceBonusPerBatchCents === 'number' &&
-          Number.isFinite(rawPolicy.pieceBonusPerBatchCents)
-            ? Math.max(0, Math.round(rawPolicy.pieceBonusPerBatchCents))
-            : rawPolicy.pieceBonusPerBatchYuan !== undefined
-              ? (yuanToCents(rawPolicy.pieceBonusPerBatchYuan, { allowZero: true }) ?? undefined)
-              : undefined;
+        const managerIds = change.managerIds?.map((id) => asAgentId(id)) ?? current?.managerIds;
         const pieceBonusPerBatchCents =
-          rawPieceBonusPerBatchCents !== undefined
-            ? rawPieceBonusPerBatchCents
-            : existingPolicy?.pieceBonusPerBatchCents;
+          change.pieceBonusPerBatchCents ?? current?.pieceBonusPerBatchCents;
         const policy: EnterpriseOperatingPolicy = {
           version: ENTERPRISE_OPERATING_POLICY_VERSION,
           updatedAt: state.world.clock.now,
           updatedBy: asAgentId(actorId),
-          cashReserveCents,
-          autoRestock:
-            typeof rawPolicy.autoRestock === 'boolean'
-              ? rawPolicy.autoRestock
-              : (existingPolicy?.autoRestock ?? true),
-          preferLocal:
-            typeof rawPolicy.preferLocal === 'boolean'
-              ? rawPolicy.preferLocal
-              : (existingPolicy?.preferLocal ?? true),
+          cashReserveCents: change.cashReserveCents ?? current?.cashReserveCents ?? 0,
+          autoRestock: change.autoRestock ?? current?.autoRestock ?? true,
+          preferLocal: change.preferLocal ?? current?.preferLocal ?? true,
           skus,
           ...(managerIds === undefined || managerIds.length === 0 ? {} : { managerIds }),
-          ...(pieceBonusBps === undefined || pieceBonusBps <= 0 ? {} : { pieceBonusBps }),
-          ...(pieceBonusPerBatchCents === undefined || pieceBonusPerBatchCents <= 0
+          ...(pieceBonusPerBatchCents === undefined || pieceBonusPerBatchCents === 0
             ? {}
             : { pieceBonusPerBatchCents }),
         };
@@ -740,14 +655,14 @@ export class OpenSocietyRuntime {
           enterpriseId,
           actorId,
           policy,
-          ...(placeId === undefined ? {} : { placeId }),
+          ...(change.placeId === undefined ? {} : { placeId: change.placeId }),
           simulationId: this.manifest.simulationId,
           requestId,
           nextSequence: state.worldSequence + 1,
           at: state.world.clock.now,
         });
         if (!handled.accepted) {
-          return enrichRefusal('business', handled.reason);
+          return enrichRefusal(handled.reason);
         }
         const worldEvents: WorldEvent[] = [handled.event];
         let working = applyWorldEvent(state.world, handled.event);
@@ -797,10 +712,6 @@ export class OpenSocietyRuntime {
         }
         working = shelfSynced.world;
         nextSeq = shelfSynced.nextSequence;
-        const customServiceParsed = parseCustomServicePolicy(rawPolicy);
-        if (!customServiceParsed.ok) {
-          return enrichRefusal('business', customServiceParsed.reason);
-        }
         let openedVenue:
           | {
               readonly venueId: string;
@@ -810,19 +721,19 @@ export class OpenSocietyRuntime {
               readonly premisesId: string;
             }
           | undefined;
-        if (customServiceParsed.value !== undefined) {
+        if (change.service !== undefined) {
           const venueRes = planOpenCustomVenue({
             state,
             manifest: this.manifest,
             workingWorld: working,
             actorId,
             enterpriseId,
-            spec: customServiceParsed.value,
+            spec: change.service,
             requestId: `${requestId}:venue`,
             nextSequence: nextSeq,
           });
           if (venueRes.status !== 'accepted') {
-            return enrichRefusal('business', venueRes.reason);
+            return enrichRefusal(venueRes.reason);
           }
           for (const ev of venueRes.events) {
             worldEvents.push(ev);
@@ -856,7 +767,7 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           requestId,
-          'ai.business.set_policy',
+          'business.set_policy',
           { worldEvents },
           {
             enterpriseId,
@@ -883,42 +794,45 @@ export class OpenSocietyRuntime {
                     handled.policy.skus[good] === undefined,
                 )
                 .map(([good]) => good);
-        const autoRestockInputNote =
+        const restockNote =
           uncoveredShortInputs.length === 0
             ? undefined
-            : `提示：autoRestock 仅自动补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；当前缺料（${uncoveredShortInputs.join('、')}）请用 port_or_intertown_trade(action="import", commodity="${uncoveredShortInputs[0]!}", quantity=10, as_enterprise_id="${enterpriseId}") 以企业名义采购（或用 transfer_pay(to_account="enterprise:${enterpriseId}", commodity="${uncoveredShortInputs[0]!}", quantity=<N>) 将随身原料补入仓）。`;
+            : `自动补货只管你定了价的商品，不买生产原料；还缺 ${uncoveredShortInputs.join('、')}，可用 port_or_intertown_trade(action="import", commodity="${uncoveredShortInputs[0]!}", quantity=10, as_enterprise_id="${enterpriseId}") 进货`;
+        const goods = Object.values(handled.policy.skus)
+          .map(
+            (sku) =>
+              `${sku.commodity}${sku.retailPriceCents === undefined ? '' : ` ${centsToYuan(sku.retailPriceCents)} 元`}`,
+          )
+          .join('、');
         return aiOk(
-          'business',
           {
             enterpriseId,
             autoRestock: handled.policy.autoRestock,
             preferLocal: handled.policy.preferLocal,
             cashReserveYuan: centsToYuan(handled.policy.cashReserveCents),
-            clampedSkus: handled.clampedSkus,
-            ...(shelfSynced.shelved.length === 0 ? {} : { shelved: shelfSynced.shelved }),
-            ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
-            ...(autoRestockInputNote === undefined ? {} : { restockNote: autoRestockInputNote }),
+            ...(openedVenue === undefined ? {} : { venueId: openedVenue.venueId }),
           },
           [
-            `已更新企业 ${enterpriseId} 声明式经营策略（自动补货：${handled.policy.autoRestock ? '开' : '关'}）`,
+            `「${firm?.name ?? enterpriseId}」现在经营：${goods === '' ? '暂无商品' : goods}；自动补货${handled.policy.autoRestock ? '开' : '关'}`,
             ...(shelfSynced.shelved.length === 0
               ? []
               : [
-                  `已立即从库房上架：${shelfSynced.shelved.map((s) => `${s.commodity} ×${s.quantity}`).join('、')}`,
+                  `从库房上架：${shelfSynced.shelved.map((s) => `${s.commodity} ×${s.quantity}`).join('、')}`,
                 ]),
             ...(openedVenue === undefined
               ? []
               : [
-                  `已开放自定义在场服务「${openedVenue.serviceLabel}」（场地 ${openedVenue.premisesId}，容量 ${openedVenue.capacity} 位，${openedVenue.unitPriceYuan} 元/次，venueId=${openedVenue.venueId}）`,
+                  `开放到店服务「${openedVenue.serviceLabel}」：${openedVenue.unitPriceYuan} 元/次，${openedVenue.capacity} 个位子`,
                 ]),
             ...(handled.clampedSkus.length > 0
-              ? [`国营限价已自动夹紧：${handled.clampedSkus.join('、')}`]
+              ? [`公用事业限价，价格已调到允许范围内：${handled.clampedSkus.join('、')}`]
               : []),
-            ...(autoRestockInputNote === undefined ? [] : [autoRestockInputNote]),
+            ...(restockNote === undefined ? [] : [restockNote]),
           ],
         );
       },
-      onBookCustomVenue: ({ state, actorId, venueId, stayMinutes, mode, requestId }) => {
+      onBookCustomVenue: ({ actorId, venueId, stayMinutes, mode, requestId }) => {
+        const state = this.state;
         const policies = this.policies();
         const res = planBookCustomVenue({
           state,
@@ -936,12 +850,12 @@ export class OpenSocietyRuntime {
             : { wellbeingPolicyVersion: policies.wellbeing.policyVersion }),
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(mode === 'buy' ? 'trade' : 'live', res.reason);
+          return enrichRefusal(res.reason);
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.venue.book',
+          'venue.book',
           { worldEvents: res.events },
           {
             venueId,
@@ -952,7 +866,6 @@ export class OpenSocietyRuntime {
           },
         );
         return aiOk(
-          mode === 'buy' ? 'trade' : 'live',
           {
             venueId,
             serviceLabel: res.venueLabel,
@@ -966,7 +879,6 @@ export class OpenSocietyRuntime {
         );
       },
       onPublishBundle: ({
-        state,
         actorId,
         enterpriseId,
         bundleId,
@@ -976,6 +888,7 @@ export class OpenSocietyRuntime {
         card,
         requestId,
       }) => {
+        const state = this.state;
         const res = planPublishBundle({
           state,
           manifest: this.manifest,
@@ -989,17 +902,16 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal('trade', res.reason);
+          return enrichRefusal(res.reason);
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.bundle.publish',
+          'bundle.publish',
           { worldEvents: res.events },
           { bundleId: res.bundleId, priceCents, hasCard: card !== undefined },
         );
         return aiOk(
-          'trade',
           {
             bundleId: res.bundleId,
             serviceText,
@@ -1020,7 +932,8 @@ export class OpenSocietyRuntime {
           ],
         );
       },
-      onBuyBundle: ({ state, actorId, bundleId, quantity, requestId }) => {
+      onBuyBundle: ({ actorId, bundleId, quantity, requestId }) => {
+        const state = this.state;
         const res = planBuyBundle({
           state,
           manifest: this.manifest,
@@ -1030,18 +943,19 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal('trade', res.reason);
+          return enrichRefusal(res.reason);
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.bundle.buy',
+          'bundle.buy',
           { worldEvents: res.events },
           { bundleId, quantity },
         );
-        return aiOk('trade', { bundleId, quantity }, [`已购买套餐 ${bundleId} ×${quantity}`]);
+        return aiOk({ bundleId, quantity }, [`已购买套餐 ${bundleId} ×${quantity}`]);
       },
-      onBuyPrepaidCard: ({ state, actorId, bundleId, requestId }) => {
+      onBuyPrepaidCard: ({ actorId, bundleId, requestId }) => {
+        const state = this.state;
         const res = planBuyPrepaidCard({
           state,
           manifest: this.manifest,
@@ -1050,20 +964,21 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal('trade', res.reason);
+          return enrichRefusal(res.reason);
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.card.buy',
+          'card.buy',
           { worldEvents: res.events },
           { bundleId, cardId: res.cardId },
         );
-        return aiOk('trade', { cardId: res.cardId, bundleId }, [
+        return aiOk({ cardId: res.cardId, bundleId }, [
           `已购买预付次卡 ${res.cardId}（套餐 ${bundleId}）`,
         ]);
       },
-      onRedeemPrepaidCard: ({ state, actorId, cardId, uses, requestId }) => {
+      onRedeemPrepaidCard: ({ actorId, cardId, uses, requestId }) => {
+        const state = this.state;
         const res = planRedeemPrepaidCard({
           state,
           manifest: this.manifest,
@@ -1073,18 +988,19 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal('trade', res.reason);
+          return enrichRefusal(res.reason);
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.card.redeem',
+          'card.redeem',
           { worldEvents: res.events },
           { cardId, uses },
         );
-        return aiOk('trade', { cardId, uses }, [`已核销预付次卡 ${cardId}（${uses} 次）`]);
+        return aiOk({ cardId, uses }, [`已核销预付次卡 ${cardId}（${uses} 次）`]);
       },
-      onRefundPrepaidCard: ({ state, actorId, cardId, requestId }) => {
+      onRefundPrepaidCard: ({ actorId, cardId, requestId }) => {
+        const state = this.state;
         const res = planRefundPrepaidCard({
           state,
           manifest: this.manifest,
@@ -1093,19 +1009,19 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal('trade', res.reason);
+          return enrichRefusal(res.reason);
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.card.refund',
+          'card.refund',
           { worldEvents: res.events },
           { cardId },
         );
-        return aiOk('trade', { cardId }, [`已退还预付次卡 ${cardId} 剩余未使用次数金额`]);
+        return aiOk({ cardId }, [`已退还预付次卡 ${cardId} 剩余未使用次数金额`]);
       },
       onTurnkeyBuild: ({
-        state,
+        estimateYuan,
         actorId,
         parcelId,
         areaSqm,
@@ -1114,6 +1030,7 @@ export class OpenSocietyRuntime {
         maxBudgetCents,
         requestId,
       }) => {
+        const state = this.state;
         const law = this.townDefinition.w2?.builtStock;
         if (law === undefined) {
           return aiErr(
@@ -1123,10 +1040,7 @@ export class OpenSocietyRuntime {
           );
         }
         const permitTerms = this.townDefinition.w3?.permits;
-        const minArea =
-          (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ??
-          DEFAULT_MIN_FLOOR_AREA_SQM;
-        const requestedArea = areaSqm ?? minArea;
+        const minArea = DEFAULT_MIN_FLOOR_AREA_SQM;
         const propState = w3PropertyStateOf(state.world);
         const usedPermits = propState.construction?.usedPermits ?? {};
         const permit = Object.values(propState.permits ?? {}).find(
@@ -1171,7 +1085,7 @@ export class OpenSocietyRuntime {
           ...(industryUseSpaceConfigOf(this.townDefinition.industry) === undefined
             ? {}
             : { useSpace: industryUseSpaceConfigOf(this.townDefinition.industry)! }),
-          floors: [{ level: 1, areaM2: requestedArea, use: floorUse }],
+          floors: [{ level: 1, areaM2: areaSqm, use: floorUse }],
           minFloorAreaSqm: minArea,
           maxBudgetCents,
           preferLocal: true,
@@ -1193,26 +1107,25 @@ export class OpenSocietyRuntime {
         });
         if (!handled.accepted) {
           const nextHint = handled.reason.includes('permit')
-            ? `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${floorUse}", area_sqm=${requestedArea}) 申请开发许可，获批后再开工。`
+            ? `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${floorUse}", area_sqm=${areaSqm}) 申请开发许可，获批后再开工。`
             : handled.reason.includes('parcel-not-held') ||
                 handled.reason.includes('builder-not-holder')
-              ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query_table(topic="property") 查看可用地块，或通过 manage_property(action="land_grant", parcel_id="${parcelId}", to_person="${actorId}") 取得使用权后再开工。`
+              ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query_table(topic="property") 查看可用地块，或通过 manage_property(action="land_grant", parcel_id="${parcelId}") 取得使用权后再开工。`
               : handled.reason.includes('over-budget')
-                ? `请提高 maxBudgetYuan 或缩小 areaSqm（最小 ${minArea}㎡），或先调用 query_table(topic="market") 查看建材报价。`
+                ? `请提高 max_budget_yuan 或减小 area_sqm（最小 ${minArea}㎡）${estimateYuan === undefined ? '' : `；这么大面积的材料现价约 ${estimateYuan} 元`}。`
                 : undefined;
-          return enrichRefusal('property', handled.reason, handled.detail, {
+          return enrichRefusal(handled.reason, handled.detail, {
             ...(nextHint === undefined ? {} : { nextHint }),
           });
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.property.turnkey_build',
+          'property.turnkey_build',
           { worldEvents: [...handled.events] },
           handled.data,
         );
         return aiOk(
-          'property',
           {
             processId: handled.data.processId,
             buildingId: handled.data.buildingId,
@@ -1222,11 +1135,12 @@ export class OpenSocietyRuntime {
             materials: handled.data.materials,
           },
           [
-            `包工包料开工 ${requestedArea}㎡（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
+            `包工包料开工 ${areaSqm}㎡（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
           ],
         );
       },
-      onHouseholdMutualAid: ({ state, actorId, shortfallCents, purposeNote, requestId }) => {
+      onHouseholdMutualAid: ({ actorId, shortfallCents, purposeNote, requestId }) => {
+        const state = this.state;
         const plan = buildHouseholdMutualAidEvents({
           state,
           manifest: this.manifest,
@@ -1240,13 +1154,14 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           plan.spouseId,
           `${requestId}:household-aid`,
-          'ai.household.mutual_aid',
+          'household.mutual_aid',
           { worldEvents: [...plan.events] },
           { spouseId: plan.spouseId, recipientId: actorId, amountCents: plan.amountCents },
         );
         return { ok: true, spouseId: plan.spouseId, amountCents: plan.amountCents };
       },
-      onMortgageBorrow: ({ state, actorId, collateralRef, principalCents, requestId }) => {
+      onMortgageBorrow: ({ actorId, collateralRef, principalCents, requestId }) => {
+        const state = this.state;
         const handled = decideTownBankMortgageBorrow({
           state,
           manifest: this.manifest,
@@ -1267,7 +1182,7 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           requestId,
-          'ai.bank.mortgage_borrow',
+          'bank.mortgage_borrow',
           { worldEvents: [...handled.events] },
           {
             loanId: handled.loanId,
@@ -1281,7 +1196,6 @@ export class OpenSocietyRuntime {
         );
         const annualPct = Math.round(handled.dailyInterestRate * 365 * 1000) / 10;
         return aiOk(
-          'bank',
           {
             loanId: handled.loanId,
             propertyId: handled.propertyId,
@@ -1296,11 +1210,12 @@ export class OpenSocietyRuntime {
           ],
         );
       },
-      onMortgageRepay: ({ state, actorId, loanId, amountCents, requestId }) => {
+      onMortgageRepay: ({ actorId, loanId, amountCents, requestId }) => {
+        const state = this.state;
         // Transparent household spousal shortfall aid on explicit loan repayment when spouse can cover the gap.
         let workingState = state;
         const borrower = state.world.agents[actorId];
-        if (amountCents !== undefined && borrower !== undefined && amountCents > borrower.balance) {
+        if (borrower !== undefined && amountCents > borrower.balance) {
           const aidPlan = buildHouseholdMutualAidEvents({
             state,
             manifest: this.manifest,
@@ -1314,7 +1229,7 @@ export class OpenSocietyRuntime {
             this.systemCommit(
               aidPlan.spouseId,
               `${requestId}:repay-household-aid`,
-              'ai.household.mutual_aid',
+              'household.mutual_aid',
               { worldEvents: [...aidPlan.events] },
               {
                 spouseId: aidPlan.spouseId,
@@ -1331,7 +1246,7 @@ export class OpenSocietyRuntime {
           policies: this.policies(),
           actorId,
           ...(loanId === undefined ? {} : { loanId }),
-          ...(amountCents === undefined ? {} : { amountCents }),
+          amountCents,
           requestId,
           nextSequence: workingState.worldSequence + 1,
         });
@@ -1345,7 +1260,7 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           requestId,
-          'ai.bank.repay',
+          'bank.repay',
           { worldEvents: [...handled.events] },
           {
             loanId: handled.loanId,
@@ -1358,7 +1273,6 @@ export class OpenSocietyRuntime {
           },
         );
         return aiOk(
-          'bank',
           {
             loanId: handled.loanId,
             paidYuan: centsToYuan(handled.paidCents),
@@ -1390,7 +1304,7 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           `${requestId}:enforce`,
-          'ai.gov.case_enforce',
+          'gov.case_enforce',
           enforced.effects,
           enforced.report,
         );
@@ -1465,20 +1379,21 @@ export class OpenSocietyRuntime {
           this.systemCommit(
             actorId,
             `${requestId}:settle-wages`,
-            'ai.business.settle_wages_for_dividend',
+            'business.settle_wages_for_dividend',
             { worldEvents: allEvents },
             { enterpriseId, settledCents, paidCount },
           );
         }
         return { ok: true, settledCents, paidCount };
       },
-      onPublicInfraUpgrade: ({ state, actorId, target, maxBudgetCents, note, requestId }) => {
+      onPublicInfraUpgrade: ({ actorId, target, maxBudgetCents, note, requestId }) => {
+        const state = this.state;
         const handled = planPublicInfraUpgrade({
           state,
           manifest: this.manifest,
           actorId,
           rawTarget: target,
-          ...(maxBudgetCents === undefined ? {} : { maxBudgetCents }),
+          maxBudgetCents,
           ...(note === undefined ? {} : { note }),
           requestId,
           nextSequence: state.worldSequence + 1,
@@ -1487,14 +1402,14 @@ export class OpenSocietyRuntime {
           return aiErr(
             handled.error,
             handled.message,
-            '先调用 query_table(topic="gov") 或 query_table(topic="utilities") 查看 infrastructureProjects 与今日剩余可拨限额。',
+            '先调用 query_table(topic="gov") 或 query_table(topic="utilities") 查看可投资的公共工程和今天剩余的拨款限额。',
             handled.detail === undefined ? undefined : { current: handled.detail },
           );
         }
         this.systemCommit(
           actorId,
           requestId,
-          'ai.gov.public_infra_upgrade',
+          'gov.public_infra_upgrade',
           { worldEvents: [handled.event] },
           {
             targetId: handled.targetId,
@@ -1508,7 +1423,6 @@ export class OpenSocietyRuntime {
           },
         );
         return aiOk(
-          'gov',
           {
             targetId: handled.targetId,
             label: handled.label,
@@ -1542,67 +1456,26 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           `${requestId}:audit`,
-          'ai.business.delegated_audit',
+          'business.delegated_audit',
           { worldEvents: [auditEv] },
           { enterpriseId, actorId, action },
         );
       },
       onProposeSupplyContract: ({
-        state,
         actorId,
         counterpartyId,
         text,
-        values,
+        sellerEnterpriseId,
+        buyerEnterpriseId,
+        commodity,
+        quantityPerDelivery: quantityPerCycle,
+        unitPriceYuan: priceYuan,
+        everyDays,
+        deliveries: cycles,
         requestId,
         dispatch,
       }) => {
-        const sellerEnterpriseId =
-          typeof values.sellerEnterpriseId === 'string' && values.sellerEnterpriseId.trim() !== ''
-            ? values.sellerEnterpriseId.trim()
-            : undefined;
-        const buyerEnterpriseId =
-          typeof values.buyerEnterpriseId === 'string' && values.buyerEnterpriseId.trim() !== ''
-            ? values.buyerEnterpriseId.trim()
-            : undefined;
-        const commodity =
-          typeof values.commodity === 'string' && values.commodity.trim() !== ''
-            ? values.commodity.trim()
-            : undefined;
-        const quantityPerCycle =
-          typeof values.quantity === 'number' && Number.isFinite(values.quantity)
-            ? values.quantity
-            : undefined;
-        const priceYuan =
-          typeof values.priceYuan === 'number' && Number.isFinite(values.priceYuan)
-            ? values.priceYuan
-            : typeof values.unitPriceYuan === 'number' && Number.isFinite(values.unitPriceYuan)
-              ? values.unitPriceYuan
-              : undefined;
-        const everyDays =
-          typeof values.everyDays === 'number' && Number.isFinite(values.everyDays)
-            ? values.everyDays
-            : undefined;
-        const cycles =
-          typeof values.cycles === 'number' && Number.isFinite(values.cycles) && values.cycles >= 1
-            ? Math.floor(values.cycles)
-            : undefined;
-        if (
-          sellerEnterpriseId === undefined ||
-          buyerEnterpriseId === undefined ||
-          commodity === undefined ||
-          quantityPerCycle === undefined ||
-          quantityPerCycle <= 0 ||
-          priceYuan === undefined ||
-          priceYuan <= 0 ||
-          everyDays === undefined ||
-          everyDays <= 0
-        ) {
-          return aiErr(
-            'supply-contract-args-missing',
-            '长期供货契约需要 seller_enterprise_id、buyer_enterprise_id、commodity、quantity、unit_price_yuan 与 pay_every_days（均须大于 0）。',
-            '例如 propose_agreement(to_person="<对方负责人ID>", template="supply-contract", text="长期面粉供货", seller_enterprise_id="mill", buyer_enterprise_id="noodle-shop", commodity="面粉", quantity=10, unit_price_yuan=8, pay_every_days=2, cycles=5)。',
-          );
-        }
+        const state = this.state;
         if (sellerEnterpriseId === buyerEnterpriseId) {
           return aiErr(
             'supply-contract-same-firm',
@@ -1637,14 +1510,7 @@ export class OpenSocietyRuntime {
             '请核对 buyer_enterprise_id、seller_enterprise_id 与对方负责人 ID。',
           );
         }
-        const unitPriceCents = yuanToCents(priceYuan);
-        if (unitPriceCents === undefined || unitPriceCents <= 0) {
-          return aiErr(
-            'supply-contract-invalid-price',
-            '协议单价必须为正数（单位：元）。',
-            '请传入大于 0 的 unit_price_yuan，例如 unit_price_yuan=8。',
-          );
-        }
+        const unitPriceCents = yuanToCents(priceYuan)!;
         const dayMs = dayLengthOf(this.policies());
         const everyMs = Math.max(60_000, Math.round(everyDays * dayMs));
         const now = state.world.clock.now;
@@ -1659,7 +1525,7 @@ export class OpenSocietyRuntime {
           legs: [{ kind: 'deed', from: 'me', text: summary, due: dueText }],
         });
         if (!agRes.ok) {
-          return enrichRefusal('propose', agRes.error ?? 'refused', agRes.data);
+          return enrichRefusal(agRes.error ?? 'refused', agRes.data);
         }
         const agData = agRes.data as
           | { readonly proposed?: unknown; readonly agreementId?: unknown; readonly id?: unknown }
@@ -1706,15 +1572,13 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           `${requestId}:supply-contract`,
-          'ai.business.supply_contract_propose',
+          'business.supply_contract_propose',
           { worldEvents: [ev] },
           { contractId, agreementId: agreementId ?? null },
         );
-        return aiOk(
-          'propose',
-          { contractId, agreementId: agreementId ?? null, status: 'proposed', contract },
-          [`已发起 B2B 长期供货契约 ${contractId}（待对方 respond accept 生效）`],
-        );
+        return aiOk({ contractId, agreementId: agreementId ?? null, status: 'proposed' }, [
+          `已提出长期供货契约 ${contractId}，对方接受后按期自动交割`,
+        ]);
       },
       onAgreementAccepted: ({ actorId, agreementId, requestId }) => {
         const effects: string[] = [];
@@ -1746,7 +1610,7 @@ export class OpenSocietyRuntime {
           this.systemCommit(
             actorId,
             `${requestId}:supply-activate`,
-            'ai.business.supply_contract_activate',
+            'business.supply_contract_activate',
             { worldEvents: [ev] },
             { contractId: nextContract.contractId, agreementId },
           );
@@ -1784,9 +1648,6 @@ export class OpenSocietyRuntime {
               preferLocal: existingPolicy?.preferLocal ?? true,
               skus: existingPolicy?.skus ?? {},
               managerIds: nextManagers,
-              ...(existingPolicy?.pieceBonusBps === undefined
-                ? {}
-                : { pieceBonusBps: existingPolicy.pieceBonusBps }),
               ...(existingPolicy?.pieceBonusPerBatchCents === undefined
                 ? {}
                 : { pieceBonusPerBatchCents: existingPolicy.pieceBonusPerBatchCents }),
@@ -1817,7 +1678,7 @@ export class OpenSocietyRuntime {
               this.systemCommit(
                 employLeg.from,
                 `${requestId}:appoint-manager`,
-                'ai.business.appoint_manager',
+                'business.appoint_manager',
                 { worldEvents: [handled.event, auditEv] },
                 { enterpriseId: firm.enterpriseId, managerId: employLeg.to, agreementId },
               );
@@ -1837,7 +1698,7 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           `${requestId}:messages-read`,
-          'ai.query.messages_read',
+          'query.messages_read',
           { residents: [{ ...resident, unreadMessageIds: nextUnread }] },
           { markedRead: cleared },
         );
@@ -1864,7 +1725,7 @@ export class OpenSocietyRuntime {
         this.systemCommit(
           actorId,
           `${requestId}:supply-cancel`,
-          'ai.business.supply_contract_cancel',
+          'business.supply_contract_cancel',
           { worldEvents: [ev] },
           { contractId: linked.contractId, agreementId },
         );
@@ -2300,53 +2161,14 @@ export class OpenSocietyRuntime {
       currency: this.townDefinition.currencyUnit ?? '元',
     }) as typeof context;
   }
-  private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
     return OPEN_CAPABILITY_CATALOG_VERSION;
   }
-  /** The town's stable facts, rebuilt only when something it reads has changed. */
-  townReference(): TownReference {
-    const inputs = townReferenceInputs(this.state.world);
-    const last = this.reference;
-    if (last && inputs.every((input, index) => input === last.inputs[index])) return last.value;
-    const built = buildTownReference(this.state.world, this.policies(), {
-      capabilityCatalog: this.capabilityCatalogVersion,
-      mechanisms: manifestEnabledFeatures(this.manifest),
-    });
-    const value = last?.value.digest === built.digest ? last.value : built;
-    this.reference = { inputs, value };
-    return value;
-  }
-  /** Sole canonical resident capability surface: 13 ai.* tools. */
-  private get featureCapabilityTools(): readonly OpenToolDefinition[] {
-    return AI_NATIVE_TOOLS;
-  }
-  discover(query = '') {
-    const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    const matching = this.featureCapabilityTools.filter((tool) =>
-      words.every((word) =>
-        `${tool.name} ${tool.category} ${tool.description}`.toLocaleLowerCase().includes(word),
-      ),
-    );
-    return {
-      catalogVersion: this.capabilityCatalogVersion,
-      total: matching.length,
-      tools: matching.map((tool) => ({
-        ...tool,
-        availability: isAiNativeCapability(tool.name)
-          ? {
-              feature: 'base' as const,
-              adapterEnabled: true,
-              authorization: 'checked-on-each-call' as const,
-              note: 'AI-Native tool routed directly to canonical domain capabilities; permission, policy and resource checks occur on each call.',
-            }
-          : boundaryAvailability(tool, this.state),
-      })),
-      note: 'Schemas describe registered contracts, including disabled adapters. Check availability.adapterEnabled; permission, policy and resource checks still occur on each call.',
-    };
-  }
   beginTurn(actorId: string, reason?: string): ResidentTurn {
     this.drainRecoveredBody();
+    // A vacant office is filled before anyone wakes: filling it later would drop the candidacies
+    // and ballots of whoever woke first.
+    this.settleAppointments();
     this.requireResident(actorId);
     // life-course-v2: a body without a mind is never woken (the scheduler never names one).
     if (!hasMindToWake(this.state, actorId)) throw Error(`no-mind-to-wake:${actorId}`);
@@ -2700,12 +2522,6 @@ export class OpenSocietyRuntime {
         readonly request: OpenToolRequest;
       }
     | { readonly failure: OpenToolResult } {
-    // city-apps-v2 (RFC D4): the facade exists only in a town that enabled it.
-    if (request.name === 'city.act' && this.state.cityLedgers === undefined)
-      return { failure: this.failure('city-ledgers-not-enabled') };
-    const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
-    if (routed !== undefined && 'error' in routed) return { failure: this.failure(routed.error) };
-    if (routed !== undefined) request = routed.request;
     // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
     request = routeGen2Request(this.state, actorId, request);
     // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
@@ -2720,10 +2536,50 @@ export class OpenSocietyRuntime {
     return { request };
   }
   /**
-   * Memory architecture phase 2 (lane B): the read-only pre-commit check of one call. The call is
-   * resolved exactly as `invoke` resolves it (menu handle, app act, gen2 routing) but nothing is
-   * remembered, journalled or run; a call that does not resolve is not checked (it is refused by
-   * `invoke` itself). See `ledger/highRiskAction.ts`.
+   * The capability a resident's tool call comes down to, with everyone it names resolved, without
+   * running it: the executor is stopped at its first step that would touch the town.
+   */
+  private firstCapabilityOf(
+    actorId: string,
+    request: OpenToolRequest & { readonly name: TownToolName },
+  ): OpenToolRequest | undefined {
+    const reached = new Error('first-capability-reached');
+    let first: OpenToolRequest | undefined;
+    const stop = () => {
+      throw reached;
+    };
+    const hooks = new Proxy({} as AiNativeHooks, {
+      get: (_, hook) =>
+        hook === 'onProposeSupplyContract'
+          ? (contract: { readonly counterpartyId: string }) => {
+              first = {
+                ...request,
+                name: 'agreements.propose',
+                arguments: { to: contract.counterpartyId, legs: [{ kind: 'deed', from: 'me' }] },
+              };
+              stop();
+            }
+          : stop,
+    });
+    try {
+      runTownTool(
+        this.toolContext(actorId, request.requestId, hooks),
+        request.name,
+        request.arguments,
+        (child) => {
+          first = child;
+          return stop();
+        },
+      );
+    } catch (error) {
+      if (error !== reached) throw error;
+    }
+    return first;
+  }
+  /**
+   * Memory architecture phase 2 (lane B): the read-only pre-commit check of one call. A call that
+   * comes down to nothing guarded, or that the town would refuse anyway, is not checked. See
+   * `ledger/highRiskAction.ts`.
    */
   highRiskActionCheck(
     actorId: string,
@@ -2731,8 +2587,13 @@ export class OpenSocietyRuntime {
     options: { readonly residentDailyIncomeCents?: number } = {},
   ): HighRiskActionCheck {
     this.requireResident(actorId);
-    const resolved = this.resolveInvokeRequest(actorId, request);
-    if ('failure' in resolved)
+    const { name } = request;
+    const canonical = isTownTool(name)
+      ? this.firstCapabilityOf(actorId, { ...request, name })
+      : request;
+    const resolved =
+      canonical === undefined ? undefined : this.resolveInvokeRequest(actorId, canonical);
+    if (resolved === undefined || 'failure' in resolved)
       return {
         version: HIGH_RISK_ACTION_CHECK_VERSION,
         skipped: 'not-resolvable',
@@ -2774,45 +2635,21 @@ export class OpenSocietyRuntime {
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
       return this.failure('historical-request-id');
-    if (isAiNativeCapability(request.name)) {
-      const residentNow = this.state.residents[actorId]!;
-      const turnNow =
-        residentNow.activeTurnId === undefined
-          ? undefined
-          : this.state.turns[residentNow.activeTurnId];
-      if (!options.body && (turnNow === undefined || turnNow.status !== 'running'))
+    if (isTownTool(request.name)) {
+      const turnId = this.state.residents[actorId]!.activeTurnId;
+      if (!options.body && (turnId === undefined || this.state.turns[turnId]?.status !== 'running'))
         return this.failure('no-active-turn');
-      const aiResult = executeAiNativeTool({
-        state: this.state,
-        manifest: this.manifest,
-        policies: this.policies(),
-        actorId,
-        capability: request.name,
-        args: request.arguments,
-        requestId: request.requestId,
-        dispatch: (child) => this.invoke(actorId, child, options),
-        hooks: this.aiNativeHooks(),
-      });
-      return aiResult.ok
-        ? {
-            ok: true,
-            tool: aiResult.tool,
-            data: aiResult.data,
-            ...(aiResult.effects !== undefined && aiResult.effects.length > 0
-              ? { effects: aiResult.effects }
-              : {}),
-            revision: this.state.revision,
-            simulationTime: this.state.world.clock.now,
-          }
-        : {
-            ok: false,
-            error: aiResult.error,
-            message: aiResult.message,
-            ...(aiResult.next === undefined ? {} : { next: aiResult.next }),
-            ...(aiResult.candidates === undefined ? {} : { candidates: aiResult.candidates }),
-            revision: this.state.revision,
-            simulationTime: this.state.world.clock.now,
-          };
+      const answer = runTownTool(
+        this.toolContext(actorId, request.requestId, this.aiNativeHooks()),
+        request.name,
+        request.arguments,
+        (child) => this.invoke(actorId, child, options),
+      );
+      return {
+        ...answer,
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
     }
     const resolved = this.resolveInvokeRequest(actorId, request);
     if ('failure' in resolved) return resolved.failure;
@@ -2859,7 +2696,6 @@ export class OpenSocietyRuntime {
         OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name) ??
         // city-apps-v2 stays outside catalogue v90 until Wave 2; the facade tools are still
         // resolvable for their own query/review dispatch (an act was already rewritten above).
-        CITY_APP_TOOLS_BY_NAME_V1.get(request.name) ??
         BODY_TOOLS_BY_NAME.get(request.name) ??
         NEARBY_TOOLS_BY_NAME.get(request.name) ??
         TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name) ??
@@ -3222,22 +3058,11 @@ export class OpenSocietyRuntime {
       // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
       else if (request.name.startsWith('reviews.'))
         execution = executeReviewTool(this.state, actorId, request.name, args);
-      // [STAGE2-T4-ANCHOR] Track T4 only: six city app ledgers (query / act / review). `city.act`
-      // was rewritten to an existing capability before the request fingerprint, so it never
-      // reaches this branch.
       else if (request.name === 'city.mine')
         execution = {
           data: residentMine(this.state, this.manifest, actorId, this.policies()),
           effects: {},
         };
-      else if (request.name.startsWith('city.'))
-        execution = executeCityAppTool({
-          state: this.state,
-          actorId,
-          requestId: request.requestId,
-          name: request.name,
-          args,
-        });
       // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
       else if (request.name.startsWith('household.'))
         execution = executeHouseholdTool(
@@ -3723,7 +3548,6 @@ export class OpenSocietyRuntime {
     // advance at the last boundary within budget, and the caller's next advance continues from
     // there; admission keeps every single instant within the budget, so time always progresses.
     let programRuns = 0;
-    const orgDayLengthMs = dayLengthOf(this.policies());
     const initialEffects: OpenSocietyEffects = working.coordination?.actionsPolicy
       ? { effectOrder: { version: 'ordered-society-effects-v1', entries: [] } }
       : {};
@@ -3927,7 +3751,6 @@ export class OpenSocietyRuntime {
         now: working.world.clock.now,
         emittedEvents: events,
         emittedStartIndex: stepEventStart,
-        dayLengthMs: orgDayLengthMs,
       });
       if (orgCadenceEffects !== undefined) appendEffects(orgCadenceEffects);
       // Outside World Node 0 (outside-world-node-v1): retirable boundary valve (retired when

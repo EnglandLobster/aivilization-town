@@ -20,17 +20,15 @@
     "verify:scale": "node scripts/scale-bench.mjs",
     "verify:scale:full": "node scripts/scale-bench.mjs --profile full",
     "bop:report": "node scripts/balance-of-payments.mjs",
-    "measure:brain-calls": "node scripts/brain-call-mix.mjs",
-    "analyze:harness": "node scripts/harness-probe.mjs",
     "verify:loops": "node scripts/verify-loops.mjs",
-    "verify:offline": "node scripts/verify-resident-agent.mjs && node scripts/verify-town-definition.mjs",
+    "verify:offline": "node scripts/verify-resident-agent.mjs && node scripts/verify-town-definition.mjs && node scripts/verify-commit-delivery.mjs && node scripts/verify-journal-recovery.mjs && node scripts/verify-model-replay.mjs",
     "verify:resident-agent": "node scripts/verify-resident-agent.mjs",
     "bench:resident-agent": "node scripts/bench-resident-agent.mjs",
     "verify:town-definition": "node scripts/verify-town-definition.mjs",
-    "verify:life": "node scripts/verify-life.mjs",
     "verify:model-replay": "node scripts/verify-model-replay.mjs",
-    "verify:civ": "node scripts/verify-civ.mjs",
-    "preflight:long-run": "node scripts/long-run-preflight.mjs"
+    "preflight:long-run": "node scripts/long-run-preflight.mjs",
+    "verify:commit-delivery": "node scripts/verify-commit-delivery.mjs",
+    "verify:journal-recovery": "node scripts/verify-journal-recovery.mjs"
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",

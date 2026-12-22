@@ -175,7 +175,6 @@ const context = (extra: Record<string, unknown> = {}) => ({
   revision: 7,
   memoryVersion: 'resident-memory-v2',
   wakeReason: 'free-activity',
-  toolSet: 'gen2',
   ...extra,
 });
 

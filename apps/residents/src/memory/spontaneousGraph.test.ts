@@ -73,7 +73,7 @@ function makeEpisode(seq: number, override: Partial<Episode> = {}): Episode {
     seq,
     turnId: `t-${seq}`,
     at: (10 + seq) * DAY,
-    atLabel: `Day ${10 + seq} · 15:00`,
+    atLabel: `第 ${10 + seq} 天 15:00`,
     end: 'reply',
     text: '普通经历',
     acts: [],
@@ -94,7 +94,7 @@ function makeJot(seq: number, override: Partial<Jot> = {}): Jot {
     seq,
     turnId: `tj-${seq}`,
     at: (20 + seq) * DAY,
-    atLabel: `Day ${20 + seq} · 10:00`,
+    atLabel: `第 ${20 + seq} 天 10:00`,
     text: '普通随手记',
     ...override,
   };
@@ -111,11 +111,10 @@ function makeContext(
 ): Record<string, unknown> {
   return {
     identity: { id: 'r1', displayName: '周宁', background: '', provenance: 'initial-background' },
-    toolSet: 'gen2',
     memoryVersion: 'resident-memory-v2',
     simulationTime: now,
     revision: 100,
-    clock: { now: 'Day 190 · 15:00', nowMs: now, dayLengthMs: DAY },
+    clock: { now: '第 190 天 15:00', nowMs: now, dayLengthMs: DAY },
     standing: {
       version: 'resident-standing-v1',
       name: '周宁',

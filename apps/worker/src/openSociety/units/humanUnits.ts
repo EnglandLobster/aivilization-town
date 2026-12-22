@@ -94,14 +94,6 @@ export function timeText(atMs: number, dayLengthMs: number): string {
   return `第 ${label.day} 天 ${hhmm}`;
 }
 
-/** "45 分钟", "6 小时", "3 天" (a day is the town calendar's day). */
-export function durationText(ms: number, dayLengthMs: number): string {
-  const hour = dayLengthMs / 24;
-  if (ms >= dayLengthMs && ms % dayLengthMs === 0) return `${ms / dayLengthMs} 天`;
-  if (ms >= hour) return `${Number((ms / hour).toFixed(1))} 小时`;
-  return `${Math.max(1, Math.round(ms / (hour / 60)))} 分钟`;
-}
-
 const RELATIVE = /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;
 const DAY_CN = /^\s*第\s*(\d+)\s*天\s*(\d{1,2})[:：](\d{2})\s*$/u;
 const DAY_ONLY = /^\s*(?:第\s*(\d+)\s*天|day\s*(\d+))\s*$/iu;
@@ -137,7 +129,7 @@ function namedTime(text: string, nowMs: number, dayLengthMs: number): number | u
     day = todayDay + 1;
   else if (dayWord === '后天') day = todayDay + 2;
   else return undefined;
-  const at = parseTownClock(`Day ${day} ${hhmm}`, dayLengthMs, nowMs);
+  const at = parseTownClock(`第 ${day} 天 ${hhmm}`, dayLengthMs, nowMs);
   if (at !== undefined && at.atMs >= nowMs) return at.atMs;
   // A bare "今晚/今天 HH:MM" earlier than now means the next occurrence of that clock time.
   if (
@@ -179,11 +171,11 @@ export function readTime(value: unknown, nowMs: number, dayLengthMs: number): nu
     return Number.isSafeInteger(at) ? at : undefined;
   }
   const cn = DAY_CN.exec(text);
-  if (cn) return parseTownClock(`Day ${cn[1]} ${cn[2]}:${cn[3]}`, dayLengthMs, nowMs)?.atMs;
+  if (cn) return parseTownClock(`第 ${cn[1]} 天 ${cn[2]}:${cn[3]}`, dayLengthMs, nowMs)?.atMs;
   const dayOnly = DAY_ONLY.exec(text);
   if (dayOnly) {
     const dayNumber = dayOnly[1] ?? dayOnly[2];
-    return parseTownClock(`Day ${dayNumber} 18:00`, dayLengthMs, nowMs)?.atMs;
+    return parseTownClock(`第 ${dayNumber} 天 18:00`, dayLengthMs, nowMs)?.atMs;
   }
   const named = namedTime(text, nowMs, dayLengthMs);
   if (named !== undefined) return named;

@@ -9,7 +9,6 @@
  */
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
-  applyLifeCourseFact,
   birthResidentId,
   decidePregnancy,
   decideRetirement,
@@ -265,23 +264,4 @@ function adultAge(state: LifeCourseState): number {
   const adult = state.terms.stages.find((stage) => stage.stage === 'adult');
   if (adult === undefined) throw Error('invalid-life-course:missing-adult-stage');
   return adult.minAgeDays;
-}
-
-/** Records a committed death in the population ledger; the death itself is the vitality fact. */
-export function recordLifeCoursePopulationExit(input: {
-  readonly state: LifeCourseState;
-  readonly residentId: string;
-  readonly at: number;
-  readonly eventId: string;
-  readonly kind: 'death' | 'emigration';
-}): LifeCourseState {
-  return applyLifeCourseFact(input.state, {
-    type: 'population',
-    entry: {
-      kind: input.kind,
-      residentId: input.residentId,
-      at: input.at,
-      eventId: input.eventId,
-    },
-  });
 }

@@ -24,7 +24,7 @@
     },
     {
       "name": "heuristic",
-      "brain": "heuristic-v1"
+      "brain": "heuristic-v2"
     },
     {
       "name": "small",

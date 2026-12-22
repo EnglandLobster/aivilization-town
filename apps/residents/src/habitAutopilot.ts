@@ -5,8 +5,8 @@
  * `packages/*`, `apps/worker/*`, tool tables, or system prompt prefixes):
  * - Calm days: if and only if a resident has personally set an active `habit` (`routines`),
  *   has already had at least one full LLM wake within the daily review window (default 24 sim
- *   hours), and has ZERO life-inflection signals, the due habit executes directly via `ai.go` /
- *   `ai.live` / `ai.trade` and `schedule.wait`, consuming 0 LLM API calls.
+ *   hours), and has ZERO life-inflection signals, the due habit executes directly via the same town
+ *   tools a model would call and `schedule.wait`, consuming 0 LLM API calls.
  * - Autonomy invariant: NEVER invents actions for a resident without active habits they wrote
  *   themselves; never executes un-authorized commercial or social decisions.
  * - Seamless fallback: if any autopilot capability call is refused or fails (price above the
@@ -18,11 +18,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import type { OpenSocietyManifest, OpenSocietyState } from '@aivilization/worker';
+import type { OpenSocietyManifest, OpenSocietyState, TownToolName } from '@aivilization/worker';
 
 export const CALM_HABIT_AUTOPILOT_ENV = 'AIVILIZATION_CALM_HABIT_AUTOPILOT';
-export const CALM_HABIT_AUTOPILOT_REVIEW_HOURS_ENV =
-  'AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -93,7 +91,7 @@ export const INFLECTION_REASONS = [
 export type InflectionReason = (typeof INFLECTION_REASONS)[number];
 
 export type CalmHabitAutopilotAction = {
-  readonly capability: 'ai.go' | 'ai.live' | 'ai.trade';
+  readonly capability: TownToolName;
   readonly arguments: Readonly<Record<string, unknown>>;
 };
 
@@ -968,6 +966,45 @@ export function evaluateCalmHabitAutopilot(
 
   const reviewAtMs = (lastLlmWakeAt ?? now) + config.reviewIntervalMs;
 
+  // One step of a habit at a time: the town moves a body only while it travels, so a habit that is
+  // elsewhere first sets out and acts at the next wake, on arrival.
+  const busyUntil = Math.max(
+    state.world.activityTimeByAgent[actorId]?.availableAt ?? 0,
+    state.world.transitByAgent?.[actorId]?.arrivesAt ?? 0,
+  );
+  type Calm = Extract<CalmHabitAutopilotDecision, { kind: 'autopilot' }>;
+  const step = (habitId: string, habitKind: Calm['habitKind']) => ({
+    kind: 'autopilot' as const,
+    habitId,
+    habitKind,
+  });
+  const finishFirst = (habitId: string, habitKind: Calm['habitKind']): Calm => ({
+    ...step(habitId, habitKind),
+    actions: [],
+    waitUntilMs: busyUntil,
+    summary: `habit(${habitId}): 等手上的事或这趟路结束`,
+  });
+  const setOut = (
+    habitId: string,
+    habitKind: Calm['habitKind'],
+    destination: string,
+    travel: { readonly mode: string; readonly maxFareYuan?: number },
+  ): Calm => ({
+    ...step(habitId, habitKind),
+    actions: [
+      {
+        capability: 'go_to',
+        arguments: {
+          destination,
+          mode: mapTravelHow(travel.mode),
+          ...(travel.maxFareYuan === undefined ? {} : { max_fare_yuan: travel.maxFareYuan }),
+        },
+      },
+    ],
+    waitUntilMs: now + 30 * MINUTE_MS,
+    summary: `habit(${habitId}): 动身去 ${destination}，到了再接着办`,
+  });
+
   // Priority order for calm zero-LLM habit execution: eat -> buy -> sleep -> commute-work.
   // 1) Active eat habit when satiety is below the resident's own threshold.
   for (const habit of eatHabits) {
@@ -988,8 +1025,8 @@ export function evaluateCalmHabitAutopilot(
         habitKind: 'eat',
         actions: [
           {
-            capability: 'ai.live',
-            arguments: { act: 'eat', target: food, quantity: habit.spec.quantityPerMeal },
+            capability: 'eat_or_use',
+            arguments: { item: food, quantity: habit.spec.quantityPerMeal },
           },
         ],
         waitUntilMs,
@@ -1030,29 +1067,20 @@ export function evaluateCalmHabitAutopilot(
         details: [`buy-habit-insufficient-cash:${habit.id}`],
       };
     }
-    const actions: CalmHabitAutopilotAction[] = [];
-    if (agent.locationId !== match.offer.placeId) {
-      actions.push({
-        capability: 'ai.go',
+    if (busyUntil > now) return finishFirst(habit.id, 'buy');
+    const { placeId } = match.offer;
+    if (placeId !== undefined && agent.locationId !== placeId)
+      return setOut(habit.id, 'buy', placeId, habit.spec.travel);
+    const actions: CalmHabitAutopilotAction[] = [
+      {
+        capability: 'market_buy',
         arguments: {
-          to: match.offer.placeId,
-          how: mapTravelHow(habit.spec.travel.mode),
-          ...(habit.spec.travel.maxFareYuan === undefined
-            ? {}
-            : { maxFareYuan: habit.spec.travel.maxFareYuan }),
+          item_or_offer_id: match.offer.id,
+          quantity: qty,
+          max_price_yuan: centsToYuanNumber(habit.spec.maxUnitPrice),
         },
-      });
-    }
-    actions.push({
-      capability: 'ai.trade',
-      arguments: {
-        act: 'buy',
-        item: match.offer.id,
-        quantity: qty,
-        priceYuan: centsToYuanNumber(habit.spec.maxUnitPrice),
-        place: match.offer.placeId,
       },
-    });
+    ];
     const waitUntilMs = nextCalmWaitUntil(
       now,
       dayLengthMs,
@@ -1098,32 +1126,19 @@ export function evaluateCalmHabitAutopilot(
         summary: `habit(${habit.id}): 继续休息`,
       };
     }
-    const actions: CalmHabitAutopilotAction[] = [];
-    if (agent.residenceLocationId !== undefined && agent.locationId !== agent.residenceLocationId) {
-      actions.push({
-        capability: 'ai.go',
-        arguments: {
-          to: agent.residenceLocationId,
-          how: mapTravelHow(habit.spec.travel.mode),
-          ...(habit.spec.travel.maxFareYuan === undefined
-            ? {}
-            : { maxFareYuan: habit.spec.travel.maxFareYuan }),
-        },
-      });
-    }
+    if (busyUntil > now) return finishFirst(habit.id, 'sleep');
+    const home = agent.residenceLocationId;
+    if (home != null && agent.locationId !== home)
+      return setOut(habit.id, 'sleep', home, habit.spec.travel);
     const hours = Math.min(
-      12,
+      8,
       Math.max(0.5, Math.round(((window.endAtMs - now) / HOUR_MS) * 10) / 10),
     );
-    actions.push({
-      capability: 'ai.live',
-      arguments: { act: 'sleep', quantity: hours },
-    });
     return {
       kind: 'autopilot',
       habitId: habit.id,
       habitKind: 'sleep',
-      actions,
+      actions: [{ capability: 'sleep_or_rest', arguments: { action: 'sleep', hours } }],
       waitUntilMs: waitUntilMs > now ? waitUntilMs : now + HOUR_MS,
       summary: `habit(${habit.id}): 睡眠 ${hours}h`,
     };
@@ -1150,54 +1165,29 @@ export function evaluateCalmHabitAutopilot(
       }
     }
     const waitUntilMs = Math.min(window.endAtMs, reviewAtMs);
-    const activeUntil = state.world.activityTimeByAgent[actorId]?.availableAt ?? 0;
-    const inTransit = state.world.transitByAgent?.[actorId] !== undefined;
-    if (activeUntil > now || inTransit) {
-      return {
-        kind: 'autopilot',
-        habitId: habit.id,
-        habitKind: 'commute-work',
-        actions: [],
-        waitUntilMs: Math.min(
-          activeUntil > now ? activeUntil : now + 30 * MINUTE_MS,
-          waitUntilMs > now ? waitUntilMs : now + HOUR_MS,
-        ),
-        summary: `habit(${habit.id}): 通勤/工作中等待完成`,
-      };
-    }
-    const actions: CalmHabitAutopilotAction[] = [];
-    if (agent.locationId !== habit.spec.placeId) {
-      actions.push({
-        capability: 'ai.go',
-        arguments: {
-          to: habit.spec.placeId,
-          how: mapTravelHow(habit.spec.travel.mode),
-          ...(habit.spec.travel.maxFareYuan === undefined
-            ? {}
-            : { maxFareYuan: habit.spec.travel.maxFareYuan }),
-        },
-      });
-    }
+    if (busyUntil > now) return finishFirst(habit.id, 'commute-work');
+    if (agent.locationId !== habit.spec.placeId)
+      return setOut(habit.id, 'commute-work', habit.spec.placeId, habit.spec.travel);
     const hours = Math.min(
-      12,
+      8,
       Math.max(0.5, Math.round(((window.endAtMs - now) / HOUR_MS) * 10) / 10),
     );
-    actions.push({
-      capability: 'ai.live',
-      arguments: {
-        act: 'work',
-        target: habit.spec.enterpriseId ?? habit.spec.occupationName,
-        quantity: hours,
-        place: habit.spec.placeId,
-      },
-    });
     return {
       kind: 'autopilot',
       habitId: habit.id,
       habitKind: 'commute-work',
-      actions,
+      actions: [
+        {
+          capability: 'work_shift',
+          arguments: {
+            action: 'start',
+            firm_id: habit.spec.enterpriseId ?? habit.spec.placeId,
+            hours,
+          },
+        },
+      ],
       waitUntilMs: waitUntilMs > now ? waitUntilMs : now + HOUR_MS,
-      summary: `habit(${habit.id}): 通勤上班 ${hours}h`,
+      summary: `habit(${habit.id}): 上班 ${hours}h`,
     };
   }
 
@@ -1209,7 +1199,7 @@ export function evaluateCalmHabitAutopilot(
 }
 
 /**
- * Execute one calm autopilot decision using the town's committed capability port (`ai.*` +
+ * Execute one calm autopilot decision using the town's committed capability port (the town tools +
  * `schedule.wait`). Any rejected or failing action immediately stops autopilot and returns
  * `{ ok: false, failedCapability, error }` so the caller falls back seamlessly to the LLM brain.
  */

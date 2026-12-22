@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@aivilization/llm';
 import { cutToTokens, estimateTokens } from './brainInput/tokens';
+import { CUT_SHORT_SUFFIX } from './conversationRecords';
 
 /**
  * Unified resident soft compaction primitives (2026-12-16): one parameterised pipeline for every
@@ -8,223 +9,44 @@ import { cutToTokens, estimateTokens } from './brainInput/tokens';
  * provider-overflow guardrail. Nothing here reads the clock, environment or model configuration.
  */
 export const DEFAULT_TOOL_SOFT_COMPACT_CHARS = 260;
-export const SOFT_COMPACTED_SUFFIX = ' [已软压缩，需全文再查]';
-/** What a removed tool result says in its place. */
-export const ELIDED_RESULT =
-  '[earlier result removed to keep this wake within its size; call again if you need it]';
+export const SOFT_COMPACTED_SUFFIX = ' [旧结果已收起，需要就再查]';
 /** Per-message chat framing overhead, in estimated tokens. */
 const MESSAGE_OVERHEAD = 4;
-
-const PLAIN_ID_KEY_PATTERN = /^(?:id|ref|.*_id|.*Id|.*_ref|.*Ref)$/u;
-const PLAIN_FACT_KEY_PATTERN =
-  /^(?:id|ref|status|amount|price|total|balance|qty|quantity|paid|topic|rows|place|to|from|due|rate|count|error|next|.*_id|.*Id|.*_ref|.*Ref|.*_yuan|.*Yuan)$/u;
-
-function compactPlainTextResult(content: string): string {
-  const footers: string[] = [];
-  const withoutFooters = content
-    .replace(/<(system|system-reminder)>[\s\S]*?<\/\1>/gu, (block) => {
-      footers.push(block.trim());
-      return '';
-    })
-    .trim();
-  const footer = footers.join('\n');
-  const lines = withoutFooters
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-  const suffix = `${footer === '' ? '' : `\n${footer}`}${SOFT_COMPACTED_SUFFIX}`;
-
-  // TSV query table: keep header, row count, first row sample, and deduplicated key IDs from ALL rows.
-  if (lines.length >= 3 && lines[0]!.includes('\t')) {
-    const header = lines[0]!;
-    const headers = header.split('\t').map((h) => h.trim());
-    const dataRows = lines.slice(1);
-    const idCols = headers
-      .map((name, index) => (PLAIN_ID_KEY_PATTERN.test(name) ? index : -1))
-      .filter((index) => index >= 0);
-    const targetCols = idCols.length > 0 ? idCols : [0];
-    const ids: string[] = [];
-    const seen = new Set<string>();
-    for (const row of dataRows) {
-      const cells = row.split('\t');
-      for (const col of targetCols) {
-        const cell = cells[col]?.trim();
-        if (
-          cell !== undefined &&
-          cell !== '' &&
-          !seen.has(cell) &&
-          (idCols.length > 0 || /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(cell))
-        ) {
-          seen.add(cell);
-          ids.push(cell);
-        }
-      }
-    }
-    const sample = dataRows[0]!.replace(/\s+/gu, ' ').slice(0, 120);
-    const prefix = `${header}\n共 ${dataRows.length} 行 | 首行: ${sample}`;
-    let idSegment = '';
-    if (ids.length > 0) {
-      const maxIdChars = Math.max(80, content.length - prefix.length - suffix.length - 16);
-      const joined = ids.join(',');
-      if (joined.length <= maxIdChars) {
-        idSegment = `\nids=[${joined}]`;
-      } else {
-        const kept: string[] = [];
-        let used = 0;
-        for (const id of ids) {
-          const addLen = id.length + (kept.length > 0 ? 1 : 0);
-          if (used + addLen + 12 > maxIdChars) break;
-          kept.push(id);
-          used += addLen;
-        }
-        idSegment =
-          kept.length > 0
-            ? `\nids=[${kept.join(',')},…等${ids.length}个]`
-            : `\nids=[共${ids.length}个]`;
-      }
-    }
-    const short = `${prefix}${idSegment}${suffix}`;
-    if (short.length < content.length) return short;
-  }
-
-  // Plain-text write receipt: keep first-line summary and key=value facts (IDs/amounts/status).
-  const firstLine = (lines[0] ?? withoutFooters).replace(/\s+/gu, ' ').trim();
-  const facts: string[] = [];
-  const seenFacts = new Set<string>();
-  for (const match of withoutFooters.matchAll(/([a-zA-Z][a-zA-Z0-9_]*)=([^\s|,;()[\]{}]+)/gu)) {
-    const key = match[1]!;
-    const value = match[2]!.replace(/^[`"']+|[`"'.。，；,;]+$/gu, '').trim();
-    if (value !== '' && PLAIN_FACT_KEY_PATTERN.test(key)) {
-      const token = `${key}=${value}`;
-      if (!seenFacts.has(token) && !firstLine.includes(token)) {
-        seenFacts.add(token);
-        facts.push(token);
-      }
-    }
-  }
-  const headBudget = Math.max(60, Math.min(180, content.length - suffix.length - 20));
-  const head = firstLine.length > headBudget ? `${firstLine.slice(0, headBudget)}…` : firstLine;
-  const factText = facts.length > 0 ? ` | ${facts.join(' ')}` : '';
-  const candidate = `${head}${factText}${suffix}`;
-  if (candidate.length < content.length) return candidate;
-  const fallbackHead = withoutFooters
-    .slice(0, Math.max(60, 180 - footer.length - 1))
-    .replace(/\s+/gu, ' ')
-    .trim();
-  return `${fallbackHead}…${suffix}`;
-}
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /**
- * In-place soft compaction of a bulky earlier tool result: keeps ok/error/next and compact key
- * facts (place, app, agreement/record IDs, counts) instead of wiping the result or dropping whole
- * steps. Returns the original string if already compact. The character threshold is a deployment
- * parameter (`thresholdChars`).
+ * An earlier tool result, folded to what still matters once the resident has acted on it. The
+ * call right above keeps the question; a table keeps which lists it had and how long they were
+ * (its rows go stale, reading it again is free); a receipt keeps what was done and its IDs; a
+ * refusal keeps the reason and the next step without the candidates.
  */
 export function softCompactToolResult(
   content: string,
   thresholdChars: number = DEFAULT_TOOL_SOFT_COMPACT_CHARS,
-  options: {
-    readonly preserveReferences?: boolean;
-    /** Keep the receipt's scalar result/object/reason target and dereference anchors. */
-    readonly preserveOutcomeFields?: boolean;
-  } = {},
 ): string {
-  if (
-    content.length <= thresholdChars ||
-    content === ELIDED_RESULT ||
-    content.endsWith(SOFT_COMPACTED_SUFFIX)
-  )
-    return content;
-  try {
-    const parsed: unknown = JSON.parse(content);
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const obj = parsed as Record<string, unknown>;
-      const parts: string[] = [];
-      if (typeof obj.ok === 'boolean') parts.push(`ok:${obj.ok}`);
-      if (typeof obj.error === 'string') parts.push(`error:${obj.error}`);
-      if (typeof obj.next === 'string') parts.push(`next:${obj.next.slice(0, 80)}`);
-      const data =
-        obj.data !== null && typeof obj.data === 'object' && !Array.isArray(obj.data)
-          ? (obj.data as Record<string, unknown>)
-          : undefined;
-      if (data !== undefined) {
-        const outcome =
-          data.result !== null && typeof data.result === 'object' && !Array.isArray(data.result)
-            ? (data.result as Record<string, unknown>)
-            : data;
-        for (const key of ['here', 'app', 'status', 'agreement', 'id', 'proposed', 'reason']) {
-          const val = outcome[key] ?? data[key];
-          if (typeof val === 'string' && val !== '') parts.push(`${key}:${val.slice(0, 50)}`);
-        }
-        if (typeof data.at === 'string') parts.push(`at:${data.at.slice(0, 30)}`);
-        if (Array.isArray(outcome.items)) parts.push(`items:${outcome.items.length}项`);
-        if (options.preserveReferences === true) {
-          for (const key of ['lines', 'records', 'entries', 'orders', 'messages']) {
-            const list = outcome[key] ?? data[key];
-            if (Array.isArray(list)) parts.push(`${key}:${list.length}项`);
-          }
-          // Keep record/citation anchors even when they sit in nested results: no dangling summary.
-          const refs = new Set<string>();
-          const collect = (value: unknown, depth: number) => {
-            if (depth > 3 || refs.size >= 8) return;
-            if (Array.isArray(value)) {
-              for (const item of value.slice(0, 8)) collect(item, depth + 1);
-              return;
-            }
-            if (value === null || typeof value !== 'object') return;
-            for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-              if (refs.size >= 8) break;
-              if (
-                typeof inner === 'string' &&
-                inner !== '' &&
-                inner.length <= 80 &&
-                /(?:^id$|^ref$|(?:Id|Ref)$)/u.test(key)
-              )
-                refs.add(`${key}:${inner}`);
-              else if (typeof inner === 'object' && inner !== null) collect(inner, depth + 1);
-            }
-          };
-          collect(outcome, 0);
-          collect(data, 0);
-          for (const ref of refs) if (!parts.includes(ref)) parts.push(ref);
-        }
-      }
-      if (options.preserveOutcomeFields === true) {
-        // Keep decision and lookup fields even outside the legacy data envelope.
-        const anchors = new Set(parts);
-        function visit(value: unknown, depth: number) {
-          if (depth > 5 || !value || typeof value !== 'object') return;
-          if (Array.isArray(value)) {
-            for (const item of value.slice(0, 4)) visit(item, depth + 1);
-            return;
-          }
-          for (const [key, field] of Object.entries(value)) {
-            if (anchors.size >= 32) break;
-            if (
-              /^(?:result|status|object|target|recipient|reason|lookupBasis|lookup|citation|entry|sourceKey|nextOffset|readWith|quantity|paid|commodity|id|ref)$|(?:Id|Ref)$/u.test(
-                key,
-              ) &&
-              field != null
-            ) {
-              if (typeof field !== 'object') anchors.add(key + ':' + String(field).slice(0, 120));
-              else if (
-                ['lookupBasis', 'lookup', 'citation', 'sourceKey', 'object', 'target'].includes(key)
-              )
-                anchors.add(key + ':' + JSON.stringify(field));
-            }
-            visit(field, depth + 1);
-          }
-        }
-        visit(obj, 0);
-        const short = [...anchors].join(' | ') + SOFT_COMPACTED_SUFFIX;
-        return anchors.size > 0 && short.length < content.length ? short : content;
-      }
-      if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;
-    }
-  } catch {
-    return compactPlainTextResult(content);
-  }
-  return compactPlainTextResult(content);
+  if (content.length <= thresholdChars || content.endsWith(SOFT_COMPACTED_SUFFIX)) return content;
+  const lines = content.split('\n').filter((line) => line.trim() !== '');
+  const footer = lines.filter((line) => line.startsWith('<system>'));
+  const isTable = footer.length > 0;
+  const kept = isTable
+    ? lines.filter((line) => line.startsWith('## ')).map((line) => line.slice(3))
+    : lines.filter((line) => !line.startsWith('- ') && line !== 'Candidates:').slice(0, 3);
+  const short = [
+    ...(isTable ? [clip(kept.join('；'), 200)] : kept.map((line) => clip(line, 160))),
+    ...footer,
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
+  const folded = `${short}${SOFT_COMPACTED_SUFFIX}`;
+  return folded.length < content.length ? folded : content;
+}
+
+/** A fresh result over the size cap: whole lines up to the cap, and how much is missing. */
+export function cutToolResult(content: string, maxChars: number): string {
+  if (content.length <= maxChars) return content;
+  const shown = content.slice(0, content.lastIndexOf('\n', maxChars) + 1 || maxChars).trimEnd();
+  const missing = content.slice(shown.length).split('\n').length - 1;
+  return `${shown}\n还有 ${missing} 行，用 filter、scope 或 place_id 缩小范围再查${CUT_SHORT_SUFFIX}`;
 }
 
 export function messageTokens(message: ChatMessage): number {
@@ -259,8 +81,6 @@ export function softCompactOldToolResults(
     readonly keepLastStep?: boolean;
     readonly tokenBudget?: number;
     readonly tokenEstimate?: (messages: readonly ChatMessage[]) => number;
-    /** Keep receipt result/object/reason and dereference entry fields. */
-    readonly preserveOutcomeFields?: boolean;
   },
 ): { readonly changed: boolean; readonly compacted: number } {
   const lastAssistant = () => {
@@ -275,10 +95,7 @@ export function softCompactOldToolResults(
     const message = messages[index]!;
     if (message.role !== 'tool') continue;
     const content = message.content ?? '';
-    const next = softCompactToolResult(content, input.thresholdChars, {
-      preserveReferences: true,
-      ...(input.preserveOutcomeFields === true ? { preserveOutcomeFields: true } : {}),
-    });
+    const next = softCompactToolResult(content, input.thresholdChars);
     if (next === content) continue;
     messages[index] = { ...message, content: next };
     compacted++;

@@ -3,41 +3,32 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createFileOnce } from './durableFile';
 import type { ChatMessage } from '@aivilization/llm';
-import type { TownReferenceText } from './residentConversation';
 import {
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+  RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_PROMPT_VERSION,
+  RESIDENT_AGENT_SYSTEM_PROMPT,
 } from './residentAgentPrompt';
-import { AI_NATIVE_RESIDENT_TOOLS } from './residentAgentTools';
+import { RESIDENT_TOOLS } from './residentAgentTools';
 import type { ToolTrace } from './residentAgentWake';
 
 /**
- * The research trace of one wake (`agent/<id>/<turn>.json`), with the static system prompt, tools
- * and town reference stored once per version beside the residents' directories. Model text in a
+ * The research trace of one wake (`agent/<id>/<turn>.json`), with the static system prompt and
+ * tools stored once per version beside the residents' directories. Model text in a
  * trace establishes nothing; only committed events do. Every file is created whole or not at all
  * (`createFileOnce`): residents waking at once share the per-version files, and a reader never
  * sees half a trace.
  */
 
-/** The town reference text, once per digest beside the residents' directories. */
-export function storeTownReference(directory: string, reference: TownReferenceText) {
-  const file = join(dirname(directory), `town-reference-${reference.digest.slice(0, 16)}.txt`);
-  if (existsSync(file)) return;
-  mkdirSync(dirname(directory), { recursive: true, mode: 0o700 });
-  createFileOnce(file, reference.text);
-}
-
 /**
  * This wake's new messages with the full tool output; reasoning text is omitted. The system prompt
- * and the reference are stored once per version, so the trace names them.
+ * is stored once per version, so the trace names it.
  */
 export function traceMessages(input: {
   readonly messages: readonly ChatMessage[];
   readonly startIndex: number;
   readonly tools: ReadonlyMap<number, ToolTrace>;
-  /** The opening (and reference when one led it), when this wake opened a conversation. */
-  readonly openedWith: { readonly reference?: TownReferenceText; readonly opening: string } | null;
+  /** The opening, when this wake opened a conversation. */
+  readonly openedWith: { readonly opening: string } | null;
   /** The static prompt version of this wake; defaults to the current AI-Native prompt. */
   readonly promptVersion?: string;
 }) {
@@ -46,14 +37,11 @@ export function traceMessages(input: {
     if (index === 0)
       return {
         role: 'system',
-        promptVersion: input.promptVersion ?? RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+        promptVersion: input.promptVersion ?? RESIDENT_AGENT_PROMPT_VERSION,
       };
     if (index === 1 && input.openedWith !== null)
       return {
         role: 'user',
-        ...(input.openedWith.reference === undefined
-          ? {}
-          : { townReference: input.openedWith.reference.digest }),
         content: input.openedWith.opening,
       };
     if (message.role === 'tool') {
@@ -73,9 +61,9 @@ export type StaticPrompt = {
   readonly tools: readonly unknown[];
 };
 const CONTINUING_PROMPT: StaticPrompt = {
-  sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
-  tools: AI_NATIVE_RESIDENT_TOOLS,
+  sha256: RESIDENT_AGENT_PROMPT_SHA256,
+  system: RESIDENT_AGENT_SYSTEM_PROMPT,
+  tools: RESIDENT_TOOLS,
 };
 
 export function writeResidentAgentTrace(

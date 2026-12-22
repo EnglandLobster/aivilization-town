@@ -13,50 +13,11 @@ import {
   type LiveElectorateRule,
   type OfficeChecks,
   type OfficeNotice,
-  type PublicOffice,
 } from '@aivilization/governance';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import type { TownDefinition, WorldProjection } from '@aivilization/world';
 import { createAivilizationTownGovernancePolicy } from '../experimentalFeatures';
 import { requireInstitutionTerms } from '../townDefinitionTerms';
-
-/**
- * The offices a town with these switches founds from `roster` (its definition's; v0's by default,
- * which the v0 table pins read): the roster's offices with the levers the town has, without an
- * office left with none. Offices always come with public payments.
- */
-export function presetPublicOffices(
-  options: {
-    immigration: boolean;
-    /** resident-driven-provision-v1: the mayor also sets public relief. */
-    relief?: boolean;
-    /** town-transit-v1: the mayor also sets the transit network's terms. */
-    transit?: boolean;
-    /** public-services-v1: the mayor also sets public wages and the hospital's terms. */
-    services?: boolean;
-    /** town-logistics-v1: the mayor also sets the parcel network's terms. */
-    logistics?: boolean;
-    /** town-courts-v1: an elected judge rules on cases; the mayor sets the court's terms. */
-    courts?: boolean;
-    /** Generic town-rule entries: the mayor sets named rule values. */
-    townRules?: boolean;
-  },
-  roster: readonly PublicOffice[] = requireInstitutionTerms(
-    COUNTY_TOWN_2024_G2_DEFINITION,
-    'offices',
-  ),
-): PublicOffice[] {
-  return foundingPublicOffices(roster, {
-    payments: true,
-    immigration: options.immigration,
-    relief: options.relief === true,
-    transit: options.transit === true,
-    services: options.services === true,
-    logistics: options.logistics === true,
-    courts: options.courts === true,
-    townRules: options.townRules === true,
-  });
-}
 
 /** Explicit initial institution. Residents may change this procedure through its own approved amendment. */
 export function seedPublicGovernance(

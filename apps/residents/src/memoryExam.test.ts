@@ -58,7 +58,6 @@ function enrichedGen2Town(prefix: string) {
   const legacyBase = {
     ...base,
     townDefinition: legacyDef,
-    toolSet: 'gen2' as const,
   };
   const overridden = effectiveManifestWithOverrides(legacyBase, {
     experienceGraph: true,

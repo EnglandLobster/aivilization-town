@@ -114,7 +114,7 @@ async function main() {
   const civSubcommand = command === 'civ' ? positionals[1] : undefined;
   // `civ run --mode clock` advances the towns with no resident wakes (deterministic, no model).
   if (
-    !['free', 'verification', 'apps-verification'].includes(values.mode) &&
+    !['free', 'verification'].includes(values.mode) &&
     !(values.mode === 'clock' && civSubcommand === 'run')
   )
     throw new Error('invalid-mode');

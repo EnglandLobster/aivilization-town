@@ -9,9 +9,10 @@
  * A town with no traces is not a town that made zero requests. `available` and
  * `requestsMeasured` say which numbers exist; a missing number is `undefined`, not 0.
  *
- * `fragmentedStepShare` reuses the `brain-call-mix` request classification and is marked `[C]`:
+ * `fragmentedStepShare` counts requests that decide nothing (`isDecision`) and is marked `[C]`:
  * it is a heuristic over tool names, not a recorded fact.
  */
+import { isTownAct } from '../residentAgentTools';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -109,97 +110,6 @@ const WAKE_PREFIX = (reason: string): string => {
   return trimmed.split(':')[0]?.trim() || 'unrecorded-wake';
 };
 
-/**
- * A compact copy of the `brain-call-mix` decision vocabulary. It is deliberately narrow: this is
- * a labelled heuristic for one component, not a second definition of a resident's choice.
- */
-const DECISION_CAPABILITIES = new Set([
-  'messages.send',
-  'world.trade',
-  'world.give',
-  'world.apply_job',
-  'world.apply_exam',
-  'offers.publish',
-  'orders.create',
-  'orders.pay',
-  'orders.confirm',
-  'orders.accept',
-  'orders.review',
-  'orders.reply',
-  'files.create',
-  'files.update',
-  'files.delete',
-  'records.append',
-  'registers.create',
-  'spaces.create',
-  'production.create',
-  'production.cancel',
-  'stocks.create',
-  'parcels.send',
-  'governance.elect',
-  'governance.vote',
-  'governance.act',
-  'governance.stand',
-  'governance.close',
-  'governance.execute',
-  'governance.propose',
-  'governance.withdraw_candidacy',
-]);
-const READ_OPERATIONS = new Set([
-  'observe',
-  'read',
-  'list',
-  'index',
-  'status',
-  'offices',
-  'employment',
-  'votes',
-  'departures',
-  'search',
-  'cases',
-  'products',
-  'compare',
-  'history',
-  'registry',
-  'storefront',
-  'reviews',
-  'settings',
-  'rules',
-  'market',
-  'locations',
-  'location',
-  'enterprises',
-  'sources',
-  'schedules',
-  'turns',
-  'spaces',
-  'housing',
-  'preview',
-  'inspect',
-  'find',
-  'summary',
-]);
-const READ_ONLY_TOOLS = new Set([
-  'world.observe',
-  'nearby.look',
-  'messages.read',
-  'orders.read',
-  'offers.list',
-  'governance.status',
-  'governance.offices',
-  'governance.read',
-  'governance.list',
-  'files.read',
-  'files.index',
-  'history.list',
-  'memory.search',
-  'memory.read',
-  'cognition.list',
-  'cognition.read',
-  'schedule.wait',
-  'schedule.remind',
-]);
-
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -218,49 +128,15 @@ function round(value: number, digits = 6): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
 }
-function capabilityOf(name: string, args: unknown): string {
-  const normalized = name.trim().replaceAll('-', '_');
-  if (normalized === 'town') {
-    const command = record(args)?.command;
-    if (typeof command !== 'string') return '';
-    const tokens = command.trim().split(/\s+/).filter(Boolean);
-    if (tokens.length < 2) return '';
-    const group = tokens[tokens.length - 2]!.toLowerCase();
-    const action = tokens[tokens.length - 1]!.replaceAll('-', '_');
-    const aliases: Record<string, string> = {
-      business: 'world',
-      life: 'world',
-      travel: 'world',
-      education: 'world',
-      market: 'world',
-      apps: 'cityApps',
-      cityapps: 'cityApps',
-    };
-    return `${aliases[group] ?? group}.${action}`;
-  }
-  if (normalized.includes('.')) return normalized;
-  return normalized.replace('_', '.');
-}
-
-function isDecision(name: string, args: unknown): boolean {
-  const capability = capabilityOf(name, args);
-  if (capability === '') return false;
-  if (READ_ONLY_TOOLS.has(capability)) return false;
-  if (DECISION_CAPABILITIES.has(capability)) return true;
-  const group = capability.includes('.')
-    ? capability.slice(0, capability.indexOf('.'))
-    : capability;
-  const action = capability.includes('.') ? capability.slice(capability.lastIndexOf('.') + 1) : '';
-  if (
-    group === 'nearby' ||
-    group === 'follow' ||
-    group === 'reviews' ||
-    group === 'household' ||
-    group === 'cityApps'
-  )
-    return !READ_OPERATIONS.has(action);
-  return !READ_OPERATIONS.has(action);
-}
+/** Whether a call decides something, rather than reading a table or keeping a habit going. */
+const isDecision = (name: string): boolean => isTownAct(name) && !ROUTINE.has(name);
+/** Upkeep of the body and the shift already agreed to. */
+const ROUTINE: ReadonlySet<string> = new Set([
+  'eat_or_use',
+  'sleep_or_rest',
+  'go_to',
+  'work_shift',
+]);
 
 export function traceFiles(root: string): { path: string; actorDir: string }[] {
   const directory = join(root, 'agent');
@@ -337,7 +213,7 @@ function parseTrace(
   const rejected = errorCode !== undefined || status === 'provider-error' ? 1 : 0;
   if (rejected > 0) add(rejectionReasons, errorCode?.split(':')[0] ?? status ?? 'provider-error');
   const decisionRequests = requests.filter((request) =>
-    request.calls.some((call) => isDecision(call.name, call.args)),
+    request.calls.some((call) => isDecision(call.name)),
   ).length;
   const reason = reasons.get(`${actorId}|${turnId}`);
   const startedAt = startedAts.get(`${actorId}|${turnId}`);
@@ -568,7 +444,7 @@ export function brainLedgerOfCommits(
     ...(requestsMeasured && requests > 0
       ? { fragmentedStepShare: round(1 - decisionRequests / requests) }
       : {}),
-    heuristic: 'brain-call-mix-v2 [C]',
+    heuristic: 'tool-decisions-v3 [C]',
     sources: {
       journalTurns,
       traces: traces.length,

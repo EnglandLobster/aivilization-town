@@ -78,10 +78,9 @@ function wakeContext(actorId: string, townId: string, simTime: number, displayNa
     identity: { id: actorId, displayName, background: '' },
     townId,
     wakeReason: 'free-activity',
-    toolSet: 'gen2',
     simulationTime: simTime,
     revision: 1,
-    clock: { now: 'Day 1 · 00:00', nowMs: simTime, dayLengthMs: DAY },
+    clock: { now: '第 1 天 00:00', nowMs: simTime, dayLengthMs: DAY },
   };
 }
 
@@ -121,7 +120,7 @@ const jot = (seq: number, extra: Partial<Jot> = {}): Jot => ({
   seq,
   turnId: `turn-j${seq}`,
   at: seq * 1_000,
-  atLabel: `Day 1 · 0${seq}:00`,
+  atLabel: `第 1 天 0${seq}:00`,
   text: `记下第 ${seq} 句`,
   ...extra,
 });
@@ -705,7 +704,7 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
     const memoryEvents: MemoryEvent[] = [
       episode(1, {
         at: 9 * DAY,
-        atLabel: 'Day 9 · 15:00',
+        atLabel: '第 9 天 15:00',
         text: '冬天圣诞节下雪，走路去白鹿咖啡馆，第一次喝黄油拿铁，和小雪一起。',
         people: ['r2'],
         places: ['bai-lu'],
@@ -718,7 +717,7 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
     const context = {
       identity: { id: 'r1', displayName: '李四', background: '' },
       simulationTime: now,
-      clock: { now: 'Day 190 · 15:00', nowMs: now, dayLengthMs: DAY },
+      clock: { now: '第 190 天 15:00', nowMs: now, dayLengthMs: DAY },
       standing: {
         version: 'resident-standing-v1',
         name: '李四',
@@ -832,10 +831,9 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
     identity: { id: actorId, displayName: '李四', background: '' },
     townId,
     wakeReason: 'free-activity',
-    toolSet: 'gen2',
     simulationTime: now,
     revision: 1,
-    clock: { now: 'Day 190 · 15:00', nowMs: now, dayLengthMs: DAY_MS },
+    clock: { now: '第 190 天 15:00', nowMs: now, dayLengthMs: DAY_MS },
     stakes: {
       version: 'stakes-v1',
       lines: [
@@ -892,7 +890,7 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
       }),
       jot(7, {
         at: now,
-        atLabel: 'Day 190 · 15:00',
+        atLabel: '第 190 天 15:00',
         text: `随手记里的${decoyFragment}`,
       }),
     ]);

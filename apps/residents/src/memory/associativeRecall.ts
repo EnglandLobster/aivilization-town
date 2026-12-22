@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   queryMemoryGraph,
@@ -22,7 +22,6 @@ import {
   type AssociativeShownRecord,
 } from '@aivilization/world';
 import { ASSOCIATIVE_RECALL_VERSION } from '@aivilization/world';
-import { replaceFileDurably } from '../durableFile';
 import { townRoster } from './memoryLog';
 import { recordVisibleAt, type Episode, type WorkingMemory } from './workingMemory';
 import {
@@ -136,8 +135,6 @@ export function spontaneousRecallBriefSlotOf(
 }
 
 export const ASSOCIATIVE_TRACE_FILE = 'associative-trace.jsonl';
-/** Compact activation state for the bounded dossier driver, which has no conversation record. */
-export const ASSOCIATIVE_RECALL_STATE_FILE = 'associative-recall-state.json';
 
 /** Bounded activation state saved only for the split graph+spontaneous strategy. */
 export const ASSOCIATIVE_RECALL_STATE_VERSION = 'resident-associative-recall-state-v1' as const;
@@ -198,25 +195,6 @@ export function parseAssociativeRecallState(value: unknown): AssociativeRecallSt
     recent: recent.slice(-ASSOCIATIVE_RECALL_STATE_RECENT_WAKES),
     familiarPlaces,
   };
-}
-
-export function readAssociativeRecallState(directory: string): AssociativeRecallState | undefined {
-  const path = join(directory, ASSOCIATIVE_RECALL_STATE_FILE);
-  if (!existsSync(path)) return undefined;
-  try {
-    return parseAssociativeRecallState(JSON.parse(readFileSync(path, 'utf8')));
-  } catch {
-    return undefined;
-  }
-}
-
-export function saveAssociativeRecallState(directory: string, state: AssociativeRecallState): void {
-  mkdirSync(directory, { recursive: true });
-  replaceFileDurably(join(directory, ASSOCIATIVE_RECALL_STATE_FILE), JSON.stringify(state));
-}
-
-export function clearAssociativeRecallState(directory: string): void {
-  rmSync(join(directory, ASSOCIATIVE_RECALL_STATE_FILE), { force: true });
 }
 
 const parsePlace = (
@@ -987,10 +965,6 @@ export function appendAssociativeTrace(
 ): void {
   mkdirSync(directory, { recursive: true });
   appendFileSync(tracePath(directory), `${JSON.stringify(trace)}\n`, { mode: 0o600 });
-}
-
-export function associativeHistory(directory: string): AssociativeShownRecord[] {
-  return associativeHistoryOfTraces(readAssociativeTraces(directory));
 }
 
 export type PlanWakeInput = {

@@ -29,8 +29,6 @@ import { balanceOfPaymentsReportOf } from '../boundary/committed';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
-import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
-import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
 import {
   evaluateMortgageForeclosure,
   MORTGAGE_RATE_MULTIPLIER,
@@ -123,11 +121,6 @@ function adultNotIn(runtime: OpenSocietyRuntime, excluded: readonly string[]): s
 }
 
 describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgages', () => {
-  test('Coding-Agent-native tool surface has 26 core snake_case tools', () => {
-    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toMatch(/^[0-9a-f]{64}$/u);
-  });
-
   test('county-g2 supports Tier 1 -> Tier 2 -> Tier 3 upgrades, sleep bonus, shared spouse tier, and exact conservation', () => {
     const { dir, runtime } = freshCountyG2(40);
     const [head, spouse] = marriedCouple(runtime);
@@ -153,7 +146,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     // Verify 4-tier config in query(property).
     runtime.beginTurn(head);
     const qProp1 = runtime.invoke(head, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'property' },
       requestId: 'a3-prop-1',
     });
@@ -184,8 +177,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // Upgrade Tier 1 -> Tier 2.
     const up2 = runtime.invoke(head, {
-      name: 'ai.property',
-      arguments: { act: 'upgrade_home' },
+      name: 'manage_property',
+      arguments: { action: 'home_upgrade' },
       requestId: 'a3-up-2',
     });
     expect(up2.ok, JSON.stringify(up2)).toBe(true);
@@ -193,8 +186,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // Upgrade Tier 2 -> Tier 3.
     const up3 = runtime.invoke(head, {
-      name: 'ai.property',
-      arguments: { act: 'upgrade_home' },
+      name: 'manage_property',
+      arguments: { action: 'home_upgrade' },
       requestId: 'a3-up-3',
     });
     expect(up3.ok, JSON.stringify(up3)).toBe(true);
@@ -208,7 +201,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     // Spouse shares Tier 3 in query(property) and query(ledger).household.
     runtime.beginTurn(spouse);
     const qSpouseProp = runtime.invoke(spouse, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'property' },
       requestId: 'a3-spouse-prop',
     });
@@ -227,7 +220,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(spProp.my_residential_tier.shared_from_id).toBe(head);
 
     const qSpouseLedger = runtime.invoke(spouse, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'ledger', scope: 'mine' },
       requestId: 'a3-spouse-ledger',
     });
@@ -282,8 +275,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     runtime.beginTurn(head);
     const up = runtime.invoke(head, {
-      name: 'ai.property',
-      arguments: { act: 'upgrade_home' },
+      name: 'manage_property',
+      arguments: { action: 'home_upgrade' },
       requestId: 'a3-aid-upgrade',
     });
     expect(up.ok, JSON.stringify(up)).toBe(true);
@@ -325,7 +318,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     runtime.beginTurn(buyer);
     const qProp = runtime.invoke(buyer, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'property' },
       requestId: 'a3-mtg-qprop',
     });
@@ -343,8 +336,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // 1. land_grant (registers use-right PropertyRecord)
     const granted = runtime.invoke(buyer, {
-      name: 'ai.property',
-      arguments: { act: 'land_grant', parcelId: parcel!.parcel_id },
+      name: 'manage_property',
+      arguments: { action: 'land_grant', parcel_id: parcel!.parcel_id },
       requestId: 'a3-mtg-grant',
     });
     expect(granted.ok, JSON.stringify(granted)).toBe(true);
@@ -352,7 +345,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // 2. query(bank) exposes eligible mortgagePlan with lower rate & longer term
     const qBank = runtime.invoke(buyer, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'bank' },
       requestId: 'a3-mtg-qbank',
     });
@@ -383,12 +376,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     const borrowYuan = Math.min(20_000, Math.floor(plan!.max_loan_yuan));
     expect(borrowYuan).toBeGreaterThan(0);
     const borrowed = runtime.invoke(buyer, {
-      name: 'ai.bank',
-      arguments: {
-        act: 'borrow',
-        amountYuan: borrowYuan,
-        collateralId: parcel!.parcel_id,
-      },
+      name: 'bank_account',
+      arguments: { action: 'borrow', amount_yuan: borrowYuan, collateral_id: parcel!.parcel_id },
       requestId: 'a3-mtg-borrow',
     });
     expect(borrowed.ok, JSON.stringify(borrowed)).toBe(true);
@@ -418,7 +407,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // Verify query(bank) reports real loan balance (fixes legacy loanId-key lookup bug!).
     const qBankAfter = runtime.invoke(buyer, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'bank', scope: 'mine' },
       requestId: 'a3-mtg-qbank-after',
     });
@@ -437,8 +426,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // 4. Apply permit, grant permit, and turnkey build 60㎡ house on mortgaged parcel.
     const permitRes = runtime.invoke(buyer, {
-      name: 'ai.property',
-      arguments: { act: 'permit_apply', parcelId: parcel!.parcel_id, areaSqm: 60 },
+      name: 'manage_property',
+      arguments: { action: 'permit_apply', parcel_id: parcel!.parcel_id, area_sqm: 60 },
       requestId: 'a3-mtg-permit',
     });
     expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
@@ -464,13 +453,13 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     } as WorldProjection;
 
     const buildRes = runtime.invoke(buyer, {
-      name: 'ai.property',
+      name: 'manage_property',
       arguments: {
-        act: 'build',
-        parcelId: parcel!.parcel_id,
-        areaSqm: 60,
-        spec: propData.build_specs[0]!.spec_id,
-        maxBudgetYuan: 200_000,
+        action: 'build',
+        parcel_id: parcel!.parcel_id,
+        area_sqm: 60,
+        building_spec: propData.build_specs[0]!.spec_id,
+        max_budget_yuan: 200_000,
       },
       requestId: 'a3-mtg-build',
     });
@@ -478,12 +467,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // 5. Repay active mortgage loan in full -> loan marked 'repaid' AND lien auto-released!
     const repaid = runtime.invoke(buyer, {
-      name: 'ai.bank',
-      arguments: {
-        act: 'repay',
-        target: loanInfo.loan_id,
-        amountYuan: borrowYuan,
-      },
+      name: 'bank_account',
+      arguments: { action: 'repay', loan_id: loanInfo.loan_id, amount_yuan: borrowYuan },
       requestId: 'a3-mtg-repay',
     });
     expect(repaid.ok, JSON.stringify(repaid)).toBe(true);
@@ -588,12 +573,8 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     runtime.beginTurn(borrower);
     const unheld = runtime.invoke(borrower, {
-      name: 'ai.bank',
-      arguments: {
-        act: 'borrow',
-        amountYuan: 10_000,
-        note: 'mortgage:non-existent-parcel',
-      },
+      name: 'bank_account',
+      arguments: { action: 'borrow', amount_yuan: 10_000, collateral_id: 'non-existent-parcel' },
       requestId: 'a3-refuse-unheld',
     });
     expect(unheld.ok).toBe(false);

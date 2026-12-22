@@ -145,10 +145,6 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
     mood !== undefined && typeof mood.mood === 'number' && typeof mood.stress === 'number'
       ? `；心情 ${one(mood.mood)}、压力 ${one(mood.stress)}`
       : '';
-  const time =
-    typeof standing.now === 'string'
-      ? `${standing.now}（simulationTime ${String(context.simulationTime)}）`
-      : `simulationTime ${standing.now}`;
   const accounts = [
     `现金 ${money(standing.balance, unit)}`,
     ...('deposit' in standing && standing.deposit !== undefined
@@ -168,7 +164,7 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
       : place(standing.place);
   const owLine = outworkLine(standing);
   return [
-    `时间：${time}；地点：${placeText}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
+    `时间：${standing.now}；地点：${placeText}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
     `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${moodText}；${accounts.join('，')}`,
     ...(owLine === undefined ? [] : [owLine]),
     ...(social === undefined ? [] : [social]),
@@ -369,65 +365,4 @@ type PersonCard = {
 };
 export function personCardsOf(context: Readonly<Record<string, unknown>>): readonly PersonCard[] {
   return Array.isArray(context.personCards) ? (context.personCards as PersonCard[]) : [];
-}
-/** What a card says, for telling a card already shown in this conversation from a changed one. */
-export const cardDigest = (card: PersonCard) =>
-  JSON.stringify({ page: card.page ?? null, facts: card.facts, met: card.met ?? null });
-
-const WHY: Readonly<Record<string, string>> = {
-  'woke-you': '引起这次醒来',
-  'unread-message': '给你发了未读消息',
-  'pending-decision': '你待决事项的对方',
-  here: '此刻在你身边',
-};
-
-/**
- * The cards as plain lines: the resident's own page (their words, cut and marked so), then the
- * town's facts between the two, newest first. `held` counts the people whose card this
- * conversation already shows unchanged.
- */
-export function personCardsText(cards: readonly PersonCard[], held = 0): string | undefined {
-  if (cards.length === 0 && held === 0) return undefined;
-  const lines = cards.flatMap((card) => [
-    `- ${card.name}（${card.id}）：${card.why.map((reason) => WHY[reason] ?? reason).join('、')}`,
-    card.page === undefined
-      ? `  你写的页：没有（键 person-${card.id}）`
-      : `  你写的页（${card.page.key}，第 ${card.page.revision} 版）：${card.page.text}${card.page.truncated ? ` […已截断；全文 cognition_list {"key": "${card.page.key}"}]` : ''}`,
-    ...(card.facts.length === 0
-      ? ['  交往事实：镇上近期没有记录']
-      : [
-          `  交往事实（新→旧）：${card.facts
-            .map(
-              (fact, index) =>
-                `${index + 1}) ${fact.at} ${fact.kind}：${fact.fact}${fact.truncated ? '…' : ''}`,
-            )
-            .join('；')}`,
-        ]),
-    ...(card.met === undefined
-      ? []
-      : [
-          `  见过 ${card.met.count} 次，上次 ${card.met.lastAt}${card.met.lastPlace === undefined ? '' : ` 在 ${card.met.lastPlace}`}`,
-        ]),
-  ]);
-  return [
-    'PEOPLE IN THIS WAKE (your own page about each, as you wrote it; then facts the town recorded between you; nothing here is a judgement):',
-    ...lines,
-    ...(held > 0
-      ? [
-          `(${held} more people involved; their pages and facts are as shown earlier in this conversation)`,
-        ]
-      : []),
-  ].join('\n');
-}
-
-/** A reply wake's facts from the context (reply-wake-v1), or undefined for any other wake. */
-export function replyWakeOf(
-  context: Readonly<Record<string, unknown>>,
-): { readonly speakerId: string; readonly maxSteps: number } | undefined {
-  const reply = context.replyWake;
-  return isObject(reply) &&
-    typeof reply.speakerId === 'string' &&
-    typeof reply.maxSteps === 'number'
-    ? { speakerId: reply.speakerId, maxSteps: reply.maxSteps }
-    : undefined;
 }

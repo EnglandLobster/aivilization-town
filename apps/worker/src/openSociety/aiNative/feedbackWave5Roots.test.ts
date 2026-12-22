@@ -64,7 +64,7 @@ function adultIds(runtime: OpenSocietyRuntime, exclude: readonly string[] = []):
 }
 
 describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
-  test('Task A (#148, #149, #161, #172..#191): pay goods to enterprise ignores amountYuan and allows state-owned utility managers to restock inputs', () => {
+  test('Task A (#148, #149, #161, #172..#191): pay goods to enterprise moves goods only and allows state-owned utility managers to restock inputs', () => {
     const { runtime } = bootCountyG2({ withLife: true });
     const hardware = runtime.state.world.enterprises['hardware']!;
     const hwOwner = hardware.ownerAgentId;
@@ -74,8 +74,8 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     (runtime.state.world.agents[hwOwner]!.inventory as Record<string, number>)['钢材'] = 100;
 
     // 1. Goods transfer WITHOUT amountYuan must succeed (never reject `invalid-amount`).
-    const resNoAmt = invokeAi(runtime, hwOwner, 'ai.pay', {
-      to: 'enterprise:hardware',
+    const resNoAmt = invokeAi(runtime, hwOwner, 'transfer_pay', {
+      to_account: 'enterprise:hardware',
       commodity: '钢材',
       quantity: 40,
     }) as AiToolOk;
@@ -83,21 +83,18 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(runtime.state.world.agents[hwOwner]!.inventory['钢材']).toBe(60);
     expect(runtime.state.world.enterprises['hardware']!.inventory['钢材']).toBe(hwSteelBefore + 40);
 
-    // 2. Goods transfer WITH spurious amountYuan > 0 transfers goods ONLY (zero unintended cash drain!).
-    const resWithAmt = invokeAi(runtime, hwOwner, 'ai.pay', {
-      to: 'enterprise:hardware',
+    // 2. Goods and money in one call is refused: neither moves.
+    const resWithAmt = invokeAi(runtime, hwOwner, 'transfer_pay', {
+      to_account: 'enterprise:hardware',
       commodity: '钢材',
       quantity: 60,
-      amountYuan: 514,
-    }) as AiToolOk;
-    expect(resWithAmt.ok).toBe(true);
-    expect(runtime.state.world.agents[hwOwner]!.inventory['钢材'] ?? 0).toBe(0);
-    expect(runtime.state.world.enterprises['hardware']!.inventory['钢材']).toBe(
-      hwSteelBefore + 100,
-    );
+      amount_yuan: 514,
+    }) as AiToolErr;
+    expect(resWithAmt.ok).toBe(false);
+    expect(runtime.state.world.agents[hwOwner]!.inventory['钢材']).toBe(60);
+    expect(runtime.state.world.enterprises['hardware']!.inventory['钢材']).toBe(hwSteelBefore + 40);
     expect(runtime.state.world.agents[hwOwner]!.balance).toBe(ownerCashBefore);
     expect(runtime.state.world.enterprises['hardware']!.balance).toBe(hwCashBefore);
-    expect((resWithAmt.effects ?? []).join(' ')).toContain('忽略同时传入的 amount_yuan=514');
 
     // 3. State-owned utility (`water-works`) manager can contribute personal input (`电`) into warehouse.
     const waterWorks = runtime.state.world.enterprises['water-works']!;
@@ -108,8 +105,8 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     (runtime.state.world.agents[outsider]!.inventory as Record<string, number>)['电'] = 50;
 
     // Outsider is still blocked.
-    const outsiderRes = invokeAi(runtime, outsider, 'ai.pay', {
-      to: 'enterprise:water-works',
+    const outsiderRes = invokeAi(runtime, outsider, 'transfer_pay', {
+      to_account: 'enterprise:water-works',
       commodity: '电',
       quantity: 50,
     }) as AiToolErr;
@@ -117,8 +114,8 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(outsiderRes.error).toBe('sole-owner-required');
 
     // State-owned manager succeeds with strict bilateral inventory conservation.
-    const mgrRes = invokeAi(runtime, waterManager, 'ai.pay', {
-      to: 'enterprise:water-works',
+    const mgrRes = invokeAi(runtime, waterManager, 'transfer_pay', {
+      to_account: 'enterprise:water-works',
       commodity: '电',
       quantity: 500,
     }) as AiToolOk;
@@ -131,7 +128,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     // Query business shows personalStockHint for state-owned utility manager when short on recipe inputs.
     (runtime.state.world.enterprises['water-works']!.inventory as Record<string, number>)['电'] = 0;
     (runtime.state.world.agents[waterManager]!.inventory as Record<string, number>)['电'] = 30;
-    const bizView = invokeAi(runtime, waterManager, 'ai.query', {
+    const bizView = invokeAi(runtime, waterManager, 'query_table', {
       topic: 'business',
       scope: 'mine',
     }) as AiToolOk<{
@@ -150,31 +147,29 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     }
   });
 
-  test('Task B (#150, #197, #198): founding new workshop handles missing amountYuan, infers industryTag, and lets untagged startups bind industry via set_line', () => {
+  test('Task B (#150, #197, #198): founding new workshop names a missing amount_yuan, infers industryTag, and lets untagged startups bind industry via set_line', () => {
     const { runtime } = bootCountyG2({ withLife: true });
     const founder = adultIds(runtime)[0]!;
     (runtime.state.world.agents[founder] as { balance: number }).balance = 1_000_000;
     (runtime.state.world.agents[founder] as { locationId: string | null }).locationId =
       'county-home-6';
 
-    // 1. Omitting amountYuan returns clear guidance naming `amountYuan` (NOT `invalid-number:initialCapital`).
-    const missingCap = invokeAi(runtime, founder, 'ai.business', {
-      act: 'found',
-      firmId: '王记豆腐坊',
-      note: 'county-home-6',
-      industryTag: 'food-processing',
+    // 1. Omitting amountYuan returns clear guidance naming `amount_yuan`.
+    const missingCap = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'found',
+      firm_name: '王记豆腐坊',
+      industry_tag: 'food-processing',
     }) as AiToolErr;
     expect(missingCap.ok).toBe(false);
     expect(missingCap.error).not.toContain('initialCapital');
     expect(missingCap.message).toContain('amount_yuan');
 
     // 2. Founding at shared home skips claiming shared residence, infers `food-processing` from `industryTag`/name, and enables `set_line`.
-    const founded = invokeAi(runtime, founder, 'ai.business', {
-      act: 'found',
-      firmId: '王记豆腐坊',
-      note: 'county-home-6',
-      amountYuan: 1000,
-      industryTag: 'food-processing',
+    const founded = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'found',
+      firm_name: '王记豆腐坊',
+      amount_yuan: 1000,
+      industry_tag: 'food-processing',
     }) as AiToolOk;
     expect(founded.ok).toBe(true);
     const tofuFirm = Object.values(runtime.state.world.enterprises).find(
@@ -184,10 +179,10 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(tofuFirm.industryTag).toBe('food-processing');
     expect(tofuFirm.placeId).toBeUndefined();
 
-    const lineRes = invokeAi(runtime, founder, 'ai.business', {
-      act: 'set_line',
-      firmId: tofuFirm.enterpriseId,
-      target: 'make-tofu',
+    const lineRes = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'set_line',
+      firm_id: tofuFirm.enterpriseId,
+      recipe_id: 'make-tofu',
     }) as AiToolOk;
     expect(lineRes.ok).toBe(true);
     expect(runtime.state.world.enterprises[tofuFirm.enterpriseId]!.productionRecipeId).toBe(
@@ -195,10 +190,10 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     );
 
     // 3. Even an untagged startup with neutral name ("老张新工坊") can see all recipes and bind `industryTag` via first `set_line`.
-    const untaggedFounded = invokeAi(runtime, founder, 'ai.business', {
-      act: 'found',
-      firmId: '老张新工坊',
-      amountYuan: 1000,
+    const untaggedFounded = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'found',
+      firm_name: '老张新工坊',
+      amount_yuan: 1000,
     }) as AiToolOk;
     expect(untaggedFounded.ok).toBe(true);
     const neutralFirm = Object.values(runtime.state.world.enterprises).find(
@@ -207,7 +202,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(neutralFirm).toBeDefined();
     expect(neutralFirm.industryTag).toBeUndefined();
 
-    const bizQuery = invokeAi(runtime, founder, 'ai.query', {
+    const bizQuery = invokeAi(runtime, founder, 'query_table', {
       topic: 'business',
       scope: 'mine',
     }) as AiToolOk<{
@@ -221,10 +216,10 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     )!;
     expect(neutralRow.available_recipes.length).toBeGreaterThan(0);
 
-    const bindRes = invokeAi(runtime, founder, 'ai.business', {
-      act: 'set_line',
-      firmId: neutralFirm.enterpriseId,
-      target: 'make-tofu',
+    const bindRes = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'set_line',
+      firm_id: neutralFirm.enterpriseId,
+      recipe_id: 'make-tofu',
     }) as AiToolOk;
     expect(bindRes.ok).toBe(true);
     expect(runtime.state.world.enterprises[neutralFirm.enterpriseId]!.industryTag).toBe(
@@ -245,12 +240,11 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     // Seed seller stock and buyer cash, publish offer, buy remote escrow order (status: paid).
     (runtime.state.world.agents[seller]!.inventory as Record<string, number>)['猪肉'] = 2;
     (runtime.state.world.agents[buyer] as { balance: number }).balance = 50_000;
-    const offerEv = invokeAi(runtime, seller, 'ai.trade', {
-      act: 'sell',
-      item: '猪肉',
+    const offerEv = invokeAi(runtime, seller, 'market_sell', {
+      action: 'list',
+      commodity: '猪肉',
       quantity: 2,
-      priceYuan: 20,
-      note: '远程邮寄',
+      unit_price_yuan: 20,
     }) as AiToolOk;
     expect(offerEv.ok).toBe(true);
     const offerId = Object.keys(runtime.state.world.residentCommerce!.offers).find((id) => {
@@ -268,9 +262,8 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     mutableOffer.deliveryMode = 'remote';
     delete mutableOffer.counter;
 
-    const buyRes = invokeAi(runtime, buyer, 'ai.trade', {
-      act: 'buy',
-      item: offerId,
+    const buyRes = invokeAi(runtime, buyer, 'market_buy', {
+      item_or_offer_id: offerId,
       quantity: 1,
     }) as AiToolOk;
     expect(buyRes.ok).toBe(true);
@@ -280,26 +273,26 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(runtime.state.world.residentCommerce!.orders[orderId]!.status).toBe('paid');
 
     // 1. Buyer calling order_confirm while still `paid` gets wait-for-seller-delivery (not buyer-delivered-required).
-    const buyerEarly = invokeAi(runtime, buyer, 'ai.trade', {
-      act: 'order_confirm',
-      item: orderId,
+    const buyerEarly = invokeAi(runtime, buyer, 'fulfill_order', {
+      action: 'confirm_receipt',
+      order_id: orderId,
     }) as AiToolErr;
     expect(buyerEarly.ok).toBe(false);
     expect(buyerEarly.error).toContain('wait-for-seller-delivery');
     expect(buyerEarly.message).toContain('尚未发货');
 
     // 2. Seller calling respond_agreement( ref_id= orderId, answer= 'confirm' ) delivers the paid order cleanly.
-    const sellerRespond = invokeAi(runtime, seller, 'ai.respond', {
-      ref: orderId,
+    const sellerRespond = invokeAi(runtime, seller, 'respond_agreement', {
+      ref_id: orderId,
       answer: 'confirm',
     }) as AiToolOk;
     expect(sellerRespond.ok).toBe(true);
     expect(runtime.state.world.residentCommerce!.orders[orderId]!.status).toBe('delivered');
 
     // 3. Seller calling order_confirm after delivering gets wait-for-buyer-confirm naming buyer.
-    const sellerAfter = invokeAi(runtime, seller, 'ai.trade', {
-      act: 'order_confirm',
-      item: orderId,
+    const sellerAfter = invokeAi(runtime, seller, 'fulfill_order', {
+      action: 'confirm_receipt',
+      order_id: orderId,
     }) as AiToolErr;
     expect(sellerAfter.ok).toBe(false);
     expect(sellerAfter.error).toBe('wait-for-buyer-confirm');
@@ -307,8 +300,8 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(sellerAfter.message).toContain(buyer);
 
     // 4. Buyer calling respond_agreement( ref_id= orderId, answer= 'confirm' ) confirms and releases escrow.
-    const buyerConfirm = invokeAi(runtime, buyer, 'ai.respond', {
-      ref: orderId,
+    const buyerConfirm = invokeAi(runtime, buyer, 'respond_agreement', {
+      ref_id: orderId,
       answer: 'confirm',
     }) as AiToolOk;
     expect(buyerConfirm.ok).toBe(true);
@@ -362,9 +355,9 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
         status: 'sent',
       };
     }
-    const shippedErr = invokeAi(runtime, buyer, 'ai.trade', {
-      act: 'order_confirm',
-      item: orderShippedId,
+    const shippedErr = invokeAi(runtime, buyer, 'fulfill_order', {
+      action: 'confirm_receipt',
+      order_id: orderShippedId,
     }) as AiToolErr;
     expect(shippedErr.ok).toBe(false);
     expect(shippedErr.error).toBe('order-parcel-in-transit');
@@ -383,25 +376,16 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     (agent.inventory as Record<string, number>)['面粉'] = 5;
 
     // 1. Outside home: cooking `煮面条` or eating raw `面粉` guides resident home cleanly.
-    const awayCook = invokeAi(runtime, cook, 'ai.live', {
-      act: 'eat',
-      target: '煮面条',
-    }) as AiToolErr;
+    const awayCook = invokeAi(runtime, cook, 'eat_or_use', { item: '煮面条' }) as AiToolErr;
     expect(awayCook.ok).toBe(false);
     expect(awayCook.next).toContain(homeId);
 
-    const awayFlour = invokeAi(runtime, cook, 'ai.live', {
-      act: 'eat',
-      target: '面粉',
-    }) as AiToolErr;
+    const awayFlour = invokeAi(runtime, cook, 'eat_or_use', { item: '面粉' }) as AiToolErr;
     expect(awayFlour.ok).toBe(false);
     expect(awayFlour.error).toBe('raw-ingredient-cook-at-home');
     expect(awayFlour.next).toContain(homeId);
 
-    const awayConsumeFlour = invokeAi(runtime, cook, 'ai.live', {
-      act: 'consume',
-      target: '面粉',
-    }) as AiToolErr;
+    const awayConsumeFlour = invokeAi(runtime, cook, 'eat_or_use', { item: '面粉' }) as AiToolErr;
     expect(awayConsumeFlour.ok).toBe(false);
     expect(awayConsumeFlour.error).toBe('raw-ingredient-cook-at-home');
     expect(awayConsumeFlour.next).toContain(homeId);
@@ -409,20 +393,14 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     // 2. At home: `eat_or_use(item= "煮面条")` cooks `面粉` conservatively!
     (agent as { locationId: string | null }).locationId = homeId;
     const satietyBefore = agent.physiology.satiety;
-    const homeCookRes = invokeAi(runtime, cook, 'ai.live', {
-      act: 'eat',
-      target: '煮面条',
-    }) as AiToolOk;
+    const homeCookRes = invokeAi(runtime, cook, 'eat_or_use', { item: '煮面条' }) as AiToolOk;
     expect(homeCookRes.ok).toBe(true);
     expect(runtime.state.world.agents[cook]!.inventory['面粉']).toBe(4);
     expect(runtime.state.world.agents[cook]!.physiology.satiety).toBeGreaterThan(satietyBefore);
     expect((homeCookRes.effects ?? []).join(' ')).toContain('在家用 面粉');
 
     // At home: `eat_or_use(item= "面粉")` also transparently cooks instead of failing `not a final good`.
-    const homeConsumeRes = invokeAi(runtime, cook, 'ai.live', {
-      act: 'consume',
-      target: '面粉',
-    }) as AiToolOk;
+    const homeConsumeRes = invokeAi(runtime, cook, 'eat_or_use', { item: '面粉' }) as AiToolOk;
     expect(homeConsumeRes.ok).toBe(true);
     expect(runtime.state.world.agents[cook]!.inventory['面粉']).toBe(3);
 
@@ -430,7 +408,6 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     const brief = layoutResidentBrief({
       mode: 'wake',
       context: {
-        toolSet: 'ai-native',
         simulationTime: 285_300_000,
         wakeReason: 'interrupt:in-person:speaker:ctv2-r089:spk-deadbeef',
         replyWake: { speakerId: 'ctv2-r089', maxSteps: 3 },

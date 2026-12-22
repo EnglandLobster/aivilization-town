@@ -1,20 +1,8 @@
 /**
- * Wave 3 end-to-end proof suite for the AI-Native 16-tool cutover:
- *   1. Default founding (`county-g2` 150 & `civilization2024G2V2` 3x100) enables
- *      `toolSet: 'ai-native'` + `resident-experience-graph` (spontaneous recall stays OFF),
- *      zero OFF-branch switches, water-works `supply-water`, zero `[hxxxxxx]` handles, zero
- *      legacy CLI/handle guidance, and zero truncation across all 15 `ai.query` topics.
- *   2. Lifecycle prefix hash stability across repeated wakes and simulated time advancement.
- *   3. Circuit A end-to-end: private owner `ai.set_shop_policy()` + state-owned
- *      water/power default policies run together through 6h cadences with exact conservation &
- *      identical replay.
- *   4. Circuit B end-to-end: 60㎡ Victoria-3 turnkey construction (`ai.manage_property( action= 'build' )`)
- *      with real local counter purchase + outside port fill + `build_complete` + ledger
- *      conservation.
- *   5. Multi-town `civilization2024G2V2` smoke: `ai.query_table( topic= 'market' )` + intertown trade
- *      and migration enum routing with zero dead ends.
+ * The founded towns end to end: every table reads whole, a private shop policy runs beside the
+ * state-owned utilities, a turnkey building conserves money and materials, and an order travels
+ * from escrow to receipt.
  */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,14 +20,7 @@ import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import {
-  AI_NATIVE_CAPABILITY_NAMES,
-  AI_NATIVE_TOOLS,
-  AI_NATIVE_TOPICS,
-  findForbiddenLegacyTerms,
-  type AiToolErr,
-  type AiToolOk,
-} from './index';
+import { QUERY_TOPICS, type AiToolErr, type AiToolOk } from './index';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -57,8 +38,6 @@ const freshDefaultCountyG2 = (count: 40 | 150 = 150) => {
   runtimes.push(runtime);
   return { root, runtime, manifest };
 };
-
-const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 const adultActor = (runtime: OpenSocietyRuntime): string =>
   Object.keys(runtime.state.world.agents)
@@ -79,10 +58,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     expect(waterWorks?.productionRecipeId).toBe('supply-water');
     expect(waterWorks?.operatingPolicy?.autoRestock).toBe(true);
 
-    // 3. discover() exposes strictly the 13 ai.* remote tools.
-    expect(runtime.discover('').tools.map((t) => t.name)).toEqual([...AI_NATIVE_CAPABILITY_NAMES]);
-
-    // 4. First-wake context contains toolSet='ai-native', NO placeMenu/appMenus, NO [hxxxxxx].
+    // 3. First-wake context has NO placeMenu/appMenus, NO [hxxxxxx].
     const actor = adultActor(runtime);
     const context = buildOpenResidentContext(
       runtime.state,
@@ -92,20 +68,16 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       undefined,
       40,
     ) as Record<string, unknown>;
-    expect(context.toolSet).toBe('ai-native');
     expect('placeMenu' in context).toBe(false);
     expect('appMenus' in context).toBe(false);
     const contextJson = JSON.stringify(context);
     expect(/\[h[0-9a-z]{6,}\]/u.test(contextJson)).toBe(false);
-    const legacyHits = findForbiddenLegacyTerms(contextJson);
-    const townMatches = [...contextJson.matchAll(/\btown\s+[a-z]+/giu)].map((m) => m[0]);
-    expect(legacyHits, `townMatches=${JSON.stringify(townMatches)}`).toEqual([]);
 
     // 5. All 15 ai.query topics succeed with zero truncation and zero handles.
     runtime.beginTurn(actor);
-    for (const topic of AI_NATIVE_TOPICS) {
+    for (const topic of QUERY_TOPICS) {
       const res = runtime.invoke(actor, {
-        name: 'ai.query',
+        name: 'query_table',
         arguments: { topic },
         requestId: `e2e-q-${topic}`,
       });
@@ -120,52 +92,30 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     // 6. Deliberate self-healing errors never leak legacy handle/CLI instructions.
     const errors: AiToolErr[] = [
       runtime.invoke(actor, {
-        name: 'ai.property',
-        arguments: { act: 'build', parcelId: 'nonexistent-parcel', areaSqm: 60 },
+        name: 'manage_property',
+        arguments: { action: 'build', parcel_id: 'nonexistent-parcel', area_sqm: 60 },
         requestId: 'e2e-err-budget',
       }) as unknown as AiToolErr,
       runtime.invoke(actor, {
-        name: 'ai.property',
+        name: 'manage_property',
         arguments: {
-          act: 'build',
-          parcelId: 'nonexistent-parcel',
-          areaSqm: 60,
-          maxBudgetYuan: 50000,
+          action: 'build',
+          parcel_id: 'nonexistent-parcel',
+          area_sqm: 60,
+          max_budget_yuan: 50000,
         },
         requestId: 'e2e-err-parcel',
       }) as unknown as AiToolErr,
       runtime.invoke(actor, {
-        name: 'ai.trade',
-        arguments: { act: 'buy', item: 'nonexistent-item-xyz', quantity: 1 },
+        name: 'market_buy',
+        arguments: { item_or_offer_id: 'nonexistent-item-xyz', quantity: 1 },
         requestId: 'e2e-err-offer',
       }) as unknown as AiToolErr,
     ];
     for (const err of errors) {
       expect(err.ok).toBe(false);
-      expect(findForbiddenLegacyTerms(`${err.message}\n${err.next}`)).toEqual([]);
     }
     runtime.finishTurn(actor, { summary: 'e2e-zero-legacy-ok' });
-  });
-
-  test('tool catalog SHA-256 stays byte-identical across turns and time advancement', () => {
-    const { runtime } = freshDefaultCountyG2(40);
-    const hash0 = sha256(AI_NATIVE_TOOLS);
-    const discoverHash0 = sha256(runtime.discover('').tools);
-
-    const actor = adultActor(runtime);
-    runtime.beginTurn(actor);
-    runtime.invoke(actor, {
-      name: 'ai.query',
-      arguments: { topic: 'market' },
-      requestId: 'hash-turn-1',
-    });
-    runtime.finishTurn(actor, { summary: 'hash-1' });
-
-    const adv = runtime.advanceTime(6 * 3_600_000, 'hash-advance-6h');
-    expect(adv.ok, adv.error).toBe(true);
-
-    expect(sha256(AI_NATIVE_TOOLS)).toBe(hash0);
-    expect(sha256(runtime.discover('').tools)).toBe(discoverHash0);
   });
 
   test('Circuit A end-to-end: private set_policy + state-owned utilities advance 24h cleanly & conserve money', () => {
@@ -181,22 +131,20 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
 
     runtime.beginTurn(owner);
     const setPolicy = runtime.invoke(owner, {
-      name: 'ai.business',
+      name: 'set_shop_policy',
       arguments: {
-        act: 'set_policy',
-        firmId: privateFirm.enterpriseId,
-        policy: {
-          autoRestock: true,
-          preferLocal: true,
-          cashReserveYuan: 50,
-          skus: {
-            [sampleOffer.commodity]: {
-              retailPriceYuan: Math.max(1, sampleOffer.unitPrice / 100),
-              targetShelf: 5,
-              targetStock: 10,
-            },
+        firm_id: privateFirm.enterpriseId,
+        auto_restock: true,
+        prefer_local: true,
+        cash_reserve_yuan: 50,
+        skus: [
+          {
+            commodity: sampleOffer.commodity,
+            retail_price_yuan: Math.max(1, sampleOffer.unitPrice / 100),
+            target_shelf: 5,
+            target_stock: 10,
           },
-        },
+        ],
       },
       requestId: 'e2e-circuit-a-policy',
     });
@@ -286,14 +234,14 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
 
     runtime.beginTurn(builder);
     const buildRes = runtime.invoke(builder, {
-      name: 'ai.property',
+      name: 'manage_property',
       arguments: {
-        act: 'build',
-        parcelId,
-        use: 'residential',
-        areaSqm: 60,
-        spec: specId,
-        maxBudgetYuan: 150_000,
+        action: 'build',
+        parcel_id: parcelId,
+        building_use: 'residential',
+        area_sqm: 60,
+        building_spec: specId,
+        max_budget_yuan: 150_000,
       },
       requestId: 'e2e-turnkey-60-build',
     });
@@ -333,19 +281,11 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const actor = adultActor(runtime);
     runtime.beginTurn(actor);
     const q = runtime.invoke(actor, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'market' },
       requestId: 'civ-e2e-market',
     });
     expect(q.ok, JSON.stringify(q)).toBe(true);
-    const live = runtime.discover('').tools.find((t) => t.name === 'ai.live')!;
-    const trade = runtime.discover('').tools.find((t) => t.name === 'ai.trade')!;
-    expect(
-      (live.inputSchema.properties.act as { readonly enum: readonly string[] }).enum,
-    ).toContain('migrate');
-    expect(
-      (trade.inputSchema.properties.act as { readonly enum: readonly string[] }).enum,
-    ).toContain('intertown_buy');
     runtime.finishTurn(actor, { summary: 'civ-e2e-ok' });
   });
 
@@ -399,32 +339,33 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     // 1. Seller publishes non-counter stall offer (via trade.sell)
     runtime.beginTurn(owner);
     const sellStall = runtime.invoke(owner, {
-      name: 'ai.trade',
+      name: 'market_sell',
       arguments: {
-        act: 'sell',
-        item: commodity,
+        action: 'list',
+        commodity,
         quantity: 10,
-        priceYuan: 8,
-        place: firmPlace,
-        asEnterpriseId: privateFirm.enterpriseId,
+        unit_price_yuan: 8,
+        place_id: firmPlace,
+        as_enterprise_id: privateFirm.enterpriseId,
       },
       requestId: 'ddd-sell-stall',
     });
     expect(sellStall.ok, JSON.stringify(sellStall)).toBe(true);
-    const stallOfferId = (sellStall.data as { id: string }).id;
+    const stallOfferId = (sellStall.data as { offer_id: string }).offer_id;
     runtime.finishTurn(owner, { summary: 'ddd-sell-stall' });
 
     // 2. Buyer stands on site -> trade.buy completes atomically in 1 step!
     runtime.beginTurn(buyer);
     const spotBuy = runtime.invoke(buyer, {
-      name: 'ai.trade',
-      arguments: { act: 'buy', item: stallOfferId, quantity: 2 },
+      name: 'market_buy',
+      arguments: { item_or_offer_id: stallOfferId, quantity: 2 },
       requestId: 'ddd-spot-buy',
     });
     expect(spotBuy.ok, JSON.stringify(spotBuy)).toBe(true);
-    const spotOrder = spotBuy.data as { id: string; status: string };
-    expect(spotOrder.status).toBe('completed');
-    expect(runtime.state.world.residentCommerce?.orders[spotOrder.id]?.status).toBe('completed');
+    const spotOrder = spotBuy.data as { order_id: string };
+    expect(runtime.state.world.residentCommerce?.orders[spotOrder.order_id]?.status).toBe(
+      'completed',
+    );
     runtime.finishTurn(buyer, { summary: 'ddd-spot-buy' });
 
     // 3. Buyer moves away -> remote B2B wholesale buy lands straight in status='paid' (escrow)
@@ -441,16 +382,16 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
 
     runtime.beginTurn(buyer);
     const remoteBuy = runtime.invoke(buyer, {
-      name: 'ai.trade',
-      arguments: { act: 'buy', item: stallOfferId, quantity: 3 },
+      name: 'market_buy',
+      arguments: { item_or_offer_id: stallOfferId, quantity: 3 },
       requestId: 'ddd-remote-buy',
     });
     expect(remoteBuy.ok, JSON.stringify(remoteBuy)).toBe(true);
-    const remoteOrder = remoteBuy.data as { id: string; status: string };
-    expect(remoteOrder.status).toBe('paid');
+    const remoteOrder = remoteBuy.data as { order_id: string };
+    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.order_id]?.status).toBe('paid');
     expect(runtime.state.world.agents[buyer]!.balance).toBe(buyerCashBeforeEscrow - 2400);
-    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.id]?.escrow).toBe(2400);
-    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.id]?.stockHeld).toBe(3);
+    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.order_id]?.escrow).toBe(2400);
+    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.order_id]?.stockHeld).toBe(3);
     runtime.finishTurn(buyer, { summary: 'ddd-remote-buy' });
 
     // Buyer arrives back at firmPlace for handover; seller calls order_deliver with NO content/note!
@@ -463,23 +404,27 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     };
     runtime.beginTurn(owner);
     const deliverRes = runtime.invoke(owner, {
-      name: 'ai.trade',
-      arguments: { act: 'order_deliver', item: remoteOrder.id },
+      name: 'fulfill_order',
+      arguments: { action: 'deliver', order_id: remoteOrder.order_id },
       requestId: 'ddd-deliver-no-content',
     });
     expect(deliverRes.ok, JSON.stringify(deliverRes)).toBe(true);
-    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.id]?.status).toBe('delivered');
+    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.order_id]?.status).toBe(
+      'delivered',
+    );
     runtime.finishTurn(owner, { summary: 'ddd-deliver' });
 
     // Buyer confirms -> escrow released to seller enterprise, money supply strictly unchanged!
     runtime.beginTurn(buyer);
     const confirmRes = runtime.invoke(buyer, {
-      name: 'ai.trade',
-      arguments: { act: 'order_confirm', item: remoteOrder.id },
+      name: 'fulfill_order',
+      arguments: { action: 'confirm_receipt', order_id: remoteOrder.order_id },
       requestId: 'ddd-confirm',
     });
     expect(confirmRes.ok, JSON.stringify(confirmRes)).toBe(true);
-    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.id]?.status).toBe('completed');
+    expect(runtime.state.world.residentCommerce?.orders[remoteOrder.order_id]?.status).toBe(
+      'completed',
+    );
     expect(runtime.state.world.enterprises[privateFirm.enterpriseId]!.balance).toBe(
       firmCashBeforeEscrow + 2400,
     );
@@ -489,18 +434,13 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     // 4. Circuit A auto-counter ID is pure ASCII and owner trade.reprice survives next 6h restock tick
     runtime.beginTurn(owner);
     const setPolicy = runtime.invoke(owner, {
-      name: 'ai.business',
+      name: 'set_shop_policy',
       arguments: {
-        act: 'set_policy',
-        firmId: privateFirm.enterpriseId,
-        policy: {
-          autoRestock: true,
-          preferLocal: true,
-          cashReserveYuan: 0,
-          skus: {
-            [commodity]: { retailPriceYuan: 9.5, targetShelf: 5, targetStock: 5 },
-          },
-        },
+        firm_id: privateFirm.enterpriseId,
+        auto_restock: true,
+        prefer_local: true,
+        cash_reserve_yuan: 0,
+        skus: [{ commodity: commodity, retail_price_yuan: 9.5, target_shelf: 5, target_stock: 5 }],
       },
       requestId: 'ddd-auto-counter-policy',
     });
@@ -524,8 +464,8 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     // Owner reprices via trade.reprice -> both offer & operatingPolicy sync to 12.50元 (1250 cents)
     runtime.beginTurn(owner);
     const reprice = runtime.invoke(owner, {
-      name: 'ai.trade',
-      arguments: { act: 'reprice', item: autoCounter!.id, priceYuan: 12.5 },
+      name: 'market_sell',
+      arguments: { action: 'reprice', offer_id: autoCounter!.id, unit_price_yuan: 12.5 },
       requestId: 'ddd-reprice-auto-counter',
     });
     expect(reprice.ok, JSON.stringify(reprice)).toBe(true);
@@ -550,8 +490,8 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     };
     runtime.beginTurn(owner);
     const withdraw = runtime.invoke(owner, {
-      name: 'ai.trade',
-      arguments: { act: 'withdraw', item: autoCounter!.id },
+      name: 'market_sell',
+      arguments: { action: 'withdraw', offer_id: autoCounter!.id },
       requestId: 'ddd-withdraw-auto-counter',
     });
     expect(withdraw.ok, JSON.stringify(withdraw)).toBe(true);
@@ -565,19 +505,5 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     expect(adv3.ok, adv3.error).toBe(true);
     expect(runtime.state.world.residentCommerce?.offers[autoCounter!.id]?.active).toBe(false);
     expect(now).toBeGreaterThanOrEqual(0);
-  });
-
-  test('shipped order refusal and AI-Native error surfaces contain zero stale CLI/handle leaks', () => {
-    const { runtime } = freshDefaultCountyG2(40);
-    const actor = adultActor(runtime);
-    runtime.beginTurn(actor);
-    const shippedErr = runtime.invoke(actor, {
-      name: 'ai.trade',
-      arguments: { act: 'order_deliver', item: 'nonexistent-order' },
-      requestId: 'ddd-no-cli-deliver',
-    }) as unknown as AiToolErr;
-    expect(shippedErr.ok).toBe(false);
-    expect(findForbiddenLegacyTerms(JSON.stringify(shippedErr))).toEqual([]);
-    runtime.finishTurn(actor, { summary: 'ddd-no-cli' });
   });
 });

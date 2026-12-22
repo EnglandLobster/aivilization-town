@@ -173,12 +173,12 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     moveAgentTo(runtime, owner, homeId);
 
     // Founding at shared residential courtyard creates an unplaced micro-enterprise (`placeId: undefined`).
-    const founded = invokeAi(runtime, owner, 'ai.business', {
-      act: 'found',
-      firmId: '明辉小卖部',
-      amountYuan: 2000,
-      quantity: 2,
-      note: 'retail',
+    const founded = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'found',
+      firm_name: '明辉小卖部',
+      amount_yuan: 2000,
+      max_employees: 2,
+      industry_tag: 'retail',
     });
     expect(founded.ok).toBe(true);
     const firm = Object.values(runtime.state.world.enterprises).find(
@@ -187,22 +187,22 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     expect(firm.placeId).toBeUndefined();
     expect(unplacedStartupFallbackPlace(runtime.state.world, firm.enterpriseId)).toBe(homeId);
 
-    const post = invokeAi(runtime, owner, 'ai.business', {
-      act: 'post_job',
-      firmId: firm.enterpriseId,
-      quantity: 1,
-      amountYuan: 120,
+    const post = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'post_job',
+      firm_id: firm.enterpriseId,
+      open_slots: 1,
+      daily_wage_yuan: 120,
     });
     expect(post.ok).toBe(true);
 
-    const joined = invokeAi(runtime, worker, 'ai.business', {
-      act: 'apply_job',
-      firmId: firm.enterpriseId,
+    const joined = invokeAi(runtime, worker, 'job_employment', {
+      action: 'apply',
+      firm_id: firm.enterpriseId,
     });
     expect(joined.ok).toBe(true);
 
     // query(business, scope='mine') exposes effectiveWorkplaceId even while placeId is null.
-    const qBiz = invokeAi(runtime, worker, 'ai.query', { topic: 'business', scope: 'mine' });
+    const qBiz = invokeAi(runtime, worker, 'query_table', { topic: 'business', scope: 'mine' });
     expect(qBiz.ok).toBe(true);
     const bizRow = ((qBiz as AiToolOk<{ firms: Record<string, unknown>[] }>).data.firms ?? []).find(
       (f) => f.enterprise_id === firm.enterpriseId,
@@ -212,7 +212,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
 
     // Employee clocks in cleanly at the owner's registered residence without claiming exclusive placeId.
     moveAgentTo(runtime, worker, homeId);
-    const worked = invokeAi(runtime, worker, 'ai.live', { act: 'work', quantity: 2 });
+    const worked = invokeAi(runtime, worker, 'work_shift', { action: 'start', hours: 2 });
     expect(worked.ok, worked.ok ? undefined : worked.error).toBe(true);
     expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBeUndefined();
 
@@ -226,11 +226,10 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       (l) => l.activityAffinities.includes('work') && !occupied.has(l.locationId),
     );
     if (freeShop !== undefined) {
-      const bound = invokeAi(runtime, owner, 'ai.business', {
-        act: 'set_policy',
-        firmId: firm.enterpriseId,
-        place: freeShop.locationId,
-        policy: { autoRestock: true, skus: {} },
+      const bound = invokeAi(runtime, owner, 'set_shop_policy', {
+        firm_id: firm.enterpriseId,
+        place_id: freeShop.locationId,
+        auto_restock: true,
       });
       expect(bound.ok, bound.ok ? undefined : bound.error).toBe(true);
       expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBe(freeShop.locationId);
@@ -241,11 +240,10 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       (e) =>
         e.status === 'active' && e.enterpriseId !== firm.enterpriseId && e.placeId !== undefined,
     )!;
-    const conflict = invokeAi(runtime, owner, 'ai.business', {
-      act: 'set_policy',
-      firmId: firm.enterpriseId,
-      place: otherFirm.placeId!,
-      policy: { autoRestock: true, skus: {} },
+    const conflict = invokeAi(runtime, owner, 'set_shop_policy', {
+      firm_id: firm.enterpriseId,
+      place_id: otherFirm.placeId!,
+      auto_restock: true,
     });
     expect(conflict.ok).toBe(false);
   });
@@ -258,8 +256,8 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     expect(runtime.state.world.agents[ownerId]!.job).toBe('球馆管理员');
     expect(hasActiveFormalEmployment(runtime.state.world, ownerId)).toBe(false);
 
-    // Owner can clear the orphaned owner-only title via business.leave (replay-safe OrphanJobCleared).
-    const left = invokeAi(runtime, ownerId, 'ai.business', { act: 'leave' });
+    // Owner can clear the orphaned owner-only title by leaving.
+    const left = invokeAi(runtime, ownerId, 'job_employment', { action: 'leave' });
     expect(left.ok, left.ok ? undefined : left.error).toBe(true);
     expect(runtime.state.world.agents[ownerId]!.job).toBeNull();
 
@@ -277,16 +275,16 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
         e.ownerAgentId !== owner2 &&
         e.employeeAgentIds.length < e.maxEmployees,
     )!;
-    const opened = invokeAi(runtime, hiringFirm.ownerAgentId, 'ai.business', {
-      act: 'post_job',
-      firmId: hiringFirm.enterpriseId,
-      quantity: 1,
-      amountYuan: 150,
+    const opened = invokeAi(runtime, hiringFirm.ownerAgentId, 'manage_enterprise', {
+      action: 'post_job',
+      firm_id: hiringFirm.enterpriseId,
+      open_slots: 1,
+      daily_wage_yuan: 150,
     });
     expect(opened.ok).toBe(true);
-    const applied = invokeAi(runtime, owner2, 'ai.business', {
-      act: 'apply_job',
-      firmId: hiringFirm.enterpriseId,
+    const applied = invokeAi(runtime, owner2, 'job_employment', {
+      action: 'apply',
+      firm_id: hiringFirm.enterpriseId,
     });
     expect(applied.ok, applied.ok ? undefined : applied.error).toBe(true);
     expect(runtime.state.world.enterprises[hiringFirm.enterpriseId]!.employeeAgentIds).toContain(
@@ -313,22 +311,22 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       )?.locationId ?? runtime.state.world.agents[founder]!.residenceLocationId!;
     moveAgentTo(runtime, founder, site);
 
-    const founded = invokeAi(runtime, founder, 'ai.business', {
-      act: 'found',
-      firmId: '林氏贸易行',
-      amountYuan: 5000,
-      quantity: 2,
-      note: 'machinery',
+    const founded = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'found',
+      firm_name: '林氏贸易行',
+      amount_yuan: 5000,
+      max_employees: 2,
+      industry_tag: 'machinery',
     });
     expect(founded.ok).toBe(true);
     const firm = Object.values(runtime.state.world.enterprises).find(
       (e) => e.ownerAgentId === founder && e.name === '林氏贸易行',
     )!;
 
-    const line = invokeAi(runtime, founder, 'ai.business', {
-      act: 'set_line',
-      firmId: firm.enterpriseId,
-      target: 'assemble-appliance',
+    const line = invokeAi(runtime, founder, 'manage_enterprise', {
+      action: 'set_line',
+      firm_id: firm.enterpriseId,
+      recipe_id: 'assemble-appliance',
     });
     expect(line.ok, line.ok ? undefined : line.error).toBe(true);
 
@@ -346,11 +344,11 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
 
     // Newcomer (70% proficiency) takes ceil(180 / 0.7) = 258m (~4.3h); 3h shift is refused directly
     // as factory-shift-too-short (NOT mislabeled as firm-lacks-inputs) with exact actionable guidance.
-    const shortRes = invokeAi(runtime, founder, 'ai.live', {
-      act: 'work',
-      target: 'assemble-appliance',
-      place: firm.enterpriseId,
-      quantity: 3,
+    const shortRes = invokeAi(runtime, founder, 'work_shift', {
+      action: 'start',
+      recipe_id: 'assemble-appliance',
+      firm_id: firm.enterpriseId,
+      hours: 3,
     });
     expect(shortRes.ok).toBe(false);
     if (!shortRes.ok) {
@@ -362,11 +360,11 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     }
 
     // A 5h shift satisfies effectiveWorkMs (~4.29h) and starts cleanly.
-    const longRes = invokeAi(runtime, founder, 'ai.live', {
-      act: 'work',
-      target: 'assemble-appliance',
-      place: firm.enterpriseId,
-      quantity: 5,
+    const longRes = invokeAi(runtime, founder, 'work_shift', {
+      action: 'start',
+      recipe_id: 'assemble-appliance',
+      firm_id: firm.enterpriseId,
+      hours: 5,
     });
     expect(longRes.ok, longRes.ok ? undefined : longRes.error).toBe(true);
   });
@@ -434,7 +432,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     }
 
     // <16 minor browsing scope="open": NO outworkJobs and NO misleading deliveryGigs.
-    const childOpen = invokeAi(runtime, child!, 'ai.query', { topic: 'jobs', scope: 'open' });
+    const childOpen = invokeAi(runtime, child!, 'query_table', { topic: 'jobs', scope: 'open' });
     expect(childOpen.ok).toBe(true);
     const childOpenData = (
       childOpen as AiToolOk<{
@@ -446,7 +444,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     expect(childOpenData.delivery_gigs).toEqual([]);
 
     // <16 minor browsing scope="all": ineligible gigs are marked clearly and omit online_deliver action_hint.
-    const childAll = invokeAi(runtime, child!, 'ai.query', { topic: 'jobs', scope: 'all' });
+    const childAll = invokeAi(runtime, child!, 'query_table', { topic: 'jobs', scope: 'all' });
     expect(childAll.ok).toBe(true);
     const childAllGigs = (
       childAll as AiToolOk<{
@@ -469,7 +467,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
 
     // Adult browsing scope="open": only funded gigs are advertised (0-yuan parcel-free omitted).
     if (logistics !== undefined) {
-      const adultOpen = invokeAi(runtime, adult, 'ai.query', { topic: 'jobs', scope: 'open' });
+      const adultOpen = invokeAi(runtime, adult, 'query_table', { topic: 'jobs', scope: 'open' });
       expect(adultOpen.ok).toBe(true);
       const adultGigs = (
         adultOpen as AiToolOk<{ delivery_gigs: { id: string; reward_yuan: number }[] }>
@@ -478,7 +476,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       const rider = residents.find(
         (id) => id !== adult && legalCapacityOf(runtime.state, id) === 'full',
       )!;
-      const riderOpen = invokeAi(runtime, rider, 'ai.query', { topic: 'jobs', scope: 'open' });
+      const riderOpen = invokeAi(runtime, rider, 'query_table', { topic: 'jobs', scope: 'open' });
       const riderGigs = (
         riderOpen as AiToolOk<{ delivery_gigs: { id: string; reward_yuan: number }[] }>
       ).data.delivery_gigs;
@@ -490,7 +488,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     // 16–17 working-stage minor: allowed to accept delivery gigs (if present in this seed).
     if (teen !== undefined && logistics !== undefined) {
       expect((ageDaysOf(runtime.state, teen) ?? 0) >= 16 * 365).toBe(true);
-      const teenOpen = invokeAi(runtime, teen, 'ai.query', { topic: 'jobs', scope: 'open' });
+      const teenOpen = invokeAi(runtime, teen, 'query_table', { topic: 'jobs', scope: 'open' });
       const teenGigs = (
         teenOpen as AiToolOk<{ delivery_gigs: { id: string; can_accept: boolean }[] }>
       ).data.delivery_gigs;
@@ -523,18 +521,14 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     });
 
     const satBefore = runtime.state.world.agents[actor]!.physiology.satiety;
-    const eatRounded = invokeAi(runtime, actor, 'ai.live', {
-      act: 'eat',
-      target: '蔬菜',
-      quantity: 0.128359,
-    });
+    const eatRounded = invokeAi(runtime, actor, 'eat_or_use', { item: '蔬菜', quantity: 0.128359 });
     expect(eatRounded.ok, eatRounded.ok ? undefined : eatRounded.error).toBe(true);
     expect(runtime.state.world.agents[actor]!.inventory['蔬菜'] ?? 0).toBe(0);
     const satAfterVeg = runtime.state.world.agents[actor]!.physiology.satiety;
     expect(satAfterVeg).toBeGreaterThan(satBefore);
 
     // Omit quantity on 0.983469 面粉 at home: eats exact remaining tail instead of failing on default 1.
-    const eatTail = invokeAi(runtime, actor, 'ai.live', { act: 'eat', target: '面粉' });
+    const eatTail = invokeAi(runtime, actor, 'eat_or_use', { item: '面粉' });
     expect(eatTail.ok, eatTail.ok ? undefined : eatTail.error).toBe(true);
     expect(runtime.state.world.agents[actor]!.inventory['面粉'] ?? 0).toBe(0);
     expect(runtime.state.world.agents[actor]!.physiology.satiety).toBeGreaterThan(satAfterVeg);
@@ -545,20 +539,20 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     const seller = adultIds(runtime)[0]!;
     grantItem(runtime, seller, '工具', 1);
 
-    const first = invokeAi(runtime, seller, 'ai.trade', {
-      act: 'sell',
-      item: '工具',
+    const first = invokeAi(runtime, seller, 'market_sell', {
+      action: 'list',
+      commodity: '工具',
       quantity: 1,
-      priceYuan: 30,
+      unit_price_yuan: 30,
     });
     expect(first.ok, first.ok ? undefined : first.error).toBe(true);
 
     // Duplicate sell exceeding real stock (1 in inventory, 1 already listed) is refused with reprice/withdraw hint.
-    const dup = invokeAi(runtime, seller, 'ai.trade', {
-      act: 'sell',
-      item: '工具',
+    const dup = invokeAi(runtime, seller, 'market_sell', {
+      action: 'list',
+      commodity: '工具',
       quantity: 1,
-      priceYuan: 28,
+      unit_price_yuan: 28,
     });
     expect(dup.ok).toBe(false);
     if (!dup.ok) {
@@ -568,7 +562,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     }
 
     // query(market, scope="mine") returns seller's offer including availableNow & maxQuantity.
-    const mine = invokeAi(runtime, seller, 'ai.query', { topic: 'market', scope: 'mine' });
+    const mine = invokeAi(runtime, seller, 'query_table', { topic: 'market', scope: 'mine' });
     expect(mine.ok).toBe(true);
     const rows = (
       mine as AiToolOk<{
@@ -589,7 +583,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
 
     // Even when stock drops to 0, owner still sees the active offer in scope="mine" so they can withdraw it.
     grantItem(runtime, seller, '工具', -1);
-    const mineZero = invokeAi(runtime, seller, 'ai.query', { topic: 'market', scope: 'mine' });
+    const mineZero = invokeAi(runtime, seller, 'query_table', { topic: 'market', scope: 'mine' });
     const zeroRows = (
       mineZero as AiToolOk<{
         rows: { offer_id: string; available_now?: number; commodity: string }[];

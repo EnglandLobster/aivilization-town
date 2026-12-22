@@ -1135,7 +1135,7 @@ function buildConfigSummary(scenario, seed, days) {
     scenario,
     seed,
     days,
-    brain: 'heuristic-v1',
+    brain: 'heuristic-v2',
     brainSeed: 'preflight-v1',
     driver: 'agent',
     profile: scenario === 'single' ? preset.profile : undefined,
@@ -1398,7 +1398,7 @@ async function runSingleChild(ctx, controller) {
   try {
     const credentials = residents.loadResidentCredentials(root, worker.residentIds(runtime.state));
     const resolved = residents.resolveResidentDriver({
-      brain: 'heuristic-v1',
+      brain: 'heuristic-v2',
       brainSeed: 'preflight-v1',
     });
     const config = residents.withTownMemoryDefault(resolved, runtime.manifest);
@@ -1646,7 +1646,7 @@ async function runTripleChild(ctx, controller) {
   ctx.civContext = { root, manifest: civ, paths, ledger };
   const townIds = Object.keys(civ.towns).sort();
   const resolved = residents.resolveResidentDriver({
-    brain: 'heuristic-v1',
+    brain: 'heuristic-v2',
     brainSeed: 'preflight-v1',
   });
   const wakeLocality = residents.resolveWakeLocalityConfig({

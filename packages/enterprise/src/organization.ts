@@ -1,6 +1,6 @@
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
 import type { EnterpriseManagementOperation } from './control';
-import type { EnterpriseOperatingPolicy, EnterpriseState } from './model';
+import type { EnterpriseState } from './model';
 
 /**
  * Daily enterprise management operations delegated to appointed store managers (`delegated-managers-v1`).
@@ -78,47 +78,18 @@ export function enterpriseRoleLabel(
   return '店员';
 }
 
-export type PieceworkBonusQuote = {
-  readonly rawBonusCents: number;
-  readonly payableBonusCents: number;
-  readonly bpsBonusCents: number;
-  readonly batchBonusCents: number;
-  readonly cashInsufficient: boolean;
-};
-
 /**
- * Pure piecework / output bonus calculation for a completed production batch or work shift.
- * When the enterprise has sufficient cash, the full integer-cent bonus is payable; otherwise
- * `payableBonusCents` is `0` and `cashInsufficient` is `true` so balances never go negative.
+ * The bonus owed for finished production batches. Payroll never drives a firm's cash below zero:
+ * when the cash does not cover the whole bonus, `payableCents` is 0.
  */
 export function evaluatePieceworkBonus(input: {
-  readonly policy?: Pick<EnterpriseOperatingPolicy, 'pieceBonusBps' | 'pieceBonusPerBatchCents'>;
-  readonly baseAmountCents: number;
+  readonly perBatchCents: number;
   readonly completedBatches: number;
   readonly enterpriseCashCents: number;
-}): PieceworkBonusQuote {
-  const bps = input.policy?.pieceBonusBps ?? 0;
-  const perBatch = input.policy?.pieceBonusPerBatchCents ?? 0;
-  const safeBase =
-    Number.isFinite(input.baseAmountCents) && input.baseAmountCents > 0
-      ? Math.floor(input.baseAmountCents)
-      : 0;
-  const safeBatches =
-    Number.isFinite(input.completedBatches) && input.completedBatches > 0
-      ? Math.floor(input.completedBatches)
-      : 0;
-  const bpsBonusCents = bps > 0 && safeBase > 0 ? Math.floor((safeBase * bps) / 10_000) : 0;
-  const batchBonusCents = perBatch > 0 && safeBatches > 0 ? perBatch * safeBatches : 0;
-  const rawBonusCents = bpsBonusCents + batchBonusCents;
-  const availableCash = Math.max(0, Math.floor(input.enterpriseCashCents));
-  const cashInsufficient = rawBonusCents > 0 && availableCash < rawBonusCents;
-  return {
-    rawBonusCents,
-    payableBonusCents: cashInsufficient ? 0 : rawBonusCents,
-    bpsBonusCents,
-    batchBonusCents,
-    cashInsufficient,
-  };
+}): { readonly owedCents: number; readonly payableCents: number } {
+  const owedCents =
+    Math.max(0, input.perBatchCents) * Math.max(0, Math.floor(input.completedBatches));
+  return { owedCents, payableCents: input.enterpriseCashCents < owedCents ? 0 : owedCents };
 }
 
 export const STANDING_SUPPLY_CONTRACT_VERSION = 'standing-supply-contract-v1' as const;

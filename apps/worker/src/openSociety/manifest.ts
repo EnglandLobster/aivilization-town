@@ -86,11 +86,7 @@ import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { foundFederationWorldSlice } from './federation/founding';
 import { foundMigrationWorldSlice } from './migration/founding';
 import { countyG2FoundingSeed } from './countyG2Founding';
-import {
-  RESIDENT_CLI_VERSION,
-  RESIDENT_SKILL_VERSION,
-  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
-} from './capabilityRoutes';
+import { TOWN_TOOL_CONTRACT_SHA256 } from './aiNative/toolContract';
 import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './boundary/policy';
 import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
@@ -2033,11 +2029,7 @@ export function createOpenSocietyManifest(input: {
           : continuity
             ? RESIDENT_INITIALIZATION_VERSION
             : 'explicit-template-v1-not-lived-memory',
-      transport: RESIDENT_CLI_VERSION,
-      residentSkill:
-        balanceOfPaymentsPolicy === undefined
-          ? RESIDENT_SKILL_VERSION
-          : RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
+      toolContract: TOWN_TOOL_CONTRACT_SHA256,
       ...(input.societyKernel === false || input.programConditions === false
         ? {}
         : { programConditions: PROGRAM_CONDITIONS_POLICY.version }),

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Verifies every core societal closed loop strictly through the single 26-tool snake_case
-// `ai-native` resident harness + money conservation check.
+// Plays every core loop of town life through the residents' own tools and checks what changed.
 //
-//   pnpm --filter @aivilization/residents verify:loops [--shard=i/n] [--seed S] [--loop ID]
+//   pnpm --filter @aivilization/residents verify:loops [--shard=i/n] [--seed S] [--loop ID] [--show]
+//
+// --show prints every call and the receipt the resident read.
 import assert from 'node:assert/strict';
 import { runVerifyLoops, VERIFY_LOOP_DEFINITIONS } from '../dist/index.js';
 
@@ -41,6 +42,12 @@ if (loopId !== undefined) {
 const report = await runVerifyLoops({
   seed,
   ...(loopIds === undefined ? {} : { loopIds }),
+  ...(argv.includes('--show')
+    ? {
+        onCall: (tool, args, receipt) =>
+          process.stdout.write(`\n> ${tool} ${JSON.stringify(args)}\n${receipt}\n`),
+      }
+    : {}),
 });
 
 for (const result of report.results) {

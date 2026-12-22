@@ -81,11 +81,6 @@ export function applyW2bStateEvent(
 // town's snapshot bytes are untouched.
 registerW2bStateApplier('scopedVisibility', applyScopedVisibilityFamilyEvent);
 
-/** The registered families, in order. */
-export function registeredW2bStateFamilies(): readonly W2bStateFamily[] {
-  return registered.map((entry) => entry.family);
-}
-
 // The block-3 families register once when state.ts imports this registry; no other call point.
 registerW2bBlock3StateAppliers();
 // The insurance book: committed policies, claims and loss facts for `insurance.claim`.

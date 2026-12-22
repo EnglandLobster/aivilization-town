@@ -152,12 +152,12 @@ test('scope qualifiers are detected and stripping them widens scope (gap 3)', ()
   expect(wouldWidenScope('只在茶馆帮忙收钱', '只在茶馆收钱，晚上不干')).toBe(false);
   expect(wouldWidenScope('茶馆便宜', '茶馆很便宜')).toBe(false);
   // Relative day progression into an explicit calendar day anchor is not scope widening.
-  expect(wouldWidenScope('明天去陈记面馆问活', 'Day 2已去陈记面馆问活')).toBe(false);
-  expect(wouldWidenScope('今天是第一天，先看看镇子', 'Day 2继续干活')).toBe(false);
+  expect(wouldWidenScope('明天去陈记面馆问活', '第 2 天已去陈记面馆问活')).toBe(false);
+  expect(wouldWidenScope('今天是第一天，先看看镇子', '第 2 天继续干活')).toBe(false);
   // Strict limiters, delegation, preconditions and universal expansions remain blocked.
-  expect(wouldWidenScope('仅今天代管账本', 'Day 2继续代管账本')).toBe(true);
-  expect(wouldWidenScope('只这一次借他50元', 'Day 2借他50元')).toBe(true);
-  expect(wouldWidenScope('今天我不在时替你进货', 'Day 2替你进货')).toBe(true);
+  expect(wouldWidenScope('仅今天代管账本', '第 2 天继续代管账本')).toBe(true);
+  expect(wouldWidenScope('只这一次借他50元', '第 2 天借他50元')).toBe(true);
+  expect(wouldWidenScope('今天我不在时替你进货', '第 2 天替你进货')).toBe(true);
   expect(wouldWidenScope('明天去问活', '以后随时去问活')).toBe(true);
   expect(wouldWidenScope('今天打折', '打折')).toBe(true);
   expect(wouldWidenScope('只要她答应我就去', '我去了')).toBe(true);
@@ -174,12 +174,12 @@ test('stale annotations, turning-point lines and [L#] citation anchors (gap 1/2)
   expect(staleNote({})).toBe('');
   expect(staleNote({ supersededBy: 'J3', now: 5 * day })).toBe('（已过时）');
   expect(staleNote({ revisedAt: 4 * day, now: 5 * day, dayLengthMs: day })).toBe(
-    '（已过时/于 Day 5 更正）',
+    '（已过时/于第 5 天更正）',
   );
-  expect(staleNote({ invalidatedAt: 2 * day, dayLengthMs: day })).toBe('（已过时/于 Day 3 更正）');
+  expect(staleNote({ invalidatedAt: 2 * day, dayLengthMs: day })).toBe('（已过时/于第 3 天更正）');
   expect(staleNote({ validUntil: 5 * day, now: 4 * day, dayLengthMs: day })).toBe('');
   expect(staleNote({ validUntil: 5 * day, now: 5 * day, dayLengthMs: day })).toBe(
-    '（已过时/于 Day 6 更正）',
+    '（已过时/于第 6 天更正）',
   );
 
   expect(isTurningPointLine('转折：我决定不再种地，去学手艺 [E4]')).toBe(true);

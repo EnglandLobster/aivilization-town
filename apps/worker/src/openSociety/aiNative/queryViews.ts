@@ -1,5 +1,5 @@
 /**
- * Zero-truncation 15-topic structured read views for `ai.query`.
+ * The 15 tables of `query_table`.
  *
  * Every topic returns a complete compact structured table in human units (Yuan numbers,
  * `"第 N 天 HH:MM"` timestamps, real stable IDs, walk minutes). There is NO 7/10/20-row cap, NO
@@ -43,7 +43,6 @@ import {
   readStandingSupplyAlerts,
   readStandingSupplyContracts,
   readStateOwnedState,
-  readTownRulesState,
   readW4BankingState,
   resolveEnterpriseTradingPlaceId,
   unplacedStartupFallbackPlace,
@@ -90,11 +89,11 @@ import {
   portQuote,
 } from './sourcing';
 import { travelMinutesFrom } from './travelFacts';
-import type { AffordanceContext } from './affordanceContext';
-import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { AI_NATIVE_TOPICS, type AiNativeTopic } from './catalog';
+import type { QueryContext } from './queryContext';
+import type { OpenSocietyState } from '../types';
+import type { ToolArgs } from './toolContract';
+import { publicPolicies } from './publicPolicies';
 import {
-  aiErr,
   aiOk,
   centsToYuan,
   DAY_MS_DEFAULT,
@@ -103,35 +102,20 @@ import {
   residentNameOf,
   type AiToolResult,
 } from './selfHeal';
-import { canContributeEnterpriseInventory, liveOfferAvailable } from './executors/shared';
+import {
+  canContributeEnterpriseInventory,
+  liveOfferAvailable,
+  type ToolInput,
+} from './executors/shared';
 
-export type AiQueryArgs = {
-  readonly topic: AiNativeTopic;
-  readonly target?: string;
-  readonly place?: string;
-  readonly side?: 'all' | 'buy' | 'sell';
-  readonly scope?: 'all' | 'mine' | 'open';
-};
-
-export type AiQueryInput = {
-  readonly state: OpenSocietyState;
-  readonly manifest: OpenSocietyManifest;
-  readonly policies: WorldCommandPolicies;
-  readonly actorId: string;
-  readonly args: Readonly<Record<string, unknown>>;
-};
+type AiQueryArgs = ToolArgs<'query_table'> &
+  Required<Pick<ToolArgs<'query_table'>, 'side' | 'scope'>>;
+type AiQueryInput = QueryContext;
 
 const dayMsOf = (policies: WorldCommandPolicies): number =>
   policies.calendar?.dayLengthMs ?? DAY_MS_DEFAULT;
 
-const asContext = (input: AiQueryInput): AffordanceContext => ({
-  state: input.state,
-  manifest: input.manifest,
-  policies: input.policies,
-  actorId: input.actorId,
-});
-
-const walkMinOf = (c: AffordanceContext, placeId: string | undefined): number | undefined => {
+const walkMinOf = (c: QueryContext, placeId: string | undefined): number | undefined => {
   if (placeId === undefined || placeId === '') return undefined;
   return travelMinutesFrom(c, placeId).walkMinutes;
 };
@@ -166,87 +150,60 @@ const matchesPlace = (
   return name.toLowerCase().includes(f);
 };
 
-function toSnakeKey(key: string): string {
-  // Only convert pure lowerCamelCase identifiers; leave IDs (with `-`, `:`, `.`), Chinese labels,
-  // and commodity keys untouched.
-  if (!/^[a-z][a-z0-9]*[A-Z][a-zA-Z0-9]*$/u.test(key)) return key;
-  return key.replace(/([a-z0-9])([A-Z])/gu, '$1_$2').toLowerCase();
+/** Reads one table whole; showing the messages table marks what it shows as read. */
+export function runQueryTable(input: ToolInput<'query_table'>): AiToolResult {
+  const args: AiQueryArgs = { side: 'all', scope: 'all', ...input.args };
+  const data = queryTopic(input, args);
+  if (args.topic === 'messages') markShownMessagesRead(input, data);
+  return aiOk(data);
 }
 
-export function keysToSnakeCase(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(keysToSnakeCase);
-  if (value === null || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[toSnakeKey(k)] = keysToSnakeCase(v);
-  }
-  return out;
+function markShownMessagesRead(input: ToolInput<'query_table'>, data: unknown): void {
+  const unread = new Set(input.state.residents[input.actorId]?.unreadMessageIds ?? []);
+  const shown = (data as ReturnType<typeof queryMessages>).direct;
+  const messageIds = shown
+    .filter((message) => message.to === input.actorId && unread.has(message.id))
+    .map((message) => message.id);
+  if (messageIds.length > 0)
+    input.hooks.onMarkMessagesRead({
+      actorId: input.actorId,
+      messageIds,
+      requestId: input.requestId,
+    });
 }
 
-/** Execute `ai.query` for any of the 15 topics without paging or character truncation. */
-export function runAiQuery(input: AiQueryInput): AiToolResult {
-  const topicRaw = typeof input.args.topic === 'string' ? input.args.topic.trim() : '';
-  if (!(AI_NATIVE_TOPICS as readonly string[]).includes(topicRaw)) {
-    return aiErr(
-      'invalid-query-topic',
-      `不支持的查询主题「${topicRaw}」。`,
-      `请使用以下 15 个主题之一：${AI_NATIVE_TOPICS.join(' / ')}，例如 query_table(topic="market")。`,
-    );
-  }
-  const args: AiQueryArgs = {
-    topic: topicRaw as AiNativeTopic,
-    ...(typeof input.args.target === 'string' && input.args.target.trim() !== ''
-      ? { target: input.args.target.trim() }
-      : {}),
-    ...(typeof input.args.place === 'string' && input.args.place.trim() !== ''
-      ? { place: input.args.place.trim() }
-      : {}),
-    side:
-      input.args.side === 'buy' || input.args.side === 'sell' || input.args.side === 'all'
-        ? input.args.side
-        : 'all',
-    scope:
-      input.args.scope === 'mine' || input.args.scope === 'open' || input.args.scope === 'all'
-        ? input.args.scope
-        : 'all',
-  };
-  const raw = dispatchAiQuery(input, args);
-  if (!raw.ok) return raw;
-  return aiOk(raw.tool, keysToSnakeCase(raw.data), raw.effects);
-}
-
-function dispatchAiQuery(input: AiQueryInput, args: AiQueryArgs): AiToolResult {
+function queryTopic(input: AiQueryInput, args: AiQueryArgs): unknown {
   switch (args.topic) {
     case 'market':
-      return aiOk('query', queryMarket(input, args));
+      return queryMarket(input, args);
     case 'jobs':
-      return aiOk('query', queryJobs(input, args));
+      return queryJobs(input, args);
     case 'business':
-      return aiOk('query', queryBusiness(input, args));
+      return queryBusiness(input, args);
     case 'property':
-      return aiOk('query', queryProperty(input, args));
+      return queryProperty(input, args);
     case 'gov':
-      return aiOk('query', queryGov(input, args));
+      return queryGov(input, args);
     case 'bank':
-      return aiOk('query', queryBank(input, args));
+      return queryBank(input, args);
     case 'agreements':
-      return aiOk('query', queryAgreements(input, args));
+      return queryAgreements(input, args);
     case 'messages':
-      return aiOk('query', queryMessages(input, args));
+      return queryMessages(input, args);
     case 'board':
-      return aiOk('query', queryBoard(input, args));
+      return queryBoard(input, args);
     case 'people':
-      return aiOk('query', queryPeople(input, args));
+      return queryPeople(input, args);
     case 'places':
-      return aiOk('query', queryPlaces(input, args));
+      return queryPlaces(input, args);
     case 'utilities':
-      return aiOk('query', queryUtilities(input, args));
+      return queryUtilities(input, args);
     case 'online':
-      return aiOk('query', queryOnline(input, args));
+      return queryOnline(input, args);
     case 'calendar':
-      return aiOk('query', queryCalendar(input));
+      return queryCalendar(input);
     case 'ledger':
-      return aiOk('query', queryLedger(input, args));
+      return queryLedger(input, args);
   }
 }
 
@@ -256,7 +213,7 @@ function openOrderRowsFor(
   options?: { readonly target?: string; readonly enterpriseId?: string },
 ): Record<string, unknown>[] {
   const { state, actorId, manifest } = input;
-  const c = asContext(input);
+  const c = input;
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
   const orders = w.residentCommerce?.orders ?? {};
@@ -341,7 +298,7 @@ function openOrderRowsFor(
 
 function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const { state, manifest, actorId } = input;
-  const c = asContext(input);
+  const c = input;
   const w = state.world;
   const now = w.clock.now;
   const dayMs = dayMsOf(input.policies);
@@ -360,12 +317,12 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   for (const offer of offers) {
     if (!offer.active) continue;
     if (
-      args.target !== undefined &&
-      !matchesText(offer.commodity, args.target) &&
-      offer.id !== args.target
+      args.filter !== undefined &&
+      !matchesText(offer.commodity, args.filter) &&
+      offer.id !== args.filter
     )
       continue;
-    if (!matchesPlace(state, offer.placeId, args.place)) continue;
+    if (!matchesPlace(state, offer.placeId, args.place_id)) continue;
     const isMine =
       offer.sellerId === actorId ||
       (offer.sellerAccount?.kind === 'enterprise' &&
@@ -421,7 +378,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     const portTerms = outsidePortTermsOf(manifest);
     const seed = outsidePortSeedOf(manifest);
     const commodities =
-      args.target !== undefined ? [args.target] : (portTerms?.goods ?? []).map((g) => g.commodity);
+      args.filter !== undefined ? [args.filter] : (portTerms?.goods ?? []).map((g) => g.commodity);
     if (portTerms !== undefined) {
       for (const commodity of commodities) {
         const quote = outsidePortDisplayQuote({
@@ -453,7 +410,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     const usage = currentPortDepthUsage(state);
     if (portTerms !== undefined) {
       for (const good of portTerms.goods) {
-        if (args.target !== undefined && !matchesText(good.commodity, args.target)) continue;
+        if (args.filter !== undefined && !matchesText(good.commodity, args.filter)) continue;
         if (sideFilter === 'all' || sideFilter === 'sell') {
           const buyFromPort = outsidePortDisplayQuote({
             terms: portTerms,
@@ -496,7 +453,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         (a, b) => a.localeCompare(b, 'zh'),
       );
       for (const commodity of commodities) {
-        if (args.target !== undefined && !matchesText(commodity, args.target)) continue;
+        if (args.filter !== undefined && !matchesText(commodity, args.filter)) continue;
         const pool = outsidePoolForCommodity(c, commodity);
         if (pool === undefined) continue;
         if (sideFilter === 'all' || sideFilter === 'sell') {
@@ -542,9 +499,9 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       for (const entry of board) {
         const offer = entry.offer;
         if (
-          args.target !== undefined &&
-          !matchesText(offer.commodity, args.target) &&
-          offer.offerId !== args.target
+          args.filter !== undefined &&
+          !matchesText(offer.commodity, args.filter) &&
+          offer.offerId !== args.filter
         )
           continue;
         const isMine = offer.sellerId === actorId;
@@ -599,9 +556,9 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       .filter(
         (rec) =>
           rec.offer.sellerId === actorId &&
-          (args.target === undefined ||
-            matchesText(rec.offer.commodity, args.target) ||
-            rec.offer.offerId === args.target),
+          (args.filter === undefined ||
+            matchesText(rec.offer.commodity, args.filter) ||
+            rec.offer.offerId === args.filter),
       )
       .sort((a, b) => b.offer.postedAt - a.offer.postedAt)
       .map((rec) => ({
@@ -665,11 +622,11 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   }
 
   const openOrders = openOrderRowsFor(input, {
-    ...(args.target === undefined ? {} : { target: args.target }),
+    ...(args.filter === undefined ? {} : { target: args.filter }),
   });
   const freightSupply =
     !mineOnly &&
-    (args.target === undefined || matchesText('运输服务 货运 搬运 logistics', args.target))
+    (args.filter === undefined || matchesText('运输服务 货运 搬运 logistics', args.filter))
       ? buildFreightSupplyView(state)
       : undefined;
   const customVenues =
@@ -681,8 +638,8 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           policies: input.policies,
           actorId,
           index: reputationIndex,
-          ...(args.target === undefined ? {} : { target: args.target }),
-          ...(args.place === undefined ? {} : { place: args.place }),
+          ...(args.filter === undefined ? {} : { target: args.filter }),
+          ...(args.place_id === undefined ? {} : { place: args.place_id }),
         });
   const { bundles, prepaidCards } =
     sideFilter === 'buy'
@@ -692,12 +649,12 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           manifest,
           policies: input.policies,
           actorId,
-          ...(args.target === undefined ? {} : { target: args.target }),
+          ...(args.filter === undefined ? {} : { target: args.filter }),
         });
 
   return {
     topic: 'market',
-    ...(args.target === undefined ? {} : { commodity: args.target }),
+    ...(args.filter === undefined ? {} : { commodity: args.filter }),
     asOf: formatTownTime(now, dayMs),
     hotPromosAndMovers: reputationIndex.hotPromosAndMovers,
     total: rows.length,
@@ -718,7 +675,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
 
 function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
-  const c = asContext(input);
+  const c = input;
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
   const me = w.agents[actorId];
@@ -751,12 +708,15 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       const places = post.locationIds;
       for (const occ of post.occupations) {
         if (
-          args.target !== undefined &&
-          !matchesText(occ, args.target) &&
-          !matchesText(post.service, args.target)
+          args.filter !== undefined &&
+          !matchesText(occ, args.filter) &&
+          !matchesText(post.service, args.filter)
         )
           continue;
-        if (args.place !== undefined && !places.some((p) => matchesPlace(state, p, args.place)))
+        if (
+          args.place_id !== undefined &&
+          !places.some((p) => matchesPlace(state, p, args.place_id))
+        )
           continue;
         const filled = Object.values(w.agents).filter(
           (a) => a.job === occ && state.residents[a.agentId]?.deceased === undefined,
@@ -765,14 +725,14 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         const open = seats === undefined ? null : Math.max(0, seats - filled);
         // Hide full public posts during open browsing so residents do not waste turns applying.
         if (
-          (args.scope === 'open' || (args.scope === 'all' && args.target === undefined)) &&
+          (args.scope === 'open' || (args.scope === 'all' && args.filter === undefined)) &&
           open !== null &&
           open <= 0
         )
           continue;
         const eligibility = eligibilityForOccupation(occ);
         // Hide ineligible posts (e.g. heavy work for minors) when browsing open jobs without a target.
-        if (args.scope === 'open' && args.target === undefined && !eligibility.eligible) continue;
+        if (args.scope === 'open' && args.filter === undefined && !eligibility.eligible) continue;
         publicPosts.push({
           service: post.service,
           occupation: occ,
@@ -801,23 +761,23 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     const isMine = isOwner || isEmployee;
     if (args.scope === 'mine' && !isMine) continue;
     if (
-      args.target !== undefined &&
-      !matchesText(firm.name, args.target) &&
-      !matchesText(firm.enterpriseId, args.target) &&
-      !matchesText(firm.industryTag, args.target)
+      args.filter !== undefined &&
+      !matchesText(firm.name, args.filter) &&
+      !matchesText(firm.enterpriseId, args.filter) &&
+      !matchesText(firm.industryTag, args.filter)
     )
       continue;
-    if (!matchesPlace(state, firm.placeId, args.place)) continue;
+    if (!matchesPlace(state, firm.placeId, args.place_id)) continue;
     const posting = firm.jobPosting;
     const openSlots = netOpenJobSlots(firm);
     // Only show genuinely joinable positions (`min(openSlots, maxEmployees) - employeeCount > 0`)
     // unless inspecting own firm or querying a specific target explicitly.
-    if (openSlots <= 0 && !isMine && (args.scope !== 'all' || args.target === undefined)) continue;
+    if (openSlots <= 0 && !isMine && (args.scope !== 'all' || args.filter === undefined)) continue;
     if (openSlots > 0 || isMine || args.scope === 'all') {
       const eligibility = eligibilityForOccupation(firm.occupationName);
       // Hide ineligible jobs (e.g. heavy work for minors) during open browsing so residents see
       // only jobs they can actually apply to; explicit target/all queries still show the reason.
-      if (!isMine && args.scope === 'open' && args.target === undefined && !eligibility.eligible) {
+      if (!isMine && args.scope === 'open' && args.filter === undefined && !eligibility.eligible) {
         continue;
       }
       const fallbackPlaceId = unplacedStartupFallbackPlace(w, firm.enterpriseId);
@@ -851,7 +811,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   const outworkJobs =
     outworkTerms === undefined ||
     args.scope === 'mine' ||
-    (args.scope === 'open' && args.target === undefined && !canOutwork)
+    (args.scope === 'open' && args.filter === undefined && !canOutwork)
       ? []
       : outworkTerms.destinations.map((dest) => ({
           destinationId: dest.id,
@@ -885,13 +845,13 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
 
   const canDeliverGigs = actorCapacity === 'full' || actorCapacity === 'everyday-and-work';
   const canPickupParcels = actorCapacity !== 'none';
-  const isOpenBrowse = args.scope === 'open' && args.target === undefined;
+  const isOpenBrowse = args.scope === 'open' && args.filter === undefined;
   const deliveryGigs = buildDeliveryGigs({
     state,
     manifest: input.manifest,
     actorId,
-    ...(args.target === undefined ? {} : { target: args.target }),
-    ...(args.place === undefined ? {} : { place: args.place }),
+    ...(args.filter === undefined ? {} : { target: args.filter }),
+    ...(args.place_id === undefined ? {} : { place: args.place_id }),
     mineOnly: args.scope === 'mine',
     canDeliver: canDeliverGigs,
     canPickup: canPickupParcels,
@@ -944,7 +904,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
 
 function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId, policies } = input;
-  const c = asContext(input);
+  const c = input;
   const w = state.world;
   const dayMs = dayMsOf(policies);
   const stateOwned = readStateOwnedState(w);
@@ -960,13 +920,13 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         return false;
       if (args.scope === 'open' && e.status !== 'active') return false;
       if (
-        args.target !== undefined &&
-        e.enterpriseId !== args.target &&
-        !matchesText(e.name, args.target) &&
-        !matchesText(e.industryTag, args.target)
+        args.filter !== undefined &&
+        e.enterpriseId !== args.filter &&
+        !matchesText(e.name, args.filter) &&
+        !matchesText(e.industryTag, args.filter)
       )
         return false;
-      if (!matchesPlace(state, e.placeId, args.place)) return false;
+      if (!matchesPlace(state, e.placeId, args.place_id)) return false;
       return true;
     })
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
@@ -1124,12 +1084,9 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 name: residentNameOf(state, id),
               })),
             }),
-        ...(firm.operatingPolicy?.pieceBonusBps === undefined
-          ? {}
-          : { pieceBonusBps: firm.operatingPolicy.pieceBonusBps }),
         ...(firm.operatingPolicy?.pieceBonusPerBatchCents === undefined
           ? {}
-          : { pieceBonusPerBatchYuan: centsToYuan(firm.operatingPolicy.pieceBonusPerBatchCents) }),
+          : { pieceBonusYuan: centsToYuan(firm.operatingPolicy.pieceBonusPerBatchCents) }),
         ...(delegatedAudit.length === 0 ? {} : { delegatedAudit }),
         ...(supplyContracts.length === 0 ? {} : { supplyContracts }),
         ...(supplyAlerts.length === 0 ? {} : { supplyAlerts }),
@@ -1274,9 +1231,9 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     .filter((entry) => {
       if (args.scope === 'mine' && entry.granteeId !== actorId) return false;
       if (
-        args.target !== undefined &&
-        !matchesText(entry.parcelId, args.target) &&
-        !matchesText(entry.grantId, args.target)
+        args.filter !== undefined &&
+        !matchesText(entry.parcelId, args.filter) &&
+        !matchesText(entry.grantId, args.filter)
       )
         return false;
       return true;
@@ -1297,9 +1254,9 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       if (args.scope === 'open' && entry.status !== 'applied' && entry.status !== 'granted')
         return false;
       if (
-        args.target !== undefined &&
-        !matchesText(entry.permitId, args.target) &&
-        !matchesText(entry.parcelId, args.target)
+        args.filter !== undefined &&
+        !matchesText(entry.permitId, args.filter) &&
+        !matchesText(entry.parcelId, args.filter)
       )
         return false;
       return true;
@@ -1319,9 +1276,9 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     .filter((entry) => {
       if (args.scope === 'mine' && entry.holderId !== actorId) return false;
       if (
-        args.target !== undefined &&
-        !matchesText(entry.propertyId, args.target) &&
-        !matchesText(entry.parcelId, args.target)
+        args.filter !== undefined &&
+        !matchesText(entry.propertyId, args.filter) &&
+        !matchesText(entry.parcelId, args.filter)
       )
         return false;
       return true;
@@ -1345,9 +1302,9 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       const ownerId = proj.principalId ?? proj.builderId;
       if (args.scope === 'mine' && ownerId !== actorId) return false;
       if (
-        args.target !== undefined &&
-        !matchesText(id, args.target) &&
-        !matchesText(proj.parcelId, args.target)
+        args.filter !== undefined &&
+        !matchesText(id, args.filter) &&
+        !matchesText(proj.parcelId, args.filter)
       )
         return false;
       return true;
@@ -1376,7 +1333,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   const landTerms = input.manifest.townDefinition?.w3?.landGrant;
   const grantedMap = p.landGrants ?? {};
   const myBalance = w.agents[actorId]?.balance ?? 0;
-  const c = asContext(input);
+  const c = input;
   const approverId =
     landTerms === undefined ? undefined : officeHolder(w, landTerms.grantOfficeIds);
   const auctionCfg = landTerms === undefined ? undefined : landAuctionSettings(landTerms);
@@ -1388,10 +1345,10 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
           .filter((parcel) => landTerms.methods.includes(parcel.method))
           .filter(
             (parcel) =>
-              args.target === undefined ||
-              matchesText(parcel.parcelId, args.target) ||
-              matchesText(parcel.districtId, args.target) ||
-              matchesText(parcel.use, args.target),
+              args.filter === undefined ||
+              matchesText(parcel.parcelId, args.filter) ||
+              matchesText(parcel.districtId, args.filter) ||
+              matchesText(parcel.use, args.filter),
           )
           .map((parcel) => {
             const currentAskCents =
@@ -1613,7 +1570,7 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
         kase.judgeId !== actorId
       )
         return false;
-      if (args.target !== undefined && kase.id !== args.target) return false;
+      if (args.filter !== undefined && kase.id !== args.filter) return false;
       return true;
     })
     .sort((a, b) => b.filedAt - a.filedAt)
@@ -1626,13 +1583,12 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
         dayMs,
       }),
     );
-  const townRules = readTownRulesState(w);
   const proposalsRaw = gov?.authority.proposals ?? {};
   const proposals = Object.values(proposalsRaw)
     .filter((prop) => {
       if (args.scope === 'open' && prop.status !== 'voting') return false;
       if (args.scope === 'mine' && prop.authorId !== actorId) return false;
-      if (args.target !== undefined && prop.id !== args.target) return false;
+      if (args.filter !== undefined && prop.id !== args.filter) return false;
       return true;
     })
     .map((prop) => {
@@ -1643,13 +1599,14 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
           counts[v.choice] += 1;
       }
       return {
-        id: prop.id,
-        revision: prop.revision,
+        billId: prop.id,
         proposerId: prop.authorId,
         text: prop.text,
         status: prop.status,
-        votes,
-        counts,
+        yesCount: counts.yes,
+        noCount: counts.no,
+        abstainCount: counts.abstain,
+        myVote: votes[actorId]?.choice ?? null,
         closesAt: formatTownTime(prop.closesAt, dayMs),
       };
     });
@@ -1673,7 +1630,6 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
           enabled: true,
           mode: 'office-pay' as const,
           officeId: payOffice.id,
-          treasuryBalanceYuan: centsToYuan(treasuryCents),
           ...(dailyCapCents === undefined
             ? {}
             : {
@@ -1683,7 +1639,7 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
                 remainingCapYuan: centsToYuan(Math.max(0, dailyCapCents - paidTodayCents)),
               }),
           usage:
-            'civic_governance(action="public_spend", bill_or_target_id="<受助居民或企业ID>", amount_yuan=<元>, text="临时困难救济/拨款用途")',
+            'civic_governance(action="public_spend", to_account="<居民或企业ID>", amount_yuan=<元>, text="临时困难救济/拨款用途")',
         }
       : undefined;
   const relief =
@@ -1698,41 +1654,38 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
           lapsedCount: w.publicRelief.lapsed,
         };
 
-  const proposalActionKinds = [
-    {
-      kind: 'remove-officer',
-      use: 'civic_governance(action="petition_remove", bill_or_target_id="<holderId>", text="理由")',
-    },
-    {
-      kind: 'invalidate-decision',
-      use: 'civic_governance(action="petition_overturn", bill_or_target_id="<proposalId>", text="理由")',
-    },
-    {
-      kind: 'pay',
-      use:
-        publicSpend === undefined
-          ? '需要完整结构化 action（kind:"pay", source, recipient, amount, purpose）。'
-          : publicSpend.usage,
-    },
-    {
-      kind: 'set-tax / set-budget / set-subsidy / set-relief / set-transit / set-services',
-      note: '需要完整结构化 action（含 kind、expectedRevision 与 terms）；当前简洁 gov.propose 接口不接收自由文本自动生成税率或预算条款。',
-    },
-  ];
+  const officeActs = Object.values(gov?.authority.offices?.acts ?? {})
+    .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id, 'en'))
+    .slice(0, 10)
+    .map((act) => ({
+      decisionId: act.id,
+      office: act.officeId,
+      holderId: act.holderId,
+      text: act.text ?? act.action.kind,
+      status: act.status,
+      effectiveAt: act.tookEffectAt ?? act.effectiveAt ?? act.at,
+    }));
+  const policies = publicPolicies(input).map(({ key, name, value, unit, allowed, changedBy }) => ({
+    policyKey: key,
+    name,
+    value,
+    unit,
+    allowed,
+    changedBy,
+  }));
 
   return {
     topic: 'gov',
     asOf: formatTownTime(w.clock.now, dayMs),
-    treasuryYuan: centsToYuan(treasuryCents),
     treasuryBalanceYuan: centsToYuan(treasuryCents),
     ...(publicSpend === undefined ? {} : { publicSpend }),
     ...(relief === undefined ? {} : { relief }),
     offices,
     proposals,
-    proposalActionKinds,
+    policies,
+    officeActs,
     cases,
     dishonestRegistry: buildPublicDishonestRegistry(state, input.manifest),
-    rules: townRules === undefined ? [] : Object.values(townRules.rules),
     infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
     outsideWorld: outsideWorldGovView(state, input.manifest),
   };
@@ -1752,9 +1705,9 @@ function queryBank(input: AiQueryInput, args: AiQueryArgs) {
   const commercialBanks = Object.values(w4?.banks ?? {})
     .filter(
       (b) =>
-        args.target === undefined ||
-        matchesText(b.bankId, args.target) ||
-        matchesText(b.name, args.target),
+        args.filter === undefined ||
+        matchesText(b.bankId, args.filter) ||
+        matchesText(b.name, args.filter),
     )
     .map((bank) => ({
       bankId: bank.bankId,
@@ -1803,8 +1756,8 @@ function queryBank(input: AiQueryInput, args: AiQueryArgs) {
   });
   const creditRecord = computeActorCreditFacts(state, actorId);
   const counterpartyCreditRecord =
-    args.target !== undefined && args.target !== actorId && w.agents[args.target] !== undefined
-      ? computeActorCreditFacts(state, args.target)
+    args.filter !== undefined && args.filter !== actorId && w.agents[args.filter] !== undefined
+      ? computeActorCreditFacts(state, args.filter)
       : undefined;
   return {
     topic: 'bank',
@@ -1852,7 +1805,7 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
     .filter((a) => {
       if (!mineOrAll([a.proposerId, a.counterpartyId])) return false;
       if (args.scope === 'open' && a.status !== 'open' && a.status !== 'accepted') return false;
-      if (args.target !== undefined && a.id !== args.target) return false;
+      if (args.filter !== undefined && a.id !== args.filter) return false;
       return true;
     })
     .sort((a, b) => b.proposedAt - a.proposedAt)
@@ -1889,7 +1842,7 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
     .filter((o) => {
       if (!mineOrAll([o.debtorId, o.creditorId])) return false;
       if (args.scope === 'open' && o.status !== 'open' && o.status !== 'defaulted') return false;
-      if (args.target !== undefined && o.id !== args.target && o.source.id !== args.target)
+      if (args.filter !== undefined && o.id !== args.filter && o.source.id !== args.filter)
         return false;
       return true;
     })
@@ -1923,9 +1876,9 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
       }
       if (args.scope === 'open' && sc.status !== 'proposed' && sc.status !== 'active') return false;
       if (
-        args.target !== undefined &&
-        sc.contractId !== args.target &&
-        sc.agreementId !== args.target
+        args.filter !== undefined &&
+        sc.contractId !== args.filter &&
+        sc.agreementId !== args.filter
       )
         return false;
       return true;
@@ -1967,11 +1920,11 @@ function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
     .filter((m) => m.senderId === actorId || m.recipientId === actorId)
     .filter(
       (m) =>
-        args.target === undefined ||
-        m.senderId === args.target ||
-        m.recipientId === args.target ||
-        matchesText(residentNameOf(state, m.senderId), args.target) ||
-        matchesText(residentNameOf(state, m.recipientId), args.target),
+        args.filter === undefined ||
+        m.senderId === args.filter ||
+        m.recipientId === args.filter ||
+        matchesText(residentNameOf(state, m.senderId), args.filter) ||
+        matchesText(residentNameOf(state, m.recipientId), args.filter),
     )
     .sort((a, b) => b.sentAt - a.sentAt)
     .map((m) => ({
@@ -2022,7 +1975,7 @@ function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
   const spaces = Object.values(info.spaces)
     .filter((s) => canReadSpace(s, actorId))
     .filter(
-      (s) => args.target === undefined || s.id === args.target || matchesText(s.title, args.target),
+      (s) => args.filter === undefined || s.id === args.filter || matchesText(s.title, args.filter),
     )
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
     .map((s) => ({
@@ -2035,11 +1988,11 @@ function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
     .filter((d) => !d.deleted && spaceIds.has(d.spaceId))
     .filter(
       (d) =>
-        args.target === undefined ||
-        d.spaceId === args.target ||
-        d.id === args.target ||
-        matchesText(d.title, args.target) ||
-        matchesText(d.content, args.target),
+        args.filter === undefined ||
+        d.spaceId === args.filter ||
+        d.id === args.filter ||
+        matchesText(d.title, args.filter) ||
+        matchesText(d.content, args.filter),
     )
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((d) => ({
@@ -2067,7 +2020,7 @@ function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
 
 function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
-  const c = asContext(input);
+  const c = input;
   const w = state.world;
   const me = w.agents[actorId];
   const people = Object.values(w.agents)
@@ -2075,13 +2028,13 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
       if (args.scope === 'open' && state.residents[a.agentId]?.deceased !== undefined) return false;
       if (args.scope === 'mine' && a.locationId !== me?.locationId) return false;
       if (
-        args.target !== undefined &&
-        a.agentId !== args.target &&
-        !matchesText(residentNameOf(state, a.agentId, input.manifest), args.target) &&
-        !matchesText(a.job ?? undefined, args.target)
+        args.filter !== undefined &&
+        a.agentId !== args.filter &&
+        !matchesText(residentNameOf(state, a.agentId, input.manifest), args.filter) &&
+        !matchesText(a.job ?? undefined, args.filter)
       )
         return false;
-      if (!matchesPlace(state, a.locationId ?? undefined, args.place)) return false;
+      if (!matchesPlace(state, a.locationId ?? undefined, args.place_id)) return false;
       return true;
     })
     .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))
@@ -2122,15 +2075,15 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
 
 function queryPlaces(input: AiQueryInput, args: AiQueryArgs) {
   const { state } = input;
-  const c = asContext(input);
+  const c = input;
   const w = state.world;
   const places = Object.values(w.locations)
     .filter(
       (l) =>
-        (args.target === undefined ||
-          matchesText(l.name, args.target) ||
-          matchesText(l.locationId, args.target)) &&
-        matchesPlace(state, l.locationId, args.place),
+        (args.filter === undefined ||
+          matchesText(l.name, args.filter) ||
+          matchesText(l.locationId, args.filter)) &&
+        matchesPlace(state, l.locationId, args.place_id),
     )
     .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))
     .map((l) => {
@@ -2211,7 +2164,7 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
   const listings = Object.values(online?.listings ?? {})
     .filter((l) => l.status === 'active')
     .filter((l) => args.scope !== 'mine' || l.sellerId === actorId)
-    .filter((l) => args.target === undefined || matchesText(l.commodity, args.target))
+    .filter((l) => args.filter === undefined || matchesText(l.commodity, args.filter))
     .map((l) => ({
       listingId: l.id,
       sellerId: l.sellerId,
@@ -2224,7 +2177,7 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
     .filter((o) => args.scope !== 'mine' || o.buyerId === actorId)
     .filter(
       (o) =>
-        args.target === undefined || o.id === args.target || matchesText(o.commodity, args.target),
+        args.filter === undefined || o.id === args.filter || matchesText(o.commodity, args.filter),
     )
     .map((o) => ({
       orderId: o.id,
@@ -2242,8 +2195,8 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
     state,
     manifest,
     actorId,
-    ...(args.target === undefined ? {} : { target: args.target }),
-    ...(args.place === undefined ? {} : { place: args.place }),
+    ...(args.filter === undefined ? {} : { target: args.filter }),
+    ...(args.place_id === undefined ? {} : { place: args.place_id }),
     mineOnly: args.scope === 'mine',
     canDeliver: onlineCapacity === 'full' || onlineCapacity === 'everyday-and-work',
     canPickup: onlineCapacity !== 'none',
@@ -2251,6 +2204,7 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
   return {
     topic: 'online',
     asOf: formatTownTime(w.clock.now, dayMs),
+    note: '能网购的商品在 query_table(topic="market") 里，channel 为 online；下单用 market_buy(item_or_offer_id="<商品名>", online=true)。',
     importTerms:
       terms === undefined
         ? null

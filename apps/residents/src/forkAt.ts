@@ -15,13 +15,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   OpenSocietyRuntime,
@@ -517,9 +515,4 @@ export function countForkFiles(root: string): number {
   };
   walk(root);
   return count;
-}
-
-/** A small empty temp directory helper for callers that run the fork command in tests. */
-export function makeEmptyForkTarget(prefix = 'archive-fork-at-'): string {
-  return mkdtempSync(join(tmpdir(), prefix));
 }

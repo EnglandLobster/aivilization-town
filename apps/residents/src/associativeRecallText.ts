@@ -6,8 +6,3 @@
  * variant states the bare fact and provenance, the thought variant adds the in-voice framing.
  */
 export const ASSOCIATIVE_RECALL_SECTION_TITLE = '【脑子里闪过】';
-
-export const ASSOCIATIVE_RECALL_GUIDANCE =
-  '- 我醒来时偶尔会有往事从脑子里闪过，写在醒来尾部的【脑子里闪过】一栏里。那只是自然冒出来的念头，不是谁的要求或提醒；大多数时候想想就过去了，跟眼前的事有没有关系、要不要做什么，我自己掂量。';
-
-export const ASSOCIATIVE_RECALL_THOUGHT_PREFIX = '脑子里闪过的念头：';

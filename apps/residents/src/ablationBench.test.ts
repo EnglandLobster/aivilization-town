@@ -243,7 +243,7 @@ describe('ablation bench offline runs', () => {
     expect(after).toBe(before);
     expect(result.sourceUnchanged).toBe(true);
     expect(result.backend).toBe('heuristic');
-    expect(result.modelName).toBe('brain:heuristic-v1');
+    expect(result.modelName).toBe('brain:heuristic-v2');
     const repeat = result.repeatsResults[0]!;
     expect(repeat.baseline.seed).toBe(repeat.seed);
     expect(repeat.treatment.seed).toBe(repeat.seed);

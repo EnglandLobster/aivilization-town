@@ -127,5 +127,5 @@ export function cityChannelGuide(
 }
 
 export function cityDirectoryText(): string {
-  return `# 城市信息频道入口\n\n这里索引基础设施与原始文本；不生成自动摘要、标签、评分或共识。是否使用某个应用由你决定。\n\n## 实体基础设施\n\n可通过 query_table 查询当前世界状态（不凭文本创造设施）：\n- 地图与道路：query_table(topic="town")。\n- 身边环境：query_table(topic="self")。\n- 企业公开信息：query_table(topic="business")。\n- 当地市场：query_table(topic="market")。\n- 世界运行规则与政务：query_table(topic="gov")。\n\n## 公共应用\n\n${CITY_CHANNELS.map((app) => `### ${app.title}\n\n${app.description}\n${app.channels.map((channel) => `- ${channel.title}：频道 ${channel.spaceId}（说明见 README.md）`).join('\n')}`).join('\n\n')}\n\n## 自建空间\n\n居民也可按需创建自己的公开或私有频道空间，用于日常交流与记录。这些基础设施不限制新的用途。\n\n版本：${CITY_CHANNELS_VERSION}`;
+  return `# 城市信息频道入口\n\n这里索引基础设施与原始文本；不生成自动摘要、标签、评分或共识。是否使用某个应用由你决定。\n\n## 实体基础设施\n\n可通过 query_table 查询当前世界状态（不凭文本创造设施）：\n- 地图与地点：query_table(topic="places")。\n- 企业公开信息：query_table(topic="business")。\n- 当地市场：query_table(topic="market")。\n- 世界运行规则与政务：query_table(topic="gov")。\n\n## 公共应用\n\n${CITY_CHANNELS.map((app) => `### ${app.title}\n\n${app.description}\n${app.channels.map((channel) => `- ${channel.title}：频道 ${channel.spaceId}（说明见 README.md）`).join('\n')}`).join('\n\n')}\n\n## 自建空间\n\n居民也可按需创建自己的公开或私有频道空间，用于日常交流与记录。这些基础设施不限制新的用途。\n\n版本：${CITY_CHANNELS_VERSION}`;
 }

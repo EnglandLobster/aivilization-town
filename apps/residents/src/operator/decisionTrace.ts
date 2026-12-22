@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { DECISION_TRACE_VERSION, exportDecisionTrace } from '../decisionTrace';
+import { exportDecisionTrace } from '../decisionTrace';
 import { integer, type OperatorCommand } from './command';
 
 /**
@@ -38,5 +38,3 @@ export const decisionTraceCommand: OperatorCommand = {
     process.stdout.write(result.reportMarkdown);
   },
 };
-
-export const DECISION_TRACE_COMMAND_VERSION = DECISION_TRACE_VERSION;

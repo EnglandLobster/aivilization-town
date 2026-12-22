@@ -1,14 +1,10 @@
 import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatMessage } from '@aivilization/llm';
-import { heldRecordSources, type HeldCall } from '../conversationRecords';
+import { heldRecordSources, holdsAnswer, type HeldCall } from '../conversationRecords';
 import { personCardsOf, standingOf } from '../residentAgentBrief';
 import { RESIDENT_FEEDBACK_TOOL_NAME } from '../residentFeedback';
-import {
-  AI_NATIVE_MUTATING_TOOLS,
-  AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME,
-  AI_NATIVE_TOOL_NAMES,
-} from '../residentAgentToolsAiNative';
+import { isTownAct } from '../residentAgentTools';
 import {
   dailyIncomeOf,
   EPISODE_TEXT_CHARS,
@@ -154,7 +150,7 @@ function stringsIn(value: unknown, into: string[] = []): string[] {
 function brief(args: unknown): string {
   if (!isObject(args)) return '';
   return Object.entries(args)
-    .filter(([key, value]) => key !== 'expectedRevision' && value !== null && value !== undefined)
+    .filter(([, value]) => value !== null && value !== undefined)
     .map(([key, value]) => {
       const text =
         typeof value === 'string'
@@ -168,138 +164,6 @@ function brief(args: unknown): string {
     })
     .join(' ')
     .slice(0, 200);
-}
-/** Prefixes that mark a tool receipt as failed or never executed. */
-const REJECTED_OR_NOT_RUN_PREFIXES = [
-  'Error [',
-  '<system-reminder>Tool not executed',
-  '没有执行。',
-  '本批未执行，见同批回执。',
-] as const;
-
-const isAcceptedPlainReceipt = (raw: string): boolean => {
-  const trimmed = raw.trim();
-  if (trimmed === '') return false;
-  return !REJECTED_OR_NOT_RUN_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
-};
-
-/** Priority order for primary entity/document IDs in plain-text receipts (`snake_case` first, `camelCase` fallback). */
-const RETURNED_ID_PRIORITY: readonly string[] = [
-  'id',
-  'order_id',
-  'orderId',
-  'enterprise_id',
-  'enterpriseId',
-  'agreement_id',
-  'agreementId',
-  'case_id',
-  'caseId',
-  'notice_id',
-  'noticeId',
-  'contract_id',
-  'contractId',
-  'loan_id',
-  'loanId',
-  'lien_id',
-  'lienId',
-  'document_id',
-  'documentId',
-  'post_id',
-  'postId',
-  'message_id',
-  'messageId',
-  'bill_id',
-  'billId',
-  'proposal_id',
-  'proposalId',
-  'listing_id',
-  'listingId',
-  'offer_id',
-  'offerId',
-  'claim_id',
-  'claimId',
-  'job_id',
-  'jobId',
-  'habit_id',
-  'habitId',
-  'parcel_id',
-  'parcelId',
-  'place_id',
-  'placeId',
-  'thread_id',
-  'threadId',
-  'group_id',
-  'groupId',
-  'event_id',
-  'eventId',
-];
-const IGNORED_ID_KEYS = new Set([
-  'actor_id',
-  'actorId',
-  'viewer_id',
-  'viewerId',
-  'request_id',
-  'requestId',
-]);
-
-/** Extract the primary entity/document ID from a plain-text `key=value` tool receipt. */
-function returnedIdFromText(raw: string): string | undefined {
-  const cleaned = raw
-    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gu, '')
-    .replace(/<system>[\s\S]*?<\/system>/gu, '');
-  const kv = new Map<string, string>();
-  for (const match of cleaned.matchAll(/([a-zA-Z][a-zA-Z0-9_]*)=([^\s|,;()[\]{}]+)/gu)) {
-    const key = match[1]!;
-    const value = match[2]!.replace(/^[`"']+|[`"'.。，；,;]+$/gu, '').trim();
-    if (value !== '' && !kv.has(key)) kv.set(key, value);
-  }
-  for (const key of RETURNED_ID_PRIORITY) {
-    const value = kv.get(key);
-    if (value !== undefined) return value;
-  }
-  for (const [key, value] of kv) {
-    if (/(?:_id|Id)$/u.test(key) && !IGNORED_ID_KEYS.has(key)) return value;
-  }
-  return undefined;
-}
-
-/** The id an accepted call returned (`data.id`, or the id of its first committed event). */
-function returnedId(data: unknown): string | undefined {
-  if (!isObject(data)) return undefined;
-  if (typeof data.id === 'string') return data.id;
-  if (isObject(data.result)) {
-    const nested = returnedId(data.result);
-    if (nested !== undefined) return nested;
-  }
-  for (const value of Object.values(data))
-    if (isObject(value) && typeof value.id === 'string') return value.id;
-  return undefined;
-}
-
-/** Not acts: the wait (its summary is the handoff), the notebook and the v2 memory tools. */
-const NOT_ACTS = /^(schedule\.wait|cognition\.|memory\.)/u;
-/**
- * The capability a call ran and whether it changes something.
- */
-function capabilityOf(call: {
-  readonly name: string;
-}): { readonly name: string; readonly mutates: boolean } | undefined {
-  // Debug-phase local feedback box never becomes a resident experience/act.
-  if (
-    call.name === RESIDENT_FEEDBACK_TOOL_NAME ||
-    call.name === AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME
-  )
-    return undefined;
-  if (AI_NATIVE_TOOL_NAMES.has(call.name)) {
-    if (call.name === 'remember_note' || call.name === 'recall_memory')
-      return { name: `memory.${call.name}`, mutates: false };
-    if (call.name === 'wait_until') return { name: 'schedule.wait', mutates: false };
-    return {
-      name: `ai.${call.name}`,
-      mutates: AI_NATIVE_MUTATING_TOOLS.has(call.name),
-    };
-  }
-  return undefined;
 }
 
 /** Readable place names this wake's context mentions (standing, travel, appointments). */
@@ -379,19 +243,14 @@ export function episodeOf(input: {
   for (const message of wake) {
     if (message.role !== 'assistant') continue;
     for (const call of message.toolCalls ?? []) {
-      const capability = capabilityOf(call);
-      const rawAnswer = answers.get(call.id) ?? '';
-      const answer = parsed(rawAnswer);
-      const ok = isAcceptedPlainReceipt(rawAnswer);
-      if (!capability?.mutates || !ok) continue;
+      const answer = answers.get(call.id) ?? '';
+      if (!isTownAct(call.name) || !holdsAnswer(answer)) continue;
       const args = parsed(call.arguments);
       for (const text of stringsIn(args)) if (known.has(text)) people.add(text);
-      if (NOT_ACTS.test(capability.name)) continue;
-      if (acts.length >= 10) continue;
-      const id = isObject(answer) ? returnedId(answer.data) : returnedIdFromText(rawAnswer);
-      const name = call.name;
-      const shown = brief(args);
-      acts.push(`${name}${shown === '' ? '' : ` ${shown}`}${id === undefined ? '' : ` → ${id}`}`);
+      // What the town said was done, then the call itself, which the memory graph and the money
+      // tally read (`actCall`).
+      if (acts.length < 10)
+        acts.push(`${answer.split('\n', 1)[0]!.trim()}〔${`${call.name} ${brief(args)}`.trim()}〕`);
     }
   }
   const clock = isObject(context.clock) ? context.clock : undefined;
@@ -432,31 +291,23 @@ export function episodeOf(input: {
   };
 }
 
-/** Whether a wake went to sleep: an accepted sleep, or a body intent that sleeps. */
+/** Whether a wake went to sleep: an accepted sleep, or a sleeping habit just set. */
 export function wentToSleep(wake: readonly ChatMessage[]): boolean {
-  const accepted = new Set<string>();
-  for (const message of wake) {
-    if (message.role !== 'tool') continue;
-    const raw = message.content ?? '';
-    const jsonOk = (parsed(raw) as { ok?: unknown } | undefined)?.ok === true;
-    const plainOk = isAcceptedPlainReceipt(raw) && !raw.trimStart().startsWith('{');
-    if (jsonOk || plainOk) accepted.add(message.toolCallId);
-  }
+  const accepted = new Set(
+    wake.flatMap((message) =>
+      message.role === 'tool' && holdsAnswer(message.content ?? '') ? [message.toolCallId] : [],
+    ),
+  );
   return wake.some(
     (message) =>
       message.role === 'assistant' &&
       (message.toolCalls ?? []).some((call) => {
-        if (!accepted.has(call.id)) return false;
-        const ai = capabilityOf(call);
-        if (ai?.name === 'ai.sleep_or_rest' || ai?.name === 'ai.manage_habit') {
-          const args = parsed(call.arguments);
-          if (isObject(args)) {
-            if (ai.name === 'ai.sleep_or_rest' && args.action === 'sleep') return true;
-            if (ai.name === 'ai.manage_habit' && args.action === 'set' && args.kind === 'sleep')
-              return true;
-          }
-        }
-        return false;
+        const args = parsed(call.arguments);
+        if (!accepted.has(call.id) || !isObject(args)) return false;
+        return (
+          (call.name === 'sleep_or_rest' && args.action === 'sleep') ||
+          (call.name === 'manage_habit' && args.action === 'set' && args.kind === 'sleep')
+        );
       }),
   );
 }

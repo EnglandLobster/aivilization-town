@@ -1,8 +1,4 @@
-import type {
-  BalanceOfPaymentsReport,
-  BalanceOfPaymentsSource,
-  BoundaryFlowFold,
-} from '@aivilization/economy';
+import type { BalanceOfPaymentsSource, BoundaryFlowFold } from '@aivilization/economy';
 import type { BalanceOfPaymentsPolicy } from './policy';
 
 /**
@@ -21,9 +17,4 @@ export type BalanceOfPaymentsState = {
   readonly fold: BoundaryFlowFold;
   /** Circulating money created or destroyed since the manifest's `initialWorld`. */
   readonly moneySupplyChange: number;
-};
-
-/** The report the government app serves; derived from the fold, never stored twice. */
-export type BalanceOfPaymentsView = {
-  readonly report: BalanceOfPaymentsReport;
 };

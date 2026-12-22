@@ -5,7 +5,6 @@ import {
   DEFAULT_MEMORY_EXAM_SEED,
   MEMORY_EXAM_MODEL_BACKENDS,
   MEMORY_EXAM_SCENARIOS,
-  MEMORY_EXAM_VERSION,
   runMemoryExam,
   type MemoryExamModel,
   type MemoryExamModelBackend,
@@ -80,7 +79,6 @@ export const memoryExamCommand: OperatorCommand = {
         driver: values.driver,
         model: values.model,
         endpoint: values.endpoint,
-        townReference: values['town-reference'],
         softCompactTokens: values['soft-compact-tokens'],
         softCompactLowTokens: values['soft-compact-low-tokens'],
       });
@@ -120,6 +118,4 @@ export const memoryExamCommand: OperatorCommand = {
     process.stdout.write(result.reportMarkdown);
   },
 };
-
-export const MEMORY_EXAM_COMMAND_VERSION = MEMORY_EXAM_VERSION;
 export type { MemoryExamModelBackend };

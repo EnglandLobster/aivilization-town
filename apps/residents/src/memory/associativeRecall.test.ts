@@ -36,7 +36,7 @@ const episode: Episode = {
   seq: 1,
   turnId: 't1',
   at: 9 * DAY,
-  atLabel: 'Day 9 · 15:00',
+  atLabel: '第 9 天 15:00',
   end: 'reply',
   text: '冬天圣诞节下雪，走路去白鹿咖啡馆，第一次喝黄油拿铁，和小雪一起。',
   acts: [],
@@ -60,7 +60,7 @@ const context = (
 ): Record<string, unknown> => ({
   identity: { id: 'r1', displayName: '李四', background: '', provenance: 'initial-background' },
   simulationTime: now,
-  clock: { now: 'Day 190 · 15:00', nowMs: now, dayLengthMs: DAY },
+  clock: { now: '第 190 天 15:00', nowMs: now, dayLengthMs: DAY },
   standing: {
     version: 'resident-standing-v1',
     name: '李四',

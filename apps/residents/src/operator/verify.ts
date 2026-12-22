@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { verifyCityAppsChain } from '../cityAppsVerification';
 import { verifyResidentChain } from '../report';
 import { print, type OperatorCommand } from './command';
 import { openOperatorRuntime } from './runtime';
@@ -11,13 +10,10 @@ export const verifyCommand: OperatorCommand = {
   help: [
     '  verify  --root DIR                  (reevaluate durable chain evidence without calling a model)',
   ],
-  run({ root, values }) {
+  run({ root }) {
     const { runtime } = openOperatorRuntime(root);
     try {
-      const verification =
-        values.mode === 'apps-verification'
-          ? verifyCityAppsChain(runtime)
-          : verifyResidentChain(runtime);
+      const verification = verifyResidentChain(runtime);
       writeFileSync(join(root, 'verification.json'), JSON.stringify(verification, null, 2), {
         mode: 0o600,
       });

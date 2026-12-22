@@ -22,12 +22,10 @@ import { assertTownRulesTerms, type TownRulesTerms } from '@aivilization/governa
  *
  * - `agreements` (`agreements-v1`): one Agreement / Obligation / Case context behind one addressed
  *   request port; two-party acts, loans, appointments and proposals are agreements.
- * - `affordances` (`affordance-menu-v1`): places, offices and the city apps announce a few priced
- *   action handles; `do(handle)` carries one out.
  * - `habits` (`habit-v2`): the body, routines and standing orders as one habit with the
  *   resident's own written tolerance.
  * - `units` (`human-units-v1`): one boundary port where residents read and write 元, %, durations
- *   and "Day N HH:MM"; inside, amounts keep their domain units.
+ *   and "第 N 天 HH:MM"; inside, amounts keep their domain units.
  * - `overhearing` (`overhearing-v1`, track ②): words said face to face are heard by the others
  *   awake at the place; a whisper only by the named. Inert in a town without face-to-face talk.
  * - `stakesFeed` (`stakes-feed-v1`, track ②): the public facts about one's stake parties since one's
@@ -270,12 +268,6 @@ export type TownVoiceTerms = {
   readonly petitionShare: number;
   /** The last stretch of a term in which candidates stand and households are asked to vote. */
   readonly ballotWindowMs: number;
-};
-
-export type AffordanceTerms = {
-  readonly version: 'affordance-menu-v1';
-  /** Most handles one menu shows before folding the rest into "more". */
-  readonly maxItems: number;
 };
 
 export type HabitTerms = {

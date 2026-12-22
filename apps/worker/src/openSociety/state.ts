@@ -259,7 +259,9 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.policy.attestedReviews
       ? { attestedReviews: manifest.policy.attestedReviews, reviews: emptyReviewStore() }
       : {}),
-    agreements: foundingAgreementsState(manifest.townDefinition),
+    ...(manifest.townDefinition?.gen2?.agreements === undefined
+      ? {}
+      : { agreements: foundingAgreementsState(manifest.townDefinition) }),
     ...(manifest.townDefinition?.gen2?.habits !== undefined
       ? { habitTerms: manifest.townDefinition.gen2.habits }
       : {}),

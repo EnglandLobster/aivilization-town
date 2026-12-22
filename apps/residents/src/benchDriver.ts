@@ -32,7 +32,6 @@ export function counterfactualRunOptions({
   return {
     connection: { endpoint: 'in-process://bench', token: actorId + '-bench-token' },
     invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
-    loadTownReference: () => Promise.resolve(runtime.townReference()),
     loadMemoryShadowProjection: () => {
       const { state, manifest } = runtime;
       return Promise.resolve({
@@ -71,7 +70,6 @@ type Trace = {
   promptSha256?: string;
   driverVersion?: string;
   model?: string;
-  townReference?: unknown;
   memory?: { policy?: string; episode?: number };
   conversation?: {
     id: string;
@@ -139,9 +137,7 @@ const thresholds = [
 export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) {
   const file = options.runConfig ?? join(root, 'run.json');
   // Only copy known policy settings. A saved run must never select a transport or client.
-  type SavedRun = Partial<Omit<Agent, 'townReference'>> & {
-    townReference?: boolean | 'on' | 'off';
-  };
+  type SavedRun = Partial<Agent>;
   type Description = SavedRun & { driver?: SavedRun | string };
   const raw: Description =
     options.runConfig !== undefined || existsSync(file)
@@ -169,7 +165,6 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
     debugFeedback,
     ...limits,
     ...(reasoning === undefined ? {} : { reasoningAcrossWakes: reasoning }),
-    townReference: (run.townReference ?? t.townReference) !== 'off' && run.townReference !== false,
   };
 }
 
@@ -235,10 +230,8 @@ function restore(directory: string, root: string, prior: string[], atTip: boolea
     driverVersion: t.driverVersion,
     promptSha256: t.promptSha256,
     model: t.model,
-    townReference: t.townReference === 'off' ? 'off' : 'on',
     messages: [{ role: 'system', content: system }, ...messages],
     lastContext: {},
-    lastReference: null,
     wakes: count,
     sizeTokens: c.compaction?.afterTokens ?? c.sizeTokens,
     compactNext: c.compactNext,

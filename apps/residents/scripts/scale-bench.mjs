@@ -58,7 +58,7 @@ import {
   percentileSummary,
   profileConfig,
   renderDossier,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
   residentAgentToolsFor,
@@ -634,7 +634,7 @@ async function runTokensChild() {
     const openAt = performance.now();
     runtime = new OpenSocietyRuntime(townRoot);
     const openMs = performance.now() - openAt;
-    const system = RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE;
+    const system = RESIDENT_AGENT_SYSTEM_PROMPT;
     const tools = residentAgentToolsFor();
     const staticPrefixTokens = estimateRequestTokens([{ role: 'system', content: system }], tools);
     const systemPromptTokens = estimateTokens(system);
@@ -760,7 +760,7 @@ async function runTokensChild() {
       promptPolicy: {
         task: 'residentAgentGen2Opening / residentAgentGen2Wake (continuing-v1 slim, 6c7d113b)',
         memory: 'empty resident-memory-v2 working memory',
-        systemPrompt: 'RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE',
+        systemPrompt: 'RESIDENT_AGENT_SYSTEM_PROMPT',
         tools: 'residentAgentToolsFor()',
       },
     };

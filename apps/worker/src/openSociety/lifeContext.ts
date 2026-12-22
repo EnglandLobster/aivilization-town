@@ -9,7 +9,6 @@ import {
   openRequestsOf,
   pendingInvitations,
 } from './contextIndexes';
-import { signpostLinesFor } from './cityApps/signpostRegistry';
 export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: number) {
   const items: {
     kind: string;
@@ -104,18 +103,13 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
     version: 'resident-attention-v2',
     items: selected,
     total: items.length,
-    // city-apps-v2: the six app signposts merged with this resident's one follow line. Absent in
-    // towns that run city-apps-v1, so their wake context stays byte-for-byte unchanged.
-    ...(s.cityLedgers === undefined
-      ? {}
-      : { cityApps: { signposts: signpostLinesFor({ actorId, state: s }) } }),
     sections: sections.map((section, i) => ({
       section,
       total: queues[i]!.length,
       shown: selected.filter((item) => item.section === section).length,
     })),
     note: s.publicRegistries
-      ? 'Separate bounded channels for pending decisions, accepted appointments and unread group messages that @-mention you (other group messages are a count in signposts). Deadlines are factual, not obligations. You may ignore or defer; query the relevant CLI for omitted items.'
+      ? 'Separate bounded channels for pending decisions, accepted appointments and unread group messages that @-mention you. Deadlines are factual, not obligations. You may ignore or defer; query the relevant CLI for omitted items.'
       : 'Separate bounded channels for pending decisions, accepted appointments and unread group messages. Deadlines are factual, not obligations. You may ignore or defer; query the relevant CLI for omitted items.',
   };
 }

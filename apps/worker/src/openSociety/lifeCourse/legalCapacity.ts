@@ -251,7 +251,7 @@ export function capacityRefusal(
           reason: 'light-work-only',
           data: {
             ...light,
-            note: `Under 18 only light work: at most ${state.childhood?.work.lightWorkMaxHoursPerDay} hours a day, and not ${state.childhood?.work.heavyOccupations.join(', ')}.`,
+            note: `未成年只能做轻活：一天最多 ${state.childhood?.work.lightWorkMaxHoursPerDay} 小时，不能做 ${state.childhood?.work.heavyOccupations.join('、')}。`,
           },
         };
   }
@@ -264,7 +264,7 @@ export function capacityRefusal(
   if (capacity === 'everyday' && commute)
     return {
       reason: 'no-legal-capacity',
-      data: { capacity, capability: name, note: 'Nobody is employed below the working age.' },
+      data: { note: '没到工作年龄，不能受雇。' },
     };
   if (capacity === 'everyday-and-work' && (WORK.has(name) || commute)) {
     const light = lightWorkRefusal(state, actorId, name, args);
@@ -273,7 +273,7 @@ export function capacityRefusal(
         reason: 'light-work-only',
         data: {
           ...light,
-          note: `Under 18 only light work: at most ${state.childhood?.work.lightWorkMaxHoursPerDay} hours a day, and not ${state.childhood?.work.heavyOccupations.join(', ')}.`,
+          note: `未成年只能做轻活：一天最多 ${state.childhood?.work.lightWorkMaxHoursPerDay} 小时，不能做 ${state.childhood?.work.heavyOccupations.join('、')}。`,
         },
       };
   }
@@ -288,12 +288,10 @@ export function capacityRefusal(
   return {
     reason: 'no-legal-capacity',
     data: {
-      capacity,
-      capability: name,
       note:
         capacity === 'none'
-          ? 'A small child does not act in their own name; their household cares for them.'
-          : 'A minor does everyday things in their own name (going about, school, talking, buying at a counter, gifts); contracts, public posts, firms, selling, trade with the outside, credit and lawsuits are for adults.',
+          ? '小孩子不自己办事，由家里照料。'
+          : '未成年人可以自己出门、上学、说话、在柜台买东西、送礼；签约、公职、开店、卖东西、对外贸易、借贷和打官司要成年人来办。',
     },
   };
 }

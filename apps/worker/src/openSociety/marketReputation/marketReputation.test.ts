@@ -28,7 +28,7 @@ import {
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { AI_NATIVE_CAPABILITY_NAMES, type AiToolOk } from '../aiNative';
+import type { AiToolOk } from '../aiNative';
 import { DEFAULT_CUSTOM_VENUE_TERMS } from './commerceFreedomBridge';
 
 const roots: string[] = [];
@@ -138,8 +138,8 @@ function moveActorToPlace(runtime: OpenSocietyRuntime, actorId: string, placeId:
   const goRes = callAi(
     runtime,
     actorId,
-    'ai.go',
-    { to: placeId },
+    'go_to',
+    { destination: placeId },
     `move-${actorId}-${placeId}-${runtime.state.revision}`,
   );
   expect(goRes.ok, JSON.stringify(goRes)).toBe(true);
@@ -154,8 +154,6 @@ function moveActorToPlace(runtime: OpenSocietyRuntime, actorId: string, placeId:
 describe('Batch B4: market reputation feed, custom venues, bundles & prepaid cards', () => {
   test('surfaces promo posts, objective 7-day sales counts, and consumer reviews with zero scoring', () => {
     const rt = freshTown();
-    expect(rt.discover('').tools.map((t) => t.name)).toEqual([...AI_NATIVE_CAPABILITY_NAMES]);
-
     const { enterpriseId, ownerId, placeId } = findOwnedEnterpriseWithPremises(rt);
     const entName = rt.state.world.enterprises[enterpriseId]!.name;
     const buyer = pickBuyer(rt, ownerId);
@@ -174,8 +172,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       const buyRes = callAi(
         rt,
         buyer,
-        'ai.trade',
-        { act: 'buy', item: existingOffer.id, quantity: 1 },
+        'market_buy',
+        { item_or_offer_id: existingOffer.id, quantity: 1 },
         'b4-rep-buy-1',
       );
       expect(buyRes.ok, JSON.stringify(buyRes)).toBe(true);
@@ -201,8 +199,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       const buyRes = callAi(
         rt,
         buyActor,
-        'ai.trade',
-        { act: 'buy', item: anyOffer.id, quantity: 1 },
+        'market_buy',
+        { item_or_offer_id: anyOffer.id, quantity: 1 },
         'b4-rep-buy-fallback',
       );
       expect(buyRes.ok, JSON.stringify(buyRes)).toBe(true);
@@ -218,10 +216,10 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const postRes = callAi(
       rt,
       ownerId,
-      'ai.say',
+      'speak_or_post',
       {
         kind: 'post',
-        to: 'board:app-community',
+        board_id: 'app-community',
         title: `${entName}降价促销`,
         text: promoText,
       },
@@ -229,21 +227,17 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     );
     expect(postRes.ok, JSON.stringify(postRes)).toBe(true);
 
-    // Buyer writes a real review via say(kind="review") if the review fact is eligible.
+    // Buyer writes a real review with speak_or_post(review) if the review fact is eligible.
     const order = rt.state.world.residentCommerce!.orders[orderId]!;
     const revRes = callAi(
       rt,
       order.buyerId,
-      'ai.say',
-      {
-        kind: 'review',
-        replyTo: `order:${orderId}`,
-        text: '分量足、价格实在，下次还来买。',
-      },
+      'speak_or_post',
+      { kind: 'review', record_id: orderId, text: '分量足、价格实在，下次还来买。' },
       'b4-rep-review-1',
     );
 
-    const marketRes = callAi(rt, buyer, 'ai.query', { topic: 'market' }, 'b4-rep-query-market');
+    const marketRes = callAi(rt, buyer, 'query_table', { topic: 'market' }, 'b4-rep-query-market');
     expect(marketRes.ok).toBe(true);
     const marketData = (marketRes as unknown as AiToolOk<Record<string, unknown>>).data;
     const hot = marketData.hot_promos_and_movers as {
@@ -281,7 +275,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       }
     }
 
-    const boardRes = callAi(rt, buyer, 'ai.query', { topic: 'board' }, 'b4-rep-query-board');
+    const boardRes = callAi(rt, buyer, 'query_table', { topic: 'board' }, 'b4-rep-query-board');
     expect(boardRes.ok).toBe(true);
     const boardData = (boardRes as unknown as AiToolOk<Record<string, unknown>>).data;
     const boardPromos = boardData.recent_promos as readonly Record<string, unknown>[];
@@ -316,39 +310,29 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     });
     expect(recA).toEqual(recB);
 
-    // Open a free-text training venue via business(set_policy) — no preset recipe needed!
+    // Open a free-text training venue with set_shop_policy — no preset recipe needed!
     const openRes = callAi(
       rt,
       ownerId,
-      'ai.business',
+      'set_shop_policy',
       {
-        act: 'set_policy',
-        firmId: enterpriseId,
-        policy: {
-          autoRestock: false,
-          customService: {
-            serviceLabel: 'xiaoyan-training 技能培训班',
-            priceYuan: 30,
-            durationMinutes: 60,
-          },
-        },
+        firm_id: enterpriseId,
+        auto_restock: false,
+        service_name: 'xiaoyan-training 技能培训班',
+        service_price_yuan: 30,
+        service_minutes: 60,
       },
       'b4-venue-open',
     );
     expect(openRes.ok, JSON.stringify(openRes)).toBe(true);
-    const opened = (
-      openRes as unknown as AiToolOk<{
-        readonly custom_venue: { readonly venue_id: string; readonly capacity: number };
-      }>
-    ).data.custom_venue;
-    expect(opened.capacity).toBeGreaterThanOrEqual(1);
+    const opened = (openRes as unknown as AiToolOk<{ readonly venue_id: string }>).data;
 
     // Verify venue appears in query(market).
     const mkt = callAi(
       rt,
       buyer,
-      'ai.query',
-      { topic: 'market', target: 'xiaoyan-training' },
+      'query_table',
+      { topic: 'market', filter: 'xiaoyan-training' },
       'b4-venue-mkt',
     );
     expect(mkt.ok).toBe(true);
@@ -365,14 +349,14 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     expect(mktData.custom_venues[0]!.venue_id).toBe(opened.venue_id);
     expect(mktData.custom_venues[0]!.unit_price_yuan).toBe(30);
 
-    // Book & attend via trade(buy) -> exact cash transfer, zero money created/destroyed.
+    // Book & attend with market_buy -> exact cash transfer, zero money created/destroyed.
     const buyerBefore = rt.state.world.agents[buyer]!.balance;
     const entBefore = rt.state.world.enterprises[enterpriseId]!.balance;
     const buyRes = callAi(
       rt,
       buyer,
-      'ai.trade',
-      { act: 'buy', item: opened.venue_id, quantity: 60 },
+      'market_buy',
+      { item_or_offer_id: opened.venue_id },
       'b4-venue-buy',
     );
     expect(buyRes.ok, JSON.stringify(buyRes)).toBe(true);
@@ -386,8 +370,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       const awayRes = callAi(
         rt,
         buyer,
-        'ai.live',
-        { act: 'study', target: opened.venue_id, quantity: 1 },
+        'health_or_study',
+        { action: 'study', venue_id: opened.venue_id, hours: 1 },
         'b4-venue-study-away',
       );
       expect(awayRes.ok).toBe(false);
@@ -404,8 +388,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const studyRes = callAi(
       rt,
       buyer,
-      'ai.live',
-      { act: 'study', target: opened.venue_id, quantity: 1 },
+      'health_or_study',
+      { action: 'study', venue_id: opened.venue_id, hours: 1 },
       'b4-venue-study-onsite',
     );
     expect(studyRes.ok, JSON.stringify(studyRes)).toBe(true);
@@ -438,8 +422,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       const importRes = callAi(
         rt,
         ownerId,
-        'ai.trade',
-        { act: 'import', item: '大米', quantity: 5 },
+        'port_or_intertown_trade',
+        { action: 'import', commodity: '大米', quantity: 5 },
         'b4-bundle-seed-import',
       );
       expect(importRes.ok, JSON.stringify(importRes)).toBe(true);
@@ -448,22 +432,20 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const asEnt = useEnterprise ? enterpriseId : undefined;
     const initialCash = totalDomesticCash(rt);
 
-    // Publish a bundle + 5-use prepaid card via trade(sell).
+    // Publish a bundle + 5-use prepaid card with market_sell.
     const pubRes = callAi(
       rt,
       ownerId,
-      'ai.trade',
+      'market_sell',
       {
-        act: 'sell',
-        item: 'bundle:tea-pass',
-        priceYuan: 20,
-        ...(asEnt === undefined ? {} : { asEnterpriseId: asEnt }),
-        note: JSON.stringify({
-          kind: 'bundle',
-          items: [{ commodity, quantity: 1 }],
-          serviceText: '到店体验套餐',
-          card: { uses: 5, priceYuan: 100, validDays: 30 },
-        }),
+        action: 'list',
+        unit_price_yuan: 20,
+        ...(asEnt === undefined ? {} : { as_enterprise_id: asEnt }),
+        bundle_items: [{ commodity, quantity: 1 }],
+        service_text: '到店体验套餐',
+        card_uses: 5,
+        card_price_yuan: 100,
+        card_valid_days: 30,
       },
       'b4-bundle-pub',
     );
@@ -475,8 +457,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const bundleBuyRes = callAi(
       rt,
       buyer,
-      'ai.trade',
-      { act: 'buy', item: `bundle:${bundleId}`, quantity: 1 },
+      'market_buy',
+      { item_or_offer_id: `bundle:${bundleId}`, quantity: 1 },
       'b4-bundle-buy',
     );
     expect(bundleBuyRes.ok, JSON.stringify(bundleBuyRes)).toBe(true);
@@ -487,20 +469,20 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const cardBuyRes = callAi(
       rt,
       buyer,
-      'ai.trade',
-      { act: 'buy', item: `card:${bundleId}` },
+      'market_buy',
+      { item_or_offer_id: `card:${bundleId}` },
       'b4-card-buy',
     );
     expect(cardBuyRes.ok, JSON.stringify(cardBuyRes)).toBe(true);
     const cardId = (cardBuyRes as unknown as AiToolOk<{ readonly card_id: string }>).data.card_id;
     expect(totalDomesticCash(rt)).toBe(initialCash);
 
-    // 3. Redeem 2 uses via trade(order_confirm).
+    // 3. Redeem 2 uses with fulfill_order(use_card).
     const rdmRes = callAi(
       rt,
       buyer,
-      'ai.trade',
-      { act: 'order_confirm', item: cardId, quantity: 2 },
+      'fulfill_order',
+      { action: 'use_card', order_id: cardId, uses: 2 },
       'b4-card-redeem',
     );
     expect(rdmRes.ok, JSON.stringify(rdmRes)).toBe(true);
@@ -511,19 +493,19 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const overRdm = callAi(
       rt,
       buyer,
-      'ai.trade',
-      { act: 'order_confirm', item: cardId, quantity: 4 },
+      'fulfill_order',
+      { action: 'use_card', order_id: cardId, uses: 4 },
       'b4-card-over-redeem',
     );
     expect(overRdm.ok).toBe(false);
 
-    // 4. Seller refunds the remaining 3/5 uses (60 元) via trade(order_refund).
+    // 4. Seller refunds the remaining 3/5 uses (60 元) with fulfill_order(refund).
     const buyerBeforeRefund = rt.state.world.agents[buyer]!.balance;
     const refundRes = callAi(
       rt,
       ownerId,
-      'ai.trade',
-      { act: 'order_refund', item: cardId },
+      'fulfill_order',
+      { action: 'refund', order_id: cardId },
       'b4-card-refund',
     );
     expect(refundRes.ok, JSON.stringify(refundRes)).toBe(true);
@@ -535,8 +517,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const doubleRefund = callAi(
       rt,
       ownerId,
-      'ai.trade',
-      { act: 'order_refund', item: cardId },
+      'fulfill_order',
+      { action: 'refund', order_id: cardId },
       'b4-card-double-refund',
     );
     expect(doubleRefund.ok).toBe(false);
@@ -545,8 +527,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const cardBuy2 = callAi(
       rt,
       buyer,
-      'ai.trade',
-      { act: 'buy', item: `card:${bundleId}` },
+      'market_buy',
+      { item_or_offer_id: `card:${bundleId}` },
       'b4-card-buy-2',
     );
     expect(cardBuy2.ok, JSON.stringify(cardBuy2)).toBe(true);

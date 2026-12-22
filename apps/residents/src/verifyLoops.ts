@@ -1,9 +1,9 @@
 /**
- * Canonical 26-tool (`ai-native`) closed-loop verifier.
+ * Closed-loop verifier of the resident tools.
  *
- * Exercises every core societal domain strictly through the single 26 `snake_case` resident
- * tool surface (`executeAiNativeTool` + local memory session), against a real `county-g2`
- * `OpenSocietyRuntime`, and verifies money conservation (`world.moneySupply` delta).
+ * Plays every core domain through the same entry a resident's model uses
+ * (`executeResidentAgentTool`) against a real `county-g2` `OpenSocietyRuntime`, and checks both the
+ * receipts and what actually changed in the town, including money conservation.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,9 +11,8 @@ import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import { createTownManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createResidentMemorySession } from './memory/memorySession';
-import { projectWorkingMemory } from './memory/workingMemory';
-import type { ResidentAgentToolOutcome } from './residentAgentTools';
-import { executeAiNativeTool } from './residentAgentToolsAiNative';
+import { loadWorkingMemory } from './memory/memoryLog';
+import { executeResidentAgentTool, type ResidentAgentToolOutcome } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
 
 const HOUR_MS = 3_600_000;
@@ -62,7 +61,12 @@ class LoopContext {
   private readonly connections = new Map<string, TownConnection>();
   private readonly memoryDir: string;
 
-  constructor(root: string, runtime: OpenSocietyRuntime, wakeableIds: readonly string[]) {
+  constructor(
+    root: string,
+    runtime: OpenSocietyRuntime,
+    wakeableIds: readonly string[],
+    private readonly onCall?: (tool: string, args: unknown, receipt: string) => void,
+  ) {
     this.root = root;
     this.runtime = runtime;
     this.wakeableIds = wakeableIds;
@@ -123,20 +127,20 @@ class LoopContext {
             simulationTime: this.runtime.state.world.clock.now,
             identity: { id: actorId },
           },
-          memory: projectWorkingMemory([]),
+          memory: loadWorkingMemory(join(this.memoryDir, actorId)),
           turnId: `vl-turn-${this.steps}`,
         })
       : undefined;
 
     this.runtime.beginTurn(actorId);
     try {
-      const out = await executeAiNativeTool(
-        toolName,
-        args,
+      const out = await executeResidentAgentTool(
+        { name: toolName, arguments: JSON.stringify(args) },
         this.connectionFor(actorId),
         invoke,
-        memory,
+        memory === undefined ? {} : { memory },
       );
+      this.onCall?.(toolName, args, out.content);
       return { ...out, raw };
     } finally {
       this.runtime.finishTurn(actorId, { summary: `verify-loops:${toolName}` });
@@ -228,7 +232,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'daily-life-cycle',
     domain: 'daily-life',
-    description: 'Query market, travel, buy food, eat, sleep, and study via 26 tools',
+    description: 'Query market, travel, buy food, eat, sleep, and study',
     async run(ctx) {
       const actor = ctx.adult(0);
       const before = ctx.totalDomesticMoneyCents();
@@ -247,23 +251,17 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.fundFromRichest(actor, Math.max(20, Math.ceil((edibleOffer.unitPrice * 2) / 100)));
       const invBefore =
         ctx.runtime.state.world.agents[actor]?.inventory[edibleOffer.commodity] ?? 0;
-      const buy = await ctx.mustOk(actor, 'market_buy', {
+      await ctx.mustOk(actor, 'market_buy', {
         item_or_offer_id: edibleOffer.id,
         quantity: 1,
       });
-      if (buy.capability !== 'ai.trade') {
-        throw new Error(`market_buy did not route to ai.trade: ${buy.content}`);
-      }
       const invAfter = ctx.runtime.state.world.agents[actor]?.inventory[edibleOffer.commodity] ?? 0;
       if (invAfter <= invBefore) {
         throw new Error(`expected inventory of ${edibleOffer.commodity} to increase after buy`);
       }
       await ctx.mustOk(actor, 'eat_or_use', { item: edibleOffer.commodity, quantity: 1 });
 
-      const sleep = await ctx.mustOk(actor, 'sleep_or_rest', { action: 'sleep', hours: 2 });
-      if (sleep.capability !== 'ai.live') {
-        throw new Error(`sleep_or_rest did not route to ai.live: ${sleep.content}`);
-      }
+      await ctx.mustOk(actor, 'sleep_or_rest', { action: 'sleep', hours: 2 });
       ctx.advance(2 * HOUR_MS);
 
       const schoolPlace =
@@ -274,10 +272,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         await ctx.goToAndArrive(actor, schoolPlace);
       }
       const eduBefore = ctx.runtime.state.world.agents[actor]?.educationScore ?? 0;
-      const study = await ctx.mustOk(actor, 'health_or_study', { action: 'study', hours: 1 });
-      if (study.capability !== 'ai.live') {
-        throw new Error(`health_or_study did not route to ai.live: ${study.content}`);
-      }
+      await ctx.mustOk(actor, 'health_or_study', { action: 'study', hours: 1 });
       ctx.advance(HOUR_MS);
       const eduAfter = ctx.runtime.state.world.agents[actor]?.educationScore ?? 0;
       if (eduAfter < eduBefore) {
@@ -319,7 +314,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         action: 'found',
         firm_name: '验证杂货铺',
         amount_yuan: 1000,
-        open_slots: 2,
+        max_employees: 2,
         place_id: workPlace,
         industry_tag: 'retail',
       });
@@ -411,7 +406,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'online-and-gig-logistics',
     domain: 'online-logistics',
-    description: 'Remote online market_buy + fulfill_order contract verification',
+    description: 'Order online, wait for the parcel, collect it',
     async run(ctx) {
       const buyer = ctx.adult(3);
       await ctx.fundFromRichest(buyer, 200);
@@ -419,40 +414,25 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (!gigs.content.includes('<system>topic=online')) {
         throw new Error(`missing online TSV footer`);
       }
-      const listings = Object.values(ctx.runtime.state.world.onlineTrade?.listings ?? {}).filter(
-        (l) => l.status === 'active',
-      );
-      const onlineCommodity = listings[0]?.commodity;
-      if (onlineCommodity !== undefined) {
-        await ctx.mustOk(buyer, 'market_buy', {
-          item_or_offer_id: onlineCommodity,
-          quantity: 1,
-          online: true,
-        });
-        const myOrders = Object.values(ctx.runtime.state.world.onlineTrade?.orders ?? {}).filter(
+      // 日用品 is always on the outside shop's list (`channel=online` in the market table).
+      const onlineCommodity = '日用品';
+      const before = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
+      await ctx.mustOk(buyer, 'market_buy', {
+        item_or_offer_id: onlineCommodity,
+        quantity: 1,
+        online: true,
+      });
+      const orderOf = () =>
+        Object.values(ctx.runtime.state.world.onlineTrade?.orders ?? {}).find(
           (o) => o.buyerId === buyer,
         );
-        if (myOrders.length === 0) {
-          throw new Error('online order not created in world state');
-        }
-        ctx.advance(2 * DAY_MS);
-        const order = myOrders[0]!;
-        if (order.status === 'in-transit') {
-          await ctx.call(buyer, 'fulfill_order', {
-            action: 'pickup_online',
-            order_id: order.id,
-          });
-        }
-      } else {
-        // Fallback: verify online-query contract strictly when no online catalog configured.
-        const orderProbe = await ctx.call(buyer, 'fulfill_order', {
-          action: 'confirm_receipt',
-          order_id: 'order-missing',
-        });
-        if (orderProbe.capability !== 'ai.trade') {
-          throw new Error(`fulfill_order did not route to ai.trade`);
-        }
-      }
+      if (orderOf() === undefined) throw new Error('online order not created in world state');
+      const order = orderOf()!;
+      ctx.advance(order.arrivesAt - ctx.runtime.state.world.clock.now);
+      await ctx.goToAndArrive(buyer, order.pickupLocationId);
+      await ctx.mustOk(buyer, 'fulfill_order', { action: 'collect_parcel', order_id: order.id });
+      const after = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
+      if (after <= before) throw new Error('collected parcel did not reach the inventory');
     },
   },
   {
@@ -466,7 +446,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const before = ctx.totalDomesticMoneyCents();
       await ctx.fundFromRichest(alice, 500);
 
-      const prop = await ctx.mustOk(alice, 'propose_agreement', {
+      await ctx.mustOk(alice, 'propose_agreement', {
         to_person: bob,
         template: 'loan',
         text: '借 50 元 3 天后还 52 元',
@@ -474,9 +454,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         repay_yuan: 52,
         due_time: '3 天后',
       });
-      if (prop.capability !== 'ai.propose') {
-        throw new Error(`propose_agreement did not route to ai.propose`);
-      }
 
       const openAgreements = Object.values(ctx.runtime.state.agreements?.agreements ?? {}).filter(
         (a) => a.status === 'open' && a.counterpartyId === bob,
@@ -533,13 +510,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (destId === undefined || destId === '' || destId === 'destination_id') {
         throw new Error('no outwork destination configured in county-g2');
       }
-      const depart = await ctx.mustOk(migrant, 'outwork_trip', {
+      await ctx.mustOk(migrant, 'outwork_trip', {
         action: 'depart',
         destination_id: destId,
       });
-      if (depart.capability !== 'ai.live') {
-        throw new Error(`outwork_trip(depart) did not route to ai.live`);
-      }
       ctx.advance(2 * DAY_MS);
       await ctx.mustOk(migrant, 'outwork_trip', { action: 'return' });
     },
@@ -547,36 +521,85 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'governance-and-court',
     domain: 'governance-court',
-    description: 'Stand/vote election + file_case/rule_case with real state verification',
+    description: 'Elect a mayor and a judge; a decree, a bill, a lawsuit and a ruling take effect',
     async run(ctx) {
-      const citizen = ctx.adult(7);
-      const peer = ctx.adult(8);
-      const govTable = await ctx.mustOk(citizen, 'query_table', { topic: 'gov' });
-      if (!govTable.content.includes('<system>topic=gov')) {
-        throw new Error(`missing gov TSV footer`);
+      const [mayor, judge, plaintiff, defendant] = [7, 8, 9, 10].map((index) => ctx.adult(index));
+      const seats = () => ctx.runtime.state.world.publicGovernance!.authority.offices!.seats;
+      for (const [person, office] of [
+        [mayor!, 'mayor'],
+        [judge!, 'judge'],
+      ] as const) {
+        await ctx.mustOk(person, 'civic_governance', {
+          action: 'stand',
+          office,
+          text: '为大家办事',
+        });
+        await ctx.mustOk(plaintiff!, 'civic_governance', {
+          action: 'vote_election',
+          office,
+          candidate_id: person,
+        });
       }
-      await ctx.mustOk(citizen, 'civic_governance', {
-        action: 'stand',
-        office: 'mayor',
-        text: '竞选镇长服务大家',
+      // The first office holders sit until the count closes; then the winners take their seats.
+      const elected = () =>
+        seats().mayor?.holder?.residentId === mayor && seats().judge?.holder?.residentId === judge;
+      for (let hours = 0; hours < 96 && !elected(); hours += 6) ctx.advance(6 * HOUR_MS);
+      if (!elected())
+        throw new Error(`the only candidates were not elected: ${JSON.stringify(seats())}`);
+
+      const tax = async () =>
+        (await ctx.mustOk(mayor!, 'query_table', { topic: 'gov' })).content.match(
+          /^tax\.trade_percent\t[^\t]*\t([^\t]*)/mu,
+        )?.[1];
+      if ((await tax()) !== '5') throw new Error('trade tax is not 5% at founding');
+      await ctx.mustOk(mayor!, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'tax.trade_percent',
+        policy_value: '6',
+        text: '修路要用钱',
       });
-      await ctx.mustOk(peer, 'civic_governance', {
-        action: 'vote_election',
-        office: 'mayor',
-        candidate_id: citizen,
+      ctx.advance(3 * HOUR_MS); // A new tax is announced before it takes effect.
+      if ((await tax()) !== '6') throw new Error('the decree did not change the trade tax');
+      const petition = await ctx.mustOk(plaintiff!, 'civic_governance', {
+        action: 'propose_bill',
+        policy_key: 'market.stall_fee',
+        policy_value: '3',
+        text: '摊位费太高',
+      });
+      const billId = /bill_id=([\w-]+)/u.exec(petition.content)?.[1];
+      if (billId === undefined) throw new Error(`the bill was not filed: ${petition.content}`);
+      await ctx.mustOk(defendant!, 'civic_governance', {
+        action: 'vote_bill',
+        bill_id: billId,
+        choice: 'yes',
       });
 
-      await ctx.fundFromRichest(peer, 200);
-      await ctx.mustOk(peer, 'court_case', {
-        action: 'file_case',
-        target_id: citizen,
+      await ctx.fundFromRichest(plaintiff!, 200);
+      await ctx.fundFromRichest(defendant!, 100);
+      const before = ctx.totalDomesticMoneyCents();
+      await ctx.mustOk(plaintiff!, 'court_case', {
+        action: 'file',
+        against: defendant!,
         amount_yuan: 50,
-        text: '测试立案纠纷',
+        text: '修坏了我的车没有赔',
       });
-      const filed = Object.values(ctx.runtime.state.agreements?.cases ?? {});
-      if (filed.length === 0) {
-        throw new Error('filed court case missing in world state');
-      }
+      const caseId = Object.keys(ctx.runtime.state.agreements?.cases ?? {}).at(-1);
+      if (caseId === undefined) throw new Error('filed court case missing in world state');
+      await ctx.mustOk(defendant!, 'court_case', {
+        action: 'answer',
+        case_id: caseId,
+        text: '我愿意赔',
+      });
+      const owner = ctx.balanceOf(plaintiff!);
+      await ctx.mustOk(judge!, 'court_case', {
+        action: 'rule',
+        case_id: caseId,
+        text: '双方都认，判赔 50 元',
+        remedies: [{ kind: 'transfer', amount_yuan: 50 }],
+      });
+      if (ctx.balanceOf(plaintiff!) !== owner + 5000)
+        throw new Error('the ruling did not move the money');
+      ctx.assertMoneyConserved(before, 'governance-and-court', 0);
     },
   },
   {
@@ -598,8 +621,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         { query: '大米' },
         { useMemory: true },
       );
-      if (!recalled.content.includes('<system>topic=memory')) {
-        throw new Error(`missing memory TSV footer: ${recalled.content}`);
+      if (!recalled.content.includes('看看大米价格')) {
+        throw new Error(`the note just written was not recalled: ${recalled.content}`);
       }
       const wait = await ctx.mustOk(actor, 'wait_until', {
         until_time: '明天 08:00',
@@ -617,6 +640,8 @@ export async function runVerifyLoops(
   options: {
     readonly seed?: string;
     readonly loopIds?: readonly string[];
+    /** Sees every call as the resident made it and the receipt they got. */
+    readonly onCall?: (tool: string, args: unknown, receipt: string) => void;
   } = {},
 ): Promise<VerifyLoopReport> {
   const selected =
@@ -637,19 +662,16 @@ export async function runVerifyLoops(
     });
     const runtime = new OpenSocietyRuntime(root, manifest);
     let moneyDeltaCents = 0;
-    let steps = 0;
+    const ctx = new LoopContext(root, runtime, findWakeableAdults(runtime, 12), options.onCall);
     try {
-      const wakeable = findWakeableAdults(runtime, 12);
-      const ctx = new LoopContext(root, runtime, wakeable);
       const before = ctx.totalDomesticMoneyCents();
       await loop.run(ctx);
-      steps = ctx.steps;
       moneyDeltaCents = ctx.totalDomesticMoneyCents() - before;
       results.push({
         id: loop.id,
         domain: loop.domain,
         ok: true,
-        steps,
+        steps: ctx.steps,
         durationMs: Date.now() - started,
         moneyDeltaCents,
       });
@@ -660,7 +682,7 @@ export async function runVerifyLoops(
         id: loop.id,
         domain: loop.domain,
         ok: false,
-        steps,
+        steps: ctx.steps,
         durationMs: Date.now() - started,
         moneyDeltaCents,
         error: message,

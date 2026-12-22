@@ -41,7 +41,6 @@ export const DEFAULT_ABLATION_EXPERIENCE =
 export const ABLATION_DISCLAIMER =
   '调取了某条记忆不能证明因果。本报告只并列呈现同档单变量注入后的已提交行动、转录片段与后续状态事实，不对居民决定打分或作好坏裁决。';
 export const ABLATION_CONDITIONS = ['price', 'memory', 'relationship'] as const;
-export type AblationConditionKind = (typeof ABLATION_CONDITIONS)[number];
 export const ABLATION_RELATIONS = ['kin', 'employment'] as const;
 export type AblationRelation = (typeof ABLATION_RELATIONS)[number];
 export const ABLATION_MODEL_BACKENDS = ['stub', 'heuristic', 'real'] as const;
@@ -655,7 +654,7 @@ function injectCondition(input: {
 
 function resolveDriverModelName(model: AblationBenchModel): string {
   if (model.kind === 'stub') return 'stub';
-  if (model.kind === 'heuristic') return 'brain:heuristic-v1';
+  if (model.kind === 'heuristic') return 'brain:heuristic-v2';
   return model.model;
 }
 
@@ -682,11 +681,11 @@ function createArmClient(input: {
         budget: undefined,
       };
     }
-    const fallback = createBrainClient({ kind: 'heuristic-v1', seed: input.seed });
+    const fallback = createBrainClient({ kind: 'heuristic-v2', seed: input.seed });
     return {
       client: fallback,
-      modelName: 'stub->heuristic-v1',
-      stubSource: 'fallback:heuristic-v1',
+      modelName: 'stub->heuristic-v2',
+      stubSource: 'fallback:heuristic-v2',
       stubState: null,
       budget: undefined,
     };
@@ -694,13 +693,13 @@ function createArmClient(input: {
   if (input.model.kind === 'heuristic') {
     const steps = input.model.stepsPerWake;
     const client = createBrainClient({
-      kind: 'heuristic-v1',
+      kind: 'heuristic-v2',
       seed: input.seed,
       ...(steps === undefined ? {} : { stepsPerWake: steps }),
     });
     return {
       client,
-      modelName: 'brain:heuristic-v1',
+      modelName: 'brain:heuristic-v2',
       stubSource: null,
       stubState: null,
       budget: undefined,
@@ -1100,7 +1099,7 @@ export function renderAblationBenchReport(
     `- 重复次数：${result.repeats}（总种子前缀：\`${result.seed}\`；每次重复的基准档与对照档使用相同的按次派生种子）`,
   );
   lines.push(
-    '- 配对说明：每次重复 r 的种子为 sha256(`seed` + "\\nrepeat:r") 的前 24 位十六进制，基准档和对照档在同一次重复里使用同一个种子创建本地 heuristic 客户端；stub 后端读取分叉档内该居民最近一条归档醒来轨迹的助手回复，若没有归档轨迹则明确标注并回退到同一按次种子的本地 heuristic-v1；real 后端由提供方采样，不能由本地种子保证配对，报告只按重复序号与相同配置并列。',
+    '- 配对说明：每次重复 r 的种子为 sha256(`seed` + "\\nrepeat:r") 的前 24 位十六进制，基准档和对照档在同一次重复里使用同一个种子创建本地 heuristic 客户端；stub 后端读取分叉档内该居民最近一条归档醒来轨迹的助手回复，若没有归档轨迹则明确标注并回退到同一按次种子的本地 heuristic-v2；real 后端由提供方采样，不能由本地种子保证配对，报告只按重复序号与相同配置并列。',
   );
   lines.push(
     '- 变量控制：每次重复均从同一源档按 fork-at 复制出基准档与对照档；对照档只做上面写明的一个条件注入，基准档不做注入；两档随后各唤醒该居民一次。',
@@ -1329,7 +1328,7 @@ export async function runAblationBench(
       condition: options.condition,
       backend: options.model.kind,
       modelName:
-        summaryArms.find((arm) => arm.modelName !== 'stub->heuristic-v1')?.modelName ??
+        summaryArms.find((arm) => arm.modelName !== 'stub->heuristic-v2')?.modelName ??
         resolveDriverModelName(options.model),
       memory: summaryArms[0]?.check.memory ?? 'resident-memory-v2',
       repeats: options.repeats,

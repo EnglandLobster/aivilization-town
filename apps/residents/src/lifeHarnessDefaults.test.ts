@@ -84,7 +84,7 @@ test('the dossier says who can be messaged and whom one met lately', () => {
   const context = {
     identity: { id: 'r1', displayName: '李四' },
     simulationTime: 0,
-    clock: { now: 'Day 1 · 09:00', nowMs: 32_400_000, dayLengthMs: 86_400_000 },
+    clock: { now: '第 1 天 09:00', nowMs: 32_400_000, dayLengthMs: 86_400_000 },
     personCards: [
       { id: 'r2', name: '王二', why: ['unread-message'], facts: [], reach: 'message' },
       { id: 'r3', name: '张三', why: ['here'], facts: [], reach: 'in-person' },

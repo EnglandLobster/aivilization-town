@@ -11,7 +11,7 @@ export const labCommand: OperatorCommand = {
   help: [
     '  lab     check|run|compare --file REGISTRATION.json [--out DIR] [--jobs N]   (experiment-registration-v1:',
     '          a pre-registered experiment; run founds every arm × seed under DIR/<arm>/<seed>/town, runs it for the',
-    '          registered simulated hours with its brain (zi-u, zi-c, heuristic-v1) or model (endpoint and model from the',
+    '          registered simulated hours with its brain (zi-u, zi-c, heuristic-v2) or model (endpoint and model from the',
     '          environment variables the arm names), replays it from genesis (a differing replay voids the run), scores it',
     '          (experiment-scorecard-v2) and writes DIR/comparison.json: each vital as the arm minus the baseline arm',
     '          over paired seeds with a 95% interval; no registration, no run)',

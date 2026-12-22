@@ -5,7 +5,7 @@ import type {
   ChatCompletionResult,
   ChatMessage,
 } from '@aivilization/llm';
-import { heuristicV1 } from './heuristic';
+import { heuristic } from './heuristic';
 import { PoolCache, wakePosition } from './perception';
 import { brainRng } from './random';
 import {
@@ -17,7 +17,7 @@ import {
 } from './zeroIntelligence';
 
 /**
- * `brain-providers-v1`: brains that are not language models, behind the same OpenAI-compatible
+ * `brain-providers-v2`: brains that are not language models, behind the same OpenAI-compatible
  * client the native resident agent drives (`ChatCompletionClient`), so the driver, the harness,
  * the tools and the town are exactly those of an LLM run and only the brain differs. They are the
  * baselines every cognitive claim is measured against (experiment substrate A1, E1):
@@ -25,14 +25,14 @@ import {
  * - `zi-u`: zero intelligence, unconstrained — uniformly drawn legal-looking acts.
  * - `zi-c`: zero intelligence under a budget — the same draw, never naming more money than the
  *   cash left, refused acts redrawn.
- * - `heuristic-v1`: four myopic rules (eat, sleep, apply for the best-paid job, work, sell piles).
+ * - `heuristic-v2`: four myopic rules (eat, sleep, apply for the best-paid job, work).
  *
  * Each reply is a deterministic function of the seed and the conversation, so a run replicates from
  * its seed. No network, no model. Usage is reported as characters / 4 so the driver's conversation
  * bounds behave as they would for a model.
  */
-export const BRAIN_PROVIDER_VERSION = 'brain-providers-v1';
-export const BRAIN_KINDS = ['zi-u', 'zi-c', 'heuristic-v1'] as const;
+export const BRAIN_PROVIDER_VERSION = 'brain-providers-v2';
+export const BRAIN_KINDS = ['zi-u', 'zi-c', 'heuristic-v2'] as const;
 export type BrainKind = (typeof BRAIN_KINDS)[number];
 export const isBrainKind = (value: unknown): value is BrainKind =>
   (BRAIN_KINDS as readonly unknown[]).includes(value);
@@ -47,7 +47,7 @@ export type BrainConfig = {
 const BRAINS: Readonly<Record<BrainKind, (input: BrainInput) => BrainReply>> = {
   'zi-u': zeroIntelligence(false),
   'zi-c': zeroIntelligence(true),
-  'heuristic-v1': heuristicV1,
+  'heuristic-v2': heuristic,
 };
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 24);
@@ -91,7 +91,6 @@ export function createBrainClient(config: BrainConfig): BrainClient {
       const wakeText = messages[position.wakeAt];
       reply = brain({
         messages,
-        tools: request.tools,
         position,
         pools: pools.pools(conversation, messages),
         rng: brainRng(

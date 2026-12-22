@@ -289,7 +289,7 @@ export function settleLegs(input: {
           if (error instanceof ToolRefusal)
             throw new ToolRefusal('goods-not-handed-over', {
               reason: error.reason,
-              note: 'The goods account named by the agreement does not hold the goods or cannot receive them.',
+              note: '约定里的货物账户没有这批货，或者收不了货。',
             });
           throw error;
         }
@@ -312,7 +312,7 @@ export function settleLegs(input: {
         if (refused)
           throw new ToolRefusal('goods-not-handed-over', {
             reason: (refused.payload as { reason?: string }).reason,
-            note: 'Goods change hands in person: both at one place, and the giver holds them.',
+            note: '货要当面交：双方在同一地点，而且货在交货人手里。',
           });
         add({ worldEvents: events });
       }
@@ -546,7 +546,7 @@ export function enforcementEffects(input: {
     if (!(quantity > 0))
       throw new ToolRefusal('pledged-goods-gone', {
         commodity: r.asset.commodity,
-        note: 'The grantor holds none of the pledged goods now; a judge can still hear the debt.',
+        note: '对方手里已经没有抵押的货了；债还在，可以去打官司。',
       });
     const step = settlementEffects(running, input.manifest, {
       ref: r.id,

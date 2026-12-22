@@ -26,8 +26,6 @@ import {
 import { centsToYuan } from '../aiNative/selfHeal';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
-const DEFAULT_DAY_MS = 86_400_000;
-
 /** Earliest future `nextDueAt` among active standing B2B supply contracts. O(1) when absent. */
 export function nextEnterpriseOrgBoundary(world: WorldProjection): number | undefined {
   const raw = (
@@ -46,46 +44,6 @@ export function nextEnterpriseOrgBoundary(world: WorldProjection): number | unde
     }
   }
   return next;
-}
-
-/** Resolve unit reference price (cents) of a commodity from active counters or market pool. */
-function referenceUnitPriceCents(world: WorldProjection, commodity: string): number {
-  const activeOffer = Object.values(world.residentCommerce?.offers ?? {})
-    .filter((o) => o.active && o.commodity === commodity && o.unitPrice > 0)
-    .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))[0];
-  if (activeOffer !== undefined) return activeOffer.unitPrice;
-  const pool = world.marketPools[commodity];
-  if (pool !== undefined && pool.commodityReserve > 0 && pool.currencyReserve > 0) {
-    return Math.max(1, Math.round(pool.currencyReserve / pool.commodityReserve));
-  }
-  return 0;
-}
-
-/**
- * Compute deterministic base value (cents) for `pieceBonusBps`:
- * prefers active counter/market reference value of produced goods; falls back to prorated wage.
- */
-function computePieceworkBaseCents(input: {
-  readonly world: WorldProjection;
-  readonly enterpriseId: string;
-  readonly workerId: string;
-  readonly produced: Readonly<Record<string, number>>;
-  readonly durationMs: number;
-  readonly dayLengthMs: number;
-}): number {
-  const { world, enterpriseId, workerId, produced, durationMs, dayLengthMs } = input;
-  let goodsValueCents = 0;
-  for (const [commodity, qty] of Object.entries(produced)) {
-    if (!(qty > 0)) continue;
-    const unitPrice = referenceUnitPriceCents(world, commodity);
-    if (unitPrice > 0) goodsValueCents += Math.round(unitPrice * qty);
-  }
-  if (goodsValueCents > 0) return goodsValueCents;
-  const enterprise = world.enterprises[enterpriseId];
-  const dailyWageCents =
-    enterprise?.employeeWageOffers?.[workerId] ?? enterprise?.jobPosting?.wageOffer ?? 0;
-  if (dailyWageCents <= 0 || durationMs <= 0) return 0;
-  return Math.max(1, Math.round((dailyWageCents * durationMs) / Math.max(1, dayLengthMs)));
 }
 
 /** Build one `EnterpriseDelegatedActionRecorded` event for a delegated manager action. */
@@ -129,7 +87,6 @@ export function settlePieceworkBonusesForEvents(input: {
   readonly emittedEvents: readonly WorldEvent[];
   readonly emittedStartIndex?: number;
   readonly nextSequence: number;
-  readonly dayLengthMs?: number;
 }): {
   readonly world: WorldProjection;
   readonly events: readonly WorldEvent[];
@@ -139,7 +96,6 @@ export function settlePieceworkBonusesForEvents(input: {
   if (startIndex >= input.emittedEvents.length) {
     return { world: input.world, events: [], nextSequence: input.nextSequence };
   }
-  const dayLengthMs = input.dayLengthMs ?? DEFAULT_DAY_MS;
   let working = input.world;
   let seq = input.nextSequence;
   let outEvents: WorldEvent[] | undefined;
@@ -152,20 +108,13 @@ export function settlePieceworkBonusesForEvents(input: {
     readonly sourceType: 'factory-batch' | 'labor-shift';
     readonly sourceId: string;
     readonly completedBatches: number;
-    readonly produced: Readonly<Record<string, number>>;
-    readonly durationMs: number;
     readonly at: number;
   }) => {
     if (params.completedBatches <= 0) return;
     const enterprise = working.enterprises[params.enterpriseId];
     if (enterprise === undefined) return;
-    const policy = enterprise.operatingPolicy;
-    if (
-      policy === undefined ||
-      ((policy.pieceBonusBps ?? 0) <= 0 && (policy.pieceBonusPerBatchCents ?? 0) <= 0)
-    ) {
-      return;
-    }
+    const perBatchCents = enterprise.operatingPolicy?.pieceBonusPerBatchCents ?? 0;
+    if (perBatchCents <= 0) return;
     const worker = working.agents[params.workerId];
     if (worker === undefined) return;
     if (enterprise.status !== 'active' && enterprise.status !== 'insolvent') return;
@@ -175,22 +124,12 @@ export function settlePieceworkBonusesForEvents(input: {
       seenSources = new Set<string>(readEnterprisePieceBonusSettled(working));
     }
     if (seenSources.has(params.sourceId)) return;
-    const baseAmountCents = computePieceworkBaseCents({
-      world: working,
-      enterpriseId: params.enterpriseId,
-      workerId: params.workerId,
-      produced: params.produced,
-      durationMs: params.durationMs,
-      dayLengthMs,
-    });
-    const quote = evaluatePieceworkBonus({
-      policy,
-      baseAmountCents,
+    const { payableCents: bonusCents } = evaluatePieceworkBonus({
+      perBatchCents,
       completedBatches: params.completedBatches,
       enterpriseCashCents: enterprise.balance,
     });
-    if (quote.payableBonusCents <= 0) return;
-    const bonusCents = quote.payableBonusCents;
+    if (bonusCents <= 0) return;
     const tx = createMoneyTransfer({
       transactionId: `${input.requestId}:piece-bonus:${params.sourceId}`,
       reason: `piecework-bonus:${params.enterpriseId}:${params.workerId}:${params.sourceId}`,
@@ -211,7 +150,6 @@ export function settlePieceworkBonusesForEvents(input: {
         sourceType: params.sourceType,
         sourceId: params.sourceId,
         completedBatches: params.completedBatches,
-        baseAmountCents,
         bonusCents,
         enterprisePreviousBalance: enterprise.balance,
         enterpriseNextBalance: enterprise.balance - bonusCents,
@@ -237,21 +175,12 @@ export function settlePieceworkBonusesForEvents(input: {
       };
       const session = factoryStateOf(working).sessions[payload.sessionId];
       if (session === undefined) continue;
-      const produced: Record<string, number> =
-        session.evaluation.kind === 'recipe'
-          ? { ...session.evaluation.produced }
-          : {
-              [session.source.kind === 'definition' ? session.source.definitionId : 'product']:
-                session.evaluation.evaluation.output.quantity,
-            };
       tryPayBonus({
         enterpriseId: session.enterpriseId,
         workerId: session.workerId,
         sourceType: 'factory-batch',
         sourceId: `factory:${session.sessionId}`,
         completedBatches: Math.max(1, Math.floor(session.evaluation.batches)),
-        produced,
-        durationMs: Math.max(0, session.endsAt - session.startedAt),
         at: payload.completedAt,
       });
       continue;
@@ -282,8 +211,6 @@ export function settlePieceworkBonusesForEvents(input: {
         sourceType: 'labor-shift',
         sourceId: `labor:${payload.sessionId}:${payload.labor.session.elapsedMs}`,
         completedBatches: Math.floor(payload.made.units),
-        produced: payload.made.produced,
-        durationMs: Math.max(0, payload.labor.session.settledAt - payload.labor.session.startedAt),
         at: payload.labor.session.settledAt,
       });
     }
@@ -305,7 +232,6 @@ export function advanceEnterpriseOrgCadences(input: {
   readonly now: number;
   readonly emittedEvents?: readonly WorldEvent[];
   readonly emittedStartIndex?: number;
-  readonly dayLengthMs?: number;
 }): OpenSocietyEffects | undefined {
   let working = input.state.world;
   const startIndex = input.emittedStartIndex ?? 0;
@@ -330,7 +256,6 @@ export function advanceEnterpriseOrgCadences(input: {
       emittedEvents: input.emittedEvents,
       emittedStartIndex: startIndex,
       nextSequence: seq,
-      ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
     });
     if (bonusOut.events.length > 0) {
       working = bonusOut.world;

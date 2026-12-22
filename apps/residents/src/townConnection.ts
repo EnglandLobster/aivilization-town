@@ -1,11 +1,5 @@
-import { residentAuthorityOrigin, residentAuthorityUrl } from './authorityEndpoint';
+import { residentAuthorityUrl } from './authorityEndpoint';
 export type TownConnection = { readonly endpoint: string; readonly token: string };
-export function townConnectionFromEnvironment(): TownConnection {
-  const endpoint = process.env.TOWN_ENDPOINT;
-  const token = process.env.TOWN_RESIDENT_TOKEN;
-  if (endpoint === undefined || !token) throw new Error('missing-or-invalid-town-connection');
-  return { endpoint: residentAuthorityOrigin(endpoint), token };
-}
 export async function townRequest(
   connection: TownConnection,
   path: string,

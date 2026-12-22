@@ -5,8 +5,6 @@
  */
 export {
   OBSERVER_PREFIX,
-  OBSERVER_ROUTES,
-  OBSERVER_WRITE_METHODS,
   ObserverRequestError,
   isObserverPath,
   serveObserverRequest,

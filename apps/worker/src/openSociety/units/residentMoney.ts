@@ -172,34 +172,6 @@ export function residentFeaturePayload(
   return walk(payload) as Record<string, unknown>;
 }
 
-/**
- * The inverse of `residentMoneyArguments`: internal arguments (cents) as a resident would write
- * them (元). A body leg and the brain calling the same command must be the same call.
- */
-export function residentWrittenArguments(
-  name: string,
-  args: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> {
-  if (OWN_UNITS.test(name)) return args;
-  const extra = new Set(MONEY_ARGUMENTS_BY_TOOL[name] ?? []);
-  const walk = (value: unknown, top: boolean): unknown => {
-    if (Array.isArray(value)) return value.map((entry) => walk(entry, false));
-    if (value === null || typeof value !== 'object') return value;
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>))
-      out[key] =
-        (MONEY_ARGUMENTS.has(key) || (top && extra.has(key))) && typeof entry === 'number'
-          ? yuanForDisplay(entry)
-          : MONEY_MAPS.has(key)
-            ? mapOf(entry, (cents) =>
-                typeof cents === 'number' ? yuanForDisplay(cents) : undefined,
-              )
-            : walk(entry, false);
-    return out;
-  };
-  return walk(args, true) as Readonly<Record<string, unknown>>;
-}
-
 /** 元 for a resident: a number in a gen1 town, `human-units-v1` text ("12.50 元") in a gen2 one. */
 export type ResidentMoneyStyle =
   | { readonly kind: 'number' }

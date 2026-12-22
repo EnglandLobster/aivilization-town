@@ -16,9 +16,6 @@ export const OUTSIDE_SCALE_MAX = 2.0;
 export const OUTSIDE_SCALE_SINGLE_TOWN = computeOutsideValveScale(1);
 export const OUTSIDE_SCALE_THREE_TOWN = computeOutsideValveScale(3);
 export const OUTSIDE_SCALE_TEN_TOWN = computeOutsideValveScale(10);
-export const OUTSIDE_SCALE_TWENTY_TOWN = computeOutsideValveScale(20);
-export const OUTSIDE_SCALE_FIFTY_TOWN = computeOutsideValveScale(50);
-export const OUTSIDE_SCALE_HUNDRED_TOWN = computeOutsideValveScale(100);
 
 export const DEFAULT_WAVE_PERIOD_MS = 12 * 3_600_000;
 export const DEFAULT_TOURIST_CADENCE_INTERVAL_MS = 24 * 3_600_000;
@@ -165,11 +162,6 @@ export function defaultOutsideScaleForDefinition(definitionId: string | undefine
     return OUTSIDE_SCALE_THREE_TOWN;
   }
   return OUTSIDE_SCALE_SINGLE_TOWN;
-}
-
-export function clampOutsideScale(scale: number): number {
-  if (!Number.isFinite(scale)) return OUTSIDE_SCALE_SINGLE_TOWN;
-  return Math.min(OUTSIDE_SCALE_MAX, Math.max(OUTSIDE_SCALE_MIN, scale));
 }
 
 export function validateOutsideWorldNodeConfig(

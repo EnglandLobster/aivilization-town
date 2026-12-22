@@ -68,18 +68,9 @@ export const MORTGAGE_DOWN_PAYMENT_RATIO = 0.3;
 export const MORTGAGE_MAX_LTV_RATIO = 0.7;
 export const MORTGAGE_RATE_MULTIPLIER = 0.75;
 export const MORTGAGE_TERM_MULTIPLIER = 2;
-export const MORTGAGE_NOTE_PREFIX = 'mortgage:';
 export const MORTGAGE_FORECLOSURE_MISSED_THRESHOLD = 3;
 
 export const mortgageLienIdFor = (loanId: string): string => `lien:mortgage:${loanId}`;
-
-export function parseMortgageRef(note: string | undefined): string | undefined {
-  if (note === undefined) return undefined;
-  const trimmed = note.trim();
-  if (!trimmed.toLowerCase().startsWith(MORTGAGE_NOTE_PREFIX)) return undefined;
-  const ref = trimmed.slice(MORTGAGE_NOTE_PREFIX.length).trim();
-  return ref === '' ? undefined : ref;
-}
 
 export type MortgagePlan = {
   readonly ref: string;

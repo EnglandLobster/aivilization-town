@@ -151,8 +151,3 @@ export type RegisteredFeatureOperation = {
   readonly key: string;
   readonly run: (context: FeatureOperationContext) => FeatureOperationOutcome;
 };
-
-/** The Wave 0 stand-in every domain file starts from: a named refusal, nothing read or written. */
-export function notWiredOperation(name: string): RegisteredFeatureOperation['run'] {
-  return () => ({ kind: 'refused', reason: `feature-operation-not-wired:${name}` });
-}

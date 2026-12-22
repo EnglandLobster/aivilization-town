@@ -26,7 +26,7 @@ const directory = () => {
 const standing = {
   version: 'resident-standing-v1',
   name: '李四',
-  now: 'Day 2 · 09:30',
+  now: '第 2 天 09:30',
   day: 2,
   place: { id: 'county-teahouse', name: '茶馆' },
   residence: { id: 'county-home-1', name: '西街一号院' },
@@ -47,10 +47,9 @@ const standing = {
 const context = (extra: Record<string, unknown> = {}) => ({
   identity: { id: 'r1', displayName: '李四', background: '', provenance: 'initial-background' },
   wakeReason: 'free-activity',
-  toolSet: 'gen2',
   simulationTime: 120_600_000,
   revision: 1,
-  clock: { now: 'Day 2 · 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
+  clock: { now: '第 2 天 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
   budget: { maxCallsPerTurn: 40, usedCalls: 0 },
   standing,
   personCards: [
@@ -59,7 +58,7 @@ const context = (extra: Record<string, unknown> = {}) => ({
       name: '王二',
       why: ['here'],
       facts: [],
-      met: { count: 2, lastAt: 'Day 2 · 09:00' },
+      met: { count: 2, lastAt: '第 2 天 09:00' },
       reach: 'message',
     },
   ],
@@ -108,7 +107,7 @@ test('remember appends one jot, resolves person/place/agreement from the roster,
     seq: 1,
     turnId: 't1',
     at: 120_600_000,
-    atLabel: 'Day 2 · 09:30',
+    atLabel: '第 2 天 09:30',
     text: '王二答应明天还我 30 元',
     about: { kind: 'person', id: 'r2', name: '王二' },
     when: '明天 8:00',
@@ -220,7 +219,7 @@ const episode = (
   seq,
   turnId: `t-${seq}`,
   at,
-  atLabel: `Day 2 · 0${seq}:00`,
+  atLabel: `第 2 天 0${seq}:00`,
   end: 'reply',
   text,
   acts: [],
@@ -241,7 +240,7 @@ const jot = (
   seq,
   turnId: `t-${seq}`,
   at,
-  atLabel: `Day 2 · 0${seq}:00`,
+  atLabel: `第 2 天 0${seq}:00`,
   text,
   ...extra,
 });
@@ -477,7 +476,7 @@ test('remember records provenance, nature and related experiences, and recall re
 });
 
 const DAY = 86_400_000;
-const baseNow = 120_600_000; // Day 2 · 09:30
+const baseNow = 120_600_000; // 第 2 天 09:30
 
 test('remember records temporal/supersession/turning-point fields and natural correction (gap 2)', async () => {
   const dir = directory();
@@ -556,8 +555,8 @@ test('remember records temporal/supersession/turning-point fields and natural co
 
 test('bitemporal facts are invisible until learnedAt and stale records are annotated on recall (gap 2)', () => {
   const dir = directory();
-  const occurredAt = 10 * 3_600_000; // Day 1 · 10:00
-  const learnedLater = 3 * DAY; // Day 4 · 00:00
+  const occurredAt = 10 * 3_600_000; // 第 1 天 10:00
+  const learnedLater = 3 * DAY; // 第 4 天 00:00
   const memory = projectWorkingMemory([
     episode(1, occurredAt, '旧事：在茶馆丢了伞。', [], {
       occurredAt,
@@ -578,7 +577,7 @@ test('bitemporal facts are invisible until learnedAt and stale records are annot
     directory: dir,
     context: context({
       simulationTime: baseNow,
-      clock: { now: 'Day 2 · 09:30', nowMs: baseNow, dayLengthMs: DAY },
+      clock: { now: '第 2 天 09:30', nowMs: baseNow, dayLengthMs: DAY },
     }),
     memory,
     turnId: 't1',
@@ -591,14 +590,14 @@ test('bitemporal facts are invisible until learnedAt and stale records are annot
     items: Record<string, unknown>[];
   };
   expect(earlyCash.items.find((item) => item.ref === 'E2')).toMatchObject({
-    stale: '（已过时/于 Day 2 更正）',
+    stale: '（已过时/于第 2 天更正）',
   });
 
   const later = createResidentMemorySession({
     directory: dir,
     context: context({
       simulationTime: learnedLater,
-      clock: { now: 'Day 4 · 00:00', nowMs: learnedLater, dayLengthMs: DAY },
+      clock: { now: '第 4 天 00:00', nowMs: learnedLater, dayLengthMs: DAY },
     }),
     memory,
     turnId: 't2',
@@ -695,14 +694,14 @@ test('guess stance is forced, preserved, and the owner can overturn it with a co
   expect(recalled.items[0]).toMatchObject({
     ref: 'J1',
     provenance: 'guess',
-    stale: '（已过时/于 Day 2 更正）',
+    stale: '（已过时/于第 2 天更正）',
   });
 });
 
 test('hybrid recall filters by day window and provenance, ranks anchors, includes life spine, and caches read-only (gap 5)', () => {
   const dir = directory();
-  const day1At = 10 * 3_600_000; // Day 1 · 10:00
-  const day2At = DAY + 8 * 3_600_000; // Day 2 · 08:00
+  const day1At = 10 * 3_600_000; // 第 1 天 10:00
+  const day2At = DAY + 8 * 3_600_000; // 第 2 天 08:00
   const episodes: MemoryEvent[] = [
     episode(1, day1At, '在茶馆和王二谈茶钱。', ['r2'], {
       places: ['county-teahouse'],

@@ -47,7 +47,7 @@ test('civ run --mode free --brain uses the offline brain and each member town me
       concurrency: '1',
       timeout: '60000',
       'wake-locality': 'off',
-      brain: 'heuristic-v1',
+      brain: 'heuristic-v2',
       'brain-seed': 'civ-run-brain-test',
       'outage-backoff-ms': '60000',
       'max-outage-minutes': '180',
@@ -55,9 +55,9 @@ test('civ run --mode free --brain uses the offline brain and each member town me
   });
   const records = chunks.map((chunk) => JSON.parse(chunk) as Record<string, unknown>);
   expect(records[0]?.driver).toMatchObject({
-    model: 'brain:heuristic-v1',
+    model: 'brain:heuristic-v2',
     memory: 'resident-memory-v2',
-    brain: { kind: 'heuristic-v1', seed: 'civ-run-brain-test' },
+    brain: { kind: 'heuristic-v2', seed: 'civ-run-brain-test' },
   });
   expect(records.some((record) => record.status === 'until-reached')).toBe(true);
 }, 60_000);

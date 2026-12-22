@@ -74,10 +74,7 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
 
     // Out of stock: must NOT emit `missing satiety recovery for 药品`.
     (agent.inventory as Record<string, number>)['药品'] = 0;
-    const missingRes = invokeAi(runtime, actorId, 'ai.live', {
-      act: 'eat',
-      target: '药品',
-    }) as AiToolErr;
+    const missingRes = invokeAi(runtime, actorId, 'eat_or_use', { item: '药品' }) as AiToolErr;
     expect(missingRes.ok).toBe(false);
     expect(missingRes.error).not.toContain('missing satiety recovery');
     expect(missingRes.next).toContain('药品');
@@ -106,10 +103,7 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
       },
     };
 
-    const eatMedRes = invokeAi(runtime, actorId, 'ai.live', {
-      act: 'eat',
-      target: '药品',
-    }) as AiToolOk;
+    const eatMedRes = invokeAi(runtime, actorId, 'eat_or_use', { item: '药品' }) as AiToolOk;
     expect(eatMedRes.ok).toBe(true);
     expect(runtime.state.world.agents[actorId]!.physiology.health).toBe(82);
     expect((eatMedRes.effects ?? []).join(' ')).toContain('72 → 82');
@@ -117,10 +111,7 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
 
     // Generic held non-food consumable (`日用品`) also transparently consumes instead of failing eat.
     (runtime.state.world.agents[actorId]!.inventory as Record<string, number>)['日用品'] = 1;
-    const eatDailyRes = invokeAi(runtime, actorId, 'ai.live', {
-      act: 'eat',
-      target: '日用品',
-    }) as AiToolOk;
+    const eatDailyRes = invokeAi(runtime, actorId, 'eat_or_use', { item: '日用品' }) as AiToolOk;
     expect(eatDailyRes.ok).toBe(true);
   });
 
@@ -152,9 +143,9 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
       'county-home-7';
 
     // Face-to-face talk resolves uniquely to the colocated clerk and shows their ID in effects.
-    const sayOk = invokeAi(runtime, speakerId, 'ai.say', {
+    const sayOk = invokeAi(runtime, speakerId, 'speak_or_post', {
       kind: 'talk',
-      to: dupName,
+      to_person: dupName,
       text: '你好，就在你对面说。',
     }) as AiToolOk;
     expect(sayOk.ok).toBe(true);
@@ -163,9 +154,9 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     expect(data.recipient_ids).toEqual([clerkId]);
 
     // Remote pay MUST NOT guess even when one namesake is standing right here.
-    const payErr = invokeAi(runtime, speakerId, 'ai.pay', {
-      to: dupName,
-      amountYuan: 5,
+    const payErr = invokeAi(runtime, speakerId, 'transfer_pay', {
+      to_account: dupName,
+      amount_yuan: 5,
     }) as AiToolErr;
     expect(payErr.ok).toBe(false);
     expect(payErr.error).toBe('ambiguous-resident');
@@ -176,9 +167,9 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     // When BOTH namesakes stand in the same room, say MUST stay ambiguous with 同在<地点>.
     (runtime.state.world.agents[otherSameNameId] as { locationId: string | null }).locationId =
       'county-hardware';
-    const sayTieErr = invokeAi(runtime, speakerId, 'ai.say', {
+    const sayTieErr = invokeAi(runtime, speakerId, 'speak_or_post', {
       kind: 'talk',
-      to: dupName,
+      to_person: dupName,
       text: '到底对谁说？',
     }) as AiToolErr;
     expect(sayTieErr.ok).toBe(false);
@@ -206,9 +197,9 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
         spatialPolicyVersion: 'spatial-v1',
       },
     };
-    const sayTransitErr = invokeAi(runtime, speakerId, 'ai.say', {
+    const sayTransitErr = invokeAi(runtime, speakerId, 'speak_or_post', {
       kind: 'talk',
-      to: dupName,
+      to_person: dupName,
       text: '你还在路上吗？',
     }) as AiToolErr;
     expect(sayTransitErr.ok).toBe(false);
@@ -270,7 +261,7 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     // Seed a completed recent order from noodle-shop so it appears in topMovers with 0 live stock.
     mutableOrders['order-old-noodle'] = {
       id: 'order-old-noodle',
-      offerId: ghostOfferId,
+      item_or_offer_id: ghostOfferId,
       offerRevision: 1,
       commodity: '一碗面',
       quantity: 1,
@@ -294,17 +285,13 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     };
 
     // 1. live.eat must NOT recommend the zero-stock ghost offer.
-    const eatErr = invokeAi(runtime, buyerId, 'ai.live', {
-      act: 'eat',
-      target: '一碗面',
-    }) as AiToolErr;
+    const eatErr = invokeAi(runtime, buyerId, 'eat_or_use', { item: '一碗面' }) as AiToolErr;
     expect(eatErr.ok).toBe(false);
     expect(eatErr.candidates?.some((c) => c.id === ghostOfferId) ?? false).toBe(false);
 
     // 2. trade.buy accepting `offerId` directly reports sold-out and recommends live alternative with placeId.
-    const buyErr = invokeAi(runtime, buyerId, 'ai.trade', {
-      act: 'buy',
-      offerId: ghostOfferId,
+    const buyErr = invokeAi(runtime, buyerId, 'market_buy', {
+      item_or_offer_id: ghostOfferId,
       quantity: 1,
     }) as AiToolErr;
     expect(buyErr.ok).toBe(false);
@@ -369,20 +356,24 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     }
 
     // Crossing open `hire` proposals stay allowed and carry a factual overlap hint (#137).
-    const p1 = invokeAi(runtime, ownerId, 'ai.propose', {
-      to: shareholderId,
+    const p1 = invokeAi(runtime, ownerId, 'propose_agreement', {
+      to_person: shareholderId,
       template: 'hire',
       text: '帮忙看店一天',
-      values: { task: '看店', wage: 150, due: '第 3 天 12:00' },
+      task: '看店',
+      daily_wage_yuan: 150,
+      due_time: '第 3 天 12:00',
     }) as AiToolOk;
     expect(p1.ok).toBe(true);
     const a1 = (p1.data as { readonly proposed: string }).proposed;
 
-    const p2 = invokeAi(runtime, shareholderId, 'ai.propose', {
-      to: ownerId,
+    const p2 = invokeAi(runtime, shareholderId, 'propose_agreement', {
+      to_person: ownerId,
       template: 'hire',
       text: '我也提个看店方案',
-      values: { task: '看店', wage: 160, due: '第 3 天 12:00' },
+      task: '看店',
+      daily_wage_yuan: 160,
+      due_time: '第 3 天 12:00',
     }) as AiToolOk;
     expect(p2.ok).toBe(true);
     expect((p2.effects ?? []).join(' ')).toContain(a1);

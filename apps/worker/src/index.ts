@@ -11,14 +11,20 @@ export * from './agentStateSummary';
 export * from './aivilizationWorldPolicies';
 export * from './openSociety/types';
 export * from './openSociety/catalog';
-export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
 export {
-  capabilityFunctionName,
-  residentCapabilityRoute,
-  RESIDENT_CLI_VERSION,
-  RESIDENT_SKILL_VERSION,
-  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
-} from './openSociety/capabilityRoutes';
+  isTownTool,
+  QUERY_TOPICS,
+  TOOL_ACTIONS,
+  TOWN_TOOL_CONTRACT_SHA256,
+  TOWN_TOOLS,
+  type ActionArguments,
+  type ResidentToolDefinition,
+  type ToolArgs,
+  type ToolPropertySchema,
+  type TownToolName,
+} from './openSociety/aiNative/toolContract';
+export { readToolArguments } from './openSociety/aiNative/toolArguments';
+export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
 export {
@@ -45,18 +51,8 @@ export {
   committedWorldEventFlows,
   initialBalanceOfPayments,
 } from './openSociety/boundary';
-export type {
-  BalanceOfPaymentsPolicy,
-  BalanceOfPaymentsState,
-  BalanceOfPaymentsView,
-} from './openSociety/boundary';
+export type { BalanceOfPaymentsPolicy, BalanceOfPaymentsState } from './openSociety/boundary';
 export { balanceOfPaymentsOfTown, replayBalanceOfPayments } from './openSociety/boundary/offline';
-export {
-  OUTSIDE_PORT_POLICY,
-  OUTSIDE_PORT_POLICY_VERSION,
-  assertOutsidePortPolicy,
-} from './openSociety/boundary/outsidePort';
-export type { OutsidePortPolicy } from './openSociety/boundary/outsidePort';
 export * from './openSociety/runtime';
 export { buildOpenResidentContext, buildAssociativeRecallContext } from './openSociety/context';
 export * from './openSociety/lifeSpine';
@@ -79,11 +75,9 @@ export {
   type ResidentStanding,
   type StandingRole,
 } from './openSociety/standing/residentStanding';
-export * from './openSociety/townReference';
 export * from './openSociety/roundSchedule';
 export * from './openSociety/societyMetrics';
 export { createEconomicCompositionPayload } from './marketMetrics';
-export * from './openSociety/commandGrammar';
 export {
   OpenSocietyJournal,
   forEachCommittedRecord,
@@ -173,14 +167,10 @@ export {
 } from './openSociety/ledger/highRiskAction';
 export {
   loadReadOnlyOpenSocietyState,
-  queryAuthorizedFactDetailReadOnly,
   queryAuthorizedFactsReadOnly,
-  queryNecessaryFactsReadOnly,
 } from './openSociety/ledger/readOnlyAuthorizedFacts';
 export type {
-  ReadOnlyAuthorizedFactDetailQuery,
   ReadOnlyAuthorizedFactsQuery,
-  ReadOnlyNecessaryFactsQuery,
   ReadOnlyStateAtCommit,
   ReadOnlyStateQuery,
 } from './openSociety/ledger/readOnlyAuthorizedFacts';
@@ -291,7 +281,6 @@ export {
   W2B_STATE_FAMILIES,
   applyW2bStateEvent,
   registerW2bStateApplier,
-  registeredW2bStateFamilies,
   type OpenSocietyW2bState,
   type W2bFamilyState,
   type W2bStateEventApplier,

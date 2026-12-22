@@ -3,7 +3,6 @@ import {
   ABLATION_CONDITIONS,
   ABLATION_MODEL_BACKENDS,
   ABLATION_RELATIONS,
-  ABLATION_BENCH_VERSION,
   DEFAULT_ABLATION_EXPERIENCE,
   DEFAULT_ABLATION_SEED,
   runAblationBench,
@@ -107,7 +106,6 @@ export const ablationBenchCommand: OperatorCommand = {
         driver: values.driver,
         model: values.model,
         endpoint: values.endpoint,
-        townReference: values['town-reference'],
         softCompactTokens: values['soft-compact-tokens'],
         softCompactLowTokens: values['soft-compact-low-tokens'],
       });
@@ -145,6 +143,4 @@ export const ablationBenchCommand: OperatorCommand = {
     process.stdout.write(result.reportMarkdown);
   },
 };
-
-export const ABLATION_BENCH_COMMAND_VERSION = ABLATION_BENCH_VERSION;
 export type { AblationModelBackend };

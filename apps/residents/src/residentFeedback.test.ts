@@ -9,27 +9,24 @@ import { episodeOf, recentTranscript } from './memory/memoryLog';
 import { OPERATOR_HELP } from './operator/help';
 import { operatorCommand } from './operator/registry';
 import {
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
-  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
-  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE_DEBUG,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
-  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG,
+  RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_PROMPT_SHA256_DEBUG,
+  RESIDENT_AGENT_PROMPT_VERSION,
+  RESIDENT_AGENT_PROMPT_VERSION_DEBUG,
+  RESIDENT_AGENT_SYSTEM_PROMPT,
+  RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG,
   residentAgentStaticPrompt,
 } from './residentAgentPrompt';
 import {
-  AI_NATIVE_DEBUG_LOCAL_TOOLS,
-  AI_NATIVE_DEBUG_TOOL_NAMES,
-  AI_NATIVE_RESIDENT_TOOLS,
-  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
+  RESIDENT_TOOLS,
+  RESIDENT_TOOLS_WITH_FEEDBACK,
   executeResidentAgentTool,
   residentAgentToolsFor,
 } from './residentAgentTools';
-import { AI_NATIVE_LOCAL_TOOLS, AI_NATIVE_WORKER_TOOLS } from './residentAgentToolsAiNative';
 import { runResidentAgentWake } from './residentAgentWake';
 import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
 import {
-  AI_NATIVE_FEEDBACK_TOOL,
+  RESIDENT_FEEDBACK_TOOL,
   buildFeedbackReport,
   createResidentFeedbackSession,
   extractFeedbackMetaFromContext,
@@ -84,48 +81,40 @@ describe('debug feedback switch and single-prefix contract', () => {
   });
 
   test('off gives single 26-tool prefix; on yields single 27-tool prefix with submit_feedback', () => {
-    const expectedCoreToolHash = sha256(AI_NATIVE_RESIDENT_TOOLS);
-    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(AI_NATIVE_LOCAL_TOOLS.size).toBe(3);
-    expect(AI_NATIVE_WORKER_TOOLS.size).toBe(23);
+    const expectedCoreToolHash = sha256(RESIDENT_TOOLS);
+    expect(RESIDENT_TOOLS).toHaveLength(26);
 
     // Off across all stages strictly matches base 26-tool contract.
     const offVariants = [residentAgentStaticPrompt(false), residentAgentStaticPrompt()];
     expect(new Set(offVariants.map((v) => v.sha256))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE]),
+      new Set([RESIDENT_AGENT_PROMPT_SHA256]),
     );
     expect(new Set(offVariants.map((v) => sha256(v.tools)))).toEqual(
       new Set([expectedCoreToolHash]),
     );
     expect(new Set(offVariants.map((v) => v.version))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE]),
+      new Set([RESIDENT_AGENT_PROMPT_VERSION]),
     );
 
     // On across all stages shares one unique 27-tool prefix.
     const onVariants = [residentAgentStaticPrompt(true)];
     expect(new Set(onVariants.map((v) => v.sha256))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG]),
+      new Set([RESIDENT_AGENT_PROMPT_SHA256_DEBUG]),
     );
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG).not.toBe(
-      RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
-    );
+    expect(RESIDENT_AGENT_PROMPT_SHA256_DEBUG).not.toBe(RESIDENT_AGENT_PROMPT_SHA256);
     expect(new Set(onVariants.map((v) => v.version))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE_DEBUG]),
+      new Set([RESIDENT_AGENT_PROMPT_VERSION_DEBUG]),
     );
     expect(new Set(onVariants.map((v) => sha256(v.tools)))).toEqual(
-      new Set([sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG)]),
+      new Set([sha256(RESIDENT_TOOLS_WITH_FEEDBACK)]),
     );
-    expect(sha256(residentAgentToolsFor(true))).toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
-    expect(AI_NATIVE_RESIDENT_TOOLS_DEBUG).toHaveLength(27);
-    expect(AI_NATIVE_DEBUG_LOCAL_TOOLS.has('submit_feedback')).toBe(true);
-    expect(AI_NATIVE_DEBUG_TOOL_NAMES.size).toBe(27);
-    expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG).toContain(
-      RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
-    );
-    expect(RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG).toContain('submit_feedback');
+    expect(sha256(residentAgentToolsFor(true))).toBe(sha256(RESIDENT_TOOLS_WITH_FEEDBACK));
+    expect(RESIDENT_TOOLS_WITH_FEEDBACK).toHaveLength(27);
+    expect(RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG).toContain(RESIDENT_AGENT_SYSTEM_PROMPT);
+    expect(RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG).toContain('submit_feedback');
 
     // Exact 4-parameter flat schema.
-    const params = AI_NATIVE_FEEDBACK_TOOL.parameters as {
+    const params = RESIDENT_FEEDBACK_TOOL.parameters as {
       type: string;
       properties: Record<string, { maxLength?: number; enum?: readonly string[] }>;
       required: readonly string[];
@@ -183,7 +172,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { debugFeedback: false },
     );
     expect(out.ok).toBe(false);
-    expect(out.content).toContain('Error [unknown-tool:submit_feedback]:');
+    expect(out.content).toContain('Error [unknown-tool]:');
   });
 
   test('validates submit_feedback arguments strictly', async () => {
@@ -195,7 +184,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { debugFeedback: true, feedback: session },
     );
     expect(badKind.ok).toBe(false);
-    expect(badKind.content).toContain('Error [invalid-enum-value]:');
+    expect(badKind.content).toContain('Error [invalid-argument]:');
 
     const emptyWhat = await executeResidentAgentTool(
       { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'state_bug', what: '   ' }) },
@@ -204,7 +193,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { debugFeedback: true, feedback: session },
     );
     expect(emptyWhat.ok).toBe(false);
-    expect(emptyWhat.content).toContain('Error [missing-required-parameter]:');
+    expect(emptyWhat.content).toContain('Error [missing-argument]:');
   });
 
   test('zero-error and error wakes enrich recentToolCalls into feedback.jsonl without touching worker or commands', async () => {
@@ -213,7 +202,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       {
         townId: 'town-alpha',
         simulationTime: 259_200_000,
-        clock: { now: 'Day 3 14:20' },
+        clock: { now: '第 3 天 14:20' },
         identity: { id: 'r1', name: '张三' },
         standing: { place: { id: 'market-1', name: '集市' } },
       },
@@ -231,7 +220,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     const client: ChatCompletionClient = {
       url: 'http://127.0.0.1:1/v1/chat/completions',
       complete(req) {
-        expect(sha256(req.tools)).toBe(sha256(AI_NATIVE_RESIDENT_TOOLS_DEBUG));
+        expect(sha256(req.tools)).toBe(sha256(RESIDENT_TOOLS_WITH_FEEDBACK));
         step++;
         if (step === 1) {
           return Promise.resolve({
@@ -286,8 +275,8 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     };
 
     const messages: ChatMessage[] = [
-      { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG },
-      { role: 'user', content: 'Day 3 14:20 醒来' },
+      { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG },
+      { role: 'user', content: '第 3 天 14:20 醒来' },
     ];
     const outcome = await runResidentAgentWake(
       {
@@ -296,7 +285,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         connection: CONNECTION,
         invoke: (req) => {
           invokedCapabilities.push(req.name);
-          if (req.name === 'ai.trade') {
+          if (req.name === 'market_buy') {
             return Promise.resolve({
               ok: false,
               error: 'insufficient-funds',
@@ -319,8 +308,8 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     );
 
     expect(outcome.end).toBe('waiting');
-    // Only ai.query, ai.trade, schedule.wait reached Worker; zero ai.feedback calls.
-    expect(invokedCapabilities).toEqual(['ai.query', 'ai.trade', 'schedule.wait']);
+    // The feedback calls never reach the town.
+    expect(invokedCapabilities).toEqual(['query_table', 'market_buy', 'wait_until']);
     // Commands count excludes both local feedback calls.
     expect(outcome.commands).toBe(3);
 
@@ -340,7 +329,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       locationId: 'market-1',
       turnId: 'turn-42',
       simulationTime: 259_200_000,
-      dayTime: 'Day 3 14:20',
+      dayTime: '第 3 天 14:20',
       recordedAt: '2026-12-19T12:00:00.000Z',
       kind: 'unreasonable_rule',
       target: '煮面条成本',
@@ -378,15 +367,15 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       );
       results.push({ ok: out.ok, content: out.content });
     }
-    expect(results.slice(0, 3).every((r) => r.ok && r.content.includes('已记录反馈'))).toBe(true);
-    expect(results.slice(3).every((r) => r.ok && r.content.includes('已达上限'))).toBe(true);
+    expect(results.slice(0, 3).every((r) => r.ok && r.content.includes('反馈记下了'))).toBe(true);
+    expect(results.slice(3).every((r) => r.ok && r.content.includes('没有再记'))).toBe(true);
     const lines = readFileSync(join(townRoot, RESIDENT_FEEDBACK_FILE), 'utf8').trim().split('\n');
     expect(lines).toHaveLength(3);
   });
 
   test('memoryLog ignores submit_feedback calls in both episodeOf and recentTranscript', () => {
     const wake: ChatMessage[] = [
-      { role: 'user', content: 'WAKE: Day 1 08:00' },
+      { role: 'user', content: 'WAKE: 第 1 天 08:00' },
       {
         role: 'assistant',
         content: '我去买点吃的',
@@ -421,14 +410,16 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     const episode = episodeOf({
       seq: 1,
       turnId: 'turn-1',
-      context: { toolSet: 'ai-native', simulationTime: 1000, identity: { id: 'r1' } },
+      context: { simulationTime: 1000, identity: { id: 'r1' } },
       end: 'waiting',
       handoff: '买了面包',
       wake,
       heldCalls: [],
       tier: 'continuing',
     });
-    expect(episode.acts).toEqual(['market_buy item_or_offer_id=bread quantity=1']);
+    expect(episode.acts).toEqual([
+      '已购得 bread ×1（buy-1）。〔market_buy item_or_offer_id=bread quantity=1〕',
+    ]);
     expect(JSON.stringify(episode)).not.toContain('submit_feedback');
     expect(JSON.stringify(episode)).not.toContain('面包太贵了');
 

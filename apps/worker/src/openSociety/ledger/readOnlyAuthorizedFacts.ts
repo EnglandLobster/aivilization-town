@@ -29,14 +29,10 @@ import {
   type OpenSocietyState,
 } from '../types';
 import type {
-  AuthorizedFactDetail,
   AuthorizedFactProjection,
   AuthorizedFactProjectionOptions,
-  NecessaryDecisionType,
-  NecessaryFactsResult,
 } from './authorizedFactTypes';
-import { buildAuthorizedFactProjection, lookupAuthorizedFactDetail } from './authorizedFacts';
-import { queryNecessaryFacts } from './necessaryFacts';
+import { buildAuthorizedFactProjection } from './authorizedFacts';
 
 const SNAPSHOT_VERSION = 'society-journal-snapshot-v2';
 const SNAPSHOT_DIRECTORY = 'journal-snapshots';
@@ -240,51 +236,4 @@ export function queryAuthorizedFactsReadOnly(
 ): AuthorizedFactProjection {
   const { manifest, state } = loadReadOnlyOpenSocietyState(input);
   return buildAuthorizedFactProjection(state, manifest, input.viewerId, projectionOptions(input));
-}
-
-export type ReadOnlyAuthorizedFactDetailQuery = ReadOnlyAuthorizedFactsQuery & {
-  readonly originalRef: string;
-};
-
-export function queryAuthorizedFactDetailReadOnly(
-  input: ReadOnlyAuthorizedFactDetailQuery,
-): AuthorizedFactDetail | undefined {
-  const { manifest, state } = loadReadOnlyOpenSocietyState(input);
-  return lookupAuthorizedFactDetail({
-    state,
-    manifest,
-    viewerId: input.viewerId,
-    originalRef: input.originalRef,
-    options: projectionOptions(input),
-  });
-}
-
-export type ReadOnlyNecessaryFactsQuery = Omit<ReadOnlyAuthorizedFactsQuery, 'viewerId'> & {
-  readonly viewerId: string;
-  readonly decisionType: NecessaryDecisionType;
-  readonly counterpartyId?: string;
-};
-
-/** Necessary-facts query at one committed prefix. Read-only and viewer-scoped. */
-export function queryNecessaryFactsReadOnly(
-  input: ReadOnlyNecessaryFactsQuery,
-): NecessaryFactsResult {
-  const { manifest, state } = loadReadOnlyOpenSocietyState(input);
-  return queryNecessaryFacts({
-    state,
-    manifest,
-    viewerId: input.viewerId,
-    decisionType: input.decisionType,
-    ...(input.counterpartyId === undefined ? {} : { counterpartyId: input.counterpartyId }),
-    commitPrefix: input.commitPrefix,
-    ...(input.now === undefined ? {} : { now: input.now }),
-    ...(input.learnedAtByEvent === undefined ? {} : { learnedAtByEvent: input.learnedAtByEvent }),
-    ...(input.learnedAtBySource === undefined
-      ? {}
-      : { learnedAtBySource: input.learnedAtBySource }),
-    ...(input.revokedAtByScope === undefined ? {} : { revokedAtByScope: input.revokedAtByScope }),
-    ...(input.knownBeforeRevocationRefs === undefined
-      ? {}
-      : { knownBeforeRevocationRefs: input.knownBeforeRevocationRefs }),
-  });
 }

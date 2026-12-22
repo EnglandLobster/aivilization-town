@@ -51,10 +51,9 @@ const context = (extra: Record<string, unknown> = {}) => ({
   identity: { id: ACTOR, displayName: '周宁' },
   townId: TOWN,
   wakeReason: 'free-activity',
-  toolSet: 'gen2',
   simulationTime: 200_000,
   revision: 1,
-  clock: { now: 'Day 1 · 00:00', nowMs: 200_000, dayLengthMs: DAY },
+  clock: { now: '第 1 天 00:00', nowMs: 200_000, dayLengthMs: DAY },
   ...extra,
 });
 
@@ -446,7 +445,7 @@ const episode = (
   seq,
   turnId: `t-${seq}`,
   at,
-  atLabel: `Day 1 · 0${seq}:00`,
+  atLabel: `第 1 天 0${seq}:00`,
   end: 'reply',
   text,
   acts: [],
@@ -467,7 +466,7 @@ const jot = (
   seq,
   turnId: `t-${seq}`,
   at,
-  atLabel: `Day 1 · 0${seq}:00`,
+  atLabel: `第 1 天 0${seq}:00`,
   text,
   ...extra,
 });
@@ -1465,8 +1464,8 @@ describe('lane C: active recall through the shared MemoryGraph voluntary port', 
       detailAccess: 'full',
       text: '原文：在茶馆和王二喝茶。',
       originalText: '原文：在茶馆和王二喝茶。',
-      at: 'Day 1 · 01:00',
-      atLabel: 'Day 1 · 01:00',
+      at: '第 1 天 01:00',
+      atLabel: '第 1 天 01:00',
     });
 
     const note = recall({ query: '还工具' }).items.find((item) => item.ref === 'J1');

@@ -477,47 +477,6 @@ function readReplies(
   );
 }
 
-export type EchoingReplyInput = {
-  readonly id: string;
-  readonly actorId: string;
-  readonly at: number;
-  readonly day: number;
-  readonly text: string;
-};
-
-/**
- * The same Echoing observation over an explicit, already-captured reply list (used by the
- * associative recall on/off comparison command without writing temporary towns back to disk).
- */
-export function echoingMetricsOfReplies(replies: readonly EchoingReplyInput[]): DiversityEchoing {
-  const records: ReplyRecord[] = [...replies]
-    .sort((a, b) => a.at - b.at || a.actorId.localeCompare(b.actorId) || a.id.localeCompare(b.id))
-    .map((reply) => ({
-      ...reply,
-      wordBag: wordBagSet(reply.text),
-      ngram: ngramSet(reply.text),
-    }));
-  const pairs: { readonly wordBagJaccard: number; readonly ngramJaccard: number }[] = [];
-  const byDay = new Map<number, ReplyRecord[]>();
-  for (const reply of records) {
-    const list = byDay.get(reply.day) ?? [];
-    list.push(reply);
-    byDay.set(reply.day, list);
-  }
-  for (const dayReplies of byDay.values()) {
-    for (let index = 1; index < dayReplies.length; index++) {
-      const previous = dayReplies[index - 1]!;
-      const current = dayReplies[index]!;
-      if (previous.actorId === current.actorId) continue;
-      pairs.push({
-        wordBagJaccard: jaccard(previous.wordBag, current.wordBag),
-        ngramJaccard: jaccard(previous.ngram, current.ngram),
-      });
-    }
-  }
-  return buildEchoing(records, pairs);
-}
-
 function buildEchoing(
   dayReplies: readonly ReplyRecord[],
   pairs: readonly {

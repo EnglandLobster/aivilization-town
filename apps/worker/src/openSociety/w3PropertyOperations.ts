@@ -37,10 +37,6 @@ import {
 
 type W3PropertyFeatureOperation = keyof typeof W3_PROPERTY_FEATURE_OPERATION_KEYS;
 
-export const W3_PROPERTY_OPERATION_NAMES: readonly string[] = Object.keys(
-  W3_PROPERTY_FEATURE_OPERATION_KEYS,
-);
-
 export function isW3PropertyFeatureOperation(name: string): name is W3PropertyFeatureOperation {
   return Object.hasOwn(W3_PROPERTY_FEATURE_OPERATION_KEYS, name);
 }

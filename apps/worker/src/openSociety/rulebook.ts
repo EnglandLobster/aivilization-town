@@ -44,7 +44,6 @@ export function executeRulebookTool(
             const c = capabilityBoundary(t);
             return {
               name: c.name,
-              cli: c.cli,
               domain: c.domain,
               records: c.records,
               participation: c.participation,

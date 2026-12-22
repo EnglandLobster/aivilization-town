@@ -1,21 +1,16 @@
 // Actual HTTP + compiled operator process. Engineering recovery evidence, not an Agent emergence run.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import {
-  createIntegratedSocietyManifest,
-  OpenSocietyRuntime,
-  SocietyCommitReplica,
-} from '@aivilization/worker';
+import { createTownManifest, OpenSocietyRuntime, SocietyCommitReplica } from '@aivilization/worker';
 import { loadResidentCredentials, startResidentServer } from '../dist/index.js';
-const root = resolve(process.argv[2] ?? '.local/open-residents/commit-delivery-acceptance');
-assert.equal(existsSync(root), false, 'use-fresh-directory');
-mkdirSync(root, { recursive: true, mode: 0o700 });
+const root = mkdtempSync(join(tmpdir(), 'commit-delivery-'));
 const sourceRoot = join(root, 'authority'),
   replicaRoot = join(root, 'replica');
-const manifest = createIntegratedSocietyManifest({ count: 2 });
+const manifest = createTownManifest({ profile: 'county-g2', count: 40 });
 const source = new OpenSocietyRuntime(sourceRoot, manifest);
 const actor = manifest.residents[0].id;
 source.beginTurn(actor);
@@ -40,7 +35,7 @@ const credentials = loadResidentCredentials(
   manifest.residents.map((r) => r.id),
 );
 const server = await startResidentServer(source, credentials);
-const cli = resolve('apps/residents/dist/cli.js');
+const cli = resolve(import.meta.dirname, '../dist/cli.js');
 async function run(args) {
   return new Promise((done, reject) => {
     const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -60,7 +55,7 @@ try {
   const childPath = join(root, 'receiver.txt');
   writeFileSync(
     childPath,
-    `import {syncSocietyReplica} from ${JSON.stringify(pathToFileURL(resolve('apps/residents/dist/index.js')).href)};\nimport {readFileSync} from 'node:fs';\nawait syncSocietyReplica({root:${JSON.stringify(replicaRoot)},endpoint:${JSON.stringify(server.url)},token:JSON.parse(readFileSync(${JSON.stringify(join(sourceRoot, 'credentials.json'))},'utf8')).admin,maxPages:1});\nconsole.log('durable');setInterval(()=>{},1000);\n`,
+    `import {syncSocietyReplica} from ${JSON.stringify(pathToFileURL(resolve(import.meta.dirname, '../dist/index.js')).href)};\nimport {readFileSync} from 'node:fs';\nawait syncSocietyReplica({root:${JSON.stringify(replicaRoot)},endpoint:${JSON.stringify(server.url)},token:JSON.parse(readFileSync(${JSON.stringify(join(sourceRoot, 'credentials.json'))},'utf8')).admin,maxPages:1});\nconsole.log('durable');setInterval(()=>{},1000);\n`,
     { mode: 0o600 },
   );
   const killed = await new Promise((done, reject) => {
@@ -105,7 +100,7 @@ try {
   const replica = new SocietyCommitReplica(replicaRoot);
   try {
     assert.deepEqual(replica.state, source.state);
-    assert.equal(replica.state.world.bank.balance, manifest.initialWorld.bank.balance + 11);
+    assert.equal(replica.state.world.bank.balance, manifest.initialWorld.bank.balance + 1_100);
     assert.equal(replica.state.world.moneySupply, source.state.world.moneySupply);
   } finally {
     replica.close();
@@ -127,9 +122,9 @@ try {
     residentFeedDenied: true,
     replicaCannotOwnAuthority: true,
   };
-  writeFileSync(join(root, 'verification.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally {
   await server.close();
   source.close();
+  rmSync(root, { recursive: true, force: true });
 }

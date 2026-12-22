@@ -671,8 +671,6 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
       const cannotSign = acceptRefusal(state, to, legs);
       if (cannotSign !== undefined)
         throw new ToolRefusal('agreement:counterparty-cannot-sign', {
-          to,
-          why: cannotSign.reason,
           ...cannotSign.data,
         });
       // The same offer to the same person still waiting for their answer is that offer: a second
@@ -692,7 +690,7 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
             proposed: waiting.id,
             status: 'waiting-for-their-answer',
             already: 'same-offer-waiting',
-            note: `You made this same offer as ${waiting.id}; it is still waiting for their answer, so nothing new was sent.`,
+            note: `你已经提过同样的约（${waiting.id}），对方还没答复，这次没有再发。`,
           },
           effects: {},
         };
@@ -810,7 +808,7 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
       const o = d.obligation;
       if (o.content.kind === 'wages')
         throw new ToolRefusal('obligation:wages-are-settled-on-payday', {
-          note: 'The town pays the wages the firm owes on each payday; the worker can claim earned wages in 职场 any time.',
+          note: '工资由企业在发薪日发；挣到还没发的，随时可以 job_employment(action="claim_wage") 领。',
         });
       if (o.content.kind === 'money' && isMigrantWalletParty(state, o.creditorId)) {
         const paid = migrantWageSettlementEffects({

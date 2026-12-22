@@ -347,9 +347,9 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     });
 
     // 1. Bank withdraw hint (#206) directs owner to manage_enterprise(action="dividend").
-    const withdrawErr = invokeAi(runtime, owner, 'ai.bank', {
-      act: 'withdraw',
-      amountYuan: 10000,
+    const withdrawErr = invokeAi(runtime, owner, 'bank_account', {
+      action: 'withdraw',
+      amount_yuan: 10000,
     }) as AiToolErr;
     expect(withdrawErr.ok).toBe(false);
     expect(withdrawErr.next).toContain('manage_enterprise(action="dividend", ');
@@ -358,7 +358,7 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     // 2. query_table(topic="business", scope="mine") exposes exact earnedPayroll & maxDividendYuan.
     expect(earnedPayrollArrears(seededFirm.earnedPayroll)).toBe(0);
     expect(activePayrollReserveCents(seededFirm)).toBe(8_400);
-    const bizView = invokeAi(runtime, owner, 'ai.query', {
+    const bizView = invokeAi(runtime, owner, 'query_table', {
       topic: 'business',
       scope: 'mine',
     }) as AiToolOk;
@@ -372,19 +372,19 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     // 3. Domain & AI dividend succeed during active shifts while reserving 84 Yuan!
     const moneyBefore = totalMoneyCents(runtime.state);
     const ownerBefore = runtime.state.world.agents[owner]!.balance;
-    const tooHigh = invokeAi(runtime, owner, 'ai.business', {
-      act: 'dividend',
-      firmId: 'carpentry',
-      amountYuan: 61250,
+    const tooHigh = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'dividend',
+      firm_id: 'carpentry',
+      amount_yuan: 61250,
     }) as AiToolErr;
     expect(tooHigh.ok).toBe(false);
     expect(tooHigh.error).toContain('dividend-below-active-payroll-reserve');
     expect(tooHigh.message).toContain('84');
 
-    const divOk = invokeAi(runtime, owner, 'ai.business', {
-      act: 'dividend',
-      firmId: 'carpentry',
-      amountYuan: 20000,
+    const divOk = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'dividend',
+      firm_id: 'carpentry',
+      amount_yuan: 20000,
     }) as AiToolOk;
     expect(divOk.ok, JSON.stringify(divOk)).toBe(true);
     expect(runtime.state.world.agents[owner]!.balance).toBe(ownerBefore + 2_000_000);
@@ -483,10 +483,10 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     const moneyBeforeAuto = totalMoneyCents(runtime.state);
     const workerBeforeAuto = runtime.state.world.agents[worker]!.balance;
     const ownerBeforeAuto = runtime.state.world.agents[owner]!.balance;
-    const autoDiv = invokeAi(runtime, owner, 'ai.business', {
-      act: 'dividend',
-      firmId: 'carpentry',
-      amountYuan: 1000,
+    const autoDiv = invokeAi(runtime, owner, 'manage_enterprise', {
+      action: 'dividend',
+      firm_id: 'carpentry',
+      amount_yuan: 1000,
     }) as AiToolOk;
     expect(autoDiv.ok, JSON.stringify(autoDiv)).toBe(true);
     expect((autoDiv.effects ?? []).join(' ')).toContain('已自动先结清员工当期已赚工资');
@@ -551,26 +551,23 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     ).toBe('insufficient-labor-effort-budget');
 
     // Query views expose myLaborBudget.
-    const jobsView = invokeAi(runtime, worker, 'ai.query', { topic: 'jobs' }) as AiToolOk;
+    const jobsView = invokeAi(runtime, worker, 'query_table', { topic: 'jobs' }) as AiToolOk;
     const jobsBudget = (jobsView.data as { readonly my_labor_budget?: { remaining_hours: number } })
       .my_labor_budget;
     expect(jobsBudget).toBeDefined();
     expect(jobsBudget!.remaining_hours).toBe(Math.round((maxSec / 3600) * 10) / 10);
 
-    // Explicit over-limit (12h) returns exact remaining hours & sleep hint.
-    const overErr = invokeAi(runtime, worker, 'ai.live', {
-      act: 'work',
-      quantity: 12,
+    // No one works more than 8 hours in a shift.
+    const overErr = invokeAi(runtime, worker, 'work_shift', {
+      action: 'start',
+      hours: 12,
     }) as AiToolErr;
-    expect(overErr.ok).toBe(false);
-    expect(overErr.error).toBe('insufficient-labor-effort-budget');
-    expect(overErr.message).toContain(String(jobsBudget!.remaining_hours));
-    expect(overErr.next).toContain('sleep_or_rest(action="sleep")');
+    expect(overErr.error).toBe('invalid-argument');
 
     // Standard 8h request auto-fits to remaining feasible hours and succeeds!
-    const autoFitRes = invokeAi(runtime, worker, 'ai.live', {
-      act: 'work',
-      quantity: 8,
+    const autoFitRes = invokeAi(runtime, worker, 'work_shift', {
+      action: 'start',
+      hours: 8,
     }) as AiToolOk;
     expect(autoFitRes.ok, JSON.stringify(autoFitRes)).toBe(true);
     expect((autoFitRes.effects ?? []).join(' ')).toContain('已按今日剩余可劳作额度排班');
@@ -593,9 +590,9 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
         },
       },
     });
-    const exhErr = invokeAi(runtime, exhaustedActor, 'ai.live', {
-      act: 'work',
-      quantity: 8,
+    const exhErr = invokeAi(runtime, exhaustedActor, 'work_shift', {
+      action: 'start',
+      hours: 8,
     }) as AiToolErr;
     expect(exhErr.ok).toBe(false);
     expect(exhErr.error).toBe('insufficient-labor-effort-budget');

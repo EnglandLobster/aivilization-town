@@ -431,15 +431,6 @@ export async function startResidentServer(
           respond(response, 200, runtime.context(actor));
           return;
         }
-        // The same town-wide text for every resident; nothing about the caller is in it.
-        if (request.method === 'GET' && url.pathname === '/reference') {
-          respond(response, 200, runtime.townReference());
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/capabilities') {
-          respond(response, 200, runtime.discover(url.searchParams.get('query') ?? ''));
-          return;
-        }
         if (request.method === 'POST' && url.pathname === '/invoke') {
           const value = await body(request);
           if (Object.keys(value).some((key) => !['name', 'arguments', 'requestId'].includes(key)))

@@ -8,11 +8,8 @@
 import {
   emptyEncounterRecall,
   recordSighting,
-  encounterFragments,
   decideEncounterRecords,
   type EncounterRecallState,
-  type EncounterRecallTerms,
-  type EncounterRecallFragment,
 } from '@aivilization/information';
 import type { WorldEvent } from '@aivilization/world';
 
@@ -50,13 +47,4 @@ export function encountersFromView(input: {
   readonly at: number;
 }[] {
   return decideEncounterRecords(input);
-}
-
-/** The self-only fragments a resident may read, most recent first and bounded. */
-export function encounterRecallFragments(
-  state: Readonly<Record<string, unknown>>,
-  residentId: string,
-  terms: EncounterRecallTerms,
-): readonly EncounterRecallFragment[] {
-  return encounterFragments(sightingsOf(state), residentId, terms);
 }

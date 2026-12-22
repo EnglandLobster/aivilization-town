@@ -21,7 +21,6 @@ import {
   type EmergencyCategory,
   type InterruptFilterPreferences,
 } from '@aivilization/society';
-import type { InterruptFilterPort } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import type { InterruptSignal } from './interruptTypes';
 
@@ -33,36 +32,6 @@ function emptyInterruptFilterPreferences(residentId: string): InterruptFilterPre
     exceptionIds: [],
     emergencyCategories: [...EMERGENCY_CATEGORIES],
     revision: 1,
-  };
-}
-
-/**
- * Seed a person's exception list from their existing family relations (the past-relation fact).
- * Only `family` edges become exceptions; colleagues, neighbours and counterparties do not. The
- * person can edit the result at any wake.
- */
-export function interruptPreferencesFromRelations(input: {
-  readonly residentId: string;
-  readonly relations: readonly {
-    readonly fromId: string;
-    readonly toId: string;
-    readonly kind: string;
-  }[];
-  readonly revision?: number;
-}): InterruptFilterPreferences {
-  const exceptionIds = new Set<string>();
-  for (const relation of input.relations) {
-    if (relation.kind !== 'family') continue;
-    if (relation.fromId === input.residentId) exceptionIds.add(relation.toId);
-    if (relation.toId === input.residentId) exceptionIds.add(relation.fromId);
-  }
-  exceptionIds.delete(input.residentId);
-  return {
-    version: INTERRUPT_FILTER_VERSION,
-    residentId: input.residentId,
-    exceptionIds: [...exceptionIds].sort((left, right) => left.localeCompare(right, 'en')),
-    emergencyCategories: [...EMERGENCY_CATEGORIES],
-    revision: input.revision ?? 1,
   };
 }
 
@@ -225,27 +194,4 @@ export function decideSleepFilter(input: {
     return { action: 'wake', deliverAt: input.at, category: input.category };
   const end = input.sleepEnd ?? input.at;
   return { action: 'hold', deliverAt: align(Math.max(input.at, end), input.wakeGridQuantumMs) };
-}
-
-/**
- * The real wake-filter port: answers from the person's preferences and the explicit emergency
- * category the caller passes. It is the binding of `w2aPorts.ts`'s `InterruptFilterPort` for a
- * running town; the deterministic double in `w2aPorts.ts` stays the test contract.
- */
-export function createInterruptFilterPort(
-  policy: OpenAgentInterruptsPolicy | undefined,
-  edited?: Readonly<Record<string, InterruptFilterPreferences>>,
-): InterruptFilterPort {
-  return {
-    shouldWake: (request) => {
-      if (!request.asleep) return true;
-      const preferences = interruptPreferencesOf(policy, request.residentId, edited);
-      if (preferences === undefined) return false;
-      if (preferences.exceptionIds.includes(request.senderId)) return true;
-      return (
-        request.category !== 'ordinary' &&
-        preferences.emergencyCategories.includes(request.category)
-      );
-    },
-  };
 }

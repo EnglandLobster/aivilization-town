@@ -36,11 +36,6 @@ import {
 
 type W3InstitutionFeatureOperation = keyof typeof W3_INSTITUTION_FEATURE_OPERATION_KEYS;
 
-/** The operation names, in table order. */
-export const W3_INSTITUTION_OPERATION_NAMES: readonly string[] = Object.keys(
-  W3_INSTITUTION_FEATURE_OPERATION_KEYS,
-);
-
 export function isW3InstitutionFeatureOperation(
   name: string,
 ): name is W3InstitutionFeatureOperation {

@@ -410,7 +410,7 @@ function buildFixtureWakeItems(): EvalWakeItem[] {
     seq,
     turnId: `${actorId}-seed-${seq}`,
     at: (2 + seq) * DAY_MS,
-    atLabel: `Day ${2 + seq} · 16:00`,
+    atLabel: `第 ${2 + seq} 天 16:00`,
     end: 'reply',
     text: '',
     acts: [],

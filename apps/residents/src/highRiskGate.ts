@@ -43,18 +43,11 @@ export type HighRiskActionCheckLoader = (request: OpenToolRequest) => Promise<Hi
  * shop by name, settling an obligation) never costs a check.
  */
 const CANDIDATES: ReadonlySet<string> = new Set([
-  'agreements.propose',
-  'agreements.respond',
-  'payments.transfer',
-  'world.join_enterprise',
-  'feature.invoke',
-  'city.act',
-  'ai.propose',
-  'ai.respond',
-  'ai.pay',
-  'ai.business',
-  'ai.property',
-  'ai.bank',
+  'propose_agreement',
+  'respond_agreement',
+  'transfer_pay',
+  'job_employment',
+  'bank_account',
 ]);
 
 /** POST /memory/action-check for the connection's own resident. */
@@ -78,8 +71,8 @@ export async function fetchHighRiskActionCheck(
   return value as HighRiskActionCheck;
 }
 
-export const NOT_EXECUTED_NOTE = '没有执行。';
-export const SAME_BATCH_NOTE = '本批未执行，见同批回执。';
+export const NOT_EXECUTED_NOTE = 'Error [necessary-facts]: 没有执行。';
+export const SAME_BATCH_NOTE = 'Error [necessary-facts]: 本批未执行，见同批回执。';
 
 /** What the town is told instead of running a held call (never sent; the result is replaced). */
 const HELD_RESULT = Object.freeze({

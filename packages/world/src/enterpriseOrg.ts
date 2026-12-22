@@ -41,7 +41,6 @@ export type EnterprisePieceBonusPaidPayload = {
   readonly sourceType: 'factory-batch' | 'labor-shift';
   readonly sourceId: string;
   readonly completedBatches: number;
-  readonly baseAmountCents: number;
   readonly bonusCents: number;
   readonly enterprisePreviousBalance: number;
   readonly enterpriseNextBalance: number;

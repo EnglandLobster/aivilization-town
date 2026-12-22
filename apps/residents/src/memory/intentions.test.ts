@@ -39,7 +39,7 @@ const invoke = () => Promise.resolve({ ok: true, data: {} });
 const standing = {
   version: 'resident-standing-v1',
   name: '李四',
-  now: 'Day 2 · 09:30',
+  now: '第 2 天 09:30',
   day: 2,
   place: { id: 'county-teahouse', name: '茶馆' },
   residence: { id: 'county-home-1', name: '西街一号院' },
@@ -60,11 +60,10 @@ const standing = {
 const baseContext = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   identity: { id: 'r1', displayName: '李四', background: '', provenance: 'initial-background' },
   wakeReason: 'free-activity',
-  toolSet: 'gen2',
   memoryVersion: 'resident-memory-v2',
   intentionsVersion: 'resident-intentions-v1',
   simulationTime: 120_600_000,
-  clock: { now: 'Day 2 · 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
+  clock: { now: '第 2 天 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
   standing,
   personCards: [
     {
@@ -72,13 +71,13 @@ const baseContext = (extra: Record<string, unknown> = {}): Record<string, unknow
       name: '王二',
       why: ['here'],
       facts: [],
-      met: { count: 2, lastAt: 'Day 2 · 09:00' },
+      met: { count: 2, lastAt: '第 2 天 09:00' },
       reach: 'message',
     },
   ],
-  placeMenu: { lines: ['[buy1] 买茶 2 元'], total: 1 },
+  pendingRequests: { lines: ['[A3] 王二喊你一起买茶'], total: 1 },
   reminders: [
-    { id: 'rm1', ownerId: 'r1', at: 120_500_000, text: 'Day 2 · 18:00 前还茶钱', done: false },
+    { id: 'rm1', ownerId: 'r1', at: 120_500_000, text: '第 2 天 18:00 前还茶钱', done: false },
   ],
   ...extra,
 });

@@ -310,7 +310,7 @@ export function consentGate(
         status: 'proposed',
         agreement: decided.agreement.id,
         counterpartyId,
-        note: 'They see it as an agreement in their brief; it is done when they accept.',
+        note: '对方会看到这份约定，答应了才算数。',
       },
     ),
   };

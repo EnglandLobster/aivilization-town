@@ -62,20 +62,6 @@ import { wakeReasonText } from './plainText';
 import { cutToTokens, estimateTokens } from './tokens';
 
 export const RESIDENT_BRIEF_VERSION = 'resident-brief-four-column-v1';
-export const RESIDENT_BATCH_CUE_ENV = 'AIVILIZATION_RESIDENT_BATCH_CUE';
-/** Strong batching rule and one full few-shot call chain optionally appended to the AI-Native brief tail (default off; opt in via `AIVILIZATION_RESIDENT_BATCH_CUE=on|1|true` or `batchCue: true`). */
-export const AI_NATIVE_BATCH_CUE_LINE =
-  '〖多工具并列铁律〗严禁每轮只调 1 个工具（尤其严禁单独一轮只调 remember_note 或 wait_until）！除必须先看 query_table 结果才能定下一步外，每步必须把无依赖连续动作与收尾 wait_until 放在同一轮回复里并列发出（≥2 个 tool_calls，按序依次执行）。示例：查信息 [query_table(topic="market"), query_table(topic="jobs")]；收尾 [go_to(place_id="..."), market_buy(...), speak_or_post(...), eat_or_use(...), work_shift(...), sleep_or_rest(...), remember_note(...), wait_until(summary="...")]，一轮办完！';
-
-export function resolveResidentBatchCueEnabled(
-  override?: boolean,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
-  if (override !== undefined) return override;
-  const raw = env[RESIDENT_BATCH_CUE_ENV]?.trim().toLowerCase();
-  return raw === 'on' || raw === '1' || raw === 'true';
-}
-
 export const RESIDENT_BRIEF_TITLES = {
   facts: '【此刻有关的事实】',
   self: '【我】',
@@ -143,8 +129,6 @@ export type ResidentBriefInput = {
   readonly task?: string;
   /** The whole message limit (default `RESIDENT_BRIEF_BUDGET.totalTokens`). */
   readonly limitTokens?: number;
-  /** Override the AI-Native tail batching cue (default off; opt in via `AIVILIZATION_RESIDENT_BATCH_CUE=on|1|true`). */
-  readonly batchCue?: boolean;
 };
 
 /** Why a line is not in the message. */
@@ -238,13 +222,12 @@ export const escapeColumnBounds = (text: string): string =>
 const LINE_TOKENS = {
   necessary: 400,
   action: 110,
-  batchCue: 220,
   context: 90,
   optional: 60,
 } as const;
 const cutLine = (text: string, tokens: number) => cutToTokens(oneLine(text), tokens);
 
-const AI_NATIVE_ROUTES = {
+const ROUTES = {
   menu: 'query_table(topic="market", scope="mine") 可查',
   pending: 'query_table(topic="agreements", scope="open") 可查',
   messages: 'query_table(topic="messages", scope="mine") 读全文',
@@ -439,7 +422,6 @@ const URGENT_REASONS = [
   'interrupt:illness:',
 ];
 const URGENT_INTERRUPTS = new Set(['household-care', 'body-threshold', 'food-out', 'illness']);
-const MENU_ACTION_LINE = /^\[h[0-9a-z]{6,}\]\s/u;
 
 function sceneLines(input: ResidentBriefInput): BriefLine[] {
   const { context } = input;
@@ -495,17 +477,14 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     push(
       'action',
       isDefinitelyAbsent(replySpeakerId)
-        ? `这是一次回话醒来（对方已离开，此刻不在你身边；如需联系请发私信 speak_or_post(mode="message", to_person="${replySpeakerId}", text="...") 或先 go_to(place_id="...") 去找对方），也可以记一笔或不回。`
-        : '这是一次回话醒来：可以当面回话（speak_or_post(mode="talk", ...)），可以记一笔，也可以不回；不回时对方只看到我没说话。',
+        ? `这是一次回话醒来（对方已离开，此刻不在你身边；如需联系请发私信 speak_or_post(to_person="${replySpeakerId}", text="…") 或先 go_to(destination="${replySpeakerId}") 去找对方），也可以记一笔或不回。`
+        : '这是一次回话醒来：可以当面回话（speak_or_post(text="…")），可以记一笔，也可以不回；不回时对方只看到我没说话。',
     );
   }
   for (const note of input.notes ?? []) push('action', `说明：${note}`);
-  const activeRoutes = AI_NATIVE_ROUTES;
+  const activeRoutes = ROUTES;
   const pending = slotLines(context.pendingRequests);
-  const pendingNow = pendingLines(context)
-    .filter((line) => !MENU_ACTION_LINE.test(line))
-    .map((line) => line.replace(/\[h[0-9a-z]{6,}\]\s*/gu, '').trim())
-    .filter((line) => line !== '');
+  const pendingNow = pendingLines(context).filter((line) => line !== '');
   if (pendingNow.length > 0) push('action', '待我回应：');
   for (const line of pendingNow) push('action', line, activeRoutes.pending);
   if (pending.total > pending.lines.length)
@@ -521,13 +500,6 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
   for (const line of signpostLines(context))
     push(line.startsWith('利害提醒：') ? 'action' : 'context', line);
   if (input.task !== undefined && input.task.trim() !== '') push('action', input.task);
-  if (resolveResidentBatchCueEnabled(input.batchCue))
-    lines.push({
-      column: 'scene',
-      kind: 'action',
-      text: `<system-reminder>${oneLine(AI_NATIVE_BATCH_CUE_LINE)}</system-reminder>`,
-      maxTokens: LINE_TOKENS.batchCue,
-    });
   return lines;
 }
 
@@ -734,7 +706,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
   for (const card of personCardsOf(context)) scenePeople.add(card.id);
 
   // Whole lines, each capped; content is escaped so no quoted word opens a column.
-  const activeRoutes = AI_NATIVE_ROUTES;
+  const activeRoutes = ROUTES;
   const capped = (line: BriefLine): BriefLine => {
     const tokens =
       line.maxTokens ??

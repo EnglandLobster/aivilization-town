@@ -17,7 +17,7 @@
 import type { ChatCompletionClient, ChatTool } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import { readW3CityProjection } from '@aivilization/world';
-import { AI_NATIVE_RESIDENT_TOOLS, AI_NATIVE_RESIDENT_TOOLS_DEBUG } from './residentAgentTools';
+import { RESIDENT_TOOLS, RESIDENT_TOOLS_WITH_FEEDBACK } from './residentAgentTools';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
 
@@ -124,9 +124,7 @@ export async function runMigrantLightSessions(input: {
   // cache still holds. This light session does not execute any tool call: its decision is parsed
   // from the text answer only.
   const debugFeedback = resolveDebugFeedbackEnabled();
-  const tools: readonly ChatTool[] = debugFeedback
-    ? AI_NATIVE_RESIDENT_TOOLS_DEBUG
-    : AI_NATIVE_RESIDENT_TOOLS;
+  const tools: readonly ChatTool[] = debugFeedback ? RESIDENT_TOOLS_WITH_FEEDBACK : RESIDENT_TOOLS;
   const outcomes: MigrantSessionOutcome[] = [];
   // Today's candidates, and every migrant already in town (before, a migrant had one session, on
   // the day they were a candidate, so no one in town could ever take an offer of work or a room).

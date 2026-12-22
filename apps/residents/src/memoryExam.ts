@@ -769,7 +769,7 @@ function injectTreatmentMemory(input: {
 
 function resolveDriverModelName(model: MemoryExamModel): string {
   if (model.kind === 'stub') return 'stub';
-  if (model.kind === 'heuristic') return 'brain:heuristic-v1';
+  if (model.kind === 'heuristic') return 'brain:heuristic-v2';
   return model.model;
 }
 
@@ -796,11 +796,11 @@ function createArmClient(input: {
         budget: undefined,
       };
     }
-    const fallback = createBrainClient({ kind: 'heuristic-v1', seed: input.seed });
+    const fallback = createBrainClient({ kind: 'heuristic-v2', seed: input.seed });
     return {
       client: fallback,
-      modelName: 'stub->heuristic-v1',
-      stubSource: 'fallback:heuristic-v1',
+      modelName: 'stub->heuristic-v2',
+      stubSource: 'fallback:heuristic-v2',
       stubState: null,
       budget: undefined,
     };
@@ -808,13 +808,13 @@ function createArmClient(input: {
   if (input.model.kind === 'heuristic') {
     const steps = input.model.stepsPerWake;
     const client = createBrainClient({
-      kind: 'heuristic-v1',
+      kind: 'heuristic-v2',
       seed: input.seed,
       ...(steps === undefined ? {} : { stepsPerWake: steps }),
     });
     return {
       client,
-      modelName: 'brain:heuristic-v1',
+      modelName: 'brain:heuristic-v2',
       stubSource: null,
       stubState: null,
       budget: undefined,
@@ -1597,7 +1597,7 @@ export function renderMemoryExamReport(result: Omit<MemoryExamResult, 'reportMar
     `- 重复次数：${result.repeats}（总种子前缀：\`${result.seed}\`；每次情景/重复的基准档与对照档使用相同的按次派生种子）`,
   );
   lines.push(
-    '- 配对说明：每次情景/重复均从同一源档按 fork-at 复制出基准档与对照档；两档收到相同的共同触发/事实注入，仅对照档多一条基准标记 episode；两档随后各唤醒该居民一次。stub 后端读取分叉档内该居民最近一条归档醒来轨迹的助手回复，没有则明确标注并回退到同一按次种子的本地 heuristic-v1；real 后端由提供方采样，不能由本地种子保证配对，报告只按重复序号并列。',
+    '- 配对说明：每次情景/重复均从同一源档按 fork-at 复制出基准档与对照档；两档收到相同的共同触发/事实注入，仅对照档多一条基准标记 episode；两档随后各唤醒该居民一次。stub 后端读取分叉档内该居民最近一条归档醒来轨迹的助手回复，没有则明确标注并回退到同一按次种子的本地 heuristic-v2；real 后端由提供方采样，不能由本地种子保证配对，报告只按重复序号并列。',
   );
   lines.push(
     '- 评分边界：零代码打分、零规定行为答案、零回流居民上下文。报告不判断居民决定好坏；居民可以选择原谅、拒绝、重新谈条件或任何其他策略。',

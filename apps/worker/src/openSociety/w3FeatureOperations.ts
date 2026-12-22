@@ -11,28 +11,15 @@ export * from './w3PropertyOperations';
 export * from './w3CityOperations';
 
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
-import {
-  isW3CityFeatureOperation,
-  runW3CityFeatureOperation,
-  W3_CITY_OPERATION_NAMES,
-} from './w3CityOperations';
+import { isW3CityFeatureOperation, runW3CityFeatureOperation } from './w3CityOperations';
 import {
   isW3InstitutionFeatureOperation,
   runW3InstitutionFeatureOperation,
-  W3_INSTITUTION_OPERATION_NAMES,
 } from './w3InstitutionOperations';
 import {
   isW3PropertyFeatureOperation,
   runW3PropertyFeatureOperation,
-  W3_PROPERTY_OPERATION_NAMES,
 } from './w3PropertyOperations';
-
-/** Every W3 operation name, in block order. */
-export const W3_OPERATION_NAMES: readonly string[] = [
-  ...W3_INSTITUTION_OPERATION_NAMES,
-  ...W3_PROPERTY_OPERATION_NAMES,
-  ...W3_CITY_OPERATION_NAMES,
-];
 
 /** True when one of the three W3 blocks owns the operation name. */
 export function isW3FeatureOperation(name: string): boolean {

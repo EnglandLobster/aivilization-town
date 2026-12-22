@@ -94,7 +94,7 @@ function staleNote(input: {
     input.dayLengthMs > 0
   ) {
     const day = Math.floor(moment / input.dayLengthMs) + 1;
-    return `（已过时/于 Day ${day} 更正）`;
+    return `（已过时/于第 ${day} 天更正）`;
   }
   return '（已过时）';
 }
@@ -880,7 +880,7 @@ export function lifeSpineLine(
 ): string {
   const dayLength = input.dayLengthMs ?? 86_400_000;
   const day = dayLength > 0 ? Math.floor(milestone.occurredAt / dayLength) + 1 : undefined;
-  const when = day === undefined ? '' : `Day ${day} `;
+  const when = day === undefined ? '' : `第 ${day} 天 `;
   const peers =
     milestone.peerIds.length === 0
       ? ''

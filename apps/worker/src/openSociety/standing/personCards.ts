@@ -21,8 +21,6 @@ import { speakerOfKey } from '../interrupts/replyWake';
 import { residentIdentity } from '../residentIdentity';
 import { canMessage } from '../communicationTools';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-
-export const PERSON_CARDS_VERSION = 'person-cards-v1';
 export const PERSON_CARDS = 5;
 /** Characters of a page shown in a card, and in a tool result's `yourPages`. */
 export const PERSON_PAGE_CHARS = 400;

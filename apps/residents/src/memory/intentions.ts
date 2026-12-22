@@ -342,7 +342,6 @@ function currentOpportunityText(context: Readonly<Record<string, unknown>>): str
     if (!isObject(value)) return;
     if (Array.isArray(value.lines)) collectStrings(value.lines, pieces);
   };
-  collectLines(context.placeMenu);
   collectLines(context.pendingRequests);
   const reminders = Array.isArray(context.reminders) ? context.reminders : [];
   for (const reminder of reminders.filter(isObject))
@@ -439,10 +438,6 @@ export function triggeredIntentions(
 export function intentionLine(entry: TriggeredIntention): string {
   const { intention, reason } = entry;
   return `${INTENTION_HORIZON_LABELS[intention.horizon]}：${intention.text}（${reason}）`;
-}
-
-export function intentionStatusLine(intention: Intention): string {
-  return `${INTENTION_HORIZON_LABELS[intention.horizon]}·${INTENTION_STATUS_LABELS[intention.status]}：${intention.text}`;
 }
 
 export { INTENTION_HORIZONS, INTENTION_STATUSES };

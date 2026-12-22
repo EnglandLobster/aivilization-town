@@ -289,13 +289,6 @@ export function normalizeConsolidationEntryStamps(
   };
 }
 
-export function consolidationEntryStamps(
-  consolidation: Consolidation | undefined,
-): ConsolidationEntryStamps | undefined {
-  if (consolidation === undefined || !consolidation.accepted) return undefined;
-  return normalizeConsolidationEntryStamps(consolidation.blocks, consolidation.entryStamps);
-}
-
 export function nextConsolidationEntryId(
   kind: ConsolidationBlockKind,
   stamps: readonly ConsolidationEntryStamp[],
@@ -603,14 +596,14 @@ const plainWeight = (value: unknown): MemoryWeight | undefined =>
 const HEAVY_TEXT =
   /(去世|过世|死了|病逝|丧事|办丧|结婚|婚嫁|成亲|出嫁|娶妻|娶媳妇|生下|生了孩子|出生|流产|坠胎|上法庭|起诉|提告|打官司|违约|绝交|打架|被打|挨打|被开除|被辞退|被赶出|赶出家门|拒婚|退婚)/u;
 const HEAVY_ACT =
-  /(agreement|agree|contract|breach|court|adjudicat|lawsuit| lawsuit|marriage|wedding|divorce|birth|death|funeral|违约|起诉|上法庭)/iu;
+  /〔(?:propose_agreement|respond_agreement|court_case|manage_property|manage_enterprise action=(?:found|close)|job_employment)\b/u;
 const MEDIUM_TEXT =
   /(认识|头一回|第一次|送礼|礼物|随礼|帮了|帮忙|被帮|照顾|请客|拒绝|被拒|不同意|没收下|不收下|送给我|借给|借我)/u;
-const MEDIUM_ACT = /(give|gift|help|aid|visit|travel|move|borrow|return|remember)/iu;
+const MEDIUM_ACT = /〔(?:transfer_pay|bank_account|civic_governance|outwork_trip)\b/u;
 const CONFLICT_HEAVY =
   /(被打|挨打|打架|吵架|冲突|被开除|被辞退|开除|辞退|被拒婚|拒婚|退婚|绝交|被赶出|赶出)/u;
 
-/** The resident's one-day income in the unit the `give` acts use, when the context has one. */
+/** The resident's one-day income in 元, when the context has one. */
 export function dailyIncomeOf(context: Readonly<Record<string, unknown>>): number | undefined {
   const direct = context.dailyIncome;
   if (typeof direct === 'number' && direct > 0) return direct;
@@ -642,7 +635,7 @@ export function episodeWeight(
   const acts = episode.acts.join(' ');
   if (HEAVY_TEXT.test(text) || HEAVY_ACT.test(acts) || CONFLICT_HEAVY.test(text)) return 3;
   if (dailyIncome !== undefined && dailyIncome > 0) {
-    for (const match of acts.matchAll(/amount=([\d.]+)/gu)) {
+    for (const match of acts.matchAll(/\bamount_yuan=([\d.]+)/gu)) {
       if (Number(match[1]) >= dailyIncome) return 3;
     }
   }
@@ -779,15 +772,6 @@ export const LARGE_TIER_MEMORY_BUDGET: MemoryBudget = {
   foldTokens: 12_000,
   sleepFoldEpisodes: 3,
 };
-export const SMALL_TIER_MEMORY_BUDGET: MemoryBudget = {
-  memoryTokens: 800,
-  tailTokens: 0,
-  checkpointChars: 600,
-  episodeTokens: 180,
-  foldEpisodes: 8,
-  foldTokens: 1_500,
-  sleepFoldEpisodes: 3,
-};
 
 const oneLine = (text: string) => text.replace(/\s*\n+\s*/gu, ' / ').trim();
 const when = (episode: { readonly at: number; readonly atLabel?: string }) =>
@@ -835,76 +819,6 @@ export function episodeLine(
 }
 
 export type MemorySection = { readonly title: string; readonly lines: readonly string[] };
-
-/**
- * What a wake reads of the memory, as sections in priority order: the checkpoint, older episodes
- * about the people this wake involves (as written, at most two per person and four in all), and
- * the episodes not yet folded, newest first. Nothing is ranked: the town names the people involved,
- * and the order is time.
- */
-export function memorySections(
-  memory: WorkingMemory,
-  input: {
-    readonly involved: readonly string[];
-    readonly nameOf?: (id: string) => string;
-    /** How many pending episodes the recent section shows before pointing at the rest. */
-    readonly recent?: number;
-    /** The town's settlements of this resident's money obligations over the last day. */
-    readonly townMoney?: readonly string[];
-  },
-): MemorySection[] {
-  const nameOf = input.nameOf ?? ((id: string) => id);
-  const recent = [...memory.pending].reverse().slice(0, input.recent ?? 12);
-  const shown = new Set(recent.map((episode) => episode.seq));
-  const related: Episode[] = [];
-  for (const person of input.involved) {
-    const about = memory.episodes
-      .filter((episode) => !shown.has(episode.seq) && episode.people.includes(person))
-      .slice(-2)
-      .reverse();
-    for (const episode of about)
-      if (related.length < 4 && !related.includes(episode)) related.push(episode);
-  }
-  const sections: MemorySection[] = [];
-  // What this resident paid and settled over the last day, counted: before paying again, the
-  // wake sees that it already paid (live run 1: one wage paid three times in three wakes).
-  const last = memory.episodes.at(-1)?.at;
-  const money =
-    last === undefined
-      ? []
-      : moneyLines(
-          memory.episodes.filter((episode) => episode.at > last - 86_400_000),
-          nameOf,
-        ).filter((line) => line.startsWith('- '));
-  // What the town settled on the resident's agreements counts too: a wage paid at its due time
-  // was paid again three times by hand in live run 2.
-  const settledByTown = (input.townMoney ?? []).map((line) => `- 镇上结的账：${line}`);
-  if (money.length + settledByTown.length > 0)
-    sections.push({
-      title: '【近一天我经手的钱】（我做成的付款和结清按次数，加上镇上按约定替我结的账）',
-      lines: [...money, ...settledByTown],
-    });
-  if (memory.checkpoint !== undefined)
-    sections.push({
-      title: `【我整理过的记忆】（我自己写的，截至 E${memory.checkpoint.through}，${when(memory.checkpoint)}；不是镇上的记录）`,
-      lines: memory.checkpoint.text.split('\n').filter((line) => line.trim() !== ''),
-    });
-  if (related.length > 0)
-    sections.push({
-      title: '【和这次牵涉的人有关的旧经历】（当时我写的原话）',
-      lines: related.map((episode) => episodeLine(episode, nameOf)),
-    });
-  const older = memory.pending.length - recent.length;
-  if (recent.length > 0)
-    sections.push({
-      title: '【最近几次醒来】（新→旧，当时我写的原话和做成的事）',
-      lines: [
-        ...recent.map((episode) => episodeLine(episode, nameOf)),
-        ...(older > 0 ? [`（更早还有 ${older} 次没整理进记忆：memory_search 按时间查）`] : []),
-      ],
-    });
-  return sections;
-}
 
 /**
  * The sections as text within `budget` tokens, in their order. Each first gets up to its share
@@ -1005,203 +919,4 @@ export function nameIdMismatches(text: string, roster: ReadonlyMap<string, strin
   for (const m of text.matchAll(NAME_THEN_ID)) judge(m[2]!, (name) => m[1]!.endsWith(name));
   for (const m of text.matchAll(ID_THEN_NAME)) judge(m[1]!, (name) => m[2]!.startsWith(name));
   return [...out];
-}
-
-/** The fold request: the previous checkpoint and the raw episodes it is to take in. */
-export function foldBatch(
-  memory: Pick<WorkingMemory, 'pending'>,
-  budget: Pick<MemoryBudget, 'episodeTokens' | 'foldTokens' | 'foldEpisodes'>,
-): readonly Episode[] {
-  const capTokens = Math.max(budget.foldTokens, budget.episodeTokens * 2);
-  const capCount = Math.max(1, budget.foldEpisodes);
-  const batch: Episode[] = [];
-  let used = 0;
-  for (const episode of memory.pending) {
-    const cost = Math.min(budget.episodeTokens, estimateTokens(episodeLine(episode)));
-    if (batch.length > 0 && (batch.length >= capCount || used + cost > capTokens)) break;
-    batch.push(episode);
-    used += cost;
-  }
-  return batch;
-}
-
-export function foldRequest(
-  memory: WorkingMemory,
-  input: {
-    readonly checkpointChars: number;
-    /** Each episode line is cut to this many tokens. */
-    readonly episodeTokens: number;
-    /** Optional bounded subset of `memory.pending` to fold in this call (keeps fold size flat). */
-    readonly batch?: readonly Episode[];
-    readonly nameOf?: (id: string) => string;
-    /** Large tier: the conversation above holds these wakes in full. */
-    readonly inConversation?: boolean;
-    /** The town's settlements of this resident's money obligations over the last day. */
-    readonly townMoney?: readonly string[];
-    /** People the waking context names, id → name, beside those the episodes recorded. */
-    readonly known?: ReadonlyMap<string, string>;
-  },
-): string {
-  const nameOf = input.nameOf ?? ((id: string) => id);
-  const previous = memory.checkpoint;
-  const pending = input.batch ?? memory.pending;
-  // The roster the fold checks every "名字（ID）" against: the names the town wrote when each
-  // episode was lived, and the people of this wake. A pair the old memory got wrong is named, so
-  // the fold corrects it instead of copying it on.
-  const roster = rosterOf(memory, input.known);
-  const wrong = previous === undefined ? [] : nameIdMismatches(previous.text, roster);
-  // Only the people this fold's material names: the episodes it takes in and the old memory.
-  const named = new Set(pending.flatMap((episode) => episode.people));
-  for (const [id, name] of roster)
-    if (previous?.text.includes(id) === true || previous?.text.includes(name) === true)
-      named.add(id);
-  const shown = [...roster].filter(([id]) => named.has(id));
-  return [
-    `整理记忆：把${input.inConversation ? '这段对话里的经历和下面' : '下面'}这些经历并进你自己的记忆。之后醒来时，你面前是这份记忆、最近几次醒来你写的交接原文，以及和当时牵涉的人有关的旧经历原文${input.inConversation ? '；这段对话里较早的内容会收起' : ''}。这是你的记忆，不是镇上的记录：事实以镇上的记录为准。`,
-    '',
-    '格式：按下面六节写，每节都写，没有内容写“（无）”。每条一行。',
-    ...CHECKPOINT_HEADINGS,
-    '',
-    '规则：',
-    '- 每条行末用方括号写出处：[E编号]（下面列出的经历），或镇上记录的 id（例如订单、消息、意图的 id）。听来的、没核实的放进“拿不准的”，写明是谁说的。',
-    '- 欠账与说好的事：写清谁欠谁、对方 id、什么、多少、什么时候；我对别人说过要做的事和别人对我说过的也算。已了结的移到“经过”。',
-    '- 钱：下面“钱的进出”是从这些经历里做成的事数出来的，次数和金额以它为准。同一个人同样的金额付了几次就写几次（多付的写进欠账与说好的事）；用 respond pay 结清的账从欠账里移到经过。',
-    '- 对人的看法：每人一行，以对方 id 开头。',
-    '- 人名和 id：按下面的名册写，名字和 id 要对上；名册里没有的人不要猜 id，只写名字。',
-    '- 以经历原文为准：旧记忆里仍然成立的条目连同出处原样保留；被新经历推翻、办完或过时的改写或移走。不要写经历里没有的事。',
-    '- “经过”按时间从旧到新；太长时把最旧的几条并成一条，保留它们的出处。',
-    `- 总长不超过约 ${input.checkpointChars} 字。这一步只用文字回答，不要调用任何工具；只输出这六节，不写别的话。`,
-    '',
-    previous === undefined
-      ? '你以前整理过的记忆：还没有。'
-      : `你以前整理过的记忆（截至 E${previous.through}，${when(previous)}）：\n${previous.text}`,
-    '',
-    ...(shown.length === 0
-      ? []
-      : [
-          `名册（镇上记下的名字和 id，以此为准）：${shown
-            .sort(([a], [b]) => a.localeCompare(b, 'en'))
-            .map(([id, name]) => `${name}（${id}）`)
-            .join('、')}`,
-          '',
-        ]),
-    ...(wrong.length === 0
-      ? []
-      : ['旧记忆里这些名字和 id 对不上（按名册改正）：', ...wrong.map((line) => `- ${line}`), '']),
-    ...moneyLines(pending, nameOf),
-    // Round 3: a fold kept "20:00 自动扣款" as owed after the town had settled it.
-    ...((input.townMoney ?? []).length === 0
-      ? []
-      : [
-          '镇上近一天已经结清的账（以此为准，从欠账移到经过）：',
-          ...(input.townMoney ?? []).map((line) => `- ${line}`),
-          '',
-        ]),
-    pending.length === 0
-      ? '要并进来的经历：没有新的。'
-      : `要并进来的经历（原样：当时你写给自己的交接、那次醒来做成的事和牵涉的人）：\n${pending
-          .map((episode) => cutToTokens(episodeLine(episode, nameOf), input.episodeTokens))
-          .join('\n')}`,
-  ].join('\n');
-}
-
-/**
- * The money acts of these episodes, counted: each payment to one person of one amount with how
- * many times and where, each debt settled. A fold wrote three payments of the same wage as one
- * ("结清了 187 元工资") and kept a settled rent as owed (live run 1); the count is the town's.
- */
-export function moneyLines(
-  episodes: readonly Episode[],
-  nameOf: (id: string) => string = (id) => id,
-): string[] {
-  const paid = new Map<string, number[]>();
-  const settled = new Map<string, number[]>();
-  for (const episode of episodes)
-    for (const act of episode.acts) {
-      const give = /^give\b.*?\bto=(\S+).*?\bamount=([\d.]+)/u.exec(act);
-      if (give !== null) {
-        const key = `给 ${nameOf(give[1]!)} ${give[2]} 元`;
-        paid.set(key, [...(paid.get(key) ?? []), episode.seq]);
-        continue;
-      }
-      const pay = /^respond\b.*?\bref=(\S+).*?\banswer=pay/u.exec(act);
-      if (pay !== null) {
-        const key = `结清 ${pay[1]}`;
-        settled.set(key, [...(settled.get(key) ?? []), episode.seq]);
-      }
-    }
-  if (paid.size === 0 && settled.size === 0) return [];
-  const line = (key: string, seqs: readonly number[]) =>
-    `- ${key}${seqs.length > 1 ? `：${seqs.length} 次` : ''} ${seqs.map((n) => `[E${n}]`).join('')}`;
-  return [
-    '钱的进出（这些经历里做成的付款和结清，按次数）：',
-    ...[...paid].map(([key, seqs]) => line(key, seqs)),
-    ...[...settled].map(([key, seqs]) => line(key, seqs)),
-    '',
-  ];
-}
-
-/** Ids a citation may name: a prefix, a dash and a run of hex or digits (order-…, msg-…). */
-const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
-
-export type ParsedCheckpoint =
-  | {
-      readonly ok: true;
-      readonly text: string;
-      readonly unknownRefs: readonly string[];
-      readonly wrongNames: readonly string[];
-    }
-  | { readonly ok: false; readonly missing: readonly string[] };
-
-/**
- * A fold's reply as a checkpoint: from its first heading on, with every heading present. Citations
- * of episodes the memory does not have, and record ids that appear nowhere in the material the
- * fold was written from, are reported (the checkpoint is kept, marked by them).
- */
-export function parseCheckpoint(
-  reply: string,
-  input: {
-    readonly lastSeq: number;
-    readonly material: string;
-    /** The fold's roster (`rosterOf`): pairs it contradicts are reported as `wrongNames`. */
-    readonly roster?: ReadonlyMap<string, string>;
-  },
-): ParsedCheckpoint {
-  const start = reply.indexOf(CHECKPOINT_HEADINGS[0]);
-  const text = (start < 0 ? reply : reply.slice(start)).trim();
-  const lines = new Set(text.split('\n').map((line) => line.trim()));
-  const missing = CHECKPOINT_HEADINGS.filter((heading) => !lines.has(heading));
-  if (missing.length > 0) return { ok: false, missing };
-  const unknown = new Set<string>();
-  for (const match of text.matchAll(/\[E(\d+)\]/gu))
-    if (Number(match[1]) < 1 || Number(match[1]) > input.lastSeq) unknown.add(`E${match[1]}`);
-  for (const bracket of text.matchAll(/\[([^\]]*)\]/gu))
-    for (const id of bracket[1]!.matchAll(RECORD_ID))
-      if (!input.material.includes(id[0])) unknown.add(id[0]);
-  return {
-    ok: true,
-    text,
-    unknownRefs: [...unknown].sort(),
-    wrongNames: input.roster === undefined ? [] : nameIdMismatches(text, input.roster),
-  };
-}
-
-/**
- * Whether the small tier folds after this wake: once `foldEpisodes` episodes or `foldTokens` of
- * them wait, or before sleep once `sleepFoldEpisodes` do.
- */
-export function foldDue(
-  memory: WorkingMemory,
-  budget: MemoryBudget,
-  input: { readonly sleeping: boolean },
-): boolean {
-  const tokens = memory.pending.reduce(
-    (sum, episode) => sum + Math.min(budget.episodeTokens, estimateTokens(episodeLine(episode))),
-    0,
-  );
-  return (
-    memory.pending.length >= budget.foldEpisodes ||
-    tokens >= budget.foldTokens ||
-    (input.sleeping && memory.pending.length >= budget.sleepFoldEpisodes)
-  );
 }

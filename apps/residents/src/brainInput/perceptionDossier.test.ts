@@ -10,7 +10,7 @@ import { estimateTokens } from './tokens';
 const standing = {
   version: 'resident-standing-v1',
   name: '阿甲',
-  now: 'Day 2 · 09:00',
+  now: '第 2 天 09:00',
   day: 2,
   place: { id: 'tea', name: '茶馆' },
   residence: { id: 'home', name: '住宅' },
@@ -33,7 +33,7 @@ const baseContext = (extra: Record<string, unknown> = {}) => ({
   wakeReason: 'free-activity',
   simulationTime: 120_600_000,
   revision: 1,
-  clock: { now: 'Day 2 · 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
+  clock: { now: '第 2 天 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
   budget: { maxCallsPerTurn: 40, usedCalls: 0 },
   standing,
   memories: { items: [], total: 0 },

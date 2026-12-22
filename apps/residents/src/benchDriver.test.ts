@@ -1,4 +1,4 @@
-import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from './residentAgentPrompt';
+import { RESIDENT_AGENT_PROMPT_SHA256 } from './residentAgentPrompt';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +37,7 @@ test('historical replay restores earlier messages in numeric order without the t
     mkdirSync(dir, { recursive: true });
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, 'conversation.json'), 'future');
-    const key = RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE.slice(0, 16);
+    const key = RESIDENT_AGENT_PROMPT_SHA256.slice(0, 16);
     writeFileSync(join(root, 'agent', 'system-prompt-' + key + '.txt'), 'system');
     writeFileSync(join(root, 'agent', 'tools-' + key + '.json'), '[]');
     for (const [i, n] of [8, 10, 15, 20].entries()) {
@@ -51,7 +51,7 @@ test('historical replay restores earlier messages in numeric order without the t
         JSON.stringify({
           model: 'stub',
           driverVersion: 'agent',
-          promptSha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+          promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
           conversation: {
             id: 'conversation',
             startIndex: i === 0 ? 0 : i * 2 + 1,
@@ -88,7 +88,7 @@ test('historical replay restores earlier messages in numeric order without the t
       join(dir, 'turn-8-r.json'),
       JSON.stringify({
         turnId: 'turn-8-r',
-        messages: [{ role: 'user', content: '时间：Day 8（simulationTime 671100000）' }],
+        messages: [{ role: 'user', content: '时间：第 8 天（simulationTime 671100000）' }],
       }),
     );
     const evidence = benchDriver(

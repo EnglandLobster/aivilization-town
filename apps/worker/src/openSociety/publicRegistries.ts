@@ -370,88 +370,6 @@ export function placeReadEffects(
     : { placeReads: [{ ownerId: actorId, place, through }] };
 }
 
-/**
- * The wake signposts: the same places, one line each, for every resident, with the count of entries
- * newer than this resident's last read of that place. O(places + the groups this resident has had
- * messages in); about 1.5 KB at most.
- */
-export function publicSignposts(state: OpenSocietyState, actorId: string) {
-  const r = state.publicRegistries;
-  if (!r) return undefined;
-  const seen = r.cursors[actorId] ?? {};
-  const line = (place: PublicPlace, what: string) => {
-    const total = placeTotal(state, r, place, actorId);
-    return { place, what, total, newSinceYourLastLook: total - (seen[place] ?? 0) };
-  };
-  let groupNew = 0,
-    groupsWithNew = 0;
-  for (const [groupId, count] of Object.entries(r.groupMessages[actorId] ?? {})) {
-    const fresh = count - (seen[`group:${groupId}`] ?? 0);
-    if (fresh > 0 && state.communication && canReadGroup(state.communication, actorId, groupId)) {
-      groupNew += fresh;
-      groupsWithNew++;
-    }
-  }
-  const governance = state.world.publicGovernance?.authority;
-  return {
-    version: r.policy.version,
-    places: [
-      line('posts', 'Resident posts in public spaces: claims in their authors’ words, by time'),
-      ...(state.collectives
-        ? [
-            line(
-              'associations',
-              'Official register: associations that list themselves, their purpose as written and how to apply',
-            ),
-          ]
-        : []),
-      ...(state.world.residentCommerce
-        ? [
-            line(
-              'commerce',
-              'Official register: completed orders, orders cancelled or refunded after payment, loan defaults',
-            ),
-          ]
-        : []),
-      ...(state.world.residentCommerce?.market
-        ? [
-            line(
-              'reviews',
-              state.reviews === undefined
-                ? 'Residents’ reviews of orders they completed, with sellers’ replies: their own words and stars, by time'
-                : 'Residents’ reviews of orders and of their own verified facts, with replies: their own words and stars, by time',
-            ),
-          ]
-        : []),
-      ...(governance ? [line('decisions', 'Public proposals and their votes')] : []),
-      ...(governance?.offices ? [line('office-acts', 'Acts of elected office holders')] : []),
-      ...(state.townArchive
-        ? [
-            line(
-              'history',
-              'Official archive: elections, office acts, public decisions and reversals, rulings, arrivals and deaths, enterprises, associations and shops, one line each',
-            ),
-          ]
-        : []),
-      ...(state.communication
-        ? [
-            {
-              place: 'groups',
-              what: 'Messages in groups you belong to (not pushed; an @your-id mention is)',
-              newSinceYourLastLook: groupNew,
-              groupsWithNew,
-            },
-          ]
-        : []),
-    ],
-    note:
-      'The same places for everyone. A count is the entries newer than your last read of that place; reading it sets the count to 0. Official registers record committed facts; posts and messages are claims. Nothing is ranked, scored or summarised; read what you want, when you want. A group message naming @your-id and an application to an association you vote in are addressed to you.' +
-      (state.world.residentCommerce?.market
-        ? ' So is a new review of something you sold (shown when you wake; it does not wake you).'
-        : ''),
-  };
-}
-
 /** Unread group messages that name this resident (`@their-id`), newest first. */
 export function unreadMentions(state: OpenSocietyState, actorId: string) {
   const ids = state.publicRegistries?.mentions[actorId] ?? [];
@@ -543,22 +461,6 @@ function publicCommerceLine(
     quantity: order.quantity,
     ...(unitPrice === undefined ? {} : { unitPrice }),
   };
-}
-
-/** Every public register line, in commit order (oldest first), projected for this viewer. */
-export function commerceRegistryLines(
-  state: OpenSocietyState,
-  actorId: string,
-  anonymize: boolean,
-): readonly Record<string, unknown>[] {
-  const r = state.publicRegistries;
-  if (!r) return [];
-  const lines: Record<string, unknown>[] = [];
-  for (let n = 1; n <= r.commerce.total; n++) {
-    const line = commerceLineById(r, `commerce-${n}`);
-    if (line !== undefined) lines.push(publicCommerceLine(state, line, actorId, anonymize));
-  }
-  return lines;
 }
 
 /**

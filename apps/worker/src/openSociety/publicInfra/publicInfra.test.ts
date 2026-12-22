@@ -79,12 +79,12 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     const { runtime, mayorId } = freshTown();
     runtime.beginTurn(mayorId);
     const govQ = runtime.invoke(mayorId, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'gov' },
       requestId: 'infra-q-gov',
     });
     const utilQ = runtime.invoke(mayorId, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'utilities' },
       requestId: 'infra-q-util',
     });
@@ -129,8 +129,8 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
 
     runtime.beginTurn(citizen);
     const res = runtime.invoke(citizen, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: 'infra:clinic', amountYuan: 10_000 },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: 'infra:clinic', amount_yuan: 10_000 },
       requestId: 'infra-unauthorized',
     });
     runtime.finishTurn(citizen, { summary: 'unauthorized-infra' });
@@ -207,11 +207,11 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
 
     runtime.beginTurn(mayorId);
     const upgradeRes = runtime.invoke(mayorId, {
-      name: 'ai.gov',
+      name: 'civic_governance',
       arguments: {
-        act: 'public_spend',
-        target: 'infra:clinic',
-        amountYuan: 15_000,
+        action: 'public_spend',
+        to_account: 'infra:clinic',
+        amount_yuan: 15_000,
         text: '扩建县镇卫生院15张床位',
       },
       requestId: 'infra-upgrade-clinic-1',
@@ -279,18 +279,18 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
 
     runtime.beginTurn(mayorId);
     const wRes = runtime.invoke(mayorId, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: 'infra:water-works', amountYuan: 15_000 },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: 'infra:water-works', amount_yuan: 15_000 },
       requestId: 'infra-water-1',
     });
     const pRes = runtime.invoke(mayorId, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: 'infra:power-station', amountYuan: 15_000 },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: 'infra:power-station', amount_yuan: 15_000 },
       requestId: 'infra-power-1',
     });
     const rRes = runtime.invoke(mayorId, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: 'infra:road', amountYuan: 15_000 },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: 'infra:road', amount_yuan: 15_000 },
       requestId: 'infra-road-1',
     });
     runtime.finishTurn(mayorId, { summary: 'upgrade-all-three' });
@@ -325,13 +325,13 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     const { runtime, mayorId } = freshTown(5_000_000);
     runtime.beginTurn(mayorId);
     const first = runtime.invoke(mayorId, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: 'infra:clinic', amountYuan: 5_000 },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: 'infra:clinic', amount_yuan: 5_000 },
       requestId: 'infra-cap-1',
     });
     const second = runtime.invoke(mayorId, {
-      name: 'ai.gov',
-      arguments: { act: 'public_spend', target: 'infra:clinic', amountYuan: 5_000 },
+      name: 'civic_governance',
+      arguments: { action: 'public_spend', to_account: 'infra:clinic', amount_yuan: 5_000 },
       requestId: 'infra-cap-2',
     });
     runtime.finishTurn(mayorId, { summary: 'infra-daily-cap' });

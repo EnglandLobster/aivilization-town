@@ -4,9 +4,9 @@
  *
  * Only four kinds of action are guarded: signing a contract or an agreement, lending or
  * borrowing, one large payment or transfer, and hiring or applying for a job. The action is the
- * one the town will actually run: the caller passes the request after the runtime's own routing
- * (a menu handle, an app act and the gen2 rewrites resolved, a nested `feature.invoke` operation
- * named), so the same semantics hold whichever tool the resident used. Browsing before a proposal,
+ * one the town will actually run: the runtime lets the resident's tool resolve whom and what it
+ * names and hands over the first capability it would call (`guardedRequestOf`), so the same
+ * semantics hold whichever tool the resident used. Browsing before a proposal,
  * ordinary shopping, answering no, fulfilling an obligation already agreed and every automatic
  * settlement are not guarded.
  *
@@ -149,6 +149,7 @@ const FEATURE_OPERATIONS: Readonly<
   Record<string, { readonly decisionType: HighRiskDecisionType; readonly party: string }>
 > = {
   'bank.loan.offer': { decisionType: '借入借出', party: 'borrowerId' },
+  'service.order': { decisionType: '签约或约定', party: 'counterpartyId' },
 };
 
 /** What a resolved request is, for the four guarded kinds of decision; undefined otherwise. */

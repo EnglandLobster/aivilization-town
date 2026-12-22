@@ -4,31 +4,6 @@ import type { TownObserver, ObservationQuery } from '@aivilization/worker/observ
 /** The one prefix the observer credential may read. */
 export const OBSERVER_PREFIX = '/observer/v1/';
 
-/**
- * Every observer endpoint is a GET. This table is the public route list: a test enumerates it and
- * proves that no write verb and no `/invoke`, `/admin` or `/partition` path is reachable from it.
- */
-export const OBSERVER_ROUTES = [
-  { method: 'GET', path: '/observer/v1/health' },
-  { method: 'GET', path: '/observer/v1/timeline' },
-  { method: 'GET', path: '/observer/v1/document' },
-  { method: 'GET', path: '/observer/v1/observation' },
-  { method: 'GET', path: '/observer/v1/overview' },
-  { method: 'GET', path: '/observer/v1/atlas' },
-  { method: 'GET', path: '/observer/v1/perspectives' },
-  { method: 'GET', path: '/observer/v1/day' },
-  { method: 'GET', path: '/observer/v1/stats' },
-  { method: 'GET', path: '/observer/v1/frame' },
-  { method: 'GET', path: '/observer/v1/places' },
-  { method: 'GET', path: '/observer/v1/money-flow' },
-  { method: 'GET', path: '/observer/v1/brains' },
-  { method: 'GET', path: '/observer/v1/residents' },
-  { method: 'GET', path: '/observer/v1/residents/:residentId' },
-  { method: 'GET', path: '/observer/v1/resident/:residentId' },
-] as const;
-
-export const OBSERVER_WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
-
 export type ObserverResponse = (status: number, body: unknown) => void;
 
 export class ObserverRequestError extends Error {

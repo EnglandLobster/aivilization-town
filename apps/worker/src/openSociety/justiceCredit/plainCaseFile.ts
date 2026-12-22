@@ -1,15 +1,7 @@
 /**
- * Low-barrier plain-language court case filing (`justiceCredit/plainCaseFile.ts`).
- *
- * Solves the 0/19 filing failure from live runs: residents no longer have to remember exact
- * internal agreement IDs (`A12.2`). Given a defendant (resident ID/name or enterprise ID/name)
- * plus a plain-language claim (and optional `amountYuan`), this module automatically searches
- * existing obligations, accepted agreements, unpaid `earnedPayroll` claims, and commerce orders:
- * - Unique open/defaulted obligation hit -> binds directly to that obligation (`ref`).
- * - Otherwise (including general civil tort/dispute with zero prior contract) -> files a standard
- *   civil `wrong` case (`against` + objective `cite` refs + plain-language `claim`).
- *
- * Pure resolution + canonical `cases.file` dispatch; zero changes to tool schemas or domain laws.
+ * Files a case from plain words: who is sued and what happened. The town looks up what stands
+ * between the two (open obligations, agreements, unpaid wages, orders) and cites it. One open
+ * obligation and nothing else: the case is about that obligation, so a ruling can enforce it.
  */
 import { unpaidEarnedCents } from '@aivilization/enterprise';
 import { enterprisePartyId, parseEnterprisePartyId } from '@aivilization/world';
@@ -18,11 +10,11 @@ import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
   aiErr,
+  aiOk,
   centsToYuan,
   residentNameOf,
   resolveEnterprise,
   resolveResident,
-  type AiCandidate,
   type AiToolErr,
   type AiToolResult,
 } from '../aiNative/selfHeal';
@@ -219,7 +211,7 @@ function resolveDefendant(
     err: aiErr(
       'defendant-not-found',
       `找不到被诉对象「${cleaned}」（既不是已知协议/义务编号，也不是本镇居民或企业）。`,
-      '请传被告姓名/居民 ID、企业名/ID，或协议/义务编号，例如 court_case(action="file_case", target_id="<被告姓名或ID>", amount_yuan=500, text="拖欠工钱/违约赔偿事由")。',
+      'against 填对方的姓名、居民 ID、企业名、企业 ID，或约定/义务编号。',
       {
         candidates: [
           ...Object.values(state.world.enterprises)
@@ -228,78 +220,6 @@ function resolveDefendant(
             .map((e) => ({ id: e.enterpriseId, name: e.name, kind: 'enterprise' })),
         ],
       },
-    ),
-  };
-}
-
-/** Try inferring a unique defendant from the plain-language claim text when `target` is omitted. */
-function inferDefendantFromClaimText(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-  claim: string,
-): ResolvedDefendant | undefined {
-  const matches: {
-    readonly score: number;
-    readonly respondentId: string;
-    readonly displayName: string;
-    readonly enterpriseIds: ReadonlySet<string>;
-    readonly candidate: AiCandidate;
-  }[] = [];
-  for (const ent of Object.values(state.world.enterprises)) {
-    if (ent.status === 'closed' || ent.name.trim().length < 2) continue;
-    if (claim.includes(ent.name)) {
-      const ownerId =
-        ent.ownerAgentId !== undefined &&
-        ent.ownerAgentId !== '' &&
-        ent.ownerAgentId !== PUBLIC_CREDITOR
-          ? ent.ownerAgentId
-          : PUBLIC_CREDITOR;
-      if (ownerId === actorId) continue;
-      matches.push({
-        score: ent.name.length,
-        respondentId: ownerId,
-        displayName: ent.name,
-        enterpriseIds: new Set([ent.enterpriseId]),
-        candidate: { id: ent.enterpriseId, name: ent.name, kind: 'enterprise' },
-      });
-    }
-  }
-  for (const agent of Object.values(state.world.agents)) {
-    if (agent.agentId === actorId) continue;
-    const name = residentNameOf(state, agent.agentId, manifest);
-    if (name.trim().length < 2) continue;
-    if (claim.includes(name) || claim.includes(agent.agentId)) {
-      matches.push({
-        score: name.length,
-        respondentId: agent.agentId,
-        displayName: name,
-        enterpriseIds: new Set(),
-        candidate: { id: agent.agentId, name, kind: 'resident' },
-      });
-    }
-  }
-  if (matches.length === 0) return undefined;
-  const uniqueRespondents = new Map<string, (typeof matches)[number]>();
-  for (const m of matches.sort((a, b) => b.score - a.score)) {
-    if (!uniqueRespondents.has(m.respondentId)) uniqueRespondents.set(m.respondentId, m);
-  }
-  if (uniqueRespondents.size === 1) {
-    const only = [...uniqueRespondents.values()][0]!;
-    return {
-      ok: true,
-      respondentId: only.respondentId,
-      displayName: only.displayName,
-      enterpriseIds: only.enterpriseIds,
-    };
-  }
-  return {
-    ok: false,
-    err: aiErr(
-      'ambiguous-defendant',
-      '诉状中提到了多个可能的被告对象，请用 target 明确指定被告。',
-      '例如 court_case(action="file_case", target_id="<被告ID>", amount_yuan=500, text="...")。',
-      { candidates: [...uniqueRespondents.values()].map((m) => m.candidate) },
     ),
   };
 }
@@ -336,54 +256,35 @@ export function executePlainCaseFile(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly actorId: string;
-  readonly target?: string;
+  readonly against: string;
   readonly amountYuan?: number;
-  readonly text?: string;
+  readonly text: string;
   readonly call: AiNativeCallFn;
 }): AiToolResult {
-  const { state, manifest, actorId, target, amountYuan, text, call } = input;
-  const rawClaim = text?.trim() ?? '';
-  if (rawClaim === '') {
-    return aiErr(
-      'claim-required',
-      '立案必须填写案由陈述 text（说明发生了什么、诉求是什么）。',
-      '例如 court_case(action="file_case", target_id="<被告姓名或企业名>", amount_yuan=500, text="拖欠工钱/违约赔偿事由")。',
-    );
-  }
+  const { state, manifest, actorId, against, amountYuan, call } = input;
+  const rawClaim = input.text;
 
   // 1. Exact existing agreement or obligation ID -> pass through unchanged.
   const ag = state.agreements;
   if (
-    target !== undefined &&
     ag !== undefined &&
-    (ag.obligations[target] !== undefined || ag.agreements[target] !== undefined)
+    (ag.obligations[against] !== undefined || ag.agreements[against] !== undefined)
   ) {
     const enriched = enrichClaimWithAmount(rawClaim, amountYuan, []);
     return wrapResult(
-      'gov',
-      call('cases.file', { ref: target, claim: enriched }),
-      `已按凭证 ${target} 立案`,
+      call('cases.file', { ref: against, claim: enriched }),
+      `已按凭证 ${against} 立案`,
     );
   }
 
-  // 2. Resolve defendant from `target` (or unambiguous mention in `text` when `target` omitted).
-  const defendant =
-    target !== undefined
-      ? resolveDefendant(state, manifest, target)
-      : inferDefendantFromClaimText(state, manifest, actorId, rawClaim);
-  if (defendant === undefined) {
-    return aiErr(
-      'defendant-required',
-      '起诉立案请指定被告 target（居民 ID/姓名、企业 ID/名称，或协议/义务编号）。',
-      '例如 court_case(action="file_case", target_id="<被告姓名或企业名>", amount_yuan=500, text="拖欠工钱/违约赔偿事由")。',
-    );
-  }
+  // 2. Who is sued.
+  const defendant = resolveDefendant(state, manifest, against);
   if (!defendant.ok) return defendant.err;
   if (defendant.respondentId === actorId) {
     return aiErr(
       'case-against-yourself',
       '不能起诉自己（或自己名下的企业）。',
-      '请核对被诉对象 target 是否为对方居民或企业。',
+      '核对一下 against 填的是不是对方。',
     );
   }
 
@@ -414,14 +315,9 @@ export function executePlainCaseFile(input: {
               mode: 'auto-bound-obligation',
             }
           : res.data;
-      return {
-        ok: true,
-        tool: 'gov',
-        data,
-        effects: [`已自动绑定未结义务 ${ref} 并立案（被告：${defendant.displayName}）`],
-      };
+      return aiOk(data, [`已自动绑定未结义务 ${ref} 并立案（被告：${defendant.displayName}）`]);
     }
-    return wrapResult('gov', res);
+    return wrapResult(res);
   }
 
   // 4. General civil / multi-evidence / wage-claim lawsuit via standard `wrong` subject.
@@ -443,7 +339,7 @@ export function executePlainCaseFile(input: {
     cite: boundedCite,
     claim: enrichedClaim,
   });
-  if (!res.ok) return wrapResult('gov', res);
+  if (!res.ok) return wrapResult(res);
 
   const boundSummary =
     evidence.wageClaims.length > 0
@@ -464,10 +360,5 @@ export function executePlainCaseFile(input: {
           ...(amountYuan === undefined ? {} : { requestedAmountYuan: amountYuan }),
         }
       : res.data;
-  return {
-    ok: true,
-    tool: 'gov',
-    data,
-    effects: [`已受理民事诉讼立案，被告：${defendant.displayName}${boundSummary}`],
-  };
+  return aiOk(data, [`已受理民事诉讼立案，被告：${defendant.displayName}${boundSummary}`]);
 }

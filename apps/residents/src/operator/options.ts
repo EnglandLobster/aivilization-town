@@ -91,7 +91,7 @@ export const OPERATOR_OPTIONS = {
   'calm-autopilot': { type: 'string' },
   // Daily LLM reflection floor for calm-period habit autopilot, in simulated hours (default 24).
   'calm-autopilot-review-hours': { type: 'string' },
-  // brain-providers-v1 (run): a non-model brain behind the agent driver.
+  // brain-providers-v2 (run): a non-model brain behind the agent driver.
   brain: { type: 'string' },
   'brain-seed': { type: 'string' },
   'brain-steps': { type: 'string' },
@@ -156,7 +156,6 @@ export const OPERATOR_OPTIONS = {
   'brain-tiers': { type: 'string' },
   'brain-routing': { type: 'string' },
   endpoint: { type: 'string' },
-  'town-reference': { type: 'string' },
   // Level-1 resident tool-result soft compaction watermark (0 disables level 1) and low watermark.
   'soft-compact-tokens': { type: 'string' },
   'soft-compact-low-tokens': { type: 'string' },

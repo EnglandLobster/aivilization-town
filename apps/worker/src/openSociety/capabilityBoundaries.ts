@@ -3,12 +3,10 @@ import { AGREEMENT_TOOLS } from './agreements/agreementCatalog';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
-import { residentCapabilityRoute } from './capabilityRoutes';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
 import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
 import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
-import { CITY_APP_CAPABILITY_TOOLS_V1 } from './cityApps/cityAppTools';
 import { HOUSEHOLD_CAPABILITY_TOOLS_V1 } from './household/householdCatalog';
 
 const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
@@ -209,36 +207,6 @@ const declarations: readonly Declaration[] = [
       'One attributed review, in the author’s own words and with their optional 1-5 stars, attached only to a fact the one FactRef resolver says this viewer may review; or the reviewed party’s one public reply.',
     neverImplies:
       'No money, goods, obligation, verdict, edit or second record moves; no average, score, rank or recommendation is made; a fact’s private fields never enter the projection.',
-  }),
-  // [STAGE2-T4-ANCHOR] Track T4 only: declare the six `city.*` facade entries here with feature
-  // 'city-ledgers'. An act alias routes to an existing command and is not declared twice.
-  declare('city.query', {
-    ...looked(
-      query('economy/commerce/information/governance/society', 'city-ledgers', [
-        'world-fact',
-        'attributed-claim',
-        'authority',
-      ]),
-    ),
-    changes:
-      'Authorized observation of one app view: public facts and per-band review counts, newest first by time then ID, with the total and page positions counted on the committed revision.',
-    neverImplies:
-      'Reading is not agreement, does not reveal another party’s private facts, and never produces an average, score, ranking or recommendation.',
-  }),
-  declare('city.act', {
-    ...resource('economy/commerce/information/governance/society/credit', 'city-ledgers'),
-    records: ['world-fact', 'attributed-claim'],
-    changes:
-      'The exact existing capability the catalogue entry names, under the authenticated caller’s identity: the facade rewrites the request before dispatch, so checks, events and state are the same as the old path.',
-    neverImplies:
-      'No second implementation, no new money, title, permission or authority, and no operation the underlying capability would refuse.',
-  }),
-  declare('city.review', {
-    ...claim('information', 'attested-reviews', ['reviewEvents']),
-    changes:
-      'One review attached to one existing verified fact, or one reply by the reviewed party, in the single shared review record; the text is the author’s own words and stars are the author’s own.',
-    neverImplies:
-      'No second copy, no fact is created or changed, no average, score, ranking or recommendation, and no eligibility the fact resolver would refuse.',
   }),
   // [STAGE2-T5-ANCHOR] Track T5 only: declare `household.*` here with feature 'household' when its
   // tools land.
@@ -787,7 +755,6 @@ export function capabilityBoundary(tool: OpenToolDefinition) {
   return {
     version: CAPABILITY_BOUNDARY_VERSION,
     name: tool.name,
-    cli: `town ${residentCapabilityRoute(tool.name)}`,
     ...boundary,
     governingRules: capabilityRuleIds(tool).map((id) => {
       const r = SOCIETY_RULES.find((r) => r.id === id)!;
@@ -813,7 +780,6 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
     ...TRANSIT_CANCEL_TOOLS_V1,
     ...NEARBY_CAPABILITY_TOOLS_V1,
     ...REVIEW_TOOLS_V1,
-    ...CITY_APP_CAPABILITY_TOOLS_V1,
     ...HOUSEHOLD_CAPABILITY_TOOLS_V1,
     ...AGREEMENT_TOOLS,
     ...HABIT_TOOLS,

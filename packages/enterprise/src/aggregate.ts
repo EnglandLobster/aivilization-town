@@ -275,12 +275,9 @@ export function decideSetEnterpriseOperatingPolicy(input: {
     const prevManagers = (enterprise.operatingPolicy?.managerIds ?? []).join(',');
     const nextManagers = (normalizedNext.managerIds ?? []).join(',');
     if (prevManagers !== nextManagers) return rejected('only-owner-may-change-managers');
-    const prevBps = enterprise.operatingPolicy?.pieceBonusBps ?? 0;
-    const nextBps = normalizedNext.pieceBonusBps ?? 0;
     const prevPerBatch = enterprise.operatingPolicy?.pieceBonusPerBatchCents ?? 0;
     const nextPerBatch = normalizedNext.pieceBonusPerBatchCents ?? 0;
-    if (prevBps !== nextBps || prevPerBatch !== nextPerBatch)
-      return rejected('only-owner-may-change-piece-bonus');
+    if (prevPerBatch !== nextPerBatch) return rejected('only-owner-may-change-piece-bonus');
   }
   return accepted({
     type: 'EnterpriseOperatingPolicyUpdated',

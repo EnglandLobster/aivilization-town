@@ -2,7 +2,6 @@ import { writeFileSync } from 'node:fs';
 import {
   DEFAULT_REPLAY_SAMPLES,
   DEFAULT_REPLAY_SEED,
-  REPLAY_BENCH_VERSION,
   runReplayBench,
   type ReplayBenchModel,
 } from '../replayBench';
@@ -46,7 +45,6 @@ export const replayBenchCommand: OperatorCommand = {
         driver: values.driver,
         model: values.model,
         endpoint: values.endpoint,
-        townReference: values['town-reference'],
         softCompactTokens: values['soft-compact-tokens'],
         softCompactLowTokens: values['soft-compact-low-tokens'],
       });
@@ -81,5 +79,3 @@ export const replayBenchCommand: OperatorCommand = {
     process.stdout.write(result.reportMarkdown);
   },
 };
-
-export const REPLAY_BENCH_COMMAND_VERSION = REPLAY_BENCH_VERSION;

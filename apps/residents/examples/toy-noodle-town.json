@@ -139,7 +139,7 @@
       "maxAdjustmentRatioPerCadence": 0.1
     },
     "outsideTrader": {
-      "version": "outside-market-trader-v1",
+      "version": "outside-market-trader-v2",
       "halfSpread": 0.25,
       "intervalMs": 86400000,
       "dailyReversion": 0.25,

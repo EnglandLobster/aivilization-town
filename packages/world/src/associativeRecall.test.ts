@@ -22,7 +22,7 @@ const otherShop = { id: 'nan-jie', name: '南街咖啡铺' };
 const cafeEntry: AssociativeEntry = {
   id: 'E1',
   at: 9 * DAY,
-  atLabel: 'Day 9 · 15:00',
+  atLabel: '第 9 天 15:00',
   learnedAt: 10 * DAY,
   correctedAt: 12 * DAY,
   text: '圣诞节下雪，我和小雪第一次在白鹿咖啡馆约会，她推荐黄油拿铁，我觉得好喝。',
@@ -107,7 +107,7 @@ describe('multi-entry associative index and snippet wording', () => {
     const isolated: AssociativeEntry = {
       id: 'E1',
       at: 9 * DAY,
-      atLabel: 'Day 9 · 15:00',
+      atLabel: '第 9 天 15:00',
       learnedAt: 9 * DAY,
       correctedAt: 12 * DAY,
       text: cafeEntry.text,

@@ -7,16 +7,20 @@ import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilizati
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
+import type { CustomServicePolicyInput } from '../../marketReputation/commerceFreedomBridge';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import {
   aiErr,
+  aiOk,
   centsToYuan,
   enrichRefusal,
   formatTownTime,
   placeNameOf,
+  type AiToolErr,
   type AiToolResult,
 } from '../selfHeal';
+import type { ToolArgs, TownToolName } from '../toolContract';
 
 export type AiNativeDispatchFn = (request: OpenToolRequest) => OpenToolResult;
 
@@ -25,30 +29,51 @@ export type AiNativeCallFn = (
   args: Readonly<Record<string, unknown>>,
 ) => OpenToolResult;
 
+/** What `set_shop_policy` changes. An undefined field, and a good not named, is left as it is. */
+export type ShopPolicyChange = {
+  readonly skus?: readonly {
+    readonly commodity: string;
+    readonly retailPriceCents?: number | undefined;
+    readonly targetShelf?: number | undefined;
+    readonly targetStock?: number | undefined;
+    readonly maxBuyPriceCents?: number | undefined;
+  }[];
+  readonly removeSkus?: readonly string[];
+  readonly autoRestock?: boolean | undefined;
+  readonly preferLocal?: boolean | undefined;
+  readonly cashReserveCents?: number | undefined;
+  /** The whole list of delegated managers; empty removes them all. */
+  readonly managerIds?: readonly string[] | undefined;
+  readonly pieceBonusPerBatchCents?: number | undefined;
+  readonly placeId?: string | undefined;
+  readonly service?: CustomServicePolicyInput | undefined;
+};
+
+/**
+ * What a tool needs of the running town beyond dispatching a capability. The runtime provides all
+ * of them; the pre-commit check (`probeResidentTool`) provides none and stops before any is used.
+ */
 export type AiNativeHooks = {
-  /** Circuit A: enterprise declarative operating policy update (`business.set_policy`). */
-  readonly onSetEnterprisePolicy?: (input: {
-    readonly state: OpenSocietyState;
+  /** Change a firm's operating policy; what the change leaves out stays as it is. */
+  readonly onSetEnterprisePolicy: (input: {
     readonly actorId: string;
     readonly enterpriseId: string;
-    readonly rawPolicy: Readonly<Record<string, unknown>>;
-    readonly placeId?: string;
+    readonly change: ShopPolicyChange;
     readonly requestId: string;
   }) => AiToolResult;
-  /** Circuit B: Victoria-3 turnkey construction start (`property.build`). */
-  readonly onTurnkeyBuild?: (input: {
-    readonly state: OpenSocietyState;
+  /** Circuit B: Victoria-3 turnkey construction start (`manage_property`, build). */
+  readonly onTurnkeyBuild: (input: {
     readonly actorId: string;
     readonly parcelId: string;
-    readonly areaSqm?: number;
+    readonly areaSqm: number;
+    readonly estimateYuan: number | undefined;
     readonly spec?: string;
     readonly use?: string;
     readonly maxBudgetCents: number;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch A3: cooperative spouse mutual-aid transfer (`payments.transfer`, purpose `family`). */
-  readonly onHouseholdMutualAid?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onHouseholdMutualAid: (input: {
     readonly actorId: string;
     readonly shortfallCents: number;
     readonly purposeNote: string;
@@ -57,23 +82,21 @@ export type AiNativeHooks = {
     | { readonly ok: true; readonly spouseId: string; readonly amountCents: number }
     | { readonly ok: false; readonly reason: string };
   /** Batch A3: atomic town-bank mortgage origination (`LoanIssued` + `PropertyLienRegistered`). */
-  readonly onMortgageBorrow?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onMortgageBorrow: (input: {
     readonly actorId: string;
     readonly collateralRef: string;
     readonly principalCents: number;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch A3: unified active+defaulted town-bank loan repayment with auto lien release. */
-  readonly onMortgageRepay?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onMortgageRepay: (input: {
     readonly actorId: string;
     readonly loanId?: string;
-    readonly amountCents?: number;
+    readonly amountCents: number;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B3: immediate money-conserving forced enforcement after a court ruling commits. */
-  readonly onAfterCaseRule?: (input: {
+  readonly onAfterCaseRule: (input: {
     readonly actorId: string;
     readonly caseId: string;
     readonly requestId: string;
@@ -88,7 +111,7 @@ export type AiNativeHooks = {
       }
     | undefined;
   /** Wave 6 (Item 148): settle unpaid earned-wage claims via legitimate AgentClaimWage before dividend. */
-  readonly onSettleEarnedWagesForDividend?: (input: {
+  readonly onSettleEarnedWagesForDividend: (input: {
     readonly actorId: string;
     readonly enterpriseId: string;
     readonly requestedDividendCents: number;
@@ -97,8 +120,7 @@ export type AiNativeHooks = {
     | { readonly ok: true; readonly settledCents: number; readonly paidCount: number }
     | { readonly ok: false; readonly reason: string };
   /** Batch B4: book a seat at a custom in-person venue with physical bounded recovery. */
-  readonly onBookCustomVenue?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onBookCustomVenue: (input: {
     readonly actorId: string;
     readonly venueId: string;
     readonly stayMinutes?: number;
@@ -106,8 +128,7 @@ export type AiNativeHooks = {
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B4: publish a freely composed bundle with optional prepaid card offer. */
-  readonly onPublishBundle?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onPublishBundle: (input: {
     readonly actorId: string;
     readonly enterpriseId?: string;
     readonly bundleId?: string;
@@ -122,86 +143,83 @@ export type AiNativeHooks = {
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B4: buy a freely composed goods+service bundle. */
-  readonly onBuyBundle?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onBuyBundle: (input: {
     readonly actorId: string;
     readonly bundleId: string;
     readonly quantity: number;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B4: purchase a prepaid use-card from a bundle card offer. */
-  readonly onBuyPrepaidCard?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onBuyPrepaidCard: (input: {
     readonly actorId: string;
     readonly bundleId: string;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B4: redeem uses from a held prepaid card. */
-  readonly onRedeemPrepaidCard?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onRedeemPrepaidCard: (input: {
     readonly actorId: string;
     readonly cardId: string;
     readonly uses: number;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B4: seller refunds remaining uses of a prepaid card (floor-cents conserved). */
-  readonly onRefundPrepaidCard?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onRefundPrepaidCard: (input: {
     readonly actorId: string;
     readonly cardId: string;
     readonly requestId: string;
   }) => AiToolResult;
-  /** Batch B1: tax-funded public infrastructure expansion (`gov.public_spend` `infra:<id>`). */
-  readonly onPublicInfraUpgrade?: (input: {
-    readonly state: OpenSocietyState;
+  /** Batch B1: tax-funded public infrastructure expansion (`civic_governance`, public_spend `infra:<id>`). */
+  readonly onPublicInfraUpgrade: (input: {
     readonly actorId: string;
     readonly target: string;
-    readonly maxBudgetCents?: number;
+    readonly maxBudgetCents: number;
     readonly note?: string;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch B2: record a delegated manager operating action in the enterprise audit log. */
-  readonly onRecordDelegatedAction?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onRecordDelegatedAction: (input: {
     readonly actorId: string;
     readonly enterpriseId: string;
     readonly action: string;
     readonly detail: string;
     readonly requestId: string;
   }) => void;
-  /** Batch B2: propose a standing periodic B2B supply contract backed by a bilateral agreement. */
-  readonly onProposeSupplyContract?: (input: {
-    readonly state: OpenSocietyState;
+  /** Offer a standing periodic B2B supply contract backed by a bilateral agreement. */
+  readonly onProposeSupplyContract: (input: {
     readonly actorId: string;
     readonly counterpartyId: string;
     readonly text: string;
-    readonly values: Readonly<Record<string, unknown>>;
+    readonly sellerEnterpriseId: string;
+    readonly buyerEnterpriseId: string;
+    readonly commodity: string;
+    readonly quantityPerDelivery: number;
+    readonly unitPriceYuan: number;
+    readonly everyDays: number;
+    readonly deliveries?: number;
     readonly requestId: string;
     readonly dispatch: AiNativeCallFn;
   }) => AiToolResult;
   /** Batch B2: post-accept hook for delegated manager employ agreements and B2B supply contracts. */
-  readonly onAgreementAccepted?: (input: {
+  readonly onAgreementAccepted: (input: {
     readonly actorId: string;
     readonly agreementId: string;
     readonly requestId: string;
   }) => readonly string[];
   /** Batch B2: cancel linked standing supply contract when its agreement is declined/withdrawn. */
-  readonly onAgreementClosed?: (input: {
+  readonly onAgreementClosed: (input: {
     readonly actorId: string;
     readonly agreementId: string;
     readonly reason: 'decline' | 'withdraw';
     readonly requestId: string;
   }) => void;
-  /** Mark delivered direct message IDs as read when `ai.query_table( topic= 'messages' )` returns them. */
-  readonly onMarkMessagesRead?: (input: {
-    readonly state: OpenSocietyState;
+  /** Mark delivered direct message IDs as read once `query_table` has shown them. */
+  readonly onMarkMessagesRead: (input: {
     readonly actorId: string;
     readonly messageIds: readonly string[];
     readonly requestId: string;
   }) => void;
   /** Contribute personal inventory from a 100% sole owner into their own active enterprise. */
-  readonly onContributeEnterpriseInventory?: (input: {
-    readonly state: OpenSocietyState;
+  readonly onContributeEnterpriseInventory: (input: {
     readonly actorId: string;
     readonly enterpriseId: string;
     readonly commodity: string;
@@ -211,81 +229,17 @@ export type AiNativeHooks = {
   }) => AiToolResult;
 };
 
-export type ExecuteAiNativeInput = {
+/** What every executor is given besides its own arguments. */
+export type ToolContext = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly policies: WorldCommandPolicies;
   readonly actorId: string;
-  readonly capability: string;
-  readonly args: Readonly<Record<string, unknown>>;
   readonly requestId: string;
-  readonly dispatch: AiNativeDispatchFn;
-  readonly hooks?: AiNativeHooks;
+  readonly hooks: AiNativeHooks;
 };
-
-export const str = (args: Readonly<Record<string, unknown>>, key: string): string | undefined => {
-  const v = args[key];
-  return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
-};
-
-export const num = (args: Readonly<Record<string, unknown>>, key: string): number | undefined => {
-  const v = args[key];
-  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
-};
-
-export const obj = (
-  args: Readonly<Record<string, unknown>>,
-  key: string,
-): Readonly<Record<string, unknown>> | undefined => {
-  const v = args[key];
-  if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-    return v as Readonly<Record<string, unknown>>;
-  }
-  if (typeof v === 'string' && v.trim().startsWith('{')) {
-    return parseLeadingJsonObject(v);
-  }
-  return undefined;
-};
-
-/** Parse the first balanced JSON object from a string (tolerates LLM trailing duplicate objects). */
-function parseLeadingJsonObject(raw: string): Readonly<Record<string, unknown>> | undefined {
-  const text = raw.trim();
-  if (!text.startsWith('{')) return undefined;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i]!;
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-    } else if (ch === '{') {
-      depth += 1;
-    } else if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        try {
-          const parsed: unknown = JSON.parse(text.slice(0, i + 1));
-          return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-            ? (parsed as Readonly<Record<string, unknown>>)
-            : undefined;
-        } catch {
-          return undefined;
-        }
-      }
-    }
-  }
-  return undefined;
-}
+/** One call of one tool, its arguments already read against the schema (`toolArguments.ts`). */
+export type ToolInput<N extends TownToolName> = ToolContext & { readonly args: ToolArgs<N> };
 
 const MAX_WORLD_DURATION_SECONDS = 28_800;
 
@@ -299,21 +253,7 @@ export function clampDurationSeconds(
   return Math.min(max, Math.max(min, Math.round(seconds)));
 }
 
-/**
- * Convert a numeric duration where values `<= 24` mean hours and values `> 24` mean seconds
- * (models sometimes pass `quantity: 8` hours and sometimes `quantity: 28800` seconds).
- */
-export function hoursOrSecondsToSeconds(
-  value: number | undefined,
-  defaultSeconds: number,
-  min = 60,
-): number {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) {
-    return clampDurationSeconds(defaultSeconds, min);
-  }
-  const rawSeconds = value <= 24 ? value * 3600 : value;
-  return clampDurationSeconds(rawSeconds, min);
-}
+export const hoursToSeconds = (hours: number): number => clampDurationSeconds(hours * 3600);
 
 /** Default sleep duration: sleep until next 07:00 if night/early morning, else 7 hours. */
 export function defaultSleepSeconds(state: OpenSocietyState, dayMs: number): number {
@@ -371,17 +311,13 @@ export function availableRecipesForFirm(
 /** Resolve a board/space ID, mapping legacy `'plaza'` or omitted target to a real town space. */
 export function resolveBoardSpace(
   state: OpenSocietyState,
-  rawTarget: string | undefined,
+  boardId: string | undefined,
 ):
   | { readonly ok: true; readonly spaceId: string }
-  | { readonly ok: false; readonly err: AiToolResult } {
+  | { readonly ok: false; readonly err: AiToolErr } {
   const spaces = state.information.spaces;
-  const cleaned = rawTarget?.startsWith('board:') ? rawTarget.slice(6).trim() : rawTarget?.trim();
-  const wantsDefault = cleaned === undefined || cleaned === '' || cleaned === 'plaza';
-  if (!wantsDefault && spaces[cleaned] !== undefined) {
-    return { ok: true, spaceId: cleaned };
-  }
-  if (wantsDefault) {
+  if (boardId !== undefined && spaces[boardId] !== undefined) return { ok: true, spaceId: boardId };
+  if (boardId === undefined) {
     if (spaces['app-community'] !== undefined) return { ok: true, spaceId: 'app-community' };
     const firstPublic = Object.values(spaces)
       .filter((s) => s.visibility === 'public')
@@ -395,8 +331,8 @@ export function resolveBoardSpace(
     ok: false,
     err: aiErr(
       'board-not-found',
-      `找不到版块「${cleaned ?? ''}」。`,
-      '请改用下方 candidates 中的真实 spaceId（如 "app-community" 或 "app-shops"）重发。',
+      `找不到版块「${boardId ?? ''}」。`,
+      '从下方 candidates 选一个 ID 作为 board_id 重试。',
       { candidates },
     ),
   };
@@ -433,8 +369,8 @@ export function openEnterpriseJobCandidates(state: OpenSocietyState, actorId?: s
     }));
 }
 
-/** In-stock food offers at the actor's current location (for `live.eat` self-heal). */
-export function foodOffersHere(input: ExecuteAiNativeInput) {
+/** In-stock food offers at the actor's current location (what `eat_or_use` offers when the resident carries none). */
+export function foodOffersHere(input: ToolContext) {
   const meLoc = input.state.world.agents[input.actorId]?.locationId;
   if (meLoc === undefined) return [];
   const offers = input.state.world.residentCommerce?.offers ?? {};
@@ -463,7 +399,7 @@ export function foodOffersHere(input: ExecuteAiNativeInput) {
 }
 
 /** Find the first edible item in the resident's own inventory with positive quantity. */
-export function firstEdibleInInventory(input: ExecuteAiNativeInput): string | undefined {
+export function firstEdibleInInventory(input: ToolContext): string | undefined {
   const inventory = input.state.world.agents[input.actorId]?.inventory ?? {};
   const entries = Object.entries(inventory)
     .filter(([, qty]) => qty > 0)
@@ -504,13 +440,6 @@ export function ownEnterprisesOf(
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
 }
 
-/** Derive the actor's owned active enterprises. */
-export function ownedEnterprisesOf(state: OpenSocietyState, actorId: string) {
-  return Object.values(state.world.enterprises)
-    .filter((e) => e.status === 'active' && e.ownerAgentId === actorId)
-    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
-}
-
 /** Check if an enterprise is managed by a resident (private) vs public post. */
 export function isPrivateEnterprise(state: OpenSocietyState, enterpriseId: string): boolean {
   const ent = state.world.enterprises[enterpriseId];
@@ -540,12 +469,7 @@ export function filePathSlug(prefix: string, actorId: string, requestId: string)
   return `${prefix}/${digest([actorId, requestId]).slice(0, 12)}.md`;
 }
 
-/** Read a raw item identifier from `item` (canonical) or common LLM slips (`offerId`/`commodity`/`target`). */
-export function readTradeItem(args: Readonly<Record<string, unknown>>): string | undefined {
-  return str(args, 'item') ?? str(args, 'offerId') ?? str(args, 'commodity') ?? str(args, 'target');
-}
-
-/** Build a stable valid enterpriseId slug when `business.found` omits an ID. */
+/** A stable enterprise ID for a new firm, from its name when that is ASCII. */
 export function enterpriseSlug(name: string, actorId: string, requestId: string): string {
   const ascii = name
     .toLowerCase()
@@ -591,7 +515,6 @@ export function transitRefusalIfMoving(
   state: OpenSocietyState,
   actorId: string,
   dayMs: number,
-  tool: string,
   actionLabel: string,
 ): AiToolResult | undefined {
   const now = state.world.clock.now;
@@ -603,7 +526,7 @@ export function transitRefusalIfMoving(
     return aiErr(
       `in-transit-to:${journey.toLocationId}`,
       `你正在前往 ${destName}（${journey.toLocationId}）的路上，约需 ${minsLeft} 分钟（预计 ${etaText} 到达），尚未到店，暂时无法执行「${actionLabel}」。`,
-      `请先调用 wait_until(until_time="${etaText}") 等待抵达（到达时会自动唤醒），然后再试。`,
+      `请先调用 wait_until(summary="去 ${destName} 的路上", until_time="${etaText}") 等待抵达（到达时会自动唤醒），然后再试。`,
       {
         current: {
           toLocationId: journey.toLocationId,
@@ -611,12 +534,11 @@ export function transitRefusalIfMoving(
           arrivesAt: journey.arrivesAt,
           arrivesAtText: etaText,
           minutesRemaining: minsLeft,
-          tool,
         },
       },
     );
   }
-  // Immediately after `go()` calls `body.plan`, the body intent is active in `leaving` /
+  // Immediately after `go_to` calls `body.plan`, the body intent is active in `leaving` /
   // `walking` / `waiting-transit` / `riding` BEFORE `transitByAgent` is created on the next tick.
   const intent = state.residents[actorId]?.body?.intent;
   if (
@@ -635,13 +557,12 @@ export function transitRefusalIfMoving(
         return aiErr(
           `in-transit-to:${destId}`,
           `你已出发前往 ${destName}（${destId}），当前仍在途中，尚未到达，暂时无法执行「${actionLabel}」。`,
-          `请先调用 wait 等待到达唤醒后，再执行「${actionLabel}」。`,
+          `请先调用 wait_until 等待到达，再执行「${actionLabel}」。`,
           {
             current: {
               toLocationId: destId,
               toLocationName: destName,
               stage: intent.stage,
-              tool,
             },
           },
         );
@@ -728,21 +649,16 @@ export function inferSoleStockedEnterpriseId(
   return undefined;
 }
 
+/** The town's answer to a call, with one line saying what was done or a better next step. */
 export function wrapResult(
-  tool: string,
   result: OpenToolResult,
   effectLine?: string,
   nextHint?: string,
 ): AiToolResult {
-  if (result.ok) {
-    return {
-      ok: true,
-      tool,
-      data: result.data ?? null,
-      ...(effectLine === undefined ? {} : { effects: [effectLine] }),
-    };
-  }
-  return enrichRefusal(tool, result.error ?? 'refused', result.data, {
-    ...(nextHint === undefined ? {} : { nextHint }),
-  });
+  if (result.ok) return aiOk(result.data ?? null, effectLine === undefined ? [] : [effectLine]);
+  return enrichRefusal(
+    result.error ?? 'refused',
+    result.data,
+    nextHint === undefined ? {} : { nextHint },
+  );
 }

@@ -167,7 +167,7 @@ export function hasScopeQualifier(text: string): boolean {
 
 const STRICT_DAY_LIMIT =
   /(?:仅今天|只今天|仅今晚|只今晚|仅本周|只本周|只这一次|仅这一次|只此一次|这一次|这一回)/u;
-const EXPLICIT_DAY_ANCHOR = /(?:Day\s*\d+|第\s*\d+\s*天|第[一二三四五六七八九十]+天)/iu;
+const EXPLICIT_DAY_ANCHOR = /(?:第\s*\d+\s*天|第[一二三四五六七八九十]+天)/iu;
 const STRICT_PRECONDITION = /(?:前提是|条件是|只要|除非|不在时|离开时|外出时|生病时)/u;
 const DELEGATION_OR_TRUST_CLAIM =
   /(?:授权|委托|代管|代办|代理|托管|暂存|暂借|帮我|替我|替你|替他|替她|准许|允许|交给我|可靠|信得过|值得信|守信)/u;
@@ -179,7 +179,7 @@ const UNIVERSAL_OR_PERMANENT_CLAIM =
  * old memory had (e.g. "今天我不在时替我进货" -> "授权他随时替我进货"). Deterministic and
  * conservative: strict qualifiers (仅今天/只这一次/临时/代管/只在/去年/截止到/前提是/不在时…)
  * and any delegation/trust/universal expansion always stay blocked. Relative day words (今天/明天)
- * may advance into an explicit calendar day anchor (Day N / 第N天), and callers may pass
+ * may advance into an explicit calendar day anchor (第 N 天), and callers may pass
  * `allowResolvedPlan: true` only when a cited personal plan/todo is rewritten with its outcome.
  */
 export function wouldWidenScope(
@@ -217,7 +217,7 @@ export function wouldWidenScope(
 
 /**
  * resident-memory-v2.5 (gap 2): a compact stale annotation for an invalidated or superseded
- * record: "（已过时/于 Day 5 更正）". Never used to present the stale entry as current.
+ * record: "（已过时/于第 5 天更正）". Never used to present the stale entry as current.
  */
 export function staleNote(input: {
   readonly invalidatedAt?: number | undefined;
@@ -241,7 +241,7 @@ export function staleNote(input: {
     input.dayLengthMs > 0
   ) {
     const day = Math.floor(moment / input.dayLengthMs) + 1;
-    return `（已过时/于 Day ${day} 更正）`;
+    return `（已过时/于第 ${day} 天更正）`;
   }
   return '（已过时）';
 }
@@ -252,14 +252,16 @@ export function detectNature(text: string, acts: readonly string[] = []): string
   if (HEARSAY.test(text)) return '见闻';
   if (
     /(答应|承诺|约定|说好|约好|约见|到期|兑现|失约|违约)/u.test(text) ||
-    /(agreement|agree|contract|promise|breach)/iu.test(joined)
+    /〔(?:propose|respond)_agreement\b/u.test(joined)
   )
     return '承诺';
   if (
     /(送礼|送[^。；\n]{0,3}礼|随礼|礼物|礼金|份子|帮忙|帮过|帮了|帮助|照顾|请客|借|还钱|欠|赠|买|卖|付款|收款|交易|元|工钱)/u.test(
       text,
     ) ||
-    /(give|trade|buy|sell|transfer|pay|help|borrow|return)/iu.test(joined)
+    /〔(?:transfer_pay|market_buy|market_sell|port_or_intertown_trade|fulfill_order|bank_account)\b/u.test(
+      joined,
+    )
   )
     return '往来';
   if (/(认识|第一次|头一回|新邻居|相识)/u.test(text)) return '相识';

@@ -79,7 +79,7 @@ try {
   // 1. Several residents in parallel; every opportunity completes through the agent driver.
   const ok = await provider();
   const town = join(root, 'town');
-  await init(town, 6);
+  await init(town, 40);
   const first = await run(town, ok.env, ['--target-opportunities', '12', '--concurrency', '3']);
   assert.equal(first.status, 0, first.stdout + first.stderr);
   assert.match(first.stdout, /"driver": "agent"/);
@@ -96,33 +96,21 @@ try {
   // Commits are attributed to the resident whose token ran them; the model never names an actor.
   const credentials = JSON.parse(readFileSync(join(town, 'credentials.json'), 'utf8'));
   const report = JSON.parse((await exec(['report', '--root', town])).stdout);
-  let notes = 0;
-  let messages = 0;
   let traces = 0;
-  const references = new Set();
   const turns = report.turns;
   assert.equal(turns.length, 12);
-  for (const resident of report.residents)
-    for (const entry of Object.values(resident.cognition ?? {}))
-      if (entry.key.startsWith('fake-')) {
-        assert.equal(entry.statement, `I am ${resident.id}`);
-        notes++;
-      }
-  const noteCommits = report.trace.filter((c) => c.capability === 'cognition.update' && c.ok);
-  assert.equal(noteCommits.length, 12);
-  for (const message of report.messages)
-    if (message.content.startsWith('hello from ')) {
-      assert.equal(message.content, `hello from ${message.senderId}`);
-      messages++;
-    }
-  assert.equal(notes, 12);
-  assert.equal(messages, 12);
+  const posts = report.trace.filter((c) => c.capability === 'files.create' && c.ok);
+  assert.equal(posts.length, 12);
+  assert.deepEqual(
+    posts.map((post) => post.actorId).sort(),
+    turns.map((turn) => turn.actorId).sort(),
+  );
   assert.ok(
     turns.some((turn) => turn.status === 'waiting'),
     'a wait ended a turn',
   );
   assert.ok(
-    turns.some((turn) => turn.summary.startsWith('fake handoff of')),
+    turns.some((turn) => turn.summary === 'fake handoff'),
     'text was a handoff',
   );
   // One trace per turn, owner-only, with usage and no credentials.
@@ -137,51 +125,35 @@ try {
     assert.equal(trace.actorId, turn.actorId);
     assert.equal(trace.usage.completions, 4);
     assert.ok(trace.usage.cachedPromptTokens > 0);
-    assert.ok(
-      trace.messages.some(
-        (message) => message.tool === 'city_observe' && message.capability === 'world.observe',
-      ),
-    );
-    // A run through the town tree reaches the town as the capability it names.
-    assert.ok(
-      trace.messages.some(
-        (message) =>
-          message.tool === 'town' && message.capability === 'messages.send' && message.ok,
-      ),
-    );
-    // Every resident read the same town reference, stored once beside the system prompt.
-    assert.match(trace.townReference?.digest ?? '', /^[0-9a-f]{64}$/);
-    references.add(trace.townReference.digest);
+    for (const tool of ['query_table', 'recall_memory', 'remember_note', 'speak_or_post'])
+      assert.ok(
+        trace.messages.some((message) => message.tool === tool && message.ok),
+        `${tool} did not work`,
+      );
     traces++;
   }
   assert.ok(readdirSync(join(town, 'agent')).some((name) => name.startsWith('system-prompt-')));
-  assert.equal(references.size, 1, 'one town reference for every resident');
-  assert.ok(
-    readdirSync(join(town, 'agent')).includes(
-      `town-reference-${[...references][0].slice(0, 16)}.txt`,
-    ),
-  );
 
   // Each resident keeps one conversation, owner-only and without credentials. A new run process
   // continues it: the wakes after the restart extend the saved conversation instead of opening one.
   const conversations = {};
-  for (const resident of report.residents) {
-    const file = join(town, 'agent', resident.id, 'conversation.json');
+  for (const actorId of new Set(turns.map((turn) => turn.actorId))) {
+    const file = join(town, 'agent', actorId, 'conversation.json');
     assert.equal(statSync(file).mode & 0o777, 0o600);
     const text = readFileSync(file, 'utf8');
     for (const token of [...Object.values(credentials.residents), credentials.admin, KEY])
       assert.ok(!text.includes(token), 'conversation contains a credential');
-    conversations[resident.id] = JSON.parse(text).messages;
+    conversations[actorId] = JSON.parse(text).messages;
   }
-  const more = await run(town, ok.env, ['--target-opportunities', '18', '--concurrency', '3']);
+  const more = await run(town, ok.env, ['--target-opportunities', '52', '--concurrency', '3']);
   assert.equal(more.status, 0, more.stdout + more.stderr);
   const after = JSON.parse((await exec(['report', '--root', town])).stdout).turns.slice(12);
-  assert.equal(after.length, 6);
+  assert.equal(after.length, 40);
   let continued = 0;
   for (const turn of after) {
     const trace = JSON.parse(readFileSync(join(town, 'agent', turn.actorId, `${turn.id}.json`)));
     const saved = conversations[turn.actorId];
-    if (trace.conversation.opened !== null) continue;
+    if (saved === undefined || trace.conversation.opened !== null) continue;
     assert.equal(trace.conversation.startIndex, saved.length);
     const now = JSON.parse(
       readFileSync(join(town, 'agent', turn.actorId, 'conversation.json')),
@@ -203,7 +175,7 @@ try {
   // 2. A short outage: the first three completions fail (no retries), then the provider recovers.
   const flaky = await provider('--fail-first', '3');
   const recovering = join(root, 'recovering');
-  await init(recovering, 2);
+  await init(recovering, 40);
   const recovered = await run(recovering, { ...flaky.env, AIVILIZATION_LLM_MAX_ATTEMPTS: '1' }, [
     '--target-opportunities',
     '4',
@@ -219,7 +191,7 @@ try {
   // 3. A provider that never answers: nothing is consumed and the run stops.
   const down = await provider('--fail-first', '1000000');
   const dead = join(root, 'down');
-  await init(dead, 2);
+  await init(dead, 40);
   const outage = await run(dead, { ...down.env, AIVILIZATION_LLM_MAX_ATTEMPTS: '1' }, [
     '--target-opportunities',
     '2',
@@ -247,8 +219,7 @@ try {
         parallel: {
           opportunities: m.attention.opportunities,
           traces,
-          ownNotes: notes,
-          messages,
+          posts: posts.length,
           providerRequests: providerStats.requests,
           maxConcurrentCompletions: providerStats.maxActive,
         },

@@ -1,12 +1,3 @@
-/**
- * Read-only parser for the `peerFacts` context slice (`peer-fact-ledger-v1`) that a
- * `resident-memory-v2` town may include. It never invents facts or queries the town: the dossier
- * and `memory.recall` read only this wake's frozen context. Objective ledger facts stay beside —
- * never merged into — the resident's own views, guesses and hearsay, and no score or automatic
- * debt settlement is derived here.
- */
-import { staleNote } from './provenance';
-
 export const RESIDENT_PEER_FACTS_VERSION = 'peer-fact-ledger-v1' as const;
 
 export type ResidentPeerFact = {
@@ -110,19 +101,4 @@ export function peerFactsPeerFor(
   const names = new Set((query.names ?? []).filter((name) => name !== ''));
   if (query.raw !== undefined && query.raw !== '') names.add(query.raw);
   return peerFacts.peers.find((peer) => ids.has(peer.peerId) || names.has(peer.peerName));
-}
-
-/** One objective fact as plain text; an ended relation keeps its stale marker. */
-export function peerFactText(
-  fact: ResidentPeerFact,
-  options: { readonly dayLengthMs?: number | undefined } = {},
-): string {
-  const stale =
-    fact.invalidatedAt === undefined
-      ? ''
-      : staleNote({
-          invalidatedAt: fact.invalidatedAt,
-          ...(options.dayLengthMs === undefined ? {} : { dayLengthMs: options.dayLengthMs }),
-        });
-  return stale === '' ? fact.summary : `${fact.summary} ${stale}`;
 }

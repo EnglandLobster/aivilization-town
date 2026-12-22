@@ -80,7 +80,7 @@ const PROMISE_CARD = /(答应|承诺|约定|说好|保证|欠|托我|托付)/u;
 const CORRECTION_WORDS =
   /(?:原以为|之前以为|以前以为|后来得知|后来才知|才知道|后来证实|其实已经|其实不是|早就不是|其实并非|并不是|更正|纠正|修正|核实|推翻|新证据|确认不是|确认并非|其实是误传|已经?不再|已离职|已辞职|已辞退|已停业|已破产|已关闭|已搬走|已迁走|已去世|已过世|已还清|已取消|已卸任|已撤职|已解除|已失效|已到期|辞了工|辞职了|不做了|不干了)/u;
 
-/** A deterministic "Day N" label for a correction, preserving the gap from what I used to think. */
+/** A deterministic "第 N 天" label for a correction, preserving the gap from what I used to think. */
 function correctionDayPrefix(at: number | undefined, dayLengthMs: number | undefined): string {
   if (
     at === undefined ||
@@ -90,12 +90,12 @@ function correctionDayPrefix(at: number | undefined, dayLengthMs: number | undef
     dayLengthMs <= 0
   )
     return '后来得知';
-  return `Day ${Math.floor(at / dayLengthMs) + 1} 得知`;
+  return `第 ${Math.floor(at / dayLengthMs) + 1} 天得知`;
 }
 
 /**
  * Gap 2 (append-only cognitive correction): when a rewrite corrects an invalidated belief, keep the
- * old record and the time gap instead of erasing it: "原以为…，Day N 得知：…". Repeated corrections
+ * old record and the time gap instead of erasing it: "原以为…，第 N 天得知：…". Repeated corrections
  * keep the earlier record once and only append the new revision.
  */
 function preserveCorrection(
@@ -110,7 +110,7 @@ function preserveCorrection(
   if (next.includes(old)) return { text: next, corrected: true };
   const oldCore = old.replace(/[。！？!?.]+$/u, '');
   const oldBelief = /^(?:原以为|之前以为|以前以为)/u.test(oldCore) ? oldCore : `原以为${oldCore}`;
-  if (/^(?:原以为|之前以为|以前以为)/u.test(next) && /Day\s*\d+/u.test(next))
+  if (/^(?:原以为|之前以为|以前以为)/u.test(next) && /第\s*\d+\s*天/u.test(next))
     return { text: next, corrected: true };
   return {
     text: `${oldBelief}，${correctionDayPrefix(input.at, input.dayLengthMs)}：${next}`,
@@ -724,9 +724,6 @@ export function selectConsolidationBatch(memory: WorkingMemory, now: number): Co
     remainingJots: pendingJots.filter((jot) => jot.seq > throughJot).length,
   };
 }
-
-/** Short alias used by callers/tests. */
-export const consolidationBatch = selectConsolidationBatch;
 
 const GROUNDING_STOPWORDS = new Set([
   '自己',

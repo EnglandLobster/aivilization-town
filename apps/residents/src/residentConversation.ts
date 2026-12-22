@@ -13,12 +13,6 @@ import type { AssociativeRecallState } from './memory/associativeRecall';
  */
 export const RESIDENT_CONVERSATION_VERSION = 'resident-conversation-v1';
 
-export type TownReferenceText = {
-  readonly version: string;
-  readonly digest: string;
-  readonly text: string;
-};
-
 /** A resident's conversation as kept between wakes: `agent/<id>/conversation.json`. */
 export type ResidentConversation = {
   readonly version: typeof RESIDENT_CONVERSATION_VERSION;
@@ -27,12 +21,10 @@ export type ResidentConversation = {
   readonly driverVersion: string;
   readonly promptSha256: string;
   readonly model: string;
-  readonly townReference: 'on' | 'off';
   /** Exactly the messages the next request starts with. */
   readonly messages: readonly ChatMessage[];
   /** The bounded context the resident was last given, for an exact diff. */
   readonly lastContext: Readonly<Record<string, unknown>>;
-  readonly lastReference: TownReferenceText | null;
   readonly wakes: number;
   /** Size of the conversation at the end of the last wake, in prompt tokens (or estimated). */
   readonly sizeTokens: number;
@@ -43,12 +35,6 @@ export type ResidentConversation = {
    * later diff leaves those records out. Absent in files written before it: nothing matches.
    */
   readonly heldCalls?: readonly HeldCall[];
-  /**
-   * person-cards-v1: the cards this conversation shows, by person, as `cardDigest`; a card already
-   * shown unchanged is not repeated. A new conversation starts empty (the pages stay in the
-   * notebook, outside any conversation). Absent in older files: nothing was shown.
-   */
-  readonly deliveredCards?: Readonly<Record<string, string>>;
   /**
    * A wake is running (written before it starts, and again with each completed tool step it
    * saves): found at the next wake, it was cut off.
@@ -90,12 +76,11 @@ export type ConversationCutOff = {
   /** Completed tool steps of the cut-off wake that the conversation keeps; absent: none. */
   readonly keptSteps?: number;
 };
-/** What a conversation must match to be continued: the driver, prompt, model and reference setting. */
+/** What a conversation must match to be continued: the driver, prompt and model. */
 export type ConversationKey = {
   readonly driverVersion: string;
   readonly promptSha256: string;
   readonly model: string;
-  readonly townReference: 'on' | 'off';
 };
 export type ConversationOpenReason =
   | 'first'
@@ -106,8 +91,7 @@ export type ConversationOpenReason =
   | 'unreadable'
   | 'prompt-changed'
   /** A model change forced a safe reopen: incompatible protocol or smaller window. */
-  | 'model-changed'
-  | 'reference-setting-changed';
+  | 'model-changed';
 
 export function residentConversationPath(directory: string) {
   return join(directory, 'conversation.json');
@@ -188,7 +172,6 @@ function emptyResidentConversation(key: ConversationKey): ResidentConversation {
     ...key,
     messages: [],
     lastContext: {},
-    lastReference: null,
     wakes: 0,
     sizeTokens: 0,
     compactNext: false,
@@ -206,7 +189,6 @@ export function conversationOpenReason(
     return 'prompt-changed';
   // A different model is not by itself a reason to discard the standard OpenAI message history;
   // planConversation checks protocol compatibility and the new model's window before continuing.
-  if (saved.townReference !== key.townReference) return 'reference-setting-changed';
   return undefined;
 }
 
@@ -315,9 +297,9 @@ export function standardizeConversationMessages(
 }
 
 export const MODEL_SWITCH_WINDOW_REOPENED_NOTE =
-  "your previous conversation was opened with another model and is larger than the new model's hard limit or context window, so it was handed off and this wake opens a new one with the full context, your latest persistent memory and your last handoff (previousHandoff). The earlier conversation is not in this prompt; your notebook and the town's records remain.";
+  '之前那段对话太长，这次换了一段新的；记忆和镇上的记录都还在。';
 export const MODEL_SWITCH_PROTOCOL_REOPENED_NOTE =
-  "your previous conversation was opened with another model and is not in the standard cross-model chat format, so it was handed off and this wake opens a new one with the full context, your latest persistent memory and your last handoff (previousHandoff). The earlier conversation is not in this prompt; your notebook and the town's records remain.";
+  '之前那段对话接不上了，这次换了一段新的；记忆和镇上的记录都还在。';
 
 /**
  * What the next wake does with the saved conversation: continue it (the standard cross-model
@@ -424,19 +406,19 @@ export function pendingCutOff(
  * conversation that kept the cut-off wake's steps; a new conversation holds none of them.
  */
 export function cutOffNote(cutOff: ConversationCutOff, continued: boolean): string {
-  const calls = `${cutOff.townCommands ?? 'an unknown number of'} tool calls that reached the town`;
-  if (cutOff.end === 'context-overflow' && (cutOff.keptSteps ?? 0) > 0)
-    return `your previous wake (${cutOff.turnId}) ended after ${calls}, when the conversation grew larger than the model can read, so it could not write a handoff. This new conversation opens with the full context; its previousHandoff is the handoff you began that wake with, followed by the last thing you wrote in it. Only the town's records show what that wake did.`;
-  const head = `your previous wake (${cutOff.turnId}) was cut off (${cutOff.end}${cutOff.error === undefined ? '' : `: ${cutOff.error}`}) after ${calls}.`;
-  return continued && (cutOff.keptSteps ?? 0) > 0
-    ? `${head} What it did up to its last completed step is above in this conversation; anything after that is not, and only the town's records show whether it took effect.`
-    : `${head} What it said and saw is not in this conversation; only the town's records show what took effect.`;
+  const did =
+    cutOff.townCommands === null ? '做到哪一步不清楚' : `已经调用过 ${cutOff.townCommands} 次工具`;
+  const kept = (cutOff.keptSteps ?? 0) > 0;
+  return `上次醒来中途断了（${did}），没来得及交接。${
+    continued && kept
+      ? '断开前做完的步骤都在上面；之后的事有没有办成，用 query_table 查一下再继续。'
+      : '那次说过、看过的不在这段对话里；办成了什么，用 query_table 查一下再继续。'
+  }`;
 }
-/** The note a conversation opened in place of one the provider found too large carries. */
 export const CONVERSATION_UNREADABLE_NOTE =
-  "your saved conversation could not be read (the file was damaged), so this wake opens a new one with the full context and your last handoff (previousHandoff). Your notebook and the town's records remain.";
-export const CONTEXT_OVERFLOW_REOPENED_NOTE =
-  "your conversation had grown larger than the model can read, so this wake opens a new one with the full context and your last handoff (previousHandoff). The earlier conversation is not here; your notebook and the town's records remain.";
+  '之前那段对话读不出来了，这次换了一段新的；记忆和镇上的记录都还在。';
+/** The note a conversation opened in place of one the provider found too large carries. */
+export const CONTEXT_OVERFLOW_REOPENED_NOTE = MODEL_SWITCH_WINDOW_REOPENED_NOTE;
 
 /**
  * The mark written before a wake runs, so a runner stopped mid-wake is noticed at the next wake.

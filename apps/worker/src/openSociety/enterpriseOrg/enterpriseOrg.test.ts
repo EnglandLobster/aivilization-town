@@ -16,8 +16,6 @@ import {
   readStandingSupplyContracts,
   type WorldEvent,
 } from '@aivilization/world';
-import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
-import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
@@ -74,7 +72,7 @@ const pickPrivateFirmWithRecipe = (runtime: OpenSocietyRuntime) => {
   const actor = String(firms[0]!.ownerAgentId);
   const biz = withTurn(runtime, actor, () =>
     runtime.invoke(actor, {
-      name: 'ai.query',
+      name: 'query_table',
       arguments: { topic: 'business', scope: 'open' },
       requestId: `pick-recipe-firm-${runtime.state.worldSequence}`,
     }),
@@ -110,12 +108,12 @@ const ensureEmployee = (runtime: OpenSocietyRuntime, firmId: string, candidateId
   const ownerId = String(firm.ownerAgentId);
   withTurn(runtime, ownerId, () => {
     const res = runtime.invoke(ownerId, {
-      name: 'ai.business',
+      name: 'manage_enterprise',
       arguments: {
-        act: 'post_job',
-        firmId,
-        quantity: Math.min(firm.maxEmployees, firm.employeeAgentIds.length + 2),
-        amountYuan: 160,
+        action: 'post_job',
+        firm_id: firmId,
+        open_slots: Math.min(firm.maxEmployees, firm.employeeAgentIds.length + 2),
+        daily_wage_yuan: 160,
       },
       requestId: `hire-post-${firmId}-${candidateId}`,
     });
@@ -123,8 +121,8 @@ const ensureEmployee = (runtime: OpenSocietyRuntime, firmId: string, candidateId
   });
   withTurn(runtime, candidateId, () => {
     const res = runtime.invoke(candidateId, {
-      name: 'ai.business',
-      arguments: { act: 'join', firmId },
+      name: 'job_employment',
+      arguments: { action: 'apply', firm_id: firmId },
       requestId: `hire-join-${firmId}-${candidateId}`,
     });
     expect(res.ok, res.error).toBe(true);
@@ -133,11 +131,6 @@ const ensureEmployee = (runtime: OpenSocietyRuntime, firmId: string, candidateId
 };
 
 describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supply contracts)', () => {
-  test('Coding-Agent-native tool surface has 26 core snake_case tools', () => {
-    expect(AI_NATIVE_RESIDENT_TOOLS).toHaveLength(26);
-    expect(RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toMatch(/^[0-9a-f]{64}$/u);
-  });
-
   test('delegated manager can operate daily tasks, is audited, and is blocked from close/dividend/self-edit', () => {
     const { runtime } = freshTown();
     const firm = pickPrivateFirmWithRecipe(runtime);
@@ -157,12 +150,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     // Cannot appoint a non-employee as delegated manager.
     withTurn(runtime, ownerId, () => {
       const bad = runtime.invoke(ownerId, {
-        name: 'ai.business',
-        arguments: {
-          act: 'set_policy',
-          firmId: firm.enterpriseId,
-          policy: { autoRestock: true, managerIds: [outsider] },
-        },
+        name: 'set_shop_policy',
+        arguments: { firm_id: firm.enterpriseId, auto_restock: true, manager_ids: [outsider] },
         requestId: 'mgr-appoint-non-emp',
       });
       expect(bad.ok).toBe(false);
@@ -174,18 +163,15 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     // Owner appoints employee as delegated manager.
     withTurn(runtime, ownerId, () => {
       const res = runtime.invoke(ownerId, {
-        name: 'ai.business',
+        name: 'set_shop_policy',
         arguments: {
-          act: 'set_policy',
-          firmId: firm.enterpriseId,
-          policy: {
-            autoRestock: true,
-            preferLocal: true,
-            cashReserveYuan: 200,
-            managerIds: [candidate],
-            pieceBonusBps: 500,
-            skus: { 大米: { retailPriceYuan: 7.5, targetShelf: 5, targetStock: 10 } },
-          },
+          firm_id: firm.enterpriseId,
+          auto_restock: true,
+          prefer_local: true,
+          cash_reserve_yuan: 200,
+          manager_ids: [candidate],
+          piece_bonus_yuan: 5,
+          skus: [{ commodity: '大米', retail_price_yuan: 7.5, target_shelf: 5, target_stock: 10 }],
         },
         requestId: 'mgr-appoint-ok',
       });
@@ -204,7 +190,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     // Delegated manager sees the managed enterprise in query(business, scope:"mine") with myRole="manager".
     withTurn(runtime, candidate, () => {
       const bizQuery = runtime.invoke(candidate, {
-        name: 'ai.query',
+        name: 'query_table',
         arguments: { topic: 'business', scope: 'mine' },
         requestId: 'mgr-query-biz',
       });
@@ -215,18 +201,15 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       const mine = firms.find((f) => f.enterprise_id === firm.enterpriseId);
       expect(mine).toBeDefined();
       expect(mine!.my_role).toBe('manager');
-      expect(mine!.piece_bonus_bps).toBe(500);
+      expect(mine!.piece_bonus_yuan).toBe(5);
 
-      // Manager updates daily policy (omitting managerIds/pieceBonusBps preserves them).
+      // Manager updates daily policy (what is left out stays as it is).
       const reprice = runtime.invoke(candidate, {
-        name: 'ai.business',
+        name: 'set_shop_policy',
         arguments: {
-          act: 'set_policy',
-          firmId: firm.enterpriseId,
-          policy: {
-            autoRestock: true,
-            skus: { 大米: { retailPriceYuan: 8.2, targetShelf: 6, targetStock: 12 } },
-          },
+          firm_id: firm.enterpriseId,
+          auto_restock: true,
+          skus: [{ commodity: '大米', retail_price_yuan: 8.2, target_shelf: 6, target_stock: 12 }],
         },
         requestId: 'mgr-set-policy',
       });
@@ -234,43 +217,42 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
 
       // Manager posts a job.
       const postJob = runtime.invoke(candidate, {
-        name: 'ai.business',
+        name: 'manage_enterprise',
         arguments: {
-          act: 'post_job',
-          firmId: firm.enterpriseId,
-          quantity: Math.min(
+          action: 'post_job',
+          firm_id: firm.enterpriseId,
+          open_slots: Math.min(
             firmAfterAppoint.maxEmployees,
             firmAfterAppoint.employeeAgentIds.length + 1,
           ),
-          amountYuan: 180,
+          daily_wage_yuan: 180,
         },
         requestId: 'mgr-post-job',
       });
       expect(postJob.ok, postJob.error).toBe(true);
 
       // Manager sets production line if the firm has recipes.
-      const availableRecipes =
-        (mine!.availableRecipes as readonly { readonly recipeId: string }[] | undefined) ?? [];
+      const availableRecipes = mine!.available_recipes as readonly { readonly recipe_id: string }[];
       if (availableRecipes.length > 0) {
         const lineRes = runtime.invoke(candidate, {
-          name: 'ai.business',
+          name: 'manage_enterprise',
           arguments: {
-            act: 'set_line',
-            firmId: firm.enterpriseId,
-            target: availableRecipes[0]!.recipeId,
+            action: 'set_line',
+            firm_id: firm.enterpriseId,
+            recipe_id: availableRecipes[0]!.recipe_id,
           },
           requestId: 'mgr-set-line',
         });
         expect(lineRes.ok, lineRes.error).toBe(true);
       }
 
-      // Manager CANNOT change managerIds or pieceBonusBps.
+      // Manager CANNOT change the managers or the piece bonus.
       const editBonus = runtime.invoke(candidate, {
-        name: 'ai.business',
+        name: 'set_shop_policy',
         arguments: {
-          act: 'set_policy',
-          firmId: firm.enterpriseId,
-          policy: { autoRestock: true, pieceBonusBps: 2000, skus: {} },
+          firm_id: firm.enterpriseId,
+          auto_restock: true,
+          piece_bonus_yuan: 20,
         },
         requestId: 'mgr-edit-bonus-deny',
       });
@@ -280,11 +262,11 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       );
 
       const editMgrs = runtime.invoke(candidate, {
-        name: 'ai.business',
+        name: 'set_shop_policy',
         arguments: {
-          act: 'set_policy',
-          firmId: firm.enterpriseId,
-          policy: { autoRestock: true, managerIds: [outsider], skus: {} },
+          firm_id: firm.enterpriseId,
+          auto_restock: true,
+          manager_ids: [outsider],
         },
         requestId: 'mgr-edit-mgrs-deny',
       });
@@ -293,8 +275,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
 
       // Manager CANNOT pay dividend or close the enterprise (both AI-Native and raw world commands).
       const divRes = runtime.invoke(candidate, {
-        name: 'ai.business',
-        arguments: { act: 'dividend', firmId: firm.enterpriseId, amountYuan: 10 },
+        name: 'manage_enterprise',
+        arguments: { action: 'dividend', firm_id: firm.enterpriseId, amount_yuan: 10 },
         requestId: 'mgr-div-deny',
       });
       expect(divRes.ok).toBe(false);
@@ -310,8 +292,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       expect(rawDiv.ok).toBe(false);
 
       const closeRes = runtime.invoke(candidate, {
-        name: 'ai.business',
-        arguments: { act: 'close', firmId: firm.enterpriseId },
+        name: 'manage_enterprise',
+        arguments: { action: 'close', firm_id: firm.enterpriseId },
         requestId: 'mgr-close-deny',
       });
       expect(closeRes.ok).toBe(false);
@@ -331,9 +313,9 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     const audit = readEnterpriseDelegatedAuditFor(runtime.state.world, firm.enterpriseId);
     expect(audit.some((e) => e.actorId === candidate && e.action === 'set_policy')).toBe(true);
     expect(audit.some((e) => e.actorId === candidate && e.action === 'post_job')).toBe(true);
-    expect(runtime.state.world.enterprises[firm.enterpriseId]!.operatingPolicy?.pieceBonusBps).toBe(
-      500,
-    );
+    expect(
+      runtime.state.world.enterprises[firm.enterpriseId]!.operatingPolicy?.pieceBonusPerBatchCents,
+    ).toBe(500);
     expect(
       runtime.state.world.enterprises[firm.enterpriseId]!.operatingPolicy?.skus['大米']
         ?.retailPriceCents,
@@ -342,8 +324,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     // Owner laying off the manager immediately revokes delegated authority.
     withTurn(runtime, ownerId, () => {
       const layoff = runtime.invoke(ownerId, {
-        name: 'ai.business',
-        arguments: { act: 'layoff', firmId: firm.enterpriseId, target: candidate },
+        name: 'manage_enterprise',
+        arguments: { action: 'layoff', firm_id: firm.enterpriseId, employee_id: candidate },
         requestId: 'mgr-layoff',
       });
       expect(layoff.ok, layoff.error).toBe(true);
@@ -366,42 +348,35 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     if (runtime.state.world.enterprises[firm.enterpriseId]!.balance < 50_000) {
       withTurn(runtime, ownerId, () => {
         runtime.invoke(ownerId, {
-          name: 'ai.business',
-          arguments: { act: 'fund', firmId: firm.enterpriseId, amountYuan: 600 },
+          name: 'manage_enterprise',
+          arguments: { action: 'fund', firm_id: firm.enterpriseId, amount_yuan: 600 },
           requestId: 'bonus-fund',
         });
       });
     }
 
-    // Configure 500 bps (5%) + 12 yuan per completed batch.
+    // 12 yuan per completed batch.
     withTurn(runtime, ownerId, () => {
       const res = runtime.invoke(ownerId, {
-        name: 'ai.business',
+        name: 'set_shop_policy',
         arguments: {
-          act: 'set_policy',
-          firmId: firm.enterpriseId,
-          policy: {
-            autoRestock: false,
-            pieceBonusBps: 500,
-            pieceBonusPerBatchYuan: 12,
-            skus: {},
-          },
+          firm_id: firm.enterpriseId,
+          auto_restock: false,
+          piece_bonus_yuan: 12,
         },
         requestId: 'bonus-policy',
       });
       expect(res.ok, res.error).toBe(true);
     });
 
-    // Pure math check: insufficient cash returns payableBonusCents=0.
-    const shortQuote = evaluatePieceworkBonus({
-      policy: { pieceBonusBps: 500, pieceBonusPerBatchCents: 1200 },
-      baseAmountCents: 10_000,
-      completedBatches: 1,
-      enterpriseCashCents: 500,
-    });
-    expect(shortQuote.rawBonusCents).toBe(1700);
-    expect(shortQuote.payableBonusCents).toBe(0);
-    expect(shortQuote.cashInsufficient).toBe(true);
+    // A firm that cannot cover the whole bonus pays none of it.
+    expect(
+      evaluatePieceworkBonus({
+        perBatchCents: 1200,
+        completedBatches: 1,
+        enterpriseCashCents: 500,
+      }),
+    ).toEqual({ owedCents: 1200, payableCents: 0 });
 
     const moneyBefore = totalCirculatingMoney(runtime);
     const firmBefore = runtime.state.world.enterprises[firm.enterpriseId]!;
@@ -441,13 +416,12 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       requestId: 'bonus-settle-1',
       emittedEvents: [syntheticLaborEvent],
       nextSequence: runtime.state.worldSequence + 2,
-      dayLengthMs: 86_400_000,
     });
     expect(settled.events).toHaveLength(1);
     expect((settled.events[0] as { type: string }).type).toBe('EnterprisePieceBonusPaid');
     const bonusCents = (settled.events[0] as unknown as { payload: { bonusCents: number } }).payload
       .bonusCents;
-    expect(bonusCents).toBeGreaterThanOrEqual(2400); // At least 2 * 12元 per-batch bonus
+    expect(bonusCents).toBe(2400);
 
     const firmAfter = settled.world.enterprises[firm.enterpriseId]!;
     const workerAfter = settled.world.agents[workerId]!;
@@ -475,7 +449,6 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       requestId: 'bonus-settle-2',
       emittedEvents: [syntheticLaborEvent],
       nextSequence: settled.nextSequence,
-      dayLengthMs: 86_400_000,
     });
     expect(again.events).toHaveLength(0);
   });
@@ -513,8 +486,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     withTurn(runtime, buyerOwner, () => {
       if (runtime.state.world.agents[buyerOwner]!.balance >= 50_000) {
         runtime.invoke(buyerOwner, {
-          name: 'ai.business',
-          arguments: { act: 'fund', firmId: buyer.enterpriseId, amountYuan: 300 },
+          name: 'manage_enterprise',
+          arguments: { action: 'fund', firm_id: buyer.enterpriseId, amount_yuan: 300 },
           requestId: 'b2b-fund-buyer',
         });
       }
@@ -525,20 +498,18 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     let contractId = '';
     withTurn(runtime, buyerOwner, () => {
       const prop = runtime.invoke(buyerOwner, {
-        name: 'ai.propose',
+        name: 'propose_agreement',
         arguments: {
-          to: sellerOwner,
+          to_person: sellerOwner,
           template: 'supply-contract',
           text: '长期面粉供货契约',
-          values: {
-            sellerEnterpriseId: seller.enterpriseId,
-            buyerEnterpriseId: buyer.enterpriseId,
-            commodity,
-            quantity: 10,
-            priceYuan: 8,
-            everyDays: 1,
-            cycles: 3,
-          },
+          seller_enterprise_id: seller.enterpriseId,
+          buyer_enterprise_id: buyer.enterpriseId,
+          commodity: commodity,
+          quantity: 10,
+          unit_price_yuan: 8,
+          every_days: 1,
+          times: 3,
         },
         requestId: 'b2b-propose',
       });
@@ -554,7 +525,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     // Seller sees proposed contract in query(agreements, scope:"open") and accepts.
     withTurn(runtime, sellerOwner, () => {
       const agView = runtime.invoke(sellerOwner, {
-        name: 'ai.query',
+        name: 'query_table',
         arguments: { topic: 'agreements', scope: 'open' },
         requestId: 'b2b-seller-ag-view',
       });
@@ -569,8 +540,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       );
 
       const acc = runtime.invoke(sellerOwner, {
-        name: 'ai.respond',
-        arguments: { ref: agreementId, answer: 'accept' },
+        name: 'respond_agreement',
+        arguments: { ref_id: agreementId, answer: 'accept' },
         requestId: 'b2b-accept',
       });
       expect(acc.ok, acc.error).toBe(true);
@@ -697,7 +668,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     expect(readStandingSupplyContracts(worldAfter3)[contractId]!.defaultedCycles).toBe(2);
   });
 
-  test('propose(template="employ", role="店长", manager=true) auto-grants delegated manager on accept', () => {
+  test('propose(template="employ", is_manager=true) grants delegated manager on accept', () => {
     const { runtime } = freshTown(true);
     const firm = pickPrivateFirmWithRecipe(runtime);
     const ownerId = String(firm.ownerAgentId);
@@ -712,22 +683,19 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     let agreementId = '';
     withTurn(runtime, ownerId, () => {
       const prop = runtime.invoke(ownerId, {
-        name: 'ai.propose',
+        name: 'propose_agreement',
         arguments: {
-          to: candidate,
+          to_person: candidate,
           template: 'employ',
           text: '聘请担任店长负责日常经营',
-          values: {
-            place: firm.placeId ?? firm.enterpriseId,
-            occupation: '店长',
-            role: '店长',
-            manager: true,
-            leaveAt: '08:00',
-            workUntil: '16:00',
-            wage: 180,
-            payEvery: 7,
-            until: '第 30 天 18:00',
-          },
+          place_id: firm.placeId ?? firm.enterpriseId,
+          occupation: '店长',
+          is_manager: true,
+          leave_at: '08:00',
+          work_until: '16:00',
+          daily_wage_yuan: 180,
+          every_days: 7,
+          until_time: '第 30 天 18:00',
         },
         requestId: 'employ-mgr-propose',
       });
@@ -739,8 +707,8 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
 
     withTurn(runtime, candidate, () => {
       const acc = runtime.invoke(candidate, {
-        name: 'ai.respond',
-        arguments: { ref: agreementId, answer: 'accept' },
+        name: 'respond_agreement',
+        arguments: { ref_id: agreementId, answer: 'accept' },
         requestId: 'employ-mgr-accept',
       });
       expect(acc.ok, acc.error).toBe(true);

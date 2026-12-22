@@ -302,12 +302,14 @@ export function createTownManifest(
     return rest;
   })(given);
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
-  const profileDefinition = countyG2Definition(seed.count ?? 150, seed.seed, g2Variant);
   const manifest = createOpenSocietyManifest({
     ...seed,
     ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
     ...(wakeLookaheadMs === undefined ? {} : { wakeLookaheadMs }),
-    ...(seed.definition !== undefined ? {} : { definition: profileDefinition }),
+    // A town's own definition says who lives there; the county's sizes bound only the county.
+    ...(seed.definition === undefined
+      ? { definition: countyG2Definition(seed.count ?? 150, seed.seed, g2Variant) }
+      : {}),
     ...COUNTY_G2_FEATURES,
   });
   return { ...manifest, provenance: { ...manifest.provenance, runProfile: profile } };

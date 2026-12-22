@@ -582,12 +582,12 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
 
       runtime.beginTurn(actor);
       const qMarket = runtime.invoke(actor, {
-        name: 'ai.query',
+        name: 'query_table',
         arguments: { topic: 'market' },
         requestId: 'q-market-outside',
       });
       const qGov = runtime.invoke(actor, {
-        name: 'ai.query',
+        name: 'query_table',
         arguments: { topic: 'gov' },
         requestId: 'q-gov-outside',
       });

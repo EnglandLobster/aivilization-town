@@ -1,41 +1,3 @@
-/**
- * What residents read is social language, not the control plane's: no policy versions, rule
- * revision numbers or wake-reason codes. In the 48h run the share of residents' face-to-face words
- * carrying `rev`, revision numbers and protocol terms rose from 15% to 27% between the run's two
- * halves (audit C, 2026-12-12): what the prompt showed them, they repeated to each other. These
- * pure functions render the dossier's text in plain words; tool results keep their fields (a call
- * still needs `expectedRevision`), and nothing here changes what a tool does.
- */
-
-/** A parenthesis that only names versions or revisions: `(employment rules revision 3, open-labor-v1)`. */
-const VERSION_PARENTHESIS = /\s*\((?=[^()]*(?:-v\d+|\brevision \d+))[^()]*\)/gu;
-/**
- * A bare policy or catalog id outside parentheses: `town-reference-v1`, `open-capabilities-v93`;
- * not the head of a longer id (`county-v2-g01`, a recipe, was cut to "-g01").
- */
-const VERSION_TOKEN = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-v\d+\b(?!-)/gu;
-
-/**
- * The town reference without its revision header and version tags. The facts, the commands that
- * show them and every number stay; the text is byte-identical for every resident of a town while
- * its rules are unchanged, so it can lead the shared prefix.
- */
-export function plainReference(text: string): string {
-  const [first, ...rest] = text.split('\n');
-  const header = first?.startsWith('TOWN REFERENCE') ? ['TOWN REFERENCE'] : [first ?? ''];
-  return [...header, ...rest]
-    .map((line) =>
-      line
-        .replace(VERSION_PARENTHESIS, '')
-        .replace(VERSION_TOKEN, '')
-        .replace(/ as of these revisions/gu, '')
-        .replace(/\(\s*\)/gu, '')
-        .replace(/ {2,}/gu, ' ')
-        .replace(/ +([,.;:])/gu, '$1'),
-    )
-    .join('\n');
-}
-
 const BODY_AXIS: Readonly<Record<string, string>> = {
   energy: '精力',
   satiety: '饱腹',
@@ -134,39 +96,4 @@ export function wakeReasonText(
     wait: '你约定的醒来时间到了',
   };
   return plain[head ?? ''] ?? `其他原因（${head}）`;
-}
-
-/** A reference topic line: an upper-case name, then its commands in brackets or a colon. */
-export const TOPIC = /^([A-Z][A-Z ]*[A-Z])(?: (\[[^\]]*\]))?/u;
-
-/**
- * The town reference as an index, for a small prefix: one line per topic with the commands that
- * show it, and the names of the rows under it (places, sources, recipes) without their figures.
- * Every fact stays one command away; nothing is chosen or reworded.
- */
-export function referenceIndex(text: string): string {
-  const lines = plainReference(text).split('\n');
-  const out = [
-    'TOWN REFERENCE (index): each topic of the town’s stable facts with the commands in brackets that show it in full; read_guide explains the rules.',
-  ];
-  let topic: { head: string; rows: string[] } | undefined;
-  const flush = () => {
-    if (topic === undefined) return;
-    out.push(topic.rows.length === 0 ? topic.head : `${topic.head}: ${topic.rows.join(', ')}`);
-    topic = undefined;
-  };
-  for (const line of lines.slice(1)) {
-    const match = TOPIC.exec(line);
-    if (match !== null && (match[2] !== undefined || line.startsWith(`${match[1]}:`))) {
-      flush();
-      topic = { head: [match[1], match[2]].filter(Boolean).join(' '), rows: [] };
-    } else if (topic !== undefined && line.trim() !== '' && !line.startsWith('In force')) {
-      // A row's name: what precedes its figures, or its first word when that is long.
-      const field = line.split(/[:;]/u, 1)[0]!.trim();
-      const name = field.length <= 48 ? field : (field.split(/\s/u, 1)[0] ?? '');
-      if (name.length > 0) topic.rows.push(name);
-    } else if (line.trim() === '') flush();
-  }
-  flush();
-  return out.join('\n');
 }

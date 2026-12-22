@@ -1,5 +1,5 @@
 /**
- * One structured receipt for every trade a resident settles through `affordances.do`: a local
+ * One structured receipt for every trade a resident settles: a local
  * counter purchase and an outside import/export share the same fields and the same order, so the
  * model reads the good, quantity, unit price, total, which account paid or received, and the
  * balance left instead of reconstructing them from a previous menu line.

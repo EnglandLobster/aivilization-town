@@ -6,15 +6,13 @@
  * - Strictly local to `apps/residents`: never calls `apps/worker` capabilities, never writes
  *   `journal.jsonl`, never mutates world state, money, time, or other residents' views.
  * - Controlled by `AIVILIZATION_RESIDENT_FEEDBACK` (`on`/`1`/`true` vs `off`/`0`/`false`,
- *   defaulting to `on` during debugging under `ai-native`). Setting `off` restores the pure
- *   16-tool static surface byte for byte.
- * - When enabled under `ai-native`, every resident in the town receives the exact same 17-tool
- *   static schema and system prompt addendum (`prefixVariants === 1`).
+ *   defaulting to `on` during debugging). Every resident of a run gets the same tools array and
+ *   prompt either way, so the provider's cached prefix is shared.
  */
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { ChatTool } from '@aivilization/llm';
+import type { ResidentToolDefinition } from '@aivilization/worker';
 
 export const RESIDENT_FEEDBACK_ENV = 'AIVILIZATION_RESIDENT_FEEDBACK';
 export const RESIDENT_FEEDBACK_TOOL_NAME = 'submit_feedback' as const;
@@ -63,37 +61,34 @@ export function resolveDebugFeedbackEnabled(
   throw new Error(`${RESIDENT_FEEDBACK_ENV} must be on, 1, true, off, 0, or false`);
 }
 
-/** Static 4-parameter schema appended when debug feedback is enabled. */
-export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
+/** The feedback box as a tool, offered beside the others while debugging. */
+export const RESIDENT_FEEDBACK_TOOL: ResidentToolDefinition = {
   name: RESIDENT_FEEDBACK_TOOL_NAME,
   description:
-    'Debug-phase feedback box: report anything that feels unreasonable, awkward to use, missing an entry point, economically broken, or stuck in a bad state while living/working in town. Free, zero time cost, invisible to other residents.',
+    'Tell the developers when a rule makes no sense, something you want to do has no way in, a tool is awkward, or you are stuck. Costs nothing; nobody in town sees it.',
   parameters: {
     type: 'object',
     properties: {
       kind: {
         type: 'string',
-        enum: [...FEEDBACK_KINDS],
+        enum: FEEDBACK_KINDS,
         description:
-          'unreasonable_rule (price/cost/rule makes no sense), missing_capability (want to do X but no tool/option exists), ux_friction (tool/view is confusing or clumsy), state_bug (stuck/contradictory state)',
+          'unreasonable_rule: a price or rule makes no sense. missing_capability: no way to do it. ux_friction: a tool or table is confusing. state_bug: stuck or contradictory state',
       },
       target: {
         type: 'string',
         maxLength: FEEDBACK_TARGET_MAX_LEN,
-        description:
-          "Short topic tag, e.g. tool name ('market_buy', 'query_table'), recipe/item ('煮面条成本'), or rule ('房租/路程/税收')",
+        description: 'The tool, item or rule it is about, e.g. market_buy, 煮面条, 房租',
       },
       what: {
         type: 'string',
-        minLength: 1,
         maxLength: FEEDBACK_WHAT_MAX_LEN,
-        description:
-          'What you wanted to do and why it felt unreasonable, clumsy, missing, or broken',
+        description: 'What you wanted to do and what went wrong',
       },
       suggestion: {
         type: 'string',
         maxLength: FEEDBACK_SUGGESTION_MAX_LEN,
-        description: 'Optional: what would feel natural or reasonable instead',
+        description: 'What would feel natural instead',
       },
     },
     required: ['kind', 'what'],
@@ -102,7 +97,7 @@ export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
 };
 
 /** Fixed Chinese addendum appended to the end of the AI-Native system prompt when debug feedback is on. */
-export const RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG_ADDENDUM = `# 调试期反馈箱（不影响镇内世界）
+export const RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG_ADDENDUM = `# 调试期反馈箱（不影响镇内世界）
 我依然作为真实生活在镇上的人做决定；调试期额外配有一个不影响镇内世界的 \`submit_feedback\` 记录口。当我在生活或经营中遇到规则或账本明显不合常理、想做的事缺入口、工具别扭不顺手，或状态异常卡住时，随时调一次 \`submit_feedback\` 实话实说记下来（不花时间不花钱，其他居民看不见）。记完继续过我的日子，一切顺畅时无需凑数调用。`;
 
 export type FeedbackRecentToolCall = {
@@ -133,13 +128,15 @@ export type FeedbackRecordResult =
   | { readonly recorded: true; readonly id: string; readonly record: FeedbackRecord }
   | { readonly recorded: false };
 
+export type FeedbackInput = {
+  readonly kind: ResidentFeedbackKind;
+  readonly target: string;
+  readonly what: string;
+  readonly suggestion?: string;
+};
+
 export type ResidentFeedbackSession = {
-  readonly record: (entry: {
-    readonly kind: ResidentFeedbackKind;
-    readonly target: string;
-    readonly what: string;
-    readonly suggestion?: string;
-  }) => FeedbackRecordResult;
+  readonly record: (entry: FeedbackInput) => FeedbackRecordResult;
   readonly noteToolCall: (call: {
     readonly tool: string;
     readonly arguments: string;

@@ -228,10 +228,12 @@ const WORDS: Dictionary = {
     message: '当面交货要买卖双方在同一地点，而且手头都没在忙。',
     next: '对方的位置见 query_table(topic="market", scope="mine")；去碰头或约个时间。',
   },
-  'outwork-away': ({ working, until }, { time }) => ({
+  'outwork-away': ({ working, until, fareShortCents }, { time }) => ({
     message: `你人${working ? '在外地务工' : '在外出务工的路上'}${until === undefined ? '' : `，${time(until)} ${working ? '期满' : '到'}`}，办不了镇上的事。`,
     next: working
-      ? '等期满，或 outwork_trip(action="return") 提前回来。'
+      ? fareShortCents > 0
+        ? `等期满，用 wait_until 收尾；想提前回来还差 ${fareShortCents / 100} 元路费。`
+        : '等期满，或 outwork_trip(action="return") 提前回来。'
       : '现在用 wait_until 收尾。',
   }),
   'walk-leg-exceeds-checkpoint-bound': {
@@ -400,6 +402,10 @@ const WORDS: Dictionary = {
     next: '先调用 go_to(destination="<地点ID>")。',
   }),
   'transit-riding': { message: '你已经在车上了，到站再下。' },
+  'no-contact-from-away': {
+    message: '你还没有对方的联系方式，不能发私信；你人在外地，也没法当面说。',
+    next: '等回到镇上再找对方。',
+  },
   'no-contact': ({ residentId }) => ({
     message: '你还没有对方的联系方式，不能发私信。',
     next: `去找对方当面说：go_to(destination="${residentId}")。见了面可以互换联系方式，以后就能私信。`,
@@ -500,6 +506,15 @@ const WORDS: Dictionary = {
   'trade:escrow-insufficient': { message: '余额不够付货款加运费。', next: MONEY },
   'trade:stock-short': { message: '库存不够挂这么多。' },
   'trade:over-capacity': { message: '跨镇货运今天没有运力了，明天再试。' },
+  'order-not-found': {
+    message: '没有这张单，或它不是你的买卖。',
+    next: '你的订单见 query_table(topic="market", scope="mine")。',
+  },
+  'order-is-over': { message: '这张单已经取消或退款了，不用再交货。' },
+  'goods-already-handed-over': {
+    message: '这张单的货已经交出去了，不用再交。',
+    next: '等买家确认收货，钱就到你账上；进展见 query_table(topic="market", scope="mine")。',
+  },
   'seller-paid-required': {
     message: '买家还没付款，不能发货。',
     next: '不做了可以 fulfill_order(action="refund", order_id="<订单ID>") 关掉这张单。',

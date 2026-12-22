@@ -926,3 +926,11 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
       return { ...s, market: applyMarketReviewReplied(s.market, e.review) };
   }
 }
+
+/** Why the goods of an order that is not `paid` cannot be handed over now. */
+export const notToHandOver = (status: Order['status']) =>
+  status === 'pending' || status === 'accepted'
+    ? refusal('seller-paid-required')
+    : status === 'cancelled' || status === 'refunded'
+      ? refusal('order-is-over')
+      : refusal('goods-already-handed-over');

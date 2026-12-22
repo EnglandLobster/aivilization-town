@@ -37,6 +37,11 @@ export function wireData(value: unknown, dayMs: number): unknown {
         out[wireKey(name)] = typeof entry === 'number' ? centsToYuan(entry) : entry;
       continue;
     }
+    // Nobody counts in milliseconds: how long something takes is told in minutes.
+    if (/[a-z]Ms$/u.test(key) && typeof entry === 'number') {
+      out[wireKey(`${key.slice(0, -2)}Min`)] = Math.round(entry / 60_000);
+      continue;
+    }
     // `dueAt` beside `dueAtText` is one fact: the readable one, under the plain name.
     if (key.endsWith('Text') && typeof record[key.slice(0, -4)] === 'number')
       out[wireKey(key.slice(0, -4))] = entry;

@@ -38,7 +38,7 @@ import {
   performObligation,
   withSecurityReleases,
 } from './settlement';
-import { agreementRulesOf } from './agreementPolicy';
+import { agreementRulesOf, personOfParty } from './agreementPolicy';
 import { townDefinitionOf } from '../townDefinition';
 
 /** The next instant something in the context falls due, after now; undefined when nothing does. */
@@ -252,8 +252,7 @@ export function agreementAddressedRequests(
 ): { readonly kind: string; readonly id: string; readonly to: readonly string[] }[] {
   const out: { kind: string; id: string; to: string[] }[] = [];
   // A firm is asked in the person of its owner.
-  const personOf = (partyId: string) =>
-    String(state.world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.ownerAgentId ?? partyId);
+  const personOf = (partyId: string) => personOfParty(state.world, partyId);
   for (const e of events) {
     if (e.type === 'AgreementChanged' && e.change === 'proposed')
       out.push({ kind: 'agreement', id: e.agreement.id, to: [e.agreement.counterpartyId] });
@@ -269,6 +268,8 @@ export function agreementAddressedRequests(
         id: e.case.id,
         to: [e.case.respondentId, ...(e.case.judgeId === undefined ? [] : [e.case.judgeId])],
       });
+    else if (e.type === 'CaseChanged' && e.change === 'referred')
+      out.push({ kind: 'case', id: e.case.id, to: [e.case.actingJudgeId!] });
     else if (e.type === 'SecurityChanged' && e.change === 'enforced')
       out.push({ kind: 'security-enforced', id: e.security.id, to: [e.security.grantorId] });
     else if (e.type === 'CaseChanged' && e.change === 'ruled')

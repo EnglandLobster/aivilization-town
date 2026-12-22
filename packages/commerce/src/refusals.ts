@@ -9,6 +9,9 @@ declare module '@aivilization/sim-core' {
     'card-expired': null;
     'card-refunded': null;
     'counter-buyer-must-be-at': { readonly placeId: string };
+    'goods-already-handed-over': null;
+    'order-is-over': null;
+    'order-not-found': null;
     'insufficient-stock': null;
     'insufficient-uses': null;
     'invalid-deposit': null;

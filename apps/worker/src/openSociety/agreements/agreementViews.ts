@@ -169,7 +169,7 @@ export function attended(
 
 /** How the one who did the work, or is to be paid for it, goes on when nobody confirms it. */
 const pressFor = (o: Obligation, name: Names): string =>
-  `可以当面或发私信催${name(o.creditorId)}确认；说不通就请法官定：court_case(action="file", against="${o.id}", text="<做了什么、对方怎么说、要多少钱>")；不要这笔钱了就 respond_agreement(ref_id="${o.id}", answer="forgive")`;
+  `可以当面或发私信催${name(o.creditorId)}确认；说不通就请法官定：court_case(action="file", against="${o.id}", text="<做了什么、对方怎么说、要多少钱>")，立案费不用先交，谁输谁出；不要这笔钱了就 respond_agreement(ref_id="${o.id}", answer="forgive")`;
 
 const SOON_DAYS = 3;
 
@@ -244,6 +244,41 @@ export function legTexts(
 ): readonly string[] {
   const name = namesOf(state, manifest, viewer);
   return legs.map((leg) => legLine(leg, name, dayLengthOf(policies), placeNames(state)));
+}
+
+export const NO_JUDGE_YET = '眼下没有能审这件案子的人，县里指定以后就审';
+
+/** Who bears the filing fee of a case just filed. */
+export const feeLine = (fee: NonNullable<Case['fee']>): string =>
+  fee.paidByFiler
+    ? `立案费 ${yuanText(fee.amountCents)}已由你先交；谁输谁出，你赢了由对方连同判给你的钱一起还你`
+    : `立案费 ${yuanText(fee.amountCents)}不用先交；判决时由输的一方交`;
+
+/** What a ruling moved, as its judge reads it. */
+export function transferLines(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  transfers: readonly {
+    readonly from: string;
+    readonly to?: string;
+    readonly amountCents: number;
+  }[],
+  viewer: string,
+): readonly string[] {
+  const name = namesOf(state, manifest, viewer);
+  return transfers.map(
+    ({ from, to, amountCents }) =>
+      `${name(from)}付给${name(to ?? PUBLIC_CREDITOR)} ${yuanText(amountCents)}`,
+  );
+}
+
+export function borneLine(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  fee: { readonly from: string; readonly amountCents: number },
+  viewer: string,
+): string {
+  return `立案费 ${yuanText(fee.amountCents)}由输的一方${namesOf(state, manifest, viewer)(fee.from)}出`;
 }
 
 /** What performing an obligation just moved, as the one who did it or confirmed it reads it. */
@@ -534,7 +569,7 @@ function judgeLine(state: OpenSocietyState, c: Case, name: Names, day: number): 
       : [attendanceText(state, o, name, day)].filter((x) => x !== undefined)),
   ];
   const amount = o?.priceCents ?? (o?.content.kind === 'money' ? o.content.amountCents : undefined);
-  return `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）。${name(c.filerId)}说：「${clip(c.claim, 200)}」；${c.answer === undefined ? `${name(c.respondentId)}还没有答辩` : `${name(c.respondentId)}说：「${clip(c.answer, 200)}」`}。${facts.length === 0 ? '' : `${facts.join('。')}。`}判${name(c.respondentId)}付钱：court_case(action="rule", case_id="${c.id}", text="<理由>", remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])；驳回：remedies=[{kind:"dismiss"}]。判了这件事就了结，不会再付第二次`;
+  return `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）。${name(c.filerId)}说：「${clip(c.claim, 200)}」；${c.answer === undefined ? `${name(c.respondentId)}还没有答辩` : `${name(c.respondentId)}说：「${clip(c.answer, 200)}」`}。${facts.length === 0 ? '' : `${facts.join('。')}。`}判${name(c.respondentId)}付钱：court_case(action="rule", case_id="${c.id}", text="<理由>", remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])；驳回：remedies=[{kind:"dismiss"}]。${c.fee === undefined ? '' : `立案费 ${yuanText(c.fee.amountCents)}由输的一方出，镇上自动算，不用写进判决；`}判了这件事就了结，不会再付第二次`;
 }
 
 const STATUS_WORDS: Readonly<Record<Obligation['status'], string>> = {
@@ -665,12 +700,17 @@ function caseView(c: Case, name: Names, day: number, judgeNow: string | undefine
       c.status !== 'open'
         ? name(c.judgeId ?? '')
         : judgeNow === undefined
-          ? '镇上法官的位子眼下空着，选出法官后审理'
+          ? NO_JUDGE_YET
           : name(judgeNow),
     judgeKind: c.judgeKind === 'arbitrator' ? '约定的仲裁人' : '镇上的法官',
     about: subjectText(c.subject),
     claim: c.claim,
     ...(c.answer === undefined ? {} : { answer: c.answer }),
+    ...(c.fee === undefined
+      ? {}
+      : {
+          fee: `${yuanText(c.fee.amountCents)}，${c.fee.paidByFiler ? '起诉的一方已先交，' : ''}谁输谁出`,
+        }),
     status: c.status,
     filed: timeText(c.filedAt, day),
     ...(c.ruling === undefined

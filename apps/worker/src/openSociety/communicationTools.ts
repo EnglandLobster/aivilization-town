@@ -1,3 +1,4 @@
+import { isAgentOnOutwork } from '@aivilization/world';
 import { refusal } from '@aivilization/sim-core';
 import { canReadGroupInvitation } from './groupInvitationAccess';
 import {
@@ -41,6 +42,9 @@ export function assertDirectMessageReachable(
     channel: 'direct',
   });
   if (!decision.accepted && hasReplyRight(state, senderId, recipientId)) return;
+  // Whoever is out of town cannot go and see them.
+  if (!decision.accepted && decision.reason !== 'self' && isAgentOnOutwork(state.world, senderId))
+    throw new ToolRefusal(refusal('no-contact-from-away'));
   if (!decision.accepted)
     throw new ToolRefusal(
       decision.reason === 'self' ? refusal('cannot-speak-to-self') : decision.reason,

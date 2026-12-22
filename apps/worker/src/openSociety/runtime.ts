@@ -71,6 +71,7 @@ import { AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
 import { HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
+import { referCase } from '@aivilization/agreements';
 import { demandCallExpiryEvents, nextDemandCallBoundary } from '@aivilization/world';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
@@ -81,7 +82,7 @@ import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { migrantRentObligations } from './housing/migrantRent';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
-import { dayLengthOf } from './agreements/agreementPolicy';
+import { caseJudgeOf, dayLengthOf, personOfParty } from './agreements/agreementPolicy';
 import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs } from './units/humanUnits';
 import {
@@ -4622,6 +4623,49 @@ export class OpenSocietyRuntime {
         'system.appointment',
         { worldEvents: [event] },
         { officeId: rule.officeId, residentId, change: 'filled', note },
+      );
+    }
+    this.settleRecusals();
+  }
+  /**
+   * A judge does not hear a case they are a party to, or that of a firm they run: the county names
+   * somebody else for that one case, by the same rule it fills an empty seat with. Without this
+   * such a case waited for another judge, whom no vote or appointment has to bring.
+   */
+  private settleRecusals(): void {
+    const { agreements } = this.state;
+    if (agreements === undefined || agreements.openCases.length === 0) return;
+    const rule = this.townDefinition.gen2?.governance?.appointments.find((one) =>
+      this.state.world.publicGovernance?.authority.offices?.offices
+        .find((office) => office.id === one.officeId)
+        ?.actions.includes('rule-case'),
+    );
+    if (rule === undefined) return;
+    const now = this.state.world.clock.now;
+    for (const id of agreements.openCases) {
+      const kase = agreements.cases[id]!;
+      const judge = caseJudgeOf(this.state.world, kase);
+      if (kase.judgeKind !== 'court' || (judge !== undefined && this.state.world.agents[judge]))
+        continue;
+      const acting = pickAppointee(
+        this.state,
+        this.manifest,
+        rule,
+        now,
+        new Set([
+          ...recalledFrom(this.state, rule.officeId),
+          ...[kase.filerId, kase.respondentId].map((party) =>
+            personOfParty(this.state.world, party),
+          ),
+        ]),
+      );
+      if (acting === undefined) continue;
+      this.systemCommit(
+        'system',
+        `recusal-${id}-${now}-${acting}`,
+        'system.appointment',
+        { agreementEvents: [referCase(kase, acting)] },
+        { caseId: id, residentId: acting },
       );
     }
   }

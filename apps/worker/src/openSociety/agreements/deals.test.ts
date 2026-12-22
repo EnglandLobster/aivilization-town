@@ -263,6 +263,8 @@ test('pay nobody confirmed is claimed before the judge, who reads what the town 
   }
   done(hand, 'court_case', { action: 'file', against: id, text: '活干完了，八十块没给。' });
   const kase = Object.values(town.state.agreements!.cases).at(-1)!;
+  // Pay for work is claimed without advancing the fee; whoever loses bears it.
+  expect(kase.fee).toEqual({ amountCents: 2_000, paidByFiler: false });
   // The agreement holds one unfinished job: the case is about that job.
   expect(kase.subject).toEqual({ kind: 'obligation', id: job.id });
   done(boss, 'court_case', { action: 'answer', case_id: kase.id, text: '他确实来了。' });
@@ -283,4 +285,39 @@ test('pay nobody confirmed is claimed before the judge, who reads what the town 
   expect(refused(boss, 'respond_agreement', { ref_id: job.id, answer: 'confirm' })).toBe(
     'obligation:already-closed',
   );
+}, 60_000);
+
+test('a case against the judge is heard by somebody else the county names', () => {
+  const { sellerId: judge, hand } = people();
+  expect(town.appointByCounty('judge', judge).ok).toBe(true);
+  setCash(hand, 5_000);
+  setCash(judge, 9_000);
+  done(judge, 'propose_agreement', {
+    to_person: hand,
+    template: 'iou',
+    text: '欠你五十块。',
+    amount_yuan: 50,
+    due_time: '2 天后',
+  });
+  done(hand, 'respond_agreement', { ref_id: last(), answer: 'accept' });
+  const before = cash(hand);
+  done(hand, 'court_case', { action: 'file', against: `${last()}.1`, text: '他说不还了。' });
+  expect(before - cash(hand)).toBe(2_000);
+  until(town.state.world.clock.now + 1_000);
+  const kase = Object.values(town.state.agreements!.cases).at(-1)!;
+  const acting = kase.actingJudgeId!;
+  expect(acting).toBeDefined();
+  expect([judge, hand]).not.toContain(acting);
+  const ruling = {
+    action: 'rule',
+    case_id: kase.id,
+    text: '欠债还钱。',
+    remedies: [{ kind: 'transfer', amount_yuan: 50 }],
+  };
+  expect(refused(judge, 'court_case', ruling)).toBe('case:not-the-judge');
+  const had = cash(hand);
+  const receipt = done(acting, 'court_case', ruling);
+  // What was won, and the fee the winner had advanced.
+  expect(cash(hand) - had).toBe(7_000);
+  expect(receipt).toBeDefined();
 }, 60_000);

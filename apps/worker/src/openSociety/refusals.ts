@@ -65,6 +65,7 @@ declare module '@aivilization/sim-core' {
     'naturalization:already-a-resident': null;
     'no-active-intent': null;
     'no-legal-capacity': null;
+    'no-contact-from-away': null;
     'no-one-nearby': null;
     'not-enough-money': null;
     'notice:no-contact-on-it': null;

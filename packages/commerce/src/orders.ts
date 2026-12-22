@@ -12,6 +12,7 @@ import {
   enterpriseBuyerRefusal,
   escrowToBuyerAccountStock,
   escrowToSellerStock,
+  notToHandOver,
   sellerBalance,
   sellerOperational,
   sellerParty,
@@ -106,7 +107,7 @@ export function decideOrder(
   const buyer = old !== undefined && actsForBuyer(ports, a, old);
   // A buyer never acts as the seller of their own order, even after joining the seller firm.
   const seller = old !== undefined && !buyer && actsForSeller(ports, a, old);
-  if (!old || (!buyer && !seller)) return no('order-not-found');
+  if (!old || (!buyer && !seller)) return no(refusal('order-not-found'));
   if (c.expectedRevision !== old.revision) return no(refusal('revision-conflict'));
   const o = { ...old, revision: old.revision + 1 };
   const transactions = [];
@@ -217,7 +218,7 @@ export function decideOrder(
     o.status = 'paid';
   } else if (c.type === 'orders.deliver') {
     if (!seller) return no(refusal('wait-for-seller-delivery'));
-    if (o.status !== 'paid') return no(refusal('seller-paid-required'));
+    if (o.status !== 'paid') return no(notToHandOver(o.status));
     if (o.deliveryMode === 'shipped') return no(refusal('shipped-order-requires-parcel'));
     const handoverWith = o.sellerAccount ? a : o.sellerId;
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, handoverWith)) {

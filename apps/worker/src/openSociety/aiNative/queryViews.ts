@@ -32,6 +32,7 @@ import {
   maxAvailableLaborSeconds,
   nominalConstructionMaterials,
   onlineOrderPhase,
+  outworkFareShort,
   outworkPhaseEtaAt,
   propertyRegistryOf,
   publicInfraAddedCapacityOf,
@@ -264,13 +265,23 @@ function openOrderRowsFor(
         counterpartyPlaceId !== undefined &&
         actorPlaceId === counterpartyPlaceId;
       const handoverPlaceId = o.placeId ?? counterpartyPlaceId;
-      const handoverHint = isInPerson
-        ? colocated
-          ? `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，保持空闲后可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
-          : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
-        : deliveryMode === 'shipped'
-          ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`
-          : '远程交割单：无需当面碰头。';
+      // Only a paid order is still to be handed over; what the others wait for is said instead.
+      const handoverHint =
+        o.status === 'delivered'
+          ? isSeller
+            ? '货已交出，等买家确认收货，钱就到卖家账上。'
+            : `货已交到，没问题就确认收货：fulfill_order(action="confirm_receipt", order_id="${o.id}")。`
+          : o.status === 'shipped'
+            ? '包裹已寄出，等送到或去取件。'
+            : o.status !== 'paid'
+              ? '还没有付款，现在不能交货。'
+              : isInPerson
+                ? colocated
+                  ? `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，保持空闲后可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
+                  : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
+                : deliveryMode === 'shipped'
+                  ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`
+                  : '远程交割单：无需当面碰头。';
       return {
         orderId: o.id,
         role,
@@ -826,7 +837,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
             myOutworkRec.phase === 'on-leave'
               ? '你正在镇上临时探亲（外地工位保留）；可 outwork_trip(action="return") 回去上工或 wait_until(summary="继续在外打工") 留在镇上。'
               : myOutworkRec.phase === 'working'
-                ? '你正在外地打工，离镇期间不能申请镇内岗位；提前回镇可调 outwork_trip(action="return") ，或用 wait_until 等期满。'
+                ? `你正在外地打工，离镇期间不能申请镇内岗位；${(outworkFareShort(w, actorId)?.toReturn ?? 0) === 0 ? '提前回镇可调 outwork_trip(action="return")，或' : '提前回镇的路费还不够，'}用 wait_until 等期满。`
                 : '你正在外出务工往返途中，暂不能申请镇内岗位；请用 wait_until 等待抵达。',
         };
 

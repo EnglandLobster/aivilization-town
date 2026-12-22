@@ -334,6 +334,17 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       return takeFromOwnShop(input, call, own, wanted?.commodity ?? item, quantity, maxPriceYuan);
   }
 
+  // Asked for somewhere else, what their own shop holds is still theirs to take.
+  const [mine] =
+    candidates.length === 0 && asEnterpriseId === undefined
+      ? ownShopsWith(input, offers[item]?.commodity ?? item)
+      : [];
+  if (mine !== undefined)
+    return aiErr(
+      'offer-not-found',
+      `${placeNameOf(input.state, placeIdFilter)}没有「${item}」在卖；你自己的店里就有。`,
+      `从自己店里拿：market_buy(item_or_offer_id="${offers[item]?.commodity ?? item}", quantity=${quantity}, place_id="${mine.placeId}")。`,
+    );
   if (candidates.length === 0) {
     const exactOffer = offers[item];
     const fallbackQuery =

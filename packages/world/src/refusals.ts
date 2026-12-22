@@ -78,7 +78,12 @@ declare module '@aivilization/sim-core' {
     'public-labor-enterprise-owner': null;
     'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here': null;
     /** Away from town: at work there, or on the way until the given instant. */
-    'outwork-away': { readonly working: boolean; readonly until: number | undefined };
+    'outwork-away': {
+      readonly working: boolean;
+      readonly until: number | undefined;
+      /** What they are short of for the fare back; 0: they can come back early. */
+      readonly fareShortCents: number;
+    };
     'return window has passed': null;
     'see-doctor-no-staff-on-duty': null;
     'see-doctor-not-at-a-clinic': null;

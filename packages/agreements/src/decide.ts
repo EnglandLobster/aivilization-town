@@ -911,8 +911,24 @@ export function caseJudge(input: {
 export function caseJudgeNow(c: Case, courtJudgeId: string | undefined): string | undefined {
   if (c.judgeKind === 'arbitrator') return c.judgeId;
   return courtJudgeId === undefined || courtJudgeId === c.filerId || courtJudgeId === c.respondentId
-    ? undefined
+    ? c.actingJudgeId
     : courtJudgeId;
+}
+
+/** Somebody else is named to hear a court case whose judge is a party to it. */
+export function referCase(c: Case, actingJudgeId: string): AgreementEvent {
+  return { type: 'CaseChanged', change: 'referred', case: { ...c, actingJudgeId } };
+}
+
+/** Whether an obligation is what somebody is to be paid for their work. */
+function paysForWork(state: AgreementsState, id: string, workerId: string): boolean {
+  const o = state.obligations[id];
+  if (o === undefined) return false;
+  if (o.content.kind === 'wages') return o.creditorId === workerId;
+  if (o.content.kind === 'deed') return o.priceCents !== undefined && o.debtorId === workerId;
+  // The pay for a deed confirmed when its payer was short of money (`obligationPerformed`).
+  const done = id.endsWith('.pay') ? state.obligations[id.slice(0, -'.pay'.length)] : undefined;
+  return done?.content.kind === 'deed' && o.creditorId === workerId;
 }
 
 /**
@@ -939,6 +955,10 @@ export function fileCase(input: {
   readonly claim: string;
   readonly courtJudgeId?: string;
   readonly court?: boolean;
+  /** The town's filing fee; absent or 0: none. */
+  readonly feeCents?: number;
+  /** The fee is not asked in advance: the town's own claim, or wages the caller knows are unpaid. */
+  readonly feeLater?: boolean;
 }): Decision<{ readonly case: Case }> {
   const { state } = input;
   if (state.cases[input.id] !== undefined) return refuse('case:id-taken');
@@ -948,7 +968,12 @@ export function fileCase(input: {
   const key = subjectKey(input.subject);
   if (state.openCases.some((id) => subjectKey(state.cases[id]!.subject) === key))
     return refuse(refusal('case:already-open-on-this-subject'));
+  const { subject, filerId, feeCents = 0 } = input;
+  const cited =
+    subject.kind === 'wrong' ? subject.refs : subject.kind === 'obligation' ? [subject.id] : [];
+  const later = input.feeLater === true || cited.some((id) => paysForWork(state, id, filerId));
   const filed: Case = {
+    ...(feeCents > 0 ? { fee: { amountCents: feeCents, paidByFiler: !later } } : {}),
     id: input.id,
     filerId: input.filerId,
     respondentId: judge.respondentId,
@@ -1013,6 +1038,25 @@ function dischargeable(state: AgreementsState, subject: CaseSubject): ReadonlySe
   );
 }
 
+/** The side a ruling goes against: the one ordered to pay, else the one whose claim fell. */
+function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsState): string {
+  const pays = remedies.flatMap((r) =>
+    r.kind === 'transfer' || r.kind === 'fine'
+      ? [r.from]
+      : r.kind === 'judgment-obligation'
+        ? [r.debtorId]
+        : [],
+  );
+  if (pays.length > 0) return pays.includes(c.respondentId) ? c.respondentId : c.filerId;
+  // Nobody pays: the filer got a share bought out, or was let off what they owed; else nothing.
+  const won = remedies.some(
+    (r) =>
+      r.kind === 'share-transfer' ||
+      (r.kind === 'discharge' && state.obligations[r.obligationId]?.debtorId === c.filerId),
+  );
+  return won ? c.respondentId : c.filerId;
+}
+
 /**
  * A ruling: the judge's words and remedies from the closed list. Money remedies are returned for
  * the caller to carry out up to what the payer holds (`available`); whatever a transfer cannot
@@ -1029,8 +1073,8 @@ export function ruleCase(input: {
   readonly at: number;
   /** Cents a party holds now, for carrying out money remedies. */
   readonly available: (partyId: string) => number;
-  /** Whether the town has a treasury fines can go to. */
-  readonly treasury: boolean;
+  /** The party the town's treasury is (fines and fees go to it); absent: the town has none. */
+  readonly treasuryId?: string;
   /** The town's judge sitting now (a court case is ruled by whoever holds the seat). */
   readonly courtJudgeId?: string;
 }): Decision<{
@@ -1046,6 +1090,8 @@ export function ruleCase(input: {
     readonly from: string;
     readonly to: string;
   }[];
+  /** Who bears the filing fee, when it is still to be paid (to the filer, or to the treasury). */
+  readonly fee?: { readonly from: string; readonly to: string; readonly amountCents: number };
 }> {
   const c = input.state.cases[input.caseId];
   if (c === undefined) return refuse(refusal('case:unknown'));
@@ -1098,7 +1144,7 @@ export function ruleCase(input: {
       if (paid < remedy.amountCents)
         judgmentDebt(remedy.from, remedy.to, remedy.amountCents - paid, input.at);
     } else if (remedy.kind === 'fine') {
-      if (!input.treasury) return refuse('case:no-treasury-for-a-fine');
+      if (input.treasuryId === undefined) return refuse('case:no-treasury-for-a-fine');
       if (!parties.has(remedy.from)) return refuse(refusal('case:fine-party'));
       if (!cents(remedy.amountCents)) return refuse(refusal('case:amount'));
       const paid = take(remedy.from, remedy.amountCents);
@@ -1137,6 +1183,25 @@ export function ruleCase(input: {
       });
     }
   }
+  // The loser bears the filing fee: to the filer who advanced it, else to the treasury.
+  const loser = losesCase(c, input.remedies, input.state);
+  const feeTo = c.fee?.paidByFiler === true ? c.filerId : input.treasuryId;
+  const fee =
+    c.fee === undefined || feeTo === undefined || feeTo === loser
+      ? undefined
+      : { from: loser, to: feeTo, amountCents: c.fee.amountCents };
+  if (fee !== undefined) {
+    const paid = take(fee.from, fee.amountCents);
+    if (paid > 0)
+      transfers.push({
+        from: fee.from,
+        ...(fee.to === input.treasuryId ? {} : { to: fee.to }),
+        amountCents: paid,
+      });
+    // Nothing is seized for a fee: what is missing falls due after a while.
+    if (paid < fee.amountCents)
+      judgmentDebt(fee.from, fee.to, fee.amountCents - paid, input.at + input.rules.graceMs);
+  }
   // The ruling takes the place of what it was about, so that it is not paid a second time: a paid
   // performance whatever was ruled, a debt once its debtor was ordered to pay.
   const about = c.subject.kind === 'obligation' ? input.state.obligations[c.subject.id] : undefined;
@@ -1170,6 +1235,7 @@ export function ruleCase(input: {
     events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
     transfers,
     shareOrders,
+    ...(fee === undefined ? {} : { fee }),
   };
 }
 

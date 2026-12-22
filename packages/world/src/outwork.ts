@@ -297,6 +297,25 @@ export function isAgentOnOutwork(projection: WorldProjection, actorId: string): 
   return record !== undefined && record.phase !== 'on-leave';
 }
 
+/**
+ * What somebody working outside is short of for the fare, now: to come back early (what they have
+ * earned since the last settling is paid out first) and to visit home. 0: they can. The decision,
+ * and everything that tells them of the way home, ask here.
+ */
+export function outworkFareShort(
+  projection: WorldProjection,
+  actorId: string,
+): { readonly toReturn: number; readonly toVisit: number } | undefined {
+  const record = readOutworkByAgent(projection)?.[actorId];
+  if (record === undefined || record.phase !== 'working') return undefined;
+  const cash = projection.agents[actorId]?.balance ?? 0;
+  const earned = outworkAccruedProgress(record, projection.clock.now).unsettledNetCents;
+  return {
+    toReturn: Math.max(0, record.oneWayFareCents - cash - earned),
+    toVisit: Math.max(0, record.oneWayFareCents - cash),
+  };
+}
+
 /** The refusal of an act in town by somebody who is not there. */
 export function outworkAway(
   projection: WorldProjection,
@@ -306,6 +325,7 @@ export function outworkAway(
   return refusal('outwork-away', {
     working: record?.phase === 'working',
     until: record === undefined ? undefined : outworkPhaseEtaAt(record),
+    fareShortCents: outworkFareShort(projection, actorId)?.toReturn ?? 0,
   });
 }
 
@@ -559,7 +579,8 @@ export function handleAgentOutworkCommand(input: {
     if (existing.phase !== 'working')
       return reject('can only start home leave while working at the outside destination');
     const fareCents = existing.oneWayFareCents;
-    if (agent.balance < fareCents) return reject(refusal('insufficient funds for home leave fare'));
+    if ((outworkFareShort(input.projection, actorId)?.toVisit ?? 0) > 0)
+      return reject(refusal('insufficient funds for home leave fare'));
     const transaction =
       fareCents > 0
         ? createMoneyTransfer({
@@ -656,8 +677,8 @@ export function handleAgentOutworkCommand(input: {
   const progress = outworkAccruedProgress(existing, now);
   const shouldSettleProRata = progress.unsettledNetCents > 0 || progress.unsettledFullDays > 0;
   const fareCents = existing.oneWayFareCents;
-  const availableBalance = agent.balance + (shouldSettleProRata ? progress.unsettledNetCents : 0);
-  if (availableBalance < fareCents) return reject(refusal('insufficient funds for return fare'));
+  if ((outworkFareShort(input.projection, actorId)?.toReturn ?? 0) > 0)
+    return reject(refusal('insufficient funds for return fare'));
 
   const events: WorldEvent[] = [];
   let nextSeq = input.nextSequence;

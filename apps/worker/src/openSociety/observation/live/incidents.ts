@@ -114,9 +114,15 @@ export class IncidentIndex {
           '案件',
           r.id +
             ' · ' +
-            { filed: '立案', answered: '答辩', ruled: '裁决', withdrawn: '撤诉' }[e.change] +
+            {
+              filed: '立案',
+              answered: '答辩',
+              referred: '改派他人审理',
+              ruled: '裁决',
+              withdrawn: '撤诉',
+            }[e.change] +
             (r.ruling ? ' · ' + r.ruling.text : ''),
-          [r.filerId, r.respondentId, r.judgeId],
+          [r.filerId, r.respondentId, r.actingJudgeId ?? r.judgeId],
         );
       }
     const activities = state.activity?.activities;

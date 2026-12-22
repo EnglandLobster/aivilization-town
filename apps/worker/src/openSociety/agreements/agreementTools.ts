@@ -29,7 +29,11 @@ import {
   type Decision,
   type Obligation,
 } from '@aivilization/agreements';
-import { enterpriseMayOperate, isStateOwnedEnterprise } from '@aivilization/enterprise';
+import {
+  enterpriseMayOperate,
+  isStateOwnedEnterprise,
+  unpaidEarnedCents,
+} from '@aivilization/enterprise';
 import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
@@ -52,7 +56,7 @@ import {
 /** Who hears a filed case: its judge, or that it waits for the court's seat to be filled. */
 function judgeData(c: { readonly judgeId?: string; readonly judgeKind: string }) {
   return c.judgeId === undefined
-    ? { judgeKind: c.judgeKind, waitsForJudge: '镇上法官的位子眼下空着；选出法官后由他审理' }
+    ? { judgeKind: c.judgeKind, waitsForJudge: NO_JUDGE_YET }
     : { judge: c.judgeId, judgeKind: c.judgeKind };
 }
 
@@ -68,6 +72,10 @@ function courtJudgeFor(
   return judge === undefined ? {} : { courtJudgeId: judge };
 }
 import {
+  borneLine,
+  feeLine,
+  NO_JUDGE_YET,
+  transferLines,
   describeRecord,
   legTexts,
   listFor,
@@ -861,36 +869,33 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           claim: str(args, 'claim'),
           ...(judgeNow === undefined ? {} : { courtJudgeId: judgeNow }),
           court: townHasCourt(state.world),
+          feeCents: state.world.treasury === undefined ? 0 : terms.filingFee,
+          feeLater:
+            filerId === PUBLIC_CREDITOR ||
+            forStateOwned ||
+            citesUnpaidWages(state, subject, filerId),
         }),
       );
-      const fee = terms.filingFee;
       const effects: OpenSocietyEffects = { agreementEvents: d.events };
-      if (forTown || forStateOwned)
-        return {
-          data: { case: d.case.id, ...judgeData(d.case), forTown: true, feeFrom: 'treasury' },
-          effects,
-        };
-      if (fee <= 0 || state.world.treasury === undefined)
-        return {
-          data: { case: d.case.id, ...judgeData(d.case) },
-          effects,
-        };
-      const paid = settleTransfers({
-        state,
-        manifest,
-        ref: d.case.id,
-        reason: refusal('filing-fee'),
-        transfers: [{ from: actorId, amountCents: fee }],
-        requestId,
-        before: effects,
-      });
+      const { fee } = d.case;
+      const data = {
+        case: d.case.id,
+        ...judgeData(d.case),
+        ...(forTown || forStateOwned ? { forTown: true } : {}),
+        ...(fee === undefined ? {} : { fee: feeLine(fee) }),
+      };
+      if (fee?.paidByFiler !== true) return { data, effects };
       return {
-        data: {
-          case: d.case.id,
-          ...judgeData(d.case),
-          feeCents: fee,
-        },
-        effects: paid,
+        data,
+        effects: settleTransfers({
+          state,
+          manifest,
+          ref: d.case.id,
+          reason: refusal('filing-fee'),
+          transfers: [{ from: filerId, amountCents: fee.amountCents }],
+          requestId,
+          before: effects,
+        }),
       };
     }
     case 'cases.answer': {
@@ -942,7 +947,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
               : (state.world.agents[id]?.balance ??
                 state.world.enterprises[parseEnterprisePartyId(id) ?? id]?.balance ??
                 0),
-          treasury: state.world.treasury !== undefined,
+          ...(state.world.treasury === undefined ? {} : { treasuryId: PUBLIC_CREDITOR }),
           ...courtJudgeFor(state.world, agreements.cases[ref]),
         }),
       );
@@ -977,7 +982,10 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         data: {
           ref,
           status: 'ruled',
-          moved: d.transfers.length,
+          ...(d.transfers.length === 0
+            ? {}
+            : { paid: transferLines(state, manifest, d.transfers, actorId) }),
+          ...(d.fee === undefined ? {} : { fee: borneLine(state, manifest, d.fee, actorId) }),
           ...(d.shareOrders.length === 0 ? {} : { shares: d.shareOrders }),
         },
         effects,
@@ -1022,6 +1030,18 @@ function employingFirm(
       : leg.kind === 'habit' && leg.spec.kind === 'commute-work'
         ? { ...leg, spec: { ...leg.spec, occupationName: firm.occupationName } }
         : leg,
+  );
+}
+
+/** Whether a claim cites wages the filer earned and was not paid (`wage:<claim>`). */
+function citesUnpaidWages(state: OpenSocietyState, subject: CaseSubject, filerId: string): boolean {
+  if (subject.kind !== 'wrong') return false;
+  const cited = new Set(subject.refs);
+  return Object.values(state.world.enterprises).some((firm) =>
+    Object.values(firm.earnedPayroll?.claims ?? {}).some(
+      (claim) =>
+        claim.actorId === filerId && cited.has(`wage:${claim.id}`) && unpaidEarnedCents(claim) > 0,
+    ),
   );
 }
 

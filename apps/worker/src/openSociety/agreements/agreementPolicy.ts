@@ -33,6 +33,10 @@ export function agreementRulesOf(
   };
 }
 
+/** Whoever answers for a party: a resident for themselves, an owner for their firm. */
+export const personOfParty = (world: WorldProjection, partyId: string): string =>
+  String(world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.ownerAgentId ?? partyId);
+
 /**
  * The town's judge now: the holder of an office that may rule cases (town-courts), not one of
  * `parties`. Undefined when the seat is empty or the town has no court.
@@ -46,10 +50,8 @@ export function courtJudgeOf(
     if (!office.actions.includes('rule-case')) continue;
     const holder = offices!.seats[office.id]?.holder?.residentId;
     // Whoever runs a firm is a party to its case.
-    const party = (id: string) =>
-      id === holder ||
-      String(world.enterprises[parseEnterprisePartyId(id) ?? '']?.ownerAgentId) === holder;
-    if (holder !== undefined && !parties.some(party)) return holder;
+    if (holder !== undefined && !parties.some((id) => personOfParty(world, id) === holder))
+      return holder;
   }
   return undefined;
 }

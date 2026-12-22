@@ -299,6 +299,13 @@ export type Case = {
    */
   readonly judgeId?: string;
   readonly judgeKind: 'arbitrator' | 'court';
+  /** Who hears this one case in place of a judge who is a party to it (`referCase`). */
+  readonly actingJudgeId?: string;
+  /**
+   * The filing fee, borne by whoever loses. Paid by the filer on filing, and then paid back to them
+   * with what they win; claims for pay for work are heard first and the loser pays at the ruling.
+   */
+  readonly fee?: { readonly amountCents: number; readonly paidByFiler: boolean };
   readonly status: 'open' | 'ruled' | 'withdrawn';
   readonly filedAt: number;
   readonly ruling?: {
@@ -323,7 +330,7 @@ export type ObligationChange =
   | 'extended'
   | 'assigned'
   | 'discharged';
-export type CaseChange = 'filed' | 'answered' | 'ruled' | 'withdrawn';
+export type CaseChange = 'filed' | 'referred' | 'answered' | 'ruled' | 'withdrawn';
 export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';
 
 /** Each event carries the whole record after the change. */

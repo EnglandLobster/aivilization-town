@@ -618,7 +618,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '双方都认，判赔 50 元',
         remedies: [{ kind: 'transfer', amount_yuan: 50 }],
       });
-      if (ctx.balanceOf(plaintiff!) !== owner + 5000)
+      // What was won, and the 20 yuan filing fee the winner had advanced.
+      if (ctx.balanceOf(plaintiff!) !== owner + 7000)
         throw new Error('the ruling did not move the money');
       ctx.assertMoneyConserved(before, 'governance-and-court', 0);
     },

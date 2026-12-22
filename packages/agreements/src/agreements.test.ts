@@ -214,7 +214,7 @@ describe('agreements-v1 domain', () => {
         remedies,
         at: 3,
         available: () => 0,
-        treasury: true,
+        treasuryId: 'public',
       }),
     ).toEqual({ ok: false, reason: 'case:not-the-judge' });
     const ruled = ok(
@@ -227,7 +227,7 @@ describe('agreements-v1 domain', () => {
         remedies,
         at: 3,
         available: (id) => (id === 'zhang' ? 12_000 : 0),
-        treasury: true,
+        treasuryId: 'public',
       }),
     );
     expect(ruled.transfers).toEqual([{ from: 'zhang', to: 'li', amountCents: 12_000 }]);
@@ -472,5 +472,112 @@ describe('agreements-v1 domain', () => {
     expect(recurringObligationsToCreate(s, 10 * DAY, RULES.graceMs)).toEqual([]);
     expect(recurringNextBoundary(s, 4 * DAY)).toBeUndefined();
     expect(recurringPaymentsOf(s, 'zhang')[0]).toMatchObject({ remaining: 3, total: 3 });
+  });
+
+  test('the loser bears the filing fee, and pay for work is claimed without advancing it', () => {
+    const FEE = 2_000;
+    const open = (leg: { readonly kind: 'pay' } | { readonly kind: 'deed' }) => {
+      const s = fold(
+        EMPTY_AGREEMENTS_STATE,
+        proposeAgreement({
+          state: EMPTY_AGREEMENTS_STATE,
+          rules: RULES,
+          id: 'a1',
+          at: 0,
+          proposerId: 'zhang',
+          counterpartyId: 'li',
+          text: '约定',
+          legs: [
+            leg.kind === 'pay'
+              ? { kind: 'pay', from: 'zhang', to: 'li', amountCents: 8_000, due: HOUR }
+              : {
+                  kind: 'deed',
+                  from: 'li',
+                  to: 'zhang',
+                  text: '洗菜',
+                  priceCents: 8_000,
+                  due: HOUR,
+                },
+          ],
+        }),
+      );
+      return fold(
+        s,
+        respondToAgreement({
+          state: s,
+          rules: RULES,
+          agreementId: 'a1',
+          actorId: 'li',
+          accept: true,
+          at: 1,
+        }),
+      );
+    };
+    const ruled = (kind: 'pay' | 'deed', won: boolean, held: Record<string, number>) => {
+      const before = open({ kind });
+      const filed = ok(
+        fileCase({
+          state: before,
+          id: 'c1',
+          at: 2 * HOUR,
+          filerId: 'li',
+          subject: { kind: 'obligation', id: 'a1.1' },
+          claim: '八十块没给',
+          courtJudgeId: 'judge',
+          feeCents: FEE,
+        }),
+      );
+      const s = applyAgreementEvents(before, filed.events);
+      const d = ok(
+        ruleCase({
+          state: s,
+          rules: RULES,
+          caseId: 'c1',
+          actorId: 'judge',
+          text: '判',
+          remedies: won
+            ? [{ kind: 'transfer', from: 'zhang', to: 'li', amountCents: 8_000 }]
+            : [{ kind: 'dismiss' }],
+          at: 3 * HOUR,
+          available: (id) => held[id] ?? 0,
+          treasuryId: 'public',
+          courtJudgeId: 'judge',
+        }),
+      );
+      return { advanced: filed.case.fee!.paidByFiler, ...d };
+    };
+    const rich = { zhang: 50_000, li: 50_000 };
+    // A debt: the filer advances the fee and gets it back with what they win.
+    expect(ruled('pay', true, rich)).toMatchObject({
+      advanced: true,
+      transfers: [
+        { from: 'zhang', to: 'li', amountCents: 8_000 },
+        { from: 'zhang', to: 'li', amountCents: FEE },
+      ],
+    });
+    expect(ruled('pay', false, rich).transfers).toEqual([]);
+    // Pay for work: nothing in advance; whoever loses pays the treasury.
+    expect(ruled('deed', true, rich)).toMatchObject({
+      advanced: false,
+      transfers: [
+        { from: 'zhang', to: 'li', amountCents: 8_000 },
+        { from: 'zhang', amountCents: FEE },
+      ],
+    });
+    expect(ruled('deed', false, rich).transfers).toEqual([{ from: 'li', amountCents: FEE }]);
+    // The claim comes before the fee, and a fee nobody can pay now is owed later.
+    const poor = ruled('deed', true, { zhang: 8_500 });
+    expect(poor.transfers).toEqual([
+      { from: 'zhang', to: 'li', amountCents: 8_000 },
+      { from: 'zhang', amountCents: 500 },
+    ]);
+    expect(
+      applyAgreementEvents(EMPTY_AGREEMENTS_STATE, poor.events).obligations['c1.1'],
+    ).toMatchObject({
+      debtorId: 'zhang',
+      creditorId: 'public',
+      content: { amountCents: 1_500 },
+      status: 'open',
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { refusal } from '@aivilization/sim-core';
-import type { CommerceState, Order } from './model';
+import { notToHandOver, type CommerceState, type Order } from './model';
 
 /**
  * town-logistics-v1: a shipped order. The seller fulfils it by sending the goods the order holds in
@@ -36,7 +36,7 @@ export function decideOrderShipment(
   | { readonly accepted: false; readonly reason: string } {
   const no = (reason: string) => ({ accepted: false as const, reason });
   const o = Object.hasOwn(s.orders, input.id) ? s.orders[input.id] : undefined;
-  if (!o) return no('order-not-found');
+  if (!o) return no(refusal('order-not-found'));
   // The current seller party ships: a departing signature-only publisher cannot move an
   // enterprise's goods, and the current manager can.
   const sellerParty =
@@ -46,7 +46,7 @@ export function decideOrderShipment(
       : !!input.enterpriseMayAct?.(actorId, o.sellerAccount.id));
   if (o.buyerId !== actorId && o.sellerAccount !== undefined && !sellerParty)
     return no(refusal('enterprise-not-yours-to-trade'));
-  if (o.buyerId !== actorId && !sellerParty) return no('order-not-found');
+  if (o.buyerId !== actorId && !sellerParty) return no(refusal('order-not-found'));
   if (!sellerParty) return no('only-the-seller-ships');
   if (o.revision !== input.expectedRevision) return no(refusal('revision-conflict'));
   const destinationId =
@@ -56,7 +56,7 @@ export function decideOrderShipment(
     (input.allowGigDispatch !== true && o.deliveryMode !== 'shipped')
   )
     return no('order-is-not-shipped-delivery');
-  if (o.status !== 'paid') return no(refusal('seller-paid-required'));
+  if (o.status !== 'paid') return no(notToHandOver(o.status));
   if (o.kind !== 'goods' || !(o.stockHeld > 0)) return no('order-holds-no-goods');
   return {
     accepted: true,

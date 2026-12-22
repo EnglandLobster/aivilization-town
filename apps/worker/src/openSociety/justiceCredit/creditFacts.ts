@@ -120,7 +120,8 @@ export function computeActorCreditFacts(
         o.content.amountCents > 0
       ) {
         openObligationDebtCents += o.content.amountCents;
-        if (o.source.kind === 'case') {
+        // Ordered to pay by a day that has not come is not yet failing to pay.
+        if (o.source.kind === 'case' && o.dueAt <= state.world.clock.now) {
           unpaidJudgmentDebtCents += o.content.amountCents;
           unpaidJudgmentObligationIds.push(o.id);
           unpaidJudgmentCaseIdSet.add(o.source.id);

@@ -12,6 +12,7 @@ import {
   laborEffortBudgetRefusal,
   maxAvailableLaborSeconds,
   outworkAccruedProgress,
+  outworkFareShort,
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
   readOutworkByAgent,
@@ -737,12 +738,17 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
     const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
     if (owRec.phase === 'working') {
       const progress = outworkAccruedProgress(owRec, now);
+      const fareShort = outworkFareShort(input.state.world, input.actorId)!;
       const elapsedHours = Math.round((progress.unsettledElapsedMs / 3_600_000) * 10) / 10;
       const remainingHours = Math.round((progress.remainingWorkMs / 3_600_000) * 10) / 10;
       return aiErr(
         'outwork-already-working',
         `你正在外地「${owRec.destinationName}」自动打工中，无需每天手动调用 work_shift(action="start")。已结 ${owRec.settledDays}/${owRec.stayDays} 天（累计到手 ${centsToYuan(progress.settledNetCents)} 元）；本周期已继续干了 ${elapsedHours} 小时（按比例约可结算 ${centsToYuan(progress.unsettledNetCents)} 元），距期满自动返乡还剩约 ${remainingHours} 小时${etaText === undefined ? '' : `（预计 ${etaText}）`}。`,
-        '请用 wait_until 继续外地务工（工钱按日自动入账）；如需提前回镇（如投票、照料家人），调用 outwork_trip(action="return") 会按已干时间比例自动结算工钱并返程；如需保留工位临时回家可调 outwork_trip(action="leave")。',
+        `请用 wait_until 继续外地务工（工钱按日自动入账）${
+          fareShort.toReturn === 0
+            ? '；如需提前回镇（如投票、照料家人），调用 outwork_trip(action="return") 会按已干时间比例自动结算工钱并返程'
+            : `；想提前回镇还差 ${centsToYuan(fareShort.toReturn)} 元路费`
+        }${fareShort.toVisit === 0 ? '；如需保留工位临时回家可调 outwork_trip(action="leave")' : ''}。`,
         {
           current: {
             phase: owRec.phase,

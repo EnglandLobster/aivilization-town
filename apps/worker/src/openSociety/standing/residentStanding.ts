@@ -20,6 +20,7 @@ import {
   activeLoansByBorrower,
   charterProjectionOf,
   isAgentOnOutwork,
+  outworkFareShort,
   outworkPhaseEtaAt,
   readOutworkByAgent,
   readW4BankingState,
@@ -294,7 +295,8 @@ export function residentStanding(
             settledDays: outworkRec.settledDays,
             stayDays: outworkRec.stayDays,
             // Coming home is paid for on the spot.
-            canPayWayHome: agent.balance >= outworkRec.oneWayFareCents,
+            canPayReturn: (outworkFareShort(w, actorId)?.toReturn ?? 0) === 0,
+            canPayVisit: (outworkFareShort(w, actorId)?.toVisit ?? 0) === 0,
             ...(outworkEtaAt === undefined
               ? {}
               : {

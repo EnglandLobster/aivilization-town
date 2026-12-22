@@ -6,50 +6,38 @@ on:
   pull_request:
     branches: [main]
 
-# A newer push to a pull request replaces its run in progress. Pushes to main each get a group of
-# their own so concurrent worker pushes do not serialize or cancel one another.
+# A newer push to a pull request replaces its run in progress; every push to main runs to the end.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # CI gates the floors that actually break the town:
-  #   1. Formatting (`prettier --check .`) and ESLint (`eslint --max-warnings=0 .`);
-  #   2. TypeScript typecheck across every package;
-  #   3. Money & goods conservation and Balance of Payments reconciliation (`test`);
-  #   4. Byte-for-byte replay consistency (`test`);
-  #   5. Generation-2 life & business loops through the residents' own 26 tools (`verify:loops`, sharded 1/3..3/3);
-  #   6. What residents are told is so and works when done, without a model (`verify:rehearsal`, two
-  #      fixed seeds, 30 hours; longer runs and other seeds are run by hand);
-  #   7. Generation-2 switch & wiring gates (`test`).
+  # Only what stops a change from breaking the town. Formatting is applied by the pre-commit hook.
   task:
     name: ${{ matrix.task }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
-          - task: format
-            run: ./node_modules/.bin/prettier --check .
           - task: lint
-            run: ./node_modules/.bin/eslint --max-warnings=0 .
+            run: pnpm lint
           - task: typecheck
             run: pnpm typecheck
-          - task: test
-            run: pnpm test
-          - task: loops 1/3
-            run: pnpm build && pnpm --filter @aivilization/residents verify:loops --shard=1/3
-          - task: loops 2/3
-            run: pnpm build && pnpm --filter @aivilization/residents verify:loops --shard=2/3
-          - task: loops 3/3
-            run: pnpm build && pnpm --filter @aivilization/residents verify:loops --shard=3/3
+          - task: test 1/2
+            run: pnpm test --shard=1/2
+          - task: test 2/2
+            run: pnpm test --shard=2/2
+          # The residents' tools through every loop of town life; each town is audited at the end
+          # (money to the cent, replay from the first commit).
+          - task: loops
+            run: pnpm build && pnpm verify:loops
+          # A town lived in without a model: what residents are told is so and works; same audit.
           - task: rehearsal
             run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Enable pnpm
         run: corepack enable
@@ -61,6 +49,14 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # tsc rechecks only what changed since the last run; it compares file contents, not dates.
+      - if: matrix.task == 'typecheck'
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/typecheck.tsbuildinfo
+          key: typecheck-${{ github.sha }}
+          restore-keys: typecheck-
 
       - name: Run ${{ matrix.task }}
         run: ${{ matrix.run }}

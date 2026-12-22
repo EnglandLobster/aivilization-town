@@ -37,6 +37,9 @@ import {
   readCivMigration,
   readEnterpriseDelegatedAuditFor,
   readInterTownTradeState,
+  marketCalendarScheduleOf,
+  marketDayFactsAt,
+  publicPostVacancies,
   readMarketDayState,
   readOnlineTrade,
   readOutworkByAgent,
@@ -673,6 +676,20 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
 /* 2. jobs                                                                    */
 /* -------------------------------------------------------------------------- */
 
+/** Where a public occupation is worked: its posts, its own places, or any public workplace. */
+function publicPostPlaces(
+  labor: NonNullable<OpenSocietyState['world']['publicLabor']>['configuration'],
+  occupation: string,
+): readonly string[] {
+  return (
+    labor.posts
+      ?.filter((post) => post.occupations.includes(occupation))
+      .flatMap((post) => post.locationIds) ??
+    labor.occupationPlaces?.[occupation] ??
+    labor.locationIds
+  );
+}
+
 function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
   const c = input;
@@ -704,51 +721,32 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     return { eligible: true as const };
   };
   if (labor !== undefined && args.scope !== 'mine') {
-    for (const post of labor.posts ?? []) {
-      const places = post.locationIds;
-      for (const occ of post.occupations) {
-        if (
-          args.filter !== undefined &&
-          !matchesText(occ, args.filter) &&
-          !matchesText(post.service, args.filter)
-        )
-          continue;
-        if (
-          args.place_id !== undefined &&
-          !places.some((p) => matchesPlace(state, p, args.place_id))
-        )
-          continue;
-        const filled = Object.values(w.agents).filter(
-          (a) => a.job === occ && state.residents[a.agentId]?.deceased === undefined,
-        ).length;
-        const seats = labor.occupationSeats?.[occ];
-        const open = seats === undefined ? null : Math.max(0, seats - filled);
-        // Hide full public posts during open browsing so residents do not waste turns applying.
-        if (
-          (args.scope === 'open' || (args.scope === 'all' && args.filter === undefined)) &&
-          open !== null &&
-          open <= 0
-        )
-          continue;
-        const eligibility = eligibilityForOccupation(occ);
-        // Hide ineligible posts (e.g. heavy work for minors) when browsing open jobs without a target.
-        if (args.scope === 'open' && args.filter === undefined && !eligibility.eligible) continue;
-        publicPosts.push({
-          service: post.service,
-          occupation: occ,
-          wagePerHourYuan: centsToYuan(labor.occupationWages[occ] ?? 0),
-          seats: seats ?? null,
-          filled,
-          open,
-          eligible: eligibility.eligible,
-          ...(eligibility.eligible ? {} : { reason: eligibility.reason }),
-          places: places.map((id) => ({
-            id,
-            name: placeNameOf(state, id),
-            walkMin: walkMinOf(c, id),
-          })),
-        });
-      }
+    for (const [occ, wage] of Object.entries(labor.occupationWages)) {
+      const places = publicPostPlaces(labor, occ);
+      if (args.filter !== undefined && !matchesText(occ, args.filter)) continue;
+      if (args.place_id !== undefined && !places.some((p) => matchesPlace(state, p, args.place_id)))
+        continue;
+      const open = publicPostVacancies(w, occ);
+      // Full posts are left out while browsing, so nobody applies in vain.
+      if (args.filter === undefined && open !== undefined && open <= 0) continue;
+      const eligibility = eligibilityForOccupation(occ);
+      // So are posts this resident may not hold (heavy work for minors).
+      if (args.scope === 'open' && args.filter === undefined && !eligibility.eligible) continue;
+      publicPosts.push({
+        publicPost: occ,
+        // Paid for this many hours of work (the pay policy's reference shift).
+        wageYuan: centsToYuan(wage),
+        forHours: labor.pay.referenceSeconds / 3600,
+        seats: labor.occupationSeats?.[occ] ?? null,
+        open: open ?? null,
+        eligible: eligibility.eligible,
+        ...(eligibility.eligible ? {} : { reason: eligibility.reason }),
+        places: places.map((id) => ({
+          id,
+          name: placeNameOf(state, id),
+          walkMin: walkMinOf(c, id),
+        })),
+      });
     }
   }
 
@@ -2230,13 +2228,34 @@ function queryCalendar(input: AiQueryInput) {
   const { state, policies } = input;
   const w = state.world;
   const dayMs = dayMsOf(policies);
-  const marketDay = readMarketDayState(w);
+  const now = w.clock.now;
+  const schedule = marketCalendarScheduleOf(input.manifest.townDefinition, w);
+  const facts = schedule === undefined ? undefined : marketDayFactsAt(schedule, now, dayMs);
   return {
     topic: 'calendar',
-    asOf: formatTownTime(w.clock.now, dayMs),
-    day: Math.floor(w.clock.now / dayMs) + 1,
-    dayLengthMs: dayMs,
-    marketDay: marketDay ?? null,
+    asOf: formatTownTime(now, dayMs),
+    ...(schedule === undefined || facts === undefined
+      ? {}
+      : {
+          today: `第 ${facts.dayNumber} 天，${facts.solarDate}，农历${facts.lunarText}`,
+          marketDays: `农历逢 ${schedule.rules.marketLunarDays.join('、')} 是集日`,
+          isMarketDay: facts.isMarketDay,
+          ...(facts.nextMarketDay === undefined
+            ? {}
+            : {
+                nextMarketDay: `第 ${facts.nextMarketDay.dayNumber} 天（农历${facts.nextMarketDay.lunarText}）`,
+              }),
+          stallPlaces: facts.marketPlaces.map((id) => ({ id, name: placeNameOf(state, id) })),
+          stallFeeYuan: centsToYuan(facts.stallFeeCents),
+          openStalls: Object.values(readMarketDayState(w)?.stalls ?? {}).filter(
+            (stall) => stall.openedAt <= now && now < stall.validUntil,
+          ).length,
+          ...(facts.festival.next === undefined
+            ? {}
+            : {
+                nextFestival: `${facts.festival.next.name}，还有 ${facts.festival.next.daysUntil} 天`,
+              }),
+        }),
   };
 }
 

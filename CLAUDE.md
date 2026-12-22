@@ -79,7 +79,7 @@ Open-resident society (`apps/residents`, `pnpm residents …`): `AIVILIZATION_LL
 
 ```sh
 pnpm --filter @aivilization/residents... build
-pnpm residents init --root .local/open-residents/my-town --count 2   # --profile, --definition FILE.json
+pnpm residents init --root .local/open-residents/my-town --count 40   # the whole county; --definition FILE.json
 pnpm residents definition show v0 > my-town.json                     # start a definition from v0
 pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
 pnpm residents serve --root .local/open-residents/my-town --port 4320  # admin token in credentials.json

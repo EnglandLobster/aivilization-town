@@ -341,7 +341,9 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       message,
       altCandidates.length > 0
         ? `其他地点有现货，可参考下方 candidates（或先 go_to 到对应地点再用 market_buy(item_or_offer_id="${altCandidates[0]!.id}", quantity=${quantity})）；也可调用 query_table(topic="market", filter="${fallbackQuery}")。`
-        : `调用 query_table(topic="market", filter="${fallbackQuery}") 查看全渠道报价（含网购与外地口岸），或用 port_or_intertown_trade(action="import", commodity="${fallbackQuery}", quantity=${quantity}) 从口岸补货。`,
+        : outsideAskCents(input, fallbackQuery) === undefined
+          ? `没有叫「${fallbackQuery}」的商品，口岸也不卖。这里卖什么见 query_table(topic="market", place_id="${placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? ''}")；要填表里的商品名。`
+          : `镇上现在没有现货；可以从口岸买：port_or_intertown_trade(action="import", commodity="${fallbackQuery}", quantity=${quantity})。`,
       altCandidates.length > 0 ? { candidates: altCandidates } : undefined,
     );
   }

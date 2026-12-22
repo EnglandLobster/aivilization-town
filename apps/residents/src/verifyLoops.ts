@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
-import { createTownManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import { OpenSocietyRuntime } from '@aivilization/worker';
+import { foundingManifest } from './operator/founding';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
 import { executeResidentAgentTool, type ResidentAgentToolOutcome } from './residentAgentTools';
@@ -92,16 +93,14 @@ class LoopContext {
     return this.runtime.state.world.moneySupply;
   }
 
+  /** Moves the clock on by `ms`; the town may stop earlier on the way, where something happens. */
   advance(ms: number): void {
-    const step = 30 * 60_000;
-    let remaining = Math.max(0, ms);
-    while (remaining > 0) {
-      const dt = Math.min(step, remaining);
+    const now = () => this.runtime.state.world.clock.now;
+    const until = now() + Math.max(0, ms);
+    while (now() < until) {
+      const dt = Math.min(30 * 60_000, until - now());
       const res = this.runtime.advanceTime(dt, `vl-adv-${++this.reqSeq}`);
-      if (!res.ok) {
-        throw new Error(`advanceTime(${dt}) failed: ${res.error ?? 'unknown'}`);
-      }
-      remaining -= dt;
+      if (!res.ok) throw new Error(`advanceTime(${dt}) failed: ${res.error ?? 'unknown'}`);
     }
   }
 
@@ -655,9 +654,9 @@ export async function runVerifyLoops(
   for (const loop of selected) {
     const started = Date.now();
     const root = mkdtempSync(join(tmpdir(), `verify-loop-${loop.id}-`));
-    const manifest = createTownManifest({
-      profile: 'county-g2',
-      count: 40,
+    // The town `residents init` founds, with nothing left out.
+    const manifest = foundingManifest({
+      count: '40',
       ...(options.seed === undefined ? {} : { seed: `${options.seed}:${loop.id}` }),
     });
     const runtime = new OpenSocietyRuntime(root, manifest);

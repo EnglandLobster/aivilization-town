@@ -25,6 +25,7 @@ export {
   type TownToolName,
 } from './openSociety/aiNative/toolContract';
 export { readToolArguments } from './openSociety/aiNative/toolArguments';
+export { timeText } from './openSociety/units/humanUnits';
 export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';

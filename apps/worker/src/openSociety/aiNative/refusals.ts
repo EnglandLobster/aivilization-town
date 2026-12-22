@@ -56,6 +56,21 @@ const REFUSALS: readonly RefusalText[] = [
   // What the body is doing.
   { when: /no-active-intent/u, message: '你现在没有在做需要停下来的事。' },
   {
+    when: /^agent is busy with sleep until (simulation time \d+)/u,
+    message: '你还在睡觉，要到 $1 才醒，这件事现在办不了。',
+    next: '用 wait_until 等睡醒；现在就要办，先 sleep_or_rest(action="wake")。',
+  },
+  {
+    when: /^agent is busy with travel until (simulation time \d+)/u,
+    message: '你还在路上，$1 才到，这件事现在办不了。',
+    next: '用 wait_until 收尾，到了会叫醒你。',
+  },
+  {
+    when: /^agent is busy with \S+ until (simulation time \d+)/u,
+    message: '你手头的事要到 $1 才结束，这件事现在办不了。',
+    next: '用 wait_until 等它结束；现在就要办，先 work_shift(action="stop")。',
+  },
+  {
     when: /^agent is busy|^busy\b|resident-busy/u,
     message: '你手头正忙着，这件事要等忙完再办。',
     next: '用 work_shift(action="stop") 停下手头的事，或用 wait_until 等它结束。',
@@ -112,6 +127,11 @@ const REFUSALS: readonly RefusalText[] = [
   {
     when: /public-payment-recipient-not-available/u,
     message: '收款方现在不能收款（不存在或已停业）。',
+  },
+  {
+    when: /^contacts:not-face-to-face/u,
+    message: '交换联系方式要当面，对方不在你身边。',
+    next: '先去找对方：go_to(destination="<对方ID>")。',
   },
   {
     when: /contact/u,
@@ -393,7 +413,7 @@ const REFUSALS: readonly RefusalText[] = [
   {
     when: /^(?:delivery has not arrived yet: arrives at|order is not ready)/u,
     message: '包裹还在路上。',
-    next: '到了会通知你，用 wait_until 等着就行。',
+    next: '几时到见 query_table(topic="online", scope="mine")，到了再办。',
   },
   {
     when: /^online order waits at/u,

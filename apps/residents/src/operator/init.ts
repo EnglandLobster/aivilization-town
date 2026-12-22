@@ -12,7 +12,8 @@ import { openOperatorRuntime } from './runtime';
 export const initCommand: OperatorCommand = {
   name: 'init',
   help: [
-    '  init    --root DIR --count 40 (40 for the fishbowl, or 150/300) --initialization settled|newcomers [--profile county-g2 (county-town-2024-g2: agreements, place menus, habits and human units, loans settling at their due instants, stakes ledger and mood v3; founds with --life --vitality --reply-wake --resident-memory --social-need by default)]',
+    '  init    --root DIR --count 40 (40 for the fishbowl, or 150/300) --initialization settled|newcomers [--profile county-g2 (the only profile and the default: county-town-2024-g2)]',
+    '          Every town is founded with the life layer: --life --vitality --reply-wake --resident-memory --social-need are always on.',
     '          [--seed STRING (a founding seed; the same seed and inputs found the same town, omitted keeps open-residents-v1)]',
     '          [--definition FILE.json (found the town from a town definition, see definition below; absent is aivilization-v0.',
     '          The definition decides what the town is; flags may only choose what it leaves open, and a contradiction is',

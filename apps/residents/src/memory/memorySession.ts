@@ -8,6 +8,7 @@ import {
   type MemoryLookupBasis,
   type MemoryWakeSnapshot,
 } from '@aivilization/memory';
+import { timeText } from '@aivilization/worker';
 import { standingOf, temperamentOf } from '../residentAgentBrief';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from '../residentAgentTools';
 import type { TownConnection } from '../townConnection';
@@ -1043,7 +1044,7 @@ export function createResidentMemorySession(input: {
         nature: candidate.nature,
         summary: candidate.summary,
         text: detail.access === 'full' ? detail.text : candidate.summary,
-        at: atLabel ?? candidate.occurredAt,
+        at: atLabel ?? timeText(candidate.occurredAt, dayLengthMs),
         ...(atLabel === undefined ? {} : { atLabel }),
         occurredAt: candidate.occurredAt,
         learnedAt: candidate.learnedAt ?? candidate.occurredAt,

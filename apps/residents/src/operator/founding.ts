@@ -2,7 +2,6 @@ import type { OpenSocietyManifest } from '@aivilization/worker';
 import { SCHEDULE_ORDERS, type ScheduleOrder } from '@aivilization/agent-runtime';
 import {
   TOWN_REPLY_WAKE,
-  townBodyFeatures,
   townLifeFeatures,
   createTownManifest,
   isTownProfile,
@@ -49,32 +48,17 @@ function townLayerFlags(
     ...(values.follow ? { publicRegistries: true as const, follow: true as const } : {}),
     ...(values.household ? { household: true as const } : {}),
   };
-  if (values.life) {
-    const life = townLifeFeatures(districts);
-    return {
-      ...life,
-      publicRegistries: true as const,
-      marketStreet: true as const,
-      ...stage2,
-      ...(values.nearby ? { nearby: true as const } : {}),
-      ...(values.mood ? { mood: true as const } : {}),
-      ...(values['reply-wake']
-        ? { interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE } }
-        : {}),
-      ...(values.appointments ? { appointments: true as const } : {}),
-      ...(values['social-need'] ? { socialNeed: true as const } : {}),
-    };
-  }
-  if (values['reply-wake']) throw new Error('reply-wake-requires-life');
-  if (values.appointments) throw new Error('appointments-require-life');
-  if (values['social-need']) throw new Error('social-need-requires-life');
-  const body =
-    values.body || values.nearby || values.mood ? townBodyFeatures(districts) : undefined;
+  const life = townLifeFeatures(districts);
   return {
-    ...body,
-    ...(values.nearby ? { nearby: true as const } : {}),
-    ...(values.mood ? { mood: true as const } : {}),
+    ...life,
+    publicRegistries: true as const,
+    marketStreet: true as const,
     ...stage2,
+    ...(values['reply-wake']
+      ? { interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE } }
+      : {}),
+    ...(values.appointments ? { appointments: true as const } : {}),
+    ...(values['social-need'] ? { socialNeed: true as const } : {}),
   };
 }
 
@@ -99,7 +83,7 @@ export const SAFEGUARD_FLAGS = [
 ] as const;
 
 /** Both immigration limits or neither: immigration is off unless the operator names its caps. */
-export function immigrationOption(values: OperatorValues) {
+export function immigrationOption(values: Partial<OperatorValues>) {
   const perDay = values['immigration-max-per-day'];
   const population = values['immigration-max-population'];
   if (perDay === undefined && population === undefined) return {};
@@ -114,17 +98,10 @@ export function immigrationOption(values: OperatorValues) {
 }
 
 /**
- * `county-g2` founds with the stage 2 life layer, resident vitality, reply wake, social need, and
- * resident memory by default so residents can see who is nearby and talk face to face.
+ * Every town is founded whole: its residents see who is nearby and talk face to face, keep habits,
+ * get hungry and remember. No flag is needed for it, and none founds a town without it.
  */
-const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-g2'];
-
-/**
- * The operator's flags with `county-g2` defaults filled in.
- */
-function withProfileDefaults(values: OperatorValues): OperatorValues {
-  if (values.profile === undefined || !LIFE_DEFAULT_PROFILES.includes(values.profile))
-    return values;
+function withLifeLayer(values: Partial<OperatorValues>): Partial<OperatorValues> {
   return {
     ...values,
     life: true,
@@ -142,7 +119,7 @@ function withProfileDefaults(values: OperatorValues): OperatorValues {
  * keeps the manifest's own default, so founding without it is unchanged.
  */
 export function foundingManifest(
-  given: OperatorValues,
+  given: Partial<OperatorValues>,
   /**
    * A civilization member (`civ init`, W5.F): founded on this definition with the county commerce
    * bundle its county opening needs; `--definition` and `--profile` must not also be given.
@@ -154,7 +131,8 @@ export function foundingManifest(
    */
   memberFeatures?: Partial<NonNullable<Parameters<typeof createTownManifest>[0]>>,
 ): OpenSocietyManifest {
-  const values = withProfileDefaults(given);
+  // A civilization member names its own layer (`civMemberManifest`).
+  const values = member === undefined ? withLifeLayer(given) : given;
   if (member !== undefined && (values.definition !== undefined || values.profile !== undefined))
     throw new Error('civ-member-definition-is-the-preset');
   const definition =
@@ -214,11 +192,10 @@ export function foundingManifest(
       ? {}
       : { wakeStepGuardrail: integer(values['wake-steps'], 1, 10_000) }),
     ...wakeLookaheadOption(values['wake-lookahead-minutes']),
-    // Body/life layer: the base bundle is chosen once (`townLayerFlags`), so an optional
-    // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(
       values,
-      values.districts === undefined ? 1 : integer(values.districts, 1, 50),
+      // A second district only matters here for giving up a booked ride, which needs a bus.
+      values.districts === undefined || !values.transit ? 1 : integer(values.districts, 1, 50),
     ),
     ...(values['addressed-wake'] ? { addressedWake: true } : {}),
     ...(values['resident-products'] ? { residentProducts: true } : {}),

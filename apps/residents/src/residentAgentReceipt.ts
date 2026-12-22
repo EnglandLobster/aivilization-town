@@ -142,6 +142,17 @@ export const formatLocalError = (
   content: formatRefusal({ error, message, next }),
 });
 
+/** One memory as the resident reads it; where it is stored and how it was found stay in the log. */
+const memoryRow = (item: Row): Row => ({
+  ref: item.ref,
+  at: item.at,
+  text: item.text,
+  source: textOf(item.provenanceLabel)?.replace(/^〔来源：|〕$/gu, ''),
+  when: item.when,
+  status: item.status,
+  note: item.stale,
+});
+
 /** The memory session answers in JSON (its own log keeps that form); the model reads text. */
 export function formatLocalReceipt(
   tool: 'recall_memory' | 'remember_note',
@@ -154,12 +165,14 @@ export function formatLocalReceipt(
       ok: true,
       content: `记下了${textOf(answer.ref) === undefined ? '' : `（${textOf(answer.ref)}）`}。`,
     };
-  const items = Array.isArray(answer.items) ? answer.items : [];
+  const items = (Array.isArray(answer.items) ? answer.items : []).filter(isRecord).map(memoryRow);
   const total = typeof answer.total === 'number' ? answer.total : items.length;
-  const more = Object.fromEntries(
-    Object.entries(answer).filter(([key]) => !['ok', 'items', 'total', 'returned'].includes(key)),
-  );
-  const extra = facts(more).join(' | ');
+  const extra = [
+    ...(typeof answer.nextOffset === 'number'
+      ? [`还有 ${cell(answer.remaining)} 条，加 offset=${answer.nextOffset} 接着看`]
+      : []),
+    ...[textOf(answer.hint) ?? []].flat(),
+  ].join(' | ');
   return {
     ok: true,
     content: `${items.length === 0 ? '没有想起相关的事。' : table(items)}${extra === '' ? '' : `\n${extra}`}\n<system>rows=${items.length} total=${total}</system>`,

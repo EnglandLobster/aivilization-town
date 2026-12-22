@@ -71,7 +71,11 @@ function withActivityEnd(result: AiToolOk, before: Before, dayMs: number): AiToo
   )
     return { ...result, data: own };
   const end = `${formatTownTime(endsAt, dayMs)} ${travel == null ? '结束' : '到'}`;
-  return { ...result, data: own, effects: [`${did}，${end}`, ...more] };
+  return {
+    ...result,
+    data: own,
+    effects: [`${did}，${end}。现在才开始，这之前办不了别的事，用 wait_until 收尾`, ...more],
+  };
 }
 
 /** The clock before the call, and when what the body was doing then ends. */
@@ -80,9 +84,22 @@ type Before = { readonly now: number; readonly busyUntil: number | undefined };
 export const toWire = (result: AiToolResult, before: Before, dayMs: number): AiToolResult =>
   result.ok
     ? wireOk(withActivityEnd(result, before, dayMs), dayMs)
-    : result.current === undefined
-      ? result
-      : { ...result, current: wireData(withoutCommandRecord(result.current), dayMs) };
+    : {
+        ...result,
+        error: inTownTime(result.error, dayMs),
+        message: inTownTime(result.message, dayMs),
+        ...(result.current === undefined
+          ? {}
+          : { current: wireData(withoutCommandRecord(result.current), dayMs) }),
+      };
+
+/** A refusal of the town names instants in simulated milliseconds; a resident reads the clock. */
+const inTownTime = (text: string, dayMs: number): string =>
+  text
+    .replace(/ \(now \d+\)/u, '')
+    .replace(/(?:simulation time |(?<=\bat[ :]))(\d+)/gu, (_, at: string) =>
+      formatTownTime(Number(at), dayMs),
+    );
 
 const wireOk = (result: AiToolOk, dayMs: number): AiToolOk => ({
   ...result,

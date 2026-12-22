@@ -84,12 +84,14 @@ export function runTownTool(
   // The arguments were read against this very tool's schema, which its input type is derived from.
   const execute = EXECUTORS[name] as (input: ToolContext, call: AiNativeCallFn) => AiToolResult;
   const input = { ...context, args: read.args };
+  // Read before the call runs: the town's state moves on in place.
+  const before = {
+    now: context.state.world.clock.now,
+    busyUntil: context.state.world.activityTimeByAgent[context.actorId]?.availableAt,
+  };
   return toWire(
     execute(input, makeDispatcher(context.requestId, dispatch)),
-    {
-      now: context.state.world.clock.now,
-      busyUntil: context.state.world.activityTimeByAgent[context.actorId]?.availableAt,
-    },
+    before,
     context.policies.calendar?.dayLengthMs ?? dayLengthOfState(context.state),
   );
 }

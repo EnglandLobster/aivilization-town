@@ -3,6 +3,7 @@ import { isResidentPresent, outworkPhaseEtaAt, readOutworkByAgent } from '@aivil
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { sameInstantOrderOf } from './scheduleOrder';
+import { isEventWake } from './attention';
 import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
 import { hasMindToWake } from './lifeCourse/legalCapacity';
 
@@ -222,6 +223,18 @@ function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeSta
 }
 
 /**
+ * When a resident's next wake falls. A time they set themselves (a wait, the next free activity)
+ * that comes while they are on the way is moved to their arrival: nothing can be done on the road.
+ * What someone else or the town owes them (a message, an interrupt) keeps its time.
+ */
+function wakeAtOf(state: OpenSocietyState, resident: ResidentRuntimeState): number {
+  const arrivesAt = state.world.transitByAgent?.[resident.actorId]?.arrivesAt;
+  return arrivesAt === undefined || isEventWake(resident.wakeReason)
+    ? resident.nextWakeAt
+    : Math.max(resident.nextWakeAt, arrivesAt);
+}
+
+/**
  * Residents who may start an opportunity now, in the town's same-instant order (longest-waiting
  * first unless the town was founded with `schedule-order-v1`). `inFlight`: residents whose turns
  * the caller is running right now; they are never due.
@@ -236,7 +249,7 @@ export function dueResidents(
   if (grid !== undefined && now % grid.quantumMs !== 0) return [];
   const due = Object.values(state.residents).filter(
     (resident) =>
-      resident.nextWakeAt <= now &&
+      wakeAtOf(state, resident) <= now &&
       !inFlight.has(resident.actorId) &&
       state.world.agents[resident.actorId] !== undefined &&
       // W5 S5: a resident away from or departed from this town is never due here.
@@ -287,8 +300,10 @@ export function planResidentRound(
     // On the grid, someone who already acted at this instant is next due at a later one.
     consider(
       quantum === undefined
-        ? resident.nextWakeAt
-        : align(Math.max(resident.nextWakeAt, hadOpportunityNow(state, resident) ? now + 1 : now)),
+        ? wakeAtOf(state, resident)
+        : align(
+            Math.max(wakeAtOf(state, resident), hadOpportunityNow(state, resident) ? now + 1 : now),
+          ),
     );
     // Stage 1: a pending interrupt's delivery checkpoint or a predicted body-threshold crossing.
     const bodyBoundary = nextBodyBoundary(

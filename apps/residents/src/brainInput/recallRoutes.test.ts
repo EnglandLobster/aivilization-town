@@ -98,6 +98,7 @@ test('every recall_memory call a brief writes finds what it stands for', async (
         () => Promise.reject(new Error('recall stays with the resident')),
         { memory: session },
       );
+      expect(answer.content).not.toMatch(/sourceKey|lookupBasis|recordKind/u);
       if (!answer.ok || !/rows=[1-9]/u.test(answer.content))
         empty.push(`${actorId} ${call}: ${answer.content.slice(0, 160)}`);
     }

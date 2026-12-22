@@ -16,6 +16,8 @@ import {
   residentStudyPlace,
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
+import { hasActiveEbike } from '../../body/bodyRoute';
+import { travelMinutesFrom } from '../travelFacts';
 import {
   aiErr,
   aiOk,
@@ -121,6 +123,9 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
     }
   }
   if (input.state.body !== undefined) {
+    // Read before the plan commits: the town's state moves on in place.
+    const departsAt = input.state.world.clock.now;
+    const busyUntil = input.state.world.activityTimeByAgent[input.actorId]?.availableAt;
     const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
     const maxLifeMs = input.manifest.policy.body?.maxIntentLifetimeMs ?? dayMs;
     const leg: Record<string, unknown> = {
@@ -135,22 +140,16 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
       replace: true,
     });
     if (res.ok) {
-      const journey =
-        res.data !== null && typeof res.data === 'object'
-          ? (res.data as { readonly transit?: { readonly arrivesAt?: number } }).transit
-          : undefined;
-      const arrivesAt = journey?.arrivesAt;
-      if (typeof arrivesAt === 'number' && arrivesAt > input.state.world.clock.now) {
-        const mins = Math.max(1, Math.ceil((arrivesAt - input.state.world.clock.now) / 60_000));
-        const etaText = formatTownTime(arrivesAt, dayMs);
+      const place = `${targetName}（${targetPlaceId}）`;
+      if (busyUntil !== undefined && busyUntil > departsAt)
         return wrapResult(
           res,
-          `已出发前往 ${targetName}（${targetPlaceId}），路途约 ${mins} 分钟，预计 ${etaText} 到达；当前仍在路上，请先 wait_until 到达时间（或到达时自动唤醒）后再执行店内动作。`,
+          `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束后就出发去 ${place}，到了会叫醒你。现在用 wait_until 收尾`,
         );
-      }
+      const minutes = journeyMinutes(input, targetPlaceId, how);
       return wrapResult(
         res,
-        `已出发前往 ${targetName}（${targetPlaceId}，${how}）；当前仍在途中，请先 wait_until 等待到达后再执行店内动作。`,
+        `已出发前往 ${place}${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，约 ${formatTownTime(departsAt + minutes * 60_000, dayMs)} 到`}。人还在路上，到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾`,
       );
     }
     return wrapResult(res, `出发前往 ${targetName}（${how}）`);
@@ -1434,14 +1433,34 @@ export function execManageHabit(
   return wrapResult(res, `习惯 ${habitId} 已执行 ${action}`);
 }
 
+/** About how long the way takes the way `go_to` chooses it, when the town can tell. */
+function journeyMinutes(input: ToolContext, placeId: string, how: string): number | undefined {
+  const { walkMinutes, ebikeMinutes, transitMinutes } = travelMinutesFrom(input, placeId);
+  if (how === 'walk') return walkMinutes;
+  if (how !== 'transit' && hasActiveEbike(input.state, input.actorId)) return ebikeMinutes;
+  if (how !== 'transit' && walkMinutes !== undefined && walkMinutes <= 30) return walkMinutes;
+  return transitMinutes ?? walkMinutes;
+}
+
 /** Ends the wake. The handoff in `summary` is what the resident reads first next time. */
 export function execWaitUntil(input: ToolInput<'wait_until'>, call: AiNativeCallFn): AiToolResult {
   const { summary, until_time: untilTime } = input.args;
   const result = call('schedule.wait', { summary, untilTime: untilTime ?? '1 天后' });
   const dayMs = dayLengthOf(input);
   const until = (result.data as { readonly until?: number } | undefined)?.until;
-  return wrapResult(
-    result,
-    `这次到此为止${until === undefined ? '' : `，最晚 ${formatTownTime(until, dayMs)} 醒来`}。交接：${summary}`,
-  );
+  if (!result.ok) return wrapResult(result);
+  return aiOk(null, [`这次到此为止${wakesWhen(input, until, dayMs)}。交接：${summary}`]);
+}
+
+/** When a wait ends: on arrival for someone under way, else at the end of what they are doing. */
+function wakesWhen(input: ToolContext, until: number | undefined, dayMs: number): string {
+  if (until === undefined) return '';
+  const { world, residents } = input.state;
+  const intent = residents[input.actorId]?.body?.intent;
+  const leaving = intent?.status === 'active' && intent.legs[intent.leg]?.kind === 'go';
+  if (world.transitByAgent?.[input.actorId] !== undefined || leaving) return '，到了就叫醒你';
+  const busyUntil = world.activityTimeByAgent[input.actorId]?.availableAt ?? 0;
+  return busyUntil > world.clock.now && busyUntil < until
+    ? `，手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`
+    : `，最晚 ${formatTownTime(until, dayMs)} 醒来`;
 }

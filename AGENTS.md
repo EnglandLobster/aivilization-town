@@ -96,19 +96,20 @@
 - 城市 App 的 wiki 只索引原文和作者填写的元数据：不做自动摘要、合并观点、共识、评分或排名。
 - 提示式验收和无剧情自由运行分开报告；实验 journal 里的成功不等于 canonical 或跨分区支持。
 
-## 8. 远端 CI 门禁与本地自动修复
+## 8. 远端 CI 门禁
 
-远端 CI 只拦五条会让小镇坏掉的底线（`pnpm check` / `.github/workflows/ci.yml`）：
+远端 CI（`.github/workflows/ci.yml`）强制拦住以下六条底线：
 
-| 底线                                                                    | 检查                                                                                                                                          |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 严格类型（含 `exactOptionalPropertyTypes`、`noUncheckedIndexedAccess`） | `pnpm typecheck`（`tsconfig.base.json`）                                                                                                      |
-| 钱物守恒、国际收支对平、复式交易平衡                                    | `packages/economy/src/accounting.ts`、`apps/worker/src/openSociety/g2MoneyConservation.test.ts`、`moneyMagnitudeGuard.test.ts`                |
-| 重放一致（按提交逐字节重放与快照恢复）                                  | `packages/sim-core/src/replay.test.ts`、`apps/worker/src/openSociety/liveStateIsReplayState.test.ts`、`commitDraftLineage.test.ts`            |
-| 二代镇生活与经营闭环（脚本居民只用菜单走通）                            | `pnpm --filter @aivilization/residents verify:loops`                                                                                          |
-| 二代开关接线门禁、菜单世界一致性与能力边界（没接上的机制不能悄悄开着）  | `apps/worker/src/openSociety/gen2FeatureWiringGate.test.ts`、`menuWorldConsistency.test.ts`、`capabilityBoundaries.test.ts`、`kernel.test.ts` |
+| 底线                                                                    | 检查                                                                                                                               |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 代码格式与静态检查（含层级边界、纯层约束、零警告）                      | `./node_modules/.bin/prettier --check .`、`./node_modules/.bin/eslint --max-warnings=0 .`                                          |
+| 严格类型（含 `exactOptionalPropertyTypes`、`noUncheckedIndexedAccess`） | `pnpm typecheck`（`tsconfig.base.json`）                                                                                           |
+| 钱物守恒、国际收支对平、复式交易平衡                                    | `packages/economy/src/accounting.ts`、`apps/worker/src/openSociety/g2MoneyConservation.test.ts`、`moneyMagnitudeGuard.test.ts`     |
+| 重放一致（按提交逐字节重放与快照恢复）                                  | `packages/sim-core/src/replay.test.ts`、`apps/worker/src/openSociety/liveStateIsReplayState.test.ts`、`commitDraftLineage.test.ts` |
+| 二代镇生活与经营闭环（26 工具 `snake_case` Coding-Agent-Native 闭环）   | `pnpm verify:loops`（`apps/residents/src/verifyLoops.ts`，CI 分片 `1/3..3/3`）                                                     |
+| 能力边界与核心不变量                                                    | `apps/worker/src/openSociety/capabilityBoundaries.test.ts`、`kernel.test.ts`、`aiNative/aiNativeWorldConsistency.test.ts`          |
 
-代码规范与格式（`eslint.config.js` 的层级/纯层/风格规则、Prettier）不再拦推送：提交前由 `.githooks/pre-commit` 自动跑 `prettier --write` 与 `eslint --fix`（或手动跑 `pnpm fix` / `pnpm lint`），修不了的只报警告。一代镇冻结在 git 标签上，主干不再逐字节钉死历史文件哈希。
+提交前也可通过 `.githooks/pre-commit` 或 `pnpm fix` 自动修复格式与可修复 lint 项。一代镇冻结在 git 标签上，主干不再逐字节钉死历史文件哈希。
 
 ## 9. 完成
 

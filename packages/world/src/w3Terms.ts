@@ -18,10 +18,7 @@ import {
   type InsolvencyProcedureTerms,
   type PublicBondTerms,
 } from '@aivilization/credit';
-import {
-  assertHigherLawTerms,
-  type HigherLawTerms,
-} from '@aivilization/governance';
+import { assertHigherLawTerms, type HigherLawTerms } from '@aivilization/governance';
 import { assertJournalEntry, type JournalEntry } from '@aivilization/enterprise';
 import { assertCompositeInventionSpec } from '@aivilization/knowledge';
 import { assertConstructionLedger } from '@aivilization/materials';

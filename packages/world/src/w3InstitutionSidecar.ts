@@ -29,10 +29,17 @@ import type {
 } from '@aivilization/credit';
 import type { EnterpriseLedger } from '@aivilization/enterprise';
 type ConstitutionMeasure = Readonly<Record<string, unknown>>;
-type ConstitutionState = Readonly<{ components?: Readonly<Record<string, unknown>> } & Record<string, unknown>>;
+type ConstitutionState = Readonly<
+  { components?: Readonly<Record<string, unknown>> } & Record<string, unknown>
+>;
 type PublicDebtHolding = Readonly<Record<string, unknown>>;
 type PublicDebtIssue = Readonly<Record<string, unknown>>;
-type PublicDebtLedger = Readonly<{ issues?: Readonly<Record<string, PublicDebtIssue>>; holdings?: Readonly<Record<string, PublicDebtHolding>> } & Record<string, unknown>>;
+type PublicDebtLedger = Readonly<
+  {
+    issues?: Readonly<Record<string, PublicDebtIssue>>;
+    holdings?: Readonly<Record<string, PublicDebtHolding>>;
+  } & Record<string, unknown>
+>;
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { WorldProjection } from './projection';
 import type {

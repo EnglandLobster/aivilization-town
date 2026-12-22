@@ -3,8 +3,9 @@ import { createAmmPool, getSpotPrice, type AmmPool } from './amm';
 import { roundCents } from '@aivilization/sim-core';
 
 /**
- * outside-market-trader-v1: the outside world is a real but costly counterparty that moves on its
- * own. Code sets costs and facts only; whom to trade with, and at what price, stays with residents.
+ * outside-market-trader-v2: the outside world is a real but costly counterparty that moves on its
+ * own with shocks that cannot be traded risk-free. Code sets costs and facts only; whom to trade
+ * with, and at what price, stays with residents.
  *
  * - Spread: the outside buys at spot × (1 − halfSpread) and sells at spot × (1 + halfSpread). The
  *   pool moves as the plain constant-product market would; the difference is paid to the external
@@ -13,31 +14,12 @@ import { roundCents } from '@aivilization/sim-core';
  *   reserves and its reference reserves (outside supply and demand), and with a seeded chance one
  *   commodity's reference price shifts for a few days (an external shock), then returns.
  * - Reference prices of processed goods reflect their inputs (`deriveValueAddedReferencePrices`).
- */
-export const OUTSIDE_MARKET_TRADER_VERSION = 'outside-market-trader-v1';
-/**
- * outside-market-trader-v2: the same trader with shocks that cannot be traded risk-free.
- *
- * In v1 a down shock multiplies a pool's currency by `1 − magnitude` (as low as 0.5) and its end
- * divides by it again: a known, dated jump of up to 2× while a buy-then-sell round trip through the
- * outside costs `(1 + halfSpread) / (1 − halfSpread)` (1.67× at 25%), so buying just before the end
- * and selling just after is a certain profit. v2:
- *
- * - shifts the reference by the log-symmetric factor `exp(±magnitude)` (up and down by the same
- *   log amount),
- * - does not jump at the end: the pool's reference returns to normal and the pool walks back with
- *   the ordinary `dailyReversion`, so a day moves the price by at most
- *   `(1 − dailyReversion) + dailyReversion × exp(magnitude)`,
- * - refuses a policy whose largest shock step `exp(maxMagnitude)` is not below the round-trip
- *   friction `(1 + halfSpread) / (1 − halfSpread)`, so even the unannounced onset step cannot be
- *   bought before and sold after at a profit.
- *
- * The policy has the same fields as v1; only `version` selects the rules.
+ * - Shocks shift the reference by the log-symmetric factor `exp(±magnitude)`, do not jump at the
+ *   end (the pool walks back via `dailyReversion`), and policies whose largest shock step
+ *   `exp(maxMagnitude)` is not below `(1 + halfSpread) / (1 − halfSpread)` are rejected.
  */
 export const OUTSIDE_MARKET_TRADER_V2_VERSION = 'outside-market-trader-v2';
-export type OutsideTraderVersion =
-  | typeof OUTSIDE_MARKET_TRADER_VERSION
-  | typeof OUTSIDE_MARKET_TRADER_V2_VERSION;
+export type OutsideTraderVersion = typeof OUTSIDE_MARKET_TRADER_V2_VERSION;
 export type OutsideTraderPolicy = {
   readonly version: OutsideTraderVersion;
   /** The outside buys at spot × (1 − halfSpread) and sells at spot × (1 + halfSpread). */
@@ -52,8 +34,7 @@ export type OutsideTraderPolicy = {
     /** Chance, drawn from the town seed and the day, that a shock starts while none is active. */
     readonly dailyProbability: number;
     /**
-     * The reference price moves by a factor of 1 ± magnitude (v1) or exp(±magnitude) (v2),
-     * magnitude in [min, max].
+     * The reference price moves by a factor of exp(±magnitude), magnitude in [min, max].
      */
     readonly minMagnitude: number;
     readonly maxMagnitude: number;
@@ -71,8 +52,7 @@ export function assertOutsideTraderPolicy(p: OutsideTraderPolicy): void {
   const fraction = (v: number, max: number) => Number.isFinite(v) && v >= 0 && v < max;
   const s = p.shock;
   if (
-    (p.version !== OUTSIDE_MARKET_TRADER_VERSION &&
-      p.version !== OUTSIDE_MARKET_TRADER_V2_VERSION) ||
+    p.version !== OUTSIDE_MARKET_TRADER_V2_VERSION ||
     !fraction(p.halfSpread, 1) ||
     !Number.isSafeInteger(p.intervalMs) ||
     p.intervalMs < 1 ||
@@ -89,8 +69,7 @@ export function assertOutsideTraderPolicy(p: OutsideTraderPolicy): void {
     !Number.isSafeInteger(p.priceRecordLimit) ||
     p.priceRecordLimit < 1 ||
     p.priceRecordLimit > 1000 ||
-    (p.version === OUTSIDE_MARKET_TRADER_V2_VERSION &&
-      !(Math.exp(s.maxMagnitude) < outsideRoundTripFriction(p)))
+    !(Math.exp(s.maxMagnitude) < outsideRoundTripFriction(p))
   )
     throw new Error('invalid-outside-trader-policy');
 }
@@ -100,16 +79,13 @@ export function outsideRoundTripFriction(policy: OutsideTraderPolicy): number {
   return (1 + policy.halfSpread) / (1 - policy.halfSpread);
 }
 
-/** The shock's multiplicative factor under the policy's version. */
+/** The shock's log-symmetric multiplicative factor. */
 export function outsideShockFactor(
-  policy: OutsideTraderPolicy,
+  _policy: OutsideTraderPolicy,
   direction: 'up' | 'down',
   magnitude: number,
 ): number {
-  if (policy.version === OUTSIDE_MARKET_TRADER_V2_VERSION) {
-    return Math.exp(direction === 'up' ? magnitude : -magnitude);
-  }
-  return direction === 'up' ? 1 + magnitude : 1 - magnitude;
+  return Math.exp(direction === 'up' ? magnitude : -magnitude);
 }
 
 /**
@@ -240,8 +216,7 @@ export type OutsideMarketDay = {
 
 /**
  * What the outside does at the boundary `at` (= foundedAt + day × intervalMs): a shock whose time
- * is up ends (v1: its pools' currency reserves are divided by its factor; v2: no step, the pools
- * walk back by reversion), a new one may start when
+ * is up ends (no jump step; the pools walk back by reversion), a new one may start when
  * none is active (multiplied by its factor), then every pool with a reference closes
  * `dailyReversion` of the gap to its reference reserves, the active shock's commodity toward the
  * shifted reference. Pools are visited in key order. O(pools).
@@ -279,8 +254,6 @@ export function decideOutsideMarketDay(input: {
     const pool = input.pools[key]!;
     const reference = input.references[key]!;
     let currency = pool.currencyReserve;
-    if (ended?.commodity === pool.commodity && p.version === OUTSIDE_MARKET_TRADER_VERSION)
-      currency /= ended.factor;
     if (started?.commodity === pool.commodity) currency *= started.factor;
     const target =
       reference.currencyReserve * (active?.commodity === pool.commodity ? active.factor : 1);

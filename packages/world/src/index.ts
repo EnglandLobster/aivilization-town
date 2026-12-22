@@ -188,7 +188,6 @@ export { applyW3InstitutionEvent } from './w3InstitutionApplier';
 // W3 block Ⅰ: the institutions sidecar, handlers and port bindings.
 export { W3_INSTITUTION_EVENT_TYPES } from './w3InstitutionApplier';
 export * from './w3InstitutionSidecar';
-export * from './w3InstitutionPortBindings';
 export * from './handlers/custody';
 export * from './handlers/insolvency';
 export * from './handlers/claims';
@@ -196,7 +195,6 @@ export { applyW3PropertyEvent } from './w3PropertyApplier';
 // W3 block Ⅱ: its slice, additive events, handlers and port bindings.
 export * from './w3PropertyApplierState';
 export * from './w3PropertyEvents';
-export * from './w3PropertyPortBindings';
 export * from './handlers/property';
 export * from './handlers/landGrant';
 export * from './handlers/permits';

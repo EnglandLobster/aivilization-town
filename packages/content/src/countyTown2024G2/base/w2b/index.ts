@@ -14,7 +14,6 @@ export * from './clauses/conditionSources';
 export * from './clauses/visibility';
 export * from './clauses/inventionRegistry';
 export * from './clauses/knowledgeTransfer';
-export * from './clauses/regeneratingStock';
 export * from './clauses/meteredAccess';
 export * from './clauses/contactBook';
 export * from './clauses/introductions';

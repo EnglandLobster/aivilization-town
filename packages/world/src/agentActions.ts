@@ -502,25 +502,16 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
   // offer, setting a production line, funding/paying dividends, laying off, or ordering/shipping
   // firm stock at the port (`asEnterpriseId`) while mid-shift/in-transit/asleep must not fail
   // with busy rejection (live-run-12: 30/38 import failures & 24/26 export failures were busy).
-  const hasEnterpriseScope = (payload: unknown): boolean =>
-    typeof payload === 'object' &&
-    payload !== null &&
-    'asEnterpriseId' in payload &&
-    typeof payload.asEnterpriseId === 'string' &&
-    payload.asEnterpriseId.trim().length > 0;
-  const nonPhysicalEnterpriseAction =
-    input.projection.productiveEmployment &&
-    (input.command.type === 'AgentLeaveEnterprise' ||
-      input.command.type === 'AgentJoinEnterprise' ||
-      input.command.type === 'AgentSetEnterpriseJobPosting' ||
-      input.command.type === 'AgentSetProductionLine' ||
-      input.command.type === 'AgentFundEnterprise' ||
-      input.command.type === 'AgentPayDividend' ||
-      input.command.type === 'AgentLayoffEnterpriseEmployee' ||
-      input.command.type === 'AgentOnlineTrade' ||
-      ((input.command.type === 'AgentImportCommodity' ||
-        input.command.type === 'AgentExportCommodity') &&
-        hasEnterpriseScope(input.command.payload)));
+  const commandEnterpriseId =
+    typeof input.command.payload === 'object' &&
+    input.command.payload !== null &&
+    'asEnterpriseId' in input.command.payload &&
+    typeof input.command.payload.asEnterpriseId === 'string' &&
+    input.command.payload.asEnterpriseId.trim().length > 0
+      ? input.command.payload.asEnterpriseId.trim()
+      : undefined;
+  const isExternalTrade =
+    input.command.type === 'AgentImportCommodity' || input.command.type === 'AgentExportCommodity';
   // On-shift quick meal / medicine: eating or consuming already-held hand inventory during
   // `labor` happens in-place without cancelling or resetting the active shift.
   const activeActivityForActor =
@@ -531,23 +522,56 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
     activeActivityForActor !== undefined &&
     input.projection.clock.now < activeActivityForActor.availableAt &&
     activeActivityForActor.activity === 'labor';
+  const nonPhysicalEnterpriseAction =
+    input.projection.productiveEmployment &&
+    (input.command.type === 'AgentLeaveEnterprise' ||
+      input.command.type === 'AgentJoinEnterprise' ||
+      input.command.type === 'AgentSetEnterpriseJobPosting' ||
+      input.command.type === 'AgentSetProductionLine' ||
+      input.command.type === 'AgentFundEnterprise' ||
+      input.command.type === 'AgentPayDividend' ||
+      input.command.type === 'AgentLayoffEnterpriseEmployee' ||
+      input.command.type === 'AgentOnlineTrade' ||
+      (isExternalTrade && commandEnterpriseId !== undefined && !isDuringLabor));
   const onShiftQuickConsumption =
     isDuringLabor && (input.command.type === 'AgentEat' || input.command.type === 'AgentConsume');
-  const isOwnerOrManagerAtOwnFirm =
-    isDuringLabor &&
+  const activeLaborId =
+    input.command.actorId === undefined
+      ? undefined
+      : input.projection.residentLabor?.process.activeByActor[input.command.actorId];
+  const activeLaborSession =
+    activeLaborId === undefined
+      ? undefined
+      : input.projection.residentLabor?.process.sessions[activeLaborId];
+  const activePublicLaborId =
+    input.command.actorId === undefined
+      ? undefined
+      : input.projection.publicLabor?.process.activeByActor[input.command.actorId];
+  const targetEnterprise =
+    commandEnterpriseId === undefined
+      ? undefined
+      : input.projection.enterprises[commandEnterpriseId];
+  const isAuthorizedForTargetEnterprise =
     input.command.actorId !== undefined &&
-    Object.values(input.projection.enterprises).some(
-      (firm) =>
-        firm.status === 'active' &&
-        (String(firm.ownerAgentId) === input.command.actorId ||
-          (firm.operatingPolicy?.managerIds ?? []).some(
-            (id) => String(id) === input.command.actorId,
-          )),
-    );
+    targetEnterprise !== undefined &&
+    targetEnterprise.status === 'active' &&
+    (String(targetEnterprise.ownerAgentId) === input.command.actorId ||
+      (targetEnterprise.operatingPolicy?.managerIds ?? []).some(
+        (id) => String(id) === input.command.actorId,
+      ));
+  const workingAtTargetEnterprise =
+    activeLaborSession !== undefined
+      ? activeLaborSession.enterpriseId === commandEnterpriseId
+      : activePublicLaborId === undefined &&
+        targetEnterprise !== undefined &&
+        targetEnterprise.placeId !== undefined &&
+        input.command.actorId !== undefined &&
+        input.projection.agents[input.command.actorId]?.locationId === targetEnterprise.placeId;
   const onShiftOwnerTrade =
-    isOwnerOrManagerAtOwnFirm &&
-    (input.command.type === 'AgentImportCommodity' ||
-      input.command.type === 'AgentExportCommodity');
+    isDuringLabor &&
+    isExternalTrade &&
+    isAuthorizedForTargetEnterprise &&
+    workingAtTargetEnterprise;
   if (
     input.command.type.startsWith('Agent') &&
     !nonPhysicalEnterpriseAction &&

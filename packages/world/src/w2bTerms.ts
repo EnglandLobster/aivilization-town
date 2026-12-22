@@ -21,10 +21,7 @@ import {
   type RegeneratingStockTerms,
 } from '@aivilization/economy';
 import { assertKnowledgeTransferTerms, type KnowledgeTransferTerms } from '@aivilization/knowledge';
-import {
-  assertLossFactsTerms,
-  type LossFactsTerms,
-} from '@aivilization/materials';
+import { assertLossFactsTerms, type LossFactsTerms } from '@aivilization/materials';
 import {
   assertHazardPhysicsTerms,
   assertMeteredAccessTerms,

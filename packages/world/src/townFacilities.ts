@@ -26,6 +26,7 @@ import { makeEvent } from './handlers/shared';
 import { premisesAtLocation, mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
 import { residentCommonAccountEvent } from './residentCommonAccounts';
 import { travelSecondsFrom } from './spatial';
+import { readTownRule } from './townRules';
 
 /**
  * town-facilities-v1 in the world: where each service can happen, how many of its stations are
@@ -341,8 +342,9 @@ export function unplacedStartupFallbackPlace(
 /**
  * Single source of truth for an enterprise's effective physical trading / counter-shelf venue.
  * Placed firms trade at their bound `placeId`; unplaced startups (`placeId === undefined`)
- * project onto the town's public market venue (`county-market` or the first public market
- * location), falling back to the owner's registered residence only if no market venue exists.
+ * project onto the town's public market venue (first configured `market.places` rule location,
+ * else the first un-premised public market location, else the first `kind === 'market'` location),
+ * falling back to the owner's registered residence only if no market venue exists.
  */
 export function resolveEnterpriseTradingPlaceId(
   w: WorldProjection,
@@ -355,11 +357,20 @@ export function resolveEnterpriseTradingPlaceId(
   if (enterprise.placeId !== undefined && w.locations[enterprise.placeId] !== undefined) {
     return enterprise.placeId;
   }
-  if (w.locations['county-market'] !== undefined) return 'county-market';
-  const market = Object.values(w.locations)
+  const configuredPlaces = readTownRule(w, 'market.places');
+  if (Array.isArray(configuredPlaces)) {
+    for (const placeId of configuredPlaces) {
+      if (typeof placeId === 'string' && w.locations[placeId] !== undefined) {
+        return placeId;
+      }
+    }
+  }
+  const markets = Object.values(w.locations)
     .filter((location) => location.kind === 'market')
-    .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0];
-  if (market !== undefined) return market.locationId;
+    .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'));
+  const publicMarket =
+    markets.find((location) => !premisesAtLocation(w, location.locationId)) ?? markets[0];
+  if (publicMarket !== undefined) return publicMarket.locationId;
   return unplacedStartupFallbackPlace(w, enterprise.enterpriseId);
 }
 

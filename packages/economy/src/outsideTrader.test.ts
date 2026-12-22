@@ -13,7 +13,7 @@ import {
 
 // Default outside-trader calibration.
 const policy: OutsideTraderPolicy = COUNTY_TOWN_2024_G2_DEFINITION.economy.outsideTrader ?? {
-  version: 'outside-market-trader-v1',
+  version: 'outside-market-trader-v2',
   halfSpread: 0.25,
   intervalMs: 86_400_000,
   dailyReversion: 0.25,
@@ -29,7 +29,7 @@ const policy: OutsideTraderPolicy = COUNTY_TOWN_2024_G2_DEFINITION.economy.outsi
 };
 const day = policy.intervalMs;
 
-describe('outside-market-trader-v1', () => {
+describe('outside-market-trader-v2', () => {
   test('the policy validates and refuses out-of-range parameters', () => {
     expect(() => assertOutsideTraderPolicy(policy)).not.toThrow();
     for (const bad of [
@@ -40,8 +40,15 @@ describe('outside-market-trader-v1', () => {
       { ...policy, priceRecordLimit: 0 },
       { ...policy, shock: { ...policy.shock, minDays: 3, maxDays: 2 } },
       { ...policy, shock: { ...policy.shock, minMagnitude: 0.6, maxMagnitude: 0.5 } },
+      { ...policy, shock: { ...policy.shock, maxMagnitude: 0.6 } },
     ] as OutsideTraderPolicy[])
       expect(() => assertOutsideTraderPolicy(bad)).toThrow('invalid-outside-trader-policy');
+    expect(() =>
+      assertOutsideTraderPolicy({
+        ...policy,
+        version: 'outside-market-trader-v1',
+      } as unknown as OutsideTraderPolicy),
+    ).toThrow('invalid-outside-trader-policy');
   });
 
   test('bid and ask sit the half-spread below and above spot', () => {
@@ -143,8 +150,10 @@ describe('outside-market-trader-v1', () => {
     expect(shock.since).toBe(first * day);
     expect((shock.until - shock.since) / day).toBeGreaterThanOrEqual(policy.shock.minDays);
     expect((shock.until - shock.since) / day).toBeLessThanOrEqual(policy.shock.maxDays);
-    expect(Math.abs(shock.factor - 1)).toBeGreaterThanOrEqual(policy.shock.minMagnitude);
-    expect(Math.abs(shock.factor - 1)).toBeLessThanOrEqual(policy.shock.maxMagnitude);
+    expect(Math.abs(Math.log(shock.factor))).toBeGreaterThanOrEqual(
+      policy.shock.minMagnitude - 1e-9,
+    );
+    expect(Math.abs(Math.log(shock.factor))).toBeLessThanOrEqual(policy.shock.maxMagnitude + 1e-9);
 
     const references = Object.fromEntries(
       commodities.map((c) => [
@@ -190,6 +199,9 @@ describe('outside-market-trader-v1', () => {
     expect(ended.shockEnded).toEqual(shock);
     const back = ended.moves.find((m) => m.commodity === shock.commodity);
     const after = back?.poolAfter ?? pools[shock.commodity]!;
-    expect(getSpotPrice(after)).toBeCloseTo(1_000, 1);
+    const expectedAfter =
+      shocked.poolAfter.currencyReserve +
+      policy.dailyReversion * (100_000 - shocked.poolAfter.currencyReserve);
+    expect(getSpotPrice(after)).toBeCloseTo(expectedAfter / 100, 1);
   });
 });

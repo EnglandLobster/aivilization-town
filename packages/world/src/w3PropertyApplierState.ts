@@ -14,11 +14,13 @@ import {
   normalizeInventoryQuantity,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import type {
-  CompositeRegistryState,
-  FormatLedgerState,
-} from '@aivilization/knowledge';
-type PatentLedgerState = Readonly<{ byArtifact: Readonly<Record<string, string>>; licenses: Readonly<Record<string, unknown>> } & Record<string, unknown>>;
+import type { CompositeRegistryState, FormatLedgerState } from '@aivilization/knowledge';
+type PatentLedgerState = Readonly<
+  {
+    byArtifact: Readonly<Record<string, string>>;
+    licenses: Readonly<Record<string, unknown>>;
+  } & Record<string, unknown>
+>;
 type FranchiseSignBoard = Readonly<Record<string, unknown>>;
 import type { ConstructionLedger } from '@aivilization/materials';
 import type { DevelopmentPermit, LandGrant, PropertyRegistryState } from '@aivilization/premises';

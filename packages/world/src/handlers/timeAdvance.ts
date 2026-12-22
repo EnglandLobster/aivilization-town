@@ -570,8 +570,6 @@ function handleAdvanceSimulationTimeInterval(
       : [input.stochasticIllness.settlementCadenceMs]),
   ];
   const usesLegacySharedTurnoverGrid =
-    input.lifecycle?.policyVersion === 'town-lifecycle-v1' ||
-    input.migration?.policyVersion === 'town-migration-v1' ||
     input.starvation?.policyVersion === 'starvation-health-decay-v1';
   const settlementCadencesMs =
     next.now === previous.now
@@ -886,7 +884,6 @@ function handleAdvanceSimulationTimeInterval(
       input.mood === undefined &&
       isPolicySettlementDue({
         policyVersion: input.stochasticIllness.policyVersion,
-        legacyPolicyVersion: undefined,
         settlementCadenceMs: input.stochasticIllness.settlementCadenceMs,
         currentSimulationTime: currentSettlementTime,
       })
@@ -973,7 +970,6 @@ function handleAdvanceSimulationTimeInterval(
       input.starvation !== undefined &&
       isPolicySettlementDue({
         policyVersion: input.starvation.policyVersion,
-        legacyPolicyVersion: 'starvation-health-decay-v1',
         settlementCadenceMs: input.starvation.settlementCadenceMs,
         currentSimulationTime: currentSettlementTime,
       })
@@ -1416,7 +1412,6 @@ function handleAdvanceSimulationTimeInterval(
       input.lifecycle !== undefined &&
       isPolicySettlementDue({
         policyVersion: input.lifecycle.policyVersion,
-        legacyPolicyVersion: 'town-lifecycle-v1',
         settlementCadenceMs: input.lifecycle.settlementCadenceMs,
         currentSimulationTime: currentSettlementTime,
       });
@@ -1424,7 +1419,6 @@ function handleAdvanceSimulationTimeInterval(
       input.migration !== undefined &&
       isPolicySettlementDue({
         policyVersion: input.migration.policyVersion,
-        legacyPolicyVersion: 'town-migration-v1',
         settlementCadenceMs: input.migration.settlementCadenceMs,
         currentSimulationTime: currentSettlementTime,
       });
@@ -1432,7 +1426,6 @@ function handleAdvanceSimulationTimeInterval(
       input.starvation !== undefined &&
       isPolicySettlementDue({
         policyVersion: input.starvation.policyVersion,
-        legacyPolicyVersion: 'starvation-health-decay-v1',
         settlementCadenceMs: input.starvation.settlementCadenceMs,
         currentSimulationTime: currentSettlementTime,
       });
@@ -2522,23 +2515,19 @@ function appendLifecycleSettlementEvents(input: {
     const lifecycleElapsedMs =
       policy === undefined
         ? 0
-        : policy.policyVersion === 'town-lifecycle-v1'
-          ? interval.currentSimulationTime - interval.previousSimulationTime
-          : resolveCadenceElapsedMs({
-              agent,
-              currentSimulationTime: interval.currentSimulationTime,
-              settlementCadenceMs: policy.settlementCadenceMs,
-            });
+        : resolveCadenceElapsedMs({
+            agent,
+            currentSimulationTime: interval.currentSimulationTime,
+            settlementCadenceMs: policy.settlementCadenceMs,
+          });
     const migrationElapsedMs =
       input.migration === undefined
         ? 0
-        : input.migration.policyVersion === 'town-migration-v1'
-          ? interval.currentSimulationTime - interval.previousSimulationTime
-          : resolveCadenceElapsedMs({
-              agent,
-              currentSimulationTime: interval.currentSimulationTime,
-              settlementCadenceMs: input.migration.settlementCadenceMs,
-            });
+        : resolveCadenceElapsedMs({
+            agent,
+            currentSimulationTime: interval.currentSimulationTime,
+            settlementCadenceMs: input.migration.settlementCadenceMs,
+          });
     let job = agent.job;
     let retiredAtMs = agent.retiredAtMs;
     const ageMs =
@@ -2808,18 +2797,6 @@ function createIllnessDeathSeed(input: {
   readonly agentId: AgentId;
   readonly evaluatedAt: number;
 }): string {
-  if (input.policyVersion === 'town-lifecycle-v1') {
-    return [
-      'agent-illness-death',
-      ...(input.handlerInput.randomSeed === undefined ? [] : [input.handlerInput.randomSeed]),
-      input.handlerInput.command.simulationId,
-      input.handlerInput.command.id,
-      input.handlerInput.projection.clock.now,
-      assertAdvanceSimulationTimePayload(input.handlerInput.command.payload).deltaMs,
-      input.evaluatedAt,
-      input.agentId,
-    ].join(':');
-  }
   return [
     'agent-illness-death',
     ...(input.handlerInput.randomSeed === undefined ? [] : [input.handlerInput.randomSeed]),
@@ -3683,14 +3660,10 @@ function createSettlementIntervalsForCadences(input: {
 
 function isPolicySettlementDue(input: {
   readonly policyVersion: string | undefined;
-  readonly legacyPolicyVersion: string | undefined;
   readonly settlementCadenceMs: number | undefined;
   readonly currentSimulationTime: number;
 }): boolean {
-  if (
-    input.policyVersion === undefined ||
-    (input.legacyPolicyVersion !== undefined && input.policyVersion === input.legacyPolicyVersion)
-  ) {
+  if (input.policyVersion === undefined) {
     return true;
   }
   return (

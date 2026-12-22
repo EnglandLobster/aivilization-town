@@ -664,20 +664,117 @@ export function withOpeningEnterpriseOperatingPolicies(
   options: {
     readonly recipes?: readonly {
       readonly id: string;
+      readonly inputs?: Readonly<Record<string, number>>;
       readonly outputs: Readonly<Record<string, number>>;
     }[];
     readonly referencePricesCents?: Readonly<Record<string, number>>;
     readonly defaultTargetShelf?: number;
+    readonly fallbackMarkup?: number;
   } = {},
 ): WorldProjection {
-  const recipes = options.recipes ?? projection.materials?.policy.recipes ?? [];
+  const recipeById = new Map<
+    string,
+    {
+      readonly id: string;
+      readonly inputs?: Readonly<Record<string, number>>;
+      readonly outputs: Readonly<Record<string, number>>;
+    }
+  >();
+  for (const recipe of projection.materials?.policy.recipes ?? []) {
+    recipeById.set(recipe.id, recipe);
+  }
+  for (const recipe of options.recipes ?? []) {
+    recipeById.set(recipe.id, recipe);
+  }
+  const recipes = [...recipeById.values()];
   if (recipes.length === 0) return projection;
-  const recipeById = new Map(recipes.map((recipe) => [recipe.id, recipe]));
-  const poolSpotByCommodity = new Map<string, number>();
+  const knownPrices = new Map<string, number>();
   for (const pool of Object.values(projection.marketPools)) {
     const spot = Math.round(getSpotPrice(pool));
-    if (spot > 0 && !poolSpotByCommodity.has(pool.commodity)) {
-      poolSpotByCommodity.set(pool.commodity, spot);
+    if (spot > 0 && !knownPrices.has(pool.commodity)) {
+      knownPrices.set(pool.commodity, spot);
+    }
+  }
+  for (const reference of Object.values(projection.outsideTrader?.references ?? {})) {
+    if (reference.commodityReserve > 0 && reference.currencyReserve > 0) {
+      const refPrice = Math.round(reference.currencyReserve / reference.commodityReserve);
+      if (refPrice > 0 && !knownPrices.has(reference.commodity)) {
+        knownPrices.set(reference.commodity, refPrice);
+      }
+    }
+  }
+  for (const record of Object.values(readStateOwnedState(projection)?.enterprises ?? {})) {
+    if (record.defaultPrice > 0 && !knownPrices.has(record.commodity)) {
+      knownPrices.set(record.commodity, Math.round(record.defaultPrice));
+    }
+  }
+  for (const enterprise of Object.values(projection.enterprises)) {
+    for (const sku of Object.values(enterprise.operatingPolicy?.skus ?? {})) {
+      if (
+        sku.retailPriceCents !== undefined &&
+        sku.retailPriceCents > 0 &&
+        !knownPrices.has(sku.commodity)
+      ) {
+        knownPrices.set(sku.commodity, Math.round(sku.retailPriceCents));
+      }
+    }
+  }
+  for (const offer of Object.values(projection.residentCommerce?.offers ?? {})) {
+    if (offer.kind === 'goods' && offer.commodity !== undefined && offer.unitPrice > 0) {
+      if (!knownPrices.has(offer.commodity)) {
+        knownPrices.set(offer.commodity, Math.round(offer.unitPrice));
+      }
+    }
+  }
+  for (const [commodity, explicitPrice] of Object.entries(options.referencePricesCents ?? {})) {
+    if (Number.isFinite(explicitPrice) && explicitPrice > 0) {
+      knownPrices.set(commodity, Math.round(explicitPrice));
+    }
+  }
+  const fallbackMarkup =
+    options.fallbackMarkup !== undefined &&
+    Number.isFinite(options.fallbackMarkup) &&
+    options.fallbackMarkup >= 0
+      ? options.fallbackMarkup
+      : 0.25;
+  // Pass 1: derive missing output prices from recipes whose inputs are all priced.
+  for (let pass = 0; pass <= recipes.length; pass += 1) {
+    let changed = false;
+    for (const recipe of recipes) {
+      const inputEntries = Object.entries(recipe.inputs ?? {});
+      if (inputEntries.length === 0) continue;
+      if (inputEntries.some(([good]) => !knownPrices.has(good))) continue;
+      const outputEntries = Object.entries(recipe.outputs);
+      const outputUnits = outputEntries.reduce((sum, [, qty]) => sum + qty, 0);
+      if (!(outputUnits > 0)) continue;
+      const cost = inputEntries.reduce((sum, [good, qty]) => sum + knownPrices.get(good)! * qty, 0);
+      const derived = Math.max(1, Math.round((cost * (1 + fallbackMarkup)) / outputUnits));
+      for (const [outputGood] of outputEntries) {
+        if (!knownPrices.has(outputGood)) {
+          knownPrices.set(outputGood, derived);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  // Pass 2: if any output still lacks a price, derive a floor from whatever inputs are priced.
+  for (const recipe of recipes) {
+    const inputEntries = Object.entries(recipe.inputs ?? {});
+    const outputEntries = Object.entries(recipe.outputs);
+    if (outputEntries.every(([outputGood]) => knownPrices.has(outputGood))) continue;
+    const outputUnits = outputEntries.reduce((sum, [, qty]) => sum + qty, 0);
+    if (!(outputUnits > 0)) continue;
+    const pricedCost = inputEntries.reduce((sum, [good, qty]) => {
+      const price = knownPrices.get(good);
+      return price === undefined ? sum : sum + price * qty;
+    }, 0);
+    if (!(pricedCost > 0)) continue;
+    const derived = Math.max(1, Math.round((pricedCost * (1 + fallbackMarkup)) / outputUnits));
+    for (const [outputGood] of outputEntries) {
+      if (!knownPrices.has(outputGood)) {
+        knownPrices.set(outputGood, derived);
+      }
     }
   }
   const targetShelf = Math.max(1, Math.floor(options.defaultTargetShelf ?? 20));
@@ -693,11 +790,7 @@ export function withOpeningEnterpriseOperatingPolicies(
     if (primaryOutput === undefined) continue;
     const existing = enterprise.operatingPolicy;
     if (existing?.skus[primaryOutput] !== undefined) continue;
-    const explicitRef = options.referencePricesCents?.[primaryOutput];
-    const refPriceCents =
-      explicitRef !== undefined && explicitRef > 0
-        ? Math.round(explicitRef)
-        : poolSpotByCommodity.get(primaryOutput);
+    const refPriceCents = knownPrices.get(primaryOutput);
     if (refPriceCents === undefined || refPriceCents <= 0) continue;
     const nextPolicy = normalizeEnterpriseOperatingPolicy({
       version: ENTERPRISE_OPERATING_POLICY_VERSION,

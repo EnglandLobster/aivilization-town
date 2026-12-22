@@ -44,10 +44,12 @@ Node.js 22+, Corepack, pnpm 10.12.4 (`corepack enable`).
 
 ```sh
 pnpm install
-pnpm check        # typecheck + test (CI also runs sharded verify:loops)
+pnpm check        # typecheck + test (CI also runs prettier --check, eslint --max-warnings=0, and sharded verify:loops)
 pnpm build        # every package/app, topologically sorted
-pnpm fix          # prettier --write . && eslint --fix . (auto-fix, warnings never block)
+pnpm fix          # prettier --write . && eslint --fix .
 pnpm format       # prettier --write .
+pnpm format:check # prettier --check .
+pnpm verify:loops # run the sharded/full gen2 loop check (apps/residents/src/verifyLoops.ts)
 pnpm verify:residents  # build the residents CLI and run the gen2 loop check
 
 pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one file
@@ -119,15 +121,18 @@ Facts that are easy to get wrong:
   is on by default: a lease-fenced, hash-chained global ledger settling trades, cross-owner
   conversations and ownership transfer. Only the single-process file-backed path is verified; read
   `docs/PAPER_ALIGNMENT_MATRIX.md` before touching authority, materializer or recovery code.
-- **Open residents** (`resident-agent-v2`, `residentAgent.ts`): no candidate-action menu. Typed
-  function tools from the capability catalog (about 30 everyday ones, plus one `town` command tree
-  with help at every level, `townCommandTree.ts`); a static tools array for the provider cache; one
-  continuing conversation per resident with context diffs on wake and a handoff past a token
-  threshold. The Skill (`apps/residents/skills/town-resident/`) is generated from
-  `residentSkill.ts`/`societySkill.ts`; mark commands there as `⟦…⟧`. Adding a capability = catalog
-  entry + tool implementation + capability boundary + Skill page + catalog version bump, default-off
-  behind a versioned policy. The open society persists to its own single-writer journal, not the
-  canonical partition authority.
+- **Open residents** (`resident-agent-v2`, `residentAgent.ts`): no candidate-action menu. Exactly
+  **26 `snake_case` single-responsibility Coding-Agent-Native tools** (`residentAgentToolsAiNative.ts`:
+  `query_table`, `recall_memory`, `remember_note`, `go_to`, `eat_or_use`, `sleep_or_rest`,
+  `health_or_study`, `work_shift`, `outwork_trip`, `manage_habit`, `wait_until`, `speak_or_post`,
+  `transfer_pay`, `market_buy`, `market_sell`, `port_or_intertown_trade`, `fulfill_order`,
+  `job_employment`, `manage_enterprise`, `set_shop_policy`, `propose_agreement`,
+  `respond_agreement`, `manage_property`, `bank_account`, `civic_governance`, `court_case`; plus
+  debug-only `submit_feedback` when `AIVILIZATION_RESIDENT_FEEDBACK` is enabled); a static tools
+  array for the provider cache; one continuing conversation per resident with context diffs on wake
+  and in-place soft compaction past a token threshold. Adding or changing a tool = schema +
+  translation + Worker executor + capability boundary + `verifyLoops.ts` coverage. The open society
+  persists to its own single-writer journal, not the canonical partition authority.
 - **Experimental features** register once in `apps/worker/src/experimentalFeatures.ts` (one spec
   row drives CLI, manifest and policies) plus their terms in the definition's `features` part and a
   line in `deploy/systemd/runtime.env.example`. Default-off until evidence promotes them.

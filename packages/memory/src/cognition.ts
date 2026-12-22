@@ -1,6 +1,7 @@
 /** Open residents own their interpretations, never the source world facts. */
-export const COGNITION_POLICY_VERSION = 'resident-cognition-v1';
 export const CONTINUOUS_COGNITION_VERSION = 'resident-cognition-v2';
+/** Kept as an export alias for callers outside `@aivilization/memory`; always points to v2. */
+export const COGNITION_POLICY_VERSION = CONTINUOUS_COGNITION_VERSION;
 export type CognitiveEntry = {
   readonly ownerId: string;
   readonly key: string;
@@ -69,15 +70,12 @@ export function decideCognitiveUpdate(input: {
       update.people.some((id) => typeof id !== 'string' || id.length > 96))
   )
     return reject('invalid-people');
-  if (input.policyVersion === 'resident-cognition-v2') {
-    if (
-      update.active &&
-      !existing?.active &&
-      Object.values(state).filter((e) => e.active).length >= 256
-    )
-      return reject('active-cognition-limit-archive-an-entry');
-  } else if (existing === undefined && Object.keys(state).length >= 256)
-    return reject('cognition-limit');
+  if (
+    update.active &&
+    !existing?.active &&
+    Object.values(state).filter((e) => e.active).length >= 256
+  )
+    return reject('active-cognition-limit-archive-an-entry');
   const pinned = update.pinned ?? existing?.pinned;
   const people = update.people ?? existing?.people;
   return {

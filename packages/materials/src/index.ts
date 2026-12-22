@@ -27,7 +27,6 @@ export * from './process/processSession';
 export * from './process/processApplier';
 export * from './townTerms';
 export * from './combinationLaws';
-export * from './attributeLaw';
 export * from './attributeBatches';
 
 export * from './wasteStock';

@@ -2,8 +2,18 @@
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
-import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
+import { ownGoodsTerms } from '@aivilization/commerce';
+import {
+  enterpriseInsider,
+  enterpriseMayOperate,
+  isDelegatedManager,
+  netOpenJobSlots,
+} from '@aivilization/enterprise';
+import {
+  commoditySatietyRecovery,
+  resolveEnterpriseTradingPlaceId,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
@@ -584,6 +594,43 @@ export function liveOfferAvailable(
       ? (state.world.enterprises[offer.sellerAccount.id]?.inventory[offer.commodity] ?? 0)
       : (state.world.agents[offer.sellerId]?.inventory[offer.commodity] ?? 0);
   return Math.max(0, Math.min(offer.maxQuantity, Math.floor(sellerStock)));
+}
+
+/** A good of a shop the resident owns and runs: in the back or on its shelf, and what it costs. */
+export type OwnShopGoods = {
+  readonly firmId: string;
+  readonly firmName: string;
+  readonly placeId: string;
+  readonly held: number;
+  readonly unitPrice: number | undefined;
+};
+
+/** Every shop of the resident's own that has this good, most of it first. */
+export function ownShopsWith(input: ToolContext, commodity: string): readonly OwnShopGoods[] {
+  const { world } = input.state;
+  const commerce = world.residentCommerce;
+  if (commerce === undefined) return [];
+  return Object.values(world.enterprises)
+    .flatMap((firm): OwnShopGoods[] => {
+      if (
+        firm.status !== 'active' ||
+        // Staff without a share are ordinary customers of the shop.
+        !enterpriseInsider({ ...firm, employeeAgentIds: [] }, input.actorId, []) ||
+        !enterpriseMayOperate(firm, input.actorId, 'trade')
+      )
+        return [];
+      const { counter, unitPrice } = ownGoodsTerms(
+        commerce,
+        firm.enterpriseId,
+        commodity,
+        firm.operatingPolicy?.skus[commodity]?.retailPriceCents,
+      );
+      const placeId = counter?.placeId ?? resolveEnterpriseTradingPlaceId(world, firm);
+      const held = Math.floor(firm.inventory[commodity] ?? 0) + (counter?.shelf ?? 0);
+      if (placeId === undefined || held < 1) return [];
+      return [{ firmId: firm.enterpriseId, firmName: firm.name, placeId, held, unitPrice }];
+    })
+    .sort((a, b) => b.held - a.held || a.firmId.localeCompare(b.firmId, 'en'));
 }
 
 /** Check whether an actor is the sole 100% owner of an enterprise (no other positive shareholder). */

@@ -40,9 +40,11 @@ import {
   featureCall,
   inferSoleStockedEnterpriseId,
   liveOfferAvailable,
+  ownShopsWith,
   transitRefusalIfMoving,
   wrapResult,
   type AiNativeCallFn,
+  type OwnShopGoods,
   type ToolContext,
   type ToolInput,
 } from './shared';
@@ -304,6 +306,25 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   const inStockElsewhere = allActive.filter((o) => availableOf(o) > 0);
   const candidates = inStockHere;
 
+  // From their own shop a resident takes the goods and pays the firm; they are not its customer.
+  if (asEnterpriseId === undefined) {
+    const wanted = offers[item];
+    const here = input.state.world.agents[input.actorId]?.locationId;
+    const sellerOf = (o: (typeof allActive)[number] | undefined) =>
+      o?.sellerAccount?.kind === 'enterprise' ? o.sellerAccount.id : undefined;
+    const own = ownShopsWith(input, wanted?.commodity ?? item).find((shop) =>
+      wanted !== undefined
+        ? sellerOf(wanted) === shop.firmId
+        : placeIdFilter !== undefined
+          ? placeIdFilter === shop.placeId
+          : here === shop.placeId ||
+            candidates.length === 0 ||
+            sellerOf(candidates[0]) === shop.firmId,
+    );
+    if (own !== undefined)
+      return takeFromOwnShop(input, call, own, wanted?.commodity ?? item, quantity, maxPriceYuan);
+  }
+
   if (candidates.length === 0) {
     const exactOffer = offers[item];
     const fallbackQuery =
@@ -392,11 +413,6 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       nextHint: `该商品需到店购买，请先调用 go_to(destination="${best.placeId}") 到 ${placeNameOf(input.state, best.placeId)} 后再执行 market_buy(item_or_offer_id="${best.id}", quantity=${quantity})。`,
     });
   }
-  if (!res.ok && String(res.error ?? '').includes('cannot-buy-own-offer')) {
-    return enrichRefusal(res.error ?? 'cannot-buy-own-offer', res.data, {
-      nextHint: `不能购买自己名下或所属企业的挂单；如需自用取回库存，请先调用 market_sell(action="withdraw", offer_id="${best.id}") 撤下挂单，或核对随身库存。`,
-    });
-  }
   const orderStatus =
     res.ok && res.data !== null && typeof res.data === 'object'
       ? (res.data as { readonly status?: string }).status
@@ -408,6 +424,56 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
         : `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管、商品尚未进入随身库存，需等卖家发货交割并确认收货后才会入库（急用或立刻吃请到有现货的柜台当面购买）`
       : `购买 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）`;
   return tellTrade(res, effectText);
+}
+
+function takeFromOwnShop(
+  input: ToolContext,
+  call: AiNativeCallFn,
+  shop: OwnShopGoods,
+  commodity: string,
+  quantity: number,
+  maxPriceYuan: number | undefined,
+): AiToolResult {
+  const { unitPrice } = shop;
+  if (
+    unitPrice !== undefined &&
+    maxPriceYuan !== undefined &&
+    unitPrice > yuanToCents(maxPriceYuan)!
+  )
+    return aiErr(
+      'price-above-cap',
+      `你自家「${shop.firmName}」的${commodity}标价 ${centsToYuan(unitPrice)} 元/份，高于你的上限 ${maxPriceYuan} 元，没有拿。`,
+      `接受标价就把 max_price_yuan 改成 ${centsToYuan(unitPrice)}。`,
+    );
+  const res = call('offers.take-own', { enterpriseId: shop.firmId, commodity, quantity });
+  const refused = String(res.error ?? '');
+  if (!res.ok && refused.startsWith('own-goods-at-place:'))
+    return (
+      transitRefusalIfMoving(
+        input.state,
+        input.actorId,
+        dayLengthOfState(input.state),
+        `取 ${commodity}`,
+      ) ??
+      enrichRefusal(refused, res.data, {
+        message: `${commodity}在你自家的「${shop.firmName}」里（有 ${shop.held} 份），你人不在店里。`,
+        nextHint: `先调用 go_to(destination="${shop.placeId}")，到店再调用 market_buy(item_or_offer_id="${commodity}", quantity=${quantity})。`,
+      })
+    );
+  if (!res.ok && shop.held < quantity)
+    return enrichRefusal(refused, res.data, {
+      message: `你自家「${shop.firmName}」里只有 ${shop.held} 份${commodity}，不够 ${quantity} 份。`,
+      nextHint: `减到 ${shop.held} 份以内再拿。`,
+    });
+  if (!res.ok && refused === 'own-goods-without-price')
+    return enrichRefusal(refused, res.data, {
+      message: `你自家「${shop.firmName}」有${commodity}，但还没定价，没法算钱给店里。`,
+      nextHint: `先用 set_shop_policy(firm_id="${shop.firmId}", skus=[{"commodity": "${commodity}", "retail_price_yuan": <单价>}]) 定个价，再来拿。`,
+    });
+  if (!res.ok || unitPrice === undefined) return wrapResult(res);
+  return aiOk(null, [
+    `从自家「${shop.firmName}」拿了 ${commodity} ×${quantity}，按标价 ${centsToYuan(unitPrice)} 元/份付给店里 ${centsToYuan(Math.round(unitPrice * quantity))} 元；货在你手里，钱在店的账上`,
+  ]);
 }
 
 /**

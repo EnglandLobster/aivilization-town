@@ -25,6 +25,7 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
+import { bodyEatForResident } from './bodySurvival';
 import { bookedCityRide } from './cityLines';
 
 /** A child without a mind goes to bed below this energy at any hour. */
@@ -131,8 +132,9 @@ export function bodySleepForResident(input: {
   let seconds = Math.ceil((Math.min(target, policies.sleep.maxEnergy) - energy) / rate);
   if (ward) seconds = Math.min(seconds, MAX_WARD_SLEEP_HOURS * 3600);
   if (!(seconds >= 60)) return undefined;
+  const meal = bodyEatForResident({ ...input, beforeSleepMs: seconds * 1000 });
   const events = dispatchOpenWorldCommand({
-    state,
+    state: meal?.state ?? state,
     manifest: input.manifest,
     policies,
     actorId: residentId,
@@ -143,7 +145,7 @@ export function bodySleepForResident(input: {
   if (events.some((event) => event.type === 'ActionRejected')) return undefined;
   return {
     outcome: 'slept',
-    effects: { worldEvents: events },
+    effects: { worldEvents: [...(meal?.effects.worldEvents ?? []), ...events] },
     seconds,
   };
 }

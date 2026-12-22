@@ -51,8 +51,9 @@
   `calendar.dayLengthMs` 计算，不假设 24 模拟小时。
 - `withTimeLabels` 只给 `clock`、`action.*` 的结束/到达/发车时刻、`reminders[].at` 以及 body/routines/
   interrupts 内的时刻加 `…Label` 兄弟字段；原毫秒值不变。
-- `wait-must-be-in-future`、`reminder-must-be-in-future` 及 body 时间类拒绝附带
-  `{ now, nowMs, dayLengthMs }`。
+- `schedule.wait` 定的时刻已经过去时不拒绝：居民想的是“到那时醒”，马上醒；手头有事就等事情结束，
+  在路上就等到达。只写钟点时，指这次醒来之后的第一个该钟点。`reminder-must-be-in-future` 和看不懂的
+  时间附带 `{ now }`（镇上时间）。
 - `schedule.wait/remind` 接受可选 `untilTime/atTime`（与整数毫秒二选一）；未开启 readable time 的镇
   拒绝 `readable-time-not-enabled`。`body.plan/preview` 的 `validUntil` 同样接受 `Day N · HH:MM` /
   `HH:MM`（`parseTownClock`），旧整数毫秒仍然可用。

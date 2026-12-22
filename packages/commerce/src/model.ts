@@ -389,6 +389,8 @@ export type CommerceCommand =
     }
   | { type: 'offers.withdraw'; id: string; expectedRevision: number }
   | { type: 'offers.restock'; id: string; quantity: number }
+  /** Whoever runs and owns a firm takes its goods for themselves, at its own posted price. */
+  | { type: 'offers.take-own'; enterpriseId: string; commodity: string; quantity: number }
   /** A new unit price on an active offer: new terms, so a new revision. */
   | { type: 'offers.reprice'; id: string; expectedRevision: number; unitPrice: number }
   | {
@@ -506,6 +508,11 @@ export type EnterpriseSellerPort = {
   readonly insider: (actorId: string, enterpriseId: string) => boolean;
   readonly balance: (id: string) => number;
   readonly stock: (id: string, commodity: string) => number;
+  /** Where the firm trades, and the price its shop policy sets for a good. */
+  readonly shop?: (
+    id: string,
+    commodity: string,
+  ) => { readonly placeId?: string; readonly unitPrice?: number };
 };
 export function emptyCommerceState(
   policy: CommercePolicy = COMMERCE_POLICY,

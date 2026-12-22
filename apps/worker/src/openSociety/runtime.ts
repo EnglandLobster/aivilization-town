@@ -2525,12 +2525,21 @@ export class OpenSocietyRuntime {
     // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
     request = routeGen2Request(this.state, actorId, request);
     // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
+    // The town moves on while a resident thinks: "16:20" in a wait is the first one since they
+    // woke, not tomorrow's because it has just gone by.
+    const now = this.state.world.clock.now;
+    const turnId = this.state.residents[actorId]?.activeTurnId;
+    const wokeAt =
+      request.name === 'schedule.wait' && turnId !== undefined
+        ? this.state.turns[turnId]?.startedAt
+        : undefined;
     request = {
       ...request,
       arguments: readableInputs(
         request.arguments,
-        this.state.world.clock.now,
+        now,
         dayLengthOf(this.policies()),
+        wokeAt === undefined ? now : Math.min(now, wokeAt + 1),
       ),
     };
     return { request };
@@ -2956,17 +2965,46 @@ export class OpenSocietyRuntime {
           effects: {},
         };
       } else if (request.name.startsWith('world.')) {
-        const world = executeOpenWorldTool({
-          state: this.state,
-          manifest: this.manifest,
-          policies: this.policies(),
-          actorId,
-          requestId: request.requestId,
-          name: request.name,
-          args,
-        });
-        execution = world;
-        error = world.error;
+        const act = (state: OpenSocietyState) =>
+          executeOpenWorldTool({
+            state,
+            manifest: this.manifest,
+            policies: this.policies(),
+            actorId,
+            requestId: request.requestId,
+            name: request.name,
+            args,
+          });
+        const meal =
+          request.name === 'world.sleep' && this.state.childhood !== undefined
+            ? bodyEatForResident({
+                state: this.state,
+                manifest: this.manifest,
+                policies: this.policies(),
+                residentId: actorId,
+                requestId: `${request.requestId}:before-sleep`,
+                beforeSleepMs: Number(args.durationSeconds) * 1000,
+              })
+            : undefined;
+        const mealEvents = meal?.effects.worldEvents ?? [];
+        const fed = meal === undefined || mealEvents.length === 0 ? undefined : act(meal.state);
+        if (meal === undefined || fed === undefined || fed.error !== undefined) {
+          const world = act(this.state);
+          execution = world;
+          error = world.error;
+        } else
+          execution = {
+            data: {
+              ...fed.data,
+              ...(meal.commodity === undefined
+                ? {}
+                : { ateFirst: { commodity: meal.commodity, portions: meal.portions } }),
+            },
+            effects: {
+              ...fed.effects,
+              worldEvents: [...mealEvents, ...fed.effects.worldEvents],
+            },
+          };
       } else if (request.name.startsWith('memory.') || request.name.startsWith('cognition.'))
         execution = executeCognitionTool(
           this.state,
@@ -3792,7 +3830,7 @@ export class OpenSocietyRuntime {
         residents.set(actorId, {
           ...resident,
           nextWakeAt: oldActivity.availableAt,
-          wakeReason: 'activity-completed',
+          wakeReason: `activity-completed:${oldActivity.activity}`,
         });
       }
     }

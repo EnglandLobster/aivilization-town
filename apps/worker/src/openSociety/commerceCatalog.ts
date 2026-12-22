@@ -63,6 +63,17 @@ export const COMMERCE_TOOLS = [
     { id, quantity: { ...integer('Units to add to the shelf', 1000000), minimum: 1 } },
     ['id', 'quantity'],
   ),
+  tool(
+    'offers.take-own',
+    'Take goods of a firm you own and run for yourself, at its shop, paying the firm its posted price.',
+    true,
+    {
+      enterpriseId: text('Your firm', 96),
+      commodity: text('Good to take', 96),
+      quantity: { ...integer('Units to take', 10000), minimum: 1 },
+    },
+    ['enterpriseId', 'commodity', 'quantity'],
+  ),
   tool('offers.withdraw', 'Withdraw your listing; existing accepted orders remain binding.', true, {
     id,
     expectedRevision,

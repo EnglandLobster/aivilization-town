@@ -544,7 +544,7 @@ const declarations: readonly Declaration[] = [
     query('commerce', 'commerce', ['world-fact', 'attributed-claim', 'consent']),
   ),
   declare(
-    'offers.publish offers.restock offers.withdraw offers.reprice orders.create orders.buy-now orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
+    'offers.publish offers.restock offers.take-own offers.withdraw offers.reprice orders.create orders.buy-now orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
     resource('commerce', 'commerce'),
   ),
   declare(

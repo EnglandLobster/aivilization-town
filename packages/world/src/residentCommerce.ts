@@ -36,6 +36,7 @@ import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { stateOwnedRecordOf } from './stateOwned';
 import { isAgentOnOutwork } from './outwork';
 import { hasActiveMarketStall } from './marketCalendar';
+import { resolveEnterpriseTradingPlaceId } from './townFacilities';
 import { stateOwnedPriceRefusal } from './stateOwned';
 const sanitizeOfferIdPart = (raw: string): string =>
   raw
@@ -115,6 +116,16 @@ function enterpriseSellerPort(
     },
     balance: (id) => w.enterprises[id]?.balance ?? 0,
     stock: (id, item) => w.enterprises[id]?.inventory[item] ?? 0,
+    shop: (id, item) => {
+      const e = w.enterprises[id];
+      if (e === undefined) return {};
+      const placeId = resolveEnterpriseTradingPlaceId(w, e);
+      const unitPrice = e.operatingPolicy?.skus[item]?.retailPriceCents;
+      return {
+        ...(placeId === undefined ? {} : { placeId }),
+        ...(unitPrice === undefined ? {} : { unitPrice }),
+      };
+    },
   };
 }
 export function residentCommerceEvent(input: {

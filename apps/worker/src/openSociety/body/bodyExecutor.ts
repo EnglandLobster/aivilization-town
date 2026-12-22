@@ -435,7 +435,9 @@ function commitFinal(
     ? resident.nextWakeAt
     : Number.POSITIVE_INFINITY;
   const nextWakeAt = Math.min(attention, Math.max(now, busyUntil));
-  const wakeReason = kind === 'completed' ? 'body-completed' : `body-stopped:${reason}`;
+  // What was done last (`go`: they arrived, `sleep`: they woke) is what tells the resident why.
+  const wakeReason =
+    kind === 'completed' ? `body-completed:${intent.legs.at(-1)!.kind}` : `body-stopped:${reason}`;
   let nextResident: ResidentRuntimeState = {
     ...resident,
     nextWakeAt,

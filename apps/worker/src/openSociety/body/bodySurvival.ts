@@ -87,7 +87,9 @@ function isAgentBlocked(state: OpenSocietyState, actorId: string): boolean {
 }
 
 /**
- * Attempt one body-layer daily meal for a hungry resident with a simulated mind.
+ * Attempt one body-layer daily meal for a hungry resident with a simulated mind. Before a sleep
+ * (`beforeSleepMs`) hungry means hungry by the time they wake: nobody can eat asleep, so they eat
+ * first rather than lie down to be woken by hunger.
  * Returns `undefined` when the resident does not need to eat or cannot act right now (busy/away).
  */
 export function bodyEatForResident(input: {
@@ -96,6 +98,8 @@ export function bodyEatForResident(input: {
   readonly policies: WorldCommandPolicies;
   readonly residentId: string;
   readonly requestId: string;
+  /** The length of the sleep about to begin. */
+  readonly beforeSleepMs?: number;
 }):
   | {
       readonly outcome: BodyMealOutcome;
@@ -120,7 +124,12 @@ export function bodyEatForResident(input: {
   if (isAgentBlocked(state, residentId)) return undefined;
 
   const threshold = bodyEatThresholdOf(state, residentId);
-  if (agent.physiology.satiety >= threshold) return undefined;
+  const lostAsleep =
+    ((input.beforeSleepMs ?? 0) / 3_600_000) *
+    (input.policies.calendar?.physiologicalDecay.satietyPerHour ?? 0);
+  if (agent.physiology.satiety - lostAsleep >= threshold) return undefined;
+  const targetSatiety = Math.min(100, threshold + TARGET_SATIETY_MARGIN);
+  if (agent.physiology.satiety >= targetSatiety) return undefined;
 
   const recoveryTable = input.policies.satietyRecoveryByCommodity;
   const recoveryOf = (commodity: string): number =>
@@ -148,7 +157,6 @@ export function bodyEatForResident(input: {
     });
 
   const run: Running = { state, effects: {} };
-  const targetSatiety = Math.min(100, threshold + TARGET_SATIETY_MARGIN);
   const neededFor = (commodity: string) => {
     const rec = recoveryOf(commodity);
     if (!(rec > 0)) return 1;

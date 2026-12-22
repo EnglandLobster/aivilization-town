@@ -171,10 +171,10 @@ describe('body travel planning facts', () => {
         runtime.state.world.transitByAgent?.[actor] === undefined,
     );
     const owed = runtime.state.residents[actor]!.nextWakeAt;
-    expect(runtime.state.residents[actor]?.wakeReason).toBe('body-completed');
+    expect(runtime.state.residents[actor]?.wakeReason).toBe('body-completed:go');
     const finished = runtime.finishTurn(actor, { summary: 'finished later' });
     expect(finished.nextWakeAt).toBe(owed);
-    expect(runtime.state.residents[actor]?.wakeReason).toBe('body-completed');
+    expect(runtime.state.residents[actor]?.wakeReason).toBe('body-completed:go');
     expect(runtime.state.residents[actor]?.nextWakeAt).toBe(owed);
   }, 60_000);
 });

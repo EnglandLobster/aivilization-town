@@ -22,10 +22,51 @@ const ADDRESSED: Readonly<Record<string, string>> = {
   'payment-request': '有人向你收款',
   parcel: '有你的包裹',
 };
+/** What the body finished last (`BodyLeg['kind']`). */
+const BODY_DONE: Readonly<Record<string, string>> = {
+  go: '你到了要去的地方',
+  sleep: '你睡醒了',
+  work: '你下工了',
+  study: '你学完了',
+  eat: '你吃完了',
+  gather: '你采完了',
+  produce: '你手上的活干完了',
+  fetch: '你要取的东西取到了',
+  stash: '你要存的东西存好了',
+  give: '你要给的东西给出去了',
+  deliver: '你的货交到了',
+  'buy-counter': '你要买的东西买到了',
+  'buy-outside': '你要买的东西买到了',
+  'sell-outside': '你要卖的东西卖掉了',
+};
+/** What ended (`AgentActivityKind`). */
+const ACTIVITY_DONE: Readonly<Record<string, string>> = {
+  travel: '你到了要去的地方',
+  sleep: '你睡醒了',
+  labor: '你下工了',
+  education: '你学完了',
+  production: '你手上的活干完了',
+  healthcare: '你看完病了',
+};
+/** Why the body stopped half way (`BodyStopReason`). */
+const BODY_STOP: Readonly<Record<string, string>> = {
+  expired: '：时间过了',
+  'terms-changed': '：条件变了',
+  'price-out-of-bounds': '：价钱超出了你定的范围',
+  'seats-full': '：车坐满了',
+  'service-suspended': '：车停运了',
+  'departure-cancelled': '：班次取消了',
+  'out-of-stock': '：没有货了',
+  'insufficient-funds': '：钱不够',
+  'state-drifted': '：情况变了',
+  'route-unavailable': '：去不了那里',
+  'ebike-unavailable': '：没有电动车可用',
+  interrupted: '：被别的事打断了',
+};
 
 /**
  * Why a resident is awake, in plain words. `nameOf` gives a person's name for an id; codes this
- * does not know are said as "其他原因" with the code's first word, never as the raw id chain.
+ * does not know are said in general words: no part of a code ever reaches the resident.
  */
 export function wakeReasonText(
   reason: unknown,
@@ -41,7 +82,7 @@ export function wakeReasonText(
     if (second === 'addressed') return ADDRESSED[third ?? ''] ?? '有事点名找你';
     if (second === 'body-threshold') {
       if (third === 'starving') return '危急：你快饿死了，手上没有能吃的食物或买不起食物';
-      return `身体到了线：${BODY_AXIS[third ?? ''] ?? third ?? ''}过低`;
+      return `身体到了线：${BODY_AXIS[third ?? ''] ?? '状况'}过低`;
     }
     if (second === 'household-care') {
       if (
@@ -79,21 +120,20 @@ export function wakeReasonText(
   if (head?.startsWith('addressed-'))
     return ADDRESSED[head.slice('addressed-'.length)] ?? '有事点名找你';
   if (head === 'reminder') return `你给自己定的提醒到了：${parts.slice(1).join(':')}`;
-  if (head === 'plan-stopped') return '身体按你的意图做事时停下了，交回给你';
+  if (head === 'body-completed') return BODY_DONE[second ?? ''] ?? '你要做的事做完了';
+  if (head === 'activity-completed') return ACTIVITY_DONE[second ?? ''] ?? '手上的事做完了';
+  if (head === 'body-stopped')
+    return `你要做的事中途停下了${BODY_STOP[second ?? ''] ?? '，没有办成'}`;
   if (head === 'transit-cancelled') return '你订的车次取消了';
   const plain: Readonly<Record<string, string>> = {
     'free-activity': lifeScheduler
       ? '此刻空闲，没有必须完成的事'
       : '到了你给自己约定的醒来时间，或一段空闲',
-    'activity-completed': '手上的事做完了',
     arrived: '到达了目的地',
     'arrived-from-town': '你刚从别的镇来到这里',
     birth: '你出生了',
     naturalized: '你成了本镇居民',
-    'plan-step': '身体按你的意图走到了下一步',
-    'plan-completed': '身体做完了你交代的意图',
-    routine: '你自己定的惯性到点了',
-    wait: '你约定的醒来时间到了',
+    'scheduled-wake': '你约定的醒来时间到了',
   };
-  return plain[head ?? ''] ?? `其他原因（${head}）`;
+  return plain[head ?? ''] ?? '到了该看看情况的时候';
 }

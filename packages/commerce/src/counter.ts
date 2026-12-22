@@ -82,6 +82,114 @@ export function decideCounterRestock(
   };
 }
 
+/** The shelf a firm sells a good from, and what one unit costs there (else by its shop policy). */
+export function ownGoodsTerms(
+  s: CommerceState,
+  enterpriseId: string,
+  commodity: string,
+  policyPrice?: number,
+): { readonly counter?: Offer; readonly unitPrice?: number } {
+  const offers = Object.values(s.offers)
+    .filter(
+      (o) =>
+        o.active &&
+        o.kind === 'goods' &&
+        o.sellerAccount?.id === enterpriseId &&
+        o.commodity === commodity,
+    )
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const counter = offers.find((o) => o.counter === true);
+  const unitPrice = (counter ?? offers[0])?.unitPrice ?? policyPrice;
+  return {
+    ...(counter === undefined ? {} : { counter }),
+    ...(unitPrice === undefined ? {} : { unitPrice }),
+  };
+}
+
+/**
+ * `offers.take-own`: the owner of a shop needs something it sells. They are not a customer (an
+ * order between the two would count as a sale the owner can make up at will), and the goods are the
+ * firm's, not theirs. So they take the goods at the shop, from the back first and then the shelf,
+ * and pay the firm its own posted price: a receipt, never an order.
+ */
+export function decideTakeOwnGoods(
+  s: CommerceState,
+  actorId: string,
+  at: number,
+  c: Extract<CommerceCommand, { type: 'offers.take-own' }>,
+  ports: CommercePorts,
+  transactionId: string,
+): CommerceDecision {
+  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const refused = enterpriseSellerRefusal(s, ports, actorId, c.enterpriseId);
+  if (refused) return no(refused);
+  const firm = ports.enterprise!;
+  if (!firm.insider(actorId, c.enterpriseId)) return no('own-goods-not-an-owner');
+  const shop = firm.shop?.(c.enterpriseId, c.commodity) ?? {};
+  const { counter, unitPrice } = ownGoodsTerms(s, c.enterpriseId, c.commodity, shop.unitPrice);
+  const placeId = counter?.placeId ?? shop.placeId;
+  if (placeId === undefined || ports.isAt?.(actorId, placeId) !== true)
+    return no(`own-goods-at-place:${placeId ?? ''}`);
+  if (!Number.isSafeInteger(c.quantity) || c.quantity < 1)
+    return no('invalid-order-quantity-or-id');
+  if (unitPrice === undefined) return no('own-goods-without-price');
+  const stored = Math.floor(firm.stock(c.enterpriseId, c.commodity));
+  const shelf = counter?.shelf ?? 0;
+  if (stored + shelf < c.quantity) return no(`own-goods-short:${stored + shelf}`);
+  const total = roundCents(unitPrice * c.quantity);
+  if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
+  if (ports.balance(actorId) < total) return no('insufficient-balance');
+  const fromStore = Math.min(stored, c.quantity);
+  const fromShelf = c.quantity - fromStore;
+  return {
+    accepted: true,
+    events: [
+      ...(counter === undefined || fromShelf === 0
+        ? []
+        : [
+            {
+              type: 'OfferChanged' as const,
+              offer: { ...counter, shelf: shelf - fromShelf },
+            },
+          ]),
+      {
+        type: 'PaymentReceiptRecorded',
+        receipt: {
+          id: `${transactionId}:receipt`,
+          fromId: actorId,
+          toId: `enterprise:${c.enterpriseId}`,
+          amount: total,
+          note: `自家取货 ${c.commodity} ×${c.quantity}`,
+          at,
+        },
+      },
+    ],
+    transactions: [
+      createMoneyTransfer({
+        transactionId,
+        reason: c.type,
+        from: economicAccount('agent', actorId),
+        to: economicAccount('enterprise', c.enterpriseId),
+        amount: total,
+      }),
+    ],
+    stockTransfers: [
+      ...(fromStore === 0
+        ? []
+        : [
+            {
+              from: c.enterpriseId,
+              fromKind: 'enterprise' as const,
+              to: actorId,
+              commodity: c.commodity,
+              quantity: fromStore,
+            },
+          ]),
+      ...(fromShelf === 0 ? [] : [escrowToBuyerStock(actorId, c.commodity, fromShelf)]),
+    ],
+  };
+}
+
 /**
  * commerce-counter-v1, `orders.buy-now`: one step at the counter. The buyer, standing there, takes
  * `quantity` from the shelf and pays the seller's account directly; the order is recorded already

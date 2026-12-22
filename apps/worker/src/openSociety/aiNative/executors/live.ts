@@ -41,6 +41,7 @@ import {
   GENERIC_FOOD_WORDS,
   hoursToSeconds,
   isSoleEnterpriseOwner,
+  ownShopsWith,
   normalizeClockText,
   ownEnterprisesOf,
   transitRefusalIfMoving,
@@ -439,19 +440,16 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     const isPlace = Object.values(input.state.world.locations).some(
       (l) => l.name === commodityName || l.locationId === commodityName,
     );
-    const ownOffersForItem = Object.values(input.state.world.residentCommerce?.offers ?? {})
+    const ownShop = ownShopsWith(input, commodityName)[0];
+    const ownListing = Object.values(input.state.world.residentCommerce?.offers ?? {})
       .filter(
         (o) =>
           o.active &&
           o.commodity === commodityName &&
-          (o.sellerId === input.actorId ||
-            (o.sellerAccount?.kind === 'enterprise' &&
-              (() => {
-                const firm = input.state.world.enterprises[o.sellerAccount.id];
-                return firm !== undefined && isSoleEnterpriseOwner(firm, input.actorId);
-              })())),
+          o.sellerId === input.actorId &&
+          o.sellerAccount === undefined,
       )
-      .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      .sort((a, b) => a.id.localeCompare(b.id, 'en'))[0];
     if (dishAlias && !atHome) {
       const carryIng = pickHomeCookingIngredient(input, target);
       const readyToEat =
@@ -473,11 +471,13 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     return enrichRefusal(res.error ?? 'insufficient', res.data, {
       nextHint: isPlace
         ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 market_buy(item_or_offer_id="<商品名>", quantity=1) 买到手再调用 eat_or_use(item="<商品名>")。`
-        : ownOffersForItem.length > 0
-          ? `你随身库存没有「${commodityName}」，但你自家店里有在售挂单（${ownOffersForItem[0]!.id}）；不能购买自己挂单，如需自用请先 market_sell(action="withdraw", offer_id="${ownOffersForItem[0]!.id}") 撤下取用。`
-          : hereFood.length > 0
-            ? `你随身库存没有「${commodityName}」；若在店里请先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。`
-            : `你随身库存没有「${commodityName}」；请先调用 query_table(topic="market") 买到手再调用 eat_or_use(...)。`,
+        : ownShop !== undefined
+          ? `你随身库存没有「${commodityName}」，你自家的「${ownShop.firmName}」有 ${ownShop.held} 份：${agent?.locationId === ownShop.placeId ? '' : `先 go_to(destination="${ownShop.placeId}")，到店再`}调用 market_buy(item_or_offer_id="${commodityName}", quantity=${eatQty}, place_id="${ownShop.placeId}")，按标价付给店里就能拿。`
+          : ownListing !== undefined
+            ? `你随身库存没有「${commodityName}」，你挂出去卖的还有（${ownListing.id}）；要自己吃，先 market_sell(action="withdraw", offer_id="${ownListing.id}") 撤下来。`
+            : hereFood.length > 0
+              ? `你随身库存没有「${commodityName}」；若在店里请先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。`
+              : `你随身库存没有「${commodityName}」；请先调用 query_table(topic="market") 买到手再调用 eat_or_use(...)。`,
       ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
     });
   }
@@ -504,9 +504,13 @@ export function execSleepOrRest(
       const dayMs = dayLengthOf(input);
       const durationSeconds =
         hours === undefined ? defaultSleepSeconds(input.state, dayMs) : hoursToSeconds(hours);
+      const res = call('world.sleep', { durationSeconds });
+      const { ateFirst, ...data } = (res.data ?? {}) as {
+        readonly ateFirst?: { readonly commodity: string; readonly portions: number };
+      };
       return wrapResult(
-        call('world.sleep', { durationSeconds }),
-        `休息 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
+        { ...res, data },
+        `${ateFirst === undefined ? '' : `睡前先吃了 ${ateFirst.commodity} ×${Math.round(ateFirst.portions * 100) / 100}；`}休息 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
       );
     }
     case 'wake': {
@@ -1447,20 +1451,29 @@ export function execWaitUntil(input: ToolInput<'wait_until'>, call: AiNativeCall
   const { summary, until_time: untilTime } = input.args;
   const result = call('schedule.wait', { summary, untilTime: untilTime ?? '1 天后' });
   const dayMs = dayLengthOf(input);
-  const until = (result.data as { readonly until?: number } | undefined)?.until;
   if (!result.ok) return wrapResult(result);
-  return aiOk(null, [`这次到此为止${wakesWhen(input, until, dayMs)}。交接：${summary}`]);
+  const { until, passedAt } = result.data as { readonly until: number; readonly passedAt?: number };
+  return aiOk(null, [
+    `这次到此为止，${wakesWhen(input, until, passedAt, dayMs)}。交接：${summary}`,
+  ]);
 }
 
 /** When a wait ends: on arrival for someone under way, else at the end of what they are doing. */
-function wakesWhen(input: ToolContext, until: number | undefined, dayMs: number): string {
-  if (until === undefined) return '';
+function wakesWhen(
+  input: ToolContext,
+  until: number,
+  passedAt: number | undefined,
+  dayMs: number,
+): string {
   const { world, residents } = input.state;
+  const { now } = world.clock;
   const intent = residents[input.actorId]?.body?.intent;
   const leaving = intent?.status === 'active' && intent.legs[intent.leg]?.kind === 'go';
-  if (world.transitByAgent?.[input.actorId] !== undefined || leaving) return '，到了就叫醒你';
+  if (world.transitByAgent?.[input.actorId] !== undefined || leaving) return '到了就叫醒你';
   const busyUntil = world.activityTimeByAgent[input.actorId]?.availableAt ?? 0;
-  return busyUntil > world.clock.now && busyUntil < until
-    ? `，手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`
-    : `，最晚 ${formatTownTime(until, dayMs)} 醒来`;
+  if (busyUntil > now && busyUntil <= until)
+    return `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`;
+  return passedAt === undefined
+    ? `最晚 ${formatTownTime(until, dayMs)} 醒来`
+    : `${formatTownTime(passedAt, dayMs)} 已经过了（现在 ${formatTownTime(now, dayMs)}），马上叫醒你`;
 }

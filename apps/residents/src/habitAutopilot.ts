@@ -441,12 +441,12 @@ const isCalmWakeReason = (wakeReason: string | undefined): boolean => {
     lower === 'free-activity' ||
     lower === 'scheduled' ||
     lower === 'scheduled-wake' ||
-    lower === 'body-completed' ||
-    lower === 'activity-completed' ||
     lower === 'wait' ||
     lower === 'periodic' ||
     lower === 'initial' ||
     lower === 'founding' ||
+    lower.startsWith('body-completed:') ||
+    lower.startsWith('activity-completed:') ||
     lower.startsWith('wait:') ||
     lower.startsWith('schedule:') ||
     lower.startsWith('scheduled:') ||

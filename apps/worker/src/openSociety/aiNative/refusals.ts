@@ -187,7 +187,11 @@ const REFUSALS: readonly RefusalText[] = [
     message: '这张单要在驿站寄包裹交货。',
     next: '先去驿站再交货。',
   },
-  { when: /cannot-buy-own-offer/u, message: '不能买自己或自己企业的挂单。' },
+  {
+    when: /cannot-buy-own-offer/u,
+    message: '这是你自己（或你代表的这家企业）挂出来卖的货，不用买。',
+    next: '不想卖了就用 market_sell(action="withdraw", offer_id="<挂单ID>") 撤回来。',
+  },
   {
     when: /offer-not-found|offer-unavailable|offer-inactive/u,
     message: '这笔挂单已经卖完或撤下了。',

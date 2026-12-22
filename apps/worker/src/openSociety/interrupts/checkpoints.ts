@@ -58,13 +58,11 @@ function firstBodyCrossing(
     }).next;
     return { satiety: next.satiety, energy: next.energy, health: next.health };
   };
-  const baseThresholds = residentBodyThresholds(state, actorId, thresholds);
-  let earliest = firstThresholdInstant({
-    from: now,
-    until: horizon,
-    thresholds: baseThresholds,
-    probe,
-  });
+  let earliest: number | undefined;
+  for (const lines of [thresholds, ...habitLines(state, actorId)])
+    earliest =
+      firstThresholdInstant({ from: now, until: earliest ?? horizon, thresholds: lines, probe }) ??
+      earliest;
   // In gen2 towns (`childhood`), also stop at body-survival / ward-care satiety boundaries so a
   // multi-hour advance pauses to feed adults or wards before starvation (and wakes guardians if
   // feeding fails). Only thresholds strictly below the current level can be crossed, so an
@@ -155,23 +153,17 @@ function currentSession(
 }
 
 /**
- * The lines a resident asked to be told about: the interrupt policy's body thresholds, raised by
- * their own active food/sleep routine lines (a resident may want more warning than the minimum).
+ * The lines of a resident's own food and sleep habits. Time stops there so that the habit can act;
+ * they are not a reason to wake the resident, who set the habit so as not to be asked.
  */
-export function residentBodyThresholds(
-  state: OpenSocietyState,
-  actorId: string,
-  thresholds: { readonly satiety: number; readonly energy: number; readonly health: number },
-): { readonly satiety: number; readonly energy: number; readonly health: number } {
-  let satiety = thresholds.satiety;
-  let energy = thresholds.energy;
-  for (const routine of state.residents[actorId]?.routines ?? []) {
-    if (routine.status !== 'active') continue;
-    if (routine.spec.kind === 'eat') satiety = Math.max(satiety, routine.spec.whenSatietyBelow);
-    if (routine.spec.kind === 'sleep' && 'energyBelow' in routine.spec.trigger)
-      energy = Math.max(energy, routine.spec.trigger.energyBelow);
-  }
-  return { satiety, energy, health: thresholds.health };
+function habitLines(state: OpenSocietyState, actorId: string): readonly PhysiologyValues[] {
+  return (state.residents[actorId]?.routines ?? []).flatMap(({ status, spec }) => {
+    if (status !== 'active') return [];
+    if (spec.kind === 'eat') return [{ satiety: spec.whenSatietyBelow, energy: -1, health: -1 }];
+    if (spec.kind === 'sleep' && 'energyBelow' in spec.trigger)
+      return [{ satiety: -1, energy: spec.trigger.energyBelow, health: -1 }];
+    return [];
+  });
 }
 
 /**

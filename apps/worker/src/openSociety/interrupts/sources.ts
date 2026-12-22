@@ -8,7 +8,7 @@ import {
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
 import { residentActivityStage } from '../body/activityStage';
-import { GOVERNANCE_VOTE_WAKE_LEAD_MS, residentBodyThresholds, townDayIndex } from './checkpoints';
+import { GOVERNANCE_VOTE_WAKE_LEAD_MS, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
 import { socialWakePolicyEnabled } from './socialPolicy';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
@@ -46,10 +46,9 @@ const detected = (
 });
 
 /**
- * `body-threshold`: a physiological axis fell below the resident's line in this step. Only a
- * downward crossing counts, and only once per axis per day, so a long decline does not keep
- * waking the same resident. The line may be raised by the resident's own active food/sleep
- * routine (a resident may ask for more warning than the policy minimum).
+ * `body-threshold`: a physiological axis fell below the town's line in this step. Only a downward
+ * crossing counts, and only once per axis per day, so a long decline does not keep waking the same
+ * resident. A food or sleep habit has its own, higher line, where the habit acts by itself.
  *
  * The advance stops at the predicted crossing (`nextBodyBoundary`), so the crossing is detected
  * in the step that ends on it and delivered immediately.
@@ -77,7 +76,7 @@ export const bodyThresholdSource: InterruptSource = {
     for (const residentId of changed.sort((a, b) => a.localeCompare(b, 'en'))) {
       const before = input.state.world.agents[residentId]!.physiology;
       const now = after.world.agents[residentId]!.physiology;
-      const lines = residentBodyThresholds(input.state, residentId, policy.bodyThresholds);
+      const lines = policy.bodyThresholds;
       for (const axis of AXES) {
         if (!(before[axis] >= lines[axis] && now[axis] < lines[axis])) continue;
         const day = townDayIndex(input.at, input.clock.dayLengthMs);

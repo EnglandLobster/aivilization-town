@@ -182,6 +182,14 @@ export function executeCommerceTool(
     case 'offers.restock':
       c = { type: name, id, quantity: numberArg(args, 'quantity') };
       break;
+    case 'offers.take-own':
+      c = {
+        type: name,
+        enterpriseId: stringArg(args, 'enterpriseId'),
+        commodity: stringArg(args, 'commodity'),
+        quantity: numberArg(args, 'quantity'),
+      };
+      break;
     case 'orders.buy-now':
       c = {
         type: name,
@@ -422,7 +430,7 @@ export function executeCommerceTool(
   }
   const after = next.world.residentCommerce!;
   const paymentReceipt =
-    name === 'payments.transfer'
+    name === 'payments.transfer' || name === 'offers.take-own'
       ? after.receipts?.[`commerce-${digest([actorId, requestId]).slice(0, 32)}:receipt`]
       : undefined;
   const data =
@@ -432,24 +440,26 @@ export function executeCommerceTool(
             ? stringArg(args, 'reviewId')
             : after.market!.reviewByOrder[stringArg(args, 'orderId')]!
         ]
-      : group === 'offers'
-        ? after.offers[id]
-        : group === 'orders'
-          ? after.orders[id]
-          : group === 'deposits'
-            ? after.deposits[id]
-            : name === 'payments.transfer'
-              ? {
-                  transferred: true,
-                  amount: args.amount,
-                  to: args.targetId,
-                  ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
-                  ...(typeof args.asEnterpriseId === 'string'
-                    ? { asEnterpriseId: args.asEnterpriseId }
-                    : {}),
-                  ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
-                }
-              : after.requests[id];
+      : name === 'offers.take-own'
+        ? { receipt: paymentReceipt }
+        : group === 'offers'
+          ? after.offers[id]
+          : group === 'orders'
+            ? after.orders[id]
+            : group === 'deposits'
+              ? after.deposits[id]
+              : name === 'payments.transfer'
+                ? {
+                    transferred: true,
+                    amount: args.amount,
+                    to: args.targetId,
+                    ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
+                    ...(typeof args.asEnterpriseId === 'string'
+                      ? { asEnterpriseId: args.asEnterpriseId }
+                      : {}),
+                    ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
+                  }
+                : after.requests[id];
   // attested-reviews-v1: the buyer's own completed order is a fact they may review. The receipt
   // only points at it (no rating, no advice), and a town without the policy never sees the key.
   const settledOrder = group === 'orders' ? after.orders[id] : undefined;

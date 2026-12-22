@@ -14,7 +14,12 @@ import {
   type Offer,
 } from './model';
 import { decideOrder } from './orders';
-import { decideOfferBuyNow, decideCounterRestock, counterPublishRefusal } from './counter';
+import {
+  decideOfferBuyNow,
+  decideCounterRestock,
+  decideTakeOwnGoods,
+  counterPublishRefusal,
+} from './counter';
 import { decideMarketReview } from './reviews';
 export function decideCommerce(
   s: CommerceState,
@@ -68,6 +73,7 @@ export function decideCommerce(
   if (c.type === 'reviews.post' || c.type === 'reviews.reply')
     return decideMarketReview(s, a, at, c, p);
   if (c.type === 'orders.buy-now') return decideOfferBuyNow(s, a, at, c, p, transactionId);
+  if (c.type === 'offers.take-own') return decideTakeOwnGoods(s, a, at, c, p, transactionId);
   if (c.type.startsWith('orders.'))
     return decideOrder(
       s,

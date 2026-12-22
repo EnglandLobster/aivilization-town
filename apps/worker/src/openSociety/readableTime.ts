@@ -81,14 +81,7 @@ export function withTimeLabels<T>(
   return next as T;
 }
 
-/**
- * The data a time-shaped refusal carries in a readable-time town: the town clock now, the same
- * instant in milliseconds and the day length, so a resident can see why a time was in the past
- * without converting by hand.
- */
-export function readableRefusalData(
-  nowMs: number,
-  dayLengthMs: number,
-): { readonly now: string; readonly nowMs: number; readonly dayLengthMs: number } {
-  return { now: formatTownClock(nowMs, dayLengthMs).label, nowMs, dayLengthMs };
+/** The data a time-shaped refusal carries in a readable-time town: the town clock now. */
+export function readableRefusalData(nowMs: number, dayLengthMs: number): { readonly now: string } {
+  return { now: formatTownClock(nowMs, dayLengthMs).label };
 }

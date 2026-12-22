@@ -27,6 +27,7 @@ export const scopeTitle: Record<AtlasFlow['scope'], string> = {
 
 const reasons: Record<string, string> = {
   'orders.buy-now': '当场成交',
+  'offers.take-own': '店主自家取货',
   'payments.transfer': '转账',
   'resident-earned-labor-payment': '工钱',
   'public-labor-earned-net': '公共岗位工钱',

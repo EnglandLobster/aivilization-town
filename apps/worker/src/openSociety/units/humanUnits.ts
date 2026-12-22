@@ -147,9 +147,15 @@ function namedTime(text: string, nowMs: number, dayLengthMs: number): number | u
  * A time a resident wrote: "第 3 天 18:00", "第 90 天", "Day 3 18:00", "18:00" (the next time it
  * comes round), "明天 18:00", "明天下午 3:00", "今晚 20:00", "下午 1:30", "3 天后", "2 小时后",
  * trailing words after the clock are ignored ("明天 8:00 处理…"), or simulated milliseconds.
- * Undefined otherwise.
+ * Undefined otherwise. A clock time is the next one after `clockFrom`, a length of time runs from
+ * `nowMs`.
  */
-export function readTime(value: unknown, nowMs: number, dayLengthMs: number): number | undefined {
+export function readTime(
+  value: unknown,
+  nowMs: number,
+  dayLengthMs: number,
+  clockFrom = nowMs,
+): number | undefined {
   if (typeof value === 'number')
     return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
   if (typeof value !== 'string') return undefined;
@@ -169,13 +175,13 @@ export function readTime(value: unknown, nowMs: number, dayLengthMs: number): nu
     return Number.isSafeInteger(at) ? at : undefined;
   }
   const cn = DAY_CN.exec(text);
-  if (cn) return parseTownClock(`第 ${cn[1]} 天 ${cn[2]}:${cn[3]}`, dayLengthMs, nowMs)?.atMs;
+  if (cn) return parseTownClock(`第 ${cn[1]} 天 ${cn[2]}:${cn[3]}`, dayLengthMs, clockFrom)?.atMs;
   const dayOnly = DAY_ONLY.exec(text);
   if (dayOnly) {
     const dayNumber = dayOnly[1] ?? dayOnly[2];
-    return parseTownClock(`第 ${dayNumber} 天 18:00`, dayLengthMs, nowMs)?.atMs;
+    return parseTownClock(`第 ${dayNumber} 天 18:00`, dayLengthMs, clockFrom)?.atMs;
   }
-  const named = namedTime(text, nowMs, dayLengthMs);
+  const named = namedTime(text, clockFrom, dayLengthMs);
   if (named !== undefined) return named;
   // A bare Chinese afternoon/evening clock: "下午 1:30" or "晚上 8:00".
   const periodOnly =
@@ -189,16 +195,16 @@ export function readTime(value: unknown, nowMs: number, dayLengthMs: number): nu
       return parseTownClock(
         `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
         dayLengthMs,
-        nowMs,
+        clockFrom,
       )?.atMs;
   }
   // Leading clock with a trailing reminder ("明天 8:00 处理…"), then exact parse.
   const leading = /^\s*(\d{1,2}[:：]\d{2})\b/u.exec(text)?.[1];
   if (leading !== undefined) {
-    const at = parseTownClock(leading.replace('：', ':'), dayLengthMs, nowMs)?.atMs;
+    const at = parseTownClock(leading.replace('：', ':'), dayLengthMs, clockFrom)?.atMs;
     if (at !== undefined) return at;
   }
-  return parseTownClock(text, dayLengthMs, nowMs)?.atMs;
+  return parseTownClock(text, dayLengthMs, clockFrom)?.atMs;
 }
 
 /** A positive quantity from 2, "2", "2 碗", "1.5斤", "三份"; undefined when not positive. */
@@ -253,12 +259,14 @@ export function humanize(value: unknown, dayLengthMs: number, currency = '元'):
  * The input side of the port: town-time fields a resident wrote in any readable form ("明天 9:00",
  * "3 天后", "第 3 天 18:00") become the simulated milliseconds the capability takes. `untilTime`
  * and `atTime` become `until` and `at`; a readable `validUntil` becomes its number. Anything that
- * does not read stays as written, for the capability to refuse in its own words.
+ * does not read stays as written, for the capability to refuse in its own words. `clockFrom` is the
+ * instant from which `untilTime` and `atTime` name the next such clock time.
  */
 export function readableInputs(
   args: Readonly<Record<string, unknown>>,
   nowMs: number,
   dayLengthMs: number,
+  clockFrom = nowMs,
 ): Readonly<Record<string, unknown>> {
   let out: Record<string, unknown> | undefined;
   const set = (key: string, value: unknown, drop?: string) => {
@@ -272,7 +280,7 @@ export function readableInputs(
   ] as const) {
     const text = args[field];
     if (typeof text !== 'string' || args[target] !== undefined) continue;
-    const at = readTime(text, nowMs, dayLengthMs);
+    const at = readTime(text, nowMs, dayLengthMs, clockFrom);
     if (at !== undefined) set(target, at, field);
   }
   if (typeof args.validUntil === 'string' && !/^\d+$/u.test(args.validUntil.trim())) {

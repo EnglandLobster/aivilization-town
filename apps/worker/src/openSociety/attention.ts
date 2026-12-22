@@ -108,9 +108,9 @@ export function isEventWake(reason: string | undefined): boolean {
   return (
     reason !== undefined &&
     (isAttentionWake(reason) ||
-      reason === 'body-completed' ||
+      reason.startsWith('body-completed:') ||
       reason.startsWith('body-stopped:') ||
-      reason === 'activity-completed' ||
+      reason.startsWith('activity-completed:') ||
       reason === 'arrived' ||
       reason.startsWith('reminder:') ||
       reason.startsWith('transit-cancelled:'))

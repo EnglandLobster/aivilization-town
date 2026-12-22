@@ -175,13 +175,13 @@ export function isFeedbackKind(value: unknown): value is ResidentFeedbackKind {
 }
 
 /**
- * Derive `<townRoot>` from the standard driver directory layout `<townRoot>/<agent|opencode>/<actorId>`.
+ * Derive `<townRoot>` from the standard driver directory layout `<townRoot>/agent/<actorId>`.
  * Returns `undefined` for custom directories so unit tests do not write stray files outside their fixtures.
  */
 export function resolveTownRootFromDriverDirectory(directory: string): string | undefined {
   const parent = dirname(directory);
   const kindDir = basename(parent);
-  if (kindDir === 'agent' || kindDir === 'opencode') return dirname(parent);
+  if (kindDir === 'agent') return dirname(parent);
   return undefined;
 }
 

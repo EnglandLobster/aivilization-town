@@ -65,7 +65,6 @@ export async function executeResidentAgentTool(
   invoke: ResidentAgentInvoke = invokeTown,
   options: {
     readonly balanceOfPayments?: boolean;
-    readonly seenLines?: readonly string[];
     readonly memory?: ResidentMemorySession;
     readonly debugFeedback?: boolean;
     readonly feedback?: ResidentFeedbackSession;

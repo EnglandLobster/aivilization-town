@@ -442,7 +442,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     expect(resolveTownRootFromDriverDirectory('/data/civ/towns/t1/agent/r1')).toBe(
       '/data/civ/towns/t1',
     );
-    expect(resolveTownRootFromDriverDirectory('/data/t1/opencode/r2')).toBe('/data/t1');
+    expect(resolveTownRootFromDriverDirectory('/data/t1/opencode/r2')).toBeUndefined();
     expect(resolveTownRootFromDriverDirectory('/tmp/custom-dir/r1')).toBeUndefined();
   });
 });

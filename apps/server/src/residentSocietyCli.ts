@@ -9,12 +9,12 @@ import {
   startResidentSocietyDaemon,
 } from '@aivilization/residents';
 
-export const RESIDENT_SOCIETY_CLI_HELP = `resident-society --root DIR [--port 4320] [--driver agent|opencode] [--model MODEL] [--endpoint URL] [--timeout 180000] [--max-opportunities N]
+export const RESIDENT_SOCIETY_CLI_HELP = `resident-society --root DIR [--port 4320] [--driver agent] [--model MODEL] [--endpoint URL] [--timeout 180000] [--max-opportunities N]
   [--concurrency N (default 1: wakes running at once; on the wake grid the next due resident starts when one finishes)]
   [--outage-backoff-ms 60000] [--max-outage-minutes 180] [--stop-on-provider-error]
 Runs autonomous residents through the original identity-bound town CLI and complete society journal.
 --driver agent (default) is the native resident agent: it needs --model or AIVILIZATION_LLM_MODEL, --endpoint or
-AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY. --driver opencode runs OpenCode residents (default model opencode-go/deepseek-v4.1-flash).
+AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY.
 DIR must already contain an explicitly initialized open society manifest; canonical data is never implicitly migrated.
 No task/story is injected. A provider failure before the resident made any call hands the opportunity back; while every
 running wake fails, the daemon waits (--outage-backoff-ms, doubling up to 15 minutes) and retries, and it stops after

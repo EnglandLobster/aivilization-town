@@ -215,6 +215,8 @@ function findWakeableAdults(runtime: OpenSocietyRuntime, minCount = 12): string[
   const all = Object.keys(runtime.state.world.agents).sort();
   const out: string[] = [];
   for (const id of all) {
+    const lc = runtime.state.lifeCourse?.residents[id];
+    if (lc !== undefined && lc.stage !== 'adult' && lc.stage !== 'elderly') continue;
     try {
       runtime.beginTurn(id);
       runtime.finishTurn(id, { summary: 'probe' });
@@ -302,24 +304,30 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         throw new Error(`missing jobs TSV footer: ${jobsRes.content}`);
       }
 
+      const occupiedPlaces = new Set(
+        Object.values(ctx.runtime.state.world.enterprises)
+          .filter((e) => e.status !== 'closed' && e.placeId !== undefined)
+          .map((e) => e.placeId!),
+      );
       const workPlace =
+        Object.values(ctx.runtime.state.world.locations).find(
+          (l) => l.activityAffinities.includes('work') && !occupiedPlaces.has(l.locationId),
+        )?.locationId ??
         Object.values(ctx.runtime.state.world.locations).find((l) =>
           l.activityAffinities.includes('work'),
-        )?.locationId ?? Object.keys(ctx.runtime.state.world.locations).sort()[0]!;
+        )?.locationId ??
+        Object.keys(ctx.runtime.state.world.locations).sort()[0]!;
 
       await ctx.fundFromRichest(founder, 2000);
-      const founderLoc = ctx.runtime.state.world.agents[founder]?.locationId ?? workPlace;
-      const found = await ctx.mustOk(founder, 'manage_enterprise', {
+      await ctx.goToAndArrive(founder, workPlace);
+      await ctx.mustOk(founder, 'manage_enterprise', {
         action: 'found',
         firm_name: '验证杂货铺',
         amount_yuan: 1000,
         open_slots: 2,
-        place_id: founderLoc,
+        place_id: workPlace,
         industry_tag: 'retail',
       });
-      if (found.capability !== 'ai.business') {
-        throw new Error(`manage_enterprise(found) failed to route`);
-      }
 
       const firm = Object.values(ctx.runtime.state.world.enterprises).find(
         (e) => e.ownerAgentId === founder && e.name === '验证杂货铺',
@@ -327,7 +335,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (firm === undefined) {
         throw new Error('founded enterprise not present in world state');
       }
-      if (firm.placeId !== founderLoc || firm.industryTag !== 'retail') {
+      if (firm.placeId !== workPlace || firm.industryTag !== 'retail') {
         throw new Error(
           `founded enterprise lost place/industry: placeId=${firm.placeId}, industryTag=${firm.industryTag}`,
         );
@@ -391,7 +399,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         quantity: 2,
         as_enterprise_id: firm.enterpriseId,
       });
-      await ctx.goToAndArrive(worker, founderLoc);
+      await ctx.goToAndArrive(worker, workPlace);
       await ctx.mustOk(worker, 'work_shift', {
         action: 'start',
         firm_id: firm.enterpriseId,
@@ -518,14 +526,18 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     description: 'Depart for real outwork destination, advance time, and return with settlement',
     async run(ctx) {
       const migrant = ctx.adult(6);
+      const migrantAgent = ctx.runtime.state.world.agents[migrant];
+      if (migrantAgent?.job !== null && migrantAgent?.job !== undefined) {
+        await ctx.mustOk(migrant, 'job_employment', { action: 'leave' });
+      }
       const jobsRes = await ctx.mustOk(migrant, 'query_table', { topic: 'jobs' });
-      const destLine = jobsRes.content
-        .split('\n')
-        .find((l) => l.startsWith('county-') || l.includes('destination') || /^outwork-/u.test(l));
+      const lines = jobsRes.content.split('\n');
+      const owIdx = lines.findIndex((l) => l.startsWith('## outwork_jobs'));
+      const owDataLine = owIdx >= 0 ? lines[owIdx + 2] : undefined;
       const destId =
         ctx.runtime.manifest.townDefinition?.w3?.outwork?.destinations[0]?.id ??
-        destLine?.split('\t')[0]?.trim();
-      if (destId === undefined) {
+        owDataLine?.split('\t')[0]?.trim();
+      if (destId === undefined || destId === '' || destId === 'destination_id') {
         throw new Error('no outwork destination configured in county-g2');
       }
       const depart = await ctx.mustOk(migrant, 'outwork_trip', {

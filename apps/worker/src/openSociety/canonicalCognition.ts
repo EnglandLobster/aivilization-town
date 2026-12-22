@@ -9,11 +9,7 @@ export function canonicalCognitiveExperiences(
   const source = manifest.canonicalCognitiveDocuments;
   if (!source) return {};
   if (
-    ![
-      'canonical-cognitive-documents-v1',
-      'canonical-cognitive-documents-v2',
-      'canonical-cognitive-documents-v3',
-    ].includes(source.version) ||
+    source.version !== 'canonical-cognitive-documents-v3' ||
     !Number.isSafeInteger(source.capturedAt) ||
     source.capturedAt < 0
   )
@@ -25,16 +21,12 @@ export function canonicalCognitiveExperiences(
     const ids = new Set<string>();
     result[ownerId] = documents.map((doc) => {
       const planning = doc.kind === 'branch-plan' || doc.kind === 'branch-progress';
-      if (
-        planning &&
-        (source.version === 'canonical-cognitive-documents-v1' || !doc.value.planId.trim())
-      )
+      if (planning && !doc.value.planId.trim())
         throw new Error('canonical-planning-version-or-id-invalid');
       const revision = doc.kind === 'retained-revision';
       if (
         revision &&
-        (source.version !== 'canonical-cognitive-documents-v3' ||
-          !CANONICAL_COGNITIVE_LEDGERS.includes(doc.value.ledger) ||
+        (!CANONICAL_COGNITIVE_LEDGERS.includes(doc.value.ledger) ||
           canonicalCognitiveRevisionOwner(doc.value.record) !== ownerId ||
           !Number.isSafeInteger(doc.value.sourceOrdinal) ||
           doc.value.sourceOrdinal < 1)

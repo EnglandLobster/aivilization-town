@@ -231,7 +231,7 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       const colocated = meLoc !== undefined && meLoc !== null && meLoc === themLoc;
       const hint = canMsgNow
         ? `已向 ${targetName} 递出你的联系方式，双方现在可以互发远端私信。`
-        : `已向 ${targetName} 递出你的联系方式（对方现在可以私信你；在对方回递之前，${colocated ? `你俩同处一地，可直接用 speak_or_post(kind="talk", to_person="${targetId}", text="...") 当面交谈` : '如需远端私信请等对方回递，或 go 到对方身边当面交谈'}）。`;
+        : `已向 ${targetName} 递出你的联系方式（对方现在可以私信你；在对方回递之前，${colocated ? `你俩同处一地，可直接用 speak_or_post(kind="talk", to_person="${targetId}", text="...") 当面交谈` : '如需远端私信请等对方回递，或 go_to 到对方身边当面交谈'}）。`;
       return wrapResult('say', res, hint);
     }
     default:
@@ -253,16 +253,66 @@ export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
   if (toRaw === undefined || text === undefined) {
     return aiErr(
       'missing-propose-args',
-      '发起约定需要 to 与 text。',
-      '例如 propose_agreement(to_person="<居民ID>", template="loan", text="借 500 元", values={amount:500, due:"30 天后"})。',
+      '发起约定需要 to_person 与 text。',
+      '例如 propose_agreement(to_person="<居民ID>", template="loan", text="借 500 元", amount_yuan=500, repay_yuan=520, due_time="30 天后")。',
     );
   }
   const to = resolveResident(input.state, toRaw, { manifest: input.manifest });
   if (!to.ok) return to.err;
   if (template === 'service-order') {
+    const v = values ?? {};
+    if (typeof v.offerId === 'string' && v.offerId.trim() !== '') {
+      return wrapResult(
+        'propose',
+        featureCall(call, 'service.order', {
+          offerId: v.offerId.trim(),
+          note: text,
+          ...(typeof v.quantity === 'number' ? { quantity: v.quantity } : {}),
+        }),
+        `已向 ${to.name} 发起服务订单`,
+      );
+    }
+    const dayMs = 86_400_000;
+    const now = input.state.world.clock.now;
+    const fromMs = now + 3_600_000;
+    const toMs = fromMs + dayMs;
+    const serviceEffectKind = typeof v.serviceEffect === 'string' ? v.serviceEffect : 'use-right';
+    const priceYuan =
+      typeof v.price === 'number' ? v.price : typeof v.amount === 'number' ? v.amount : 0;
+    const assetId =
+      (typeof v.property === 'string' && v.property.trim() !== ''
+        ? v.property.trim()
+        : undefined) ??
+      (typeof v.place === 'string' && v.place.trim() !== '' ? v.place.trim() : undefined) ??
+      'county-market';
+    const effect =
+      serviceEffectKind === 'catering'
+        ? {
+            kind: 'catering',
+            service: 'restaurant',
+            activityId: freshId('svc-act', input.actorId, input.requestId),
+            from: fromMs,
+            to: toMs,
+            ...(typeof v.place === 'string' && v.place.trim() !== ''
+              ? { venueId: v.place.trim() }
+              : {}),
+            note: text,
+          }
+        : {
+            kind: 'use-right',
+            asset: { kind: typeof v.property === 'string' ? 'property' : 'space', id: assetId },
+            from: fromMs,
+            to: toMs,
+          };
     return wrapResult(
       'propose',
-      featureCall(call, 'service.order', { counterpartyId: to.id, note: text, ...(values ?? {}) }),
+      featureCall(call, 'service.order', {
+        counterpartyId: to.id,
+        note: text,
+        effect,
+        ...(priceYuan > 0 ? { price: priceYuan } : {}),
+      }),
+      `已向 ${to.name} 发起服务订单`,
     );
   }
   const wantsSupplyContract =
@@ -329,18 +379,44 @@ export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
       rawObj.values !== null && typeof rawObj.values === 'object' && !Array.isArray(rawObj.values)
         ? (rawObj.values as Readonly<Record<string, unknown>>)
         : {};
+    const TEMPLATE_VALUE_TO_SNAKE: Readonly<Record<string, string>> = {
+      amount: 'amount_yuan',
+      price: 'price_yuan',
+      repay: 'repay_yuan',
+      due: 'due_time',
+      task: 'task',
+      wage: 'daily_wage_yuan',
+      occupation: 'occupation',
+      leaveAt: 'leave_at',
+      workUntil: 'work_until',
+      payEvery: 'pay_every_days',
+      everyDays: 'pay_every_days',
+      start: 'start_time',
+      until: 'until_time',
+      count: 'count',
+      plan: 'plan',
+      at: 'at_time',
+      what: 'what',
+      collateral: 'collateral_item',
+      collateralQuantity: 'collateral_quantity',
+      property: 'property_id',
+      commodity: 'commodity',
+      quantity: 'quantity',
+      place: 'place_id',
+    };
     const fieldDesc = missing
       .map((k) => {
+        const snake = TEMPLATE_VALUE_TO_SNAKE[k] ?? k;
         const lbl = labelsObj[k];
-        return typeof lbl === 'string' && lbl !== '' ? `${k}（${lbl}）` : k;
+        return typeof lbl === 'string' && lbl !== '' ? `${snake}（${lbl}）` : snake;
       })
       .join('、');
     const exampleText =
       typeof rawObj.example === 'string' && rawObj.example !== '' ? `示例：${rawObj.example}` : '';
     return aiErr(
       'agreement:template-values-missing',
-      `模板「${template ?? ''}」缺少必填字段：${fieldDesc || '详见 current.missing'}。`,
-      `请在 values 中补齐缺失字段后重试（不得省略金额、期限或场所）。${exampleText}`,
+      `模板「${template ?? ''}」缺少必填参数：${fieldDesc || '详见 current.missing'}。`,
+      `请在 propose_agreement 中补齐以上参数后重试（不得省略金额、期限或场所）。${exampleText}`,
       { current: res.data },
     );
   }
@@ -482,11 +558,10 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
             );
           }
           if (answer === 'dispute') {
-            const counterparty = isDebtor ? ob.creditorId : ob.debtorId;
             return aiErr(
               'agreement-dispute-uses-case',
               `「${ref}」是私人约定行为义务（「${ob.content.text}」），争议请走法院立案而非 service-order 争议通道。`,
-              `请调用 court_case(action="file_case", target_id="${counterparty}", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
+              `请调用 court_case(action="file_case", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
             );
           }
           const siblingMoney = Object.values(input.state.agreements?.obligations ?? {}).find(
@@ -504,18 +579,17 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
             'agreement-deed-requires-creditor-confirm',
             `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是 service-order 订单或正式雇佣，不能调用 service.${answer}。`,
             isDebtor
-              ? `你作为承诺人完成约定事项后，请用 say 通知对方（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
+              ? `你作为承诺人完成约定事项后，请用 speak_or_post 通知对方（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
               : isCreditor
                 ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
                 : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
           );
         }
         if (answer === 'dispute') {
-          const counterparty = isDebtor ? ob.creditorId : ob.debtorId;
           return aiErr(
             'agreement-dispute-uses-case',
             `「${ref}」是私人约定债务义务，争议请走法院立案而非 service-order 争议通道。`,
-            `请调用 court_case(action="file_case", target_id="${counterparty}", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
+            `请调用 court_case(action="file_case", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
           );
         }
         return aiErr(
@@ -523,7 +597,7 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
           `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是 service-order 订单。`,
           isDebtor
             ? `请调用 respond_agreement(ref_id="${ref}", answer="pay") 主动履约支付。`
-            : `请等待到期自动结算，或用 say 提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file_case", ...)。`,
+            : `请等待到期自动结算，或用 speak_or_post 提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file_case", target_id="${ref}", text="逾期未付")。`,
         );
       }
       const ag = input.state.agreements?.agreements[ref];

@@ -364,10 +364,10 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     }) as AiToolOk;
     const firmRow = (
       bizView.data as { readonly firms: readonly Record<string, unknown>[] }
-    ).firms.find((f) => f.enterpriseId === 'carpentry')!;
-    expect(firmRow.earnedPayrollYuan).toBe(0);
-    expect(firmRow.activeShiftPayrollReserveYuan).toBe(84);
-    expect(firmRow.maxDividendYuan).toBe(61188.08);
+    ).firms.find((f) => f.enterprise_id === 'carpentry')!;
+    expect(firmRow.earned_payroll_yuan).toBe(0);
+    expect(firmRow.active_shift_payroll_reserve_yuan).toBe(84);
+    expect(firmRow.max_dividend_yuan).toBe(61188.08);
 
     // 3. Domain & AI dividend succeed during active shifts while reserving 84 Yuan!
     const moneyBefore = totalMoneyCents(runtime.state);
@@ -552,10 +552,10 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
 
     // Query views expose myLaborBudget.
     const jobsView = invokeAi(runtime, worker, 'ai.query', { topic: 'jobs' }) as AiToolOk;
-    const jobsBudget = (jobsView.data as { readonly myLaborBudget?: { remainingHours: number } })
-      .myLaborBudget;
+    const jobsBudget = (jobsView.data as { readonly my_labor_budget?: { remaining_hours: number } })
+      .my_labor_budget;
     expect(jobsBudget).toBeDefined();
-    expect(jobsBudget!.remainingHours).toBe(Math.round((maxSec / 3600) * 10) / 10);
+    expect(jobsBudget!.remaining_hours).toBe(Math.round((maxSec / 3600) * 10) / 10);
 
     // Explicit over-limit (12h) returns exact remaining hours & sleep hint.
     const overErr = invokeAi(runtime, worker, 'ai.live', {
@@ -564,7 +564,7 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     }) as AiToolErr;
     expect(overErr.ok).toBe(false);
     expect(overErr.error).toBe('insufficient-labor-effort-budget');
-    expect(overErr.message).toContain(String(jobsBudget!.remainingHours));
+    expect(overErr.message).toContain(String(jobsBudget!.remaining_hours));
     expect(overErr.next).toContain('sleep_or_rest(action="sleep")');
 
     // Standard 8h request auto-fits to remaining feasible hours and succeeds!

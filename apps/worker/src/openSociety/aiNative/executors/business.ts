@@ -52,7 +52,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
   if (act === undefined) {
     return aiErr(
       'missing-act',
-      '缺少 business.act 参数。',
+      '缺少 action 参数。',
       '例如 set_shop_policy(firm_id="<企业ID>", auto_restock=true)。',
     );
   }
@@ -62,8 +62,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     if (name === undefined) {
       return aiErr(
         'missing-firm-name',
-        '新设企业需要提供企业名称（firmId）。',
-        '例如 manage_enterprise(action="found", firm_id="老李早点铺", amount_yuan=2000, open_slots=2, place_id="餐饮")。',
+        '新设企业需要提供企业名称（firm_name）。',
+        '例如 manage_enterprise(action="found", firm_name="老李早点铺", amount_yuan=2000, open_slots=2, industry_tag="catering")。',
       );
     }
     const minCapitalCents = input.policies.enterprise?.minimumInitialCapital ?? 10_000;
@@ -71,14 +71,13 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     if (amountYuan === undefined || !Number.isFinite(amountYuan) || amountYuan <= 0) {
       return aiErr(
         'invalid-amount',
-        `新设企业需要通过 amountYuan 提供大于 0 的注册资金（单位：元；本镇最低注册资本 ${minCapitalYuan} 元）。`,
-        `例如 manage_enterprise(action="found", firm_id="${name}", amount_yuan=${Math.max(1000, Math.ceil(minCapitalYuan))}, open_slots=${Math.max(1, Math.round(quantity ?? 2))}${note === undefined ? '' : `, place_id="${note}"`})。`,
+        `新设企业需要通过 amount_yuan 提供大于 0 的注册资金（单位：元；本镇最低注册资本 ${minCapitalYuan} 元）。`,
+        `例如 manage_enterprise(action="found", firm_name="${name}", amount_yuan=${Math.max(1000, Math.ceil(minCapitalYuan))}, open_slots=${Math.max(1, Math.round(quantity ?? 2))}${str(input.args, 'placeId') === undefined ? '' : `, place_id="${str(input.args, 'placeId')}"`})。`,
       );
     }
     const extraPlaceRaw = str(input.args, 'place') ?? str(input.args, 'placeId');
     const explicitPlaceMatch =
       extraPlaceRaw === undefined ? undefined : resolvePlace(input.state, extraPlaceRaw);
-    const notePlaceMatch = note === undefined ? undefined : resolvePlace(input.state, note);
     const targetPlaceMatch = target === undefined ? undefined : resolvePlace(input.state, target);
     const actor = input.state.world.agents[input.actorId];
     const actorInTransit = input.state.world.transitByAgent?.[input.actorId] !== undefined;
@@ -93,7 +92,6 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     };
     const explicitPlaceId = explicitPlaceMatch?.ok === true ? explicitPlaceMatch.id : extraPlaceRaw;
     const candidateAutoPlaceId =
-      (notePlaceMatch?.ok === true ? notePlaceMatch.id : undefined) ??
       (targetPlaceMatch?.ok === true ? targetPlaceMatch.id : undefined) ??
       actor?.locationId ??
       undefined;
@@ -172,14 +170,17 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     const resolvedIndustryTag =
       matchTagFromText(explicitIndustryRaw) ??
       matchTagFromText(str(input.args, 'recipeId')) ??
-      matchTagFromText(note) ??
       matchTagFromText(target) ??
       matchTagFromText(name);
+    const resolvedOccupationName =
+      note !== undefined && note !== resolvedPlaceId && note !== resolvedIndustryTag
+        ? note
+        : `${name}经营`;
 
     const foundRes = call('world.found_enterprise', {
       enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
       name,
-      occupationName: note ?? `${name}经营`,
+      occupationName: resolvedOccupationName,
       initialCapital: amountYuan,
       maxEmployees: Math.max(1, Math.round(quantity ?? 4)),
       ...(resolvedPlaceId === undefined ? {} : { placeId: resolvedPlaceId }),
@@ -191,7 +192,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         foundRes.error ?? 'initial-capital-out-of-range',
         foundRes.data,
         {
-          nextHint: `注册资本 amountYuan 至少需 ${minCapitalYuan} 元；请调整 amountYuan 后重试 manage_enterprise(action="found", firm_id="${name}", amount_yuan=${Math.max(1000, Math.ceil(minCapitalYuan))}, ...)。`,
+          nextHint: `注册资本 amount_yuan 至少需 ${minCapitalYuan} 元；请调整 amount_yuan 后重试 manage_enterprise(action="found", firm_name="${name}", amount_yuan=${Math.max(1000, Math.ceil(minCapitalYuan))})。`,
         },
       );
     }
@@ -248,8 +249,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined || rawPolicy === undefined) {
         return aiErr(
           'missing-policy-args',
-          'set_policy 需要 firmId 与 policy 对象。',
-          '例如 set_shop_policy(firm_id="<企业ID>", auto_restock=true, prefer_local=true, cash_reserve_yuan=500, skus={"大米":{retail_price_yuan:6.5, target_shelf:20, target_stock:40, max_buy_price_yuan:5.8}})。',
+          'set_shop_policy 需要 firm_id 与至少一项策略参数。',
+          '例如 set_shop_policy(firm_id="<企业ID>", auto_restock=true, prefer_local=true, cash_reserve_yuan=500, skus=[{commodity:"大米", retail_price_yuan:6.5, target_shelf:20, target_stock:40, max_buy_price_yuan:5.8}])。',
         );
       }
       const policyPlaceRaw =
@@ -289,7 +290,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined) {
         return aiErr(
           'missing-firm',
-          '关闭企业需要指定 firmId。',
+          '关闭企业需要指定 firm_id。',
           '先调用 query_table(topic="business", scope="mine") 查看名下企业。',
         );
       }
@@ -305,8 +306,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined || target === undefined) {
         return aiErr(
           'missing-line-args',
-          '设置产线需要 firmId 与 target（配方 ID）。',
-          '先调用 query_table(topic="business", scope="mine") 查看企业所属行业与 availableRecipes。',
+          '设置产线需要 firm_id 与 recipe_id。',
+          '先调用 query_table(topic="business", scope="mine") 查看企业所属行业与 available_recipes。',
         );
       }
       const isUntaggedStartup =
@@ -319,7 +320,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'no-recipe-for-industry',
           `企业「${firm?.name ?? firmId}」（行业：${firm?.industryTag ?? '未知'}）在当前镇规则下没有可配置的配方产线。`,
           firm?.industryTag === 'retail'
-            ? `零售店无需 set_line；请改用 set_shop_policy(firm_id="${firmId}", auto_restock=true, skus={...}) 或 market_sell(action="list", ...)。`
+            ? `零售店无需 set_line；请改用 set_shop_policy(firm_id="${firmId}", auto_restock=true, skus=[...]) 或 market_sell(action="list", ...)。`
             : '服务类企业无需 set_line；请通过服务约定 propose_agreement(template="service-order", ...) 或柜台售卖经营。',
         );
       }
@@ -345,7 +346,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (exact === undefined && partialMatches.length > 1) {
         return aiErr(
           'ambiguous-recipe',
-          `「${target}」对应多条合法配方，请指定唯一 recipeId。`,
+          `「${target}」对应多条合法配方，请指定唯一 recipe_id。`,
           `使用下方 candidates 中的 id 调用 manage_enterprise(action="set_line", firm_id="${firmId}", recipe_id="<recipeId>")。`,
           {
             candidates: partialMatches.map((r) => ({
@@ -364,7 +365,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           `unknown-recipe:${target}`,
           `「${target}」不是企业「${firm?.name ?? firmId}」的合法配方。`,
-          `请从下方 candidates 中选择合法 recipeId 传入 manage_enterprise(action="set_line", firm_id="${firmId}", recipe_id="<recipeId>")。`,
+          `请从下方 candidates 中选择合法 recipe_id 传入 manage_enterprise(action="set_line", firm_id="${firmId}", recipe_id="<recipeId>")。`,
           { candidates: recipeCandidates },
         );
       }
@@ -475,7 +476,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined) {
         return aiErr(
           'missing-firm',
-          '发布招聘需要指定 firmId。',
+          '发布招聘需要指定 firm_id。',
           '先调用 query_table(topic="business", scope="mine") 查看名下企业。',
         );
       }
@@ -487,8 +488,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (wageOffer === undefined || wageOffer <= 0) {
         return aiErr(
           'missing-wage-offer',
-          '发布招聘需要提供日薪 amountYuan（大于 0，单位：元）。',
-          `例如 manage_enterprise(action="post_job", firm_id="${firmId}", open_slots=${Math.max(1, Math.round(quantity ?? 1))}, amount_yuan=168)。`,
+          '发布招聘需要提供日薪 daily_wage_yuan（大于 0，单位：元）。',
+          `例如 manage_enterprise(action="post_job", firm_id="${firmId}", open_slots=${Math.max(1, Math.round(quantity ?? 1))}, daily_wage_yuan=168)。`,
         );
       }
       const requestedVacancies = Math.max(0, Math.round(quantity ?? 1));
@@ -533,7 +534,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined || target === undefined) {
         return aiErr(
           'missing-layoff-args',
-          '解雇员工需要 firmId 与 target（员工 ID）。',
+          '解雇员工需要 firm_id 与 employee_id。',
           '先调用 query_table(topic="business", scope="mine") 查看员工名单。',
         );
       }
@@ -618,7 +619,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (occupationName === undefined) {
         return aiErr(
           'missing-occupation',
-          '应聘公职需要指定岗位名称（note），应聘私营企业请传 firmId。',
+          '应聘公职需要指定岗位名称 role，应聘私营企业请传 firm_id。',
           '先调用 query_table(topic="jobs") 查看在招企业与公职岗位。',
         );
       }
@@ -628,7 +629,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined) {
         return aiErr(
           'missing-firm',
-          '加入企业需要指定 firmId。',
+          '加入企业需要指定 firm_id。',
           '先调用 query_table(topic="jobs") 查看企业 ID。',
         );
       }
@@ -714,7 +715,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined || amountYuan === undefined || amountYuan <= 0) {
         return aiErr(
           'missing-fund-args',
-          '注资需要 firmId 与大于 0 的 amountYuan。',
+          '注资需要 firm_id 与大于 0 的 amount_yuan。',
           '例如 manage_enterprise(action="fund", firm_id="<企业ID>", amount_yuan=500)。',
         );
       }
@@ -726,7 +727,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (firmId === undefined || amountYuan === undefined || amountYuan <= 0) {
         return aiErr(
           'missing-dividend-args',
-          '分红需要 firmId 与大于 0 的 amountYuan。',
+          '分红需要 firm_id 与大于 0 的 amount_yuan。',
           '例如 manage_enterprise(action="dividend", firm_id="<企业ID>", amount_yuan=200)。',
         );
       }

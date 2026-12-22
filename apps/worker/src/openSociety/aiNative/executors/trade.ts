@@ -163,7 +163,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           ...contrib,
           effects: [
             ...(contrib.effects ?? []),
-            `已按物资补入执行，忽略同时传入的 amountYuan=${amountYuan}（未额外划扣现金；如需另行注资请单独调用 transfer_pay(to_account="enterprise:${enterpriseId}", amount_yuan=${amountYuan})）。`,
+            `已按物资补入执行，忽略同时传入的 amount_yuan=${amountYuan}（未额外划扣现金；如需另行注资请单独调用 transfer_pay(to_account="enterprise:${enterpriseId}", amount_yuan=${amountYuan})）。`,
           ],
         };
       }
@@ -172,7 +172,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     return aiErr(
       'enterprise-inventory-transfer-unavailable',
       '当前运行时未接入个人物资补入企业仓通道。',
-      `可先在下次进货时传 asEnterpriseId:"${enterpriseId}" 直接记入企业仓。`,
+      `可先在下次进货时传 as_enterprise_id="${enterpriseId}" 直接记入企业仓。`,
     );
   }
 
@@ -190,7 +190,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
   if (cents === undefined) {
     return aiErr(
       'invalid-amount',
-      '金额 amountYuan 必须是大于 0 的数字（单位：元）。',
+      '金额 amount_yuan 必须是大于 0 的数字（单位：元）。',
       `例如 transfer_pay(to_account="${payeeId}", amount_yuan=20)。`,
     );
   }
@@ -259,7 +259,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
   if (act === undefined) {
     return aiErr(
       'missing-act',
-      '缺少 trade.act 参数。',
+      '缺少交易动作参数。',
       '例如 market_buy(item_or_offer_id="大米", quantity=2)。',
     );
   }
@@ -481,8 +481,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         if (bundlePriceCents === undefined || bundleSpec.items.length === 0) {
           return aiErr(
             'invalid-bundle-args',
-            '发布套餐/次卡需要 priceYuan 与非空 items（真实商品库存清单）。',
-            '例如 market_sell(action="list", commodity="茶饮套餐", unit_price_yuan=28, note=JSON.stringify({kind:"bundle",items:[{commodity:"茶叶",quantity:1}],serviceText:"到店茶座1小时",card:{uses:5,priceYuan:120,validDays:30}}))。',
+            '发布套餐/次卡需要 unit_price_yuan 与非空 bundle_items（真实商品库存清单）。',
+            '例如 market_sell(action="list", commodity="茶饮套餐", unit_price_yuan=28, bundle_items=[{commodity:"茶叶", quantity:1}], service_text="到店茶座1小时", card_uses=5, card_price_yuan=120, card_valid_days=30)。',
           );
         }
         return input.hooks.onPublishBundle({
@@ -654,7 +654,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             return need !== undefined && (e.inventory[item] ?? 0) < need;
           });
         if (shortFirm !== undefined) {
-          importNote += `（已入个人背包；若要补入自家「${shortFirm.name}」店仓，请调 transfer_pay(to_account="enterprise:${shortFirm.enterpriseId}", commodity="${item}", quantity=${quantity})；下次可直接传 asEnterpriseId:"${shortFirm.enterpriseId}"）`;
+          importNote += `（已入个人背包；若要补入自家「${shortFirm.name}」店仓，请调 transfer_pay(to_account="enterprise:${shortFirm.enterpriseId}", commodity="${item}", quantity=${quantity})；下次可直接传 as_enterprise_id="${shortFirm.enterpriseId}"）`;
         }
       }
       return wrapResult('trade', impRes, importNote);
@@ -706,7 +706,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             .map((f) => `${f.name}（${f.id}）仓存 ${f.warehouse} / 货架 ${f.shelf}`)
             .join('；');
           return enrichRefusal('trade', expRes.error ?? 'insufficient-stock', expRes.data, {
-            nextHint: `个人随身「${item}」仅 ${personalStock} 份，但你管辖的企业有货：${detail}。可直接传 asEnterpriseId:"${operableFirms[0]!.id}" 出口企业仓存；若货在柜台货架上，可先用 market_sell(action="withdraw", offer_id="<offerId>") 撤回企业仓后再出口。`,
+            nextHint: `个人随身「${item}」仅 ${personalStock} 份，但你管辖的企业有货：${detail}。可直接传 as_enterprise_id="${operableFirms[0]!.id}" 出口企业仓存；若货在柜台货架上，可先用 market_sell(action="withdraw", offer_id="<offerId>") 撤回企业仓后再出口。`,
           });
         }
       }
@@ -1132,8 +1132,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         if (order.status === 'delivered') {
           return aiErr(
             'wait-for-buyer-confirm',
-            `你已发货成功（订单 ${order.id} 当前状态为 delivered），卖家无需再调 order_confirm；正等待买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款 ${centsToYuan(order.total)} 元。`,
-            `可用 speak_or_post(to_person="${order.buyerId}", text="订单 ${order.id} 已发货，请调用 market_buy(act=\\"order_confirm\\", item=\\"${order.id}\\") 确认收货。") 提醒买家确认。`,
+            `你已发货成功（订单 ${order.id} 当前状态为 delivered），卖家无需再调 confirm_receipt；正等待买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款 ${centsToYuan(order.total)} 元。`,
+            `可用 speak_or_post(to_person="${order.buyerId}", text="订单 ${order.id} 已发货，请调用 fulfill_order(action=\\"confirm_receipt\\", order_id=\\"${order.id}\\") 确认收货。") 提醒买家确认。`,
           );
         }
         if (order.status === 'paid') {
@@ -1189,8 +1189,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         if (order.status === 'paid') {
           return aiErr(
             `wait-for-seller-delivery:${sellerIdHint}`,
-            `订单 ${order.id} 已付款托管，卖家「${sellerRef}（${sellerIdHint}）」尚未调用 order_deliver 完成发货，暂不能确认收货。`,
-            `请等待卖家「${sellerRef}」调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（可用 say 提醒对方）；如需放弃可调用 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
+            `订单 ${order.id} 已付款托管，卖家「${sellerRef}（${sellerIdHint}）」尚未发货，暂不能确认收货。`,
+            `请等待卖家「${sellerRef}」调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（可用 speak_or_post 提醒对方）；如需放弃可调用 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
           );
         }
         return aiErr(

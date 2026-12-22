@@ -299,18 +299,21 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     });
     expect(buildRes.ok, JSON.stringify(buildRes)).toBe(true);
     const okData = buildRes.data as {
-      processId: string;
-      buildingId: string;
-      localSpendYuan: number;
-      importSpendYuan: number;
-      totalSpendYuan: number;
+      process_id: string;
+      building_id: string;
+      local_spend_yuan: number;
+      import_spend_yuan: number;
+      total_spend_yuan: number;
     };
-    expect(okData.totalSpendYuan).toBeGreaterThan(0);
-    expect(okData.totalSpendYuan).toBeCloseTo(okData.localSpendYuan + okData.importSpendYuan, 2);
+    expect(okData.total_spend_yuan).toBeGreaterThan(0);
+    expect(okData.total_spend_yuan).toBeCloseTo(
+      okData.local_spend_yuan + okData.import_spend_yuan,
+      2,
+    );
 
     // Money supply drops strictly by import spend (local spend stays inside circulation!).
-    const importCents = Math.round(okData.importSpendYuan * 100);
-    const totalCents = Math.round(okData.totalSpendYuan * 100);
+    const importCents = Math.round(okData.import_spend_yuan * 100);
+    const totalCents = Math.round(okData.total_spend_yuan * 100);
     expect(runtime.state.world.agents[builder]!.balance).toBe(cashSeeded - totalCents);
     expect(runtime.state.world.moneySupply).toBe(supplySeeded - importCents);
     runtime.finishTurn(builder, { summary: 'e2e-turnkey-60-done' });

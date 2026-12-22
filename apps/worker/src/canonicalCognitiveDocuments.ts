@@ -43,10 +43,7 @@ export type CanonicalCognitiveDocument = { readonly partitionKey: string } & (
   | { readonly kind: 'retained-revision'; readonly value: CanonicalCognitiveRevision }
 );
 export type CanonicalCognitiveDocuments = {
-  readonly version:
-    | 'canonical-cognitive-documents-v1'
-    | 'canonical-cognitive-documents-v2'
-    | 'canonical-cognitive-documents-v3';
+  readonly version: 'canonical-cognitive-documents-v3';
   readonly capturedAt: number;
   readonly documentsByResident: Readonly<Record<string, readonly CanonicalCognitiveDocument[]>>;
 };
@@ -162,11 +159,7 @@ export async function readCanonicalCognitiveDocuments(input: {
     }
   }
   return {
-    version: withHistory
-      ? 'canonical-cognitive-documents-v3'
-      : withPlanning
-        ? 'canonical-cognitive-documents-v2'
-        : 'canonical-cognitive-documents-v1',
+    version: 'canonical-cognitive-documents-v3',
     capturedAt: input.capturedAt,
     documentsByResident,
   };

@@ -527,15 +527,17 @@ export function resolvePlaceWritten(
       note: `「${raw}」可能是这几个地方，写清其中一个地点 ID 或全名：${matches.slice(0, 6).map(label).join('、')}`,
     };
   const appHint: Readonly<Record<string, string>> = {
-    外地: '「外地」是做镇外买卖的 app，不是地点：look app=外地；出门不能去镇外。',
-    银行: '「银行」是城市 app，不是地点：look app=银行；不用走过去。',
-    bank: '「银行」是城市 app，不是地点：look app=银行；不用走过去。',
-    countybank: '「银行」是城市 app，不是地点：look app=银行；不用走过去。',
-    outside: '「外地」是做镇外买卖的 app，不是地点：look app=外地；出门不能去镇外。',
-    outsidemarket: '「外地」是做镇外买卖的 app，不是地点：look app=外地；出门不能去镇外。',
-    职场: '「职场」是城市 app，不是地点：look app=职场（找工作/应聘）。',
-    政务: '「政务」是城市 app，不是地点：look app=政务；镇人民政府（county-office）在政务大厅。',
-    组织: '「组织」是城市 app，不是地点：look app=组织 看你的店和它此刻能做的事。',
+    外地: '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_or_intertown_trade。',
+    银行: '「银行」不是物理地点：请用 query_table(topic="bank") 或 bank_account。',
+    bank: '「银行」不是物理地点：请用 query_table(topic="bank") 或 bank_account。',
+    countybank: '「银行」不是物理地点：请用 query_table(topic="bank") 或 bank_account。',
+    outside:
+      '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_or_intertown_trade。',
+    outsidemarket:
+      '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_or_intertown_trade。',
+    职场: '「职场」不是物理地点：请用 query_table(topic="jobs") 或 job_employment。',
+    政务: '「政务」不是物理地点：请用 query_table(topic="gov")；镇人民政府（county-office）在政务大厅。',
+    组织: '「组织」不是物理地点：请用 query_table(topic="business", scope="mine") 查看你的企业。',
   };
   const hint = appHint[key] ?? appHint[shortKey];
   if (hint !== undefined) return { kind: 'unknown', note: hint };

@@ -197,7 +197,7 @@ import {
   DEFAULT_INFORMATION_POLICY,
   DOCUMENT_METADATA_POLICY,
 } from '@aivilization/information';
-import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
+import { CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
 import type {
   Gen2SchedulingTerms,
   TownDefinition,
@@ -790,7 +790,7 @@ export function createOpenSocietyManifest(input: {
   const rhythm = continuity ? RESIDENT_RHYTHM_POLICY : undefined;
   const policiesOf = (founded: WorldProjection) =>
     openWorldPolicies(seed, founded, rhythm, undefined, definition);
-  const cognitionVersion = continuity ? CONTINUOUS_COGNITION_VERSION : COGNITION_POLICY_VERSION;
+  const cognitionVersion = CONTINUOUS_COGNITION_VERSION;
   const founders = foundingResidents(definition, layout, {
     seed,
     count,
@@ -1019,6 +1019,10 @@ export function createOpenSocietyManifest(input: {
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
     world = withStateOwnedOperatingPolicies(world, world.clock.now);
+  }
+  // Seed opening operating policies and Day-0 shelves for every town with recipe firms,
+  // regardless of whether `stateOwned` is mounted (covers both 40- and 150-resident bands).
+  {
     const portRefPrices: Record<string, number> = {};
     for (const good of definition.w1?.port?.goods ?? []) {
       const price = Math.round(good.path.referencePrice);
@@ -1028,10 +1032,12 @@ export function createOpenSocietyManifest(input: {
       ...(definition.w1?.production?.recipes ?? []),
       ...materialsPolicy.recipes,
     ];
-    world = withOpeningEnterpriseOperatingPolicies(world, world.clock.now, {
-      recipes: openingRecipes,
-      referencePricesCents: portRefPrices,
-    });
+    if (openingRecipes.length > 0) {
+      world = withOpeningEnterpriseOperatingPolicies(world, world.clock.now, {
+        recipes: openingRecipes,
+        referencePricesCents: portRefPrices,
+      });
+    }
   }
   if (definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined) {
     const rules = definition.gen2.townRules;

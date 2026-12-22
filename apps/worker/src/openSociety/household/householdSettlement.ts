@@ -75,33 +75,6 @@ export function maxDebitCents(balance: number): number {
 }
 const payableCents = maxDebitCents;
 
-/** Terms needed for a cost share: a positive total, one share per member, and a first due instant. */
-export function assertCostShareTerms(
-  terms: Readonly<Record<string, number>>,
-  memberIds: readonly string[],
-): void {
-  const amount = terms.amount;
-  if (!(amount !== undefined && Number.isFinite(amount) && amount > 0))
-    throw Error('household-cost-share-amount-required');
-  householdCents(amount, 'household-cost-share-amount-not-cents');
-  const dueAt = terms.dueAt;
-  if (!(dueAt !== undefined && Number.isSafeInteger(dueAt) && dueAt >= 0))
-    throw Error('household-cost-share-due-required');
-  if (
-    terms.intervalMs !== undefined &&
-    (!Number.isSafeInteger(terms.intervalMs) || terms.intervalMs < 60_000)
-  )
-    throw Error('household-cost-share-interval-invalid');
-  let total = 0;
-  for (const id of memberIds) {
-    const share = terms[`share:${id}`];
-    if (!(share !== undefined && Number.isFinite(share) && share >= 0 && share <= 1))
-      throw Error('household-cost-share-share-required');
-    total += share;
-  }
-  if (Math.abs(total - 1) > 1e-9) throw Error('household-cost-share-shares-must-sum-to-one');
-}
-
 /** Terms needed for a bounded care payment: a cap, exactly one payer and one patient. */
 export function assertPaymentLimitTerms(
   terms: Readonly<Record<string, number>>,

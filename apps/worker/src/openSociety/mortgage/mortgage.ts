@@ -304,7 +304,7 @@ export function buildMortgagePlans(input: {
       availableDownPaymentYuan: centsToYuan(availableEquityCents),
       eligible: reason === null,
       reason,
-      callExample: `bank_account(action="borrow", amount_yuan=${centsToYuan(Math.max(100, maxLoanCents))}, note="mortgage:${record.parcelId}")`,
+      callExample: `bank_account(action="borrow", amount_yuan=${centsToYuan(Math.max(100, maxLoanCents))}, collateral_id="${record.parcelId}")`,
     });
   }
 

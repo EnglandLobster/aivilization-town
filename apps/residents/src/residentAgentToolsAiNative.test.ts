@@ -213,7 +213,7 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
       { memory },
     );
     expect(blankOut.ok).toBe(false);
-    expect(blankOut.content).toContain('Error [missing-text]:');
+    expect(blankOut.content).toContain('Error [missing-required-parameter]:');
     expect(called).toBe(false);
 
     for (const oldName of ['look', 'do', 'town', 'org', 'query', 'live', 'trade', 'gov']) {
@@ -741,5 +741,250 @@ describe('End-to-end execution against real @aivilization/worker county-g2 runti
       {},
     );
     expect(caseRes.capability).toBe('ai.gov');
+  });
+});
+
+describe('Item 158 Track R2 strict schema, enum reachability & Worker hint invariants', () => {
+  test('rejects unknown parameters, invalid enum values, missing vote choice, and missing ruling remedies', async () => {
+    let invoked = 0;
+    const invoke = () => {
+      invoked++;
+      return Promise.resolve({ ok: true, data: {} });
+    };
+
+    const badParam = await executeResidentAgentTool(
+      { name: 'market_buy', arguments: JSON.stringify({ item_or_offer_id: '大米', price: 5 }) },
+      CONNECTION,
+      invoke,
+    );
+    expect(badParam.ok).toBe(false);
+    expect(badParam.content).toContain('unknown-parameter');
+    expect(badParam.content).toContain('max_price_yuan');
+
+    const badEnum = await executeResidentAgentTool(
+      { name: 'sleep_or_rest', arguments: JSON.stringify({ action: 'eat' }) },
+      CONNECTION,
+      invoke,
+    );
+    expect(badEnum.ok).toBe(false);
+    expect(badEnum.content).toContain('invalid-enum-value');
+
+    const badVoteBill = await executeResidentAgentTool(
+      {
+        name: 'civic_governance',
+        arguments: JSON.stringify({ action: 'vote_bill', bill_or_target_id: 'P1' }),
+      },
+      CONNECTION,
+      invoke,
+    );
+    expect(badVoteBill.ok).toBe(false);
+    expect(badVoteBill.content).toContain('choice-required');
+
+    const badRule = await executeResidentAgentTool(
+      {
+        name: 'court_case',
+        arguments: JSON.stringify({ action: 'rule_case', target_id: 'case-1', text: '理由' }),
+      },
+      CONNECTION,
+      invoke,
+    );
+    expect(badRule.ok).toBe(false);
+    expect(badRule.content).toContain('remedies-required');
+
+    expect(invoked).toBe(0);
+  });
+
+  test('propose_agreement templates are all reachable on a real county-g2 town', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'r2-templates-'));
+    const runtime = new OpenSocietyRuntime(
+      dir,
+      createTownManifest({ profile: 'county-g2', count: 40, seed: 'r2-templates' }),
+    );
+    try {
+      const adults = Object.keys(runtime.state.world.agents)
+        .filter((id) => {
+          try {
+            runtime.beginTurn(id);
+            runtime.finishTurn(id, { summary: 'probe' });
+            return true;
+          } catch {
+            return false;
+          }
+        })
+        .sort();
+      const alice = adults[0]!;
+      const bob = adults[1]!;
+      const placeId = Object.keys(runtime.state.world.locations).sort()[0]!;
+      const callAs = async (actor: string, tool: string, args: Record<string, unknown>) => {
+        runtime.beginTurn(actor);
+        try {
+          return await executeResidentAgentTool(
+            { name: tool, arguments: JSON.stringify(args) },
+            { endpoint: 'in-process://test', token: actor },
+            (req) =>
+              Promise.resolve(
+                runtime.invoke(actor, { ...req, requestId: req.requestId || `t-${Math.random()}` }),
+              ),
+          );
+        } finally {
+          runtime.finishTurn(actor, { summary: 'test' });
+        }
+      };
+
+      const cases: readonly Record<string, unknown>[] = [
+        { template: 'loan', text: '借钱', amount_yuan: 50, repay_yuan: 52, due_time: '3 天后' },
+        { template: 'iou', text: '欠条', amount_yuan: 30, due_time: '3 天后' },
+        { template: 'sale', text: '买卖', commodity: '大米', quantity: 1, price_yuan: 6 },
+        {
+          template: 'credit-sale',
+          text: '赊账',
+          commodity: '大米',
+          quantity: 1,
+          price_yuan: 6,
+          due_time: '3 天后',
+        },
+        {
+          template: 'supply-demand',
+          text: '供货',
+          commodity: '大米',
+          quantity: 1,
+          price_yuan: 6,
+          due_time: '3 天后',
+        },
+        { template: 'hire', text: '雇人', task: '看店', daily_wage_yuan: 50, due_time: '3 天后' },
+        {
+          template: 'shift',
+          text: '排班',
+          occupation: '店员',
+          place_id: placeId,
+          leave_at: '08:00',
+          work_until: '16:00',
+        },
+        {
+          template: 'employ',
+          text: '长期雇工',
+          occupation: '磨坊工',
+          place_id: placeId,
+          leave_at: '08:00',
+          work_until: '16:00',
+          daily_wage_yuan: 120,
+          pay_every_days: 7,
+          until_time: '30 天后',
+        },
+        {
+          template: 'apply-job',
+          text: '应聘',
+          occupation: '磨坊工',
+          place_id: placeId,
+          leave_at: '08:00',
+          work_until: '16:00',
+          daily_wage_yuan: 120,
+          pay_every_days: 7,
+          until_time: '30 天后',
+        },
+        {
+          template: 'pay-every',
+          text: '定期付',
+          amount_yuan: 20,
+          pay_every_days: 7,
+          start_time: '2 天后',
+          until_time: '30 天后',
+        },
+        {
+          template: 'pay-every-times',
+          text: '分期付',
+          amount_yuan: 20,
+          pay_every_days: 7,
+          start_time: '2 天后',
+          count: 3,
+        },
+        { template: 'meet', text: '约见', plan: '广场见面', at_time: '2 天后' },
+        { template: 'promise', text: '承诺', what: '还书', due_time: '3 天后' },
+        {
+          template: 'secured-loan',
+          text: '押货借',
+          amount_yuan: 50,
+          repay_yuan: 55,
+          due_time: '5 天后',
+          collateral_item: '大米',
+          collateral_quantity: 5,
+        },
+      ];
+      for (const payload of cases) {
+        const res = await callAs(alice, 'propose_agreement', { to_person: bob, ...payload });
+        expect(res.content, `template=${String(payload.template)}`).not.toContain(
+          'template-values-missing',
+        );
+        expect(res.content, `template=${String(payload.template)}`).not.toContain(
+          'unknown-template',
+        );
+      }
+
+      // Opening Day-0 shelves must exist on the 40-resident town too!
+      const firmsWithPolicies = Object.values(runtime.state.world.enterprises).filter(
+        (e) => e.operatingPolicy !== undefined && Object.keys(e.operatingPolicy.skus).length > 0,
+      );
+      expect(firmsWithPolicies.length).toBeGreaterThan(0);
+
+      // Query views emit 100% snake_case keys (no camelCase field names).
+      const marketView = await callAs(alice, 'query_table', { topic: 'market' });
+      expect(marketView.ok).toBe(true);
+      expect(marketView.content).not.toMatch(
+        /\b(enterpriseId|placeId|unitPriceYuan|openSlots|wageOfferYuan)\b/u,
+      );
+    } finally {
+      runtime.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('Worker tool hints only reference valid tool names and valid schema properties', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const root = resolve(process.cwd(), '../worker/src/openSociety');
+    const toolSchemas = new Map<string, Set<string>>();
+    for (const tool of residentAgentToolsFor(true)) {
+      const props = (tool.parameters as { properties?: Record<string, unknown> }).properties ?? {};
+      toolSchemas.set(tool.name, new Set(Object.keys(props)));
+    }
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const st = statSync(full);
+        if (st.isDirectory()) walk(full);
+        else if (full.endsWith('.ts') && !full.endsWith('.test.ts')) files.push(full);
+      }
+    };
+    walk(root);
+    const callRe = /\b([a-z]+_[a-z_]+)\(([^()\n]{1,260})\)/gu;
+    const argRe = /(?:^|,|\s)([a-zA-Z_][a-zA-Z0-9_]*)\s*=/gu;
+    const violations: string[] = [];
+    for (const file of files) {
+      const lines = readFileSync(file, 'utf8').split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        if (!line.includes('`') && !line.includes("'") && !line.includes('"')) continue;
+        let m: RegExpExecArray | null;
+        callRe.lastIndex = 0;
+        while ((m = callRe.exec(line)) !== null) {
+          const toolName = m[1]!;
+          const validArgs = toolSchemas.get(toolName);
+          if (validArgs === undefined) continue;
+          const argStr = m[2]!;
+          let a: RegExpExecArray | null;
+          argRe.lastIndex = 0;
+          while ((a = argRe.exec(argStr)) !== null) {
+            const argName = a[1]!;
+            if (!validArgs.has(argName)) {
+              violations.push(
+                `${file.replace(root, 'openSociety')}:${i + 1} ${toolName}(${argName}=...)`,
+              );
+            }
+          }
+        }
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

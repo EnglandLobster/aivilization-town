@@ -159,8 +159,8 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     }) as AiToolOk;
     expect(sayOk.ok).toBe(true);
     expect((sayOk.effects ?? []).join(' ')).toContain(clerkId);
-    const data = sayOk.data as { readonly recipientIds?: readonly string[] };
-    expect(data.recipientIds).toEqual([clerkId]);
+    const data = sayOk.data as { readonly recipient_ids?: readonly string[] };
+    expect(data.recipient_ids).toEqual([clerkId]);
 
     // Remote pay MUST NOT guess even when one namesake is standing right here.
     const payErr = invokeAi(runtime, speakerId, 'ai.pay', {

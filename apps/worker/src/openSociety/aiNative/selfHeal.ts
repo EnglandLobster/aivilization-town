@@ -468,7 +468,7 @@ export function resolvePlace(
 
 /**
  * Translate raw capability/domain refusal codes into crisp, self-healing Chinese errors.
- * Never leaks legacy handle/CLI instructions.
+ * All hints reference only the single 26 `snake_case` resident tool surface.
  */
 export function enrichRefusal(
   tool: string,
@@ -482,53 +482,11 @@ export function enrichRefusal(
 ): AiToolErr {
   const defaultNext = context?.nextHint ?? defaultNextForTool(tool, reason);
   const message = context?.message ?? humanizeReason(reason);
-  const current = sanitizeAiRefusalData(rawData);
+  const current = rawData === undefined || rawData === null || rawData === '' ? undefined : rawData;
   return aiErr(reason, message, defaultNext, {
     ...(context?.candidates === undefined ? {} : { candidates: context.candidates }),
     ...(current === undefined ? {} : { current }),
   });
-}
-
-const LEGACY_CLI_KEYS = new Set([
-  'readWith',
-  'collectWith',
-  'claimWith',
-  'startWith',
-  'lowerWith',
-  'lookup',
-  'rulesWith',
-  'expandedBy',
-  'qualificationsWith',
-  'claimsWith',
-  'housingRulesWith',
-  'employmentRulesWith',
-  'institutionalRulesWith',
-  'termsWith',
-]);
-
-/** Strip legacy CLI pointer keys and strings matching `FORBIDDEN_LEGACY_ERROR_PATTERNS` from refusal payloads. */
-function sanitizeAiRefusalData(rawData: unknown): unknown {
-  if (rawData === undefined || rawData === null || rawData === '') return undefined;
-  if (typeof rawData === 'string') {
-    return findForbiddenLegacyTerms(rawData).length > 0 ? undefined : rawData;
-  }
-  if (Array.isArray(rawData)) {
-    const cleaned = rawData
-      .map((item) => sanitizeAiRefusalData(item))
-      .filter((item) => item !== undefined);
-    return cleaned.length > 0 ? cleaned : undefined;
-  }
-  if (typeof rawData === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(rawData as Record<string, unknown>)) {
-      if (LEGACY_CLI_KEYS.has(k)) continue;
-      if (typeof v === 'string' && findForbiddenLegacyTerms(v).length > 0) continue;
-      const cleaned = sanitizeAiRefusalData(v);
-      if (cleaned !== undefined) out[k] = cleaned;
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
-  }
-  return rawData;
 }
 
 function defaultNextForTool(tool: string, reason: string): string {
@@ -558,16 +516,16 @@ function defaultNextForTool(tool: string, reason: string): string {
     return '当前身份暂无此民事行为权限，可先调用 query_table(topic="gov") 查看自身资格。';
   }
   if (reason.includes('walk-leg-exceeds-checkpoint-bound')) {
-    return '两地单段步行超过上限（60 分钟）；可以先 go 到中间地点分段前往，或购买/使用电动车与公交。';
+    return '两地单段步行超过上限（60 分钟）；可以先 go_to 到中间地点分段前往，或购买/使用电动车与公交。';
   }
   if (reason.includes('agent already has job')) {
     return '你当前已有工作；如需换岗请先调用 job_employment(action="leave") 离职，再加入新企业或应聘公职。';
   }
   if (reason.includes('recipient-in-transit')) {
-    return '对方正在路上，当面无法直接开口；可以稍等到达后再说，或改用私信（对方不在身边时 say 会自动走私信）。';
+    return '对方正在路上，当面无法直接开口；可以稍等到达后再说，或改用私信（对方不在身边时 speak_or_post 会自动走私信）。';
   }
   if (reason.includes('unknown-recipe') || reason.includes('recipe-not-of-this-trade')) {
-    return '该配方不属于本企业行业；请先调用 query_table(topic="business", scope="mine") 查看本企业 availableRecipes 中的合法 recipeId（若为空则属零售/服务类，无需 set_line）。';
+    return '该配方不属于本企业行业；请先调用 query_table(topic="business", scope="mine") 查看本企业 available_recipes 中的合法 recipe_id（若为空则属零售/服务类，无需 set_line）。';
   }
   if (reason.includes('already-making')) {
     return '企业产线已经在生产这个配方了，无需重复设置。';
@@ -576,7 +534,7 @@ function defaultNextForTool(tool: string, reason: string): string {
     return '该岗位刚招满（剩余空缺 0），请调用 query_table(topic="jobs") 查看当前仍有空缺的岗位，勿重复申请同一家满员企业。';
   }
   if (reason.includes('owner-work-makes-a-recipe')) {
-    return '老板亲自上工需要指定本企业 availableRecipes 中合法的 recipeId；零售或服务类企业无配方产线，请改用 set_shop_policy(...) 或服务约定经营。';
+    return '老板亲自上工需要指定本企业 available_recipes 中合法的 recipe_id；零售或服务类企业无配方产线，请改用 set_shop_policy(...) 或服务约定经营。';
   }
   if (reason.includes('see-doctor-not-at-a-clinic')) {
     return '你当前不在卫生院，请先调用 go_to(destination="county-clinic") 到达卫生院后再调用 health_or_study(action="doctor")。';
@@ -597,11 +555,11 @@ function defaultNextForTool(tool: string, reason: string): string {
     return '该订单为寄送包裹单；请确认你在驿站且订单处于待发货状态后调用 fulfill_order(action="deliver", order_id="<orderId>") 由引擎自动发包裹。';
   }
   if (reason.includes('participants-must-be-idle-and-colocated')) {
-    return '当面交割要求买卖双方处于同一地点且都保持空闲；请先调用 query_table(topic="market", scope="mine") 查看对方当前位置，再 go 过去碰头后重试 fulfill_order(action="deliver", order_id="<orderId>")。';
+    return '当面交割要求买卖双方处于同一地点且都保持空闲；请先调用 query_table(topic="market", scope="mine") 查看对方当前位置，再 go_to 过去碰头后重试 fulfill_order(action="deliver", order_id="<orderId>")。';
   }
   if (reason.startsWith('trade:')) {
     if (reason === 'trade:offer-unknown') {
-      return '找不到该跨镇挂单 ID（可能尚未同步到本镇或已撤单/成交）；先调用 query_table(topic="market") 查看当前可见的跨镇挂单 offerId。';
+      return '找不到该跨镇挂单 ID（可能尚未同步到本镇或已撤单/成交）；先调用 query_table(topic="market") 查看当前可见的跨镇挂单 offer_id。';
     }
     if (reason === 'trade:escrow-insufficient') {
       return '可用余额不足以支付货款加跨镇运费总价；先调用 query_table(topic="bank", scope="mine") 或 query_table(topic="market") 核对 landed price。';
@@ -637,28 +595,28 @@ function defaultNextForTool(tool: string, reason: string): string {
     case 'go':
       return '先调用 query_table(topic="places") 或 query_table(topic="people") 确认目标 ID，再调用 go_to(destination="<id>")。';
     case 'trade':
-      return '先调用 query_table(topic="market") 核对商品报价与库存，再重试 trade。';
+      return '先调用 query_table(topic="market") 核对商品报价与库存，再重试 market_buy 或 market_sell。';
     case 'business':
       return '先调用 query_table(topic="business", scope="mine") 查看企业现金、库存与当前策略，再调整参数重试。';
     case 'property':
-      return '先调用 query_table(topic="property") 查看可用地块、许可与在建工程，再重试 property。';
+      return '先调用 query_table(topic="property") 查看可用地块、许可与在建工程，再重试 manage_property。';
     case 'bank':
-      return '先调用 query_table(topic="bank", scope="mine") 核对账户、利率与存款余额，再重试 bank。';
+      return '先调用 query_table(topic="bank", scope="mine") 核对账户、利率与存款余额，再重试 bank_account。';
     case 'gov':
-      return '先调用 query_table(topic="gov") 核对当前选举、提案、官员或案件编号，再重试 gov。';
+      return '先调用 query_table(topic="gov") 核对当前选举、提案、官员或案件编号，再重试 civic_governance。';
     case 'propose':
     case 'respond':
       return '先调用 query_table(topic="agreements", scope="open") 核对约定或债务编号（如 A12），再重试。';
     default:
-      return `请检查参数并参考 query 查询当前事实后重试 ${tool}。`;
+      return '请检查参数并参考 query_table 查询当前事实后重试。';
   }
 }
 
 function humanizeReason(reason: string): string {
   const known: Readonly<Record<string, string>> = {
-    'turnkey-over-budget': '包工包料总造价超过你设置的 maxBudgetYuan 预算上限。',
+    'turnkey-over-budget': '包工包料总造价超过你设置的 max_budget_yuan 预算上限。',
     'budget-exceeded': '采购总金额超过预算上限，未产生任何扣款或交易。',
-    'price-above-cap': '当前卖家单价高于你指定的 priceYuan 上限，未成交。',
+    'price-above-cap': '当前卖家单价高于你指定的 max_price_yuan 上限，未成交。',
     'supplier-short': '本地与可用渠道库存不足，无法凑齐所需数量。',
     'port-quota-exhausted': '今日外地口岸配额已用尽，无法继续进口补缺。',
     'construction:materials-missing': '开工所需建材不足。',
@@ -716,9 +674,9 @@ function humanizeReason(reason: string): string {
     'public-payment-source-not-found': '找不到对应的公共财政账户。',
     'public-payment-recipient-not-available': '收款对象当前不可接收拨款（不存在或已破产）。',
     'resident is away on outwork and cannot act in town until returning':
-      '你当前正在外出务工（或往返途中），不在镇上，暂不能执行镇内操作；可 wait 等待抵达/期满，或在到达外地后调用 outwork_trip(action="return") 提前回镇。',
+      '你当前正在外出务工（或往返途中），不在镇上，暂不能执行镇内操作；可 wait_until 等待抵达/期满，或在到达外地后调用 outwork_trip(action="return") 提前回镇。',
     'can only start early return while working at the outside destination':
-      '只有到达外地并处于打工阶段（working）时才能发起提前回镇；在去程或返程途中请 wait 等待抵达。',
+      '只有到达外地并处于打工阶段（working）时才能发起提前回镇；在去程或返程途中请 wait_until 等待抵达。',
     'already away on outwork': '你当前已在外出务工记录中，无需重复出发。',
   };
   if (reason.startsWith('shipped-order-requires-parcel')) {

@@ -3,7 +3,7 @@
  *   1. Outwork `lk:r036` lifecycle truth-surfacing & zero-limbo guarantees:
  *      - `departing` -> `working` -> `returning` -> `returned` through AI-Native tools
  *      - phase-aware `body.plan` (`outwork-away`) note with ETA and no misleading "提前回镇" during transit
- *      - phase-aware `live.outwork_return` / `outwork_leave` / `outwork_stay` refusals with ETA
+ *      - phase-aware `live.outwork_return` / `outwork_leave` refusals with ETA
  *      - stale expired `activityTimeByAgent` suppressed in `world.outwork` responses while away
  *      - `residentStanding` hides town `place` while away and exposes `outwork` snapshot (absent when in town)
  *      - `statusHeader` renders clear `外出务工` line with ETA and valid next action
@@ -171,7 +171,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     expect(jobsDuring.ok).toBe(true);
     expect(
       (
-        (jobsDuring as unknown as AiToolOk<Record<string, unknown>>).data.myOutwork as Record<
+        (jobsDuring as unknown as AiToolOk<Record<string, unknown>>).data.my_outwork as Record<
           string,
           unknown
         >
@@ -251,9 +251,9 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     });
     expect(govQuery.ok).toBe(true);
     const govData = (govQuery as unknown as AiToolOk<Record<string, unknown>>).data;
-    expect(govData.treasuryBalanceYuan).toBe(100_000);
-    expect((govData.publicSpend as Record<string, unknown>).enabled).toBe(true);
-    expect((govData.publicSpend as Record<string, unknown>).dailyCapYuan).toBe(10_000);
+    expect(govData.treasury_balance_yuan).toBe(100_000);
+    expect((govData.public_spend as Record<string, unknown>).enabled).toBe(true);
+    expect((govData.public_spend as Record<string, unknown>).daily_cap_yuan).toBe(10_000);
     expect(govData.relief).toBeDefined();
 
     // 2. Omitting target returns recipient-required (NOT feature-not-enabled).

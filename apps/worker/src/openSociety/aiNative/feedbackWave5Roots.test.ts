@@ -97,7 +97,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     );
     expect(runtime.state.world.agents[hwOwner]!.balance).toBe(ownerCashBefore);
     expect(runtime.state.world.enterprises['hardware']!.balance).toBe(hwCashBefore);
-    expect((resWithAmt.effects ?? []).join(' ')).toContain('忽略同时传入的 amountYuan=514');
+    expect((resWithAmt.effects ?? []).join(' ')).toContain('忽略同时传入的 amount_yuan=514');
 
     // 3. State-owned utility (`water-works`) manager can contribute personal input (`电`) into warehouse.
     const waterWorks = runtime.state.world.enterprises['water-works']!;
@@ -135,12 +135,18 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
       topic: 'business',
       scope: 'mine',
     }) as AiToolOk<{
-      firms: readonly { enterpriseId: string; personalStockHint?: string; restockNote?: string }[];
+      firms: readonly {
+        enterprise_id: string;
+        personal_stock_hint?: string;
+        restock_note?: string;
+      }[];
     }>;
-    const wwRow = bizView.data.firms.find((f) => f.enterpriseId === 'water-works');
+    const wwRow = bizView.data.firms.find((f) => f.enterprise_id === 'water-works');
     expect(wwRow).toBeDefined();
-    if (wwRow?.personalStockHint !== undefined) {
-      expect(wwRow.personalStockHint).toContain('transfer_pay(to_account="enterprise:water-works"');
+    if (wwRow?.personal_stock_hint !== undefined) {
+      expect(wwRow.personal_stock_hint).toContain(
+        'transfer_pay(to_account="enterprise:water-works"',
+      );
     }
   });
 
@@ -160,7 +166,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     }) as AiToolErr;
     expect(missingCap.ok).toBe(false);
     expect(missingCap.error).not.toContain('initialCapital');
-    expect(missingCap.message).toContain('amountYuan');
+    expect(missingCap.message).toContain('amount_yuan');
 
     // 2. Founding at shared home skips claiming shared residence, infers `food-processing` from `industryTag`/name, and enables `set_line`.
     const founded = invokeAi(runtime, founder, 'ai.business', {
@@ -206,14 +212,14 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
       scope: 'mine',
     }) as AiToolOk<{
       firms: readonly {
-        enterpriseId: string;
-        availableRecipes: readonly { recipeId: string }[];
+        enterprise_id: string;
+        available_recipes: readonly { recipe_id: string }[];
       }[];
     }>;
     const neutralRow = bizQuery.data.firms.find(
-      (f) => f.enterpriseId === neutralFirm.enterpriseId,
+      (f) => f.enterprise_id === neutralFirm.enterpriseId,
     )!;
-    expect(neutralRow.availableRecipes.length).toBeGreaterThan(0);
+    expect(neutralRow.available_recipes.length).toBeGreaterThan(0);
 
     const bindRes = invokeAi(runtime, founder, 'ai.business', {
       act: 'set_line',
@@ -280,7 +286,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     }) as AiToolErr;
     expect(buyerEarly.ok).toBe(false);
     expect(buyerEarly.error).toContain('wait-for-seller-delivery');
-    expect(buyerEarly.message).toContain('尚未调用 order_deliver');
+    expect(buyerEarly.message).toContain('尚未发货');
 
     // 2. Seller calling respond_agreement( ref_id= orderId, answer= 'confirm' ) delivers the paid order cleanly.
     const sellerRespond = invokeAi(runtime, seller, 'ai.respond', {

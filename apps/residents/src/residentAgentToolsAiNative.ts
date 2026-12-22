@@ -1,21 +1,19 @@
 /**
- * Coding-Agent-Native Resident Tool Harness v2 (`ai-native-v2`).
+ * Coding-Agent-Native Resident Tool Harness (`ai-native`).
  *
- * Built from first principles on the six-harness teardown (OpenCode v2, Claude Code 2.1.333,
- * Codex CLI, Kimi Code v2, Qwen-Code + XML `chat_template.jinja`, DeepSeek Harness + DSML,
- * MiniMax Code M3):
  * 1. 26 cohesive `snake_case` core tools (27 with debug `submit_feedback`), 100% `snake_case`
  *    parameters, zero bare `type: "object"` black holes, strict `additionalProperties: false`
- *    at EVERY level, exact `required` arrays, dedicated semantic parameter names.
- * 2. Coercion-tolerant argument normalization (numeric/boolean strings, empty/null optional strip).
+ *    at EVERY level (enforced both in schema AND at runtime), exact `required` arrays, dedicated
+ *    semantic parameter names.
+ * 2. Coercion-tolerant argument normalization (numeric/boolean strings, empty/null optional strip)
+ *    followed by strict schema validation rejecting unknown keys and invalid enum values.
  * 3. Double-nested JSON unwrapped into crisp plain-text / compact TSV receipts + `<system>` footer.
  * 4. Single-source-of-truth tool & parameter `description` prose (Say Each Fact Once).
- * 5. Zero edits needed in `packages/world`, `packages/content`, or `apps/worker`: cleanly adapts
- *    every v2 call onto existing local memory/schedule or Worker `ai.*` capabilities.
  */
 import { randomUUID } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
 import {
+  AI_NATIVE_FEEDBACK_TOOL,
   FEEDBACK_KINDS,
   FEEDBACK_SUGGESTION_MAX_LEN,
   FEEDBACK_TARGET_MAX_LEN,
@@ -28,6 +26,7 @@ import type { TownConnection } from './townConnection';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from './residentAgentTools';
 import { formatLocalError, formatLocalReceipt, formatWorkerReceipt } from './residentAgentReceipt';
 
+export { AI_NATIVE_FEEDBACK_TOOL };
 export const AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME = 'submit_feedback' as const;
 
 const strictObj = (properties: Record<string, unknown>, required: readonly string[] = []) => ({
@@ -50,6 +49,14 @@ const SKU_ITEM_SCHEMA = strictObj(
     },
   },
   ['commodity'],
+);
+
+const BUNDLE_ITEM_SCHEMA = strictObj(
+  {
+    commodity: { type: 'string', minLength: 1, maxLength: 64, description: 'Commodity name' },
+    quantity: { type: 'number', minimum: 0.01, description: 'Quantity included per bundle' },
+  },
+  ['commodity', 'quantity'],
 );
 
 const REMEDY_ITEM_SCHEMA = strictObj(
@@ -365,7 +372,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'wait_until',
     description:
-      'End this wake and choose when to wake next. Omit until_time to wake on the next event. summary is your brief Chinese handoff to your next wake.',
+      'End this wake and choose when to wake next. Omit until_time to wake in 1 day. summary is your brief Chinese handoff to your next wake.',
     parameters: strictObj(
       {
         summary: {
@@ -377,7 +384,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         until_time: {
           type: 'string',
           maxLength: 40,
-          description: 'Optional wake time, e.g. 明天 07:00 or 第 6 天 08:30',
+          description: 'Optional wake time, e.g. 明天 07:00 or 第 6 天 08:30 (default: 1 天后)',
         },
       },
       ['summary'],
@@ -423,7 +430,8 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         reply_to_id: {
           type: 'string',
           maxLength: 120,
-          description: 'Post ID or record ID being replied to/reviewed',
+          description:
+            'Post ID or record ID being replied to/reviewed, or group ID for group_invite',
         },
         target_firm_id: {
           type: 'string',
@@ -524,6 +532,34 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
           maxLength: 96,
           description: 'Sell on behalf of this enterprise ID',
         },
+        bundle_items: {
+          type: 'array',
+          maxItems: 8,
+          items: BUNDLE_ITEM_SCHEMA,
+          description: 'Goods included per bundle/card (optional, list action only)',
+        },
+        service_text: {
+          type: 'string',
+          maxLength: 200,
+          description: 'Included service description for a bundle/card (list only)',
+        },
+        card_uses: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 30,
+          description: 'Prepaid card total uses (optional, list action only)',
+        },
+        card_price_yuan: {
+          type: 'number',
+          minimum: 0.01,
+          description: 'Prepaid card price in 元 (optional, list action only)',
+        },
+        card_valid_days: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 180,
+          description: 'Prepaid card validity in days (default 30)',
+        },
       },
       ['action'],
     ),
@@ -596,7 +632,8 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   // L4: Enterprise, Agreements & Property
   {
     name: 'job_employment',
-    description: 'Apply for a job, join, leave, or claim unpaid wages at an enterprise.',
+    description:
+      'Apply for a private enterprise job (firm_id) or public post (role), join an enterprise, leave your current private or public job, or claim unpaid wages.',
     parameters: strictObj(
       {
         action: {
@@ -606,12 +643,17 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         },
         firm_id: {
           type: 'string',
-          minLength: 1,
           maxLength: 96,
-          description: 'Enterprise ID or name',
+          description: 'Enterprise ID/name (optional for public-post apply/leave/claim_wage)',
+        },
+        role: {
+          type: 'string',
+          maxLength: 64,
+          description:
+            'Public post occupation name when applying without firm_id (e.g. 公务员/医生/护士/教师/环卫工)',
         },
       },
-      ['action', 'firm_id'],
+      ['action'],
     ),
   },
   {
@@ -629,6 +671,11 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         firm_name: { type: 'string', maxLength: 96, description: 'New enterprise name (found)' },
         place_id: { type: 'string', maxLength: 96, description: 'Location place ID/name (found)' },
         industry_tag: { type: 'string', maxLength: 64, description: 'Industry tag (found)' },
+        occupation_name: {
+          type: 'string',
+          maxLength: 64,
+          description: 'Optional occupation title for staff (found)',
+        },
         recipe_id: { type: 'string', maxLength: 120, description: 'Recipe/line ID (set_line)' },
         employee_id: { type: 'string', maxLength: 96, description: 'Employee ID/name (layoff)' },
         open_slots: { type: 'number', minimum: 0, description: 'Open job slots (post_job)' },
@@ -636,7 +683,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         amount_yuan: {
           type: 'number',
           minimum: 0,
-          description: 'Cash amount in 元 (fund/dividend)',
+          description: 'Cash amount in 元 (found initial capital / fund / dividend)',
         },
       },
       ['action'],
@@ -645,7 +692,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'set_shop_policy',
     description:
-      'Configure enterprise auto-restock policy and retail prices. Pass commodity + price/target fields for a single SKU, or skus[] for multiple SKUs in one call.',
+      'Incrementally update enterprise auto-restock policy and retail prices. Omitted top-level settings and omitted SKUs keep their current values; use remove_skus to drop SKUs.',
     parameters: strictObj(
       {
         firm_id: {
@@ -690,7 +737,13 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
           type: 'array',
           maxItems: 20,
           items: SKU_ITEM_SCHEMA,
-          description: 'Multiple SKU policies updated in one call',
+          description: 'Multiple SKU policies merged in one call (unmentioned SKUs kept)',
+        },
+        remove_skus: {
+          type: 'array',
+          maxItems: 20,
+          items: { type: 'string', minLength: 1, maxLength: 64 },
+          description: 'Explicit commodity names to remove from shop policy',
         },
       },
       ['firm_id'],
@@ -699,7 +752,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'propose_agreement',
     description:
-      'Propose a two-party agreement or service order using flat typed fields (no nested JSON needed).',
+      'Propose a two-party agreement, standing supply contract, or service order using flat typed fields matching the chosen template.',
     parameters: strictObj(
       {
         to_person: {
@@ -716,14 +769,17 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
             'mortgage',
             'sale',
             'credit-sale',
+            'supply-demand',
+            'supply-contract',
             'hire',
             'shift',
             'employ',
             'apply-job',
+            'pay-every',
+            'pay-every-times',
             'meet',
             'promise',
             'iou',
-            'marriage',
             'service-order',
           ],
           description: 'Agreement template',
@@ -734,28 +790,147 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
           maxLength: 1000,
           description: 'Clear terms written in Chinese',
         },
-        amount_yuan: { type: 'number', minimum: 0, description: 'Principal or total price in 元' },
-        repay_yuan: { type: 'number', minimum: 0, description: 'Repayment total in 元 (loan/iou)' },
+        amount_yuan: {
+          type: 'number',
+          minimum: 0,
+          description:
+            'Principal/installment in 元 (loan/secured-loan/mortgage/pay-every/iou), or price fallback',
+        },
+        price_yuan: {
+          type: 'number',
+          minimum: 0,
+          description: 'Total sale price in 元 (sale/credit-sale/supply-demand/service-order)',
+        },
+        unit_price_yuan: {
+          type: 'number',
+          minimum: 0.01,
+          description: 'Per-unit price in 元 (supply-contract)',
+        },
+        repay_yuan: {
+          type: 'number',
+          minimum: 0,
+          description: 'Repayment total in 元 (loan/secured-loan/mortgage)',
+        },
         due_time: {
           type: 'string',
           maxLength: 40,
           description: 'Due time, e.g. 第 7 天 18:00 or 3 天后',
         },
+        task: {
+          type: 'string',
+          maxLength: 300,
+          description: 'Task description (hire)',
+        },
         daily_wage_yuan: {
           type: 'number',
           minimum: 0,
-          description: 'Wage in 元 (hire/employ/shift)',
+          description: 'Wage in 元 (hire/employ/apply-job)',
+        },
+        occupation: {
+          type: 'string',
+          maxLength: 64,
+          description: 'Role/occupation name (shift/employ/apply-job)',
+        },
+        leave_at: {
+          type: 'string',
+          maxLength: 20,
+          description: 'Shift start HH:MM (shift/employ/apply-job)',
+        },
+        work_until: {
+          type: 'string',
+          maxLength: 20,
+          description: 'Shift end HH:MM (shift/employ/apply-job)',
+        },
+        pay_every_days: {
+          type: 'integer',
+          minimum: 1,
+          description:
+            'Interval in days (employ/apply-job/pay-every/pay-every-times/supply-contract)',
+        },
+        start_time: {
+          type: 'string',
+          maxLength: 40,
+          description: 'Start time (pay-every/pay-every-times/service-order)',
+        },
+        until_time: {
+          type: 'string',
+          maxLength: 40,
+          description: 'End time (employ/apply-job/pay-every/service-order)',
+        },
+        count: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Number of recurring payments (pay-every-times)',
+        },
+        cycles: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Number of supply cycles (supply-contract)',
+        },
+        plan: {
+          type: 'string',
+          maxLength: 300,
+          description: 'Meeting location and activity (meet)',
+        },
+        at_time: {
+          type: 'string',
+          maxLength: 40,
+          description: 'Meeting time (meet)',
+        },
+        what: {
+          type: 'string',
+          maxLength: 300,
+          description: 'Promised action (promise)',
         },
         commodity: {
           type: 'string',
           maxLength: 64,
-          description: 'Commodity name (sale/credit-sale)',
+          description: 'Commodity name (sale/credit-sale/supply-demand/supply-contract)',
         },
         quantity: { type: 'number', minimum: 0.01, description: 'Commodity quantity' },
+        collateral_item: {
+          type: 'string',
+          maxLength: 64,
+          description: 'Pledged commodity name (secured-loan)',
+        },
+        collateral_quantity: {
+          type: 'number',
+          minimum: 0.01,
+          description: 'Pledged commodity quantity (secured-loan)',
+        },
+        property_id: {
+          type: 'string',
+          maxLength: 96,
+          description: 'Mortgaged property/parcel ID (mortgage or use-right service-order)',
+        },
         place_id: {
           type: 'string',
           maxLength: 96,
-          description: 'Place ID/name (meet/employ/service-order)',
+          description: 'Place ID/name (shift/employ/apply-job/service-order)',
+        },
+        service_offer_id: {
+          type: 'string',
+          maxLength: 96,
+          description: 'Existing published service offer ID (service-order)',
+        },
+        service_effect: {
+          type: 'string',
+          enum: ['use-right', 'catering'],
+          description: 'Direct service order effect kind when no service_offer_id is given',
+        },
+        seller_enterprise_id: {
+          type: 'string',
+          maxLength: 96,
+          description: 'Seller enterprise ID (supply-contract)',
+        },
+        buyer_enterprise_id: {
+          type: 'string',
+          maxLength: 96,
+          description: 'Buyer enterprise ID (supply-contract)',
+        },
+        is_manager: {
+          type: 'boolean',
+          description: 'Grant delegated store manager role (employ)',
         },
         expires_time: {
           type: 'string',
@@ -856,12 +1031,13 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         max_budget_yuan: {
           type: 'number',
           minimum: 0,
-          description: 'Budget cap, bid, or sale price in 元',
+          description:
+            'Budget cap (build), bid (land_grant), sale price (sell), lien amount (lien), or rent per period (lease_sign) in 元',
         },
         to_person: {
           type: 'string',
           maxLength: 96,
-          description: 'Counterparty ID (grantee/buyer/lender)',
+          description: 'Counterparty ID (grantee/buyer/lender/tenant), or lien ID for release',
         },
       },
       ['action'],
@@ -872,7 +1048,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'bank_account',
     description:
-      'Public bank or commercial bank operations: deposit, withdraw, borrow, repay, open account, transfer, term deposits, rate posting, loan offers, and escrow deposits.',
+      'Public bank or commercial bank operations: deposit, withdraw, borrow (pass collateral_id for a mortgage-backed loan), repay, open account, transfer, term deposits, rate posting, loan offers, and escrow deposits.',
     parameters: strictObj(
       {
         action: {
@@ -901,6 +1077,11 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
           maxLength: 96,
           description: 'Loan ID, deposit ID, term ID, offer ID, or counterparty ID',
         },
+        collateral_id: {
+          type: 'string',
+          maxLength: 96,
+          description: 'Property or parcel ID pledged as collateral (borrow mortgage only)',
+        },
         rate_bps: {
           type: 'number',
           minimum: 0,
@@ -919,7 +1100,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'civic_governance',
     description:
-      'Public elections, bill votes, decrees, petitions, taxes, public spending, migration, and naturalization. Use vote_election (with office + candidate_id) for elections and vote_bill (with bill_or_target_id + choice) for proposals.',
+      'Public elections, bill proposals/votes, decrees, petitions, taxes, public spending, migration, and naturalization. Use vote_election (office + candidate_id) for elections and vote_bill (bill_or_target_id + explicit choice) for proposals.',
     parameters: strictObj(
       {
         action: {
@@ -944,7 +1125,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
         office: {
           type: 'string',
           enum: ['mayor', 'judge'],
-          description: 'Public office (stand/withdraw_candidacy/vote_election)',
+          description: 'Public office (stand/withdraw_candidacy/vote_election/decree)',
         },
         candidate_id: {
           type: 'string',
@@ -956,15 +1137,20 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
           maxLength: 120,
           description: 'Proposal ID, office holder ID, recipient ID, or target town ID',
         },
+        bill_kind: {
+          type: 'string',
+          enum: ['remove_officer', 'invalidate_decision', 'pay'],
+          description: 'Structured action kind for propose_bill or decree',
+        },
         choice: {
           type: 'string',
           enum: ['yes', 'no'],
-          description: 'Ballot choice (vote_bill)',
+          description: 'Explicit ballot choice (required for vote_bill)',
         },
         amount_yuan: {
           type: 'number',
           minimum: 0,
-          description: 'Tax/spend/subsidy/migration cash in 元',
+          description: 'Tax/spend/subsidy/migration/pay cash in 元',
         },
         text: {
           type: 'string',
@@ -979,7 +1165,7 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'court_case',
     description:
-      'File a court dispute, submit an answer, issue a ruling with typed remedies[], or withdraw a case.',
+      'File a court dispute (with optional amount_yuan claim), submit an answer, issue a ruling with typed remedies[] or dismiss=true, or withdraw a case.',
     parameters: strictObj(
       {
         action: {
@@ -994,51 +1180,27 @@ export const AI_NATIVE_RESIDENT_TOOLS: readonly ChatTool[] = [
           description:
             'Agreement/obligation/respondent ID (file_case) or case ID (answer/rule/withdraw)',
         },
+        amount_yuan: {
+          type: 'number',
+          minimum: 0.01,
+          description: 'Optional monetary claim amount in 元 (file_case)',
+        },
         text: { type: 'string', maxLength: 1000, description: 'Claim, answer, or ruling reason' },
         remedies: {
           type: 'array',
           maxItems: 6,
           items: REMEDY_ITEM_SCHEMA,
-          description: 'Typed ruling remedies (rule_case only)',
+          description: 'Typed ruling remedies (rule_case)',
+        },
+        dismiss: {
+          type: 'boolean',
+          description: 'Explicitly dismiss the case (rule_case when remedies omitted)',
         },
       },
       ['action', 'target_id'],
     ),
   },
 ];
-
-/** Debug-phase local feedback tool (`submit_feedback`, snake_case). */
-export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
-  name: AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME,
-  description:
-    'Debug feedback box: report unreasonable rules, missing capabilities, awkward tools, or stuck states. Zero time/money cost, invisible to other residents.',
-  parameters: strictObj(
-    {
-      kind: {
-        type: 'string',
-        enum: [...FEEDBACK_KINDS],
-        description: 'Feedback category',
-      },
-      target: {
-        type: 'string',
-        maxLength: FEEDBACK_TARGET_MAX_LEN,
-        description: 'Short tag, e.g. tool name or rule name',
-      },
-      what: {
-        type: 'string',
-        minLength: 1,
-        maxLength: FEEDBACK_WHAT_MAX_LEN,
-        description: 'Non-empty explanation of what felt wrong or stuck',
-      },
-      suggestion: {
-        type: 'string',
-        maxLength: FEEDBACK_SUGGESTION_MAX_LEN,
-        description: 'Optional concrete improvement suggestion',
-      },
-    },
-    ['kind', 'what'],
-  ),
-};
 
 export const AI_NATIVE_RESIDENT_TOOLS_DEBUG: readonly ChatTool[] = [
   ...AI_NATIVE_RESIDENT_TOOLS,
@@ -1089,10 +1251,149 @@ const finiteNum = (v: unknown): number | undefined =>
 
 type SchemaLike = {
   readonly type?: string;
+  readonly enum?: readonly string[];
   readonly properties?: Readonly<Record<string, SchemaLike>>;
   readonly required?: readonly string[];
   readonly items?: SchemaLike;
+  readonly additionalProperties?: boolean;
 };
+
+const COMMON_WRONG_PARAM_HINTS: Readonly<Record<string, string>> = {
+  price: 'max_price_yuan（买入上限）或 unit_price_yuan（卖出单价）',
+  price_yuan: 'max_price_yuan / unit_price_yuan（propose_agreement 可用 price_yuan）',
+  note: 'collateral_id（按揭抵押）、purpose（转账用途）或 text（说明正文）',
+  decision: 'answer（如 respond_agreement(ref_id=..., answer="accept")）',
+  values: '扁平参数（例如 amount_yuan、repay_yuan、due_time、task、occupation、property_id）',
+  place: 'place_id',
+  firmId: 'firm_id',
+  amountYuan: 'amount_yuan',
+  parcelId: 'parcel_id',
+  asEnterpriseId: 'as_enterprise_id',
+  targetId: 'target_id',
+  offerId: 'offer_id',
+  orderId: 'order_id',
+};
+
+function validateValueAgainstSchema(
+  value: unknown,
+  schema: SchemaLike,
+  path: string,
+): { readonly ok: true } | { readonly ok: false; readonly outcome: ResidentAgentToolOutcome } {
+  if (schema.type === 'object' && schema.properties !== undefined) {
+    if (!isRecord(value)) {
+      return {
+        ok: false,
+        outcome: formatLocalError(
+          'invalid-arguments',
+          `${path || '参数'} 必须是对象。`,
+          '请按工具 schema 传参。',
+        ),
+      };
+    }
+    const allowedKeys = Object.keys(schema.properties);
+    const allowedSet = new Set(allowedKeys);
+    for (const key of Object.keys(value)) {
+      if (!allowedSet.has(key) && schema.additionalProperties === false) {
+        const hint = COMMON_WRONG_PARAM_HINTS[key];
+        return {
+          ok: false,
+          outcome: formatLocalError(
+            'unknown-parameter',
+            `不支持参数「${path ? `${path}.` : ''}${key}」。`,
+            `${hint !== undefined ? `请改用 ${hint}。` : ''}可用参数：${allowedKeys.join('、')}。`,
+          ),
+        };
+      }
+    }
+    for (const reqKey of schema.required ?? []) {
+      const v = value[reqKey];
+      if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) {
+        return {
+          ok: false,
+          outcome: formatLocalError(
+            'missing-required-parameter',
+            `缺少必填参数「${path ? `${path}.` : ''}${reqKey}」。`,
+            `请补齐 ${reqKey} 后重试。`,
+          ),
+        };
+      }
+    }
+    for (const [key, propSchema] of Object.entries(schema.properties)) {
+      if (value[key] === undefined) continue;
+      const child = validateValueAgainstSchema(
+        value[key],
+        propSchema,
+        path ? `${path}.${key}` : key,
+      );
+      if (!child.ok) return child;
+    }
+    return { ok: true };
+  }
+
+  if (schema.enum !== undefined) {
+    if (typeof value !== 'string' || !schema.enum.includes(value)) {
+      return {
+        ok: false,
+        outcome: formatLocalError(
+          'invalid-enum-value',
+          `参数「${path}」的值「${String(value)}」不合法。`,
+          `允许值：${schema.enum.join(' | ')}。`,
+        ),
+      };
+    }
+  }
+
+  if (schema.type === 'string' && typeof value !== 'string') {
+    return {
+      ok: false,
+      outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是字符串。`),
+    };
+  }
+  if ((schema.type === 'number' || schema.type === 'integer') && typeof value !== 'number') {
+    return {
+      ok: false,
+      outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是数字。`),
+    };
+  }
+  if (schema.type === 'number' || schema.type === 'integer') {
+    if (!Number.isFinite(value as number)) {
+      return {
+        ok: false,
+        outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是有限数字。`),
+      };
+    }
+  }
+  if (schema.type === 'boolean' && typeof value !== 'boolean') {
+    return {
+      ok: false,
+      outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是布尔值。`),
+    };
+  }
+  if (schema.type === 'array') {
+    if (!Array.isArray(value)) {
+      return {
+        ok: false,
+        outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是数组。`),
+      };
+    }
+    if (schema.items !== undefined) {
+      for (let i = 0; i < value.length; i++) {
+        const itemRes = validateValueAgainstSchema(value[i], schema.items, `${path}[${i}]`);
+        if (!itemRes.ok) return itemRes;
+      }
+    }
+  }
+  return { ok: true };
+}
+
+export function validateAiNativeArgs(
+  toolName: string,
+  args: Readonly<Record<string, unknown>>,
+): { readonly ok: true } | { readonly ok: false; readonly outcome: ResidentAgentToolOutcome } {
+  const schema = TOOL_BY_NAME.get(toolName)?.parameters as SchemaLike | undefined;
+  if (schema === undefined) return { ok: true };
+  return validateValueAgainstSchema(args, schema, '');
+}
 
 /**
  * Coercion tolerance (Claude Code `pI/s3` pattern): absorbs minor XML serialization quirks
@@ -1594,6 +1895,41 @@ export function translateV2ToWorkerCall(
         action === 'reprice' || action === 'withdraw'
           ? (nonEmptyStr(args.offer_id) ?? nonEmptyStr(args.commodity))
           : (nonEmptyStr(args.commodity) ?? nonEmptyStr(args.offer_id));
+      const bundleItems = Array.isArray(args.bundle_items)
+        ? args.bundle_items
+            .filter(isRecord)
+            .map((e) => ({
+              commodity: nonEmptyStr(e.commodity),
+              quantity: finiteNum(e.quantity),
+            }))
+            .filter(
+              (e): e is { commodity: string; quantity: number } =>
+                e.commodity !== undefined && e.quantity !== undefined && e.quantity > 0,
+            )
+        : undefined;
+      const cardUses = finiteNum(args.card_uses);
+      const cardPriceYuan = finiteNum(args.card_price_yuan);
+      const cardValidDays = finiteNum(args.card_valid_days);
+      const note =
+        bundleItems !== undefined && bundleItems.length > 0
+          ? JSON.stringify({
+              kind: cardUses !== undefined && cardPriceYuan !== undefined ? 'card' : 'bundle',
+              items: bundleItems,
+              serviceText: nonEmptyStr(args.service_text) ?? item ?? '套餐服务',
+              ...(finiteNum(args.unit_price_yuan) === undefined
+                ? {}
+                : { priceYuan: finiteNum(args.unit_price_yuan) }),
+              ...(cardUses !== undefined && cardPriceYuan !== undefined
+                ? {
+                    card: {
+                      uses: Math.round(cardUses),
+                      priceYuan: cardPriceYuan,
+                      validDays: cardValidDays === undefined ? 30 : Math.round(cardValidDays),
+                    },
+                  }
+                : {}),
+            })
+          : undefined;
       return {
         ok: true,
         capability: 'ai.trade',
@@ -1604,6 +1940,7 @@ export function translateV2ToWorkerCall(
           priceYuan: finiteNum(args.unit_price_yuan),
           place: nonEmptyStr(args.place_id),
           asEnterpriseId: nonEmptyStr(args.as_enterprise_id),
+          note,
         }),
       };
     }
@@ -1672,6 +2009,7 @@ export function translateV2ToWorkerCall(
     case 'job_employment': {
       const action = nonEmptyStr(args.action);
       const firmId = nonEmptyStr(args.firm_id);
+      const role = nonEmptyStr(args.role);
       const actMap: Record<string, string> = {
         apply: 'apply_job',
         join: 'join',
@@ -1679,20 +2017,40 @@ export function translateV2ToWorkerCall(
         claim_wage: 'claim_wage',
       };
       const workerAct = action === undefined ? undefined : actMap[action];
-      if (workerAct === undefined || firmId === undefined) {
+      if (workerAct === undefined) {
         return {
           ok: false,
           outcome: formatLocalError(
             'missing-job-args',
-            'job_employment 需要必填参数 action 与 firm_id。',
-            '例如 job_employment(action="apply", firm_id="firm-1")。',
+            'job_employment 需要必填参数 action（apply|join|leave|claim_wage）。',
+            '例如 job_employment(action="apply", firm_id="firm-1") 或公职 job_employment(action="apply", role="公务员")。',
+          ),
+        };
+      }
+      if (action === 'join' && firmId === undefined) {
+        return {
+          ok: false,
+          outcome: formatLocalError(
+            'missing-firm-id',
+            'job_employment(action="join") 需要 firm_id。',
+            '先调用 query_table(topic="jobs") 查看在招企业 ID。',
+          ),
+        };
+      }
+      if (action === 'apply' && firmId === undefined && role === undefined) {
+        return {
+          ok: false,
+          outcome: formatLocalError(
+            'missing-job-target',
+            '应聘私企需传 firm_id，应聘公职需传 role（如 公务员/医生/护士/教师/环卫工）。',
+            '先调用 query_table(topic="jobs") 查看在招岗位。',
           ),
         };
       }
       return {
         ok: true,
         capability: 'ai.business',
-        workerArgs: { act: workerAct, firmId },
+        workerArgs: dropUndefined({ act: workerAct, firmId, note: role }),
       };
     }
 
@@ -1716,10 +2074,6 @@ export function translateV2ToWorkerCall(
         action === 'post_job'
           ? (finiteNum(args.daily_wage_yuan) ?? finiteNum(args.amount_yuan))
           : (finiteNum(args.amount_yuan) ?? finiteNum(args.daily_wage_yuan));
-      const note =
-        action === 'found'
-          ? (nonEmptyStr(args.place_id) ?? nonEmptyStr(args.industry_tag))
-          : (nonEmptyStr(args.industry_tag) ?? nonEmptyStr(args.place_id));
       return {
         ok: true,
         capability: 'ai.business',
@@ -1729,7 +2083,9 @@ export function translateV2ToWorkerCall(
           target,
           amountYuan,
           quantity: finiteNum(args.open_slots),
-          note,
+          placeId: nonEmptyStr(args.place_id),
+          industryTag: nonEmptyStr(args.industry_tag),
+          note: nonEmptyStr(args.occupation_name),
         }),
       };
     }
@@ -1753,6 +2109,12 @@ export function translateV2ToWorkerCall(
       if (cashReserve !== undefined) policy.cashReserveYuan = cashReserve;
       const placeId = nonEmptyStr(args.place_id);
       if (placeId !== undefined) policy.placeId = placeId;
+      if (Array.isArray(args.remove_skus)) {
+        const removeSkus = args.remove_skus
+          .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+          .map((x) => x.trim());
+        if (removeSkus.length > 0) policy.removeSkus = removeSkus;
+      }
 
       const skus: Record<string, Record<string, unknown>> = {};
       const addSku = (entry: {
@@ -1820,14 +2182,45 @@ export function translateV2ToWorkerCall(
           ),
         };
       }
+      const priceVal = finiteNum(args.price_yuan) ?? finiteNum(args.amount_yuan);
+      const payEvery = finiteNum(args.pay_every_days);
+      const isSaleLike =
+        template === 'sale' || template === 'credit-sale' || template === 'supply-demand';
+      const isRecurringPay = template === 'pay-every' || template === 'pay-every-times';
       const values = dropUndefined({
         amount: finiteNum(args.amount_yuan),
+        price: isSaleLike ? priceVal : finiteNum(args.price_yuan),
         repay: finiteNum(args.repay_yuan),
         due: nonEmptyStr(args.due_time),
+        task: nonEmptyStr(args.task),
         wage: finiteNum(args.daily_wage_yuan),
+        occupation: nonEmptyStr(args.occupation),
+        leaveAt: nonEmptyStr(args.leave_at),
+        workUntil: nonEmptyStr(args.work_until),
+        payEvery: isRecurringPay || template === 'supply-contract' ? undefined : payEvery,
+        everyDays: isRecurringPay || template === 'supply-contract' ? payEvery : undefined,
+        start: nonEmptyStr(args.start_time),
+        until: nonEmptyStr(args.until_time),
+        count: finiteNum(args.count),
+        cycles: finiteNum(args.cycles),
+        plan: nonEmptyStr(args.plan),
+        at: nonEmptyStr(args.at_time),
+        what: nonEmptyStr(args.what),
+        collateral: nonEmptyStr(args.collateral_item),
+        collateralQuantity: finiteNum(args.collateral_quantity),
+        property: nonEmptyStr(args.property_id),
         commodity: nonEmptyStr(args.commodity),
         quantity: finiteNum(args.quantity),
         place: nonEmptyStr(args.place_id),
+        offerId: nonEmptyStr(args.service_offer_id),
+        serviceEffect: nonEmptyStr(args.service_effect),
+        sellerEnterpriseId: nonEmptyStr(args.seller_enterprise_id),
+        buyerEnterpriseId: nonEmptyStr(args.buyer_enterprise_id),
+        priceYuan:
+          template === 'supply-contract'
+            ? (finiteNum(args.unit_price_yuan) ?? finiteNum(args.price_yuan))
+            : undefined,
+        manager: args.is_manager === true ? true : undefined,
       });
       return {
         ok: true,
@@ -1913,6 +2306,7 @@ export function translateV2ToWorkerCall(
         };
       }
       const termDays = finiteNum(args.term_days);
+      const collateralId = nonEmptyStr(args.collateral_id);
       return {
         ok: true,
         capability: 'ai.bank',
@@ -1922,7 +2316,13 @@ export function translateV2ToWorkerCall(
           amountYuan: finiteNum(args.amount_yuan),
           target: nonEmptyStr(args.target_id),
           rateBps: finiteNum(args.rate_bps),
-          note: termDays === undefined ? undefined : String(Math.round(termDays)),
+          note:
+            collateralId !== undefined
+              ? `mortgage:${collateralId}`
+              : termDays === undefined
+                ? undefined
+                : String(Math.round(termDays)),
+          ...(collateralId === undefined ? {} : { collateralId }),
         }),
       };
     }
@@ -1968,7 +2368,7 @@ export function translateV2ToWorkerCall(
       }
       if (action === 'vote_bill') {
         const billId = nonEmptyStr(args.bill_or_target_id);
-        const choice = nonEmptyStr(args.choice) ?? 'yes';
+        const choice = nonEmptyStr(args.choice);
         if (billId === undefined) {
           return {
             ok: false,
@@ -1976,6 +2376,16 @@ export function translateV2ToWorkerCall(
               'missing-bill-id',
               'vote_bill 需要必填参数 bill_or_target_id（提案 ID）。',
               '先调用 query_table(topic="gov") 查看投票中提案 ID。',
+            ),
+          };
+        }
+        if (choice !== 'yes' && choice !== 'no') {
+          return {
+            ok: false,
+            outcome: formatLocalError(
+              'choice-required',
+              'vote_bill 必须明确传入 choice（"yes" 或 "no"），系统不会替你默认投票。',
+              `例如 civic_governance(action="vote_bill", bill_or_target_id="${billId}", choice="yes")。`,
             ),
           };
         }
@@ -1994,6 +2404,7 @@ export function translateV2ToWorkerCall(
         action === 'stand' || action === 'withdraw_candidacy'
           ? (nonEmptyStr(args.office) ?? nonEmptyStr(args.bill_or_target_id))
           : (nonEmptyStr(args.bill_or_target_id) ?? nonEmptyStr(args.office));
+      const billKind = nonEmptyStr(args.bill_kind);
       return {
         ok: true,
         capability: 'ai.gov',
@@ -2001,7 +2412,7 @@ export function translateV2ToWorkerCall(
           act: workerAct,
           target,
           amountYuan: finiteNum(args.amount_yuan),
-          value: nonEmptyStr(args.choice),
+          value: billKind ?? nonEmptyStr(args.choice),
           text: nonEmptyStr(args.text),
           until: nonEmptyStr(args.until_time),
         }),
@@ -2028,7 +2439,7 @@ export function translateV2ToWorkerCall(
           ),
         };
       }
-      const mappedRemedies = Array.isArray(args.remedies)
+      const rawRemedies = Array.isArray(args.remedies)
         ? args.remedies.filter(isRecord).map((r) =>
             dropUndefined({
               kind: nonEmptyStr(r.kind),
@@ -2040,14 +2451,31 @@ export function translateV2ToWorkerCall(
             }),
           )
         : undefined;
+      const mappedRemedies =
+        rawRemedies !== undefined && rawRemedies.length > 0
+          ? rawRemedies
+          : action === 'rule_case' && args.dismiss === true
+            ? [{ kind: 'dismiss' }]
+            : undefined;
+      if (action === 'rule_case' && mappedRemedies === undefined) {
+        return {
+          ok: false,
+          outcome: formatLocalError(
+            'remedies-required',
+            'rule_case 必须明确提供 remedies[] 或设置 dismiss=true，系统不会默认驳回案件。',
+            `例如 court_case(action="rule_case", target_id="${targetId}", text="判决理由", remedies=[{kind:"transfer", from_id="<败诉方>", to_id="<胜诉方>", amount_yuan=100}]) 或 dismiss=true。`,
+          ),
+        };
+      }
       return {
         ok: true,
         capability: 'ai.gov',
         workerArgs: dropUndefined({
           act: workerAct,
           target: targetId,
+          amountYuan: finiteNum(args.amount_yuan),
           text: nonEmptyStr(args.text),
-          remedies: mappedRemedies && mappedRemedies.length > 0 ? mappedRemedies : undefined,
+          remedies: mappedRemedies,
         }),
       };
     }
@@ -2058,14 +2486,14 @@ export function translateV2ToWorkerCall(
         outcome: formatLocalError(
           `unknown-tool:${name}`,
           `没有名为 ${name} 的工具。`,
-          '请从当前 26 个 v2 snake_case 工具中选择（如 query_table、go_to、eat_or_use、market_buy、fulfill_order、civic_governance）。',
+          '请从当前 26 个 snake_case 工具中选择（如 query_table、go_to、eat_or_use、market_buy、fulfill_order、civic_governance）。',
         ),
       };
   }
 }
 
 /**
- * Execute one `ai-native-v2` tool call with coercion tolerance, strict validation,
+ * Execute one `ai-native` tool call with coercion tolerance, strict schema validation,
  * double-nested JSON unwrapping, and concise plain-text / TSV receipt formatting.
  */
 export async function executeAiNativeTool(
@@ -2080,7 +2508,19 @@ export async function executeAiNativeTool(
   },
 ): Promise<ResidentAgentToolOutcome> {
   const feedbackEnabled = options?.feedback !== undefined || options?.debugFeedback === true;
+  if (
+    !AI_NATIVE_TOOL_NAMES.has(name) &&
+    !(name === AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME && feedbackEnabled)
+  ) {
+    return formatLocalError(
+      `unknown-tool:${name}`,
+      `没有名为 ${name} 的工具。`,
+      '请使用 snake_case 工具（如 query_table、go_to、eat_or_use、market_buy、fulfill_order、civic_governance、wait_until）。',
+    );
+  }
   const args = normalizeAiNativeArgs(name, rawArgs);
+  const validation = validateAiNativeArgs(name, args);
+  if (!validation.ok) return validation.outcome;
 
   // Debug feedback box
   if (name === AI_NATIVE_SUBMIT_FEEDBACK_TOOL_NAME && feedbackEnabled) {

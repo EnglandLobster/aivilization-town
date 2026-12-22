@@ -226,7 +226,7 @@ export function buildCreditRefusalForUnsecuredLoan(
   return aiErr(
     'dishonest-judgment-debt-block',
     `你存在未清偿的法院败诉欠款 ${facts.unpaidJudgmentDebtYuan} 元（案号：${caseList}${oblList === '' ? '' : `，待执行义务：${oblList}`}），暂不能申请无抵押新贷款。`,
-    `请先清偿上述失信判决欠款（例如 pay 或 agreements 履行），或提供足额房产抵押申请按揭贷款：bank_account(action="borrow", amount_yuan=<元>, note="mortgage:<房产/地块ID>")。`,
+    `请先清偿上述失信判决欠款（例如 transfer_pay 或 respond_agreement 履行），或提供足额房产抵押申请按揭贷款：bank_account(action="borrow", amount_yuan=30000, collateral_id="<房产或地块ID>")。`,
     { current: facts },
   );
 }

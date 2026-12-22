@@ -166,6 +166,23 @@ const matchesPlace = (
   return name.toLowerCase().includes(f);
 };
 
+function toSnakeKey(key: string): string {
+  // Only convert pure lowerCamelCase identifiers; leave IDs (with `-`, `:`, `.`), Chinese labels,
+  // and commodity keys untouched.
+  if (!/^[a-z][a-z0-9]*[A-Z][a-zA-Z0-9]*$/u.test(key)) return key;
+  return key.replace(/([a-z0-9])([A-Z])/gu, '$1_$2').toLowerCase();
+}
+
+export function keysToSnakeCase(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(keysToSnakeCase);
+  if (value === null || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[toSnakeKey(k)] = keysToSnakeCase(v);
+  }
+  return out;
+}
+
 /** Execute `ai.query` for any of the 15 topics without paging or character truncation. */
 export function runAiQuery(input: AiQueryInput): AiToolResult {
   const topicRaw = typeof input.args.topic === 'string' ? input.args.topic.trim() : '';
@@ -193,7 +210,12 @@ export function runAiQuery(input: AiQueryInput): AiToolResult {
         ? input.args.scope
         : 'all',
   };
+  const raw = dispatchAiQuery(input, args);
+  if (!raw.ok) return raw;
+  return aiOk(raw.tool, keysToSnakeCase(raw.data), raw.effects);
+}
 
+function dispatchAiQuery(input: AiQueryInput, args: AiQueryArgs): AiToolResult {
   switch (args.topic) {
     case 'market':
       return aiOk('query', queryMarket(input, args));
@@ -1162,11 +1184,11 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
             : {}
           : {
               productionNote:
-                '该企业属零售或服务类，原旧配方已下线，无需调用 set_line；零售请用 set_policy / sell，服务请用服务约定或柜台售卖。',
+                '该企业属零售或服务类，原旧配方已下线，无需调用 set_line；零售请用 set_shop_policy / market_sell(action="list")，服务请用服务约定或柜台售卖。',
             }),
         ...(firm.operatingPolicy?.autoRestock === true && recipeShortages.length > 0
           ? {
-              restockNote: `autoRestock 仅补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 port_or_intertown_trade(action="import", commodity="${recipeShortages[0]!.commodity}", quantity=10, as_enterprise_id="${firm.enterpriseId}") 以企业名义采购，或用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
+              restockNote: `auto_restock 仅补齐 skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 port_or_intertown_trade(action="import", commodity="${recipeShortages[0]!.commodity}", quantity=10, as_enterprise_id="${firm.enterpriseId}") 以企业名义采购，或用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
             }
           : {}),
         ...(firm.industryTag === 'logistics'

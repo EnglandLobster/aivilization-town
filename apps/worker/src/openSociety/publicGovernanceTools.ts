@@ -150,7 +150,7 @@ export function executePublicGovernanceTool(
     const p = a.proposals[id];
     if (!Object.hasOwn(a.proposals, id) || !p)
       throw new ToolRefusal('public-proposal-not-found', {
-        next: '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先 look app=政务 或 town governance list 看当前提案的 id。',
+        next: '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先调用 query_table(topic="gov") 查看当前提案 ID。',
       });
     if (name === 'governance.votes')
       return result(
@@ -290,7 +290,7 @@ export function executePublicGovernanceTool(
       const proposal = a.proposals[command.id];
       if (proposal !== undefined) advice.currentRevision = proposal.revision;
       advice.next =
-        'expectedRevision 是这份提案自己的当前 revision（刚才读到的提案版本；不是 town 返回的全局 revision，就是 tool 结果外层的 revision）。把上面 currentRevision 原样填到 expectedRevision 再投一次；不肯定就先 look app=政务 或 town governance read 重新读。不要反复拿外层 revision 试。';
+        'expectedRevision 是这份提案自己的当前 revision（不是 tool 结果外层的 revision）。请重新调用 query_table(topic="gov") 读取最新版本后重试。';
     } else if (
       d.reason === 'public-office-candidate-not-standing' &&
       command.type === 'elect' &&
@@ -305,10 +305,10 @@ export function executePublicGovernanceTool(
             name: residentIdentity(s, m, c.residentId)?.displayName ?? c.residentId,
           }));
       advice.next =
-        '这份选举只有当前在册候选人才可投：从上面的 candidates 名单里选一个 resident ID 写到 candidate；先 look app=政务 或 town governance offices --section candidates 可看当前候选人。不要逐个猜镇民。';
+        '这份选举只有当前在册候选人才可投：从上方 candidates 名单里选一个 resident ID；可先调用 query_table(topic="gov") 查看当前候选人。';
     } else if (d.reason === 'public-proposal-not-found') {
       advice.next =
-        '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先 look app=政务 或 town governance list 看当前提案的 id。';
+        '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先调用 query_table(topic="gov") 查看当前提案 ID。';
     } else if (
       [
         'public-voting-closed',
@@ -318,7 +318,7 @@ export function executePublicGovernanceTool(
       ].includes(d.reason)
     ) {
       advice.next =
-        '这项投票/选举现在已截止或你不在选民/候选名单里，不能再投，不要重复试；看 look app=政务 的待办或等下一轮。';
+        '这项投票/选举现在已截止或你不在选民/候选名单里，不能再投，不要重复试；可调用 query_table(topic="gov") 查看最新待办。';
     } else if (d.reason === 'public-office-ballot-unchanged') {
       advice.next = '你已经投给这位候选人了，不用重复；想改投就选另一位在册候选人。';
     } else if (
@@ -354,13 +354,6 @@ export function executePublicGovernanceTool(
     data: {
       id: acted?.type === 'PublicOfficeActed' ? acted.act.id : id || office(),
       events: d.events.map((e) => ({ id: e.id, type: e.type })),
-      readWith:
-        command.type === 'stand' ||
-        command.type === 'withdraw-candidacy' ||
-        command.type === 'elect' ||
-        command.type === 'act'
-          ? 'town governance offices'
-          : 'town governance read',
     },
     effects: { worldEvents: d.events },
   };

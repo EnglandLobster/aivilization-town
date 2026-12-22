@@ -77,9 +77,9 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
       target: 'water-works',
     }) as AiToolOk;
     const row = (
-      jobsView.data as { enterpriseJobs: { enterpriseId: string; openSlots: number }[] }
-    ).enterpriseJobs.find((j) => j.enterpriseId === 'water-works');
-    expect(row?.openSlots).toBe(1);
+      jobsView.data as { enterprise_jobs: { enterprise_id: string; open_slots: number }[] }
+    ).enterprise_jobs.find((j) => j.enterprise_id === 'water-works');
+    expect(row?.open_slots).toBe(1);
 
     // Minor browsing `scope: 'open'` does not see heavy-work enterprises as applyable.
     const heavyFirm = Object.values(runtime.state.world.enterprises).find((e) =>
@@ -281,9 +281,9 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
       topic: 'market',
       target: '一碗面|米饭|馒头',
     }) as AiToolOk;
-    const rows = (marketRes.data as { rows: { offerId?: string; commodity: string }[] }).rows;
-    expect(rows.some((r) => r.offerId === 'offer-ghost-noodle')).toBe(false);
-    expect(rows.some((r) => r.offerId === 'offer-real-noodle')).toBe(true);
+    const rows = (marketRes.data as { rows: { offer_id?: string; commodity: string }[] }).rows;
+    expect(rows.some((r) => r.offer_id === 'offer-ghost-noodle')).toBe(false);
+    expect(rows.some((r) => r.offer_id === 'offer-real-noodle')).toBe(true);
 
     // Mid-transit resident calling `live.doctor` gets explicit in-transit wait guidance.
     const clinicId = 'county-clinic';

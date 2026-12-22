@@ -10,11 +10,8 @@
  *   Note coordinator tweak: `live.act` keeps `migrate`, `naturalize`; `trade.act` keeps
  *   `intertown_buy`, `intertown_sell` (multi-town growth trunk, zero extra fields).
  * - Outputs: `AiToolOk<T> | AiToolErr` inside `OpenToolResult.data`.
- * - Activation: `AIVILIZATION_RESIDENT_TOOL_SET=ai-native` (or explicit runtime `toolSet`).
  */
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
-
-export const AI_NATIVE_TOOL_SET_ENV = 'AIVILIZATION_RESIDENT_TOOL_SET' as const;
 
 export const AI_NATIVE_TOPICS = [
   'market',
@@ -115,7 +112,7 @@ export const AI_NATIVE_TOOLS: readonly OpenToolDefinition[] = [
   ),
   aiTool(
     'ai.live',
-    'Personal daily actions: eat, consume, sleep, wake, doctor, study, exam, work, stop, play, repair, outwork_depart/leave/return/stay, home_move, home_leave, utility_connect, migrate, naturalize.',
+    'Personal daily actions: eat, consume, sleep, wake, doctor, study, exam, work, stop, play, repair, outwork_depart/leave/return, home_move, home_leave, utility_connect, migrate, naturalize.',
     true,
     {
       act: {
@@ -135,7 +132,6 @@ export const AI_NATIVE_TOOLS: readonly OpenToolDefinition[] = [
           'outwork_depart',
           'outwork_leave',
           'outwork_return',
-          'outwork_stay',
           'home_move',
           'home_leave',
           'utility_connect',
@@ -303,7 +299,7 @@ export const AI_NATIVE_TOOLS: readonly OpenToolDefinition[] = [
       values: {
         type: 'object',
         description:
-          'Template fields in 元 and town times (amount, repay, due, wage, commodity, quantity, place)',
+          'Typed template fields in 元 and town times (validated strictly at resident tool layer)',
       },
       expires: { type: 'string', maxLength: 40 },
       counter: {
@@ -387,7 +383,7 @@ export const AI_NATIVE_TOOLS: readonly OpenToolDefinition[] = [
       policy: {
         type: 'object',
         description:
-          'For set_policy: { autoRestock?: bool, preferLocal?: bool, cashReserveYuan?: number, skus?: { [good]: { retailPriceYuan?, targetShelf?, targetStock?, maxBuyPriceYuan? } } }',
+          'For set_policy: incremental update of autoRestock, preferLocal, cashReserveYuan, removeSkus, and skus',
       },
       note: {
         type: 'string',
@@ -548,18 +544,4 @@ export const AI_NATIVE_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> = 
 
 export function isAiNativeCapability(name: string): name is AiNativeCapabilityName {
   return AI_NATIVE_TOOLS_BY_NAME.has(name);
-}
-
-/** Check whether the AI-Native toolSet is active (explicit option > env var > manifest default). */
-export function isAiNativeToolSetEnabled(
-  explicit?: string,
-  env: Readonly<Record<string, string | undefined>> = typeof process === 'undefined'
-    ? {}
-    : process.env,
-  manifestToolSet?: string,
-): boolean {
-  if (explicit !== undefined) return explicit === 'ai-native';
-  const fromEnv = env[AI_NATIVE_TOOL_SET_ENV];
-  if (fromEnv !== undefined && fromEnv !== '') return fromEnv === 'ai-native';
-  return manifestToolSet === 'ai-native';
 }

@@ -54,20 +54,9 @@ export { balanceOfPaymentsOfTown, replayBalanceOfPayments } from './openSociety/
 export {
   OUTSIDE_PORT_POLICY,
   OUTSIDE_PORT_POLICY_VERSION,
-  applyPortTradeToMonthlyImports,
   assertOutsidePortPolicy,
-  importMonthIndex,
-  importMonthKey,
-  initialMonthlyImports,
-  monthlyImportPeriod,
-  queryMonthlyImports,
 } from './openSociety/boundary/outsidePort';
-export type {
-  MonthlyImportLine,
-  MonthlyImportPeriod,
-  MonthlyImportTable,
-  OutsidePortPolicy,
-} from './openSociety/boundary/outsidePort';
+export type { OutsidePortPolicy } from './openSociety/boundary/outsidePort';
 export * from './openSociety/runtime';
 export { buildOpenResidentContext, buildAssociativeRecallContext } from './openSociety/context';
 export * from './openSociety/lifeSpine';
@@ -224,7 +213,6 @@ export * from './canonicalWorkerRuntimeResolver';
 export * from './commandStreamConsumer';
 export * from './conflictPlanning';
 export * from './domainRuntimeRegistry';
-export * from './dailyRoutineSchedule';
 export * from './educationOpportunityCost';
 export * from './enterprisePlanning';
 export * from './experimentValidationRunner';
@@ -290,8 +278,6 @@ export type WorkerBootContract = {
   readonly commodityCount: number;
   readonly commoditySample?: CommodityConfig;
 };
-
-export * from './canonicalSocietyBarrier';
 
 export * from './canonicalMemoryContinuation';
 

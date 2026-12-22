@@ -63,7 +63,7 @@ export function resolveDebugFeedbackEnabled(
   throw new Error(`${RESIDENT_FEEDBACK_ENV} must be on, 1, true, off, 0, or false`);
 }
 
-/** Static 4-parameter schema appended as tool #17 when debug feedback is enabled. */
+/** Static 4-parameter schema appended when debug feedback is enabled. */
 export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
   name: RESIDENT_FEEDBACK_TOOL_NAME,
   description:
@@ -81,7 +81,7 @@ export const AI_NATIVE_FEEDBACK_TOOL: ChatTool = {
         type: 'string',
         maxLength: FEEDBACK_TARGET_MAX_LEN,
         description:
-          "Short topic tag, e.g. tool name ('trade.buy', 'query.business'), recipe/item ('煮面条成本'), or rule ('房租/路程/税收')",
+          "Short topic tag, e.g. tool name ('market_buy', 'query_table'), recipe/item ('煮面条成本'), or rule ('房租/路程/税收')",
       },
       what: {
         type: 'string',

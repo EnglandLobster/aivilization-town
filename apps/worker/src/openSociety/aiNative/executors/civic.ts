@@ -208,7 +208,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
   if (act === undefined) {
     return aiErr(
       'missing-act',
-      '缺少 property.act 参数。',
+      '缺少 action 参数。',
       '先调用 query_table(topic="property") 查看地块与许可。',
     );
   }
@@ -219,7 +219,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (parcelId === undefined) {
         return aiErr(
           'missing-parcel',
-          '开工建房必须提供 parcelId。',
+          '开工建房必须提供 parcel_id。',
           held.length > 0
             ? `请从下方 candidates 选择你名下的地块调用 manage_property(action="build", parcel_id="${held[0]!.id}", area_sqm=${areaSqm ?? 40}, max_budget_yuan=50000)。`
             : '你名下暂无可用地块；先调用 query_table(topic="property") 查看可申请公地并用 manage_property(action="land_grant", parcel_id="<id>") 拿地。',
@@ -236,7 +236,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         const suggestedBudget = estYuan ?? 50000;
         return aiErr(
           'missing-budget',
-          '包工包料建房必须提供大于 0 的 maxBudgetYuan 预算上限（元）。',
+          '包工包料建房必须提供大于 0 的 max_budget_yuan 预算上限（元）。',
           `例如 manage_property(action="build", parcel_id="${parcelId}", area_sqm=${requestedArea}, spec_or_decision="${spec ?? 'old-brick'}", max_budget_yuan=${suggestedBudget})${estYuan === undefined ? '' : `（当前 ${requestedArea}㎡ 估算建材成本约 ${estYuan} 元）`}。`,
         );
       }
@@ -266,7 +266,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (parcelId === undefined) {
         return aiErr(
           'missing-parcel',
-          '申请批地需要指定地块编号 parcelId。',
+          '申请批地需要指定地块编号 parcel_id。',
           openParcels.length > 0
             ? `请从下方 candidates 选择可用地块并重试，例如 manage_property(action="land_grant", parcel_id="${openParcels[0]!.id}")。`
             : '当前镇上没有可申请的空闲公地，请调用 query_table(topic="property") 查看详情。',
@@ -285,10 +285,10 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           resolved.matches.length > 1 ? 'ambiguous-parcel' : 'land-grant:unknown-parcel',
           resolved.matches.length > 1
-            ? `「${parcelId}」匹配到多个地块，请改传唯一 parcelId。`
+            ? `「${parcelId}」匹配到多个地块，请改传唯一 parcel_id。`
             : `找不到名为「${parcelId}」的可申请公地。`,
           openParcels.length > 0
-            ? `请从下方 candidates 选择真实 parcelId 调用 manage_property(action="land_grant", parcel_id="${openParcels[0]!.id}")。`
+            ? `请从下方 candidates 选择真实 parcel_id 调用 manage_property(action="land_grant", parcel_id="${openParcels[0]!.id}")。`
             : '请先调用 query_table(topic="property") 查看可申请公地。',
           openParcels.length > 0 ? { candidates: openParcels } : undefined,
         );
@@ -321,7 +321,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       if (parcelId === undefined) {
         return aiErr(
           'missing-parcel',
-          '申请开发许可需要指定你名下地块的 parcelId。',
+          '申请开发许可需要指定你名下地块的 parcel_id。',
           held.length > 0
             ? `请从下方 candidates 选择你的地块，例如 manage_property(action="permit_apply", parcel_id="${held[0]!.id}", area_sqm=${areaSqm ?? 40})。`
             : '你名下暂无地块；请先调用 query_table(topic="property") 并通过 manage_property(action="land_grant", ...) 获取地块。',
@@ -518,14 +518,22 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return wrapResult('bank', res);
       }
       case 'borrow': {
-        const mortgageRef = parseMortgageRef(note);
-        if (mortgageRef !== undefined && input.hooks?.onMortgageBorrow !== undefined) {
+        const explicitCollateral = str(input.args, 'collateralId');
+        const mortgageRef = explicitCollateral ?? parseMortgageRef(note);
+        if (mortgageRef !== undefined) {
+          if (input.hooks?.onMortgageBorrow === undefined) {
+            return aiErr(
+              'mortgage-unavailable',
+              '当前运行时未接入按揭抵押贷款处理器，已拒绝转为无抵押贷款。',
+              '如需申请普通信用贷款，请不传 collateral_id。',
+            );
+          }
           const principalCents = yuanToCents(amountYuan);
           if (principalCents === undefined) {
             return aiErr(
               'invalid-amount',
-              '按揭贷款金额 amountYuan 必须是大于 0 的数字（单位：元）。',
-              `例如 bank_account(action="borrow", amount_yuan=30000, note="mortgage:${mortgageRef}")。`,
+              '按揭贷款金额 amount_yuan 必须是大于 0 的数字（单位：元）。',
+              `例如 bank_account(action="borrow", amount_yuan=30000, collateral_id="${mortgageRef}")。`,
             );
           }
           return input.hooks.onMortgageBorrow({
@@ -958,7 +966,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
             ? `投票选${label}（${officeId}）需要明确指明候选人 ID，系统不会替你选人。`
             : `目前还没有居民报名参选${label}（${officeId}）。`,
           cands.length > 0
-            ? `请从下方 candidates 中选择候选人，例如 civic_governance(action="vote_bill", bill_or_target_id="${officeId}", choice="${cands[0]!.id}")。`
+            ? `请从下方 candidates 中选择候选人，例如 civic_governance(action="vote_election", office="${officeId}", candidate_id="${cands[0]!.id}")。`
             : `如想参选，请调用 civic_governance(action="stand", office="${officeId}", text="申请参选${label}")。`,
           cands.length > 0 ? { candidates: cands } : undefined,
         );
@@ -973,12 +981,50 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         targets.length > 0 ? { candidates: targets } : undefined,
       );
     }
-    case 'propose':
+    case 'propose': {
+      const billKind = value ?? (target !== undefined ? 'remove_officer' : undefined);
+      if (billKind === 'remove_officer' && target !== undefined) {
+        return wrapResult(
+          'gov',
+          call('governance.propose', {
+            id: freshId('pet', input.actorId, input.requestId),
+            text: text ?? `提请罢免 ${target}`,
+            action: { kind: 'remove-officer', holderId: target, reason: text ?? '' },
+          }),
+          `已发起罢免提案：${target}`,
+        );
+      }
+      if (billKind === 'invalidate_decision' && target !== undefined) {
+        return wrapResult(
+          'gov',
+          call('governance.propose', {
+            id: freshId('pet', input.actorId, input.requestId),
+            text: text ?? `提请撤销决定 ${target}`,
+            action: { kind: 'invalidate-decision', proposalId: target, reason: text ?? '' },
+          }),
+          `已发起撤销决定提案：${target}`,
+        );
+      }
+      if (
+        billKind === 'pay' &&
+        target !== undefined &&
+        amountYuan !== undefined &&
+        amountYuan > 0
+      ) {
+        return execGov(
+          {
+            ...input,
+            args: { ...input.args, act: 'public_spend' },
+          },
+          call,
+        );
+      }
       return aiErr(
-        'gov-propose-needs-structured-action',
-        '自由文本无法直接发起可执行的政务提案（governance.propose 必须包含结构化 action：kind / expectedRevision / terms，系统绝不会替居民编造税率或拨款）。',
-        '可直接执行的政务操作有：罢免官员 civic_governance(action="petition_remove", bill_or_target_id="<holderId>", text="理由")、撤销决定 civic_governance(action="petition_overturn", bill_or_target_id="<proposalId>", text="理由")、参选 stand、投票 vote、起诉 case_file；若只想公开倡议讨论，请发帖 speak_or_post(kind="post", to_person="app-community", text="...")。',
+        'gov-propose-needs-bill-kind',
+        'propose_bill 需要明确指定 bill_kind（remove_officer | invalidate_decision | pay）与对应 bill_or_target_id。',
+        '例如 civic_governance(action="propose_bill", bill_kind="remove_officer", bill_or_target_id="<holderId>", text="理由") 或发帖倡议 speak_or_post(kind="post", to_person="app-community", text="...")。',
       );
+    }
     case 'object':
       return wrapResult(
         'gov',
@@ -988,12 +1034,22 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           ...(text === undefined ? {} : { text }),
         }),
       );
-    case 'decree':
+    case 'decree': {
+      if (target !== undefined && amountYuan !== undefined && amountYuan > 0) {
+        return execGov(
+          {
+            ...input,
+            args: { ...input.args, act: 'public_spend' },
+          },
+          call,
+        );
+      }
       return aiErr(
-        'gov-decree-needs-structured-action',
-        '自由文本无法直接发布可执行的行政令（governance.act 必须包含结构化 action 字段，系统不会替官员编造税率、工资或拨款金额）。',
-        '先调用 query_table(topic="gov") 查看现任官员与法定提案类型；公开号召请改用 speak_or_post(kind="post", to_person="app-community", text="...")。',
+        'gov-decree-needs-target-and-amount',
+        '行政拨款令 decree 需要明确指定受助对象 bill_or_target_id、amount_yuan（>0）与事由 text。',
+        '例如 civic_governance(action="decree", bill_or_target_id="<受助居民ID>", amount_yuan=500, text="困难补助")；公开号召请改用 speak_or_post(kind="post", to_person="app-community", text="...")。',
       );
+    }
     case 'petition_remove':
       return wrapResult(
         'gov',
@@ -1185,10 +1241,17 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         ...(target === undefined ? {} : { caseId: target }),
         ...(remedies === undefined ? {} : { remedies }),
       });
+      if (normalizedRemedies === undefined || normalizedRemedies.length === 0) {
+        return aiErr(
+          'remedies-required',
+          'rule_case 必须明确提供 remedies[] 或设置 dismiss=true，系统不会默认驳回案件。',
+          `例如 court_case(action="rule_case", target_id="${target ?? '<caseId>'}", text="判决理由", remedies=[{kind:"transfer", from_id:"<败诉方>", to_id:"<胜诉方>", amount_yuan:100}]) 或 dismiss=true。`,
+        );
+      }
       const ruleRes = call('cases.rule', {
         ref: target,
         text: text ?? '',
-        remedies: normalizedRemedies ?? [{ kind: 'dismiss' }],
+        remedies: normalizedRemedies,
       });
       if (!ruleRes.ok) return wrapResult('gov', ruleRes);
       const enforcement =

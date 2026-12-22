@@ -116,13 +116,12 @@ export type PaperMarketCollectionProjection = {
 };
 
 export type PaperMarketCollectionSourceManifest = {
-  readonly schemaVersion: 'paper-market-collection-source-v1' | 'paper-market-collection-source-v2';
+  readonly schemaVersion: 'paper-market-collection-source-v2';
   readonly sourceManifestId: string;
   readonly collectionId: string;
-  /** Present on v2 manifests and shared by every owned partition of one logical run. */
-  readonly globalRunManifestId?: string;
-  /** Present on v2 manifests. Kept optional so frozen v1 replicate manifests remain readable. */
-  readonly collectionSeed?: string;
+  /** Shared by every owned partition of one logical run. */
+  readonly globalRunManifestId: string;
+  readonly collectionSeed: string;
   readonly topology: NonNullable<PaperMarketCollectionPlan['topology']>;
   readonly aggregationRule: NonNullable<PaperMarketCollectionPlan['aggregationRule']>;
   readonly simulationId: string;
@@ -348,17 +347,13 @@ export class FilePaperMarketCollectionLedger {
     );
     const expectedId = `paper-market-collection-source:sha256:${sha256(stableStringify(withoutId))}`;
     if (
-      (manifest.schemaVersion !== 'paper-market-collection-source-v1' &&
-        manifest.schemaVersion !== 'paper-market-collection-source-v2') ||
+      manifest.schemaVersion !== 'paper-market-collection-source-v2' ||
       manifest.collectionId !== collectionId ||
       manifest.sourceManifestId !== expectedId
     ) {
       throw new Error('paper market collection source manifest content address is invalid');
     }
-    if (
-      manifest.schemaVersion === 'paper-market-collection-source-v2' &&
-      (manifest.collectionSeed === undefined || manifest.globalRunManifestId === undefined)
-    ) {
+    if (manifest.collectionSeed === undefined || manifest.globalRunManifestId === undefined) {
       throw new Error('paper market collection v2 source manifest is incomplete');
     }
     return clone(manifest);

@@ -481,12 +481,12 @@ describe('runtime integration and zero-truncation 15-topic query', () => {
         dispatched += 1;
         return { ok: true, data: {}, revision: 1, simulationTime: now };
       },
-    }) as AiToolOk<{ alreadySettled: boolean; obligationId: string }>;
+    }) as AiToolOk<{ already_settled: boolean; obligation_id: string }>;
 
     expect(dispatched).toBe(0);
     expect(res.ok).toBe(true);
-    expect(res.data.alreadySettled).toBe(true);
-    expect(res.data.obligationId).toBe('A1.1');
+    expect(res.data.already_settled).toBe(true);
+    expect(res.data.obligation_id).toBe('A1.1');
   });
 });
 
@@ -653,7 +653,7 @@ describe('lr40/lr41 real Qwen4 payload regression suite', () => {
       requestId: reqId('reg-go-here'),
     });
     expect(already.ok).toBe(true);
-    expect((already.data as { alreadyHere: boolean }).alreadyHere).toBe(true);
+    expect((already.data as { already_here: boolean }).already_here).toBe(true);
 
     // 2. Real lr40 payload against strict body town (NO body-input-v2!).
     const goRes = runtime.invoke(actor, {
@@ -1043,7 +1043,7 @@ describe('lr42/lr43 6h real failure regressions', () => {
     const buyerMarket = runQ({ topic: 'market', target: '测试空货架' });
     expect(buyerMarket.ok).toBe(true);
     const buyerRows = (buyerMarket.ok ? (buyerMarket.data as { rows: unknown[] }).rows : []) ?? [];
-    expect(buyerRows.some((r) => (r as { offerId?: string }).offerId === 'empty-counter-1')).toBe(
+    expect(buyerRows.some((r) => (r as { offer_id?: string }).offer_id === 'empty-counter-1')).toBe(
       false,
     );
 
@@ -1051,47 +1051,47 @@ describe('lr42/lr43 6h real failure regressions', () => {
     const ownerMarket = runQ({ topic: 'market', scope: 'mine', target: '测试空货架' }, owner);
     expect(ownerMarket.ok).toBe(true);
     const ownerRows = (ownerMarket.ok ? (ownerMarket.data as { rows: unknown[] }).rows : []) ?? [];
-    expect(ownerRows.some((r) => (r as { offerId?: string }).offerId === 'empty-counter-1')).toBe(
+    expect(ownerRows.some((r) => (r as { offer_id?: string }).offer_id === 'empty-counter-1')).toBe(
       true,
     );
 
-    // Jobs browse hides fullFirm (openSlots=0) while showing openFirm (openSlots=2).
+    // Jobs browse hides fullFirm (open_slots=0) while showing openFirm (open_slots=2).
     const jobsRes = runQ({ topic: 'jobs' });
     expect(jobsRes.ok).toBe(true);
     const ej = (
       jobsRes.ok
-        ? (jobsRes.data as { enterpriseJobs: { enterpriseId: string }[] }).enterpriseJobs
+        ? (jobsRes.data as { enterprise_jobs: { enterprise_id: string }[] }).enterprise_jobs
         : []
-    ).map((x) => x.enterpriseId);
+    ).map((x) => x.enterprise_id);
     expect(ej).toContain(openFirm.enterpriseId);
     expect(ej).not.toContain(fullFirm.enterpriseId);
 
-    // Targeted jobs query still reveals fullFirm with openSlots=0.
+    // Targeted jobs query still reveals fullFirm with open_slots=0.
     const jobsTarget = runQ({ topic: 'jobs', target: fullFirm.enterpriseId });
     expect(jobsTarget.ok).toBe(true);
     const targetList = jobsTarget.ok
-      ? (jobsTarget.data as { enterpriseJobs: { enterpriseId: string; openSlots: number }[] })
-          .enterpriseJobs
+      ? (jobsTarget.data as { enterprise_jobs: { enterprise_id: string; open_slots: number }[] })
+          .enterprise_jobs
       : [];
     expect(
-      targetList.some((x) => x.enterpriseId === fullFirm.enterpriseId && x.openSlots === 0),
+      targetList.some((x) => x.enterprise_id === fullFirm.enterpriseId && x.open_slots === 0),
     ).toBe(true);
 
-    // Business view clears stale fake-service productionRecipeId and exposes availableRecipes.
+    // Business view clears stale fake-service production_recipe_id and exposes available_recipes.
     const bizRes = runQ({ topic: 'business', target: 'fake-svc-firm' });
     expect(bizRes.ok).toBe(true);
     const svcFirm = (
       bizRes.ok ? (bizRes.data as { firms: Record<string, unknown>[] }).firms : []
     )[0];
-    expect(svcFirm?.productionRecipeId).toBeNull();
-    expect(svcFirm?.productionMode).toBe('service-order');
-    expect(svcFirm?.availableRecipes).toEqual([]);
+    expect(svcFirm?.production_recipe_id).toBeNull();
+    expect(svcFirm?.production_mode).toBe('service-order');
+    expect(svcFirm?.available_recipes).toEqual([]);
 
-    // Gov view exposes proposalActionKinds.
+    // Gov view exposes proposal_action_kinds.
     const govRes = runQ({ topic: 'gov' });
     expect(govRes.ok).toBe(true);
     const kinds = govRes.ok
-      ? (govRes.data as { proposalActionKinds: unknown[] }).proposalActionKinds
+      ? (govRes.data as { proposal_action_kinds: unknown[] }).proposal_action_kinds
       : [];
     expect(kinds.length).toBeGreaterThanOrEqual(3);
   });
@@ -1197,7 +1197,7 @@ describe('lr42/lr43 6h real failure regressions', () => {
     // Idempotent already-making
     const idem = runBiz({ act: 'set_line', firmId: 'tofu-firm', target: 'make-tofu' });
     expect(idem.ok).toBe(true);
-    expect(idem.ok ? (idem.data as { alreadyMaking?: boolean }).alreadyMaking : false).toBe(true);
+    expect(idem.ok ? (idem.data as { already_making?: boolean }).already_making : false).toBe(true);
 
     // Output commodity name deterministically resolves to recipeId
     const byName = runBiz({ act: 'set_line', firmId: 'mill-firm', target: '豆腐' });
@@ -1257,7 +1257,7 @@ describe('lr42/lr43 6h real failure regressions', () => {
     // Already awake -> idempotent ok
     const awakeRes = runLive(runtime.state, { act: 'wake' });
     expect(awakeRes.ok).toBe(true);
-    expect(awakeRes.ok ? (awakeRes.data as { alreadyAwake?: boolean }).alreadyAwake : false).toBe(
+    expect(awakeRes.ok ? (awakeRes.data as { already_awake?: boolean }).already_awake : false).toBe(
       true,
     );
 
@@ -1485,9 +1485,9 @@ describe('lr42/lr43 6h real failure regressions', () => {
     // gov.propose free text returns actionable refusal without fabricating fiscal numbers
     const govRes = runTool('ai.gov', { act: 'propose', text: '设轻省岗位' });
     expect(govRes.ok).toBe(false);
-    expect(govRes.ok ? '' : govRes.error).toBe('gov-propose-needs-structured-action');
+    expect(govRes.ok ? '' : govRes.error).toBe('gov-propose-needs-bill-kind');
 
-    // propose template-values-missing spells out missing field names & labels
+    // propose template-values-missing spells out missing snake_case parameter names & labels
     const other = Object.keys(runtime.state.world.agents).sort()[1]!;
     const propRes = runTool(
       'ai.propose',
@@ -1504,7 +1504,7 @@ describe('lr42/lr43 6h real failure regressions', () => {
       },
     );
     expect(propRes.ok).toBe(false);
-    expect(propRes.ok ? '' : propRes.message).toContain('place（场所 ID）');
+    expect(propRes.ok ? '' : propRes.message).toContain('place_id（场所 ID）');
     expect(propRes.ok ? '' : propRes.message).toContain('occupation（岗位）');
   });
 

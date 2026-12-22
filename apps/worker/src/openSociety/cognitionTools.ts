@@ -15,9 +15,10 @@ export function executeCognitionTool(
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
-  policyVersion = 'resident-cognition-v1',
+  _policyVersion = 'resident-cognition-v2',
   memory?: OpenAgentMemoryPolicy,
 ): ToolExecution {
+  void _policyVersion;
   if (name === 'memory.search') {
     const query = stringArg(args, 'query').toLocaleLowerCase();
     const person = stringArg(args, 'personId');
@@ -121,13 +122,8 @@ export function executeCognitionTool(
   }
   if (name !== 'cognition.update') throw new ToolRefusal('unknown-cognition-tool');
   const key = stringArg(args, 'key');
-  const v2 = policyVersion === 'resident-cognition-v2';
-  // v2 limits active entries and needs only the entry being updated besides them; v1 limits all
-  // entries (at most 256 by that same rule), so it gets every one.
   const archived = active[key] ? undefined : history.latest('cognition', actorId, key);
-  const cognition: CognitiveState = v2
-    ? { ...active, ...(archived ? { [key]: archived } : {}) }
-    : Object.fromEntries(latestVersions(history, 'cognition', actorId).map((e) => [e.key, e]));
+  const cognition: CognitiveState = { ...active, ...(archived ? { [key]: archived } : {}) };
   // The notebook has one writer, its owner: a write needs only key, kind and statement.
   const current = cognition[key];
   const evidenceIds = stringArrayArg(args, 'evidenceIds');
@@ -140,7 +136,7 @@ export function executeCognitionTool(
       for (const id of entry.sourceIds) if (rest.has(id)) visible.add(id);
   const decision = decideCognitiveUpdate({
     state: cognition,
-    policyVersion: v2 ? 'resident-cognition-v2' : 'resident-cognition-v1',
+    policyVersion: 'resident-cognition-v2',
     ownerId: actorId,
     at: state.world.clock.now,
     update: {

@@ -562,7 +562,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'sole-owner-required',
             `仅企业主、授权管事、在职员工或到场供货方可将随身物资直接划入「${ent.name}」店仓。`,
-            `若需采购，请直接传 asEnterpriseId:"${enterpriseId}" 调用 port_or_intertown_trade(action="import", /"buy", ...)。`,
+            `若需采购，请直接传 as_enterprise_id="${enterpriseId}" 调用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}")。`,
           );
         }
         if (!Number.isFinite(quantity) || quantity <= 0) {
@@ -645,22 +645,36 @@ export class OpenSocietyRuntime {
           !Array.isArray(rawPolicy.skus)
             ? (rawPolicy.skus as Readonly<Record<string, unknown>>)
             : {};
-        const skus: Record<string, EnterpriseSkuPolicy> = {};
+        // Merge incrementally over existing SKUs so updating one SKU or cash_reserve_yuan
+        // never wipes other SKUs; removal happens only via explicit `removeSkus`.
+        const skus: Record<string, EnterpriseSkuPolicy> = { ...(existingPolicy?.skus ?? {}) };
+        if (Array.isArray(rawPolicy.removeSkus)) {
+          for (const rem of rawPolicy.removeSkus) {
+            if (typeof rem === 'string' && rem.trim() !== '') {
+              delete skus[rem.trim()];
+            }
+          }
+        }
         for (const [commodity, entry] of Object.entries(skusInput)) {
           if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
           const rec = entry as Readonly<Record<string, unknown>>;
+          const prev = skus[commodity];
           const retailPriceCents =
-            rec.retailPriceYuan === undefined ? undefined : yuanToCents(rec.retailPriceYuan);
+            rec.retailPriceYuan === undefined
+              ? prev?.retailPriceCents
+              : yuanToCents(rec.retailPriceYuan);
           const maxBuyPriceCents =
-            rec.maxBuyPriceYuan === undefined ? undefined : yuanToCents(rec.maxBuyPriceYuan);
+            rec.maxBuyPriceYuan === undefined
+              ? prev?.maxBuyPriceCents
+              : yuanToCents(rec.maxBuyPriceYuan);
           const targetShelf =
             typeof rec.targetShelf === 'number' && Number.isFinite(rec.targetShelf)
               ? Math.max(0, Math.floor(rec.targetShelf))
-              : undefined;
+              : prev?.targetShelf;
           const targetStock =
             typeof rec.targetStock === 'number' && Number.isFinite(rec.targetStock)
               ? Math.max(0, Math.floor(rec.targetStock))
-              : undefined;
+              : prev?.targetStock;
           skus[commodity] = {
             commodity,
             ...(retailPriceCents === undefined ? {} : { retailPriceCents }),
@@ -706,8 +720,14 @@ export class OpenSocietyRuntime {
           updatedAt: state.world.clock.now,
           updatedBy: asAgentId(actorId),
           cashReserveCents,
-          autoRestock: rawPolicy.autoRestock !== false,
-          preferLocal: rawPolicy.preferLocal !== false,
+          autoRestock:
+            typeof rawPolicy.autoRestock === 'boolean'
+              ? rawPolicy.autoRestock
+              : (existingPolicy?.autoRestock ?? true),
+          preferLocal:
+            typeof rawPolicy.preferLocal === 'boolean'
+              ? rawPolicy.preferLocal
+              : (existingPolicy?.preferLocal ?? true),
           skus,
           ...(managerIds === undefined || managerIds.length === 0 ? {} : { managerIds }),
           ...(pieceBonusBps === undefined || pieceBonusBps <= 0 ? {} : { pieceBonusBps }),
@@ -1579,8 +1599,8 @@ export class OpenSocietyRuntime {
         ) {
           return aiErr(
             'supply-contract-args-missing',
-            '长期供货契约需要 sellerEnterpriseId、buyerEnterpriseId、commodity、quantity、priceYuan 与 everyDays（均须大于 0）。',
-            '例如 propose_agreement(to_person="<对方负责人ID>", template="supply-contract", text="长期面粉供货", values={sellerEnterpriseId:"mill", buyerEnterpriseId:"noodle-shop", commodity:"面粉", quantity:10, unit_price_yuan:8, everyDays:2, cycles:5})。',
+            '长期供货契约需要 seller_enterprise_id、buyer_enterprise_id、commodity、quantity、unit_price_yuan 与 pay_every_days（均须大于 0）。',
+            '例如 propose_agreement(to_person="<对方负责人ID>", template="supply-contract", text="长期面粉供货", seller_enterprise_id="mill", buyer_enterprise_id="noodle-shop", commodity="面粉", quantity=10, unit_price_yuan=8, pay_every_days=2, cycles=5)。',
           );
         }
         if (sellerEnterpriseId === buyerEnterpriseId) {
@@ -1614,7 +1634,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'supply-contract-unauthorized',
             '发起方与接收方须分别代表卖方企业与买方企业（企业主或活跃店长）。',
-            '请核对 buyerEnterpriseId、sellerEnterpriseId 与对方负责人 ID。',
+            '请核对 buyer_enterprise_id、seller_enterprise_id 与对方负责人 ID。',
           );
         }
         const unitPriceCents = yuanToCents(priceYuan);
@@ -1622,7 +1642,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'supply-contract-invalid-price',
             '协议单价必须为正数（单位：元）。',
-            '请传入大于 0 的 priceYuan，例如 priceYuan: 8。',
+            '请传入大于 0 的 unit_price_yuan，例如 unit_price_yuan=8。',
           );
         }
         const dayMs = dayLengthOf(this.policies());
@@ -2471,7 +2491,10 @@ export class OpenSocietyRuntime {
           : (input.status ?? 'completed');
     const rawFreeActivityMs =
       resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs;
-    const effectiveFreeActivityMs = Math.max(rawFreeActivityMs, MIN_CALM_FREE_ACTIVITY_MS);
+    const effectiveFreeActivityMs =
+      this.manifest.townDefinition?.gen2?.lifeScheduler !== undefined
+        ? Math.max(rawFreeActivityMs, MIN_CALM_FREE_ACTIVITY_MS)
+        : rawFreeActivityMs;
     const plannedWakeAt =
       turn.status === 'waiting'
         ? turn.nextWakeAt

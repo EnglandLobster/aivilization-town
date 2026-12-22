@@ -77,10 +77,10 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     });
     expect(jobsRes.ok).toBe(true);
     const jobsData = (jobsRes as AiToolOk).data as {
-      enterpriseJobs: { enterpriseId: string; openSlots: number }[];
+      enterprise_jobs: { enterprise_id: string; open_slots: number }[];
     };
-    expect(jobsData.enterpriseJobs.every((j) => j.openSlots > 0)).toBe(true);
-    expect(jobsData.enterpriseJobs.some((j) => j.enterpriseId === 'supermarket')).toBe(false);
+    expect(jobsData.enterprise_jobs.every((j) => j.open_slots > 0)).toBe(true);
+    expect(jobsData.enterprise_jobs.some((j) => j.enterprise_id === 'supermarket')).toBe(false);
 
     // Applying to full supermarket returns zero fake candidates (none with 0 net slots).
     const applyRes = invokeAi(runtime, unemployed.agentId, 'ai.business', {
@@ -105,9 +105,9 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
       scope: 'open',
     }) as AiToolOk;
     const ejNow = (
-      openNow.data as { enterpriseJobs: { enterpriseId: string; openSlots: number }[] }
-    ).enterpriseJobs;
-    expect(ejNow.find((j) => j.enterpriseId === 'supermarket')?.openSlots).toBe(1);
+      openNow.data as { enterprise_jobs: { enterprise_id: string; open_slots: number }[] }
+    ).enterprise_jobs;
+    expect(ejNow.find((j) => j.enterprise_id === 'supermarket')?.open_slots).toBe(1);
     expect(
       openEnterpriseJobCandidates(runtime.state, unemployed.agentId).map((c) => c.id),
     ).toContain('supermarket');

@@ -7,8 +7,8 @@
  * - All money arguments arrive in Yuan and are converted consistently at this boundary.
  * - All errors return `AiToolErr` with actionable `next` examples and ZERO legacy CLI/handle terms.
  */
-import { runAiQuery } from './queryViews';
-import { aiErr, type AiToolResult } from './selfHeal';
+import { keysToSnakeCase, runAiQuery } from './queryViews';
+import { aiErr, aiOk, type AiToolResult } from './selfHeal';
 import { execBusiness } from './executors/business';
 import { execBank, execGov, execProperty } from './executors/civic';
 import { execGo, execHabit, execLive } from './executors/live';
@@ -23,6 +23,11 @@ import {
 } from './executors/shared';
 
 export { childRequestId, type AiNativeDispatchFn, type AiNativeHooks, type ExecuteAiNativeInput };
+
+function normalizeMutationReceipt(result: AiToolResult): AiToolResult {
+  if (!result.ok) return result;
+  return aiOk(result.tool, keysToSnakeCase(result.data), result.effects);
+}
 
 /** Main entrypoint for all 13 `ai.<toolName>` remote capabilities. */
 export function executeAiNativeTool(input: ExecuteAiNativeInput): AiToolResult {
@@ -66,34 +71,34 @@ export function executeAiNativeTool(input: ExecuteAiNativeInput): AiToolResult {
       return result;
     }
     case 'ai.go':
-      return execGo(input, call);
+      return normalizeMutationReceipt(execGo(input, call));
     case 'ai.live':
-      return execLive(input, call);
+      return normalizeMutationReceipt(execLive(input, call));
     case 'ai.habit':
-      return execHabit(input, call);
+      return normalizeMutationReceipt(execHabit(input, call));
     case 'ai.say':
-      return execSay(input, call);
+      return normalizeMutationReceipt(execSay(input, call));
     case 'ai.pay':
-      return execPay(input, call);
+      return normalizeMutationReceipt(execPay(input, call));
     case 'ai.trade':
-      return execTrade(input, call);
+      return normalizeMutationReceipt(execTrade(input, call));
     case 'ai.propose':
-      return execPropose(input, call);
+      return normalizeMutationReceipt(execPropose(input, call));
     case 'ai.respond':
-      return execRespond(input, call);
+      return normalizeMutationReceipt(execRespond(input, call));
     case 'ai.business':
-      return execBusiness(input, call);
+      return normalizeMutationReceipt(execBusiness(input, call));
     case 'ai.property':
-      return execProperty(input, call);
+      return normalizeMutationReceipt(execProperty(input, call));
     case 'ai.bank':
-      return execBank(input, call);
+      return normalizeMutationReceipt(execBank(input, call));
     case 'ai.gov':
-      return execGov(input, call);
+      return normalizeMutationReceipt(execGov(input, call));
     default:
       return aiErr(
         'unknown-ai-tool',
-        `未知的 AI-Native 工具「${capability}」。`,
-        '请使用 13 个远端工具之一：ai.query/go/live/habit/say/pay/trade/propose/respond/business/property/bank/gov。',
+        `未知的工具「${capability}」。`,
+        '请使用当前 26 个 snake_case 工具（如 query_table、go_to、eat_or_use、market_buy、fulfill_order、civic_governance）。',
       );
   }
 }

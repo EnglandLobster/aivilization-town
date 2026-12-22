@@ -195,7 +195,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { debugFeedback: true, feedback: session },
     );
     expect(badKind.ok).toBe(false);
-    expect(badKind.content).toContain('Error [invalid-feedback-kind]:');
+    expect(badKind.content).toContain('Error [invalid-enum-value]:');
 
     const emptyWhat = await executeResidentAgentTool(
       { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'state_bug', what: '   ' }) },
@@ -204,7 +204,7 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       { debugFeedback: true, feedback: session },
     );
     expect(emptyWhat.ok).toBe(false);
-    expect(emptyWhat.content).toContain('Error [invalid-feedback-what]:');
+    expect(emptyWhat.content).toContain('Error [missing-required-parameter]:');
   });
 
   test('zero-error and error wakes enrich recentToolCalls into feedback.jsonl without touching worker or commands', async () => {

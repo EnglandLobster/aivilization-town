@@ -205,10 +205,10 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     const qBiz = invokeAi(runtime, worker, 'ai.query', { topic: 'business', scope: 'mine' });
     expect(qBiz.ok).toBe(true);
     const bizRow = ((qBiz as AiToolOk<{ firms: Record<string, unknown>[] }>).data.firms ?? []).find(
-      (f) => f.enterpriseId === firm.enterpriseId,
+      (f) => f.enterprise_id === firm.enterpriseId,
     );
-    expect(bizRow?.placeId).toBeNull();
-    expect(bizRow?.effectiveWorkplaceId).toBe(homeId);
+    expect(bizRow?.place_id).toBeNull();
+    expect(bizRow?.effective_workplace_id).toBe(homeId);
 
     // Employee clocks in cleanly at the owner's registered residence without claiming exclusive placeId.
     moveAgentTo(runtime, worker, homeId);
@@ -358,7 +358,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       expect(shortRes.error).not.toContain('firm-lacks-inputs');
       expect(shortRes.message).toContain('258');
       expect(shortRes.message).toContain('70%');
-      expect(shortRes.next).toContain('quantity:4.5');
+      expect(shortRes.next).toContain('hours=4.5');
     }
 
     // A 5h shift satisfies effectiveWorkMs (~4.29h) and starts cleanly.
@@ -438,33 +438,33 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     expect(childOpen.ok).toBe(true);
     const childOpenData = (
       childOpen as AiToolOk<{
-        outworkJobs: unknown[];
-        deliveryGigs: { id: string; actionHint: string; canAccept: boolean }[];
+        outwork_jobs: unknown[];
+        delivery_gigs: { id: string; action_hint: string; can_accept: boolean }[];
       }>
     ).data;
-    expect(childOpenData.outworkJobs).toEqual([]);
-    expect(childOpenData.deliveryGigs).toEqual([]);
+    expect(childOpenData.outwork_jobs).toEqual([]);
+    expect(childOpenData.delivery_gigs).toEqual([]);
 
-    // <16 minor browsing scope="all": ineligible gigs are marked clearly and omit online_deliver actionHint.
+    // <16 minor browsing scope="all": ineligible gigs are marked clearly and omit online_deliver action_hint.
     const childAll = invokeAi(runtime, child!, 'ai.query', { topic: 'jobs', scope: 'all' });
     expect(childAll.ok).toBe(true);
     const childAllGigs = (
       childAll as AiToolOk<{
-        deliveryGigs: {
+        delivery_gigs: {
           id: string;
-          canAccept: boolean;
+          can_accept: boolean;
           eligible?: boolean;
           reason?: string;
-          actionHint: string;
+          action_hint: string;
         }[];
       }>
-    ).data.deliveryGigs;
+    ).data.delivery_gigs;
     if (logistics !== undefined) {
       const paidRow = childAllGigs.find((g) => g.id === 'parcel-paid')!;
-      expect(paidRow.canAccept).toBe(false);
+      expect(paidRow.can_accept).toBe(false);
       expect(paidRow.eligible).toBe(false);
       expect(paidRow.reason).toBe('no-legal-capacity');
-      expect(paidRow.actionHint).not.toContain('online_deliver');
+      expect(paidRow.action_hint).not.toContain('online_deliver');
     }
 
     // Adult browsing scope="open": only funded gigs are advertised (0-yuan parcel-free omitted).
@@ -472,19 +472,19 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       const adultOpen = invokeAi(runtime, adult, 'ai.query', { topic: 'jobs', scope: 'open' });
       expect(adultOpen.ok).toBe(true);
       const adultGigs = (
-        adultOpen as AiToolOk<{ deliveryGigs: { id: string; rewardYuan: number }[] }>
-      ).data.deliveryGigs;
+        adultOpen as AiToolOk<{ delivery_gigs: { id: string; reward_yuan: number }[] }>
+      ).data.delivery_gigs;
       // Adult is the recipient of parcel-paid in this fixture, so test with a separate adult rider.
       const rider = residents.find(
         (id) => id !== adult && legalCapacityOf(runtime.state, id) === 'full',
       )!;
       const riderOpen = invokeAi(runtime, rider, 'ai.query', { topic: 'jobs', scope: 'open' });
       const riderGigs = (
-        riderOpen as AiToolOk<{ deliveryGigs: { id: string; rewardYuan: number }[] }>
-      ).data.deliveryGigs;
-      expect(riderGigs.some((g) => g.id === 'parcel-paid' && g.rewardYuan === 5)).toBe(true);
+        riderOpen as AiToolOk<{ delivery_gigs: { id: string; reward_yuan: number }[] }>
+      ).data.delivery_gigs;
+      expect(riderGigs.some((g) => g.id === 'parcel-paid' && g.reward_yuan === 5)).toBe(true);
       expect(riderGigs.some((g) => g.id === 'parcel-free')).toBe(false);
-      expect(adultGigs.every((g) => g.id !== 'parcel-free' || g.rewardYuan === 0)).toBe(true);
+      expect(adultGigs.every((g) => g.id !== 'parcel-free' || g.reward_yuan === 0)).toBe(true);
     }
 
     // 16–17 working-stage minor: allowed to accept delivery gigs (if present in this seed).
@@ -492,10 +492,10 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       expect((ageDaysOf(runtime.state, teen) ?? 0) >= 16 * 365).toBe(true);
       const teenOpen = invokeAi(runtime, teen, 'ai.query', { topic: 'jobs', scope: 'open' });
       const teenGigs = (
-        teenOpen as AiToolOk<{ deliveryGigs: { id: string; canAccept: boolean }[] }>
-      ).data.deliveryGigs;
-      expect(teenGigs.some((g) => g.id === 'parcel-paid' && g.canAccept)).toBe(true);
-      expect((teenOpen as AiToolOk<{ outworkJobs: unknown[] }>).data.outworkJobs).toEqual([]);
+        teenOpen as AiToolOk<{ delivery_gigs: { id: string; can_accept: boolean }[] }>
+      ).data.delivery_gigs;
+      expect(teenGigs.some((g) => g.id === 'parcel-paid' && g.can_accept)).toBe(true);
+      expect((teenOpen as AiToolOk<{ outwork_jobs: unknown[] }>).data.outwork_jobs).toEqual([]);
     }
   });
 
@@ -573,30 +573,30 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     const rows = (
       mine as AiToolOk<{
         rows: {
-          offerId: string;
+          offer_id: string;
           commodity: string;
           available: number;
-          availableNow?: number;
-          maxQuantity?: number;
-          isMine: boolean;
+          available_now?: number;
+          max_quantity?: number;
+          is_mine: boolean;
         }[];
       }>
     ).data.rows;
-    const myTool = rows.find((r) => r.commodity === '工具' && r.isMine);
+    const myTool = rows.find((r) => r.commodity === '工具' && r.is_mine);
     expect(myTool).toBeDefined();
-    expect(myTool!.availableNow).toBe(1);
-    expect(myTool!.maxQuantity).toBe(1);
+    expect(myTool!.available_now).toBe(1);
+    expect(myTool!.max_quantity).toBe(1);
 
     // Even when stock drops to 0, owner still sees the active offer in scope="mine" so they can withdraw it.
     grantItem(runtime, seller, '工具', -1);
     const mineZero = invokeAi(runtime, seller, 'ai.query', { topic: 'market', scope: 'mine' });
     const zeroRows = (
       mineZero as AiToolOk<{
-        rows: { offerId: string; availableNow?: number; commodity: string }[];
+        rows: { offer_id: string; available_now?: number; commodity: string }[];
       }>
     ).data.rows;
-    const zeroTool = zeroRows.find((r) => r.offerId === myTool!.offerId);
+    const zeroTool = zeroRows.find((r) => r.offer_id === myTool!.offer_id);
     expect(zeroTool).toBeDefined();
-    expect(zeroTool!.availableNow).toBe(0);
+    expect(zeroTool!.available_now).toBe(0);
   });
 });

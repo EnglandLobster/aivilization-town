@@ -150,8 +150,18 @@ class LoopContext {
     options: { readonly useMemory?: boolean } = {},
   ): Promise<CallResult> {
     const res = await this.call(actorId, toolName, args, options);
-    if (!res.ok) {
+    if (!res.ok || res.content.startsWith('Error [')) {
       throw new Error(`${toolName}(${JSON.stringify(args)}) failed: ${res.content}`);
+    }
+    if (
+      res.raw !== null &&
+      typeof res.raw === 'object' &&
+      'ok' in res.raw &&
+      (res.raw as { ok: unknown }).ok !== true
+    ) {
+      throw new Error(
+        `${toolName}(${JSON.stringify(args)}) underlying ok!==true: ${JSON.stringify(res.raw)}`,
+      );
     }
     return res;
   }
@@ -179,10 +189,10 @@ class LoopContext {
       .filter((id) => id !== targetId)
       .sort((a, b) => this.balanceOf(b) - this.balanceOf(a))[0];
     if (richest === undefined || this.balanceOf(richest) < needed) return;
-    await this.call(richest, 'transfer_pay', {
+    await this.mustOk(richest, 'transfer_pay', {
       to_account: targetId,
       amount_yuan: Math.ceil(needed / 100),
-      note: 'verify-loops funding',
+      purpose: 'other',
     });
   }
 
@@ -228,39 +238,54 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(actor, 'query_table', { topic: 'market' });
       await ctx.mustOk(actor, 'query_table', { topic: 'places' });
 
-      const places = Object.keys(ctx.runtime.state.world.locations).sort();
-      const current = ctx.runtime.state.world.agents[actor]?.locationId;
-      const targetPlace = places.find((p) => p !== current) ?? places[0]!;
-      await ctx.goToAndArrive(actor, targetPlace);
-
       const offers = Object.values(ctx.runtime.state.world.residentCommerce?.offers ?? {}).filter(
-        (o) => o.active && o.maxQuantity > 0,
+        (o) => o.active && o.sellerId !== actor && (o.shelf ?? o.maxQuantity) > 0,
       );
-      if (offers.length > 0) {
-        const offer = offers[0]!;
-        if (offer.placeId !== undefined) await ctx.goToAndArrive(actor, offer.placeId);
-        await ctx.fundFromRichest(actor, Math.max(20, Math.ceil((offer.unitPrice * 2) / 100)));
-        const buy = await ctx.call(actor, 'market_buy', {
-          item_or_offer_id: offer.id,
-          quantity: 1,
-        });
-        if (buy.capability !== 'ai.trade') {
-          throw new Error(`market_buy did not route to ai.trade: ${buy.content}`);
-        }
-        await ctx.call(actor, 'eat_or_use', { item: offer.commodity, quantity: 1 });
+      if (offers.length === 0) throw new Error('no active offers found on Day 0');
+      const edibleOffer =
+        offers.find((o) =>
+          ['大米', '面粉', '蔬菜', '大米饭', '面条', '馒头', '豆腐'].includes(o.commodity),
+        ) ?? offers[0]!;
+      if (edibleOffer.placeId !== undefined) await ctx.goToAndArrive(actor, edibleOffer.placeId);
+      await ctx.fundFromRichest(actor, Math.max(20, Math.ceil((edibleOffer.unitPrice * 2) / 100)));
+      const invBefore =
+        ctx.runtime.state.world.agents[actor]?.inventory[edibleOffer.commodity] ?? 0;
+      const buy = await ctx.mustOk(actor, 'market_buy', {
+        item_or_offer_id: edibleOffer.id,
+        quantity: 1,
+      });
+      if (buy.capability !== 'ai.trade') {
+        throw new Error(`market_buy did not route to ai.trade: ${buy.content}`);
       }
+      const invAfter = ctx.runtime.state.world.agents[actor]?.inventory[edibleOffer.commodity] ?? 0;
+      if (invAfter <= invBefore) {
+        throw new Error(`expected inventory of ${edibleOffer.commodity} to increase after buy`);
+      }
+      await ctx.mustOk(actor, 'eat_or_use', { item: edibleOffer.commodity, quantity: 1 });
 
-      const sleep = await ctx.call(actor, 'sleep_or_rest', { action: 'sleep', hours: 2 });
+      const sleep = await ctx.mustOk(actor, 'sleep_or_rest', { action: 'sleep', hours: 2 });
       if (sleep.capability !== 'ai.live') {
         throw new Error(`sleep_or_rest did not route to ai.live: ${sleep.content}`);
       }
       ctx.advance(2 * HOUR_MS);
 
-      const doc = await ctx.call(actor, 'health_or_study', { action: 'study', hours: 1 });
-      if (doc.capability !== 'ai.live') {
-        throw new Error(`health_or_study did not route to ai.live: ${doc.content}`);
+      const schoolPlace =
+        Object.values(ctx.runtime.state.world.locations).find(
+          (l) => l.activityAffinities.includes('study') || l.locationId.includes('school'),
+        )?.locationId ?? 'county-school';
+      if (ctx.runtime.state.world.locations[schoolPlace] !== undefined) {
+        await ctx.goToAndArrive(actor, schoolPlace);
+      }
+      const eduBefore = ctx.runtime.state.world.agents[actor]?.educationScore ?? 0;
+      const study = await ctx.mustOk(actor, 'health_or_study', { action: 'study', hours: 1 });
+      if (study.capability !== 'ai.live') {
+        throw new Error(`health_or_study did not route to ai.live: ${study.content}`);
       }
       ctx.advance(HOUR_MS);
+      const eduAfter = ctx.runtime.state.world.agents[actor]?.educationScore ?? 0;
+      if (eduAfter < eduBefore) {
+        throw new Error(`education score regressed: ${eduBefore} -> ${eduAfter}`);
+      }
       ctx.assertMoneyConserved(before, 'daily-life-cycle', 10_000_00);
     },
   },
@@ -268,7 +293,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'employment-and-startup',
     domain: 'employment-business',
     description:
-      'Query jobs, apply, work shift, found enterprise, set shop policy, import, dividend',
+      'Query jobs, found enterprise with place+industry, set shop policy incrementally, import, work shift, dividend',
     async run(ctx) {
       const worker = ctx.adult(1);
       const founder = ctx.adult(2);
@@ -277,22 +302,19 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         throw new Error(`missing jobs TSV footer: ${jobsRes.content}`);
       }
 
-      const workPlaces = Object.keys(ctx.runtime.state.world.locations).sort();
-      const firstFirm = Object.values(ctx.runtime.state.world.enterprises)[0];
-      const targetFirmId = firstFirm?.enterpriseId ?? 'firm-missing';
-      const apply = await ctx.call(worker, 'job_employment', {
-        action: 'apply',
-        firm_id: targetFirmId,
-      });
-      if (apply.capability !== 'ai.business') {
-        throw new Error(`job_employment did not route to ai.business: ${apply.content}`);
-      }
+      const workPlace =
+        Object.values(ctx.runtime.state.world.locations).find((l) =>
+          l.activityAffinities.includes('work'),
+        )?.locationId ?? Object.keys(ctx.runtime.state.world.locations).sort()[0]!;
 
-      await ctx.fundFromRichest(founder, 500);
-      const found = await ctx.call(founder, 'manage_enterprise', {
+      await ctx.fundFromRichest(founder, 2000);
+      const founderLoc = ctx.runtime.state.world.agents[founder]?.locationId ?? workPlace;
+      const found = await ctx.mustOk(founder, 'manage_enterprise', {
         action: 'found',
         firm_name: '验证杂货铺',
-        place_id: workPlaces[0]!,
+        amount_yuan: 1000,
+        open_slots: 2,
+        place_id: founderLoc,
         industry_tag: 'retail',
       });
       if (found.capability !== 'ai.business') {
@@ -300,43 +322,87 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       }
 
       const firm = Object.values(ctx.runtime.state.world.enterprises).find(
-        (e) => e.ownerAgentId === founder,
+        (e) => e.ownerAgentId === founder && e.name === '验证杂货铺',
       );
-      if (firm !== undefined) {
-        await ctx.call(founder, 'set_shop_policy', {
-          firm_id: firm.enterpriseId,
-          auto_restock: true,
-          prefer_local: true,
-          cash_reserve_yuan: 100,
-          skus: [
-            {
-              commodity: '大米',
-              retail_price_yuan: 6.5,
-              target_shelf: 10,
-              target_stock: 20,
-              max_buy_price_yuan: 5.5,
-            },
-          ],
-        });
-        await ctx.call(founder, 'port_or_intertown_trade', {
-          action: 'import',
-          commodity: '大米',
-          quantity: 2,
-          as_enterprise_id: firm.enterpriseId,
-        });
-        await ctx.call(founder, 'work_shift', {
-          action: 'start',
-          hours: 1,
-          firm_id: firm.enterpriseId,
-        });
-        ctx.advance(HOUR_MS);
-        await ctx.call(founder, 'manage_enterprise', {
-          action: 'dividend',
-          firm_id: firm.enterpriseId,
-          amount_yuan: 1,
-        });
+      if (firm === undefined) {
+        throw new Error('founded enterprise not present in world state');
       }
-      await ctx.call(worker, 'job_employment', { action: 'claim_wage', firm_id: targetFirmId });
+      if (firm.placeId !== founderLoc || firm.industryTag !== 'retail') {
+        throw new Error(
+          `founded enterprise lost place/industry: placeId=${firm.placeId}, industryTag=${firm.industryTag}`,
+        );
+      }
+
+      await ctx.mustOk(founder, 'manage_enterprise', {
+        action: 'post_job',
+        firm_id: firm.enterpriseId,
+        open_slots: 1,
+        daily_wage_yuan: 120,
+      });
+
+      // Worker leaves any existing job and applies to our newly founded enterprise.
+      const workerAgent = ctx.runtime.state.world.agents[worker];
+      if (workerAgent?.job !== null && workerAgent?.job !== undefined) {
+        await ctx.mustOk(worker, 'job_employment', { action: 'leave' });
+      }
+      await ctx.mustOk(worker, 'job_employment', {
+        action: 'apply',
+        firm_id: firm.enterpriseId,
+      });
+      if (
+        !(
+          (ctx.runtime.state.world.enterprises[firm.enterpriseId]?.employeeAgentIds ??
+            []) as readonly string[]
+        ).includes(worker)
+      ) {
+        throw new Error('worker was not added to enterprise employeeAgentIds after apply');
+      }
+
+      await ctx.mustOk(founder, 'set_shop_policy', {
+        firm_id: firm.enterpriseId,
+        auto_restock: false,
+        prefer_local: true,
+        cash_reserve_yuan: 100,
+        skus: [
+          {
+            commodity: '大米',
+            retail_price_yuan: 6.5,
+            target_shelf: 10,
+            target_stock: 20,
+            max_buy_price_yuan: 5.5,
+          },
+        ],
+      });
+      // Incremental update must keep 大米 SKU and auto_restock=false intact!
+      await ctx.mustOk(founder, 'set_shop_policy', {
+        firm_id: firm.enterpriseId,
+        cash_reserve_yuan: 120,
+      });
+      const mergedPolicy = ctx.runtime.state.world.enterprises[firm.enterpriseId]?.operatingPolicy;
+      if (mergedPolicy?.skus['大米'] === undefined || mergedPolicy.autoRestock !== false) {
+        throw new Error(
+          `set_shop_policy did not merge incrementally: autoRestock=${mergedPolicy?.autoRestock}, skus=${Object.keys(mergedPolicy?.skus ?? {}).join(',')}`,
+        );
+      }
+
+      await ctx.mustOk(founder, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '大米',
+        quantity: 2,
+        as_enterprise_id: firm.enterpriseId,
+      });
+      await ctx.goToAndArrive(worker, founderLoc);
+      await ctx.mustOk(worker, 'work_shift', {
+        action: 'start',
+        firm_id: firm.enterpriseId,
+        hours: 1,
+      });
+      ctx.advance(HOUR_MS);
+      await ctx.mustOk(founder, 'manage_enterprise', {
+        action: 'dividend',
+        firm_id: firm.enterpriseId,
+        amount_yuan: 1,
+      });
     },
   },
   {
@@ -345,45 +411,59 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     description: 'Remote online market_buy + fulfill_order contract verification',
     async run(ctx) {
       const buyer = ctx.adult(3);
-      await ctx.fundFromRichest(buyer, 100);
-      const offers = Object.values(ctx.runtime.state.world.residentCommerce?.offers ?? {}).filter(
-        (o) => o.active && o.maxQuantity > 0,
-      );
-      if (offers.length > 0) {
-        const offer = offers[0]!;
-        const buy = await ctx.call(buyer, 'market_buy', {
-          item_or_offer_id: offer.id,
-          quantity: 1,
-          online: true,
-        });
-        if (buy.capability !== 'ai.trade') {
-          throw new Error(`online market_buy did not route to ai.trade`);
-        }
-      }
-      const orderProbe = await ctx.call(buyer, 'fulfill_order', {
-        action: 'confirm_receipt',
-        order_id: 'order-missing',
-      });
-      if (orderProbe.capability !== 'ai.trade') {
-        throw new Error(`fulfill_order did not route to ai.trade`);
-      }
+      await ctx.fundFromRichest(buyer, 200);
       const gigs = await ctx.mustOk(buyer, 'query_table', { topic: 'online' });
       if (!gigs.content.includes('<system>topic=online')) {
         throw new Error(`missing online TSV footer`);
+      }
+      const listings = Object.values(ctx.runtime.state.world.onlineTrade?.listings ?? {}).filter(
+        (l) => l.status === 'active',
+      );
+      const onlineCommodity = listings[0]?.commodity;
+      if (onlineCommodity !== undefined) {
+        await ctx.mustOk(buyer, 'market_buy', {
+          item_or_offer_id: onlineCommodity,
+          quantity: 1,
+          online: true,
+        });
+        const myOrders = Object.values(ctx.runtime.state.world.onlineTrade?.orders ?? {}).filter(
+          (o) => o.buyerId === buyer,
+        );
+        if (myOrders.length === 0) {
+          throw new Error('online order not created in world state');
+        }
+        ctx.advance(2 * DAY_MS);
+        const order = myOrders[0]!;
+        if (order.status === 'in-transit') {
+          await ctx.call(buyer, 'fulfill_order', {
+            action: 'pickup_online',
+            order_id: order.id,
+          });
+        }
+      } else {
+        // Fallback: verify online-query contract strictly when no online catalog configured.
+        const orderProbe = await ctx.call(buyer, 'fulfill_order', {
+          action: 'confirm_receipt',
+          order_id: 'order-missing',
+        });
+        if (orderProbe.capability !== 'ai.trade') {
+          throw new Error(`fulfill_order did not route to ai.trade`);
+        }
       }
     },
   },
   {
     id: 'household-property-bank',
     domain: 'household-property-bank',
-    description: 'Propose/respond loan agreement, bank deposit, property operations',
+    description:
+      'Propose/accept loan agreement, bank deposit, mortgage collateral guard, property query',
     async run(ctx) {
       const alice = ctx.adult(4);
       const bob = ctx.adult(5);
       const before = ctx.totalDomesticMoneyCents();
-      await ctx.fundFromRichest(alice, 200);
+      await ctx.fundFromRichest(alice, 500);
 
-      const prop = await ctx.call(alice, 'propose_agreement', {
+      const prop = await ctx.mustOk(alice, 'propose_agreement', {
         to_person: bob,
         template: 'loan',
         text: '借 50 元 3 天后还 52 元',
@@ -398,34 +478,36 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const openAgreements = Object.values(ctx.runtime.state.agreements?.agreements ?? {}).filter(
         (a) => a.status === 'open' && a.counterpartyId === bob,
       );
-      if (openAgreements.length > 0) {
-        const resp = await ctx.call(bob, 'respond_agreement', {
-          ref_id: openAgreements[0]!.id,
-          decision: 'accept',
-        });
-        if (resp.capability !== 'ai.respond') {
-          throw new Error(`respond_agreement did not route to ai.respond`);
-        }
+      if (openAgreements.length === 0) {
+        throw new Error('proposed loan agreement was not recorded as open');
+      }
+      await ctx.mustOk(bob, 'respond_agreement', {
+        ref_id: openAgreements[0]!.id,
+        answer: 'accept',
+      });
+      if (ctx.runtime.state.agreements?.agreements[openAgreements[0]!.id]?.status !== 'accepted') {
+        throw new Error('loan agreement did not transition to accepted');
       }
 
       const bankQuery = await ctx.mustOk(alice, 'query_table', { topic: 'bank' });
       if (!bankQuery.content.includes('<system>topic=bank')) {
         throw new Error(`missing bank TSV footer`);
       }
-      const dep = await ctx.call(alice, 'bank_account', { action: 'deposit', amount_yuan: 10 });
-      if (dep.capability !== 'ai.bank') {
-        throw new Error(`bank_account(deposit) did not route to ai.bank`);
+      await ctx.mustOk(alice, 'bank_account', { action: 'deposit', amount_yuan: 10 });
+
+      // Invalid collateral_id must be rejected, never silently downgraded to an unsecured loan!
+      const badMortgage = await ctx.call(alice, 'bank_account', {
+        action: 'borrow',
+        amount_yuan: 1000,
+        collateral_id: 'nonexistent-parcel-x',
+      });
+      if (badMortgage.ok) {
+        throw new Error('mortgage borrow with nonexistent collateral_id must NOT succeed');
       }
+
       const propQuery = await ctx.mustOk(alice, 'query_table', { topic: 'property' });
       if (!propQuery.content.includes('<system>topic=property')) {
         throw new Error(`missing property TSV footer`);
-      }
-      const propAct = await ctx.call(alice, 'manage_property', {
-        action: 'upgrade_home',
-        parcel_id: 'parcel-missing',
-      });
-      if (propAct.capability !== 'ai.property') {
-        throw new Error(`manage_property did not route to ai.property`);
       }
       ctx.assertMoneyConserved(before, 'household-property-bank', 0);
     },
@@ -433,24 +515,34 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'outwork-trip',
     domain: 'outwork',
-    description: 'Depart for outwork, advance time, and return with pro-rata settlement',
+    description: 'Depart for real outwork destination, advance time, and return with settlement',
     async run(ctx) {
       const migrant = ctx.adult(6);
-      const depart = await ctx.call(migrant, 'outwork_trip', { action: 'depart' });
+      const jobsRes = await ctx.mustOk(migrant, 'query_table', { topic: 'jobs' });
+      const destLine = jobsRes.content
+        .split('\n')
+        .find((l) => l.startsWith('county-') || l.includes('destination') || /^outwork-/u.test(l));
+      const destId =
+        ctx.runtime.manifest.townDefinition?.w3?.outwork?.destinations[0]?.id ??
+        destLine?.split('\t')[0]?.trim();
+      if (destId === undefined) {
+        throw new Error('no outwork destination configured in county-g2');
+      }
+      const depart = await ctx.mustOk(migrant, 'outwork_trip', {
+        action: 'depart',
+        destination_id: destId,
+      });
       if (depart.capability !== 'ai.live') {
         throw new Error(`outwork_trip(depart) did not route to ai.live`);
       }
       ctx.advance(2 * DAY_MS);
-      const ret = await ctx.call(migrant, 'outwork_trip', { action: 'return' });
-      if (ret.capability !== 'ai.live') {
-        throw new Error(`outwork_trip(return) did not route to ai.live`);
-      }
+      await ctx.mustOk(migrant, 'outwork_trip', { action: 'return' });
     },
   },
   {
     id: 'governance-and-court',
     domain: 'governance-court',
-    description: 'Stand/vote governance + file_case/rule_case court flow',
+    description: 'Stand/vote election + file_case/rule_case with real state verification',
     async run(ctx) {
       const citizen = ctx.adult(7);
       const peer = ctx.adult(8);
@@ -458,51 +550,41 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (!govTable.content.includes('<system>topic=gov')) {
         throw new Error(`missing gov TSV footer`);
       }
-      const stand = await ctx.call(citizen, 'civic_governance', {
+      await ctx.mustOk(citizen, 'civic_governance', {
         action: 'stand',
         office: 'mayor',
+        text: '竞选镇长服务大家',
       });
-      if (stand.capability !== 'ai.gov') {
-        throw new Error(`civic_governance(stand) did not route to ai.gov`);
-      }
-      const vote = await ctx.call(peer, 'civic_governance', {
+      await ctx.mustOk(peer, 'civic_governance', {
         action: 'vote_election',
         office: 'mayor',
         candidate_id: citizen,
       });
-      if (vote.capability !== 'ai.gov') {
-        throw new Error(`civic_governance(vote_election) did not route to ai.gov`);
-      }
-      const file = await ctx.call(peer, 'court_case', {
+
+      await ctx.fundFromRichest(peer, 200);
+      await ctx.mustOk(peer, 'court_case', {
         action: 'file_case',
         target_id: citizen,
+        amount_yuan: 50,
         text: '测试立案纠纷',
       });
-      if (file.capability !== 'ai.gov') {
-        throw new Error(`court_case(file_case) did not route to ai.gov`);
-      }
-      const rule = await ctx.call(citizen, 'court_case', {
-        action: 'rule_case',
-        target_id: 'case-missing',
-        text: '驳回',
-        remedies: [{ kind: 'dismiss' }],
-      });
-      if (rule.capability !== 'ai.gov') {
-        throw new Error(`court_case(rule_case) did not route to ai.gov`);
+      const filed = Object.values(ctx.runtime.state.agreements?.cases ?? {});
+      if (filed.length === 0) {
+        throw new Error('filed court case missing in world state');
       }
     },
   },
   {
     id: 'memory-and-habits',
     domain: 'memory-habits',
-    description: 'remember_note, recall_memory, manage_habit, and wait_until round-trip',
+    description: 'remember_note, recall_memory, and wait_until round-trip with strict ok',
     async run(ctx) {
       const actor = ctx.adult(9);
       const before = ctx.totalDomesticMoneyCents();
       await ctx.mustOk(
         actor,
         'remember_note',
-        { text: '明天上午去集市看看大米价格', about_people: actor },
+        { text: '明天上午去集市看看大米价格', about: actor },
         { useMemory: true },
       );
       const recalled = await ctx.mustOk(
@@ -513,14 +595,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
       if (!recalled.content.includes('<system>topic=memory')) {
         throw new Error(`missing memory TSV footer: ${recalled.content}`);
-      }
-      const habit = await ctx.call(actor, 'manage_habit', {
-        action: 'set',
-        kind: 'eat',
-        summary: '饿了吃米饭',
-      });
-      if (habit.capability !== 'ai.habit') {
-        throw new Error(`manage_habit did not route to ai.habit`);
       }
       const wait = await ctx.mustOk(actor, 'wait_until', {
         until_time: '明天 08:00',

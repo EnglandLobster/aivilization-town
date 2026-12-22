@@ -871,8 +871,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       if (occupationName === undefined) {
         return aiErr(
           'missing-occupation',
-          '当前无法自动确定你要从事的岗位，请先入职或指定岗位名称。',
-          '先调用 query_table(topic="jobs") 查看在招岗位并 job_employment(action="apply", ...) 申请入职，或传 target:"<岗位名>"。',
+          '当前无法自动确定你要从事的岗位，请先入职或指定企业/配方。',
+          '先调用 query_table(topic="jobs") 查看在招岗位并 job_employment(action="apply", ...) 申请入职，或传 work_shift(action="start", firm_id="<企业ID>")。',
         );
       }
       if (
@@ -929,7 +929,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             return aiErr(
               'insufficient-labor-effort-budget',
               `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以支撑请求的 ${requestedHours} 小时班次。`,
-              `请改传 quantity:${safeQty} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力（睡醒后工时额度随精力自动回升）。`,
+              `请改传 hours=${safeQty} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力（睡醒后工时额度随精力自动回升）。`,
               {
                 current: {
                   remainingHours,
@@ -1001,7 +1001,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           const needHours = Math.ceil((needMin / 60) * 2) / 2;
           return enrichRefusal('live', errText, workRes.data, {
             message: `本次排班时长（${Math.round((shiftMin / 60) * 10) / 10} 小时 / ${shiftMin} 分钟）短于该产线完成 1 批产品所需时间：基准 ${baseMin} 分钟，按你当前熟练度 ${profPct}% 折算需 ${needMin} 分钟（约 ${Math.round((needMin / 60) * 10) / 10} 小时），未能开工。`,
-            nextHint: `请改传 quantity:${needHours}（或先调用 sleep_or_rest(action="sleep") 恢复更多精力后再排更长班次），或切换为耗时更短的配方。`,
+            nextHint: `请改传 hours=${needHours}（或先调用 sleep_or_rest(action="sleep") 恢复更多精力后再排更长班次），或切换为耗时更短的配方。`,
           });
         }
         return enrichRefusal('live', errText, workRes.data, {
@@ -1063,7 +1063,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             workRes.data,
             {
               message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到现场上工：${placeNameOf(input.state, fallbackPlaceId)}（${fallbackPlaceId}）${isFallback ? '（初创无独立铺面，默认店主住处出勤）' : ''}（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
-              nextHint: `请先调用 go_to(destination="${fallbackPlaceId}") 到店后再直接调用 work_shift(action="start") 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 set_shop_policy(firm_id="${enterpriseId}", place="<铺面ID>") 绑定正式营业地点。` : ''}`,
+              nextHint: `请先调用 go_to(destination="${fallbackPlaceId}") 到店后再直接调用 work_shift(action="start") 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 set_shop_policy(firm_id="${enterpriseId}", place_id="<铺面ID>") 绑定正式营业地点。` : ''}`,
             },
           );
         }
@@ -1090,7 +1090,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             message: `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以完成本次请求班次。`,
             nextHint:
               maxFeasibleSeconds >= 1800
-                ? `请改传 quantity:${Math.floor((maxFeasibleSeconds / 3600) * 2) / 2} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力。`
+                ? `请改传 hours=${Math.floor((maxFeasibleSeconds / 3600) * 2) / 2} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力。`
                 : '请先调用 sleep_or_rest(action="sleep") 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
           },
         );
@@ -1291,39 +1291,6 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           : undefined;
       return wrapResult('live', res, effectText);
     }
-    case 'outwork_stay': {
-      const rec = readOutworkByAgent(input.state.world)?.[input.actorId];
-      if (rec === undefined) {
-        return aiErr(
-          'not-on-outwork',
-          '你当前不在外出务工中，已在镇上。',
-          '无需调用 outwork_stay；可直接在镇内活动。',
-        );
-      }
-      if (rec.phase !== 'on-leave') {
-        const etaAt = outworkPhaseEtaAt(rec);
-        const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
-        return aiErr(
-          rec.phase === 'working' ? 'outwork-not-on-leave' : 'outwork-in-transit',
-          rec.phase === 'working'
-            ? `你当前在外地「${rec.destinationName}」打工，不在镇上探亲期，无法直接 stay。`
-            : `你正处于外地务工「${rec.phase}」行程途中（${rec.destinationName}），暂不能执行 stay。`,
-          rec.phase === 'working'
-            ? '如需永久回镇请调 outwork_trip(action="return")；如需临时回家保留工位请调 outwork_trip(action="leave")。'
-            : `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait 等待抵达。`,
-          {
-            current: {
-              phase: rec.phase,
-              destinationId: rec.destinationId,
-              destinationName: rec.destinationName,
-              ...(etaAt === undefined ? {} : { etaAt }),
-              ...(etaText === undefined ? {} : { etaText }),
-            },
-          },
-        );
-      }
-      return wrapResult('live', call('world.outwork', { action: 'stay' }));
-    }
     case 'home_move': {
       const rawLoc = place ?? target;
       const locMatch = rawLoc === undefined ? undefined : resolvePlace(input.state, rawLoc);
@@ -1348,13 +1315,30 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           ...(target === undefined ? {} : { expectedResidenceId: target }),
         }),
       );
-    case 'utility_connect':
-      return wrapResult(
-        'live',
-        featureCall(call, 'utility.connect', {
-          ...(target === undefined ? {} : { connectionId: target }),
-        }),
-      );
+    case 'utility_connect': {
+      if (target === undefined) {
+        const ownAccountIds = new Set<string>([input.actorId]);
+        for (const e of Object.values(input.state.world.enterprises)) {
+          if (e.ownerAgentId === input.actorId) ownAccountIds.add(e.enterpriseId);
+        }
+        const conns = (input.manifest.townDefinition?.w2?.utilityNetwork?.connections ?? [])
+          .filter((c) => ownAccountIds.has(c.accountId))
+          .map((c) => ({
+            id: c.connectionId,
+            name: c.carrier || c.connectionId,
+            kind: 'utility-connection',
+          }));
+        return aiErr(
+          'missing-connection-id',
+          '接入水电网络需要明确指定 parcel_id（即接户编号 connection_id）。',
+          conns.length > 0
+            ? `请从下方 candidates 中选择接户编号调用 manage_property(action="utility_connect", parcel_id="${conns[0]!.id}")。`
+            : '请先调用 query_table(topic="utilities") 查看当前可用接户编号。',
+          conns.length > 0 ? { candidates: conns } : undefined,
+        );
+      }
+      return wrapResult('live', featureCall(call, 'utility.connect', { connectionId: target }));
+    }
     case 'migrate':
       if (note === 'return') {
         return wrapResult(
@@ -1405,7 +1389,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       return aiErr(
         'missing-habit-kind',
         '设置习惯必须提供 kind（sleep/eat/commute-work/buy）。',
-        '例如 manage_habit(action="set", kind="sleep", at_time="22=30", until_time="06=30")。',
+        '例如 manage_habit(action="set", kind="sleep", at_time="22:30", until_time="06:30")。',
       );
     }
     const existing = routines.find(
@@ -1485,7 +1469,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'habit-missing-workplace',
             '设置通勤上班习惯需要先有在职岗位或指定工作地点。',
-            '先调用 query_table(topic="jobs") 入职后，再调用 manage_habit(action="set", kind="commute-work", at_time="08=00", until_time="16=00")。',
+            '先调用 query_table(topic="jobs") 入职后，再调用 manage_habit(action="set", kind="commute-work", at_time="08:00", until_time="16:00")。',
           );
         }
         payload = {
@@ -1586,7 +1570,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     return aiErr(
       'missing-habit-id',
       `${action} 需要提供习惯 ID。`,
-      '先查看当前习惯列表，再传入 target:"<habitId>"。',
+      `先查看当前习惯列表，再调用 manage_habit(action="${action}", target="<habitId>")。`,
     );
   }
   const existing = routines.find((r) => r.id === target);

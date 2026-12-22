@@ -173,7 +173,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'it-sell-1',
     });
     expect(sellRes1.ok, JSON.stringify(sellRes1)).toBe(true);
-    const offerId1 = (sellRes1 as unknown as AiToolOk<{ offerId: string }>).data.offerId;
+    const offerId1 = (sellRes1 as unknown as AiToolOk<{ offer_id: string }>).data.offer_id;
     expect(offerId1).toBeTruthy();
 
     // Seller sees own posted offer in query(market, scope='mine')
@@ -185,12 +185,12 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(sellerMarket.ok).toBe(true);
     const sellerInterTown = (
       sellerMarket as unknown as AiToolOk<{
-        interTown: { myOffers: { offerId: string; status: string }[]; routes: unknown[] };
+        inter_town: { my_offers: { offer_id: string; status: string }[]; routes: unknown[] };
       }>
-    ).data.interTown;
+    ).data.inter_town;
     expect(sellerInterTown.routes.length).toBeGreaterThan(0);
     expect(
-      sellerInterTown.myOffers.some((o) => o.offerId === offerId1 && o.status === 'open'),
+      sellerInterTown.my_offers.some((o) => o.offer_id === offerId1 && o.status === 'open'),
     ).toBe(true);
     townA.runtime.finishTurn(seller, { summary: 'seller-posted' });
 
@@ -216,17 +216,19 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     const bMarketData = (
       buyerMarket as unknown as AiToolOk<{
         rows: Record<string, unknown>[];
-        interTown: { routes: Record<string, unknown>[] };
+        inter_town: { routes: Record<string, unknown>[] };
       }>
     ).data;
-    const itRow = bMarketData.rows.find((r) => r.channel === 'intertown' && r.offerId === offerId1);
+    const itRow = bMarketData.rows.find(
+      (r) => r.channel === 'intertown' && r.offer_id === offerId1,
+    );
     expect(itRow).toBeDefined();
-    expect(itRow!.fromTown).toBe(fedA.townId);
-    expect(itRow!.unitPriceYuan).toBe(10);
-    expect(typeof itRow!.freightYuan).toBe('number');
-    expect(typeof itRow!.totalYuan).toBe('number');
-    expect(typeof itRow!.dailyCapacityKg).toBe('number');
-    expect(bMarketData.interTown.routes.length).toBeGreaterThan(0);
+    expect(itRow!.from_town).toBe(fedA.townId);
+    expect(itRow!.unit_price_yuan).toBe(10);
+    expect(typeof itRow!.freight_yuan).toBe('number');
+    expect(typeof itRow!.total_yuan).toBe('number');
+    expect(typeof itRow!.daily_capacity_kg).toBe('number');
+    expect(bMarketData.inter_town.routes.length).toBeGreaterThan(0);
 
     // 4. Buyer buys using unambiguous commodity name (instead of raw offerId!)
     const buyRes = townB.runtime.invoke(buyer, {
@@ -288,35 +290,35 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(qProp.ok).toBe(true);
     const propData = (
       qProp as unknown as AiToolOk<{
-        availableParcels: {
-          parcelId: string;
+        available_parcels: {
+          parcel_id: string;
           method: string;
-          currentAskYuan: number;
-          areaSqm: number;
+          current_ask_yuan: number;
+          area_sqm: number;
         }[];
-        buildSpecs: { specId: string; estimates: { areaSqm: number }[] }[];
-        myResidentialTier: {
-          currentTier: number;
-          maxTier: number | null;
-          nextTier: number | null;
-          canUpgrade?: boolean;
+        build_specs: { spec_id: string; estimates: { area_sqm: number }[] }[];
+        my_residential_tier: {
+          current_tier: number;
+          max_tier: number | null;
+          next_tier: number | null;
+          can_upgrade?: boolean;
           requirements?: {
-            currencyCostYuan: number;
-            minEducationScore: number;
-            inventoryCosts: Record<string, number>;
+            currency_cost_yuan: number;
+            min_education_score: number;
+            inventory_costs: Record<string, number>;
           };
         };
       }>
     ).data;
-    expect(propData.buildSpecs.length).toBeGreaterThan(0);
-    expect(propData.buildSpecs[0]!.estimates.map((e) => e.areaSqm)).toContain(40);
-    expect(propData.myResidentialTier.currentTier).toBe(1);
+    expect(propData.build_specs.length).toBeGreaterThan(0);
+    expect(propData.build_specs[0]!.estimates.map((e) => e.area_sqm)).toContain(40);
+    expect(propData.my_residential_tier.current_tier).toBe(1);
 
     // Give resident ample cash and educationScore.
     const w = runtime.state.world;
-    const tier2Req = propData.myResidentialTier.requirements;
+    const tier2Req = propData.my_residential_tier.requirements;
     const extraInv: Record<string, number> = {};
-    for (const [k, qty] of Object.entries(tier2Req?.inventoryCosts ?? {})) {
+    for (const [k, qty] of Object.entries(tier2Req?.inventory_costs ?? {})) {
       extraInv[k] = (w.agents[resident!]!.inventory[k] ?? 0) + qty;
     }
     const seededCash = 50_000_000;
@@ -331,7 +333,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
           balance: seededCash,
           educationScore: Math.max(
             w.agents[resident!]!.educationScore,
-            (tier2Req?.minEducationScore ?? 0) + 10,
+            (tier2Req?.min_education_score ?? 0) + 10,
           ),
           inventory: { ...w.agents[resident!]!.inventory, ...extraInv },
         },
@@ -348,14 +350,14 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect((missingGrant as unknown as AiToolErr).error).toBe('missing-parcel');
 
     // Pick a self-serve listed/auction parcel if present; otherwise verify upgrade_home loop.
-    const selfServe = propData.availableParcels.find(
+    const selfServe = propData.available_parcels.find(
       (p) => p.method === 'listed-floor-price' || p.method === 'judicial-auction',
     );
     if (selfServe !== undefined) {
       // Omit maxBudgetYuan: executor auto-fills published floor / current auction ask!
       const granted = runtime.invoke(resident!, {
         name: 'ai.property',
-        arguments: { act: 'land_grant', parcelId: selfServe.parcelId },
+        arguments: { act: 'land_grant', parcelId: selfServe.parcel_id },
         requestId: 'prop-grant-ok',
       });
       expect(granted.ok, JSON.stringify(granted)).toBe(true);
@@ -363,12 +365,12 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       // Apply for permit (heightM & floorAreaSqm auto-default cleanly!)
       const permitRes = runtime.invoke(resident!, {
         name: 'ai.property',
-        arguments: { act: 'permit_apply', parcelId: selfServe.parcelId, areaSqm: 40 },
+        arguments: { act: 'permit_apply', parcelId: selfServe.parcel_id, areaSqm: 40 },
         requestId: 'prop-permit-apply',
       });
       expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
       const permitId = Object.values(w3PropertyStateOf(runtime.state.world).permits ?? {}).find(
-        (p) => p.parcelId === selfServe.parcelId && p.applicantId === resident,
+        (p) => p.parcelId === selfServe.parcel_id && p.applicantId === resident,
       )?.permitId;
       expect(permitId).toBeDefined();
 
@@ -392,12 +394,12 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       } as WorldProjection;
 
       // Turnkey build using spec from query(property)
-      const specId = propData.buildSpecs[0]!.specId;
+      const specId = propData.build_specs[0]!.spec_id;
       const buildRes = runtime.invoke(resident!, {
         name: 'ai.property',
         arguments: {
           act: 'build',
-          parcelId: selfServe.parcelId,
+          parcelId: selfServe.parcel_id,
           areaSqm: 40,
           spec: specId,
           maxBudgetYuan: 200_000,
@@ -415,7 +417,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       arguments: { act: 'upgrade_home' },
       requestId: 'prop-upgrade-auto',
     });
-    if (propData.myResidentialTier.nextTier === null) {
+    if (propData.my_residential_tier.next_tier === null) {
       expect(upRes.ok).toBe(false);
       expect((upRes as unknown as AiToolErr).error).toBe('already-max-residential-tier');
     } else {
@@ -464,7 +466,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     ]);
 
     // And at max residential tier (6), returns already-max-residential-tier without dispatching
-    const maxTier = propData.myResidentialTier.maxTier ?? 6;
+    const maxTier = propData.my_residential_tier.max_tier ?? 6;
     const curW = runtime.state.world;
     (runtime.state as { world: WorldProjection }).world = {
       ...curW,
@@ -521,12 +523,12 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     const govData = (
       qGov as unknown as AiToolOk<{
         offices: {
-          seatId: string;
-          candidates: { residentId: string; statement: string; voteCount: number }[];
+          seat_id: string;
+          candidates: { resident_id: string; statement: string; vote_count: number }[];
         }[];
       }>
     ).data;
-    const mayorView = govData.offices.find((o) => o.seatId === 'mayor')!;
+    const mayorView = govData.offices.find((o) => o.seat_id === 'mayor')!;
     expect(mayorView.candidates.length).toBe(2);
 
     // 3. vote(target:"mayor", value:"yes") returns candidate-required (NEVER picks for resident!)
@@ -656,13 +658,13 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(qMarket.ok).toBe(true);
     const orders = (
       qMarket as unknown as AiToolOk<{
-        orders: { orderId: string; counterpartyPlaceId: string; handoverHint: string }[];
+        orders: { order_id: string; counterparty_place_id: string; handover_hint: string }[];
       }>
     ).data.orders;
-    const row = orders.find((o) => o.orderId === orderId);
+    const row = orders.find((o) => o.order_id === orderId);
     expect(row).toBeDefined();
-    expect(row!.counterpartyPlaceId).toBe(buyerPlace);
-    expect(row!.handoverHint).toContain(buyerPlace);
+    expect(row!.counterparty_place_id).toBe(buyerPlace);
+    expect(row!.handover_hint).toContain(buyerPlace);
 
     const deliverRes = runtime.invoke(seller!, {
       name: 'ai.trade',

@@ -42,6 +42,10 @@ export const callText = ({ name, args }: Call): string => `${name}(${JSON.string
 /** Names people use for things that the town does not have, and an ID that is not one. */
 const WRONG_WORDS = ['一碗面', '药', '早饭', '超市', '查无此物'] as const;
 
+/** As long as people really speak, with what matters at the end, and no two alike. */
+const somethingToSay = (rng: BrainRng) =>
+  `跟你商量个事。我这边想先试几天，活不重，帮着搬货、看柜台都行，不用一上来就定死。你要是方便，咱们说清楚：一天做 ${rng.int(2, 8)} 小时，给 ${rng.int(100, 9999)} 元，行不行？`;
+
 export type FollowerState = {
   readonly pools: Map<string, string[]>;
   readonly followed: Map<string, number>;
@@ -186,6 +190,17 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       if (item !== undefined)
         return { name: 'market_buy', args: { item_or_offer_id: item, quantity: rng.int(1, 3) } };
     }
+    // People talk, to whoever is here or to somebody they know of.
+    if (rng.chance(0.15)) {
+      const person = rng.chance(0.5) ? rng.pick(state.pools.get('person') ?? []) : undefined;
+      return {
+        name: 'speak_or_post',
+        args: {
+          text: somethingToSay(rng),
+          ...(person === undefined ? {} : { to_person: person }),
+        },
+      };
+    }
     if (rng.chance(0.45)) {
       const position = wakePosition(messages);
       if (position.kind === 'step') {
@@ -219,6 +234,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     const args = JSON.parse(drawn.arguments) as Record<string, unknown>;
     const goods = ['item', 'commodity', 'item_or_offer_id'].find((name) => name in args);
     if (goods !== undefined && rng.chance(0.25)) args[goods] = rng.pick(WRONG_WORDS);
+    if (drawn.name === 'speak_or_post' && 'text' in args) args.text = somethingToSay(rng);
     return { name: drawn.name, args };
   }
 

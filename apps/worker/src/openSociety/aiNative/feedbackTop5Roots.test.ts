@@ -336,32 +336,25 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     expect(qMsgs.ok).toBe(true);
     expect(runtime.state.residents[actor]?.unreadMessageIds).toEqual([]);
 
-    // Unread message clearing on finishTurn (clears delivered <= turn.startedAt, keeps newer).
-    const oldMsg = 'msg-old-delivered';
+    // A wake reads the messages it opened with; one that arrives meanwhile, even at the same
+    // instant, waits for the next.
+    const receive = (id: string) => {
+      const at = runtime.state.world.clock.now;
+      (runtime.state.information.messages as Record<string, unknown>)[id] = {
+        id,
+        senderId: 'ctv2-r073',
+        recipientId: actor,
+        content: id,
+        sentAt: at,
+      };
+      const resident = runtime.state.residents[actor] as unknown as { unreadMessageIds: string[] };
+      resident.unreadMessageIds = [...resident.unreadMessageIds, id];
+    };
     const newMsg = 'msg-arrived-midturn';
+    runtime.finishTurn(actor, { summary: 'done', status: 'completed' });
+    receive('msg-old-delivered');
     runtime.beginTurn(actor);
-    const turnStartedAt =
-      runtime.state.turns[runtime.state.residents[actor]!.activeTurnId!]!.startedAt;
-    const msgs = runtime.state.information.messages as Record<
-      string,
-      { id: string; senderId: string; recipientId: string; content: string; sentAt: number }
-    >;
-    msgs[oldMsg] = {
-      id: oldMsg,
-      senderId: 'ctv2-r073',
-      recipientId: actor,
-      content: '醒前消息',
-      sentAt: turnStartedAt,
-    };
-    msgs[newMsg] = {
-      id: newMsg,
-      senderId: 'ctv2-r073',
-      recipientId: actor,
-      content: '回合中新消息',
-      sentAt: turnStartedAt + 1_000,
-    };
-    (runtime.state.residents[actor] as unknown as { unreadMessageIds: string[] }).unreadMessageIds =
-      [oldMsg, newMsg];
+    receive(newMsg);
     runtime.finishTurn(actor, { summary: 'done', status: 'completed' });
     expect(runtime.state.residents[actor]?.unreadMessageIds).toEqual([newMsg]);
   });

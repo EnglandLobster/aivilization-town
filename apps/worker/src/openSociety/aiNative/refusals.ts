@@ -59,6 +59,10 @@ const BUSY_AT_WORK = (until: string): Words => ({
   message: `你手头的事要到 ${until} 才结束，这件事现在办不了。`,
   next: '用 wait_until 等它结束；现在就要办，先 work_shift(action="stop")。',
 });
+const ON_THE_ROAD: Words = {
+  message: '你还在路上，到了再办。',
+  next: '用 wait_until 收尾，到了会叫醒你。',
+};
 const BUSY: Partial<Record<RefusalCatalog['agent-busy']['activity'], (until: string) => Words>> = {
   sleep: (until) => ({
     message: `你还在睡觉，要到 ${until} 才醒，这件事现在办不了。`,
@@ -188,7 +192,7 @@ const WORDS: Dictionary = {
     message: `你人${working ? '在外地务工' : '在外出务工的路上'}${until === undefined ? '' : `，${time(until)} ${working ? '期满' : '到'}`}，办不了镇上的事。`,
     next: working
       ? '等期满，或 outwork_trip(action="return") 提前回来。'
-      : '用 wait_until 收尾，到了会叫醒你。',
+      : '现在用 wait_until 收尾。',
   }),
   'walk-leg-exceeds-checkpoint-bound': {
     message: '路太远，一次走不到（步行一程最多 60 分钟）。',
@@ -858,7 +862,8 @@ const WORDS: Dictionary = {
     message: '没有这项服务。',
     next: '谁提供什么服务，见 query_table(topic="market")。',
   },
-  'in-transit': { message: '你还在路上，到了再办。', next: '用 wait_until 收尾，到了会叫醒你。' },
+  'in-transit': ON_THE_ROAD,
+  'agent-in-transit': ON_THE_ROAD,
   'routine-spec-incomplete': {
     message: '这个习惯的条件不全，或时间前后不对。',
     next: '按 manage_habit 的说明补齐再设。',

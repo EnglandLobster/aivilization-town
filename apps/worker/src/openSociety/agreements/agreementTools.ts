@@ -63,7 +63,7 @@ function courtJudgeFor(
   const judge = courtJudgeOf(world, [c.filerId, c.respondentId]);
   return judge === undefined ? {} : { courtJudgeId: judge };
 }
-import { describeRecord, listFor, openedObligationLines } from './agreementViews';
+import { describeRecord, listFor, offeredTerms, openedObligationLines } from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
@@ -596,7 +596,11 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         }),
       );
       return {
-        data: { proposed: d.agreement.id, status: 'waiting-for-their-answer' },
+        data: {
+          proposed: d.agreement.id,
+          status: 'waiting-for-their-answer',
+          terms: offeredTerms(state, manifest, ports.policies, legs, actorId),
+        },
         effects: { agreementEvents: d.events },
       };
     }

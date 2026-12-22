@@ -697,3 +697,30 @@ export function publicPostVacancies(w: WorldProjection, occupation: string): num
   ).length;
   return Math.max(0, seats - holders);
 }
+
+/** Where a public occupation is worked: its posts, its own places, or any public workplace. */
+export function publicPostPlaces(
+  labor: NonNullable<WorldProjection['publicLabor']>['configuration'],
+  occupation: string,
+): readonly string[] {
+  return (
+    labor.posts
+      ?.filter((post) => post.occupations.includes(occupation))
+      .flatMap((post) => post.locationIds) ??
+    labor.occupationPlaces?.[occupation] ??
+    labor.locationIds
+  );
+}
+
+/** Whether a public post worked at this place still has a seat to fill. */
+export function publicPostOpenAt(w: WorldProjection, placeId: string): boolean {
+  const labor = w.publicLabor?.configuration;
+  return (
+    labor !== undefined &&
+    Object.keys(labor.occupationWages).some(
+      (occupation) =>
+        (publicPostVacancies(w, occupation) ?? 0) > 0 &&
+        publicPostPlaces(labor, occupation).includes(placeId),
+    )
+  );
+}

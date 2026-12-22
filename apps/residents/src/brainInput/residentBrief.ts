@@ -47,16 +47,17 @@ import {
 } from '../residentAgentBrief';
 import {
   feedLines,
-  heardLines,
   hereLines,
   inboxLines,
   isCritical,
   lineText,
   namesIn,
   nowLines,
+  overheardLines,
   pendingLines,
   signpostLines,
   slotLines,
+  spokenToLines,
 } from './dossier';
 import { wakeReasonText } from './plainText';
 import { cutToTokens, estimateTokens } from './tokens';
@@ -198,7 +199,7 @@ type BriefLine = {
   readonly item?: NecessaryFactItem;
   /** Route of an action line, for its overflow notice. */
   readonly route?: string;
-  /** Optional per-line token cap override (e.g. for the AI-Native tail batching cue). */
+  /** This line's own cap instead of its kind's. */
   readonly maxTokens?: number;
 };
 
@@ -221,6 +222,8 @@ export const escapeColumnBounds = (text: string): string =>
 // that does not fit moves whole behind the facts column's notice instead.
 const LINE_TOKENS = {
   necessary: 400,
+  /** Somebody's words, whole: a face-to-face line has at most 500 characters. */
+  quote: 560,
   action: 110,
   context: 90,
   optional: 60,
@@ -420,10 +423,16 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
   const { context } = input;
   const nameOf = namesIn(context);
   const lines: BriefLine[] = [];
-  const push = (kind: BriefLineKind, text: string, route?: string) => {
+  const push = (kind: BriefLineKind, text: string, route?: string, maxTokens?: number) => {
     const body = oneLine(text);
     if (body === '') return;
-    lines.push({ column: 'scene', kind, text: body, ...(route === undefined ? {} : { route }) });
+    lines.push({
+      column: 'scene',
+      kind,
+      text: body,
+      ...(route === undefined ? {} : { route }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+    });
   };
   const reason = typeof context.wakeReason === 'string' ? context.wakeReason : '';
   const scheduler = isObject(context.lifeScheduler) ? context.lifeScheduler : undefined;
@@ -485,9 +494,12 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
       'action',
       `（待回应共 ${pending.total} 条，另有 ${pending.total - pending.lines.length} 条，${activeRoutes.pending}）`,
     );
-  for (const line of heardLines(context)) push('context', `听到：${line}`);
+  for (const { text, route } of spokenToLines(context))
+    push('action', `听到：${text}`, route, LINE_TOKENS.quote);
   for (const line of inboxLines(context, nameOf))
-    push('action', `私信：${line}`, activeRoutes.messages);
+    push('action', `私信：${line}`, activeRoutes.messages, LINE_TOKENS.quote);
+  for (const line of overheardLines(context))
+    push('context', `旁听：${line}`, undefined, LINE_TOKENS.quote);
   for (const line of hereLines(context, nameOf)) push('context', line);
   for (const line of feedLines(context)) push('context', `新近：${line}`);
   for (const line of signpostLines(context))
@@ -521,6 +533,12 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
   const presentIds = new Set(
     nearbyItems.map((p) => (typeof p.id === 'string' ? p.id : '')).filter((id) => id !== ''),
   );
+  // The words themselves are in this column already.
+  const shownWords = [context.spokenTo, context.overheard].flatMap((slice) =>
+    isObject(slice) ? list(slice.items).map((item) => String(item.statementId)) : [],
+  );
+  const shown = (one: MemoryGraphCandidate) =>
+    shownWords.some((id) => one.sourceKey.sourceId.endsWith(id));
   for (const person of structured.people) {
     const parts: { text: string; key: string }[] = [];
     if (person.card !== undefined)
@@ -529,7 +547,7 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
         key: memorySourceKeyId(person.card.sourceKey),
       });
     const recent = person.recent[0];
-    if (recent !== undefined) {
+    if (recent !== undefined && !shown(recent)) {
       const recentAbsent =
         presentComplete && !presentIds.has(person.id) && recent.summary.includes('当面对你说');
       parts.push({
@@ -583,6 +601,7 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
   for (const candidate of structured.scene) {
     if (older >= 3) break;
     if (candidate.recordKind === 'person-card' || candidate.recordKind === 'life-node') continue;
+    if (shown(candidate)) continue;
     const key = memorySourceKeyId(candidate.sourceKey);
     const label =
       candidate.recordKind === 'door'

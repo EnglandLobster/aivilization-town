@@ -193,6 +193,8 @@ export type ResidentTurn = {
   readonly requeued?: true;
   /** reply-wake-v1: a reply opportunity to answer face-to-face speech (policy maxSteps is its daily reservation). */
   readonly replyWake?: { readonly speakerId: string; readonly maxSteps: number };
+  /** The private messages this wake opened with: these are read once it has ended. */
+  readonly openedWithMessageIds?: readonly string[];
   /** Repeated identical failing calls stopped this wake (`loop-stopped`); shown next wake. */
   readonly loopStopped?: {
     readonly tool: string;

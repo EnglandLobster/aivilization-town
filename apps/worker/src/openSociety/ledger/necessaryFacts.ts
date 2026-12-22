@@ -573,7 +573,8 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         if (obligation.dueAt <= now + dayLength) {
           add({
             category: overdue ? 'overdue' : 'due-soon',
-            line: `${overdue ? '已逾期' : '一日内到期'}约定 [${obligation.id}]：${fact.summary}（${what}，${dueText}）`,
+            // A deed past its time is not late: it waits for the word of whoever it was done for.
+            line: `${!overdue ? '一日内到期' : obligation.content.kind !== 'deed' ? '已逾期' : viewerCreditor ? '已到期、等你确认的' : '已到期、等对方确认的'}约定 [${obligation.id}]：${fact.summary}（${what}，${dueText}）`,
             fact,
             originalRef: fact.originalRef,
             participantIds,

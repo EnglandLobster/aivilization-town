@@ -107,7 +107,11 @@ export function dueText(
   canPay = false,
 ): string {
   const due = timeText(o.dueAt, day);
-  if (o.content.kind === 'deed') return '';
+  // Nobody's clock settles a deed: whoever it was promised to says whether it was done.
+  if (o.content.kind === 'deed')
+    return o.debtorId === viewer
+      ? `${due} 前照说好的去做就行，不用另外办手续；做到没有由${name(o.creditorId)}确认`
+      : `${due} 到期后由你确认${name(o.debtorId)}做到没有`;
   const what = obligationWhat(o, name);
   if (o.content.kind === 'wages')
     return o.debtorId === viewer
@@ -126,6 +130,19 @@ const canPayNow = (state: OpenSocietyState, actorId: string, o: Obligation): boo
   o.content.kind === 'money' &&
   o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0);
 
+/** The terms an offer puts on record, as its proposer reads them. */
+export function offeredTerms(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  legs: readonly AgreementLeg[],
+  proposerId: string,
+): string {
+  const name = namesOf(state, manifest);
+  const day = dayLengthOf(policies);
+  return `约定写的是：${legs.map((leg) => legLine(leg, proposerId, name, day)).join('；')}`;
+}
+
 /** Lines for the obligations an accepted agreement opened, as each party will see them settle. */
 export function openedObligationLines(
   state: OpenSocietyState,
@@ -143,8 +160,7 @@ export function openedObligationLines(
   return events.flatMap((event) =>
     event.type === 'ObligationChanged' &&
     event.change === 'created' &&
-    event.obligation !== undefined &&
-    event.obligation.content.kind !== 'deed'
+    event.obligation !== undefined
       ? [`${event.obligation.id}：${dueText(event.obligation, viewer, name, day)}`]
       : [],
   );
@@ -322,7 +338,12 @@ export function pendingRequestLines(
   }
   for (const id of s.openObligations) {
     const o = s.obligations[id]!;
-    if (o.debtorId === actorId && o.content.kind !== 'deed') {
+    if (o.debtorId === actorId && o.content.kind === 'deed') {
+      if (o.status === 'open' && o.dueAt > now && o.dueAt - now <= SOON_DAYS * day)
+        lines.push(
+          `[${o.id}] 你答应为${name(o.creditorId)}做到${obligationWhat(o, name)}：${dueText(o, actorId, name, day)}`,
+        );
+    } else if (o.debtorId === actorId) {
       if (o.status === 'defaulted')
         lines.push(
           `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o, name)}，已违约（${timeText(o.dueAt, day)}到期）`,
@@ -442,9 +463,7 @@ function obligationView(o: Obligation, viewer: string, name: Names, day: number)
     what: obligationWhat(o, name),
     due: timeText(o.dueAt, day),
     status: o.status,
-    ...(o.status === 'open' && o.content.kind !== 'deed'
-      ? { settles: dueText(o, viewer, name, day) }
-      : {}),
+    ...(o.status === 'open' ? { settles: dueText(o, viewer, name, day) } : {}),
     ...(o.defaultedAt === undefined ? {} : { defaulted: timeText(o.defaultedAt, day) }),
     ...(o.assignedFrom === undefined ? {} : { assignedFrom: o.assignedFrom.map(name) }),
   };

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
+import { publicPostVacancies } from '@aivilization/world';
 import type { BrainAct } from '../brains/actionSpace';
 import { brainRng } from '../brains/random';
 import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
@@ -41,6 +42,7 @@ import {
   rowsAgainstRecords,
   TownRecords,
   townTime,
+  UnreadWords,
   wantOfGoods,
 } from './truth';
 import { unreadable } from './words';
@@ -165,6 +167,7 @@ async function play(
   const findings = new Findings();
   const residents = new Map<string, Resident>();
   const vocabulary = townWords(runtime);
+  const words = new UnreadWords();
   const asked = new Map<BrainAct, number>();
   const thinking = brainRng(`${seed}|thinking`);
   let requests = 0;
@@ -466,6 +469,7 @@ async function play(
         if (role === 'tool' && one.move !== undefined)
           judge(actorId, { move: one.move, told }, text);
         if (role === 'user' && text.includes('【')) briefIsSo(actorId, text);
+        else words.reads(runtime.state, actorId, text);
       },
       think: async () => {
         // The answer takes a while; the runner moves the town on meanwhile, as in a real run.
@@ -507,6 +511,11 @@ async function play(
       report('told', actorId, '简报里的现金不对', cash, String(then.cash / 100));
     if (then.place && !text.includes(then.place) && !text.includes('外出务工：'))
       report('told', actorId, '简报里的地点不对', text.slice(0, 200), then.place);
+    for (const [, post] of text.matchAll(/在招的一个(.+?)岗位/gu))
+      if (publicPostVacancies(runtime.state.world, post!) === 0)
+        report('told', actorId, '说在招的岗位已经有人了', text, `${post} 没有空位`);
+    for (const wrong of words.missedBy(runtime.state, actorId, text, then.at))
+      report('hidden', actorId, wrong.key, text, wrong.fact);
     const why = /为什么醒：([^\n]*)/u.exec(text)?.[1];
     if (why !== undefined && UNSAID_WAKE_REASONS.some((words) => why.includes(words)))
       report(

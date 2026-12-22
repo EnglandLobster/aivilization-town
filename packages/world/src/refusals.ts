@@ -57,6 +57,7 @@ declare module '@aivilization/sim-core' {
     'online-order-not-ready': null;
     'online-order-not-returnable': null;
     'online-order-waits-at': { readonly placeId: string };
+    'agent-in-transit': null;
     'only another resident may gig-deliver; buyer should call online_pickup': null;
     'only the assigned courier may complete it': null;
     'only the buyer may pick up this order': null;

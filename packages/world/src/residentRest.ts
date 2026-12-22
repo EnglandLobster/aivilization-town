@@ -4,7 +4,7 @@ import {
   type ResidentialPhysiologyCapPolicy,
   RESIDENT_REST_POLICY,
 } from '@aivilization/society';
-import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal, type CommandEnvelope } from '@aivilization/sim-core';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentSleepPayload } from './commands';
@@ -59,7 +59,7 @@ export function handleElapsedSleep(input: {
   if (!state) return rejectCommand(input, 'AgentSleep', 'resident-rest-not-enabled');
   const agent = resolveCommandAgent(input.projection, input.command);
   if (input.projection.transitByAgent?.[agent.agentId] !== undefined)
-    return rejectCommand(input, 'AgentSleep', 'agent-in-transit');
+    return rejectCommand(input, 'AgentSleep', refusal('agent-in-transit'));
   const parsed = parsePayload(() => assertAgentSleepPayload(input.command.payload));
   if (parsed.status === 'invalid') return rejectCommand(input, 'AgentSleep', parsed.reason);
   const cap = resolveRecoveryMaximum({

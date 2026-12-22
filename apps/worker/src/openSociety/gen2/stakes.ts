@@ -4,6 +4,7 @@ import {
   parseEnterprisePartyId,
   STAKES_VERSION,
   utilityNetworkLedgerOf,
+  publicPostOpenAt,
 } from '@aivilization/world';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
@@ -210,7 +211,14 @@ export function stakesFor(
         };
       }),
     competitions: (circumstances?.competitions ?? [])
-      .filter((entry) => entry.contenderIds.includes(actorId))
+      .filter(
+        (entry) =>
+          entry.contenderIds.includes(actorId) &&
+          // A post is competed for until somebody holds it.
+          (entry.kind !== 'same-post' ||
+            entry.placeId === undefined ||
+            publicPostOpenAt(state.world, entry.placeId)),
+      )
       .map((entry) => ({
         id: entry.id,
         kind: entry.kind,

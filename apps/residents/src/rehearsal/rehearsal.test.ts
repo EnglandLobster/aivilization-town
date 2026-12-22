@@ -3,7 +3,13 @@
  * played by `verify:rehearsal`; here every rule is shown one thing that is wrong and one that is not.
  */
 import { expect, test } from 'vitest';
-import { needlessWake, receiptAgainstChange, rowsAgainstRecords, TownRecords } from './truth';
+import {
+  needlessWake,
+  receiptAgainstChange,
+  rowsAgainstRecords,
+  TownRecords,
+  UnreadWords,
+} from './truth';
 import { unreadable } from './words';
 import { argumentsIn, writtenCalls } from './writtenCalls';
 
@@ -60,4 +66,23 @@ test('a written call is read as written, with what it leaves open', () => {
     holes: ['firm_name'],
   });
   expect(argumentsIn('work_shift', '改传 hours=2.5，或换配方')).toEqual({ hours: 2.5 });
+});
+
+test('what somebody says to a resident reaches them whole, once', () => {
+  const said = '行，一点到五点来洗菜，八十元，干完当天结清，你看行不行？';
+  const state = {
+    inPerson: {
+      statements: {
+        s1: { id: 's1', speakerId: 'a', recipientIds: ['b'], at: HOUR, content: said },
+      },
+    },
+    information: {
+      messages: {
+        m1: { id: 'm1', senderId: 'a', recipientId: 'b', sentAt: HOUR, content: '在吗' },
+      },
+    },
+  } as never;
+  const missed = (opening: string) => new UnreadWords().missedBy(state, 'b', opening, 2 * HOUR);
+  expect(missed(`听到：「${said}」私信：「在吗」`)).toEqual([]);
+  expect(keys(missed('和 a 最近一次：行，一点到五点来洗菜…'))).toHaveLength(2);
 });

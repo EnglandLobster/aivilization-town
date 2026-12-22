@@ -1272,7 +1272,7 @@ function outworkReturn(input: ToolInput<'outwork_trip'>, call: AiNativeCallFn): 
             ? `你已经在从外地「${rec.destinationName}」坐车回镇探亲的路上了，不用再申请返程。`
             : `你已经在从外地「${rec.destinationName}」坐车回镇的路上了，不用再申请返程。`,
       rec.phase === 'departing' || rec.phase === 'returning-to-work'
-        ? `${etaText === undefined ? '' : `预计 ${etaText} 到达；`}请用 wait_until 等到到达后再决定是否调用 outwork_trip(action="return")。`
+        ? `${etaText === undefined ? '' : `预计 ${etaText} 到，`}到了才能提前回镇。现在用 wait_until 收尾。`
         : `${etaText === undefined ? '' : `预计 ${etaText} 回到镇口；`}请用 wait_until 等待抵达。`,
       {
         current: {
@@ -1528,6 +1528,11 @@ function wakesWhen(
   if (away?.phase === 'working') {
     const endsAt = outworkPhaseEtaAt(away);
     return `你在外地干活，${endsAt === undefined ? '' : `到 ${formatTownTime(endsAt, dayMs)} `}期满才叫醒你，有要紧事会提前叫`;
+  }
+  if (away?.phase === 'departing' || away?.phase === 'returning-to-work') {
+    const arrivesAt = outworkPhaseEtaAt(away);
+    if (arrivesAt !== undefined && arrivesAt <= until)
+      return `你 ${formatTownTime(arrivesAt, dayMs)} 到外地就开始干活，期满才叫醒你，有要紧事会提前叫`;
   }
   const busyUntil = world.activityTimeByAgent[input.actorId]?.availableAt ?? 0;
   if (busyUntil > now) return `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`;

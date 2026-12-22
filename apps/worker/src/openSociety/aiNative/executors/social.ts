@@ -295,7 +295,10 @@ function proposeFromTemplate(
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
     ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
   });
-  const proposed = (result.data as { readonly proposed?: string } | undefined)?.proposed;
+  const { proposed, terms } = (result.data ?? {}) as {
+    readonly proposed?: string;
+    readonly terms?: string;
+  };
   const alike = Object.values(input.state.agreements?.agreements ?? {})
     .filter(
       (agreement) =>
@@ -321,7 +324,7 @@ function proposeFromTemplate(
               ? '，是对方提的，等你答复'
               : `，不要的可用 respond_agreement(ref_id="${mine}", answer="withdraw") 撤回`
           }`
-    }`,
+    }${terms === undefined ? '' : `。${terms}`}`,
   );
 }
 
@@ -418,11 +421,9 @@ export function execRespondAgreement(
         agreementId: ref,
         requestId: input.requestId,
       });
-      return {
-        ok: true,
-        data: result.data ?? null,
-        effects: [`接受约定 ${ref}`, ...effects],
-      };
+      // What it settled at once and what the town will do later is for both to know.
+      const { later = [], ...data } = (result.data ?? {}) as { readonly later?: readonly string[] };
+      return { ok: true, data, effects: [`接受约定 ${ref}`, ...effects, ...later] };
     }
     case 'decline': {
       const result = call('agreements.respond', { ref, answer });

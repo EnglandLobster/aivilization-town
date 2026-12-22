@@ -39,6 +39,7 @@ import {
   readInterTownTradeState,
   marketCalendarScheduleOf,
   marketDayFactsAt,
+  publicPostPlaces,
   publicPostVacancies,
   readMarketDayState,
   readOnlineTrade,
@@ -675,20 +676,6 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
 /* -------------------------------------------------------------------------- */
 /* 2. jobs                                                                    */
 /* -------------------------------------------------------------------------- */
-
-/** Where a public occupation is worked: its posts, its own places, or any public workplace. */
-function publicPostPlaces(
-  labor: NonNullable<OpenSocietyState['world']['publicLabor']>['configuration'],
-  occupation: string,
-): readonly string[] {
-  return (
-    labor.posts
-      ?.filter((post) => post.occupations.includes(occupation))
-      .flatMap((post) => post.locationIds) ??
-    labor.occupationPlaces?.[occupation] ??
-    labor.locationIds
-  );
-}
 
 function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;

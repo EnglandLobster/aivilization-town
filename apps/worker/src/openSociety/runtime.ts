@@ -315,7 +315,15 @@ import {
   outsidePortSeedOf,
   outsidePortTermsOf,
 } from './outsidePortCommands';
-import { aiErr, aiOk, centsToYuan, enrichRefusal, explained, yuanToCents } from './aiNative';
+import {
+  aiErr,
+  aiOk,
+  centsToYuan,
+  enrichRefusal,
+  explained,
+  formatTownTime,
+  yuanToCents,
+} from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -1613,7 +1621,7 @@ export class OpenSocietyRuntime {
           { contractId, agreementId: agreementId ?? null },
         );
         return aiOk({ contractId, agreementId: agreementId ?? null, status: 'proposed' }, [
-          `已提出长期供货契约 ${contractId}，对方接受后按期自动交割`,
+          `已提出长期供货契约 ${contractId}：对方接受后再过 ${everyDays} 天第一次交割，以后每 ${everyDays} 天一次${cycles === undefined ? '' : `，共 ${cycles} 次`}，每次镇上自动交 ${commodity} ×${quantityPerCycle}、付 ${centsToYuan(unitPriceCents * quantityPerCycle)} 元`,
         ]);
       },
       onAgreementAccepted: ({ actorId, agreementId, requestId }) => {
@@ -1650,7 +1658,11 @@ export class OpenSocietyRuntime {
             { worldEvents: [ev] },
             { contractId: nextContract.contractId, agreementId },
           );
-          effects.push(`长期供货契约 ${nextContract.contractId} 已生效，将按周期自动交割`);
+          const { commodity, quantityPerCycle, unitPriceCents, nextDueAt, everyMs } = nextContract;
+          const dayMs = dayLengthOf(this.policies());
+          effects.push(
+            `长期供货契约 ${nextContract.contractId} 已生效：${formatTownTime(nextDueAt, dayMs)} 第一次交割，以后每 ${everyMs / dayMs} 天一次，每次镇上自动从卖方仓库交 ${commodity} ×${quantityPerCycle}、从买方账上付 ${centsToYuan(unitPriceCents * quantityPerCycle)} 元`,
+          );
         }
 
         // 2. Auto-grant delegated manager authority for accepted employ agreements designating 店长/管事/经理/manager.
@@ -2248,6 +2260,14 @@ export class OpenSocietyRuntime {
       ...(replyPolicy === undefined || speakerId === undefined
         ? {}
         : { replyWake: { speakerId, maxSteps: replyPolicy.maxSteps } }),
+      ...(resident.unreadMessageIds.length === 0
+        ? {}
+        : {
+            openedWithMessageIds: resident.unreadMessageIds.slice(
+              0,
+              this.manifest.policy.contextMessages,
+            ),
+          }),
       nextWakeAt:
         at + (resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs),
     };
@@ -2429,13 +2449,11 @@ export class OpenSocietyRuntime {
               this.interruptClock().dayLengthMs,
             ),
           };
+    // What arrived meanwhile, or did not fit, has not been seen yet.
     const nextUnreadMessageIds =
-      status !== 'provider-error'
-        ? resident.unreadMessageIds.filter((id) => {
-            const msg = this.state.information.messages[id];
-            return msg !== undefined && msg.sentAt > turn.startedAt;
-          })
-        : undefined;
+      status === 'provider-error' || turn.openedWithMessageIds === undefined
+        ? undefined
+        : resident.unreadMessageIds.filter((id) => !turn.openedWithMessageIds!.includes(id));
     this.systemCommit(
       actorId,
       `${turn.id}-finished`,

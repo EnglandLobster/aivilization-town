@@ -52,7 +52,7 @@ import { householdContext } from './household/householdContext';
 import { reviewsContext } from './reviews/reviewPorts';
 import { moodSelfContext } from './mood/moodTypes';
 import { socialNeedView } from './socialNeed/socialNeed';
-import { overheardContext } from './nearby/overheard';
+import { overheardContext, spokenToContext } from './nearby/overheard';
 import { residentStakes, stakesFeed } from './stakes/residentStakes';
 import { foundingTemperament } from './identity/temperament';
 import { lifeSpineContextValue, type LifeSpineMilestone } from './lifeSpine';
@@ -83,6 +83,7 @@ const TIME_LABEL_PATHS = [
   'interrupts.pending[].deliverAt',
   'interrupts.nextCheckpointAt',
   'overheard.items[].at',
+  'spokenTo.items[].at',
   'stakesFeed.items[].at',
 ] as const;
 
@@ -355,6 +356,19 @@ export function buildOpenResidentContext(
     policy.overhearing === undefined
       ? undefined
       : overheardContext(state, actorId, policy.overhearing, sinceLastWake, nameOf);
+  const spokenTo =
+    state.nearby === undefined
+      ? undefined
+      : spokenToContext(
+          state,
+          actorId,
+          policy.contextMessages,
+          sinceLastWake,
+          resident.activeTurnId === undefined
+            ? undefined
+            : state.turns[resident.activeTurnId]?.reason,
+          nameOf,
+        );
   // stakes-v1 (track ④: debts both ways with due times, competitions, disputes, earnings) and
   // stake-relations-v1 (track ②: objective relations) are one ledger: track ④'s lines first, and
   // its counterparties join the parties whose public facts the stakes feed carries.
@@ -437,6 +451,7 @@ export function buildOpenResidentContext(
       ? {}
       : { lifeScheduler: { version: policy.lifeScheduler.version } }),
     ...(overheardView === undefined ? {} : { overheard: overheardView }),
+    ...(spokenTo === undefined || spokenTo.total === 0 ? {} : { spokenTo }),
     ...(stakesView === undefined && ledger === undefined
       ? {}
       : {

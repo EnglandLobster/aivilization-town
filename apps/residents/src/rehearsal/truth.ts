@@ -328,3 +328,49 @@ export function needlessWake(input: {
     });
   return wrong;
 }
+
+/** What others said to a resident, to their face or in a private message, and they have not read. */
+export class UnreadWords {
+  private readonly read = new Set<string>();
+
+  /** Reading something; anything said to them that it holds in full has reached them. */
+  reads(state: State, actorId: string, text: string): void {
+    const seen = plain(text);
+    for (const { id, content } of this.to(state, actorId))
+      if (seen.includes(plain(content))) this.read.add(id);
+  }
+
+  /** What a wake's opening leaves out without saying where to read it; each once. */
+  missedBy(state: State, actorId: string, opening: string, wokeAt: number): Mismatch[] {
+    this.reads(state, actorId, opening);
+    const missed = this.to(state, actorId).filter(({ at }) => at <= wokeAt);
+    for (const { id } of missed) this.read.add(id);
+    return missed
+      .filter(
+        ({ content }) =>
+          !(plain(opening).includes(plain(content).slice(0, 60)) && opening.includes('读全文')) &&
+          !/更早还对你说过话|还有 \d+ 条没看的私信|（另有 \d+ 条，/u.test(opening),
+      )
+      .map(({ how, from, at, content }) => ({
+        key: `${how}，醒来的简报里没有原话`,
+        fact: `${townTime(at)} ${from}：${content}`,
+      }));
+  }
+
+  private to(state: State, actorId: string) {
+    return [
+      ...Object.values(state.inPerson?.statements ?? {})
+        .filter((one) => one.recipientIds.includes(actorId))
+        .map((one) => ({ ...one, how: '有人当面对他说话', from: one.speakerId })),
+      ...Object.values(state.information.messages)
+        .filter((one) => one.recipientId === actorId)
+        .map((one) => ({ ...one, at: one.sentAt, how: '有人给他发私信', from: one.senderId })),
+    ].filter(({ id }) => !this.read.has(id));
+  }
+}
+/** Quoted words as a brief may set them: on one line, without its column marks. */
+const plain = (text: string) =>
+  text
+    .replace(/[\s/]+/gu, '')
+    .replace(/【/gu, '〖')
+    .replace(/】/gu, '〗');

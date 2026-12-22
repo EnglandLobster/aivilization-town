@@ -36,8 +36,8 @@ import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   agreementSettlementEvent,
   allocateRequirementsFromInventory,
+  builtPlaces,
   createDistrictMapPort,
-  handleConstructionComplete,
   handleConstructionStart,
   industryStateOf,
   industryUseSpaceConfigOf,
@@ -50,14 +50,13 @@ import {
   partyInventoryOf,
   readW3CityProjection,
   w3PropertyStateOf,
-  type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
 import {
+  buildingFloors,
   parcelRightHolder,
   permitCovers,
-  type BuiltFloor,
-  type BuiltFloorUse,
+  propertyParcelKey,
 } from '@aivilization/premises';
 import { planTransportTrip } from '@aivilization/materials';
 import { townRepresentativeOf } from './agreements/agreementPolicy';
@@ -73,6 +72,7 @@ import {
   SERVICE_FEATURE_OPERATION_KEYS,
   type ServiceFeatureOperation,
 } from './serviceOperationCatalog';
+import { publishedParcel } from './property/land';
 import { nextAgreementId } from './agreements/agreementIds';
 import { percentText } from './units/humanUnits';
 
@@ -147,13 +147,13 @@ function providerAgentOf(world: WorldProjection, providerId: string): string | u
   return enterpriseId === undefined ? undefined : world.enterprises[enterpriseId]?.ownerAgentId;
 }
 
-function homesOf(definition: TownDefinition): readonly { parcelId: string; locationId: string }[] {
-  return definition.society.housing.assignment.permit?.homes ?? [];
-}
-
-function locationOfProperty(definition: TownDefinition, parcelId: string): string | undefined {
-  return homesOf(definition).find((home) => home.parcelId === parcelId)?.locationId;
-}
+/** The places that stand on a parcel: the opening's homes, and what residents have built. */
+const parcelPlaces = (
+  context: FeatureOperationContext,
+): readonly { readonly parcelId: string; readonly locationId: string }[] => [
+  ...(context.definition.society.housing.assignment.permit?.homes ?? []),
+  ...builtPlaces(context.state.world),
+];
 
 function propertyAssetLocation(
   context: FeatureOperationContext,
@@ -162,9 +162,11 @@ function propertyAssetLocation(
 ): { readonly locationId?: string } | undefined {
   const world = context.state.world;
   const registry = propertyRegistryOf(world);
-  const homes = homesOf(context.definition);
+  const places = parcelPlaces(context);
+  const locationOfProperty = (parcelId: string) =>
+    places.find((place) => place.parcelId === parcelId)?.locationId;
   const holder = (recordHolder: string) => controlsHolding(world, recordHolder, providerId);
-  for (const home of homes) {
+  for (const home of places) {
     if (asset.id !== home.locationId && asset.id !== home.parcelId) continue;
     const record = Object.values(registry.records).find(
       (entry) =>
@@ -176,14 +178,14 @@ function propertyAssetLocation(
   }
   const direct = registry.records[asset.id];
   if (direct !== undefined && holder(direct.holderId)) {
-    const locationId = locationOfProperty(context.definition, direct.parcelId);
+    const locationId = locationOfProperty(direct.parcelId);
     return locationId === undefined ? {} : { locationId };
   }
   const byParcel = Object.values(registry.records).find(
     (entry) => entry.parcelId === asset.id && holder(entry.holderId),
   );
   if (byParcel !== undefined) {
-    const locationId = locationOfProperty(context.definition, byParcel.parcelId);
+    const locationId = locationOfProperty(byParcel.parcelId);
     return locationId === undefined ? {} : { locationId };
   }
   return undefined;
@@ -411,39 +413,6 @@ function selectBuildTools(input: {
       summaries,
     },
   };
-}
-
-function parcelFacts(
-  definition: TownDefinition,
-  parcelId: string,
-):
-  | { readonly parcelId: string; readonly areaSqm: number; readonly districtId?: string }
-  | undefined {
-  const grant = definition.w3?.landGrant?.parcels?.find((entry) => entry.parcelId === parcelId);
-  if (grant !== undefined)
-    return {
-      parcelId,
-      areaSqm: grant.areaSqm,
-      ...(grant.districtId === undefined ? {} : { districtId: grant.districtId }),
-    };
-  const w1 = definition.w1?.land.parcels.find((entry) => entry.parcelId === parcelId);
-  return w1 === undefined ? undefined : { parcelId, areaSqm: w1.areaSqm };
-}
-
-function floorsFor(
-  areaSqm: number,
-  spec: { readonly maxFloorAreaM2: number; readonly maxFloors: number },
-  use: BuiltFloorUse,
-): BuiltFloor[] | undefined {
-  if (!(areaSqm > 0) || areaSqm > spec.maxFloorAreaM2 * spec.maxFloors) return undefined;
-  const floors: BuiltFloor[] = [];
-  let remaining = areaSqm;
-  for (let level = 1; level <= spec.maxFloors && remaining > 1e-6; level += 1) {
-    const areaM2 = Math.min(remaining, spec.maxFloorAreaM2);
-    floors.push({ level, areaM2, use });
-    remaining = Math.round((remaining - areaM2) * 1e6) / 1e6;
-  }
-  return remaining > 1e-6 ? undefined : floors;
 }
 
 type RepairTarget =
@@ -1071,12 +1040,12 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
     if (law === undefined || context.definition.w3?.constructionLedger === undefined)
       return refuse('feature-not-defined');
     if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
-    const parcel = parcelFacts(context.definition, effect.target.id);
+    const parcel = publishedParcel(context.definition, effect.target.id);
     if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
     const spec = law.specs.find((entry) => entry.specId === buildChange.specId);
     if (spec === undefined) return refuse(refusal('construction:unknown-spec'));
-    const floors = floorsFor(buildChange.floorAreaSqm, spec, buildChange.use);
-    if (floors === undefined) return refuse('construction:floors-above-spec');
+    const floors = buildingFloors(buildChange.floorAreaSqm, buildChange.use, spec);
+    if (floors === undefined) return refuse(refusal('construction:floor-area-above-spec'));
     const state = w3PropertyStateOf(world);
     const used = state.construction?.usedPermits ?? {};
     const permit = Object.values(permitsOf(world))
@@ -1136,6 +1105,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
         ? {}
         : { equipmentIds: selectedTools.tools.batches.map((tool) => tool.batchId) }),
       floors,
+      floorAreaCeilingSqm: parcel.floorAreaCeilingSqm,
       laborTier: 'general',
       laborMs: durationMs,
       durationMs,
@@ -1452,27 +1422,11 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
     const completeChange = effect.change;
     if (completeChange.kind !== 'build') return refuse('service:transform-change-unsupported');
     if (order.status !== 'in-progress') return refuse('service:not-started');
-    const law = context.definition.w2?.builtStock;
-    const ledgerTerms = context.definition.w3?.constructionLedger;
-    if (law === undefined || ledgerTerms === undefined) return refuse('feature-not-defined');
-    if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
-    const parcel = parcelFacts(context.definition, effect.target.id);
-    if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
-    const handled = handleConstructionComplete({
-      projection: world,
-      law,
-      wasteBps: ledgerTerms.maximumWasteBps,
-      parcelAreaSqm: parcel.areaSqm,
-      ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
-      processId: buildProcessId(order.orderId),
-      actorId: providerAgentId,
-      at: now,
-    });
-    if (!handled.accepted) return refuse(handled.reason);
+    // The town finishes the building when its time is up; the builder then hands it over.
+    const ledger = w3PropertyStateOf(world).construction?.completed[buildProcessId(order.orderId)];
+    if (ledger === undefined) return refuse(refusal('service:building-under-way'));
     const propertyId =
-      isRecord(handled.data) && typeof handled.data['propertyId'] === 'string'
-        ? handled.data['propertyId']
-        : `${order.orderId}:property`;
+      propertyRegistryOf(world).byParcel[propertyParcelKey(ledger.parcelId, 'building-title')]!;
     const next = transitionOrder(order, 'fulfill', providerAgentId, now, propertyId);
     if (!next.ok) return refuse(next.reason);
     return {
@@ -1481,16 +1435,12 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
       effects: {
         worldEvents: sequenced(
           context,
-          envelopes(context, [
-            ...handled.facts,
-            orderChangedFact(context, next.order, 'fulfilled', propertyId),
-          ]),
+          envelopes(context, [orderChangedFact(context, next.order, 'fulfilled', propertyId)]),
         ),
       },
       data: {
         orderId: order.orderId,
         propertyId,
-        ledger: handled.data,
         status: next.order.status,
       },
     };

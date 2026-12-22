@@ -128,7 +128,12 @@ import type { InterruptClock } from './interrupts/interruptTypes';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import { executeHousingChoiceTool } from './housingChoiceTools';
-import { nextConstructionBoundary, nextPremisesWearBoundary } from '@aivilization/premises';
+import {
+  buildingFloors,
+  nextConstructionBoundary,
+  nextPremisesWearBoundary,
+} from '@aivilization/premises';
+import { BUILDING_OF, publishedParcel } from './property/land';
 import {
   applyWorldEvent,
   nextResidentImmigrationBoundary,
@@ -301,7 +306,9 @@ import { asAgentId } from '@aivilization/sim-core';
 import {
   DEFAULT_MIN_FLOOR_AREA_SQM,
   handleSetEnterpriseOperatingPolicyCommand,
+  constructionDoneAt,
   handleTurnkeyConstructionStart,
+  nextBuildingDone,
   industryUseSpaceConfigOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
@@ -311,6 +318,7 @@ import {
   outsidePortTermsOf,
 } from './outsidePortCommands';
 import { aiErr, aiOk, centsToYuan, explained } from './aiNative';
+import { formatTownTime } from './aiNative/selfHeal';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -1052,9 +1060,8 @@ export class OpenSocietyRuntime {
         estimateYuan,
         actorId,
         parcelId,
-        areaSqm,
-        spec,
-        use,
+        areaSqm: askedSqm,
+        spec: wantedSpec,
         maxBudgetCents,
         requestId,
       }) => {
@@ -1078,22 +1085,22 @@ export class OpenSocietyRuntime {
             entry.status === 'granted' &&
             usedPermits[entry.permitId] === undefined,
         );
-        const resolvedSpecId = spec ?? law.specs[0]?.specId;
-        if (resolvedSpecId === undefined) {
-          return aiErr(
-            'spec-not-found',
-            '本镇没有可用的建筑规格。',
-            '调用 query_table(topic="property") 查看地块与许可信息。',
+        const specId = wantedSpec ?? law.specs[0]?.specId;
+        const spec = law.specs.find((entry) => entry.specId === specId);
+        const parcel = publishedParcel(this.townDefinition, parcelId);
+        if (spec === undefined || parcel === undefined)
+          return explained(
+            spec === undefined
+              ? refusal('construction:unknown-spec')
+              : refusal('construction:unknown-parcel'),
+            this.dayLengthMs(),
           );
-        }
-        const floorUse =
-          use === 'commercial' || use === 'industrial' || use === 'residential'
-            ? use
-            : use === 'civic'
-              ? 'public'
-              : permit?.use === 'commercial'
-                ? 'commercial'
-                : 'residential';
+        // What is built, and how much of it, is what the permit says.
+        const areaSqm = askedSqm ?? permit?.floorAreaSqm ?? minArea;
+        const use = permit?.use ?? permitTerms?.defaultUse ?? 'residential';
+        const floors = buildingFloors(areaSqm, BUILDING_OF[use].use, spec);
+        if (floors === undefined)
+          return explained(refusal('construction:floor-area-above-spec'), this.dayLengthMs());
         const processId = `turnkey:${requestId}`;
         const buildingId = `bldg:${parcelId}:${state.worldSequence + 1}`;
         const portTerms = outsidePortTermsOf(this.manifest);
@@ -1109,11 +1116,12 @@ export class OpenSocietyRuntime {
           parcelId,
           buildingId,
           builderId: actorId,
-          specId: resolvedSpecId,
+          specId: spec.specId,
           ...(industryUseSpaceConfigOf(this.townDefinition.industry) === undefined
             ? {}
             : { useSpace: industryUseSpaceConfigOf(this.townDefinition.industry)! }),
-          floors: [{ level: 1, areaM2: areaSqm, use: floorUse }],
+          floors,
+          floorAreaCeilingSqm: parcel.floorAreaCeilingSqm,
           minFloorAreaSqm: minArea,
           maxBudgetCents,
           preferLocal: true,
@@ -1135,12 +1143,17 @@ export class OpenSocietyRuntime {
         });
         if (!handled.accepted) {
           const code = refusalCodeOf(handled.reason);
+          const asked = Object.values(propState.permits ?? {}).some(
+            (entry) => entry.parcelId === parcelId && entry.status === 'applied',
+          );
           const nextHint = PERMIT_NEEDED.has(code)
-            ? `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${floorUse}", area_sqm=${areaSqm}) 申请开发许可，获批后再开工。`
+            ? asked
+              ? '许可已经申请了，在等镇长批；批下来会写在你的简报里，那时再开工。'
+              : `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${use}", area_sqm=${areaSqm}) 申请开发许可，获批后再开工。`
             : PARCEL_NEEDED.has(code)
               ? `地块「${parcelId}」不在你名下，要先有使用权才能开工。你名下的地和能申请的公地见 query_table(topic="property")。`
               : code === refusal('construction:turnkey-over-budget')
-                ? `请提高 max_budget_yuan 或减小 area_sqm（最小 ${minArea}㎡）${estimateYuan === undefined ? '' : `；这么大面积的材料现价约 ${estimateYuan} 元`}。`
+                ? `请提高 max_budget_yuan 或减小 area_sqm（最小 ${minArea}㎡）${((estimate) => (estimate === undefined ? '' : `；这么大面积的材料现价约 ${estimate} 元`))(estimateYuan(areaSqm))}。`
                 : undefined;
           return explained(
             handled.reason,
@@ -1156,6 +1169,7 @@ export class OpenSocietyRuntime {
           { worldEvents: [...handled.events] },
           handled.data,
         );
+        const doneAt = constructionDoneAt(handled.constructionFact.payload);
         return aiOk(
           {
             processId: handled.data.processId,
@@ -1164,9 +1178,10 @@ export class OpenSocietyRuntime {
             importSpendYuan: centsToYuan(handled.data.importSpendCents),
             totalSpendYuan: centsToYuan(handled.data.totalSpendCents),
             materials: handled.data.materials,
+            finishedAt: formatTownTime(doneAt, this.dayLengthMs()),
           },
           [
-            `包工包料开工 ${areaSqm}㎡（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
+            `包工包料开工 ${areaSqm}㎡ ${BUILDING_OF[use].name}，${formatTownTime(doneAt, this.dayLengthMs())} 完工，到时会叫醒你（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
           ],
         );
       },
@@ -3390,6 +3405,8 @@ export class OpenSocietyRuntime {
       nextDemandCallBoundary(working.world) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
+      // A building is finished at the instant its work is done.
+      nextBuildingDone(working.world) ?? requested,
       // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
       nextSpoilageBoundary(working, this.townDefinition?.gen2?.perishables) ?? requested,
       nextDepreciationBoundary(working, this.townDefinition?.gen2?.equipment) ?? requested,

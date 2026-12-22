@@ -388,7 +388,6 @@ export type WorldDecisionEnterpriseRule = {
   readonly policyVersion: string;
   readonly minimumInitialCapital: number;
   readonly maximumInitialCapital: number;
-  readonly maximumEmployees: number;
 };
 
 export type WorldDecisionRulesContext = {
@@ -639,7 +638,6 @@ export type WorldDecisionEnterpriseContext = {
   readonly occupationName: string;
   readonly balance: number;
   readonly inventory: Readonly<Record<string, number>>;
-  readonly maxEmployees: number;
   readonly employeeAgentIds: readonly AgentId[];
   readonly status: 'active' | 'insolvent' | 'bankrupt' | 'closed';
   readonly cumulativeSales: number;

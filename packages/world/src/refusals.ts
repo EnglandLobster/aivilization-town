@@ -12,10 +12,16 @@ declare module '@aivilization/sim-core' {
     'can only start early return while working at the outside destination': null;
     'cannot depart for outwork while busy with an in-town activity': null;
     'cannot depart for outwork while in transit': null;
+    'construction:above-parcel-ceiling': { readonly ceilingSqm: number };
     'construction:area-below-minimum': null;
     'construction:builder-not-holder': null;
     'construction:building-exists': null;
     'construction:floor-area-above-spec': null;
+    /** The materials cannot all be bought now: `port` when the port's day is used up. */
+    'construction:materials-short': {
+      readonly port: boolean;
+      readonly commodities: readonly string[];
+    };
     'construction:parcel-not-held': null;
     'construction:permit-already-used': null;
     'construction:permit-required': null;
@@ -102,12 +108,13 @@ declare module '@aivilization/sim-core' {
     'founder-must-be-at': { readonly placeId: string };
     'home-change-at-place': { readonly placeId: string };
     'not-a-workplace': { readonly placeId: string };
+    /** Somebody else holds the building. */
+    'place-not-yours': { readonly placeId: string };
     'land-grant:unknown-grantee': null;
     'dividend-above-cash': { readonly cashCents: number };
     'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };
     'not-a-home': null;
     'property:unknown-lien': null;
-    'no-such-building-work': null;
     'transit:unknown-rider': null;
     'transit:rider-travelling': null;
     'transit:rider-resting': null;

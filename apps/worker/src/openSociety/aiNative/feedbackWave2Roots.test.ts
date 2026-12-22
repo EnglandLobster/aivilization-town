@@ -59,7 +59,6 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     const waterWorks = runtime.state.world.enterprises['water-works']!;
     const owner = waterWorks.ownerAgentId;
     const empCount = waterWorks.employeeAgentIds.length;
-    expect(waterWorks.maxEmployees).toBeGreaterThan(empCount);
 
     const postRes = invokeAi(runtime, owner, 'manage_enterprise', {
       action: 'post_job',

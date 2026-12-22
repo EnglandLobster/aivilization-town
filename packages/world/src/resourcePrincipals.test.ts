@@ -65,7 +65,6 @@ function fixture() {
         occupationName: 'Helper',
         balance: 200,
         inventory: {},
-        maxEmployees: 3,
         employeeAgentIds: [asAgentId('c')],
         employeeWageOffers: { c: 10 },
         ownershipShares: { b: 1 },
@@ -587,7 +586,6 @@ test('cash-only enterprise closure cannot strand a controlled stock and succeeds
           policyVersion: 'enterprise-v1',
           minimumInitialCapital: 1,
           maximumInitialCapital: 10000,
-          maximumEmployees: 10,
         },
       },
     });

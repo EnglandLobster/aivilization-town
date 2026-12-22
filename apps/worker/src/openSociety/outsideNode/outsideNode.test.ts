@@ -756,7 +756,6 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
             [firstFirm.enterpriseId]: {
               ...firstFirm,
               status: 'active' as const,
-              maxEmployees: Math.max(firstFirm.maxEmployees, filledCount + 4),
               jobPosting: {
                 wageOffer: 20_000, // 200 yuan/day
                 openSlots: filledCount + 4, // 4 genuine net vacancies

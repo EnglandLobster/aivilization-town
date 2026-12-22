@@ -11,11 +11,8 @@
  * the mechanism's default demolition recovery.
  */
 import {
-  BUILT_FLOOR_USES,
   assertBuiltStockTerms,
   builtFloorArea,
-  isBuiltFloorUse,
-  type BuiltFloorUse,
   type BuiltStockVersion,
   type BuiltStock,
   type StructuralSpec,
@@ -25,12 +22,10 @@ import { CONDITION_SCALE } from './depreciation';
 /** Basis points of embodied material a demolition recovers when the spec does not say. */
 export const DEFAULT_DEMOLITION_RECOVERY_BPS = 5_000;
 
-/** A structural spec plus the cost, capacity and demolition clauses Track B executes. */
+/** A structural spec plus the cost and demolition clauses Track B executes. */
 export type BuiltStockSpec = StructuralSpec & {
   /** Money per square metre of finished floor area. */
   readonly costPerM2?: number;
-  /** Facility units per square metre, by the use of the floor. */
-  readonly capacityPerM2?: Readonly<Partial<Record<BuiltFloorUse, number>>>;
   /** Basis points (0–10,000) of embodied material recovered on demolition. */
   readonly demolitionRecoveryBps?: number;
 };
@@ -58,14 +53,6 @@ export function assertBuiltStockLaw(law: BuiltStockLaw): void {
   for (const spec of law.specs) {
     if (spec.costPerM2 !== undefined && !isNonNegative(spec.costPerM2))
       throw new Error(`invalid-built-stock-law:cost:${spec.specId}`);
-    if (spec.capacityPerM2 !== undefined) {
-      if (!isRecord(spec.capacityPerM2))
-        throw new Error(`invalid-built-stock-law:capacity:${spec.specId}`);
-      for (const [use, rate] of Object.entries(spec.capacityPerM2)) {
-        if (!isBuiltFloorUse(use) || !isNonNegative(rate))
-          throw new Error(`invalid-built-stock-law:capacity:${spec.specId}:${use}`);
-      }
-    }
     if (spec.demolitionRecoveryBps !== undefined && !isBasisPoints(spec.demolitionRecoveryBps))
       throw new Error(`invalid-built-stock-law:recovery:${spec.specId}`);
   }
@@ -87,29 +74,6 @@ export function builtStockFloorArea(building: BuiltStock): number {
 export function builtConstructionCost(building: BuiltStock, spec: BuiltStockSpec): number {
   if (spec.costPerM2 === undefined) return 0;
   return Math.round(builtFloorArea(building) * spec.costPerM2);
-}
-
-/** Facility units one floor use yields: floor area × the law's units per square metre. */
-export function builtCapacityForUse(
-  building: BuiltStock,
-  spec: BuiltStockSpec,
-  use: BuiltFloorUse,
-): number {
-  const rate = spec.capacityPerM2?.[use];
-  if (rate === undefined || rate === 0) return 0;
-  let area = 0;
-  for (const floor of building.floors) if (floor.use === use) area += floor.areaM2;
-  return Math.floor(area * rate);
-}
-
-/** Every use's derived capacity, in the contract's stable use order. */
-export function builtCapacityByUse(
-  building: BuiltStock,
-  spec: BuiltStockSpec,
-): Readonly<Record<BuiltFloorUse, number>> {
-  const capacity = {} as Record<BuiltFloorUse, number>;
-  for (const use of BUILT_FLOOR_USES) capacity[use] = builtCapacityForUse(building, spec, use);
-  return capacity;
 }
 
 /** The goods embodied in a building, per square metre of each floor, in sorted key order. */

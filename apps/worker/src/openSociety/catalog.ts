@@ -445,11 +445,10 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
       name: text('Enterprise name', 120),
       occupationName: text('Occupation', 100),
       initialCapital: number('Capital', 0.01),
-      maxEmployees: { ...integer('Capacity', 1000), minimum: 1 },
       placeId: text('Its place of business: a free workplace you stand at', 96),
       industryTag: text('Its trade (a production table industry tag): what it may make', 64),
     },
-    ['enterpriseId', 'name', 'occupationName', 'initialCapital', 'maxEmployees'],
+    ['enterpriseId', 'name', 'occupationName', 'initialCapital'],
   ),
   world(
     'join_enterprise',

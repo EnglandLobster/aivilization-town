@@ -15,6 +15,8 @@ import {
   w3PropertyStateOf,
   writeW3PropertyProjection,
   type WorldProjection,
+  builtPlaces,
+  nextBuildingDone,
 } from '@aivilization/world';
 import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
@@ -173,7 +175,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const { runtime } = freshDefaultCountyG2(150);
     const builder = adultActor(runtime);
     const agent = runtime.state.world.agents[builder]!;
-    const parcelId = 'e2e-turnkey-parcel-60';
+    const parcelId = 'parcel-grant-west-1';
     const permitId = 'e2e-turnkey-permit-60';
     const now = runtime.state.world.clock.now;
     const supplyBefore = runtime.state.world.moneySupply;
@@ -238,7 +240,6 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       arguments: {
         action: 'build',
         parcel_id: parcelId,
-        building_use: 'residential',
         area_sqm: 60,
         building_spec: specId,
         max_budget_yuan: 150_000,
@@ -265,6 +266,22 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     expect(runtime.state.world.agents[builder]!.balance).toBe(cashSeeded - totalCents);
     expect(runtime.state.world.moneySupply).toBe(supplySeeded - importCents);
     runtime.finishTurn(builder, { summary: 'e2e-turnkey-60-done' });
+
+    // Nobody asks for it: the town finishes the building at its instant.
+    const doneAt = nextBuildingDone(runtime.state.world)!;
+    const homes = () => builtPlaces(runtime.state.world);
+    let step = 0;
+    while (runtime.state.world.clock.now < doneAt) {
+      expect(homes()).toEqual([]);
+      runtime.advanceTime(doneAt - runtime.state.world.clock.now, `e2e-turnkey-wait-${step++}`);
+    }
+    expect(runtime.state.world.clock.now).toBe(doneAt);
+    const [home] = homes();
+    expect(runtime.state.world.locations[home!.locationId]).toMatchObject({
+      kind: 'residence',
+      capacity: 3,
+      activityAffinities: ['sleep', 'socialize'],
+    });
   });
 
   test('civilization2024G2V2 towns default to ai-native + experience-graph with multi-town query/enums', () => {

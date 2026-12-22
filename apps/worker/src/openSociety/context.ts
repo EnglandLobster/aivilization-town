@@ -925,7 +925,6 @@ export function observeResidentWorld(
           controlVersion: enterpriseControlVersion(enterprise),
           occupationName: enterprise.occupationName,
           status: enterprise.status,
-          maxEmployees: enterprise.maxEmployees,
           employeeCount: enterprise.employeeAgentIds.length,
           jobPosting: enterprise.jobPosting ?? null,
           ...(controllerVisibleTo(state, enterpriseController(enterprise), actorId)

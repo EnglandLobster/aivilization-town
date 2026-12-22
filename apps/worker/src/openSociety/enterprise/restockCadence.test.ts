@@ -241,7 +241,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
       name: 'manage_property',
       arguments: {
         action: 'build',
-        parcel_id: 'parcel-missing-permit',
+        parcel_id: 'parcel-grant-west-1',
         area_sqm: 40,
         max_budget_yuan: 50_000,
       },
@@ -253,7 +253,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
 
     // Grant parcel use-right to actor without a permit -> self-healing error points to permit_apply.
     const propState = w3PropertyStateOf(runtime.state.world);
-    const heldParcel = 'parcel-held-no-permit';
+    const heldParcel = 'parcel-grant-west-2';
     const record = newPropertyRecord({
       parcelId: heldParcel,
       rightKind: 'use-right',

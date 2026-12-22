@@ -230,7 +230,7 @@ export function decidePayEarnedWage(input: {
   // Flooring cash never promises sub-cent currency or overdraws the real account.
   const available = Math.floor(input.enterprise.balance);
   const amountCents = Math.min(unpaidEarnedCents(c), available);
-  if (!integer(amountCents) || amountCents <= 0) return reject('no-payable-earned-wage');
+  if (!integer(amountCents) || amountCents <= 0) return reject(refusal('no-payable-earned-wage'));
   return validateDecision(input.enterprise, {
     type: 'EnterpriseEarnedWagePaid',
     previousRevision: s.revision,

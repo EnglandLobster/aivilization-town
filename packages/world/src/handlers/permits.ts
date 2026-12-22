@@ -10,7 +10,7 @@
  * - a start books the materials the building law needs for the permitted area and takes them out
  *   of the builder's inventory (with the permit key on, a start without a covering permit is
  *   refused);
- * - a completion, once the process duration has passed, books the whole ledger (every unit of
+ * - when the process duration has passed the town completes it: the completion books the whole ledger (every unit of
  *   material to built stock or waste), commits the `built-stock-v1` completion fact through the
  *   premises process decision and registers the building title to the builder, in one commit.
  */
@@ -22,9 +22,12 @@ import {
   decidePermitDecision,
   decidePropertyRegistration,
   emptyBuiltStockLedger,
+  floorActivities,
+  homesOn,
   newPropertyRecord,
   parcelRightHolder,
   permitCovers,
+  workRoomOn,
   type BuiltFloor,
   type BuiltStockLaw,
   type BuiltStockProcess,
@@ -52,6 +55,7 @@ import {
 import { applyWorldEvent, type WorldProjection } from '../projection';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { builtStockLedgerOf } from './builtStock';
+import { builtLocationId } from '../townFacilities';
 import { nominalConstructionMaterials, resolveConstructionMaterials } from '../useSpace';
 import { planMarketProcurement, type ProcurementAllocation } from '../procurement';
 import { residentCommerceEvent } from '../residentCommerce';
@@ -182,6 +186,15 @@ export function handlePermitDecide(input: {
   );
 }
 
+/** Whether a building stands on the parcel or is going up on it. */
+function parcelIsBuiltOn(projection: WorldProjection, parcelId: string): boolean {
+  const open = w3PropertyStateOf(projection).construction?.open ?? {};
+  return (
+    parcelRightHolder(propertyRegistryOf(projection), parcelId, 'building-title') !== undefined ||
+    Object.values(open).some((work) => work.parcelId === parcelId)
+  );
+}
+
 const totalArea = (floors: readonly BuiltFloor[]) =>
   floors.reduce((sum, floor) => sum + floor.areaM2, 0);
 
@@ -207,6 +220,8 @@ export function handleConstructionStart(input: {
   /** Tools/equipment batches used by the builder, recorded on the construction and its ledger. */
   readonly equipmentIds?: readonly string[];
   readonly floors: readonly BuiltFloor[];
+  /** The most floor the parcel may carry. */
+  readonly floorAreaCeilingSqm: number;
   readonly laborTier: string;
   readonly laborMs: number;
   readonly durationMs: number;
@@ -236,8 +251,14 @@ export function handleConstructionStart(input: {
     return w3Refused('construction:duration');
   if (!Number.isSafeInteger(input.laborMs) || input.laborMs <= 0)
     return w3Refused('construction:labor');
-  const building = builtStockLedgerOf(projection)?.buildings[input.buildingId];
-  if (building !== undefined) return w3Refused(refusal('construction:building-exists'));
+  const built = builtStockLedgerOf(projection)?.buildings[input.buildingId] !== undefined;
+  // What starts also finishes: a parcel carries one building, under its ceiling.
+  if (built || parcelIsBuiltOn(projection, input.parcelId))
+    return w3Refused(refusal('construction:building-exists'));
+  if (area > input.floorAreaCeilingSqm + 1e-9)
+    return w3Refused(
+      refusal('construction:above-parcel-ceiling', { ceilingSqm: input.floorAreaCeilingSqm }),
+    );
   if (input.permitTerms !== undefined) {
     const permit = input.permitId === undefined ? undefined : state.permits?.[input.permitId];
     const covered = permitCovers(permit, {
@@ -300,6 +321,30 @@ export function handleConstructionStart(input: {
   );
 }
 
+/** When the work under way on a building is done. */
+export const constructionDoneAt = (work: ConstructionStartedPayload): number =>
+  work.at + work.durationMs;
+
+/** The next instant some building is finished; the town finishes it, nobody has to ask. */
+export function nextBuildingDone(projection: WorldProjection): number | undefined {
+  const open = Object.values(w3PropertyStateOf(projection).construction?.open ?? {});
+  return open.length === 0 ? undefined : Math.min(...open.map(constructionDoneAt));
+}
+
+const BUILDING_KINDS: Readonly<
+  Record<
+    BuiltFloor['use'] | 'mixed',
+    { readonly name: string; readonly kind: 'residence' | 'production' | 'market' | 'social' }
+  >
+> = {
+  residential: { name: '新建住宅', kind: 'residence' },
+  commercial: { name: '新建商铺', kind: 'market' },
+  industrial: { name: '新建厂房', kind: 'production' },
+  storage: { name: '新建仓库', kind: 'production' },
+  public: { name: '新建公共建筑', kind: 'social' },
+  mixed: { name: '新建商住楼', kind: 'residence' },
+};
+
 /**
  * Completes a construction process: the ledger, the built-stock completion fact and the building
  * title, in that order (the ledger opens the built-stock slice the completion needs).
@@ -308,18 +353,15 @@ export function handleConstructionComplete(input: {
   readonly projection: WorldProjection;
   readonly law: BuiltStockLaw;
   readonly wasteBps: number;
-  readonly parcelAreaSqm: number;
+  readonly floorAreaCeilingSqm: number;
   readonly districtId?: string;
   readonly processId: string;
-  readonly actorId: string;
   readonly at: number;
 }): W3PropertyHandlerResult {
   const { projection } = input;
   const open = w3PropertyStateOf(projection).construction?.open[input.processId];
-  if (open === undefined) return w3Refused(refusal('no-such-building-work'));
-  if (open.builderId !== input.actorId && open.principalId !== input.actorId)
-    return w3Refused('construction:not-the-builder');
-  if (input.at - open.at < open.durationMs) return w3Refused('construction:work-incomplete');
+  if (open === undefined) return w3Refused('construction:not-open');
+  if (input.at < constructionDoneAt(open)) return w3Refused('construction:work-incomplete');
   if (projection.premises === undefined) return w3Refused('construction:premises-not-founded');
   const existing = builtStockLedgerOf(projection);
   const opening = existing === undefined;
@@ -327,7 +369,7 @@ export function handleConstructionComplete(input: {
   if (ledger.parcelAreaM2[open.parcelId] === undefined)
     ledger = {
       ...ledger,
-      parcelAreaM2: { ...ledger.parcelAreaM2, [open.parcelId]: input.parcelAreaSqm },
+      parcelAreaM2: { ...ledger.parcelAreaM2, [open.parcelId]: input.floorAreaCeilingSqm },
     };
   const process: BuiltStockProcess = {
     processId: open.processId,
@@ -386,21 +428,22 @@ export function handleConstructionComplete(input: {
       : Object.values(projection.locations)
           .filter((loc) => loc.connections !== undefined)
           .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0]?.locationId;
-  const locationId = `built-${open.buildingId}`;
-  const residentialArea = open.floors
-    .filter((floor) => floor.use === 'residential')
-    .reduce((sum, floor) => sum + floor.areaM2, 0);
+  const locationId = builtLocationId(open.buildingId);
+  const uses = new Set(open.floors.map((floor) => floor.use));
+  const { name, kind } = BUILDING_KINDS[uses.size === 1 ? open.floors[0]!.use : 'mixed'];
   const createdLocation =
     parentId !== undefined && projection.locations[locationId] === undefined
       ? {
           locationId,
-          name:
-            residentialArea > 0 ? `新建住宅（${open.parcelId}）` : `新建建筑（${open.parcelId}）`,
-          kind: (residentialArea > 0 ? 'residence' : 'production') as
-            | 'residence'
-            | 'production'
-            | 'social',
-          capacity: residentialArea > 0 ? Math.max(1, Math.floor(residentialArea / 20)) : null,
+          name: `${name}（${open.parcelId}）`,
+          kind,
+          activityAffinities: floorActivities(open.floors),
+          capacity: Math.max(
+            1,
+            kind === 'residence'
+              ? homesOn(open.floors)
+              : workRoomOn(open.floors, projection.premises.policy.areaPerOccupant),
+          ),
           parentLocationId: parentId,
           travelDurationSeconds: 180,
         }
@@ -412,7 +455,7 @@ export function handleConstructionComplete(input: {
         payload: {
           ledger: constructionLedger,
           builderId: open.builderId,
-          parcelAreaSqm: input.parcelAreaSqm,
+          floorAreaCeilingSqm: input.floorAreaCeilingSqm,
           ...(opening ? { openLedger: { law: input.law } } : {}),
           ...(createdLocation === undefined ? {} : { createdLocation }),
           at: input.at,
@@ -487,6 +530,7 @@ export function handleTurnkeyConstructionStart(input: {
   readonly useSpace?: UseSpaceConfig;
   readonly equipmentIds?: readonly string[];
   readonly floors: readonly BuiltFloor[];
+  readonly floorAreaCeilingSqm: number;
   /** Flexible minimum floor area override (defaults to 40㎡). */
   readonly minFloorAreaSqm?: number;
   /** Maximum cash spend allowed for procuring missing materials (cents). */
@@ -541,7 +585,7 @@ export function handleTurnkeyConstructionStart(input: {
     return { accepted: false, reason: 'construction:duration' };
   if (!Number.isSafeInteger(input.laborMs) || input.laborMs <= 0)
     return { accepted: false, reason: 'construction:labor' };
-  if (builtStockLedgerOf(projection)?.buildings[input.buildingId] !== undefined)
+  if (parcelIsBuiltOn(projection, input.parcelId))
     return { accepted: false, reason: refusal('construction:building-exists') };
   if (input.permitTerms !== undefined) {
     const permit = input.permitId === undefined ? undefined : state.permits?.[input.permitId];
@@ -628,7 +672,10 @@ export function handleTurnkeyConstructionStart(input: {
         ? refusal('construction:turnkey-insufficient-cash')
         : overBudget
           ? refusal('construction:turnkey-over-budget')
-          : `construction:turnkey-${plan.reason}`,
+          : refusal('construction:materials-short', {
+              port: plan.reason === 'port-quota-exhausted',
+              commodities: Object.keys(plan.shortByCommodity),
+            }),
       detail: {
         neededMaterials,
         ownUsedMaterials,
@@ -788,6 +835,7 @@ export function handleTurnkeyConstructionStart(input: {
     ...(input.useSpace === undefined ? {} : { useSpace: input.useSpace }),
     ...(input.equipmentIds === undefined ? {} : { equipmentIds: input.equipmentIds }),
     floors: input.floors,
+    floorAreaCeilingSqm: input.floorAreaCeilingSqm,
     laborTier: input.laborTier,
     laborMs: input.laborMs,
     durationMs: input.durationMs,

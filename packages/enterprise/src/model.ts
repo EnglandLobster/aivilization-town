@@ -105,7 +105,6 @@ export type EnterpriseState = {
   readonly occupationName: string;
   readonly balance: number;
   readonly inventory: Inventory;
-  readonly maxEmployees: number;
   readonly employeeAgentIds: readonly AgentId[];
   readonly status: EnterpriseStatus;
   readonly foundedAt: number;
@@ -368,27 +367,15 @@ export function assertValidEnterpriseState(state: EnterpriseState): void {
   if (!Number.isFinite(state.balance) || state.balance < 0) {
     throw new Error('enterprise balance must be non-negative finite');
   }
-  if (!Number.isInteger(state.maxEmployees) || state.maxEmployees < 1) {
-    throw new Error('enterprise maxEmployees must be a positive integer');
-  }
   if (new Set(state.employeeAgentIds).size !== state.employeeAgentIds.length) {
     throw new Error('enterprise employeeAgentIds must be unique');
-  }
-  if (state.employeeAgentIds.length > state.maxEmployees) {
-    throw new Error('enterprise employee count exceeds maxEmployees');
   }
   if (state.jobPosting !== undefined) {
     if (!Number.isFinite(state.jobPosting.wageOffer) || state.jobPosting.wageOffer <= 0) {
       throw new Error('enterprise job posting wageOffer must be positive finite');
     }
-    if (
-      !Number.isInteger(state.jobPosting.openSlots) ||
-      state.jobPosting.openSlots < 0 ||
-      state.jobPosting.openSlots > state.maxEmployees
-    ) {
-      throw new Error(
-        'enterprise job posting openSlots must be an integer within [0, maxEmployees]',
-      );
+    if (!Number.isInteger(state.jobPosting.openSlots) || state.jobPosting.openSlots < 0) {
+      throw new Error('enterprise job posting openSlots must be a non-negative integer');
     }
   }
   for (const offer of Object.values(state.employeeWageOffers ?? {})) {

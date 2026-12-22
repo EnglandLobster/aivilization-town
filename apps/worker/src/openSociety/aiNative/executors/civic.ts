@@ -226,18 +226,12 @@ export function execManageProperty(
       return input.hooks.onTurnkeyBuild({
         actorId: input.actorId,
         parcelId: args.parcel_id!,
-        areaSqm: floorAreaSqm,
+        ...(args.area_sqm === undefined ? {} : { areaSqm: args.area_sqm }),
         ...(args.building_spec === undefined ? {} : { spec: args.building_spec }),
-        ...(args.building_use === undefined ? {} : { use: args.building_use }),
         maxBudgetCents: yuanToCents(args.max_budget_yuan)!,
-        estimateYuan: estimateBuildYuan(input, floorAreaSqm, args.building_spec),
+        estimateYuan: (areaSqm) => estimateBuildYuan(input, areaSqm, args.building_spec),
         requestId: input.requestId,
       });
-    case 'build_complete':
-      return wrapResult(
-        featureCall(call, 'build.complete', { processId: args.process_id }),
-        `工程 ${args.process_id} 竣工`,
-      );
     case 'sell':
     case 'pledge': {
       const other = resolveParty(input, args.to_person!);

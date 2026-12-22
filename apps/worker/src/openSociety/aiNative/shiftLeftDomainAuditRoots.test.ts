@@ -149,7 +149,6 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
       action: 'found',
       firm_name: '海燕豆腐坊',
       amount_yuan: 2000,
-      max_employees: 1,
       industry_tag: 'catering',
     });
     expect(founded.ok).toBe(true);
@@ -280,7 +279,6 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
         ...runtime.state.world.enterprises,
         [lightFirm.enterpriseId]: {
           ...lightFirm,
-          maxEmployees: lightFirm.employeeAgentIds.length + 2,
           jobPosting: { wageOffer: 12_000, openSlots: lightFirm.employeeAgentIds.length + 2 },
         },
       },

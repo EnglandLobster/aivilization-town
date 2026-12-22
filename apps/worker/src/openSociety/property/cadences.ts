@@ -1,8 +1,9 @@
 /**
  * Block Ⅱ's live cadences (`live-cadences-v1` entries, RFC W3 §4 D3, invariant 13).
  *
- * Four entries, each only enumerating its boundaries and calling the owning decision:
+ * Five entries, each only enumerating its boundaries and calling the owning decision:
  *
+ * - `construction-done`: a building is finished the instant its work is done, by the town itself;
  * - `hazard-day-end` (W2b base debt): at each midnight, settle the building fire hazard of the day
  *   that ended (`settleBuildingHazardWindow`), with draws that depend only on the town seed, the
  *   building and the day;
@@ -18,14 +19,17 @@
  * and an id derived from the cadence and the boundary, never from the request.
  */
 import { createHash } from 'node:crypto';
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope, refusalLine } from '@aivilization/sim-core';
 import { DEFAULT_INJURY_TERMS, INJURY_HEALTH_MAX, injuryConsequence } from '@aivilization/society';
 import {
   applyWorldEvent,
   commerceFreedomStateOf,
+  constructionDoneAt,
   fireLossFact,
+  handleConstructionComplete,
   handleNaturalStockSettleCommand,
   outworkCadenceFacts,
+  nextBuildingDone,
   prepaidCardExpiryFacts,
   readOutworkByAgent,
   readStandingCrops,
@@ -33,6 +37,7 @@ import {
   settleBuildingHazardWindow,
   settleWorkInjuryWindow,
   standingCropCadenceFacts,
+  w3PropertyStateOf,
   workInjuryLossFact,
   type LossRecordedPayload,
   type TownDefinition,
@@ -40,6 +45,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { publishedParcel } from './land';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -265,6 +271,45 @@ function boundaryFacts(
   return facts;
 }
 
+/** Every building whose work is done by `to`, finished at that instant, the earliest first. */
+function finishBuildings(
+  world: () => WorldProjection,
+  definition: TownDefinition,
+  to: number,
+  commitFact: (fact: Fact) => void,
+): void {
+  const law = definition.w2?.builtStock;
+  const ledger = definition.w3?.constructionLedger;
+  if (law === undefined || ledger === undefined) return;
+  const done = Object.values(w3PropertyStateOf(world()).construction?.open ?? {})
+    .filter((work) => constructionDoneAt(work) <= to)
+    .sort(
+      (a, b) =>
+        constructionDoneAt(a) - constructionDoneAt(b) || (a.processId < b.processId ? -1 : 1),
+    );
+  for (const work of done) {
+    const parcel = publishedParcel(definition, work.parcelId);
+    if (parcel === undefined) throw new Error(`construction-on-unknown-parcel:${work.parcelId}`);
+    const at = constructionDoneAt(work);
+    const handled = handleConstructionComplete({
+      projection: world(),
+      law,
+      wasteBps: ledger.maximumWasteBps,
+      floorAreaCeilingSqm: parcel.floorAreaCeilingSqm,
+      ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
+      processId: work.processId,
+      at,
+    });
+    // Whatever could stand in the way was refused before the work began.
+    if (!handled.accepted)
+      throw new Error(
+        `construction-cannot-finish:${work.processId}:${refusalLine(handled.reason)}`,
+      );
+    for (const fact of handled.facts)
+      commitFact({ ...fact, at, key: `construction-done:${work.processId}` });
+  }
+}
+
 type BlockIICadenceResult = {
   readonly events: readonly WorldEvent[];
   readonly world: WorldProjection;
@@ -292,6 +337,7 @@ export function advanceBlockIICadences(input: {
       on.regeneratingStock ||
       on.patents ||
       on.franchise ||
+      nextBuildingDone(input.state.world) !== undefined ||
       readStandingCrops(input.state.world) !== undefined ||
       readOutworkByAgent(input.state.world) !== undefined
     )
@@ -383,10 +429,12 @@ export function advanceBlockIICadences(input: {
   for (let boundary = first; boundary <= input.now; boundary += DAY_MS) {
     if (boundary <= input.from) continue;
     for (const fact of outworkCadenceFacts(world, cursor, boundary)) commitFact(fact);
+    finishBuildings(() => world, definition, boundary, commitFact);
     cursor = boundary;
     for (const fact of boundaryFacts(world, definition, input.manifest, boundary)) commitFact(fact);
   }
   if (cursor < input.now)
     for (const fact of outworkCadenceFacts(world, cursor, input.now)) commitFact(fact);
+  finishBuildings(() => world, definition, input.now, commitFact);
   return { events, world };
 }

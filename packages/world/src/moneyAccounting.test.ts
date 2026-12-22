@@ -208,7 +208,6 @@ describe('money accounting invariants', () => {
           occupationName: 'Maker',
           balance: 100,
           inventory: {},
-          maxEmployees: 2,
           employeeAgentIds: [],
           status: 'active',
           foundedAt: 0,

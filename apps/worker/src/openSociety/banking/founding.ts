@@ -60,7 +60,6 @@ export function foundW4BankingWorldSlice(
             occupationName: 'banking',
             balance: 0,
             inventory: {},
-            maxEmployees: Math.max(1, opening.officerIds.length),
             employeeAgentIds: [],
             status: 'active',
             foundedAt: 0,

@@ -206,9 +206,7 @@ export function decideIssueLoan(input: {
   }
   const requiredReserve = totalDeposits(bank.bank) * input.policy.reserveRatio;
   if (bank.bank.balance - input.amount < requiredReserve) {
-    return rejected(
-      `loan issuance would breach the reserve requirement: bank cash ${bank.bank.balance}, required reserve ${requiredReserve}`,
-    );
+    return rejected(refusal('insufficient-bank-reserves'));
   }
   return accepted({
     type: 'LoanIssued',

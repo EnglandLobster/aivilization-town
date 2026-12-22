@@ -260,7 +260,14 @@ export {
   type OrphanJobClearedPayload,
   type SetEnterpriseOperatingPolicyResult,
 } from './handlers/enterprise';
-export { resolveEnterpriseTradingPlaceId, unplacedStartupFallbackPlace } from './townFacilities';
+export {
+  builtLocationId,
+  builtPlaces,
+  enterpriseWorkRoom,
+  resolveEnterpriseTradingPlaceId,
+  unplacedStartupFallbackPlace,
+  workRoomAt,
+} from './townFacilities';
 export {
   townBankDepositRefusal,
   townBankLoanEligibility,

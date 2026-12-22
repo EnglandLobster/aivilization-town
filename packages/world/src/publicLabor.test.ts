@@ -82,7 +82,6 @@ function fixture(
               occupationName: 'Cleaner',
               balance: 0,
               inventory: {},
-              maxEmployees: 2,
               employeeAgentIds: [],
               status: 'active' as const,
               foundedAt: 0,

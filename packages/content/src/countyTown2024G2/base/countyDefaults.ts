@@ -50,7 +50,6 @@ export const COUNTY_BASE_DEFAULTS: CountyBaseDefaults = deepFreeze({
       policyVersion: 'agent-enterprise-v3',
       minimumInitialCapital: 10_000,
       maximumInitialCapital: 100_000_000,
-      maximumEmployees: 100,
       solvency: {
         evaluationCadenceMs: 3_600_000,
         minimumCashBalance: 100,

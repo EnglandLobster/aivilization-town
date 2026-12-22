@@ -314,7 +314,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         action: 'found',
         firm_name: '验证杂货铺',
         amount_yuan: 1000,
-        max_employees: 2,
         place_id: workPlace,
         industry_tag: 'retail',
       });

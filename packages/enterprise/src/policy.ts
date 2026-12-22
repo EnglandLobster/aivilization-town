@@ -14,7 +14,6 @@ export type EnterprisePolicy = {
   readonly policyVersion: string;
   readonly minimumInitialCapital: number;
   readonly maximumInitialCapital: number;
-  readonly maximumEmployees: number;
   readonly solvency?: EnterpriseSolvencyPolicy;
   readonly dividend?: EnterpriseDividendPolicy;
 };
@@ -27,9 +26,6 @@ export function assertValidEnterprisePolicy(policy: EnterprisePolicy): void {
   assertNonNegativeFinite(policy.maximumInitialCapital, 'maximumInitialCapital');
   if (policy.maximumInitialCapital < policy.minimumInitialCapital) {
     throw new Error('maximumInitialCapital must be at least minimumInitialCapital');
-  }
-  if (!Number.isInteger(policy.maximumEmployees) || policy.maximumEmployees < 1) {
-    throw new Error('maximumEmployees must be a positive integer');
   }
   if (policy.solvency !== undefined) {
     assertPositiveInteger(policy.solvency.evaluationCadenceMs, 'solvency evaluationCadenceMs');

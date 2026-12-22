@@ -159,7 +159,6 @@
       "policyVersion": "agent-enterprise-v3",
       "minimumInitialCapital": 10000,
       "maximumInitialCapital": 100000000,
-      "maximumEmployees": 100,
       "solvency": {
         "evaluationCadenceMs": 3600000,
         "minimumCashBalance": 100,

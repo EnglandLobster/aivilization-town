@@ -600,7 +600,6 @@ export type EnterpriseFoundedPayload = {
   readonly initialCapital: number;
   readonly ownerPreviousBalance: number;
   readonly ownerNextBalance: number;
-  readonly maxEmployees: number;
   readonly policyVersion: string;
   /** Its place of business and trade; absent on firms founded before they were recorded. */
   readonly placeId?: string;

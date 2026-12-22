@@ -39,7 +39,6 @@ const policies: WorldCommandPolicies = {
     policyVersion: 'enterprise-v1',
     minimumInitialCapital: 100,
     maximumInitialCapital: 10_000,
-    maximumEmployees: 10,
   },
 };
 
@@ -101,7 +100,6 @@ describe('agent enterprises', () => {
         name: 'Orchard Co',
         occupationName: 'Cleaner',
         initialCapital: 500,
-        maxEmployees: 2,
       },
     });
     dispatch({
@@ -208,7 +206,6 @@ describe('agent enterprises', () => {
           occupationName: 'Doctor',
           balance: 1_000,
           inventory: {},
-          maxEmployees: 2,
           employeeAgentIds: [],
           status: 'active',
           foundedAt: 0,
@@ -255,7 +252,6 @@ describe('agent enterprises', () => {
           occupationName: 'Maker',
           balance: 500,
           inventory: {},
-          maxEmployees: 2,
           employeeAgentIds: [],
           status: 'active',
           foundedAt: 0,
@@ -349,7 +345,6 @@ describe('agent enterprises', () => {
           occupationName: 'Maker',
           balance: 0,
           inventory: { Apple: 2 },
-          maxEmployees: 2,
           employeeAgentIds: [asAgentId('worker')],
           status: 'active',
           foundedAt: 0,
@@ -468,7 +463,6 @@ describe('agent enterprises', () => {
         name: 'Workshop',
         occupationName: 'Worker',
         initialCapital: 100,
-        maxEmployees: 2,
       },
     });
     const unpostedJoin = dispatch({
@@ -728,7 +722,6 @@ describe('agent enterprises', () => {
           occupationName: 'Maker',
           balance: 500,
           inventory: {},
-          maxEmployees: 2,
           employeeAgentIds: [],
           status: 'active',
           foundedAt: 0,
@@ -813,7 +806,6 @@ describe('agent enterprises', () => {
             occupationName: 'Maker',
             balance: 100,
             inventory: {},
-            maxEmployees: 2,
             employeeAgentIds: [],
             status: 'active',
             foundedAt: 0,

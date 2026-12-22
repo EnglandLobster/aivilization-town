@@ -107,7 +107,6 @@ export type AgentFoundEnterprisePayload = {
   readonly name: string;
   readonly occupationName: string;
   readonly initialCapital: number;
-  readonly maxEmployees: number;
   /** Where it does business: the place the founder stands at (a free workplace). */
   readonly placeId?: string;
   /** The trade it is in (an `industryTag` of the town's production table). */
@@ -901,12 +900,10 @@ export function assertAgentFoundEnterprisePayload(payload: unknown): AgentFoundE
   const name = payload['name'];
   const occupationName = payload['occupationName'];
   const initialCapital = payload['initialCapital'];
-  const maxEmployees = payload['maxEmployees'];
   assertEnterpriseId(enterpriseId, 'AgentFoundEnterprise enterpriseId');
   assertBoundedNonEmptyString(name, 'AgentFoundEnterprise name', 160);
   assertBoundedNonEmptyString(occupationName, 'AgentFoundEnterprise occupationName', 128);
   assertNonNegativeFinite(initialCapital, 'AgentFoundEnterprise initialCapital');
-  assertPositiveInteger(maxEmployees, 'AgentFoundEnterprise maxEmployees');
   const placeId = payload['placeId'];
   const industryTag = payload['industryTag'];
   if (placeId !== undefined)
@@ -918,7 +915,6 @@ export function assertAgentFoundEnterprisePayload(payload: unknown): AgentFoundE
     name: name.trim(),
     occupationName: occupationName.trim(),
     initialCapital,
-    maxEmployees,
     ...(typeof placeId === 'string' ? { placeId: placeId.trim() } : {}),
     ...(typeof industryTag === 'string' ? { industryTag: industryTag.trim() } : {}),
   };

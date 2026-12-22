@@ -164,14 +164,17 @@ export type TurnkeyConstructionSummary = {
 export type ConstructionCompletedPayload = {
   readonly ledger: ConstructionLedger;
   readonly builderId: string;
-  readonly parcelAreaSqm: number;
+  /** The most floor the parcel may carry. */
+  readonly floorAreaCeilingSqm: number;
   readonly openLedger?: { readonly law: BuiltStockLaw };
   /** The reachable map location opened by this building, when its district has a gateway. */
   readonly createdLocation?: {
     readonly locationId: string;
     readonly name: string;
-    readonly kind: 'residence' | 'production' | 'social';
-    readonly capacity: number | null;
+    readonly kind: 'residence' | 'production' | 'market' | 'social';
+    /** What people can do there: what the building's floors are for. */
+    readonly activityAffinities: readonly string[];
+    readonly capacity: number;
     readonly parentLocationId: string;
     readonly travelDurationSeconds: number;
   };

@@ -12,6 +12,7 @@ import {
   normalizeEnterpriseState,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
+  type EnterpriseState,
 } from '@aivilization/enterprise';
 import {
   createEventEnvelope,
@@ -19,6 +20,7 @@ import {
   type RefusalReason,
   reasonOfError,
 } from '@aivilization/sim-core';
+import { builtPlaceHolder, enterpriseWorkRoom, workRoomAt } from '../townFacilities';
 import { readStateOwnedState } from '../stateOwned';
 import { cowSet } from '../projectionDraft';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -109,6 +111,34 @@ export function hasActiveFormalEmployment(projection: WorldProjection, agentId: 
   return hasPublicPost;
 }
 
+/**
+ * Why a firm cannot have its place of business there: nobody can work there, the building is
+ * somebody else's, or another firm is in it.
+ */
+export function placeOfBusinessRefusal(
+  w: WorldProjection,
+  ownerId: string,
+  placeId: string,
+  enterpriseId?: string,
+): RefusalReason | undefined {
+  if (!w.locations[placeId]?.activityAffinities.includes('work'))
+    return refusal('not-a-workplace', { placeId });
+  const holderId = builtPlaceHolder(w, placeId);
+  if (holderId !== undefined && holderId !== ownerId && holderId !== enterpriseId)
+    return refusal('place-not-yours', { placeId });
+  const holder = Object.values(w.enterprises).find(
+    (e) => e.status !== 'closed' && e.enterpriseId !== enterpriseId && e.placeId === placeId,
+  );
+  return holder === undefined
+    ? undefined
+    : refusal('place-held-by', { enterpriseId: holder.enterpriseId });
+}
+
+const holdsOf = (w: WorldProjection, enterprise: EnterpriseState) => {
+  const workplaceHolds = enterpriseWorkRoom(w, enterprise);
+  return workplaceHolds === undefined ? {} : { workplaceHolds };
+};
+
 /** Validate binding a workplace `placeId` to an unplaced startup enterprise (`placeId === undefined`). */
 export function validateEnterprisePlaceBinding(
   projection: WorldProjection,
@@ -120,13 +150,20 @@ export function validateEnterprisePlaceBinding(
   if (enterprise.placeId !== undefined && enterprise.placeId !== placeId) {
     return refusal('enterprise-place-already-bound', { placeId: enterprise.placeId });
   }
-  if (!projection.locations[placeId]?.activityAffinities.includes('work')) {
-    return refusal('not-a-workplace', { placeId });
-  }
-  const holder = Object.values(projection.enterprises).find(
-    (e) => e.status !== 'closed' && e.enterpriseId !== enterpriseId && e.placeId === placeId,
+  const unusable = placeOfBusinessRefusal(
+    projection,
+    enterprise.ownerAgentId,
+    placeId,
+    enterpriseId,
   );
-  if (holder !== undefined) return refusal('place-held-by', { enterpriseId: holder.enterpriseId });
+  if (unusable !== undefined) return unusable;
+  // Whom the firm employs or is hiring has to fit.
+  const holds = workRoomAt(projection, placeId);
+  const wanted = Math.max(
+    enterprise.employeeAgentIds.length,
+    enterprise.jobPosting?.openSlots ?? 0,
+  );
+  if (holds !== undefined && wanted > holds) return refusal('workplace-too-small', { holds });
   return undefined;
 }
 
@@ -175,6 +212,7 @@ export function postEnterpriseJobRefusal(input: {
     ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
     wageOffer: input.wageOffer ?? 100,
     openSlots: input.openSlots,
+    ...holdsOf(input.projection, enterprise),
   });
   return decision.status === 'rejected' ? decision.reason : undefined;
 }
@@ -305,26 +343,13 @@ export function handleAgentFoundEnterpriseCommand(input: {
   // A firm's place of business is a workplace its founder stands at and no other firm holds.
   if (payload.placeId !== undefined) {
     const w = input.projection;
-    if (!w.locations[payload.placeId]?.activityAffinities.includes('work'))
-      return rejectCommand(
-        input,
-        'AgentFoundEnterprise',
-        refusal('not-a-workplace', { placeId: payload.placeId }),
-      );
+    const unusable = placeOfBusinessRefusal(w, owner.agentId, payload.placeId);
+    if (unusable !== undefined) return rejectCommand(input, 'AgentFoundEnterprise', unusable);
     if (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
       return rejectCommand(
         input,
         'AgentFoundEnterprise',
         refusal('founder-must-be-at', { placeId: payload.placeId }),
-      );
-    const holder = Object.values(w.enterprises).find(
-      (e) => e.status !== 'closed' && e.placeId === payload.placeId,
-    );
-    if (holder !== undefined)
-      return rejectCommand(
-        input,
-        'AgentFoundEnterprise',
-        refusal('place-held-by', { enterpriseId: holder.enterpriseId }),
       );
   }
   if (owner.balance < payload.initialCapital) {
@@ -345,7 +370,6 @@ export function handleAgentFoundEnterpriseCommand(input: {
       ownerAgentId: owner.agentId,
       occupationName: payload.occupationName,
       initialCapital: payload.initialCapital,
-      maxEmployees: payload.maxEmployees,
       occurredAt: input.projection.clock.now,
       policy: input.policy,
       ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
@@ -367,7 +391,6 @@ export function handleAgentFoundEnterpriseCommand(input: {
       initialCapital: payload.initialCapital,
       ownerPreviousBalance: owner.balance,
       ownerNextBalance: owner.balance - payload.initialCapital,
-      maxEmployees: payload.maxEmployees,
       policyVersion: input.policy.policyVersion,
       ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
       ...(payload.industryTag === undefined ? {} : { industryTag: payload.industryTag }),
@@ -529,10 +552,7 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
   const actualVacancies =
     payload.openSlots === 0
       ? 0
-      : Math.max(
-          0,
-          Math.min(payload.openSlots, enterprise.maxEmployees) - enterprise.employeeAgentIds.length,
-        );
+      : Math.max(0, payload.openSlots - enterprise.employeeAgentIds.length);
   return [
     makeEvent(input, 0, 'EnterpriseJobPostingUpdated', {
       ...(enterpriseRequiresManagement(enterprise) && managementAuthority

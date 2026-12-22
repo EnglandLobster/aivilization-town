@@ -3,8 +3,10 @@ import {
   mayEnterPremises,
   mayOperatePremises,
   premisesServiceFacilityCapacity,
+  parcelRightHolder,
   premisesWorkstationCapacity,
   TOWN_FACILITIES_POLICY,
+  workRoomOn,
   type FacilityStation,
   type PremisesBuilding,
 } from '@aivilization/premises';
@@ -29,6 +31,7 @@ import {
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
+import { propertyRegistryOf } from './handlers/property';
 import { premisesAtLocation, mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
 import { residentCommonAccountEvent } from './residentCommonAccounts';
 import { travelSecondsFrom } from './spatial';
@@ -374,30 +377,58 @@ export function resolveEnterpriseTradingPlaceId(
   return unplacedStartupFallbackPlace(w, enterprise.enterpriseId);
 }
 
-/** Enterprise time-work happens at a seeded work place or in a building of the enterprise's. */
+/** Who holds the building a resident put up at this place; undefined for the town's own places. */
+export function builtPlaceHolder(w: WorldProjection, placeId: string): string | undefined {
+  const building = builtAt(w, placeId);
+  return building === undefined
+    ? undefined
+    : parcelRightHolder(propertyRegistryOf(w), building.parcelId, 'building-title');
+}
+const builtAt = (w: WorldProjection, placeId: string) =>
+  Object.values(w.premises?.builtStock?.buildings ?? {}).find(
+    (one) => builtLocationId(one.buildingId) === placeId,
+  );
+
+/** The places residents have built, each with the parcel it stands on. */
+export const builtPlaces = (
+  w: WorldProjection,
+): readonly { readonly parcelId: string; readonly locationId: string }[] =>
+  Object.values(w.premises?.builtStock?.buildings ?? {}).map(({ parcelId, buildingId }) => ({
+    parcelId,
+    locationId: builtLocationId(buildingId),
+  }));
+
+/** The map location of a finished building. */
+export const builtLocationId = (buildingId: string): string => `built-${buildingId}`;
+
+/** How many people can work at a place: what it holds, less the floors that are homes. */
+export function workRoomAt(w: WorldProjection, placeId: string): number | undefined {
+  const building = builtAt(w, placeId);
+  return building === undefined
+    ? (w.locations[placeId]?.capacity ?? undefined)
+    : workRoomOn(building.floors, w.premises!.policy.areaPerOccupant);
+}
+
+/** How many people a firm's workplace holds: its place of business, or its owner's home. */
+export function enterpriseWorkRoom(
+  w: WorldProjection,
+  enterprise: { readonly enterpriseId: string; readonly placeId?: string | undefined },
+): number | undefined {
+  const placeId = enterprise.placeId ?? unplacedStartupFallbackPlace(w, enterprise.enterpriseId);
+  return placeId === undefined ? undefined : workRoomAt(w, placeId);
+}
+
+/**
+ * Enterprise time-work happens at the firm's place of business; a firm without one works at its
+ * owner's home or at the market it trades at; and in the buildings it controls.
+ */
 export function enterpriseWorkplace(
   w: WorldProjection,
   enterpriseId: string,
   locationId: string,
 ): 'seeded' | 'building' | undefined {
-  // A firm with a recorded place of business works there (and in buildings it controls), not at
-  // every seeded workplace (live run 2: a mill hand could "work at the mill" in any workshop).
-  const enterprise = w.enterprises[enterpriseId];
-  const place = enterprise?.placeId;
-  if (
-    w.residentLabor?.configuration.locationIds.includes(locationId) &&
-    (place === undefined || place === locationId)
-  )
+  if (!premisesAtLocation(w, locationId) && openWorkplaces(w, enterpriseId).includes(locationId))
     return 'seeded';
-  // Unplaced startup micro-enterprise (`placeId === undefined`): allow clock-in at the owner's
-  // registered residence or a public market stall without claiming exclusive `placeId` ownership.
-  if (enterprise !== undefined && place === undefined) {
-    const fallbackHome = unplacedStartupFallbackPlace(w, enterpriseId);
-    if (fallbackHome !== undefined && locationId === fallbackHome) return 'seeded';
-    if (w.locations[locationId]?.kind === 'market' && !premisesAtLocation(w, locationId)) {
-      return 'seeded';
-    }
-  }
   if (!townFacilitiesOn(w)) return undefined;
   const b = premisesAtLocation(w, locationId),
     e = w.enterprises[enterpriseId];
@@ -410,6 +441,18 @@ export function enterpriseWorkplace(
     ? 'building'
     : undefined;
 }
+function openWorkplaces(w: WorldProjection, enterpriseId: string): readonly string[] {
+  const enterprise = w.enterprises[enterpriseId];
+  if (enterprise === undefined) return [];
+  if (enterprise.placeId !== undefined)
+    return w.locations[enterprise.placeId]?.activityAffinities.includes('work')
+      ? [enterprise.placeId]
+      : [];
+  return [
+    unplacedStartupFallbackPlace(w, enterpriseId),
+    resolveEnterpriseTradingPlaceId(w, enterprise),
+  ].filter((id) => id !== undefined);
+}
 /** Where an employee could work for this enterprise, for a refusal. */
 export function nearestWorkplace(
   w: WorldProjection,
@@ -417,10 +460,8 @@ export function nearestWorkplace(
   enterpriseId: string,
 ): { readonly nearestPlaceId?: string } {
   const held = stationOccupancy(w, 'workstations');
-  const fallbackHome = unplacedStartupFallbackPlace(w, enterpriseId);
   const places = [
-    ...(fallbackHome === undefined ? [] : [fallbackHome]),
-    ...(w.residentLabor?.configuration.locationIds ?? []),
+    ...openWorkplaces(w, enterpriseId),
     ...Object.values(w.premises?.buildings ?? {})
       .filter((b) => enterpriseWorkplace(w, enterpriseId, b.locationId) === 'building')
       .map((b) => b.locationId),

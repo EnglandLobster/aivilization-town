@@ -3,6 +3,8 @@ import {
   enterpriseRestockAlertKey,
   firmRecipeUnitsInStock,
   overlayWrittenKeys,
+  w3PropertyStateOf,
+  type ConstructionCompletedPayload,
   type EnterpriseAutoRestockAlertedPayload,
   type FirmRecipe,
 } from '@aivilization/world';
@@ -547,6 +549,29 @@ const enterpriseRestockAlertSource: InterruptSource = {
   },
 };
 
+/** `building-finished`: the town finished a building; its owner hears where it is and what it is for. */
+const buildingFinishedSource: InterruptSource = {
+  type: 'building-finished',
+  urgency: 'next-checkpoint',
+  detect: ({ state, effects, at }) =>
+    (effects.worldEvents ?? []).flatMap((event) => {
+      if ((event as { readonly type: string }).type !== 'ConstructionCompleted') return [];
+      const { ledger, createdLocation } = event.payload as unknown as ConstructionCompletedPayload;
+      const work = w3PropertyStateOf(state.world).construction?.open[ledger.processId];
+      const ownerId = work?.principalId ?? work?.builderId;
+      if (ownerId === undefined || state.residents[ownerId] === undefined) return [];
+      return [
+        detected(
+          ownerId,
+          at,
+          ledger.parcelId,
+          `你的楼完工了：${createdLocation?.name ?? ledger.parcelId}。`,
+          [ledger.processId],
+        ),
+      ];
+    }),
+};
+
 const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   bodyThresholdSource,
   wageUnpaidSource,
@@ -558,6 +583,7 @@ const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   governanceVoteDueSource,
   firmStockoutSource,
   enterpriseRestockAlertSource,
+  buildingFinishedSource,
 ];
 
 /**

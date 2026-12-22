@@ -49,6 +49,8 @@ import {
   readStateOwnedState,
   readW4BankingState,
   resolveEnterpriseTradingPlaceId,
+  constructionDoneAt,
+  enterpriseWorkRoom,
   unplacedStartupFallbackPlace,
   utilityNetworkLedgerOf,
   w3PropertyStateOf,
@@ -755,7 +757,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     if (!matchesPlace(state, firm.placeId, args.place_id)) continue;
     const posting = firm.jobPosting;
     const openSlots = netOpenJobSlots(firm);
-    // Only show genuinely joinable positions (`min(openSlots, maxEmployees) - employeeCount > 0`)
+    // Only show genuinely joinable positions (`netOpenJobSlots`)
     // unless inspecting own firm or querying a specific target explicitly.
     if (openSlots <= 0 && !isMine && (args.scope !== 'all' || args.filter === undefined)) continue;
     if (openSlots > 0 || isMine || args.scope === 'all') {
@@ -782,7 +784,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         openSlots,
         wageOfferYuan: centsToYuan(posting?.wageOffer ?? 0),
         employeeCount: firm.employeeAgentIds.length,
-        maxEmployees: firm.maxEmployees,
+        workplaceHolds: enterpriseWorkRoom(w, firm) ?? null,
         eligible: isMine ? true : eligibility.eligible,
         ...(isMine || eligibility.eligible ? {} : { reason: eligibility.reason }),
         isEmployee,
@@ -1237,7 +1239,9 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       propertyId: entry.propertyId,
       parcelId: entry.parcelId,
       holderId: entry.holderId,
-      holderName: residentNameOf(state, entry.holderId, input.manifest),
+      holderName:
+        w.enterprises[entry.holderId]?.name ??
+        residentNameOf(state, entry.holderId, input.manifest),
       rightKind: entry.rightKind,
       liens: entry.liens.map((l) => ({
         lienId: l.lienId,
@@ -1264,8 +1268,10 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       ownerId: proj.principalId ?? proj.builderId,
       specId: proj.specId,
       floorAreaSqm: proj.floors.reduce((sum, f) => sum + f.areaM2, 0),
-      status: 'open',
+      status: 'under-construction',
+      uses: [...new Set(proj.floors.map((f) => f.use))],
       startedAt: formatTownTime(proj.at, dayMs),
+      finishedAt: formatTownTime(constructionDoneAt(proj), dayMs),
     }));
 
   const recentSales = Object.entries(p.property?.lastPrice ?? {})

@@ -65,10 +65,10 @@ export type AiNativeHooks = {
   readonly onTurnkeyBuild: (input: {
     readonly actorId: string;
     readonly parcelId: string;
-    readonly areaSqm: number;
-    readonly estimateYuan: number | undefined;
+    /** Absent: as much as the permit covers. */
+    readonly areaSqm?: number;
+    readonly estimateYuan: (areaSqm: number) => number | undefined;
     readonly spec?: string;
-    readonly use?: string;
     readonly maxBudgetCents: number;
     readonly requestId: string;
   }) => AiToolResult;

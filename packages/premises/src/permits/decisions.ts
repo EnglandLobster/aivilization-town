@@ -9,7 +9,7 @@
  *
  * Pure decisions; no clock, randomness or I/O.
  */
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   DEVELOPMENT_PERMIT_VERSION,
   DEVELOPMENT_WORK_KINDS,
@@ -42,9 +42,9 @@ export type PermitApplication = {
 
 export type PermitDecision =
   | { readonly accepted: true; readonly permit: DevelopmentPermit }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
-const refuse = (reason: string): PermitDecision => ({ accepted: false, reason });
+const refuse = (reason: RefusalReason): PermitDecision => ({ accepted: false, reason });
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -58,7 +58,7 @@ export function permitRuleViolation(
   terms: DevelopmentPermitTerms,
   parcel: PermitParcelFacts,
   application: PermitApplication,
-): string | undefined {
+): RefusalReason | undefined {
   if (!(DEVELOPMENT_WORK_KINDS as readonly string[]).includes(application.workKind))
     return 'permit:work-kind';
   if (!(LAND_USE_CLASSES as readonly string[]).includes(application.use)) return 'permit:use';
@@ -71,11 +71,13 @@ export function permitRuleViolation(
   )
     return 'permit:floor-area';
   if (application.floorAreaSqm > terms.maximumFloorAreaRatio * parcel.areaSqm + 1e-9)
-    return 'permit:floor-area-above-ratio';
+    return refusal('permit:floor-area-above-ratio', {
+      ceilingSqm: terms.maximumFloorAreaRatio * parcel.areaSqm,
+    });
   if (!Number.isFinite(application.heightM) || application.heightM < 0) return 'permit:height';
   if (application.heightM > terms.maximumHeightM) return 'permit:height-above-cap';
   if (application.use === 'industrial' && parcel.districtId !== terms.industrialDistrictId)
-    return 'permit:industrial-outside-industrial-district';
+    return refusal('permit:industrial-outside-industrial-district');
   return undefined;
 }
 
@@ -94,7 +96,7 @@ export function decidePermitApplication(input: {
       permit.parcelId === parcel.parcelId &&
       (permit.status === 'applied' || permit.status === 'granted'),
   );
-  if (open) return refuse('permit:parcel-has-open-permit');
+  if (open) return refuse(refusal('permit:parcel-has-open-permit'));
   const violation = permitRuleViolation(input.terms, parcel, application);
   if (violation !== undefined) return refuse(violation);
   const permit: DevelopmentPermit = {
@@ -128,11 +130,11 @@ export function decidePermitDecision(input: {
 }): PermitDecision {
   const { permit } = input;
   if (permit === undefined) return refuse(refusal('permit:unknown-permit'));
-  if (permit.status !== 'applied') return refuse('permit:not-pending');
+  if (permit.status !== 'applied') return refuse(refusal('permit:not-pending'));
   if (!input.competent) return refuse('permit:authority-not-competent');
-  if (input.authorityId === permit.applicantId) return refuse('permit:self-decision');
+  if (input.authorityId === permit.applicantId) return refuse(refusal('permit:self-decision'));
   if (input.decision === 'refuse') {
-    if (!isName(input.reason)) return refuse('permit:refusal-needs-reason');
+    if (!isName(input.reason)) return refuse(refusal('permit:refusal-needs-reason'));
     return {
       accepted: true,
       permit: {

@@ -41,11 +41,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   },
   { name: 'charter.grant', feature: 'charter-kernel-v1', description: 'Issue a charter grant.' },
   {
-    name: 'built-stock.complete',
-    feature: 'built-stock-v1',
-    description: 'Complete a built-stock process.',
-  },
-  {
     name: 'birth.agree',
     feature: 'life-course-v2',
     description: "Start a pregnancy with both partners' consent.",

@@ -128,7 +128,10 @@ function applyConstructionCompleted(
   if (ledger.parcelAreaM2[payload.ledger.parcelId] === undefined)
     ledger = {
       ...ledger,
-      parcelAreaM2: { ...ledger.parcelAreaM2, [payload.ledger.parcelId]: payload.parcelAreaSqm },
+      parcelAreaM2: {
+        ...ledger.parcelAreaM2,
+        [payload.ledger.parcelId]: payload.floorAreaCeilingSqm,
+      },
     };
   next = { ...next, premises: { ...premises, builtStock: ledger } };
   const loc = payload.createdLocation;
@@ -145,7 +148,7 @@ function applyConstructionCompleted(
             name: loc.name,
             kind: loc.kind,
             capacity: loc.capacity,
-            activityAffinities: [],
+            activityAffinities: [...loc.activityAffinities],
             source: `built-stock:${payload.ledger.parcelId}:${payload.ledger.buildingId}`,
             connections: [
               {

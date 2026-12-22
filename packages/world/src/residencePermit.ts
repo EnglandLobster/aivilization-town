@@ -13,6 +13,7 @@
 import type { ResidencePermitTerms } from '@aivilization/society';
 import { propertyShareOf } from '@aivilization/premises';
 import { propertyRegistryOf } from './handlers/property';
+import { builtPlaces } from './townFacilities';
 import type { WorldProjection } from './projection';
 
 export type ResidencePermitBasis = {
@@ -41,12 +42,8 @@ export function homeTitlesOf(
 }[] {
   const records = propertyRegistryOf(projection).records;
   const homeOf = new Map(terms.homes.map((home) => [home.parcelId, home.locationId]));
-  for (const location of Object.values(projection.locations)) {
-    if (location.kind !== 'residence' || !location.source?.startsWith('built-stock:')) continue;
-    const parcelId = location.source.slice('built-stock:'.length).split(':')[0];
-    if (parcelId !== undefined && parcelId !== '' && !homeOf.has(parcelId))
-      homeOf.set(parcelId, location.locationId);
-  }
+  for (const { parcelId, locationId } of builtPlaces(projection))
+    if (projection.locations[locationId]?.kind === 'residence') homeOf.set(parcelId, locationId);
   return (
     Object.values(records)
       // A co-owner holds a title too (按份共有): any share lets them live in the home.

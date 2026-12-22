@@ -54,7 +54,6 @@ declare module '@aivilization/sim-core' {
     'household-kin-revision-conflict': null;
     'household-partnership-revision-conflict': null;
     'household-proposal-revision-conflict': null;
-    'insufficient-bank-reserves': null;
     'insufficient-cash-for-wages-and-dividend': null;
     'insufficient-down-payment': null;
     'insufficient-funds': null;
@@ -87,6 +86,7 @@ declare module '@aivilization/sim-core' {
     'routine-limit': null;
     'routine-overlap': null;
     'routine-revision-conflict': null;
+    'service:building-under-way': null;
     'service:insufficient-funds': null;
     'service:offer-inactive': null;
     'service:provider-not-at-venue': null;

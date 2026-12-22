@@ -76,7 +76,7 @@ const BUSY: Partial<Record<RefusalCatalog['agent-busy']['activity'], (until: str
 const DECLINE = '用 respond_agreement(ref_id="<编号>", answer="decline") 婉拒，不要再答应。';
 /** Hiring joins two people: what stops the other one is not the reader's own trouble. */
 const HIRE_REFUSED: Partial<Record<string, Words>> = {
-  ...same(['enterprise has no open positions', 'enterprise job posting has no open slots'], {
+  ...same(['enterprise job posting has no open slots'], {
     message: '店里人手已满，不能再录用。',
     next: `其余应聘${DECLINE}`,
   }),
@@ -517,13 +517,17 @@ const WORDS: Dictionary = {
     message: '只有老板能改店长和计件奖金。',
   }),
   'agent already belongs to enterprise': { message: '这个人已经在这家企业了。' },
-  ...same(['enterprise has no open positions', 'enterprise job posting has no open slots'], {
+  ...same(['enterprise job posting has no open slots'], {
     message: '这家现在不招人。',
     next: '还在招人的见 query_table(topic="jobs", scope="open")。',
   }),
   'enterprise has not published a job posting': {
     message: '这家没有在招人。',
     next: '还在招人的见 query_table(topic="jobs", scope="open")。',
+  },
+  'no-payable-earned-wage': {
+    message: '现在没有能领的工钱：都已结清，或店里没钱付。',
+    next: '欠你的工钱见 query_table(topic="jobs", scope="mine")。',
   },
   'agent is not an enterprise employee': { message: '这个人不是这家企业的员工。' },
   'state-owned-enterprise-cannot-close': { message: '国营企业不能由个人关掉。' },
@@ -583,8 +587,34 @@ const WORDS: Dictionary = {
     next: '改 area_sqm，或换 building_spec。',
   }),
   ...same(['construction:building-exists', 'construction:permit-already-used'], {
-    message: '这块地上已经有房子，或许可已经用过了。',
+    message: '这块地上已经有房子，或正在盖。',
   }),
+  'construction:above-parcel-ceiling': ({ ceilingSqm }) => ({
+    message: `这块地上最多能盖 ${ceilingSqm} ㎡。`,
+    next: '把 area_sqm 降到这个数以内。',
+  }),
+  'construction:materials-short': ({ port, commodities }) => ({
+    message: `材料没有凑齐（${commodities.join('、')}）${port ? '：口岸今天能进的已经用完了' : ''}。没有开工，也没有花钱。`,
+    next: port ? '明天再开工，或减小 area_sqm。' : '过些时候再开工，或自己先备好这些材料。',
+  }),
+  'permit:floor-area-above-ratio': ({ ceilingSqm }) => ({
+    message: `这块地上最多能盖 ${ceilingSqm} ㎡。`,
+    next: '把 area_sqm 降到这个数以内。',
+  }),
+  'permit:industrial-outside-industrial-district': {
+    message: '工业用的楼只能盖在工业片区。',
+    next: '换一种 building_use，或去工业片区拿地：query_table(topic="property")。',
+  },
+  'permit:parcel-has-open-permit': {
+    message: '这块地已经有一份许可了：在等批，或已经批准。',
+    next: '进展见 query_table(topic="property", scope="mine")。',
+  },
+  'permit:not-pending': { message: '这份申请已经批过了。' },
+  'permit:refusal-needs-reason': {
+    message: '不批要说明理由。',
+    next: '再写上 reason="<为什么不批>"。',
+  },
+  'permit:self-decision': { message: '不能批自己的申请。' },
   'construction:turnkey-over-budget': {
     message: '材料总价超过你的 max_budget_yuan，没有开工，也没有花钱。',
     next: '提高预算，或减小 area_sqm。',
@@ -774,7 +804,14 @@ const WORDS: Dictionary = {
     message: `你已经有 ${open} 笔没还清的贷款，不能再借。`,
     next: '先还款：bank_account(action="repay", amount_yuan=<元>)。',
   }),
-  'headcount-over-limit': ({ limit }) => ({ message: `人数超过上限 ${limit}。` }),
+  'workplace-too-small': ({ holds }) => ({
+    message: `地方不够：这里最多装得下 ${holds} 个人做工。`,
+    next: '人手要再多，就得有更大的地方：盖楼，或另开一家。',
+  }),
+  'place-not-yours': ({ placeId }) => ({
+    message: `${placeId} 是别人的楼，你不能在那里开店。`,
+    next: '换一个地方：地点见 query_table(topic="places")。',
+  }),
   'already-employed': ({ job }) => ({
     message: `你已经有工作「${job}」了。`,
     next: '想换工作就先调用 job_employment(action="leave") 离职。',
@@ -893,9 +930,9 @@ const WORDS: Dictionary = {
     message: '没有这笔抵押。',
     next: '你的产业和抵押见 query_table(topic="property", scope="mine")。',
   },
-  'no-such-building-work': {
-    message: '没有这项在建的工程。',
-    next: '你的工程见 query_table(topic="property", scope="mine")。',
+  'service:building-under-way': {
+    message: '楼还没完工。',
+    next: '完工时间见 query_table(topic="property", scope="mine")；到时镇上会自己完工，再来交付。',
   },
   'service:asset-not-providers': { message: '提供的一方没有能拿来做这件事的产业或场所。' },
   'service:unknown-offer': {

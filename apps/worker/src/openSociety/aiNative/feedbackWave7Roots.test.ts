@@ -177,7 +177,6 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       action: 'found',
       firm_name: '明辉小卖部',
       amount_yuan: 2000,
-      max_employees: 2,
       industry_tag: 'retail',
     });
     expect(founded.ok).toBe(true);
@@ -272,8 +271,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       (e) =>
         e.status === 'active' &&
         e.enterpriseId !== barber.enterpriseId &&
-        e.ownerAgentId !== owner2 &&
-        e.employeeAgentIds.length < e.maxEmployees,
+        e.ownerAgentId !== owner2,
     )!;
     const opened = invokeAi(runtime, hiringFirm.ownerAgentId, 'manage_enterprise', {
       action: 'post_job',
@@ -315,7 +313,6 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       action: 'found',
       firm_name: '林氏贸易行',
       amount_yuan: 5000,
-      max_employees: 2,
       industry_tag: 'machinery',
     });
     expect(founded.ok).toBe(true);

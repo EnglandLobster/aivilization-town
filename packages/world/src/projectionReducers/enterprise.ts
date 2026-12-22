@@ -55,7 +55,6 @@ export function applyEnterpriseProjectionEvent(
               ownerAgentId: event.payload.ownerAgentId,
               occupationName: event.payload.occupationName,
               initialCapital: event.payload.initialCapital,
-              maxEmployees: event.payload.maxEmployees,
               occurredAt: event.occurredAt,
               ...(event.payload.placeId === undefined ? {} : { placeId: event.payload.placeId }),
               ...(event.payload.industryTag === undefined

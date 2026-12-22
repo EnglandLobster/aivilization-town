@@ -504,14 +504,13 @@ function employEvents(
     events.push(...out);
     running = applyOpenSocietyEffects(running, { worldEvents: out });
   };
-  const slots = (n: number) => Math.min(firm.maxEmployees, n);
   run(
     leg.from,
     'AgentSetEnterpriseJobPosting',
     {
       enterpriseId: firm.enterpriseId,
       wageOffer: leg.dailyCents,
-      openSlots: slots(Math.max(prior?.openSlots ?? 0, firm.employeeAgentIds.length + 1)),
+      openSlots: Math.max(prior?.openSlots ?? 0, firm.employeeAgentIds.length + 1),
     },
     'post',
   );

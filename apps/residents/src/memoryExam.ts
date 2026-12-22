@@ -670,7 +670,6 @@ function injectSharedSetup(input: {
       initialCapital: 0,
       ownerPreviousBalance: ownerAgent.balance,
       ownerNextBalance: ownerAgent.balance,
-      maxEmployees: 4,
       policyVersion: 'enterprise-policy-v1',
     },
     occurredAt: at,

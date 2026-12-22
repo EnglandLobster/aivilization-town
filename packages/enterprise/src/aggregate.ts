@@ -46,7 +46,6 @@ export type EnterpriseDomainEvent =
       readonly ownerAgentId: AgentId;
       readonly occupationName: string;
       readonly initialCapital: number;
-      readonly maxEmployees: number;
       readonly occurredAt: number;
       /** Where it does business and what trade it is in; absent on older facts. */
       readonly placeId?: string;
@@ -160,7 +159,6 @@ export function decideFoundEnterprise(input: {
   readonly ownerAgentId: AgentId;
   readonly occupationName: string;
   readonly initialCapital: number;
-  readonly maxEmployees: number;
   readonly occurredAt: number;
   readonly policy: EnterprisePolicy;
   readonly placeId?: string;
@@ -180,9 +178,6 @@ export function decideFoundEnterprise(input: {
       `initial capital must be between ${input.policy.minimumInitialCapital} and ${input.policy.maximumInitialCapital}`,
     );
   }
-  if (input.maxEmployees > input.policy.maximumEmployees) {
-    return rejected(refusal('headcount-over-limit', { limit: input.policy.maximumEmployees }));
-  }
   return accepted({
     type: 'EnterpriseFounded',
     enterpriseId: input.enterpriseId,
@@ -190,7 +185,6 @@ export function decideFoundEnterprise(input: {
     ownerAgentId: input.ownerAgentId,
     occupationName: input.occupationName,
     initialCapital: input.initialCapital,
-    maxEmployees: input.maxEmployees,
     occurredAt: input.occurredAt,
     ...(input.placeId === undefined ? {} : { placeId: input.placeId }),
     ...(input.industryTag === undefined ? {} : { industryTag: input.industryTag }),
@@ -394,15 +388,14 @@ export function decideRemoveEnterpriseProductionLine(input: {
  * Net remaining joinable job slots at an enterprise, matching `decideJoinEnterprise` exactly.
  *
  * `jobPosting.openSlots` stores the total target headcount cap (not remaining vacancies), so the
- * number of residents who can still join is `min(openSlots, maxEmployees) - employeeAgentIds.length`
- * clamped at 0 (and 0 for non-active enterprises or enterprises without a posting).
+ * number of residents who can still join is `openSlots - employeeAgentIds.length`, clamped
+ * at 0 (and 0 for non-active enterprises or enterprises without a posting).
  */
 export function netOpenJobSlots(enterprise: EnterpriseState): number {
   if (enterprise.status !== 'active') return 0;
   const posting = enterprise.jobPosting;
   if (posting === undefined) return 0;
-  const cap = Math.min(posting.openSlots, enterprise.maxEmployees);
-  return Math.max(0, cap - enterprise.employeeAgentIds.length);
+  return Math.max(0, posting.openSlots - enterprise.employeeAgentIds.length);
 }
 
 export function decideJoinEnterprise(input: {
@@ -415,9 +408,6 @@ export function decideJoinEnterprise(input: {
   }
   if (enterprise.employeeAgentIds.includes(input.agentId)) {
     return rejected(refusal('agent already belongs to enterprise'));
-  }
-  if (enterprise.employeeAgentIds.length >= enterprise.maxEmployees) {
-    return rejected(refusal('enterprise has no open positions'));
   }
   const posting = enterprise.jobPosting;
   if (posting === undefined) {
@@ -439,6 +429,8 @@ export function decideSetEnterpriseJobPosting(input: {
   readonly authorize?: ControlAuthorizationPort;
   readonly wageOffer: number;
   readonly openSlots: number;
+  /** How many people its workplace holds; absent: nothing known to limit it. */
+  readonly workplaceHolds?: number;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (!isEnterpriseOperational(enterprise)) {
@@ -465,8 +457,8 @@ export function decideSetEnterpriseJobPosting(input: {
   if (!Number.isInteger(input.openSlots) || input.openSlots < 0) {
     return rejected('job posting openSlots must be a non-negative integer');
   }
-  if (input.openSlots > enterprise.maxEmployees) {
-    return rejected(refusal('headcount-over-limit', { limit: enterprise.maxEmployees }));
+  if (input.workplaceHolds !== undefined && input.openSlots > input.workplaceHolds) {
+    return rejected(refusal('workplace-too-small', { holds: input.workplaceHolds }));
   }
   return accepted({
     type: 'EnterpriseJobPostingUpdated',
@@ -653,7 +645,6 @@ export function applyEnterpriseDomainEvent(
       occupationName: event.occupationName,
       balance: event.initialCapital,
       inventory: {},
-      maxEmployees: event.maxEmployees,
       employeeAgentIds: [],
       status: 'active',
       foundedAt: event.occurredAt,

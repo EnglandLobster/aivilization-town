@@ -1,25 +1,49 @@
 #!/usr/bin/env node
 // Lives some days in the town of a real run without a model, and checks what residents are told.
 //
-//   pnpm --filter @aivilization/residents verify:rehearsal [--seeds a,b] [--hours 30] [--residents 40]
+//   pnpm --filter @aivilization/residents verify:rehearsal [--seeds a,b] [--hours 48] [--residents 40]
 //        [--watch g2-r05]
 //
 // Every finding names the seed, the resident, the instant and the call; the same flags repeat the
 // run call for call, and --watch prints all that one resident read and did.
-import { parseArgs } from 'node:util';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, promisify } from 'node:util';
 import { findingText, rehearse } from '../dist/index.js';
 
 const { values } = parseArgs({
   options: {
     seeds: { type: 'string', default: 'a,b' },
-    hours: { type: 'string', default: '30' },
+    hours: { type: 'string', default: '48' },
     residents: { type: 'string', default: '40' },
     watch: { type: 'string' },
     progress: { type: 'boolean', default: false },
   },
 });
 const print = (line) => process.stdout.write(`${line}\n`);
-for (const seed of values.seeds.split(',')) {
+const seeds = values.seeds.split(',');
+if (seeds.length > 1) {
+  // A process each: the towns have nothing to do with each other.
+  const rest = process.argv
+    .slice(2)
+    .filter((arg, at, all) => !/^--seeds/.test(arg) && all[at - 1] !== '--seeds');
+  const run = promisify(execFile);
+  const ends = await Promise.all(
+    seeds.map((seed) =>
+      run(process.execPath, [fileURLToPath(import.meta.url), '--seeds', seed, ...rest], {
+        maxBuffer: 1 << 28,
+      }).catch((error) => {
+        process.exitCode = 1;
+        return error;
+      }),
+    ),
+  );
+  for (const { stdout, stderr } of ends) {
+    process.stdout.write(stdout ?? '');
+    process.stderr.write(stderr ?? '');
+  }
+} else {
+  const seed = seeds[0];
   const report = await rehearse({
     seed,
     hours: Number(values.hours),

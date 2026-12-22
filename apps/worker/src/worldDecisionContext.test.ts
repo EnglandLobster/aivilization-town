@@ -478,7 +478,6 @@ describe('worker world decision context', () => {
       occupationName: 'Baker',
       balance: 100,
       inventory: {},
-      maxEmployees: 3,
       employeeAgentIds: [],
       status: 'active' as const,
       foundedAt: 0,
@@ -511,7 +510,6 @@ describe('worker world decision context', () => {
           policyVersion: 'test-enterprise-v1',
           minimumInitialCapital: 100,
           maximumInitialCapital: 1000,
-          maximumEmployees: 4,
         },
       },
     });
@@ -1475,7 +1473,6 @@ describe('worker world decision context', () => {
           occupationName: 'Writer',
           balance: 500,
           inventory: { Book: 3 },
-          maxEmployees: 4,
           employeeAgentIds: [agentId],
           status: 'active',
           foundedAt: 0,
@@ -1504,7 +1501,6 @@ describe('worker world decision context', () => {
         policyVersion: 'enterprise-v1',
         minimumInitialCapital: 100,
         maximumInitialCapital: 10_000,
-        maximumEmployees: 10,
       },
     };
 

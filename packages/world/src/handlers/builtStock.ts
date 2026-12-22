@@ -9,8 +9,6 @@
  */
 import {
   assertBuiltStockLaw,
-  builtCapacityForUse,
-  builtStockSpecOf,
   completeBuiltStockProcess,
   emptyBuiltStockLedger,
   settleBuiltStockLedger,
@@ -21,7 +19,6 @@ import {
   type BuiltStockProcess,
   type BuiltStockRefusal,
 } from '@aivilization/premises';
-import type { BuiltFloorUse } from '@aivilization/premises';
 import type { WorldProjection } from '../projection';
 
 /** The ledger of a town that enabled the feature, or `undefined` when it did not. */
@@ -96,19 +93,6 @@ export function completeBuiltStockProcessInWorld(
     projection: withBuiltStockLedger(projection, decision.next),
     event: decision.event,
   };
-}
-
-/** Facility capacity derived from the building's floor areas and the definition law. */
-export function builtStockCapacity(
-  projection: WorldProjection,
-  buildingId: string,
-  use: BuiltFloorUse,
-): number {
-  const ledger = builtStockLedgerOf(projection);
-  if (ledger === undefined) return 0;
-  const building = ledger.buildings[buildingId];
-  if (building === undefined) return 0;
-  return builtCapacityForUse(building, builtStockSpecOf(building, ledger.law), use);
 }
 
 /** The demolition streams a waste handler or an observation reads: exactly the ledger's totals. */

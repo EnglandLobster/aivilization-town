@@ -30,7 +30,6 @@ import {
   type InterruptFilterPreferences,
 } from '@aivilization/society';
 import {
-  builtStockLedgerOf,
   handleAgentSignLeaseCommand,
   utilityNetworkLedgerOf,
   wasteRemovalFact,
@@ -40,7 +39,7 @@ import {
 } from '@aivilization/world';
 import { countyOpeningOfDefinition } from './countyG2Founding';
 import { activePartnersOf } from './household/householdRegistry';
-import { constructionComplete, landGrant } from './property/land';
+import { landGrant } from './property/land';
 import type { HouseholdRegistryState } from './household/householdTypes';
 import {
   editInterruptFilterPreferences,
@@ -61,7 +60,6 @@ import type {
 export const BATCH4_FEATURE_OPERATIONS = [
   'lease.sign',
   'report.period',
-  'built-stock.complete',
   'birth.agree',
   'presence.reserve',
   'presence.release',
@@ -416,20 +414,7 @@ function leaseSign(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
-// --- W2a: built stock, utilities, waste, reports -----------------------------------------------
-
-function builtStockComplete(context: FeatureOperationContext): FeatureOperationOutcome {
-  const processId = context.payload['processId'];
-  if (!isName(processId)) return refuse('built-stock:processId');
-  // W3 block Ⅱ: a town with the construction ledger completes its committed process here.
-  if (context.definition.w3?.constructionLedger !== undefined) return constructionComplete(context);
-  if (builtStockLedgerOf(context.state.world) === undefined)
-    return refuse('built-stock-not-enabled');
-  // A completion consumes a committed construction process (opened, worked to its required
-  // hours, materials consumed). This runtime commits no construction process yet, so no process
-  // can be completed from here; a payload-described process would be an invented one.
-  return refuse(refusal('no-such-building-work'));
-}
+// --- W2a: utilities, waste, reports -----------------------------------------------
 
 function utilityConnect(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = context.definition.w2?.utilityNetwork;
@@ -703,7 +688,6 @@ const OPERATIONS: Readonly<
 > = {
   'lease.sign': leaseSign,
   'report.period': reportPeriod,
-  'built-stock.complete': builtStockComplete,
   'birth.agree': birthAgree,
   'presence.reserve': presenceReserve,
   'presence.release': presenceRelease,

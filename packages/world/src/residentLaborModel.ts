@@ -14,7 +14,6 @@ export type ResidentLaborConfiguration = {
   readonly policy: ResidentLaborPolicy;
   readonly effort: { readonly energyCostPerHour: number; readonly satietyCostPerHour: number };
   readonly critical: { readonly energy: number; readonly health: number };
-  readonly locationIds: readonly string[];
   readonly pay: LaborPayPolicy;
 };
 export type ResidentLaborTerms = EarnedLaborCompensation & {

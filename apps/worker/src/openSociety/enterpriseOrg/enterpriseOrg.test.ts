@@ -99,7 +99,7 @@ const ensureEmployee = (runtime: OpenSocietyRuntime, firmId: string, candidateId
       arguments: {
         action: 'post_job',
         firm_id: firmId,
-        open_slots: Math.min(firm.maxEmployees, firm.employeeAgentIds.length + 2),
+        open_slots: firm.employeeAgentIds.length + 2,
         daily_wage_yuan: 160,
       },
       requestId: `hire-post-${firmId}-${candidateId}`,
@@ -208,10 +208,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         arguments: {
           action: 'post_job',
           firm_id: firm.enterpriseId,
-          open_slots: Math.min(
-            firmAfterAppoint.maxEmployees,
-            firmAfterAppoint.employeeAgentIds.length + 1,
-          ),
+          open_slots: firmAfterAppoint.employeeAgentIds.length + 1,
           daily_wage_yuan: 180,
         },
         requestId: 'mgr-post-job',

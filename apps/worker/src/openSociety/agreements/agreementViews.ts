@@ -18,10 +18,16 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
-import { parseEnterprisePartyId, permitsOf, w3PropertyStateOf } from '@aivilization/world';
+import {
+  enterpriseWorkRoom,
+  parseEnterprisePartyId,
+  permitsOf,
+  w3PropertyStateOf,
+} from '@aivilization/world';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { presentAtPlace } from '../nearby/nearbyIndex';
+import { buildingLines } from '../property/buildingLines';
 import { holdsOffice } from '../property/context';
 import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
@@ -304,8 +310,9 @@ export function employAcceptBlockedReason(
     if (leg.kind !== 'employ') continue;
     const firm = state.world.enterprises[leg.enterpriseId];
     if (firm === undefined || firm.status !== 'active') return '该企业已关闭，无法录用';
-    if (firm.employeeAgentIds.length >= firm.maxEmployees)
-      return `${firm.name}人手已满（${firm.employeeAgentIds.length}/${firm.maxEmployees}），无法再录用`;
+    const holds = enterpriseWorkRoom(state.world, firm);
+    if (holds !== undefined && firm.employeeAgentIds.length >= holds)
+      return `${firm.name}的地方只装得下 ${holds} 人，已经满了，无法再录用`;
     const worker = state.world.agents[leg.to];
     if (worker !== undefined && worker.job !== null)
       return `对方已有工作（${worker.job}），无法再录用`;
@@ -499,7 +506,7 @@ export function pendingRequestLines(
       );
     else if (caseJudgeOf(state.world, c) === actorId) lines.push(judgeLine(state, c, name, day));
   }
-  lines.push(...permitLines(state, manifest, actorId, name));
+  lines.push(...permitLines(state, manifest, actorId, name), ...buildingLines(state, actorId, day));
   return lines;
 }
 
@@ -560,7 +567,7 @@ function permitLines(
   )) {
     if (permit.status === 'applied' && decides && permit.applicantId !== actorId)
       lines.push(
-        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批：manage_property(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"`,
+        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批：manage_property(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"，并用 reason 说明理由`,
       );
     else if (
       permit.status === 'granted' &&
@@ -568,7 +575,7 @@ function permitLines(
       used[permit.permitId] === undefined
     )
       lines.push(
-        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准：可以开工 manage_property(action="build", parcel_id="${permit.parcelId}", area_sqm=${permit.floorAreaSqm}, max_budget_yuan=<建材最多花多少元>)，竣工后搬进去住`,
+        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准：可以开工 manage_property(action="build", parcel_id="${permit.parcelId}", area_sqm=${permit.floorAreaSqm}, max_budget_yuan=<建材最多花多少元>)`,
       );
   }
   return lines;

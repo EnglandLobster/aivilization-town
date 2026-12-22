@@ -55,7 +55,8 @@ import type {
   SetSubsidyPolicyPayload,
   WorldCommandPolicies,
 } from '@aivilization/world';
-import { activeLoansByBorrower, resolveCreditLimit } from '@aivilization/world';
+import { netOpenJobSlots } from '@aivilization/enterprise';
+import { activeLoansByBorrower, enterpriseWorkRoom, resolveCreditLimit } from '@aivilization/world';
 import type { CollectiveActionPolicy } from '@aivilization/society';
 import type {
   WorkerDomainRuntimeFactoryInput,
@@ -1448,7 +1449,6 @@ export type EnterpriseDomainRuntimeConfig = {
   /** Minimum balance the owner keeps before funding their own enterprise. */
   readonly fundingOwnerBalanceFloor?: number;
   /** Maximum headcount chosen by the Agent for a newly founded enterprise. */
-  readonly foundingMaximumEmployees?: number;
   /** Number of open positions published after the enterprise proves demand. */
   readonly hiringOpenSlots?: number;
 };
@@ -1461,7 +1461,6 @@ export type EnterpriseActionProposerPolicy = {
   readonly targetResidentsPerFirm: number;
   readonly minimumResidentsForFounding: number;
   readonly payrollReserveCycles: number;
-  readonly foundingMaximumEmployees: number;
   readonly hiringOpenSlots: number;
 };
 
@@ -1471,7 +1470,6 @@ export const DEFAULT_ENTERPRISE_ACTION_PROPOSER_POLICY: EnterpriseActionProposer
   targetResidentsPerFirm: 8,
   minimumResidentsForFounding: 2,
   payrollReserveCycles: 1,
-  foundingMaximumEmployees: 3,
   hiringOpenSlots: 1,
 };
 
@@ -1489,9 +1487,6 @@ export function assertValidEnterpriseActionProposerPolicy(
     if (!Number.isFinite(value) || value <= 0) {
       throw new Error(`enterprise action proposer ${name} must be positive finite`);
     }
-  }
-  if (!Number.isInteger(policy.foundingMaximumEmployees) || policy.foundingMaximumEmployees <= 0) {
-    throw new Error('enterprise action proposer foundingMaximumEmployees must be positive integer');
   }
   if (
     !Number.isInteger(policy.minimumResidentsForFounding) ||
@@ -1585,8 +1580,7 @@ export function resolveEnterpriseJoinProposal(input: {
         enterprise.ownerAgentId !== agent.agentId &&
         !enterprise.employeeAgentIds.includes(agent.agentId),
     )
-    .filter((enterprise) => (enterprise.jobPosting?.openSlots ?? 0) > 0)
-    .filter((enterprise) => enterprise.employeeAgentIds.length < enterprise.maxEmployees)
+    .filter((enterprise) => netOpenJobSlots(enterprise) > 0)
     .sort((left, right) => left.enterpriseId.localeCompare(right.enterpriseId))[0];
   if (candidate === undefined) {
     return undefined;
@@ -1652,10 +1646,6 @@ export function resolveEnterpriseFoundingProposal(input: {
     return undefined;
   }
   const enterpriseId = createAgentEnterpriseId(founder.agentId);
-  const maxEmployees = Math.min(
-    input.enterprisePolicy.maximumEmployees,
-    input.proposerPolicy.foundingMaximumEmployees,
-  );
   return {
     id: `${createCanonicalActionId('enterprise', input.selectedSubtask)}-found`,
     description: `Found ${enterpriseId} with ${initialCapital} capital.`,
@@ -1666,7 +1656,6 @@ export function resolveEnterpriseFoundingProposal(input: {
       name: `${founder.registration?.displayName ?? founder.agentId} Works`,
       occupationName: DEFAULT_OCCUPATION_NAME,
       initialCapital,
-      maxEmployees,
     },
   };
 }
@@ -1699,7 +1688,7 @@ export function resolveEnterpriseJobPostingProposal(input: {
   );
   const wageOffer = occupation?.currentWage ?? occupation?.baseWage;
   const openSlots = Math.min(
-    enterprise.maxEmployees,
+    enterpriseWorkRoom(input.context.projection, enterprise) ?? Infinity,
     enterprise.employeeAgentIds.length + input.proposerPolicy.hiringOpenSlots,
   );
   if (
@@ -1803,9 +1792,6 @@ export function createEnterpriseDomainRuntimeRegistration(
   const proposerPolicy: EnterpriseActionProposerPolicy = {
     ...DEFAULT_ENTERPRISE_ACTION_PROPOSER_POLICY,
     ownerBalanceFloor: fundingOwnerBalanceFloor,
-    ...(config.foundingMaximumEmployees === undefined
-      ? {}
-      : { foundingMaximumEmployees: config.foundingMaximumEmployees }),
     ...(config.hiringOpenSlots === undefined ? {} : { hiringOpenSlots: config.hiringOpenSlots }),
   };
   assertValidEnterpriseActionProposerPolicy(proposerPolicy);

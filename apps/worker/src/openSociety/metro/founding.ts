@@ -57,7 +57,6 @@ function foundMetroOpeningSector(
       occupationName: opening.occupationName,
       balance: opening.balance,
       inventory: { ...opening.inventory },
-      maxEmployees: Math.max(4, staff.length),
       employeeAgentIds: staff.map((id) => asAgentId(id)),
       status: 'active',
       foundedAt: world.clock.now,

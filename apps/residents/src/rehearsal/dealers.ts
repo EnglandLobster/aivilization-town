@@ -1,16 +1,18 @@
 /**
- * Some residents of the rehearsal have something to settle with each other: a shopkeeper and
- * somebody without work (one job that is confirmed, one nobody confirms, which goes to the judge),
- * and two shopkeepers over goods. They make their offers themselves; every answer, confirmation,
+ * Some residents of the rehearsal have something to see through: a shopkeeper and somebody without
+ * work (one job that is confirmed, one nobody confirms, which goes to the judge), two shopkeepers
+ * over goods, and those who build (`builders.ts`). They make their offers themselves; every answer, confirmation,
  * claim and ruling is a call their own brief wrote out. Where a brief does not write it, or the
  * call does nothing, the deal stops there and the rehearsal says so.
  */
 import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
+import { buildersOf } from './builders';
 import type { Because, Call, Move } from './follower';
 import { writtenCalls } from './writtenCalls';
 
 type State = OpenSocietyRuntime['state'];
-type Step = {
+export type Step = {
+  /** A resident, or `judge` or `mayor`: whoever holds that office now. */
   readonly who: string;
   /** What this step brings about; the next one waits for it. */
   readonly brings: string;
@@ -22,7 +24,14 @@ type Step = {
   /** The call as the resident's own brief writes it. */
   | { readonly written: (state: State) => RegExp }
 );
-type Deal = { readonly name: string; readonly steps: readonly Step[] };
+export type Deal = {
+  readonly name: string;
+  readonly steps: readonly Step[];
+  /** Time enough for it, in hours from the founding. */
+  readonly hours: number;
+  /** What the resident writes where a call leaves something open. */
+  readonly fills: Readonly<Record<string, unknown>>;
+};
 
 const agreementOf = (state: State, proposerId: string, template: string) =>
   Object.values(state.agreements?.agreements ?? {}).find(
@@ -38,10 +47,15 @@ const caseOver = (state: State, obligationId: string | undefined) =>
   Object.values(state.agreements?.cases ?? {}).find(
     ({ subject }) => subject.kind === 'obligation' && subject.id === obligationId,
   );
-const isAt = (state: State, id: string, place: string) =>
-  state.world.agents[id]?.locationId === place && state.world.transitByAgent?.[id] === undefined;
-const judgeOf = (state: State) =>
-  state.world.publicGovernance?.authority.offices?.seats['judge']?.holder?.residentId;
+export const isAt = (state: State, id: string, place: string | undefined) =>
+  place !== undefined &&
+  state.world.agents[id]?.locationId === place &&
+  state.world.transitByAgent?.[id] === undefined;
+/** Who holds an office now. */
+export const holderOf = (state: State, office: string): string | undefined =>
+  state.world.publicGovernance?.authority.offices?.seats[office]?.holder?.residentId;
+// With a judge in office from the first evening, a day and a half is enough.
+const SETTLED = { hours: 30, fills: { text: '活干完了。' } };
 /** The deals of this town, between people who are there from its founding. */
 export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const { state } = runtime;
@@ -102,6 +116,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const [commodity] = most(seller);
   return [
     {
+      ...SETTLED,
       name: '临时工：先一次确认付钱，再一次没人确认、去讨',
       steps: [
         go(boss, shop),
@@ -147,6 +162,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       ],
     },
     {
+      ...SETTLED,
       name: '供货：交了货，付了钱',
       steps: [
         go(buyerId, buyer.placeId!),
@@ -179,17 +195,25 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
 
 /** Plays the deals: whose turn it is, and what they do. */
 export class Dealers {
-  private readonly deals: readonly Deal[];
+  private readonly settling: readonly Deal[];
+  private readonly building: () => readonly Deal[];
+  private readonly progress = new Map<Deal, number>();
   private readonly tries = new Map<Step, number>();
   constructor(private readonly runtime: OpenSocietyRuntime) {
-    this.deals = dealsOf(runtime);
+    this.settling = dealsOf(runtime);
+    this.building = buildersOf(runtime);
+  }
+  private get deals(): readonly Deal[] {
+    return [...this.settling, ...this.building()];
   }
 
   private stepOf(deal: Deal): Step | undefined {
-    // What was reached once stays so: people walk on after they met.
+    // What was reached once stays so: people walk on after they met, goods are sold.
     const { state } = this.runtime;
-    let next = 0;
-    for (const [at, step] of deal.steps.entries()) if (step.reached(state)) next = at + 1;
+    let next = this.progress.get(deal) ?? 0;
+    for (const [at, step] of deal.steps.entries())
+      if (at >= next && step.reached(state)) next = at + 1;
+    this.progress.set(deal, next);
     return deal.steps[next];
   }
 
@@ -213,7 +237,11 @@ export class Dealers {
       this.tries.set(step, (this.tries.get(step) ?? 0) + 1);
       const args = {
         ...written.args,
-        ...Object.fromEntries(written.holes.filter(Boolean).map((hole) => [hole, '活干完了。'])),
+        ...Object.fromEntries(
+          written.holes
+            .filter(Boolean)
+            .map((hole): [string, unknown] => [hole, deal.fills[hole] ?? '照办']),
+        ),
       };
       const because: Because = { written, source: brief, filled: written.holes.length > 0 };
       return { name: written.name, args, because };
@@ -221,8 +249,8 @@ export class Dealers {
     return undefined;
   }
 
-  /** The deals that never came to their end, and what did not happen. */
-  unfinished(): readonly {
+  /** The deals that never came to their end in `hours`, and what did not happen. */
+  unfinished(hours: number): readonly {
     readonly deal: string;
     readonly who: string;
     readonly missing: string;
@@ -239,6 +267,7 @@ export class Dealers {
         ),
     );
     return this.deals.flatMap((deal) => {
+      if (hours < deal.hours) return [];
       const next = this.stepOf(deal);
       const unpaid = deal.steps.find((step) => {
         const due = step.paid?.(state);
@@ -257,6 +286,7 @@ export class Dealers {
     });
   }
 
-  private whoOf = (step: Step) => (step.who === 'judge' ? judgeOf(this.runtime.state) : step.who);
+  private whoOf = ({ who }: Step) =>
+    who === 'judge' || who === 'mayor' ? holderOf(this.runtime.state, who) : who;
   private is = (step: Step, actorId: string) => this.whoOf(step) === actorId;
 }

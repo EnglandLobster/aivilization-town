@@ -51,8 +51,7 @@ export const ROSTER: Readonly<
         .filter(
           (firm) =>
             firm.status === 'active' &&
-            Math.min(firm.jobPosting?.openSlots ?? 0, firm.maxEmployees) >
-              firm.employeeAgentIds.length,
+            (firm.jobPosting?.openSlots ?? 0) > firm.employeeAgentIds.length,
         )
         .map((firm) => entry('在招人的店', firm.enterpriseId)),
       ...(manifest.townDefinition?.gen2?.outwork?.destinations ?? []).map((place) =>

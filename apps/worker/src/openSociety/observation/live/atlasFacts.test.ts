@@ -128,6 +128,7 @@ test('a completed stock and its street address share one plot and one growth eve
     locationId,
     name: '新院子',
     kind: 'residence',
+    activityAffinities: ['sleep', 'socialize'],
     capacity: 4,
     parentLocationId: 'gate',
     travelDurationSeconds: 180,
@@ -139,7 +140,7 @@ test('a completed stock and its street address share one plot and one growth eve
   });
   const completion = {
     type: 'ConstructionCompleted',
-    payload: { builderId: id, ledger, at: 0, parcelAreaSqm: 100, createdLocation },
+    payload: { builderId: id, ledger, at: 0, floorAreaCeilingSqm: 100, createdLocation },
   } as const;
   const house = {
     version: 'built-stock-v1',

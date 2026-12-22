@@ -336,8 +336,7 @@ describe('town bank commands', () => {
     expect(overReserve[0]).toMatchObject({
       type: 'ActionRejected',
       payload: {
-        reason:
-          'loan issuance would breach the reserve requirement: bank cash 22000, required reserve 2400',
+        reason: 'insufficient-bank-reserves',
       },
     });
 

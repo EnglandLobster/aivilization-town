@@ -647,11 +647,6 @@ export const TOWN_TOOLS = [
           maxLength: 64,
           description: 'Job title its staff will have (found)',
         },
-        max_employees: {
-          type: 'integer',
-          minimum: 1,
-          description: 'Most staff it may ever have (found; default 4)',
-        },
         place_id: { ...PLACE, description: 'Business address (found/set_line)' },
         recipe_id: { type: 'string', maxLength: 120, description: 'Recipe to produce (set_line)' },
         employee_id: { ...PERSON, description: 'Who to lay off' },
@@ -937,7 +932,6 @@ export const TOWN_TOOLS = [
             'permit_apply',
             'permit_decide',
             'build',
-            'build_complete',
             'sell',
             'pledge',
             'release_pledge',
@@ -959,11 +953,6 @@ export const TOWN_TOOLS = [
           description: 'Property ID (sell/pledge/release_pledge)',
         },
         permit_id: { type: 'string', maxLength: 96, description: 'Permit ID (permit_decide)' },
-        process_id: {
-          type: 'string',
-          maxLength: 96,
-          description: 'Construction process ID (build_complete)',
-        },
         connection_id: {
           type: 'string',
           maxLength: 96,
@@ -974,9 +963,13 @@ export const TOWN_TOOLS = [
         building_use: {
           type: 'string',
           enum: ['residential', 'commercial', 'mixed-use', 'industrial', 'civic'],
-          description: 'Use of the land or building',
+          description: 'What the building is for: what can be done in it follows (permit_apply)',
         },
-        area_sqm: { type: 'number', minimum: 1, description: 'Floor area in ㎡ (default 40)' },
+        area_sqm: {
+          type: 'number',
+          minimum: 1,
+          description: 'Floor area in ㎡ (build: default as permitted)',
+        },
         building_spec: {
           type: 'string',
           maxLength: 48,
@@ -1346,7 +1339,7 @@ export const TOOL_ACTIONS: ActionTable = {
     actions: {
       found: {
         required: ['firm_name', 'amount_yuan'],
-        optional: ['industry_tag', 'occupation_name', 'max_employees', 'place_id'],
+        optional: ['industry_tag', 'occupation_name', 'place_id'],
       },
       close: { optional: ['firm_id'] },
       set_line: { required: ['recipe_id'], optional: ['firm_id', 'place_id'] },
@@ -1436,9 +1429,8 @@ export const TOOL_ACTIONS: ActionTable = {
       permit_decide: { required: ['permit_id', 'decision'], optional: ['reason'] },
       build: {
         required: ['parcel_id', 'max_budget_yuan'],
-        optional: ['building_use', 'area_sqm', 'building_spec'],
+        optional: ['area_sqm', 'building_spec'],
       },
-      build_complete: { required: ['process_id'] },
       sell: { required: ['property_id', 'to_person', 'price_yuan'] },
       pledge: { required: ['property_id', 'to_person', 'amount_yuan'] },
       release_pledge: { required: ['property_id', 'pledge_id'] },

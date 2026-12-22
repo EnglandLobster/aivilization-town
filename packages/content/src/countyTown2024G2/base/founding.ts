@@ -30,7 +30,6 @@ export type CountyV2FoundingFirm = {
   readonly occupationName: string;
   readonly initialCapital: number;
   readonly fundedAmount: number;
-  readonly maxEmployees: number;
   readonly employeeIds: readonly string[];
   readonly wageOffer: number;
   readonly inventory: Readonly<Record<string, number>>;
@@ -46,14 +45,11 @@ export type CountyV2FoundingTranscript = {
   readonly eventCount: number;
 };
 
-function firmPolicy(maxEmployees: number): EnterprisePolicy {
-  return {
-    policyVersion: 'county-v2-enterprise-2024',
-    minimumInitialCapital: 100_000,
-    maximumInitialCapital: 500_000_000,
-    maximumEmployees: Math.max(1, maxEmployees),
-  };
-}
+const FIRM_POLICY: EnterprisePolicy = {
+  policyVersion: 'county-v2-enterprise-2024',
+  minimumInitialCapital: 100_000,
+  maximumInitialCapital: 500_000_000,
+};
 
 /**
  * Build the transcript. `initialCapital` is the owner's equity; a partner contribution or bank
@@ -80,7 +76,6 @@ export function countyV2FoundingTranscript(opening: CountyOpening): CountyV2Foun
       occupationName,
       initialCapital,
       fundedAmount: Math.round(needed),
-      maxEmployees: enterprise.employeeIds.length + 1,
       employeeIds: enterprise.employeeIds,
       wageOffer:
         contract?.dailyWage ??
@@ -126,7 +121,6 @@ export function applyCountyFounding(opening: CountyOpening): CountyV2FoundingRes
   const enterprises = new Map<string, EnterpriseState>();
   const events: EnterpriseDomainEvent[] = [];
   for (const firm of transcript.firms) {
-    const policy = firmPolicy(firm.maxEmployees);
     const site = opening.enterprises.find((entry) => entry.id === firm.enterpriseId)!;
     const founded = decideFoundEnterprise({
       placeId: site.placeId,
@@ -141,9 +135,8 @@ export function applyCountyFounding(opening: CountyOpening): CountyV2FoundingRes
       ownerAgentId: asAgentId(firm.ownerId),
       occupationName: firm.occupationName,
       initialCapital: firm.initialCapital,
-      maxEmployees: firm.maxEmployees,
       occurredAt: 0,
-      policy,
+      policy: FIRM_POLICY,
     });
     if (founded.status !== 'accepted')
       throw new Error(`county-v2-founding-refused:${refusalLine(founded.reason)}`);

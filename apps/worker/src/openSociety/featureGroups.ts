@@ -74,7 +74,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     key: 'realty',
     plain: '土地与房产：开发许可与建设、土地出让、产权转让与留置、租约、建成存量',
-    members: ['permit.*', 'build.*', 'land.*', 'property.*', 'lease.*', 'built-stock.*'],
+    members: ['permit.*', 'land.*', 'property.*', 'lease.*'],
   },
   {
     key: 'commons',

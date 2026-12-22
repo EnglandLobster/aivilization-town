@@ -15,14 +15,13 @@ import { assertRequirement, type Requirement } from '@aivilization/industry';
 export const BUILT_STOCK_VERSION = 'built-stock-v1' as const;
 export type BuiltStockVersion = typeof BUILT_STOCK_VERSION;
 
-/** What a floor is used for. A mixed building records one use per floor (shop below, home above). */
+/** What a floor is used for. A mixed building has a use per floor (shop below, home above). */
 export const BUILT_FLOOR_USES = [
   'residential',
   'commercial',
   'industrial',
   'public',
   'storage',
-  'mixed',
 ] as const;
 export type BuiltFloorUse = (typeof BUILT_FLOOR_USES)[number];
 
@@ -50,6 +49,55 @@ export type BuiltFloor = {
   readonly areaM2: number;
   readonly use: BuiltFloorUse;
 };
+
+/** What a building is put up for: one use throughout, or a shop below and homes above. */
+export type BuildingUse = BuiltFloorUse | 'mixed';
+
+/**
+ * The floors of a new building, counted from the ground floor (level 0) and all of one size, or
+ * undefined when the structure cannot hold them. A mixed building needs an upstairs.
+ */
+export function buildingFloors(
+  areaM2: number,
+  use: BuildingUse,
+  spec: Pick<StructuralSpec, 'maxFloors' | 'maxFloorAreaM2'>,
+): readonly BuiltFloor[] | undefined {
+  if (!isPositive(areaM2)) return undefined;
+  const count = Math.max(use === 'mixed' ? 2 : 1, Math.ceil(areaM2 / spec.maxFloorAreaM2));
+  if (count > spec.maxFloors) return undefined;
+  return Array.from({ length: count }, (_, level) => ({
+    level,
+    areaM2: areaM2 / count,
+    use: use !== 'mixed' ? use : level === 0 ? 'commercial' : 'residential',
+  }));
+}
+
+const FLOOR_ACTIVITIES: Readonly<Record<BuiltFloorUse, readonly string[]>> = {
+  residential: ['sleep', 'socialize'],
+  commercial: ['trade', 'work', 'socialize'],
+  industrial: ['work', 'produce', 'trade'],
+  public: ['socialize'],
+  storage: ['work'],
+};
+
+/** What people can do in a building: what each of its floors is for. */
+export const floorActivities = (floors: readonly BuiltFloor[]): readonly string[] => [
+  ...new Set(floors.flatMap((floor) => FLOOR_ACTIVITIES[floor.use])),
+];
+
+/** One person's home takes this much floor. */
+const HOME_AREA_M2 = 20;
+
+/** How many people can live on a building's residential floors. */
+export const homesOn = (floors: readonly BuiltFloor[]): number =>
+  Math.floor(floorAreaFor(floors, (use) => use === 'residential') / HOME_AREA_M2);
+
+/** How many people its other floors hold, at the town's floor area a person. */
+export const workRoomOn = (floors: readonly BuiltFloor[], areaPerOccupant: number): number =>
+  Math.floor(floorAreaFor(floors, (use) => use !== 'residential') / areaPerOccupant);
+
+const floorAreaFor = (floors: readonly BuiltFloor[], counts: (use: BuiltFloorUse) => boolean) =>
+  floors.reduce((sum, floor) => sum + (counts(floor.use) ? floor.areaM2 : 0), 0);
 
 /** The mutable condition of a built stock, changed only by process events or the decay law. */
 export type BuiltStockState = {

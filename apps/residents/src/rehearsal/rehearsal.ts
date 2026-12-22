@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { auditTown, OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
-import { publicPostVacancies } from '@aivilization/world';
+import { publicPostVacancies, w3PropertyStateOf } from '@aivilization/world';
 import type { BrainAct } from '../brains/actionSpace';
 import { brainRng } from '../brains/random';
 import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
@@ -23,6 +23,7 @@ import { createResidentDriver } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
 import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
+import { withSavingsToBuild } from './builders';
 import { Dealers } from './dealers';
 import { Findings, type CountedFinding, type Rule } from './findings';
 import {
@@ -132,10 +133,9 @@ const instant = (text: string): number | undefined => {
 export async function rehearse(options: RehearsalOptions): Promise<RehearsalReport> {
   const started = Date.now();
   const root = mkdtempSync(join(tmpdir(), 'rehearsal-'));
-  const manifest = foundingManifest({
-    count: String(options.residents ?? 40),
-    seed: options.seed,
-  });
+  const manifest = withSavingsToBuild(
+    foundingManifest({ count: String(options.residents ?? 40), seed: options.seed }),
+  );
   const runtime = new OpenSocietyRuntime(join(root, 'town'), manifest);
   try {
     return await play(runtime, root, options, started);
@@ -344,7 +344,11 @@ async function play(
       const pending =
         after.busyUntil > at ||
         minds[actorId]?.body?.intent?.status === 'active' ||
-        Object.values(reminders).some((one) => one.ownerId === actorId && !one.done);
+        Object.values(reminders).some((one) => one.ownerId === actorId && !one.done) ||
+        // A building under way tells its owner when it is finished.
+        Object.values(w3PropertyStateOf(runtime.state.world).construction?.open ?? {}).some(
+          (work) => work.builderId === actorId,
+        );
       if (!pending)
         report(
           'told',
@@ -699,10 +703,8 @@ async function play(
     );
   for (const fault of auditTown(runtime, join(root, 'town')))
     report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
-  // A day and a half is time enough for every deal, with a judge in office from the first evening.
-  if (options.hours >= 30)
-    for (const { deal, who, missing } of dealers.unfinished())
-      report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
+  for (const { deal, who, missing } of dealers.unfinished(options.hours))
+    report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
   return {
     seed,
     hours: options.hours,

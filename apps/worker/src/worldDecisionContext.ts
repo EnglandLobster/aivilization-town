@@ -565,7 +565,6 @@ function createEnterpriseDecisionContext(input: {
         occupationName: enterprise.occupationName,
         balance: enterprise.balance,
         inventory: copyPositiveSortedRecord(enterprise.inventory),
-        maxEmployees: enterprise.maxEmployees,
         employeeAgentIds: [...enterprise.employeeAgentIds].sort((left, right) =>
           left.localeCompare(right),
         ),
@@ -1689,7 +1688,6 @@ function createWorldDecisionRulesContext(input: {
             policyVersion: input.policies.enterprise.policyVersion,
             minimumInitialCapital: input.policies.enterprise.minimumInitialCapital,
             maximumInitialCapital: input.policies.enterprise.maximumInitialCapital,
-            maximumEmployees: input.policies.enterprise.maximumEmployees,
           },
         }),
     ...withConsumptionRules(input),

@@ -25,7 +25,11 @@ import type {
   ShortTermMemoryRepository,
 } from '@aivilization/memory';
 import type { AgentId } from '@aivilization/sim-core';
-import type { WorldAgentState, WorldProjection } from '@aivilization/world';
+import {
+  enterpriseWorkRoom,
+  type WorldAgentState,
+  type WorldProjection,
+} from '@aivilization/world';
 import { summarizeObservedAgentState } from './agentStateSummary';
 import {
   createAutonomousLifeCourseCandidates,
@@ -737,7 +741,9 @@ function createEndogenousEnterpriseObjectiveCandidates(
     (occupation) => occupation.occupationName === ownedEnterprise.occupationName,
   );
   const wageOffer = occupationRule?.currentWage ?? occupationRule?.baseWage;
-  const remainingCapacity = ownedEnterprise.maxEmployees - ownedEnterprise.employeeAgentIds.length;
+  const remainingCapacity =
+    (enterpriseWorkRoom(input.projection, ownedEnterprise) ?? Infinity) -
+    ownedEnterprise.employeeAgentIds.length;
   if (
     ownedEnterprise.cumulativeSales > 0 &&
     remainingCapacity > 0 &&
@@ -753,7 +759,7 @@ function createEndogenousEnterpriseObjectiveCandidates(
       affinityTags: ['enterprise', 'enterprise-hiring', 'hire', 'job'],
       planningDomains: ['enterprise'],
       score: ENTERPRISE_HIRING_SCORE,
-      rationale: `The enterprise has realized sales, ${remainingCapacity} position(s) of capacity, and at least ${DEFAULT_ENTERPRISE_ACTION_PROPOSER_POLICY.payrollReserveCycles} wage cycles of cash.`,
+      rationale: `The enterprise has realized sales, room for more staff, and at least ${DEFAULT_ENTERPRISE_ACTION_PROPOSER_POLICY.payrollReserveCycles} wage cycles of cash.`,
       shortTermMemoryContextIds: [],
       profileEntryKeys: [],
       profileEvidenceRecordIds: [],

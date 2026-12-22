@@ -1,5 +1,5 @@
 /**
- * Block Ⅱ's land operations: development permits, the construction ledger, public land grants and
+ * Block Ⅱ's land operations: development permits, public land grants and
  * the property registry (W3 block Ⅱ, RFC W3 §4 D10; base debts `built-stock-process-not-committed`
  * and `lease:grant-policy-required`).
  *
@@ -10,9 +10,6 @@
  */
 import { refusal } from '@aivilization/sim-core';
 import {
-  industryUseSpaceConfigOf,
-  handleConstructionComplete,
-  handleConstructionStart,
   handleLandGrant,
   handlePermitApply,
   handlePermitDecide,
@@ -29,12 +26,12 @@ import {
   propertyView,
   w3PropertyStateOf,
   debtorUnderStay,
+  type TownDefinition,
 } from '@aivilization/world';
 import {
   propertyShareOf,
   landAuctionAsk,
-  type BuiltFloor,
-  type BuiltStockLaw,
+  type BuildingUse,
   type DevelopmentWorkKind,
   type LandUseClass,
 } from '@aivilization/premises';
@@ -50,33 +47,47 @@ import {
   idFrom,
   isName,
   isPositive,
-  isRecord,
   nowOf,
   officeHolder,
   partyExists,
   read,
   refuse,
-  w3KeyEnabled,
 } from './context';
 
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
-
-/** A parcel's published facts: a grantable parcel's clause data, else the W1 land parcel. */
-function publishedParcel(
-  context: FeatureOperationContext,
+/** A parcel as the town publishes it: a grantable parcel's clause data, else the W1 land parcel. */
+export type PublishedParcel = {
+  readonly parcelId: string;
+  readonly areaSqm: number;
+  readonly districtId?: string;
+  /** The most floor it may carry: its area times the published floor area ratio. */
+  readonly floorAreaCeilingSqm: number;
+};
+export function publishedParcel(
+  definition: TownDefinition,
   parcelId: string,
-):
-  | { readonly parcelId: string; readonly areaSqm: number; readonly districtId?: string }
-  | undefined {
-  const granted = context.definition.w3?.landGrant?.parcels?.find(
-    (parcel) => parcel.parcelId === parcelId,
-  );
-  if (granted !== undefined)
-    return { parcelId, areaSqm: granted.areaSqm, districtId: granted.districtId };
-  const w1 = context.definition.w1?.land.parcels.find((parcel) => parcel.parcelId === parcelId);
-  return w1 === undefined ? undefined : { parcelId, areaSqm: w1.areaSqm };
+): PublishedParcel | undefined {
+  const granted = definition.w3?.landGrant?.parcels?.find((parcel) => parcel.parcelId === parcelId);
+  const parcel =
+    granted ?? definition.w1?.land.parcels.find((entry) => entry.parcelId === parcelId);
+  if (parcel === undefined) return undefined;
+  return {
+    parcelId,
+    areaSqm: parcel.areaSqm,
+    ...(granted?.districtId === undefined ? {} : { districtId: granted.districtId }),
+    floorAreaCeilingSqm: parcel.areaSqm * (definition.w3?.permits?.maximumFloorAreaRatio ?? 1),
+  };
 }
+
+/** What a permitted use is built as, and what people call it. */
+export const BUILDING_OF: Readonly<
+  Record<LandUseClass, { readonly use: BuildingUse; readonly name: string }>
+> = {
+  residential: { use: 'residential', name: '住宅' },
+  commercial: { use: 'commercial', name: '商铺' },
+  'mixed-use': { use: 'mixed', name: '商住楼（楼下开店，楼上住人）' },
+  industrial: { use: 'industrial', name: '厂房' },
+  civic: { use: 'public', name: '公共建筑' },
+};
 
 // --- permits ---------------------------------------------------------------------------------
 
@@ -85,7 +96,7 @@ export function permitApply(context: FeatureOperationContext): FeatureOperationO
   if (terms === undefined) return refuse('feature-not-defined');
   const p = context.payload;
   if (!isName(p['parcelId'])) return refuse('permit:parcelId');
-  const parcel = publishedParcel(context, p['parcelId']);
+  const parcel = publishedParcel(context.definition, p['parcelId']);
   if (parcel === undefined) return refuse(refusal('permit:unknown-parcel'));
   const workKind = p['workKind'] ?? 'new-build';
   const use = p['use'] ?? terms.defaultUse;
@@ -115,7 +126,7 @@ export function permitDecide(context: FeatureOperationContext): FeatureOperation
   if (decision !== 'grant' && decision !== 'refuse') return refuse('permit:decision');
   const permit = permitsOf(context.state.world)[p['permitId']];
   if (permit === undefined) return refuse(refusal('permit:unknown-permit'));
-  const parcel = publishedParcel(context, permit.parcelId);
+  const parcel = publishedParcel(context.definition, permit.parcelId);
   if (parcel === undefined) return refuse(refusal('permit:unknown-parcel'));
   const reason = p['reason'];
   if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500))
@@ -135,76 +146,6 @@ export function permitDecide(context: FeatureOperationContext): FeatureOperation
   });
   if (!handled.accepted) return refuse(handled.reason);
   return factsCommit(context, 'feature.permit-decide', handled.facts, handled.data);
-}
-
-// --- the construction ledger -----------------------------------------------------------------
-
-function buildingLaw(context: FeatureOperationContext): BuiltStockLaw | undefined {
-  return context.definition.w2?.builtStock;
-}
-
-export function constructionStart(context: FeatureOperationContext): FeatureOperationOutcome {
-  const law = buildingLaw(context);
-  if (law === undefined || context.definition.w3?.constructionLedger === undefined)
-    return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['parcelId'])) return refuse('construction:parcelId');
-  if (!isName(p['specId'])) return refuse('construction:specId');
-  const floors = p['floors'];
-  if (!Array.isArray(floors) || floors.length === 0 || !floors.every(isRecord))
-    return refuse('construction:floors');
-  const durationDays = p['durationDays'] ?? 30;
-  const laborHours = p['laborHours'] ?? 160;
-  if (!isPositive(durationDays)) return refuse('construction:durationDays');
-  if (!isPositive(laborHours)) return refuse('construction:laborHours');
-  const permitTerms = w3KeyEnabled(context, 'development-permit-v1')
-    ? context.definition.w3?.permits
-    : undefined;
-  const useSpace = industryUseSpaceConfigOf(context.definition.industry);
-  const handled = handleConstructionStart({
-    projection: context.state.world,
-    law,
-    ...(permitTerms === undefined ? {} : { permitTerms }),
-    ...(isName(p['permitId']) ? { permitId: p['permitId'] } : {}),
-    processId: idFrom(context, 'processId', 'construction'),
-    parcelId: p['parcelId'],
-    buildingId: idFrom(context, 'buildingId', 'building'),
-    builderId: context.actorId,
-    specId: p['specId'],
-    ...(useSpace === undefined ? {} : { useSpace }),
-    floors: floors as unknown as BuiltFloor[],
-    laborTier: isName(p['laborTier']) ? p['laborTier'] : 'general',
-    laborMs: Math.round(laborHours * HOUR_MS),
-    durationMs: Math.round(durationDays * DAY_MS),
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.construction-start', handled.facts, handled.data);
-}
-
-/** Completes a committed construction process (also reached through `built-stock.complete`). */
-export function constructionComplete(context: FeatureOperationContext): FeatureOperationOutcome {
-  const law = buildingLaw(context);
-  const ledgerTerms = context.definition.w3?.constructionLedger;
-  if (law === undefined || ledgerTerms === undefined) return refuse('feature-not-defined');
-  const processId = context.payload['processId'];
-  if (!isName(processId)) return refuse('built-stock:processId');
-  const open = w3PropertyStateOf(context.state.world).construction?.open[processId];
-  if (open === undefined) return refuse(refusal('no-such-building-work'));
-  const parcel = publishedParcel(context, open.parcelId);
-  if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
-  const handled = handleConstructionComplete({
-    projection: context.state.world,
-    law,
-    wasteBps: ledgerTerms.maximumWasteBps,
-    parcelAreaSqm: parcel.areaSqm,
-    ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
-    processId,
-    actorId: context.actorId,
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.construction-complete', handled.facts, handled.data);
 }
 
 // --- public land grants ----------------------------------------------------------------------

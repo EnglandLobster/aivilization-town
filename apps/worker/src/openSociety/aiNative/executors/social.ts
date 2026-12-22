@@ -3,6 +3,7 @@
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { freshId } from '../../mechanicalArguments';
+import { isAgentOnOutwork } from '@aivilization/world';
 import { ToolRefusal } from '../../arguments';
 import { assertDirectMessageReachable, canMessage } from '../../communicationTools';
 import { explainRefusal } from '../refusals';
@@ -14,6 +15,7 @@ import {
   resolveEnterprise,
   resolvePlace,
   centsToYuan,
+  refusedFor,
   resolveResident,
   type AiToolErr,
   type AiToolResult,
@@ -150,10 +152,12 @@ function talk(input: Talk, call: AiNativeCallFn): AiToolResult {
       `${names} 不都在你身边，不能当面一起说；没有发出。`,
       '分开发私信（每次一个 to_person），或建群后用 group_id 说。',
     );
-  return wrapResult(
-    call('messages.send', { recipientId: people[0]!.id, content: text }),
-    `私信 ${names}`,
-  );
+  const sent = call('messages.send', { recipientId: people[0]!.id, content: text });
+  // The way to somebody without a contact is to their face: not from out of town.
+  const away =
+    refusedFor(sent, 'no-contact') !== undefined &&
+    isAgentOnOutwork(input.state.world, input.actorId);
+  return wrapResult(sent, `私信 ${names}`, away ? '等你回到镇上，再去找对方当面说。' : undefined);
 }
 
 /** Whether someone is at the same place as the speaker, neither of them on the way. */

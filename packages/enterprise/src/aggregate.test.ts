@@ -19,7 +19,6 @@ const policy: EnterprisePolicy = {
   policyVersion: 'enterprise-v2',
   minimumInitialCapital: 100,
   maximumInitialCapital: 10_000,
-  maximumEmployees: 10,
   solvency: {
     evaluationCadenceMs: 1_000,
     minimumCashBalance: 50,
@@ -41,7 +40,6 @@ describe('enterprise aggregate', () => {
       ownerAgentId: ownerId,
       occupationName: 'Maker',
       initialCapital: 200,
-      maxEmployees: 2,
       occurredAt: 0,
       policy,
     });
@@ -118,7 +116,7 @@ describe('enterprise aggregate', () => {
 });
 
 describe('enterprise hiring decisions', () => {
-  test('only the owner can publish a posting, within capacity and operational status', () => {
+  test('only the owner can publish a posting, within its workplace and operational status', () => {
     const state = enterprise();
     expect(
       decideSetEnterpriseJobPosting({
@@ -142,8 +140,9 @@ describe('enterprise hiring decisions', () => {
         actorAgentId: ownerId,
         wageOffer: 50,
         openSlots: 6,
-      }).status,
-    ).toBe('rejected');
+        workplaceHolds: 5,
+      }),
+    ).toMatchObject({ status: 'rejected' });
     expect(
       decideSetEnterpriseJobPosting({
         enterprise: enterprise({ status: 'closed' }),
@@ -310,7 +309,6 @@ function enterprise(overrides: Partial<EnterpriseState> = {}): EnterpriseState {
     occupationName: 'Maker',
     balance: 200,
     inventory: {},
-    maxEmployees: 5,
     employeeAgentIds: [],
     status: 'active',
     foundedAt: 0,

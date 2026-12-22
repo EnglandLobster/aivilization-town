@@ -225,7 +225,6 @@ describe('observation facts ACL', () => {
       name: 'Audit trading firm',
       occupationName: '农民',
       initialCapital: 100_000,
-      maxEmployees: 2,
     });
     const commodity = Object.values(t.runtime.state.world.marketPools)[0]?.commodity;
     if (commodity === undefined) {
@@ -293,7 +292,6 @@ describe('observation facts ACL', () => {
       name: 'Audit firm',
       occupationName: '农民',
       initialCapital: 100_000,
-      maxEmployees: 2,
     });
     t.ok(owner!, 'world.post_job', { enterpriseId: 'audit-firm', wageOffer: 5, openSlots: 1 });
     t.ok(worker!, 'world.join_enterprise', { enterpriseId: 'audit-firm' });

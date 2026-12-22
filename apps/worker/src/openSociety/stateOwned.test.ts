@@ -169,7 +169,6 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
               policyVersion: 'test',
               minimumInitialCapital: 100,
               maximumInitialCapital: 100_000_000,
-              maximumEmployees: 10,
               solvency: {
                 minimumCashBalance: 10_000,
                 evaluationCadenceMs: DAY_MS,

@@ -99,7 +99,6 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
         policyVersion: 'county-v2-enterprise-2024',
         minimumInitialCapital: 100_000,
         maximumInitialCapital: 500_000_000,
-        maximumEmployees: 120,
         // D18: no cash-threshold solvency. The low-cash policy is a reminder only (w2).
         dividend: {
           paymentCadenceMs: 30 * 86_400_000,

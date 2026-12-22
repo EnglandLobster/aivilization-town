@@ -617,7 +617,6 @@ function injectCondition(input: {
       initialCapital: 0,
       ownerPreviousBalance: ownerBalance,
       ownerNextBalance: ownerBalance,
-      maxEmployees: 4,
       policyVersion: 'enterprise-policy-v1',
     },
     occurredAt: at,

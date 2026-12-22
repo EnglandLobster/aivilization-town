@@ -11,7 +11,7 @@ import {
   netOpenJobSlots,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
-import { hasActiveFormalEmployment } from '@aivilization/world';
+import { enterpriseWorkRoom, hasActiveFormalEmployment } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyState } from '../../types';
 import {
@@ -260,7 +260,6 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     name,
     occupationName: args.occupation_name ?? `${name}经营`,
     initialCapital: capital,
-    maxEmployees: args.max_employees ?? 4,
     ...(placeId === undefined ? {} : { placeId }),
     ...(tag === undefined ? {} : { industryTag: tag }),
   });
@@ -400,7 +399,14 @@ function postJob(
     );
   const staff = firm.employeeAgentIds.length;
   // The posting records the head count hired up to; a resident says how many more they want.
-  const headcount = vacancies === 0 ? 0 : Math.min(firm.maxEmployees, staff + vacancies);
+  const holds = enterpriseWorkRoom(input.state.world, firm) ?? Infinity;
+  const headcount = vacancies === 0 ? 0 : Math.min(holds, staff + vacancies);
+  if (vacancies > 0 && headcount <= staff)
+    return aiErr(
+      'workplace-too-small',
+      `「${firm.name}」的地方最多装得下 ${holds} 个人做工，已经有 ${staff} 人了。`,
+      '人手要再多，就得有更大的地方：盖楼，或另开一家。',
+    );
   const result = call('world.post_job', {
     enterpriseId: firm.enterpriseId,
     openSlots: headcount,
@@ -410,7 +416,7 @@ function postJob(
   const summary =
     headcount === 0
       ? '停止招聘'
-      : `招聘 ${open} 人，日薪 ${wage} 元（现有 ${staff} 人，编制上限 ${firm.maxEmployees} 人${open < vacancies ? `，所以没有招满 ${vacancies} 人` : ''}）`;
+      : `招聘 ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）`;
   if (result.ok && isDelegatedManager(firm, input.actorId))
     input.hooks.onRecordDelegatedAction({
       actorId: input.actorId,
@@ -536,10 +542,7 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
   const unfit = minorRefusal(input, firm);
   if (unfit !== undefined) return unfit;
   const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
-  if (
-    refusedFor(result, 'enterprise has no open positions') !== undefined ||
-    refusedFor(result, 'enterprise job posting has no open slots') !== undefined
-  ) {
+  if (refusedFor(result, 'enterprise job posting has no open slots') !== undefined) {
     const candidates = openEnterpriseJobCandidates(input.state, input.actorId);
     return enrichRefusal(result, {
       message: `「${firm.name}」现在不缺人（空缺 ${netOpenJobSlots(firm)}）。`,

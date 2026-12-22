@@ -214,8 +214,7 @@ describe('loan issuance decisions', () => {
       }),
     ).toEqual({
       status: 'rejected',
-      reason:
-        'loan issuance would breach the reserve requirement: bank cash 10000, required reserve 800',
+      reason: 'insufficient-bank-reserves',
     });
     // The exact reserve boundary is still acceptable.
     expect(

@@ -23,7 +23,7 @@ import type { UseSpaceConfig } from '@aivilization/industry';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentWorkPayload } from './commands';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
-import { mayEnterWorldPremises, worldPremisesUseUntil, premisesAtLocation } from './premisesAccess';
+import { mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
 import {
   parsePayload,
   rejectCommand,
@@ -83,11 +83,6 @@ export function assertResidentLaborConfiguration(
     !w.residentRest ||
     ![...Object.values(c.effort), ...Object.values(c.critical)].every(
       (n) => Number.isFinite(n) && n >= 0,
-    ) ||
-    !c.locationIds.length ||
-    new Set(c.locationIds).size !== c.locationIds.length ||
-    c.locationIds.some(
-      (id) => !w.locations[id]?.activityAffinities.includes('work') || premisesAtLocation(w, id),
     )
   )
     throw new RefusedError('invalid-resident-labor-configuration');
@@ -113,10 +108,6 @@ export function enableResidentLaborEvent(
     pay: { ...p.laborPay },
     effort: { ...p.laborCost },
     critical: { ...p.criticalThresholds },
-    locationIds: Object.values(w.locations)
-      .filter((l) => l.activityAffinities.includes('work') && !premisesAtLocation(w, l.locationId))
-      .map((l) => String(l.locationId))
-      .sort(),
   };
   assertResidentLaborConfiguration(w, configuration);
   const enterprises = Object.values(w.enterprises)

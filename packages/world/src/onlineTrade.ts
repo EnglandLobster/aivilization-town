@@ -22,6 +22,7 @@
  *   and hires or dismisses couriers; a courier earns the per-piece wage on each completed delivery
  *   paid from the station enterprise.
  */
+import { enterpriseWorkRoom } from './townFacilities';
 import {
   addPortDepthUsage,
   calculateCirculatingMoneyDelta,
@@ -1164,7 +1165,11 @@ export function handleAgentOnlineTradeCommand(input: {
           : {
               ...base,
               courierPieceWageCents: parsed.amount,
-              courierOpenSlots: Math.max(1, checked.enterprise.maxEmployees - couriers.length),
+              courierOpenSlots: Math.max(
+                1,
+                (enterpriseWorkRoom(input.projection, checked.enterprise) ?? Infinity) -
+                  couriers.length,
+              ),
               updatedAt: now,
             };
     return [event('OnlineStationConfigured', { station: next })];

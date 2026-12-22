@@ -24,8 +24,6 @@ import {
   patentRead,
 } from './property/invention';
 import {
-  constructionComplete,
-  constructionStart,
   landGrant,
   landRead,
   permitApply,
@@ -57,8 +55,6 @@ const OPERATIONS: Readonly<
   'franchise.royalty': franchiseRoyalty,
   'permit.apply': permitApply,
   'permit.decide': permitDecide,
-  'build.start': constructionStart,
-  'build.complete': constructionComplete,
   'land.grant': landGrant,
   'land.read': landRead,
   'property.sell': propertySell,

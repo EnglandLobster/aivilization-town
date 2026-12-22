@@ -9,7 +9,7 @@ export const RULES = {
   words: '看不懂',
   wake: '叫醒没有必要',
   body: '身体或习惯该办的没办',
-  deal: '约定没有走到头',
+  deal: '想办的事没有走到头',
   clock: '居民思考时镇上时间没有走',
   books: '账对不上，或重放不是同一个镇',
 } as const;

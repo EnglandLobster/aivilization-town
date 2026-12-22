@@ -55,11 +55,6 @@ export function civMemberManifest(
       ...rest,
       // The member's county seed is the preset's; the town's own seed names the member.
       seed: `${civilizationId}/${townId}:${values.seed ?? 'default'}`,
-      life: true,
-      vitality: true,
-      'reply-wake': true,
-      ...(g2 ? { 'resident-memory': true } : { appointments: true }),
-      'social-need': true,
       ...(g2 ? {} : { 'bank-distribution-guard': true }),
       engine: 'scale-engine-v3',
     },

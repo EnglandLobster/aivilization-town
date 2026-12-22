@@ -11,12 +11,10 @@ import type {
   OpenAgentRoutinesPolicy,
 } from '@aivilization/agent-runtime';
 import {
-  APPOINTMENTS_POLICY_VERSION,
   REPLY_WAKE_POLICY_VERSION,
   SOCIAL_NEED_POLICY_VERSION,
   TIERED_HISTORY_POLICY_VERSION,
   type OpenAgentTieredHistoryPolicy,
-  type OpenAgentAppointmentsPolicy,
   type OpenAgentSocialNeedPolicy,
 } from '@aivilization/agent-runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
@@ -72,7 +70,7 @@ export const TOWN_LIFE_TERMS = {
 } as const;
 
 /**
- * The interrupt terms a `--life` town is founded with (see `townLifeFeatures`). They are the
+ * The interrupt terms a town is founded with (see `townLifeFeatures`). They are the
  * stage 1 defaults plus two life-layer choices, so a town founded without them (including every
  * `--body` town, `TOWN_BODY_FEATURES` and `TOWN_BODY_TERMS`) keeps its manifest byte-for-byte:
  *
@@ -90,7 +88,7 @@ export const TOWN_LIFE_INTERRUPTS: OpenAgentInterruptsPolicy = {
 };
 
 /**
- * The body/routine terms a `--life` town is founded with: the stage 1 defaults plus the friendly
+ * The body/routine terms a town is founded with: the stage 1 defaults plus the friendly
  * input tier. Only a town whose manifest records these fields accepts the single-key leg form or
  * fills in walking for a leg in its one settlement; a plain `--body` town keeps the strict shapes.
  * Evidence level: `脚本`.
@@ -107,7 +105,7 @@ export const TOWN_LIFE_ROUTINES: OpenAgentRoutinesPolicy = {
 };
 
 /**
- * `reply-wake-v1` terms a `--reply-wake` town is founded with (resident-harness-v2): speech takes
+ * `reply-wake-v1` terms a town is founded with (resident-harness-v2): speech takes
  * 0.6 s a character (at least a minute) before the listener can answer; 12 reply-wake steps a day,
  * 36 for a role holder (maxSteps is the ledger admission reservation; the wake's own step guardrail
  * is the town policy maxCallsPerTurn, default 40, shared with adult and child wakes); at most 4
@@ -127,26 +125,7 @@ export const TOWN_REPLY_WAKE: OpenAgentReplyWakePolicy = {
 };
 
 /**
- * `appointments-v1` terms an `--appointments` town is founded with: four kinds (business, an
- * interview, a chat, an errand together); up to 3 invitees and 6 open appointments a person; at
- * least 30 minutes and at most 7 days ahead; an hour long; 15 minutes late still counts; the body
- * leaves 10 minutes before the estimated walk. Repository choices, not measurements. Evidence
- * level: `脚本`.
- */
-export const TOWN_APPOINTMENTS: OpenAgentAppointmentsPolicy = {
-  version: APPOINTMENTS_POLICY_VERSION,
-  kinds: ['business', 'interview', 'chat', 'errand'],
-  maxInvitees: 3,
-  maxOpenPerResident: 6,
-  minLeadMs: 30 * MINUTE,
-  maxLeadMs: 7 * 24 * HOUR,
-  durationMs: HOUR,
-  graceMs: 15 * MINUTE,
-  departureBufferMs: 10 * MINUTE,
-};
-
-/**
- * `social-need-v1` terms a `--social-need` town is founded with: company falls 2 points an hour
+ * `social-need-v1` terms a town is founded with: company falls 2 points an hour
  * alone (a full 100 lasts about two days), a two-way face-to-face statement adds 8, an attended
  * appointment 25; the fold covers the last 72 hours. Repository choices, not measurements; they
  * appear in no prompt. Evidence level: `脚本`.

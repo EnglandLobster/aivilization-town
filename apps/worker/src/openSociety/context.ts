@@ -230,7 +230,6 @@ export function buildAssociativeRecallContext(
       if (item.kind === 'business' && text.startsWith('收入：')) return false;
       return (
         item.kind === 'message' ||
-        item.kind === 'appointment' ||
         item.kind === 'business' ||
         item.kind === 'family' ||
         item.kind === 'other'
@@ -349,7 +348,6 @@ export function buildOpenResidentContext(
     policy.socialNeed === undefined
       ? undefined
       : socialNeedView(state, actorId, policy.socialNeed, policies.calendar?.dayLengthMs);
-  const appointmentsView = undefined;
   // overhearing-v1 and stakes-feed-v1 read what happened since the resident's last wake began.
   const sinceLastWake = lastTurn?.startedAt ?? 0;
   const nameOf = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
@@ -476,7 +474,6 @@ export function buildOpenResidentContext(
         }),
     ...(townMoney.length === 0 ? {} : { townMoney: { lines: townMoney } }),
     ...(stakesFeedView === undefined ? {} : { stakesFeed: stakesFeedView }),
-    ...(appointmentsView === undefined ? {} : { appointments: appointmentsView }),
     ...(followView === undefined ? {} : { follow: followView }),
     ...(householdView === undefined ? {} : { household: householdView }),
     ...(reviewsView === undefined ? {} : { reviews: reviewsView }),

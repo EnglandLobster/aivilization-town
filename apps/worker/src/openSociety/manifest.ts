@@ -170,7 +170,6 @@ import {
   type OpenAgentAttestedReviewsPolicy,
   type OpenAgentFollowPolicy,
   type OpenAgentHouseholdPolicy,
-  type OpenAgentAppointmentsPolicy,
   type OpenAgentOverhearingPolicy,
   type OpenAgentSocialNeedPolicy,
   type OpenAgentStakesFeedPolicy,
@@ -210,12 +209,7 @@ import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
-import {
-  TOWN_APPOINTMENTS,
-  TOWN_SOCIAL_NEED,
-  TOWN_TIERED_HISTORY,
-  TOWN_LIFE_TERMS,
-} from './townLifeTerms';
+import { TOWN_SOCIAL_NEED, TOWN_TIERED_HISTORY, TOWN_LIFE_TERMS } from './townLifeTerms';
 import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
 import {
   OUTSIDE_DIRECTIONAL_FEE_VERSION,
@@ -491,8 +485,6 @@ export function createOpenSocietyManifest(input: {
    * (household-registry-v1). No hard dependency; the succession step needs vitality to trigger.
    */
   household?: boolean | typeof HOUSEHOLD_REGISTRY_POLICY_VERSION | OpenAgentHouseholdPolicy;
-  /** Typed appointments the other side agrees to (appointments-v1). Requires a body; absent: none. */
-  appointments?: boolean | OpenAgentAppointmentsPolicy;
   /** Company as a body state refilled only by committed company (social-need-v1). Requires nearby. */
   socialNeed?: boolean | OpenAgentSocialNeedPolicy;
   /** Own experiences folded by day, week and month (tiered-history-v1). Needs a town calendar. */
@@ -673,7 +665,6 @@ export function createOpenSocietyManifest(input: {
   if (input.cityLedgers && (!input.publicRegistries || !input.attestedReviews))
     throw Error('city-ledgers-requires-public-registries-and-attested-reviews');
   if (input.follow && !input.publicRegistries) throw Error('follow-requires-public-registries');
-  if (input.appointments && !input.body) throw Error('appointments-require-body');
   if (input.socialNeed && !input.nearby) throw Error('social-need-requires-nearby');
   if (input.readableTime && input.continuity !== true)
     throw Error('readable-time-requires-calendar');
@@ -1635,7 +1626,6 @@ export function createOpenSocietyManifest(input: {
   );
   const followPolicy = enabledPolicy(input.follow, TOWN_LIFE_TERMS.follow);
   const householdPolicy = enabledPolicy(input.household, TOWN_LIFE_TERMS.household);
-  const appointmentsPolicy = enabledPolicy(input.appointments, TOWN_APPOINTMENTS);
   const socialNeedPolicy = enabledPolicy(input.socialNeed, TOWN_SOCIAL_NEED);
   const tieredHistoryPolicy = enabledPolicy(input.tieredHistory, TOWN_TIERED_HISTORY);
   // Generation 2 (track ②): the definition's clauses are the switch. Overhearing is a property of
@@ -1735,7 +1725,6 @@ export function createOpenSocietyManifest(input: {
       ...(attestedReviewsPolicy ? { attestedReviews: attestedReviewsPolicy } : {}),
       ...(followPolicy ? { follow: followPolicy } : {}),
       ...(householdPolicy ? { household: householdPolicy } : {}),
-      ...(appointmentsPolicy ? { appointments: appointmentsPolicy } : {}),
       ...(socialNeedPolicy ? { socialNeed: socialNeedPolicy } : {}),
       ...(tieredHistoryPolicy ? { tieredHistory: tieredHistoryPolicy } : {}),
       ...(overhearingPolicy ? { overhearing: overhearingPolicy } : {}),
@@ -1744,7 +1733,7 @@ export function createOpenSocietyManifest(input: {
       ...(lifeSchedulerPolicy ? { lifeScheduler: lifeSchedulerPolicy } : {}),
       ...(temperamentPolicy ? { temperament: temperamentPolicy } : {}),
       ...(intentionsPolicy ? { intentions: intentionsPolicy } : {}),
-      // heterogeneous-brain-v1 tiers only a town with the interrupt hook (`--life`): the guaranteed
+      // heterogeneous-brain-v1 tiers only a town with the interrupt hook: the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
       ...w5Policy,

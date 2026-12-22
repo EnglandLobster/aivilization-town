@@ -2,7 +2,7 @@
  * Wiring audit P2-6 and P1-11, and the private-message reach (live runs 5–6): what a generation-2
  * resident wakes with by default. A county-g2 town founds with resident-memory-v2 and runs with
  * resident-memory-v2 unless the run says `off`; an older g2 town keeps memory-continuity-v1;
- * following and appointments are off by ROI; the dossier says who can be messaged and whom one met
+ * following is off by ROI; the dossier says who can be messaged and whom one met
  * lately.
  */
 import { expect, test } from 'vitest';
@@ -16,10 +16,9 @@ import { renderDossier } from './brainInput/dossier';
 const values = (overrides: Record<string, unknown> = {}): OperatorValues =>
   ({ root: ['.'], ...overrides }) as OperatorValues;
 
-test('a county-g2 town founds with notebook memory, without appointments or following', () => {
+test('a county-g2 town founds with notebook memory, without following', () => {
   const manifest = foundingManifest(values({ profile: 'county-g2', count: '40' }));
   expect(manifest.policy.memory).toBeDefined();
-  expect(manifest.policy.appointments).toBeUndefined();
   expect(manifest.policy.follow).toBeUndefined();
   const config = { kind: 'agent', model: 'm' } as unknown as Extract<
     ResidentDriverConfig,

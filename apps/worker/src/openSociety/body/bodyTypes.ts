@@ -115,9 +115,7 @@ export type BodyIntentOrigin =
       readonly routineRevision: number;
       /** Occurrence key, for example `day-4`. */
       readonly occurrence: string;
-    }
-  /** appointments-v1: the walk to an appointment the resident agreed to (or organized). */
-  | { readonly kind: 'appointment'; readonly appointmentId: string };
+    };
 
 /**
  * The material terms of one committing leg, fixed when the intent is submitted. `exact` is

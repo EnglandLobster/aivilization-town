@@ -22,7 +22,7 @@ Live specs only. Everything here describes the current code or an open plan; his
 | [RESIDENT_DOSSIER_V1](RESIDENT_DOSSIER_V1.md)                                     | Small-model bounded dossier, overhearing and whispers, the stakes feed (gen2, 2026-12-12) |
 | [RESIDENT_MEMORY_CONTINUITY_V1](RESIDENT_MEMORY_CONTINUITY_V1.md)                 | Rolling soft compaction of a resident's memory for both tiers (default off, 2026-12-12)   |
 | [RESIDENT_BODY_V1](RESIDENT_BODY_V1.md)                                           | The resident body layer (`resident-body-v1`)                                              |
-| [STAGE2_LIFE_V1](STAGE2_LIFE_V1.md)                                               | Stage 2: everyday life, reviews and city apps (`--life`)                                  |
+| [STAGE2_LIFE_V1](STAGE2_LIFE_V1.md)                                               | Stage 2: everyday life, reviews and city apps                                             |
 | [SOCIETY_BALANCE_OF_PAYMENTS_V1](SOCIETY_BALANCE_OF_PAYMENTS_V1.md)               | Boundary flows and the balance of payments (`balance-of-payments-v1`)                     |
 | [SOCIETY_INTERDEPENDENCE_EXPERIMENT_V1](SOCIETY_INTERDEPENDENCE_EXPERIMENT_V1.md) | The `town-interdependent-v1` profile and its experiment                                   |
 | [OPEN_SOCIETY_CLEANUP_V1](OPEN_SOCIETY_CLEANUP_V1.md)                             | The 2026-11-06 open-society cleanup and its pre-cleanup snapshot                          |

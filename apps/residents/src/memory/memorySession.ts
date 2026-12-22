@@ -106,10 +106,6 @@ function placesInContext(context: Readonly<Record<string, unknown>>): PlaceName[
   const place = isObject(context.place) ? context.place : undefined;
   if (place !== undefined) add(place.id, place.name);
   if (typeof context.placeId === 'string') add(context.placeId, context.placeName);
-  const appointments = isObject(context.appointments) ? context.appointments.items : undefined;
-  if (Array.isArray(appointments))
-    for (const item of appointments.filter(isObject))
-      if (typeof item.placeId === 'string') add(item.placeId, item.placeName ?? item.placeId);
   const placesBlock = isObject(context.places) ? context.places.items : context.places;
   if (Array.isArray(placesBlock))
     for (const item of placesBlock.filter(isObject)) add(item.id, item.name);

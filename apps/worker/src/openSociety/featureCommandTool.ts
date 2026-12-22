@@ -312,37 +312,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'Read a public activity or one you host, were invited to, or attended, with linked records.',
     '{"gatheringId"?: text, "activityId"?: text}',
   ),
-  // appointments-v1: listed only where the town was founded with the policy.
-  w2bOperation(
-    'appointment.propose',
-    'appointments-v1',
-    'Propose a meeting: a kind, a place and a start time, to one to three people. It binds each of them only when they accept it themselves; when it stands, everyone’s body walks there in time.',
-    '{"inviteeIds": [text], "kind": "business"|"interview"|"chat"|"errand", "placeId": text, "startAt": "Day N HH:MM"|number, "note"?: text}',
-  ),
-  w2bOperation(
-    'appointment.respond',
-    'appointments-v1',
-    'Answer an appointment you were invited to: accept or decline (until it starts).',
-    '{"appointmentId": text, "answer": "accept"|"decline"}',
-  ),
-  w2bOperation(
-    'appointment.reschedule',
-    'appointments-v1',
-    'Offer a new time (and optionally place) for an appointment you are in; the old one closes and everyone answers again.',
-    '{"appointmentId": text, "startAt": "Day N HH:MM"|number, "placeId"?: text}',
-  ),
-  w2bOperation(
-    'appointment.cancel',
-    'appointments-v1',
-    'Cancel an appointment you organized (an invitee declines instead).',
-    '{"appointmentId": text}',
-  ),
-  w2bOperation(
-    'appointment.list',
-    'appointments-v1',
-    'Read your appointments: open ones and those that ended this week, with who came.',
-    '{}',
-  ),
   // W3 (W3.F): the three block tables, listed only where the manifest enabled their keys.
   ...W3_FEATURE_OPERATIONS,
   ...INDUSTRY_FEATURE_OPERATIONS,
@@ -506,6 +475,5 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
       'service-orders-v1',
     );
   }
-  if (manifest.policy?.appointments !== undefined) keys.push('appointments-v1');
   return keys;
 }

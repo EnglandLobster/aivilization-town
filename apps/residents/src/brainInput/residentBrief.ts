@@ -236,7 +236,7 @@ const ROUTES = {
 // ---------------------------------------------------------------------------------------------
 // Column 1: 此刻有关的事实
 
-const PERCEPTION_FACT_KINDS = new Set(['weather', 'family', 'business', 'appointment']);
+const PERCEPTION_FACT_KINDS = new Set(['weather', 'family', 'business']);
 
 function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>): BriefLine[] {
   const { context } = input;
@@ -278,13 +278,6 @@ function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>):
         ? item.line
         : `${item.line}（对方：${nameOf(item.peerId!)}）`;
     push('necessary', named, item);
-  }
-  if (input.necessary === undefined) {
-    // The world read failed this wake: the context's own commitments stay in view instead.
-    for (const appointment of list(
-      isObject(context.appointments) ? context.appointments.items : [],
-    ))
-      push('necessary', `约见：${str(appointment.summary) ?? ''}`);
   }
   return lines;
 }

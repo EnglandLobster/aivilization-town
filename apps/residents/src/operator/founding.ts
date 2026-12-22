@@ -19,66 +19,15 @@ import { readTownDefinitionFile } from '../townDefinitionFile';
 import { assertDefinitionAuditGate } from '../definitionAuditGate';
 import { resolve } from 'node:path';
 
-/**
- * Body/life layer flags selected by one `init` command. The base bundle is chosen once so optional
- * `--nearby`/`--mood` flags never overwrite `--life` policy objects with bare `true`.
- */
-type TownInitInput = NonNullable<Parameters<typeof createTownManifest>[0]>;
-
-function townLayerFlags(
-  values: Readonly<Record<string, unknown>>,
-  districts: number,
-): Partial<TownInitInput> {
-  const stage2 = {
-    ...(values['attested-reviews']
-      ? {
-          publicRegistries: true as const,
-          marketStreet: true as const,
-          attestedReviews: true as const,
-        }
-      : {}),
-    ...(values['city-ledgers']
-      ? {
-          publicRegistries: true as const,
-          marketStreet: true as const,
-          attestedReviews: true as const,
-          cityLedgers: true as const,
-        }
-      : {}),
-    ...(values.follow ? { publicRegistries: true as const, follow: true as const } : {}),
-    ...(values.household ? { household: true as const } : {}),
-  };
-  const life = townLifeFeatures(districts);
-  return {
-    ...life,
-    publicRegistries: true as const,
-    marketStreet: true as const,
-    ...stage2,
-    ...(values['reply-wake']
-      ? { interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE } }
-      : {}),
-    ...(values.appointments ? { appointments: true as const } : {}),
-    ...(values['social-need'] ? { socialNeed: true as const } : {}),
-  };
-}
-
 /** Phase B flags and the town-founding input each one sets (every one off unless given). */
 export const PHASE_B_FLAGS = [
   ['public-service-provision', 'publicServiceProvision'],
   ['outside-directional-fee', 'outsideDirectionalFee'],
-  ['enterprise-sellers', 'enterpriseSellers'],
-  ['counter-sales', 'counterSales'],
-  ['live-electorate', 'liveElectorate'],
-  ['office-notice', 'officeNotice'],
 ] as const;
 
 /** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */
 export const SAFEGUARD_FLAGS = [
-  ['amm-execution', 'ammExecution'],
   ['price-index-winsor', 'priceIndexWinsor'],
-  ['enterprise-closure-tax', 'enterpriseClosureTax'],
-  ['liquid-assets', 'liquidAssets'],
-  ['order-settlement', 'orderSettlement'],
   ['transit-demand', 'transitDemand'],
 ] as const;
 
@@ -98,28 +47,13 @@ export function immigrationOption(values: Partial<OperatorValues>) {
 }
 
 /**
- * Every town is founded whole: its residents see who is nearby and talk face to face, keep habits,
- * get hungry and remember. No flag is needed for it, and none founds a town without it.
- */
-function withLifeLayer(values: Partial<OperatorValues>): Partial<OperatorValues> {
-  return {
-    ...values,
-    life: true,
-    vitality: true,
-    'reply-wake': true,
-    'social-need': true,
-    'resident-memory': true,
-  };
-}
-
-/**
  * The manifest `init` founds, from the flags and (optionally) a definition file.
  *
  * Parsed before founding; founding refuses flags that contradict the definition. Absent `--seed`
  * keeps the manifest's own default, so founding without it is unchanged.
  */
 export function foundingManifest(
-  given: Partial<OperatorValues>,
+  values: Partial<OperatorValues>,
   /**
    * A civilization member (`civ init`, W5.F): founded on this definition with the county commerce
    * bundle its county opening needs; `--definition` and `--profile` must not also be given.
@@ -131,8 +65,6 @@ export function foundingManifest(
    */
   memberFeatures?: Partial<NonNullable<Parameters<typeof createTownManifest>[0]>>,
 ): OpenSocietyManifest {
-  // A civilization member names its own layer (`civMemberManifest`).
-  const values = member === undefined ? withLifeLayer(given) : given;
   if (member !== undefined && (values.definition !== undefined || values.profile !== undefined))
     throw new Error('civ-member-definition-is-the-preset');
   const definition =
@@ -142,21 +74,12 @@ export function foundingManifest(
       : undefined);
   // Only a definition that declares `w1.auditGate` is gated.
   if (definition !== undefined) assertDefinitionAuditGate(definition);
-  const memberCommerce =
-    member === undefined
-      ? {}
-      : {
-          publicRegistries: true,
-          marketStreet: true,
-          enterpriseSellers: true,
-          counterSales: true,
-          openLabor: true,
-          orderSettlement: true,
-          ammExecution: true,
-        };
+  // A second district only matters here for giving up a booked ride, which needs a bus.
+  const life = townLifeFeatures(
+    values.districts === undefined || !values.transit ? 1 : integer(values.districts, 1, 50),
+  );
   return createTownManifest({
     ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
-    ...memberCommerce,
     ...(definition === undefined
       ? {
           count: integer(values.count ?? '3', 1, OPEN_SOCIETY_MAX_RESIDENTS),
@@ -180,7 +103,6 @@ export function foundingManifest(
     ...townSeedOption(values.seed),
     ...(values['open-residence'] ? { openResidence: true } : {}),
     ...immigrationOption(values),
-    ...(values['resident-memory'] ? { residentMemory: true } : {}),
     // tiered-history-v1 (small-model contexts): off unless given, in every profile.
     ...(values['tiered-history'] ? { tieredHistory: true } : {}),
     // W5 founding-time policies (RFC W5 §3): off unless given.
@@ -192,29 +114,22 @@ export function foundingManifest(
       ? {}
       : { wakeStepGuardrail: integer(values['wake-steps'], 1, 10_000) }),
     ...wakeLookaheadOption(values['wake-lookahead-minutes']),
-    ...townLayerFlags(
-      values,
-      // A second district only matters here for giving up a booked ride, which needs a bus.
-      values.districts === undefined || !values.transit ? 1 : integer(values.districts, 1, 50),
-    ),
+    // Every town is founded whole: its residents see who is nearby and talk face to face, keep
+    // habits, get hungry and remember. No flag is needed for it, and none founds a town without it.
+    ...life,
+    interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE },
+    socialNeed: true,
+    vitality: true,
+    residentMemory: true,
     ...(values['addressed-wake'] ? { addressedWake: true } : {}),
     ...(values['resident-products'] ? { residentProducts: true } : {}),
-    ...(values.vitality ? { vitality: true } : {}),
     ...(values['town-facilities'] ? { townFacilities: true } : {}),
-    ...(values['public-payments'] ? { publicPayments: true } : {}),
-    ...(values['public-offices'] ? { publicPayments: true, publicOffices: true } : {}),
-    ...(values['open-labor'] ? { openLabor: true } : {}),
     ...(values['outside-trader'] ? { outsideTrader: true } : {}),
-    ...(values['public-registries'] ? { publicRegistries: true } : {}),
     ...(values['skilled-work'] ? { skilledWork: true } : {}),
-    ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
-    ...(values['resident-provision'] ? { residentProvision: true } : {}),
-    ...(values['resident-spending'] ? { residentSpending: true } : {}),
     ...(values.transit ? { transit: true } : {}),
     ...(values['public-services'] ? { publicServices: true } : {}),
-    ...(values.logistics ? { logistics: true } : {}),
-    ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
-    ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
+    ...(values.courts ? { courts: true } : {}),
+    ...(values['town-archive'] ? { townArchive: true } : {}),
     ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
     // Phase A safeguards: each its own versioned opt-in.
     ...(Object.fromEntries(

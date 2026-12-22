@@ -327,12 +327,6 @@ function currentPlaces(context: Readonly<Record<string, unknown>>): string[] {
   if (isObject(context.place)) addPlace(context.place);
   if (typeof context.placeId === 'string') out.push(context.placeId);
   if (typeof context.placeName === 'string') out.push(context.placeName);
-  const appointments = isObject(context.appointments) ? context.appointments.items : undefined;
-  if (Array.isArray(appointments))
-    for (const item of appointments.filter(isObject)) {
-      if (typeof item.placeId === 'string') out.push(item.placeId);
-      if (typeof item.placeName === 'string') out.push(item.placeName);
-    }
   return out.map(normalize).filter((text) => text !== '');
 }
 

@@ -450,7 +450,7 @@ export function attentionCompetitionOf(scene: AssociativeScene): number {
   const attention = scene.attention;
   const items = attention?.items ?? [];
   // Existing perception attention priority: critical > here/family/business > message >
-  // appointment/other > body > weather. Critical and pending negotiations are nearly silent.
+  // other > body > weather. Critical and pending negotiations are nearly silent.
   if (isEmergencyScene(scene)) return 0.95;
   if (attention?.busy === true) return 0.95;
   const stage = attention?.activityStage ?? scene.activity;
@@ -488,9 +488,9 @@ export function attentionCompetitionOf(scene: AssociativeScene): number {
     items.map((item) => item.kind).filter((kind): kind is string => kind !== undefined),
   );
   // Follow the perception layer's attention rank: here/family/business outrank messages, which
-  // outrank appointments/other; body and weather are ordinary baseline and do not add pressure.
+  // outrank other; body and weather are ordinary baseline and do not add pressure.
   if (kinds.has('message')) competition = Math.max(competition, 0.42);
-  if (kinds.has('appointment') || kinds.has('other')) competition = Math.max(competition, 0.4);
+  if (kinds.has('other')) competition = Math.max(competition, 0.4);
   // The perception layer always emits one baseline `here` line naming the current place ("所在：…");
   // that ordinary presence must not make walking, riding or pre-sleep idle look busy. Extra `here`
   // items are real nearby changes (counters, notices) and do rank above messages. Likewise the

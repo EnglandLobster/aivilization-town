@@ -1182,18 +1182,6 @@ function scenePromiseLines(
     if (source !== undefined) bits.push(`当初说：「${source}」`);
     lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
   }
-  const appointments = isObject(context.appointments) ? list(context.appointments.items) : [];
-  for (const appointment of appointments) {
-    const startAt = typeof appointment.startAt === 'number' ? appointment.startAt : undefined;
-    if (startAt === undefined) continue;
-    const sameDay = Math.floor(startAt / dayLength) === Math.floor(now / dayLength);
-    if (!sameDay) continue;
-    const note = str(appointment.note);
-    const bits = [
-      `约见${txt(appointment.start)}，${txt(appointment.organizer)}发起，在${txt(appointment.placeId)}${note === undefined ? '' : `：${oneLine(note)}`}`,
-    ];
-    lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
-  }
   const reminders = Array.isArray(context.reminders) ? list(context.reminders) : [];
   for (const reminder of reminders) {
     const at = typeof reminder.at === 'number' ? reminder.at : undefined;
@@ -1787,11 +1775,7 @@ export function pendingLines(context: Readonly<Record<string, unknown>>): string
   const slot = slotLines(context.pendingRequests);
   if (slot.lines.length > 0) return slot.lines;
   const inbox = isObject(context.lifeInbox) ? list(context.lifeInbox.items) : [];
-  const appointments = isObject(context.appointments) ? list(context.appointments.items) : [];
-  return [
-    ...inbox.map((item) => oneLine(txt(item.summary ?? item.title) || JSON.stringify(item))),
-    ...appointments.map((item) => oneLine(txt(item.summary) || JSON.stringify(item))),
-  ];
+  return [...inbox.map((item) => oneLine(txt(item.summary ?? item.title) || JSON.stringify(item)))];
 }
 
 export function heardLines(context: Readonly<Record<string, unknown>>): string[] {

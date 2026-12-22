@@ -60,7 +60,6 @@ const context = (extra: Record<string, unknown> = {}) => ({
     },
   ],
   stakes: { version: 'stake-relations-v1', lines: [] },
-  appointments: { items: [] },
   reminders: [],
   ...extra,
 });

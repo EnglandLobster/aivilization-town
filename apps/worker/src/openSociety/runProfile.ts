@@ -134,7 +134,6 @@ export function townLifeFeatures(districts = 1) {
     mood: true as const,
     cityLedgers: true as const,
     attestedReviews: true as const,
-    follow: true as const,
     household: true as const,
     body: TOWN_LIFE_BODY,
     routines: TOWN_LIFE_ROUTINES,
@@ -259,11 +258,7 @@ export function createTownManifest(
     readonly attestedReviews?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['attestedReviews']
     >;
-    readonly follow?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['follow']>;
     readonly household?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['household']>;
-    readonly appointments?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['appointments']
-    >;
     readonly socialNeed?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['socialNeed']
     >;
@@ -287,20 +282,13 @@ export function createTownManifest(
     g2Variant,
     wakeStepGuardrail,
     wakeLookaheadMs,
-    ...given
+    ...seed
   } = input;
   if (
     wakeStepGuardrail !== undefined &&
     (!Number.isSafeInteger(wakeStepGuardrail) || wakeStepGuardrail < 1)
   )
     throw Error('invalid-wake-step-guardrail');
-  // The owner's ROI rule (2026-12-13): a generation-2 town founds without appointments and
-  // following.
-  const seed = (({ appointments: _appointments, follow: _follow, ...rest }) => {
-    void _appointments;
-    void _follow;
-    return rest;
-  })(given);
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
   const manifest = createOpenSocietyManifest({
     ...seed,

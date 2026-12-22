@@ -169,42 +169,6 @@ function withFacts(
       },
     },
   };
-  const appointments =
-    options.seeded === false
-      ? { version: 'appointments-v1' as const, items: {} }
-      : {
-          version: 'appointments-v1' as const,
-          items: {
-            'ap-own': {
-              id: 'ap-own',
-              kind: 'meet',
-              organizerId: t.b,
-              inviteeIds: [t.a],
-              placeId: hereId,
-              startAt: now + HOUR,
-              endAt: now + 2 * HOUR,
-              note: '带上账本',
-              proposedAt: now - 30 * 60_000,
-              replies: { [t.a]: 'accepted' as const },
-              status: 'open' as const,
-              departures: {},
-            },
-            'ap-other': {
-              id: 'ap-other',
-              kind: 'secret-meet',
-              organizerId: t.b,
-              inviteeIds: [t.c],
-              placeId: hereId,
-              startAt: now + 2 * HOUR,
-              endAt: now + 3 * HOUR,
-              note: '别人的私人约定',
-              proposedAt: now - 30 * 60_000,
-              replies: { [t.c]: 'accepted' as const },
-              status: 'open' as const,
-              departures: {},
-            },
-          },
-        };
   const households =
     options.seeded === false
       ? {
@@ -272,7 +236,6 @@ function withFacts(
     world,
     residents,
     information,
-    appointments,
     households,
     agreements,
     presenceIndex: presenceIndexFromResidents(residents),
@@ -282,7 +245,7 @@ function withFacts(
 }
 
 describe('resident-perception-v1 projection', () => {
-  test('shows own body, weather, place, people, public post, own message, appointment, household and stakes', () => {
+  test('shows own body, weather, place, people, public post, own message, household and stakes', () => {
     const t = setup();
     const { state, manifest, hereId } = withFacts(t);
     const perception = residentPerceptionContext(state, manifest, t.a)!;
@@ -307,7 +270,6 @@ describe('resident-perception-v1 projection', () => {
       senderName: t.name(t.b),
       preview: '今晚一起对账，带上账本。',
     });
-    expect(perception.appointments.items).toHaveLength(0);
     expect(perception.household?.partners.map((p) => p.id)).toEqual([t.b]);
     expect(perception.household?.kin.flatMap((g) => g.members.map((m) => m.id))).toEqual([t.c]);
     expect(perception.stakes.lines).toHaveLength(8);
@@ -342,13 +304,12 @@ describe('resident-perception-v1 projection', () => {
     expect('perception' in legacy).toBe(false);
   });
 
-  test("isolates information gaps: another resident's messages, appointment, household and private facts never appear", () => {
+  test("isolates information gaps: another resident's messages, household and private facts never appear", () => {
     const t = setup();
     const { state, manifest } = withFacts(t, { samePlace: false, seeded: false });
     const perception = residentPerceptionContext(state, manifest, t.a)!;
     expect(perception.here.people).toEqual([]);
     expect(perception.unread.items).toEqual([]);
-    expect(perception.appointments.items).toEqual([]);
     expect(perception.household).toEqual({
       partners: [],
       kin: [],

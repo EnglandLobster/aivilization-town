@@ -2431,7 +2431,6 @@ export class OpenSocietyRuntime {
    */
   runDueBody(): void {
     if (this.state.body === undefined) return;
-    // appointments-v1: a party whose walk must start now sets off, through the same executor.
     const stateOf = () => this.state;
     runDueBody({
       // The executor commits between steps; it must always read the state after its own commit.
@@ -2465,24 +2464,6 @@ export class OpenSocietyRuntime {
       this.recoveringBody = false;
       this.bodyRecoveryPending = false;
     }
-  }
-  /** appointments-v1: the scheduler's view of the town and its idempotent commit. */
-  private appointmentPorts() {
-    return {
-      state: () => this.state,
-      manifest: this.manifest,
-      commit: (
-        actorId: string,
-        requestId: string,
-        capability: string,
-        effects: OpenSocietyEffects,
-        data: unknown,
-      ) => {
-        // Idempotent: a reopened town never records a departure or a settlement twice.
-        if (this.journal.lookup(actorId, requestId) !== undefined) return;
-        this.systemCommit(actorId, requestId, capability, effects, data);
-      },
-    };
   }
   /**
    * Stage 1 routine hook: fire due routine occurrences. Track 3 fills
@@ -3573,8 +3554,6 @@ export class OpenSocietyRuntime {
         undefined,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ) ?? requested,
-      // appointments-v1: a departure, a start without an answer, or a start plus grace.
-      requested,
       // gathering-v1: a card table settles at its end instant.
       nextGatheringSettlementBoundary(working.world) ?? requested,
     );

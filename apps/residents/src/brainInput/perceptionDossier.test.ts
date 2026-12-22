@@ -60,7 +60,6 @@ const perception = (total = 14) => ({
     totalPublicPosts: 0,
   },
   unread: { items: [], total: 0 },
-  appointments: { items: [], total: 0 },
   stakes: { lines: [], total: 0 },
   attention: {
     items: [

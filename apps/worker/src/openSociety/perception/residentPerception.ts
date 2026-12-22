@@ -58,7 +58,6 @@ const ATTENTION_RANK: Readonly<Record<PerceptionAttentionItem['kind'], number>> 
   weather: 6,
   here: 1,
   message: 3,
-  appointment: 4,
   family: 2,
   business: 2,
   other: 4,
@@ -257,25 +256,6 @@ export function residentPerceptionContext(
   for (const message of unreadItems)
     push('message', `未读私信（${message.senderName}）：「${message.preview}」`);
 
-  const appointmentItems: {
-    readonly id: string;
-    readonly kind: string;
-    readonly startAt: number;
-    readonly start: string;
-    readonly placeId: string;
-    readonly placeName: string;
-    readonly organizer: string;
-    readonly note?: string;
-    readonly yourReply?: string;
-  }[] = [];
-  for (const item of appointmentItems)
-    push(
-      'appointment',
-      `约定：${item.kind}，${item.start} 在 ${item.placeName}（组织者 ${item.organizer}${
-        item.yourReply === undefined ? '' : `，你的答复 ${item.yourReply}`
-      }）${item.note === undefined ? '' : `：${item.note}`}`,
-    );
-
   // Own household membership only (never terms, never another household).
   const householdView =
     state.household === undefined ? undefined : householdContext(state, actorId);
@@ -350,7 +330,6 @@ export function residentPerceptionContext(
     ...(weather === undefined ? {} : { weather }),
     here,
     unread: { items: unreadItems, total: unread.length },
-    appointments: { items: appointmentItems, total: appointmentItems.length },
     ...(household === undefined ? {} : { household }),
     stakes,
     attention: { items: bounded, total: ordered.length },

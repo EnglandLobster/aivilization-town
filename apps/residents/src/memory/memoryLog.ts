@@ -194,12 +194,6 @@ export function contextPlaceNames(context: Readonly<Record<string, unknown>>): s
   }
   add(context.placeName);
   add(context.placeId);
-  const appointments = isObject(context.appointments) ? context.appointments.items : undefined;
-  if (Array.isArray(appointments))
-    for (const item of appointments.filter(isObject)) {
-      add(item.placeName);
-      add(item.placeId);
-    }
   return [...names];
 }
 

@@ -30,12 +30,7 @@ export const PEER_FACT_CHANNELS = [
 export type PeerFactChannel = (typeof PEER_FACT_CHANNELS)[number];
 
 /** Channels beyond the legacy fifteen peer-fact channels that the full read side also carries. */
-export type SupplementalFactChannel =
-  | 'reminder'
-  | 'authority'
-  | 'wage-term'
-  | 'appointment'
-  | 'household-proposal';
+export type SupplementalFactChannel = 'reminder' | 'authority' | 'wage-term' | 'household-proposal';
 
 export type AuthorizedFactChannel = PeerFactChannel | SupplementalFactChannel;
 

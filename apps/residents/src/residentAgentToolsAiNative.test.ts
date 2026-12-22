@@ -939,9 +939,9 @@ describe('Item 158 Track R2 strict schema, enum reachability & Worker hint invar
   });
 
   test('Worker tool hints only reference valid tool names and valid schema properties', async () => {
-    const { readdirSync, readFileSync, statSync } = await import('node:fs');
-    const { resolve } = await import('node:path');
-    const root = resolve(process.cwd(), '../worker/src/openSociety');
+    const fsMod = await import('node:fs');
+    const pathMod = await import('node:path');
+    const root = pathMod.resolve(process.cwd(), '../worker/src/openSociety');
     const toolSchemas = new Map<string, Set<string>>();
     for (const tool of residentAgentToolsFor(true)) {
       const props = (tool.parameters as { properties?: Record<string, unknown> }).properties ?? {};
@@ -949,9 +949,9 @@ describe('Item 158 Track R2 strict schema, enum reachability & Worker hint invar
     }
     const files: string[] = [];
     const walk = (dir: string) => {
-      for (const entry of readdirSync(dir)) {
+      for (const entry of fsMod.readdirSync(dir)) {
         const full = join(dir, entry);
-        const st = statSync(full);
+        const st = fsMod.statSync(full);
         if (st.isDirectory()) walk(full);
         else if (full.endsWith('.ts') && !full.endsWith('.test.ts')) files.push(full);
       }
@@ -961,7 +961,7 @@ describe('Item 158 Track R2 strict schema, enum reachability & Worker hint invar
     const argRe = /(?:^|,|\s)([a-zA-Z_][a-zA-Z0-9_]*)\s*=/gu;
     const violations: string[] = [];
     for (const file of files) {
-      const lines = readFileSync(file, 'utf8').split('\n');
+      const lines = fsMod.readFileSync(file, 'utf8').split('\n');
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]!;
         if (!line.includes('`') && !line.includes("'") && !line.includes('"')) continue;

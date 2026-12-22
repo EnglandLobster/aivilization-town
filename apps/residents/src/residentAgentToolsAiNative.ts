@@ -1349,14 +1349,14 @@ function validateValueAgainstSchema(
       outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是字符串。`),
     };
   }
-  if ((schema.type === 'number' || schema.type === 'integer') && typeof value !== 'number') {
-    return {
-      ok: false,
-      outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是数字。`),
-    };
-  }
   if (schema.type === 'number' || schema.type === 'integer') {
-    if (!Number.isFinite(value as number)) {
+    if (typeof value !== 'number') {
+      return {
+        ok: false,
+        outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是数字。`),
+      };
+    }
+    if (!Number.isFinite(value)) {
       return {
         ok: false,
         outcome: formatLocalError('invalid-parameter-type', `参数「${path}」必须是有限数字。`),

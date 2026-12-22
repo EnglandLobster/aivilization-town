@@ -153,12 +153,7 @@ class LoopContext {
     if (!res.ok || res.content.startsWith('Error [')) {
       throw new Error(`${toolName}(${JSON.stringify(args)}) failed: ${res.content}`);
     }
-    if (
-      res.raw !== null &&
-      typeof res.raw === 'object' &&
-      'ok' in res.raw &&
-      (res.raw as { ok: unknown }).ok !== true
-    ) {
+    if (res.raw !== null && typeof res.raw === 'object' && 'ok' in res.raw && res.raw.ok !== true) {
       throw new Error(
         `${toolName}(${JSON.stringify(args)}) underlying ok!==true: ${JSON.stringify(res.raw)}`,
       );
@@ -216,7 +211,7 @@ function findWakeableAdults(runtime: OpenSocietyRuntime, minCount = 12): string[
   const out: string[] = [];
   for (const id of all) {
     const lc = runtime.state.lifeCourse?.residents[id];
-    if (lc !== undefined && lc.stage !== 'adult' && lc.stage !== 'elderly') continue;
+    if (lc !== undefined && lc.stage !== 'adult' && lc.stage !== 'elder') continue;
     try {
       runtime.beginTurn(id);
       runtime.finishTurn(id, { summary: 'probe' });
@@ -534,9 +529,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const lines = jobsRes.content.split('\n');
       const owIdx = lines.findIndex((l) => l.startsWith('## outwork_jobs'));
       const owDataLine = owIdx >= 0 ? lines[owIdx + 2] : undefined;
-      const destId =
-        ctx.runtime.manifest.townDefinition?.w3?.outwork?.destinations[0]?.id ??
-        owDataLine?.split('\t')[0]?.trim();
+      const destId = owDataLine?.split('\t')[0]?.trim();
       if (destId === undefined || destId === '' || destId === 'destination_id') {
         throw new Error('no outwork destination configured in county-g2');
       }

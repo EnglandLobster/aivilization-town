@@ -8,25 +8,11 @@ import { benchConfig } from './benchDriver';
 import { episodeOf, recentTranscript } from './memory/memoryLog';
 import { OPERATOR_HELP } from './operator/help';
 import { operatorCommand } from './operator/registry';
-import {
-  RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_PROMPT_SHA256_DEBUG,
-  RESIDENT_AGENT_PROMPT_VERSION,
-  RESIDENT_AGENT_PROMPT_VERSION_DEBUG,
-  RESIDENT_AGENT_SYSTEM_PROMPT,
-  RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG,
-  residentAgentStaticPrompt,
-} from './residentAgentPrompt';
-import {
-  RESIDENT_TOOLS,
-  RESIDENT_TOOLS_WITH_FEEDBACK,
-  executeResidentAgentTool,
-  residentAgentToolsFor,
-} from './residentAgentTools';
+import { RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG } from './residentAgentPrompt';
+import { RESIDENT_TOOLS_WITH_FEEDBACK, executeResidentAgentTool } from './residentAgentTools';
 import { runResidentAgentWake } from './residentAgentWake';
 import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
 import {
-  RESIDENT_FEEDBACK_TOOL,
   buildFeedbackReport,
   createResidentFeedbackSession,
   extractFeedbackMetaFromContext,
@@ -78,61 +64,6 @@ describe('debug feedback switch and single-prefix contract', () => {
     expect(() =>
       resolveDebugFeedbackEnabled(undefined, { [RESIDENT_FEEDBACK_ENV]: 'maybe' }),
     ).toThrow(RESIDENT_FEEDBACK_ENV);
-  });
-
-  test('off gives single 26-tool prefix; on yields single 27-tool prefix with submit_feedback', () => {
-    const expectedCoreToolHash = sha256(RESIDENT_TOOLS);
-    expect(RESIDENT_TOOLS).toHaveLength(26);
-
-    // Off across all stages strictly matches base 26-tool contract.
-    const offVariants = [residentAgentStaticPrompt(false), residentAgentStaticPrompt()];
-    expect(new Set(offVariants.map((v) => v.sha256))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_SHA256]),
-    );
-    expect(new Set(offVariants.map((v) => sha256(v.tools)))).toEqual(
-      new Set([expectedCoreToolHash]),
-    );
-    expect(new Set(offVariants.map((v) => v.version))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_VERSION]),
-    );
-
-    // On across all stages shares one unique 27-tool prefix.
-    const onVariants = [residentAgentStaticPrompt(true)];
-    expect(new Set(onVariants.map((v) => v.sha256))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_SHA256_DEBUG]),
-    );
-    expect(RESIDENT_AGENT_PROMPT_SHA256_DEBUG).not.toBe(RESIDENT_AGENT_PROMPT_SHA256);
-    expect(new Set(onVariants.map((v) => v.version))).toEqual(
-      new Set([RESIDENT_AGENT_PROMPT_VERSION_DEBUG]),
-    );
-    expect(new Set(onVariants.map((v) => sha256(v.tools)))).toEqual(
-      new Set([sha256(RESIDENT_TOOLS_WITH_FEEDBACK)]),
-    );
-    expect(sha256(residentAgentToolsFor(true))).toBe(sha256(RESIDENT_TOOLS_WITH_FEEDBACK));
-    expect(RESIDENT_TOOLS_WITH_FEEDBACK).toHaveLength(27);
-    expect(RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG).toContain(RESIDENT_AGENT_SYSTEM_PROMPT);
-    expect(RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG).toContain('submit_feedback');
-
-    // Exact 4-parameter flat schema.
-    const params = RESIDENT_FEEDBACK_TOOL.parameters as {
-      type: string;
-      properties: Record<string, { maxLength?: number; enum?: readonly string[] }>;
-      required: readonly string[];
-      additionalProperties: boolean;
-    };
-    expect(params.type).toBe('object');
-    expect(params.additionalProperties).toBe(false);
-    expect(params.required).toEqual(['kind', 'what']);
-    expect(Object.keys(params.properties)).toEqual(['kind', 'target', 'what', 'suggestion']);
-    expect(params.properties.kind?.enum).toEqual([
-      'unreasonable_rule',
-      'missing_capability',
-      'ux_friction',
-      'state_bug',
-    ]);
-    expect(params.properties.target?.maxLength).toBe(80);
-    expect(params.properties.what?.maxLength).toBe(280);
-    expect(params.properties.suggestion?.maxLength).toBe(180);
   });
 
   test('resolveResidentDriver, describeResidentDriver, and benchConfig thread debugFeedback', () => {

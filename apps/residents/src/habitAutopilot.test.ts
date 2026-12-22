@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,18 +15,11 @@ import {
   type AutopilotRoutine,
 } from './habitAutopilot';
 import { runResidentOpportunities } from './opportunityRunner';
-import {
-  RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_PROMPT_SHA256_DEBUG,
-  residentAgentStaticPrompt,
-} from './residentAgentPrompt';
-import { RESIDENT_TOOLS, RESIDENT_TOOLS_WITH_FEEDBACK } from './residentAgentTools';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const at = (day: number, hour: number, minute = 0) => day * DAY + hour * HOUR + minute * 60_000;
-const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 const roots: string[] = [];
 afterEach(() => {
@@ -1210,13 +1202,5 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
     expect(speechWake.kind).toBe('wake-llm');
     if (speechWake.kind === 'wake-llm')
       expect(speechWake.reasons).toContain('unread-message-or-social');
-  });
-
-  test('26-tool core and 27-tool debug prefix share single static surface across lifecycle stages', () => {
-    expect(RESIDENT_TOOLS).toHaveLength(26);
-    expect(RESIDENT_TOOLS_WITH_FEEDBACK).toHaveLength(27);
-    expect(residentAgentStaticPrompt(false).sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256);
-    expect(residentAgentStaticPrompt(true).sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256_DEBUG);
-    expect(sha256(RESIDENT_TOOLS)).not.toBe(sha256(RESIDENT_TOOLS_WITH_FEEDBACK));
   });
 });

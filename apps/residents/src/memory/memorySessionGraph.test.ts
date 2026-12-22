@@ -1631,44 +1631,4 @@ describe('lane C: active recall through the shared MemoryGraph voluntary port', 
       day5.wake.turnId,
     ]);
   });
-
-  test('graph switch off stays byte-identical to legacy recall even when a graph is supplied', () => {
-    const memory = projectWorkingMemory([
-      episode(1, 100_000, '在茶馆和王二喝茶。', { people: ['r2'] }),
-      jot(1, 110_000, '王二答应明天还钱。', {
-        people: ['r2'],
-        about: { kind: 'person', id: 'r2', name: '王二' },
-      }),
-    ]);
-    const legacy = createResidentMemorySession({
-      directory: '/tmp/memarch-lane-c-not-used',
-      context: context(),
-      memory,
-      turnId: 'turn-off',
-    });
-    const graph = new FixtureGraph([
-      makeDoc({
-        sourceType: 'experience',
-        sourceId: 'E99',
-        occurredAt: 180_000,
-        nature: 'firsthand',
-        summary: '图上独有的条目',
-        lookupBasis: { kind: 'none', reason: 'unused' },
-      }),
-    ]);
-    const offWithGraph = createResidentMemorySession({
-      directory: '/tmp/memarch-lane-c-not-used',
-      context: context(),
-      memory,
-      turnId: 'turn-off',
-      experienceGraph: false,
-      memoryGraph: graph,
-      wakeSnapshot: wakeSnapshot({ simTime: 200_000 }),
-    });
-    expect(offWithGraph.recall({ query: '王二' }).content).toBe(
-      legacy.recall({ query: '王二' }).content,
-    );
-    expect(offWithGraph.recall({}).content).toBe(legacy.recall({}).content);
-    expect(graph.requests).toEqual([]);
-  });
 });

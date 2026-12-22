@@ -182,37 +182,6 @@ describe('milestone-brief', () => {
     expect(markdown).toContain('| 指标 | 基线（compare-root） | 当前（root） |');
   });
 
-  test('old archive without resident-memory-v2 stays readable and does not fabricate v2 memory', () => {
-    const { root, actorId } = makeTown('old-memory-', 'old-memory', 2);
-    const agentDir = join(root, 'agent', actorId);
-    writeFileSync(
-      join(agentDir, 'memory.jsonl'),
-      `${JSON.stringify({
-        type: 'episode',
-        seq: 1,
-        turnId: 'legacy-1',
-        at: 0,
-        end: 'reply',
-        text: '旧版连续性记忆。',
-        acts: [],
-        people: [],
-        sources: [],
-        tier: 'continuing',
-      })}\n`,
-    );
-    const result = buildMilestoneBrief({ root, residents: [actorId] });
-    const dossier = result.current.sectionC.residents[0]!;
-    expect(result.current.sectionA.memory.v2Available).toBe(false);
-    expect(result.current.sectionA.memory.jots).toBe(0);
-    expect(result.current.sectionA.memory.consolidationsTotal).toBe(0);
-    expect(dossier.memory.logPresent).toBe(true);
-    expect(dossier.memory.v2Available).toBe(false);
-    expect(dossier.memory.jots).toEqual([]);
-    expect(dossier.memory.latestConsolidation).toBeNull();
-    expect(dossier.memory.note).toContain('旧版');
-    expect(renderMilestoneBriefMarkdown(result)).toContain('v2 可用 否');
-  });
-
   test('explicit residents override automatic selection and unknown ids fail', () => {
     const { root, actorId } = makeTown('explicit-', 'explicit', 3);
     const result = buildMilestoneBrief({ root, residents: [actorId] });

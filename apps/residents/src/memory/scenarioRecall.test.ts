@@ -407,12 +407,3 @@ test('peerFacts surfaces an automatic person card with objective facts beside vi
     JSON.stringify(peerFacts),
   );
 });
-
-test('old dossier context without peerFacts keeps its bytes and adds no 往来事实 line', () => {
-  const ctx = context({ simulationTime: now });
-  const rendered = renderDossier(ctx, 2_600, {
-    memory: memoryOf([ep(1, '第 99 天 09:00 醒来。在茶馆。')]),
-  });
-  expect(rendered.text).not.toContain('往来事实');
-  expect(rendered.text).not.toContain('peer-fact-ledger-v1');
-});

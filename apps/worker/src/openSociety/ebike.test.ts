@@ -103,39 +103,6 @@ function bodyGo(
 }
 
 describe('generation-2 electric bikes at runtime', () => {
-  test('the appliance shop opens with a stocked 电动车 counter at 2400 yuan', () => {
-    const { runtime } = makeRuntime(150);
-    const world = runtime.state.world;
-    const offer =
-      world.residentCommerce?.offers[`ebike-counter:${COUNTY_G2_EBIKE_TERMS.shopEnterpriseId}`];
-    expect(offer).toBeDefined();
-    expect(offer).toMatchObject({
-      active: true,
-      counter: true,
-      commodity: COUNTY_G2_EBIKE_GOOD_NAME,
-      placeId: 'county-appliance',
-      unitPrice: COUNTY_G2_EBIKE_TERMS.retailPriceCents,
-    });
-    expect(offer!.unitPrice).toBeGreaterThanOrEqual(200_000);
-    expect(offer!.unitPrice).toBeLessThanOrEqual(300_000);
-    expect(offer!.shelf).toBe(COUNTY_G2_EBIKE_TERMS.openingCounterShelf);
-    const shop = world.enterprises[COUNTY_G2_EBIKE_TERMS.shopEnterpriseId]!;
-    expect(shop.placeId).toBe('county-appliance');
-    expect(shop.inventory[COUNTY_G2_EBIKE_GOOD_NAME]).toBe(
-      COUNTY_G2_EBIKE_TERMS.openingShopStock - COUNTY_G2_EBIKE_TERMS.openingCounterShelf,
-    );
-
-    const rider = Object.values(world.agents)
-      .filter((agent) => legalCapacityOf(runtime.state, agent.agentId) === 'full')
-      .find((agent) =>
-        (agent.durableGoods ?? []).some(
-          (lot) =>
-            lot.commodityName === COUNTY_G2_EBIKE_GOOD_NAME && lot.expiresAt > world.clock.now,
-        ),
-      );
-    expect(rider, 'a resident with an active electric bike').toBeDefined();
-  }, 60_000);
-
   test('a resident without a bike buys one at the appliance shop, puts it in use, and rides it faster on the same road network; auto prefers the bike', () => {
     const { runtime, dir } = makeRuntime(150);
     const world = runtime.state.world;

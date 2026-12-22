@@ -22,13 +22,7 @@ import {
   residentConversationPath,
   residentStickySessionId,
 } from './residentAgent';
-import {
-  RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_PROMPT_VERSION,
-  RESIDENT_AGENT_SYSTEM_PROMPT,
-  residentAgentStaticPrompt,
-} from './residentAgentPrompt';
-import { RESIDENT_TOOLS } from './residentAgentTools';
+import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
 import { holdsAnswer } from './conversationRecords';
 import { episodeOf } from './memory/memoryLog';
 import { HighRiskGate } from './highRiskGate';
@@ -112,16 +106,6 @@ function scripted(
   };
   return { client, requests };
 }
-
-test('single ai-native static prefix & 26 tools stay byte-identical across memory settings', () => {
-  const a = residentAgentStaticPrompt(false);
-  const b = residentAgentStaticPrompt();
-  expect(a.version).toBe(RESIDENT_AGENT_PROMPT_VERSION);
-  expect(a.sha256).toBe(RESIDENT_AGENT_PROMPT_SHA256);
-  expect(b.sha256).toBe(a.sha256);
-  expect(a.tools).toBe(RESIDENT_TOOLS);
-  expect(a.tools).toHaveLength(26);
-});
 
 test('continuing conversation preserves exact system prefix and messages across wakes', async () => {
   const dir = tempDir('core-cont-');

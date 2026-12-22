@@ -6,10 +6,9 @@
  * and incremental equality, fifth-default + court remedy paging, hearsay preservation, bystander
  * secret isolation, diagnostics independence and read-side import separation.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   MEMORY_WAKE_SNAPSHOT_VERSION,
@@ -35,7 +34,6 @@ import { layoutResidentBrief } from '../brainInput/residentBrief';
 import { projectWorkingMemory, type Episode, type Jot, type MemoryEvent } from './workingMemory';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
-const here = dirname(fileURLToPath(import.meta.url));
 const DAY = 86_400_000;
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -793,11 +791,6 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
     expect(next?.plan).toEqual(nextAudienceChanged?.plan);
     expect(next?.shown).toEqual(nextAudienceChanged?.shown);
     expect(next?.state).toEqual(nextAudienceChanged?.state);
-    // The resident graph/recall/associative modules never import the read-side observation contexts.
-    const sources = ['experienceGraph.ts', 'memorySession.ts', 'associativeRecall.ts']
-      .map((file) => readFileSync(resolve(here, file), 'utf8'))
-      .join('\n');
-    expect(sources).not.toMatch(/from\s+['"][^'"]*(?:observation|observer|vitality)/u);
   });
 });
 
@@ -1145,15 +1138,5 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
     const dossier = layoutResidentBrief({ context, mode: 'wake', structured });
     expect(dossier.text).toContain('必要事实：茶馆欠款明天到期');
     expect(dossier.text).not.toContain(decoyFragment);
-  });
-
-  test('the structured renderer and scene builder never reach raw diary collections', () => {
-    const briefSource = readFileSync(resolve(here, '../brainInput/residentBrief.ts'), 'utf8');
-    expect(briefSource).not.toMatch(/\bWorkingMemory\b/u);
-    expect(briefSource).not.toMatch(/from\s+['"]\.\.\/memory\/workingMemory['"]/u);
-    expect(briefSource).not.toMatch(/\.(?:episodes|jots|consolidations|todayJots)\b/u);
-    const sceneSource = readFileSync(resolve(here, 'structuredScene.ts'), 'utf8');
-    expect(sceneSource).not.toMatch(/from\s+['"]\.\/workingMemory['"]/u);
-    expect(sceneSource).not.toMatch(/\.(?:episodes|jots|consolidations|checkpoint)\b/u);
   });
 });

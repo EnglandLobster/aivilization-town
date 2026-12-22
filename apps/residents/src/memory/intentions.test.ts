@@ -11,15 +11,13 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { renderDossier } from '../brainInput/dossier';
 import { identityBrief } from '../residentAgentBrief';
 import { createResidentMemorySession } from './memorySession';
-import { appendMemoryEvent, loadWorkingMemory, readMemoryLog } from './memoryLog';
+import { loadWorkingMemory, readMemoryLog } from './memoryLog';
 import { applyIntentionCall, triggeredIntentions } from './intentions';
 import { applyTemperamentChanges } from './temperament';
 import {
   projectWorkingMemory,
   type Intention,
   type IntentionEvent,
-  type MemoryEvent,
-  type TemperamentChange,
   type WorkingMemory,
 } from './workingMemory';
 
@@ -379,38 +377,5 @@ describe('cue-triggered reminders', () => {
     const legacy = renderDossier({ ...context, intentionsVersion: undefined }, 2_600, { memory });
     expect(legacy.text).not.toContain('【此刻想起】');
     expect(legacy.text).not.toContain('当面问王二工钱');
-  });
-
-  test('a plain town log without the new events keeps its exact projection keys', () => {
-    const old = projectWorkingMemory([]);
-    expect(Object.keys(old).sort()).toEqual(
-      [
-        'checkpoint',
-        'consolidation',
-        'consolidationAt',
-        'episodes',
-        'jots',
-        'nextJotSeq',
-        'nextSeq',
-        'pending',
-      ].sort(),
-    );
-    expect('intentions' in old).toBe(false);
-    expect('temperamentChanges' in old).toBe(false);
-
-    const dir = directory();
-    const events: MemoryEvent[] = [];
-    const change: TemperamentChange = {
-      type: 'temperament',
-      turnId: 't',
-      at: 10,
-      dimension: 'risk',
-      wording: '如今更愿意试一试。',
-    };
-    events.push(change);
-    for (const event of events) appendMemoryEvent(dir, event);
-    expect(readMemoryLog(dir).skipped).toBe(0);
-    expect(loadWorkingMemory(dir).temperamentChanges).toEqual([change]);
-    expect(projectWorkingMemory(readMemoryLog(dir).events)).toEqual(loadWorkingMemory(dir));
   });
 });

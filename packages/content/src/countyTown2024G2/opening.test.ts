@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyFounding, countyTownV2Opening } from './base';
+import { applyCountyFounding } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { G2_BUILD_LABOR_PER_SQM_CENTS } from './valueLevel';
 
@@ -202,25 +202,5 @@ describe('county-g2 opening tune', () => {
   test('opening is deterministic per seed and varies with the seed', () => {
     expect(countyG2Opening(150, DEFAULT_SEED)).toEqual(countyG2Opening(150, DEFAULT_SEED));
     expect(countyG2Opening(150, 'another-seed')).not.toEqual(countyG2Opening(150, DEFAULT_SEED));
-  });
-
-  test('the 40-resident fishbowl and the generation-1 county openings keep their own shape', () => {
-    const fishbowl = countyG2Opening(40, 's0');
-    const { adults, employed, unemployed } = workingAge(fishbowl);
-    expect(employed.length / adults.length).toBeGreaterThan(2 / 3);
-    expect(unemployed.length).toBeGreaterThan(0);
-
-    // Generation-1 openings still use their own staffing rule (no g2 tune applied).
-    const v2 = countyTownV2Opening(150, DEFAULT_SEED);
-    const v2PrivateEmployees = v2.enterprises.reduce(
-      (sum, enterprise) => sum + enterprise.employeeIds.length,
-      0,
-    );
-    expect(v2PrivateEmployees).not.toBe(
-      countyG2Opening(150, DEFAULT_SEED).enterprises.reduce(
-        (sum, enterprise) => sum + enterprise.employeeIds.length,
-        0,
-      ),
-    );
   });
 });

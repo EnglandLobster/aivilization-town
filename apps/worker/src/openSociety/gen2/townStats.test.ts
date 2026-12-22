@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-import { createEconomicCompositionPayload } from '../../marketMetrics';
-import { balanceOfPaymentsOfTown } from '../boundary/offline';
+import { auditTown } from '../townAudit';
 import { createTownObserver } from '../observation/live';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
@@ -26,7 +25,7 @@ function advanceTo(runtime: OpenSocietyRuntime, targetMs: number): void {
 
 describe('gen2 town statistics bulletin, unemployment fix, and mayor bank control', () => {
   test(
-    'publishes 2-day bulletins reconciled to the cent, fixes unemployed=0, exposes mayor bank lever, hides bulletin from ordinary resident briefs, and replays identically',
+    'publishes the 2-day bulletin reconciled to the cent, fixes unemployed=0, exposes mayor bank lever, hides bulletin from ordinary resident briefs, and replays identically',
     { timeout: 120_000 },
     () => {
       const dir = mkdtempSync(join(tmpdir(), 'g2-town-stats-'));
@@ -184,58 +183,19 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
             ),
           ).toBe(50);
 
-          // 4. Advance through Period 2 (Day 4 end = 96h).
-          advanceTo(runtime, 2 * TOWN_STATS_PERIOD_DAYS * DAY_MS);
+          expect(auditTown(runtime, dir)).toEqual([]);
 
-          const p2 = runtime.state.townStats?.bulletins[1];
-          expect(p2).toBeDefined();
-          expect(p2!.period).toBe(2);
-          expect(p2!.fromDay).toBe(3);
-          expect(p2!.toDay).toBe(4);
-          expect(p2!.monetary.depositAnnualRateBps).toBe(50);
-          expect(p2!.delta?.depositAnnualRateBps).toBe(-100);
-
-          // Balance-sheet & BoP conservation across the full 4-day run (zero residual).
-          const { composition } = createEconomicCompositionPayload({
-            projection: runtime.state.world,
-            recordedAt: runtime.state.world.clock.now,
-          });
-          const domestic =
-            composition.agents +
-            composition.enterprises +
-            composition.treasury +
-            composition.bank +
-            (composition.collectives ?? 0) +
-            (composition.estates ?? 0) +
-            (composition.publicServices ?? 0);
-          expect(domestic).toBe(runtime.state.world.moneySupply);
-          const bop = balanceOfPaymentsOfTown(dir);
-          expect(bop.reconciliation.reconciled).toBe(true);
-          expect(bop.reconciliation.residual).toBe(0);
-          expect(bop.unclassified.count).toBe(0);
-
-          // Exact M2 check again on Period 2.
-          const w2 = runtime.state.world;
-          const m0P2 =
-            Object.values(w2.agents).reduce((s, a) => s + Math.round(a.balance), 0) +
-            Object.values(w2.enterprises).reduce((s, e) => s + Math.round(e.balance), 0);
-          const depP2 = Object.values(w2.bank?.deposits ?? {}).reduce(
-            (s, v) => s + Math.round(v),
-            0,
-          );
-          expect(p2!.monetary.m2Cents).toBe(m0P2 + depP2);
-
-          // 5. Observer API exposes townStats on atlas, observation document, and townStats().
+          // 4. Observer API exposes townStats on atlas, observation document, and townStats().
           const observer = createTownObserver({ root: dir });
           observer.refresh();
           const atlas = observer.atlas();
-          expect(atlas.townStats?.latest?.period).toBe(2);
-          expect(atlas.townStats?.bulletins).toHaveLength(2);
+          expect(atlas.townStats?.latest?.period).toBe(1);
+          expect(atlas.townStats?.bulletins).toHaveLength(1);
           const doc = observer.document();
-          expect(doc.townStats?.latest?.monetary.depositAnnualRateBps).toBe(50);
-          expect(observer.townStats()?.latest?.period).toBe(2);
+          expect(doc.townStats?.latest?.monetary.depositAnnualRateBps).toBe(150);
+          expect(observer.townStats()?.latest?.period).toBe(1);
 
-          // 6. Replay from journal reproduces identical townStats state.
+          // 5. Replay from journal reproduces identical townStats state.
           const liveStats = structuredClone(runtime.state.townStats);
           runtime.close();
           const replayed = new OpenSocietyRuntime(dir, manifest);

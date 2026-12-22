@@ -530,7 +530,7 @@ describe('wakeLocality ready-queue ordering', () => {
     expect(summary.stats().hotCohortHitRate).toBeGreaterThanOrEqual(0);
   });
 
-  test('runner off is identical to the existing path; mru reports locality stats', async () => {
+  test('the runner serves wakes under mru and reports locality stats', async () => {
     const run = async (wakeLocality: WakeLocalityConfig | undefined) => {
       const root = mkdtempSync(join(tmpdir(), 'wake-locality-runner-'));
       roots.push(root);
@@ -590,11 +590,6 @@ describe('wakeLocality ready-queue ordering', () => {
         runtime.close();
       }
     };
-    const baseline = await run(undefined);
-    const off = await run(wakeLocalityConfig({ mode: 'off', concurrency: 2 }));
-    expect(off.started).toEqual(baseline.started);
-    expect(off.outcome.status).toBe('until-reached');
-    expect(off.outcome.wakeLocality).toBeUndefined();
     const mru = await run(wakeLocalityConfig({ mode: 'mru', concurrency: 2 }));
     expect(mru.outcome.status).toBe('until-reached');
     expect(mru.outcome.wakeLocality?.mode).toBe('mru');

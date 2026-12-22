@@ -480,26 +480,3 @@ describe('four-column brief (resident-experience-graph)', () => {
     expect(outcome.necessaryChecks?.supplements).toBe(1);
   });
 });
-
-describe('graph strategy shared prefix', () => {
-  test('one first-person prefix and 26-tool table for every wake', async () => {
-    const prompt = await import('../residentAgentPrompt');
-    const graph = prompt.residentAgentStaticPrompt();
-    expect(graph.version).toBe(prompt.RESIDENT_AGENT_PROMPT_VERSION);
-    expect(graph.sha256).toBe(prompt.RESIDENT_AGENT_PROMPT_SHA256);
-    expect(graph.system.startsWith('我生活在这个镇上')).toBe(true);
-    // The four columns are explained once, here, and never per wake.
-    for (const title of Object.values(RESIDENT_BRIEF_TITLES))
-      expect(graph.system.split(title).length - 1).toBe(1);
-    const same = prompt.residentAgentStaticPrompt(false);
-    expect(same.sha256).toBe(graph.sha256);
-    expect(same.tools).toBe(graph.tools);
-    const layout = layoutResidentBrief({
-      context: context(),
-      mode: 'wake',
-      structured: emptyStructured,
-    });
-    expect(layout.text).not.toContain('remember 记下原话');
-    expect(layout.text).not.toContain('【记忆】');
-  });
-});

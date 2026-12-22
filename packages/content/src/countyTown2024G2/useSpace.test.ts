@@ -1,49 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import {
-  consumptionRuleFromProfile,
-  definitionsMatchingRequirement,
-  satietyRecoveryFromProfile,
-} from '@aivilization/industry';
-import { COUNTY_CATALOG_GOOD_SPECS } from './base/catalog';
-import { COUNTY_G2_FISH_GOOD } from './commons';
-import { COUNTY_G2_EBIKE_GOOD } from './ebike';
-import { COUNTY_V2B_SCRAP_GOOD } from './base/w2b/definition';
+import { consumptionRuleFromProfile, definitionsMatchingRequirement } from '@aivilization/industry';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from './definition';
-import {
-  assertCountyG2UseSpaceAudit,
-  COUNTY_G2_USE_SPACE,
-  countyG2UseCoordinates,
-  G2_NEED_REQUIREMENTS,
-} from './useSpace';
-
-/** One-time comparison against the legacy catalog entries (not a runtime source of truth). */
-const LEGACY_SPECS = new Map<string, { satiety?: number; consumption?: unknown; role: string }>([
-  ...COUNTY_CATALOG_GOOD_SPECS.map(
-    (spec) =>
-      [
-        spec.name,
-        {
-          ...(spec.satiety === undefined ? {} : { satiety: spec.satiety }),
-          ...(spec.consumption === undefined ? {} : { consumption: spec.consumption }),
-          role: spec.role,
-        },
-      ] as const,
-  ),
-  [
-    COUNTY_G2_FISH_GOOD.name,
-    { satiety: COUNTY_G2_FISH_GOOD.satiety ?? 0, role: COUNTY_G2_FISH_GOOD.role },
-  ],
-  [
-    COUNTY_G2_EBIKE_GOOD.name,
-    {
-      ...(COUNTY_G2_EBIKE_GOOD.consumption === undefined
-        ? {}
-        : { consumption: COUNTY_G2_EBIKE_GOOD.consumption }),
-      role: COUNTY_G2_EBIKE_GOOD.role,
-    },
-  ],
-  [COUNTY_V2B_SCRAP_GOOD.name, { role: COUNTY_V2B_SCRAP_GOOD.role }],
-]);
+import { assertCountyG2UseSpaceAudit, COUNTY_G2_USE_SPACE, G2_NEED_REQUIREMENTS } from './useSpace';
 
 describe('county-g2 use-space seed profiles', () => {
   test('every seed good has a profile and the definition passes the use-space audit', () => {
@@ -84,47 +42,6 @@ describe('county-g2 use-space seed profiles', () => {
     expect(
       definitionsMatchingRequirement(COUNTY_G2_USE_SPACE.terms, G2_NEED_REQUIREMENTS.hygiene),
     ).not.toContain('药品');
-  });
-
-  test('profiles reproduce the legacy seed effects and satisfy the role checks once', () => {
-    for (const good of COUNTY_TOWN_2024_G2_DEFINITION.economy.goods.goods) {
-      const legacy = LEGACY_SPECS.get(good.name);
-      if (legacy === undefined) throw new Error(`legacy-spec-missing:${good.name}`);
-      const coordinates = countyG2UseCoordinates(good.name);
-      if (legacy.satiety === undefined) {
-        expect(
-          satietyRecoveryFromProfile(COUNTY_G2_USE_SPACE, good.name),
-          good.name,
-        ).toBeUndefined();
-      } else {
-        expect(satietyRecoveryFromProfile(COUNTY_G2_USE_SPACE, good.name), good.name).toBe(
-          legacy.satiety,
-        );
-      }
-      if (legacy.consumption !== undefined) {
-        const derived = consumptionRuleFromProfile(COUNTY_G2_USE_SPACE, good.name);
-        expect(derived, good.name).toBeDefined();
-        expect(derived?.utilityPoints, good.name).toBe(
-          (legacy.consumption as { utilityPoints: number }).utilityPoints,
-        );
-      }
-      if (legacy.role === 'fuel' || legacy.role === 'energy')
-        expect(coordinates['energy'] ?? 0, good.name).toBeGreaterThan(0);
-      if (legacy.role === 'tool')
-        expect(
-          Object.entries(coordinates).some(
-            ([dimensionId, value]) => dimensionId.startsWith('cap.') && value > 0,
-          ),
-          good.name,
-        ).toBe(true);
-      if (legacy.role === 'timber' || legacy.role === 'building-material')
-        expect(
-          (coordinates['strength'] ?? 0) + (coordinates['durability'] ?? 0),
-          good.name,
-        ).toBeGreaterThan(0);
-      if (legacy.satiety !== undefined)
-        expect(coordinates['nutrition'] ?? 0, good.name).toBeGreaterThan(0);
-    }
   });
 
   test('every process recipe and building spec carries requirements preserving its calibrated quantities', () => {

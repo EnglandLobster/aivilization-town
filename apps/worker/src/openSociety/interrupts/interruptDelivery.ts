@@ -559,6 +559,29 @@ export function withInterruptSignals(
   };
 }
 
+/**
+ * The wake somebody's words still owe a resident whose opportunity ends: said to their face or sent
+ * to them after it opened, so that they have not read them. Whatever the resident decided to wait
+ * for, they are woken for it when it was due.
+ */
+export function owedWordsWake(
+  attention: ResidentAttentionState | undefined,
+  unreadMessageIds: readonly string[],
+  at: number,
+): { readonly at: number; readonly reason: string } | undefined {
+  let owed: { readonly at: number; readonly reason: string } | undefined;
+  for (const { type, key, deliverAt, budgetSuppressed, filterBatch } of attention?.pending ?? []) {
+    if (budgetSuppressed === true || filterBatch === true) continue;
+    const unread =
+      type === 'in-person' ||
+      (isRemoteMessage(type, key) && unreadMessageIds.includes(key.slice('message:'.length)));
+    const wakeAt = Math.max(at, deliverAt);
+    if (unread && (owed === undefined || wakeAt < owed.at))
+      owed = { at: wakeAt, reason: `interrupt:${type}:${key}` };
+  }
+  return owed;
+}
+
 type ConsumedInterrupts = {
   readonly attention: ResidentAttentionState;
   readonly delivered: readonly InterruptSignal[];
@@ -587,8 +610,10 @@ export function consumeDeliveredInterrupts(
   if (policy.interrupts === undefined || state.interrupts === undefined || resident === undefined)
     return;
   const attention = resident.attention ?? defaultAttention(policy);
-  const due = attention.pending.filter((signal) => signal.deliverAt <= at);
-  const remaining = attention.pending.filter((signal) => signal.deliverAt > at);
+  // What was said to their face is in this opportunity's opening, however soon after it was said.
+  const isDue = (signal: InterruptSignal) => signal.deliverAt <= at || signal.type === 'in-person';
+  const due = attention.pending.filter(isDue);
+  const remaining = attention.pending.filter((signal) => !isDue(signal));
   const day = townDayIndex(at, clock.dayLengthMs);
   const socialCap = policy.interrupts.maxSocialWakesPerDay;
   let deliveredToday = attention.deliveredToday;

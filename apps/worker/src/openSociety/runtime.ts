@@ -116,7 +116,11 @@ import { pensionCohortFor } from '@aivilization/economy';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
-import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
+import {
+  consumeDeliveredInterrupts,
+  owedWordsWake,
+  withInterruptSignals,
+} from './interrupts/interruptDelivery';
 import { InterruptDueIndexes } from './interrupts/dueIndexes';
 import { ResidentDueIndex } from './scaleEngine/residentDue';
 import { withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
@@ -2221,6 +2225,20 @@ export class OpenSocietyRuntime {
       nextWakeAt = resident.nextWakeAt;
       wakeReason = resident.wakeReason;
     }
+    // What arrived meanwhile, or did not fit, has not been seen yet.
+    const nextUnreadMessageIds =
+      status === 'provider-error' || turn.openedWithMessageIds === undefined
+        ? undefined
+        : resident.unreadMessageIds.filter((id) => !turn.openedWithMessageIds!.includes(id));
+    const owed = owedWordsWake(
+      resident.attention,
+      nextUnreadMessageIds ?? resident.unreadMessageIds,
+      this.state.world.clock.now,
+    );
+    if (owed !== undefined && owed.at < nextWakeAt) {
+      nextWakeAt = owed.at;
+      wakeReason = owed.reason;
+    }
     const next: ResidentTurn = {
       ...turn,
       status,
@@ -2251,11 +2269,6 @@ export class OpenSocietyRuntime {
               this.interruptClock().dayLengthMs,
             ),
           };
-    // What arrived meanwhile, or did not fit, has not been seen yet.
-    const nextUnreadMessageIds =
-      status === 'provider-error' || turn.openedWithMessageIds === undefined
-        ? undefined
-        : resident.unreadMessageIds.filter((id) => !turn.openedWithMessageIds!.includes(id));
     this.systemCommit(
       actorId,
       `${turn.id}-finished`,

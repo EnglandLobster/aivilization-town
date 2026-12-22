@@ -308,6 +308,8 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
         const failed = move.because?.source;
         if (failed !== undefined)
           state.agenda = state.agenda.filter((one) => one.because?.source !== failed);
+        // Told the same again, they start with the first step again.
+        state.agenda = state.agenda.filter((one) => one.because?.source !== answer);
         const code = refusalCode(answer);
         const depth = move.because?.refusedFor === code ? 0 : 3;
         state.agenda.unshift(...told(answer, move, rng).slice(0, depth));

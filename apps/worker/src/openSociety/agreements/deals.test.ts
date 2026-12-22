@@ -205,6 +205,28 @@ test('a job is paid when it is confirmed, never by the clock', () => {
   });
 }, 60_000);
 
+test('an offer made while the other is thinking wakes them once they are done, whatever they wait for', () => {
+  const { buyerId: boss, hand } = people();
+  town.beginTurn(hand);
+  done(boss, 'propose_agreement', {
+    to_person: hand,
+    template: 'meet',
+    text: '明天中午来店里坐坐。',
+    plan: '店里见面',
+    at_time: '明天 12:00',
+  });
+  const waiting = town.invoke(hand, {
+    name: 'wait_until',
+    arguments: { summary: '歇着', until_time: '6 小时后' },
+    requestId: `deal-${++calls}`,
+  });
+  expect(waiting.ok, waiting.error).toBe(true);
+  town.finishTurn(hand, { summary: '歇着' });
+  const { nextWakeAt, wakeReason } = town.state.residents[hand]!;
+  expect(wakeReason).toContain(`in-person:speaker:${boss}`);
+  expect(nextWakeAt).toBeLessThan(HOUR);
+});
+
 test('pay nobody confirmed is claimed before the judge, who reads what the town knows', () => {
   const { buyer, sellerId: judge, buyerId: boss, hand } = people();
   expect(town.appointByCounty('judge', judge).ok).toBe(true);

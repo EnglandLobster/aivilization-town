@@ -515,6 +515,14 @@ async function play(
       report('told', actorId, '简报里的现金不对', cash, String(then.cash / 100));
     if (then.place && !text.includes(then.place) && !text.includes('外出务工：'))
       report('told', actorId, '简报里的地点不对', text.slice(0, 200), then.place);
+    const present = /在这里的人（[^\n]*?）：([^\n]*)/u.exec(text)?.[1] ?? '';
+    for (const firm of Object.values(runtime.state.world.enterprises))
+      if (
+        firm.placeId === then.place &&
+        firm.status === 'active' &&
+        new RegExp(`（${String(firm.ownerAgentId)}）(?!\\[这家店的老板)`, 'u').test(present)
+      )
+        report('hidden', actorId, '老板就在店里，没说谁是老板', present, String(firm.ownerAgentId));
     for (const [, post] of text.matchAll(/在招的一个(.+?)岗位/gu))
       if (publicPostVacancies(runtime.state.world, post!) === 0)
         report('told', actorId, '说在招的岗位已经有人了', text, `${post} 没有空位`);

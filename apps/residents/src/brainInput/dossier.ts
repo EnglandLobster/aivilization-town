@@ -1821,6 +1821,13 @@ const ACTIVITY_NOW: Readonly<Record<string, string>> = {
   healthcare: '看病',
 };
 
+/** Who somebody is in the shop one stands in. */
+const HERE_AS: Readonly<Record<string, string>> = {
+  owner: '这家店的老板',
+  manager: '这家店的店长',
+  staff: '这里的店员',
+};
+
 export function hereLines(
   context: Readonly<Record<string, unknown>>,
   nameOf: (id: string) => string,
@@ -1850,7 +1857,9 @@ export function hereLines(
       .map((person) => {
         const id = txt(person.id);
         const doing = stage.get(id);
+        const role = HERE_AS[txt(person.here ?? '')];
         const tags = [
+          ...(role === undefined ? [] : [role]),
           ...(doing !== undefined && doing !== '空闲' ? [doing] : []),
           ...(person.crying === 'hungry' ? ['饿得直哭'] : []),
         ];

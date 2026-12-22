@@ -15,7 +15,11 @@ import {
   residentSelfContextFragments,
 } from './contextDelivery';
 import { asAgentId } from '@aivilization/sim-core';
-import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
+import {
+  enterpriseController,
+  enterpriseControlVersion,
+  isDelegatedManager,
+} from '@aivilization/enterprise';
 import { controllerVisibleTo } from './resourceControlAccess';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import {
@@ -91,6 +95,26 @@ const simulatedHours = (dayLengthMs: number): string => {
   const hours = dayLengthMs / 3_600_000;
   return Number.isInteger(hours) ? String(hours) : hours.toFixed(2).replace(/0+$/u, '');
 };
+
+/**
+ * What anyone sees in a shop: who runs it and who works there. A resident who came to ask the
+ * owner for work took her own husband, the cook, for the owner (item 167).
+ */
+function whoseShop(
+  state: OpenSocietyState,
+  viewerId: string,
+  personId: string,
+): { readonly here?: 'owner' | 'manager' | 'staff' } {
+  const place = state.world.agents[viewerId]?.locationId;
+  const firms = Object.values(state.world.enterprises).filter(
+    (firm) => firm.placeId === place && firm.status === 'active',
+  );
+  if (firms.some((firm) => String(firm.ownerAgentId) === personId)) return { here: 'owner' };
+  if (firms.some((firm) => isDelegatedManager(firm, personId))) return { here: 'manager' };
+  return firms.some((firm) => (firm.employeeAgentIds as readonly string[]).includes(personId))
+    ? { here: 'staff' }
+    : {};
+}
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -612,11 +636,11 @@ export function buildOpenResidentContext(
     },
     nearbyPeople: {
       // childhood-v1: a hungry child crying is what anyone there sees and hears.
-      items: people
-        .slice(0, policy.contextPeople)
-        .map((person) =>
-          visiblyHungry(state, person.id) ? { ...person, crying: 'hungry' } : person,
-        ),
+      items: people.slice(0, policy.contextPeople).map((person) => ({
+        ...person,
+        ...(visiblyHungry(state, person.id) ? { crying: 'hungry' } : {}),
+        ...whoseShop(state, actorId, person.id),
+      })),
       total: people.length,
     },
     reminders: reminders.slice(0, policy.contextMessages).map((reminder) => ({

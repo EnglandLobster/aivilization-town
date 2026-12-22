@@ -502,7 +502,8 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     push('action', `私信：${line}`, activeRoutes.messages, LINE_TOKENS.quote);
   for (const line of overheardLines(context))
     push('context', `旁听：${line}`, undefined, LINE_TOKENS.quote);
-  for (const line of hereLines(context, nameOf)) push('context', line);
+  for (const line of hereLines(context, nameOf))
+    push('context', line, undefined, LINE_TOKENS.necessary);
   for (const line of feedLines(context)) push('context', `新近：${line}`);
   for (const line of signpostLines(context))
     push(line.startsWith('利害提醒：') ? 'action' : 'context', line);

@@ -230,6 +230,13 @@ describe('outsider-flow-v1 and town-rules-v1 generic capabilities', () => {
     };
     expect(() => assertTownRulesTerms(rules)).not.toThrow();
     const values = defaultTownRuleValues(rules);
+    const wrong = (detail: string): unknown =>
+      expect.objectContaining({
+        refused: expect.objectContaining({
+          code: 'invalid-town-rule-value',
+          facts: expect.objectContaining({ detail }) as unknown,
+        }) as unknown,
+      });
     expect(() =>
       assertTownRuleSetForRules({ version: TOWN_RULE_SET_VERSION, values }, rules),
     ).not.toThrow();
@@ -238,7 +245,7 @@ describe('outsider-flow-v1 and town-rules-v1 generic capabilities', () => {
         { version: TOWN_RULE_SET_VERSION, values: { ...values, 'market.days': [0] } },
         rules,
       ),
-    ).toThrow(/item-min/u);
+    ).toThrow(wrong('item-min'));
     expect(() =>
       assertTownRuleSetForRules(
         { version: TOWN_RULE_SET_VERSION, values: { 'market.days': [1] } },
@@ -253,7 +260,7 @@ describe('outsider-flow-v1 and town-rules-v1 generic capabilities', () => {
         },
         rules,
       ),
-    ).toThrow(/record-unknown-key/u);
+    ).toThrow(wrong('record-unknown-key'));
     expect(() =>
       assertTownRuleSetForRules(
         {

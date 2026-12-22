@@ -973,7 +973,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
           gigRes,
           bountyYuan > 0
             ? `双方不在同地，已自动转入同城跑腿配送单 ${pid}（锁定跑腿赏金 ${bountyYuan} 元，送往 ${placeNameOf(input.state, destinationId)}）；买家可自提或等待骑手接单送达`
-            : `双方不在同地，已自动转入同城包裹待派单 ${pid}（送往 ${placeNameOf(input.state, destinationId)}）；买家可调 online_pickup 自提或等待骑手配送`,
+            : `双方不在同地，已自动转入同城包裹待派单 ${pid}（送往 ${placeNameOf(input.state, destinationId)}）；买家可以用 fulfill_order(action="collect_parcel", order_id="${pid}") 自提，或等骑手送到`,
         );
       }
     }

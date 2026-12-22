@@ -73,6 +73,7 @@ import {
   type ServiceFeatureOperation,
 } from './serviceOperationCatalog';
 import { nextAgreementId } from './agreements/agreementIds';
+import { percentText } from './units/humanUnits';
 
 const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -396,7 +397,7 @@ function selectBuildTools(input: {
       (wearByBatch.get(capable.batch.batchId) ?? 0) + rule.wearPerBatch,
     );
     summaries.push(
-      `${capable.batch.batchId}（${rule.dimensionId} ${capability}，省工 ${toolTimeSavingBps(rule, capability)} bps）`,
+      `${capable.batch.batchId}（${rule.dimensionId} ${capability}，省工 ${percentText(toolTimeSavingBps(rule, capability))}）`,
     );
   }
   return {
@@ -1610,7 +1611,6 @@ function serviceDisputeOperation(context: FeatureOperationContext): FeatureOpera
     data: {
       orderId: order.orderId,
       status: next.order.status,
-      note: 'File a case on the agreement with cases.file; the order itself rules nothing.',
     },
   };
 }

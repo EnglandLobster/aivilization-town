@@ -1452,7 +1452,7 @@ type FittedV2 = {
 /**
  * Fit scene sections in order within `budget`: lines are offered in order, each cut to its
  * section's line cap; each later non-empty section keeps room for at least one (short) line, and
- * the lines not shown are counted in one notice "（另有 N 条，用 recall 查）". The notice is
+ * the lines not shown are counted in one notice "（另有 N 条，用 recall_memory 查）". The notice is
  * included only when lines were dropped, and if it does not fit the last kept lines give way so
  * the whole stays within budget.
  */
@@ -1466,7 +1466,7 @@ function fitV2Sections(
     lines: section.lines.map((line) => cutKeepingCitations(line, maxLineTokens[index] ?? 80)),
   }));
   const totalCandidates = prepared.reduce((sum, section) => sum + section.lines.length, 0);
-  const noticeText = (cut: number) => `（另有 ${cut} 条，用 recall 查）`;
+  const noticeText = (cut: number) => `（另有 ${cut} 条，用 recall_memory 查）`;
   const kept = prepared.map((section) => ({ title: section.title, lines: [] as string[] }));
   const textOf = () =>
     kept

@@ -289,7 +289,6 @@ export function settleLegs(input: {
           if (error instanceof ToolRefusal)
             throw new ToolRefusal('goods-not-handed-over', {
               reason: error.reason,
-              note: '约定里的货物账户没有这批货，或者收不了货。',
             });
           throw error;
         }
@@ -312,7 +311,6 @@ export function settleLegs(input: {
         if (refused)
           throw new ToolRefusal('goods-not-handed-over', {
             reason: (refused.payload as { reason?: string }).reason,
-            note: '货要当面交：双方在同一地点，而且货在交货人手里。',
           });
         add({ worldEvents: events });
       }
@@ -441,18 +439,7 @@ function employEvents(
     const refused = out.find((e) => e.type === 'ActionRejected');
     if (refused) {
       const reason = (refused.payload as { reason?: string }).reason;
-      const next =
-        reason === 'enterprise has no open positions'
-          ? `${firm.name}人手已满（已雇 ${running.world.enterprises[firm.enterpriseId]?.employeeAgentIds.length ?? firm.employeeAgentIds.length}/${firm.maxEmployees} 人），不能再录用；其余待答复应聘请用 respond answer=decline 婉拒，不要再重复 accept。`
-          : typeof reason === 'string' && reason.startsWith('agent already has job')
-            ? '对方已有工作，这份应聘无法再录用；请用 respond answer=decline 关闭，不要再重复 accept。'
-            : typeof reason === 'string' && reason.startsWith('agent is busy with')
-              ? '对方此刻正忙，暂时无法办理；请先处理其他事，不要在同一次醒来里反复重试。'
-              : undefined;
-      throw new ToolRefusal(`employ:${step}-refused`, {
-        reason,
-        ...(next === undefined ? {} : { next }),
-      });
+      throw new ToolRefusal(`employ:${step}-refused: ${reason ?? 'no reason given'}`);
     }
     events.push(...out);
     running = applyOpenSocietyEffects(running, { worldEvents: out });
@@ -546,7 +533,6 @@ export function enforcementEffects(input: {
     if (!(quantity > 0))
       throw new ToolRefusal('pledged-goods-gone', {
         commodity: r.asset.commodity,
-        note: '对方手里已经没有抵押的货了；债还在，可以去打官司。',
       });
     const step = settlementEffects(running, input.manifest, {
       ref: r.id,

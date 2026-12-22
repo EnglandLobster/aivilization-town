@@ -173,7 +173,7 @@ export function applyIntentionCall(input: IntentionCallInput): IntentionCallResu
   if (horizon === undefined)
     return {
       ok: false,
-      error: 'intention: horizon is now (当下), short (短期), medium (中期) or long (长期)',
+      error: 'horizon 只能是 now（当下）、short（短期）、medium（中期）或 long（长期）',
     };
 
   const statusRaw = args.status;

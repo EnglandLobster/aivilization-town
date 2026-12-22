@@ -1106,10 +1106,20 @@ function stopCurrentActivity(input: ToolInput<'work_shift'>, call: AiNativeCallF
     if (!stopRes.ok && String(stopRes.error ?? '').includes('no-active-intent')) {
       return aiOk({ stopped: 'idle' }, ['当前没有进行中的劳作、睡眠或出行活动。']);
     }
-    return wrapResult(stopRes);
+    const stopped = (stopRes.data as { readonly stopped?: string } | undefined)?.stopped ?? '';
+    return wrapResult(stopRes, STOPPED_WORDS[stopped] ?? '已经停下手头的事');
   }
   return aiOk({ stopped: 'idle' }, ['当前没有进行中的劳作或睡眠活动。']);
 }
+
+/** What `body.stop` found going on; a journey under way can only end where it was going. */
+const STOPPED_WORDS: Readonly<Record<string, string>> = {
+  idle: '手头没有正在进行的事，后面排好的也取消了',
+  'other-activity': '手头这件事不是照原来的安排开始的，没有停下来',
+  walking: '路上停不下来，到了那里就停，后面排好的取消了',
+  riding: '车上停不下来，到站就停，后面排好的取消了',
+  'waiting-transit': '后面排好的取消了；车票要是退不了，坐到站再停',
+};
 
 export function execOutworkTrip(
   input: ToolInput<'outwork_trip'>,

@@ -391,7 +391,7 @@ export function residentStakes(
       lines.push({
         relation: 'governance-vote',
         at: proposal.closesAt,
-        text: `全镇表决：「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}（联名的户数已够，请每户投一票，${clockAt(proposal.closesAt)} 截止；在政务菜单投赞成或反对，投什么由你家定）`,
+        text: `全镇表决：「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}（联名的户数已够，请每户投一票，${clockAt(proposal.closesAt)} 截止；用 civic_governance(action="vote_bill", bill_id="${proposal.id}", choice="yes|no") 投，投什么由你家定）`,
       });
       continue;
     }
@@ -420,7 +420,7 @@ export function residentStakes(
     lines.push({
       relation: 'governance-vote',
       at: proposal.closesAt,
-      text: `提案投票：「${proposal.text}」（${why}；已投 ${Object.keys(proposal.votes).length} 票，${clockAt(proposal.closesAt)} 截止；可在政务菜单投票，投不投由你定）`,
+      text: `提案投票：「${proposal.text}」（${why}；已投 ${Object.keys(proposal.votes).length} 票，${clockAt(proposal.closesAt)} 截止；想投就 civic_governance(action="vote_bill", bill_id="${proposal.id}", choice="yes|no")，投不投由你定）`,
     });
   }
   const offices = governance?.offices;
@@ -451,9 +451,11 @@ export function residentStakes(
           text: `换届投票：${officeTitle(seat.officeId)} 任期将满（${clockAt(seat.electionClosesAt)} 截止，每户一票）。候选人：${candidateIds
             .map((id) => {
               const sitting = seat.holder?.residentId === id ? seat.holder : undefined;
-              return `${name(id)}「${seat.candidates[id]!.statement}」${sitting === undefined ? '' : recordOf(seat.officeId, id, sitting.since)}`;
+              return `${name(id)}（${id}）「${seat.candidates[id]!.statement}」${sitting === undefined ? '' : recordOf(seat.officeId, id, sitting.since)}`;
             })
-            .join('；')}；在政务菜单投票，投谁由你家定`,
+            .join(
+              '；',
+            )}；用 civic_governance(action="vote_election", office="${seat.officeId}", candidate_id="<候选人ID>") 投，投谁由你家定`,
         });
       continue;
     }
@@ -474,7 +476,7 @@ export function residentStakes(
       lines.push({
         relation: 'governance-vote',
         at: seat.electionClosesAt,
-        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map(name).join('、')}；${clockAt(seat.electionClosesAt)} 截止；可在政务菜单投票，投不投由你定）`,
+        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map((id) => `${name(id)}（${id}）`).join('、')}；${clockAt(seat.electionClosesAt)} 截止；想投就 civic_governance(action="vote_election", office="${seat.officeId}", candidate_id="<候选人ID>")，投不投由你定）`,
       });
     }
   }
@@ -556,7 +558,7 @@ export function residentStakes(
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' ? '，还用 respond pay' : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：appeal file ref=${o.id} text=发生了什么事、要法官怎么判` : ''}${utilityNote}）`,
+      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' ? `，提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {
@@ -596,14 +598,14 @@ export function residentStakes(
           duty.push({
             relation: 'town-duty',
             at: seat.holder.until,
-            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；想连任就在最后一天内到政务菜单报名，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
+            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；想连任就在最后一天内用 civic_governance(action="stand", office="${seat.officeId}") 报名，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
           });
     if (holds) {
       const n = townNumbers(state, homeOf);
       const groups = openPetitionGroups(state, actorId, homeOf);
       duty.push({
         relation: 'town-duty',
-        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（手段见政务菜单：救济、低保、临时补助、紧急调粮、公共工程、公岗、水电价格与补贴、银行利率、税）`,
+        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（能调的政策见 query_table(topic="gov")，再用 civic_governance 颁布、拨款或提案）`,
       });
       const latestStats = state.townStats?.bulletins.at(-1);
       if (latestStats !== undefined) {
@@ -617,7 +619,7 @@ export function residentStakes(
         duty.push({
           relation: 'town-duty',
           at: g.firstAt,
-          text: `待办反映「${g.topic}」：有 ${g.households} 户反映（如「${g.sample}」），在政务菜单答复，办或不办都写明理由`,
+          text: `待办反映「${g.topic}」：有 ${g.households} 户反映（如「${g.sample}」）；办不办、怎么办由你定`,
         });
     }
   }
@@ -749,7 +751,7 @@ export function stakesFeed(
         kind: 'demand-call',
         partyId: call.publisherId,
         id: `${callId}:${notice.at}`,
-        text: `与你相关的新需求：${demandCallBriefLine(state, manifest, call, now)}（需求单 ${callId}，可在 市集 报价）`,
+        text: `与你相关的新需求：${demandCallBriefLine(state, manifest, call, now)}（需求单 ${callId}${state.residents[call.publisherId] === undefined ? '' : `，能供就 propose_agreement(template="supply-demand", to_person="${call.publisherId}", …)`}）`,
       });
     }
   }

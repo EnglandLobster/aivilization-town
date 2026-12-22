@@ -661,7 +661,7 @@ export const NECESSARY_DELIVERY_MARKS_VERSION = 'necessary-delivery-marks-v1' as
 /**
  * One counterparty whose necessary facts were rendered IN FULL in one message of the current
  * request, for these decision types. A name, a roster line, a directory entry or a line cut by the
- * budget is not a mark; an item moved to details ("还有 N 条，用 recall 查…") is not delivered
+ * budget is not a mark; an item moved to details ("还有 N 条，用 recall_memory 查…") is not delivered
  * either. `普通醒来` means every category of the necessary query for that counterparty was
  * rendered, so it covers each high-risk decision type (its categories are a superset).
  */

@@ -131,7 +131,6 @@ export function executeBodyTool(
     return {
       data: {
         intent: submitted.intent,
-        runs: 'Legs run as your own ordinary commands, one at a time, without waking you; you are woken when the chain completes or stops, and every changed term is handed back.',
         // body-input-v2 N5: what was rewritten in what you wrote (shape only, never a term).
         ...(submitted.normalized === undefined ? {} : { normalized: submitted.normalized }),
       },
@@ -193,9 +192,6 @@ export function executeBodyTool(
     return {
       data: {
         intent: next,
-        note: busy
-          ? 'You finish what you are already doing and then stop; nothing else is cancelled.'
-          : 'Your remaining legs are cancelled.',
       },
       effects: { residents: [{ ...resident, body: bodyStateWithIntent(resident.body, next) }] },
     };
@@ -294,17 +290,17 @@ function bodyStop(
   invoke: BodyInvoke,
 ): ToolExecution {
   const now = state.world.clock.now;
-  const stopped = (kind: string, note: string): ToolExecution => {
+  const stopped = (kind: string): ToolExecution => {
     const next = finishIntent(intent, 'exited', now);
     return {
-      data: { intent: next, stopped: kind, note },
+      data: { intent: next, stopped: kind },
       effects: { residents: [{ ...resident, body: bodyStateWithIntent(resident.body, next) }] },
     };
   };
-  const afterArrival = (kind: string, note: string): ToolExecution => {
+  const afterArrival = (kind: string): ToolExecution => {
     const next = afterCurrent(intent, 'exit');
     return {
-      data: { intent: next, stopped: kind, note },
+      data: { intent: next, stopped: kind },
       effects: { residents: [{ ...resident, body: bodyStateWithIntent(resident.body, next) }] },
     };
   };
@@ -329,7 +325,6 @@ function bodyStop(
     data: {
       intent,
       stopped: 'other-activity',
-      note: 'The activity now running was not started by this intent; nothing was stopped.',
     },
     effects: {},
   });
@@ -342,18 +337,13 @@ function bodyStop(
       privateSession !== undefined ||
       publicSession !== undefined ||
       production !== undefined;
-    return running
-      ? other()
-      : stopped('idle', 'Nothing was running; the remaining legs are dropped.');
+    return running ? other() : stopped('idle');
   }
   if (started.kind === 'ride') {
     if (started.bookingId === undefined) return other();
     const cityRide = bookedCityRide(state.world, actorId);
     if (cityRide !== undefined && cityRide.id === started.bookingId)
-      return afterArrival(
-        'waiting-transit',
-        `The bus line takes no cancellation; you ride at ${cityRide.departureAt} and get off at your stop.`,
-      );
+      return afterArrival('waiting-transit');
     if (ride === undefined) {
       if (
         journey !== undefined &&
@@ -362,28 +352,18 @@ function bodyStop(
         journey.toLocationId === started.toStopId &&
         (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON)
       )
-        return afterArrival(
-          'riding',
-          `You cannot stop between stops; you arrive at ${journey.arrivesAt} and then are free.`,
-        );
-      return stopped('idle', 'Your ride is no longer waiting; nothing is left.');
+        return afterArrival('riding');
+      return stopped('idle');
     }
     if (ride.id !== started.bookingId) return other();
     if (state.world.publicTransit?.policy.rideCancellation === undefined)
-      return afterArrival(
-        'waiting-transit',
-        `This town has no waiting cancellation; you ride at ${ride.departureAt} and get off at your stop.`,
-      );
+      return afterArrival('waiting-transit');
     const result = invokeStop(invoke, actorId, 'transit.cancel', {}, requestId, 'transit-cancel');
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'transit-cancel'}`);
-    return stopped(
-      'waiting-transit',
-      'Your booked ride is cancelled, the seat released, the fare returned and you are free now.',
-    );
+    return stopped('waiting-transit');
   }
   if (started.kind === 'move') {
-    if (journey === undefined)
-      return stopped('idle', 'You already arrived; nothing is left to stop.');
+    if (journey === undefined) return stopped('idle');
     if (
       journey.reason === 'public-transit' ||
       journey.reason === CITY_RIDE_REASON ||
@@ -392,14 +372,10 @@ function bodyStop(
       journey.toLocationId !== started.toStopId
     )
       return other();
-    return afterArrival(
-      'walking',
-      `You cannot stop between stops; you arrive at ${journey.arrivesAt} and then are free.`,
-    );
+    return afterArrival('walking');
   }
   if (started.kind === 'rest') {
-    if (restSession === undefined)
-      return stopped('idle', 'You are no longer resting; nothing is left to stop.');
+    if (restSession === undefined) return stopped('idle');
     if (
       started.id !== undefined
         ? restSession.id !== started.id
@@ -409,11 +385,10 @@ function bodyStop(
     const rest = ownRest(state, actorId)!;
     const result = invokeStop(invoke, actorId, 'world.stop_rest', rest, requestId, 'stop-rest');
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'stop-rest'}`);
-    return stopped('sleeping', 'You woke up; already elapsed recovery is kept.');
+    return stopped('sleeping');
   }
   if (started.kind === 'study') {
-    if (studySession === undefined)
-      return stopped('idle', 'You are no longer studying; nothing is left to stop.');
+    if (studySession === undefined) return stopped('idle');
     if (
       started.id !== undefined
         ? studySession.id !== started.id
@@ -423,15 +398,11 @@ function bodyStop(
     const study = ownStudy(state, actorId)!;
     const result = invokeStop(invoke, actorId, 'world.stop_study', study, requestId, 'stop-study');
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'stop-study'}`);
-    return stopped(
-      'studying',
-      'You stopped studying; learning already earned and its funding are kept.',
-    );
+    return stopped('studying');
   }
   if (started.kind === 'work') {
     const session = privateSession ?? publicSession;
-    if (session === undefined)
-      return stopped('idle', 'Your shift has ended; nothing is left to stop.');
+    if (session === undefined) return stopped('idle');
     if (
       started.id !== undefined
         ? session.id !== started.id
@@ -441,15 +412,12 @@ function bodyStop(
     const labor = ownLabor(state, actorId)!;
     const result = invokeStop(invoke, actorId, 'world.stop_work', labor, requestId, 'stop-work');
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'stop-work'}`);
-    return stopped('working', 'You ended the work session; earned wages remain yours.');
+    return stopped('working');
   }
   if (started.kind === 'production') {
     if (production === undefined || production.id !== started.id)
-      return production === undefined
-        ? stopped('idle', 'Your batch is no longer running; nothing is left to stop.')
-        : other();
-    if (productionJob?.session?.startedAt !== started.startedAt)
-      return stopped('idle', 'That work session has already been replaced.');
+      return production === undefined ? stopped('idle') : other();
+    if (productionJob?.session?.startedAt !== started.startedAt) return stopped('idle');
     const result = invokeStop(
       invoke,
       actorId,
@@ -459,9 +427,9 @@ function bodyStop(
       'production-leave',
     );
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'production-leave'}`);
-    return stopped('producing', 'You left the batch; actual work and progress are kept.');
+    return stopped('producing');
   }
-  return stopped('idle', 'Nothing was running; the remaining legs are dropped.');
+  return stopped('idle');
 }
 
 /**

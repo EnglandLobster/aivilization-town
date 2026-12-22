@@ -2,7 +2,7 @@
  * Verification suite for Item 123:
  *   1. Outwork `lk:r036` lifecycle truth-surfacing & zero-limbo guarantees:
  *      - `departing` -> `working` -> `returning` -> `returned` through AI-Native tools
- *      - phase-aware `body.plan` (`outwork-away`) note with ETA and no misleading "提前回镇" during transit
+ *      - phase-aware `body.plan` (`outwork-away`) refusal with phase and ETA
  *      - phase-aware `live.outwork_return` / `outwork_leave` refusals with ETA
  *      - stale expired `activityTimeByAgent` suppressed in `world.outwork` responses while away
  *      - `residentStanding` hides town `place` while away and exposes `outwork` snapshot (absent when in town)
@@ -136,8 +136,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     expect(goBlocked.error).toBe('outwork-away');
     const goData = goBlocked.data as Record<string, unknown>;
     expect(goData.phase).toBe('departing');
-    expect(String(goData.note)).toContain('路上');
-    expect(String(goData.note)).toContain('wait');
+    expect(typeof goData.etaText).toBe('string');
 
     // During departing: live.outwork_return returns clear outbound transit error with ETA.
     const retDeparting = runtime.invoke(worker, {

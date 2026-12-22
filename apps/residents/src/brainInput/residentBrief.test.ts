@@ -190,14 +190,15 @@ describe('four-column brief (resident-experience-graph)', () => {
     expect(tight.necessaryOverflow).toBeGreaterThan(0);
     const notice = tight.text.split('\n').find((line) => line.startsWith('（还有'));
     expect(notice).toContain(`还有 ${tight.necessaryOverflow} 条`);
-    expect(notice).toContain('recall');
+    expect(notice).toContain('recall_memory(');
     const shown = items.filter((entry) => tight.text.includes(entry.line));
     expect(shown.length + tight.necessaryOverflow).toBe(items.length);
     // A moved item is reachable: its exact record or its counterparty is named in the route.
     for (const entry of items.filter((value) => !shown.includes(value)))
-      expect(notice!.includes(`about=${entry.details.ref}〕`) || notice!.includes('person=')).toBe(
-        true,
-      );
+      expect(
+        notice!.includes(`recall_memory(about="${entry.details.ref}")`) ||
+          notice!.includes('person='),
+      ).toBe(true);
     // Legacy menu handles are no longer emitted into the brief.
     expect(tight.text).not.toContain('[habcdef1]');
   });

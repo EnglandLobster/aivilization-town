@@ -757,20 +757,9 @@ export function executeHouseholdTool(
     requireActiveResident(state, patientId);
     if (state.childhood !== undefined && state.lifeCourse?.residents[patientId]?.brain === 'none') {
       const wardLoc = state.world.agents[patientId]?.locationId;
-      const locName =
-        wardLoc !== null && wardLoc !== undefined
-          ? (state.world.locations[wardLoc]?.name ?? wardLoc)
-          : '未知地点';
-      const where =
-        wardLoc !== null && wardLoc !== undefined
-          ? locName === wardLoc
-            ? wardLoc
-            : `${locName}（${wardLoc}）`
-          : '未知地点';
       throw new ToolRefusal('ward-cannot-spend-money', {
         wardId: patientId,
         ...(wardLoc === null || wardLoc === undefined ? {} : { wardLocationId: wardLoc }),
-        hint: `孩子（${patientId}）不会自己花钱买饭，垫钱进孩子户头喂不上。孩子现在在 ${where}：请带食物到孩子身边给吃的，或在孩子身边由日常照料自动喂。`,
       });
     }
     if (!isRegisteredFamily(registry, actorId, patientId))

@@ -190,7 +190,6 @@ function habitBuyArguments(
       ...(typeof args.commodity === 'string' ? { commodity: args.commodity } : {}),
       ...(supplierId === undefined ? {} : { supplierId }),
       withinWalkMinutes: terms.maxNearbyWalkMinutes,
-      note: 'A buy habit uses a counter within this walk of where you are, or the place you name (placeId).',
     });
   if (supplierId !== undefined && offer.sellerId !== supplierId)
     throw new ToolRefusal('habit-supplier-mismatch', {

@@ -138,9 +138,11 @@ Facts that are easy to get wrong:
   forward name and arguments unchanged. There is no translation layer: never add one. `TOOL_ACTIONS`
   says which arguments each action needs and can use; anything else is refused by name, never
   dropped. `wireFormat.ts` is the only place where results become `snake_case`, 元 and 第 N 天 HH:MM;
-  `refusals.ts` the only place where a refusal code becomes words. Adding or changing a tool =
+  `refusals.ts` the only place where a refusal code becomes words. `ToolRefusal`
+  data carries facts only. Adding or changing a tool =
   schema + `TOOL_ACTIONS` + executor + `verifyLoops.ts` coverage. `toolHints.test.ts` checks every
-  tool call written in any hint or prompt; `brains.test.ts` calls every action at random. The open society
+  tool call written in any hint or prompt, and that a Chinese sentence names nothing outside the
+  contract; `brains.test.ts` calls every action at random. The open society
   persists to its own single-writer journal, not the canonical partition authority.
 - **Experimental features** register once in `apps/worker/src/experimentalFeatures.ts` (one spec
   row drives CLI, manifest and policies) plus their terms in the definition's `features` part and a

@@ -20,6 +20,7 @@ export {
   type ActionArguments,
   type ResidentToolDefinition,
   type ToolArgs,
+  type ToolObjectSchema,
   type ToolPropertySchema,
   type TownToolName,
 } from './openSociety/aiNative/toolContract';
@@ -27,14 +28,6 @@ export { readToolArguments } from './openSociety/aiNative/toolArguments';
 export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
-export {
-  APPEAL_USAGE_TEXT,
-  COURT_REMEDY_SHAPES,
-  courtFactsFor,
-  type CourtCaseHint,
-  type CourtFacts,
-  type CourtFileOption,
-} from './openSociety/agreements/agreementViews';
 export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
 export {
   TOWN_APPOINTMENTS,

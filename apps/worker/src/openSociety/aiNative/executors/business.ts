@@ -471,7 +471,7 @@ function payDividend(
     const maxDivYuan = centsToYuan(Math.max(0, cashCents - reserveCents));
     return enrichRefusal(divRes.error ?? 'dividend-below-active-payroll-reserve', divRes.data, {
       message: `分红金额（${amountYuan} 元）需保留在岗员工当前班次预留工资 ${centsToYuan(reserveCents)} 元；企业账上现金 ${centsToYuan(cashCents)} 元，当前最大可分红 ${maxDivYuan} 元。`,
-      nextHint: `请调低 amountYuan 至不超过 ${maxDivYuan} 元后重试 manage_enterprise(action="dividend", firm_id="${firm.enterpriseId}", amount_yuan=${Math.floor(maxDivYuan)})`,
+      nextHint: `把 amount_yuan 降到 ${maxDivYuan} 元以内再试： manage_enterprise(action="dividend", firm_id="${firm.enterpriseId}", amount_yuan=${Math.floor(maxDivYuan)})`,
     });
   }
   return wrapResult(divRes, `${settledWagesNote}分红 ${amountYuan} 元`);

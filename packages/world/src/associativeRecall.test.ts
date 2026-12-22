@@ -147,8 +147,8 @@ describe('multi-entry associative index and snippet wording', () => {
     const facts = associativeSnippetText(cafeEntry, 'facts');
     expect(facts).toContain('白鹿咖啡馆');
     expect(facts).toContain('E1');
-    expect(facts).toContain('得知于');
-    expect(facts).toContain('更正于');
+    expect(facts).toContain('事后才得知');
+    expect(facts).toContain('后来更正过');
     expect(facts).not.toContain('脑子里闪过的念头');
     const thought = associativeSnippetText(cafeEntry, 'thought');
     expect(thought.startsWith('脑子里闪过的念头：')).toBe(true);

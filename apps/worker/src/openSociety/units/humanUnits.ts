@@ -89,9 +89,7 @@ export function percentText(bps: number): string {
 
 /** "第 3 天 18:00". */
 export function timeText(atMs: number, dayLengthMs: number): string {
-  const label = formatTownClock(Math.max(0, atMs), dayLengthMs);
-  const hhmm = label.label.slice(label.label.indexOf('·') + 2);
-  return `第 ${label.day} 天 ${hhmm}`;
+  return formatTownClock(Math.max(0, atMs), dayLengthMs).label;
 }
 
 const RELATIVE = /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;

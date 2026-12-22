@@ -177,9 +177,9 @@ export function buildDeliveryGigs(input: {
         actionHint: isRecipient
           ? canPickupActor
             ? `这是你的包裹，请用 fulfill_order(action="collect_parcel", order_id="${parcel.id}") 自提`
-            : '当前身份暂无自提权限（no-legal-capacity）'
+            : '当前身份暂无自提权限'
           : !canDeliverActor
-            ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
+            ? '当前年龄段暂无法接单跑腿'
             : bounty > 0
               ? `fulfill_order(action="deliver_gig", order_id="${parcel.id}")`
               : `fulfill_order(action="deliver_gig", order_id="${parcel.id}")（无赏金：当前报酬 0 元）`,
@@ -252,9 +252,9 @@ export function buildDeliveryGigs(input: {
         actionHint: isRecipient
           ? canPickupActor
             ? `这是你的网购包裹，请用 fulfill_order(action="collect_parcel", order_id="${order.id}") 自提`
-            : '当前身份暂无自提权限（no-legal-capacity）'
+            : '当前身份暂无自提权限'
           : !canDeliverActor
-            ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
+            ? '当前年龄段暂无法接单跑腿'
             : wageCents > 0
               ? `fulfill_order(action="deliver_gig", order_id="${order.id}")`
               : `fulfill_order(action="deliver_gig", order_id="${order.id}")（无赏金：当前无驿站运费，送达报酬 0 元）`,

@@ -634,7 +634,9 @@ describe('lane C: active recall through the shared MemoryGraph voluntary port', 
     expect(overview.total).toBe(6);
     expect(overview.remaining).toBe(1);
     expect(overview.nextOffset).toBe(5);
-    expect(overview.hint).toContain('可再按人、地点或关键词细查');
+    expect(overview.hint).toContain(
+      '可再按人（person）、地点（place）、事由（about）或关键词（query）细查',
+    );
     expect(overview.items[0]?.ref).toBe('obligation:O5'); // remedy shares O5's original ref
     expect(overview.items[0]?.summary).toContain('后来已补齐');
     expect(overview.peerFacts).toBeUndefined();
@@ -890,7 +892,9 @@ describe('lane C: active recall through the shared MemoryGraph voluntary port', 
     // Generic recency words remain an overview request, not a literal text search.
     const recent = recall({ query: '最近', includeLifeSpine: false });
     expect(recent.items.map((item) => item.ref)).toEqual(['E5', 'E4', 'E2', 'E3', 'E1']);
-    expect(recent.hint).toContain('可再按人、地点或关键词细查');
+    expect(recent.hint).toContain(
+      '可再按人（person）、地点（place）、事由（about）或关键词（query）细查',
+    );
     expect(graph.requests.at(-1)?.text).toBeUndefined();
 
     // Extended active recall works with the graph switch on and spontaneous recall off.

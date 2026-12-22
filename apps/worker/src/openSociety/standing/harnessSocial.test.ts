@@ -185,7 +185,7 @@ describe('reply wake', () => {
     const context = t.runtime.context(a) as { previousWakeNote?: string };
     expect(context.previousWakeNote).toContain('连续 3 次');
     expect(context.previousWakeNote).toContain('nearby.look');
-    expect(context.previousWakeNote).toContain('loop-stopped');
+    expect(context.previousWakeNote).toContain('被护栏停下');
     expect(context.previousWakeNote).toContain('unknown-place');
     t.runtime.finishTurn(a, { summary: '' });
   });

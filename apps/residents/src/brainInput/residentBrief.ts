@@ -17,7 +17,7 @@
  * `limitTokens` (2,400); optional memory (self + flash + scene lines) at most 450, of which the
  * self part at most 150 and flash + scene lines at most 300. Over the limit, optional memory gives
  * way first, then explanations, then whole necessary items move behind an explicit
- * "还有 N 条，用 recall 查〔about=…〕" whose route finds them; nothing is dropped silently.
+ * "还有 N 条" with the recall_memory calls that find them; nothing is dropped silently.
  */
 import {
   NECESSARY_DECISION_CATEGORIES,
@@ -95,7 +95,7 @@ export type ResidentBriefMode = 'opening' | 'wake' | 'compacted' | 'recovery';
  * What the layout rendered in full for lane B's pre-commit check: `deliveryMarks` uses the one
  * shared `necessary-delivery-marks-v1` contract (`@aivilization/memory`), and is attached to the
  * exact user message sent to the model via `attachBriefDeliveryMarks`. A name, a directory line,
- * a cut line, or an item moved behind "还有 N 条，用 recall 查…" never counts.
+ * a cut line, or an item moved behind "还有 N 条…" never counts.
  */
 export type ResidentBriefRenderedMarks = {
   /** The world commit the necessary items were read at; absent when none were read. */
@@ -546,7 +546,7 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
     }
     if (person.townRecords > 0)
       parts.push({
-        text: `镇上记着我和${person.name}的往来 ${person.townRecords} 笔（recall person=${person.name} 可逐笔翻）`,
+        text: `镇上记着我和${person.name}的往来 ${person.townRecords} 笔（recall_memory(person="${person.name}") 可逐笔翻）`,
         key: `town-records:${person.id}`,
       });
     for (const part of parts) add(part.text, part.key);
@@ -647,28 +647,33 @@ function flashLines(input: ResidentBriefInput): BriefLine[] {
 // ---------------------------------------------------------------------------------------------
 // Layout
 
+const recallRecord = (ref: string): string => `recall_memory(about="${ref}")`;
+/** Opens the note after a line cut short; an item carrying it was not shown in full. */
+const FULL_TEXT = '（全文见 ';
+
 /**
- * Necessary items moved out of the facts column, behind routes that find each one: the exact
- * record (`recall about=<ref>`) for up to eight, then one `person=` route per counterparty and
- * the exact record of any item without one.
+ * Necessary items moved out of the facts column, behind routes that find each one: one
+ * `recall_memory` call per exact record for up to eight, then one per counterparty and the exact
+ * record of any item without one.
  */
 function necessaryNotice(
   moved: readonly NecessaryFactItem[],
   nameOf: (id: string) => string,
 ): string {
   const refs = [...new Set(moved.map((item) => item.details.ref))];
-  const routes = refs.slice(0, 8).map((ref) => `〔about=${ref}〕`);
+  const routes = refs.slice(0, 8).map(recallRecord);
   if (refs.length > 8) {
     const rest = moved.filter((item) => !refs.slice(0, 8).includes(item.details.ref));
     const peers = [
       ...new Set(rest.flatMap((item) => (item.peerId === undefined ? [] : [item.peerId]))),
     ];
-    for (const id of peers) routes.push(`〔person=${nameOf(id).replace(/（[^）]*）$/u, '')}〕`);
+    for (const id of peers)
+      routes.push(`recall_memory(person="${nameOf(id).replace(/（[^）]*）$/u, '')}")`);
     for (const item of rest)
-      if (item.peerId === undefined && !routes.includes(`〔about=${item.details.ref}〕`))
-        routes.push(`〔about=${item.details.ref}〕`);
+      if (item.peerId === undefined && !routes.includes(recallRecord(item.details.ref)))
+        routes.push(recallRecord(item.details.ref));
   }
-  return `（还有 ${moved.length} 条必要事项没列全，用 recall 查${routes.join('')}）`;
+  return `（还有 ${moved.length} 条必要事项没列全：${routes.join('、')}）`;
 }
 
 function routeNotice(count: number, route: string): string {
@@ -722,7 +727,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
     const head = cutToTokens(escaped, tokens);
     const suffix =
       line.item !== undefined
-        ? `（全文用 recall 查〔about=${line.item.details.ref}〕）`
+        ? `${FULL_TEXT}${recallRecord(line.item.details.ref)}）`
         : line.route === activeRoutes.messages
           ? `（未完，${activeRoutes.messages}）`
           : '';
@@ -871,7 +876,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
     ];
   });
   const shownItems = columns.facts.flatMap((line) =>
-    line.item === undefined || line.text.includes('（全文用 recall 查') ? [] : [line.item],
+    line.item === undefined || line.text.includes(FULL_TEXT) ? [] : [line.item],
   );
   return {
     version: RESIDENT_BRIEF_VERSION,
@@ -900,7 +905,7 @@ function cutOf(line: BriefLine, reason: ResidentBriefCutReason): ResidentBriefCu
     text: line.text.slice(0, 60),
     ...(line.item === undefined
       ? {}
-      : { itemId: line.item.itemId, route: `recall about=${line.item.details.ref}` }),
+      : { itemId: line.item.itemId, route: recallRecord(line.item.details.ref) }),
     ...(line.key === undefined ? {} : { sourceKey: line.key }),
     ...(line.route === undefined ? {} : { route: line.route }),
   };

@@ -240,20 +240,9 @@ export function executeCommerceTool(
         state.lifeCourse?.residents[targetId]?.brain === 'none'
       ) {
         const wardLoc = state.world.agents[targetId]?.locationId;
-        const locName =
-          wardLoc !== null && wardLoc !== undefined
-            ? (state.world.locations[wardLoc]?.name ?? wardLoc)
-            : '未知地点';
-        const where =
-          wardLoc !== null && wardLoc !== undefined
-            ? locName === wardLoc
-              ? wardLoc
-              : `${locName}（${wardLoc}）`
-            : '未知地点';
         throw new ToolRefusal('ward-cannot-spend-money', {
           wardId: targetId,
           ...(wardLoc === null || wardLoc === undefined ? {} : { wardLocationId: wardLoc }),
-          hint: `对方（${targetId}）是不会自己花钱买饭的婴幼儿，直接转钱孩子吃不上。孩子现在在 ${where}：请走到孩子身边把食物给孩子（give to=${targetId} commodity=… quantity=…），或在孩子身边由日常照料自动喂。`,
         });
       }
       c = {

@@ -866,11 +866,9 @@ export type PlanAssociativeRecallInput = Omit<EvaluateInput, 'seed'> & {
 
 const quoteProvenance = (entry: AssociativeEntry): string => {
   const parts = [
-    entry.atLabel ?? `t=${entry.at}`,
-    entry.learnedAt !== undefined && entry.learnedAt !== entry.at
-      ? `得知于 t=${entry.learnedAt}`
-      : '',
-    entry.correctedAt !== undefined ? `更正于 t=${entry.correctedAt}` : '',
+    entry.atLabel ?? '',
+    entry.learnedAt !== undefined && entry.learnedAt !== entry.at ? '事后才得知' : '',
+    entry.correctedAt !== undefined ? '后来更正过' : '',
     entry.evidenceId ?? entry.id,
   ].filter((part) => part !== '');
   return parts.join('，');

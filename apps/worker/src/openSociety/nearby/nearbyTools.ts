@@ -316,7 +316,7 @@ function whenHeard(state: OpenSocietyState, statement: InPersonStatement, reply:
     listeners,
     note:
       later === 0
-        ? 'They hear you once the words are said and may answer, or stay silent.'
-        : '对方现在没空，稍后会听到: a listener marked next-wake hears your words at their next ordinary wake; nothing is lost.',
+        ? '对方听到了，会不会回应由对方决定。'
+        : '对方现在没空，稍后会听到；你说的话不会丢。',
   };
 }

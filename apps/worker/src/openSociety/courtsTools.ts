@@ -9,8 +9,6 @@ import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
 import { executePublicGovernanceTool } from './publicGovernanceTools';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
-import { caseJudgeOf } from './agreements/agreementPolicy';
-import { APPEAL_USAGE_TEXT, COURT_REMEDY_SHAPES, courtFactsFor } from './agreements/agreementViews';
 
 /**
  * town-courts-v1 through the resident surface: filing and answering are a resident's own commit; a
@@ -71,111 +69,6 @@ function caseFull(world: WorldProjection, c: CourtCase) {
   };
 }
 
-/**
- * A generation-2 town has no separate court: its cases are agreements-v1 cases heard by the named
- * arbitrator or the elected judge, filed and ruled with `appeal`. A resident (often the judge)
- * who looks for them under `courts` is shown those cases instead of a dead end.
- */
-function agreementCourtFallback(
-  s: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-  name: string,
-  args: Record<string, unknown>,
-): ToolExecution {
-  const ag = s.agreements;
-  if (!ag) throw new ToolRefusal('courts-not-enabled');
-  const w = s.world;
-  const line = (c: (typeof ag.cases)[string]) => ({
-    id: c.id,
-    filerId: c.filerId,
-    respondentId: c.respondentId,
-    subject: c.subject.kind === 'wrong' ? c.subject.refs.join('、') : c.subject.id,
-    status: c.status,
-    filedAt: c.filedAt,
-    answered: c.answer !== undefined,
-    judge: c.status === 'open' ? (caseJudgeOf(w, c) ?? null) : (c.judgeId ?? null),
-    judgeKind: c.judgeKind,
-    ...(c.status === 'open' ? { canRule: caseJudgeOf(w, c) === actorId } : {}),
-  });
-  if (name === 'courts.cases') {
-    const only = stringArg(args, 'residentId') || undefined;
-    const pending = stringArg(args, 'status') === 'pending';
-    const all = Object.values(ag.cases)
-      .filter((c) => (only ? c.filerId === only || c.respondentId === only : true))
-      .filter((c) => (pending ? c.status === 'open' : true))
-      .sort((a, b) => b.filedAt - a.filedAt || b.id.localeCompare(a.id, 'en'));
-    const limit = Math.max(1, Math.min(Math.floor(numberArg(args, 'limit', 10)), 30));
-    return {
-      data: {
-        items: all.slice(0, limit).map(line),
-        total: all.length,
-        note: 'This town hears cases through `appeal` (file, answer, rule, withdraw), not courts.file/courts.rule. A claim is its filer’s word; the record and ruling are committed facts.',
-        usage: APPEAL_USAGE_TEXT,
-        you: actorId,
-      },
-      effects: {},
-    };
-  }
-  if (name === 'courts.read') {
-    const id = stringArg(args, 'id');
-    const c = Object.hasOwn(ag.cases, id) ? ag.cases[id] : undefined;
-    if (!c)
-      throw new ToolRefusal('court-case-not-found', {
-        next: '案号是 C1、C2… 这样的案件编号（从【待你回应】、政务 App 或 courts cases 里取）；不要写旧格式 case-N。',
-      });
-    const canRule = c.status === 'open' && caseJudgeOf(w, c) === actorId;
-    const appealWith =
-      c.status !== 'open'
-        ? undefined
-        : canRule
-          ? `appeal {"action":"rule","ref":"${c.id}","text":"理由","remedies":[{"kind":"dismiss"}]}`
-          : c.respondentId === actorId && c.answer === undefined
-            ? `appeal {"action":"answer","ref":"${c.id}","text":"…"}`
-            : c.filerId === actorId
-              ? `appeal {"action":"withdraw","ref":"${c.id}"}`
-              : undefined;
-    return {
-      data: {
-        ...line(c),
-        claim: c.claim,
-        answer: c.answer ?? null,
-        ruling: c.ruling ?? null,
-        ...(appealWith === undefined ? {} : { appealWith }),
-        usage: APPEAL_USAGE_TEXT,
-      },
-      effects: {},
-    };
-  }
-  // Legacy write names never act in a generation-2 town: say the exact appeal words, the remedy
-  // shapes, and the refs this resident can use now, instead of a bare error they retry.
-  const facts = courtFactsFor(s, manifest, actorId);
-  const refs = [
-    ...new Set([
-      ...(facts?.canRule ?? []).map((c) => c.ref),
-      ...(facts?.waitingAnswer ?? []).map((c) => c.ref),
-      ...(facts?.fileOptions ?? []).map((o) => o.ref),
-    ]),
-  ].slice(0, 6);
-  const courtData =
-    facts === undefined
-      ? {}
-      : {
-          ...(facts.judgeId === undefined ? {} : { judgeId: facts.judgeId }),
-          ...(facts.canRule.length === 0 ? {} : { canRule: facts.canRule }),
-          ...(facts.waitingAnswer.length === 0 ? {} : { waitingAnswer: facts.waitingAnswer }),
-          ...(facts.yourOpenCases.length === 0 ? {} : { openCases: facts.yourOpenCases }),
-          ...(facts.fileOptions.length === 0 ? {} : { fileOptions: facts.fileOptions }),
-        };
-  const old = name.startsWith('courts.') ? name : 'courts';
-  throw new ToolRefusal('use-appeal-in-this-town', {
-    next: `这个二代镇没有旧的 town-courts，${old} 会被拒；居民和法官都用 appeal：${refs.length === 0 ? '' : `当前可选：${refs.join('、')}。`}${APPEAL_USAGE_TEXT}`,
-    usage: APPEAL_USAGE_TEXT,
-    ...(name === 'courts.rule' ? { remedyShapes: [...COURT_REMEDY_SHAPES] } : {}),
-    ...courtData,
-  });
-}
-
 export function executeCourtsTool(
   s: OpenSocietyState,
   m: OpenSocietyManifest,
@@ -187,7 +80,7 @@ export function executeCourtsTool(
 ): ToolExecution {
   const w = s.world,
     courts = w.publicCourts;
-  if (!courts) return agreementCourtFallback(s, m, actorId, name, args);
+  if (!courts) throw new ToolRefusal('courts-not-enabled');
   if (name === 'courts.cases') {
     const offset = Math.max(0, Math.floor(numberArg(args, 'offset')));
     const limit = Math.max(1, Math.min(Math.floor(numberArg(args, 'limit', 10)), 30));

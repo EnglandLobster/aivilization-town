@@ -928,7 +928,7 @@ export class OpenSocietyRuntime {
                 }),
           },
           [
-            `已上架组合套餐「${serviceText}」（${centsToYuan(priceCents)} 元，bundleId=${res.bundleId}）${card === undefined ? '' : `并开放 ${card.totalUses} 次预付卡（${centsToYuan(card.priceCents)} 元）`}`,
+            `已上架组合套餐「${serviceText}」（${centsToYuan(priceCents)} 元，编号 ${res.bundleId}）${card === undefined ? '' : `并开放 ${card.totalUses} 次预付卡（${centsToYuan(card.priceCents)} 元）`}`,
           ],
         );
       },
@@ -2932,16 +2932,12 @@ export class OpenSocietyRuntime {
         error = program.error;
       } else if (request.name === 'world.observe') {
         if (args.cursor !== undefined && args.view !== 'fiscal')
-          throw new ToolRefusal('cursor-only-supported-for-fiscal-observation', {
-            hint: 'A cursor pages the fiscal view only: town city observe --view fiscal first, then pass a returned nextCursor as --cursor; other views page with --offset and --limit.',
-          });
+          throw new ToolRefusal('cursor-only-supported-for-fiscal-observation');
         if (
           args.view === 'fiscal' &&
           ['section', 'offset', 'limit'].some((key) => request.arguments[key] !== undefined)
         )
-          throw new ToolRefusal('fiscal-observation-use-cursor', {
-            hint: "The fiscal view pages by cursor only (no section, offset or limit): town city observe --view fiscal, then pass each page's nextCursor as --cursor.",
-          });
+          throw new ToolRefusal('fiscal-observation-use-cursor');
         execution = {
           data:
             args.view === 'fiscal'

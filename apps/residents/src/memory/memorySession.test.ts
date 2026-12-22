@@ -383,7 +383,9 @@ test('recall {} returns a bounded overview of recent, heavy, unfinished and mile
   expect(parsed.items).toHaveLength(5);
   expect(parsed.returned).toBe(5);
   expect(parsed.total).toBeGreaterThan(5);
-  expect(parsed.hint).toContain('可再按人、地点或关键词细查');
+  expect(parsed.hint).toContain(
+    '可再按人（person）、地点（place）、事由（about）或关键词（query）细查',
+  );
   expect(parsed.items[0]).toMatchObject({ kind: 'lifeSpine', ref: 'L7', text: '被安排做教师' });
   expect(parsed.items[1]).toMatchObject({ kind: 'memory', section: '心事' });
   expect(parsed.items[2]).toMatchObject({ kind: 'jot', text: '明天要还王二茶钱' });
@@ -878,7 +880,9 @@ test('recall splits multi-word/punctuated queries, matches any term by coverage,
   expect(recent.ok).toBe(true);
   expect(recent.returned).toBeLessThanOrEqual(5);
   expect(recent.items[0]).toMatchObject({ kind: 'jot', text: '明天要去家具铺找木工。' });
-  expect(recent.hint).toContain('可再按人、地点或关键词细查');
+  expect(recent.hint).toContain(
+    '可再按人（person）、地点（place）、事由（about）或关键词（query）细查',
+  );
   expect(readMemoryLog(dir).events).toHaveLength(0);
 });
 

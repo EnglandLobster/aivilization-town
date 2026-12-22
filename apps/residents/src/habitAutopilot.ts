@@ -982,7 +982,7 @@ export function evaluateCalmHabitAutopilot(
     ...step(habitId, habitKind),
     actions: [],
     waitUntilMs: busyUntil,
-    summary: `habit(${habitId}): 等手上的事或这趟路结束`,
+    summary: `习惯 ${habitId}：等手上的事或这趟路结束`,
   });
   const setOut = (
     habitId: string,
@@ -1002,7 +1002,7 @@ export function evaluateCalmHabitAutopilot(
       },
     ],
     waitUntilMs: now + 30 * MINUTE_MS,
-    summary: `habit(${habitId}): 动身去 ${destination}，到了再接着办`,
+    summary: `习惯 ${habitId}：动身去 ${destination}，到了再接着办`,
   });
 
   // Priority order for calm zero-LLM habit execution: eat -> buy -> sleep -> commute-work.
@@ -1030,7 +1030,7 @@ export function evaluateCalmHabitAutopilot(
           },
         ],
         waitUntilMs,
-        summary: `habit(${habit.id}): 吃 ${food} ×${habit.spec.quantityPerMeal}`,
+        summary: `习惯 ${habit.id}：吃 ${food} ×${habit.spec.quantityPerMeal}`,
       };
     }
     // Food absent in bag: if the resident also set a matching buy habit, let buy run next.
@@ -1095,7 +1095,7 @@ export function evaluateCalmHabitAutopilot(
       habitKind: 'buy',
       actions,
       waitUntilMs,
-      summary: `habit(${habit.id}): 补买 ${habit.spec.commodity} ×${qty}`,
+      summary: `习惯 ${habit.id}：补买 ${habit.spec.commodity} ×${qty}`,
     };
   }
 
@@ -1123,7 +1123,7 @@ export function evaluateCalmHabitAutopilot(
         habitKind: 'sleep',
         actions: [],
         waitUntilMs: waitUntilMs > now ? waitUntilMs : now + HOUR_MS,
-        summary: `habit(${habit.id}): 继续休息`,
+        summary: `习惯 ${habit.id}：继续休息`,
       };
     }
     if (busyUntil > now) return finishFirst(habit.id, 'sleep');
@@ -1140,7 +1140,7 @@ export function evaluateCalmHabitAutopilot(
       habitKind: 'sleep',
       actions: [{ capability: 'sleep_or_rest', arguments: { action: 'sleep', hours } }],
       waitUntilMs: waitUntilMs > now ? waitUntilMs : now + HOUR_MS,
-      summary: `habit(${habit.id}): 睡眠 ${hours}h`,
+      summary: `习惯 ${habit.id}：睡眠 ${hours} 小时`,
     };
   }
 
@@ -1187,7 +1187,7 @@ export function evaluateCalmHabitAutopilot(
         },
       ],
       waitUntilMs: waitUntilMs > now ? waitUntilMs : now + HOUR_MS,
-      summary: `habit(${habit.id}): 上班 ${hours}h`,
+      summary: `习惯 ${habit.id}：上班 ${hours} 小时`,
     };
   }
 

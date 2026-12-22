@@ -839,8 +839,8 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
             myOutworkRec.phase === 'on-leave'
               ? '你正在镇上临时探亲（外地工位保留）；可 outwork_trip(action="return") 回去上工或 wait_until(summary="继续在外打工") 留在镇上。'
               : myOutworkRec.phase === 'working'
-                ? '你正在外地打工，离镇期间不能申请镇内岗位；提前回镇可调 outwork_trip(action="return") 或 wait 等期满。'
-                : '你正在外出务工往返途中，暂不能申请镇内岗位；请 wait 等待抵达。',
+                ? '你正在外地打工，离镇期间不能申请镇内岗位；提前回镇可调 outwork_trip(action="return") ，或用 wait_until 等期满。'
+                : '你正在外出务工往返途中，暂不能申请镇内岗位；请用 wait_until 等待抵达。',
         };
 
   const canDeliverGigs = actorCapacity === 'full' || actorCapacity === 'everyday-and-work';
@@ -1136,7 +1136,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 productionNote:
                   '该初创企业尚未绑定行业；直接调用 manage_enterprise(action="set_line", firm_id="' +
                   firm.enterpriseId +
-                  '", recipe_id="<recipeId>") 选定任意合法配方即可自动绑定对应行业并启用产线。',
+                  '", recipe_id="<配方ID>") 选定任意合法配方即可自动绑定对应行业并启用产线。',
               }
             : {}
           : {

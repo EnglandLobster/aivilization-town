@@ -448,12 +448,12 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
     expect(moved.length).toBe(layout.necessaryOverflow);
     for (const entry of moved) {
       const ref = entry.details.ref;
-      if (notice.includes(`about=${ref}〕`)) {
+      if (notice.includes(`recall_memory(about="${ref}")`)) {
         const found = parseRecall(network.session.recall({ about: ref }).content);
         expect(found.items.map((value) => value.ref)).toContain(ref);
         continue;
       }
-      const name = /〔person=([^〕]+)〕/u.exec(notice)?.[1];
+      const name = /recall_memory\(person="([^"]+)"\)/u.exec(notice)?.[1];
       expect(name).toBeDefined();
       const refs: unknown[] = [];
       let offset: number | undefined = 0;

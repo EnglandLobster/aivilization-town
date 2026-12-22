@@ -62,14 +62,7 @@ function courtJudgeFor(
   const judge = courtJudgeOf(world, [c.filerId, c.respondentId]);
   return judge === undefined ? {} : { courtJudgeId: judge };
 }
-import {
-  APPEAL_USAGE_TEXT,
-  COURT_REMEDY_SHAPES,
-  courtFactsFor,
-  describeRecord,
-  listFor,
-  openedObligationLines,
-} from './agreementViews';
+import { describeRecord, listFor, openedObligationLines } from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
@@ -243,10 +236,7 @@ function writtenLeg(
     };
     const boundFrom = canonicalParty(from);
     const boundTo = canonicalParty(to);
-    if (!mayBind(boundFrom) || !mayBind(boundTo))
-      throw new ToolRefusal(`${at}:from-not-yours`, {
-        note: '只有当事双方本人、所管企业的管事人或镇长代表可以约定用那个账户收付。',
-      });
+    if (!mayBind(boundFrom) || !mayBind(boundTo)) throw new ToolRefusal(`${at}:from-not-yours`);
     const amountCents = readCents(raw.amount);
     if (amountCents === undefined)
       throw new ToolRefusal(`${at}:amount-in-yuan`, { example: '500 元' });
@@ -463,121 +453,7 @@ export function executeAgreementTool(input: AgreementToolInput): ToolExecution {
   };
 }
 
-/** Structured court guidance (correct words + the resident's selectable refs) for a refusal. */
-function courtRefusalAdvice(
-  input: AgreementToolInput,
-  error: ToolRefusal,
-): Readonly<Record<string, unknown>> | undefined {
-  const facts = courtFactsFor(input.state, input.manifest, input.actorId);
-  const base: Record<string, unknown> =
-    facts === undefined
-      ? {}
-      : {
-          ...(facts.judgeId === undefined ? {} : { judgeId: facts.judgeId }),
-          ...(facts.canRule.length === 0 ? {} : { canRule: facts.canRule }),
-          ...(facts.waitingAnswer.length === 0 ? {} : { waitingAnswer: facts.waitingAnswer }),
-          ...(facts.yourOpenCases.length === 0 ? {} : { openCases: facts.yourOpenCases }),
-          ...(facts.fileOptions.length === 0 ? {} : { fileOptions: facts.fileOptions }),
-        };
-  const reason = error.reason;
-  if (input.name === 'cases.file') {
-    const specific =
-      reason === 'claim-required' || reason === 'case:claim'
-        ? '起诉要写 text：发生了什么、你要法官怎么判。'
-        : reason === 'case:unknown-agreement' || reason === 'case:agreement-not-in-force'
-          ? '这个约定/义务号不存在、还没生效或已结束；fileOptions（或政务 App 的起诉项）里才是你现在能起诉的义务，不要照抄旧编号。'
-          : reason === 'case:not-a-party'
-            ? '你不是这条约定/义务的当事人，不能对它起诉；只能对你是当事人的记录起诉，fileOptions 是欠你且可起诉的义务。'
-            : reason === 'case:already-open-on-this-subject'
-              ? '这件事已有一个未结案件；先别重复立案，看 openCases 里正在审的案子，等裁决或用 appeal answer/withdraw。'
-              : reason === 'case:against-yourself'
-                ? 'against 要写对方居民 ID，不能写自己。'
-                : reason === 'case:unknown-respondent'
-                  ? 'against 写的居民 ID 不在本镇；用档案、【身边所见】或人物卡里的当前 ID。'
-                  : reason === 'case:unknown-obligation'
-                    ? '这个义务号不存在；fileOptions 里是你当前可起诉的义务。'
-                    : reason === 'not-enough-money'
-                      ? '你账上现金不够付立案的诉讼费；先攒够再起诉。'
-                      : undefined;
-    return {
-      next: specific === undefined ? APPEAL_USAGE_TEXT : `${specific} ${APPEAL_USAGE_TEXT}`,
-      ...base,
-    };
-  }
-  if (input.name === 'cases.answer') {
-    const specific =
-      reason === 'text-required' || reason === 'case:answer'
-        ? '答辩要写 text（你自己的话）。'
-        : reason === 'case:not-the-respondent'
-          ? '只有这个案子的被告能答辩；等你答辩的案子见 waitingAnswer。'
-          : reason === 'case:already-ruled' || reason === 'case:already-withdrawn'
-            ? '这个案子已经结束，不能再答辩；看 openCases 里还开着的案子。'
-            : reason === 'case:unknown'
-              ? '没有这个案号；案号从【待你回应】或政务 App 菜单行取（C1、C2…）。'
-              : undefined;
-    return {
-      next: specific === undefined ? APPEAL_USAGE_TEXT : `${specific} ${APPEAL_USAGE_TEXT}`,
-      ...base,
-    };
-  }
-  if (input.name === 'cases.rule') {
-    const remedyError =
-      reason.startsWith('remedy-') ||
-      reason.startsWith('case:remedy') ||
-      reason === 'case:remedies' ||
-      reason === 'case:dismiss-stands-alone' ||
-      reason === 'case:transfer-parties' ||
-      reason === 'case:judgment-parties' ||
-      reason === 'case:discharge-subject' ||
-      reason.startsWith('case:discharge-already-') ||
-      reason === 'case:amount' ||
-      reason === 'case:share-parties' ||
-      reason === 'case:share-buyer-cannot-pay'
-        ? `remedies 写法不对：remedies 要 1-6 项，每项一个对象，可选：${COURT_REMEDY_SHAPES.join('；')}。例如 appeal {"action":"rule","ref":"C3","text":"理由","remedies":[{"kind":"dismiss"}]}。`
-        : undefined;
-    const specific =
-      remedyError ??
-      (reason === 'case:not-the-judge'
-        ? `只有当前在任法官能裁决，且不能审自己是当事人的案子${facts?.judgeId === undefined ? '' : `（现任法官 ${facts.judgeId}）`}；你现在能裁的案子见 canRule。`
-        : reason === 'case:already-ruled' || reason === 'case:already-withdrawn'
-          ? '这个案子已经裁决/撤回，不能再判；当前待你裁决的案子见 canRule。'
-          : reason === 'case:unknown'
-            ? '没有这个案号；案号从【待你回应】或政务 App 菜单行取（C1、C2…）。'
-            : undefined);
-    return {
-      next: specific === undefined ? APPEAL_USAGE_TEXT : `${specific} ${APPEAL_USAGE_TEXT}`,
-      ...(remedyError === undefined ? {} : { remedyShapes: [...COURT_REMEDY_SHAPES] }),
-      ...base,
-    };
-  }
-  if (input.name === 'cases.withdraw') {
-    const specific =
-      reason === 'case:not-the-filer'
-        ? '只有立案的原告能撤回自己的案子；你的未结案件见 openCases。'
-        : reason === 'case:already-ruled' || reason === 'case:already-withdrawn'
-          ? '这个案子已经结束，不能撤回；你的未结案件见 openCases。'
-          : reason === 'case:unknown'
-            ? '没有这个案号；案号从【待你回应】或政务 App 菜单行取。'
-            : '撤诉用 appeal {"action":"withdraw","ref":"C3"}。';
-    return { next: specific, ...base };
-  }
-  return undefined;
-}
-
 function executeAgreementCall(input: AgreementToolInput): ToolExecution {
-  try {
-    return executeAgreementCallInner(input);
-  } catch (error) {
-    if (error instanceof ToolRefusal && input.name.startsWith('cases.')) {
-      const advice = courtRefusalAdvice(input, error);
-      if (advice !== undefined)
-        throw new ToolRefusal(error.reason, { ...(error.data ?? {}), ...advice });
-    }
-    throw error;
-  }
-}
-
-function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
   const { state, manifest, definition, actorId, name, args, requestId, ports } = input;
   const agreements = agreementsOf(state);
   const rules = agreementRulesOf(definition, ports.policies);
@@ -651,7 +527,6 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
         )
           throw new ToolRefusal('agreement:unknown-place', {
             place: leg.spec.placeId,
-            note: 'A shift names the place by its ID (the part in brackets, e.g. county-noodle-shop).',
             meant: placesMeant(state.world.locations, leg.spec.placeId),
           });
         if (leg.kind === 'habit')
@@ -807,9 +682,7 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
       );
       const o = d.obligation;
       if (o.content.kind === 'wages')
-        throw new ToolRefusal('obligation:wages-are-settled-on-payday', {
-          note: '工资由企业在发薪日发；挣到还没发的，随时可以 job_employment(action="claim_wage") 领。',
-        });
+        throw new ToolRefusal('obligation:wages-are-settled-on-payday');
       if (o.content.kind === 'money' && isMigrantWalletParty(state, o.creditorId)) {
         const paid = migrantWageSettlementEffects({
           state,

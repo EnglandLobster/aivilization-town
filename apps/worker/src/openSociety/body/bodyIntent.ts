@@ -354,7 +354,7 @@ export function resolvePlaceWritten(
     return {
       kind: 'unknown',
       ids: [],
-      note: `「${raw}」是旧版居民编号（g2-r 开头），本镇没有这个 ID。请在档案、【身边所见】或人物卡里看现在的“姓名（ID）”；go 可以直接写当前居民 ID 或居民姓名去对方所在处，也可以写地点 ID。`,
+      note: `「${raw}」是旧的居民编号，本镇没有这个 ID。请在档案、【身边所见】或人物卡里看现在的“姓名（ID）”；目的地可以写居民 ID 或姓名（去对方所在处），也可以写地点 ID。`,
     };
   if (Object.hasOwn(locations, raw)) return { kind: 'match', id: raw };
   const kindSuffix =
@@ -455,13 +455,13 @@ export function resolvePlaceWritten(
       return {
         kind: 'ambiguous',
         ids: places,
-        note: `匹配到 ${matchedPeople.length} 位同名/匹配的居民，不在同一个地方，不替你猜：${detail}。写你要去的那位居民 ID（go 的 to 写居民 ID），或写对应地点 ID：${places.map(label).join('、')}`,
+        note: `匹配到 ${matchedPeople.length} 位同名/匹配的居民，不在同一个地方，不替你猜：${detail}。写你要去的那位居民 ID，或写对应地点 ID：${places.map(label).join('、')}`,
         residents: choices,
       };
     }
     return {
       kind: 'unknown',
-      note: `匹配到 ${matchedPeople.length} 位居民，但此刻都没有可去的地点（可能不在镇上或正在路上）；写地点 ID 或居民姓名，用【身边所见】/look 确认在场。`,
+      note: `匹配到 ${matchedPeople.length} 位居民，但此刻都没有可去的地点（可能不在镇上或正在路上）；写地点 ID 或居民姓名，对方在哪见 query_table(topic="people")。`,
       ids: [],
       residents: choices,
     };
@@ -543,7 +543,7 @@ export function resolvePlaceWritten(
   if (hint !== undefined) return { kind: 'unknown', note: hint };
   return {
     kind: 'unknown',
-    note: `没有找到地点「${raw}」。可以写地点 ID、地点名字、常用名或编号（如 惠民超市、county-offices、6号院），也可以写居民名字去 TA 所在的地方。`,
+    note: `没有找到地点「${raw}」。可以写地点 ID、地点名字、常用名或编号（如 惠民超市、6号院），也可以写居民名字去对方所在的地方。`,
     ids: [],
   };
 }
@@ -655,24 +655,11 @@ export function validateBodyIntent(
     const rec = readOutworkByAgent(state.world)?.[actorId];
     const etaAt = rec === undefined ? undefined : outworkPhaseEtaAt(rec);
     const etaText = etaAt === undefined ? undefined : timeText(etaAt, dayLengthMs ?? 86_400_000);
-    const note =
-      rec?.phase === 'departing'
-        ? `你正在去外地「${rec.destinationName}」打工的路上${etaText === undefined ? '' : `，预计 ${etaText} 到达`}；离镇期间不能在镇里走动。到达后才可提前回镇或探亲，现在请 wait 等待抵达。`
-        : rec?.phase === 'returning'
-          ? `你正在从外地「${rec.destinationName}」坐车回镇途中${etaText === undefined ? '' : `，预计 ${etaText} 回到镇口`}；无需重复申请回镇，请 wait 等待抵达。`
-          : rec?.phase === 'homeward'
-            ? `你正在从外地「${rec.destinationName}」坐车回镇探亲途中${etaText === undefined ? '' : `，预计 ${etaText} 到镇口`}（外地工位保留）；请 wait 等待抵达。`
-            : rec?.phase === 'returning-to-work'
-              ? `你正在回外地「${rec.destinationName}」继续打工的路上${etaText === undefined ? '' : `，预计 ${etaText} 到岗`}；请 wait 等待抵达。`
-              : rec?.phase === 'working'
-                ? `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱${etaText === undefined ? '' : `，预计 ${etaText} 返乡`}），不在镇上，不能在镇里走动。想提前回镇可调 outwork_trip(action="return")（或打开「外地」），或 wait 等打工期满；给他人转钱用普通转账（give）。`
-                : '你正在外地打工，不在镇上，不能在镇里走动。打开「外地」可提前回镇，或等合同到期回镇；给他人转钱用普通转账（give）。';
     return {
       ok: false,
       reason: 'outwork-away',
       facts: { missing: [] },
       data: {
-        note,
         ...(rec === undefined
           ? {}
           : {
@@ -737,7 +724,7 @@ export function validateBodyIntent(
           facts: { leg: index, to: leg.to },
           data: {
             to: leg.to,
-            note: 'go takes a place ID (the part in brackets, e.g. county-grocery). The outside market and the other city apps are not places: look with app (外地, 市集, …) reaches them from anywhere.',
+            note: '目的地写地点 ID，见 query_table(topic="places")。外地市场不是地点，买卖见 query_table(topic="market")。',
             meant: placesMeant(state.world.locations, leg.to),
           },
         };

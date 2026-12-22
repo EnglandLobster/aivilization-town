@@ -129,9 +129,7 @@ export function executeTransitTool(
   if (name === 'transit.cancel') {
     // Once the departure has left, the ride is a journey: no between-stop exit.
     if (w.transitByAgent?.[actorId]?.reason === 'public-transit')
-      throw new ToolRefusal('transit-riding', {
-        note: '你已经在车上了，到站再下。',
-      });
+      throw new ToolRefusal('transit-riding');
     const d = cancelPublicTransitRide({
       projection: w,
       actorId,

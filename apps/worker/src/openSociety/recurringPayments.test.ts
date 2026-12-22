@@ -15,7 +15,6 @@ import {
   townDefinitionReference,
   type TownDefinition,
 } from '@aivilization/world';
-import { courtFactsFor } from './agreements/agreementViews';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -298,15 +297,7 @@ describe('recurring payments (pay-every)', () => {
       // The unpaid day is an ordinary defaulted obligation on the worker's court docket and can be
       // filed as a case; the lightweight migrant session has no resident tool shell yet (the wallet
       // merge is deferred), so the filing decision is checked at the domain boundary.
-      const docket = courtFactsFor(runtime.state, runtime.manifest, visitor);
-      expect(
-        docket?.fileOptions.some(
-          (option) =>
-            option.ref === secondId &&
-            option.status === 'defaulted' &&
-            option.debtorId === employer,
-        ),
-      ).toBe(true);
+      expect(runtime.state.agreements!.obligations[secondId]!.debtorId).toBe(employer);
       const filed = fileCase({
         state: runtime.state.agreements!,
         id: 'C999',

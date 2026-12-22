@@ -17,9 +17,9 @@ const MARKET = '最新报价见 query_table(topic="market")。';
 const REFUSALS: readonly RefusalText[] = [
   // Where the resident is.
   {
-    when: /^resident is away on outwork/u,
+    when: /^resident is away on outwork|^outwork-away/u,
     message: '你正在外地务工或往返途中，办不了镇上的事。',
-    next: '用 wait_until 等到期满；想提前回来就调用 outwork_trip(action="return")。',
+    next: '在路上就用 wait_until 等到达；已经在干活的，可以等到期满，也可以 outwork_trip(action="return") 提前回来。',
   },
   {
     when: /^can only start early return while working/u,
@@ -83,6 +83,14 @@ const REFUSALS: readonly RefusalText[] = [
     message: '你已经这样投过了。',
   },
   { when: /public-office-election-closing/u, message: '这次选举正在计票，不能再投。' },
+  { when: /public-office-candidate-limit/u, message: '这个公职的候选人已满，不能再报名。' },
+  {
+    when: /^public-voting-(closed|deadline-passed)/u,
+    message: '这项表决已经截止，不能再投。',
+    next: GOV,
+  },
+  { when: /^public-voting-still-open/u, message: '这项表决还没截止，等截止后再说。' },
+  { when: /^public-vote-change-/u, message: '你不能再改投了。' },
   {
     when: /public-office-self-payment/u,
     message: '公职人员不能把公款拨给自己、自己的企业或自己所在的集体。',
@@ -262,7 +270,51 @@ const REFUSALS: readonly RefusalText[] = [
     next: '做完了就告诉对方，请对方确认。',
   },
   { when: /^obligation:extension-must-be-later/u, message: '新期限要比原来的晚。' },
-  { when: /^obligation:wages-are-settled/u, message: '工资在发薪日结算，不用单独付。' },
+  {
+    when: /^obligation:wages-are-settled/u,
+    message: '工资在发薪日由企业发，不用单独付。',
+    next: '你挣到还没发的，可以 job_employment(action="claim_wage") 领。',
+  },
+  {
+    when: /^employ:.*no open positions/u,
+    message: '店里人手已满，不能再录用。',
+    next: '其余应聘用 respond_agreement(ref_id="<编号>", answer="decline") 婉拒，不要再答应。',
+  },
+  {
+    when: /^employ:.*agent already has job/u,
+    message: '对方已经有工作，这份应聘录用不了。',
+    next: '用 respond_agreement(ref_id="<编号>", answer="decline") 婉拒，不要再答应。',
+  },
+  {
+    when: /^employ:.*agent is busy/u,
+    message: '对方此刻正忙，暂时办不了。',
+    next: '先做别的，过些时候再答应；这次醒来不用反复试。',
+  },
+  {
+    when: /^goods-not-handed-over/u,
+    message: '货没有交成：要双方在同一地点，而且货在交货人手里。',
+    next: '先去找对方：go_to(destination="<对方ID>")；手里的货见 query_table(topic="ledger", scope="mine")。',
+  },
+  {
+    when: /^pledged-goods-gone/u,
+    message: '对方手里已经没有抵押的货了；债还在。',
+    next: '可以起诉：court_case(action="file", against="<义务编号>", text="<经过和诉求>")。',
+  },
+  {
+    when: /from-not-yours$/u,
+    message: '只有当事人本人、所管企业的管事人或代表镇里的镇长，才能约定用那个账户收付。',
+  },
+  {
+    when: /^agreement:unknown-place/u,
+    message: '找不到这个上班地点。',
+    next: '地点 ID 见 query_table(topic="places")。',
+  },
+  {
+    when: /^ward-cannot-spend-money/u,
+    message: '对方是还不会自己花钱买饭的小孩，给钱吃不上。',
+    next: '走到孩子身边把吃的给孩子：transfer_pay(to_account="<孩子ID>", commodity="<食物>", quantity=1)。',
+  },
+  { when: /^transit-riding/u, message: '你已经在车上了，到站再下。' },
   {
     when: /^security:/u,
     message: '现在还不能处置抵押物：要有抵押、已经违约，而且你是债权人。',
@@ -273,11 +325,22 @@ const REFUSALS: readonly RefusalText[] = [
     next: '案件见 query_table(topic="gov")。',
   },
   { when: /^case:already-/u, message: '这个案子已经结了。' },
+  { when: /^case:against-yourself/u, message: '不能起诉自己。' },
+  {
+    when: /^case:unknown-respondent/u,
+    message: '镇上没有你要起诉的这个人。',
+    next: '居民 ID 见 query_table(topic="people")。',
+  },
+  {
+    when: /^case:(not-a-party|unknown-agreement|unknown-obligation|agreement-not-in-force)/u,
+    message: '这份约定或义务不存在、已经结束，或者你不是当事人，不能凭它起诉。',
+    next: '你的约定和义务见 query_table(topic="agreements", scope="mine")。',
+  },
   { when: /^case:not-the-judge/u, message: '只有在任法官能判案，而且不能判自己是当事人的案子。' },
   { when: /^case:not-the-(filer|respondent)/u, message: '你不是这个案子里该办这件事的一方。' },
   { when: /^case:dismiss-stands-alone/u, message: '驳回（dismiss）不能和别的判项一起下。' },
   {
-    when: /^case:(unknown|remed|transfer|fine|judgment|discharge|amount|share)/u,
+    when: /^remed|^case:(unknown|remed|transfer|fine|judgment|discharge|amount|share)/u,
     message: '案件编号或判项不成立。',
     next: '核对 case_id、付款人、收款人和金额，都要是案子里的人和事；案件见 query_table(topic="gov")。',
   },

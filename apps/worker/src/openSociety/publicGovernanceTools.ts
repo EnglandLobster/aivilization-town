@@ -148,10 +148,7 @@ export function executePublicGovernanceTool(
   const id = stringArg(args, 'id');
   if (['governance.read', 'governance.votes', 'governance.objections'].includes(name)) {
     const p = a.proposals[id];
-    if (!Object.hasOwn(a.proposals, id) || !p)
-      throw new ToolRefusal('public-proposal-not-found', {
-        next: '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先调用 query_table(topic="gov") 查看当前提案 ID。',
-      });
+    if (!Object.hasOwn(a.proposals, id) || !p) throw new ToolRefusal('public-proposal-not-found');
     if (name === 'governance.votes')
       return result(
         pageItems(
@@ -289,8 +286,6 @@ export function executePublicGovernanceTool(
     if (d.reason === 'public-proposal-revision-conflict' && 'id' in command) {
       const proposal = a.proposals[command.id];
       if (proposal !== undefined) advice.currentRevision = proposal.revision;
-      advice.next =
-        'expectedRevision 是这份提案自己的当前 revision（不是 tool 结果外层的 revision）。请重新调用 query_table(topic="gov") 读取最新版本后重试。';
     } else if (
       d.reason === 'public-office-candidate-not-standing' &&
       command.type === 'elect' &&
@@ -304,42 +299,6 @@ export function executePublicGovernanceTool(
             id: c.residentId,
             name: residentIdentity(s, m, c.residentId)?.displayName ?? c.residentId,
           }));
-      advice.next =
-        '这份选举只有当前在册候选人才可投：从上方 candidates 名单里选一个 resident ID；可先调用 query_table(topic="gov") 查看当前候选人。';
-    } else if (d.reason === 'public-proposal-not-found') {
-      advice.next =
-        '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先调用 query_table(topic="gov") 查看当前提案 ID。';
-    } else if (
-      [
-        'public-voting-closed',
-        'public-voting-deadline-passed',
-        'public-office-election-closing',
-        'public-voter-not-eligible',
-      ].includes(d.reason)
-    ) {
-      advice.next =
-        '这项投票/选举现在已截止或你不在选民/候选名单里，不能再投，不要重复试；可调用 query_table(topic="gov") 查看最新待办。';
-    } else if (d.reason === 'public-office-ballot-unchanged') {
-      advice.next = '你已经投给这位候选人了，不用重复；想改投就选另一位在册候选人。';
-    } else if (
-      [
-        'public-vote-change-disabled',
-        'public-vote-change-limit',
-        'public-voting-still-open',
-      ].includes(d.reason)
-    ) {
-      advice.next =
-        d.reason === 'public-voting-still-open'
-          ? '提案还没到截止时间，现在不能执行/计票；等截止后再来，不要重复试。'
-          : '你现在不能改投或改投次数已到上限，不用再重试。';
-    } else if (
-      d.reason === 'public-office-candidate-limit' ||
-      d.reason === 'public-office-already-standing'
-    ) {
-      advice.next =
-        d.reason === 'public-office-already-standing'
-          ? '你已经在竞选这个公职，不用重复登记；等选举即可。'
-          : '这个公职的候选人已满，不能再登记。';
     }
     throw new ToolRefusal(
       d.reason === 'public-office-not-found' && a.offices ? officeNotFound(a.offices) : d.reason,

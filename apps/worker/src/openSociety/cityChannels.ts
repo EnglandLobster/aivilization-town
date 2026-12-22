@@ -73,7 +73,7 @@ export function prepareCityChannelInstallation(
         spaceId: channel.spaceId,
         path: 'TEMPLATE.md',
         title: `${channel.title} · 可选空模板`,
-        content: `# 可选空模板\n\n这是一份空模板，不是居民投稿或已发生的事情。可以自由修改格式，在 posts/ 下新建你自己的文档。\n\n${channel.template}\n`,
+        content: `# 可选空模板\n\n这是一份空模板，不是居民投稿或已发生的事情。可以自由修改格式，用 speak_or_post(kind="post", …) 发自己的帖子。\n\n${channel.template}\n`,
         tags: ['基础设施', '空模板'],
       });
     }

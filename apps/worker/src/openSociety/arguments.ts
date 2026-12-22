@@ -39,15 +39,21 @@ export function pageItems<T>(
     nextOffset: offset + limit < items.length ? offset + limit : null,
   };
 }
+/**
+ * What a refusal carries besides its reason: facts only. What it means and what to do instead is
+ * said in one place, `aiNative/refusals.ts`, in the words of the tools a resident has.
+ */
+export type RefusalFacts = Readonly<Record<string, unknown>> & {
+  readonly next?: never;
+  readonly note?: never;
+  readonly hint?: never;
+  readonly usage?: never;
+};
 export class ToolRefusal extends Error {
-  /**
-   * `data`: structured advice the refusal carries back to the resident (it decides nothing),
-   * such as order-settlement-v2's delivery `guidance`. Absent on most refusals.
-   */
-  readonly data?: Readonly<Record<string, unknown>>;
+  readonly data?: RefusalFacts;
   constructor(
     readonly reason: string,
-    data?: Readonly<Record<string, unknown>>,
+    data?: RefusalFacts,
   ) {
     super(reason);
     this.name = 'ToolRefusal';

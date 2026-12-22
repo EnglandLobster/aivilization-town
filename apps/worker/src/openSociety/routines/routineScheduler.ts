@@ -264,17 +264,17 @@ function routineNote(routine: ResidentRoutine): string {
   const spec = routine.spec;
   switch (spec.kind) {
     case 'eat':
-      return `eat from own food when satiety is below ${spec.whenSatietyBelow}`;
+      return `饱腹低于 ${spec.whenSatietyBelow} 就吃自带的食物`;
     case 'sleep':
-      return 'sleep at your residence';
+      return '回住处睡觉';
     case 'commute-work':
-      return `go to ${spec.placeId} and work as ${spec.occupationName} until ${spec.workUntil}`;
+      return `去 ${spec.placeId} 做${spec.occupationName}，干到 ${spec.workUntil}`;
     case 'watch':
-      return `watch ${spec.commodity} ${spec.crosses} ${formatYuan(spec.value)}`;
+      return `留意${spec.commodity}的价格${spec.crosses === 'below' ? '跌破' : '涨过'} ${formatYuan(spec.value)}`;
     case 'buy':
-      return `buy ${spec.commodity} up to ${spec.upTo} at no more than ${formatYuan(spec.maxUnitPrice)} a unit`;
+      return `买${spec.commodity}补到 ${spec.upTo} 份，单价不超过 ${formatYuan(spec.maxUnitPrice)}`;
     case 'open-shop':
-      return 'open the shop (reserved extension)';
+      return '开店';
   }
 }
 

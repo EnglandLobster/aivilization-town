@@ -540,6 +540,8 @@ function naturalSupersedesTarget(
   return candidates[0]?.ref;
 }
 
+const RECALL_HINT = '可再按人（person）、地点（place）、事由（about）或关键词（query）细查';
+
 export function createResidentMemorySession(input: {
   readonly directory: string;
   readonly context: Readonly<Record<string, unknown>>;
@@ -1074,11 +1076,7 @@ export function createResidentMemorySession(input: {
           : offset + pageCandidates.length
         : undefined;
     const items = pageCandidates.map(mapCandidate);
-    const hint = overview
-      ? extendedArgs
-        ? '可再按人、地点、商品、时间、活动或关键词细查（person / place / goods / time / activity / query）'
-        : '可再按人、地点或关键词细查（person / place / query）'
-      : undefined;
+    const hint = overview ? RECALL_HINT : undefined;
     const content = JSON.stringify({
       ok: true,
       items,
@@ -1706,14 +1704,7 @@ export function createResidentMemorySession(input: {
       total: entries.length,
       returned: items.length,
       ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
-      ...(overview
-        ? {
-            hint:
-              extendedOn && extendedArgs
-                ? '可再按人、地点、商品、时间、活动或关键词细查（person / place / goods / time / activity / query）'
-                : '可再按人、地点或关键词细查（person / place / query）',
-          }
-        : {}),
+      ...(overview ? { hint: RECALL_HINT } : {}),
       ...(matchedPeerFacts === undefined ? {} : { peerFacts: matchedPeerFacts }),
     });
     recallCache.set(cacheKey, content);

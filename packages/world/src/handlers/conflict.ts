@@ -1,3 +1,4 @@
+import { refusalLine } from '@aivilization/sim-core';
 import type { AgentId, CommandEnvelope, CoreCommandType, LocationId } from '@aivilization/sim-core';
 import { createDirectedSocialRelationKey, type WellbeingPolicy } from '@aivilization/society';
 import {
@@ -421,7 +422,7 @@ function appendConflictWitnessFallout(input: {
       outcomeSignals: ['hostility'],
     });
     if (relation.status === 'invalid') {
-      throw new Error(`conflict witness outcome invalid: ${relation.reason}`);
+      throw new Error(`conflict witness outcome invalid: ${refusalLine(relation.reason)}`);
     }
     input.events.push(
       makeEvent(input.input, input.events.length, 'SocialInteractionCompleted', relation.payload),

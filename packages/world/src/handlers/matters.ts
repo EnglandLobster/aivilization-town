@@ -1,3 +1,4 @@
+import { refusalLine } from '@aivilization/sim-core';
 import { getInventoryQuantity } from '@aivilization/economy';
 import type { AgentId, CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
 import { classifySocialCommitmentIntent, resolveSocialSignalDeltas } from '@aivilization/society';
@@ -326,7 +327,7 @@ export function appendMatterClosureWithSocialOutcome(input: {
     outcomeSignals: [input.signal],
   });
   if (relation.status === 'invalid') {
-    throw new Error(`social matter closure outcome invalid: ${relation.reason}`);
+    throw new Error(`social matter closure outcome invalid: ${refusalLine(relation.reason)}`);
   }
   input.events.push(
     makeEvent(input.input, input.events.length, 'SocialInteractionCompleted', relation.payload),

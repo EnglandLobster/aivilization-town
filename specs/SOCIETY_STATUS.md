@@ -882,7 +882,7 @@ civ-v5 成员镇按命名空间读取县城开局（私企、住户、租约）�
 
 依据审计报告 B。`wake-window-v1` 是 g2 键，挂在定义的 `gen2.scheduling` 上（`county-town-2024-g2` 默认带：
 L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局错峰 60 分钟）；gen1 定义保持屏障调度，字节不变。建镇时可用 `--wake-lookahead-minutes N` 只覆盖前瞻这一项（`init` 与 `civ init` 成员镇；覆盖值记入 `manifest.provenance.wakeLookaheadMs` 与 `policy.wakeWindow.lookaheadMs`，重放按 manifest 记录走，不带参数的镇与旧档不变）。证据只有 `脚本`（真实 runner +
-真实运行时 + 带人工延迟的脚本居民）与 `基准压测`（`apps/residents/scripts/bench-scheduler.mjs`、`bench-gateway.mjs`），
+真实运行时 + 带人工延迟的脚本居民）与 `基准压测`（`bench-gateway.mjs`；调度基准脚本 2026-12-22 已删），
 没有真模型运行。
 
 | 特性                                             | 状态 | 开关                                                  | 证据     | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

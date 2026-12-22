@@ -61,7 +61,7 @@
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 事件溯源账本，确定性重放 | 每一次变化都是只追加、哈希链式账本里的一条已提交事件，配有快照、确定性随机数和内容寻址 ID。`verify-journal` 从创世开始重放一个镇，核对哈希链、索引、快照和状态。文字不会创造事实：帖子和消息挪不动钱、货和人。                                                                                                                          |
 | 整数分账本，守恒         | 所有金额都是整数分（`money-cents-v1`），复式记账，只有一种舍入规则，货币总量精确核对，不留容差。                                                                                                                                                                                                                                        |
-| 闭环审计                 | `verify:loops`（`apps/residents/src/verifyLoops.ts`）让脚本居民用唯一的 **26 个 `snake_case` 单职责 Coding-Agent-Native 工具**（调试态另带 `submit_feedback`）在一个真实开镇的镇子里走完生活和经营闭环，不用模型。它检查每条闭环都能走完，个人和企业账户都正确、守恒。CI 分片跑它。                                                     |
+| 闭环审计                 | `verify:loops`（`apps/residents/src/verifyLoops.ts`）让脚本居民用唯一的 **26 个 `snake_case` 单职责 Coding-Agent-Native 工具**（调试态另带 `submit_feedback`）在一个真实开镇的镇子里走完生活和经营闭环，不用模型。它检查每条闭环都能走完，最后查账：钱一分不差，从第一条提交重放出同一个镇。                                            |
 | 功能开关和接线门禁       | 功能是开镇时选定的带版本开关，已有的镇不会被悄悄升级。`capabilityBoundaries.test.ts`、`kernel.test.ts` 与 `aiNative/aiNativeWorldConsistency.test.ts` 守住工具契约、世界一致性与能力边界；按 ROI 推迟的功能保持关闭。                                                                                                                   |
 | 限界上下文（DDD）        | 领域包（`economy`、`credit`、`agreements`、`industry`、`services`、`premises`、`governance` …）只放纯决策和应用函数。`packages/world` 负责跨聚合编排。依赖图由 ESLint 强制（`WORKSPACE_LAYERS`）。                                                                                                                                      |
 | 镇子定义即数据           | 商品、配方、职业、地图、开局人口和每个功能的校准，合成一份带版本、内容寻址的 `TownDefinition`。内容有任何改动都是一份新定义（[`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)）。                                                                                                                               |
@@ -290,13 +290,13 @@ pnpm residents --help          # 所有运维命令和参数
 - 每一轮的轨迹（消息、工具调用、token 用量、耗时）写在 `DIR/agent/<id>/` 下面。它们说明模型看到了什么、写了什么；只有已提交的事件才能说明发生了什么。`--mode free`（没有剧本目标）和 `--mode verification`（带提示的验收）是两种不同的证据。
 - 网关选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MIN_CONCURRENCY`、`_TARGET_LATENCY_MS`、`_MAX_RPM`、`_HEDGE_QUANTILE`、`_HEDGE_MIN_SAMPLES`、`_MAX_ATTEMPTS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_FIELD`、`_SESSION_HEADER`、`_MAX_BACKPRESSURE_MS`，以及 `AIVILIZATION_LLM_ENDPOINTS`（`{endpoint, maxConcurrent, weight}` 组成的 JSON 数组）。压缩阈值是 `AIVILIZATION_RESIDENT_*`（见 `--help` 里的 `run`）。
 - 一个镇子目录同一时间只能有一个写入者：先停掉 `serve` 或守护进程（`node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`），再用别的 CLI 写。这个目录里有凭据和居民的私密记录，Git 会忽略它；`credentials.json` 里的管理员令牌绝不能给居民。
-- `node apps/residents/scripts/town-throughput.mjs` 根据模型的延迟或 token 速率，估算每个模拟日要花多少墙钟时间；`scripts/bench-scheduler.mjs` 用脚本居民测槽位利用率。
+- `node apps/residents/scripts/town-throughput.mjs` 根据模型的延迟或 token 速率，估算每个模拟日要花多少墙钟时间。
 - `pnpm --filter @aivilization/residents verify:loops --show` 打印每一次调用和居民读到的回执；`run --brain heuristic-v2`（或 `zi-c`、`zi-u`）不用模型就能跑一个镇，作对照。
 
 ## 开发
 
 ```sh
-pnpm check              # 类型检查 + 测试（CI 另跑 prettier、eslint --max-warnings=0 和分片 verify:loops）
+pnpm check              # 全仓 lint + 类型检查，推送前跑（CI 另跑测试、verify:loops 和 verify:rehearsal）
 pnpm verify:loops       # 跑二代 26 工具闭环审计（apps/residents/src/verifyLoops.ts）
 pnpm verify:residents   # 构建居民 CLI 并跑二代闭环审计
 pnpm build              # 按拓扑顺序构建所有包和应用

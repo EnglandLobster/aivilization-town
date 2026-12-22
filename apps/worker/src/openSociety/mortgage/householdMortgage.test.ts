@@ -160,21 +160,21 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(qProp1.ok).toBe(true);
     const prop1 = (
       qProp1 as unknown as AiToolOk<{
-        myResidentialTier: {
-          currentTier: number;
-          maxTier: number;
-          nextTier: number;
-          tiers: { tier: number; sleepBonusPct: number; monthlyUpkeepYuan: number }[];
+        my_residential_tier: {
+          current_tier: number;
+          max_tier: number;
+          next_tier: number;
+          tiers: { tier: number; sleep_bonus_pct: number; monthly_upkeep_yuan: number }[];
         };
       }>
     ).data;
-    expect(prop1.myResidentialTier.currentTier).toBe(1);
-    expect(prop1.myResidentialTier.maxTier).toBe(4);
-    expect(prop1.myResidentialTier.nextTier).toBe(2);
-    expect(prop1.myResidentialTier.tiers).toHaveLength(4);
-    expect(prop1.myResidentialTier.tiers[1]!.sleepBonusPct).toBe(8);
-    expect(prop1.myResidentialTier.tiers[2]!.sleepBonusPct).toBe(16);
-    expect(prop1.myResidentialTier.tiers[3]!.sleepBonusPct).toBe(24);
+    expect(prop1.my_residential_tier.current_tier).toBe(1);
+    expect(prop1.my_residential_tier.max_tier).toBe(4);
+    expect(prop1.my_residential_tier.next_tier).toBe(2);
+    expect(prop1.my_residential_tier.tiers).toHaveLength(4);
+    expect(prop1.my_residential_tier.tiers[1]!.sleep_bonus_pct).toBe(8);
+    expect(prop1.my_residential_tier.tiers[2]!.sleep_bonus_pct).toBe(16);
+    expect(prop1.my_residential_tier.tiers[3]!.sleep_bonus_pct).toBe(24);
     expect(
       resolveSleepRecoveryMultiplier(
         3,
@@ -215,16 +215,16 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(qSpouseProp.ok).toBe(true);
     const spProp = (
       qSpouseProp as unknown as AiToolOk<{
-        myResidentialTier: {
-          currentTier: number;
-          sharedHouseholdTier: number;
-          sharedFromId?: string;
+        my_residential_tier: {
+          current_tier: number;
+          shared_household_tier: number;
+          shared_from_id?: string;
         };
       }>
     ).data;
-    expect(spProp.myResidentialTier.currentTier).toBe(1);
-    expect(spProp.myResidentialTier.sharedHouseholdTier).toBe(3);
-    expect(spProp.myResidentialTier.sharedFromId).toBe(head);
+    expect(spProp.my_residential_tier.current_tier).toBe(1);
+    expect(spProp.my_residential_tier.shared_household_tier).toBe(3);
+    expect(spProp.my_residential_tier.shared_from_id).toBe(head);
 
     const qSpouseLedger = runtime.invoke(spouse, {
       name: 'ai.query',
@@ -235,16 +235,16 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     const ledgerData = (
       qSpouseLedger as unknown as AiToolOk<{
         household: {
-          spouse: { id: string; residentialTier: number } | null;
-          totalCashYuan: number;
-          housing: { ownTier: number; effectiveTier: number; sharedFromId: string | null };
+          spouse: { id: string; residential_tier: number } | null;
+          total_cash_yuan: number;
+          housing: { own_tier: number; effective_tier: number; shared_from_id: string | null };
         };
       }>
     ).data;
     expect(ledgerData.household.spouse?.id).toBe(head);
-    expect(ledgerData.household.spouse?.residentialTier).toBe(3);
-    expect(ledgerData.household.housing.effectiveTier).toBe(3);
-    expect(ledgerData.household.housing.sharedFromId).toBe(head);
+    expect(ledgerData.household.spouse?.residential_tier).toBe(3);
+    expect(ledgerData.household.housing.effective_tier).toBe(3);
+    expect(ledgerData.household.housing.shared_from_id).toBe(head);
     runtime.finishTurn(spouse, { summary: 'checked-shared-tier' });
 
     // Live event-sourced BoP has zero unclassified external flows, zero residual, and exact upgrade outlay.
@@ -332,11 +332,11 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(qProp.ok).toBe(true);
     const propData = (
       qProp as unknown as AiToolOk<{
-        availableParcels: { parcelId: string; method: string; currentAskYuan: number }[];
-        buildSpecs: { specId: string }[];
+        available_parcels: { parcel_id: string; method: string; current_ask_yuan: number }[];
+        build_specs: { spec_id: string }[];
       }>
     ).data;
-    const parcel = propData.availableParcels.find(
+    const parcel = propData.available_parcels.find(
       (p) => p.method === 'listed-floor-price' || p.method === 'judicial-auction',
     );
     expect(parcel).toBeDefined();
@@ -344,7 +344,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     // 1. land_grant (registers use-right PropertyRecord)
     const granted = runtime.invoke(buyer, {
       name: 'ai.property',
-      arguments: { act: 'land_grant', parcelId: parcel!.parcelId },
+      arguments: { act: 'land_grant', parcelId: parcel!.parcel_id },
       requestId: 'a3-mtg-grant',
     });
     expect(granted.ok, JSON.stringify(granted)).toBe(true);
@@ -359,41 +359,41 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(qBank.ok).toBe(true);
     const bankData = (
       qBank as unknown as AiToolOk<{
-        mortgagePlans: {
-          parcelId: string;
-          propertyId: string | null;
-          maxLoanYuan: number;
-          annualRatePct: number;
-          termDays: number;
+        mortgage_plans: {
+          parcel_id: string;
+          property_id: string | null;
+          max_loan_yuan: number;
+          annual_rate_pct: number;
+          term_days: number;
           eligible: boolean;
         }[];
       }>
     ).data;
-    const plan = bankData.mortgagePlans.find((p) => p.parcelId === parcel!.parcelId);
+    const plan = bankData.mortgage_plans.find((p) => p.parcel_id === parcel!.parcel_id);
     expect(plan).toBeDefined();
     expect(plan!.eligible).toBe(true);
-    expect(plan!.maxLoanYuan).toBeGreaterThan(0);
+    expect(plan!.max_loan_yuan).toBeGreaterThan(0);
 
     const creditPolicy = runtime.manifest.townDefinition!.credit.bank;
     const unsecuredAnnualPct = Math.round(creditPolicy.loanDailyInterestRate * 365 * 1000) / 10;
-    expect(plan!.annualRatePct).toBeLessThan(unsecuredAnnualPct);
-    expect(plan!.termDays).toBe(Math.round(creditPolicy.loanTermDays * MORTGAGE_TERM_MULTIPLIER));
+    expect(plan!.annual_rate_pct).toBeLessThan(unsecuredAnnualPct);
+    expect(plan!.term_days).toBe(Math.round(creditPolicy.loanTermDays * MORTGAGE_TERM_MULTIPLIER));
 
-    // 3. bank(borrow, note:"mortgage:<parcelId>") issues loan + registers lien atomically
-    const borrowYuan = Math.min(20_000, Math.floor(plan!.maxLoanYuan));
+    // 3. bank(borrow, collateral_id="<parcelId>") issues loan + registers lien atomically
+    const borrowYuan = Math.min(20_000, Math.floor(plan!.max_loan_yuan));
     expect(borrowYuan).toBeGreaterThan(0);
     const borrowed = runtime.invoke(buyer, {
       name: 'ai.bank',
       arguments: {
         act: 'borrow',
         amountYuan: borrowYuan,
-        note: `mortgage:${parcel!.parcelId}`,
+        collateralId: parcel!.parcel_id,
       },
       requestId: 'a3-mtg-borrow',
     });
     expect(borrowed.ok, JSON.stringify(borrowed)).toBe(true);
     const loanInfo = (
-      borrowed as unknown as AiToolOk<{ loanId: string; propertyId: string; lienId: string }>
+      borrowed as unknown as AiToolOk<{ loan_id: string; property_id: string; lien_id: string }>
     ).data;
 
     // Money supply MUST remain identical after loan disbursement.
@@ -401,16 +401,16 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
 
     // Property now carries a mortgage lien held by town-bank.
-    const mortgagedRec = propertyRegistryOf(runtime.state.world).records[loanInfo.propertyId]!;
+    const mortgagedRec = propertyRegistryOf(runtime.state.world).records[loanInfo.property_id]!;
     expect(mortgagedRec.liens).toEqual([
       expect.objectContaining({
-        lienId: loanInfo.lienId,
+        lienId: loanInfo.lien_id,
         kind: 'mortgage',
         holderId: TOWN_BANK_ACCOUNT_OWNER_ID,
         amount: borrowYuan * 100,
       }),
     ]);
-    const issuedLoan = runtime.state.world.bank!.loans[loanInfo.loanId]!;
+    const issuedLoan = runtime.state.world.bank!.loans[loanInfo.loan_id]!;
     expect(issuedLoan.dailyInterestRate).toBeCloseTo(
       creditPolicy.loanDailyInterestRate * MORTGAGE_RATE_MULTIPLIER,
       8,
@@ -425,25 +425,25 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(qBankAfter.ok).toBe(true);
     const afterBank = (
       qBankAfter as unknown as AiToolOk<{
-        townBank: {
-          myLoanYuan: number;
-          loans: { loanId: string; isMortgage: boolean; outstandingYuan: number }[];
+        town_bank: {
+          my_loan_yuan: number;
+          loans: { loan_id: string; is_mortgage: boolean; outstanding_yuan: number }[];
         };
       }>
     ).data;
-    expect(afterBank.townBank.myLoanYuan).toBe(borrowYuan);
-    expect(afterBank.townBank.loans[0]?.loanId).toBe(loanInfo.loanId);
-    expect(afterBank.townBank.loans[0]?.isMortgage).toBe(true);
+    expect(afterBank.town_bank.my_loan_yuan).toBe(borrowYuan);
+    expect(afterBank.town_bank.loans[0]?.loan_id).toBe(loanInfo.loan_id);
+    expect(afterBank.town_bank.loans[0]?.is_mortgage).toBe(true);
 
     // 4. Apply permit, grant permit, and turnkey build 60㎡ house on mortgaged parcel.
     const permitRes = runtime.invoke(buyer, {
       name: 'ai.property',
-      arguments: { act: 'permit_apply', parcelId: parcel!.parcelId, areaSqm: 60 },
+      arguments: { act: 'permit_apply', parcelId: parcel!.parcel_id, areaSqm: 60 },
       requestId: 'a3-mtg-permit',
     });
     expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
     const permitId = Object.values(w3PropertyStateOf(runtime.state.world).permits ?? {}).find(
-      (p) => p.parcelId === parcel!.parcelId && p.applicantId === buyer,
+      (p) => p.parcelId === parcel!.parcel_id && p.applicantId === buyer,
     )?.permitId;
     expect(permitId).toBeDefined();
     const ps = w3PropertyStateOf(runtime.state.world);
@@ -467,9 +467,9 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
       name: 'ai.property',
       arguments: {
         act: 'build',
-        parcelId: parcel!.parcelId,
+        parcelId: parcel!.parcel_id,
         areaSqm: 60,
-        spec: propData.buildSpecs[0]!.specId,
+        spec: propData.build_specs[0]!.spec_id,
         maxBudgetYuan: 200_000,
       },
       requestId: 'a3-mtg-build',
@@ -481,7 +481,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
       name: 'ai.bank',
       arguments: {
         act: 'repay',
-        target: loanInfo.loanId,
+        target: loanInfo.loan_id,
         amountYuan: borrowYuan,
       },
       requestId: 'a3-mtg-repay',
@@ -490,16 +490,16 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     const repaidData = (
       repaid as unknown as AiToolOk<{
         status: string;
-        remainingDebtYuan: number;
-        releasedLienId?: string;
+        remaining_debt_yuan: number;
+        released_lien_id?: string;
       }>
     ).data;
     expect(repaidData.status).toBe('repaid');
-    expect(repaidData.remainingDebtYuan).toBe(0);
-    expect(repaidData.releasedLienId).toBe(loanInfo.lienId);
+    expect(repaidData.remaining_debt_yuan).toBe(0);
+    expect(repaidData.released_lien_id).toBe(loanInfo.lien_id);
     runtime.finishTurn(buyer, { summary: 'mortgage-loop-complete' });
 
-    const releasedRec = propertyRegistryOf(runtime.state.world).records[loanInfo.propertyId]!;
+    const releasedRec = propertyRegistryOf(runtime.state.world).records[loanInfo.property_id]!;
     expect(releasedRec.liens).toEqual([]);
     expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
 
@@ -509,7 +509,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     const forecloseLienId = `lien:mortgage:${forecloseLoanId}`;
     seedAgentCash(runtime, tenant, 5_000_000);
     const wPre = runtime.state.world;
-    const propRec = propertyRegistryOf(wPre).records[loanInfo.propertyId]!;
+    const propRec = propertyRegistryOf(wPre).records[loanInfo.property_id]!;
     (runtime.state as { world: WorldProjection }).world = writeW3PropertyProjection(
       {
         ...wPre,
@@ -538,7 +538,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
           ...propertyRegistryOf(wPre),
           records: {
             ...propertyRegistryOf(wPre).records,
-            [loanInfo.propertyId]: {
+            [loanInfo.property_id]: {
               ...propRec,
               liens: [
                 {

@@ -212,10 +212,10 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       const firms = (
         bizQuery as unknown as AiToolOk<{ readonly firms: readonly Record<string, unknown>[] }>
       ).data.firms;
-      const mine = firms.find((f) => f.enterpriseId === firm.enterpriseId);
+      const mine = firms.find((f) => f.enterprise_id === firm.enterpriseId);
       expect(mine).toBeDefined();
-      expect(mine!.myRole).toBe('manager');
-      expect(mine!.pieceBonusBps).toBe(500);
+      expect(mine!.my_role).toBe('manager');
+      expect(mine!.piece_bonus_bps).toBe(500);
 
       // Manager updates daily policy (omitting managerIds/pieceBonusBps preserves them).
       const reprice = runtime.invoke(candidate, {
@@ -543,9 +543,10 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'b2b-propose',
       });
       expect(prop.ok, prop.error).toBe(true);
-      const data = (prop as unknown as AiToolOk<{ contractId: string; agreementId: string }>).data;
-      agreementId = data.agreementId;
-      contractId = data.contractId;
+      const data = (prop as unknown as AiToolOk<{ contract_id: string; agreement_id: string }>)
+        .data;
+      agreementId = data.agreement_id;
+      contractId = data.contract_id;
       expect(contractId).toBeTruthy();
       expect(agreementId).toBeTruthy();
     });
@@ -560,10 +561,10 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       expect(agView.ok, agView.error).toBe(true);
       const scRows = (
         agView as unknown as AiToolOk<{
-          readonly supplyContracts?: readonly Record<string, unknown>[];
+          readonly supply_contracts?: readonly Record<string, unknown>[];
         }>
-      ).data.supplyContracts;
-      expect(scRows?.some((r) => r.contractId === contractId && r.status === 'proposed')).toBe(
+      ).data.supply_contracts;
+      expect(scRows?.some((r) => r.contract_id === contractId && r.status === 'proposed')).toBe(
         true,
       );
 

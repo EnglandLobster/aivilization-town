@@ -228,8 +228,8 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const dossier = govData.cases[0]!;
     expect(dossier.id).toBe(caseId);
     expect(dossier.answer).toContain('100 元');
-    expect((dossier.defendantAssets as { cashYuan: number }).cashYuan).toBe(100);
-    expect(Array.isArray(dossier.closedRemedies)).toBe(true);
+    expect((dossier.defendant_assets as { cash_yuan: number }).cash_yuan).toBe(100);
+    expect(Array.isArray(dossier.closed_remedies)).toBe(true);
 
     // 4. Judge rules order_pay 500 Yuan -> engine immediately moves 100 Yuan cash and registers 400 Yuan judgment debt!
     const ruleRes = invokeAi(
@@ -263,13 +263,13 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const bankQuery = invokeAi(runtime, defendant, 'ai.query', { topic: 'bank' }, 'b3-bank-query');
     const bankData = (
       bankQuery as unknown as AiToolOk<{
-        unsecuredLoanBlockedByJudgmentDebt: boolean;
-        creditRecord: { unpaidJudgmentDebtYuan: number; courtLostCount: number };
+        unsecured_loan_blocked_by_judgment_debt: boolean;
+        credit_record: { unpaid_judgment_debt_yuan: number; court_lost_count: number };
       }>
     ).data;
-    expect(bankData.unsecuredLoanBlockedByJudgmentDebt).toBe(true);
-    expect(bankData.creditRecord.unpaidJudgmentDebtYuan).toBe(400);
-    expect(bankData.creditRecord.courtLostCount).toBe(1);
+    expect(bankData.unsecured_loan_blocked_by_judgment_debt).toBe(true);
+    expect(bankData.credit_record.unpaid_judgment_debt_yuan).toBe(400);
+    expect(bankData.credit_record.court_lost_count).toBe(1);
 
     const peopleQuery = invokeAi(
       runtime,
@@ -280,12 +280,12 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     );
     const peopleData = (
       peopleQuery as unknown as AiToolOk<{
-        dishonestRegistry: { actorId: string; unpaidJudgmentDebtYuan: number }[];
+        dishonest_registry: { actor_id: string; unpaid_judgment_debt_yuan: number }[];
       }>
     ).data;
     expect(
-      peopleData.dishonestRegistry.some(
-        (e) => e.actorId === defendant && e.unpaidJudgmentDebtYuan === 400,
+      peopleData.dishonest_registry.some(
+        (e) => e.actor_id === defendant && e.unpaid_judgment_debt_yuan === 400,
       ),
     ).toBe(true);
 
@@ -301,7 +301,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     const err = blockedBorrow as unknown as AiToolErr;
     expect(err.error).toBe('dishonest-judgment-debt-block');
     expect(err.message).toContain('400');
-    expect(err.next).toContain('mortgage:');
+    expect(err.next).toContain('collateral_id=');
 
     // 8. Defendant pays off the judgment debt -> dishonest flag clears & money conserves!
     const judgmentObId = facts.unpaidJudgmentObligationIds[0]!;
@@ -401,8 +401,8 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-wage-file',
     );
     expect(fileRes.ok).toBe(true);
-    const filed = (fileRes as unknown as AiToolOk<{ case: string; citedRefs: string[] }>).data;
-    expect(filed.citedRefs).toContain(`wage:${claimId}`);
+    const filed = (fileRes as unknown as AiToolOk<{ case: string; cited_refs: string[] }>).data;
+    expect(filed.cited_refs).toContain(`wage:${claimId}`);
 
     // Rule order_pay 50 Yuan: firm has 0 cash, so engine seizes commercial Apple inventory by title!
     const ruleRes = invokeAi(
@@ -420,10 +420,10 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect(ruleRes.ok).toBe(true);
     const ruleData = (
       ruleRes as unknown as AiToolOk<{
-        enforcement?: { inventoryValueSeizedYuan: number; totalRecoveredYuan: number };
+        enforcement?: { inventory_value_seized_yuan: number; total_recovered_yuan: number };
       }>
     ).data;
-    expect(ruleData.enforcement?.inventoryValueSeizedYuan ?? 0).toBeGreaterThan(0);
+    expect(ruleData.enforcement?.inventory_value_seized_yuan ?? 0).toBeGreaterThan(0);
     const applesAfter =
       (runtime.state.world.enterprises[activeFirm.enterpriseId]!.inventory['Apple'] ?? 0) +
       (runtime.state.world.agents[plaintiff]!.inventory['Apple'] ?? 0);
@@ -519,10 +519,10 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
 
     const ruleData = (
       ruleRes as unknown as AiToolOk<{
-        enforcement?: { enterpriseCashSeizedYuan: number; totalRecoveredYuan: number };
+        enforcement?: { enterprise_cash_seized_yuan: number; total_recovered_yuan: number };
       }>
     ).data;
-    expect(ruleData.enforcement?.enterpriseCashSeizedYuan).toBe(150);
+    expect(ruleData.enforcement?.enterprise_cash_seized_yuan).toBe(150);
     expect(runtime.state.world.enterprises[activeFirm.enterpriseId]!.balance).toBe(0);
     // Personal food spared at least 1 meal!
     expect(runtime.state.world.agents[defendant]!.inventory['Apple'] ?? 0).toBeGreaterThanOrEqual(

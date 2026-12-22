@@ -201,14 +201,19 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(jobsRes.ok).toBe(true);
     const jobGigs = (
       jobsRes as unknown as AiToolOk<{
-        deliveryGigs: { id: string; canAccept: boolean; rewardYuan: number; actionHint: string }[];
+        delivery_gigs: {
+          id: string;
+          can_accept: boolean;
+          reward_yuan: number;
+          action_hint: string;
+        }[];
       }>
-    ).data.deliveryGigs;
+    ).data.delivery_gigs;
     const gig = jobGigs.find((g) => g.id === parcelId);
     expect(gig).toBeDefined();
-    expect(gig!.canAccept).toBe(true);
-    expect(gig!.rewardYuan).toBe(bounty / 100);
-    expect(gig!.actionHint).toContain('fulfill_order(action="deliver_gig"');
+    expect(gig!.can_accept).toBe(true);
+    expect(gig!.reward_yuan).toBe(bounty / 100);
+    expect(gig!.action_hint).toContain('fulfill_order(action="deliver_gig"');
 
     // 5. Rider delivers parcel in one call, earns bounty, moves to buyerPlace, buyer receives goods.
     const riderEnergyBefore = runtime.state.world.agents[rider!]!.physiology.energy;
@@ -401,11 +406,11 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(qOnline.ok).toBe(true);
     const onlineGigs = (
       qOnline as unknown as AiToolOk<{
-        deliveryGigs: { id: string; kind: string; canAccept: boolean }[];
+        delivery_gigs: { id: string; kind: string; can_accept: boolean }[];
       }>
-    ).data.deliveryGigs;
+    ).data.delivery_gigs;
     expect(
-      onlineGigs.some((g) => g.id === ordDeliver.id && g.kind === 'online' && g.canAccept),
+      onlineGigs.some((g) => g.id === ordDeliver.id && g.kind === 'online' && g.can_accept),
     ).toBe(true);
 
     const buyerQtyBefore = runtime.state.world.agents[buyer!]!.inventory[portCommodity] ?? 0;
@@ -459,9 +464,9 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(qMarket.ok).toBe(true);
     const freight = (
       qMarket as unknown as AiToolOk<{
-        freightSupply?: { commodity: string; totalWarehouseStock: number; firms: unknown[] };
+        freight_supply?: { commodity: string; total_warehouse_stock: number; firms: unknown[] };
       }>
-    ).data.freightSupply;
+    ).data.freight_supply;
     expect(freight).toBeDefined();
     expect(freight!.commodity).toBe('运输服务');
     expect(freight!.firms.length).toBeGreaterThan(0);
@@ -475,10 +480,12 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     );
     expect(qBiz.ok).toBe(true);
     const firms = (
-      qBiz as unknown as AiToolOk<{ firms: { industryTag: string; freightSupplyNote?: string }[] }>
+      qBiz as unknown as AiToolOk<{
+        firms: { industry_tag: string; freight_supply_note?: string }[];
+      }>
     ).data.firms;
-    const transportFirm = firms.find((f) => f.industryTag === 'logistics');
+    const transportFirm = firms.find((f) => f.industry_tag === 'logistics');
     expect(transportFirm).toBeDefined();
-    expect(transportFirm!.freightSupplyNote).toContain('运输服务');
+    expect(transportFirm!.freight_supply_note).toContain('运输服务');
   });
 });

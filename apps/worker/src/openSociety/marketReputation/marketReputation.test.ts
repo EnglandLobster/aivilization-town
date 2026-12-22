@@ -246,19 +246,19 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const marketRes = callAi(rt, buyer, 'ai.query', { topic: 'market' }, 'b4-rep-query-market');
     expect(marketRes.ok).toBe(true);
     const marketData = (marketRes as unknown as AiToolOk<Record<string, unknown>>).data;
-    const hot = marketData.hotPromosAndMovers as {
-      readonly recentPromos: readonly Record<string, unknown>[];
-      readonly topMovers: readonly Record<string, unknown>[];
+    const hot = marketData.hot_promos_and_movers as {
+      readonly recent_promos: readonly Record<string, unknown>[];
+      readonly top_movers: readonly Record<string, unknown>[];
     };
-    expect(hot.recentPromos.length).toBeGreaterThanOrEqual(1);
+    expect(hot.recent_promos.length).toBeGreaterThanOrEqual(1);
     expect(
-      hot.recentPromos.some(
-        (p) => String(p.title).includes('降价促销') && p.sellerId === `enterprise:${enterpriseId}`,
+      hot.recent_promos.some(
+        (p) => String(p.title).includes('降价促销') && p.seller_id === `enterprise:${enterpriseId}`,
       ),
     ).toBe(true);
-    expect(hot.topMovers.length).toBeGreaterThanOrEqual(1);
+    expect(hot.top_movers.length).toBeGreaterThanOrEqual(1);
     expect(
-      hot.topMovers.some((m) => m.sellerId === sellerKey && Number(m.recentSalesCount) >= 1),
+      hot.top_movers.some((m) => m.seller_id === sellerKey && Number(m.recent_sales_count) >= 1),
     ).toBe(true);
     assertNoScoringKeys(hot);
 
@@ -270,22 +270,22 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       }
     }
     if (revRes.ok) {
-      const reviewedRow = rows.find((r) => r.sellerId === sellerKey);
+      const reviewedRow = rows.find((r) => r.seller_id === sellerKey);
       if (reviewedRow !== undefined) {
         const rep = reviewedRow.reputation as {
-          readonly reviewCount: number;
-          readonly latestReviews: readonly { readonly text: string }[];
+          readonly review_count: number;
+          readonly latest_reviews: readonly { readonly text: string }[];
         };
-        expect(rep.reviewCount).toBeGreaterThanOrEqual(1);
-        expect(rep.latestReviews.some((r) => r.text.includes('分量足'))).toBe(true);
+        expect(rep.review_count).toBeGreaterThanOrEqual(1);
+        expect(rep.latest_reviews.some((r) => r.text.includes('分量足'))).toBe(true);
       }
     }
 
     const boardRes = callAi(rt, buyer, 'ai.query', { topic: 'board' }, 'b4-rep-query-board');
     expect(boardRes.ok).toBe(true);
     const boardData = (boardRes as unknown as AiToolOk<Record<string, unknown>>).data;
-    const boardPromos = boardData.recentPromos as readonly Record<string, unknown>[];
-    const highlights = boardData.merchantHighlights as readonly Record<string, unknown>[];
+    const boardPromos = boardData.recent_promos as readonly Record<string, unknown>[];
+    const highlights = boardData.merchant_highlights as readonly Record<string, unknown>[];
     expect(boardPromos.some((p) => String(p.title).includes('降价促销'))).toBe(true);
     expect(highlights.length).toBeGreaterThanOrEqual(1);
     assertNoScoringKeys(boardPromos);
@@ -338,9 +338,9 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     expect(openRes.ok, JSON.stringify(openRes)).toBe(true);
     const opened = (
       openRes as unknown as AiToolOk<{
-        readonly customVenue: { readonly venueId: string; readonly capacity: number };
+        readonly custom_venue: { readonly venue_id: string; readonly capacity: number };
       }>
-    ).data.customVenue;
+    ).data.custom_venue;
     expect(opened.capacity).toBeGreaterThanOrEqual(1);
 
     // Verify venue appears in query(market).
@@ -354,16 +354,16 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     expect(mkt.ok).toBe(true);
     const mktData = (
       mkt as unknown as AiToolOk<{
-        readonly customVenues: readonly {
-          readonly venueId: string;
-          readonly unitPriceYuan: number;
+        readonly custom_venues: readonly {
+          readonly venue_id: string;
+          readonly unit_price_yuan: number;
           readonly capacity: number;
         }[];
       }>
     ).data;
-    expect(mktData.customVenues).toHaveLength(1);
-    expect(mktData.customVenues[0]!.venueId).toBe(opened.venueId);
-    expect(mktData.customVenues[0]!.unitPriceYuan).toBe(30);
+    expect(mktData.custom_venues).toHaveLength(1);
+    expect(mktData.custom_venues[0]!.venue_id).toBe(opened.venue_id);
+    expect(mktData.custom_venues[0]!.unit_price_yuan).toBe(30);
 
     // Book & attend via trade(buy) -> exact cash transfer, zero money created/destroyed.
     const buyerBefore = rt.state.world.agents[buyer]!.balance;
@@ -372,7 +372,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       rt,
       buyer,
       'ai.trade',
-      { act: 'buy', item: opened.venueId, quantity: 60 },
+      { act: 'buy', item: opened.venue_id, quantity: 60 },
       'b4-venue-buy',
     );
     expect(buyRes.ok, JSON.stringify(buyRes)).toBe(true);
@@ -387,7 +387,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
         rt,
         buyer,
         'ai.live',
-        { act: 'study', target: opened.venueId, quantity: 1 },
+        { act: 'study', target: opened.venue_id, quantity: 1 },
         'b4-venue-study-away',
       );
       expect(awayRes.ok).toBe(false);
@@ -405,7 +405,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       rt,
       buyer,
       'ai.live',
-      { act: 'study', target: opened.venueId, quantity: 1 },
+      { act: 'study', target: opened.venue_id, quantity: 1 },
       'b4-venue-study-onsite',
     );
     expect(studyRes.ok, JSON.stringify(studyRes)).toBe(true);
@@ -417,8 +417,8 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     // Verify replay consistency on custom venue events.
     const freedom = commerceFreedomStateOf(rt.state.world);
     expect(freedom).toBeDefined();
-    expect(freedom!.venues.venues[opened.venueId]).toBeDefined();
-    expect(freedom!.venues.bookings[opened.venueId]?.length).toBe(2);
+    expect(freedom!.venues.venues[opened.venue_id]).toBeDefined();
+    expect(freedom!.venues.bookings[opened.venue_id]?.length).toBe(2);
   });
 
   test('publishes bundles and prepaid cards, enforces inventory & refund conservation, and handles expiry', () => {
@@ -468,7 +468,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       'b4-bundle-pub',
     );
     expect(pubRes.ok, JSON.stringify(pubRes)).toBe(true);
-    const bundleId = (pubRes as unknown as AiToolOk<{ readonly bundleId: string }>).data.bundleId;
+    const bundleId = (pubRes as unknown as AiToolOk<{ readonly bundle_id: string }>).data.bundle_id;
 
     // 1. Buy 1 bundle -> exact money & inventory conserved.
     const buyerGoodsBefore = rt.state.world.agents[buyer]!.inventory[commodity] ?? 0;
@@ -492,7 +492,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       'b4-card-buy',
     );
     expect(cardBuyRes.ok, JSON.stringify(cardBuyRes)).toBe(true);
-    const cardId = (cardBuyRes as unknown as AiToolOk<{ readonly cardId: string }>).data.cardId;
+    const cardId = (cardBuyRes as unknown as AiToolOk<{ readonly card_id: string }>).data.card_id;
     expect(totalDomesticCash(rt)).toBe(initialCash);
 
     // 3. Redeem 2 uses via trade(order_confirm).
@@ -550,7 +550,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       'b4-card-buy-2',
     );
     expect(cardBuy2.ok, JSON.stringify(cardBuy2)).toBe(true);
-    const cardId2 = (cardBuy2 as unknown as AiToolOk<{ readonly cardId: string }>).data.cardId;
+    const cardId2 = (cardBuy2 as unknown as AiToolOk<{ readonly card_id: string }>).data.card_id;
     const card2 = commerceFreedomStateOf(rt.state.world)!.bundles.cards[cardId2]!;
     const expiryFacts = prepaidCardExpiryFacts(
       rt.state.world,

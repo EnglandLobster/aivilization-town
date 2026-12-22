@@ -941,7 +941,9 @@ describe('Item 158 Track R2 strict schema, enum reachability & Worker hint invar
   test('Worker tool hints only reference valid tool names and valid schema properties', async () => {
     const fsMod = await import('node:fs');
     const pathMod = await import('node:path');
-    const root = pathMod.resolve(process.cwd(), '../worker/src/openSociety');
+    const urlMod = await import('node:url');
+    const here = pathMod.dirname(urlMod.fileURLToPath(import.meta.url));
+    const root = pathMod.resolve(here, '../../worker/src/openSociety');
     const toolSchemas = new Map<string, Set<string>>();
     for (const tool of residentAgentToolsFor(true)) {
       const props = (tool.parameters as { properties?: Record<string, unknown> }).properties ?? {};

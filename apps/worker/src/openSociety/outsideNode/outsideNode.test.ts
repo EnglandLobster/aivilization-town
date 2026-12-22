@@ -594,8 +594,8 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
       runtime.finishTurn(actor, { summary: 'outside-node-query-check' });
       expect(qMarket.ok).toBe(true);
       expect(qGov.ok).toBe(true);
-      expect((qMarket.data as { outsideWorld?: unknown }).outsideWorld).toBeDefined();
-      expect((qGov.data as { outsideWorld?: unknown }).outsideWorld).toBeDefined();
+      expect((qMarket.data as { outside_world?: unknown }).outside_world).toBeDefined();
+      expect((qGov.data as { outside_world?: unknown }).outside_world).toBeDefined();
     });
   });
 

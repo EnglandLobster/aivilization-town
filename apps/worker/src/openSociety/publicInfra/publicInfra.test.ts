@@ -19,7 +19,7 @@ import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { computeOutsideBalanceOfPayments, foldOutsideBopWorldEvent } from '../outsideNode';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { buildInfrastructureProjectsView, type InfrastructureProjectView } from './index';
+import { buildInfrastructureProjectsView } from './index';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -94,15 +94,15 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(utilQ.ok).toBe(true);
     const govProjects = (
       govQ as unknown as AiToolOk<{
-        readonly infrastructureProjects: readonly InfrastructureProjectView[];
+        readonly infrastructure_projects: readonly Record<string, unknown>[];
       }>
-    ).data.infrastructureProjects;
+    ).data.infrastructure_projects;
     const utilProjects = (
       utilQ as unknown as AiToolOk<{
-        readonly infrastructureProjects: readonly InfrastructureProjectView[];
+        readonly infrastructure_projects: readonly Record<string, unknown>[];
       }>
-    ).data.infrastructureProjects;
-    expect(govProjects.map((p) => p.targetId)).toEqual([
+    ).data.infrastructure_projects;
+    expect(govProjects.map((p) => p.target_id)).toEqual([
       'clinic',
       'water-works',
       'power-station',
@@ -111,11 +111,11 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(utilProjects).toEqual(govProjects);
     for (const proj of govProjects) {
       expect(proj.tier).toBe(0);
-      expect(proj.addedCapacity).toBe(0);
-      expect(proj.estimatedCostYuan).not.toBeNull();
-      expect(proj.estimatedCostYuan!).toBeGreaterThan(0);
-      expect(proj.procurementReady).toBe(true);
-      expect(proj.investCommand).toContain(`infra:${proj.targetId}`);
+      expect(proj.added_capacity).toBe(0);
+      expect(proj.estimated_cost_yuan).not.toBeNull();
+      expect(proj.estimated_cost_yuan as number).toBeGreaterThan(0);
+      expect(proj.procurement_ready).toBe(true);
+      expect(String(proj.invest_command)).toContain(`infra:${String(proj.target_id)}`);
     }
   });
 
@@ -220,14 +220,14 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
 
     expect(upgradeRes.ok, JSON.stringify(upgradeRes)).toBe(true);
     const data = (upgradeRes as unknown as AiToolOk<Record<string, unknown>>).data;
-    expect(data.targetId).toBe('clinic');
+    expect(data.target_id).toBe('clinic');
     expect(data.tier).toBe(1);
-    expect(data.deltaCapacity).toBe(15);
-    expect(data.localSpendYuan).toBe(1_000);
-    expect(data.importSpendYuan as number).toBeGreaterThan(0);
+    expect(data.delta_capacity).toBe(15);
+    expect(data.local_spend_yuan).toBe(1_000);
+    expect(data.import_spend_yuan as number).toBeGreaterThan(0);
 
-    const localCents = Math.round((data.localSpendYuan as number) * 100);
-    const importCents = Math.round((data.importSpendYuan as number) * 100);
+    const localCents = Math.round((data.local_spend_yuan as number) * 100);
+    const importCents = Math.round((data.import_spend_yuan as number) * 100);
     const totalCents = localCents + importCents;
 
     // Exact double-entry conservation:

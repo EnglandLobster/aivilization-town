@@ -56,7 +56,7 @@ test('every tool call a resident can read is one the contract accepts', () => {
 
 /** What a resident never reads: the operator's pages, reports and evaluations. */
 const FOR_THE_OPERATOR =
-  /\/(?:observer|observation|operator)\/|\/(?:observer|report|milestoneBrief|diversityReport|decisionTrace|memoryExam|memoryBriefCompare|ablationBench|replayBench|spontaneousCompare|spontaneousWordingFixtures)\.ts$/u;
+  /\/(?:observer|observation|operator)\/|\/(?:observer|report|milestoneBrief|diversityReport|decisionTrace|memoryExam|memoryBriefCompare|ablationBench|replayBench)\.ts$/u;
 
 /** The text of a string or template, with `\uE000` where a value is filled in. */
 function textOf(node: ts.Node): string | undefined {

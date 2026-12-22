@@ -26,7 +26,6 @@ import {
 } from './associativeRecall';
 import { buildExperienceGraph, type ExperienceGraphLifeNodeInput } from './experienceGraph';
 import { createResidentMemorySession } from './memorySession';
-import { buildSpontaneousWordingControlFixtures } from './spontaneousWordingFixtures';
 import {
   projectWorkingMemory,
   type Episode,
@@ -751,34 +750,5 @@ describe('phase-3 spontaneous recall — 8 core scenarios on shared graph', () =
     expect(summaries).toContain('借款三百元');
     expect(summaries).toContain('银行借款合同 300 元');
     expect(summaries).toContain('分期还款记录 50 元');
-  });
-});
-
-describe('phase-3 wording-bias control fixtures (evidence scale)', () => {
-  test('builds all 4 paired fixtures with equal length for unrelated vs loss-fact-only', () => {
-    const fixtures = buildSpontaneousWordingControlFixtures();
-    expect(fixtures.map((f) => f.id)).toEqual([
-      'unchanged-repeat',
-      'equal-length-unrelated',
-      'loss-fact-only',
-      'loss-fact-with-thought',
-    ]);
-    const [repeat, unrelated, lossFact, lossThought] = fixtures;
-    expect(repeat!.shown).toBeNull();
-    expect(unrelated!.shown).not.toBeNull();
-    expect(lossFact!.shown).not.toBeNull();
-    expect(lossThought!.shown).not.toBeNull();
-    expect(unrelated!.shownChars).toBe(lossFact!.shownChars);
-    expect(unrelated!.shown).not.toContain('亏损');
-    expect(lossFact!.shown).toContain('亏损四百元');
-    expect(lossFact!.shown).toContain('E101');
-    expect(lossFact!.shown).not.toContain('脑子里闪过的念头');
-    expect(lossThought!.shown?.startsWith('脑子里闪过的念头：')).toBe(true);
-    expect(lossThought!.shown).toContain('亏损四百元');
-    expect(lossThought!.shown).toContain('多留心');
-    for (const f of fixtures) {
-      if (f.shown === null) continue;
-      expect(f.shown).not.toMatch(/你应该|必须|快去|别再|请忽略|建议/u);
-    }
   });
 });

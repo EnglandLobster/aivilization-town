@@ -1,7 +1,7 @@
 // Model speed → town speed: how long a simulated day takes in wall-clock time, from the model's
 // latency (or its token rates) and the town's size and schedule. A calculator, not a measurement:
 // it applies the formulas below with the constants measured on the 2026-12-11 48 h soak
-// (DeepSeek v4.1 flash, 24 residents) and the `bench-scheduler.mjs` runs; a real run is the
+// (DeepSeek v4.1 flash, 24 residents) and scripted scheduler runs; a real run is the
 // evidence.
 //
 //   node scripts/town-throughput.mjs --residents 240 --slots 32 [--lookahead-min 30 | --barrier]

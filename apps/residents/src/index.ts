@@ -28,5 +28,3 @@ export * from './decisionTrace';
 export * from './ablationBench';
 export * from './memoryExam';
 export * from './diversityReport';
-export * from './memory/spontaneousCompare';
-export * from './memory/spontaneousWordingFixtures';

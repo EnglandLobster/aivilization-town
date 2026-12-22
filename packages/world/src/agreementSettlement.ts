@@ -9,7 +9,7 @@
  * the one exception is the enforcement of a security right, which moves the pledged goods by title
  * (`goods`), up to what the grantor holds, without anyone meeting.
  */
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal } from '@aivilization/sim-core';
 import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
@@ -141,7 +141,7 @@ function settle(
     if (t.from === TOWN_PARTY) {
       // The town pays from its treasury, never past what the treasury holds.
       if (treasury === undefined) return 'settlement-no-treasury';
-      if (treasury < t.amount) return 'insufficient-balance';
+      if (treasury < t.amount) return refusal('insufficient-balance');
       if (t.to === undefined) return 'settlement-unknown-payee';
       treasury -= t.amount;
     } else {
@@ -149,13 +149,13 @@ function settle(
       if (fromEnterprise !== undefined) {
         const current = (enterprises ?? w.enterprises)[fromEnterprise];
         if (current === undefined || current.status === 'closed') return 'settlement-unknown-payer';
-        if (current.balance < t.amount) return 'insufficient-balance';
+        if (current.balance < t.amount) return refusal('insufficient-balance');
         enterprises ??= { ...w.enterprises };
         enterprises[fromEnterprise] = applyEnterpriseCommerceCash(current, -t.amount, 'purchase');
       } else {
         const from = agents[t.from];
         if (from === undefined) return 'settlement-unknown-payer';
-        if (from.balance < t.amount) return 'insufficient-balance';
+        if (from.balance < t.amount) return refusal('insufficient-balance');
         agents[t.from] = { ...from, balance: from.balance - t.amount };
       }
     }

@@ -13,6 +13,7 @@
  * - `full` (an adult): everything. A town without the ledger, or a resident it does not hold, is
  *   treated as adult (the earlier towns behave as before).
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   civilCapacityFor,
   residentAgeDays,
@@ -263,7 +264,7 @@ export function capacityRefusal(
       ));
   if (capacity === 'everyday' && commute)
     return {
-      reason: 'no-legal-capacity',
+      reason: refusal('no-legal-capacity'),
       data: { note: '没到工作年龄，不能受雇。' },
     };
   if (capacity === 'everyday-and-work' && (WORK.has(name) || commute)) {
@@ -286,7 +287,7 @@ export function capacityRefusal(
         (capacity === 'everyday-and-work' && (WORK.has(name) || isLightDeliveryGig(name, args)));
   if (allowed) return undefined;
   return {
-    reason: 'no-legal-capacity',
+    reason: refusal('no-legal-capacity'),
     data: {
       note:
         capacity === 'none'

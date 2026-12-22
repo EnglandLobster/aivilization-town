@@ -9,7 +9,7 @@ import type { WorldProjection } from './projection';
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { MaterialProduction } from '@aivilization/materials';
-import { createEventEnvelope, registerTableIndex } from '@aivilization/sim-core';
+import { createEventEnvelope, registerTableIndex, RefusedError } from '@aivilization/sim-core';
 
 /**
  * Jobs by the actor holding their session, in table order, per productions table. A committed
@@ -117,7 +117,7 @@ export function settleProductiveMaterialInterval(input: {
       next: physical.next,
     },
   });
-  if (!d.accepted) throw Error(d.reason);
+  if (!d.accepted) throw new RefusedError(d.reason);
   const emitsHealth = physical.next.health !== actor.physiology.health;
   if (!emitsHealth) return [...d.events];
   const out: WorldEvent[] = [];

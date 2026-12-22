@@ -1,3 +1,4 @@
+import { refusal, reasonOfError } from '@aivilization/sim-core';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import {
   applyWorldEvent,
@@ -400,7 +401,7 @@ export function executeHouseholdTool(
       const agreement = registry.agreements[agreementId];
       // Another member's agreement is not disclosed, not even its existence.
       if (!agreement || !agreement.memberIds.includes(actorId))
-        throw new ToolRefusal('household-agreement-not-found');
+        throw new ToolRefusal(refusal('household-agreement-not-found'));
       return { data: describeAgreement(state, agreement), effects: {} };
     }
     const all = agreementsOf(registry, actorId);
@@ -428,7 +429,7 @@ export function executeHouseholdTool(
     try {
       check();
     } catch (error) {
-      throw new ToolRefusal(error instanceof Error ? error.message : 'invalid-household-terms');
+      throw new ToolRefusal(reasonOfError(error));
     }
   };
 
@@ -458,7 +459,7 @@ export function executeHouseholdTool(
     if (!proposal) throw new ToolRefusal('household-proposal-not-found');
     if (proposal.proposerId !== actorId) throw new ToolRefusal('household-proposer-only-withdraw');
     if (proposal.status !== 'pending' || proposal.revision !== expectedRevision)
-      throw new ToolRefusal('household-proposal-revision-conflict');
+      throw new ToolRefusal(refusal('household-proposal-revision-conflict'));
     const event: HouseholdEvent = {
       type: 'HouseholdProposalWithdrawn',
       proposalId,
@@ -478,7 +479,7 @@ export function executeHouseholdTool(
     if (proposal.counterpartId !== actorId)
       throw new ToolRefusal('household-counterpart-only-accepts');
     if (proposal.status !== 'pending' || proposal.revision !== expectedRevision)
-      throw new ToolRefusal('household-proposal-revision-conflict');
+      throw new ToolRefusal(refusal('household-proposal-revision-conflict'));
     requireActiveResident(state, proposal.proposerId);
     if (proposal.kind === 'partnership') {
       if (
@@ -612,9 +613,9 @@ export function executeHouseholdTool(
     const expectedRevision = numberArg(args, 'expectedRevision');
     const agreement = registry.agreements[agreementId];
     if (!agreement || !agreement.memberIds.includes(actorId))
-      throw new ToolRefusal('household-agreement-not-found');
+      throw new ToolRefusal(refusal('household-agreement-not-found'));
     if (agreement.status !== 'proposed' || agreement.revision !== expectedRevision)
-      throw new ToolRefusal('household-agreement-revision-conflict');
+      throw new ToolRefusal(refusal('household-agreement-revision-conflict'));
     const event: HouseholdEvent = {
       type: 'HouseholdAgreementSigned',
       agreementId,
@@ -634,9 +635,9 @@ export function executeHouseholdTool(
     const expectedRevision = numberArg(args, 'expectedRevision');
     const agreement = registry.agreements[agreementId];
     if (!agreement || !agreement.memberIds.includes(actorId))
-      throw new ToolRefusal('household-agreement-not-found');
+      throw new ToolRefusal(refusal('household-agreement-not-found'));
     if (agreement.revision !== expectedRevision)
-      throw new ToolRefusal('household-agreement-revision-conflict');
+      throw new ToolRefusal(refusal('household-agreement-revision-conflict'));
     const due = drainDueAgreements({
       state,
       registry,
@@ -757,7 +758,7 @@ export function executeHouseholdTool(
     requireActiveResident(state, patientId);
     if (state.childhood !== undefined && state.lifeCourse?.residents[patientId]?.brain === 'none') {
       const wardLoc = state.world.agents[patientId]?.locationId;
-      throw new ToolRefusal('ward-cannot-spend-money', {
+      throw new ToolRefusal(refusal('ward-cannot-spend-money'), {
         wardId: patientId,
         ...(wardLoc === null || wardLoc === undefined ? {} : { wardLocationId: wardLoc }),
       });
@@ -805,7 +806,7 @@ export function executeHouseholdTool(
       simulationId: manifest.simulationId,
       nextSequence: state.worldSequence + 1,
     });
-    if (!paid.accepted) throw new ToolRefusal(`household-care:${paid.reason}`);
+    if (!paid.accepted) throw new ToolRefusal(paid.reason);
     const worldEvents: readonly WorldEvent[] = paid.events;
     const payment = {
       id: `${requestId}:care`,

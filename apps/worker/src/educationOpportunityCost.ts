@@ -227,7 +227,7 @@ export function createExecutedEducationOpportunityCostMetrics(
     if (event.type === 'EducationInvestmentPaid') {
       directStudyCurrencyCost += event.payload.currencyCost;
     }
-    if (event.type === 'ActionRejected' && event.payload.reason.startsWith('agent is busy with ')) {
+    if (event.type === 'ActionRejected' && event.payload.refusal?.code === 'agent-busy') {
       activityTimeConflictRejectionCount += 1;
     }
   }

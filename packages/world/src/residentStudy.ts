@@ -23,7 +23,13 @@ import {
   type StudyTerms,
   type ResidentMoodPolicy,
 } from '@aivilization/society';
-import { createEventEnvelope, differenceIndex, type CommandEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  differenceIndex,
+  type CommandEnvelope,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import type { WorldCommandPolicies } from './agentActions';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import { agentMoodEfficiency } from './mood';
@@ -352,7 +358,7 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
   const w = input.projection,
     state = w.residentStudy,
     a = resolveCommandAgent(w, input.command);
-  const reject = (reason: string) => rejectCommand(input, input.command.type, reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, input.command.type, reason);
   if (!state) return reject('resident-study-not-enabled');
   let decision: ReturnType<typeof startElapsedStudy>;
   // town-facilities-v1: the posted price of a teaching station is paid before the course starts.
@@ -375,7 +381,7 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
       w.transitByAgent?.[a.agentId] ||
       !mayEnterWorldPremises(w, a.agentId, a.locationId)
     )
-      return reject('actual-scenario-course-location-required');
+      return reject(refusal('study-place-required'));
     if (a.physiology.health <= 0) return reject('study-physical-unavailable');
     if (worldPremisesUseUntil(w, a.agentId, a.locationId!, 'entry') < w.clock.now + duration * 1000)
       return reject('study-entry-window-exceeded');

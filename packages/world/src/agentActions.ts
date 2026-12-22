@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { EbikeTerms, WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
@@ -493,7 +494,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
     return rejectCommand(
       input,
       input.command.type,
-      'resident is away on outwork and cannot act in town until returning',
+      refusal('resident is away on outwork and cannot act in town until returning'),
     );
   }
 

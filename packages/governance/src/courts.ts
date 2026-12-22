@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   PUBLIC_COURTS_GRANT,
   type PublicAction,
@@ -482,7 +483,7 @@ export function decideCourtRuling(
   const c = Object.hasOwn(s.cases, a.caseId) ? s.cases[a.caseId] : undefined;
   if (!c) return no('court-case-not-found');
   if (c.status !== 'pending') return no('court-case-not-pending');
-  if (c.revision !== a.expectedRevision) return no('court-case-revision-conflict');
+  if (c.revision !== a.expectedRevision) return no(refusal('court-case-revision-conflict'));
   if (input.judgeId === c.filerId || input.judgeId === c.respondentId)
     return no('court-judge-is-party');
   if (!input.alive(c.filerId) || !input.alive(c.respondentId)) return no('court-party-not-in-town');

@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { outsideMarketRefusal } from '../townFacilities';
 import { publicHousingSource } from '../publicHousing';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
@@ -87,11 +88,7 @@ export function handleAgentGiveResourceCommand(input: {
     targetAgent.locationId === null ||
     sourceAgent.locationId !== targetAgent.locationId
   ) {
-    return rejectCommand(
-      input,
-      'AgentGiveResource',
-      'resource transfer participants must be co-located at a known location',
-    );
+    return rejectCommand(input, 'AgentGiveResource', refusal('not-in-one-place'));
   }
   const availableQuantity = getInventoryQuantity(sourceAgent.inventory, payload.commodityName);
   const resolved = resolveInventoryRequest(availableQuantity, payload.quantity);
@@ -99,7 +96,11 @@ export function handleAgentGiveResourceCommand(input: {
     return rejectCommand(
       input,
       'AgentGiveResource',
-      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${availableQuantity}`,
+      refusal('goods-short', {
+        commodity: payload.commodityName,
+        required: payload.quantity,
+        available: availableQuantity,
+      }),
     );
   }
 
@@ -209,7 +210,7 @@ export function handleAgentTradeCommand(input: {
       return rejectCommand(input, 'AgentTrade', 'enterprise is missing or closed');
     }
     if (!enterpriseMayOperate(enterprise, agent.agentId, 'trade', input.enterpriseAuthorization)) {
-      return rejectCommand(input, 'AgentTrade', 'agent is not authorized for enterprise');
+      return rejectCommand(input, 'AgentTrade', refusal('enterprise-not-yours-to-trade'));
     }
   }
   const regionalMarketsEnabled = input.regionalMarketsEnabled === true;
@@ -293,14 +294,24 @@ export function handleAgentTradeCommand(input: {
     run: () => AmmExecutionResult,
   ):
     | { readonly trade: AmmTradeResult }
-    | { readonly refusal: string }
-    | { readonly invalid: string } => {
+    | { readonly refused: RefusalReason }
+    | { readonly invalid: RefusalReason } => {
     const result = parsePayload(run);
     if (result.status === 'invalid') return { invalid: result.reason };
     if (result.payload.status === 'filled') return { trade: result.payload.trade };
     const quote = result.payload.quote;
+    const { reason, message } = result.payload;
+    const limitCents = payload.side === 'buy' ? payload.maxCurrencyIn : payload.minCurrencyOut;
     return {
-      refusal: `${result.payload.reason}: ${result.payload.message} (quote: ${Math.abs(quote.commodityDelta)} ${payload.commodityName} for ${formatYuan(Math.abs(quote.currencyDelta))}, spot after ${quote.spotPriceAfter})`,
+      refused:
+        limitCents !== undefined &&
+        (reason === 'max-currency-in-exceeded' || reason === 'min-currency-out-not-met')
+          ? refusal('price-limit-missed', {
+              side: payload.side,
+              limitCents,
+              quotedCents: Math.abs(quote.currencyDelta),
+            })
+          : `${reason}: ${message} (quote: ${Math.abs(quote.commodityDelta)} ${payload.commodityName} for ${formatYuan(Math.abs(quote.currencyDelta))}, spot after ${quote.spotPriceAfter})`,
     };
   };
   if (payload.side === 'buy') {
@@ -316,7 +327,7 @@ export function handleAgentTradeCommand(input: {
             }),
       );
       if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
-      if ('refusal' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refusal);
+      if ('refused' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refused);
       trade = outcome.trade;
     } else {
       const tradeResult = parsePayload(() => buyFromPool(pool, payload.quantity));
@@ -338,7 +349,11 @@ export function handleAgentTradeCommand(input: {
       return rejectCommand(
         input,
         'AgentTrade',
-        `max-currency-in-exceeded: total ${formatYuan(required)} (pool ${formatYuan(currencyRequired)} + outside fee ${formatYuan(outsideFee)}) > ${formatYuan(payload.maxCurrencyIn)} (quote includes the outside fee)`,
+        refusal('price-limit-missed', {
+          side: 'buy',
+          limitCents: payload.maxCurrencyIn,
+          quotedCents: required,
+        }),
       );
     }
     const availableBalance = enterprise?.balance ?? agent.balance;
@@ -346,7 +361,7 @@ export function handleAgentTradeCommand(input: {
       return rejectCommand(
         input,
         'AgentTrade',
-        `insufficient balance: required ${formatYuan(required)}, available ${formatYuan(availableBalance)}`,
+        refusal('balance-short', { requiredCents: required, availableCents: availableBalance }),
       );
     }
 
@@ -395,7 +410,7 @@ export function handleAgentTradeCommand(input: {
       }),
     );
     if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
-    if ('refusal' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refusal);
+    if ('refused' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refused);
     trade = outcome.trade;
   } else {
     const tradeResult = parsePayload(() => sellToPool(pool, resolved.quantity));
@@ -419,7 +434,11 @@ export function handleAgentTradeCommand(input: {
     return rejectCommand(
       input,
       'AgentTrade',
-      `min-currency-out-not-met: net ${formatYuan(poolProceeds - (outsideSpread?.amount ?? 0))} (pool ${formatYuan(poolProceeds)} − outside fee ${formatYuan(outsideSpread?.amount ?? 0)}) < ${formatYuan(payload.minCurrencyOut)}`,
+      refusal('price-limit-missed', {
+        side: 'sell',
+        limitCents: payload.minCurrencyOut,
+        quotedCents: poolProceeds - (outsideSpread?.amount ?? 0),
+      }),
     );
   }
   return createTradeEvents(
@@ -589,12 +608,14 @@ export function handleAgentApplyJobCommand(input: {
   );
   if (quotaResult.status === 'invalid')
     return rejectCommand(input, 'AgentApplyJob', quotaResult.reason);
-  const refuse = (reason: string) =>
+  const refuse = (reason: RefusalReason) =>
     rejectCommand(
       input,
       'AgentApplyJob',
       employment
-        ? `${reason} [public employment revision ${employment.revision}, cycle ${cycleNumber}]`
+        ? typeof reason === 'string' && reason !== refusal('unknown-occupation')
+          ? `${reason} [public employment revision ${employment.revision}, cycle ${cycleNumber}]`
+          : reason
         : reason,
     );
   const applicationsInQuotaWindow = input.projection.jobApplications.filter(
@@ -747,11 +768,7 @@ export function handleAgentUpgradeResidentialTierCommand(input: {
     policy: input.policy,
   });
   if (decision.status === 'rejected') {
-    return rejectCommand(
-      input,
-      'AgentUpgradeResidentialTier',
-      `${decision.reason}: ${decision.detail}`,
-    );
+    return rejectCommand(input, 'AgentUpgradeResidentialTier', decision.refused);
   }
 
   return [

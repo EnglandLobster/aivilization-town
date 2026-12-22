@@ -22,3 +22,4 @@ export * from './encounterRecall/index';
 
 // W3 Wave 0 contract: the fourth visibility scope, agreed counterparties of a subscription.
 export * from './subscriptions';
+export type * from './refusals';

@@ -201,7 +201,18 @@ import {
 } from '@aivilization/world';
 import { decideProcess, type ProcessCommand } from '@aivilization/materials';
 import { productionProcessPolicyOf } from './productionProcess/policy';
-import { createEventEnvelope, createSeededRandom, type CivEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  createSeededRandom,
+  type CivEnvelope,
+  refusal,
+  recordedRefusal,
+  type RefusalReason,
+  refusalCodeOf,
+  type StatedRefusal,
+  refusalLine,
+  reasonOfError,
+} from '@aivilization/sim-core';
 import type { OpenSocietyW1State } from './types';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
@@ -303,7 +314,7 @@ import {
   outsidePortSeedOf,
   outsidePortTermsOf,
 } from './outsidePortCommands';
-import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
+import { aiErr, aiOk, centsToYuan, enrichRefusal, explained, yuanToCents } from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -465,6 +476,23 @@ export function effectiveManifestWithOverrides(
   return applySplitRecallOverrides(manifest, override);
 }
 
+/** Why a turnkey build stops short of the land: what to apply for first. */
+const PERMIT_NEEDED: ReadonlySet<string> = new Set([
+  refusal('construction:permit-required'),
+  refusal('construction:permit-already-used'),
+]);
+const PARCEL_NEEDED: ReadonlySet<string> = new Set([
+  refusal('construction:parcel-not-held'),
+  refusal('construction:builder-not-holder'),
+]);
+/** A refusal as a tool result says it. */
+const refusedResult = (
+  refused: RefusalReason,
+): { readonly error: string; readonly refusal?: StatedRefusal } => {
+  const { reason: error, refusal: stated } = recordedRefusal(refused);
+  return { error, ...(stated === undefined ? {} : { refusal: stated }) };
+};
+
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
   /** What this town is, resolved and verified once on open. */
@@ -571,7 +599,7 @@ export class OpenSocietyRuntime {
         const available = me?.inventory[commodity] ?? 0;
         if (available < quantity) {
           return aiErr(
-            `insufficient ${commodity}: required ${quantity}, available ${available}`,
+            'goods-short',
             `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
             `请先核对随身数量或调用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}") 直接为企业补货。`,
           );
@@ -662,7 +690,7 @@ export class OpenSocietyRuntime {
           at: state.world.clock.now,
         });
         if (!handled.accepted) {
-          return enrichRefusal(handled.reason);
+          return explained(handled.reason, this.dayLengthMs());
         }
         const worldEvents: WorldEvent[] = [handled.event];
         let working = applyWorldEvent(state.world, handled.event);
@@ -733,7 +761,7 @@ export class OpenSocietyRuntime {
             nextSequence: nextSeq,
           });
           if (venueRes.status !== 'accepted') {
-            return enrichRefusal(venueRes.reason);
+            return explained(venueRes.reason, this.dayLengthMs());
           }
           for (const ev of venueRes.events) {
             worldEvents.push(ev);
@@ -850,7 +878,7 @@ export class OpenSocietyRuntime {
             : { wellbeingPolicyVersion: policies.wellbeing.policyVersion }),
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(res.reason);
+          return explained(res.reason, this.dayLengthMs());
         }
         this.systemCommit(
           actorId,
@@ -902,7 +930,7 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(res.reason);
+          return explained(res.reason, this.dayLengthMs());
         }
         this.systemCommit(
           actorId,
@@ -943,7 +971,7 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(res.reason);
+          return explained(res.reason, this.dayLengthMs());
         }
         this.systemCommit(
           actorId,
@@ -964,7 +992,7 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(res.reason);
+          return explained(res.reason, this.dayLengthMs());
         }
         this.systemCommit(
           actorId,
@@ -988,7 +1016,7 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(res.reason);
+          return explained(res.reason, this.dayLengthMs());
         }
         this.systemCommit(
           actorId,
@@ -1009,7 +1037,7 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (res.status !== 'accepted') {
-          return enrichRefusal(res.reason);
+          return explained(res.reason, this.dayLengthMs());
         }
         this.systemCommit(
           actorId,
@@ -1106,17 +1134,20 @@ export class OpenSocietyRuntime {
           requestId,
         });
         if (!handled.accepted) {
-          const nextHint = handled.reason.includes('permit')
+          const code = refusalCodeOf(handled.reason);
+          const nextHint = PERMIT_NEEDED.has(code)
             ? `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${floorUse}", area_sqm=${areaSqm}) 申请开发许可，获批后再开工。`
-            : handled.reason.includes('parcel-not-held') ||
-                handled.reason.includes('builder-not-holder')
+            : PARCEL_NEEDED.has(code)
               ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query_table(topic="property") 查看可用地块，或通过 manage_property(action="land_grant", parcel_id="${parcelId}") 取得使用权后再开工。`
-              : handled.reason.includes('over-budget')
+              : code === refusal('construction:turnkey-over-budget')
                 ? `请提高 max_budget_yuan 或减小 area_sqm（最小 ${minArea}㎡）${estimateYuan === undefined ? '' : `；这么大面积的材料现价约 ${estimateYuan} 元`}。`
                 : undefined;
-          return enrichRefusal(handled.reason, handled.detail, {
-            ...(nextHint === undefined ? {} : { nextHint }),
-          });
+          return explained(
+            handled.reason,
+            this.dayLengthMs(),
+            nextHint === undefined ? {} : { nextHint },
+            handled.detail,
+          );
         }
         this.systemCommit(
           actorId,
@@ -1328,7 +1359,7 @@ export class OpenSocietyRuntime {
         const reserveCents = activePayrollReserveCents(ent);
         if (arrearsCents <= 0) return { ok: true, settledCents: 0, paidCount: 0 };
         if (ent.balance < arrearsCents + reserveCents + requestedDividendCents) {
-          return { ok: false, reason: 'insufficient-cash-for-wages-and-dividend' };
+          return { ok: false, reason: refusal('insufficient-cash-for-wages-and-dividend') };
         }
         const claims = Object.values(ent.earnedPayroll.claims)
           .filter((c) => unpaidEarnedCents(c) > 0)
@@ -1525,7 +1556,7 @@ export class OpenSocietyRuntime {
           legs: [{ kind: 'deed', from: 'me', text: summary, due: dueText }],
         });
         if (!agRes.ok) {
-          return enrichRefusal(agRes.error ?? 'refused', agRes.data);
+          return enrichRefusal({ ...agRes, dayMs: this.dayLengthMs() });
         }
         const agData = agRes.data as
           | { readonly proposed?: unknown; readonly agreementId?: unknown; readonly id?: unknown }
@@ -1914,7 +1945,7 @@ export class OpenSocietyRuntime {
       }
       return this.failure('w1-unknown-command');
     } catch (error) {
-      return this.failure(error instanceof Error ? error.message : 'w1-command-failed');
+      return this.failure(reasonOfError(error));
     }
   }
   /**
@@ -2121,7 +2152,7 @@ export class OpenSocietyRuntime {
         { siteId: site.id, sourceId: site.sourceId },
       );
     } catch (e) {
-      return this.failure(e instanceof Error ? e.message : 'invalid-construction-site-extension');
+      return this.failure(reasonOfError(e));
     }
   }
   installCityApps(): OpenToolResult {
@@ -2679,7 +2710,7 @@ export class OpenSocietyRuntime {
       return this.failure('turn-budget-exhausted');
     }
     let execution: ToolExecution = { data: null, effects: {} };
-    let error: string | undefined;
+    let error: RefusalReason | undefined;
     let filled: Readonly<Record<string, unknown>> = {};
     try {
       const definition =
@@ -3100,7 +3131,7 @@ export class OpenSocietyRuntime {
       assertCapabilityEffects(definition, execution.effects);
     } catch (caught) {
       if (!(caught instanceof ToolRefusal)) throw caught;
-      error = caught.reason;
+      error = caught.refused;
       // Advice on a refusal (what would work instead) reaches the resident with the error.
       if (caught.data !== undefined) execution = { data: caught.data, effects: {} };
     }
@@ -3210,7 +3241,7 @@ export class OpenSocietyRuntime {
     const result: OpenToolResult = {
       ok: error === undefined,
       data,
-      ...(error === undefined ? {} : { error }),
+      ...(error === undefined ? {} : refusedResult(error)),
       revision: this.state.revision + 1,
       simulationTime:
         clock?.type === 'SimulationTimeAdvanced'
@@ -3366,7 +3397,7 @@ export class OpenSocietyRuntime {
     try {
       planned = planWindfall(this.state, this.manifest, input);
     } catch (error) {
-      return this.failure(error instanceof Error ? error.message : 'intervention-invalid');
+      return this.failure(reasonOfError(error));
     }
     return this.systemCommit(
       'system',
@@ -4856,7 +4887,7 @@ export class OpenSocietyRuntime {
       );
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: refusalCodeOf(reasonOfError(error)) };
     }
   }
   /** gen2: the nearest open vote deadline after now. */
@@ -5291,7 +5322,7 @@ export class OpenSocietyRuntime {
         ports: this.agreementPorts(),
       });
     } catch (error) {
-      if (error instanceof ToolRefusal) return this.failure(error.reason);
+      if (error instanceof ToolRefusal) return this.failure(error.refused);
       throw error;
     }
     return this.systemCommit(
@@ -5547,7 +5578,7 @@ export class OpenSocietyRuntime {
     // `list`: every operation this town enabled, with its payload; a town with none has no entry.
     if (operation === 'list') {
       const enabled = manifestEnabledFeatures(this.manifest);
-      if (enabled.length === 0) return this.failure('feature-not-enabled');
+      if (enabled.length === 0) return this.failure(refusal('feature-not-enabled'));
       return {
         ok: true,
         data: {
@@ -5567,7 +5598,7 @@ export class OpenSocietyRuntime {
         simulationTime: this.state.world.clock.now,
       };
     }
-    if (operation === 'attributes.reveal') return this.failure('feature-not-enabled');
+    if (operation === 'attributes.reveal') return this.failure(refusal('feature-not-enabled'));
     const definition = this.townDefinition;
     const commitEvents = (events: readonly WorldEvent[], capability: string, data: unknown) =>
       this.systemCommit(
@@ -5579,7 +5610,7 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     if (operation === 'charter.grant') {
-      if (definition?.w2 === undefined) return this.failure('feature-not-enabled');
+      if (definition?.w2 === undefined) return this.failure(refusal('feature-not-enabled'));
       const charter = definition?.w2?.charter;
       if (charter === undefined) return this.failure('feature-not-defined');
       const result = handleCharterIssueGrantCommand({
@@ -5597,7 +5628,7 @@ export class OpenSocietyRuntime {
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents(result.events, 'feature.charter-grant', { grant: payload['grantId'] });
     }
-    if (operation.startsWith('skill.')) return this.failure('feature-not-enabled');
+    if (operation.startsWith('skill.')) return this.failure(refusal('feature-not-enabled'));
     if (isPartnershipFeatureOperation(operation)) {
       return this.featureOutcome(
         actorId,
@@ -5615,12 +5646,12 @@ export class OpenSocietyRuntime {
       );
     }
     if (operation === 'durable.repair' || operation === 'attributes.inspect')
-      return this.failure('feature-not-enabled');
+      return this.failure(refusal('feature-not-enabled'));
     if (isBatch4FeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       const enabled = manifestEnabledFeatures(this.manifest);
       if (entry === undefined || !enabled.includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.batch4FeatureOperation(
         actorId,
         request.requestId,
@@ -5632,7 +5663,7 @@ export class OpenSocietyRuntime {
     if (isW2bFeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.featureOutcome(
         actorId,
         request.requestId,
@@ -5651,7 +5682,7 @@ export class OpenSocietyRuntime {
     if (isLeisureFeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.featureOutcome(
         actorId,
         request.requestId,
@@ -5672,7 +5703,7 @@ export class OpenSocietyRuntime {
     if (isIndustryFeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.featureOutcome(
         actorId,
         request.requestId,
@@ -5691,7 +5722,7 @@ export class OpenSocietyRuntime {
     if (isServiceFeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.featureOutcome(
         actorId,
         request.requestId,
@@ -5710,7 +5741,7 @@ export class OpenSocietyRuntime {
     if (isDemandCallFeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.featureOutcome(
         actorId,
         request.requestId,
@@ -5729,7 +5760,7 @@ export class OpenSocietyRuntime {
     if (isIndustryFactoryFeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure('feature-not-enabled');
+        return this.failure(refusal('feature-not-enabled'));
       return this.featureOutcome(
         actorId,
         request.requestId,
@@ -5881,7 +5912,7 @@ export class OpenSocietyRuntime {
     try {
       outcome = run();
     } catch (error) {
-      return this.failure(error instanceof Error ? error.message : 'feature-operation-failed');
+      return this.failure(reasonOfError(error));
     }
     if (outcome.kind === 'refused') return this.failure(outcome.reason);
     if (outcome.kind === 'read')
@@ -5912,7 +5943,7 @@ export class OpenSocietyRuntime {
     actorId: string,
     request: OpenToolRequest,
     execution: ToolExecution,
-    error?: string,
+    error?: RefusalReason,
   ) {
     if (ORIGINAL_READS.has(request.name))
       return error === undefined
@@ -5943,7 +5974,7 @@ export class OpenSocietyRuntime {
         ownerId: actorId,
         at: this.state.world.clock.now,
         kind: request.name.startsWith('cognition.') ? ('cognition' as const) : ('action' as const),
-        summary: `${request.name} ${error === undefined ? 'succeeded' : `rejected: ${error}`}: ${JSON.stringify(data).slice(0, 8500)}`,
+        summary: `${request.name} ${error === undefined ? 'succeeded' : `rejected: ${refusalLine(error)}`}: ${JSON.stringify(data).slice(0, 8500)}`,
         sourceIds: [
           source,
           ...(error === undefined
@@ -6026,10 +6057,10 @@ export class OpenSocietyRuntime {
           }),
     };
   }
-  private failure(error: string): OpenToolResult {
+  private failure(refused: RefusalReason): OpenToolResult {
     return {
       ok: false,
-      error,
+      ...refusedResult(refused),
       revision: this.state.revision,
       simulationTime: this.state.world.clock.now,
     };

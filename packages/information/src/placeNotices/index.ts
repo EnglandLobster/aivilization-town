@@ -5,6 +5,7 @@
  * a definition-bounded instant, an attached contact grants a reply right to its reader, and the
  * place's controller may withdraw it. A withdrawal leaves the posting fact in the journal.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   PLACE_NOTICES_VERSION,
   assertPlaceNotice,
@@ -51,7 +52,8 @@ export function decidePostNotice(
   }
   if (!isName(request.noticeId) || !isName(request.placeId) || !isName(request.authorId))
     return { accepted: false, reason: 'invalid-identity' };
-  if (request.authorPlaceId !== request.placeId) return { accepted: false, reason: 'not-present' };
+  if (request.authorPlaceId !== request.placeId)
+    return { accepted: false, reason: refusal('not-present') };
   if (request.body.trim() === '' || request.body.length > terms.maxBodyChars)
     return { accepted: false, reason: 'body' };
   const durationMs = request.durationMs ?? terms.defaultDurationMs;
@@ -87,7 +89,7 @@ export function decideReadNotice(input: {
   readonly at: number;
 }): ReadNoticeDecision {
   if (input.readerPlaceId !== input.notice.placeId)
-    return { accepted: false, reason: 'not-present' };
+    return { accepted: false, reason: refusal('not-present') };
   if (input.notice.withdrawnAt !== undefined) return { accepted: false, reason: 'withdrawn' };
   if (input.at >= input.notice.expiresAt) return { accepted: false, reason: 'expired' };
   return { accepted: true, notice: input.notice };

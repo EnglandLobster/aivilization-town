@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { floorCents, formatYuan, roundCents } from '@aivilization/economy';
 export type ResidentialTierUpgradeInventory = Readonly<Record<string, number>>;
 
@@ -137,6 +138,8 @@ export type ResidentialTierUpgradeDecision =
       readonly status: 'rejected';
       readonly reason: ResidentialTierUpgradeRejectionReason;
       readonly detail: string;
+      /** The same as a person is told it. */
+      readonly refused: RefusalReason;
     };
 
 export type ResidentialUpkeepDecision =
@@ -207,13 +210,21 @@ export function evaluateResidentialTierUpgrade(input: {
     return reject(
       'insufficient-education',
       `educationScore requires ${minEducationScore}, available ${input.agent.educationScore}`,
+      refusal('education-short', {
+        required: minEducationScore,
+        score: input.agent.educationScore,
+      }),
     );
   }
 
   if (input.agent.balance < currencyCost) {
     return reject(
-      'insufficient-balance',
+      refusal('insufficient-balance'),
       `balance requires ${formatYuan(currencyCost)}, available ${formatYuan(input.agent.balance)}`,
+      refusal('balance-short', {
+        requiredCents: currencyCost,
+        availableCents: input.agent.balance,
+      }),
     );
   }
 
@@ -227,6 +238,11 @@ export function evaluateResidentialTierUpgrade(input: {
       return reject(
         'insufficient-inventory',
         `${itemName} requires ${requiredQuantity}, available ${availableQuantity}`,
+        refusal('goods-short', {
+          commodity: itemName,
+          required: requiredQuantity,
+          available: availableQuantity,
+        }),
       );
     }
   }
@@ -345,8 +361,9 @@ export function evaluateResidentialUpkeep(input: {
 function reject(
   reason: ResidentialTierUpgradeRejectionReason,
   detail: string,
+  refused: RefusalReason = reason,
 ): ResidentialTierUpgradeDecision {
-  return { status: 'rejected', reason, detail };
+  return { status: 'rejected', reason, detail, refused };
 }
 
 /**

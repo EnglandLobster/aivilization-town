@@ -46,6 +46,9 @@ import {
   createEventEnvelope,
   isCents,
   type CommandEnvelope,
+  refusal,
+  type RefusalReason,
+  reasonOfError,
 } from '@aivilization/sim-core';
 import { normalizeInventoryQuantity, type Inventory } from '@aivilization/economy';
 import { type WorldEvent } from './events';
@@ -642,7 +645,7 @@ function enterpriseStation(
   if (enterprise.industryTag !== terms.stationIndustryTag)
     return { enterprise, error: 'enterprise is not a parcel station' };
   if (!enterpriseMayOperate(enterprise, actorId, 'trade'))
-    return { enterprise, error: 'agent is not authorized for enterprise' };
+    return { enterprise, error: refusal('enterprise-not-yours-to-trade') };
   return { enterprise };
 }
 
@@ -655,7 +658,7 @@ export function handleAgentOnlineTradeCommand(input: {
   readonly portUsage?: PortDepthUsage;
   readonly nextSequence: number;
 }): WorldEvent[] {
-  const reject = (reason: string) => rejectCommand(input, 'AgentOnlineTrade', reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentOnlineTrade', reason);
   if (input.terms === undefined) return reject('online trade is not enabled in this town');
   const terms = input.terms;
   if (input.portTerms === undefined || input.portSeed === undefined)
@@ -672,7 +675,7 @@ export function handleAgentOnlineTradeCommand(input: {
   try {
     parsed = assertAgentOnlineTradePayload(input.command.payload);
   } catch (error) {
-    return reject(error instanceof Error ? error.message : String(error));
+    return reject(reasonOfError(error));
   }
   const now = input.projection.clock.now;
   const state = input.projection.onlineTrade ?? emptyOnlineTradeState();
@@ -692,9 +695,10 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'buy') {
     const good = portGoodOf(portTerms, parsed.commodity);
-    if (good === undefined) return reject(`the port does not trade ${parsed.commodity}`);
+    if (good === undefined)
+      return reject(refusal('port-does-not-trade', { commodity: parsed.commodity }));
     if (!hasGoodDepth(portTerms, usage, parsed.commodity, 'import', parsed.quantity))
-      return reject(`import depth for ${parsed.commodity} is exhausted today`);
+      return reject(refusal('port-depth', { commodity: parsed.commodity, remaining: 0 }));
     const unitPrice = onlineImportUnitPrice(portTerms, good, portSeed, now);
     if (!(unitPrice > 0)) return reject(`no price for ${parsed.commodity}`);
     const itemTotal = roundCents(unitPrice * parsed.quantity);
@@ -702,7 +706,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const totalPaid = roundCents(itemTotal + shippingFee);
     if (agent.balance < totalPaid)
       return reject(
-        `insufficient balance: required ${totalPaid} cents, available ${agent.balance} cents`,
+        refusal('balance-short', { requiredCents: totalPaid, availableCents: agent.balance }),
       );
     const orderId = `online-order-${state.orderCount + 1}`;
     const fromLocation = agent.locationId ?? agent.residenceLocationId ?? undefined;
@@ -753,19 +757,18 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'pickup') {
     const order = state.orders[parsed.orderId];
-    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
-    if (order.buyerId !== actorId) return reject('only the buyer may pick up this order');
-    if (onlineOrderPhase(order, now) !== 'ready')
-      return reject(`order is not ready for pickup: ${onlineOrderPhase(order, now)}`);
+    if (order === undefined) return reject(refusal('unknown-online-order'));
+    if (order.buyerId !== actorId) return reject(refusal('only the buyer may pick up this order'));
+    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery !== undefined) return reject('order already has a delivery request');
     const pickup = onlineOrderPickupTerms(input.projection, terms, order);
     if (agent.locationId !== pickup.locationId)
-      return reject(`online order waits at ${pickup.locationId}`);
+      return reject(refusal('online-order-waits-at', { placeId: pickup.locationId }));
     const busy = projectionBusyReason(input.projection, actorId, pickup.locationId, now);
     if (busy !== undefined) return reject(busy);
     if (agent.balance < pickup.feeCents)
       return reject(
-        `insufficient balance for pickup fee: required ${pickup.feeCents} cents, available ${agent.balance} cents`,
+        refusal('balance-short', { requiredCents: pickup.feeCents, availableCents: agent.balance }),
       );
     const transaction =
       pickup.feeCents > 0 && pickup.stationEnterpriseId !== undefined
@@ -795,12 +798,11 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'request_delivery') {
     const order = state.orders[parsed.orderId];
-    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
-    if (order.buyerId !== actorId) return reject('only the buyer may request delivery');
+    if (order === undefined) return reject(refusal('unknown-online-order'));
+    if (order.buyerId !== actorId) return reject(refusal('only the buyer may request delivery'));
     if (order.stationEnterpriseId === undefined || order.stationPlaceId === undefined)
       return reject('this order has no parcel station; pick it up at the county pickup place');
-    if (onlineOrderPhase(order, now) !== 'ready')
-      return reject(`order is not ready for delivery: ${onlineOrderPhase(order, now)}`);
+    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery !== undefined) return reject('delivery already requested for this order');
     const stationEnterprise = input.projection.enterprises[order.stationEnterpriseId];
     if (
@@ -812,7 +814,10 @@ export function handleAgentOnlineTradeCommand(input: {
       return reject('parcel station is not active');
     if (agent.balance < order.deliveryFeeCents)
       return reject(
-        `insufficient balance for delivery fee: required ${order.deliveryFeeCents} cents, available ${agent.balance} cents`,
+        refusal('balance-short', {
+          requiredCents: order.deliveryFeeCents,
+          availableCents: agent.balance,
+        }),
       );
     const destinationLocationId = agent.locationId ?? agent.residenceLocationId;
     if (destinationLocationId === null || destinationLocationId === undefined)
@@ -843,12 +848,11 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'start_delivery') {
     const order = state.orders[parsed.orderId];
-    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
+    if (order === undefined) return reject(refusal('unknown-online-order'));
     const delivery = order.delivery;
     if (delivery === undefined) return reject('no delivery requested for this order');
     if (delivery.status !== 'requested') return reject(`delivery is already ${delivery.status}`);
-    if (onlineOrderPhase(order, now) !== 'ready')
-      return reject(`order is not ready for delivery: ${onlineOrderPhase(order, now)}`);
+    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.stationEnterpriseId === undefined || order.stationPlaceId === undefined)
       return reject('order has no station');
     const stationEnterprise = input.projection.enterprises[order.stationEnterpriseId];
@@ -875,7 +879,10 @@ export function handleAgentOnlineTradeCommand(input: {
     const wageCents = isOwner ? 0 : station.courierPieceWageCents;
     if (wageCents > 0 && stationEnterprise.balance < wageCents)
       return reject(
-        `insufficient balance for courier wage: required ${wageCents} cents, available ${stationEnterprise.balance} cents`,
+        refusal('balance-short', {
+          requiredCents: wageCents,
+          availableCents: stationEnterprise.balance,
+        }),
       );
     return [
       event('OnlineDeliveryStarted', {
@@ -891,13 +898,14 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'complete_delivery') {
     const order = state.orders[parsed.orderId];
-    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
+    if (order === undefined) return reject(refusal('unknown-online-order'));
     const delivery = order.delivery;
     if (delivery === undefined || delivery.status !== 'in-transit')
       return reject('delivery is not in transit');
-    if (delivery.courierId !== actorId) return reject('only the assigned courier may complete it');
+    if (delivery.courierId !== actorId)
+      return reject(refusal('only the assigned courier may complete it'));
     if (delivery.arrivesAt !== undefined && now < delivery.arrivesAt)
-      return reject(`delivery has not arrived yet: arrives at ${delivery.arrivesAt}`);
+      return reject(refusal('delivery-not-arrived', { arrivesAt: delivery.arrivesAt }));
     if (order.stationEnterpriseId === undefined) return reject('order has no station');
     const stationEnterprise = input.projection.enterprises[order.stationEnterpriseId];
     if (stationEnterprise === undefined || stationEnterprise.status !== 'active')
@@ -912,7 +920,10 @@ export function handleAgentOnlineTradeCommand(input: {
     const wageCents = delivery.wageCents ?? 0;
     if (wageCents > 0 && stationEnterprise.balance < wageCents)
       return reject(
-        `insufficient balance for courier wage: required ${wageCents} cents, available ${stationEnterprise.balance} cents`,
+        refusal('balance-short', {
+          requiredCents: wageCents,
+          availableCents: stationEnterprise.balance,
+        }),
       );
     const transaction =
       wageCents > 0
@@ -941,11 +952,12 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'gig_deliver') {
     const order = state.orders[parsed.orderId];
-    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
+    if (order === undefined) return reject(refusal('unknown-online-order'));
     if (order.buyerId === actorId)
-      return reject('only another resident may gig-deliver; buyer should call online_pickup');
-    if (onlineOrderPhase(order, now) !== 'ready')
-      return reject(`order is not ready for delivery: ${onlineOrderPhase(order, now)}`);
+      return reject(
+        refusal('only another resident may gig-deliver; buyer should call online_pickup'),
+      );
+    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery?.status === 'delivered') return reject('delivery is already delivered');
     if (input.projection.transitByAgent?.[actorId] !== undefined)
       return reject('resident is in transit');
@@ -1029,15 +1041,15 @@ export function handleAgentOnlineTradeCommand(input: {
 
   if (parsed.action === 'return') {
     const order = state.orders[parsed.orderId];
-    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
-    if (order.buyerId !== actorId) return reject('only the buyer may return this order');
+    if (order === undefined) return reject(refusal('unknown-online-order'));
+    if (order.buyerId !== actorId) return reject(refusal('only the buyer may return this order'));
     const phase = onlineOrderPhase(order, now);
     if (phase !== 'picked-up' && phase !== 'delivered')
-      return reject(`order cannot be returned in phase ${phase}`);
+      return reject(refusal('online-order-not-returnable'));
     if (order.returnUntil === undefined || now > order.returnUntil)
-      return reject('return window has passed');
+      return reject(refusal('return window has passed'));
     if ((agent.inventory[order.commodity] ?? 0) + 1e-9 < order.quantity)
-      return reject(`insufficient ${order.commodity} to return: goods no longer held`);
+      return reject(refusal('online-order-not-returnable'));
     if (order.itemTotal <= order.returnShippingFeeCents)
       return reject('return shipping fee is not less than the item refund');
     const netRefund = roundCents(order.itemTotal - order.returnShippingFeeCents);
@@ -1084,13 +1096,13 @@ export function handleAgentOnlineTradeCommand(input: {
         if (sellerEnterprise === undefined || !isEnterpriseOperational(sellerEnterprise))
           return reject('enterprise is missing or closed');
         if (!enterpriseMayOperate(sellerEnterprise, actorId, 'trade'))
-          return reject('agent is not authorized for enterprise');
+          return reject(refusal('enterprise-not-yours-to-trade'));
       }
       if (portGoodOf(portTerms, parsed.commodity) === undefined)
-        return reject(`the port does not trade ${parsed.commodity}`);
+        return reject(refusal('port-does-not-trade', { commodity: parsed.commodity }));
       const inventory = sellerEnterprise?.inventory ?? agent.inventory;
       if ((inventory[parsed.commodity] ?? 0) + 1e-9 < parsed.quantity)
-        return reject(`insufficient ${parsed.commodity} to list`);
+        return reject(refusal('stock-short', { commodity: parsed.commodity }));
       const listing: OnlineListing = {
         id: `online-listing-${listingState.listingCount + 1}`,
         sellerId: actorId,
@@ -1105,7 +1117,7 @@ export function handleAgentOnlineTradeCommand(input: {
       return [event('OnlineListingCreated', { listing })];
     }
     const listing = listingState.listings[parsed.listingId];
-    if (listing === undefined) return reject(`unknown online listing: ${parsed.listingId}`);
+    if (listing === undefined) return reject(refusal('unknown-online-listing'));
     if (listing.sellerId !== actorId) return reject('only the seller may withdraw this listing');
     if (listing.asEnterpriseId !== undefined) {
       const enterprise = input.projection.enterprises[listing.asEnterpriseId];

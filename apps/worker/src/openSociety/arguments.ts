@@ -1,4 +1,5 @@
 /** These accessors follow validateOpenToolArguments at the capability boundary. */
+import { type RefusalReason, RefusedError } from '@aivilization/sim-core';
 export function stringArg(
   args: Readonly<Record<string, unknown>>,
   name: string,
@@ -40,8 +41,8 @@ export function pageItems<T>(
   };
 }
 /**
- * What a refusal carries besides its reason: facts only. What it means and what to do instead is
- * said in one place, `aiNative/refusals.ts`, in the words of the tools a resident has.
+ * What a refusal shows beside its reason (the state it was refused in): facts only. What it means
+ * and what to do instead is said in one place, `aiNative/refusals.ts`, by its code.
  */
 export type RefusalFacts = Readonly<Record<string, unknown>> & {
   readonly next?: never;
@@ -49,18 +50,19 @@ export type RefusalFacts = Readonly<Record<string, unknown>> & {
   readonly hint?: never;
   readonly usage?: never;
 };
-export class ToolRefusal extends Error {
+export class ToolRefusal extends RefusedError {
   readonly data?: RefusalFacts;
-  constructor(
-    readonly reason: string,
-    data?: RefusalFacts,
-  ) {
-    super(reason);
+  constructor(refused: RefusalReason, data?: RefusalFacts) {
+    super(refused);
     this.name = 'ToolRefusal';
     // A refusal is journaled: a field left undefined is a field not said (the journal holds JSON
     // values only, and an undefined one refused the whole call as `undefined-journal-value`).
     if (data !== undefined)
       this.data = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
+  }
+  /** The code alone. */
+  get reason(): string {
+    return this.message;
   }
 }
 

@@ -1,4 +1,4 @@
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope, RefusedError } from '@aivilization/sim-core';
 import {
   assertResidentVitalityPolicy,
   residentBodyCapable,
@@ -140,7 +140,7 @@ export function prepareResidentDeath(
       simulationId: input.simulationId,
       nextSequence: input.nextSequence + events.length,
     });
-    if (!d.accepted) throw Error(d.reason);
+    if (!d.accepted) throw new RefusedError(d.reason);
     for (const e of d.events) {
       w = applyWorldEvent(w, e);
       events.push(e);
@@ -169,7 +169,7 @@ export function prepareResidentDeath(
     },
   });
   const departure = prepareResidentEmploymentDeparture({ projection: w, departure: died });
-  if (!departure.accepted) throw Error(departure.reason);
+  if (!departure.accepted) throw new RefusedError(departure.reason);
   assertDeathConserves(input.projection, departure.events.reduce(applyWorldEvent, w));
   return { cause, events: [...events, ...departure.events] };
 }

@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest';
-import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLocationId,
+  createCommandEnvelope,
+  type RefusalReason,
+  refusalLine,
+} from '@aivilization/sim-core';
 import { normalizeEnterpriseState } from '@aivilization/enterprise';
 import {
   createMaterialsPolicy,
@@ -94,9 +100,11 @@ function fixture() {
     ).toBe(1500);
   };
   const ok = (
-    d: { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string },
+    d:
+      | { accepted: true; events: readonly WorldEvent[] }
+      | { accepted: false; reason: RefusalReason },
   ) => {
-    expect(d.accepted, d.accepted ? '' : d.reason).toBe(true);
+    expect(d.accepted, d.accepted ? '' : refusalLine(d.reason)).toBe(true);
     if (d.accepted) commit(d.events);
     return d;
   };

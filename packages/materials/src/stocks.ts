@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { materialAdministration, revisedMaterialControl } from './administration';
 import { stockHasReservedMaterials } from './reservations';
 import {
@@ -100,9 +101,9 @@ export function decideMaterialStock(
     });
   }
   const v = s.stocks[c.id];
-  if (!v || v.status === 'closed') return no('material-stock-unavailable');
+  if (!v || v.status === 'closed') return no(refusal('material-stock-unavailable'));
   if (v.revision !== c.expectedRevision || v.revision >= Number.MAX_SAFE_INTEGER)
-    return no('material-stock-revision-conflict');
+    return no(refusal('material-stock-revision-conflict'));
   if (at < v.at) return no('invalid-material-time');
   if (c.type === 'control-stock') {
     const d = decideResourceControl({
@@ -155,7 +156,8 @@ export function decideMaterialStock(
       ]);
     }
     if (!grant) return no('resource-controller-authority-required');
-    if (!containsInventory(v.inventory, c.items)) return no('insufficient-stock-materials');
+    if (!containsInventory(v.inventory, c.items))
+      return no(refusal('insufficient-stock-materials'));
     const incoming = moveInventory(ports.inventory(actorId), c.items, 'add');
     if (Object.values(incoming).some((q) => !Number.isFinite(q)))
       return no('material-inventory-overflow');

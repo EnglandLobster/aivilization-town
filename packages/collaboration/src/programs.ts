@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   assertProgramActionsPolicy,
   PROGRAM_ACTIONS_POLICY,
@@ -44,7 +45,7 @@ export function decideCoordination(input: {
     if (c.type === 'programs.revise' && (!old || old.ownerId !== actor))
       return no('program-not-found');
     if (c.type === 'programs.revise' && old?.revision !== c.expectedRevision)
-      return no('revision-conflict');
+      return no(refusal('revision-conflict'));
     // Publishing or re-enabling counts against the owner's active programs only.
     if (
       !old?.active &&
@@ -89,7 +90,7 @@ export function decideCoordination(input: {
   if (c.type === 'programs.disable') {
     const p = s.programs[c.id];
     if (!p || p.ownerId !== actor) return no('program-not-found');
-    if (p.revision !== c.expectedRevision) return no('revision-conflict');
+    if (p.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     return yes({
       type: 'ResidentProgramChanged',
       program: { ...p, active: false, revision: p.revision + 1, at },
@@ -141,7 +142,7 @@ export function decideCoordination(input: {
   if (c.type === 'mandates.revoke') {
     const m = s.mandates[c.id];
     if (!m || m.principalId !== actor) return no('mandate-not-found');
-    if (m.revision !== c.expectedRevision) return no('revision-conflict');
+    if (m.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     return yes({
       type: 'ResidentMandateChanged',
       mandate: { ...m, revoked: true, revision: m.revision + 1, at },
@@ -196,7 +197,7 @@ export function decideCoordination(input: {
   }
   const schedule = s.schedules[c.id];
   if (!schedule || schedule.runnerId !== actor) return no('schedule-not-found');
-  if (schedule.revision !== c.expectedRevision) return no('revision-conflict');
+  if (schedule.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
   if (schedule.status !== 'active') return no('schedule-not-active');
   return yes({
     type: 'ProgramScheduleChanged',

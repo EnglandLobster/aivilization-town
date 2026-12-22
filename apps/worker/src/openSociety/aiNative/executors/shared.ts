@@ -1,6 +1,7 @@
 /**
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
+import { type RefusalReason } from '@aivilization/sim-core';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { ownGoodsTerms } from '@aivilization/commerce';
 import {
@@ -29,15 +30,13 @@ import {
   placeNameOf,
   type AiToolErr,
   type AiToolResult,
+  type TownResult,
 } from '../selfHeal';
 import type { ToolArgs, TownToolName } from '../toolContract';
 
 export type AiNativeDispatchFn = (request: OpenToolRequest) => OpenToolResult;
 
-export type AiNativeCallFn = (
-  name: string,
-  args: Readonly<Record<string, unknown>>,
-) => OpenToolResult;
+export type AiNativeCallFn = (name: string, args: Readonly<Record<string, unknown>>) => TownResult;
 
 /** What `set_shop_policy` changes. An undefined field, and a good not named, is left as it is. */
 export type ShopPolicyChange = {
@@ -90,7 +89,7 @@ export type AiNativeHooks = {
     readonly requestId: string;
   }) =>
     | { readonly ok: true; readonly spouseId: string; readonly amountCents: number }
-    | { readonly ok: false; readonly reason: string };
+    | { readonly ok: false; readonly reason: RefusalReason };
   /** Batch A3: atomic town-bank mortgage origination (`LoanIssued` + `PropertyLienRegistered`). */
   readonly onMortgageBorrow: (input: {
     readonly actorId: string;
@@ -500,15 +499,13 @@ export function childRequestId(parentRequestId: string, index: number): string {
 export function makeDispatcher(
   parentRequestId: string,
   dispatch: AiNativeDispatchFn,
+  dayMs: number,
 ): AiNativeCallFn {
   let seq = 0;
-  return (name: string, args: Readonly<Record<string, unknown>>): OpenToolResult => {
+  return (name, args) => {
     seq += 1;
-    return dispatch({
-      requestId: childRequestId(parentRequestId, seq),
-      name,
-      arguments: args,
-    });
+    const requestId = childRequestId(parentRequestId, seq);
+    return { ...dispatch({ requestId, name, arguments: args }), dayMs };
   };
 }
 
@@ -516,7 +513,7 @@ export function featureCall(
   call: AiNativeCallFn,
   operation: string,
   payload: Readonly<Record<string, unknown>>,
-): OpenToolResult {
+): TownResult {
   return call('feature.invoke', { operation, payload: JSON.stringify(payload) });
 }
 
@@ -698,14 +695,11 @@ export function inferSoleStockedEnterpriseId(
 
 /** The town's answer to a call, with one line saying what was done or a better next step. */
 export function wrapResult(
-  result: OpenToolResult,
+  result: TownResult,
   effectLine?: string,
   nextHint?: string,
 ): AiToolResult {
-  if (result.ok) return aiOk(result.data ?? null, effectLine === undefined ? [] : [effectLine]);
-  return enrichRefusal(
-    result.error ?? 'refused',
-    result.data,
-    nextHint === undefined ? {} : { nextHint },
-  );
+  return result.ok
+    ? aiOk(result.data ?? null, effectLine === undefined ? [] : [effectLine])
+    : enrichRefusal(result, nextHint === undefined ? {} : { nextHint });
 }

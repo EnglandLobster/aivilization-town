@@ -10,6 +10,7 @@
  *
  * Pure decisions only; the commerce package owns the venue aggregate.
  */
+import { refusal } from '@aivilization/sim-core';
 export const CUSTOM_VENUE_VERSION = 'custom-venue-v1' as const;
 export type CustomVenueVersion = typeof CUSTOM_VENUE_VERSION;
 
@@ -136,9 +137,9 @@ export function openCustomVenue(input: {
   if (!isAmount(venue.unitPrice)) return refused('invalid-price');
   if (!isTime(venue.openedAt)) return refused('invalid-opened-at');
   if (input.state.venues[venue.venueId] !== undefined) return refused('duplicate-venue');
-  if (!mayOpen(holding, venue.ownerId)) return refused('premises-not-held');
+  if (!mayOpen(holding, venue.ownerId)) return refused(refusal('premises-not-held'));
   const capacity = venueCapacity(holding.floorArea, input.terms);
-  if (capacity < 1) return refused('premises-too-small');
+  if (capacity < 1) return refused(refusal('premises-too-small'));
   const opened: CustomVenue = {
     version: CUSTOM_VENUE_VERSION,
     venueId: venue.venueId,
@@ -190,8 +191,9 @@ export function bookVenueSession(input: {
   if (!isName(booking.bookingId) || !isName(booking.customerId)) return refused('invalid-booking');
   if (!isTime(booking.slotStart) || !isTime(booking.bookedAt))
     return refused('invalid-booking-time');
-  if (!Number.isSafeInteger(booking.stayMs) || booking.stayMs < 1) return refused('invalid-stay');
-  if (booking.stayMs > input.terms.maximumStayMs) return refused('stay-too-long');
+  if (!Number.isSafeInteger(booking.stayMs) || booking.stayMs < 1)
+    return refused(refusal('invalid-stay'));
+  if (booking.stayMs > input.terms.maximumStayMs) return refused(refusal('stay-too-long'));
   if (!Number.isSafeInteger(booking.seat) || booking.seat < 1 || booking.seat > venue.capacity)
     return refused('seat-out-of-range');
   const existing = input.state.bookings[booking.venueId] ?? [];
@@ -204,8 +206,8 @@ export function bookVenueSession(input: {
     booking.slotStart + booking.stayMs,
   );
   if (overlapping.some((candidate) => candidate.seat === booking.seat))
-    return refused('seat-already-sold');
-  if (overlapping.length >= venue.capacity) return refused('venue-full');
+    return refused(refusal('seat-already-sold'));
+  if (overlapping.length >= venue.capacity) return refused(refusal('venue-full'));
   return accepted({
     state: {
       ...input.state,

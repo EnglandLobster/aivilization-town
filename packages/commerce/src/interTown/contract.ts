@@ -7,6 +7,7 @@
  * freight capacity in that direction, before its ship-by instant; afterwards the deadline cadence
  * records the default and the escrow returns. The code never matches, prices or whitelists goods.
  */
+import { refusal } from '@aivilization/sim-core';
 import { roundCents } from '@aivilization/economy';
 import type {
   InterTownContract,
@@ -100,9 +101,9 @@ export function decideInterTownOffer(input: {
   if (!Number.isSafeInteger(input.shipWithinMs) || input.shipWithinMs <= 0)
     return no('trade:payload');
   if (input.unitWeightKg === undefined || !(input.unitWeightKg > 0))
-    return no('trade:commodity-unweighable');
+    return no(refusal('trade:commodity-unweighable'));
   if (input.toTowns.length === 0 || input.toTowns.some((town) => !input.reachable.has(town)))
-    return no('trade:route-unknown');
+    return no(refusal('trade:route-unknown'));
   return ok;
 }
 
@@ -119,12 +120,13 @@ export function decideInterTownAccept(input: {
   readonly escrowCents: number;
   readonly buyerCashCents: number;
 }): InterTownDecision {
-  if (input.status === undefined) return no('trade:offer-unknown');
-  if (input.status === 'withdrawn') return no('trade:offer-withdrawn');
-  if (input.status === 'taken') return no('trade:offer-taken');
-  if (input.expiresAt !== undefined && input.at > input.expiresAt) return no('trade:offer-expired');
+  if (input.status === undefined) return no(refusal('trade:offer-unknown'));
+  if (input.status === 'withdrawn') return no(refusal('trade:offer-withdrawn'));
+  if (input.status === 'taken') return no(refusal('trade:offer-taken'));
+  if (input.expiresAt !== undefined && input.at > input.expiresAt)
+    return no(refusal('trade:offer-expired'));
   if (input.sellerId === input.buyerId) return no('trade:not-the-buyer');
-  if (input.buyerCashCents < input.escrowCents) return no('trade:escrow-insufficient');
+  if (input.buyerCashCents < input.escrowCents) return no(refusal('trade:escrow-insufficient'));
   return ok;
 }
 
@@ -137,11 +139,11 @@ export function decideInterTownAcceptanceAtSeller(input: {
   readonly expiresAt?: number;
   readonly acceptedAt: number;
 }): InterTownDecision {
-  if (input.offerStatus === undefined) return no('trade:offer-unknown');
-  if (input.offerStatus === 'withdrawn') return no('trade:offer-withdrawn');
-  if (input.offerStatus === 'taken') return no('trade:offer-taken');
+  if (input.offerStatus === undefined) return no(refusal('trade:offer-unknown'));
+  if (input.offerStatus === 'withdrawn') return no(refusal('trade:offer-withdrawn'));
+  if (input.offerStatus === 'taken') return no(refusal('trade:offer-taken'));
   if (input.expiresAt !== undefined && input.acceptedAt > input.expiresAt)
-    return no('trade:offer-expired');
+    return no(refusal('trade:offer-expired'));
   return ok;
 }
 
@@ -162,12 +164,12 @@ export function decideInterTownShipment(input: {
   if (input.contract.status === 'dispatched' || input.contract.status === 'settled')
     return no('trade:already-dispatched');
   if (input.contract.status === 'defaulted') return no('trade:deadline-passed');
-  if (input.contract.status !== 'accepted') return no('trade:offer-unknown');
+  if (input.contract.status !== 'accepted') return no(refusal('trade:offer-unknown'));
   if (input.at > input.contract.shipBy) return no('trade:deadline-passed');
   if (!input.atFreightStation) return no('trade:not-at-freight-station');
-  if (input.stockQuantity < input.contract.quantity) return no('trade:stock-short');
+  if (input.stockQuantity < input.contract.quantity) return no(refusal('trade:stock-short'));
   if (input.capacityUsedKg + input.weightKg > input.dailyCapacityKg)
-    return no('trade:over-capacity');
+    return no(refusal('trade:over-capacity'));
   if (input.sellerCashCents < input.freightCents) return no('trade:freight-unaffordable');
   return ok;
 }

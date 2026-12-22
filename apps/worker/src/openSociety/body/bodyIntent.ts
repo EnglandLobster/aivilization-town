@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
 import { formatTownClock } from '@aivilization/society';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
@@ -657,7 +658,7 @@ export function validateBodyIntent(
     const etaText = etaAt === undefined ? undefined : timeText(etaAt, dayLengthMs ?? 86_400_000);
     return {
       ok: false,
-      reason: 'outwork-away',
+      reason: refusal('outwork-away'),
       facts: { missing: [] },
       data: {
         ...(rec === undefined
@@ -768,14 +769,14 @@ export function validateBodyIntent(
         if (walkMs === undefined)
           return {
             ok: false,
-            reason: 'route-unavailable',
+            reason: refusal('route-unavailable'),
             facts: { leg: index, to: leg.to },
             data: { leg: index, to: leg.to },
           };
         if (walkMs > policy.maxWalkLegMs)
           return {
             ok: false,
-            reason: 'walk-leg-exceeds-checkpoint-bound',
+            reason: refusal('walk-leg-exceeds-checkpoint-bound'),
             facts: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
             data: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
           };
@@ -783,7 +784,7 @@ export function validateBodyIntent(
         if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
           return {
             ok: false,
-            reason: 'ebike-unavailable',
+            reason: refusal('ebike-unavailable'),
             facts: {
               leg: index,
               to: leg.to,
@@ -808,14 +809,14 @@ export function validateBodyIntent(
         if (ebikeMs === undefined)
           return {
             ok: false,
-            reason: 'route-unavailable',
+            reason: refusal('route-unavailable'),
             facts: { leg: index, to: leg.to },
             data: { leg: index, to: leg.to },
           };
         if (ebikeMs > policy.maxWalkLegMs)
           return {
             ok: false,
-            reason: 'route-unavailable',
+            reason: refusal('route-unavailable'),
             facts: { leg: index, ebikeLegMs: ebikeMs, maxWalkLegMs: policy.maxWalkLegMs },
             data: { leg: index, ebikeLegMs: ebikeMs, maxWalkLegMs: policy.maxWalkLegMs },
           };
@@ -836,7 +837,7 @@ export function validateBodyIntent(
         if (pair.walkToStopMs > policy.maxWalkLegMs || pair.walkFromStopMs > policy.maxWalkLegMs)
           return {
             ok: false,
-            reason: 'walk-leg-exceeds-checkpoint-bound',
+            reason: refusal('walk-leg-exceeds-checkpoint-bound'),
             facts: {
               leg: index,
               walkToStopMs: pair.walkToStopMs,

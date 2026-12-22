@@ -29,3 +29,4 @@ export * from './districtAdministration/office';
 
 // W5 Wave 0 contract (block Ⅱ): the town gazette's closed field set.
 export * from './gazette/contracts';
+export type * from './refusals';

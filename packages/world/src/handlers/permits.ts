@@ -46,6 +46,8 @@ import {
   asCommandIdempotencyKey,
   asSimulationId,
   createEventEnvelope,
+  refusal,
+  type RefusalReason,
 } from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from '../projection';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
@@ -218,10 +220,10 @@ export function handleConstructionStart(input: {
     return w3Refused('construction:duplicate-process');
   const principalId = input.principalId ?? input.builderId;
   const holder = parcelRightHolder(propertyRegistryOf(projection), input.parcelId, 'use-right');
-  if (holder === undefined) return w3Refused('construction:parcel-not-held');
-  if (holder !== principalId) return w3Refused('construction:builder-not-holder');
+  if (holder === undefined) return w3Refused(refusal('construction:parcel-not-held'));
+  if (holder !== principalId) return w3Refused(refusal('construction:builder-not-holder'));
   const spec = input.law.specs.find((entry) => entry.specId === input.specId);
-  if (spec === undefined) return w3Refused('construction:unknown-spec');
+  if (spec === undefined) return w3Refused(refusal('construction:unknown-spec'));
   const rawFloors: unknown = input.floors;
   if (!Array.isArray(rawFloors) || input.floors.length === 0)
     return w3Refused('construction:floors');
@@ -229,13 +231,13 @@ export function handleConstructionStart(input: {
   if (!(area > 0) || !Number.isFinite(area)) return w3Refused('construction:floors');
   if (input.floors.length > spec.maxFloors) return w3Refused('construction:floors-above-spec');
   if (input.floors.some((floor) => floor.areaM2 > spec.maxFloorAreaM2))
-    return w3Refused('construction:floor-area-above-spec');
+    return w3Refused(refusal('construction:floor-area-above-spec'));
   if (!Number.isSafeInteger(input.durationMs) || input.durationMs <= 0)
     return w3Refused('construction:duration');
   if (!Number.isSafeInteger(input.laborMs) || input.laborMs <= 0)
     return w3Refused('construction:labor');
   const building = builtStockLedgerOf(projection)?.buildings[input.buildingId];
-  if (building !== undefined) return w3Refused('construction:building-exists');
+  if (building !== undefined) return w3Refused(refusal('construction:building-exists'));
   if (input.permitTerms !== undefined) {
     const permit = input.permitId === undefined ? undefined : state.permits?.[input.permitId];
     const covered = permitCovers(permit, {
@@ -247,11 +249,11 @@ export function handleConstructionStart(input: {
         ? {}
         : { validityMs: input.permitTerms.permitValidityMs }),
     });
-    if (!covered) return w3Refused('construction:permit-required');
+    if (!covered) return w3Refused(refusal('construction:permit-required'));
     const used =
       input.permitId !== undefined &&
       state.construction?.usedPermits?.[input.permitId] !== undefined;
-    if (used) return w3Refused('construction:permit-already-used');
+    if (used) return w3Refused(refusal('construction:permit-already-used'));
   }
   const materialsOwnerId = input.materialsOwnerId ?? input.builderId;
   const allocated = resolveConstructionMaterials({
@@ -314,7 +316,7 @@ export function handleConstructionComplete(input: {
 }): W3PropertyHandlerResult {
   const { projection } = input;
   const open = w3PropertyStateOf(projection).construction?.open[input.processId];
-  if (open === undefined) return w3Refused(`built-stock-process-not-committed:${input.processId}`);
+  if (open === undefined) return w3Refused(refusal('no-such-building-work'));
   if (open.builderId !== input.actorId && open.principalId !== input.actorId)
     return w3Refused('construction:not-the-builder');
   if (input.at - open.at < open.durationMs) return w3Refused('construction:work-incomplete');
@@ -345,7 +347,7 @@ export function handleConstructionComplete(input: {
   );
   if (!completion.accepted) return w3Refused(`construction:${completion.reason}`);
   const spec = ledger.law.specs.find((entry) => entry.specId === open.specId);
-  if (spec === undefined) return w3Refused('construction:unknown-spec');
+  if (spec === undefined) return w3Refused(refusal('construction:unknown-spec'));
   const constructionLedger = bookConstructionLedger({
     processId: open.processId,
     parcelId: open.parcelId,
@@ -456,7 +458,7 @@ export type TurnkeyConstructionResult =
     }
   | {
       readonly accepted: false;
-      readonly reason: string;
+      readonly reason: RefusalReason;
       readonly detail?: Readonly<Record<string, unknown>>;
     };
 
@@ -513,10 +515,12 @@ export function handleTurnkeyConstructionStart(input: {
     return { accepted: false, reason: 'construction:duplicate-process' };
   const principalId = input.principalId ?? input.builderId;
   const holder = parcelRightHolder(propertyRegistryOf(projection), input.parcelId, 'use-right');
-  if (holder === undefined) return { accepted: false, reason: 'construction:parcel-not-held' };
-  if (holder !== principalId) return { accepted: false, reason: 'construction:builder-not-holder' };
+  if (holder === undefined)
+    return { accepted: false, reason: refusal('construction:parcel-not-held') };
+  if (holder !== principalId)
+    return { accepted: false, reason: refusal('construction:builder-not-holder') };
   const spec = input.law.specs.find((entry) => entry.specId === input.specId);
-  if (spec === undefined) return { accepted: false, reason: 'construction:unknown-spec' };
+  if (spec === undefined) return { accepted: false, reason: refusal('construction:unknown-spec') };
   if (!Array.isArray(input.floors) || input.floors.length === 0)
     return { accepted: false, reason: 'construction:floors' };
   const area = totalArea(input.floors);
@@ -526,19 +530,19 @@ export function handleTurnkeyConstructionStart(input: {
   if (area + 1e-9 < minArea)
     return {
       accepted: false,
-      reason: 'construction:area-below-minimum',
+      reason: refusal('construction:area-below-minimum'),
       detail: { areaSqm: area, minFloorAreaSqm: minArea },
     };
   if (input.floors.length > spec.maxFloors)
     return { accepted: false, reason: 'construction:floors-above-spec' };
   if (input.floors.some((floor: BuiltFloor) => floor.areaM2 > spec.maxFloorAreaM2))
-    return { accepted: false, reason: 'construction:floor-area-above-spec' };
+    return { accepted: false, reason: refusal('construction:floor-area-above-spec') };
   if (!Number.isSafeInteger(input.durationMs) || input.durationMs <= 0)
     return { accepted: false, reason: 'construction:duration' };
   if (!Number.isSafeInteger(input.laborMs) || input.laborMs <= 0)
     return { accepted: false, reason: 'construction:labor' };
   if (builtStockLedgerOf(projection)?.buildings[input.buildingId] !== undefined)
-    return { accepted: false, reason: 'construction:building-exists' };
+    return { accepted: false, reason: refusal('construction:building-exists') };
   if (input.permitTerms !== undefined) {
     const permit = input.permitId === undefined ? undefined : state.permits?.[input.permitId];
     const covered = permitCovers(permit, {
@@ -550,12 +554,12 @@ export function handleTurnkeyConstructionStart(input: {
         ? {}
         : { validityMs: input.permitTerms.permitValidityMs }),
     });
-    if (!covered) return { accepted: false, reason: 'construction:permit-required' };
+    if (!covered) return { accepted: false, reason: refusal('construction:permit-required') };
     if (
       input.permitId !== undefined &&
       state.construction?.usedPermits?.[input.permitId] !== undefined
     )
-      return { accepted: false, reason: 'construction:permit-already-used' };
+      return { accepted: false, reason: refusal('construction:permit-already-used') };
   }
   if (!Number.isFinite(input.maxBudgetCents) || input.maxBudgetCents < 0)
     return { accepted: false, reason: 'construction:invalid-budget' };
@@ -564,7 +568,7 @@ export function handleTurnkeyConstructionStart(input: {
   const ownerEnterprise = projection.enterprises[materialsOwnerId];
   const ownerAgent = projection.agents[materialsOwnerId];
   if (ownerEnterprise === undefined && ownerAgent === undefined)
-    return { accepted: false, reason: 'construction:unknown-materials-owner' };
+    return { accepted: false, reason: refusal('construction:unknown-materials-owner') };
   const buyerKind = ownerEnterprise !== undefined ? 'enterprise' : 'agent';
   const availableCashCents = Math.floor(
     Math.max(0, ownerEnterprise?.balance ?? ownerAgent?.balance ?? 0),
@@ -621,9 +625,9 @@ export function handleTurnkeyConstructionStart(input: {
     return {
       accepted: false,
       reason: insufficientCash
-        ? 'construction:turnkey-insufficient-cash'
+        ? refusal('construction:turnkey-insufficient-cash')
         : overBudget
-          ? 'construction:turnkey-over-budget'
+          ? refusal('construction:turnkey-over-budget')
           : `construction:turnkey-${plan.reason}`,
       detail: {
         neededMaterials,
@@ -674,7 +678,7 @@ export function handleTurnkeyConstructionStart(input: {
       if (!committed.accepted) {
         return {
           accepted: false,
-          reason: `construction:turnkey-local-refused:${committed.reason}`,
+          reason: committed.reason,
           detail: { allocation },
         };
       }
@@ -714,7 +718,7 @@ export function handleTurnkeyConstructionStart(input: {
       if (portResult.status !== 'accepted') {
         return {
           accepted: false,
-          reason: `construction:turnkey-port-refused:${portResult.reason}`,
+          reason: portResult.reason,
           detail: { allocation, remaining: portResult.remaining },
         };
       }

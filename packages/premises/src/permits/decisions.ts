@@ -9,6 +9,7 @@
  *
  * Pure decisions; no clock, randomness or I/O.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   DEVELOPMENT_PERMIT_VERSION,
   DEVELOPMENT_WORK_KINDS,
@@ -61,7 +62,7 @@ export function permitRuleViolation(
   if (!(DEVELOPMENT_WORK_KINDS as readonly string[]).includes(application.workKind))
     return 'permit:work-kind';
   if (!(LAND_USE_CLASSES as readonly string[]).includes(application.use)) return 'permit:use';
-  if (parcel.holderId === undefined) return 'permit:parcel-not-held';
+  if (parcel.holderId === undefined) return refusal('permit:parcel-not-held');
   if (parcel.holderId !== application.applicantId) return 'permit:applicant-not-holder';
   if (
     !Number.isFinite(application.floorAreaSqm) ||
@@ -126,7 +127,7 @@ export function decidePermitDecision(input: {
   readonly at: number;
 }): PermitDecision {
   const { permit } = input;
-  if (permit === undefined) return refuse('permit:unknown-permit');
+  if (permit === undefined) return refuse(refusal('permit:unknown-permit'));
   if (permit.status !== 'applied') return refuse('permit:not-pending');
   if (!input.competent) return refuse('permit:authority-not-competent');
   if (input.authorityId === permit.applicantId) return refuse('permit:self-decision');

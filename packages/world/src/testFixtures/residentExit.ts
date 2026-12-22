@@ -1,4 +1,4 @@
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope, RefusedError } from '@aivilization/sim-core';
 import { ESTATE_CASH_POLICY, applyEstateCashEvent } from '@aivilization/economy';
 import { ESTATE_MATERIAL_CUSTODY_POLICY, applyEstateMaterialEvent } from '@aivilization/materials';
 import { RESIDENT_SUCCESSION_POLICY, applySuccessionEvent } from '@aivilization/society';
@@ -74,7 +74,7 @@ export function capturedResidentDeparture(
   e: ResidentPopulationDeparture = residentDeathFixture(),
 ): ResidentPopulationDeparture {
   const d = prepareResidentExitCapture(w, e);
-  if (!d.accepted) throw Error(d.reason);
+  if (!d.accepted) throw new RefusedError(d.reason);
   return e.type === 'AgentDied'
     ? { ...e, payload: { ...e.payload, exitPreservation: d.capture } }
     : { ...e, payload: { ...e.payload, exitPreservation: d.capture } };

@@ -1,3 +1,4 @@
+import { RefusedError } from '@aivilization/sim-core';
 import { expect, test } from 'vitest';
 import {
   ENTERPRISE_SELLERS_POLICY,
@@ -176,7 +177,7 @@ test('C-T2: publishing for an enterprise needs it to exist, operate, and authori
   h.enterprise.operational = true;
   const ok = h.publish('pub');
   expect(ok.accepted).toBe(true);
-  if (!ok.accepted) throw Error(ok.reason);
+  if (!ok.accepted) throw new RefusedError(ok.reason);
   expect(h.s().offers.offer).toMatchObject({
     sellerId: 'pub',
     sellerAccount: { kind: 'enterprise', id: 'ent' },

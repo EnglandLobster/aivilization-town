@@ -6,6 +6,7 @@
  * holder to a named holder (`removeInventory` refuses to go below zero) and money moves only as the
  * payload's balanced transaction (`applyW2bTransfer` refuses one that mints, burns or overdraws).
  */
+import { refusalLine } from '@aivilization/sim-core';
 import {
   applyVenueBooking,
   expirePrepaidCard,
@@ -210,7 +211,7 @@ export function applyW2bCommerceEvent(
         cardId: payload.redemption.cardId,
         redemption: payload.redemption,
       });
-      if (!decided.accepted) throw new Error(`prepaid-card-redeem:${decided.reason}`);
+      if (!decided.accepted) throw new Error(`prepaid-card-redeem:${refusalLine(decided.reason)}`);
       const card = decided.value.card;
       const moved = moveGoods(
         projection,
@@ -231,7 +232,7 @@ export function applyW2bCommerceEvent(
         transactionId: payload.transaction?.transactionId ?? `${payload.cardId}:refund`,
         at: payload.at,
       });
-      if (!decided.accepted) throw new Error(`prepaid-card-refund:${decided.reason}`);
+      if (!decided.accepted) throw new Error(`prepaid-card-refund:${refusalLine(decided.reason)}`);
       if ((decided.value.transaction === undefined) !== (payload.transaction === undefined))
         throw new Error(`prepaid-card-refund:amount-mismatch:${payload.cardId}`);
       const next = withCommerce(projection, { ...state, bundles: decided.value.state });
@@ -244,7 +245,7 @@ export function applyW2bCommerceEvent(
       const payload = event.payload;
       if (state === undefined) throw new Error(`prepaid-card-unknown:${payload.cardId}`);
       const decided = expirePrepaidCard(state.bundles, payload.cardId, payload.at);
-      if (!decided.accepted) throw new Error(`prepaid-card-expire:${decided.reason}`);
+      if (!decided.accepted) throw new Error(`prepaid-card-expire:${refusalLine(decided.reason)}`);
       return withCommerce(projection, { ...state, bundles: decided.value.state });
     }
     default:

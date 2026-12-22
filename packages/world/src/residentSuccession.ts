@@ -22,7 +22,7 @@ import {
 import { decideMaterialPrincipalControl } from '@aivilization/materials';
 import { decidePremisesPrincipalControl } from '@aivilization/premises';
 import { tradeFactsEqual as equal } from '@aivilization/commerce';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError } from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { assertResidentExitSnapshot } from './residentExitPreservation';
@@ -172,7 +172,7 @@ export function residentSuccessionArrangementEvent(
   } catch (error) {
     return {
       accepted: false as const,
-      reason: error instanceof Error ? error.message : 'invalid-succession-arrangement',
+      reason: reasonOfError(error),
     };
   }
 }
@@ -276,7 +276,7 @@ export function residentSuccessionControlOfferEvent(
   } catch (error) {
     return {
       accepted: false as const,
-      reason: error instanceof Error ? error.message : 'invalid-succession-control-offer',
+      reason: reasonOfError(error),
     };
   }
 }

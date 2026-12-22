@@ -1,3 +1,4 @@
+import { reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   calculateCirculatingMoneyDelta,
   createMoneyTransfer,
@@ -64,7 +65,7 @@ export function decideServicesAction(
   p: PublicProposal,
   actorId: string,
   occupations: OccupationCatalog,
-): { accepted: true; change: PublicServicesChanged } | { accepted: false; reason: string } {
+): { accepted: true; change: PublicServicesChanged } | { accepted: false; reason: RefusalReason } {
   const a = p.action;
   if (a.kind !== 'set-services' || !w.publicServices)
     return { accepted: false, reason: 'public-services-not-enabled' };
@@ -88,7 +89,7 @@ export function decideServicesAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-services-change',
+      reason: reasonOfError(error),
     };
   }
 }
@@ -175,7 +176,7 @@ export function decideWorldPublicCare(
   w: WorldProjection,
   agentId: string,
   durationSeconds: number,
-): { accepted: true; quote: PublicCareQuote } | { accepted: false; reason: string } {
+): { accepted: true; quote: PublicCareQuote } | { accepted: false; reason: RefusalReason } {
   const s = w.publicServices,
     a = w.agents[agentId];
   if (!s || !a) return { accepted: false, reason: 'public-services-not-enabled' };

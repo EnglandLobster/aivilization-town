@@ -1,3 +1,4 @@
+import { type StatedRefusal } from '@aivilization/sim-core';
 import type {
   AgentIntentionState,
   LongTermAgentProfile,
@@ -213,6 +214,7 @@ export type LocalActionRepairInput = {
   readonly selectedSubtask: PrioritizedSubtask;
   readonly rejectedAction: AtomicActionProposal;
   readonly reason: string;
+  readonly refusal?: StatedRefusal;
   readonly observedStateSummary?: string;
   readonly intentionState?: AgentIntentionState;
   readonly shortTermMemoryContext?: readonly ShortTermMemoryRecord[];
@@ -276,6 +278,7 @@ export async function simulateActionWithTieredRepair(input: {
       selectedSubtask: input.selectedSubtask,
       rejectedAction: firstResult.action,
       reason: firstResult.reason,
+      refusal: firstResult.refusal,
     }),
   );
   if (localAttempt !== undefined) {
@@ -338,6 +341,7 @@ function createLocalActionRepairInput(input: {
   readonly selectedSubtask: PrioritizedSubtask;
   readonly rejectedAction: AtomicActionProposal;
   readonly reason: string;
+  readonly refusal: StatedRefusal | undefined;
 }): LocalActionRepairInput {
   const context = input.reactiveCorrectorInput;
   return {
@@ -348,6 +352,7 @@ function createLocalActionRepairInput(input: {
     selectedSubtask: input.selectedSubtask,
     rejectedAction: input.rejectedAction,
     reason: input.reason,
+    ...(input.refusal === undefined ? {} : { refusal: input.refusal }),
     ...(context.observedStateSummary === undefined
       ? {}
       : { observedStateSummary: context.observedStateSummary }),

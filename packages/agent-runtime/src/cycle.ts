@@ -4,6 +4,7 @@ import {
   type CommandSource,
   type CoreCommandType,
   type SimulationId,
+  type StatedRefusal,
 } from '@aivilization/sim-core';
 import type {
   AgentIntentionState,
@@ -105,6 +106,7 @@ export type CycleActionSimulator = (input: {
 export type CycleRepairPolicyInput = DomainMicroPlannerContext & {
   readonly rejectedAction: AtomicActionProposal;
   readonly reason: string;
+  readonly refusal?: StatedRefusal;
   readonly selectedSubtask: PrioritizedSubtask;
 };
 
@@ -594,7 +596,7 @@ function runAgentPlanningCycleFromProposedActions(
       ...(input.repair === undefined
         ? {}
         : {
-            repair: ({ rejectedAction, reason }) => {
+            repair: ({ rejectedAction, reason, refusal }) => {
               const selectedSubtask = resolveSelectedSubtaskForAction({
                 action: rejectedAction,
                 fallback: input.selectedSubtask,
@@ -606,6 +608,7 @@ function runAgentPlanningCycleFromProposedActions(
                   selectedSubtask,
                   rejectedAction,
                   reason,
+                  ...(refusal === undefined ? {} : { refusal }),
                 }),
               );
             },
@@ -708,7 +711,7 @@ async function runAgentPlanningCycleFromProposedActionsWithAsyncReplanning(
       ...(input.repair === undefined
         ? {}
         : {
-            repair: ({ rejectedAction, reason }) => {
+            repair: ({ rejectedAction, reason, refusal }) => {
               const selectedSubtask = resolveSelectedSubtaskForAction({
                 action: rejectedAction,
                 fallback: input.selectedSubtask,
@@ -720,6 +723,7 @@ async function runAgentPlanningCycleFromProposedActionsWithAsyncReplanning(
                   selectedSubtask,
                   rejectedAction,
                   reason,
+                  ...(refusal === undefined ? {} : { refusal }),
                 }),
               );
             },
@@ -844,13 +848,14 @@ async function runAgentPlanningCycleFromProposedActionsWithReactiveCorrection(
         ...(input.repair === undefined
           ? {}
           : {
-              localRepair: ({ rejectedAction, reason }) =>
+              localRepair: ({ rejectedAction, reason, refusal }) =>
                 input.repair?.(
                   createCycleRepairPolicyInput({
                     input,
                     selectedSubtask,
                     rejectedAction,
                     reason,
+                    ...(refusal === undefined ? {} : { refusal }),
                   }),
                 ),
             }),
@@ -1484,12 +1489,14 @@ function createCycleRepairPolicyInput(input: {
   readonly selectedSubtask: PrioritizedSubtask;
   readonly rejectedAction: AtomicActionProposal;
   readonly reason: string;
+  readonly refusal?: StatedRefusal;
 }): CycleRepairPolicyInput {
   return {
     ...createDomainMicroPlannerContext(input.input),
     selectedSubtask: input.selectedSubtask,
     rejectedAction: input.rejectedAction,
     reason: input.reason,
+    ...(input.refusal === undefined ? {} : { refusal: input.refusal }),
   };
 }
 

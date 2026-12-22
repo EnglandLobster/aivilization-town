@@ -1,3 +1,4 @@
+import { refusalLine } from '@aivilization/sim-core';
 import { residentIdentityAdmissionRejection } from '../residentAdmission';
 import { recognizeInitialQualification } from '@aivilization/society';
 import type { CommandEnvelope } from '@aivilization/sim-core';
@@ -29,7 +30,7 @@ export function handleRegisterAgentCommand(input: {
   if (parsed.status === 'invalid') {
     if (input.command.actorId === undefined) {
       throw new Error(
-        `RegisterAgent requires actorId when its payload is invalid: ${parsed.reason}`,
+        `RegisterAgent requires actorId when its payload is invalid: ${refusalLine(parsed.reason)}`,
       );
     }
     return [
@@ -41,7 +42,7 @@ export function handleRegisterAgentCommand(input: {
         displayName: input.command.actorId,
         agentId: input.command.actorId,
         reason: 'invalid-registration-payload',
-        detail: parsed.reason,
+        detail: refusalLine(parsed.reason),
         ...copyHumanAttribution(input.command),
       }),
     ];

@@ -15,7 +15,8 @@
  * The method and the prices are published parcel data, never a land-price score the code invents.
  * Pure decisions; no clock, randomness or I/O.
  */
-import { formatYuan, roundCents } from '@aivilization/economy';
+import { roundCents } from '@aivilization/economy';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   LAND_GRANT_METHODS,
   LAND_GRANT_VERSION,
@@ -50,9 +51,9 @@ export type LandAuctionSettings = {
 
 export type LandGrantDecision =
   | { readonly accepted: true; readonly grant: LandGrant }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
-const refuse = (reason: string): LandGrantDecision => ({ accepted: false, reason });
+const refuse = (reason: RefusalReason): LandGrantDecision => ({ accepted: false, reason });
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -124,9 +125,9 @@ export function decideLandGrant(input: {
   readonly at: number;
 }): LandGrantDecision {
   const { parcel } = input;
-  if (parcel === undefined) return refuse('land-grant:unknown-parcel');
+  if (parcel === undefined) return refuse(refusal('land-grant:unknown-parcel'));
   if (!input.methods.includes(parcel.method)) return refuse('land-grant:method-not-allowed');
-  if (input.alreadyGranted) return refuse('land-grant:already-granted');
+  if (input.alreadyGranted) return refuse(refusal('land-grant:already-granted'));
   if (!isName(input.grantId)) return refuse('land-grant:grantId');
   if (!isName(input.granteeId)) return refuse('land-grant:grantee');
   if (!Number.isFinite(input.offer) || input.offer <= 0) return refuse('land-grant:offer');
@@ -136,7 +137,7 @@ export function decideLandGrant(input: {
       if (input.at < (parcel.listedAt ?? 0)) return refuse('land-grant:not-listed-yet');
       const ask = landAuctionAsk(parcel, input.auction, input.at);
       // The ask is named in 元, as the grantee writes an offer.
-      if (input.offer < ask) return refuse(`land-grant:below-ask:${formatYuan(ask)}`);
+      if (input.offer < ask) return refuse(refusal('land-grant:below-ask', { askCents: ask }));
       price = ask;
       break;
     }

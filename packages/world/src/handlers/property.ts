@@ -11,6 +11,7 @@
  *
  * Also the shared result and money helpers of the other block Ⅱ handlers.
  */
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   createAccountingTransaction,
   economicAccount,
@@ -38,9 +39,9 @@ import type { W3PropertyFact } from '../w3PropertyEvents';
 
 export type W3PropertyHandlerResult =
   | { readonly accepted: true; readonly facts: readonly W3PropertyFact[]; readonly data?: unknown }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
-export const w3Refused = (reason: string): W3PropertyHandlerResult => ({
+export const w3Refused = (reason: RefusalReason): W3PropertyHandlerResult => ({
   accepted: false,
   reason,
 });
@@ -117,7 +118,7 @@ export function handlePropertySale(input: {
   const { projection } = input;
   if (!(input.price > 0) || !Number.isFinite(input.price)) return w3Refused('property:price');
   const buyerBalance = propertyPartyBalance(projection, input.buyerId);
-  if (buyerBalance === undefined) return w3Refused('property:unknown-buyer');
+  if (buyerBalance === undefined) return w3Refused(refusal('property:unknown-buyer'));
   if (propertyPartyBalance(projection, input.sellerId) === undefined)
     return w3Refused('property:unknown-seller');
   const price = roundCents(input.price);
@@ -138,7 +139,7 @@ export function handlePropertySale(input: {
   // terms (the one who sells consents by selling); the price is split by shares.
   if (before?.shares !== undefined) {
     if (propertyShareOf(before, input.sellerId) === 0)
-      return w3Refused('property:seller-not-a-co-owner');
+      return w3Refused(refusal('property:seller-not-a-co-owner'));
     const missing = before.shares.filter(
       (share) =>
         share.holderId !== input.sellerId &&
@@ -217,8 +218,8 @@ export function handleShareSale(input: {
   readonly at: number;
 }): W3PropertyHandlerResult {
   const record = propertyRegistryOf(input.projection).records[input.propertyId];
-  if (record === undefined) return w3Refused('property:unknown-property');
-  if (record.shares === undefined) return w3Refused('property:not-held-in-shares');
+  if (record === undefined) return w3Refused(refusal('property:unknown-property'));
+  if (record.shares === undefined) return w3Refused(refusal('property:not-held-in-shares'));
   if (propertyShareOf(record, input.sellerId) === 0) return w3Refused('property:share-not-held');
   if (input.sellerId === input.buyerId) return w3Refused('property:share-to-yourself');
   if (record.liens.some((lien) => lien.shareOf === input.sellerId || lien.shareOf === undefined))
@@ -226,7 +227,7 @@ export function handleShareSale(input: {
   const price = roundCents(input.price);
   if (!(price > 0)) return w3Refused('property:price');
   const balance = propertyPartyBalance(input.projection, input.buyerId);
-  if (balance === undefined) return w3Refused('property:unknown-buyer');
+  if (balance === undefined) return w3Refused(refusal('property:unknown-buyer'));
   if (balance + 1e-9 < price) return w3Refused('property:buyer-cannot-pay');
   const after = withShareMoved(record, input.sellerId, [input.buyerId], input.at);
   const transaction = balancedTransaction(input.transferId, 'property-share-sale', [
@@ -268,8 +269,8 @@ export function handleSaleConsent(input: {
   readonly at: number;
 }): W3PropertyHandlerResult {
   const record = propertyRegistryOf(input.projection).records[input.propertyId];
-  if (record === undefined) return w3Refused('property:unknown-property');
-  if (record.shares === undefined) return w3Refused('property:not-held-in-shares');
+  if (record === undefined) return w3Refused(refusal('property:unknown-property'));
+  if (record.shares === undefined) return w3Refused(refusal('property:not-held-in-shares'));
   if (propertyShareOf(record, input.holderId) === 0) return w3Refused('property:share-not-held');
   const price = roundCents(input.price);
   if (!(price > 0)) return w3Refused('property:price');
@@ -308,8 +309,8 @@ export function courtShareTransferFact(input: {
   readonly at: number;
 }): W3PropertyHandlerResult {
   const record = propertyRegistryOf(input.projection).records[input.propertyId];
-  if (record === undefined) return w3Refused('property:unknown-property');
-  if (record.shares === undefined) return w3Refused('property:not-held-in-shares');
+  if (record === undefined) return w3Refused(refusal('property:unknown-property'));
+  if (record.shares === undefined) return w3Refused(refusal('property:not-held-in-shares'));
   if (propertyShareOf(record, input.fromId) === 0) return w3Refused('property:share-not-held');
   if (record.liens.some((lien) => lien.shareOf === input.fromId))
     return w3Refused('property:lien-blocks-share');
@@ -377,9 +378,9 @@ export function handlePropertyLienRelease(input: {
   readonly at: number;
 }): W3PropertyHandlerResult {
   const record = propertyRegistryOf(input.projection).records[input.propertyId];
-  if (record === undefined) return w3Refused('property:unknown-property');
+  if (record === undefined) return w3Refused(refusal('property:unknown-property'));
   const lien = record.liens.find((entry) => entry.lienId === input.lienId);
-  if (lien === undefined) return w3Refused('property:unknown-lien');
+  if (lien === undefined) return w3Refused(refusal('property:unknown-lien'));
   if (lien.holderId !== input.actorId) return w3Refused('property:not-lien-holder');
   return w3Accepted([
     {

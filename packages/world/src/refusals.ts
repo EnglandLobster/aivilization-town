@@ -1,0 +1,114 @@
+/** The refusals of this package that a person may meet, each with its facts. */
+import type {} from '@aivilization/sim-core';
+import type { AgentActivityKind } from './events';
+
+declare module '@aivilization/sim-core' {
+  interface RefusalCatalog {
+    'agent-busy': { readonly activity: AgentActivityKind; readonly until: number };
+    'already away on outwork': null;
+    'bank-unavailable': null;
+    'bank:insufficient-cash': null;
+    'bundle:insufficient-funds': null;
+    'can only start early return while working at the outside destination': null;
+    'cannot depart for outwork while busy with an in-town activity': null;
+    'cannot depart for outwork while in transit': null;
+    'construction:area-below-minimum': null;
+    'construction:builder-not-holder': null;
+    'construction:building-exists': null;
+    'construction:floor-area-above-spec': null;
+    'construction:parcel-not-held': null;
+    'construction:permit-already-used': null;
+    'construction:permit-required': null;
+    'construction:turnkey-insufficient-cash': null;
+    'construction:turnkey-over-budget': null;
+    'construction:unknown-materials-owner': null;
+    'construction:unknown-spec': null;
+    'current-public-employment-required': null;
+    'custom-venue:insufficient-funds': null;
+    'delivery-not-arrived': { readonly arrivesAt: number };
+    'dividend-cuts-payroll': { readonly cashCents: number; readonly reserveCents: number };
+    'firm-lacks-inputs': { readonly commodities: readonly string[] };
+    'gathering:closed': null;
+    'gathering:not-at-place': null;
+    'gathering:not-public-place': null;
+    'insufficient funds for home leave fare': null;
+    'insufficient funds for outwork fare': null;
+    'insufficient funds for return fare': null;
+    'insufficient funds for return-to-work fare': null;
+    'job-mismatch': { readonly needed: string };
+    'labor-effort-spent': null;
+    'land-grant:grantee-cannot-pay': null;
+    'land-grant:homestead-local-household-only': null;
+    'leave your local job before departing for out-of-town work': null;
+    'market:insufficient-funds': null;
+    'market:not-a-market-day': null;
+    'market:not-a-market-place': null;
+    'market:not-at-place': null;
+    'market:stall-already-open': null;
+    'market:stall-window': null;
+    'naturalization:already-resident': null;
+    'naturalization:not-an-in-town-nonresident': null;
+    'no-public-job-to-leave': null;
+    'not currently away on outwork': null;
+    'not currently on home leave': null;
+    'not-a-final-good': null;
+    'not-edible': null;
+    'not-in-one-place': null;
+    'online-order-not-ready': null;
+    'online-order-not-returnable': null;
+    'online-order-waits-at': { readonly placeId: string };
+    'only another resident may gig-deliver; buyer should call online_pickup': null;
+    'only the assigned courier may complete it': null;
+    'only the buyer may pick up this order': null;
+    'only the buyer may request delivery': null;
+    'only the buyer may return this order': null;
+    'outwork-stay': { readonly minDays: number; readonly maxDays: number };
+    'owner-work-makes-a-recipe': null;
+    'prepaid-card:insufficient-funds': null;
+    'prepaid-card:seller-insufficient-funds': null;
+    'property:seller-not-a-co-owner': null;
+    'property:unknown-buyer': null;
+    'public-labor-enterprise-owner': null;
+    'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here': null;
+    'resident is away on outwork and cannot act in town until returning': null;
+    'return window has passed': null;
+    'see-doctor-no-staff-on-duty': null;
+    'see-doctor-not-at-a-clinic': null;
+    'shift-too-short': {
+      readonly shiftMinutes: number;
+      readonly needMinutes: number;
+      /** What the line takes at full skill, and this worker's skill. */
+      readonly baseMinutes?: number;
+      readonly proficiencyPercent?: number;
+    };
+    'station-required': {
+      readonly station: 'careStations' | 'teachingStations' | 'workstations';
+      readonly nearestPlaceId?: string;
+    };
+    'stop-public-work-first': null;
+    'study-place-required': null;
+    'trade:not-authorized': null;
+    'unknown-online-listing': null;
+    'unknown-online-order': null;
+    'unknown-outwork-destination': null;
+    'workplace-required': { readonly nearestPlaceId?: string };
+    'enterprise-not-yours-to-trade': null;
+    'dividend-above-cash': { readonly cashCents: number };
+    'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };
+    'not-a-home': null;
+    'property:unknown-lien': null;
+    'no-such-building-work': null;
+    'transit:unknown-rider': null;
+    'transit:rider-travelling': null;
+    'transit:rider-resting': null;
+    'transit:rider-not-at-stop': null;
+    'transit:ride-already-booked': null;
+    'transit:line-end-not-a-district': null;
+    'transit:unknown-line': null;
+    'price-limit-missed': {
+      readonly side: 'buy' | 'sell';
+      readonly limitCents: number;
+      readonly quotedCents: number;
+    };
+  }
+}

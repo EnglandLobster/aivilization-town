@@ -127,7 +127,7 @@ describe('enterprise hiring decisions', () => {
         wageOffer: 50,
         openSlots: 1,
       }),
-    ).toEqual({ status: 'rejected', reason: 'only the enterprise owner may set the job posting' });
+    ).toEqual({ status: 'rejected', reason: 'enterprise-owner-only' });
     expect(
       decideSetEnterpriseJobPosting({
         enterprise: state,
@@ -205,7 +205,7 @@ describe('enterprise hiring decisions', () => {
         actorAgentId: asAgentId('stranger'),
         employeeAgentId: workerId,
       }),
-    ).toEqual({ status: 'rejected', reason: 'only the enterprise owner may lay off employees' });
+    ).toEqual({ status: 'rejected', reason: 'enterprise-owner-only' });
     expect(
       decideLayoffEmployee({
         enterprise: enterprise({ status: 'closed' }),

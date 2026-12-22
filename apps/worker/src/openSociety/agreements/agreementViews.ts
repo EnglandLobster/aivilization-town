@@ -4,6 +4,9 @@
  * short Chinese sentences with the record's short id as the handle; amounts in 元, times as
  * "第 N 天 HH:MM" (the human-units port). Only the parties (and a case's judge) see a record.
  */
+import { explainRefusal } from '../aiNative/refusals';
+import { dayLengthOfState } from '../aiNative/selfHeal';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import {
   recurringPaymentsOf,
@@ -158,23 +161,29 @@ export function employAcceptBlockedReason(
   return undefined;
 }
 
-const acceptReasonText = (reason: string): string => {
-  if (reason.includes('busy with sleep')) return '对方正在睡觉，没法当面交货';
-  if (reason.includes('busy with labor')) return '对方正在上班，没法当面交货';
-  if (reason.includes('busy with travel')) return '对方正在路上，没法当面交货';
-  if (reason.includes('busy with production')) return '对方正在忙生产，没法当面交货';
-  if (reason.includes('co-located')) return '你们不在同一处，没法当面交货';
-  if (reason.startsWith('insufficient '))
-    return `对方手上的货不够（${reason.slice('insufficient '.length)}）`;
-  return reason;
+const BUSY_WITH: Partial<Record<string, string>> = {
+  sleep: '对方正在睡觉',
+  labor: '对方正在上班',
+  travel: '对方正在路上',
+  production: '对方正在忙生产',
+};
+const handOverBlocked = (cause: RefusalReason): string => {
+  if (typeof cause !== 'string') {
+    if (cause.code === 'agent-busy')
+      return `${BUSY_WITH[cause.facts.activity] ?? '对方正忙'}，没法当面交货`;
+    if (cause.code === 'goods-short')
+      return `对方手上的货不够（${cause.facts.commodity}要 ${cause.facts.required}，只有 ${cause.facts.available}）`;
+  }
+  return cause === refusal('not-in-one-place')
+    ? '你们不在同一处，没法当面交货'
+    : '现在没法当面交货';
 };
 
-const acceptBlockedFromRefusal = (error: ToolRefusal): string => {
+const acceptBlockedFromRefusal = (error: ToolRefusal, dayMs: number): string => {
   const data = error.data ?? {};
-  if (error.reason === 'goods-not-handed-over') {
-    const raw = typeof data.reason === 'string' ? data.reason : '';
-    return raw === '' ? '现在没法当面交货' : acceptReasonText(raw);
-  }
+  const { refused } = error;
+  if (typeof refused !== 'string' && refused.code === 'goods-not-handed-over')
+    return handOverBlocked(refused.facts.cause);
   if (error.reason === 'routine-overlap') {
     const other = data.other as { leaveAt?: string; workUntil?: string } | undefined;
     const hours =
@@ -197,8 +206,7 @@ const acceptBlockedFromRefusal = (error: ToolRefusal): string => {
   }
   if (error.reason === 'not-enough-money' || error.reason === 'insufficient-balance')
     return '你手头的钱不够当场付清';
-  const reason = typeof data.reason === 'string' ? data.reason : error.reason;
-  return `现在答应办不成（${acceptReasonText(reason)}）`;
+  return `现在答应办不成：${explainRefusal(refused, dayMs).message}`;
 };
 
 /**
@@ -251,7 +259,8 @@ export function agreementAcceptBlockedReason(input: {
     });
     return undefined;
   } catch (error) {
-    if (error instanceof ToolRefusal) return acceptBlockedFromRefusal(error);
+    if (error instanceof ToolRefusal)
+      return acceptBlockedFromRefusal(error, dayLengthOfState(input.state));
     throw error;
   }
 }
@@ -574,5 +583,5 @@ export function describeRecord(
               : obligationView(subject, c.filerId, name, day),
     };
   }
-  throw new ToolRefusal('agreement:unknown-or-not-yours');
+  throw new ToolRefusal(refusal('agreement:unknown-or-not-yours'));
 }

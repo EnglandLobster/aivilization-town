@@ -7,6 +7,7 @@
  * Each block's runner lives in its own file (`w4BankingOperations.ts`, `w4MetroOperations.ts`);
  * this dispatch does not change during W4.
  */
+
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
 import { manifestEnabledFeatures } from './featureCommandTool';
 import { w4OperationFeature } from './w4OperationCatalog';

@@ -1,3 +1,4 @@
+import { type StatedRefusal } from '@aivilization/sim-core';
 import type { EmergencyCategory, InterruptFilterPreferences } from '@aivilization/society';
 import { isEmergencyCategory } from '@aivilization/society';
 
@@ -916,7 +917,10 @@ export type OpenToolResult = {
   readonly tool?: string;
   readonly data?: unknown;
   readonly effects?: readonly string[];
+  /** Why it was refused: the code. */
   readonly error?: string;
+  /** The refusal with its facts, when its code has any. */
+  readonly refusal?: StatedRefusal;
   readonly message?: string;
   readonly next?: string;
   readonly candidates?: readonly unknown[];

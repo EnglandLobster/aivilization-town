@@ -7,6 +7,7 @@
  * scores land. The land fund is a domestic account inside the money supply, so the grant moves an
  * existing balance and mints nothing.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   decideLandGrant,
   decidePropertyRegistration,
@@ -69,7 +70,7 @@ export function handleLandGrant(input: {
   const balance = propertyPartyBalance(projection, input.granteeId);
   if (balance === undefined) return w3Refused('land-grant:unknown-grantee');
   if (parcel?.method === 'homestead-allocation' && projection.agents[input.granteeId] === undefined)
-    return w3Refused('land-grant:homestead-local-household-only');
+    return w3Refused(refusal('land-grant:homestead-local-household-only'));
   const decision = decideLandGrant({
     grantId: input.grantId,
     parcel,
@@ -85,7 +86,7 @@ export function handleLandGrant(input: {
   });
   if (!decision.accepted) return w3Refused(decision.reason);
   const grant = decision.grant;
-  if (balance + 1e-9 < grant.price) return w3Refused('land-grant:grantee-cannot-pay');
+  if (balance + 1e-9 < grant.price) return w3Refused(refusal('land-grant:grantee-cannot-pay'));
   const fundId = landFundIdOf(terms);
   const record = newPropertyRecord({
     parcelId: grant.parcelId,

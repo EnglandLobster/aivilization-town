@@ -23,7 +23,11 @@ import {
 import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { residentProduct } from '@aivilization/materials';
-import { canonicalJsonDigest, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  canonicalJsonDigest,
+  createEventEnvelope,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { courtRecordKey } from '@aivilization/governance';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import type { WorldProjection } from './projection';
@@ -153,7 +157,7 @@ export function residentCommerceEvent(input: {
   inTownCounterErrand?: boolean;
 }):
   | { accepted: true; events: readonly WorldEvent[] }
-  | { accepted: false; reason: string; guidance?: CommerceGuidance } {
+  | { accepted: false; reason: RefusalReason; guidance?: CommerceGuidance } {
   const w = input.projection,
     s = w.residentCommerce;
   if (!s) return { accepted: false, reason: 'commerce-not-enabled' };

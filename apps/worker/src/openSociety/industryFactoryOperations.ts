@@ -3,6 +3,7 @@
  * sessions themselves run through the ordinary work command at the firm; this operation only
  * records which adopted definitions/recipes the firm runs and can be called from the 组织 menu.
  */
+import { type RefusalReason } from '@aivilization/sim-core';
 import { factoryStateOf, handleFactoryLineOperation, industryStateOf } from '@aivilization/world';
 import {
   INDUSTRY_FACTORY_FEATURE_OPERATION_KEYS,
@@ -14,7 +15,7 @@ import {
   type FeatureOperationOutcome,
 } from './featureOperations';
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;

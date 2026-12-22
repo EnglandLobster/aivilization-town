@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { residentBusyUntil } from '../attention';
 import type {
   OpenSocietyEffects,
@@ -494,7 +495,7 @@ function requestFor(
 ): BuiltRequest {
   switch (leg.kind) {
     case 'go':
-      return missing('route-unavailable', { to: leg.to });
+      return missing(refusal('route-unavailable'), { to: leg.to });
     case 'fetch':
       return {
         ok: true,

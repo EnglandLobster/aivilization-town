@@ -1,4 +1,4 @@
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusalLine } from '@aivilization/sim-core';
 import {
   AMM_EXECUTION_VERSION,
   assertTwapAccumulator,
@@ -288,7 +288,8 @@ export function startTimeWeightedDepositAccrualEvent(input: Context): WorldEvent
     startedAt: input.projection.clock.now,
     riskPolicy: CREDIT_RISK_POLICY,
   });
-  if (decision.status === 'rejected') throw new Error(`credit-v2-start-refused:${decision.reason}`);
+  if (decision.status === 'rejected')
+    throw new Error(`credit-v2-start-refused:${refusalLine(decision.reason)}`);
   if (input.projection.estateCredit) throw new Error('credit-v2-requires-no-estate-credit');
   return createEventEnvelope({
     id: input.requestId,

@@ -2,6 +2,13 @@
  * The answer of a town tool (`AiToolOk` | `AiToolErr`), and how an executor finds the resident,
  * firm or place a model named.
  */
+import type { OpenToolResult } from '@aivilization/agent-runtime';
+import {
+  refusalCodeOf,
+  type RefusalCatalog,
+  type RefusalCode,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { enterpriseRoleLabel } from '@aivilization/enterprise';
 import { isAgentOnOutwork } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -29,6 +36,8 @@ export type AiToolErr = {
   readonly next: string;
   readonly candidates?: readonly AiCandidate[];
   readonly current?: unknown;
+  /** The town's own reason when nobody has words for it: for the record, never shown to a resident. */
+  readonly cause?: string;
 };
 
 export type AiToolResult<T = unknown> = AiToolOk<T> | AiToolErr;
@@ -450,19 +459,48 @@ export function resolvePlace(
   };
 }
 
-/** A refusal of the town, explained. The executor may know better what happened or what to do. */
-export function enrichRefusal(
-  reason: string,
+/** What the executor knows better than the refusal itself: what happened, what to do. */
+export type RefusalContext = {
+  readonly message?: string;
+  readonly nextHint?: string;
+  readonly candidates?: readonly AiCandidate[];
+};
+
+/** A refusal of the town, explained. */
+export function explained(
+  reason: RefusalReason,
+  dayMs: number,
+  context: RefusalContext = {},
   current?: unknown,
-  context?: {
-    readonly message?: string;
-    readonly nextHint?: string;
-    readonly candidates?: readonly AiCandidate[];
-  },
 ): AiToolErr {
-  const { message, next } = explainRefusal(reason);
-  return aiErr(reason, context?.message ?? message, context?.nextHint ?? next, {
-    ...(context?.candidates === undefined ? {} : { candidates: context.candidates }),
-    ...(current === undefined || current === null || current === '' ? {} : { current }),
-  });
+  const { code, message, next } = explainRefusal(reason, dayMs);
+  return {
+    ...aiErr(code ?? 'refused', context.message ?? message, context.nextHint ?? next, {
+      ...(context.candidates === undefined ? {} : { candidates: context.candidates }),
+      // The state beside a reason nobody has words for may name codes too.
+      ...(code === undefined || current === undefined || current === null || current === ''
+        ? {}
+        : { current }),
+    }),
+    ...(code === undefined ? { cause: refusalCodeOf(reason) } : {}),
+  };
+}
+
+/** What the town answered to one call of an executor, with its day length to read instants by. */
+export type TownResult = OpenToolResult & { readonly dayMs: number };
+
+const reasonOf = (result: OpenToolResult): RefusalReason =>
+  result.refusal ?? result.error ?? 'refused';
+
+/** A refused call, explained; the executor may say it better. */
+export const enrichRefusal = (result: TownResult, context?: RefusalContext): AiToolErr =>
+  explained(reasonOf(result), result.dayMs, context, result.data);
+
+/** The facts of a refusal for this very reason (`null` when it has none), else undefined. */
+export function refusedFor<C extends RefusalCode>(
+  result: OpenToolResult,
+  code: C,
+): RefusalCatalog[C] | undefined {
+  if (result.ok || result.error !== code) return undefined;
+  return (result.refusal === undefined ? null : result.refusal.facts) as RefusalCatalog[C];
 }

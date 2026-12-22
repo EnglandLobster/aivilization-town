@@ -16,7 +16,13 @@ import {
 } from '@aivilization/society';
 import type { AccountingTransaction } from '@aivilization/economy';
 import { publicServiceBalance } from '../publicServices';
-import { asAgentId, asLocationId } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLocationId,
+  reasonOfError,
+  type RefusalReason,
+  refusal,
+} from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import type {
   TransitDepartedPayload,
@@ -27,7 +33,7 @@ import { readW3CityProjection, type CityRide } from './districts';
 
 export type TransitPlan<T> =
   | { readonly accepted: true; readonly payload: T }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 /** The line as published now, or undefined. */
 export function cityLineOf(
@@ -48,20 +54,20 @@ export function planCrossDistrictRide(input: {
   const plan = city?.districts;
   const line = city?.transit?.lines[input.lineId];
   if (plan === undefined || line === undefined)
-    return { accepted: false, reason: `transit:unknown-line:${input.lineId}` };
+    return { accepted: false, reason: refusal('transit:unknown-line') };
   const agent = input.projection.agents[input.riderId];
-  if (agent === undefined) return { accepted: false, reason: 'transit:unknown-rider' };
+  if (agent === undefined) return { accepted: false, reason: refusal('transit:unknown-rider') };
   if (input.projection.transitByAgent?.[input.riderId] !== undefined)
-    return { accepted: false, reason: 'transit:rider-travelling' };
+    return { accepted: false, reason: refusal('transit:rider-travelling') };
   if (input.projection.residentRest?.activeByActor[input.riderId] !== undefined)
-    return { accepted: false, reason: 'transit:rider-resting' };
+    return { accepted: false, reason: refusal('transit:rider-resting') };
   const riderDistrict =
     agent.locationId === null ? undefined : plan.placeDistricts[agent.locationId];
   const riderAreaId = Object.entries(plan.areaDistricts).find(
     ([, districtId]) => districtId === riderDistrict,
   )?.[0];
   if (riderDistrict !== undefined && plan.gateways[riderDistrict] !== agent.locationId)
-    return { accepted: false, reason: 'transit:rider-not-at-stop' };
+    return { accepted: false, reason: refusal('transit:rider-not-at-stop') };
   const rides = Object.values(city?.transit?.rides ?? {});
   const decision = decideCrossDistrictRide({
     line,
@@ -78,10 +84,10 @@ export function planCrossDistrictRide(input: {
   });
   if (!decision.accepted) return decision;
   if (rides.some((ride) => ride.riderId === input.riderId && ride.status === 'booked'))
-    return { accepted: false, reason: 'transit:ride-already-booked' };
+    return { accepted: false, reason: refusal('transit:ride-already-booked') };
   const toDistrictId = plan.areaDistricts[decision.direction.toAreaId];
   if (riderDistrict === undefined || toDistrictId === undefined)
-    return { accepted: false, reason: 'transit:line-end-not-a-district' };
+    return { accepted: false, reason: refusal('transit:line-end-not-a-district') };
   return {
     accepted: true,
     payload: {
@@ -117,8 +123,7 @@ export function planCrossDistrictLineChange(input: {
   readonly farePerSegment?: number;
 }): TransitPlan<TransitLineOpenedPayload> {
   const line = cityLineOf(input.projection, input.lineId);
-  if (line === undefined)
-    return { accepted: false, reason: `transit:unknown-line:${input.lineId}` };
+  if (line === undefined) return { accepted: false, reason: refusal('transit:unknown-line') };
   if (input.headwayMs === undefined && input.farePerSegment === undefined)
     return { accepted: false, reason: 'transit:no-change' };
   let changed: PublishedCrossDistrictLine;
@@ -132,7 +137,7 @@ export function planCrossDistrictLineChange(input: {
       input.projection.clock.now,
     );
   } catch (error) {
-    return { accepted: false, reason: error instanceof Error ? error.message : String(error) };
+    return { accepted: false, reason: reasonOfError(error) };
   }
   const { publishedAt, ...published } = changed;
   return {

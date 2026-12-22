@@ -254,7 +254,7 @@ describe('outside-directional-fee-v1 at the world boundary', () => {
       },
       'trader',
     );
-    expect(rejected(tooLittle)).toMatch(/^max-currency-in-exceeded: total .*outside fee/);
+    expect(rejected(tooLittle)).toBe('price-limit-missed');
     const bought = buySim.command(
       'AgentTrade',
       {
@@ -285,7 +285,7 @@ describe('outside-directional-fee-v1 at the world boundary', () => {
       },
       'trader',
     );
-    expect(rejected(tooMuch)).toMatch(/^min-currency-out-not-met: net .*outside fee/);
+    expect(rejected(tooMuch)).toBe('price-limit-missed');
     const sold = sellSim.command(
       'AgentTrade',
       {

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
 import type {
   OpenAgentRoutinesPolicy,
@@ -66,7 +67,7 @@ function requireRoutine(
   const routine = ownRoutines(resident).find(
     (entry) => entry.id === id && entry.ownerId === actorId,
   );
-  if (routine === undefined) throw new ToolRefusal('not-found');
+  if (routine === undefined) throw new ToolRefusal(refusal('not-found'));
   return routine;
 }
 
@@ -86,7 +87,7 @@ function expectedRevision(
 
 function assertRevision(routine: ResidentRoutine, expected: number): void {
   if (routine.revision !== expected)
-    throw new ToolRefusal('routine-revision-conflict', {
+    throw new ToolRefusal(refusal('routine-revision-conflict'), {
       expectedRevision: expected,
       revision: routine.revision,
     });
@@ -101,7 +102,7 @@ function assertSpec(spec: RoutineSpec, policy: OpenAgentRoutinesPolicy): void {
   assertKindEnabled(policy, spec.kind);
   const problems = routineSpecProblems(spec, policy);
   if (problems.length)
-    throw new ToolRefusal('routine-spec-incomplete', {
+    throw new ToolRefusal(refusal('routine-spec-incomplete'), {
       missing: problems,
       example: routineSpecExample(spec.kind),
     });
@@ -119,7 +120,7 @@ function assertNoOverlap(
     if (other.id === exceptId || other.status === 'cancelled' || other.status === 'draft') continue;
     if (other.spec.kind !== 'commute-work') continue;
     if (commuteWindowsOverlap(spec, other.spec))
-      throw new ToolRefusal('routine-overlap', {
+      throw new ToolRefusal(refusal('routine-overlap'), {
         routineId: other.id,
         other: { leaveAt: other.spec.leaveAt, workUntil: other.spec.workUntil },
       });
@@ -144,7 +145,7 @@ function resolveSupplierId(
   const ids = Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en'));
   const matched = ids.filter((id) => residentIdentity(state, manifest, id)?.displayName === wanted);
   if (matched.length > 1)
-    throw new ToolRefusal('habit-supplier-ambiguous', {
+    throw new ToolRefusal(refusal('habit-supplier-ambiguous'), {
       supplierId: raw,
       matches: matched,
     });
@@ -164,7 +165,7 @@ function habitBuyArguments(
     if (typeof args.supplierId !== 'string') throw new ToolRefusal('invalid-string:supplierId');
     supplierId = resolveSupplierId(state, manifest, args.supplierId);
     if (supplierId === undefined)
-      throw new ToolRefusal('habit-supplier-unknown', { supplierId: args.supplierId });
+      throw new ToolRefusal(refusal('habit-supplier-unknown'), { supplierId: args.supplierId });
   }
   const offers = state.world.residentCommerce?.offers ?? {};
   const offerId = args.offerId;
@@ -185,21 +186,21 @@ function habitBuyArguments(
           )
         : undefined;
   if (offer === undefined || offer.counter !== true || offer.placeId === undefined)
-    throw new ToolRefusal('habit-buy-needs-a-counter', {
+    throw new ToolRefusal(refusal('habit-buy-needs-a-counter'), {
       ...(typeof offerId === 'string' ? { offerId } : {}),
       ...(typeof args.commodity === 'string' ? { commodity: args.commodity } : {}),
       ...(supplierId === undefined ? {} : { supplierId }),
       withinWalkMinutes: terms.maxNearbyWalkMinutes,
     });
   if (supplierId !== undefined && offer.sellerId !== supplierId)
-    throw new ToolRefusal('habit-supplier-mismatch', {
+    throw new ToolRefusal(refusal('habit-supplier-mismatch'), {
       offerId: offer.id,
       sellerId: offer.sellerId,
       supplierId,
     });
   const cap = offer.unitPrice * (1 + terms.maxPriceRisePercent / 100);
   if (typeof args.maxUnitPrice === 'number' && args.maxUnitPrice > cap + 1e-9)
-    throw new ToolRefusal('habit-tolerance-above-cap', {
+    throw new ToolRefusal(refusal('habit-tolerance-above-cap'), {
       unitPrice: offer.unitPrice,
       maxPriceRisePercent: terms.maxPriceRisePercent,
       highestAllowed: Math.floor(cap),
@@ -275,7 +276,7 @@ function buildSpecFromArgs(
   if (kind === 'buy') args = habitBuyArguments(state, manifest, actorId, args);
   const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
-    throw new ToolRefusal('routine-spec-incomplete', {
+    throw new ToolRefusal(refusal('routine-spec-incomplete'), {
       missing: built.problems,
       example: routineSpecExample(kind),
     });
@@ -333,7 +334,7 @@ export function executeRoutineTool(
   const policy = state.routines;
   if (policy === undefined) throw new ToolRefusal('routines-not-enabled');
   const resident = state.residents[actorId];
-  if (resident === undefined) throw new ToolRefusal('not-found');
+  if (resident === undefined) throw new ToolRefusal(refusal('not-found'));
   const at = state.world.clock.now;
   const routines = ownRoutines(resident);
   const dayLengthMs = routineDayLength(manifest);
@@ -385,9 +386,9 @@ export function executeRoutineTool(
     const kindArg = args.kind === undefined ? undefined : stringArg(args, 'kind');
     if (kindArg !== undefined) assertKindEnabled(policy, kindArg);
     if (id !== '') {
-      if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
+      if (!validInformationId(id)) throw new ToolRefusal(refusal('invalid-routine-id'));
       const existing = requireRoutine(resident, actorId, id);
-      if (existing.status === 'cancelled') throw new ToolRefusal('routine-cancelled');
+      if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
       if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
       const expected = expectedRevision(args, true)!;
       assertRevision(existing, expected);
@@ -450,7 +451,7 @@ export function executeRoutineTool(
       };
     }
     if (kindArg === undefined)
-      throw new ToolRefusal('routine-spec-incomplete', {
+      throw new ToolRefusal(refusal('routine-spec-incomplete'), {
         missing: ['kind'],
         example: routineSpecExample('sleep'),
       });
@@ -475,13 +476,13 @@ export function executeRoutineTool(
     const live = routines.filter((routine) => routine.status !== 'cancelled').length;
     // habit-v2: the definition's cap on habits a resident keeps, when it is the tighter one.
     if (state.habitTerms !== undefined && live >= state.habitTerms.maxHabits)
-      throw new ToolRefusal('habit-limit', { maxHabits: state.habitTerms.maxHabits });
+      throw new ToolRefusal(refusal('habit-limit'), { maxHabits: state.habitTerms.maxHabits });
     if (routines.length >= policy.maxRoutines)
-      throw new ToolRefusal('routine-limit', { maxRoutines: policy.maxRoutines });
+      throw new ToolRefusal(refusal('routine-limit'), { maxRoutines: policy.maxRoutines });
     assertNoOverlap(routines, spec, undefined);
     const generated = `routine-${digest([actorId, at, state.revision, routines.length, kindArg]).slice(0, 16)}`;
     const routineId = generated;
-    if (!validInformationId(routineId)) throw new ToolRefusal('invalid-routine-id');
+    if (!validInformationId(routineId)) throw new ToolRefusal(refusal('invalid-routine-id'));
     if (routines.some((entry) => entry.id === routineId))
       throw new ToolRefusal('routine-id-unavailable');
     const next: ResidentRoutine = {
@@ -502,11 +503,11 @@ export function executeRoutineTool(
   if (name === 'routines.confirm') {
     const id = stringArg(args, 'id');
     if (id === '')
-      throw new ToolRefusal('routine-spec-incomplete', {
+      throw new ToolRefusal(refusal('routine-spec-incomplete'), {
         missing: ['id'],
         example: { id: 'routine-id', expectedRevision: 1 },
       });
-    if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
+    if (!validInformationId(id)) throw new ToolRefusal(refusal('invalid-routine-id'));
     const existing = requireRoutine(resident, actorId, id);
     if (existing.status !== 'draft') throw new ToolRefusal('routine-not-draft');
     const expected = expectedRevision(args, true)!;
@@ -557,17 +558,17 @@ export function executeRoutineTool(
 
   const id = stringArg(args, 'id');
   if (id === '')
-    throw new ToolRefusal('routine-spec-incomplete', {
+    throw new ToolRefusal(refusal('routine-spec-incomplete'), {
       missing: ['id'],
       example: { id: 'routine-id' },
     });
-  if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
+  if (!validInformationId(id)) throw new ToolRefusal(refusal('invalid-routine-id'));
   const existing = requireRoutine(resident, actorId, id);
   const expected = expectedRevision(args, false);
   if (expected !== undefined) assertRevision(existing, expected);
 
   if (name === 'routines.pause') {
-    if (existing.status === 'cancelled') throw new ToolRefusal('routine-cancelled');
+    if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
     if (existing.status !== 'active') throw new ToolRefusal('routine-not-active');
     const next: ResidentRoutine = {
       ...existing,
@@ -590,7 +591,7 @@ export function executeRoutineTool(
     };
   }
   if (name === 'routines.resume') {
-    if (existing.status === 'cancelled') throw new ToolRefusal('routine-cancelled');
+    if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
     if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
     if (existing.status !== 'paused') throw new ToolRefusal('routine-not-paused');
     const next: ResidentRoutine = {
@@ -611,7 +612,8 @@ export function executeRoutineTool(
     };
   }
   if (name === 'routines.cancel') {
-    if (existing.status === 'cancelled') throw new ToolRefusal('routine-already-cancelled');
+    if (existing.status === 'cancelled')
+      throw new ToolRefusal(refusal('routine-already-cancelled'));
     const next: ResidentRoutine = {
       ...existing,
       revision: existing.revision + 1,

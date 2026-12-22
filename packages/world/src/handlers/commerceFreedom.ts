@@ -23,7 +23,7 @@ import {
   type VenuePremisesHolding,
 } from '@aivilization/commerce';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import {
@@ -45,9 +45,9 @@ export type CommerceFreedomCommand<TPayload> = {
 
 export type CommerceFreedomResult =
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[] }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
-const rejected = (reason: string): CommerceFreedomResult => ({ status: 'rejected', reason });
+const rejected = (reason: RefusalReason): CommerceFreedomResult => ({ status: 'rejected', reason });
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -83,7 +83,7 @@ export function actingParty(
   if (!isName(enterpriseId)) return 'invalid-enterprise';
   const enterprise = projection.enterprises[enterpriseId];
   if (enterprise === undefined || enterprise.status === 'closed') return 'unknown-enterprise';
-  if (enterprise.ownerAgentId !== actorId) return 'not-enterprise-owner';
+  if (enterprise.ownerAgentId !== actorId) return refusal('enterprise-owner-only');
   return { kind: 'enterprise', id: enterpriseId };
 }
 
@@ -115,7 +115,7 @@ export function handleOpenCustomVenue(input: {
     },
     holding: input.holding,
   });
-  if (!decided.accepted) return rejected(`custom-venue:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   return {
     status: 'accepted',
     events: [
@@ -153,7 +153,7 @@ export function handleBookCustomVenue(input: {
     return rejected('custom-venue:own-venue');
   const buyer = projection.agents[command.actorId];
   if (buyer === undefined) return rejected('custom-venue:unknown-customer');
-  if (buyer.balance < venue.unitPrice) return rejected('custom-venue:insufficient-funds');
+  if (buyer.balance < venue.unitPrice) return rejected(refusal('custom-venue:insufficient-funds'));
   const decided = bookVenueSession({
     state: state.venues,
     terms: input.terms,
@@ -169,7 +169,7 @@ export function handleBookCustomVenue(input: {
     buildingCondition: input.buildingCondition,
     comfort: input.comfort,
   });
-  if (!decided.accepted) return rejected(`custom-venue:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   const transaction = createMoneyTransfer({
     transactionId: `${command.id}:venue-session`,
     reason: 'custom-venue-session',
@@ -239,7 +239,7 @@ export function handlePublishBundle(input: {
     active: true,
   };
   const decided = publishBundle(state.bundles, bundle);
-  if (!decided.accepted) return rejected(`bundle:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   return {
     status: 'accepted',
     events: [
@@ -280,9 +280,9 @@ export function handleBuyBundle(input: {
     transactionId: `${command.id}:bundle-sale`,
     at: command.issuedAt,
   });
-  if (!decided.accepted) return rejected(`bundle:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   if ((projection.agents[command.actorId]?.balance ?? 0) < decided.value.totalPrice)
-    return rejected('bundle:insufficient-funds');
+    return rejected(refusal('bundle:insufficient-funds'));
   return {
     status: 'accepted',
     events: [
@@ -324,7 +324,7 @@ export function handleBuyPrepaidCard(input: {
   )
     return rejected('prepaid-card:seller-cannot-buy-own-card');
   if ((projection.agents[command.actorId]?.balance ?? 0) < offer.price)
-    return rejected('prepaid-card:insufficient-funds');
+    return rejected(refusal('prepaid-card:insufficient-funds'));
   const card: PrepaidCard = {
     version: BUNDLES_VERSION,
     cardId: command.payload.cardId,
@@ -343,7 +343,7 @@ export function handleBuyPrepaidCard(input: {
     card,
     transactionId: `${command.id}:card-issue`,
   });
-  if (!decided.accepted) return rejected(`prepaid-card:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   return {
     status: 'accepted',
     events: [
@@ -380,7 +380,7 @@ export function handleRedeemPrepaidCard(input: {
     at: command.issuedAt,
   };
   const decided = redeemPrepaidCard({ state: state.bundles, cardId: card.cardId, redemption });
-  if (!decided.accepted) return rejected(`prepaid-card:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   const bundle = state.bundles.bundles[bundleId]!;
   const deliveries = bundle.items.map((item) => ({
     commodity: item.commodity,
@@ -389,7 +389,7 @@ export function handleRedeemPrepaidCard(input: {
   const inventory = partyInventory(projection, sellerParty(state, bundleId));
   for (const item of deliveries)
     if ((inventory[item.commodity] ?? 0) < item.quantity)
-      return rejected(`prepaid-card:insufficient-stock:${item.commodity}`);
+      return rejected(refusal('stock-short', { commodity: item.commodity }));
   return {
     status: 'accepted',
     events: [
@@ -419,7 +419,7 @@ export function handleRefundPrepaidCard(input: {
     transactionId: `${command.id}:card-refund`,
     at: command.issuedAt,
   });
-  if (!decided.accepted) return rejected(`prepaid-card:${decided.reason}`);
+  if (!decided.accepted) return rejected(decided.reason);
   const transaction = decided.value.transaction;
   if (transaction !== undefined) {
     const seller = card.sellerAccount ?? { kind: 'agent' as const, id: card.sellerId };
@@ -428,7 +428,7 @@ export function handleRefundPrepaidCard(input: {
       seller.kind === 'agent'
         ? (projection.agents[seller.id]?.balance ?? 0)
         : (projection.enterprises[seller.id]?.balance ?? 0);
-    if (holds < amount) return rejected('prepaid-card:seller-insufficient-funds');
+    if (holds < amount) return rejected(refusal('prepaid-card:seller-insufficient-funds'));
   }
   return {
     status: 'accepted',

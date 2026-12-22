@@ -138,8 +138,10 @@ Facts that are easy to get wrong:
   forward name and arguments unchanged. There is no translation layer: never add one. `TOOL_ACTIONS`
   says which arguments each action needs and can use; anything else is refused by name, never
   dropped. `wireFormat.ts` is the only place where results become `snake_case`, 元 and 第 N 天 HH:MM;
-  `refusals.ts` the only place where a refusal code becomes words. `ToolRefusal`
-  data carries facts only. Adding or changing a tool =
+  `aiNative/refusals.ts` the only place where a refusal becomes words. A refusal is typed where it is
+  made: `refusal('code', facts)` with the code listed in that package's `refusals.ts`
+  (`RefusalCatalog`); an unlisted code or a code without words does not compile. Decisions carry it
+  as `RefusalReason`; never build one into a string or parse one out of it (`refusedFor` reads it). Adding or changing a tool =
   schema + `TOOL_ACTIONS` + executor + `verifyLoops.ts` coverage. `toolHints.test.ts` checks every
   tool call written in any hint or prompt, and that a Chinese sentence names nothing outside the
   contract; `brains.test.ts` calls every action at random. The open society

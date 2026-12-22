@@ -1,3 +1,4 @@
+import { type StatedRefusal } from '@aivilization/sim-core';
 import type {
   ResidentOutworkArrivedHomePayload,
   ResidentOutworkArrivedOutsidePayload,
@@ -1599,6 +1600,8 @@ export type ActionRejectedPayload = {
   readonly agentId: AgentId;
   readonly commandType: CoreCommandType;
   readonly reason: string;
+  /** The reason with its facts, where it has any; older records say everything in `reason`. */
+  readonly refusal?: StatedRefusal;
 };
 
 export type ShortTermMemoryRecordedPayload = {

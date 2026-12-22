@@ -171,6 +171,8 @@ export type ToolTrace = {
   readonly ok: boolean;
   readonly elapsedMs: number;
   readonly output: string;
+  /** The town's own reason for a refusal nobody has words for. */
+  readonly cause?: string;
 };
 export type WakeUsage = {
   completions: number;
@@ -674,6 +676,7 @@ export async function runResidentAgentWake(
           ok: outcome.ok,
           elapsedMs: duplicate ? 0 : input.now() - from,
           output: outcome.content,
+          ...(outcome.cause === undefined ? {} : { cause: outcome.cause }),
         });
         let callContent = cutToolResult(outcome.content, maxToolChars);
         if (!duplicate && outcome.ok && isRead(call.name)) {

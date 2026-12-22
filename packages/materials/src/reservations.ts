@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { materialAdministration, type MaterialAdministration } from './administration';
 import {
   resourceAdministration,
@@ -103,7 +104,7 @@ function offerReservation(
   const state = s.reservations,
     stock = s.stocks[c.stockId];
   if (!state) return no('material-reservations-not-enabled');
-  if (!stock || stock.status !== 'open') return no('material-stock-unavailable');
+  if (!stock || stock.status !== 'open') return no(refusal('material-stock-unavailable'));
   if (
     principal &&
     (!s.resourcePrincipals || stock.control.policyVersion !== 'resource-principals-v2')
@@ -124,7 +125,7 @@ function offerReservation(
   )
     return no('invalid-material-actor-time-or-receipt');
   if (stock.revision !== c.expectedStockRevision || stock.revision >= Number.MAX_SAFE_INTEGER)
-    return no('material-stock-revision-conflict');
+    return no(refusal('material-stock-revision-conflict'));
   if (
     !materialId(c.id) ||
     state.records[c.id] ||
@@ -150,7 +151,8 @@ function offerReservation(
     live.filter((r) => r.stockId === stock.id).length >= state.policy.maxPerStock
   )
     return no('material-reservation-limit');
-  if (!containsInventory(stock.inventory, c.items)) return no('insufficient-stock-materials');
+  if (!containsInventory(stock.inventory, c.items))
+    return no(refusal('insufficient-stock-materials'));
   const r: MaterialReservation = {
     ...(principal ? { principalVersion: 'resource-principals-v2' as const } : {}),
     id: c.id,
@@ -211,7 +213,7 @@ export function returnUnboundMaterialReservation(
     r.revision >= Number.MAX_SAFE_INTEGER ||
     stock.revision >= Number.MAX_SAFE_INTEGER
   )
-    return no('material-reservation-revision-conflict');
+    return no(refusal('material-reservation-revision-conflict'));
   if (!Number.isSafeInteger(at) || at < r.at || !materialId(receiptId) || s.receipts[receiptId])
     return no('invalid-material-time-or-receipt');
   const grant = expired
@@ -285,7 +287,7 @@ export function settleConsumerMaterials(
     r.revision >= Number.MAX_SAFE_INTEGER ||
     stock.revision >= Number.MAX_SAFE_INTEGER
   )
-    return no('material-reservation-revision-conflict');
+    return no(refusal('material-reservation-revision-conflict'));
   if (
     !Number.isSafeInteger(at) ||
     at < r.at ||

@@ -17,7 +17,12 @@ import {
   type VenuePremisesHolding,
   type VenueRecovery,
 } from '@aivilization/commerce';
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  createEventEnvelope,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   builtStockLedgerOf,
@@ -132,7 +137,7 @@ export function resolveEnterprisePremisesHolding(input: {
     return { ok: false, reason: 'custom-venue:unknown-enterprise' };
   }
   if (ent.ownerAgentId !== actorId) {
-    return { ok: false, reason: 'custom-venue:not-enterprise-owner' };
+    return { ok: false, reason: refusal('enterprise-owner-only') };
   }
   const payee: BundleParty = { kind: 'enterprise', id: enterpriseId };
 
@@ -233,7 +238,7 @@ export function resolveEnterprisePremisesHolding(input: {
     }
   }
 
-  return { ok: false, reason: 'custom-venue:premises-not-held' };
+  return { ok: false, reason: refusal('premises-not-held') };
 }
 
 /** Deterministic bounded venue ID slug tied to enterprise + service label. */
@@ -257,7 +262,7 @@ export function planOpenCustomVenue(input: {
       readonly events: readonly WorldEvent[];
       readonly venue: CustomVenue;
     }
-  | { readonly status: 'rejected'; readonly reason: string } {
+  | { readonly status: 'rejected'; readonly reason: RefusalReason } {
   const held = resolveEnterprisePremisesHolding({
     state: input.state,
     manifest: input.manifest,
@@ -460,7 +465,7 @@ export function planBookCustomVenue(input: {
       readonly recovery: VenueRecovery;
       readonly venueLabel: string;
     }
-  | { readonly status: 'rejected'; readonly reason: string } {
+  | { readonly status: 'rejected'; readonly reason: RefusalReason } {
   const world = input.state.world;
   const freedom = commerceFreedomStateOf(world);
   const venue = freedom?.venues.venues[input.venueId];
@@ -485,7 +490,7 @@ export function planBookCustomVenue(input: {
       }
     }
   }
-  if (seat === undefined) return { status: 'rejected', reason: 'custom-venue:venue-full' };
+  if (seat === undefined) return { status: 'rejected', reason: refusal('custom-venue:venue-full') };
   const metrics = buildingMetricsForParcel(world, venue.premisesId);
   const bookingId = `vbook-${digest([input.actorId, input.requestId, venue.venueId]).slice(0, 10)}`;
   const handled = handleBookCustomVenue({
@@ -555,7 +560,7 @@ export function planPublishBundle(input: {
       readonly events: readonly WorldEvent[];
       readonly bundleId: string;
     }
-  | { readonly status: 'rejected'; readonly reason: string } {
+  | { readonly status: 'rejected'; readonly reason: RefusalReason } {
   const world = input.state.world;
   let seller: BundleParty = { kind: 'agent', id: input.actorId };
   if (input.enterpriseId !== undefined) {
@@ -564,7 +569,7 @@ export function planPublishBundle(input: {
       return { status: 'rejected', reason: 'bundle:unknown-enterprise' };
     }
     if (ent.ownerAgentId !== input.actorId) {
-      return { status: 'rejected', reason: 'bundle:not-enterprise-owner' };
+      return { status: 'rejected', reason: refusal('enterprise-owner-only') };
     }
     seller = { kind: 'enterprise', id: input.enterpriseId };
   }
@@ -635,7 +640,7 @@ export function planBuyPrepaidCard(input: {
   readonly requestId: string;
 }):
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[]; readonly cardId: string }
-  | { readonly status: 'rejected'; readonly reason: string } {
+  | { readonly status: 'rejected'; readonly reason: RefusalReason } {
   const cardId = `card-${digest([input.actorId, input.requestId, input.bundleId]).slice(0, 10)}`;
   const handled = handleBuyPrepaidCard({
     command: {

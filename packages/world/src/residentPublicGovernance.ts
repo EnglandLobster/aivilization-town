@@ -6,7 +6,13 @@ import { publicMaterialOperation } from './publicMaterialOperation';
 import type { ResidentMaterialsPayload } from './residentMaterials';
 import { decideWorldPrincipalControl } from './resourcePrincipals';
 import type { PrincipalControlChanged } from '@aivilization/authority';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  refusal,
+  type RefusalReason,
+  refusalCodeOf,
+  reasonOfError,
+} from '@aivilization/sim-core';
 import {
   PUBLIC_GOVERNANCE_POLICY,
   createPublicGovernanceState,
@@ -115,7 +121,7 @@ type Context = {
   /** town-rules-v1: the definition's rule entries (bounds and keys). */
   readonly townRules?: TownRulesTerms;
 };
-const no = (reason: string) => ({ accepted: false as const, reason });
+const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 /**
  * public-offices-v3: what the world knows of the holder when an office pays (read only): the
  * enterprises they control, own any share of or work in, the common accounts of the collectives
@@ -152,7 +158,7 @@ export function publicOfficeActContext(
 function checkActionForTown(
   input: Context,
   action: PublicAction,
-): { accepted: false; reason: string } | undefined {
+): { accepted: false; reason: RefusalReason } | undefined {
   if (!publicActionNeedsCatalogs(action)) return undefined;
   if (!input.catalogs) return no('town-catalogs-required');
   try {
@@ -160,7 +166,7 @@ function checkActionForTown(
     if (!grant) return no('public-governance-not-enabled');
     assertPublicActionForTown(action, input.catalogs, grant);
   } catch {
-    return no('public-action-outside-grant-or-invalid');
+    return no(refusal('public-action-outside-grant-or-invalid'));
   }
   return undefined;
 }
@@ -212,7 +218,7 @@ function decidePublicEffects(
   input: Context,
   proposal: PublicProposal,
   eventId: string,
-): { accepted: true; effects: PublicEffects } | { accepted: false; reason: string } {
+): { accepted: true; effects: PublicEffects } | { accepted: false; reason: RefusalReason } {
   const state = input.projection.publicGovernance!;
   const at = input.projection.clock.now,
     action = proposal.action,
@@ -262,7 +268,7 @@ function decidePublicEffects(
         goods: catalogs!.goods,
       });
     } catch (error) {
-      return no(error instanceof Error ? error.message : 'invalid-public-housing-change');
+      return no(reasonOfError(error));
     }
   }
   if (action.kind === 'set-employment') {
@@ -277,7 +283,7 @@ function decidePublicEffects(
         catalogs: catalogs!,
       });
     } catch (error) {
-      return no(error instanceof Error ? error.message : 'invalid-public-employment-change');
+      return no(reasonOfError(error));
     }
   }
   if (action.kind === 'pay') {
@@ -427,7 +433,7 @@ export function residentPublicGovernanceCommand(
   input: Context & { command: ResidentPublicGovernanceCommand },
 ):
   | { readonly accepted: true; readonly events: readonly WorldEvent[] }
-  | { readonly accepted: false; readonly reason: string } {
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   const state = input.projection.publicGovernance;
   if (!state) return no('public-governance-not-enabled');
   if (!input.projection.agents[input.actorId]) return no('known-public-resident-required');
@@ -474,7 +480,7 @@ export function residentPublicGovernanceCommand(
           checks.maxParameterStep,
         )
       )
-        return no('public-office-parameter-step-too-large');
+        return no(refusal('public-office-parameter-step-too-large'));
     }
     // public-offices-v4: an announced act is still decided now as a feasibility check; only the
     // recorded effect waits for its deadline.
@@ -557,13 +563,13 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
     const state = working.publicGovernance!;
     const office = state.authority.offices!;
     const seat = office.seats[act.officeId];
-    const lapsed = (reason: string): PublicGovernanceEvent => ({
+    const lapsed = (reason: RefusalReason): PublicGovernanceEvent => ({
       type: 'PublicOfficeNoticeEnded',
       actId: act.id,
       previousRevision: act.revision,
       at,
       outcome: 'lapsed',
-      reason,
+      reason: refusalCodeOf(reason),
     });
     let governance: PublicGovernanceEvent;
     let effects: PublicEffects = {};
@@ -594,15 +600,15 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
                 act.holderId,
               );
               if (officePaymentBenefitsHolder(act.holderId, act.action.recipient, context))
-                return 'public-office-self-payment';
+                return refusal('public-office-self-payment');
               const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
               return officePaidWithinDay(office, act.officeId, at) + act.action.amount > cap
-                ? 'public-office-daily-pay-limit'
+                ? refusal('public-office-daily-pay-limit')
                 : undefined;
             })()
           : undefined;
       if (outsideTown) governance = lapsed(outsideTown.reason);
-      else if (stepTooLarge) governance = lapsed('public-office-parameter-step-too-large');
+      else if (stepTooLarge) governance = lapsed(refusal('public-office-parameter-step-too-large'));
       else if (payLapsed) governance = lapsed(payLapsed);
       else {
         const proposal = officeActAuthorization(state.authority, act);

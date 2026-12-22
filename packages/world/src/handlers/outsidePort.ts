@@ -14,7 +14,6 @@ import {
   createMoneyTransfer,
   decidePortTrade,
   economicAccount,
-  formatYuan,
   getInventoryQuantity,
   portDayOf,
   portDepthRemaining,
@@ -30,7 +29,13 @@ import {
   planPerishableExport,
   type ProcessEvent,
 } from '@aivilization/materials';
-import { createEventEnvelope, type SimulationClock } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  type SimulationClock,
+  refusal,
+  type RefusalReason,
+  reasonOfError,
+} from '@aivilization/sim-core';
 import type { W1EventOf, PortBatchMovement } from '../w1Events';
 import { lienAllowsQuantityMove, type LienPort } from '../ports';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -65,7 +70,7 @@ export type PortTradeHandlerResult =
     }
   | {
       readonly status: 'rejected';
-      readonly reason: string;
+      readonly reason: RefusalReason;
       readonly remaining: number;
     };
 
@@ -167,7 +172,7 @@ export function handleAgentTradePortCommand(input: {
   } catch (error) {
     return {
       status: 'rejected',
-      reason: error instanceof Error ? error.message : String(error),
+      reason: reasonOfError(error),
       remaining: 0,
     };
   }
@@ -175,7 +180,7 @@ export function handleAgentTradePortCommand(input: {
   if (good === undefined)
     return {
       status: 'rejected',
-      reason: `the port does not trade ${payload.commodity}`,
+      reason: refusal('port-does-not-trade', { commodity: payload.commodity }),
       remaining: 0,
     };
   const at = input.clock?.now ?? input.command.issuedAt;
@@ -205,7 +210,10 @@ export function handleAgentTradePortCommand(input: {
     if (actor.balance < quote.total)
       return {
         status: 'rejected',
-        reason: `insufficient balance: required ${formatYuan(quote.total)}, available ${formatYuan(actor.balance)}`,
+        reason: refusal('balance-short', {
+          requiredCents: quote.total,
+          availableCents: actor.balance,
+        }),
         remaining: quote.depthRemaining,
       };
   } else {
@@ -253,7 +261,11 @@ export function handleAgentTradePortCommand(input: {
     if (available - spoiled < payload.quantity - 1e-9)
       return {
         status: 'rejected',
-        reason: `insufficient ${payload.commodity}: required ${payload.quantity}, available ${available - spoiled}`,
+        reason: refusal('goods-short', {
+          commodity: payload.commodity,
+          required: payload.quantity,
+          available: available - spoiled,
+        }),
         remaining: quote.depthRemaining,
       };
   }

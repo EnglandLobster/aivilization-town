@@ -14,7 +14,7 @@ import {
   assertMoneySupplyDelta,
   roundCents,
 } from '@aivilization/economy';
-import { canonicalJsonDigest } from '@aivilization/sim-core';
+import { canonicalJsonDigest, refusalLine } from '@aivilization/sim-core';
 import {
   applyEnterpriseCommerceCash,
   enterpriseMayOperate,
@@ -93,7 +93,7 @@ export function applyResidentCommerceProjection(
           `${e.id}:settlement`,
         );
         if (!expected.accepted)
-          throw new Error(`commerce-settlement-decision-refused:${expected.reason}`);
+          throw new Error(`commerce-settlement-decision-refused:${refusalLine(expected.reason)}`);
         const expectedOrder = expected.events.find(
           (candidate): candidate is Extract<typeof candidate, { type: 'OrderChanged' }> =>
             candidate.type === 'OrderChanged',

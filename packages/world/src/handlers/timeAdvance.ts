@@ -9,7 +9,12 @@ import {
   assertPublicLaborTimePolicy,
   publicPostVacancies,
 } from '../publicLabor';
-import { advanceClock, createSeededRandom, rollProbabilityPercent } from '@aivilization/sim-core';
+import {
+  advanceClock,
+  createSeededRandom,
+  rollProbabilityPercent,
+  refusalLine,
+} from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
 import { progressResidentLaborEvents, stopUnavailableResidentLabor } from '../residentLabor';
 import { factoryCompletionEvents } from '../industryFactory';
@@ -2341,7 +2346,7 @@ function appendLifecycleSettlementEvents(input: {
       const decision = decideLeaveEnterprise({ enterprise, agentId: agent.agentId });
       if (decision.status === 'rejected') {
         throw new Error(
-          `population turnover settlement failed to release ${agent.agentId} from ${enterprise.enterpriseId}: ${decision.reason}`,
+          `population turnover settlement failed to release ${agent.agentId} from ${enterprise.enterpriseId}: ${refusalLine(decision.reason)}`,
         );
       }
       input.events.push(
@@ -2390,7 +2395,7 @@ function appendLifecycleSettlementEvents(input: {
       });
       if (closure.status === 'rejected') {
         throw new Error(
-          `owner-departure closure rejected for ${enterprise.enterpriseId}: ${closure.reason}`,
+          `owner-departure closure rejected for ${enterprise.enterpriseId}: ${refusalLine(closure.reason)}`,
         );
       }
       input.events.push(
@@ -2419,7 +2424,9 @@ function appendLifecycleSettlementEvents(input: {
         settledAt,
       });
       if (liquidation.status === 'rejected') {
-        throw new Error(`estate liquidation rejected for ${agent.agentId}: ${liquidation.reason}`);
+        throw new Error(
+          `estate liquidation rejected for ${agent.agentId}: ${refusalLine(liquidation.reason)}`,
+        );
       }
       for (const domainEvent of liquidation.events) {
         if (domainEvent.type === 'LoanWrittenOff') {

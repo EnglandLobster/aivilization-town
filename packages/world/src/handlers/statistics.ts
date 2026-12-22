@@ -18,7 +18,7 @@ import {
   type StatisticsPublication,
   type StatisticsReleaseBook,
 } from '@aivilization/economy';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import type { StatisticsPublishedPayload, W2BEventOf } from '../w2bEvents';
 
 export type StatisticsEventContext = {
@@ -35,7 +35,7 @@ export type PublishStatisticsResult =
       readonly book: StatisticsReleaseBook;
       readonly event: W2BEventOf<'StatisticsPublished'>;
     }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 /**
  * Publishes one period. A revision is allowed only after the newest revision; a duplicate release
@@ -70,13 +70,13 @@ export function publishStatistics(input: {
       prices: input.prices,
     });
   } catch (error) {
-    return { status: 'rejected', reason: error instanceof Error ? error.message : String(error) };
+    return { status: 'rejected', reason: reasonOfError(error) };
   }
   let book: StatisticsReleaseBook;
   try {
     book = appendPublication(input.book, publication);
   } catch (error) {
-    return { status: 'rejected', reason: error instanceof Error ? error.message : String(error) };
+    return { status: 'rejected', reason: reasonOfError(error) };
   }
   const payload: StatisticsPublishedPayload = { publication };
   const event = createEventEnvelope({

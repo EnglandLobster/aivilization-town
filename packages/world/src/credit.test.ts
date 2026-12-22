@@ -160,7 +160,8 @@ describe('town bank commands', () => {
       type: 'ActionRejected',
       payload: {
         commandType: 'AgentDeposit',
-        reason: 'insufficient balance: required 5.01, available 5',
+        reason: 'balance-short',
+        refusal: { code: 'balance-short', facts: { requiredCents: 501, availableCents: 500 } },
       },
     });
 
@@ -211,7 +212,11 @@ describe('town bank commands', () => {
       type: 'ActionRejected',
       payload: {
         commandType: 'AgentWithdraw',
-        reason: 'withdrawal exceeds deposit balance: requested 1001, available 1000',
+        reason: 'withdrawal-exceeds-deposit',
+        refusal: {
+          code: 'withdrawal-exceeds-deposit',
+          facts: { requestedCents: 1001, availableCents: 1000 },
+        },
       },
     });
 
@@ -294,7 +299,7 @@ describe('town bank commands', () => {
     });
     expect(overLimit[0]).toMatchObject({
       type: 'ActionRejected',
-      payload: { reason: 'loan amount exceeds credit limit 5000' },
+      payload: { refusal: { code: 'credit-limit', facts: { limitCents: 5000 } } },
     });
 
     // Drain the reserves with deposits first: 12_000 deposited leaves 22_000 in
@@ -562,8 +567,7 @@ describe('town bank daily credit cadence', () => {
     expect(afterDefault[0]).toMatchObject({
       type: 'ActionRejected',
       payload: {
-        reason:
-          'borrower has defaulted debt outstanding (312); new loans need it recovered or written off',
+        reason: 'defaulted-debt-outstanding',
       },
     });
   });

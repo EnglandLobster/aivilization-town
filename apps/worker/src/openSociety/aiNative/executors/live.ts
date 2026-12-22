@@ -2,6 +2,7 @@
  * Executors of the body and daily-routine tools: `go_to`, `eat_or_use`, `sleep_or_rest`,
  * `health_or_study`, `work_shift`, `outwork_trip`, `manage_habit` and `wait_until`.
  */
+
 import type { OpenSocietyState } from '../../types';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import {
@@ -24,6 +25,7 @@ import {
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
+  refusedFor,
   formatTownTime,
   placeNameOf,
   resolveEnterprise,
@@ -322,7 +324,7 @@ function executeConsume(
   );
   const qty = resolveEatOrConsumeQuantity(avail, quantity, sat !== undefined && sat > 0);
   const res = call('world.consume', { commodityName: target, quantity: qty });
-  if (!res.ok && String(res.error ?? '').includes('is not a final good')) {
+  if (refusedFor(res, 'not-a-final-good') !== undefined) {
     if (sat !== undefined && sat > 0) {
       const { atHome, homeId } = isAtOwnHome(input.state, input.actorId);
       if (atHome) {
@@ -342,8 +344,8 @@ function executeConsume(
     }
   }
   if (isMedicineTarget(target)) {
-    if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
-      return enrichRefusal(res.error ?? 'insufficient', res.data, {
+    if (refusedFor(res, 'goods-short') !== undefined) {
+      return enrichRefusal(res, {
         nextHint:
           '你随身库存没有「药品」；可先调用 query_table(topic="market", filter="药品") 购买后再服用（eat_or_use(item="药品")），或前往镇卫生院（county-clinic）调用 health_or_study(action="doctor") 就医。',
       });
@@ -428,15 +430,11 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     );
   }
   const res = call('world.eat', { commodityName, quantity: eatQty });
-  if (
-    !res.ok &&
-    String(res.error ?? '').startsWith('missing satiety recovery') &&
-    (myInv[commodityName] ?? 0) > 0
-  ) {
+  if (refusedFor(res, 'not-edible') !== undefined && (myInv[commodityName] ?? 0) > 0) {
     const consumed = executeConsume(input, call, commodityName, quantity, agent);
     if (consumed.ok) return consumed;
   }
-  if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
+  if (refusedFor(res, 'goods-short') !== undefined) {
     const isPlace = Object.values(input.state.world.locations).some(
       (l) => l.name === commodityName || l.locationId === commodityName,
     );
@@ -457,7 +455,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
       const goHint =
         homeId === undefined ? '先回住处' : `先调用 go_to(destination="${homeId}") 回家`;
       const hereFood = foodOffersHere(input);
-      return enrichRefusal(res.error ?? 'insufficient', res.data, {
+      return enrichRefusal(res, {
         nextHint:
           readyToEat !== undefined
             ? `「${target}」需在家烹饪；你随身有可直接食用的「${readyToEat}」，可调 eat_or_use(item="${readyToEat}")，或${goHint}做饭。`
@@ -468,7 +466,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
       });
     }
     const hereFood = foodOffersHere(input);
-    return enrichRefusal(res.error ?? 'insufficient', res.data, {
+    return enrichRefusal(res, {
       nextHint: isPlace
         ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 market_buy(item_or_offer_id="<商品名>", quantity=1) 买到手再调用 eat_or_use(item="<商品名>")。`
         : ownShop !== undefined
@@ -629,14 +627,11 @@ function study(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): AiToo
   const durationSeconds = hoursToSeconds(hours ?? (minor ? 3 : 2));
   const result = call('world.study', { durationSeconds });
   if (
-    !result.ok &&
-    /actual-scenario-course-location-required|study-requires-teaching-station/u.test(
-      String(result.error),
-    )
+    refusedFor(result, 'study-place-required') !== undefined ||
+    refusedFor(result, 'station-required') !== undefined
   )
     return enrichRefusal(
-      result.error!,
-      result.data,
+      result,
       goToSchool(`${placeNameOf(state, here ?? undefined)}不是上课的地方。`),
     );
   return wrapResult(result, `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`);
@@ -901,7 +896,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
       } else if (maxFeasibleSeconds >= minSliceSeconds) {
         const safeQty = Math.floor((maxFeasibleSeconds / 3600) * 2) / 2;
         return aiErr(
-          'insufficient-labor-effort-budget',
+          'labor-effort-spent',
           `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以支撑请求的 ${requestedHours} 小时班次。`,
           `请改传 hours=${safeQty} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力（睡醒后工时额度随精力自动回升）。`,
           {
@@ -915,7 +910,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
         );
       } else {
         return aiErr(
-          'insufficient-labor-effort-budget',
+          'labor-effort-spent',
           `当前剩余可劳作额度不足 0.5 小时（精力 ${curEnergy}，健康 ${curHealth}），体力已接近警戒线，暂时无法继续上工。`,
           '请先调用 sleep_or_rest(action="sleep") 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
           {
@@ -937,9 +932,8 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
     ...(recipeId === undefined ? {} : { recipeId }),
   });
   if (
-    !workRes.ok &&
-    (String(workRes.error ?? '').includes('owner-work-makes-a-recipe') ||
-      String(workRes.error ?? '').startsWith('unknown-recipe:'))
+    refusedFor(workRes, 'owner-work-makes-a-recipe') !== undefined ||
+    refusedFor(workRes, 'unknown-recipe') !== undefined
   ) {
     const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
     const candidates = firmRecipes.map((r) => ({
@@ -954,7 +948,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
       enterpriseId === undefined ? undefined : input.state.world.enterprises[enterpriseId];
     const isNonPayrollOwner =
       fullFirm !== undefined && ownsFirmWithoutPayroll(fullFirm, input.actorId);
-    return enrichRefusal(workRes.error ?? 'owner-work-makes-a-recipe', workRes.data, {
+    return enrichRefusal(workRes, {
       nextHint:
         candidates.length > 0
           ? `请从下方合法配方中选择 id 传入 work_shift(action="start", recipe_id="<配方ID>")。`
@@ -964,32 +958,10 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
       ...(candidates.length > 0 ? { candidates } : {}),
     });
   }
-  if (!workRes.ok && String(workRes.error ?? '').includes('factory-shift-too-short')) {
-    const errText = String(workRes.error ?? '');
-    const match = /need=(\d+)m,shift=(\d+)m,base=(\d+)m,prof=(\d+)%/u.exec(errText);
-    if (match !== null) {
-      const needMin = Number(match[1]);
-      const shiftMin = Number(match[2]);
-      const baseMin = Number(match[3]);
-      const profPct = Number(match[4]);
-      const needHours = Math.ceil((needMin / 60) * 2) / 2;
-      return enrichRefusal(errText, workRes.data, {
-        message: `本次排班时长（${Math.round((shiftMin / 60) * 10) / 10} 小时 / ${shiftMin} 分钟）短于该产线完成 1 批产品所需时间：基准 ${baseMin} 分钟，按你当前熟练度 ${profPct}% 折算需 ${needMin} 分钟（约 ${Math.round((needMin / 60) * 10) / 10} 小时），未能开工。`,
-        nextHint: `请改传 hours=${needHours}（或先调用 sleep_or_rest(action="sleep") 恢复更多精力后再排更长班次），或切换为耗时更短的配方。`,
-      });
-    }
-    return enrichRefusal(errText, workRes.data, {
-      message: `本次排班时长（${Math.round((laborSeconds / 3600) * 10) / 10} 小时）短于该产线完成 1 批产品所需时间，未能开工。`,
-      nextHint:
-        '请先调用 sleep_or_rest(action="sleep") 恢复更多精力后再排更长班次，或切换为耗时更短的配方。',
-    });
-  }
-  if (!workRes.ok && String(workRes.error ?? '').includes('firm-lacks-inputs')) {
-    const missingRaw = String(workRes.error ?? '').replace(/^.*firm-lacks-inputs:?/u, '');
-    const missingItems = missingRaw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+  const lacking = refusedFor(workRes, 'firm-lacks-inputs');
+  if (lacking !== undefined) {
+    const missingItems = lacking.commodities;
+    const missingRaw = missingItems.join('、');
     const ownerInv = agent?.inventory ?? {};
     const fullFirm =
       defaultFirm === undefined
@@ -1005,11 +977,11 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
       transferable.length > 0
         ? `企业缺料（${missingRaw}），但你随身持有：${transferable.map((t) => `${t.commodity}×${t.qty}`).join('、')}。可先调用 transfer_pay(to_account="enterprise:${defaultFirm!.enterpriseId}", commodity="${transferable[0]!.commodity}", quantity=${transferable[0]!.qty}) 补入店仓后再开工！`
         : `企业缺少生产原料（${missingRaw || '未知'}），已拒绝启动 8 小时空转锁；请先调用 port_or_intertown_trade(action="import", commodity="<原料>", quantity=<N>, as_enterprise_id="${enterpriseId ?? ''}") 或本地采购补货后再开工。`;
-    return enrichRefusal(workRes.error ?? 'firm-lacks-inputs', workRes.data, {
+    return enrichRefusal(workRes, {
       nextHint: hint,
     });
   }
-  if (!workRes.ok && String(workRes.error ?? '').includes('actual-initial-workplace-required')) {
+  if (refusedFor(workRes, 'workplace-required') !== undefined) {
     const transitErr = transitRefusalIfMoving(input.state, input.actorId, dayMs, '上工');
     if (transitErr !== undefined) return transitErr;
     const fullFirm =
@@ -1022,13 +994,13 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
         : unplacedStartupFallbackPlace(input.state.world, enterpriseId));
     if (fallbackPlaceId !== undefined) {
       const isFallback = fullFirm?.placeId === undefined;
-      return enrichRefusal(workRes.error ?? 'actual-initial-workplace-required', workRes.data, {
+      return enrichRefusal(workRes, {
         message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到现场上工：${placeNameOf(input.state, fallbackPlaceId)}（${fallbackPlaceId}）${isFallback ? '（初创无独立铺面，默认店主住处出勤）' : ''}（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
         nextHint: `请先调用 go_to(destination="${fallbackPlaceId}") 到店后再直接调用 work_shift(action="start") 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 set_shop_policy(firm_id="${enterpriseId}", place_id="<铺面ID>") 绑定正式营业地点。` : ''}`,
       });
     }
   }
-  if (!workRes.ok && String(workRes.error ?? '').includes('insufficient-labor-effort-budget')) {
+  if (refusedFor(workRes, 'labor-effort-spent') !== undefined) {
     const maxFeasibleSeconds =
       input.state.world.residentLabor === undefined
         ? 0
@@ -1042,7 +1014,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
     const remainingHours = Math.round((maxFeasibleSeconds / 3600) * 10) / 10;
     const curEnergy = Math.round(agent?.physiology.energy ?? 0);
     const curHealth = Math.round(agent?.physiology.health ?? 0);
-    return enrichRefusal(workRes.error ?? 'insufficient-labor-effort-budget', workRes.data, {
+    return enrichRefusal(workRes, {
       message: `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以完成本次请求班次。`,
       nextHint:
         maxFeasibleSeconds >= 1800
@@ -1106,7 +1078,7 @@ function stopCurrentActivity(input: ToolInput<'work_shift'>, call: AiNativeCallF
   }
   if (input.state.body !== undefined) {
     const stopRes = call('body.stop', {});
-    if (!stopRes.ok && String(stopRes.error ?? '').includes('no-active-intent')) {
+    if (refusedFor(stopRes, 'no-active-intent') !== undefined) {
       return aiOk({ stopped: 'idle' }, ['当前没有进行中的劳作、睡眠或出行活动。']);
     }
     const stopped = (stopRes.data as { readonly stopped?: string } | undefined)?.stopped ?? '';

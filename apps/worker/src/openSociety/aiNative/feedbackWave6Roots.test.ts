@@ -378,7 +378,7 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
       amount_yuan: 61250,
     }) as AiToolErr;
     expect(tooHigh.ok).toBe(false);
-    expect(tooHigh.error).toContain('dividend-below-active-payroll-reserve');
+    expect(tooHigh.error).toContain('dividend-cuts-payroll');
     expect(tooHigh.message).toContain('84');
 
     const divOk = invokeAi(runtime, owner, 'manage_enterprise', {
@@ -548,7 +548,7 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
         laborSeconds: maxSec + 60,
         policies,
       }),
-    ).toBe('insufficient-labor-effort-budget');
+    ).toBe('labor-effort-spent');
 
     // Query views expose myLaborBudget.
     const jobsView = invokeAi(runtime, worker, 'query_table', { topic: 'jobs' }) as AiToolOk;
@@ -595,7 +595,7 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
       hours: 8,
     }) as AiToolErr;
     expect(exhErr.ok).toBe(false);
-    expect(exhErr.error).toBe('insufficient-labor-effort-budget');
+    expect(exhErr.error).toBe('labor-effort-spent');
     expect(exhErr.message).toContain('不足 0.5 小时');
     expect(exhErr.next).toContain('sleep_or_rest(action="sleep")');
   });

@@ -9,7 +9,7 @@
  *   `PaymentReceiptRecorded` visible in both spouses' ledgers.
  */
 import { COUNTY_RESIDENTIAL_TIER_LABELS } from '@aivilization/content/countyTown2024G2';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   residentCommerceEvent,
   type WorldCommandPolicies,
@@ -371,7 +371,7 @@ export type HouseholdAidPlan =
     }
   | {
       readonly ok: false;
-      readonly reason: string;
+      readonly reason: RefusalReason;
     };
 
 /**
@@ -395,7 +395,7 @@ export function buildHouseholdMutualAidEvents(input: {
   if (spouseId === undefined) return { ok: false, reason: 'no-active-spouse' };
   const spouse = state.world.agents[spouseId];
   if (spouse === undefined || spouse.balance < shortfallCents) {
-    return { ok: false, reason: 'spouse-insufficient-balance' };
+    return { ok: false, reason: refusal('spouse-insufficient-balance') };
   }
   if (state.world.residentCommerce === undefined) {
     return { ok: false, reason: 'commerce-not-enabled' };

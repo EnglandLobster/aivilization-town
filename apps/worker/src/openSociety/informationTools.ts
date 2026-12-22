@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   canReadSpace,
   communicationBlocked,
@@ -48,7 +49,7 @@ export function executeInformationTool(input: {
     for (const key of ['spaceId', 'prefix', 'authorId', 'tag', 'relatedTo', 'query'])
       if (args[key] !== undefined) filter[key] = stringArg(args, key);
     if (filter.spaceId !== undefined && !visible(filter.spaceId))
-      throw new ToolRefusal('not-found');
+      throw new ToolRefusal(refusal('not-found'));
     return {
       data: {
         indexVersion: DOCUMENT_INDEX_VERSION,
@@ -72,16 +73,16 @@ export function executeInformationTool(input: {
   }
   if (name === 'files.read' || name === 'files.history') {
     const spaceId = stringArg(args, 'spaceId');
-    if (!visible(spaceId)) throw new ToolRefusal('not-found');
+    if (!visible(spaceId)) throw new ToolRefusal(refusal('not-found'));
     const id = documentKey(spaceId, stringArg(args, 'path'));
     const document = info.documents[id];
     if (document === undefined || (document.deleted && name === 'files.read'))
-      throw new ToolRefusal('not-found');
+      throw new ToolRefusal(refusal('not-found'));
     return result(name === 'files.history' ? pageItems(info.history[id] ?? [], args) : document);
   }
   if (name === 'files.list' || name === 'files.search') {
     const spaceId = stringArg(args, 'spaceId');
-    if (spaceId && !visible(spaceId)) throw new ToolRefusal('not-found');
+    if (spaceId && !visible(spaceId)) throw new ToolRefusal(refusal('not-found'));
     const query = stringArg(args, 'query').toLocaleLowerCase();
     const documents = Object.values(info.documents).filter(
       (doc) =>
@@ -166,7 +167,7 @@ export function executeInformationTool(input: {
       if (state.residents[stringArg(args, 'recipientId')]?.deceased)
         throw new ToolRefusal('recipient-deceased');
       if (communicationBlocked(state.communication, stringArg(args, 'recipientId'), actorId))
-        throw new ToolRefusal('communication-blocked');
+        throw new ToolRefusal(refusal('communication-blocked'));
       // `contact-book-v1`: the one send gate. Absent state means the feature is off, so the old
       // semantics and bytes are untouched; a refusal is a structured fact and changes no money.
       assertDirectMessageReachable(state, actorId, stringArg(args, 'recipientId'));

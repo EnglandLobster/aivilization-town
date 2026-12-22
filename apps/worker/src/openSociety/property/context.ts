@@ -5,6 +5,7 @@
  * context are read here from committed state and the town definition only. No clock beyond the
  * world's own `clock.now`, no randomness, no I/O.
  */
+import { type RefusalReason } from '@aivilization/sim-core';
 import {
   type CompositeContext,
   type W3PropertyFact,
@@ -17,7 +18,10 @@ import {
 } from '../featureOperations';
 import type { OpenSocietyEffects } from '../types';
 
-export const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+export const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({
+  kind: 'refused',
+  reason,
+});
 export const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,

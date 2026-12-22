@@ -1,3 +1,4 @@
+import { reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   prepareEstateCreditDeparture,
   assertResidentEstateCreditSnapshot,
@@ -84,7 +85,7 @@ export function prepareResidentExitCapture(
   e: ResidentPopulationDeparture,
 ):
   | { readonly accepted: true; readonly capture: ResidentExitCapture }
-  | { readonly accepted: false; readonly reason: string } {
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   try {
     const { state, a, at, cause } = source(w, e),
       cashAccountId = `estate-${e.sequence}`,
@@ -135,7 +136,7 @@ export function prepareResidentExitCapture(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-resident-exit-source',
+      reason: reasonOfError(error),
     };
   }
 }

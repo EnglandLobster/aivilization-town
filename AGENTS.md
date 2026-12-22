@@ -26,7 +26,8 @@
 
 - 动手前先回答：这个概念属于哪个限界上下文、哪个聚合守它的不变量、它是领域规则、应用编排、
   基础设施还是只读投影。答不出来，就不要往 `world`、`worker` 或大 switch 里加代码。
-- 领域包给出纯决策（`state + command + policy -> events | rejection`）和事件 applier；拒绝原因稳定、
+- 领域包给出纯决策（`state + command + policy -> events | rejection`）和事件 applier；居民会碰到的拒绝
+  在产生处就是有类型的事实（`refusal(代码, 字段)`，登记在本包 `refusals.ts`），不拼成句子；拒绝原因稳定、
   可测试。跨聚合的事由应用层（`packages/world/src/handlers/`、authority、materializer）编排，
   应用层不重写领域公式、不偷偷修正领域状态。
 - `world` 是集成边界，不是领域算法的收容所：能独立表达的规则先放进领域包，再在 `world` 接适配器。

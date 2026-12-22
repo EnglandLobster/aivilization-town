@@ -1,4 +1,4 @@
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import { samePrincipalRequest, type PrincipalOperationRequest } from '@aivilization/authority';
 import { enablePublicConstructionPrincipalsAuthority } from '@aivilization/governance';
 import {
@@ -68,7 +68,7 @@ export function residentPrincipalPremisesOperation(
   },
 ) {
   const s = input.projection.premises,
-    no = (reason: string) => ({ accepted: false as const, reason });
+    no = (reason: RefusalReason) => ({ accepted: false as const, reason });
   if (!s?.resourcePrincipals) return no('premises-principals-not-enabled');
   try {
     const c = decodePrincipalPremisesOperation(input.request),
@@ -93,6 +93,6 @@ export function residentPrincipalPremisesOperation(
             command: c.command,
           });
   } catch (error) {
-    return no(error instanceof Error ? error.message : 'invalid-principal-premises-operation');
+    return no(reasonOfError(error));
   }
 }

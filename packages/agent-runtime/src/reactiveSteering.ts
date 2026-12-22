@@ -4,7 +4,12 @@ import {
   type ShortTermMemoryRecord,
   type ShortTermMemoryStatus,
 } from '@aivilization/memory';
-import { asCommandId, type AgentId, type SimulationId } from '@aivilization/sim-core';
+import {
+  asCommandId,
+  type AgentId,
+  type SimulationId,
+  type StatedRefusal,
+} from '@aivilization/sim-core';
 import type {
   ActionSimulationResult,
   AtomicActionProposal,
@@ -34,6 +39,7 @@ export type ReactiveActionSimulator = (input: {
 export type ReactiveRepairPolicy = (input: {
   readonly rejectedAction: AtomicActionProposal;
   readonly reason: string;
+  readonly refusal?: StatedRefusal;
   readonly command: ReactiveCommandInput;
 }) => AtomicActionProposal | undefined;
 
@@ -269,7 +275,7 @@ function adaptRepairPolicy(
   if (repair === undefined) {
     return undefined;
   }
-  return ({ rejectedAction, reason }) => repair({ rejectedAction, reason, command });
+  return (rejected) => repair({ ...rejected, command });
 }
 
 function actionFromSimulationResult(result: ActionWithRepairResult): AtomicActionProposal {

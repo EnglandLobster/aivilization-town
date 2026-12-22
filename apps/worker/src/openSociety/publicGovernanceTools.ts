@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { premisesAuthorization } from './premisesTools';
 import { principalCollectiveAuthority } from './principalCollectiveAuthority';
 import { publicHousingQuery } from './publicHousingQuery';
@@ -148,7 +149,8 @@ export function executePublicGovernanceTool(
   const id = stringArg(args, 'id');
   if (['governance.read', 'governance.votes', 'governance.objections'].includes(name)) {
     const p = a.proposals[id];
-    if (!Object.hasOwn(a.proposals, id) || !p) throw new ToolRefusal('public-proposal-not-found');
+    if (!Object.hasOwn(a.proposals, id) || !p)
+      throw new ToolRefusal(refusal('public-proposal-not-found'));
     if (name === 'governance.votes')
       return result(
         pageItems(
@@ -194,7 +196,7 @@ export function executePublicGovernanceTool(
       if (refusal !== undefined) throw new ToolRefusal('public-office-hard-condition', { refusal });
     } else if (name !== 'governance.act' && name !== 'governance.withdraw-candidacy') {
       const voter = voice.voterOf(actorId);
-      if (voter === undefined) throw new ToolRefusal('public-voter-not-eligible');
+      if (voter === undefined) throw new ToolRefusal(refusal('public-voter-not-eligible'));
       actor = voter;
     }
   }
@@ -209,7 +211,7 @@ export function executePublicGovernanceTool(
   else if (name === 'governance.act') {
     const action = args.action;
     if (!action || typeof action !== 'object' || Array.isArray(action))
-      throw new ToolRefusal('public-action-outside-grant-or-invalid');
+      throw new ToolRefusal(refusal('public-action-outside-grant-or-invalid'));
     // Validated in preparePublicOfficeAct: assertPublicAction checks every nested field and the grant.
     command = {
       type: 'act',
@@ -226,7 +228,7 @@ export function executePublicGovernanceTool(
       if (catalogs && publicActionNeedsCatalogs(action))
         assertPublicActionForTown(action, catalogs, a.grant);
     } catch {
-      throw new ToolRefusal('public-action-outside-grant-or-invalid');
+      throw new ToolRefusal(refusal('public-action-outside-grant-or-invalid'));
     }
     command = {
       type: 'propose',

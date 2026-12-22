@@ -13,7 +13,12 @@ import {
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
 } from '@aivilization/enterprise';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  refusal,
+  type RefusalReason,
+  reasonOfError,
+} from '@aivilization/sim-core';
 import { readStateOwnedState } from '../stateOwned';
 import { cowSet } from '../projectionDraft';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -133,14 +138,14 @@ export function joinEnterpriseRefusal(input: {
   readonly projection: WorldProjection;
   readonly enterpriseId: string;
   readonly agentId: string;
-}): string | undefined {
+}): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status !== 'active')
     return 'enterprise is missing or closed';
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
   if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId))
-    return `agent already has job ${agent.job}`;
+    return refusal('already-employed', { job: String(agent.job) });
   const decision = decideJoinEnterprise({ enterprise, agentId: agent.agentId });
   return decision.status === 'rejected' ? decision.reason : undefined;
 }
@@ -152,7 +157,7 @@ export function postEnterpriseJobRefusal(input: {
   readonly wageOffer?: number;
   readonly openSlots: number;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
-}): string | undefined {
+}): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined) return 'enterprise is missing';
   if (
@@ -179,7 +184,7 @@ export function fundEnterpriseRefusal(input: {
   readonly enterpriseId: string;
   readonly agentId: string;
   readonly amount?: number;
-}): string | undefined {
+}): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (
     enterprise === undefined ||
@@ -191,7 +196,7 @@ export function fundEnterpriseRefusal(input: {
   if (agent === undefined) return 'agent is missing';
   const needed = input.amount ?? 1;
   if (agent.balance < needed)
-    return `insufficient balance: required ${formatYuan(needed)}, available ${formatYuan(agent.balance)}`;
+    return refusal('balance-short', { requiredCents: needed, availableCents: agent.balance });
   const decision = decideFundEnterprise({ enterprise, amount: needed });
   return decision.status === 'rejected' ? decision.reason : undefined;
 }
@@ -201,7 +206,7 @@ export function payDividendRefusal(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly amount?: number;
-}): string | undefined {
+}): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || !isEnterpriseOperational(enterprise))
     return 'enterprise is missing or closed';
@@ -216,15 +221,18 @@ export function payDividendRefusal(input: {
   )
     return 'charter-grant-suspended';
   if (enterprise.ownerAgentId !== input.actorId || enterpriseRequiresManagement(enterprise))
-    return 'only the enterprise owner may pay a dividend';
+    return refusal('enterprise-owner-only');
   if (enterprise.earnedPayroll !== undefined && earnedPayrollArrears(enterprise.earnedPayroll) > 0)
     return 'pay-earned-wages-first';
   const total = input.amount === undefined ? 1 : Math.round(input.amount);
   if (!(total > 0) || total > enterprise.balance)
-    return `dividend-above-cash: ${formatYuan(enterprise.balance)}`;
+    return refusal('dividend-above-cash', { cashCents: enterprise.balance });
   const reserve = activePayrollReserveCents(enterprise);
   if (reserve > 0 && enterprise.balance - total < reserve)
-    return `dividend-below-active-payroll-reserve: cash ${formatYuan(enterprise.balance)}, activePayrollReserve ${formatYuan(reserve)}, maxDividend ${formatYuan(Math.max(0, enterprise.balance - reserve))}`;
+    return refusal('dividend-cuts-payroll', {
+      cashCents: enterprise.balance,
+      reserveCents: reserve,
+    });
   const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {});
   if (holders.some(([id]) => !input.projection.agents[id])) return 'a-holder-is-not-in-town';
   return undefined;
@@ -235,11 +243,11 @@ export function closeEnterpriseRefusal(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
-}): string | undefined {
+}): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status === 'closed')
     return 'enterprise is missing or closed';
-  if (isStateOwnedEnterprise(enterprise)) return 'state-owned-enterprise-cannot-close';
+  if (isStateOwnedEnterprise(enterprise)) return refusal('state-owned-enterprise-cannot-close');
   if (
     charterSuspendsActor({
       projection: input.projection,
@@ -265,7 +273,10 @@ export function closeEnterpriseRefusal(input: {
     .map((o) => o.id)
     .sort();
   if (openOffers.length || openOrders.length)
-    return `enterprise-has-open-commerce:${[...openOffers, ...openOrders].slice(0, 3).join(',')}`;
+    return refusal('enterprise-has-open-commerce', {
+      offers: openOffers.length,
+      orders: openOrders.length,
+    });
   if (hasEnterprisePrincipalAssets(input.projection, enterprise.enterpriseId))
     return 'enterprise-resource-estate-unsettled';
   const decision = decideCloseEnterprise({
@@ -308,7 +319,10 @@ export function handleAgentFoundEnterpriseCommand(input: {
     return rejectCommand(
       input,
       'AgentFoundEnterprise',
-      `insufficient balance: required ${formatYuan(payload.initialCapital)}, available ${formatYuan(owner.balance)}`,
+      refusal('balance-short', {
+        requiredCents: payload.initialCapital,
+        availableCents: owner.balance,
+      }),
     );
   }
   const decisionResult = parsePayload(() =>
@@ -375,7 +389,11 @@ export function handleAgentJoinEnterpriseCommand(input: {
     return rejectCommand(input, 'AgentJoinEnterprise', 'enterprise is missing or closed');
   }
   if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId)) {
-    return rejectCommand(input, 'AgentJoinEnterprise', `agent already has job ${agent.job}`);
+    return rejectCommand(
+      input,
+      'AgentJoinEnterprise',
+      refusal('already-employed', { job: String(agent.job) }),
+    );
   }
   // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and
   // layoff), not a code-set housing tier, education threshold or prerequisite good. Otherwise a
@@ -536,7 +554,7 @@ export function handleAgentSetProductionLineCommand(input: {
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): WorldEvent[] {
   const actor = resolveCommandAgent(input.projection, input.command);
-  const reject = (reason: string) => rejectCommand(input, 'AgentSetProductionLine', reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentSetProductionLine', reason);
   const parsed = parsePayload(() => assertAgentSetProductionLinePayload(input.command.payload));
   if (parsed.status === 'invalid') return reject(parsed.reason);
   const payload = parsed.payload;
@@ -564,12 +582,12 @@ export function handleAgentSetProductionLineCommand(input: {
     recipe = standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
     availableUnits = Math.floor(crop.remainingQuantity);
   } else {
-    if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
+    if (recipe === undefined) return reject(refusal('unknown-recipe'));
     bindsInitialIndustry =
       (enterprise.industryTag === undefined || enterprise.industryTag === '') &&
       recipe.industryTag !== '';
     if (!bindsInitialIndustry && recipe.industryTag !== enterprise.industryTag)
-      return reject(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+      return reject(refusal('recipe-not-of-this-trade'));
     availableUnits = firmRecipeUnitsInStock(recipe, enterprise.inventory, input.useSpace);
   }
   const decision = decideSetProductionLine({
@@ -799,7 +817,7 @@ export function handleAgentPayDividendCommand(input: {
   readonly tax?: TaxPolicy;
 }): WorldEvent[] {
   const actor = resolveCommandAgent(input.projection, input.command);
-  const reject = (reason: string) => rejectCommand(input, 'AgentPayDividend', reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentPayDividend', reason);
   const payloadResult = parsePayload(() => assertAgentFundEnterprisePayload(input.command.payload));
   if (payloadResult.status === 'invalid') return reject(payloadResult.reason);
   const { enterpriseId, amount } = payloadResult.payload;
@@ -1030,7 +1048,7 @@ export type SetEnterpriseOperatingPolicyResult =
       readonly policy: EnterpriseOperatingPolicy;
       readonly clampedSkus: readonly string[];
     }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 /**
  * Pure handler: validates authority and policy shape, clamps regulated retail prices for
@@ -1067,7 +1085,7 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-enterprise-operating-policy',
+      reason: reasonOfError(error),
     };
   }
   // State-owned utilities enforce governed `[minPrice, maxPrice]` on their regulated commodity.
@@ -1111,7 +1129,7 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
     const filteredManagers = normalized.managerIds.filter((id) => String(id) !== owner);
     for (const id of filteredManagers) {
       if (!activeEmployees.has(String(id))) {
-        return { accepted: false, reason: `delegated-manager-must-be-employee:${id}` };
+        return { accepted: false, reason: refusal('delegated-manager-must-be-employee') };
       }
     }
   }

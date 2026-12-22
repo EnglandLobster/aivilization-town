@@ -32,7 +32,7 @@ import {
   type MaterialsPolicy,
   type MaterialProduction,
 } from '@aivilization/materials';
-import { createEventEnvelope, asAgentId } from '@aivilization/sim-core';
+import { createEventEnvelope, asAgentId, reasonOfError } from '@aivilization/sim-core';
 import {
   EXCLUSIVE_AGENT_ACTIVITY_TIME_POLICY_VERSION,
   type AgentActivityTimeCommittedPayload,
@@ -46,7 +46,7 @@ import {
   mayStoreWorldPremises,
   worldPremisesUseUntil,
 } from './premisesAccess';
-import { laborWorkstationsInUse, nearestStationHint } from './townFacilities';
+import { laborWorkstationsInUse, stationRequired } from './townFacilities';
 import type { ProductiveBodyFact, ProductiveMaterialEmployment } from './productiveEmploymentModel';
 import { prepareProductiveCompensation, productionEmployer } from './productiveCompensation';
 import type { WorldCommandPolicies } from './agentActions';
@@ -210,7 +210,7 @@ function wrap(input: Context, d: MaterialDecision) {
   } catch (error) {
     return {
       accepted: false as const,
-      reason: error instanceof Error ? error.message : 'invalid-productive-employment',
+      reason: reasonOfError(error),
     };
   }
   const reservation: AgentActivityTimeCommittedPayload | undefined = d.reservation
@@ -334,7 +334,7 @@ export function residentMaterialEvent(
   )
     return {
       accepted: false as const,
-      reason: `${d.reason}: ${nearestStationHint(input.projection, input.actorId, 'workstations')}`,
+      reason: stationRequired(input.projection, input.actorId, 'workstations'),
     };
   return wrap(input, d);
 }

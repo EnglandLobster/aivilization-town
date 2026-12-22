@@ -10,7 +10,13 @@ import {
   type ResidentLaborEvent,
 } from '@aivilization/society';
 import { decideEnableEarnedPayroll, isEnterpriseOperational } from '@aivilization/enterprise';
-import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  type CommandEnvelope,
+  refusal,
+  type RefusalReason,
+  RefusedError,
+} from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { UseSpaceConfig } from '@aivilization/industry';
@@ -52,7 +58,8 @@ import { proficiencyStep, type WorkProficiencyTerms } from './gen2Terms';
 import { decideStationUse } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
-  nearestWorkplaceHint,
+  nearestWorkplace,
+  stationRequired,
   stationsInUse,
   townFacilitiesOn,
 } from './townFacilities';
@@ -83,7 +90,7 @@ export function assertResidentLaborConfiguration(
       (id) => !w.locations[id]?.activityAffinities.includes('work') || premisesAtLocation(w, id),
     )
   )
-    throw Error('invalid-resident-labor-configuration');
+    throw new RefusedError('invalid-resident-labor-configuration');
 }
 export function enableResidentLaborEvent(
   input: Omit<Context, 'actorId'> & {
@@ -100,7 +107,7 @@ export function enableResidentLaborEvent(
       (a) => a.availableAt > w.clock.now && a.settlementTiming === 'effects-at-commit',
     )
   )
-    throw Error('labor-activation-requires-period-pay-and-no-prepaid-activity');
+    throw new RefusedError('labor-activation-requires-period-pay-and-no-prepaid-activity');
   const configuration: ResidentLaborConfiguration = {
     policy: RESIDENT_LABOR_POLICY,
     pay: { ...p.laborPay },
@@ -119,7 +126,7 @@ export function enableResidentLaborEvent(
     )
     .map((e) => {
       const d = decideEnableEarnedPayroll(e);
-      if (!d.accepted) throw Error(d.reason);
+      if (!d.accepted) throw new RefusedError(d.reason);
       return { enterpriseId: e.enterpriseId, event: d.event };
     });
   return createEventEnvelope({
@@ -145,13 +152,13 @@ export function residentLaborCommit(
 ): WorldEvent {
   const w = input.projection,
     state = w.residentLabor;
-  if (!state) throw Error('resident-labor-not-enabled');
+  if (!state) throw new RefusedError('resident-labor-not-enabled');
   const session = input.labor?.session ?? state.process.sessions[input.sessionId];
-  if (!session) throw Error('resident-labor-not-found');
+  if (!session) throw new RefusedError('resident-labor-not-found');
   const enterprise = w.enterprises[session.enterpriseId];
-  if (!enterprise) throw Error('labor-enterprise-missing');
+  if (!enterprise) throw new RefusedError('labor-enterprise-missing');
   const terms = input.terms ?? state.termsBySession[session.id];
-  if (!terms) throw Error('labor-compensation-missing');
+  if (!terms) throw new RefusedError('labor-compensation-missing');
   const id = `${input.requestId}:labor`;
   // firm-production-v1: the whole units the work settled now completes, from the firm's stock
   // (or from a ripe standing crop in the field when the session harvests one).
@@ -308,7 +315,7 @@ export function laborEffortBudgetRefusal(input: {
     physical.next.energy <= critical.energy ||
     physical.next.health <= critical.health
   )
-    return 'insufficient-labor-effort-budget';
+    return refusal('labor-effort-spent');
   return undefined;
 }
 
@@ -363,7 +370,7 @@ export function handleResidentLabor(input: {
 }): WorldEvent[] {
   const w = input.projection,
     state = w.residentLabor;
-  const reject = (reason: string) => rejectCommand(input, input.command.type, reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, input.command.type, reason);
   if (!state) return reject('resident-labor-not-enabled');
   const actor = resolveCommandAgent(w, input.command);
   const context: Context = {
@@ -398,7 +405,7 @@ export function handleResidentLabor(input: {
           ? p.occupationName !== (actor.job ?? enterprise.occupationName)
           : !enterprise.employeeAgentIds.includes(actor.agentId) || actor.job !== p.occupationName)
       )
-        throw Error('current-operational-employment-required');
+        throw new RefusedError(refusal('current-operational-employment-required'));
       // Work that names no recipe makes the firm's line (the owner's board): a shift kept by habit
       // comes to work and makes what the shop is making. The line's inputs need not be in stock
       // now; a unit the stock cannot supply when the work settles is not made.
@@ -410,14 +417,14 @@ export function handleResidentLabor(input: {
         if (cropId === undefined) return undefined;
         const crop = readStandingCrops(w)?.[cropId];
         if (crop === undefined || crop.enterpriseId !== enterprise.enterpriseId) {
-          if (explicit) throw Error(`unknown-standing-crop:${cropId}`);
+          if (explicit) throw new RefusedError(`unknown-standing-crop:${cropId}`);
           return undefined;
         }
         if (explicit) {
           if (crop.locationId !== actor.locationId)
-            throw Error(`standing-crop-wrong-place:${cropId}`);
+            throw new RefusedError(`standing-crop-wrong-place:${cropId}`);
           if (crop.status !== 'ready' || !(crop.remainingQuantity > 0))
-            throw Error(`standing-crop-not-ready:${cropId}`);
+            throw new RefusedError(`standing-crop-not-ready:${cropId}`);
         }
         return standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
       };
@@ -446,9 +453,9 @@ export function handleResidentLabor(input: {
           standingCropRecipe === undefined &&
           factoryLine === undefined
         )
-          throw Error(`unknown-recipe:${p.recipeId}`);
+          throw new RefusedError(refusal('unknown-recipe'));
         if (owner && standingCropRecipe === undefined && factoryLine === undefined)
-          throw Error('owner-work-makes-a-recipe');
+          throw new RefusedError(refusal('owner-work-makes-a-recipe'));
       } else {
         const line =
           p.recipeId === undefined && enterprise.productionRecipeId !== undefined
@@ -465,23 +472,26 @@ export function handleResidentLabor(input: {
             : (explicitStandingCrop ??
               input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId));
         if (p.recipeId !== undefined && explicitStandingCrop === undefined) {
-          if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
+          if (recipe === undefined) throw new RefusedError(refusal('unknown-recipe'));
           if (recipe.industryTag !== enterprise.industryTag)
-            throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+            throw new RefusedError(refusal('recipe-not-of-this-trade'));
           if (firmRecipeUnitsInStock(recipe, enterprise.inventory, input.policies.useSpace) < 1)
-            throw Error(
-              `firm-lacks-inputs:${Object.entries(recipe.inputs)
-                .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)
-                .map(([good]) => good)
-                .join(',')}`,
+            throw new RefusedError(
+              refusal('firm-lacks-inputs', {
+                commodities: Object.entries(recipe.inputs)
+                  .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)
+                  .map(([good]) => good),
+              }),
             );
         }
-        if (owner && recipe === undefined) throw Error('owner-work-makes-a-recipe');
+        if (owner && recipe === undefined)
+          throw new RefusedError(refusal('owner-work-makes-a-recipe'));
       }
       // utility-network-v1: a firm under a committed zero-allocation utility outage cannot produce.
       if (recipe !== undefined || factoryLine !== undefined) {
         const limit = enterpriseUtilityLimit(w, enterprise.enterpriseId, w.clock.now);
-        if (limit?.blocked === true) throw Error(`utility-capacity-exhausted:${limit.carrier}`);
+        if (limit?.blocked === true)
+          throw new RefusedError(`utility-capacity-exhausted:${limit.carrier}`);
       }
       const workplace = actor.locationId
         ? enterpriseWorkplace(w, enterprise.enterpriseId, actor.locationId)
@@ -492,10 +502,11 @@ export function handleResidentLabor(input: {
         w.transitByAgent?.[actor.agentId] ||
         !mayEnterWorldPremises(w, actor.agentId, actor.locationId)
       )
-        throw Error(
-          townFacilitiesOn(w)
-            ? `actual-initial-workplace-required: ${nearestWorkplaceHint(w, actor.agentId, enterprise.enterpriseId)}`
-            : 'actual-initial-workplace-required',
+        throw new RefusedError(
+          refusal(
+            'workplace-required',
+            townFacilitiesOn(w) ? nearestWorkplace(w, actor.agentId, enterprise.enterpriseId) : {},
+          ),
         );
       // town-facilities-v1: work in the enterprise's own building holds one of its workstations.
       if (
@@ -509,21 +520,19 @@ export function handleResidentLabor(input: {
           durationSeconds: p.laborSeconds,
         }).accepted
       )
-        throw Error(
-          `enterprise-work-requires-workstation: all workstations at ${actor.locationId} are in use; ${nearestWorkplaceHint(w, actor.agentId, enterprise.enterpriseId)}`,
-        );
+        throw new RefusedError(stationRequired(w, actor.agentId, 'workstations'));
       if (
         worldPremisesUseUntil(w, actor.agentId, actor.locationId, 'entry') <
         w.clock.now + p.laborSeconds * 1000
       )
-        throw Error('labor-entry-window-exceeded');
+        throw new RefusedError('labor-entry-window-exceeded');
       const budgetRefusal = laborEffortBudgetRefusal({
         projection: w,
         actorId: actor.agentId,
         laborSeconds: p.laborSeconds,
         policies: input.policies,
       });
-      if (budgetRefusal !== undefined) throw Error(budgetRefusal);
+      if (budgetRefusal !== undefined) throw new RefusedError(budgetRefusal);
       const offer = enterprise.employeeWageOffers?.[actor.agentId];
       // work-proficiency-v1: practice in the firm's trade scales what an hour makes (the recipe's
       // time per unit, recorded on the session) and a wage nobody agreed (the regime's).
@@ -544,7 +553,8 @@ export function handleResidentLabor(input: {
             : 'recorded-employment-offer',
         ...(input.policies.tax ? { tax: input.policies.tax } : {}),
       });
-      if (terms.taxCents && w.treasury === undefined) throw Error('labor-tax-treasury-required');
+      if (terms.taxCents && w.treasury === undefined)
+        throw new RefusedError('labor-tax-treasury-required');
       const started = startResidentLabor({
         state: state.process,
         id: `${input.command.id}:labor`,
@@ -556,7 +566,7 @@ export function handleResidentLabor(input: {
         durationMs: p.laborSeconds * 1000,
         ...state.configuration.effort,
       });
-      if (!started.accepted) throw Error(started.reason);
+      if (!started.accepted) throw new RefusedError(started.reason);
       const labor = started.events[0]!;
       let factoryStart: WorldEvent | undefined;
       if (
@@ -587,13 +597,9 @@ export function handleResidentLabor(input: {
             nextSequence: input.nextSequence + 1,
           });
         } else if (plan.status === 'rejected') {
-          throw Error(plan.reason);
+          throw new RefusedError(plan.reason);
         } else if (factoryLine.kind === 'definition' || factoryLine.kind === 'recipe') {
-          throw Error(
-            factoryLine.kind === 'recipe' && plan.reason.startsWith('factory-inputs-missing')
-              ? `firm-lacks-inputs:${plan.reason.replace(/^factory-inputs-missing:?/u, '')}`
-              : plan.reason,
-          );
+          throw new RefusedError(plan.reason);
         }
       }
       const laborEvent = residentLaborCommit({
@@ -624,7 +630,7 @@ export function handleResidentLabor(input: {
       !('expectedRevision' in p) ||
       typeof p.expectedRevision !== 'number'
     )
-      throw Error('invalid-labor-operation-payload');
+      throw new RefusedError('invalid-labor-operation-payload');
     if (input.command.type === 'AgentClaimWage' && w.productiveEmployment?.claims[p.id])
       return [
         claimProductiveWageEvent({
@@ -634,11 +640,11 @@ export function handleResidentLabor(input: {
         }),
       ];
     const session = state.process.sessions[p.id];
-    if (!session || session.actorId !== actor.agentId) throw Error('own-labor-required');
+    if (!session || session.actorId !== actor.agentId) throw new RefusedError('own-labor-required');
     if (input.command.type === 'AgentClaimWage') {
       const claim = w.enterprises[session.enterpriseId]?.earnedPayroll?.claims[session.id];
       if (!claim || claim.revision !== p.expectedRevision)
-        throw Error('earned-wage-revision-conflict');
+        throw new RefusedError(refusal('earned-wage-revision-conflict'));
       return [residentLaborCommit({ ...context, sessionId: p.id, pay: true })];
     }
     const stopped = stopResidentLabor({
@@ -648,7 +654,7 @@ export function handleResidentLabor(input: {
       expectedRevision: p.expectedRevision,
       at: w.clock.now,
     });
-    if (!stopped.accepted) throw Error(stopped.reason);
+    if (!stopped.accepted) throw new RefusedError(stopped.reason);
     const laborEvent = residentLaborCommit({
       ...context,
       sessionId: p.id,
@@ -716,7 +722,7 @@ export function stopUnavailableResidentLabor(
       at: s.settledAt,
       reason,
     });
-    if (!stopped.accepted) throw Error(stopped.reason);
+    if (!stopped.accepted) throw new RefusedError(stopped.reason);
     const stopRequestId = `${input.requestId}:stop:${actorId}`;
     const event = residentLaborCommit({
       ...input,
@@ -790,7 +796,7 @@ export function progressResidentLaborEvents(
   const id = state?.process.activeByActor[input.actorId];
   if (!state || !id) return [];
   const d = progressResidentLabor(state.process, id, input.settledAt);
-  if (!d.accepted) throw Error(d.reason);
+  if (!d.accepted) throw new RefusedError(d.reason);
   return d.events.map((labor, i) =>
     residentLaborCommit({
       ...input,

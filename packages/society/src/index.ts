@@ -93,3 +93,4 @@ export * from './publicServices/tiers';
 
 // W5 Wave 0 contract (block Ⅱ): inter-town migration.
 export * from './migration/contracts';
+export type * from './refusals';

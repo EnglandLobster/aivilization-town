@@ -73,7 +73,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
       }) as AiToolErr;
       expect(awayRes.ok).toBe(false);
       expect(awayRes.error).not.toContain('unknown-recipe');
-      expect(awayRes.error).toContain('actual-initial-workplace-required');
+      expect(awayRes.error).toContain('workplace-required');
       expect(awayRes.next).toContain('go_to(destination="county-supermarket")');
     }
 

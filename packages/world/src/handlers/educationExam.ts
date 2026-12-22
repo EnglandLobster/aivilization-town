@@ -82,11 +82,7 @@ export function handleAgentApplyEducationExamCommand(input: {
     return rejectCommand(input, 'AgentApplyEducationExam', eligibilityResult.reason);
   }
   if (eligibilityResult.payload.status === 'rejected') {
-    return rejectCommand(
-      input,
-      'AgentApplyEducationExam',
-      `${eligibilityResult.payload.reason}: ${eligibilityResult.payload.detail}`,
-    );
+    return rejectCommand(input, 'AgentApplyEducationExam', eligibilityResult.payload.refused);
   }
 
   const targetLevel = eligibilityResult.payload.targetLevel;

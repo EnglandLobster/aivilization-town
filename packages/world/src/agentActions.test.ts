@@ -471,7 +471,8 @@ describe('agent action command handlers', () => {
     expect(events[0]?.payload).toMatchObject({
       agentId: 'agent-1',
       commandType: 'AgentEat',
-      reason: 'insufficient Bread: required 1, available 0',
+      reason: 'goods-short',
+      refusal: { code: 'goods-short', facts: { commodity: 'Bread', required: 1, available: 0 } },
     });
     expect(events[1]).toMatchObject({
       type: 'ShortTermMemoryRecorded',
@@ -2554,7 +2555,8 @@ describe('agent residential tier upgrade command handling', () => {
     expect(events[0]?.payload).toMatchObject({
       agentId: 'agent-1',
       commandType: 'AgentUpgradeResidentialTier',
-      reason: 'insufficient-inventory: Wood requires 2, available 1',
+      reason: 'goods-short',
+      refusal: { code: 'goods-short', facts: { commodity: 'Wood', required: 2, available: 1 } },
     });
 
     const updated = events.reduce(applyWorldEvent, projection);
@@ -4215,7 +4217,8 @@ describe('exclusive agent activity time allocation', () => {
         type: 'ActionRejected',
         payload: {
           commandType: command.type,
-          reason: 'agent is busy with education until simulation time 3000 (now 1000)',
+          reason: 'agent-busy',
+          refusal: { code: 'agent-busy', facts: { activity: 'education', until: 3000 } },
         },
       });
     }

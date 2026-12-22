@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   RESOURCE_PRINCIPAL_POLICY,
   decidePrincipalControl,
@@ -25,7 +26,7 @@ export function decidePremisesPrincipalControl(input: {
   if (r.resourceKind !== 'premises' || !b || (b.status === 'demolished' && b.footprintReleased))
     return no('principal-premises-unavailable');
   if (b.revision !== r.resourceRevision || b.revision >= Number.MAX_SAFE_INTEGER)
-    return no('principal-premises-revision-conflict');
+    return no(refusal('principal-premises-revision-conflict'));
   if (input.at < b.at) return no('invalid-premises-time');
   if (Object.values(s.projects).some((p) => p.buildingId === b.id && p.status === 'open'))
     return no('premises-construction-in-progress');

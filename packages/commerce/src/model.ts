@@ -1,3 +1,4 @@
+import { type RefusalReason } from '@aivilization/sim-core';
 import type { AccountingTransaction, EconomicAccount } from '@aivilization/economy';
 import { economicAccount } from '@aivilization/economy';
 import {
@@ -365,7 +366,7 @@ export type CommerceDecision =
       transactions: readonly AccountingTransaction[];
       stockTransfers: readonly StockTransfer[];
     }
-  | { accepted: false; reason: string; guidance?: CommerceGuidance };
+  | { accepted: false; reason: RefusalReason; guidance?: CommerceGuidance };
 export type CommerceCommand =
   | {
       type: 'offers.publish';

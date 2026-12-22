@@ -6,6 +6,7 @@
  * goods or rights through the town's own commands in the same commit (`settlement.ts`), so the
  * ledger stays conserved and a refusal anywhere leaves nothing committed.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   answerCase,
   creditorActs,
@@ -177,7 +178,7 @@ function writtenLeg(
       ? undefined
       : readTime(raw.due, now, dayLengthMs);
   if (raw.due !== undefined && raw.due !== null && raw.due !== '' && due === undefined)
-    throw new ToolRefusal(`${at}:due-unreadable`, {
+    throw new ToolRefusal(refusal('due-unreadable'), {
       example: '第 3 天 18:00 / 3 天后 / 明天 9:00',
     });
   const dueField = due === undefined ? {} : { due };
@@ -236,7 +237,7 @@ function writtenLeg(
     };
     const boundFrom = canonicalParty(from);
     const boundTo = canonicalParty(to);
-    if (!mayBind(boundFrom) || !mayBind(boundTo)) throw new ToolRefusal(`${at}:from-not-yours`);
+    if (!mayBind(boundFrom) || !mayBind(boundTo)) throw new ToolRefusal(refusal('from-not-yours'));
     const amountCents = readCents(raw.amount);
     if (amountCents === undefined)
       throw new ToolRefusal(`${at}:amount-in-yuan`, { example: '500 元' });
@@ -259,7 +260,7 @@ function writtenLeg(
         ? undefined
         : readTime(untilRaw, now, dayLengthMs);
     if (untilRaw !== undefined && untilRaw !== null && untilRaw !== '' && until === undefined)
-      throw new ToolRefusal(`${at}:pay-every-until`, { example: '第 60 天 18:00' });
+      throw new ToolRefusal(refusal('pay-every-needs-an-end'), { example: '第 60 天 18:00' });
     const countRaw = raw.count;
     let count: number | undefined;
     if (countRaw !== undefined && countRaw !== null && countRaw !== '') {
@@ -353,7 +354,7 @@ function templateValues(
               ? v.trim()
               : undefined;
     if (read === undefined)
-      throw new ToolRefusal(`template-value-unreadable:${p.name}`, {
+      throw new ToolRefusal(refusal('template-value-unreadable'), {
         label: p.label,
         example: template.example,
       });
@@ -363,7 +364,7 @@ function templateValues(
 }
 
 function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[] {
-  if (!Array.isArray(raw)) throw new ToolRefusal('remedies-required');
+  if (!Array.isArray(raw)) throw new ToolRefusal(refusal('remedies-required'));
   return raw.map((r, index): CaseRemedy => {
     const at = `remedy-${index + 1}`;
     if (!isRecord(r)) throw new ToolRefusal(`${at}:must-be-an-object`);
@@ -383,7 +384,7 @@ function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[
         return { kind: 'fine', from: id('from'), amountCents: cents() };
       case 'judgment-obligation': {
         const dueAt = readTime(r.due, now, dayLengthMs);
-        if (dueAt === undefined) throw new ToolRefusal(`${at}:due-unreadable`);
+        if (dueAt === undefined) throw new ToolRefusal(refusal('due-unreadable'));
         return {
           kind: 'judgment-obligation',
           debtorId: id('debtor'),
@@ -471,7 +472,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
     case 'agreements.propose': {
       const to = str(args, 'to');
       if (state.world.agents[to] === undefined || state.residents[to] === undefined)
-        throw new ToolRefusal('agreement:unknown-resident', { to });
+        throw new ToolRefusal(refusal('agreement:unknown-resident'), { to });
       const templateId = optional(args, 'template');
       let legs: readonly AgreementLeg[];
       let canonicalTemplateId: string | undefined;
@@ -482,7 +483,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           terms.templates.find((t) => t.id === templateId) ??
           terms.templates.find((t) => t.label === templateId || bare(t.label) === templateId);
         if (template === undefined)
-          throw new ToolRefusal('agreement:unknown-template', {
+          throw new ToolRefusal(refusal('agreement:unknown-template'), {
             templates: terms.templates.map((t) => t.id),
           });
         canonicalTemplateId = template.id;
@@ -525,7 +526,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           typeof leg.spec.placeId === 'string' &&
           state.world.locations[leg.spec.placeId] === undefined
         )
-          throw new ToolRefusal('agreement:unknown-place', {
+          throw new ToolRefusal(refusal('agreement:unknown-place'), {
             place: leg.spec.placeId,
             meant: placesMeant(state.world.locations, leg.spec.placeId),
           });
@@ -545,7 +546,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // offered contracts to minors, one accepted 16 times and was refused 16 times).
       const cannotSign = acceptRefusal(state, to, legs);
       if (cannotSign !== undefined)
-        throw new ToolRefusal('agreement:counterparty-cannot-sign', {
+        throw new ToolRefusal(refusal('agreement:counterparty-cannot-sign'), {
           ...cannotSign.data,
         });
       // The same offer to the same person still waiting for their answer is that offer: a second
@@ -573,10 +574,10 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const expiresAt =
         expiresText === undefined ? undefined : readTime(expiresText, at, dayLengthMs);
       if (expiresText !== undefined && expiresAt === undefined)
-        throw new ToolRefusal('agreement:expires-unreadable');
+        throw new ToolRefusal(refusal('agreement:expires-unreadable'));
       const arbitratorId = optional(args, 'arbitrator');
       if (arbitratorId !== undefined && state.world.agents[arbitratorId] === undefined)
-        throw new ToolRefusal('agreement:unknown-arbitrator');
+        throw new ToolRefusal(refusal('agreement:unknown-arbitrator'));
       const counterOf = optional(args, 'counter');
       const d = decided(
         proposeAgreement({
@@ -682,7 +683,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       );
       const o = d.obligation;
       if (o.content.kind === 'wages')
-        throw new ToolRefusal('obligation:wages-are-settled-on-payday');
+        throw new ToolRefusal(refusal('obligation:wages-are-settled-on-payday'));
       if (o.content.kind === 'money' && isMigrantWalletParty(state, o.creditorId)) {
         const paid = migrantWageSettlementEffects({
           state,
@@ -690,7 +691,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           obligation: o,
           requestId,
         });
-        if (paid === undefined) throw new ToolRefusal('not-enough-money');
+        if (paid === undefined) throw new ToolRefusal(refusal('not-enough-money'));
         return {
           data: { ref: o.id, status: 'fulfilled' },
           effects: mergeStepEffects({ agreementEvents: d.events }, paid),
@@ -763,14 +764,15 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             act === 'extend'
               ? (() => {
                   const dueAt = readTime(args.due, at, dayLengthMs);
-                  if (dueAt === undefined) throw new ToolRefusal('obligation:due-unreadable');
+                  if (dueAt === undefined)
+                    throw new ToolRefusal(refusal('obligation:due-unreadable'));
                   return { kind: 'extend' as const, dueAt };
                 })()
               : act === 'assign'
                 ? (() => {
                     const toId = str(args, 'to');
                     if (state.world.agents[toId] === undefined)
-                      throw new ToolRefusal('obligation:unknown-resident');
+                      throw new ToolRefusal(refusal('obligation:unknown-resident'));
                     return { kind: 'assign' as const, toId };
                   })()
                 : act === 'forgive'
@@ -793,7 +795,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       if (against !== undefined) {
         // The town can be sued too (`public`): the mayor answers for it, the treasury pays.
         if (against !== PUBLIC_CREDITOR && state.world.agents[against] === undefined)
-          throw new ToolRefusal('case:unknown-respondent');
+          throw new ToolRefusal(refusal('case:unknown-respondent'));
         subject = { kind: 'wrong', respondentId: against, refs: cite.map((c) => c.trim()) };
       } else {
         const ref = str(args, 'ref');
@@ -848,7 +850,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         state,
         manifest,
         ref: d.case.id,
-        reason: 'filing-fee',
+        reason: refusal('filing-fee'),
         transfers: [{ from: actorId, amountCents: fee }],
         requestId,
         before: effects,
@@ -987,8 +989,8 @@ function employingFirm(
   if (firm === undefined)
     throw new ToolRefusal(
       employ.from === actorId
-        ? 'agreement:employ-at-a-firm-you-run'
-        : 'agreement:apply-at-a-firm-they-run',
+        ? refusal('agreement:employ-at-a-firm-you-run')
+        : refusal('agreement:apply-at-a-firm-they-run'),
       { place: employ.enterpriseId },
     );
   return legs.map((leg) =>

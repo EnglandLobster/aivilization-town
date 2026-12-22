@@ -605,7 +605,7 @@ describe('agent enterprises', () => {
     });
     expect(badLayoff[0]).toMatchObject({
       type: 'ActionRejected',
-      payload: { reason: 'only the enterprise owner may lay off employees' },
+      payload: { reason: 'enterprise-owner-only' },
     });
     const layoff = dispatch({
       id: 'layoff',

@@ -8,6 +8,7 @@
  * The public setting itself is a `set-sector-tax` decision. Its revision and terms are derived
  * from committed proposals, so replay needs no second ledger.
  */
+import { reasonOfError, type RefusalReason, refusalCodeOf } from '@aivilization/sim-core';
 import {
   SECTOR_TAX_VERSION,
   createMoneyTransfer,
@@ -47,7 +48,7 @@ export function decideSectorTaxAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-sector-tax',
+      reason: refusalCodeOf(reasonOfError(error)),
     };
   }
   return { accepted: true, action: structuredClone(action.terms) };
@@ -108,7 +109,7 @@ export type SectorTaxCharge = {
 
 export type SectorTaxChargeResult =
   | { readonly accepted: true; readonly charge: SectorTaxCharge }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 /**
  * Collect one assessment. A zero assessment (at or below the threshold, an untaxed tag) produces

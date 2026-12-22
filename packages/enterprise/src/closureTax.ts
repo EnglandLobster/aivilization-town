@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { EnterpriseDomainEvent } from './aggregate';
 import {
   assertValidEnterpriseState,
@@ -91,7 +92,7 @@ export function assessEnterpriseClosureDividendTax(input: {
   }
   assertValidEnterpriseState(input.enterprise);
   const enterprise = normalizeEnterpriseState(input.enterprise);
-  if (enterprise.status === 'closed') throw new Error('enterprise is already closed');
+  if (enterprise.status === 'closed') throw new Error(refusal('enterprise is already closed'));
   const closingBalance = enterprise.balance;
   const taxableProfit = Math.min(
     Math.max(0, enterprise.retainedEarnings ?? 0),

@@ -38,7 +38,7 @@ import {
   type PublicProposal,
   type PublicStateOwnedTerms,
 } from '@aivilization/governance';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, reasonOfError, refusalCodeOf } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
@@ -343,7 +343,7 @@ export function decideStateOwnedAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-state-owned',
+      reason: refusalCodeOf(reasonOfError(error)),
     };
   }
   const enterprise = projection.enterprises[action.terms.enterpriseId];

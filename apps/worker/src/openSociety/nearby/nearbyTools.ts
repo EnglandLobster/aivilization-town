@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { communicationBlocked } from '@aivilization/information';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { page, text, tool } from '../capabilitySchema';
@@ -74,10 +75,11 @@ function standingAt(state: OpenSocietyState, actorId: string): string {
   if (resident.deceased) throw new ToolRefusal('resident-deceased');
   const agent = state.world.agents[actorId];
   if (agent === undefined || agent.locationId === null) throw new ToolRefusal('not-at-a-place');
-  if (state.world.transitByAgent?.[actorId] !== undefined) throw new ToolRefusal('in-transit');
+  if (state.world.transitByAgent?.[actorId] !== undefined)
+    throw new ToolRefusal(refusal('in-transit'));
   const ride = state.world.publicTransit?.rides[actorId];
   if (ride !== undefined && ride.departureAt <= state.world.clock.now)
-    throw new ToolRefusal('in-transit');
+    throw new ToolRefusal(refusal('in-transit'));
   return agent.locationId;
 }
 
@@ -171,7 +173,7 @@ export function executeNearbyTool(
     : overflowHeard
       ? awakeFirst(named).slice(0, policy.maxSpeakingTo)
       : named;
-  if (autoRecipients && recipientIds.length === 0) throw new ToolRefusal('no-one-nearby');
+  if (autoRecipients && recipientIds.length === 0) throw new ToolRefusal(refusal('no-one-nearby'));
   if (recipientIds.length === 0) throw new ToolRefusal('no-recipients');
   if (recipientIds.length > policy.maxSpeakingTo)
     throw new ToolRefusal('too-many-recipients', { maxSpeakingTo: policy.maxSpeakingTo });
@@ -186,20 +188,20 @@ export function executeNearbyTool(
     });
   // Everyone named is checked alike: the ones beyond the cap must be here to hear it too.
   for (const recipientId of [...recipientIds, ...alsoNamed]) {
-    if (recipientId === actorId) throw new ToolRefusal('cannot-speak-to-self');
+    if (recipientId === actorId) throw new ToolRefusal(refusal('cannot-speak-to-self'));
     const recipient = state.residents[recipientId];
     if (recipient === undefined) throw new ToolRefusal(`unknown-recipient:${recipientId}`);
     if (recipient.deceased) throw new ToolRefusal(`recipient-deceased:${recipientId}`);
     const agent = state.world.agents[recipientId];
     if (agent === undefined || agent.locationId !== locationId)
-      throw new ToolRefusal(`recipient-not-here:${recipientId}`);
+      throw new ToolRefusal(refusal('recipient-not-here'));
     if (state.world.transitByAgent?.[recipientId] !== undefined)
-      throw new ToolRefusal(`recipient-in-transit:${recipientId}`);
+      throw new ToolRefusal(refusal('recipient-in-transit'));
     const ride = state.world.publicTransit?.rides[recipientId];
     if (ride !== undefined && ride.departureAt <= state.world.clock.now)
-      throw new ToolRefusal(`recipient-in-transit:${recipientId}`);
+      throw new ToolRefusal(refusal('recipient-in-transit'));
     if (communicationBlocked(state.communication, recipientId, actorId))
-      throw new ToolRefusal(`communication-blocked:${recipientId}`);
+      throw new ToolRefusal(refusal('communication-blocked'));
   }
   const at = state.world.clock.now;
   const whisper = args.whisper === true;

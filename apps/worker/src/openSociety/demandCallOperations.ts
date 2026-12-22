@@ -5,6 +5,7 @@
  * office, checks a supplier commitment's batch profile against the use requirement, and on
  * acceptance creates an ordinary `agreements-v1` agreement in the same commit.
  */
+import { reasonOfError, type RefusalReason, refusal } from '@aivilization/sim-core';
 import {
   applyAgreementEvents,
   proposeAgreement,
@@ -64,7 +65,7 @@ import {
   profileMeetsRequirement,
 } from './demandCalls/matching';
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -557,7 +558,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
     try {
       assertServiceEffect(effect);
     } catch (error) {
-      return refuse(error instanceof Error ? error.message : 'demand:service-effect');
+      return refuse(reasonOfError(error));
     }
     if (effect.kind !== call.serviceEffect.kind || commitment.effectKind !== effect.kind)
       return refuse('demand:effect-kind-mismatch');
@@ -988,10 +989,11 @@ export function runDemandCallFeatureOperation(
   operation: DemandCallFeatureOperation,
   context: FeatureOperationContext,
 ): FeatureOperationOutcome {
-  if (context.manifest.townDefinition?.industry === undefined) return refuse('feature-not-enabled');
+  if (context.manifest.townDefinition?.industry === undefined)
+    return refuse(refusal('feature-not-enabled'));
   try {
     return OPERATIONS[operation](context);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : `${operation}:failed`);
+    return refuse(reasonOfError(error));
   }
 }

@@ -11,6 +11,7 @@
  *
  * Pure decisions only; the commerce package owns the invariants.
  */
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   createMoneyTransfer,
   economicAccount,
@@ -71,10 +72,10 @@ export const EMPTY_BUNDLE_STATE: BundleState = { bundles: {}, cards: {}, redempt
 
 export type BundleDecision<T> =
   | { readonly accepted: true; readonly value: T }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 const accepted = <T>(value: T): BundleDecision<T> => ({ accepted: true, value });
-const refused = <T>(reason: string): BundleDecision<T> => ({ accepted: false, reason });
+const refused = <T>(reason: RefusalReason): BundleDecision<T> => ({ accepted: false, reason });
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -180,13 +181,13 @@ export function sellBundle(input: {
   if (!isName(input.buyerId)) return refused('invalid-buyer');
   if (!Number.isSafeInteger(input.quantity) || input.quantity < 1)
     return refused('invalid-quantity');
-  if (input.buyerId === bundle.sellerId) return refused('seller-cannot-buy-own-bundle');
+  if (input.buyerId === bundle.sellerId) return refused(refusal('seller-cannot-buy-own-bundle'));
   if (!isTime(input.at)) return refused('invalid-at');
   const deductions: BundleItem[] = [];
   for (const item of bundle.items) {
     const wanted = item.quantity * input.quantity;
     if ((input.sellerInventory[item.commodity] ?? 0) < wanted)
-      return refused(`insufficient-stock:${item.commodity}`);
+      return refused(refusal('stock-short', { commodity: item.commodity }));
     deductions.push({ commodity: item.commodity, quantity: wanted });
   }
   const seller: BundleParty = bundle.sellerAccount ?? { kind: 'agent', id: bundle.sellerId };
@@ -241,7 +242,7 @@ export function issuePrepaidCard(input: {
     return refused('card-must-start-active-and-full');
   if (input.state.cards[card.cardId] !== undefined) return refused('duplicate-card');
   const seller: BundleParty = card.sellerAccount ?? { kind: 'agent', id: card.sellerId };
-  if (seller.id === card.buyerId) return refused('seller-cannot-buy-own-card');
+  if (seller.id === card.buyerId) return refused(refusal('seller-cannot-buy-own-card'));
   const transaction = transfer({
     transactionId: input.transactionId,
     reason: 'prepaid-card-issue',
@@ -272,10 +273,10 @@ export function redeemPrepaidCard(input: {
   if (!isTime(redemption.at)) return refused('invalid-redemption-at');
   if (!Number.isSafeInteger(redemption.uses) || redemption.uses < 1)
     return refused('invalid-redemption-uses');
-  if (card.status === 'refunded') return refused('card-refunded');
-  if (card.status === 'expired') return refused('card-expired');
-  if (redemption.at > card.expiresAt) return refused('card-expired');
-  if (redemption.uses > card.remainingUses) return refused('insufficient-uses');
+  if (card.status === 'refunded') return refused(refusal('card-refunded'));
+  if (card.status === 'expired') return refused(refusal('card-expired'));
+  if (redemption.at > card.expiresAt) return refused(refusal('card-expired'));
+  if (redemption.uses > card.remainingUses) return refused(refusal('insufficient-uses'));
   const previous = input.state.redemptions[input.cardId] ?? [];
   if (previous.some((entry) => entry.redemptionId === redemption.redemptionId))
     return refused('redemption-replayed');
@@ -321,7 +322,7 @@ export function refundPrepaidCard(input: {
   const card = input.state.cards[input.cardId];
   if (card === undefined) return refused('unknown-card');
   if (card.status === 'refunded') return refused('already-refunded');
-  if (card.status === 'expired') return refused('card-expired');
+  if (card.status === 'expired') return refused(refusal('card-expired'));
   if (!isTime(input.at)) return refused('invalid-at');
   const amount = remainingCardValue(card);
   const seller: BundleParty = card.sellerAccount ?? { kind: 'agent', id: card.sellerId };

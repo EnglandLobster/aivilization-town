@@ -5,7 +5,13 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { publicEqual, type PublicProposal } from '@aivilization/governance';
-import { asAgentId, asLocationId, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLocationId,
+  createEventEnvelope,
+  reasonOfError,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   applyPublicTransitChange,
   applyPublicTransitRide,
@@ -57,7 +63,7 @@ export function decideTransitAction(
   w: WorldProjection,
   p: PublicProposal,
   actorId: string,
-): { accepted: true; change: PublicTransitChanged } | { accepted: false; reason: string } {
+): { accepted: true; change: PublicTransitChanged } | { accepted: false; reason: RefusalReason } {
   const a = p.action;
   if (a.kind !== 'set-transit' || !w.publicTransit)
     return { accepted: false, reason: 'public-transit-not-enabled' };
@@ -80,7 +86,7 @@ export function decideTransitAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-transit-change',
+      reason: reasonOfError(error),
     };
   }
 }
@@ -160,7 +166,7 @@ export function bookPublicTransitRide(input: {
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
-}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
+}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: RefusalReason } {
   const w = input.projection,
     at = w.clock.now;
   const id = `${input.requestId}:transit-ride`;
@@ -227,7 +233,7 @@ export function cancelPublicTransitRide(input: {
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
-}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
+}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: RefusalReason } {
   const w = input.projection;
   if (!w.publicTransit) return { accepted: false, reason: 'public-transit-not-enabled' };
   const at = w.clock.now;

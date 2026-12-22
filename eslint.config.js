@@ -16,7 +16,7 @@ import tseslint from 'typescript-eslint';
 const WORKSPACE_LAYERS = {
   // Foundation: no workspace dependencies.
   'packages/sim-core': [],
-  'packages/authority': [],
+  'packages/authority': ['sim-core'],
   'packages/llm': ['sim-core'],
   // Domain packages: pure decisions and appliers.
   'packages/economy': ['sim-core'],
@@ -30,13 +30,13 @@ const WORKSPACE_LAYERS = {
   // services reads the same requirement for state-changing work.
   'packages/industry': ['sim-core'],
   'packages/services': ['industry'],
-  'packages/commerce': ['authority', 'economy', 'industry', 'services'],
-  'packages/collaboration': ['authority'],
-  // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a dependency-free leaf.
-  'packages/agreements': [],
+  'packages/commerce': ['sim-core', 'authority', 'economy', 'industry', 'services'],
+  'packages/collaboration': ['sim-core', 'authority'],
+  // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a leaf above the foundation.
+  'packages/agreements': ['sim-core'],
   'packages/information': ['authority', 'sim-core'],
-  'packages/materials': ['authority', 'economy', 'industry'],
-  'packages/premises': ['authority', 'economy', 'materials', 'industry'],
+  'packages/materials': ['sim-core', 'authority', 'economy', 'industry'],
+  'packages/premises': ['sim-core', 'authority', 'economy', 'materials', 'industry'],
   'packages/governance': ['authority', 'credit', 'society', 'sim-core'],
   'packages/memory': ['sim-core', 'llm'],
   // W2b: a new language (non-rival, copyable, secretable knowledge) that depends only on the two

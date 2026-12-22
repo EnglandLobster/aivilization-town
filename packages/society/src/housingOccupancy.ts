@@ -1,4 +1,5 @@
 /** Registered residence is a personal world fact, distinct from title, current permission and physical presence. */
+import { refusal } from '@aivilization/sim-core';
 export const HOUSING_OCCUPANCY_POLICY = { version: 'resident-housing-occupancy-v1' } as const;
 export type HousingOccupancyState = {
   readonly policy: typeof HOUSING_OCCUPANCY_POLICY;
@@ -56,7 +57,7 @@ export function decideHousingDeparture(input: {
     currentResidenceId !== expectedResidenceId ||
     expectedRevision !== housingOccupancyRevision(state, actorId)
   )
-    return no('housing-occupancy-revision-conflict');
+    return no(refusal('housing-occupancy-revision-conflict'));
   const next = recordHousingOccupancyChange(state, actorId);
   const event: HousingVacated = {
     policyVersion: state.policy.version,

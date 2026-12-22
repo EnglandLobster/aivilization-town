@@ -12,6 +12,7 @@
  * The table is this block's own file (RFC W3 §8); the runtime's dispatch line is added by the final
  * merge (W3.F), so no hot file is edited here.
  */
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import { countyV3FamilyOpeningOfDefinition } from './countyG2Founding';
 import { canReadAgreedCounterparty, decideSubscription } from '@aivilization/information';
@@ -61,7 +62,7 @@ export function isW3CityFeatureOperation(name: string): name is W3CityFeatureOpe
   return Object.hasOwn(W3_CITY_FEATURE_OPERATION_KEYS, name);
 }
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
@@ -698,7 +699,7 @@ function naturalizationClaim(context: FeatureOperationContext): FeatureOperation
   if (!plan.accepted) return refuse(plan.reason);
   const residentId = plan.registered.residentId;
   if (context.state.residents[residentId] !== undefined)
-    return refuse('naturalization:already-a-resident');
+    return refuse(refusal('naturalization:already-a-resident'));
   const occupation =
     context.definition.w3?.migrantLabor === undefined
       ? undefined
@@ -929,7 +930,8 @@ export function runW3CityFeatureOperation(
 ): FeatureOperationOutcome | undefined {
   if (!isW3CityFeatureOperation(operation)) return undefined;
   const feature = W3_CITY_FEATURE_OPERATION_KEYS[operation];
-  if (context.manifest.townDefinition?.w3 === undefined) return refuse('feature-not-enabled');
+  if (context.manifest.townDefinition?.w3 === undefined)
+    return refuse(refusal('feature-not-enabled'));
   void feature;
   return HANDLERS[operation](context);
 }

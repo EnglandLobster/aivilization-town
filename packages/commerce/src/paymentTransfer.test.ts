@@ -244,11 +244,11 @@ test('payments.transfer refuses invalid payees, amounts, notes, purposes and ref
   };
   expect(h.call('alice', { ...base, targetId: 'nobody' })).toEqual({
     accepted: false,
-    reason: 'invalid-transfer',
+    reason: 'payee-not-found',
   });
   expect(h.call('alice', { ...base, targetId: 'alice' })).toEqual({
     accepted: false,
-    reason: 'invalid-transfer',
+    reason: 'payment-to-self',
   });
   expect(h.call('alice', { ...base, amount: 0 })).toEqual({
     accepted: false,
@@ -311,5 +311,5 @@ test('without the payment-party port the legacy resident-to-resident transfer st
     ports,
     'tx-legacy-public',
   );
-  expect(publicDecision).toEqual({ accepted: false, reason: 'invalid-transfer' });
+  expect(publicDecision).toEqual({ accepted: false, reason: 'payee-not-found' });
 });

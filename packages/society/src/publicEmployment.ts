@@ -1,3 +1,4 @@
+import { refusal, RefusedError } from '@aivilization/sim-core';
 import {
   initialOccupationNames,
   occupationRequirements,
@@ -390,7 +391,7 @@ export function evaluatePublicOccupation(input: {
   catalog: OccupationCatalog;
 }): OccupationApplicationDecision {
   const rule = input.terms.occupations.find((o) => o.occupationName === input.occupationName);
-  if (!rule) throw Error(`unknown occupation ${input.occupationName}`);
+  if (!rule) throw new RefusedError(refusal('unknown-occupation'));
   const occupation = resolveOccupation({
     occupationName: rule.occupationName,
     catalog: input.catalog,

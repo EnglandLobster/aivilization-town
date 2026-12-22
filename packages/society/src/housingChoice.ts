@@ -1,4 +1,5 @@
 /** Personal service-standard choice, distinct from physical premises or private leases. */
+import { refusal } from '@aivilization/sim-core';
 export const HOUSING_CHOICE_POLICY = {
   version: 'resident-housing-choice-v1',
   maximumTier: 32,
@@ -70,7 +71,7 @@ export function decideHousingStandardChoice(input: {
   )
     return no('invalid-housing-standard-choice');
   if (expectedRevision !== housingChoiceRevision(state, actorId))
-    return no('housing-choice-revision-conflict');
+    return no(refusal('housing-choice-revision-conflict'));
   if (!state.availableTiers.includes(targetTier)) return no('housing-standard-not-supported');
   if (targetTier >= currentTier) return no('housing-choice-requires-lower-standard');
   if (!Number.isSafeInteger(expectedRevision + 1)) return no('housing-choice-revision-exhausted');

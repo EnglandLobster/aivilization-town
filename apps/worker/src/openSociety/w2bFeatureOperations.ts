@@ -26,7 +26,7 @@ import {
   decideWithdrawNotice,
   type PlaceNoticesTerms,
 } from '@aivilization/information';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, refusal, type RefusalReason, refusalCodeOf } from '@aivilization/sim-core';
 import {
   actingParty,
   builtStockLedgerOf,
@@ -101,7 +101,7 @@ export function isW2bFeatureOperation(name: string): name is W2bFeatureOperation
   return Object.hasOwn(W2B_FEATURE_OPERATION_KEYS, name);
 }
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
@@ -213,7 +213,7 @@ function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome
       nextSequence: nextSequence(context),
     },
   });
-  if (issued.status !== 'issued') return refuse(`insurance:${issued.reason}`);
+  if (issued.status !== 'issued') return refuse(`insurance:${refusalCodeOf(issued.reason)}`);
   if (availableBalance < issued.policy.premium)
     return refuse('insurance:insufficient-funds-for-premium');
   const event = {
@@ -277,17 +277,17 @@ function insuranceClaim(context: FeatureOperationContext): FeatureOperationOutco
 
 function attestationIssue(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 function attestationReply(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 function attestationRevoke(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 // --- commons ---------------------------------------------------------------------------------
@@ -365,7 +365,7 @@ function commonsLicense(context: FeatureOperationContext): FeatureOperationOutco
     },
     ...(transaction === undefined ? {} : { transaction }),
   });
-  if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
+  if (handled.status !== 'accepted') return refuse(`commons:${refusalCodeOf(handled.reason)}`);
   // W3 court custody: the agreed deposit is frozen in custody, not a written figure.
   const deposit = holdCustody
     ? meteredDepositCustody(context, { licenseId: context.requestId, amount: depositAmount })
@@ -452,7 +452,7 @@ function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutco
         at,
       },
     });
-    if (measured.status !== 'accepted') return refuse(`commons:${measured.reason}`);
+    if (measured.status !== 'accepted') return refuse(`commons:${refusalCodeOf(measured.reason)}`);
     return worldCommit(context, 'feature.commons-harvest', [...events, ...measured.events], {
       harvested: harvest.harvested,
       remaining: harvest.remaining,
@@ -514,7 +514,7 @@ function commonsSurvey(context: FeatureOperationContext): FeatureOperationOutcom
     commodity: found.binding.commodity,
     visibility,
   });
-  if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
+  if (handled.status !== 'accepted') return refuse(`commons:${refusalCodeOf(handled.reason)}`);
   return worldCommit(context, 'feature.commons-survey', [...settleEvents, ...handled.events], {
     surveyId: context.requestId,
     stock: stockLedger[key]?.stock ?? entry.stock,
@@ -525,17 +525,17 @@ function commonsSurvey(context: FeatureOperationContext): FeatureOperationOutcom
 
 function researchStart(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 function researchComplete(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 function inventionRegister(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 // --- market calendar -------------------------------------------------------------------------
@@ -598,11 +598,11 @@ function contactsExchange(context: FeatureOperationContext): FeatureOperationOut
   if (context.payload['noticeId'] !== undefined) return noticeTakeContact(context);
   const otherId = context.payload['otherId'];
   if (!isName(otherId) || context.state.world.agents[otherId] === undefined)
-    return refuse('contacts:unknown-person');
-  if (otherId === context.actorId) return refuse('contacts:self');
+    return refuse(refusal('contacts:unknown-person'));
+  if (otherId === context.actorId) return refuse(refusal('contacts:self'));
   const here = hereOf(context);
   if (here === null || here !== hereOf(context, otherId))
-    return refuse('contacts:not-face-to-face');
+    return refuse(refusal('contacts:not-face-to-face'));
   return commit(
     'feature.contacts-exchange',
     {
@@ -720,7 +720,7 @@ function noticePost(context: FeatureOperationContext): FeatureOperationOutcome {
   const p = context.payload;
   if (typeof p['body'] !== 'string') return refuse('notice:body');
   const here = hereOf(context);
-  if (here === null) return refuse('notice:not-present');
+  if (here === null) return refuse(refusal('notice:not-present'));
   const durationMs =
     p['durationHours'] === undefined ? undefined : (p['durationHours'] as number) * HOUR_MS;
   const decided = decidePostNotice(terms, {
@@ -762,7 +762,7 @@ function noticeWithdraw(context: FeatureOperationContext): FeatureOperationOutco
     Record<string, Parameters<typeof decideWithdrawNotice>[0]['notice']>
   >;
   const notice = notices[context.payload['noticeId'] as string];
-  if (notice === undefined) return refuse('notice:unknown');
+  if (notice === undefined) return refuse(refusal('notice:unknown'));
   const controllerId = placeController(context, notice.placeId) ?? notice.authorId;
   const decided = decideWithdrawNotice({
     notice,
@@ -791,7 +791,7 @@ function noticeWithdraw(context: FeatureOperationContext): FeatureOperationOutco
 
 function noticeRead(context: FeatureOperationContext): FeatureOperationOutcome {
   const here = hereOf(context);
-  if (here === null) return refuse('notice:not-present');
+  if (here === null) return refuse(refusal('notice:not-present'));
   return read({
     placeId: here,
     notices: noticesReadableAt(context.state.w2b?.families['placeNotices'] ?? {}, {
@@ -810,7 +810,7 @@ function noticeRead(context: FeatureOperationContext): FeatureOperationOutcome {
  */
 function noticeTakeContact(context: FeatureOperationContext): FeatureOperationOutcome {
   const here = hereOf(context);
-  if (here === null) return refuse('notice:not-present');
+  if (here === null) return refuse(refusal('notice:not-present'));
   const noticeId = context.payload['noticeId'];
   if (!isName(noticeId)) return refuse('notice:noticeId');
   const notice = noticesReadableAt(context.state.w2b?.families['placeNotices'] ?? {}, {
@@ -819,8 +819,8 @@ function noticeTakeContact(context: FeatureOperationContext): FeatureOperationOu
     at: context.state.world.clock.now,
   }).find((candidate) => candidate.noticeId === noticeId);
   if (notice === undefined) return refuse('notice:not-here');
-  if (notice.contactId === undefined) return refuse('notice:no-contact-on-it');
-  if (notice.contactId === context.actorId) return refuse('contacts:self');
+  if (notice.contactId === undefined) return refuse(refusal('notice:no-contact-on-it'));
+  if (notice.contactId === context.actorId) return refuse(refusal('contacts:self'));
   return commit(
     'feature.contacts-exchange',
     {
@@ -861,7 +861,7 @@ function venueHolding(
   const world = context.state.world;
   const enterprise = lessee === undefined ? undefined : world.enterprises[lessee];
   const actorHolds = lessee === context.actorId || enterprise?.ownerAgentId === context.actorId;
-  if (!actorHolds) return 'premises-not-held';
+  if (!actorHolds) return refusal('premises-not-held');
   const building = Object.values(builtStockLedgerOf(world)?.buildings ?? {}).find(
     (candidate) => candidate.parcelId === premisesId,
   ) as { readonly condition?: number } | undefined;
@@ -935,7 +935,7 @@ function venueBook(context: FeatureOperationContext): FeatureOperationOutcome {
         seat = candidate;
         break;
       }
-  if (seat === undefined) return refuse('venue:venue-full');
+  if (seat === undefined) return refuse(refusal('venue:venue-full'));
   const building = Object.values(builtStockLedgerOf(context.state.world)?.buildings ?? {}).find(
     (candidate) => candidate.parcelId === venue.premisesId,
   ) as { readonly condition?: number } | undefined;

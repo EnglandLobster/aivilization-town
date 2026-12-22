@@ -13,6 +13,7 @@
  * Money is conserved at every fact: buyer to custody, custody to creditors; nothing is minted and
  * no value is assumed.
  */
+import { refusal } from '@aivilization/sim-core';
 import { roundCents } from '@aivilization/economy';
 import { insolvencyStayActive } from '@aivilization/credit';
 import {
@@ -156,7 +157,8 @@ export function handlePropertySecurityForeclosure(input: {
   | { readonly accepted: false; readonly reason: string } {
   const registry = propertyRegistryOf(input.projection);
   const property = registry.records[input.propertyId];
-  if (property === undefined) return { accepted: false, reason: 'property:unknown-property' };
+  if (property === undefined)
+    return { accepted: false, reason: refusal('property:unknown-property') };
   const lien = property.liens.find((entry) => entry.lienId === input.lienId);
   if (lien === undefined) return { accepted: false, reason: 'property:enforcing-lien-missing' };
   if (debtorUnderStay(input.projection, lien.shareOf ?? property.holderId))

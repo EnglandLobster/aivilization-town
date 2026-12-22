@@ -1,0 +1,30 @@
+/** The refusals of this package that a person may meet, each with its facts. */
+import type {} from '@aivilization/sim-core';
+
+declare module '@aivilization/sim-core' {
+  interface RefusalCatalog {
+    'agent already belongs to enterprise': null;
+    'agent is not an enterprise employee': null;
+    'already-employed': { readonly job: string };
+    'already-making': null;
+    'buyer-insufficient-cash': null;
+    'current-operational-employment-required': null;
+    'delegated-manager-must-be-employee': null;
+    'earned-wage-revision-conflict': null;
+    'enterprise has no open positions': null;
+    'enterprise has not published a job posting': null;
+    'enterprise is already closed': null;
+    'enterprise is bankrupt or closed': null;
+    'enterprise is closed': null;
+    'enterprise is not active': null;
+    'enterprise job posting has no open slots': null;
+    'enterprise-earned-obligations-require-settlement': null;
+    'headcount-over-limit': { readonly limit: number };
+    'only-owner-may-change-managers': null;
+    'only-owner-may-change-piece-bonus': null;
+    'recipe-not-of-this-trade': null;
+    'state-owned-enterprise-cannot-close': null;
+    'unknown-recipe': null;
+    'enterprise-owner-only': null;
+  }
+}

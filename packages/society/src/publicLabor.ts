@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { cumulativeUnitAllocation } from '@aivilization/economy';
 import {
   earnedLaborWithholding,
@@ -312,7 +313,7 @@ export function stopPublicLabor(input: {
   if (!old || (input.reason ? input.actorId !== 'system' : input.actorId !== old.actorId))
     return no('public-labor-stop-authority-required');
   if (old.status !== 'active') return no('public-labor-not-active');
-  if (old.revision !== input.expectedRevision) return no('public-labor-revision-conflict');
+  if (old.revision !== input.expectedRevision) return no(refusal('public-labor-revision-conflict'));
   if (input.at !== old.settledAt) return no('public-labor-progress-must-be-settled');
   return decision(input.state, {
     type: 'PublicLaborSessionChanged',

@@ -41,3 +41,4 @@ export * from './permits/decisions';
 export * from './landGrant/index';
 export * from './propertyRegistry/index';
 export * from './landTenureLedger';
+export type * from './refusals';

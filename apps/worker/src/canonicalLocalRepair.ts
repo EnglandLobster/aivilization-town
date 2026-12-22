@@ -86,19 +86,19 @@ function createMissingInventoryMarketBuyRepairStrategy(): CanonicalLocalRepairSt
         return undefined;
       }
 
-      const missing = parseMissingInventoryReason(input.reason);
+      const missing = input.refusal?.code === 'goods-short' ? input.refusal.facts : undefined;
       const agent = input.worldDecisionContext?.agent;
       if (missing === undefined || agent === undefined) {
         return undefined;
       }
 
-      const quantity = missing.requiredQuantity - missing.availableQuantity;
+      const quantity = missing.required - missing.available;
       if (!Number.isFinite(quantity) || quantity <= 0) {
         return undefined;
       }
 
       const spotPrice = input.worldDecisionContext?.market.spotPrices.find(
-        (price) => price.commodity === missing.commodityName,
+        (price) => price.commodity === missing.commodity,
       )?.spotPrice;
       if (spotPrice === undefined || !Number.isFinite(spotPrice) || spotPrice < 0) {
         return undefined;
@@ -110,14 +110,14 @@ function createMissingInventoryMarketBuyRepairStrategy(): CanonicalLocalRepairSt
       }
 
       return {
-        id: createRepairActionId(input, 'buy', missing.commodityName),
+        id: createRepairActionId(input, 'buy', missing.commodity),
         description: `Buy ${formatQuantity(quantity)} ${
-          missing.commodityName
+          missing.commodity
         } before retrying ${input.rejectedAction.description}.`,
         commandType: 'AgentTrade',
         payload: {
           side: 'buy',
-          commodityName: missing.commodityName,
+          commodityName: missing.commodity,
           quantity,
         },
         priority: repairPriority(input),
@@ -173,7 +173,8 @@ function createJobApplicationRepairStrategy(): CanonicalLocalRepairStrategy {
   return {
     id: 'job-application-repair',
     repair: (input) => {
-      const occupationName = parseJobMismatchReason(input.reason);
+      const occupationName =
+        input.refusal?.code === 'job-mismatch' ? input.refusal.facts.needed : undefined;
       if (occupationName === undefined || input.rejectedAction.commandType !== 'AgentWork') {
         return undefined;
       }
@@ -207,74 +208,6 @@ function chooseBestInventoryFood(input: {
       }
       return left.commodityName.localeCompare(right.commodityName);
     })[0];
-}
-
-function parseMissingInventoryReason(reason: string):
-  | {
-      readonly commodityName: string;
-      readonly requiredQuantity: number;
-      readonly availableQuantity: number;
-    }
-  | undefined {
-  const insufficientMatch = /^insufficient ([^:]+): required ([0-9.]+), available ([0-9.]+)$/u.exec(
-    reason,
-  );
-  if (insufficientMatch !== null) {
-    return createMissingInventoryReason({
-      commodityName: insufficientMatch[1],
-      requiredQuantity: insufficientMatch[2],
-      availableQuantity: insufficientMatch[3],
-    });
-  }
-
-  const inputMatch = /^insufficient-input: (.+) requires ([0-9.]+), available ([0-9.]+)$/u.exec(
-    reason,
-  );
-  if (inputMatch === null) {
-    return undefined;
-  }
-
-  return createMissingInventoryReason({
-    commodityName: inputMatch[1],
-    requiredQuantity: inputMatch[2],
-    availableQuantity: inputMatch[3],
-  });
-}
-
-function createMissingInventoryReason(input: {
-  readonly commodityName: string | undefined;
-  readonly requiredQuantity: string | undefined;
-  readonly availableQuantity: string | undefined;
-}):
-  | {
-      readonly commodityName: string;
-      readonly requiredQuantity: number;
-      readonly availableQuantity: number;
-    }
-  | undefined {
-  if (
-    input.commodityName === undefined ||
-    input.requiredQuantity === undefined ||
-    input.availableQuantity === undefined
-  ) {
-    return undefined;
-  }
-
-  const requiredQuantity = Number(input.requiredQuantity);
-  const availableQuantity = Number(input.availableQuantity);
-  if (!Number.isFinite(requiredQuantity) || !Number.isFinite(availableQuantity)) {
-    return undefined;
-  }
-
-  return {
-    commodityName: input.commodityName,
-    requiredQuantity,
-    availableQuantity,
-  };
-}
-
-function parseJobMismatchReason(reason: string): string | undefined {
-  return /^agent job .+ does not match (.+)$/u.exec(reason)?.[1];
 }
 
 function repairPriority(input: CycleRepairPolicyInput): number {

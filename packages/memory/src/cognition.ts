@@ -1,4 +1,5 @@
 /** Open residents own their interpretations, never the source world facts. */
+import { refusal } from '@aivilization/sim-core';
 export const CONTINUOUS_COGNITION_VERSION = 'resident-cognition-v2';
 /** Kept as an export alias for callers outside `@aivilization/memory`; always points to v2. */
 export const COGNITION_POLICY_VERSION = CONTINUOUS_COGNITION_VERSION;
@@ -56,7 +57,8 @@ export function decideCognitiveUpdate(input: {
     return reject('evidence-not-visible');
   const existing = state[update.key];
   if (existing !== undefined && existing.ownerId !== ownerId) return reject('permission-denied');
-  if (update.expectedRevision !== (existing?.revision ?? 0)) return reject('revision-conflict');
+  if (update.expectedRevision !== (existing?.revision ?? 0))
+    return reject(refusal('revision-conflict'));
   if (
     input.policyVersion !== undefined &&
     !['resident-cognition-v1', 'resident-cognition-v2'].includes(input.policyVersion)

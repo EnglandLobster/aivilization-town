@@ -33,7 +33,13 @@ import type {
   MeteredAccessMeasurement,
   MeteredAccessTerms,
 } from '@aivilization/premises';
-import { createEventEnvelope, type AgentId } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  type AgentId,
+  reasonOfError,
+  type RefusalReason,
+  refusalCodeOf,
+} from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import type { W2BEventOf } from '../w2bEvents';
@@ -41,7 +47,7 @@ import { readW2bProjection } from '../w2bSidecar';
 
 export type CommonsHandlerResult =
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[] }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 export type CommonsCommandBase = {
   readonly id: string;
@@ -156,7 +162,7 @@ export function handleNaturalStockSurveyCommand(input: {
       events: [event(input.command, 'NaturalStockSurveyed', { survey })],
     };
   } catch (error) {
-    return { status: 'rejected', reason: error instanceof Error ? error.message : 'survey-failed' };
+    return { status: 'rejected', reason: reasonOfError(error) };
   }
 }
 
@@ -186,7 +192,7 @@ export function handleMeteredAccessLicenseCommand(input: {
   } catch (error) {
     return {
       status: 'rejected',
-      reason: error instanceof Error ? error.message : 'license-failed',
+      reason: reasonOfError(error),
     };
   }
 }
@@ -210,7 +216,7 @@ export function decideCommonsRuleAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-commons-rule',
+      reason: refusalCodeOf(reasonOfError(error)),
     };
   }
   const commons = readW2bProjection(projection)?.commons;
@@ -244,7 +250,7 @@ export function handleMeteredAccessMeasureCommand(input: {
   } catch (error) {
     return {
       status: 'rejected',
-      reason: error instanceof Error ? error.message : 'measurement-failed',
+      reason: reasonOfError(error),
     };
   }
 }

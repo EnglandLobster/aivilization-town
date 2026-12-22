@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { personallyControls } from '@aivilization/authority';
 import {
   assertInformationPolicy,
@@ -104,7 +105,7 @@ export function decideInformationCommand(input: {
       if (!validInformationId(command.spaceId) || !validDocumentPath(command.path))
         return reject('invalid-path');
       const space = state.spaces[command.spaceId];
-      if (space === undefined || !canReadSpace(space, actorId)) return reject('not-found');
+      if (space === undefined || !canReadSpace(space, actorId)) return reject(refusal('not-found'));
       const id = documentKey(command.spaceId, command.path);
       const existing = state.documents[id];
       if (command.type === 'file.create') {
@@ -134,13 +135,14 @@ export function decideInformationCommand(input: {
           },
         });
       }
-      if (existing === undefined || existing.deleted) return reject('not-found');
+      if (existing === undefined || existing.deleted) return reject(refusal('not-found'));
       if (
         existing.authorId !== actorId &&
         !(command.type === 'file.delete' && personallyControls(space, actorId))
       )
         return reject('permission-denied');
-      if (command.expectedRevision !== existing.revision) return reject('revision-conflict');
+      if (command.expectedRevision !== existing.revision)
+        return reject(refusal('revision-conflict'));
       return accept({
         type: command.type === 'file.delete' ? 'DocumentDeleted' : 'DocumentUpdated',
         document: {
@@ -174,7 +176,7 @@ export function decideInformationCommand(input: {
         message === undefined ||
         (message.senderId !== actorId && message.recipientId !== actorId)
       )
-        return reject('not-found');
+        return reject(refusal('not-found'));
       if (message.recipientId !== actorId || message.readAt !== undefined)
         return { accepted: true, events: [] };
       return accept({ type: 'MessageRead', message: { ...message, readAt: at } });

@@ -76,7 +76,10 @@ export function toolDiagnosticsOutcome(trace: Message): {
   readonly error?: string;
 } {
   if (trace.ok === true) return { outcome: 'ok' };
-  const code = refusalCode(typeof trace.output === 'string' ? trace.output : '') ?? 'not-ok';
+  const code =
+    typeof trace.cause === 'string'
+      ? trace.cause
+      : (refusalCode(typeof trace.output === 'string' ? trace.output : '') ?? 'not-ok');
   return {
     outcome: NOT_A_CALL.test(code) ? 'failed' : 'refused',
     // IDs, instants and amounts in a code are grouped.

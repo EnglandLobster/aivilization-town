@@ -6,6 +6,7 @@
  * text claim cannot make someone reachable, and a refusal is a structured fact that names the ways
  * that still work.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   CONTACT_BOOK_VERSION,
   CONTACT_SOURCES,
@@ -94,7 +95,7 @@ export function decideDirectMessage(input: {
   if (knowsContact(input.book, input.senderId, input.recipientId)) return { accepted: true };
   return {
     accepted: false,
-    reason: 'no-contact',
+    reason: refusal('no-contact'),
     alternatives: [...CONTACT_FALLBACK_PATHS],
   };
 }

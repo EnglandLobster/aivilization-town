@@ -669,7 +669,7 @@ export function buildOpenResidentContext(
     ...(lastTurn?.loopStopped === undefined
       ? {}
       : {
-          previousWakeNote: `上次醒来因为连续 ${lastTurn.loopStopped.attempts} 次用完全相同的参数调用「${lastTurn.loopStopped.tool}」都失败，被护栏停下；${lastTurn.loopStopped.error === undefined ? '' : `最后一次错误：${lastTurn.loopStopped.error.slice(0, 120)}。`}那不是正常收工。`,
+          previousWakeNote: `上次醒来因为连续 ${lastTurn.loopStopped.attempts} 次用完全相同的参数调用「${lastTurn.loopStopped.tool}」都失败，被护栏停下；那不是正常收工。`,
         }),
     ...(state.cityChannels === undefined || state.publicRegistries
       ? {}

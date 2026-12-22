@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { PUBLIC_PAYMENTS_GRANT, type PublicGovernanceState } from './model';
 import { assertPublicGrant } from './validation';
 /** Explicit trusted extension at town creation; a resident procedure cannot grant itself spending power. */
@@ -21,12 +22,12 @@ export function decidePublicPaymentFunding(input: {
   readonly recipientAvailable: boolean;
 }): { readonly accepted: true } | { readonly accepted: false; readonly reason: string } {
   if (input.sourceBalance === undefined)
-    return { accepted: false, reason: 'public-payment-source-not-found' };
+    return { accepted: false, reason: refusal('public-payment-source-not-found') };
   if (!input.recipientAvailable)
-    return { accepted: false, reason: 'public-payment-recipient-not-available' };
+    return { accepted: false, reason: refusal('public-payment-recipient-not-available') };
   if (!Number.isFinite(input.amount) || input.amount <= 0)
     return { accepted: false, reason: 'invalid-public-payment-amount' };
   if (input.sourceBalance < input.amount)
-    return { accepted: false, reason: 'public-payment-source-insufficient' };
+    return { accepted: false, reason: refusal('public-payment-source-insufficient') };
   return { accepted: true };
 }

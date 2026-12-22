@@ -48,6 +48,7 @@ import {
   asLoanId,
   canonicalJsonDigest,
   createEventEnvelope,
+  refusal,
 } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, type WorldProjection } from './projection';
@@ -989,7 +990,7 @@ export function applyResidentEstateProjection(
   }
   // 2. The bank.
   if (p.bank.length || cashDelta.has('bank')) {
-    let bank = next.bank ?? fail('bank-unavailable');
+    let bank = next.bank ?? fail(refusal('bank-unavailable'));
     for (const ev of p.bank) {
       const subjects: readonly string[] =
         ev.type === 'WithdrawalMade' ||

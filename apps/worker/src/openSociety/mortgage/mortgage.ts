@@ -25,7 +25,14 @@ import {
   type CreditPolicy,
 } from '@aivilization/credit';
 import { type PropertyRecord } from '@aivilization/premises';
-import { asAgentId, asLoanId, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLoanId,
+  createEventEnvelope,
+  refusal,
+  refusalCodeOf,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   handlePropertyLien,
   handlePropertyLienRelease,
@@ -41,7 +48,8 @@ import {
 } from '@aivilization/world';
 import { localLowestCounterPriceCents, outsideAskCents } from '../aiNative/sourcing';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { centsToYuan } from '../aiNative/selfHeal';
+import { explainRefusal } from '../aiNative/refusals';
+import { centsToYuan, dayLengthOfState } from '../aiNative/selfHeal';
 
 function wrapFacts(
   simulationId: string,
@@ -383,7 +391,11 @@ export function decideTownBankMortgageBorrow(input: {
   const bank = w.bank;
   const policy = policies.credit;
   if (bank === undefined || policy === undefined) {
-    return { ok: false, error: 'bank-unavailable', message: '镇银行未启用，无法办理按揭贷款。' };
+    return {
+      ok: false,
+      error: refusal('bank-unavailable'),
+      message: '镇银行未启用，无法办理按揭贷款。',
+    };
   }
   const agent = w.agents[actorId];
   if (agent === undefined) {
@@ -402,7 +414,7 @@ export function decideTownBankMortgageBorrow(input: {
   if (hasDefault) {
     return {
       ok: false,
-      error: 'defaulted-debt-outstanding',
+      error: refusal('defaulted-debt-outstanding'),
       message: '你当前有未结清违约贷款，请先还清后再申请房产按揭。',
     };
   }
@@ -420,14 +432,14 @@ export function decideTownBankMortgageBorrow(input: {
   if (record === undefined) {
     return {
       ok: false,
-      error: 'collateral-not-held',
+      error: refusal('collateral-not-held'),
       message: `未在你名下找到地块或房产「${input.collateralRef}」。请先取得地块使用权后再申请抵押按揭。`,
     };
   }
   if (record.liens.some((l) => l.kind === 'mortgage')) {
     return {
       ok: false,
-      error: 'collateral-already-mortgaged',
+      error: refusal('collateral-already-mortgaged'),
       message: `不动产 ${record.propertyId} 已存在按揭抵押，无法重复抵押。`,
     };
   }
@@ -452,14 +464,14 @@ export function decideTownBankMortgageBorrow(input: {
   if (availableEquity < requiredDownCents) {
     return {
       ok: false,
-      error: 'insufficient-down-payment',
+      error: refusal('insufficient-down-payment'),
       message: `首付不足 30%：项目估算 ${centsToYuan(estimatedTotalCents)} 元，需自有资金+土地净值 ≥${centsToYuan(requiredDownCents)} 元，当前 ${centsToYuan(availableEquity)} 元。`,
     };
   }
   if (principalCents > maxLtvCents) {
     return {
       ok: false,
-      error: 'exceeds-mortgage-ltv',
+      error: refusal('exceeds-mortgage-ltv'),
       message: `按揭额度超过 70% 成数上限：当前抵押物估算 ${centsToYuan(estimatedTotalCents)} 元，最高可贷 ${centsToYuan(maxLtvCents)} 元。`,
     };
   }
@@ -469,7 +481,7 @@ export function decideTownBankMortgageBorrow(input: {
   if (bank.balance - principalCents < requiredReserve) {
     return {
       ok: false,
-      error: 'insufficient-bank-reserves',
+      error: refusal('insufficient-bank-reserves'),
       message: `镇银行可贷准备金不足：当前可贷 ${centsToYuan(Math.max(0, Math.floor(bank.balance - requiredReserve)))} 元。`,
     };
   }
@@ -492,8 +504,8 @@ export function decideTownBankMortgageBorrow(input: {
   if (!lienResult.accepted) {
     return {
       ok: false,
-      error: lienResult.reason,
-      message: `登记房产抵押权失败：${lienResult.reason}`,
+      error: refusalCodeOf(lienResult.reason),
+      message: `没能登记抵押：${explainRefusal(lienResult.reason, dayLengthOfState(state)).message}`,
     };
   }
 
@@ -593,7 +605,7 @@ export function decideTownBankLoanRepay(input: {
   const bank = w.bank;
   const policy = policies.credit;
   if (bank === undefined || policy === undefined) {
-    return { ok: false, error: 'bank-unavailable', message: '镇银行未启用。' };
+    return { ok: false, error: refusal('bank-unavailable'), message: '镇银行未启用。' };
   }
   const agent = w.agents[actorId];
   if (agent === undefined) {
@@ -621,7 +633,7 @@ export function decideTownBankLoanRepay(input: {
   if (targetLoan === undefined) {
     return {
       ok: false,
-      error: 'loan-not-found',
+      error: refusal('loan-not-found'),
       message:
         input.loanId === undefined
           ? '你当前没有需要偿还的镇银行贷款。'
@@ -632,19 +644,19 @@ export function decideTownBankLoanRepay(input: {
   if (owed <= 0) {
     return {
       ok: false,
-      error: 'loan-already-repaid',
+      error: refusal('loan-already-repaid'),
       message: `贷款 ${targetLoan.loanId} 已还清。`,
     };
   }
   const payAmount =
     input.amountCents === undefined ? Math.min(owed, agent.balance) : Math.round(input.amountCents);
   if (!(payAmount > 0)) {
-    return { ok: false, error: 'insufficient-balance', message: '账户余额不足以还款。' };
+    return { ok: false, error: refusal('insufficient-balance'), message: '账户余额不足以还款。' };
   }
   if (agent.balance < payAmount) {
     return {
       ok: false,
-      error: 'insufficient-balance',
+      error: refusal('insufficient-balance'),
       message: `随身现金不足：需 ${centsToYuan(payAmount)} 元，当前 ${centsToYuan(agent.balance)} 元。`,
     };
   }
@@ -665,7 +677,11 @@ export function decideTownBankLoanRepay(input: {
       riskPolicy: CREDIT_RISK_POLICY,
     });
     if (decision.status === 'rejected') {
-      return { ok: false, error: 'repay-rejected', message: decision.reason };
+      return {
+        ok: false,
+        error: 'repay-rejected',
+        message: explainRefusal(decision.reason, dayLengthOfState(state)).message,
+      };
     }
     const ev = decision.events[0];
     if (ev?.type !== 'DefaultedLoanRecovered') {
@@ -706,7 +722,11 @@ export function decideTownBankLoanRepay(input: {
       repaidAt: at,
     });
     if (decision.status === 'rejected') {
-      return { ok: false, error: 'repay-rejected', message: decision.reason };
+      return {
+        ok: false,
+        error: 'repay-rejected',
+        message: explainRefusal(decision.reason, dayLengthOfState(state)).message,
+      };
     }
     const ev = decision.events[0];
     if (ev?.type !== 'LoanRepaid') {
@@ -802,13 +822,13 @@ export function evaluateMortgageForeclosure(input: {
   readonly missedThreshold?: number;
 }):
   | { readonly ok: true; readonly events: readonly WorldEvent[] }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   const { state, manifest } = input;
   const w = state.world;
   const bank = w.bank;
-  if (bank === undefined) return { ok: false, reason: 'bank-unavailable' };
+  if (bank === undefined) return { ok: false, reason: refusal('bank-unavailable') };
   const loan = bank.loans[input.loanId];
-  if (loan === undefined) return { ok: false, reason: 'loan-not-found' };
+  if (loan === undefined) return { ok: false, reason: refusal('loan-not-found') };
   const threshold = input.missedThreshold ?? MORTGAGE_FORECLOSURE_MISSED_THRESHOLD;
   if (!isUnresolvedDefault(loan) && loan.missedPayments < threshold) {
     return { ok: false, reason: 'not-delinquent-enough' };

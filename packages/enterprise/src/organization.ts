@@ -1,4 +1,4 @@
-import { asAgentId, type AgentId } from '@aivilization/sim-core';
+import { asAgentId, type AgentId, refusal } from '@aivilization/sim-core';
 import type { EnterpriseManagementOperation } from './control';
 import type { EnterpriseState } from './model';
 
@@ -238,7 +238,7 @@ export function decideStandingSupplyCycle(input: {
   if (availableCents < neededCents) {
     return {
       outcome: 'defaulted',
-      reason: 'buyer-insufficient-cash',
+      reason: refusal('buyer-insufficient-cash'),
       neededQty,
       availableQty,
       neededCents,

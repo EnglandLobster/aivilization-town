@@ -7,6 +7,7 @@
  * town did not enable is refused by name before any state is read (R3). Block Ⅲ and W5.F move the
  * W2b/W3/W4 tables into this registry by domain; this dispatcher does not change during W5.
  */
+
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 import { manifestEnabledFeatures } from '../featureCommandTool';
 import type { RegisteredFeatureOperation } from './catalog';

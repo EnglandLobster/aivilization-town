@@ -24,7 +24,7 @@ import {
   type CourtsSettlement,
   type PublicProposal,
 } from '@aivilization/governance';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, type RefusalReason, reasonOfError } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
@@ -35,7 +35,7 @@ import type { ResidentCommercePayload } from './residentCommerce';
  * parameters and a judge's ruling (effects of a public decision or office act), and lapses at the
  * pending limit (a system commit). Every recorded fact is re-decided on the pre-state as proof.
  */
-const no = (reason: string) => ({ accepted: false as const, reason });
+const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 const alive = (w: WorldProjection) => (id: string) => Object.hasOwn(w.agents, id);
 
 /**
@@ -102,7 +102,7 @@ function decideResidentCourt(
   actorId: string,
   command: ResidentCourtCommand,
   eventId: string,
-): { accepted: true; payload: ResidentCourtPayload } | { accepted: false; reason: string } {
+): { accepted: true; payload: ResidentCourtPayload } | { accepted: false; reason: RefusalReason } {
   const s = w.publicCourts;
   if (!s) return no('courts-not-enabled');
   if (!w.agents[actorId]) return no('court-living-resident-required');
@@ -146,7 +146,7 @@ export function residentCourtCommand(input: {
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
-}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
+}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: RefusalReason } {
   const eventId = `${input.requestId}:court`;
   const d = decideResidentCourt(input.projection, input.actorId, input.command, eventId);
   if (!d.accepted) return d;
@@ -217,7 +217,7 @@ export function decideCourtsAction(
   w: WorldProjection,
   p: PublicProposal,
   actorId: string,
-): { accepted: true; change: CourtTermsChanged } | { accepted: false; reason: string } {
+): { accepted: true; change: CourtTermsChanged } | { accepted: false; reason: RefusalReason } {
   const a = p.action;
   if (a.kind !== 'set-courts' || !w.publicCourts) return no('courts-not-enabled');
   try {
@@ -232,7 +232,7 @@ export function decideCourtsAction(
       }),
     };
   } catch (error) {
-    return no(error instanceof Error ? error.message : 'invalid-court-terms-change');
+    return no(reasonOfError(error));
   }
 }
 export function applyCourtsAction(
@@ -263,7 +263,7 @@ export function decideCourtRulingEffect(
   p: PublicProposal,
   actorId: string,
   eventId: string,
-): { accepted: true; commit: CourtRulingCommit } | { accepted: false; reason: string } {
+): { accepted: true; commit: CourtRulingCommit } | { accepted: false; reason: RefusalReason } {
   const a = p.action,
     s = w.publicCourts,
     commerce = w.residentCommerce;

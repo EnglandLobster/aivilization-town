@@ -8,6 +8,7 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
+import { refusal } from '@aivilization/sim-core';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { parcelPhase } from '@aivilization/society';
 import {
@@ -25,6 +26,8 @@ import {
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
+  explained,
+  refusedFor,
   placeNameOf,
   residentNameOf,
   resolveEnterprise,
@@ -398,9 +401,8 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     ...(pickupPointId === undefined ? {} : { pickupPointId }),
   });
   if (
-    !res.ok &&
-    (String(res.error ?? '').includes('counter-buyer-must-be-at') ||
-      String(res.error ?? '').includes('served-on-site:buyer-must-be-at'))
+    refusedFor(res, 'counter-buyer-must-be-at') !== undefined ||
+    refusedFor(res, 'served-on-site-at') !== undefined
   ) {
     const transitErr = transitRefusalIfMoving(
       input.state,
@@ -409,7 +411,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       `购买 ${best.commodity}`,
     );
     if (transitErr !== undefined) return transitErr;
-    return enrichRefusal(res.error ?? 'counter-buyer-must-be-at', res.data, {
+    return enrichRefusal(res, {
       nextHint: `该商品需到店购买，请先调用 go_to(destination="${best.placeId}") 到 ${placeNameOf(input.state, best.placeId)} 后再执行 market_buy(item_or_offer_id="${best.id}", quantity=${quantity})。`,
     });
   }
@@ -446,8 +448,7 @@ function takeFromOwnShop(
       `接受标价就把 max_price_yuan 改成 ${centsToYuan(unitPrice)}。`,
     );
   const res = call('offers.take-own', { enterpriseId: shop.firmId, commodity, quantity });
-  const refused = String(res.error ?? '');
-  if (!res.ok && refused.startsWith('own-goods-at-place:'))
+  if (refusedFor(res, 'own-goods-at-place') !== undefined)
     return (
       transitRefusalIfMoving(
         input.state,
@@ -455,18 +456,18 @@ function takeFromOwnShop(
         dayLengthOfState(input.state),
         `取 ${commodity}`,
       ) ??
-      enrichRefusal(refused, res.data, {
+      enrichRefusal(res, {
         message: `${commodity}在你自家的「${shop.firmName}」里（有 ${shop.held} 份），你人不在店里。`,
         nextHint: `先调用 go_to(destination="${shop.placeId}")，到店再调用 market_buy(item_or_offer_id="${commodity}", quantity=${quantity})。`,
       })
     );
-  if (!res.ok && shop.held < quantity)
-    return enrichRefusal(refused, res.data, {
+  if (refusedFor(res, 'own-goods-short') !== undefined)
+    return enrichRefusal(res, {
       message: `你自家「${shop.firmName}」里只有 ${shop.held} 份${commodity}，不够 ${quantity} 份。`,
       nextHint: `减到 ${shop.held} 份以内再拿。`,
     });
-  if (!res.ok && refused === 'own-goods-without-price')
-    return enrichRefusal(refused, res.data, {
+  if (refusedFor(res, 'own-goods-without-price') !== undefined)
+    return enrichRefusal(res, {
       message: `你自家「${shop.firmName}」有${commodity}，但还没定价，没法算钱给店里。`,
       nextHint: `先用 set_shop_policy(firm_id="${shop.firmId}", skus=[{"commodity": "${commodity}", "retail_price_yuan": <单价>}]) 定个价，再来拿。`,
     });
@@ -785,7 +786,7 @@ function exportToPort(
       .map((e) => ({ firm: e, stock: e.inventory[commodity] ?? 0 }))
       .filter(({ stock }) => stock > 0);
     if (stocked.length > 0)
-      return enrichRefusal(result.error ?? 'refused', result.data, {
+      return enrichRefusal(result, {
         message: `你手里只有 ${commodity} ${carried} 份，不够出口 ${quantity} 份。`,
         nextHint: `你管的企业仓里有货，可填 as_enterprise_id 以企业名义出口（柜台上的货要先用 market_sell(action="withdraw", offer_id="<挂单ID>") 撤回仓里）。`,
         candidates: stocked.map(({ firm, stock }) => ({
@@ -976,7 +977,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
       order.sellerAccount?.kind === 'enterprise'
         ? (input.state.world.enterprises[order.sellerAccount.id]?.name ?? order.sellerAccount.id)
         : order.sellerId;
-    return enrichRefusal(`wait-for-seller-delivery:${sellerRef}`, undefined, {
+    return explained(refusal('wait-for-seller-delivery'), dayLengthOfState(input.state), {
       nextHint: `该订单（${order.id}）已付款托管，请等待卖家「${sellerRef}」发货后再调用 fulfill_order(action="confirm_receipt", order_id="${order.id}") 确认收货；如需放弃可调 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
     });
   }
@@ -996,10 +997,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
     expectedRevision: order.revision,
     content: deliveryContent,
   });
-  if (
-    !deliverRes.ok &&
-    String(deliverRes.error ?? '').includes('participants-must-be-idle-and-colocated')
-  ) {
+  if (refusedFor(deliverRes, 'participants-must-be-idle-and-colocated') !== undefined) {
     const buyerName = input.state.arrivedResidents?.[order.buyerId]?.displayName ?? order.buyerId;
     const buyerPlaceId = input.state.world.agents[order.buyerId]?.locationId ?? undefined;
     const buyerPlaceName =
@@ -1048,25 +1046,21 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
     const hint = isColocated
       ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，请等双方都结束移动/劳作保持空闲后重试 fulfill_order(action="deliver", order_id="${order.id}")。`
       : `该订单需当面交割：买家 ${buyerName}（${order.buyerId}）当前在 ${buyerPlaceName}${buyerPlaceId === undefined ? '' : `（${buyerPlaceId}）`}，你在 ${myPlaceName}。请先调用 go_to(destination="${buyerPlaceId ?? order.buyerId}") 碰头，或发消息约定对方来 ${myPlaceName} 后再调用 fulfill_order(action="deliver", order_id="${order.id}")${hasLogistics ? '（若双方改走驿站包裹寄送，可发消息另约寄送单）' : ''}。`;
-    return enrichRefusal(
-      deliverRes.error ?? 'participants-must-be-idle-and-colocated',
-      deliverRes.data,
-      {
-        nextHint: hint,
-        ...(buyerPlaceId === undefined
-          ? {}
-          : {
-              candidates: [
-                {
-                  id: buyerPlaceId,
-                  name: `${buyerName} 当前所在：${buyerPlaceName}`,
-                  kind: 'place',
-                  detail: `订单 ${order.id}（${order.commodity} ×${order.quantity}）当面交割地点`,
-                },
-              ],
-            }),
-      },
-    );
+    return enrichRefusal(deliverRes, {
+      nextHint: hint,
+      ...(buyerPlaceId === undefined
+        ? {}
+        : {
+            candidates: [
+              {
+                id: buyerPlaceId,
+                name: `${buyerName} 当前所在：${buyerPlaceName}`,
+                kind: 'place',
+                detail: `订单 ${order.id}（${order.commodity} ×${order.quantity}）当面交割地点`,
+              },
+            ],
+          }),
+    });
   }
   return tellTrade(deliverRes, `已交付订单 ${order.id}`);
 }
@@ -1105,7 +1099,7 @@ function confirmReceipt(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn)
     order.sellerAccount?.kind === 'enterprise' ? order.sellerAccount.id : order.sellerId;
   if (['completed', 'settled', 'refunded', 'cancelled'].includes(order.status)) {
     return aiErr(
-      `order-already-${order.status}`,
+      'order-already-closed',
       `订单 ${order.id} 已处于终态「${order.status}」，无需再次确认。`,
       '可调用 query_table(topic="market", scope="mine") 查看其他待处理订单。',
     );
@@ -1170,7 +1164,7 @@ function confirmReceipt(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn)
     }
     if (order.status === 'paid') {
       return aiErr(
-        `wait-for-seller-delivery:${sellerIdHint}`,
+        refusal('wait-for-seller-delivery'),
         `订单 ${order.id} 已付款托管，卖家「${sellerRef}（${sellerIdHint}）」尚未发货，暂不能确认收货。`,
         `请等待卖家「${sellerRef}」调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（可用 speak_or_post 提醒对方）；如需放弃可调用 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
       );

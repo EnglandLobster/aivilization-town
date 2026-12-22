@@ -7,6 +7,7 @@
  * town whose manifest enables its key, so the v0/v1/v2/v2b tool tables stay unchanged. Each
  * operation refuses a malformed or unauthorized call by a stable name and commits nothing then.
  */
+import { reasonOfError } from '@aivilization/sim-core';
 import { W3_INSTITUTION_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import { manifestEnabledFeatures } from './featureCommandTool';
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
@@ -87,7 +88,7 @@ export function runW3InstitutionFeatureOperation(
   } catch (error) {
     return {
       kind: 'refused',
-      reason: error instanceof Error ? error.message : 'feature-operation-failed',
+      reason: reasonOfError(error),
     };
   }
 }

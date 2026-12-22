@@ -13,7 +13,12 @@ import {
   type Obligation,
   type SecurityRight,
 } from '@aivilization/agreements';
-import { createEventEnvelope, type CoreCommandType } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  type CoreCommandType,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   agreementSettlementEvent,
   handlePropertyLien,
@@ -101,7 +106,7 @@ function settlementEffects(
   });
   if (!decided.accepted)
     throw new ToolRefusal(
-      decided.reason === 'insufficient-balance' ? 'not-enough-money' : decided.reason,
+      decided.reason === 'insufficient-balance' ? refusal('not-enough-money') : decided.reason,
     );
   return { worldEvents: [decided.event] };
 }
@@ -287,9 +292,7 @@ export function settleLegs(input: {
           );
         } catch (error) {
           if (error instanceof ToolRefusal)
-            throw new ToolRefusal('goods-not-handed-over', {
-              reason: error.reason,
-            });
+            throw new ToolRefusal(refusal('goods-not-handed-over', { cause: error.refused }));
           throw error;
         }
       } else {
@@ -309,9 +312,7 @@ export function settleLegs(input: {
         });
         const refused = events.find((e) => e.type === 'ActionRejected');
         if (refused)
-          throw new ToolRefusal('goods-not-handed-over', {
-            reason: (refused.payload as { reason?: string }).reason,
-          });
+          throw new ToolRefusal(refusal('goods-not-handed-over', { cause: rejectionOf(refused) }));
         add({ worldEvents: events });
       }
     } else if (leg.kind === 'employ') {
@@ -406,6 +407,9 @@ export function settleLegs(input: {
   return { effects, acts, summary: input.legs.filter((l) => l.kind !== 'deed').map(legText) };
 }
 
+const rejectionOf = (event: WorldEvent): RefusalReason =>
+  event.type === 'ActionRejected' ? (event.payload.refusal ?? event.payload.reason) : event.type;
+
 /**
  * Continuing employment on acceptance: the worker joins the firm's roster at the agreed day wage,
  * through the firm's own commands (its posting at that wage, then the worker's joining); a posting
@@ -438,8 +442,7 @@ function employEvents(
     });
     const refused = out.find((e) => e.type === 'ActionRejected');
     if (refused) {
-      const reason = (refused.payload as { reason?: string }).reason;
-      throw new ToolRefusal(`employ:${step}-refused: ${reason ?? 'no reason given'}`);
+      throw new ToolRefusal(refusal('hire-refused', { cause: rejectionOf(refused) }));
     }
     events.push(...out);
     running = applyOpenSocietyEffects(running, { worldEvents: out });
@@ -531,7 +534,7 @@ export function enforcementEffects(input: {
     const held = running.world.agents[r.grantorId]?.inventory[r.asset.commodity] ?? 0;
     const quantity = Math.min(held, r.asset.quantity);
     if (!(quantity > 0))
-      throw new ToolRefusal('pledged-goods-gone', {
+      throw new ToolRefusal(refusal('pledged-goods-gone'), {
         commodity: r.asset.commodity,
       });
     const step = settlementEffects(running, input.manifest, {

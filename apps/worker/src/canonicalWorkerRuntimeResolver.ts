@@ -20,6 +20,7 @@ import {
   type AgentId,
   type SimulationId,
   type SimulationTimestamp,
+  refusalLine,
 } from '@aivilization/sim-core';
 import { calculateNetWorth } from '@aivilization/economy';
 import { evaluateLifestyleTier, evaluateNonSurvivalSpendCapRatio } from '@aivilization/society';
@@ -422,7 +423,10 @@ export function createWorldCommandDryRunSimulator(
         return {
           status: 'rejected',
           action,
-          reason: rejection.payload.reason,
+          reason: refusalLine(rejection.payload.refusal ?? rejection.payload.reason),
+          ...(rejection.payload.refusal === undefined
+            ? {}
+            : { refusal: rejection.payload.refusal }),
           traceEvents: events.map((event) =>
             mapWorldEventTrace(event, {
               counterfactualStep,

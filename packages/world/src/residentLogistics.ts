@@ -14,7 +14,13 @@ import {
 } from '@aivilization/economy';
 import { publicEqual, type PublicProposal } from '@aivilization/governance';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { createEventEnvelope, type LocationId } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  type LocationId,
+  refusal,
+  reasonOfError,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   applyLogisticsEvent,
   applyLogisticsTermsChange,
@@ -97,8 +103,8 @@ type Decided = Pick<
   ResidentLogisticsPayload,
   'events' | 'commerce' | 'transactions' | 'courierEffect'
 >;
-type Refusal = { readonly accepted: false; readonly reason: string };
-const no = (reason: string): Refusal => ({ accepted: false, reason });
+type Refusal = { readonly accepted: false; readonly reason: RefusalReason };
+const no = (reason: RefusalReason): Refusal => ({ accepted: false, reason });
 
 /** Every place in the town is a public place, and so a pickup point. */
 export function isPickupPoint(w: WorldProjection, placeId: string): boolean {
@@ -168,8 +174,7 @@ function sendParcel(
     : w.agents[input.senderId];
   if (!payer) return no('logistics-unknown-sender-account');
   if (input.bountyCents !== undefined) {
-    if (bountyCents > 0 && payer.balance < bountyCents)
-      return no(`insufficient-balance-for-parcel-bounty:${bountyCents}`);
+    if (bountyCents > 0 && payer.balance < bountyCents) return no(refusal('insufficient-balance'));
     return {
       accepted: true,
       events: [d.event],
@@ -190,7 +195,7 @@ function sendParcel(
     };
   }
   if (fee > 0 && w.treasury === undefined) return no('logistics-needs-a-treasury');
-  if (payer.balance < fee) return no(`insufficient-balance-for-parcel-fee:${fee}`);
+  if (payer.balance < fee) return no(refusal('insufficient-balance'));
   return {
     accepted: true,
     events: [d.event],
@@ -239,10 +244,7 @@ export function decideResidentLogistics(
       locationId: here,
       ...(senderMayCollect ? { senderMayCollect: true } : {}),
     });
-    if (!d.accepted)
-      return here === null && d.reason.startsWith('parcel-waits-at:')
-        ? no(`logistics-collector-must-be-idle-at:${d.reason.slice('parcel-waits-at:'.length)}`)
-        : d;
+    if (!d.accepted) return no(d.reason);
     const p = s.parcels[c.parcelId]!;
     const order =
       p.orderId === undefined || d.event.role !== 'recipient'
@@ -650,7 +652,7 @@ export function decideLogisticsAction(
       }),
     };
   } catch (error) {
-    return no(error instanceof Error ? error.message : 'invalid-logistics-change');
+    return no(reasonOfError(error));
   }
 }
 export function applyLogisticsAction(

@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   createMoneyTransfer,
   economicAccount,
@@ -32,7 +33,7 @@ export function decideOrder(
   ports: CommercePorts,
   transactionId: string,
 ): CommerceDecision {
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   const escrow = economicAccount('public-service', 'resident-commerce');
   if (c.type === 'orders.buy-now') return no('counter-offer-needs-buy-now');
   const cash = (from: EconomicAccount | 'escrow', to: EconomicAccount | 'escrow', amount: number) =>
@@ -46,9 +47,9 @@ export function decideOrder(
   if (c.type === 'orders.create') {
     const offer = s.offers[c.offerId];
     if (!offer?.active || offer.revision !== c.offerRevision)
-      return no('offer-unavailable-or-revised');
+      return no(refusal('offer-unavailable-or-revised'));
     if (offer.counter === true) return no('counter-offer-needs-buy-now');
-    if (offer.sellerId === a) return no('cannot-buy-own-offer');
+    if (offer.sellerId === a) return no(refusal('cannot-buy-own-offer'));
     const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, a, offer);
     if (enterpriseRefusal) return no(enterpriseRefusal);
     if (
@@ -60,7 +61,7 @@ export function decideOrder(
       return no('invalid-order-quantity-or-id');
     // market-street-v1: a meal (or any service) served on site is ordered by someone who is there.
     if (offer.servedOnSite && !ports.isAt?.(a, offer.placeId!))
-      return no(`served-on-site:buyer-must-be-at:${offer.placeId}`);
+      return no(refusal('served-on-site-at', { placeId: offer.placeId! }));
     // town-logistics-v1: a shipped order names the pickup point it is to be sent to.
     if (offer.deliveryMode === 'shipped') {
       if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
@@ -109,7 +110,7 @@ export function decideOrder(
   // A buyer never acts as the seller of their own order, even after joining the seller firm.
   const seller = old !== undefined && !buyer && actsForSeller(ports, a, old);
   if (!old || (!buyer && !seller)) return no('order-not-found');
-  if (c.expectedRevision !== old.revision) return no('revision-conflict');
+  if (c.expectedRevision !== old.revision) return no(refusal('revision-conflict'));
   const o = { ...old, revision: old.revision + 1 };
   const transactions = [];
   const stockTransfers: StockTransfer[] = [];
@@ -205,33 +206,33 @@ export function decideOrder(
   } else if (c.type === 'orders.accept') {
     if (!seller || o.status !== 'pending') return no('seller-pending-required');
     if (o.kind === 'goods') {
-      if (sellerStock(ports, o, o.commodity) < o.quantity) return no('insufficient-stock');
+      if (sellerStock(ports, o, o.commodity) < o.quantity) return no(refusal('insufficient-stock'));
       stockTransfers.push(sellerToEscrowStock(o, o.commodity, o.quantity));
       o.stockHeld = o.quantity;
     }
     o.status = 'accepted';
   } else if (c.type === 'orders.pay') {
     if (!buyer || o.status !== 'accepted') return no('buyer-accepted-required');
-    if (ports.balance(a) < o.total) return no('insufficient-balance');
+    if (ports.balance(a) < o.total) return no(refusal('insufficient-balance'));
     transactions.push(cash(economicAccount('agent', a), 'escrow', o.total));
     o.escrow = o.total;
     o.paid = o.total;
     o.status = 'paid';
   } else if (c.type === 'orders.deliver') {
-    if (!seller) return no(`wait-for-seller-delivery:${o.sellerAccount?.id ?? o.sellerId}`);
-    if (o.status !== 'paid') return no('seller-paid-required');
-    if (o.deliveryMode === 'shipped') return no(`shipped-order-requires-parcel:${o.id}`);
+    if (!seller) return no(refusal('wait-for-seller-delivery'));
+    if (o.status !== 'paid') return no(refusal('seller-paid-required'));
+    if (o.deliveryMode === 'shipped') return no(refusal('shipped-order-requires-parcel'));
     const handoverWith = o.sellerAccount ? a : o.sellerId;
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, handoverWith)) {
-      if (!s.orderSettlement) return no('participants-must-be-idle-and-colocated');
+      if (!s.orderSettlement) return no(refusal('participants-must-be-idle-and-colocated'));
       return {
         accepted: false,
-        reason: 'participants-must-be-idle-and-colocated',
+        reason: refusal('participants-must-be-idle-and-colocated'),
         guidance: inPersonDeliveryGuidance(o),
       };
     }
     if (o.servedOnSite && !ports.isAt?.(o.buyerId, o.placeId!))
-      return no(`served-on-site:buyer-must-be-at:${o.placeId}`);
+      return no(refusal('served-on-site-at', { placeId: o.placeId! }));
     const deliveryText =
       c.content === undefined ? `delivered ${o.commodity} x${o.quantity}` : c.content;
     if (!deliveryText.trim() || deliveryText.length > s.policy.maxText)
@@ -250,7 +251,8 @@ export function decideOrder(
     if (o.status !== 'delivered')
       return no(o.status === 'shipped' ? 'order-parcel-in-transit' : 'order-not-delivered');
     if (o.servedOnSite) {
-      if (!ports.isAt?.(a, o.placeId!)) return no(`served-on-site:confirm-at:${o.placeId}`);
+      if (!ports.isAt?.(a, o.placeId!))
+        return no(refusal('served-on-site-at', { placeId: o.placeId! }));
       if (o.stockHeld > 0)
         stockTransfers.push(escrowToBuyerAccountStock(o, o.commodity, o.stockHeld));
       o.stockHeld = 0;
@@ -315,7 +317,7 @@ export function decideOrder(
       return no('invalid-refund');
     const held = Math.min(o.escrow, amount),
       own = amount - held;
-    if (own > 0 && sellerBalance(ports, o) < own) return no('insufficient-balance');
+    if (own > 0 && sellerBalance(ports, o) < own) return no(refusal('insufficient-balance'));
     if (held > 0)
       transactions.push({
         ...cash('escrow', buyerAccount, held),

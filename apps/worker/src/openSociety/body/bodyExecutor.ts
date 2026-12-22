@@ -1,3 +1,4 @@
+import { type RefusalCode } from '@aivilization/sim-core';
 import { isAgentOnOutwork, isResidentPresent } from '@aivilization/world';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import type {
@@ -346,52 +347,43 @@ function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boole
   return true;
 }
 
-function stopReason(error: string): BodyStopReason {
-  if (error.includes('ebike-unavailable') || error.includes('ebike-not-owned'))
-    return 'ebike-unavailable';
-  if (error.includes('transit-departures-full') || error.includes('transit:departure-full'))
-    return 'seats-full';
-  if (error.includes('transit:rider-not-at-stop') || error.includes('transit:ride-already-booked'))
-    return 'state-drifted';
-  if (
-    error.includes('transit:unknown-line') ||
-    error.includes('transit:rider-not-at-line-end') ||
-    error.includes('transit:line-end-not-a-district')
-  )
-    return 'route-unavailable';
-  if (error.includes('transit-service-suspended')) return 'service-suspended';
-  if (error.includes('transit-ride-already-booked')) return 'state-drifted';
-  if (error.includes('transit-no-route') || error.includes('transit-unknown-stop'))
-    return 'route-unavailable';
-  if (
-    error.includes('transit-fare-unaffordable') ||
-    error.includes('transit:fare-unaffordable') ||
-    error.includes('insufficient') ||
-    error.includes('not-enough') ||
-    error.includes('balance')
-  )
-    return 'insufficient-funds';
-  if (
-    error.includes('no-own-stock') ||
-    error.includes('out-of-stock') ||
-    error.includes('counter-shelf-empty') ||
-    error.includes('holds-these')
-  )
-    return 'out-of-stock';
-  if (error.includes('offer-unavailable-or-revised')) return 'state-drifted';
-  if (
-    error.includes('price') ||
-    error.includes('min-currency-out') ||
-    error.includes('max-currency-in') ||
-    error.includes('maxCurrencyIn') ||
-    error.includes('minCurrencyOut')
-  )
-    return 'price-out-of-bounds';
-  if (error.includes('revision') || error.includes('not-control') || error.includes('master'))
-    return 'terms-changed';
-  if (error.includes('busy') || error.includes('location')) return 'state-drifted';
-  return `refused:${error}`;
-}
+/** What a refused step means for an intent; any other refusal stops it under its own code. */
+const STOPS: Partial<Record<RefusalCode, BodyStopReason>> = {
+  'ebike-unavailable': 'ebike-unavailable',
+  'transit-departures-full': 'seats-full',
+  'transit:departure-full': 'seats-full',
+  'transit-service-suspended': 'service-suspended',
+  'transit-no-route': 'route-unavailable',
+  'transit-unknown-stop': 'route-unavailable',
+  'transit:unknown-line': 'route-unavailable',
+  'transit:rider-not-at-line-end': 'route-unavailable',
+  'transit:line-end-not-a-district': 'route-unavailable',
+  'route-unavailable': 'route-unavailable',
+  'transit-ride-already-booked': 'state-drifted',
+  'transit:ride-already-booked': 'state-drifted',
+  'transit:rider-not-at-stop': 'state-drifted',
+  'transit-not-at-a-stop': 'state-drifted',
+  'agent-busy': 'state-drifted',
+  'counter-buyer-must-be-at': 'state-drifted',
+  'not-in-one-place': 'state-drifted',
+  'offer-unavailable-or-revised': 'state-drifted',
+  'transit-fare-unaffordable': 'insufficient-funds',
+  'transit:fare-unaffordable': 'insufficient-funds',
+  'insufficient-balance': 'insufficient-funds',
+  'balance-short': 'insufficient-funds',
+  'goods-short': 'out-of-stock',
+  'stock-short': 'out-of-stock',
+  'insufficient-stock': 'out-of-stock',
+  'counter-shelf-empty': 'out-of-stock',
+  'no-stock-here-holds-these': 'out-of-stock',
+  'material-stock-unavailable': 'out-of-stock',
+  'price-limit-missed': 'price-out-of-bounds',
+  'revision-conflict': 'terms-changed',
+  'material-stock-revision-conflict': 'terms-changed',
+  'production-revision-conflict': 'terms-changed',
+};
+const stopReason = (code: string): BodyStopReason =>
+  (STOPS as Partial<Record<string, BodyStopReason>>)[code] ?? `refused:${code}`;
 
 function commitProgress(
   ports: BodyExecutionPorts,

@@ -22,7 +22,7 @@ import {
   type GatheringTerms,
   type LeisureRuleTerms,
 } from '@aivilization/society';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { readTownRule } from './townRules';
@@ -189,15 +189,16 @@ export function handleOpenGatheringCommand(input: {
   const actorId = command.actorId;
   if (!isName(actorId)) return rejected('gathering:actor');
   const agent = projection.agents[actorId];
-  if (agent === undefined || agent.locationId === null) return rejected('gathering:not-at-place');
+  if (agent === undefined || agent.locationId === null)
+    return rejected(refusal('gathering:not-at-place'));
   const p = command.payload;
   if (!isRecord(p)) return rejected('gathering:payload');
   if (!isText(p.title)) return rejected('gathering:title');
   if (!isName(p.placeId)) return rejected('gathering:place');
-  if (agent.locationId !== p.placeId) return rejected('gathering:not-here');
+  if (agent.locationId !== p.placeId) return rejected(refusal('gathering:not-here'));
   const location = projection.locations[p.placeId];
   if (location === undefined) return rejected('gathering:unknown-place');
-  if (location.kind === 'residence') return rejected('gathering:not-public-place');
+  if (location.kind === 'residence') return rejected(refusal('gathering:not-public-place'));
   const startsAt = p.startsAt ?? command.issuedAt;
   if (!isTime(startsAt) || startsAt < command.issuedAt) return rejected('gathering:starts-at');
   const durationMs = p.durationMs ?? terms.defaultDurationMs;
@@ -279,25 +280,26 @@ export function handleJoinGatheringCommand(input: {
   const actorId = command.actorId;
   if (!isName(actorId)) return rejected('gathering:actor');
   const agent = projection.agents[actorId];
-  if (agent === undefined || agent.locationId === null) return rejected('gathering:not-at-place');
+  if (agent === undefined || agent.locationId === null)
+    return rejected(refusal('gathering:not-at-place'));
   const gatheringId = command.payload?.gatheringId;
   if (!isName(gatheringId)) return rejected('gathering:id');
   const leisure = readLeisureState(projection);
   if (leisure === undefined) return rejected('gathering:not-enabled');
   const gathering = leisure.gatherings[gatheringId];
   if (gathering === undefined) return rejected(`gathering:unknown:${gatheringId}`);
-  if (agent.locationId !== gathering.placeId) return rejected('gathering:not-here');
+  if (agent.locationId !== gathering.placeId) return rejected(refusal('gathering:not-here'));
   if (projection.transitByAgent?.[actorId] !== undefined) return rejected('gathering:in-transit');
-  const refusal = gatheringJoinRefusal(
+  const refused = gatheringJoinRefusal(
     gathering,
     actorId,
     command.issuedAt,
     terms,
     leisureRulesOf(projection),
   );
-  if (refusal !== undefined) return rejected(refusal);
+  if (refused !== undefined) return rejected(refused);
   const active = gathering.attendees.filter((a) => a.leftAt === undefined);
-  if (active.length >= gathering.maxParticipants) return rejected('gathering:full');
+  if (active.length >= gathering.maxParticipants) return rejected(refusal('gathering:full'));
   if ((projection.activityTimeByAgent[actorId]?.availableAt ?? 0) > command.issuedAt)
     return rejected('gathering:busy');
   const participation = reserveResidentParticipation({
@@ -334,7 +336,7 @@ export function handleLeaveGatheringCommand(input: {
   const attendee = gathering.attendees.find(
     (entry) => entry.residentId === actorId && entry.leftAt === undefined,
   );
-  if (attendee === undefined) return rejected('gathering:not-attending');
+  if (attendee === undefined) return rejected(refusal('gathering:not-attending'));
   const events: WorldEvent[] = [];
   const activity = projection.activityTimeByAgent[actorId];
   if (
@@ -394,7 +396,7 @@ export function handleLinkGatheringCommand(input: {
   const gathering = leisure.gatherings[gatheringId];
   if (gathering === undefined) return rejected(`gathering:unknown:${gatheringId}`);
   if (gathering.hostId !== actorId) return rejected('gathering:organizer-required');
-  if (gathering.status !== 'scheduled') return rejected('gathering:closed');
+  if (gathering.status !== 'scheduled') return rejected(refusal('gathering:closed'));
   const kind = p.kind;
   if (kind !== 'agreement' && kind !== 'service-order' && kind !== 'transfer' && kind !== 'other')
     return rejected('gathering:link');
@@ -432,8 +434,8 @@ export function handleCancelGatheringCommand(input: {
   const gathering = leisure.gatherings[gatheringId];
   if (gathering === undefined) return rejected(`gathering:unknown:${gatheringId}`);
   if (gathering.hostId !== actorId) return rejected('gathering:organizer-required');
-  if (gathering.status === 'cancelled') return rejected('gathering:cancelled');
-  if (gathering.status !== 'scheduled') return rejected('gathering:closed');
+  if (gathering.status === 'cancelled') return rejected(refusal('gathering:cancelled'));
+  if (gathering.status !== 'scheduled') return rejected(refusal('gathering:closed'));
   const events: WorldEvent[] = [];
   for (const attendee of gathering.attendees) {
     if (attendee.leftAt !== undefined) continue;

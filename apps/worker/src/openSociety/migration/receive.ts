@@ -5,6 +5,7 @@
  * traveller home with the same cash and bundle). Every decision reads this town's own state: its
  * founding slice names its lines and stations, its voted immigration limit decides the quota.
  */
+import { reasonOfError, refusalCodeOf } from '@aivilization/sim-core';
 import type { CivEnvelope, CivEnvelopeKind } from '@aivilization/sim-core';
 import {
   journeyReceiptEvent,
@@ -53,7 +54,7 @@ export const MIGRATION_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, O
           });
         }
       } catch (error) {
-        return { refused: error instanceof Error ? error.message : 'envelope-invalid' };
+        return { refused: refusalCodeOf(reasonOfError(error)) };
       }
       return { refused: `envelope-kind-not-wired:${kind}` };
     },

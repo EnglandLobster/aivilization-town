@@ -7,6 +7,7 @@
  * reached only through `feature.invoke` / `town feature`. Every refusal names its reason and commits
  * nothing; every commit is the facts of one ordinary commit.
  */
+import { reasonOfError, refusal } from '@aivilization/sim-core';
 import { W3_PROPERTY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
 import { refuse, w3KeyEnabled } from './property/context';
@@ -76,10 +77,10 @@ export function runW3PropertyFeatureOperation(
 ): FeatureOperationOutcome | undefined {
   if (!isW3PropertyFeatureOperation(operation)) return undefined;
   if (!w3KeyEnabled(context, W3_PROPERTY_FEATURE_OPERATION_KEYS[operation]))
-    return refuse('feature-not-enabled');
+    return refuse(refusal('feature-not-enabled'));
   try {
     return OPERATIONS[operation](context);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : `${operation}:failed`);
+    return refuse(reasonOfError(error));
   }
 }

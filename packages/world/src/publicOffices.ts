@@ -20,7 +20,7 @@ import {
   type PublicOfficesSettlement,
   type PublicProposal,
 } from '@aivilization/governance';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   assertResidentImmigrationLimits,
   type ResidentImmigrationLimits,
@@ -75,7 +75,7 @@ export function decidePublicBankAction(
   w: WorldProjection,
   p: PublicProposal,
   actorId: string,
-): { accepted: true; change: PublicBankChanged } | { accepted: false; reason: string } {
+): { accepted: true; change: PublicBankChanged } | { accepted: false; reason: RefusalReason } {
   const a = p.action;
   if (a.kind !== 'set-bank' || !w.publicBank)
     return { accepted: false, reason: 'public-bank-not-enabled' };
@@ -93,7 +93,7 @@ export function decidePublicBankAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-bank-change',
+      reason: reasonOfError(error),
     };
   }
 }
@@ -115,7 +115,7 @@ export function decideImmigrationAction(
   actorId: string,
 ):
   | { accepted: true; change: ResidentImmigrationLimitsChanged }
-  | { accepted: false; reason: string } {
+  | { accepted: false; reason: RefusalReason } {
   const a = p.action,
     s = w.residentImmigration;
   if (a.kind !== 'set-immigration' || !s)
@@ -319,7 +319,7 @@ export function officeActRestoration(
   w: WorldProjection,
   act: PublicOfficeAct,
   policies?: StandingPolicies,
-): { accepted: true; action?: PublicAction } | { accepted: false; reason: string } {
+): { accepted: true; action?: PublicAction } | { accepted: false; reason: RefusalReason } {
   // A published act that never took effect leaves nothing to restore.
   if (act.status === 'pending-notice') return { accepted: true };
   if (act.status !== 'in-force')

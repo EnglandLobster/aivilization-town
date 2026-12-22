@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { reviewId, type MarketReview } from './marketStreet';
 import type { CommerceCommand, CommerceDecision, CommercePorts, CommerceState } from './model';
 
@@ -13,7 +14,7 @@ export function decideMarketReview(
   c: Extract<CommerceCommand, { type: `reviews.${string}` }>,
   ports: CommercePorts,
 ): CommerceDecision {
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   const m = s.market;
   if (!m) return no('market-street-not-enabled');
   const yes = (type: 'MarketReviewPosted' | 'MarketReviewReplied', review: MarketReview) => ({
@@ -25,7 +26,7 @@ export function decideMarketReview(
   const text = (v: string, max: number) => v.trim().length > 0 && v.length <= max;
   if (c.type === 'reviews.post') {
     const o = s.orders[c.orderId];
-    if (!o || o.buyerId !== a) return no('only-the-buyer-of-this-order-may-review-it');
+    if (!o || o.buyerId !== a) return no(refusal('only-the-buyer-of-this-order-may-review-it'));
     if (Object.hasOwn(m.reviewByOrder, o.id)) return no('order-already-reviewed');
     const line = ports.registerLine?.(c.registerLineId);
     if (
@@ -35,7 +36,7 @@ export function decideMarketReview(
       line.buyerId !== a ||
       line.sellerId !== o.sellerId
     )
-      return no('order-not-completed-in-the-register');
+      return no(refusal('order-not-completed-in-the-register'));
     if (c.stars !== undefined && (!Number.isSafeInteger(c.stars) || c.stars < 1 || c.stars > 5))
       return no('stars-must-be-1-to-5');
     if (!text(c.content, m.policy.maxReviewChars)) return no('review-text-required-within-limit');

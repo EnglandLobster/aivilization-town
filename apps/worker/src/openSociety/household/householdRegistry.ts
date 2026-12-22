@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type {
   HouseholdAgreement,
   HouseholdEvent,
@@ -191,7 +192,7 @@ export function applyHouseholdEvent(
       const p = state.proposals[event.proposalId];
       if (!p) fail('household-proposal-not-found');
       if (p.status !== 'pending' || p.revision !== event.previousRevision)
-        fail('household-proposal-revision-conflict');
+        fail(refusal('household-proposal-revision-conflict'));
       if (p.proposerId !== event.actorId) fail('household-proposer-only-withdraw');
       return {
         ...state,
@@ -205,7 +206,7 @@ export function applyHouseholdEvent(
       const p = state.proposals[event.proposalId];
       if (!p || p.kind !== 'partnership') fail('household-partnership-proposal-not-found');
       if (p.status !== 'pending' || p.revision !== event.proposalRevision)
-        fail('household-proposal-revision-conflict');
+        fail(refusal('household-proposal-revision-conflict'));
       if (p.counterpartId !== event.actorId) fail('household-counterpart-only-accepts');
       assertPartnership(event.partnership);
       if (
@@ -234,7 +235,7 @@ export function applyHouseholdEvent(
       const p = state.proposals[event.proposalId];
       if (!p || p.kind !== 'kin') fail('household-kin-proposal-not-found');
       if (p.status !== 'pending' || p.revision !== event.proposalRevision)
-        fail('household-proposal-revision-conflict');
+        fail(refusal('household-proposal-revision-conflict'));
       if (p.counterpartId !== event.actorId) fail('household-counterpart-only-accepts');
       assertKin(event.kin);
       if (
@@ -253,7 +254,8 @@ export function applyHouseholdEvent(
     case 'HouseholdPartnershipEnded': {
       const p = state.partnerships[event.partnershipId];
       if (!p || !active(p)) fail('household-partnership-not-active');
-      if (p.revision !== event.previousRevision) fail('household-partnership-revision-conflict');
+      if (p.revision !== event.previousRevision)
+        fail(refusal('household-partnership-revision-conflict'));
       if (!contains(p.memberIds, event.actorId)) fail('household-member-only-ends');
       const expected = Object.values(state.agreements)
         .filter((a) => a.status !== 'ended' && a.householdId === p.id)
@@ -274,7 +276,7 @@ export function applyHouseholdEvent(
     case 'HouseholdKinEnded': {
       const k = state.kin[event.kinId];
       if (!k || !active(k)) fail('household-kin-not-active');
-      if (k.revision !== event.previousRevision) fail('household-kin-revision-conflict');
+      if (k.revision !== event.previousRevision) fail(refusal('household-kin-revision-conflict'));
       if (!contains(k.memberIds, event.actorId)) fail('household-member-only-ends');
       const expected = Object.values(state.agreements)
         .filter((a) => a.status !== 'ended' && a.householdId === k.id)
@@ -302,9 +304,9 @@ export function applyHouseholdEvent(
     }
     case 'HouseholdAgreementSigned': {
       const a = state.agreements[event.agreementId];
-      if (!a) fail('household-agreement-not-found');
+      if (!a) fail(refusal('household-agreement-not-found'));
       if (a.status !== 'proposed' || a.revision !== event.previousRevision)
-        fail('household-agreement-revision-conflict');
+        fail(refusal('household-agreement-revision-conflict'));
       if (!contains(a.memberIds, event.actorId)) fail('household-member-only-signs');
       if (contains(a.signedBy, event.actorId)) fail('household-member-already-signed');
       const signedBy = [...a.signedBy, event.actorId].sort();
@@ -320,8 +322,9 @@ export function applyHouseholdEvent(
     }
     case 'HouseholdAgreementEnded': {
       const a = state.agreements[event.agreementId];
-      if (!a) fail('household-agreement-not-found');
-      if (a.revision !== event.previousRevision) fail('household-agreement-revision-conflict');
+      if (!a) fail(refusal('household-agreement-not-found'));
+      if (a.revision !== event.previousRevision)
+        fail(refusal('household-agreement-revision-conflict'));
       if (!contains(a.memberIds, event.actorId)) fail('household-member-only-ends');
       if (event.reason === 'member-ended' && a.status !== 'active')
         fail('household-agreement-not-active');

@@ -33,7 +33,12 @@ import {
   decideSetEnterpriseProductionLineActive,
   type EnterpriseProductionLine,
 } from '@aivilization/enterprise';
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  createEventEnvelope,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { industryStateOf, productHoldsBy } from './industryProjection';
 import { serviceStateOf } from './serviceProjection';
 import { allocateRequirementsFromInventory } from './useSpace';
@@ -132,7 +137,7 @@ export type FactoryLinePlanResult =
       readonly events: readonly WorldEvent[];
       readonly data: Record<string, unknown>;
     }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 function processRecipeOf(projection: WorldProjection, recipeId: string): ProcessRecipe | undefined {
   return projection.materials?.process?.policy.recipes.recipes.find(
@@ -261,12 +266,11 @@ export function handleFactoryLineOperation(input: FactoryLinePlanInput): Factory
     };
   } else if (typeof input.recipeId === 'string' && input.recipeId.length > 0) {
     const recipe = processRecipeOf(input.projection, input.recipeId);
-    if (recipe === undefined)
-      return { status: 'rejected', reason: `factory:unknown-recipe:${input.recipeId}` };
+    if (recipe === undefined) return { status: 'rejected', reason: refusal('unknown-recipe') };
     if (enterprise.industryTag !== undefined && recipe.industryTag !== enterprise.industryTag)
       return {
         status: 'rejected',
-        reason: `recipe-not-of-this-trade:${enterprise.industryTag}`,
+        reason: refusal('recipe-not-of-this-trade'),
       };
     const placeId = enterprise.placeId;
     if (placeId === undefined) return { status: 'rejected', reason: 'factory:site-place-missing' };
@@ -426,8 +430,8 @@ export type FactoryStartPlanInput = {
 
 export type FactoryStartPlanResult =
   | { readonly status: 'planned'; readonly session: FactorySessionRecord }
-  | { readonly status: 'empty'; readonly reason: string }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'empty'; readonly reason: RefusalReason }
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 type ActiveCalendarEntry = {
   readonly sessionId: string;
@@ -648,7 +652,12 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     const profPct = Math.round(Math.max(0.01, input.proficiencyOutput) * 100);
     return {
       status: 'empty',
-      reason: `factory-shift-too-short:need=${needMinutes}m,shift=${shiftMinutes}m,base=${baseMinutes}m,prof=${profPct}%`,
+      reason: refusal('shift-too-short', {
+        shiftMinutes,
+        needMinutes,
+        baseMinutes,
+        proficiencyPercent: profPct,
+      }),
     };
   }
   const requirements = definitionRecipeRequirements(recipe);
@@ -676,8 +685,11 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   if (low < 1 || allocation === undefined || !allocation.ok) {
     const one = allocate(1);
     if (!one.ok)
-      return { status: 'empty', reason: `factory-inputs-missing:${one.missing[0] ?? 'input'}` };
-    return { status: 'empty', reason: 'factory-inputs-missing' };
+      return {
+        status: 'empty',
+        reason: refusal('firm-lacks-inputs', { commodities: one.missing }),
+      };
+    return { status: 'empty', reason: refusal('firm-lacks-inputs', { commodities: [] }) };
   }
   const batches = low;
   const toolFacts = toolFactsFor({
@@ -951,10 +963,13 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
         readonly inputBatches: readonly MethodEvaluationBatch[];
         readonly evaluation: MethodEvaluationSuccess;
       }
-    | { readonly ok: false; readonly reason: string } => {
+    | { readonly ok: false; readonly reason: RefusalReason } => {
     const allocated = allocateDefinitionInputs(method, available, batches);
     if ('missingSlot' in allocated)
-      return { ok: false, reason: `factory-inputs-missing:${allocated.missingSlot}` };
+      return {
+        ok: false,
+        reason: refusal('firm-lacks-inputs', { commodities: [allocated.missingSlot] }),
+      };
     const evaluation = evaluateDefinition({
       method,
       space: input.space.terms,
@@ -968,18 +983,19 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
     if ((evaluation.outcome ?? 'success') === 'failed')
       return { ok: false, reason: 'factory-method-failed' };
     if (evaluation.durationMs > input.shiftMs)
-      return { ok: false, reason: 'factory-shift-too-short' };
+      return {
+        ok: false,
+        reason: refusal('shift-too-short', {
+          shiftMinutes: Math.floor(input.shiftMs / 60_000),
+          needMinutes: Math.ceil(evaluation.durationMs / 60_000),
+        }),
+      };
     if (!(evaluation.output.quantity > 0)) return { ok: false, reason: 'factory-no-output' };
     return { ok: true, inputBatches: allocated.entries, evaluation };
   };
   const first = evaluateFor(1);
   if (!first.ok) {
-    if (first.reason.startsWith('factory-inputs-missing'))
-      return { status: 'empty', reason: first.reason };
-    if (first.reason === 'factory-shift-too-short')
-      return { status: 'empty', reason: first.reason };
-    if (first.reason.startsWith('tool-') || first.reason.startsWith('energy-'))
-      return { status: 'rejected', reason: `factory:${first.reason}` };
+    if (typeof first.reason !== 'string') return { status: 'empty', reason: first.reason };
     return { status: 'rejected', reason: `factory:${first.reason}` };
   }
   const maxByTime = Math.min(

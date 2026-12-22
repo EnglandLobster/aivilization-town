@@ -25,7 +25,7 @@ import {
   roundCents,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import type { TownDefinition } from './townDefinition';
@@ -1257,18 +1257,21 @@ export function planMarketStallOpen(input: {
   const { projection: w, schedule } = input;
   const rules = schedule.rules;
   if (!rules.marketPlaces.includes(input.placeId))
-    return { accepted: false, reason: 'market:not-a-market-place' };
+    return { accepted: false, reason: refusal('market:not-a-market-place') };
   if (!isMarketDayIndex(schedule, input.dayIndex))
-    return { accepted: false, reason: 'market:not-a-market-day' };
+    return { accepted: false, reason: refusal('market:not-a-market-day') };
   const agent = w.agents[input.actorId];
   if (agent === undefined) return { accepted: false, reason: 'market:unknown-resident' };
-  if (agent.locationId !== input.placeId) return { accepted: false, reason: 'market:not-at-place' };
+  if (agent.locationId !== input.placeId)
+    return { accepted: false, reason: refusal('market:not-at-place') };
   if (hasActiveMarketStall(w, input.actorId, input.placeId, input.atMs))
-    return { accepted: false, reason: 'market:stall-already-open' };
+    return { accepted: false, reason: refusal('market:stall-already-open') };
   const feeCents = roundCents(rules.stallFeeCents);
-  if (agent.balance < feeCents) return { accepted: false, reason: 'market:insufficient-funds' };
+  if (agent.balance < feeCents)
+    return { accepted: false, reason: refusal('market:insufficient-funds') };
   const validUntil = nextTownMidnight(input.atMs, input.dayLengthMs);
-  if (!(validUntil > input.atMs)) return { accepted: false, reason: 'market:stall-window' };
+  if (!(validUntil > input.atMs))
+    return { accepted: false, reason: refusal('market:stall-window') };
   if (feeCents > 0 && w.treasury === undefined)
     return { accepted: false, reason: 'market:treasury-missing' };
   const transaction =

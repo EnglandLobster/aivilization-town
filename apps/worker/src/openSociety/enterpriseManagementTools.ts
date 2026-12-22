@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
 import { sameController } from '@aivilization/authority';
 import { validateOpenToolArguments } from '@aivilization/agent-runtime';
@@ -46,7 +47,7 @@ export function validateEnterpriseManagementResource(
   if (!sameController(enterpriseController(e), { kind: 'collective', id: collectiveId }))
     return 'collective-does-not-control-enterprise';
   if (enterpriseControlVersion(e) !== p.expectedControlVersion)
-    return 'enterprise-control-revision-conflict';
+    return refusal('enterprise-control-revision-conflict');
   return undefined;
 }
 export function executeApprovedEnterpriseManagement(

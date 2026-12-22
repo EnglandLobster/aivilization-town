@@ -1,3 +1,4 @@
+import { reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
 import type { PublicProposal } from '@aivilization/governance';
 import { publicEqual } from '@aivilization/governance';
@@ -19,7 +20,7 @@ export function publicMaterialOperation(input: {
 }) {
   const p = input.proposal,
     w = input.projection;
-  const no = (reason: string) => ({ accepted: false as const, reason });
+  const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
   if (p.action.kind !== 'manage-resource' || p.action.request.resourceKind !== 'stock')
     return no('public-resource-operation-not-connected');
   const r = p.action.request;
@@ -56,6 +57,6 @@ export function publicMaterialOperation(input: {
       return no('public-material-source-required');
     return { accepted: true as const, commit: e.payload };
   } catch (error) {
-    return no(error instanceof Error ? error.message : 'invalid-public-material-operation');
+    return no(reasonOfError(error));
   }
 }

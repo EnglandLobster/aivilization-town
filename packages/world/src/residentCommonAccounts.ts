@@ -8,7 +8,7 @@ import {
   type CommonAccountsPolicy,
 } from '@aivilization/economy';
 import { decideFundEnterprise, type EnterpriseDomainEvent } from '@aivilization/enterprise';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, type RefusalReason } from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 export type ResidentCommonAccountsPayload = {
@@ -29,7 +29,9 @@ export type CommonAccountAuthorizationPort = {
   readonly authorize: (
     command: CommonAccountResourceOperation,
     collectiveId: string,
-  ) => { accepted: true; authority: CommonAccountAuthority } | { accepted: false; reason: string };
+  ) =>
+    | { accepted: true; authority: CommonAccountAuthority }
+    | { accepted: false; reason: RefusalReason };
   readonly unresolvedObligations: (accountId: string) => boolean;
 };
 export function residentCommonAccountEvent(input: {
@@ -41,7 +43,7 @@ export function residentCommonAccountEvent(input: {
   receiptId: string;
   simulationId: string;
   nextSequence: number;
-}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
+}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: RefusalReason } {
   const { projection: w, command: cmd } = input,
     s = w.commonAccounts;
   if (!s) return { accepted: false, reason: 'common-accounts-not-enabled' };

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { decideAttachReview, decideReplyReview, reviewById } from '@aivilization/information';
 import { numberArg, stringArg, ToolRefusal } from '../arguments';
@@ -81,7 +82,7 @@ function reviewFactRef(args: Readonly<Record<string, unknown>>): FactRef {
   const sourceId = stringArg(args, 'sourceId');
   if (!(FACT_REF_KINDS as readonly string[]).includes(kind) || sourceId.length === 0)
     // The same refusal for an unknown fact and an ineligible viewer: no fact detail is a side channel.
-    throw new ToolRefusal('review-fact-not-reviewable');
+    throw new ToolRefusal(refusal('review-fact-not-reviewable'));
   return { kind: kind as FactRefKind, sourceId };
 }
 
@@ -104,7 +105,7 @@ export function executeReviewTool(
     const fact = reviewFactRef(args);
     const resolution = resolveReviewFact(state, fact, actorId);
     if (!resolution || !resolution.viewerCanAttach || resolution.reviewSubjectId === undefined)
-      throw new ToolRefusal('review-fact-not-reviewable');
+      throw new ToolRefusal(refusal('review-fact-not-reviewable'));
     const decision = decideAttachReview(store, {
       fact,
       authorId: actorId,

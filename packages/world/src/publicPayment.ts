@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   applyCommonAccountEvent,
   assertMoneySupplyDelta,
@@ -100,7 +101,7 @@ export function decidePublicPayment(input: {
   });
   let commonAccountEvents: readonly CommonAccountEvent[] | undefined;
   if (r.kind === 'common-account') {
-    if (!w.commonAccounts) return no('public-payment-recipient-not-available');
+    if (!w.commonAccounts) return no(refusal('public-payment-recipient-not-available'));
     const d = decideCommonAccountIncoming({
       state: w.commonAccounts,
       accountId: r.id,

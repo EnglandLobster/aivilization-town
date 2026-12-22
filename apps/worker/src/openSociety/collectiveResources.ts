@@ -1,3 +1,4 @@
+import { type RefusalReason } from '@aivilization/sim-core';
 import {
   validatePrincipalResourceAction,
   executeApprovedPrincipalResource,
@@ -35,7 +36,7 @@ type Adapter = {
     m: OpenSocietyManifest,
     c: string,
     a: CollectiveResourceAction,
-  ) => string | undefined;
+  ) => RefusalReason | undefined;
   execute: (
     s: OpenSocietyState,
     m: OpenSocietyManifest,

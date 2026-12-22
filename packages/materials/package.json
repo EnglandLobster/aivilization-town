@@ -19,6 +19,7 @@
   "dependencies": {
     "@aivilization/authority": "workspace:*",
     "@aivilization/economy": "workspace:*",
-    "@aivilization/industry": "workspace:*"
+    "@aivilization/industry": "workspace:*",
+    "@aivilization/sim-core": "workspace:*"
   }
 }

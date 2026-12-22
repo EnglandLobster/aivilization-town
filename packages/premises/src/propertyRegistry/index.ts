@@ -10,6 +10,7 @@
  *
  * Pure decisions and appliers; no clock, randomness or I/O.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   PROPERTY_LIEN_KINDS,
   PROPERTY_TRANSFER_VERSION,
@@ -167,9 +168,9 @@ export function decidePropertyTransfer(input: {
 }): PropertyDecision<PropertyRecord> {
   const { transfer } = input;
   const record = input.state.records[transfer.propertyId];
-  if (record === undefined) return refuse('property:unknown-property');
-  if (record.holderId !== transfer.sellerId) return refuse('property:seller-not-holder');
-  if (record.liens.length > 0) return refuse('property:lien-blocks-transfer');
+  if (record === undefined) return refuse(refusal('property:unknown-property'));
+  if (record.holderId !== transfer.sellerId) return refuse(refusal('property:seller-not-holder'));
+  if (record.liens.length > 0) return refuse(refusal('property:lien-blocks-transfer'));
   try {
     assertPropertyTransfer(transfer, record);
   } catch (error) {
@@ -192,7 +193,7 @@ export function decideEnforcedTransfer(input: {
   readonly at: number;
 }): PropertyDecision<PropertyRecord> {
   const record = input.state.records[input.propertyId];
-  if (record === undefined) return refuse('property:unknown-property');
+  if (record === undefined) return refuse(refusal('property:unknown-property'));
   if (!record.liens.some((lien) => lien.lienId === input.enforcingLienId))
     return refuse('property:enforcing-lien-missing');
   if (record.liens.some((lien) => lien.lienId !== input.enforcingLienId))
@@ -211,7 +212,7 @@ export function decideLienRegistration(input: {
   readonly lien: PropertyLien;
 }): PropertyDecision<PropertyLien> {
   const record = input.state.records[input.propertyId];
-  if (record === undefined) return refuse('property:unknown-property');
+  if (record === undefined) return refuse(refusal('property:unknown-property'));
   if (!isName(input.lien.lienId) || !isName(input.lien.holderId)) return refuse('property:lien');
   if (!(PROPERTY_LIEN_KINDS as readonly string[]).includes(input.lien.kind))
     return refuse('property:lien-kind');
@@ -225,7 +226,7 @@ export function decideLienRegistration(input: {
     if (input.lien.holderId === input.lien.shareOf) return refuse('property:lien-to-self');
     return accept(input.lien);
   }
-  if (input.lien.shareOf !== undefined) return refuse('property:not-held-in-shares');
+  if (input.lien.shareOf !== undefined) return refuse(refusal('property:not-held-in-shares'));
   if (input.lien.holderId === record.holderId) return refuse('property:lien-to-self');
   return accept(input.lien);
 }

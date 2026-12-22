@@ -1,3 +1,4 @@
+import { PROCUREMENT_SHORT } from '../enterprise/procurementWords';
 import {
   enterpriseRestockAlertKey,
   firmRecipeUnitsInStock,
@@ -537,7 +538,7 @@ const enterpriseRestockAlertSource: InterruptSource = {
           ownerId,
           input.at,
           `restock:${key}`,
-          `企业「${firm.name}」自动补货告警（${p.commodity}）：${p.reason}，缺口 ${p.neededQty}。`,
+          `企业「${firm.name}」自动补货告警（${p.commodity}）：${PROCUREMENT_SHORT[p.reason]}，缺口 ${p.neededQty}。`,
           [p.enterpriseId, p.commodity],
         ),
       );

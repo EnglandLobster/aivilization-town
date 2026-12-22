@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
   actsForSeller,
@@ -30,7 +31,7 @@ export function decideCommerce(
   transactionId: string,
 ): CommerceDecision {
   assertCommercePolicy(s.policy);
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   const yes = (...events: CommerceEvent[]): CommerceDecision => ({
     accepted: true,
     events,
@@ -132,7 +133,8 @@ export function decideCommerce(
       pc.maxQuantity > 1000000
     )
       return no('invalid-offer');
-    if (pc.kind === 'goods' && !p.commodityExists(pc.commodity)) return no('unknown-commodity');
+    if (pc.kind === 'goods' && !p.commodityExists(pc.commodity))
+      return no(refusal('unknown-commodity'));
     if (pc.kind !== 'goods' && pc.kind !== 'service') return no('invalid-offer-kind');
     if (
       pc.deliveryMode !== undefined &&
@@ -198,8 +200,8 @@ export function decideCommerce(
   }
   if (c.type === 'offers.withdraw') {
     const o = s.offers[c.id];
-    if (!o || !actsForSeller(p, a, o)) return no('offer-not-yours');
-    if (o.revision !== c.expectedRevision) return no('revision-conflict');
+    if (!o || !actsForSeller(p, a, o)) return no(refusal('offer-not-yours'));
+    if (o.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     const shelf = o.shelf ?? 0;
     if (shelf > 0 && (o.placeId === undefined || p.isAt?.(a, o.placeId) !== true))
       return no(`counter-withdraw-at-place:${o.placeId ?? ''}`);
@@ -223,9 +225,9 @@ export function decideCommerce(
   if (c.type === 'offers.restock') return decideCounterRestock(s, a, c, p);
   if (c.type === 'offers.reprice') {
     const o = s.offers[c.id];
-    if (!o || !actsForSeller(p, a, o)) return no('offer-not-yours');
+    if (!o || !actsForSeller(p, a, o)) return no(refusal('offer-not-yours'));
     if (!o.active) return no('offer-not-active');
-    if (o.revision !== c.expectedRevision) return no('revision-conflict');
+    if (o.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     if (!positive(c.unitPrice)) return no('invalid-offer');
     return yes({
       type: 'OfferChanged',
@@ -241,7 +243,7 @@ export function decideCommerce(
       return no('invalid-ref');
     const party = p.paymentParty;
     const targetExists = party ? party.exists(c.targetId) : p.exists(c.targetId);
-    if (!targetExists) return no('invalid-transfer');
+    if (!targetExists) return no(refusal('payee-not-found'));
     const fromParty = c.asEnterpriseId === undefined ? a : `enterprise:${c.asEnterpriseId}`;
     if (
       c.asEnterpriseId !== undefined &&
@@ -254,9 +256,9 @@ export function decideCommerce(
       return no('not-authorized-for-enterprise');
     const canonicalFrom = party ? party.canonicalId(fromParty) : fromParty;
     const canonicalTo = party ? party.canonicalId(c.targetId) : c.targetId;
-    if (canonicalFrom === canonicalTo) return no('invalid-transfer');
+    if (canonicalFrom === canonicalTo) return no(refusal('payment-to-self'));
     const available = party ? party.balance(fromParty) : p.balance(a);
-    if (available < c.amount) return no('insufficient-balance');
+    if (available < c.amount) return no(refusal('insufficient-balance'));
     const transaction = party
       ? createMoneyTransfer({
           transactionId,
@@ -317,7 +319,7 @@ export function decideCommerce(
   if (c.type === 'payments.pay' || c.type === 'payments.cancel') {
     const r = s.requests[c.id];
     if (!r) return no('payment-request-not-found');
-    if (r.revision !== c.expectedRevision) return no('revision-conflict');
+    if (r.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     if (r.closed) return no('request-closed');
     if (c.type === 'payments.cancel') {
       if (a !== r.requesterId) return no('requester-required');
@@ -327,7 +329,7 @@ export function decideCommerce(
       });
     }
     if (!r.payers.includes(a) || r.paidBy.includes(a)) return no('not-a-pending-payer');
-    if (p.balance(a) < r.amountEach) return no('insufficient-balance');
+    if (p.balance(a) < r.amountEach) return no(refusal('insufficient-balance'));
     const paidBy = [...r.paidBy, a];
     return {
       accepted: true,
@@ -365,8 +367,8 @@ export function decideCommerce(
       !positive(c.amount) ||
       !text(c.purpose)
     )
-      return no('invalid-deposit');
-    if (p.balance(a) < c.amount) return no('insufficient-balance');
+      return no(refusal('invalid-deposit'));
+    if (p.balance(a) < c.amount) return no(refusal('insufficient-balance'));
     return {
       accepted: true,
       events: [
@@ -392,7 +394,7 @@ export function decideCommerce(
   if (c.type === 'deposits.release' || c.type === 'deposits.settle') {
     const d = s.deposits[c.id];
     if (!d || d.status !== 'held') return no('deposit-not-held');
-    if (d.revision !== c.expectedRevision) return no('revision-conflict');
+    if (d.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     if (a !== (c.type === 'deposits.release' ? d.beneficiaryId : d.payerId))
       return no('deposit-authorization-required');
     return {

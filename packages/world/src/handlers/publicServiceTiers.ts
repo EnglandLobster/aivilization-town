@@ -11,6 +11,7 @@
  * The place helpers here (`metroPlaceType`, `metroPlaceDistrict`, `residesInDistrict`) are shared by
  * the other block Ⅱ handler files.
  */
+import { refusal } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
   decideSchoolEnrollment,
@@ -125,7 +126,7 @@ export function handleServiceReferCommand(input: {
 }): W3HandlerResult {
   const staff = staffReading(input.projection, input.command.actorId);
   const patient = input.projection.agents[input.residentId];
-  if (patient === undefined) return rejected('service:patient-not-present');
+  if (patient === undefined) return rejected(refusal('service:patient-not-present'));
   const placeId = staff.placeId;
   if (placeId === null) return rejected('service:no-staff-on-shift');
   const referralId = `referral:${input.command.id}`;
@@ -171,7 +172,7 @@ export function handleServiceAdmitCommand(input: {
   const projection = input.projection;
   const staff = staffReading(projection, input.command.actorId);
   const patient = projection.agents[input.residentId];
-  if (patient === undefined) return rejected('service:patient-not-present');
+  if (patient === undefined) return rejected(refusal('service:patient-not-present'));
   const placeId = staff.placeId;
   if (placeId === null) return rejected('service:no-staff-on-shift');
   const tier = serviceTier(input.terms, input.tierId);
@@ -286,7 +287,7 @@ export function handleSchoolEnrollCommand(input: {
   const projection = input.projection;
   const residentId = input.command.actorId;
   const resident = projection.agents[residentId];
-  if (resident === undefined) return rejected('service:patient-not-present');
+  if (resident === undefined) return rejected(refusal('service:patient-not-present'));
   const tier = serviceTier(input.terms, input.tierId);
   if (tier === undefined) return rejected('service:unknown-tier');
   const services = servicesStateOf(projection);

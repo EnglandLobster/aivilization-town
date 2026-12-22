@@ -57,7 +57,7 @@ import {
   type AccountingTransaction,
   type EconomicAccount,
 } from '@aivilization/economy';
-import { isCents } from '@aivilization/sim-core';
+import { isCents, refusal } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { charterProjectionOf } from '../gApplier';
@@ -632,7 +632,8 @@ export function commercialBankDepositRefusal(input: {
   if (!isCentsAmount(amountCents)) return 'bank:amount';
   if (input.holderId === input.bankId) return 'bank:self-account';
   if (!knownParty(input.projection, input.holderId)) return 'bank:unknown-holder';
-  if (cashCentsOf(input.projection, input.holderId) < amountCents) return 'bank:insufficient-cash';
+  if (cashCentsOf(input.projection, input.holderId) < amountCents)
+    return refusal('bank:insufficient-cash');
   return undefined;
 }
 
@@ -1204,7 +1205,7 @@ export function handleBankLoanRepayCommand(input: {
     });
   } else {
     if (cashCentsOf(input.projection, input.payerId) < amount)
-      return rejected('bank:insufficient-cash');
+      return rejected(refusal('bank:insufficient-cash'));
     const transaction = centsTransaction(`${input.command.id}:loan-repay`, 'bank-loan-repayment', [
       { account: partyAccount(input.projection, input.payerId), cents: -amount },
       { account: reserveAccount(bank.bankId), cents: amount },

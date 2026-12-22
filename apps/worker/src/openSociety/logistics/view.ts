@@ -2,6 +2,7 @@
  * Unified read-model builders for crowdsourced local delivery gigs (`deliveryGigs`) and local
  * freight-capacity supply (`freightSupply`). Pure read side: never mutates state.
  */
+import { refusal } from '@aivilization/sim-core';
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import {
   onlineOrderPhase,
@@ -172,7 +173,7 @@ export function buildDeliveryGigs(input: {
         fundingSource: bounty > 0 ? 'seller-bounty' : 'unfunded',
         canAccept,
         ...(!isRecipient && !canDeliverActor
-          ? { eligible: false, reason: 'no-legal-capacity' }
+          ? { eligible: false, reason: refusal('no-legal-capacity') }
           : { eligible: true }),
         actionHint: isRecipient
           ? canPickupActor
@@ -247,7 +248,7 @@ export function buildDeliveryGigs(input: {
         fundingSource: wageCents > 0 ? 'station-wage' : 'unfunded',
         canAccept,
         ...(!isRecipient && !canDeliverActor
-          ? { eligible: false, reason: 'no-legal-capacity' }
+          ? { eligible: false, reason: refusal('no-legal-capacity') }
           : { eligible: true }),
         actionHint: isRecipient
           ? canPickupActor

@@ -1,3 +1,4 @@
+import { type StatedRefusal } from '@aivilization/sim-core';
 import type { CoreCommandType } from '@aivilization/sim-core';
 
 export type ActionResourceEstimate = {
@@ -60,6 +61,8 @@ export type ActionSimulationResult =
       readonly status: 'rejected';
       readonly action: AtomicActionProposal;
       readonly reason: string;
+      /** The refusal with its facts, when its code has any. */
+      readonly refusal?: StatedRefusal;
       readonly traceEvents?: readonly ActionSimulationTraceEvent[];
     };
 
@@ -68,6 +71,7 @@ export type ActionSimulator = (action: AtomicActionProposal) => ActionSimulation
 export type RepairPolicy = (input: {
   readonly rejectedAction: AtomicActionProposal;
   readonly reason: string;
+  readonly refusal?: StatedRefusal;
 }) => AtomicActionProposal | undefined;
 
 export type ActionWithRepairResult =
@@ -106,6 +110,7 @@ export function simulateActionWithRepair(input: {
   const repairedAction = input.repair?.({
     rejectedAction: firstResult.action,
     reason: firstResult.reason,
+    ...(firstResult.refusal === undefined ? {} : { refusal: firstResult.refusal }),
   });
   if (repairedAction === undefined) {
     return {

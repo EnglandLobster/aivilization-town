@@ -10,6 +10,7 @@
  * A release is discretionary (D4): only a releaser the opening fact named (the court, the agreed
  * adjudicator, an insolvency administrator) may divide the balance, and never beyond it.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   COURT_CUSTODY_VERSION,
   CUSTODY_SUBJECT_KINDS,
@@ -93,7 +94,8 @@ export function decideCustodyDeposit(
   if (record === undefined) return no('custody:unknown');
   if (record.closedAt !== undefined) return no('custody:closed');
   if (!isPositive(input.amount)) return no('custody:amount');
-  if (input.payerBalance + EPSILON < input.amount) return no('custody:payer-insufficient-funds');
+  if (input.payerBalance + EPSILON < input.amount)
+    return no(refusal('custody:payer-insufficient-funds'));
   return ok({ balanceAfter: record.balance + input.amount });
 }
 

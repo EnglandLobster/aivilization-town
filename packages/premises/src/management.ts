@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { authorizePremisesPrincipal, principalPremisesReceipt } from './principal';
 import {
   decideResourceControl,
@@ -33,7 +34,7 @@ export function managePremises(
   const b = s.buildings[id];
   if (!b) return no('premises-not-found');
   if (b.revision !== expectedRevision || b.revision >= Number.MAX_SAFE_INTEGER)
-    return no('premises-revision-conflict');
+    return no(refusal('premises-revision-conflict'));
   if (!materialId(actorId) || !ports.exists(actorId) || !Number.isSafeInteger(at) || at < b.at)
     return no('invalid-premises-actor-or-time');
   const active = Object.values(s.projects).some((p) => p.buildingId === id && p.status === 'open');

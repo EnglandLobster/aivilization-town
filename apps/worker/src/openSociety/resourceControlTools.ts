@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { executeEnterpriseControlTool, visibleEnterpriseResources } from './enterpriseControlTools';
 import { parseResourceControlArguments } from './resourceControlArguments';
 import { controllerAvailable, controllerVisibleTo } from './resourceControlAccess';
@@ -120,7 +121,7 @@ export function validateInformationResourceAction(
       : effectiveController(r);
   if (!controller || !sameController(controller, { kind: 'collective', id: collectiveId }))
     return 'collective-does-not-control-resource';
-  if (r.revision !== parsed.expectedRevision) return 'revision-conflict';
+  if (r.revision !== parsed.expectedRevision) return refusal('revision-conflict');
   if (controlVersion(r) !== parsed.expectedControlVersion) return 'control-version-conflict';
   return undefined;
 }

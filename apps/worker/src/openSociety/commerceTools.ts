@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
@@ -248,7 +249,7 @@ export function executeCommerceTool(
         state.lifeCourse?.residents[targetId]?.brain === 'none'
       ) {
         const wardLoc = state.world.agents[targetId]?.locationId;
-        throw new ToolRefusal('ward-cannot-spend-money', {
+        throw new ToolRefusal(refusal('ward-cannot-spend-money'), {
           wardId: targetId,
           ...(wardLoc === null || wardLoc === undefined ? {} : { wardLocationId: wardLoc }),
         });
@@ -298,9 +299,9 @@ export function executeCommerceTool(
       const orderId = stringArg(args, 'orderId');
       const order = s.orders[orderId];
       if (!order || order.buyerId !== actorId)
-        throw new ToolRefusal('only-the-buyer-of-this-order-may-review-it');
+        throw new ToolRefusal(refusal('only-the-buyer-of-this-order-may-review-it'));
       const line = completedOrderLine(registries, actorId, orderId);
-      if (!line) throw new ToolRefusal('order-not-completed-in-the-register');
+      if (!line) throw new ToolRefusal(refusal('order-not-completed-in-the-register'));
       c = {
         type: 'reviews.post',
         orderId,

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { formatYuan, roundCents } from '@aivilization/economy';
 export type MedicalTreatmentCostPolicy = {
   readonly currencyCostPerSecond: number;
@@ -66,7 +67,7 @@ export function evaluateMedicalTreatmentCost(input: {
   }
   if (input.balance < amount) {
     return reject(
-      'insufficient-balance',
+      refusal('insufficient-balance'),
       `balance requires ${formatYuan(amount)}, available ${formatYuan(input.balance)}`,
     );
   }

@@ -16,7 +16,7 @@ import {
   type HouseholdLedger,
   type HouseholdLedgerEntry,
 } from '@aivilization/society';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import type { W1EventOf } from '../w1Events';
 
@@ -63,7 +63,7 @@ export type ReportPeriodHandlerResult =
       readonly householdLedger: readonly HouseholdLedger[];
       readonly event: W1EventOf<'ReportPeriodClosed'>;
     }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -114,7 +114,7 @@ export function handleAgentCloseReportPeriodCommand(input: {
   try {
     payload = parsePayload(input.command.payload);
   } catch (error) {
-    return { accepted: false, reason: error instanceof Error ? error.message : String(error) };
+    return { accepted: false, reason: reasonOfError(error) };
   }
   const viewerId = input.command.actorId;
   const enterpriseIds = [...(payload.enterpriseIds ?? [])].sort((a, b) => a.localeCompare(b));

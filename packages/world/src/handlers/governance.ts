@@ -1,3 +1,4 @@
+import { refusalLine } from '@aivilization/sim-core';
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
 import {
   TOWN_GOVERNANCE_ENACTED_POLICY_SOURCE,
@@ -114,7 +115,7 @@ function handleGovernanceCommand<TPayload extends GovernanceCommandMetadataPaylo
   }
   const parsed = parsePayload(() => parse(input.command.payload));
   if (parsed.status === 'invalid') {
-    return rejectGovernanceCommand(input, 'invalid-command-payload', parsed.reason);
+    return rejectGovernanceCommand(input, 'invalid-command-payload', refusalLine(parsed.reason));
   }
   const authority = resolveGovernanceAuthority({
     command: input.command,

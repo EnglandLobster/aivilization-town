@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount, type AccountingTransaction } from './accounting';
 import {
   assertCommonAccountsPolicy,
@@ -83,7 +84,7 @@ export function decideCommonAccount(input: {
       return no('common-account-version-exhausted');
     if (c.type === 'contribute') {
       if (a.status !== 'open') return no('common-account-not-receiving');
-      if (a.revision !== c.expectedRevision) return no('revision-conflict');
+      if (a.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
       if (
         !Number.isFinite(c.amount) ||
         c.amount <= 0 ||
@@ -98,7 +99,7 @@ export function decideCommonAccount(input: {
           s.policy.maxBalance - (ports.reservedIncoming?.(a.id) ?? 0),
         ),
         payer = ports.residentBalance(actorId)!;
-      if (payer < c.amount) return no('insufficient-personal-balance');
+      if (payer < c.amount) return no(refusal('insufficient-personal-balance'));
       if (
         next === undefined ||
         commonAccountNextBalance(payer, -c.amount, Number.MAX_VALUE) === undefined
@@ -135,7 +136,7 @@ export function decideCommonAccount(input: {
           !commonAccountId(c.recipient.id)
         )
           return no('invalid-common-account-transfer');
-        if (a.balance < c.amount) return no('insufficient-common-account-balance');
+        if (a.balance < c.amount) return no(refusal('insufficient-common-account-balance'));
         const next = commonAccountNextBalance(a.balance, -c.amount, s.policy.maxBalance);
         if (next === undefined) return no('unrepresentable-common-account-transfer');
         if (c.recipient.sector === 'collective') {

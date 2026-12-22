@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { ToolRefusal, booleanArg, stringArg } from '../arguments';
 import type { ToolExecution } from '../informationTools';
@@ -184,9 +185,9 @@ export function executeBodyTool(
     };
   const intent = resident.body?.intent;
   if (intent === undefined || intent.status === 'cancelled' || intent.status === 'exited')
-    throw new ToolRefusal('no-active-intent');
+    throw new ToolRefusal(refusal('no-active-intent'));
   if (name === 'body.cancel') {
-    if (intent.status !== 'active') throw new ToolRefusal('no-active-intent');
+    if (intent.status !== 'active') throw new ToolRefusal(refusal('no-active-intent'));
     const busy = residentBusyUntil(state, actorId) > now;
     const next = busy ? afterCurrent(intent, 'cancel') : finishIntent(intent, 'cancelled', now);
     return {

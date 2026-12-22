@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { cumulativeUnitAllocation } from '@aivilization/economy';
 import type { AgentId } from '@aivilization/sim-core';
 import type { EnterpriseState } from './model';
@@ -158,7 +159,7 @@ export function decideStartEarnedLabor(input: {
     !['active', 'insolvent'].includes(e.status) ||
     !(e.employeeAgentIds.includes(input.actorId) || ownerUnpaid)
   )
-    return reject('current-operational-employment-required');
+    return reject(refusal('current-operational-employment-required'));
   if (claimAt(s, input.id)) return reject('earned-wage-claim-already-exists');
   if (Object.values(s.claims).some((c) => c.status === 'active' && c.actorId === input.actorId))
     return reject('earned-labor-already-active');
@@ -196,7 +197,8 @@ export function decideAccrueEarnedLabor(input: {
   if (!s) return reject('earned-payroll-not-enabled');
   const c = claimAt(s, input.claimId);
   if (!c || c.status !== 'active') return reject('active-earned-labor-required');
-  if (c.revision !== input.expectedRevision) return reject('earned-wage-revision-conflict');
+  if (c.revision !== input.expectedRevision)
+    return reject(refusal('earned-wage-revision-conflict'));
   if (!integer(input.elapsedMs) || input.elapsedMs < c.elapsedMs || input.elapsedMs > c.plannedMs)
     return reject('invalid-earned-labor-progress');
   return validateDecision(input.enterprise, {
@@ -223,7 +225,8 @@ export function decidePayEarnedWage(input: {
   if (!s) return reject('earned-payroll-not-enabled');
   const c = claimAt(s, input.claimId);
   if (!c || c.actorId !== input.actorId) return reject('own-earned-wage-required');
-  if (c.revision !== input.expectedRevision) return reject('earned-wage-revision-conflict');
+  if (c.revision !== input.expectedRevision)
+    return reject(refusal('earned-wage-revision-conflict'));
   // Flooring cash never promises sub-cent currency or overdraws the real account.
   const available = Math.floor(input.enterprise.balance);
   const amountCents = Math.min(unpaidEarnedCents(c), available);

@@ -6,6 +6,7 @@
  * agreements, and calls the world handler, which decides over committed state and returns the
  * facts of one commit. A refusal names its reason and commits nothing.
  */
+import { refusal } from '@aivilization/sim-core';
 import { compositesOf, handleCompositeProduce, handleCompositeRegister } from '@aivilization/world';
 import { type FeatureOperationContext, type FeatureOperationOutcome } from '../featureOperations';
 import {
@@ -100,7 +101,7 @@ export function compositeRead(context: FeatureOperationContext): FeatureOperatio
 
 const disabledInvention = (_context: FeatureOperationContext): FeatureOperationOutcome => {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 };
 export const patentFile = disabledInvention;
 export const patentLicense = disabledInvention;

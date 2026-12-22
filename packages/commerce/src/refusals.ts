@@ -1,0 +1,48 @@
+/** The refusals of this package that a person may meet, each with its facts. */
+import type {} from '@aivilization/sim-core';
+
+declare module '@aivilization/sim-core' {
+  interface RefusalCatalog {
+    'cannot-buy-own-offer': null;
+    'card-expired': null;
+    'card-refunded': null;
+    'counter-buyer-must-be-at': { readonly placeId: string };
+    'insufficient-stock': null;
+    'insufficient-uses': null;
+    'invalid-deposit': null;
+    'invalid-stay': null;
+    'offer-unavailable-or-revised': null;
+    'only-the-buyer-of-this-order-may-review-it': null;
+    'order-not-completed-in-the-register': null;
+    'own-goods-at-place': { readonly placeId: string };
+    'own-goods-short': { readonly held: number };
+    'own-goods-without-price': null;
+    'participants-must-be-idle-and-colocated': null;
+    'premises-not-held': null;
+    'premises-too-small': null;
+    'seat-already-sold': null;
+    'seller-cannot-buy-own-bundle': null;
+    'seller-cannot-buy-own-card': null;
+    'seller-paid-required': null;
+    'served-on-site-at': { readonly placeId: string };
+    'shipped-order-requires-parcel': null;
+    'stay-too-long': null;
+    'stock-short': { readonly commodity: string };
+    'trade:commodity-unweighable': null;
+    'trade:escrow-insufficient': null;
+    'trade:offer-expired': null;
+    'trade:offer-taken': null;
+    'trade:offer-unknown': null;
+    'trade:offer-withdrawn': null;
+    'trade:over-capacity': null;
+    'trade:route-unknown': null;
+    'trade:stock-short': null;
+    'venue-full': null;
+    'wait-for-seller-delivery': null;
+    'offer-not-yours': null;
+    'payee-not-found': null;
+    'payment-to-self': null;
+    'counter-shelf-empty': null;
+    'unknown-commodity': null;
+  }
+}

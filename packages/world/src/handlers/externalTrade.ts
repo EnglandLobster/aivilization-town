@@ -1,3 +1,4 @@
+import { refusal, reasonOfError } from '@aivilization/sim-core';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
@@ -151,11 +152,7 @@ function settleOutsidePortTrade(
         : { authorize: input.enterpriseAuthorization }),
     });
   } catch (error) {
-    return rejectCommand(
-      input,
-      commandType,
-      error instanceof Error ? error.message : String(error),
-    );
+    return rejectCommand(input, commandType, reasonOfError(error));
   }
   if (handled.status !== 'accepted') return rejectCommand(input, commandType, handled.reason);
   const committed = handled.event;
@@ -210,7 +207,7 @@ function settleExternalTrade(
     if (
       !enterpriseMayOperate(enterprise, agent.agentId, direction, input.enterpriseAuthorization)
     ) {
-      return rejectCommand(input, commandType, 'agent is not authorized for enterprise');
+      return rejectCommand(input, commandType, refusal('enterprise-not-yours-to-trade'));
     }
   }
   if (input.outsidePort !== undefined)
@@ -266,7 +263,11 @@ function settleExternalTrade(
     return rejectCommand(
       input,
       commandType,
-      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}`,
+      refusal('goods-short', {
+        commodity: payload.commodityName,
+        required: payload.quantity,
+        available: available,
+      }),
     );
   const quantity = resolved.quantity;
   if (direction === 'export' && payload.asEnterpriseId !== undefined) {
@@ -314,7 +315,7 @@ function settleExternalTrade(
       return rejectCommand(
         input,
         commandType,
-        `insufficient balance: required ${formatYuan(quote.total)}, available ${formatYuan(availableBalance)}`,
+        refusal('balance-short', { requiredCents: quote.total, availableCents: availableBalance }),
       );
     }
   }

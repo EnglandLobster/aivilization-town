@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { advanceElapsedPhysiology, type ElapsedPhysiologyInput } from './elapsedPhysiology';
 import { retireFinishedSessions } from './sessionRetention';
 
@@ -128,7 +129,7 @@ export function stopResidentLabor(input: {
   if (!s || (input.reason ? input.actorId !== 'system' : input.actorId !== s.actorId))
     return no('labor-stop-authority-required');
   if (s.status !== 'active') return no('labor-not-active');
-  if (input.expectedRevision !== s.revision) return no('labor-revision-conflict');
+  if (input.expectedRevision !== s.revision) return no(refusal('labor-revision-conflict'));
   if (input.at !== s.settledAt) return no('labor-progress-must-be-settled');
   return decide(input.state, {
     type: 'ResidentLaborSessionChanged',

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { canReadGroupInvitation } from './groupInvitationAccess';
 import {
   applyCommunicationEvent,
@@ -42,7 +43,7 @@ export function assertDirectMessageReachable(
   if (!decision.accepted && hasReplyRight(state, senderId, recipientId)) return;
   if (!decision.accepted)
     throw new ToolRefusal(
-      `direct-message-${decision.reason}:fallbacks=${decision.alternatives.join('|')}`,
+      decision.reason === 'self' ? refusal('cannot-speak-to-self') : refusal('no-contact'),
     );
 }
 /**

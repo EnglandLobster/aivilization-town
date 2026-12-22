@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
@@ -30,7 +31,7 @@ function scheduleTime(
   if (typeof supplied !== 'string') throw new ToolRefusal(`invalid-string:${clockKey}`);
   const parsed = parseTownClock(supplied, dayLength, at);
   if (parsed === undefined)
-    throw new ToolRefusal(`invalid-time:${clockKey}`, readableRefusalData(at, dayLength));
+    throw new ToolRefusal(refusal('invalid-time'), readableRefusalData(at, dayLength));
   return parsed.atMs;
 }
 
@@ -109,7 +110,8 @@ export function executeScheduleTool(
   const key = `${actorId}:${id}`;
   const existing = state.reminders[key] ?? history.latest('reminder', actorId, key);
   if (name === 'schedule.cancel') {
-    if (existing === undefined || existing.ownerId !== actorId) throw new ToolRefusal('not-found');
+    if (existing === undefined || existing.ownerId !== actorId)
+      throw new ToolRefusal(refusal('not-found'));
     const reminder = { ...existing, done: true };
     return { data: reminder, effects: { reminders: [reminder] } };
   }

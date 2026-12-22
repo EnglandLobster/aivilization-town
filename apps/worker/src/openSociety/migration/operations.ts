@@ -8,6 +8,7 @@
  * `migrate.return`) commit one departure fact that carries the journey envelope (D4); the rules
  * that refuse them are `@aivilization/society`'s, named and in a fixed order.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   MIGRATION_MODES,
   migrationFareCents,
@@ -97,7 +98,7 @@ function lineFrom(federation: CivFederationTerms, toTown: string, now: number) {
 
 function civTowns(context: FeatureOperationContext): FeatureOperationOutcome {
   const federation = federationOf(context);
-  if (federation === undefined) return refuse('feature-not-enabled');
+  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   const now = context.state.world.clock.now;
   const population = civPopulationOf(context.state.world);
   return read({
@@ -119,7 +120,7 @@ function civTowns(context: FeatureOperationContext): FeatureOperationOutcome {
 
 function civGazette(context: FeatureOperationContext): FeatureOperationOutcome {
   const federation = federationOf(context);
-  if (federation === undefined) return refuse('feature-not-enabled');
+  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   const { townId, day } = context.payload;
   if (!isName(townId)) return refuse('invalid-gazette-request:townId');
   if (day !== undefined && (!Number.isSafeInteger(day) || (day as number) < 0))
@@ -162,7 +163,7 @@ function departure(
   returning: boolean,
 ): FeatureOperationOutcome {
   const federation = federationOf(context);
-  if (federation === undefined) return refuse('feature-not-enabled');
+  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   if (context.state.world.agents[context.actorId] === undefined) return refuse('unknown-resident');
   const decision = residentDepartureEvent({
     projection: context.state.world,
@@ -228,7 +229,7 @@ function departure(
 
 function migratePlan(context: FeatureOperationContext): FeatureOperationOutcome {
   const federation = federationOf(context);
-  if (federation === undefined) return refuse('feature-not-enabled');
+  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   const toTown = context.payload['toTown'];
   if (!isName(toTown)) return refuse('invalid-migration-request:toTown');
   const mode = context.payload['mode'] ?? 'settle';
@@ -292,7 +293,7 @@ function migrateReturn(context: FeatureOperationContext): FeatureOperationOutcom
 
 function migrateStatus(context: FeatureOperationContext): FeatureOperationOutcome {
   const federation = federationOf(context);
-  if (federation === undefined) return refuse('feature-not-enabled');
+  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   const slice = readCivMigration(context.state.world)!;
   const sojourn = slice.sojourners[context.actorId];
   const presence = readCivPresence(context.state.world)?.residents[context.actorId];

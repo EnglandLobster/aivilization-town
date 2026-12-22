@@ -7,6 +7,7 @@
  * capital transfer in, by exactly the wallet balance), and the person is a full resident who counts
  * in the population and the electorate. A claim that does not meet it is refused by name.
  */
+import { refusal } from '@aivilization/sim-core';
 import { createAccountingTransaction, economicAccount } from '@aivilization/economy';
 import {
   decideNaturalization,
@@ -35,9 +36,9 @@ export function planNaturalization(input: {
 }): NaturalizationPlan {
   const migrant = cityMigrantOf(input.projection, input.visitorId);
   if (migrant === undefined)
-    return { accepted: false, reason: 'naturalization:not-an-in-town-nonresident' };
+    return { accepted: false, reason: refusal('naturalization:not-an-in-town-nonresident') };
   if (input.projection.agents[input.visitorId] !== undefined)
-    return { accepted: false, reason: 'naturalization:already-resident' };
+    return { accepted: false, reason: refusal('naturalization:already-resident') };
   const at = input.projection.clock.now;
   const claim = measureNaturalizationClaim({
     claimId: input.claimId,

@@ -5,6 +5,8 @@ import {
   roundCents,
   type AgentId,
   type LoanId,
+  refusal,
+  type RefusalReason,
 } from '@aivilization/sim-core';
 import {
   applyCreditDomainEvent,
@@ -172,7 +174,7 @@ export type CreditEvent = CreditDomainEvent | CreditExtendedDomainEvent;
 
 export type CreditDecisionResult =
   | { readonly status: 'accepted'; readonly events: readonly CreditEvent[] }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 // ---------------------------------------------------------------------------
 // Read helpers (pure; usable by world, governance and welfare adapters)
@@ -312,16 +314,22 @@ export function decideTimedWithdraw(input: {
   const deposit = getAgentDepositBalance(bank, input.agentId);
   if (input.amount > deposit) {
     return rejected(
-      `withdrawal exceeds deposit balance: requested ${input.amount}, available ${deposit}`,
+      refusal('withdrawal-exceeds-deposit', {
+        requestedCents: input.amount,
+        availableCents: deposit,
+      }),
     );
   }
   const withdrawable = withdrawableDepositBalance(bank, input.agentId);
   if (input.amount > withdrawable) {
     return rejected(
-      `withdrawal exceeds the deposit above delinquent debt: requested ${input.amount}, withdrawable ${withdrawable}`,
+      refusal('withdrawal-exceeds-deposit', {
+        requestedCents: input.amount,
+        availableCents: withdrawable,
+      }),
     );
   }
-  if (input.amount > bank.balance) return rejected('bank has insufficient liquidity');
+  if (input.amount > bank.balance) return rejected(refusal('bank has insufficient liquidity'));
   return accepted({
     type: 'TimedWithdrawalMade',
     agentId: input.agentId,
@@ -346,13 +354,11 @@ export function decideIssueLoanChecked(input: {
     const bank = normalizeAndValidate(input.bank);
     const defaulted = unresolvedDefaultedDebt(bank, input.borrowerAgentId);
     if (defaulted > 0) {
-      return rejected(
-        `borrower has defaulted debt outstanding (${defaulted}); new loans need it recovered or written off`,
-      );
+      return rejected(refusal('defaulted-debt-outstanding'));
     }
     const counted = countedLoansByBorrower(bank, input.borrowerAgentId).length;
     if (counted >= input.policy.maxLoansPerAgent) {
-      return rejected(`borrower already has ${counted} open loans`);
+      return rejected(refusal('loan-limit', { open: counted }));
     }
   }
   return decideIssueLoan(input);
@@ -369,9 +375,9 @@ export function decideRecoverDefaultedLoan(input: {
   assertCreditRiskPolicy(input.riskPolicy);
   if (input.bank === undefined) return rejected('bank is not initialized');
   const loan = normalizeAndValidate(input.bank).loans[input.loanId];
-  if (loan === undefined) return rejected(`loan ${input.loanId} does not exist`);
+  if (loan === undefined) return rejected(refusal('loan-not-found'));
   if (!isUnresolvedDefault(loan)) {
-    return rejected(`loan ${input.loanId} has no defaulted debt outstanding`);
+    return rejected(refusal('loan-not-defaulted'));
   }
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
     return rejected('recovery amount must be positive finite');
@@ -402,9 +408,9 @@ export function decideWriteOffDefaultedLoan(input: {
   assertCreditRiskPolicy(input.riskPolicy);
   if (input.bank === undefined) return rejected('bank is not initialized');
   const loan = normalizeAndValidate(input.bank).loans[input.loanId];
-  if (loan === undefined) return rejected(`loan ${input.loanId} does not exist`);
+  if (loan === undefined) return rejected(refusal('loan-not-found'));
   if (!isUnresolvedDefault(loan)) {
-    return rejected(`loan ${input.loanId} has no defaulted debt outstanding`);
+    return rejected(refusal('loan-not-defaulted'));
   }
   if (!isTime(input.writtenOffAt)) return rejected('writtenOffAt must be non-negative finite');
   return accepted({
@@ -948,6 +954,6 @@ function accepted(event: CreditEvent): CreditDecisionResult {
   return { status: 'accepted', events: [event] };
 }
 
-function rejected(reason: string): CreditDecisionResult {
+function rejected(reason: RefusalReason): CreditDecisionResult {
   return { status: 'rejected', reason };
 }

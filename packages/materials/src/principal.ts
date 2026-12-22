@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   decidePrincipalControl,
   applyPrincipalControl,
@@ -24,9 +25,9 @@ export function decideMaterialPrincipalControl(input: {
   if (!s.resourcePrincipals) return no('material-resource-principals-not-enabled');
   if (r.resourceKind !== 'stock') return no('unsupported-material-principal-resource');
   const stock = s.stocks[r.resourceId];
-  if (!stock || stock.status === 'closed') return no('material-stock-unavailable');
+  if (!stock || stock.status === 'closed') return no(refusal('material-stock-unavailable'));
   if (stock.revision !== r.resourceRevision || stock.revision >= Number.MAX_SAFE_INTEGER)
-    return no('material-stock-revision-conflict');
+    return no(refusal('material-stock-revision-conflict'));
   if (input.at < stock.at) return no('invalid-material-time');
   try {
     const decision = decidePrincipalControl({

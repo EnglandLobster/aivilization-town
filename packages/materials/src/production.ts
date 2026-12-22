@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { materialSourceRecipe } from './extractionModel';
 import { applyMaterialExpertise, materialBatchExpertise, materialBatchSkilledWork } from './growth';
 import { materialEffortCost, affordableWorkMs } from './work';
@@ -105,12 +106,12 @@ export function decideMaterialProduction(
         source.at > at ||
         source.locationId !== stock?.locationId)
     )
-      return no('material-source-location-or-revision-conflict');
-    if (!stock || stock.status !== 'open') return no('material-stock-unavailable');
+      return no(refusal('material-source-location-or-revision-conflict'));
+    if (!stock || stock.status !== 'open') return no(refusal('material-stock-unavailable'));
     const grant = materialAdministration(stock, actorId, c, ports);
     if (!grant) return no('resource-controller-authority-required');
     if (stock.revision !== c.expectedRevision || stock.revision >= Number.MAX_SAFE_INTEGER)
-      return no('material-stock-revision-conflict');
+      return no(refusal('material-stock-revision-conflict'));
     if (
       !materialId(c.id) ||
       s.productions[c.id] ||
@@ -139,7 +140,7 @@ export function decideMaterialProduction(
       return no('production-limit');
     const held = scaleInventory(recipe.inputs, c.quantity);
     if (source ? source.remaining < c.quantity : !containsInventory(stock.inventory, held))
-      return no(source ? 'insufficient-material-source' : 'insufficient-stock-materials');
+      return no(source ? 'insufficient-material-source' : refusal('insufficient-stock-materials'));
     const inventory = source ? stock.inventory : moveInventory(stock.inventory, held, 'remove');
     const production: MaterialProduction = {
       ...(expertise ? { expertise } : {}),
@@ -226,7 +227,7 @@ export function decideMaterialProduction(
   if (!job || job.status !== 'open' || !stock || stock.status === 'closed')
     return no('production-unavailable');
   if (job.revision !== c.expectedRevision || job.revision >= Number.MAX_SAFE_INTEGER)
-    return no('production-revision-conflict');
+    return no(refusal('production-revision-conflict'));
   if (at < job.at) return no('invalid-material-time');
   if (c.type === 'start-production') {
     if (

@@ -15,5 +15,8 @@
     "build:dts": "tsup src/index.ts --format esm --dts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aivilization/sim-core": "workspace:*"
   }
 }

@@ -39,6 +39,8 @@ export type ResidentAgentToolOutcome = {
   readonly arguments?: Readonly<Record<string, unknown>>;
   /** It was done, or the table was read. */
   readonly ok: boolean;
+  /** The town's own reason for a refusal nobody has words for: for the trace, never for the model. */
+  readonly cause?: string;
   /** What the model sees (before the driver's size cap): plain text or compact TSV. */
   readonly content: string;
 };
@@ -195,7 +197,13 @@ async function callTown(
   const reached = { capability: name, arguments: args };
   try {
     const answer = await invoke({ name, arguments: args, requestId: randomUUID() }, connection);
-    return { ...reached, ...formatTownReceipt(name, answer, args) };
+    const cause =
+      typeof answer === 'object' && answer !== null && 'cause' in answer ? answer.cause : undefined;
+    return {
+      ...reached,
+      ...(typeof cause === 'string' ? { cause } : {}),
+      ...formatTownReceipt(name, answer, args),
+    };
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'transport-error';
     return {

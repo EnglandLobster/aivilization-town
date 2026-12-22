@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { formatYuan, roundCents } from '@aivilization/economy';
 export type EducationAccumulationInput = {
   readonly currentEducationScore: number;
@@ -90,7 +91,7 @@ export function evaluateEducationInvestment(input: {
   }
   if (input.agent.balance < requirements.currencyCost) {
     return rejectInvestment(
-      'insufficient-balance',
+      refusal('insufficient-balance'),
       `balance requires ${formatYuan(requirements.currencyCost)}, available ${formatYuan(input.agent.balance)}`,
     );
   }

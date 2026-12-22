@@ -3,6 +3,7 @@
  * relabel it, or read definitions/trials. All go through the world handlers and emit ordinary
  * world events; money and inventory move only through what those facts state.
  */
+import { reasonOfError, type RefusalReason, refusal } from '@aivilization/sim-core';
 import {
   type MethodEvaluationBatch,
   type MethodEvaluationEnvironment,
@@ -29,7 +30,7 @@ import {
 } from './featureOperations';
 import { industryOwnerContexts } from './industry/query';
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -322,10 +323,10 @@ export function runIndustryFeatureOperation(
 ): FeatureOperationOutcome {
   const enabled = manifestEnabledFeatures(context.manifest);
   if (!enabled.includes(INDUSTRY_FEATURE_OPERATION_KEYS[operation]))
-    return refuse('feature-not-enabled');
+    return refuse(refusal('feature-not-enabled'));
   try {
     return OPERATIONS[operation](context);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : `${operation}:failed`);
+    return refuse(reasonOfError(error));
   }
 }

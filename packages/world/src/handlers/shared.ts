@@ -5,6 +5,12 @@ import {
   type AgentId,
   type CommandEnvelope,
   type CoreCommandType,
+  refusal,
+  recordedRefusal,
+  refusalCodeOf,
+  type RefusalReason,
+  refusalLine,
+  reasonOfError,
 } from '@aivilization/sim-core';
 import {
   applySocialInteraction,
@@ -64,7 +70,7 @@ export function planSocialInteractionEvent(input: {
         { readonly type: 'SocialInteractionCompleted' }
       >['payload'];
     }
-  | { readonly status: 'invalid'; readonly reason: string } {
+  | { readonly status: 'invalid'; readonly reason: RefusalReason } {
   const relationKeyResult = parsePayload(() =>
     createDirectedSocialRelationKey({
       sourceAgentId: input.sourceAgentId,
@@ -131,11 +137,11 @@ export function parsePayload<TPayload>(
   parse: () => TPayload,
 ):
   | { readonly status: 'valid'; readonly payload: TPayload }
-  | { readonly status: 'invalid'; readonly reason: string } {
+  | { readonly status: 'invalid'; readonly reason: RefusalReason } {
   try {
     return { status: 'valid', payload: parse() };
   } catch (error) {
-    return { status: 'invalid', reason: error instanceof Error ? error.message : String(error) };
+    return { status: 'invalid', reason: reasonOfError(error) };
   }
 }
 
@@ -146,18 +152,19 @@ export function rejectCommand(
     readonly nextSequence: number;
   },
   commandType: CoreCommandType,
-  reason: string,
+  refused: RefusalReason,
 ): WorldEvent[] {
+  const reason = refusalCodeOf(refused);
   const agent = resolveCommandAgent(input.projection, input.command);
 
   return [
     makeEvent(input, 0, 'ActionRejected', {
       agentId: agent.agentId,
       commandType,
-      reason,
+      ...recordedRefusal(refused),
     }),
     makeMemoryEvent(input, 1, {
-      summary: `${commandType} failed: ${reason}`,
+      summary: `${commandType} failed: ${refusalLine(refused)}`,
       status: 'failed',
       tags: ['failed-action', commandType],
       consolidationHint: {
@@ -182,7 +189,10 @@ export function rejectBusyAgentCommand(input: {
   return rejectCommand(
     input,
     input.command.type,
-    `agent is busy with ${activeActivity.activity} until simulation time ${activeActivity.availableAt} (now ${input.projection.clock.now})`,
+    refusal('agent-busy', {
+      activity: activeActivity.activity,
+      until: activeActivity.availableAt,
+    }),
   );
 }
 
@@ -266,7 +276,7 @@ export function resolveRecoveryMaximum(input: {
     }
   | {
       readonly status: 'rejected';
-      readonly reason: string;
+      readonly reason: RefusalReason;
     } {
   if (input.policy === undefined) {
     return { status: 'accepted', value: input.fallback };

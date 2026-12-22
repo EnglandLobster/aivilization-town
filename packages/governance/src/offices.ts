@@ -1,4 +1,4 @@
-import { floorCents, roundCents } from '@aivilization/sim-core';
+import { floorCents, roundCents, refusal } from '@aivilization/sim-core';
 import {
   PUBLIC_OFFICES_GRANT,
   type PublicAction,
@@ -656,14 +656,14 @@ export function decidePublicOfficeCommand(
     return no('public-office-living-resident-required');
   const seat = Object.hasOwn(o.seats, c.officeId) ? o.seats[c.officeId] : undefined;
   if (!seat || !publicOffice(o, c.officeId)) return no('public-office-not-found');
-  if (at >= seat.electionClosesAt) return no('public-office-election-closing');
+  if (at >= seat.electionClosesAt) return no(refusal('public-office-election-closing'));
   const base = { officeId: c.officeId, actorId, at, previousSeatRevision: seat.revision };
   if (c.type === 'stand') {
-    if (seat.candidates[actorId]) return no('public-office-already-standing');
+    if (seat.candidates[actorId]) return no(refusal('public-office-already-standing'));
     if (!publicText(c.statement, o.policy.maxStatementLength))
       return no('public-office-statement-required');
     if (seat.candidateCount >= o.policy.maxCandidatesPerSeat)
-      return no('public-office-candidate-limit');
+      return no(refusal('public-office-candidate-limit'));
     return {
       accepted: true,
       events: [
@@ -681,16 +681,16 @@ export function decidePublicOfficeCommand(
     };
   }
   if (c.type === 'withdraw-candidacy') {
-    if (!seat.candidates[actorId]) return no('public-office-not-standing');
+    if (!seat.candidates[actorId]) return no(refusal('public-office-not-standing'));
     return {
       accepted: true,
       events: [{ type: 'PublicOfficeCandidacyChanged', ...base, candidacy: null }],
     };
   }
   if (!publicId(c.candidateId) || !Object.hasOwn(seat.candidates, c.candidateId))
-    return no('public-office-candidate-not-standing');
+    return no(refusal('public-office-candidate-not-standing'));
   if (seat.ballots[actorId]?.candidateId === c.candidateId)
-    return no('public-office-ballot-unchanged');
+    return no(refusal('public-office-ballot-unchanged'));
   return {
     accepted: true,
     events: [{ type: 'PublicOfficeBallotCast', ...base, candidateId: c.candidateId }],
@@ -864,30 +864,30 @@ export function preparePublicOfficeAct(
   const office = publicOffice(o, officeId);
   const seat = office ? o.seats[officeId] : undefined;
   if (!office || !seat) return no('public-office-not-found');
-  if (seat.holder?.residentId !== actorId) return no('public-office-holder-required');
+  if (seat.holder?.residentId !== actorId) return no(refusal('public-office-holder-required'));
   if (!publicTime(at) || at < seat.holder.since || at >= seat.holder.until)
-    return no('public-office-term-ended');
+    return no(refusal('public-office-term-ended'));
   if (!action || typeof action !== 'object' || !office.actions.includes(action.kind))
-    return no('public-office-action-not-held');
+    return no(refusal('public-office-action-not-held'));
   try {
     assertPublicAction(action, s.grant);
   } catch {
-    return no('public-action-outside-grant-or-invalid');
+    return no(refusal('public-action-outside-grant-or-invalid'));
   }
   if (
     action.kind === 'pay' &&
     action.recipient.kind === 'resident' &&
     action.recipient.id === actorId
   )
-    return no('public-office-self-payment');
+    return no(refusal('public-office-self-payment'));
   const checks = officeChecksOf(o.policy);
   if (checks && action.kind === 'pay') {
     if (!contextValid(context)) return no('public-office-pay-context-required');
     if (officePaymentBenefitsHolder(actorId, action.recipient, context))
-      return no('public-office-self-payment');
+      return no(refusal('public-office-self-payment'));
     const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
     if (officePaidWithinDay(o, officeId, at) + action.amount > cap)
-      return no('public-office-daily-pay-limit');
+      return no(refusal('public-office-daily-pay-limit'));
   }
   // public-offices-v4: one published change per setting at a time.
   if (
@@ -1002,7 +1002,7 @@ export function completePublicOfficeAct(
       officeChecksOf(policy)!.maxParameterStep,
     )
   )
-    return no('public-office-parameter-step-too-large');
+    return no(refusal('public-office-parameter-step-too-large'));
   if (input.effectIds.length !== 1 || !input.effectIds.every(publicId))
     return no('public-execution-effects-required');
   return {

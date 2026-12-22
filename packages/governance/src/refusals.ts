@@ -1,0 +1,33 @@
+/** The refusals of this package that a person may meet, each with its facts. */
+import type {} from '@aivilization/sim-core';
+
+declare module '@aivilization/sim-core' {
+  interface RefusalCatalog {
+    'court-case-revision-conflict': null;
+    'public-action-outside-grant-or-invalid': null;
+    'public-office-action-not-held': null;
+    'public-office-already-standing': null;
+    'public-office-ballot-unchanged': null;
+    'public-office-candidate-limit': null;
+    'public-office-candidate-not-standing': null;
+    'public-office-daily-pay-limit': null;
+    'public-office-election-closing': null;
+    'public-office-holder-required': null;
+    'public-office-not-standing': null;
+    'public-office-parameter-step-too-large': null;
+    'public-office-self-payment': null;
+    'public-office-term-ended': null;
+    'public-payment-recipient-not-available': null;
+    'public-payment-source-insufficient': null;
+    'public-payment-source-not-found': null;
+    'public-procedure-revision-conflict': null;
+    'public-proposal-not-found': null;
+    'public-proposal-revision-conflict': null;
+    'public-vote-change-disabled': null;
+    'public-vote-change-limit': null;
+    'public-voter-not-eligible': null;
+    'public-voting-closed': null;
+    'public-voting-deadline-passed': null;
+    'public-voting-still-open': null;
+  }
+}

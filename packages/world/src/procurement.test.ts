@@ -26,7 +26,7 @@ import {
   type DevelopmentPermitTerms,
 } from '@aivilization/premises';
 import { FIXTURE_PREMISES_POLICY } from './testFixtures/premisesPolicy';
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope, RefusedError } from '@aivilization/sim-core';
 import './worldAppliers';
 import { applyWorldEvent, createWorldProjection, type WorldProjection } from './projection';
 import { enableResidentCommerceEvent } from './residentCommerce';
@@ -336,7 +336,7 @@ function makeWaterEnterprise(ownerId = OWNER): EnterpriseState {
     placeId: 'shop-1',
     ownership: 'state-owned',
   });
-  if (founded.status !== 'accepted') throw new Error(founded.reason);
+  if (founded.status !== 'accepted') throw new RefusedError(founded.reason);
   return applyEnterpriseDomainEvent(undefined, founded.events[0]!);
 }
 

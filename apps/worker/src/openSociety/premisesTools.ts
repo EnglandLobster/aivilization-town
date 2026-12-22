@@ -1,3 +1,4 @@
+import { type RefusalReason, refusalLine } from '@aivilization/sim-core';
 import { constructionVisibleTo as projectReadable } from './resourceControlAccess';
 import {
   personalControlAuthorization,
@@ -322,9 +323,11 @@ export function advanceOpenPremises(
   const events: WorldEvent[] = [];
   let working = s;
   const append = (
-    d: { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string },
+    d:
+      | { accepted: true; events: readonly WorldEvent[] }
+      | { accepted: false; reason: RefusalReason },
   ) => {
-    if (!d.accepted) throw Error(`premises-settlement-failed:${d.reason}`);
+    if (!d.accepted) throw Error(`premises-settlement-failed:${refusalLine(d.reason)}`);
     for (const e of d.events) {
       working = { ...working, world: applyWorldEvent(working.world, e), worldSequence: e.sequence };
       events.push(e);

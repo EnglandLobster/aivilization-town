@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { CommerceState, Order } from './model';
 
 /**
@@ -47,7 +48,7 @@ export function decideOrderShipment(
     return no('not-authorized-for-enterprise');
   if (o.buyerId !== actorId && !sellerParty) return no('order-not-found');
   if (!sellerParty) return no('only-the-seller-ships');
-  if (o.revision !== input.expectedRevision) return no('revision-conflict');
+  if (o.revision !== input.expectedRevision) return no(refusal('revision-conflict'));
   const destinationId =
     input.allowGigDispatch === true ? (o.pickupPointId ?? input.pickupPointId) : o.pickupPointId;
   if (
@@ -55,7 +56,7 @@ export function decideOrderShipment(
     (input.allowGigDispatch !== true && o.deliveryMode !== 'shipped')
   )
     return no('order-is-not-shipped-delivery');
-  if (o.status !== 'paid') return no('seller-paid-required');
+  if (o.status !== 'paid') return no(refusal('seller-paid-required'));
   if (o.kind !== 'goods' || !(o.stockHeld > 0)) return no('order-holds-no-goods');
   return {
     accepted: true,

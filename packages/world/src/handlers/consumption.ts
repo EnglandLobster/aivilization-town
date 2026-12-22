@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { getInventoryQuantity, resolveInventoryRequest } from '@aivilization/economy';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import type { UseSpaceConfig } from '@aivilization/industry';
@@ -64,7 +65,7 @@ export function handleAgentConsumeCommand(input: {
       ? { kind: 'consumable' as const, utilityPoints: product.effects.utility }
       : undefined);
   if (rule === undefined) {
-    return rejectCommand(input, 'AgentConsume', `${payload.commodityName} is not a final good`);
+    return rejectCommand(input, 'AgentConsume', refusal('not-a-final-good'));
   }
   const available = getInventoryQuantity(agent.inventory, payload.commodityName);
   const resolved = resolveInventoryRequest(available, payload.quantity);
@@ -72,7 +73,11 @@ export function handleAgentConsumeCommand(input: {
     return rejectCommand(
       input,
       'AgentConsume',
-      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}`,
+      refusal('goods-short', {
+        commodity: payload.commodityName,
+        required: payload.quantity,
+        available: available,
+      }),
     );
   }
   const durableLotId = `${input.command.id}:durable:${payload.commodityName}`;

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   decideCognitiveUpdate,
   type CognitiveEntry,
@@ -74,7 +75,7 @@ export function executeCognitionTool(
   }
   if (name === 'memory.read') {
     const entry = history.latest('experience', actorId, stringArg(args, 'id'));
-    if (entry === undefined) throw new ToolRefusal('not-found');
+    if (entry === undefined) throw new ToolRefusal(refusal('not-found'));
     return { data: entry, effects: {} };
   }
   // The state keeps active entries; archived ones (and every version) are in the history store.

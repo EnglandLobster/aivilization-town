@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   authorizePremisesPrincipal,
   principalPremisesReceipt,
@@ -106,7 +107,7 @@ export function createConstruction(
     existing = s.buildings[c.buildingId];
   if (!site) return no('construction-site-not-found');
   if (site.revision !== c.expectedSiteRevision || site.revision >= Number.MAX_SAFE_INTEGER)
-    return no('construction-site-revision-conflict');
+    return no(refusal('construction-site-revision-conflict'));
   if (
     (c.kind === 'build' && existing) ||
     (c.kind !== 'build' &&

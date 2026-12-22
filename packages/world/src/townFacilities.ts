@@ -19,7 +19,13 @@ import {
   economicAccount,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import { asLocationId, type CommandEnvelope, type CoreCommandType } from '@aivilization/sim-core';
+import {
+  asLocationId,
+  type CommandEnvelope,
+  type CoreCommandType,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
@@ -125,15 +131,19 @@ function nearest(
       )[0];
   return by(places.filter(free)) ?? by(places);
 }
-/** Where the nearest station of a kind is, for a refusal: "nearest free workstation at workshop". */
-export function nearestStationHint(w: WorldProjection, actorId: string, kind: FacilityStation) {
-  const places = stationPlaces(w, actorId, kind),
-    held = stationOccupancy(w, kind),
-    free = (id: string) => (held.get(id) ?? 0) < stationCapacity(w, id, kind),
-    found = nearest(w, actorId, places, free);
-  return found === undefined
-    ? `no ${STATION_NAMES[kind]} in town you may use`
-    : `nearest ${free(found) ? 'free ' : ''}${STATION_NAMES[kind]} at ${found}`;
+/** No station of this kind where the person is, and the nearest one they may use. */
+export function stationRequired(w: WorldProjection, actorId: string, station: FacilityStation) {
+  const held = stationOccupancy(w, station);
+  const nearestPlaceId = nearest(
+    w,
+    actorId,
+    stationPlaces(w, actorId, station),
+    (id) => (held.get(id) ?? 0) < stationCapacity(w, id, station),
+  );
+  return refusal('station-required', {
+    station,
+    ...(nearestPlaceId === undefined ? {} : { nearestPlaceId }),
+  });
 }
 
 export type FacilityCharge = {
@@ -144,12 +154,8 @@ export type FacilityCharge = {
   readonly amount: number;
 };
 export type StationUse =
-  | { readonly accepted: false; readonly reason: string }
+  | { readonly accepted: false; readonly reason: RefusalReason }
   | { readonly accepted: true; readonly charge?: FacilityCharge };
-const REFUSAL: Readonly<Record<'careStations' | 'teachingStations', string>> = {
-  careStations: 'treatment-requires-care-station',
-  teachingStations: 'study-requires-teaching-station',
-};
 /**
  * Whether the person, where they stand, may use a free care or teaching station for this long, and
  * the posted price they accept by doing so. Only called with the policy on.
@@ -162,14 +168,11 @@ export function serviceStationUse(
 ): StationUse {
   const a = w.agents[actorId],
     here = a?.locationId;
-  const no = (what: string) => ({
-    accepted: false as const,
-    reason: `${REFUSAL[kind]}: ${what}; ${nearestStationHint(w, actorId, kind)}`,
-  });
-  if (!a || !here || w.transitByAgent?.[actorId]) return no('not at a place');
-  if (!mayEnterWorldPremises(w, actorId, here)) return no(`no entry to ${here}`);
+  const no = () => ({ accepted: false as const, reason: stationRequired(w, actorId, kind) });
+  if (!a || !here || w.transitByAgent?.[actorId]) return no();
+  if (!mayEnterWorldPremises(w, actorId, here)) return no();
   if (worldPremisesUseUntil(w, actorId, here, 'entry') < w.clock.now + durationSeconds * 1000)
-    return no(`entry to ${here} ends before this use would`);
+    return no();
   const d = decideStationUse({
     state: w.premises!,
     locationId: here,
@@ -178,12 +181,7 @@ export function serviceStationUse(
     userId: actorId,
     durationSeconds,
   });
-  if (!d.accepted)
-    return no(
-      d.reason === 'no-station'
-        ? `no ${STATION_NAMES[kind]} at ${here}`
-        : `all ${STATION_NAMES[kind]}s at ${here} are in use`,
-    );
+  if (!d.accepted) return no();
   return d.charge > 0 && d.building
     ? {
         accepted: true,
@@ -237,7 +235,9 @@ export function facilityChargeEvent(
   },
   offset: number,
   charge: FacilityCharge,
-): { readonly accepted: true; readonly event: WorldEvent } | { accepted: false; reason: string } {
+):
+  | { readonly accepted: true; readonly event: WorldEvent }
+  | { accepted: false; reason: RefusalReason } {
   const w = input.projection,
     b = charge.building,
     to = payeeAccount(w, b);
@@ -411,7 +411,11 @@ export function enterpriseWorkplace(
     : undefined;
 }
 /** Where an employee could work for this enterprise, for a refusal. */
-export function nearestWorkplaceHint(w: WorldProjection, actorId: string, enterpriseId: string) {
+export function nearestWorkplace(
+  w: WorldProjection,
+  actorId: string,
+  enterpriseId: string,
+): { readonly nearestPlaceId?: string } {
   const held = stationOccupancy(w, 'workstations');
   const fallbackHome = unplacedStartupFallbackPlace(w, enterpriseId);
   const places = [
@@ -429,7 +433,7 @@ export function nearestWorkplaceHint(w: WorldProjection, actorId: string, enterp
       enterpriseWorkplace(w, enterpriseId, id) === 'seeded' ||
       (held.get(id) ?? 0) < stationCapacity(w, id, 'workstations'),
   );
-  return found ? `nearest workplace at ${found}` : 'no workplace';
+  return found === undefined ? {} : { nearestPlaceId: found };
 }
 
 /** What a place offers under the policy, for reads before walking there. */

@@ -9,6 +9,7 @@
  * - Shortfalls after immediate execution remain recorded as `judgment-obligation` debts and are
  *   automatically swept when future income arrives.
  */
+import { type RefusalReason } from '@aivilization/sim-core';
 import type { Case, Obligation, AgreementEvent } from '@aivilization/agreements';
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
@@ -633,7 +634,7 @@ export function executeCourtMortgageForeclosure(input: {
   readonly missedThreshold?: number;
 }):
   | { readonly ok: true; readonly events: readonly WorldEvent[] }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   return evaluateMortgageForeclosure({
     state: input.state,
     manifest: input.manifest,

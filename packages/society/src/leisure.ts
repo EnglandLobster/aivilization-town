@@ -12,7 +12,7 @@
  * money or writing obligations is the owning applications' job through ordinary agreements and
  * balanced transfers, so a loss is real, a poor loser can owe, and the debt reaches the court.
  */
-import { createSeededRandom } from '@aivilization/sim-core';
+import { createSeededRandom, refusal } from '@aivilization/sim-core';
 
 export const GATHERING_VERSION = 'gathering-v1' as const;
 export const LEISURE_RULES_VERSION = 'leisure-rules-v1' as const;
@@ -215,7 +215,7 @@ export function gatheringJoinRefusal(
   terms: GatheringTerms,
   rules: LeisureRuleTerms | undefined,
 ): string | undefined {
-  if (gathering.status === 'cancelled') return 'gathering:cancelled';
+  if (gathering.status === 'cancelled') return refusal('gathering:cancelled');
   if (gathering.status === 'settled') return 'gathering:settled';
   if (at < gathering.startsAt - terms.earlyJoinWindowMs || at >= gathering.endsAt)
     return 'gathering:outside-window';
@@ -227,10 +227,11 @@ export function gatheringJoinRefusal(
     return 'gathering:not-invited';
   if (activeAttendees(gathering).some((attendee) => attendee.residentId === residentId))
     return 'gathering:already-joined';
-  if (activeAttendees(gathering).length >= gathering.maxParticipants) return 'gathering:full';
+  if (activeAttendees(gathering).length >= gathering.maxParticipants)
+    return refusal('gathering:full');
   if (gathering.game !== undefined) {
-    const refusal = leisureStakeRefusal(rules, gathering.game.stakeCents);
-    if (refusal !== undefined) return refusal;
+    const refused = leisureStakeRefusal(rules, gathering.game.stakeCents);
+    if (refused !== undefined) return refused;
   }
   return undefined;
 }
@@ -247,15 +248,15 @@ export function gatheringPlayRefusal(
   rules: LeisureRuleTerms | undefined,
 ): { readonly refusal: string } | { readonly players: readonly string[] } {
   if (gathering.game === undefined) return { refusal: 'gathering:not-a-game' };
-  if (gathering.status === 'cancelled') return { refusal: 'gathering:cancelled' };
+  if (gathering.status === 'cancelled') return { refusal: refusal('gathering:cancelled') };
   if (gathering.status === 'settled') return { refusal: 'gathering:settled' };
   if (at < gathering.startsAt) return { refusal: 'gathering:not-started' };
   const joined = gatheringAttendeeIds(gathering);
-  if (!joined.includes(actorId)) return { refusal: 'gathering:not-attending' };
+  if (!joined.includes(actorId)) return { refusal: refusal('gathering:not-attending') };
   const present = new Set(presentIds);
-  if (!present.has(actorId)) return { refusal: 'gathering:not-here' };
-  const refusal = leisureStakeRefusal(rules, gathering.game.stakeCents);
-  if (refusal !== undefined) return { refusal };
+  if (!present.has(actorId)) return { refusal: refusal('gathering:not-here') };
+  const refused = leisureStakeRefusal(rules, gathering.game.stakeCents);
+  if (refused !== undefined) return { refusal: refused };
   const players = joined.filter((id) => present.has(id));
   if (players.length < gathering.game.minPlayers)
     return { refusal: 'gathering:not-enough-players' };

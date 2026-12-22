@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   enterpriseController,
   enterpriseControlVersion,
@@ -56,7 +57,7 @@ function execute(
     parsed = parseResourceControlArguments(name, args);
   if (!e || !parsed) throw new ToolRefusal('invalid-enterprise-control-action');
   if (parsed.expectedRevision !== enterpriseControlVersion(e))
-    throw new ToolRefusal('enterprise-control-revision-conflict');
+    throw new ToolRefusal(refusal('enterprise-control-revision-conflict'));
   const d = enterpriseControlEvent({
     projection: s.world,
     actorId: a,
@@ -110,7 +111,7 @@ export function validateEnterpriseControlResource(
     parsed.expectedRevision !== enterpriseControlVersion(e) ||
     parsed.control.expectedVersion !== enterpriseControlVersion(e)
   )
-    return 'enterprise-control-revision-conflict';
+    return refusal('enterprise-control-revision-conflict');
   return undefined;
 }
 export function executeApprovedEnterpriseControl(

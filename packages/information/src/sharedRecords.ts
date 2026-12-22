@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   personallyControls,
   resourceAdministration,
@@ -206,7 +207,7 @@ export function decideSharedRecords(input: {
     if (!validInformationId(c.key)) return no('invalid-record-key');
     const key = sharedRecordKey(r.id, c.key),
       old = s.records[key];
-    if (c.expectedRevision !== (old?.revision ?? 0)) return no('revision-conflict');
+    if (c.expectedRevision !== (old?.revision ?? 0)) return no(refusal('revision-conflict'));
     if (c.type === 'records.delete' && (!old || old.deleted)) return no('record-not-found');
     if (
       c.type === 'records.put' &&
@@ -247,7 +248,7 @@ export function decideSharedRecords(input: {
     });
   }
   if (actor !== authority) return no('direct-authority-required');
-  if (c.expectedRevision !== r.revision) return no('revision-conflict');
+  if (c.expectedRevision !== r.revision) return no(refusal('revision-conflict'));
   if (c.type === 'registers.accept') {
     if (r.control) return no('resource-control-offer-required');
     if (r.successorId !== actor) return no('nominated-owner-required');

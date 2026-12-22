@@ -8,6 +8,7 @@
  * construction/built-stock ledger with title to the customer, commerce-style shipment escrow and
  * fuel, and knowledge holdings/teaching with real teacher and venue time.
  */
+import { refusal, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   assertServiceEffect,
   assertServiceOffer,
@@ -75,7 +76,7 @@ import {
 import { nextAgreementId } from './agreements/agreementIds';
 import { percentText } from './units/humanUnits';
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -194,7 +195,7 @@ function authorizeAsset(
   asset: ServiceAssetRef,
 ):
   | { readonly ok: true; readonly locationId?: string }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   const world = context.state.world;
   const process = world.materials?.process;
   if (asset.kind === 'durable-batch' || asset.kind === 'equipment') {
@@ -202,17 +203,17 @@ function authorizeAsset(
     if (durable !== undefined)
       return controlsHolding(world, durable.ownerId, providerId)
         ? { ok: true }
-        : { ok: false, reason: 'service:asset-not-providers' };
+        : { ok: false, reason: refusal('service:asset-not-providers') };
     const industryBatch = industryStateOf(world).batches[asset.id];
     if (industryBatch !== undefined) {
       if (controlsHolding(world, industryBatch.ownerId, providerId)) return { ok: true };
-      return { ok: false, reason: 'service:asset-not-providers' };
+      return { ok: false, reason: refusal('service:asset-not-providers') };
     }
     const firm = world.enterprises[asset.id];
     if (firm !== undefined) {
       if (controlsHolding(world, firm.enterpriseId, providerId) && (firm.equipmentValue ?? 0) > 0)
         return { ok: true };
-      return { ok: false, reason: 'service:asset-not-providers' };
+      return { ok: false, reason: refusal('service:asset-not-providers') };
     }
     if (asset.kind === 'equipment') {
       // A firm's equipment is addressed by its enterprise id or `<id>:equipment`.
@@ -260,7 +261,7 @@ function authorizeAsset(
       return { ok: true };
     const property = propertyAssetLocation(context, providerId, asset);
     if (property !== undefined) return { ok: true, ...property };
-    return { ok: false, reason: 'service:asset-not-providers' };
+    return { ok: false, reason: refusal('service:asset-not-providers') };
   }
   // room, property, building: an owned home/building right
   const building = world.premises?.buildings[asset.id];
@@ -272,7 +273,7 @@ function authorizeAsset(
     return { ok: true, locationId: building.locationId };
   const property = propertyAssetLocation(context, providerId, asset);
   if (property !== undefined) return { ok: true, ...property };
-  return { ok: false, reason: 'service:asset-not-providers' };
+  return { ok: false, reason: refusal('service:asset-not-providers') };
 }
 
 function artifactHeld(
@@ -342,7 +343,7 @@ function selectBuildTools(input: {
   readonly method: MethodSpec | undefined;
 }):
   | { readonly ok: true; readonly tools: SelectedBuildTool }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   if (input.method === undefined || input.method.toolRules.length === 0)
     return { ok: true, tools: { batches: [], factor: 1, summaries: [] } };
   const world = input.context.state.world;
@@ -478,7 +479,7 @@ function repairTargetOf(
   repairAmount: number,
 ):
   | { readonly ok: true; readonly target: RepairTarget; readonly restore: number }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   const world = context.state.world;
   const process = world.materials?.process?.durableBatches[asset.id];
   if (process !== undefined) {
@@ -588,7 +589,7 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
     effect = p['effect'] as unknown as ServiceEffect;
     assertServiceEffect(effect);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : 'service:invalid-effect');
+    return refuse(reasonOfError(error));
   }
   const rawProviderId = isName(p['providerId']) ? p['providerId'] : context.actorId;
   if (!partyExists(world, rawProviderId)) return refuse('service:unknown-provider');
@@ -607,7 +608,7 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
         effect,
       );
     } catch (error) {
-      return refuse(error instanceof Error ? error.message : 'service:standing-consent');
+      return refuse(reasonOfError(error));
     }
     standingConsent = p['standingConsent'] as unknown as StandingServiceConsent;
   }
@@ -640,7 +641,7 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
   try {
     assertServiceOffer(offer);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : 'service:invalid-offer');
+    return refuse(reasonOfError(error));
   }
   return {
     kind: 'commit',
@@ -674,8 +675,8 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
 
   if (isName(p['offerId'])) {
     offer = services.offers[p['offerId']];
-    if (offer === undefined) return refuse(`service:unknown-offer:${p['offerId']}`);
-    if (!offer.active) return refuse('service:offer-inactive');
+    if (offer === undefined) return refuse(refusal('service:unknown-offer'));
+    if (!offer.active) return refuse(refusal('service:offer-inactive'));
     if (offer.providerId === context.actorId || actsFor(world, context.actorId, offer.providerId))
       return refuse('service:offer-own');
     const maxOrders = offer.maxOrders;
@@ -750,7 +751,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   try {
     assertServiceEffect(effect);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : 'service:invalid-effect');
+    return refuse(reasonOfError(error));
   }
   if (customerId === providerId) return refuse('service:with-yourself');
   if (!partyExists(world, customerId)) return refuse('service:unknown-customer');
@@ -805,7 +806,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     if (priceCents <= 0) return refuse('service:standing-price');
     const payer = world.agents[originalCustomerId];
     if (payer === undefined) return refuse('service:standing-customer-not-resident');
-    if (payer.balance < priceCents) return refuse('service:insufficient-funds');
+    if (payer.balance < priceCents) return refuse(refusal('service:insufficient-funds'));
     const agreementText =
       offer?.notes !== undefined && offer.notes.trim() !== ''
         ? offer.notes
@@ -980,11 +981,11 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
       if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
       const law = context.definition.w2?.builtStock;
       const spec = law?.specs.find((entry) => entry.specId === transformChange.specId);
-      if (spec === undefined) return refuse('construction:unknown-spec');
+      if (spec === undefined) return refuse(refusal('construction:unknown-spec'));
       if (
         parcelRightHolder(propertyRegistryOf(world), effect.target.id, 'use-right') !== customerId
       )
-        return refuse('construction:parcel-not-held');
+        return refuse(refusal('construction:parcel-not-held'));
     } else {
       return refuse('service:transform-change-unsupported');
     }
@@ -1043,7 +1044,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
   if (!isName(p['orderId'])) return refuse('service:order-id');
   const world = context.state.world;
   const order = serviceStateOf(world).orders[p['orderId']];
-  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (order === undefined) return refuse(refusal('service:unknown-order'));
   if (!actsFor(world, context.actorId, order.providerId)) return refuse('service:provider-only');
   if (order.status !== 'accepted') return refuse(`service:cannot-start-${order.status}`);
   const now = nowOf(context);
@@ -1071,9 +1072,9 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
       return refuse('feature-not-defined');
     if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
     const parcel = parcelFacts(context.definition, effect.target.id);
-    if (parcel === undefined) return refuse('construction:unknown-parcel');
+    if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
     const spec = law.specs.find((entry) => entry.specId === buildChange.specId);
-    if (spec === undefined) return refuse('construction:unknown-spec');
+    if (spec === undefined) return refuse(refusal('construction:unknown-spec'));
     const floors = floorsFor(buildChange.floorAreaSqm, spec, buildChange.use);
     if (floors === undefined) return refuse('construction:floors-above-spec');
     const state = w3PropertyStateOf(world);
@@ -1096,7 +1097,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
           }),
       )
       .sort((left, right) => left.permitId.localeCompare(right.permitId, 'en'))[0];
-    if (permit === undefined) return refuse('construction:permit-required');
+    if (permit === undefined) return refuse(refusal('construction:permit-required'));
     const baseDurationMs = Math.max(
       60_000,
       effect.estimatedWorkMs !== undefined && effect.estimatedWorkMs > 0
@@ -1313,7 +1314,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
     const totalMs = sessions * sessionDurationMs;
     const venueId = effect.venueId ?? provider.locationId;
     if (!isName(venueId)) return refuse('service:venue-required');
-    if (provider.locationId !== venueId) return refuse('service:provider-not-at-venue');
+    if (provider.locationId !== venueId) return refuse(refusal('service:provider-not-at-venue'));
     const active = world.activityTimeByAgent[providerAgentId];
     if (active !== undefined && active.availableAt > now) return refuse('service:provider-busy');
     const to = now + totalMs;
@@ -1378,7 +1379,7 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
   if (!isName(p['orderId'])) return refuse('service:order-id');
   const world = context.state.world;
   const order = serviceStateOf(world).orders[p['orderId']];
-  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (order === undefined) return refuse(refusal('service:unknown-order'));
   if (!actsFor(world, context.actorId, order.providerId)) return refuse('service:provider-only');
   if (order.status !== 'accepted' && order.status !== 'in-progress')
     return refuse(`service:cannot-fulfill-${order.status}`);
@@ -1456,7 +1457,7 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
     if (law === undefined || ledgerTerms === undefined) return refuse('feature-not-defined');
     if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
     const parcel = parcelFacts(context.definition, effect.target.id);
-    if (parcel === undefined) return refuse('construction:unknown-parcel');
+    if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
     const handled = handleConstructionComplete({
       projection: world,
       law,
@@ -1543,7 +1544,7 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
           );
     void parentTechnique;
     void terms;
-    return refuse('feature-not-enabled');
+    return refuse(refusal('feature-not-enabled'));
   }
 
   if (effect.kind === 'catering') {
@@ -1574,7 +1575,7 @@ function serviceConfirmOperation(context: FeatureOperationContext): FeatureOpera
   const p = context.payload;
   if (!isName(p['orderId'])) return refuse('service:order-id');
   const order = serviceStateOf(context.state.world).orders[p['orderId']];
-  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (order === undefined) return refuse(refusal('service:unknown-order'));
   if (!actsFor(context.state.world, context.actorId, order.customerId))
     return refuse('service:customer-only');
   const at = nowOf(context);
@@ -1594,7 +1595,7 @@ function serviceDisputeOperation(context: FeatureOperationContext): FeatureOpera
   const p = context.payload;
   if (!isName(p['orderId'])) return refuse('service:order-id');
   const order = serviceStateOf(context.state.world).orders[p['orderId']];
-  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (order === undefined) return refuse(refusal('service:unknown-order'));
   if (
     !actsFor(context.state.world, context.actorId, order.customerId) &&
     !actsFor(context.state.world, context.actorId, order.providerId)
@@ -1721,6 +1722,6 @@ export function runServiceFeatureOperation(
   try {
     return OPERATIONS[operation](context);
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : `${operation}:failed`);
+    return refuse(reasonOfError(error));
   }
 }

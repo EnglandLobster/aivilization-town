@@ -6,6 +6,7 @@
  */
 
 /** How an occupation's public wage moves: with prices only, or also with the qualified population. */
+import { refusal, RefusedError } from '@aivilization/sim-core';
 export type WageRegime = 'static' | 'dynamic';
 
 /** One rung of an optional job ladder: requirements every occupation of that tier shares. */
@@ -134,7 +135,7 @@ export function resolveOccupation(input: {
     (candidate) => candidate.name === input.occupationName,
   );
   if (occupation === undefined) {
-    throw new Error(`unknown occupation ${input.occupationName}`);
+    throw new RefusedError(refusal('unknown-occupation'));
   }
 
   return occupation;

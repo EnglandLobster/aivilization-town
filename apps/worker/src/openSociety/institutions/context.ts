@@ -6,6 +6,7 @@
  * payload parsing, the town's charter grants and the verification of the default facts an
  * insolvency filing cites. They decide nothing a handler or domain package owns.
  */
+import { type RefusalReason } from '@aivilization/sim-core';
 import type { CharterGrant } from '@aivilization/authority';
 import {
   charterKernelWithCommitted,
@@ -24,7 +25,10 @@ import {
 
 const DAY_MS = 86_400_000;
 
-export const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+export const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({
+  kind: 'refused',
+  reason,
+});
 export const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 
 export const isName = (value: unknown): value is string =>

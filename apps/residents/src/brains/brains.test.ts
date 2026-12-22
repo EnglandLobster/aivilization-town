@@ -36,6 +36,16 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Reasons the town gave a resident that nobody has words for. */
+const unsaid = new Map<string, string>();
+function ask(actorId: string, request: Parameters<OpenSocietyRuntime['invoke']>[1]) {
+  const answer = runtime.invoke(actorId, request);
+  const cause = 'cause' in answer ? String(answer.cause) : undefined;
+  if (cause !== undefined)
+    unsaid.set(cause, `${request.name} ${JSON.stringify(request.arguments)}`);
+  return answer;
+}
+
 /** Runs one wake; gives back the conversation as the brain last saw it. */
 async function wake(actorId: string, brain: BrainConfig): Promise<readonly ChatMessage[]> {
   const client = createBrainClient(brain);
@@ -57,7 +67,7 @@ async function wake(actorId: string, brain: BrainConfig): Promise<readonly ChatM
     {
       connection: { endpoint: 'http://in-process.test', token: 't' },
       directory: join(root, `${brain.kind}-${brain.seed}-${actorId}`),
-      invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
+      invoke: (request) => Promise.resolve(ask(actorId, request)),
     },
   );
   const turn = runtime.beginTurn(actorId);
@@ -65,7 +75,7 @@ async function wake(actorId: string, brain: BrainConfig): Promise<readonly ChatM
     actorId,
     turnId: turn.id,
     context: runtime.context(actorId),
-    invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
+    invoke: (request) => Promise.resolve(ask(actorId, request)),
     signal: new AbortController().signal,
   });
   runtime.finishTurn(actorId, { summary: result.summary ?? '' });
@@ -110,6 +120,7 @@ test('random calls the contract allows are always answered in words', async () =
       ),
   );
   expect(broken).toEqual([]);
+  expect(Object.fromEntries(unsaid)).toEqual({});
 }, 60_000);
 
 test('the heuristic feeds, employs and rests a resident', async () => {

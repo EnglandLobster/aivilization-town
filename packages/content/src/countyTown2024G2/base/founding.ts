@@ -16,7 +16,7 @@ import {
   type EnterprisePolicy,
   type EnterpriseState,
 } from '@aivilization/enterprise';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, refusalLine } from '@aivilization/sim-core';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_WHOLESALE_PRICES } from './catalog';
 import type { CountyOpening } from './types';
@@ -146,7 +146,7 @@ export function applyCountyFounding(opening: CountyOpening): CountyV2FoundingRes
       policy,
     });
     if (founded.status !== 'accepted')
-      throw new Error(`county-v2-founding-refused:${founded.reason}`);
+      throw new Error(`county-v2-founding-refused:${refusalLine(founded.reason)}`);
     let state = applyEnterpriseDomainEvent(undefined, founded.events[0]!);
     events.push(...founded.events);
     if (firm.fundedAmount > 0) {

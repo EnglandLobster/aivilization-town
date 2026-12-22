@@ -12,6 +12,7 @@
  * Capacity is counted in units per tier per day on the founding day grid and refused, with the
  * instant it returns, when full.
  */
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { roundCents } from '@aivilization/economy';
 export const TOWN_LOGISTICS_POLICY = {
   version: 'town-logistics-v1',
@@ -377,8 +378,8 @@ export type ParcelSendInput = {
   /** Optional gig delivery bounty (cents) funded by sender into `public-service:resident-logistics`. */
   readonly bountyCents?: number;
 };
-type Refusal = { readonly accepted: false; readonly reason: string };
-const no = (reason: string): Refusal => ({ accepted: false, reason });
+type Refusal = { readonly accepted: false; readonly reason: RefusalReason };
+const no = (reason: RefusalReason): Refusal => ({ accepted: false, reason });
 
 /** A parcel under the terms in force, if the tier has room today. Fees and goods are the caller's. */
 export function decideParcelSend(
@@ -497,7 +498,8 @@ export function decideParcelCollection(
     return no('parcel-not-found');
   const where = parcelWaitsFor(p, input.at);
   if (!where) return no('parcel-already-collected');
-  if (where.phase === 'in-transit') return no(`parcel-in-transit:arrives-at:${p.arrivesAt}`);
+  if (where.phase === 'in-transit')
+    return no(refusal('parcel-arrives-at', { arrivesAt: p.arrivesAt }));
   if (where.phase === 'returning')
     return no(`parcel-returning-to-sender:back-at:${p.originId}:at:${p.returnsAt}`);
   const senderMayCollect =
@@ -514,7 +516,7 @@ export function decideParcelCollection(
         ? `parcel-waits-for-its-recipient-until:${p.holdUntil}`
         : 'parcel-returned-to-its-sender',
     );
-  if (input.locationId !== where.at) return no(`parcel-waits-at:${where.at}`);
+  if (input.locationId !== where.at) return no(refusal('parcel-waits-at', { placeId: where.at }));
   return {
     accepted: true,
     event: {

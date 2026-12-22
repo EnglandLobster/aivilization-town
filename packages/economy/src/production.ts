@@ -78,6 +78,12 @@ export type ProductionPlan =
       readonly status: 'rejected';
       readonly reason: ProductionRejectionReason;
       readonly detail: string;
+      /** The input that is short, for `insufficient-input`. */
+      readonly short?: {
+        readonly commodity: string;
+        readonly required: number;
+        readonly available: number;
+      };
     };
 
 export type ProductionRecipeOverride = {
@@ -143,10 +149,12 @@ export function planProduction(input: {
   for (const [itemName, requiredQuantity] of Object.entries(consumedInputs)) {
     const availableQuantity = getInventoryQuantity(input.agent.inventory, itemName);
     if (availableQuantity < requiredQuantity) {
-      return reject(
-        'insufficient-input',
-        `${itemName} requires ${requiredQuantity}, available ${availableQuantity}`,
-      );
+      return {
+        status: 'rejected',
+        reason: 'insufficient-input',
+        detail: `${itemName} requires ${requiredQuantity}, available ${availableQuantity}`,
+        short: { commodity: itemName, required: requiredQuantity, available: availableQuantity },
+      };
     }
   }
 

@@ -1,4 +1,4 @@
-import { asLocationId } from '@aivilization/sim-core';
+import { asLocationId, refusal } from '@aivilization/sim-core';
 import {
   hasOwnedEbike,
   travelSecondsFrom,
@@ -119,11 +119,12 @@ export function chooseTransitPair(
     // The town's bus lines: walk to this district's stop, ride to the destination's, walk on.
     const here = fromLocationId ?? world.agents[actorId]?.locationId ?? undefined;
     const route = cityLineFor(world, here, destination, (a, b) => walkMsBetween(world, a, b));
-    if ('facts' in route) return { ok: false, reason: 'route-unavailable', facts: route.facts };
+    if ('facts' in route)
+      return { ok: false, reason: refusal('route-unavailable'), facts: route.facts };
     const walkToStopMs = walkMsBetween(world, here, route.fromStopId);
     const walkFromStopMs = walkMsBetween(world, route.toStopId, destination);
     if (walkToStopMs === undefined || walkFromStopMs === undefined)
-      return { ok: false, reason: 'route-unavailable', facts: { to: destination, here } };
+      return { ok: false, reason: refusal('route-unavailable'), facts: { to: destination, here } };
     return {
       fromStopId: route.fromStopId,
       toStopId: route.toStopId,
@@ -134,11 +135,15 @@ export function chooseTransitPair(
     };
   }
   if (!transit) {
-    return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
+    return {
+      ok: false,
+      reason: refusal('route-unavailable'),
+      facts: { transit: 'not-in-this-town' },
+    };
   }
   const here: string = fromLocationId ?? world.agents[actorId]?.locationId ?? '';
   if (!world.locations[destination]) {
-    return { ok: false, reason: 'route-unavailable', facts: { to: destination } };
+    return { ok: false, reason: refusal('route-unavailable'), facts: { to: destination } };
   }
   const speed = transit.current.terms.speedFactor;
   let best: (TransitChoice & { readonly key: string; readonly totalMs: number }) | undefined;
@@ -174,7 +179,8 @@ export function chooseTransitPair(
         };
     }
   }
-  if (!best) return { ok: false, reason: 'route-unavailable', facts: { to: destination, here } };
+  if (!best)
+    return { ok: false, reason: refusal('route-unavailable'), facts: { to: destination, here } };
   return {
     fromStopId: best.fromStopId,
     toStopId: best.toStopId,
@@ -203,7 +209,7 @@ export function travelModeAt(
     if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
       return {
         ok: false,
-        reason: 'ebike-unavailable',
+        reason: refusal('ebike-unavailable'),
         facts: {
           to,
           ...(state.ebikes === undefined ? { ebikes: 'not-in-this-town' } : { owned: false }),
@@ -212,14 +218,15 @@ export function travelModeAt(
     const world = state.world;
     const here = fromLocationId ?? world.agents[actorId]?.locationId;
     if (ebikeMsBetween(world, here, to, state.ebikes.speedMPerSecond) === undefined)
-      return { ok: false, reason: 'route-unavailable', facts: { to } };
+      return { ok: false, reason: refusal('route-unavailable'), facts: { to } };
     return 'ebike';
   }
   if (travel.mode === 'transit') return 'transit';
   const world = state.world;
   const here = fromLocationId ?? world.agents[actorId]?.locationId;
   const walkMs = walkMsBetween(world, here, to);
-  if (walkMs === undefined) return { ok: false, reason: 'route-unavailable', facts: { to } };
+  if (walkMs === undefined)
+    return { ok: false, reason: refusal('route-unavailable'), facts: { to } };
   // ebike-mobility-v1: auto rides an owned bike before choosing between walking and transit.
   if (hasActiveEbike(state, actorId)) return 'ebike';
   if (walkMs <= travel.walkUpToMinutes * 60_000) return 'walk';
@@ -273,18 +280,19 @@ export function compileGo(
     if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
       return {
         ok: false,
-        reason: 'ebike-unavailable',
+        reason: refusal('ebike-unavailable'),
         facts: {
           to: leg.to,
           ...(state.ebikes === undefined ? { ebikes: 'not-in-this-town' } : { owned: false }),
         },
       };
     const ms = ebikeMsBetween(world, here, leg.to, state.ebikes.speedMPerSecond);
-    if (ms === undefined) return { ok: false, reason: 'route-unavailable', facts: { to: leg.to } };
+    if (ms === undefined)
+      return { ok: false, reason: refusal('route-unavailable'), facts: { to: leg.to } };
     if (ms > policy.maxWalkLegMs)
       return {
         ok: false,
-        reason: 'route-unavailable',
+        reason: refusal('route-unavailable'),
         facts: { ebikeLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
       };
     if (here === leg.to) return { ok: true, done: true };
@@ -303,11 +311,12 @@ export function compileGo(
   if (mode === 'walk') {
     if (step > 0 && here === leg.to) return { ok: true, done: true };
     const ms = walkMsBetween(world, here, leg.to);
-    if (ms === undefined) return { ok: false, reason: 'route-unavailable', facts: { to: leg.to } };
+    if (ms === undefined)
+      return { ok: false, reason: refusal('route-unavailable'), facts: { to: leg.to } };
     if (ms > policy.maxWalkLegMs)
       return {
         ok: false,
-        reason: 'route-unavailable',
+        reason: refusal('route-unavailable'),
         facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
       };
     if (here === leg.to) return { ok: true, done: true };
@@ -326,23 +335,27 @@ export function compileGo(
   const fromStopId = boundStop(bound, 'fromStopId');
   const toStopId = boundStop(bound, 'toStopId');
   if (fromStopId === undefined || toStopId === undefined)
-    return { ok: false, reason: 'route-unavailable', facts: { missing: 'bound-stops' } };
+    return { ok: false, reason: refusal('route-unavailable'), facts: { missing: 'bound-stops' } };
   const cityLine = world.publicTransit ? undefined : cityLineBetween(world, fromStopId, toStopId);
   if (!world.publicTransit && cityLine === undefined)
-    return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
+    return {
+      ok: false,
+      reason: refusal('route-unavailable'),
+      facts: { transit: 'not-in-this-town' },
+    };
   if (step === 0) {
     if (here === fromStopId) return compileGo(state, actorId, legIndex, leg, bound, 1, policy);
     const ms = walkMsBetween(world, here, fromStopId);
     if (ms === undefined)
       return {
         ok: false,
-        reason: 'route-unavailable',
+        reason: refusal('route-unavailable'),
         facts: { fromStopId, here },
       };
     if (ms > policy.maxWalkLegMs)
       return {
         ok: false,
-        reason: 'route-unavailable',
+        reason: refusal('route-unavailable'),
         facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, fromStopId },
       };
     return {
@@ -363,11 +376,11 @@ export function compileGo(
     // back when that is impossible.
     const ms = walkMsBetween(world, here, fromStopId);
     if (ms === undefined)
-      return { ok: false, reason: 'route-unavailable', facts: { fromStopId, here } };
+      return { ok: false, reason: refusal('route-unavailable'), facts: { fromStopId, here } };
     if (ms > policy.maxWalkLegMs)
       return {
         ok: false,
-        reason: 'route-unavailable',
+        reason: refusal('route-unavailable'),
         facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, fromStopId, here },
       };
     if (ms === 0) return compileGo(state, actorId, legIndex, leg, bound, 1, policy);
@@ -393,11 +406,11 @@ export function compileGo(
       // The authorized fallback is still a walk: it must obey the same route-duration bound.
       const ms = walkMsBetween(world, here, leg.to);
       if (ms === undefined)
-        return { ok: false, reason: 'route-unavailable', facts: { to: leg.to, here } };
+        return { ok: false, reason: refusal('route-unavailable'), facts: { to: leg.to, here } };
       if (ms > policy.maxWalkLegMs)
         return {
           ok: false,
-          reason: 'route-unavailable',
+          reason: refusal('route-unavailable'),
           facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
         };
       return {
@@ -459,11 +472,11 @@ export function compileGo(
       };
     const ms = walkMsBetween(world, here, leg.to);
     if (ms === undefined)
-      return { ok: false, reason: 'route-unavailable', facts: { to: leg.to, here } };
+      return { ok: false, reason: refusal('route-unavailable'), facts: { to: leg.to, here } };
     if (ms > policy.maxWalkLegMs)
       return {
         ok: false,
-        reason: 'route-unavailable',
+        reason: refusal('route-unavailable'),
         facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
       };
     return {
@@ -494,7 +507,7 @@ function transitUnavailable(
     const line =
       toStopId === undefined ? undefined : cityLineBetween(state.world, fromStopId, toStopId);
     if (line === undefined)
-      return { ok: false, reason: 'route-unavailable', facts: { fromStopId, toStopId } };
+      return { ok: false, reason: refusal('route-unavailable'), facts: { fromStopId, toStopId } };
     if (
       (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') &&
       line.farePerSegment > leg.travel.maxFare

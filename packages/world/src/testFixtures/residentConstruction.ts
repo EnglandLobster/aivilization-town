@@ -1,5 +1,10 @@
 import { expect } from 'vitest';
-import { createCommandEnvelope, asAgentId, asLocationId } from '@aivilization/sim-core';
+import {
+  createCommandEnvelope,
+  asAgentId,
+  asLocationId,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
 import { createMaterialsPolicy } from '@aivilization/materials';
 import { createWorldProjection, applyWorldEvent } from '../projection';
@@ -73,7 +78,9 @@ export function residentConstructionFixture() {
     expect(w.moneySupply).toBe(300);
   };
   const ok = (
-    d: { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string },
+    d:
+      | { accepted: true; events: readonly WorldEvent[] }
+      | { accepted: false; reason: RefusalReason },
   ) => {
     expect(d.accepted, JSON.stringify(d)).toBe(true);
     if (d.accepted) commit(d.events);

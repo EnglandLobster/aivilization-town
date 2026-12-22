@@ -241,7 +241,7 @@ export function executeOpenWorldTool(input: {
       worldEvents: events,
       experiences: worldExperiences(input.state, events, input.actorId),
     },
-    error: rejected?.payload.reason,
+    error: rejected?.payload.refusal ?? rejected?.payload.reason,
     data: {
       ...(tradeReceipt === undefined ? {} : { receipt: tradeReceipt }),
       status:

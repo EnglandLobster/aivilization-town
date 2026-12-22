@@ -18,6 +18,7 @@ import {
   aiOk,
   centsToYuan,
   enrichRefusal,
+  refusedFor,
   placeNameOf,
   residentNameOf,
   resolveEnterprise,
@@ -300,7 +301,7 @@ function setLine(
     byGood.length > 0 ? byGood : produces((good) => good.includes(wanted) || wanted.includes(good));
   if (matches.length !== 1)
     return aiErr(
-      matches.length === 0 ? `unknown-recipe:${wanted}` : 'ambiguous-recipe',
+      matches.length === 0 ? 'unknown-recipe' : 'ambiguous-recipe',
       matches.length === 0
         ? `「${firm.name}」没有配方「${wanted}」。`
         : `「${wanted}」对应 ${matches.length} 条配方，请选一条。`,
@@ -445,7 +446,7 @@ function payDividend(
         } else if (!settled.ok) {
           return aiErr(
             'pay-earned-wages-first',
-            `分红前需先结清员工已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}），自动结薪未成功：${settled.reason}。`,
+            `分红前需先结清员工已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}），自动结薪没有办成。`,
             `请核对企业现金（${centsToYuan(firm.balance)} 元）与欠薪明细（query_table(topic="business", scope="mine")）后重试。`,
           );
         }
@@ -465,11 +466,11 @@ function payDividend(
     enterpriseId: firm.enterpriseId,
     amount: amountYuan,
   });
-  if (!divRes.ok && String(divRes.error ?? '').includes('dividend-below-active-payroll-reserve')) {
-    const reserveCents = activePayrollReserveCents(firm);
-    const cashCents = firm.balance;
+  const cut = refusedFor(divRes, 'dividend-cuts-payroll');
+  if (cut !== undefined) {
+    const { reserveCents, cashCents } = cut;
     const maxDivYuan = centsToYuan(Math.max(0, cashCents - reserveCents));
-    return enrichRefusal(divRes.error ?? 'dividend-below-active-payroll-reserve', divRes.data, {
+    return enrichRefusal(divRes, {
       message: `分红金额（${amountYuan} 元）需保留在岗员工当前班次预留工资 ${centsToYuan(reserveCents)} 元；企业账上现金 ${centsToYuan(cashCents)} 元，当前最大可分红 ${maxDivYuan} 元。`,
       nextHint: `把 amount_yuan 降到 ${maxDivYuan} 元以内再试： manage_enterprise(action="dividend", firm_id="${firm.enterpriseId}", amount_yuan=${Math.floor(maxDivYuan)})`,
     });
@@ -516,16 +517,19 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
     hasActiveFormalEmployment(input.state.world, input.actorId)
   )
     return aiErr(
-      `agent already has job ${job}`,
+      'already-employed',
       `你现在有工作「${job}」，同时只能有一份正式工作。`,
       '想换工作就先调用 job_employment(action="leave") 离职。',
     );
   const unfit = minorRefusal(input, firm);
   if (unfit !== undefined) return unfit;
   const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
-  if (!result.ok && /no open (slots|positions)/u.test(String(result.error))) {
+  if (
+    refusedFor(result, 'enterprise has no open positions') !== undefined ||
+    refusedFor(result, 'enterprise job posting has no open slots') !== undefined
+  ) {
     const candidates = openEnterpriseJobCandidates(input.state, input.actorId);
-    return enrichRefusal(result.error!, result.data, {
+    return enrichRefusal(result, {
       message: `「${firm.name}」现在不缺人（空缺 ${netOpenJobSlots(firm)}）。`,
       nextHint:
         candidates.length > 0

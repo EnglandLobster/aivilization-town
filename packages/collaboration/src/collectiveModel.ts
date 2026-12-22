@@ -2,6 +2,7 @@
  * v2: no fixed member count (a charter must still fit one read, maxObjectChars); the founder quota
  * counts pending and active charters; only open decisions are capped.
  */
+import { type RefusalReason } from '@aivilization/sim-core';
 export const COLLECTIVES_POLICY = {
   version: 'resident-collectives-v2',
   maxCollectivesPerFounder: 20,
@@ -125,7 +126,7 @@ export type CollectiveCommand =
   | { type: 'apply'; id: string; content: string };
 export type CollectiveResult =
   | { accepted: true; events: readonly CollectiveEvent[] }
-  | { accepted: false; reason: string };
+  | { accepted: false; reason: RefusalReason };
 export type CollectiveResourceAction = Extract<CollectiveAction, { kind: 'resource' }>;
 export const collectiveId = (v: unknown): v is string =>
   typeof v === 'string' &&

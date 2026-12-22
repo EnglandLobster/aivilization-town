@@ -1,4 +1,10 @@
-import { asAgentId, asLoanId, type AgentId } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLoanId,
+  type AgentId,
+  RefusedError,
+  refusalLine,
+} from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import { applyCreditDomainEvent, type CreditDecision } from './aggregate';
 import {
@@ -80,7 +86,8 @@ class Town {
   }
 
   accept(decision: CreditDecision | CreditDecisionResult): readonly CreditEvent[] {
-    if (decision.status !== 'accepted') throw new Error(`rejected: ${decision.reason}`);
+    if (decision.status !== 'accepted')
+      throw new Error(`rejected: ${refusalLine(decision.reason)}`);
     for (const event of decision.events) this.apply(event);
     return decision.events;
   }
@@ -261,7 +268,7 @@ describe('credit-v2 closes the default loop', () => {
       riskPolicy: risk,
     });
     expect(reborrow).toMatchObject({ status: 'rejected' });
-    expect(reborrow.status === 'rejected' && reborrow.reason).toMatch(/defaulted debt outstanding/);
+    expect(reborrow.status === 'rejected' && reborrow.reason).toMatch(/defaulted-debt-outstanding/);
 
     // Fresh income deposited is held against the debt and swept at the next cadence.
     town.pay(shop, borrower, 1000);
@@ -959,7 +966,7 @@ describe('leaving the town with a time-weighted position', () => {
     const bank = withDefault(started());
     expect(unresolvedDefaultedDebt(bank, shop)).toBe(310);
     const decision = decideLiquidateCustomer({ bank, agentId: shop, settledAt: 5_000 });
-    if (decision.status !== 'accepted') throw Error(decision.reason);
+    if (decision.status !== 'accepted') throw new RefusedError(decision.reason);
     expect(decision.events.map((e) => e.type)).toEqual([
       'DefaultedLoanWrittenOff',
       'TimeWeightedDepositInterestPaid',

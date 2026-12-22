@@ -343,7 +343,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     }
 
     // Newcomer (70% proficiency) takes ceil(180 / 0.7) = 258m (~4.3h); 3h shift is refused directly
-    // as factory-shift-too-short (NOT mislabeled as firm-lacks-inputs) with exact actionable guidance.
+    // as shift-too-short (NOT mislabeled as firm-lacks-inputs) with exact actionable guidance.
     const shortRes = invokeAi(runtime, founder, 'work_shift', {
       action: 'start',
       recipe_id: 'assemble-appliance',
@@ -352,7 +352,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     });
     expect(shortRes.ok).toBe(false);
     if (!shortRes.ok) {
-      expect(shortRes.error).toContain('factory-shift-too-short');
+      expect(shortRes.error).toContain('shift-too-short');
       expect(shortRes.error).not.toContain('firm-lacks-inputs');
       expect(shortRes.message).toContain('258');
       expect(shortRes.message).toContain('70%');

@@ -186,7 +186,6 @@ describe('reply wake', () => {
     expect(context.previousWakeNote).toContain('连续 3 次');
     expect(context.previousWakeNote).toContain('nearby.look');
     expect(context.previousWakeNote).toContain('被护栏停下');
-    expect(context.previousWakeNote).toContain('unknown-place');
     t.runtime.finishTurn(a, { summary: '' });
   });
 

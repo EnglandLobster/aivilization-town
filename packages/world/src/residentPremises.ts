@@ -40,7 +40,7 @@ import {
   MATERIAL_RESERVATIONS_POLICY,
   type MaterialEvent,
 } from '@aivilization/materials';
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope, refusal } from '@aivilization/sim-core';
 import { resolveAgentResidenceLocationId, type WorldProjection } from './projection';
 import {
   EXCLUSIVE_AGENT_ACTIVITY_TIME_POLICY_VERSION,
@@ -277,7 +277,8 @@ export function residentConstructionEvent(
       ),
     );
   }
-  if (s.projects[c.id]?.revision !== c.revision) return no('construction-revision-conflict');
+  if (s.projects[c.id]?.revision !== c.revision)
+    return no(refusal('construction-revision-conflict'));
   if (c.type === 'start')
     return wrap(input, startConstruction(s, input.actorId, at, c.id, c.revision, c.until, p));
   if (c.type === 'finish')

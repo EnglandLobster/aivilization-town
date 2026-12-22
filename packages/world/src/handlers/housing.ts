@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { mayResideWorldPremises, premisesAtLocation } from '../premisesAccess';
 import { residencePermitBasis, type ResidencePermitPort } from '../residencePermit';
 import {
@@ -39,11 +40,7 @@ export function handleAgentChooseResidenceCommand(input: {
   }
   const residence = input.projection.locations[payloadResult.payload.locationId];
   if (residence === undefined || residence.kind !== 'residence') {
-    return rejectCommand(
-      input,
-      'AgentChooseResidence',
-      `location ${payloadResult.payload.locationId} is not residential`,
-    );
+    return rejectCommand(input, 'AgentChooseResidence', refusal('not-a-home'));
   }
   if (!mayResideWorldPremises(input.projection, agent.agentId, residence.locationId))
     return rejectCommand(input, 'AgentChooseResidence', 'premises-residence-not-authorized');
@@ -61,7 +58,9 @@ export function handleAgentChooseResidenceCommand(input: {
     return rejectCommand(
       input,
       'AgentChooseResidence',
-      'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here',
+      refusal(
+        'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here',
+      ),
     );
   if (agent.locationId !== residence.locationId) {
     return rejectCommand(
@@ -125,11 +124,7 @@ export function handleAgentBuildHousingCommand(input: {
   if (premisesAtLocation(input.projection, location.locationId))
     return rejectCommand(input, 'AgentBuildHousing', 'use-material-backed-construction');
   if (location.kind !== 'residence') {
-    return rejectCommand(
-      input,
-      'AgentBuildHousing',
-      `location ${location.locationId} is not residential`,
-    );
+    return rejectCommand(input, 'AgentBuildHousing', refusal('not-a-home'));
   }
   if (location.capacity === null) {
     return rejectCommand(

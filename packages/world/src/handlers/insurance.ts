@@ -25,7 +25,7 @@ import {
   type InsuranceClaimRequest,
   type OutsideInsuranceTerms,
 } from '@aivilization/economy';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import type { W2BEventOf } from '../w2bEvents';
 import type { InsuranceBopFlow } from '../w2bEvents';
 
@@ -84,7 +84,7 @@ export type DirectPolicyResult =
       readonly policy: InsurancePolicy;
       readonly event: W2BEventOf<'InsurancePolicyIssued'>;
     }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 /** Issues one direct policy; a second cover on the same subject and term is refused. */
 export function issueDirectPolicy(input: {
@@ -102,7 +102,7 @@ export function issueDirectPolicy(input: {
   } catch (error) {
     return {
       status: 'rejected',
-      reason: error instanceof Error ? error.message : String(error),
+      reason: reasonOfError(error),
     };
   }
   const policy: InsurancePolicy = {
@@ -150,7 +150,7 @@ export type StopLossPolicyResult =
       readonly policy: InsurancePolicy;
       readonly event: W2BEventOf<'InsurancePolicyIssued'>;
     }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 /** Issues one stop-loss layer for a cedent's declared exposure list. */
 export function issueStopLossPolicy(input: {
@@ -171,7 +171,7 @@ export function issueStopLossPolicy(input: {
   try {
     quote = quoteStopLoss(input.quote);
   } catch (error) {
-    return { status: 'rejected', reason: error instanceof Error ? error.message : String(error) };
+    return { status: 'rejected', reason: reasonOfError(error) };
   }
   const policy: InsurancePolicy = {
     policyId: `policy:${quote.quoteId}`,
@@ -221,7 +221,7 @@ export type ClaimResult =
     }
   | {
       readonly status: 'rejected';
-      readonly reason: string;
+      readonly reason: RefusalReason;
       readonly event: W2BEventOf<'InsuranceClaimRefused'>;
     };
 
@@ -246,7 +246,7 @@ export function requestInsuranceClaim(input: {
   } catch (error) {
     return {
       status: 'rejected',
-      reason: error instanceof Error ? error.message : String(error),
+      reason: reasonOfError(error),
       event: refusedEvent(
         input.context,
         input.policy,

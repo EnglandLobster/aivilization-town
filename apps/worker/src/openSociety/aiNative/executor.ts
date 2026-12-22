@@ -89,9 +89,6 @@ export function runTownTool(
     now: context.state.world.clock.now,
     busyUntil: context.state.world.activityTimeByAgent[context.actorId]?.availableAt,
   };
-  return toWire(
-    execute(input, makeDispatcher(context.requestId, dispatch)),
-    before,
-    context.policies.calendar?.dayLengthMs ?? dayLengthOfState(context.state),
-  );
+  const dayMs = context.policies.calendar?.dayLengthMs ?? dayLengthOfState(context.state);
+  return toWire(execute(input, makeDispatcher(context.requestId, dispatch, dayMs)), before, dayMs);
 }

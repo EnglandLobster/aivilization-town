@@ -4,7 +4,7 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { publicEqual, type PublicProposal } from '@aivilization/governance';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   applyPublicReliefChange,
   applyPublicReliefSettlement,
@@ -41,7 +41,7 @@ export function decideReliefAction(
   w: WorldProjection,
   p: PublicProposal,
   actorId: string,
-): { accepted: true; change: PublicReliefChanged } | { accepted: false; reason: string } {
+): { accepted: true; change: PublicReliefChanged } | { accepted: false; reason: RefusalReason } {
   const a = p.action;
   if (a.kind !== 'set-relief' || !w.publicRelief)
     return { accepted: false, reason: 'public-relief-not-enabled' };
@@ -64,7 +64,7 @@ export function decideReliefAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-relief-change',
+      reason: reasonOfError(error),
     };
   }
 }

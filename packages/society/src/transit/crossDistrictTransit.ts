@@ -9,6 +9,7 @@
  * Wave 0 freezes the line shape and structural validators only.
  */
 
+import { refusal } from '@aivilization/sim-core';
 export const CROSS_DISTRICT_TRANSIT_VERSION = 'cross-district-transit-v1' as const;
 export type CrossDistrictTransitVersion = typeof CROSS_DISTRICT_TRANSIT_VERSION;
 
@@ -138,7 +139,7 @@ export function decideCrossDistrictRide(input: {
 }): CrossDistrictRideDecision {
   const line = input.line;
   if (input.riderAreaId !== line.fromAreaId && input.riderAreaId !== line.toAreaId)
-    return { accepted: false, reason: 'transit:rider-not-at-line-end' };
+    return { accepted: false, reason: refusal('transit:rider-not-at-line-end') };
   const direction =
     input.riderAreaId === line.fromAreaId
       ? { fromAreaId: line.fromAreaId, toAreaId: line.toAreaId }
@@ -154,9 +155,9 @@ export function decideCrossDistrictRide(input: {
     }
   }
   if (input.seatsTaken(departureAt) >= line.seatCapacity)
-    return { accepted: false, reason: 'transit:departure-full' };
+    return { accepted: false, reason: refusal('transit:departure-full') };
   if (input.riderBalance + 1e-9 < line.farePerSegment)
-    return { accepted: false, reason: 'transit:fare-unaffordable' };
+    return { accepted: false, reason: refusal('transit:fare-unaffordable') };
   return { accepted: true, departureAt, fare: line.farePerSegment, direction };
 }
 

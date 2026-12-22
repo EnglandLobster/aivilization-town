@@ -1,3 +1,4 @@
+import { refusal, refusalCodeOf } from '@aivilization/sim-core';
 import { effectiveController, personallyControls } from '@aivilization/authority';
 import { materialProductionWorkWindow } from '@aivilization/materials';
 import { quoteResidentStudy, serviceStationUse, townFacilitiesOn } from '@aivilization/world';
@@ -356,7 +357,7 @@ export function bindLegTerms(
             ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
           });
         if (actor === undefined || actor.balance < total)
-          return fail('insufficient-funds', {
+          return fail(refusal('insufficient-funds'), {
             total,
             balance: actor?.balance ?? 0,
             offerId: counter.id,
@@ -402,7 +403,7 @@ export function bindLegTerms(
       if (actor === undefined || actor.balance < offer.unitPrice * leg.quantity)
         return {
           ok: false,
-          reason: 'insufficient-funds',
+          reason: refusal('insufficient-funds'),
           facts: { needed: offer.unitPrice * leg.quantity, balance: actor?.balance ?? 0 },
         };
       return {
@@ -504,7 +505,7 @@ export function bindLegTerms(
       if (station !== undefined && !station.accepted)
         return {
           ok: false,
-          reason: `refused:${station.reason}`,
+          reason: `refused:${refusalCodeOf(station.reason)}`,
           facts: { reason: station.reason, locationId },
         };
       const tuition = quote.terms.allocation.residentCents;
@@ -683,9 +684,9 @@ export function checkLegTerms(
       if (bound === null || mode === 'walk') {
         const to = leg.to;
         const ms = walkMsBetween(world, actor?.locationId ?? undefined, to);
-        if (ms === undefined) return fail('route-unavailable', { to });
+        if (ms === undefined) return fail(refusal('route-unavailable'), { to });
         if (ms > policy.maxWalkLegMs)
-          return fail('route-unavailable', {
+          return fail(refusal('route-unavailable'), {
             walkLegMs: ms,
             maxWalkLegMs: policy.maxWalkLegMs,
             to,
@@ -694,7 +695,7 @@ export function checkLegTerms(
       }
       if (mode === 'ebike' || (bound === null && leg.travel.mode === 'ebike')) {
         if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
-          return fail('ebike-unavailable', {
+          return fail(refusal('ebike-unavailable'), {
             ...(state.ebikes === undefined
               ? { ebikes: 'not-in-this-town' }
               : { owned: false, commodity: state.ebikes.commodity }),
@@ -705,9 +706,9 @@ export function checkLegTerms(
           leg.to,
           state.ebikes.speedMPerSecond,
         );
-        if (ms === undefined) return fail('route-unavailable', { to: leg.to });
+        if (ms === undefined) return fail(refusal('route-unavailable'), { to: leg.to });
         if (ms > policy.maxWalkLegMs)
-          return fail('route-unavailable', {
+          return fail(refusal('route-unavailable'), {
             ebikeLegMs: ms,
             maxWalkLegMs: policy.maxWalkLegMs,
             to: leg.to,
@@ -734,7 +735,7 @@ export function checkLegTerms(
           return fail('price-out-of-bounds', { fare: line.farePerSegment, maxFare });
         return { ok: true, fill: {} };
       }
-      if (!transit) return fail('route-unavailable', { transit: 'not-in-this-town' });
+      if (!transit) return fail(refusal('route-unavailable'), { transit: 'not-in-this-town' });
       if (
         fromStopId === undefined ||
         toStopId === undefined ||
@@ -834,7 +835,7 @@ export function checkLegTerms(
             ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
           });
         if (actor === undefined || actor.balance < total)
-          return fail('insufficient-funds', {
+          return fail(refusal('insufficient-funds'), {
             total,
             balance: actor?.balance ?? 0,
             offerId: counter.id,
@@ -871,7 +872,7 @@ export function checkLegTerms(
       if (maxTotal !== undefined && total > maxTotal)
         return fail('price-out-of-bounds', { total, maxTotal, unitPrice: offer.unitPrice });
       if (actor === undefined || actor.balance < total)
-        return fail('insufficient-funds', { total, balance: actor?.balance ?? 0 });
+        return fail(refusal('insufficient-funds'), { total, balance: actor?.balance ?? 0 });
       if (offer.placeId !== undefined && actor.locationId !== offer.placeId)
         return fail('state-drifted', {
           here: actor.locationId,
@@ -939,7 +940,10 @@ export function checkLegTerms(
       const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
       if (!quote.accepted) return fail(`refused:${quote.reason}`, { reason: quote.reason });
       if (station !== undefined && !station.accepted)
-        return fail(`refused:${station.reason}`, { reason: station.reason, locationId });
+        return fail(`refused:${refusalCodeOf(station.reason)}`, {
+          reason: station.reason,
+          locationId,
+        });
       const current = {
         until,
         locationId,

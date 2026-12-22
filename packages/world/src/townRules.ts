@@ -9,6 +9,7 @@
  * Replay compatibility: towns archived while the old single-entry `public-town-rule-v1` terms were
  * in use are still validated and applied, but new actions always carry the complete values map.
  */
+import { reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   assertTownRuleSetForRules,
   defaultTownRuleValues,
@@ -196,7 +197,7 @@ export function decideTownRuleAction(
   world: Pick<WorldProjection, 'publicGovernance'>,
   proposal: Pick<PublicProposal, 'action'>,
   rules: TownRulesTerms | undefined,
-): { readonly accepted: true } | { readonly accepted: false; readonly reason: string } {
+): { readonly accepted: true } | { readonly accepted: false; readonly reason: RefusalReason } {
   const action = proposal.action;
   if (action.kind !== 'set-town-rule')
     return { accepted: false, reason: 'public-action-kind-mismatch' };
@@ -215,7 +216,7 @@ export function decideTownRuleAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-town-rule-set',
+      reason: reasonOfError(error),
     };
   }
   return { accepted: true };

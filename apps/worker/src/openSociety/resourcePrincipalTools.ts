@@ -1,3 +1,4 @@
+import { reasonOfError, type RefusalReason, refusal } from '@aivilization/sim-core';
 import { premisesPrincipalRequest, premisesOperationPrincipal } from '@aivilization/premises';
 import {
   residentPrincipalPremisesOperation,
@@ -50,7 +51,7 @@ function parse(name: string, value: unknown): PrincipalRequest {
       return r;
     }
   } catch (error) {
-    throw new ToolRefusal(error instanceof Error ? error.message : 'invalid-principal-request');
+    throw new ToolRefusal(reasonOfError(error));
   }
   throw new ToolRefusal('unknown-principal-capability');
 }
@@ -114,7 +115,7 @@ function execute(
   }
   if (r.resourceKind !== 'stock') throw new ToolRefusal('principal-resource-kind-not-connected');
   const stock = s.world.materials?.resourcePrincipals && s.world.materials.stocks[r.resourceId];
-  if (!stock) throw new ToolRefusal('material-stock-unavailable');
+  if (!stock) throw new ToolRefusal(refusal('material-stock-unavailable'));
   const d = (() => {
     if (!('operation' in r)) return residentPrincipalControlEvent({ ...context, request: r });
     if (stock.control.policyVersion !== 'resource-principals-v2')
@@ -337,7 +338,7 @@ export function validatePrincipalResourceAction(
   s: OpenSocietyState,
   collectiveId: string,
   action: CollectiveResourceAction,
-): string | undefined {
+): RefusalReason | undefined {
   try {
     if (Object.keys(action.arguments).length !== 1 || !Object.hasOwn(action.arguments, 'request'))
       return 'invalid-principal-resource-action';
@@ -383,7 +384,7 @@ export function validatePrincipalResourceAction(
     if (manager && manager.kind === 'collective' && manager.id === collectiveId) return;
     return 'collective-principal-authority-required';
   } catch (error) {
-    return error instanceof Error ? error.message : 'invalid-principal-resource-action';
+    return reasonOfError(error);
   }
 }
 export function executeApprovedPrincipalResource(

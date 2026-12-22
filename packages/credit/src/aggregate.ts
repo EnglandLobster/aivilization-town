@@ -1,4 +1,10 @@
-import { asAgentId, type AgentId, type LoanId } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  type AgentId,
+  type LoanId,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   activeLoansByBorrower,
   assertValidBankState,
@@ -114,7 +120,7 @@ export type CreditDomainEvent =
 
 export type CreditDecision =
   | { readonly status: 'accepted'; readonly events: readonly CreditDomainEvent[] }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 /**
  * Deposit command decision. The agent-side balance check is an application
@@ -147,11 +153,14 @@ export function decideWithdraw(input: {
   const deposit = bank.bank.deposits[input.agentId] ?? 0;
   if (input.amount > deposit) {
     return rejected(
-      `withdrawal exceeds deposit balance: requested ${input.amount}, available ${deposit}`,
+      refusal('withdrawal-exceeds-deposit', {
+        requestedCents: input.amount,
+        availableCents: deposit,
+      }),
     );
   }
   if (input.amount > bank.bank.balance) {
-    return rejected('bank has insufficient liquidity');
+    return rejected(refusal('bank has insufficient liquidity'));
   }
   return accepted({ type: 'WithdrawalMade', agentId: input.agentId, amount: input.amount });
 }
@@ -189,11 +198,11 @@ export function decideIssueLoan(input: {
     policy: input.policy,
   });
   if (input.amount > limit) {
-    return rejected(`loan amount exceeds credit limit ${limit}`);
+    return rejected(refusal('credit-limit', { limitCents: limit }));
   }
   const activeCount = activeLoansByBorrower(bank.bank, input.borrowerAgentId).length;
   if (activeCount >= input.policy.maxLoansPerAgent) {
-    return rejected(`borrower already has ${activeCount} active loans`);
+    return rejected(refusal('loan-limit', { open: activeCount }));
   }
   const requiredReserve = totalDeposits(bank.bank) * input.policy.reserveRatio;
   if (bank.bank.balance - input.amount < requiredReserve) {
@@ -229,7 +238,7 @@ export function decideRepayLoan(input: {
   }
   const loan = bank.bank.loans[input.loanId];
   if (loan === undefined) {
-    return rejected(`loan ${input.loanId} does not exist`);
+    return rejected(refusal('loan-not-found'));
   }
   if (loan.status !== 'active') {
     return rejected(`loan ${input.loanId} is not active`);
@@ -567,7 +576,7 @@ function requireBank(
   bank: BankState | undefined,
 ):
   | { readonly status: 'ok'; readonly bank: BankState }
-  | { readonly status: 'rejected'; readonly reason: string } {
+  | { readonly status: 'rejected'; readonly reason: RefusalReason } {
   if (bank === undefined) {
     return { status: 'rejected', reason: 'bank is not initialized' };
   }
@@ -578,6 +587,6 @@ function accepted(event: CreditDomainEvent): CreditDecision {
   return { status: 'accepted', events: [event] };
 }
 
-function rejected(reason: string): CreditDecision {
+function rejected(reason: RefusalReason): CreditDecision {
   return { status: 'rejected', reason };
 }

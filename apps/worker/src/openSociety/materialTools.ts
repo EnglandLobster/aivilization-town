@@ -1,3 +1,4 @@
+import { refusal, refusalLine } from '@aivilization/sim-core';
 import {
   effectiveController,
   personallyControls,
@@ -560,10 +561,7 @@ function ownSteps(
       Object.entries(items).every(([item, q]) => (v.inventory[item] ?? 0) >= Number(q));
     const id = fill('id', () => {
       const own = ownStocksAt(s, actorId, hereOf(s, actorId), false).find(holds);
-      if (!own)
-        throw new ToolRefusal(
-          'no-own-stock-here-holds-these-items: give the stock id (town stocks list shows yours)',
-        );
+      if (!own) throw new ToolRefusal(refusal('no-stock-here-holds-these'));
       return own.id;
     });
     const stock = materials.stocks[String(id)];
@@ -667,7 +665,7 @@ function collectiveCommand(s: OpenSocietyState, cid: string, action: CollectiveR
     if (!subject || subject.kind !== 'collective' || subject.id !== cid)
       throw new ToolRefusal('collective-does-not-control-production-employer');
     if (enterpriseControlVersion(enterprise) !== expectedEnterpriseControlVersion)
-      throw new ToolRefusal('enterprise-control-revision-conflict');
+      throw new ToolRefusal(refusal('enterprise-control-revision-conflict'));
   }
   const c = parseMaterialCommand(action.capability, { ...args, id: action.resourceId });
   const stockId =
@@ -677,7 +675,7 @@ function collectiveCommand(s: OpenSocietyState, cid: string, action: CollectiveR
         ? s.world.materials?.productions[c.id]?.stockId
         : c.id;
   const stock = stockId ? s.world.materials?.stocks[stockId] : undefined;
-  if (!stock) throw new ToolRefusal('material-stock-unavailable');
+  if (!stock) throw new ToolRefusal(refusal('material-stock-unavailable'));
   const subject =
     c.type === 'control-stock' && c.control.type === 'accept'
       ? stock.control.offer?.target
@@ -745,7 +743,7 @@ export function advanceOpenMaterials(
       simulationId: m.simulationId,
       nextSequence: working.worldSequence + 1,
     });
-    if (!d.accepted) throw new Error(`material-settlement-failed:${j.id}:${d.reason}`);
+    if (!d.accepted) throw new Error(`material-settlement-failed:${j.id}:${refusalLine(d.reason)}`);
     for (const e of d.events) {
       working = { ...working, world: applyWorldEvent(working.world, e), worldSequence: e.sequence };
       events.push(e);

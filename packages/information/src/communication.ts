@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   personallyControls,
   resourceAdministration,
@@ -214,7 +215,7 @@ export function decideCommunication(input: {
       g = i ? s.groups[i.groupId] : undefined;
     if (!i || !g) return no('invitation-not-found');
     if (i.status !== 'pending') return no('invitation-already-resolved');
-    if (g.revision !== c.expectedRevision) return no('revision-conflict');
+    if (g.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     if (
       c.type === 'withdraw-request'
         ? i.kind !== 'request' || i.residentId !== a
@@ -244,7 +245,7 @@ export function decideCommunication(input: {
       return no('invitation-not-yours');
     if (i.status !== 'pending') return no('invitation-already-resolved');
     if (!('expectedRevision' in c) || g.revision !== c.expectedRevision)
-      return no('revision-conflict');
+      return no(refusal('revision-conflict'));
     if (g.closed) return no('group-closed');
     const contact = i.kind === 'invite' ? (i.invitedBy ?? g.ownerId) : g.control ? a : g.ownerId;
     if (
@@ -252,7 +253,7 @@ export function decideCommunication(input: {
       (communicationBlocked(s, contact, i.residentId) ||
         communicationBlocked(s, i.residentId, contact))
     )
-      return no('communication-blocked');
+      return no(refusal('communication-blocked'));
     return yes(
       {
         type: 'GroupInvitationChanged',
@@ -287,7 +288,7 @@ export function decideCommunication(input: {
   }
   if (!('groupId' in c)) return no('invalid-command');
   const g = s.groups[c.groupId];
-  if (!g) return no('group-not-found');
+  if (!g) return no(refusal('group-not-found'));
   if (g.closed) return no('group-closed');
   if (c.type === 'invite' || c.type === 'join-request') {
     const target = c.type === 'invite' ? c.residentId : a;
@@ -299,7 +300,7 @@ export function decideCommunication(input: {
       contact &&
       (communicationBlocked(s, target, contact) || communicationBlocked(s, contact, target))
     )
-      return no('communication-blocked');
+      return no(refusal('communication-blocked'));
     if (
       Object.values(s.invitations).some(
         (i) =>
@@ -348,7 +349,7 @@ export function decideCommunication(input: {
     });
   }
   if (!('expectedRevision' in c) || g.revision !== c.expectedRevision)
-    return no('revision-conflict');
+    return no(refusal('revision-conflict'));
   if (c.type === 'leave') {
     if (personallyControls(g, a)) return no('transfer-or-close-first');
     return yes({

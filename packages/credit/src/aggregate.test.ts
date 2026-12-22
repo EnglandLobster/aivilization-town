@@ -116,7 +116,10 @@ describe('deposit and withdrawal decisions', () => {
     });
     expect(decideWithdraw({ bank, agentId: depositorId, amount: 101 })).toEqual({
       status: 'rejected',
-      reason: 'withdrawal exceeds deposit balance: requested 101, available 100',
+      reason: {
+        code: 'withdrawal-exceeds-deposit',
+        facts: { requestedCents: 101, availableCents: 100 },
+      },
     });
     // The deposit ledger may exceed the cash on hand when loans are out.
     const illiquid = bankWith({ balance: 40, deposits: { [depositorId]: 100 } });
@@ -183,7 +186,7 @@ describe('loan issuance decisions', () => {
         issuedAt: 2_000,
         policy,
       }),
-    ).toEqual({ status: 'rejected', reason: 'borrower already has 1 active loans' });
+    ).toEqual({ status: 'rejected', reason: { code: 'loan-limit', facts: { open: 1 } } });
   });
 
   test('rejects issuance that would breach the reserve requirement', () => {
@@ -249,7 +252,10 @@ describe('loan issuance decisions', () => {
         issuedAt: 0,
         policy,
       }),
-    ).toEqual({ status: 'rejected', reason: 'loan amount exceeds credit limit 5000' });
+    ).toEqual({
+      status: 'rejected',
+      reason: { code: 'credit-limit', facts: { limitCents: 5000 } },
+    });
 
     const withDefault = bankWith({
       balance: 100_000,
@@ -264,7 +270,10 @@ describe('loan issuance decisions', () => {
         issuedAt: 0,
         policy,
       }),
-    ).toEqual({ status: 'rejected', reason: 'loan amount exceeds credit limit 2500' });
+    ).toEqual({
+      status: 'rejected',
+      reason: { code: 'credit-limit', facts: { limitCents: 2500 } },
+    });
 
     const withRepaid = bankWith({
       balance: 100_000,
@@ -384,7 +393,7 @@ describe('loan repayment decisions', () => {
     });
     expect(
       decideRepayLoan({ bank, loanId: asLoanId('loan-missing'), amount: 1, repaidAt: 0 }),
-    ).toEqual({ status: 'rejected', reason: 'loan loan-missing does not exist' });
+    ).toEqual({ status: 'rejected', reason: 'loan-not-found' });
     expect(
       decideRepayLoan({ bank, loanId: asLoanId('loan-closed'), amount: 1, repaidAt: 0 }),
     ).toEqual({ status: 'rejected', reason: 'loan loan-closed is not active' });

@@ -1,5 +1,5 @@
 import { worldBodyCapable } from './residentVitality';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, RefusedError } from '@aivilization/sim-core';
 import { productionEmploymentWage } from '@aivilization/enterprise';
 import { productionEmployer } from './productiveCompensation';
 import { interruptResidentEmployedMaterialEvent } from './residentMaterials';
@@ -46,7 +46,7 @@ export function stopUnavailableProductiveWork(input: {
         mayStoreAt: (a, l) => mayStoreWorldPremises(at, a, l),
       },
     });
-    if (!d.accepted) throw Error(d.reason);
+    if (!d.accepted) throw new RefusedError(d.reason);
     for (const e of d.events) {
       w = applyWorldEvent(w, e);
       events.push(e);

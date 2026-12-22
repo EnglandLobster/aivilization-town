@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { PUBLIC_SERVICES_POLICY, publicFundsSplit, spendableCents } from './publicServices';
 
 /**
@@ -403,17 +404,18 @@ export function decidePublicTransitRide(input: {
   const s = input.state,
     t = s.current.terms;
   const no = (reason: string) => ({ accepted: false as const, reason });
-  if (!s.stops.includes(input.fromStopId)) return no('transit-not-at-a-stop');
-  if (!s.stops.includes(input.toStopId)) return no('transit-unknown-stop');
-  if (input.toStopId === input.fromStopId) return no('transit-already-at-this-stop');
-  if (Object.hasOwn(s.rides, input.riderId)) return no('transit-ride-already-booked');
-  if (t.headwayMinutes === 0) return no('transit-service-suspended');
-  if (input.walkSeconds === undefined || !(input.walkSeconds > 0)) return no('transit-no-route');
+  if (!s.stops.includes(input.fromStopId)) return no(refusal('transit-not-at-a-stop'));
+  if (!s.stops.includes(input.toStopId)) return no(refusal('transit-unknown-stop'));
+  if (input.toStopId === input.fromStopId) return no(refusal('transit-already-at-this-stop'));
+  if (Object.hasOwn(s.rides, input.riderId)) return no(refusal('transit-ride-already-booked'));
+  if (t.headwayMinutes === 0) return no(refusal('transit-service-suspended'));
+  if (input.walkSeconds === undefined || !(input.walkSeconds > 0))
+    return no(refusal('transit-no-route'));
   const departure = upcomingPublicTransitDepartures(s, input.fromStopId, input.at).find(
     (d) => d.seatsFree > 0,
   );
-  if (!departure) return no('transit-departures-full');
-  if (!(input.balance >= t.fare)) return no('transit-fare-unaffordable');
+  if (!departure) return no(refusal('transit-departures-full'));
+  if (!(input.balance >= t.fare)) return no(refusal('transit-fare-unaffordable'));
   const rideSeconds = Math.ceil(input.walkSeconds / t.speedFactor);
   return {
     accepted: true,
@@ -473,7 +475,7 @@ export function decidePublicTransitRideCancellation(input: {
     return { accepted: false, reason: 'transit-ride-cancel-not-enabled' };
   const ride = s.rides[input.riderId];
   if (ride === undefined) return { accepted: false, reason: 'transit-no-booked-ride' };
-  if (!(ride.departureAt > input.at)) return { accepted: false, reason: 'transit-riding' };
+  if (!(ride.departureAt > input.at)) return { accepted: false, reason: refusal('transit-riding') };
   return { accepted: true, ride };
 }
 /**

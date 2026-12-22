@@ -9,7 +9,7 @@
  * completes once its programme days have passed. Fees are public parameters; nothing is created:
  * the consumables come out of a named holder's stock and the fee out of the payer's cash.
  */
-import { roundCents } from '@aivilization/sim-core';
+import { roundCents, refusal } from '@aivilization/sim-core';
 import type {
   PublicServiceTier,
   SchoolEnrollment,
@@ -110,7 +110,7 @@ export function decideServiceReferral(input: {
     return refuse('service:wrong-place');
   if (input.staff.placeId !== input.placeId) return refuse('service:no-staff-on-shift');
   if (!staffOnShift(from, input.staff, input.placeId)) return refuse('service:not-qualified-staff');
-  if (input.patientPlaceId !== input.placeId) return refuse('service:patient-not-present');
+  if (input.patientPlaceId !== input.placeId) return refuse(refusal('service:patient-not-present'));
   return accept({
     referralId: input.referralId,
     residentId: input.residentId,
@@ -159,12 +159,13 @@ export function decideServiceAdmission(input: {
     if (referral.usedBy !== undefined) return refuse('service:referral-used');
     referralFactId = referral.referralId;
   }
-  if (input.patientPlaceId !== input.placeId) return refuse('service:patient-not-present');
+  if (input.patientPlaceId !== input.placeId) return refuse(refusal('service:patient-not-present'));
   if (input.seatsTaken >= input.seats) return refuse('service:no-seat');
   if (input.staff.placeId !== input.placeId) return refuse('service:no-staff-on-shift');
   if (!staffOnShift(tier, input.staff, input.placeId)) return refuse('service:not-qualified-staff');
   if (!consumablesAvailable(tier, input.consumableStock)) return refuse('service:no-consumables');
-  if (input.patientCash < roundCents(tier.feePerService)) return refuse('service:cannot-pay');
+  if (input.patientCash < roundCents(tier.feePerService))
+    return refuse(refusal('service:cannot-pay'));
   return accept({
     episode: {
       version: TIERED_PUBLIC_SERVICES_VERSION,
@@ -228,7 +229,7 @@ export function decideSchoolEnrollment(input: {
     if (priorCompletionFactId === undefined) return refuse('service:no-prior-completion');
   }
   if (input.seatsTaken >= input.seats) return refuse('service:no-seat');
-  if (input.cash < roundCents(tier.feePerService)) return refuse('service:cannot-pay');
+  if (input.cash < roundCents(tier.feePerService)) return refuse(refusal('service:cannot-pay'));
   return accept({
     enrollment: {
       version: TIERED_PUBLIC_SERVICES_VERSION,

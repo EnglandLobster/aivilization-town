@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   assertCollectivesPolicy,
   canReadCollective,
@@ -18,7 +19,7 @@ import {
   type CollectiveResult,
   type CollectivesState,
 } from './collectiveModel';
-const no = (reason: string): CollectiveResult => ({ accepted: false, reason });
+const no = (reason: RefusalReason): CollectiveResult => ({ accepted: false, reason });
 const yes = (...events: CollectiveEvent[]): CollectiveResult => ({ accepted: true, events });
 const charterEvent = (charter: CollectiveCharter): CollectiveEvent => ({
   type: 'CollectiveCharterChanged',
@@ -93,7 +94,7 @@ export function authorizeCollectiveResourceExecution(input: {
   expectedRevision: number;
   at: number;
 }):
-  | { accepted: false; reason: string }
+  | { accepted: false; reason: RefusalReason }
   | {
       accepted: true;
       collectiveId: string;
@@ -104,7 +105,8 @@ export function authorizeCollectiveResourceExecution(input: {
   const d = collectiveId(id) && Object.hasOwn(s.decisions, id) ? s.decisions[id] : undefined;
   if (!d || !canReadCollectiveDecision(s, d, actorId))
     return { accepted: false, reason: 'decision-not-found' };
-  if (d.revision !== expectedRevision) return { accepted: false, reason: 'revision-conflict' };
+  if (d.revision !== expectedRevision)
+    return { accepted: false, reason: refusal('revision-conflict') };
   if (!Number.isSafeInteger(at) || at < 0) return { accepted: false, reason: 'invalid-time' };
   const reason = collectiveExecutionRefusal(s, d, actorId, at);
   if (reason) return { accepted: false, reason };
@@ -123,7 +125,10 @@ export function decideCollective(input: {
   at: number;
   command: CollectiveCommand;
   exists: (id: string) => boolean;
-  validateResource?: (collectiveId: string, action: CollectiveResourceAction) => string | undefined;
+  validateResource?: (
+    collectiveId: string,
+    action: CollectiveResourceAction,
+  ) => RefusalReason | undefined;
   /**
    * public-registries-v1: charters may carry `listed`, and a non-member may apply to a listed
    * active collective. Absent: neither is accepted.
@@ -189,7 +194,7 @@ export function decideCollective(input: {
   if (cmd.type === 'respond' || cmd.type === 'withdraw' || cmd.type === 'leave') {
     const c = s.charters[cmd.id];
     if (!c || !canReadCollective(c, a)) return no('collective-not-found');
-    if (c.revision !== cmd.expectedRevision) return no('revision-conflict');
+    if (c.revision !== cmd.expectedRevision) return no(refusal('revision-conflict'));
     if (cmd.type === 'leave') {
       if (c.status !== 'active' || !c.members.includes(a)) return no('active-membership-required');
       return yes(
@@ -308,7 +313,7 @@ export function decideCollective(input: {
   }
   const d = s.decisions[cmd.id];
   if (!d || !canReadCollectiveDecision(s, d, a)) return no('decision-not-found');
-  if (d.revision !== cmd.expectedRevision) return no('revision-conflict');
+  if (d.revision !== cmd.expectedRevision) return no(refusal('revision-conflict'));
   if (cmd.type === 'vote') {
     if (!d.voters.includes(a)) return no('eligible-voter-required');
     if (d.status !== 'open' || at >= d.closesAt) return no('decision-not-open');

@@ -1,3 +1,4 @@
+import { RefusedError } from '@aivilization/sim-core';
 import { expect, test } from 'vitest';
 import {
   COLLECTIVES_POLICY,
@@ -426,7 +427,7 @@ test('membership is bounded by the town and one readable charter, not a fixed co
       },
     });
   const commit = (r: ReturnType<typeof create>) => {
-    if (!r.accepted) throw Error(r.reason);
+    if (!r.accepted) throw new RefusedError(r.reason);
     for (const e of r.events) s = applyCollectiveEvent(s, e);
   };
   const large = create('union', town.slice(0, 60));

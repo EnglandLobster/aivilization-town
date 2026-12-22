@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   controlVersion,
   personallyControls,
@@ -385,10 +386,7 @@ export function withCurrentRevisions(
       args,
     );
     if (revision === undefined) continue;
-    if (revision === false)
-      throw new ToolRefusal(
-        `${argument}-required: it may be left out only for your own ${entry.own}; read it and give its revision`,
-      );
+    if (revision === false) throw new ToolRefusal(refusal('not-yours-to-change'));
     filled[argument] = revision;
   }
   return Object.keys(filled).length ? { args: { ...args, ...filled }, filled } : { args, filled };

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   decideCommunication,
   type CommunicationState,
@@ -160,7 +161,7 @@ export function decideInformationResourceControl(input: {
     r = getInformationResource(s, kind, id);
   if (!r) return no('information-resource-not-found');
   if (kind === 'group' && 'closed' in r && r.closed) return no('group-closed');
-  if (r.revision !== input.expectedRevision) return no('revision-conflict');
+  if (r.revision !== input.expectedRevision) return no(refusal('revision-conflict'));
   if (r.revision >= Number.MAX_SAFE_INTEGER) return no('revision-limit');
   const decision = decideResourceControl({
     resource: r,
@@ -303,7 +304,7 @@ export function decideInformationResourceManagement(input: {
   if (!r) return no('information-resource-not-found');
   if (!input.exists(actorId) || !Number.isSafeInteger(at) || at < 0)
     return no('invalid-actor-or-time');
-  if (input.expectedRevision !== r.revision) return no('revision-conflict');
+  if (input.expectedRevision !== r.revision) return no(refusal('revision-conflict'));
   if (input.expectedControlVersion !== controlVersion(r)) return no('control-version-conflict');
   if (r.revision >= Number.MAX_SAFE_INTEGER || controlVersion(r) >= Number.MAX_SAFE_INTEGER)
     return no('revision-limit');

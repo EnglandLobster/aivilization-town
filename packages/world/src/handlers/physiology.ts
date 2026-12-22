@@ -12,7 +12,7 @@ import {
   type ProductionRecipeOverride,
   type RenewableResourcePolicy,
 } from '@aivilization/economy';
-import { createSeededRandom, type CommandEnvelope } from '@aivilization/sim-core';
+import { createSeededRandom, type CommandEnvelope, refusal } from '@aivilization/sim-core';
 import { residentProduct } from '@aivilization/materials';
 import { decidePayWage, isEnterpriseOperational } from '@aivilization/enterprise';
 import type { UseSpaceConfig } from '@aivilization/industry';
@@ -124,7 +124,11 @@ export function handleAgentEatCommand(input: {
     return rejectCommand(
       input,
       'AgentEat',
-      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}`,
+      refusal('goods-short', {
+        commodity: payload.commodityName,
+        required: payload.quantity,
+        available: available,
+      }),
     );
   }
 
@@ -135,11 +139,7 @@ export function handleAgentEatCommand(input: {
     input.useSpace,
   );
   if (satietyRecovery === undefined) {
-    return rejectCommand(
-      input,
-      'AgentEat',
-      `missing satiety recovery for ${payload.commodityName}`,
-    );
+    return rejectCommand(input, 'AgentEat', refusal('not-edible'));
   }
   if (!Number.isFinite(satietyRecovery) || satietyRecovery < 0) {
     return rejectCommand(input, 'AgentEat', 'satiety recovery must be non-negative');
@@ -600,13 +600,13 @@ function clinicRefusal(
 ): string | undefined {
   const here = projection.agents[agentId]?.locationId;
   if (here === null || here === undefined || projection.locations[here]?.kind !== 'healthcare')
-    return 'see-doctor-not-at-a-clinic';
+    return refusal('see-doctor-not-at-a-clinic');
   if (projection.treasury === undefined) return 'see-doctor-clinic-without-treasury';
   if (
     clinicStaffOnDuty(projection, here, clinic).length === 0 &&
     clinicOnCallRoster(projection, here, clinic).length === 0
   )
-    return 'see-doctor-no-staff-on-duty';
+    return refusal('see-doctor-no-staff-on-duty');
   const capacity = effectiveClinicCapacity(projection, here);
   if (capacity > 0) {
     const now = projection.clock.now;
@@ -820,7 +820,7 @@ export function handleAgentWorkCommand(input: {
     return rejectCommand(
       input,
       'AgentWork',
-      `agent job ${agent.job ?? 'none'} does not match ${payload.occupationName}`,
+      refusal('job-mismatch', { needed: payload.occupationName }),
     );
   }
 
@@ -844,7 +844,7 @@ export function handleAgentWorkCommand(input: {
       return rejectCommand(input, 'AgentWork', 'enterprise is missing or closed');
     }
     if (!enterprise.employeeAgentIds.includes(agent.agentId)) {
-      return rejectCommand(input, 'AgentWork', 'agent is not an enterprise employee');
+      return rejectCommand(input, 'AgentWork', refusal('agent is not an enterprise employee'));
     }
     if (enterprise.occupationName !== payload.occupationName) {
       return rejectCommand(input, 'AgentWork', 'enterprise occupation does not match work');
@@ -1043,7 +1043,7 @@ export function handleAgentProduceCommand(input: {
     if (
       !enterpriseMayOperate(enterprise, agent.agentId, 'produce', input.enterpriseAuthorization)
     ) {
-      return rejectCommand(input, 'AgentProduce', 'agent is not authorized for enterprise');
+      return rejectCommand(input, 'AgentProduce', refusal('enterprise-not-yours-to-trade'));
     }
   }
   if (
@@ -1097,7 +1097,9 @@ export function handleAgentProduceCommand(input: {
     return rejectCommand(
       input,
       'AgentProduce',
-      `${productionPlan.reason}: ${productionPlan.detail}`,
+      productionPlan.short === undefined
+        ? `${productionPlan.reason}: ${productionPlan.detail}`
+        : refusal('goods-short', productionPlan.short),
     );
   }
 

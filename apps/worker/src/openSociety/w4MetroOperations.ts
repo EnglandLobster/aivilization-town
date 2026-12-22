@@ -8,6 +8,7 @@
  * operation of `feature.invoke` / `town feature`. A name outside this block's catalog returns
  * `undefined`.
  */
+import { reasonOfError } from '@aivilization/sim-core';
 import {
   branchNetworkOf,
   branchReportOf,
@@ -396,7 +397,7 @@ export function runW4MetroFeatureOperation(
   } catch (error) {
     return {
       kind: 'refused',
-      reason: error instanceof Error ? error.message : 'feature-operation-failed',
+      reason: reasonOfError(error),
     };
   }
 }

@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 export const COLLABORATION_POLICY = {
   version: 'collaboration-v1',
   maxParticipants: 20,
@@ -124,7 +125,7 @@ export function decideCollaboration(input: {
       statement: { id: c.id, proposalId: p.id, authorId: a, kind: c.kind, content: c.content, at },
     });
   }
-  if (p.revision !== c.expectedRevision) return no('revision-conflict');
+  if (p.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
   if (p.status !== 'open' || at >= p.expiresAt) return no('proposal-not-open');
   let next: Proposal = { ...p, revision: p.revision + 1 };
   if (c.type === 'revise') {

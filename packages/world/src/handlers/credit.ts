@@ -1,5 +1,11 @@
 import { formatYuan } from '@aivilization/economy';
-import { asAgentId, asLoanId, type CommandEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLoanId,
+  type CommandEnvelope,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   assertAgentDepositPayload,
   assertAgentRepayDefaultedLoanPayload,
@@ -37,14 +43,14 @@ export function townBankDepositRefusal(input: {
   readonly projection: WorldProjection;
   readonly agentId: string;
   readonly amount?: number;
-}): string | undefined {
+}): RefusalReason | undefined {
   const bank = input.projection.bank;
   if (bank === undefined) return 'bank is unavailable';
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
   const needed = input.amount ?? 1;
   if (agent.balance < needed)
-    return `insufficient balance: required ${formatYuan(needed)}, available ${formatYuan(agent.balance)}`;
+    return refusal('balance-short', { requiredCents: needed, availableCents: agent.balance });
   return undefined;
 }
 
@@ -63,7 +69,7 @@ export function townBankWithdrawRefusal(input: {
   readonly projection: WorldProjection;
   readonly agentId: string;
   readonly amount?: number;
-}): string | undefined {
+}): RefusalReason | undefined {
   const bank = input.projection.bank;
   if (bank === undefined) return 'bank is unavailable';
   const agent = input.projection.agents[input.agentId];
@@ -82,7 +88,7 @@ export function townBankRepayDefaultedLoanRefusal(input: {
   readonly agentId: string;
   readonly loanId: string;
   readonly amount?: number;
-}): string | undefined {
+}): RefusalReason | undefined {
   const bank = input.projection.bank;
   if (bank === undefined) return 'bank is unavailable';
   const agent = input.projection.agents[input.agentId];
@@ -93,7 +99,7 @@ export function townBankRepayDefaultedLoanRefusal(input: {
   if (!isUnresolvedDefault(loan)) return `loan is not in unresolved default: ${input.loanId}`;
   const available =
     input.amount === undefined ? agent.balance : Math.min(input.amount, agent.balance);
-  if (!(available > 0)) return `insufficient balance: available ${formatYuan(agent.balance)}`;
+  if (!(available > 0)) return refusal('insufficient-balance');
   return undefined;
 }
 
@@ -142,7 +148,7 @@ export function handleAgentDepositCommand(input: {
     return rejectCommand(
       input,
       'AgentDeposit',
-      `insufficient balance: required ${formatYuan(payload.amount)}, available ${formatYuan(agent.balance)}`,
+      refusal('balance-short', { requiredCents: payload.amount, availableCents: agent.balance }),
     );
   }
   const bank = input.projection.bank;

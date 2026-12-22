@@ -12,7 +12,7 @@ import {
   applyProductionEmploymentEvent,
   type ProductionEmploymentEvent,
 } from './productionEmployment';
-import { asAgentId, type AgentId } from '@aivilization/sim-core';
+import { asAgentId, type AgentId, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   activePayrollReserveCents,
   applyEarnedPayrollEvent,
@@ -151,7 +151,7 @@ export type EnterpriseDomainEvent =
 
 export type EnterpriseDecision =
   | { readonly status: 'accepted'; readonly events: readonly EnterpriseDomainEvent[] }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 export function decideFoundEnterprise(input: {
   readonly existing: EnterpriseState | undefined;
@@ -181,7 +181,7 @@ export function decideFoundEnterprise(input: {
     );
   }
   if (input.maxEmployees > input.policy.maximumEmployees) {
-    return rejected(`maxEmployees exceeds policy maximum ${input.policy.maximumEmployees}`);
+    return rejected(refusal('headcount-over-limit', { limit: input.policy.maximumEmployees }));
   }
   return accepted({
     type: 'EnterpriseFounded',
@@ -214,7 +214,8 @@ export function decideSetProductionLine(input: {
   readonly authorize?: ControlAuthorizationPort;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  if (!isEnterpriseOperational(enterprise))
+    return rejected(refusal('enterprise is bankrupt or closed'));
   const authority = enterpriseManagementAuthority(
     enterprise,
     input.actorAgentId,
@@ -227,10 +228,9 @@ export function decideSetProductionLine(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may set what it makes',
+        : refusal('enterprise-owner-only'),
     );
-  if (enterprise.productionRecipeId === input.recipeId)
-    return rejected(`already-making:${input.recipeId}`);
+  if (enterprise.productionRecipeId === input.recipeId) return rejected(refusal('already-making'));
   return accepted({
     type: 'EnterpriseProductionLineSet',
     recipeId: input.recipeId,
@@ -250,7 +250,8 @@ export function decideSetEnterpriseOperatingPolicy(input: {
   readonly authorize?: ControlAuthorizationPort;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  if (!isEnterpriseOperational(enterprise))
+    return rejected(refusal('enterprise is bankrupt or closed'));
   const authority = enterpriseManagementAuthority(
     enterprise,
     input.actorAgentId,
@@ -263,7 +264,7 @@ export function decideSetEnterpriseOperatingPolicy(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may update its operating policy',
+        : refusal('enterprise-owner-only'),
     );
   try {
     assertValidEnterpriseOperatingPolicy(input.policy);
@@ -274,10 +275,11 @@ export function decideSetEnterpriseOperatingPolicy(input: {
   if (delegated) {
     const prevManagers = (enterprise.operatingPolicy?.managerIds ?? []).join(',');
     const nextManagers = (normalizedNext.managerIds ?? []).join(',');
-    if (prevManagers !== nextManagers) return rejected('only-owner-may-change-managers');
+    if (prevManagers !== nextManagers) return rejected(refusal('only-owner-may-change-managers'));
     const prevPerBatch = enterprise.operatingPolicy?.pieceBonusPerBatchCents ?? 0;
     const nextPerBatch = normalizedNext.pieceBonusPerBatchCents ?? 0;
-    if (prevPerBatch !== nextPerBatch) return rejected('only-owner-may-change-piece-bonus');
+    if (prevPerBatch !== nextPerBatch)
+      return rejected(refusal('only-owner-may-change-piece-bonus'));
   }
   return accepted({
     type: 'EnterpriseOperatingPolicyUpdated',
@@ -294,7 +296,8 @@ export function decideAddEnterpriseProductionLine(input: {
   readonly authorize?: ControlAuthorizationPort;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  if (!isEnterpriseOperational(enterprise))
+    return rejected(refusal('enterprise is bankrupt or closed'));
   const authority = enterpriseManagementAuthority(
     enterprise,
     input.actorAgentId,
@@ -305,7 +308,7 @@ export function decideAddEnterpriseProductionLine(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may add a production line',
+        : refusal('enterprise-owner-only'),
     );
   try {
     assertEnterpriseProductionLine(input.line);
@@ -331,7 +334,8 @@ export function decideSetEnterpriseProductionLineActive(input: {
   readonly authorize?: ControlAuthorizationPort;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  if (!isEnterpriseOperational(enterprise))
+    return rejected(refusal('enterprise is bankrupt or closed'));
   const authority = enterpriseManagementAuthority(
     enterprise,
     input.actorAgentId,
@@ -342,7 +346,7 @@ export function decideSetEnterpriseProductionLineActive(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may switch a production line',
+        : refusal('enterprise-owner-only'),
     );
   const line = enterprise.productionLines?.find((entry) => entry.lineId === input.lineId);
   if (line === undefined) return rejected(`production-line-unknown:${input.lineId}`);
@@ -363,7 +367,8 @@ export function decideRemoveEnterpriseProductionLine(input: {
   readonly authorize?: ControlAuthorizationPort;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  if (!isEnterpriseOperational(enterprise))
+    return rejected(refusal('enterprise is bankrupt or closed'));
   const authority = enterpriseManagementAuthority(
     enterprise,
     input.actorAgentId,
@@ -374,7 +379,7 @@ export function decideRemoveEnterpriseProductionLine(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may remove a production line',
+        : refusal('enterprise-owner-only'),
     );
   if (!enterprise.productionLines?.some((line) => line.lineId === input.lineId))
     return rejected(`production-line-unknown:${input.lineId}`);
@@ -406,20 +411,20 @@ export function decideJoinEnterprise(input: {
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (enterprise.status !== 'active') {
-    return rejected('enterprise is not active');
+    return rejected(refusal('enterprise is not active'));
   }
   if (enterprise.employeeAgentIds.includes(input.agentId)) {
-    return rejected('agent already belongs to enterprise');
+    return rejected(refusal('agent already belongs to enterprise'));
   }
   if (enterprise.employeeAgentIds.length >= enterprise.maxEmployees) {
-    return rejected('enterprise has no open positions');
+    return rejected(refusal('enterprise has no open positions'));
   }
   const posting = enterprise.jobPosting;
   if (posting === undefined) {
-    return rejected('enterprise has not published a job posting');
+    return rejected(refusal('enterprise has not published a job posting'));
   }
   if (netOpenJobSlots(enterprise) <= 0) {
-    return rejected('enterprise job posting has no open slots');
+    return rejected(refusal('enterprise job posting has no open slots'));
   }
   return accepted({
     type: 'EnterpriseMemberJoined',
@@ -437,7 +442,7 @@ export function decideSetEnterpriseJobPosting(input: {
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (!isEnterpriseOperational(enterprise)) {
-    return rejected('enterprise is bankrupt or closed');
+    return rejected(refusal('enterprise is bankrupt or closed'));
   }
   const authority = enterpriseManagementAuthority(
     enterprise,
@@ -451,7 +456,7 @@ export function decideSetEnterpriseJobPosting(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may set the job posting',
+        : refusal('enterprise-owner-only'),
     );
   }
   if (!Number.isFinite(input.wageOffer) || input.wageOffer <= 0) {
@@ -461,7 +466,7 @@ export function decideSetEnterpriseJobPosting(input: {
     return rejected('job posting openSlots must be a non-negative integer');
   }
   if (input.openSlots > enterprise.maxEmployees) {
-    return rejected(`openSlots exceeds maxEmployees ${enterprise.maxEmployees}`);
+    return rejected(refusal('headcount-over-limit', { limit: enterprise.maxEmployees }));
   }
   return accepted({
     type: 'EnterpriseJobPostingUpdated',
@@ -477,7 +482,7 @@ export function decideLeaveEnterprise(input: {
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (!enterprise.employeeAgentIds.includes(input.agentId)) {
-    return rejected('agent is not an enterprise employee');
+    return rejected(refusal('agent is not an enterprise employee'));
   }
   return accepted({ type: 'EnterpriseEmployeeLeft', agentId: input.agentId });
 }
@@ -490,7 +495,7 @@ export function decideLayoffEmployee(input: {
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (enterprise.status === 'closed') {
-    return rejected('enterprise is closed');
+    return rejected(refusal('enterprise is closed'));
   }
   const authority = enterpriseManagementAuthority(
     enterprise,
@@ -502,11 +507,11 @@ export function decideLayoffEmployee(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may lay off employees',
+        : refusal('enterprise-owner-only'),
     );
   }
   if (!enterprise.employeeAgentIds.includes(input.employeeAgentId)) {
-    return rejected('agent is not an enterprise employee');
+    return rejected(refusal('agent is not an enterprise employee'));
   }
   return accepted({
     type: 'EnterpriseEmployeeLaidOff',
@@ -549,7 +554,7 @@ export function decideFundEnterprise(input: {
     (enterprise.status === 'bankrupt' && !enterprise.earnedPayroll) ||
     enterprise.status === 'closed'
   ) {
-    return rejected('enterprise is bankrupt or closed');
+    return rejected(refusal('enterprise is bankrupt or closed'));
   }
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
     return rejected('funding amount must be positive finite');
@@ -562,7 +567,7 @@ export function decideEnterpriseServiceSale(input: {
   readonly amount: number;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (enterprise.status !== 'active') return rejected('enterprise is not active');
+  if (enterprise.status !== 'active') return rejected(refusal('enterprise is not active'));
   if (!Number.isFinite(input.amount) || input.amount <= 0)
     return rejected('sale amount must be positive finite');
   return accepted({ type: 'EnterpriseServiceSaleRecorded', amount: input.amount });
@@ -576,10 +581,10 @@ export function decideCloseEnterprise(input: {
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (enterprise.status === 'closed') {
-    return rejected('enterprise is already closed');
+    return rejected(refusal('enterprise is already closed'));
   }
   if (isStateOwnedEnterprise(enterprise)) {
-    return rejected('state-owned-enterprise-cannot-close');
+    return rejected(refusal('state-owned-enterprise-cannot-close'));
   }
   const authority = enterpriseManagementAuthority(
     enterprise,
@@ -591,11 +596,11 @@ export function decideCloseEnterprise(input: {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
-        : 'only the enterprise owner may close it',
+        : refusal('enterprise-owner-only'),
     );
   }
   if (hasProtectedEarnedLabor(enterprise))
-    return rejected('enterprise-earned-obligations-require-settlement');
+    return rejected(refusal('enterprise-earned-obligations-require-settlement'));
   return accepted({
     type: 'EnterpriseClosed',
     ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
@@ -618,10 +623,10 @@ export function decideCloseEnterpriseOnOwnerDeparture(input: {
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (enterprise.status === 'closed') {
-    return rejected('enterprise is already closed');
+    return rejected(refusal('enterprise is already closed'));
   }
   if (isStateOwnedEnterprise(enterprise)) {
-    return rejected('state-owned-enterprise-cannot-close');
+    return rejected(refusal('state-owned-enterprise-cannot-close'));
   }
   if (enterpriseRequiresManagement(enterprise))
     return rejected('enterprise-controlled-succession-required');
@@ -629,7 +634,7 @@ export function decideCloseEnterpriseOnOwnerDeparture(input: {
     return rejected('owner-departure closure requires the owning agent');
   }
   if (hasProtectedEarnedLabor(enterprise))
-    return rejected('enterprise-earned-obligations-require-settlement');
+    return rejected(refusal('enterprise-earned-obligations-require-settlement'));
   return accepted({ type: 'EnterpriseClosed', closedAt: input.closedAt });
 }
 
@@ -693,7 +698,7 @@ export function applyEnterpriseDomainEvent(
         throw new Error('state-owned-enterprise-required');
       }
       if (current.status === 'closed') {
-        throw new Error('enterprise is closed');
+        throw new Error(refusal('enterprise is closed'));
       }
       return normalizeEnterpriseState({
         ...current,
@@ -849,7 +854,7 @@ export function applyEnterpriseDomainEvent(
       return applyDividendFact(current, event);
     case 'EnterpriseClosed':
       if (hasProtectedEarnedLabor(current))
-        throw Error('enterprise-earned-obligations-require-settlement');
+        throw Error(refusal('enterprise-earned-obligations-require-settlement'));
       return normalizeEnterpriseState({
         ...current,
         balance: 0,
@@ -870,7 +875,7 @@ function accepted(event: EnterpriseDomainEvent): EnterpriseDecision {
   return { status: 'accepted', events: [event] };
 }
 
-function rejected(reason: string): EnterpriseDecision {
+function rejected(reason: RefusalReason): EnterpriseDecision {
   return { status: 'rejected', reason };
 }
 

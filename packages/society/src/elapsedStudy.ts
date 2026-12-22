@@ -1,5 +1,5 @@
 import { cumulativeUnitAllocation } from '@aivilization/economy';
-import { cowRecord } from '@aivilization/sim-core';
+import { cowRecord, refusal } from '@aivilization/sim-core';
 import { retireFinishedSessions } from './sessionRetention';
 /** Actual study progress. Course/funding authorization and custody belong to the world adapter. */
 export const ELAPSED_STUDY_POLICY = {
@@ -266,7 +266,7 @@ export function stopElapsedStudy(input: {
   const previous = input.state.sessions[input.id];
   if (!previous || (input.reason ? input.actorId !== 'system' : previous.actorId !== input.actorId))
     return no('study-stop-authority-required');
-  if (previous.revision !== input.expectedRevision) return no('study-revision-conflict');
+  if (previous.revision !== input.expectedRevision) return no(refusal('study-revision-conflict'));
   if (previous.status !== 'active') return no('study-not-active');
   if (previous.revision >= Number.MAX_SAFE_INTEGER) return no('study-revision-limit');
   if (!unit(input.at) || input.at !== previous.settledAt)

@@ -17,7 +17,13 @@ import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
 import {} from '@aivilization/commerce';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  refusal,
+  type RefusalReason,
+  refusalCodeOf,
+  reasonOfError,
+} from '@aivilization/sim-core';
 import {
   EMERGENCY_CATEGORIES,
   type EmergencyCategory,
@@ -81,7 +87,7 @@ export type FeatureOperationContext = {
 };
 
 export type FeatureOperationOutcome =
-  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'refused'; readonly reason: RefusalReason }
   | { readonly kind: 'read'; readonly data: unknown }
   | {
       readonly kind: 'commit';
@@ -90,7 +96,7 @@ export type FeatureOperationOutcome =
       readonly data: unknown;
     };
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
@@ -279,7 +285,7 @@ export function consentGate(
   const trial = agreedActRunner?.({ context, operation, counterpartyId });
   if (
     trial?.kind === 'refused' &&
-    !(allowTrialRefusals !== undefined && allowTrialRefusals.includes(trial.reason))
+    !(allowTrialRefusals !== undefined && allowTrialRefusals.includes(refusalCodeOf(trial.reason)))
   )
     return { ready: false, outcome: trial };
   const summary = actSummary(operation, context.payload);
@@ -418,7 +424,7 @@ function builtStockComplete(context: FeatureOperationContext): FeatureOperationO
   // A completion consumes a committed construction process (opened, worked to its required
   // hours, materials consumed). This runtime commits no construction process yet, so no process
   // can be completed from here; a payload-described process would be an invented one.
-  return refuse(`built-stock-process-not-committed:${processId}`);
+  return refuse(refusal('no-such-building-work'));
 }
 
 function utilityConnect(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -436,13 +442,13 @@ function utilityConnect(context: FeatureOperationContext): FeatureOperationOutco
   if (connectionId === undefined) return read({ connections: own });
   if (!isName(connectionId)) return refuse('utility:connectionId');
   if (!own.some((connection) => connection.connectionId === connectionId))
-    return refuse('utility:connection-not-yours');
+    return refuse(refusal('utility:connection-not-yours'));
   // Opening activates the written connection in the network ledger, which a town has only when
   // its definition carries the network law (tariffs, depreciation, period).
   if (ledger === undefined) return refuse('utility-network-law-not-defined');
   const connection = ledger.connections[connectionId];
   if (connection === undefined) return refuse(`utility:unknown-connection:${connectionId}`);
-  if (connection.activeAt !== undefined) return refuse('utility:already-open');
+  if (connection.activeAt !== undefined) return refuse(refusal('utility:already-open'));
   return commit(
     'feature.utility-connect',
     {
@@ -499,7 +505,7 @@ function wasteCollect(context: FeatureOperationContext): FeatureOperationOutcome
   try {
     fact = wasteRemovalFact(world, { change: 'collected', locationId, at, commodity, quantity });
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : String(error));
+    return refuse(reasonOfError(error));
   }
   return commit(
     'feature.waste-collect',
@@ -626,12 +632,12 @@ function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
 
 function presenceReserve(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 function presenceRelease(_context: FeatureOperationContext): FeatureOperationOutcome {
   void _context;
-  return refuse('feature-not-enabled');
+  return refuse(refusal('feature-not-enabled'));
 }
 
 const isEmergencyCategory = (value: unknown): value is EmergencyCategory =>
@@ -679,7 +685,7 @@ function interruptPreferences(context: FeatureOperationContext): FeatureOperatio
       removeEmergencyCategories: (p['removeEmergencyCategories'] ?? []) as EmergencyCategory[],
     });
   } catch (error) {
-    return refuse(error instanceof Error ? error.message : String(error));
+    return refuse(reasonOfError(error));
   }
   return commit(
     'feature.interrupt-preferences',

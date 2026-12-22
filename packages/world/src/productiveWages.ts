@@ -3,7 +3,7 @@ import {
   applyEarnedWageEstatePayment,
   assertEndedEstateWageCreditor,
 } from './earnedWageEstate';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal } from '@aivilization/sim-core';
 import { decideEarnedCompensation, applyEarnedCompensationProof } from './earnedCompensation';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
@@ -32,7 +32,7 @@ function wageEvent(input: WageRequest, departed: boolean): WorldEvent {
   const enterprise = w.enterprises[c.enterpriseId],
     claim = enterprise?.earnedPayroll?.claims[c.id];
   if (!enterprise || !claim || claim.revision !== input.expectedRevision)
-    throw Error('earned-wage-revision-conflict');
+    throw Error(refusal('earned-wage-revision-conflict'));
   if (departed) assertEndedEstateWageCreditor(w, c.actorId, claim);
   const id = `${input.requestId}:productive-wage`;
   const compensation = decideEarnedCompensation({

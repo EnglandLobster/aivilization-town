@@ -6,8 +6,9 @@
  * Reuses `planMarketProcurement` from `@aivilization/world` directly so public capital spending
  * buys real local construction materials/services first and only imports shortfalls via the port.
  */
+import { PROCUREMENT_SHORT } from '../enterprise/procurementWords';
 import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal } from '@aivilization/sim-core';
 import {
   buildPublicInfraTransactions,
   effectiveClinicCapacity,
@@ -296,7 +297,7 @@ export function planPublicInfraUpgrade(input: {
   if (heldOffice === undefined || offices === undefined) {
     return {
       ok: false,
-      error: 'public-office-holder-required',
+      error: refusal('public-office-holder-required'),
       message: '只有现任在任镇长（持有财政拨付权限的公职官员）才能发起公共基建扩容投资。',
     };
   }
@@ -360,7 +361,9 @@ export function planPublicInfraUpgrade(input: {
         plan.requiredCents > remainingCapCents;
       return {
         ok: false,
-        error: isDailyCap ? 'public-office-daily-pay-limit' : 'public-infra-budget-exceeded',
+        error: isDailyCap
+          ? refusal('public-office-daily-pay-limit')
+          : 'public-infra-budget-exceeded',
         message: isDailyCap
           ? `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过今日剩余可拨限额 ${toYuan(remainingCapCents)} 元（国库余额 ${toYuan(treasuryCents)} 元）。`
           : `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过可用预算上限 ${toYuan(Math.max(0, budgetCap))} 元（国库余额 ${toYuan(treasuryCents)} 元）。`,
@@ -374,7 +377,7 @@ export function planPublicInfraUpgrade(input: {
     return {
       ok: false,
       error: `public-infra-${plan.reason}`,
-      message: `「${spec.label}」建材采购未凑齐（原因：${plan.reason}），请先补充本地库存或待口岸配额刷新。`,
+      message: `「${spec.label}」建材采购未凑齐：${PROCUREMENT_SHORT[plan.reason]}，请先补充本地库存或待口岸配额刷新。`,
       detail: { shortByCommodity: plan.shortByCommodity },
     };
   }
@@ -382,7 +385,7 @@ export function planPublicInfraUpgrade(input: {
   if (plan.totalSpendCents > remainingCapCents) {
     return {
       ok: false,
-      error: 'public-office-daily-pay-limit',
+      error: refusal('public-office-daily-pay-limit'),
       message: `「${spec.label}」本期采购需 ${toYuan(plan.totalSpendCents)} 元，超过今日剩余可拨限额 ${toYuan(remainingCapCents)} 元。`,
       detail: {
         requiredYuan: toYuan(plan.totalSpendCents),

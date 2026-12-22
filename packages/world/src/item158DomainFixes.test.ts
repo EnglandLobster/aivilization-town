@@ -280,7 +280,8 @@ describe('Item 158 Track R1 domain root-cause fixes', () => {
       events.some(
         (e) =>
           e.type === 'ActionRejected' &&
-          String(e.payload.reason).includes('agent is busy with labor'),
+          e.payload.refusal?.code === 'agent-busy' &&
+          e.payload.refusal.facts.activity === 'labor',
       );
 
     // Working at firm-b (someone else's firm):

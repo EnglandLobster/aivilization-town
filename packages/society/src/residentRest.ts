@@ -1,5 +1,5 @@
 import { ELAPSED_PHYSIOLOGY_VERSION } from './elapsedPhysiology';
-import { cowRecord } from '@aivilization/sim-core';
+import { cowRecord, refusal } from '@aivilization/sim-core';
 import { retireFinishedSessions } from './sessionRetention';
 
 export const RESIDENT_REST_POLICY = {
@@ -136,7 +136,7 @@ export function interruptResidentRest(input: {
     (input.systemReason ? input.actorId !== 'system' : previous.actorId !== input.actorId)
   )
     return no('own-rest-required');
-  if (previous.revision !== input.expectedRevision) return no('rest-revision-conflict');
+  if (previous.revision !== input.expectedRevision) return no(refusal('rest-revision-conflict'));
   if (previous.status !== 'active') return no('rest-not-active');
   if (!time(input.at) || input.at !== previous.settledAt)
     return no('rest-progress-must-be-settled');

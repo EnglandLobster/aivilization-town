@@ -11,6 +11,7 @@
  * or writes world state.
  */
 
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   isEducationExamTargetLevel,
   type EducationExamTargetLevel,
@@ -81,6 +82,8 @@ export type EducationExamEligibilityDecision =
       readonly status: 'rejected';
       readonly reason: EducationExamEligibilityRejectionReason;
       readonly detail: string;
+      /** The same as a person is told it. */
+      readonly refused: RefusalReason;
     };
 
 /**
@@ -107,6 +110,7 @@ export function evaluateEducationExamEligibility(input: {
     return rejectEligibility(
       'unsupported-target-level',
       `exam target level ${String(input.targetLevel)} must be one of 3, 4, 5`,
+      refusal('exam-level-unsupported'),
     );
   }
   const targetLevel = input.targetLevel;
@@ -114,6 +118,7 @@ export function evaluateEducationExamEligibility(input: {
     return rejectEligibility(
       'level-mismatch',
       `exam into level ${targetLevel} requires current level ${targetLevel - 1}, got ${input.agent.educationLevel}`,
+      refusal('exam-level-mismatch', { exam: targetLevel, current: input.agent.educationLevel }),
     );
   }
   const threshold = input.policy.levelScoreThresholds[targetLevel - 1];
@@ -127,12 +132,18 @@ export function evaluateEducationExamEligibility(input: {
     return rejectEligibility(
       'score-below-threshold',
       `exam into level ${targetLevel} requires score ${threshold}, got ${input.agent.educationScore}`,
+      refusal('exam-score-short', {
+        exam: targetLevel,
+        required: threshold,
+        score: input.agent.educationScore,
+      }),
     );
   }
   if (targetLevel === 4 && (input.agent.educationTrack ?? 'academic') !== 'academic') {
     return rejectEligibility(
       'track-ineligible',
       'the university entrance exam (高考) requires the academic track; vocational-track (中职) agents cannot apply',
+      refusal('exam-track-ineligible'),
     );
   }
   if (
@@ -142,6 +153,7 @@ export function evaluateEducationExamEligibility(input: {
     return rejectEligibility(
       'attempts-exhausted',
       `exam attempt cap ${input.policy.maxExamAttempts} reached (${input.agent.examAttempts} attempts)`,
+      refusal('exam-attempts-spent', { limit: input.policy.maxExamAttempts }),
     );
   }
   return { status: 'accepted', targetLevel };
@@ -150,8 +162,9 @@ export function evaluateEducationExamEligibility(input: {
 function rejectEligibility(
   reason: EducationExamEligibilityRejectionReason,
   detail: string,
+  refused: RefusalReason = reason,
 ): EducationExamEligibilityDecision {
-  return { status: 'rejected', reason, detail };
+  return { status: 'rejected', reason, detail, refused };
 }
 
 export type EducationExamResolutionStatus = 'admitted' | 'rejected';

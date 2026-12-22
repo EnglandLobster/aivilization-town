@@ -1,6 +1,11 @@
 import { prepareResidentDepartureActivities } from './residentDepartureActivity';
 import { decideLeaveEnterprise } from '@aivilization/enterprise';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  RefusedError,
+  reasonOfError,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import {
@@ -19,7 +24,7 @@ export function prepareResidentEmploymentDeparture(input: {
   readonly departure: ResidentPopulationDeparture;
 }):
   | { readonly accepted: true; readonly events: readonly WorldEvent[] }
-  | { readonly accepted: false; readonly reason: string } {
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   try {
     const d = input.departure,
       id = d.payload.agentId;
@@ -45,7 +50,7 @@ export function prepareResidentEmploymentDeparture(input: {
         a.enterpriseId < b.enterpriseId ? -1 : a.enterpriseId > b.enterpriseId ? 1 : 0,
       )) {
       const decision = decideLeaveEnterprise({ enterprise, agentId: id });
-      if (decision.status === 'rejected') throw Error(decision.reason);
+      if (decision.status === 'rejected') throw new RefusedError(decision.reason);
       append([
         createEventEnvelope({
           id: `${d.id}:employment:${events.length}`,
@@ -83,7 +88,7 @@ export function prepareResidentEmploymentDeparture(input: {
         at,
         reason: 'physical-unavailable',
       });
-      if (!stopped.accepted) throw Error(stopped.reason);
+      if (!stopped.accepted) throw new RefusedError(stopped.reason);
       append([
         publicLaborCommit({
           projection: w,
@@ -130,7 +135,7 @@ export function prepareResidentEmploymentDeparture(input: {
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-employment-departure',
+      reason: reasonOfError(error),
     };
   }
 }

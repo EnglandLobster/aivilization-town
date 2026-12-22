@@ -8,6 +8,7 @@
  * named office right now. Two-party acts (a sale, a pledge, a negotiated lease) use the consent
  * gate: each side's call records its consent to the exact terms and the second performs the act.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   industryUseSpaceConfigOf,
   handleConstructionComplete,
@@ -85,7 +86,7 @@ export function permitApply(context: FeatureOperationContext): FeatureOperationO
   const p = context.payload;
   if (!isName(p['parcelId'])) return refuse('permit:parcelId');
   const parcel = publishedParcel(context, p['parcelId']);
-  if (parcel === undefined) return refuse('permit:unknown-parcel');
+  if (parcel === undefined) return refuse(refusal('permit:unknown-parcel'));
   const workKind = p['workKind'] ?? 'new-build';
   const use = p['use'] ?? terms.defaultUse;
   if (typeof p['floorAreaSqm'] !== 'number') return refuse('permit:floorAreaSqm');
@@ -113,9 +114,9 @@ export function permitDecide(context: FeatureOperationContext): FeatureOperation
   const decision = p['decision'];
   if (decision !== 'grant' && decision !== 'refuse') return refuse('permit:decision');
   const permit = permitsOf(context.state.world)[p['permitId']];
-  if (permit === undefined) return refuse('permit:unknown-permit');
+  if (permit === undefined) return refuse(refusal('permit:unknown-permit'));
   const parcel = publishedParcel(context, permit.parcelId);
-  if (parcel === undefined) return refuse('permit:unknown-parcel');
+  if (parcel === undefined) return refuse(refusal('permit:unknown-parcel'));
   const reason = p['reason'];
   if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500))
     return refuse('permit:reason');
@@ -189,9 +190,9 @@ export function constructionComplete(context: FeatureOperationContext): FeatureO
   const processId = context.payload['processId'];
   if (!isName(processId)) return refuse('built-stock:processId');
   const open = w3PropertyStateOf(context.state.world).construction?.open[processId];
-  if (open === undefined) return refuse(`built-stock-process-not-committed:${processId}`);
+  if (open === undefined) return refuse(refusal('no-such-building-work'));
   const parcel = publishedParcel(context, open.parcelId);
-  if (parcel === undefined) return refuse('construction:unknown-parcel');
+  if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
   const handled = handleConstructionComplete({
     projection: context.state.world,
     law,
@@ -219,7 +220,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   const p = context.payload;
   if (!isName(p['parcelId'])) return refuse('land-grant:parcelId');
   const parcel = terms.parcels?.find((entry) => entry.parcelId === p['parcelId']);
-  if (parcel === undefined) return refuse('land-grant:unknown-parcel');
+  if (parcel === undefined) return refuse(refusal('land-grant:unknown-parcel'));
   const offer =
     parcel.method === 'homestead-allocation'
       ? parcel.floorPrice
@@ -231,7 +232,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   if (parcel.method !== 'negotiated-lease' && parcel.method !== 'homestead-allocation') {
     const granteeId = p['granteeId'] ?? context.actorId;
     if (!partyExists(world, granteeId)) return refuse('land-grant:unknown-grantee');
-    if (!actsFor(context, granteeId)) return refuse('land-grant:grantee-must-be-caller');
+    if (!actsFor(context, granteeId)) return refuse(refusal('land-grant:grantee-must-be-caller'));
     const handled = handleLandGrant({
       projection: world,
       terms,
@@ -252,8 +253,8 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   const granteeId = asOffice ? p['granteeId'] : context.actorId;
   if (!partyExists(world, granteeId)) return refuse('land-grant:unknown-grantee');
   if (parcel.method === 'homestead-allocation' && world.agents[granteeId] === undefined)
-    return refuse('land-grant:homestead-local-household-only');
-  if (granteeId === office) return refuse('land-grant:office-holder-cannot-grant-to-self');
+    return refuse(refusal('land-grant:homestead-local-household-only'));
+  if (granteeId === office) return refuse(refusal('land-grant:office-holder-cannot-grant-to-self'));
   const counterpartyId = asOffice ? granteeId : office;
   const grantId = isName(p['grantId']) ? p['grantId'] : `land-grant:${parcel.parcelId}`;
   const gate = consentGate(context, 'land.grant', counterpartyId, {
@@ -306,19 +307,19 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
   if (!isPositive(p['price'])) return refuse('property:price');
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
-  if (record === undefined) return refuse('property:unknown-property');
+  if (record === undefined) return refuse(refusal('property:unknown-property'));
   // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
   if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   // A co-owner's own consent to a sale of the whole (no other party acts).
   if (p['coOwnerConsent'] === true) return propertyCoConsent(context);
   const counterpartyId = p['counterpartyId'];
-  if (!partyExists(world, counterpartyId)) return refuse('property:unknown-counterparty');
+  if (!partyExists(world, counterpartyId)) return refuse(refusal('property:unknown-counterparty'));
   // Held in shares (按份共有): the seller is a co-owner (the caller, or the one a buyer names);
   // `share` sells that co-owner's share alone, else the whole is sold with every co-owner's
   // consent and its price split by shares.
   const coOwned = record.shares !== undefined;
   const share = p['share'] === true;
-  if (share && !coOwned) return refuse('property:not-held-in-shares');
+  if (share && !coOwned) return refuse(refusal('property:not-held-in-shares'));
   const sellerId = !coOwned
     ? record.holderId
     : isName(p['sellerId'])
@@ -327,11 +328,12 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
         ? context.actorId
         : counterpartyId;
   if (coOwned && propertyShareOf(record, sellerId) === 0)
-    return refuse('property:seller-not-a-co-owner');
+    return refuse(refusal('property:seller-not-a-co-owner'));
   const asSeller = actsFor(context, sellerId);
-  if (!asSeller && counterpartyId !== sellerId) return refuse('property:seller-not-a-party');
+  if (!asSeller && counterpartyId !== sellerId)
+    return refuse(refusal('property:seller-not-a-party'));
   const buyerId = asSeller ? counterpartyId : context.actorId;
-  if (!share && record.liens.length > 0) return refuse('property:lien-blocks-transfer');
+  if (!share && record.liens.length > 0) return refuse(refusal('property:lien-blocks-transfer'));
   const transferId = isName(p['transferId'])
     ? p['transferId']
     : `property-${share ? 'share' : 'sale'}:${record.propertyId}:${sellerId}:${buyerId}`;
@@ -404,7 +406,7 @@ function propertyCoConsent(context: FeatureOperationContext): FeatureOperationOu
   if (!isName(p['propertyId'])) return refuse('property:propertyId');
   if (!isPositive(p['price'])) return refuse('property:price');
   if (!partyExists(context.state.world, p['counterpartyId']))
-    return refuse('property:unknown-buyer');
+    return refuse(refusal('property:unknown-buyer'));
   const handled = handleSaleConsent({
     projection: context.state.world,
     propertyId: p['propertyId'],
@@ -432,13 +434,14 @@ export function propertyLien(context: FeatureOperationContext): FeatureOperation
   if (!isPositive(p['amount'])) return refuse('property:amount');
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
-  if (record === undefined) return refuse('property:unknown-property');
+  if (record === undefined) return refuse(refusal('property:unknown-property'));
   // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
   if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   const counterpartyId = p['counterpartyId'];
-  if (!partyExists(world, counterpartyId)) return refuse('property:unknown-counterparty');
+  if (!partyExists(world, counterpartyId)) return refuse(refusal('property:unknown-counterparty'));
   const asHolder = actsFor(context, record.holderId);
-  if (!asHolder && counterpartyId !== record.holderId) return refuse('property:holder-not-a-party');
+  if (!asHolder && counterpartyId !== record.holderId)
+    return refuse(refusal('property:holder-not-a-party'));
   const lienHolderId = asHolder ? counterpartyId : context.actorId;
   const lienId = isName(p['lienId'])
     ? p['lienId']
@@ -487,7 +490,9 @@ export function propertyRead(context: FeatureOperationContext): FeatureOperation
   const world = context.state.world;
   if (isName(propertyId)) {
     const view = propertyView(world, propertyId);
-    return view === undefined ? refuse('property:unknown-property') : read({ property: view });
+    return view === undefined
+      ? refuse(refusal('property:unknown-property'))
+      : read({ property: view });
   }
   return read({
     yours: Object.values(propertyRegistryOf(world).records)

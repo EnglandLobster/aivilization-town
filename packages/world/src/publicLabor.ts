@@ -19,7 +19,12 @@ import {
   type PublicLaborEvent,
   type PublicLaborBody,
 } from '@aivilization/society';
-import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  type CommandEnvelope,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
@@ -294,7 +299,7 @@ export function handleAgentLeavePublicJobCommand(input: {
 }): WorldEvent[] {
   const w = input.projection;
   const a = resolveCommandAgent(w, input.command);
-  const reject = (reason: string) => rejectCommand(input, 'AgentLeavePublicJob', reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentLeavePublicJob', reason);
   const p = input.command.payload;
   if (p === null || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).length > 0)
     return reject('invalid-leave-public-job-payload');
@@ -309,8 +314,9 @@ export function handleAgentLeavePublicJobCommand(input: {
     !Object.values(w.enterprises).some(
       (e) => e.status !== 'closed' && e.ownerAgentId === a.agentId && e.occupationName === job,
     );
-  if (!publicJob || job === null) return reject('no-public-job-to-leave');
-  if (w.publicLabor?.process.activeByActor[a.agentId]) return reject('stop-public-work-first');
+  if (!publicJob || job === null) return reject(refusal('no-public-job-to-leave'));
+  if (w.publicLabor?.process.activeByActor[a.agentId])
+    return reject(refusal('stop-public-work-first'));
   return [
     createEventEnvelope({
       id: `${input.command.id}:public-job-left`,
@@ -400,7 +406,7 @@ export function handlePublicLabor(input: {
   const w = input.projection,
     state = w.publicLabor,
     a = resolveCommandAgent(w, input.command);
-  const reject = (reason: string) => rejectCommand(input, input.command.type, reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, input.command.type, reason);
   if (!state) return reject('public-labor-not-enabled');
   const parsed = parsePayload(() => {
     let events: readonly PublicLaborEvent[];
@@ -433,9 +439,9 @@ export function handlePublicLabor(input: {
         a.job !== p.occupationName ||
         !Object.hasOwn(c.occupationWages, p.occupationName)
       )
-        throw Error('current-public-employment-required');
+        throw Error(refusal('current-public-employment-required'));
       if (ownsActiveEnterpriseOffPayroll(w, a.agentId))
-        throw Error('public-labor-enterprise-owner');
+        throw Error(refusal('public-labor-enterprise-owner'));
       const workplaceIds = servicePost
         ? servicePost.locationIds
         : (c.occupationPlaces?.[p.occupationName] ?? c.locationIds);

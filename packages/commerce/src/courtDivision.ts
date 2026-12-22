@@ -1,3 +1,4 @@
+import { type RefusalReason } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount, type EconomicAccount } from '@aivilization/economy';
 import {
   escrowToSellerStock,
@@ -27,7 +28,7 @@ export function decideCourtEscrowDivision(
     readonly enterprise?: { readonly operational: (id: string) => boolean };
   },
 ): CommerceDecision {
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   const escrow = economicAccount('public-service', 'resident-commerce');
   const pay = (to: EconomicAccount, amount: number, suffix: string) =>
     createMoneyTransfer({

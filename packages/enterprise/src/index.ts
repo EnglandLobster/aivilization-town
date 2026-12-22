@@ -31,3 +31,4 @@ export * from './ledger/ledger';
 export * from './branches/contracts';
 // W4 block Ⅱ: the branch network's decisions and fold.
 export * from './branches/network';
+export type * from './refusals';

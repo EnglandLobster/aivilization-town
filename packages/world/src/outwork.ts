@@ -10,6 +10,9 @@ import {
   isCents,
   type AgentId,
   type CommandEnvelope,
+  refusal,
+  type RefusalReason,
+  reasonOfError,
 } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -455,7 +458,7 @@ export function handleAgentOutworkCommand(input: {
   readonly terms?: OutworkTerms;
   readonly nextSequence: number;
 }): WorldEvent[] {
-  const reject = (reason: string) => rejectCommand(input, 'AgentOutwork', reason);
+  const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentOutwork', reason);
   if (input.terms === undefined) return reject('outwork is not enabled in this town');
   const actorId = input.command.actorId;
   if (actorId === undefined) return reject('AgentOutwork requires an actorId');
@@ -466,28 +469,29 @@ export function handleAgentOutworkCommand(input: {
   try {
     parsed = assertAgentOutworkPayload(input.command.payload);
   } catch (error) {
-    return reject(error instanceof Error ? error.message : String(error));
+    return reject(reasonOfError(error));
   }
 
   const now = input.projection.clock.now;
   const existing = readOutworkByAgent(input.projection)?.[actorId];
 
   if (parsed.action === 'depart') {
-    if (existing !== undefined) return reject('already away on outwork');
+    if (existing !== undefined) return reject(refusal('already away on outwork'));
     if (input.projection.transitByAgent?.[actorId] !== undefined)
-      return reject('cannot depart for outwork while in transit');
+      return reject(refusal('cannot depart for outwork while in transit'));
     const busy = input.projection.activityTimeByAgent[actorId];
     if (busy !== undefined && busy.availableAt > now)
-      return reject('cannot depart for outwork while busy with an in-town activity');
+      return reject(refusal('cannot depart for outwork while busy with an in-town activity'));
     if (agent.job !== null)
-      return reject('leave your local job before departing for out-of-town work');
+      return reject(refusal('leave your local job before departing for out-of-town work'));
     const dest = input.terms.destinations.find((d) => d.id === parsed.destinationId);
-    if (dest === undefined) return reject(`unknown outwork destination: ${parsed.destinationId}`);
+    if (dest === undefined) return reject(refusal('unknown-outwork-destination'));
     if (parsed.days < dest.minStayDays || parsed.days > dest.maxStayDays)
       return reject(
-        `outwork stay must be between ${dest.minStayDays} and ${dest.maxStayDays} days`,
+        refusal('outwork-stay', { minDays: dest.minStayDays, maxDays: dest.maxStayDays }),
       );
-    if (agent.balance < dest.oneWayFareCents) return reject('insufficient funds for outwork fare');
+    if (agent.balance < dest.oneWayFareCents)
+      return reject(refusal('insufficient funds for outwork fare'));
     const arrivedOutsideAt = now + dest.oneWayTravelMs;
     const plannedReturnDepartAt = arrivedOutsideAt + parsed.days * DAY_MS;
     const record: OutworkRecord = {
@@ -538,11 +542,11 @@ export function handleAgentOutworkCommand(input: {
   }
 
   if (parsed.action === 'leave') {
-    if (existing === undefined) return reject('not currently away on outwork');
+    if (existing === undefined) return reject(refusal('not currently away on outwork'));
     if (existing.phase !== 'working')
       return reject('can only start home leave while working at the outside destination');
     const fareCents = existing.oneWayFareCents;
-    if (agent.balance < fareCents) return reject('insufficient funds for home leave fare');
+    if (agent.balance < fareCents) return reject(refusal('insufficient funds for home leave fare'));
     const transaction =
       fareCents > 0
         ? createMoneyTransfer({
@@ -574,10 +578,11 @@ export function handleAgentOutworkCommand(input: {
   }
 
   if (parsed.action === 'return-to-work') {
-    if (existing === undefined) return reject('not currently on home leave');
+    if (existing === undefined) return reject(refusal('not currently on home leave'));
     if (existing.phase !== 'on-leave') return reject('can only return to work while on home leave');
     const fareCents = existing.oneWayFareCents;
-    if (agent.balance < fareCents) return reject('insufficient funds for return-to-work fare');
+    if (agent.balance < fareCents)
+      return reject(refusal('insufficient funds for return-to-work fare'));
     const transaction =
       fareCents > 0
         ? createMoneyTransfer({
@@ -609,7 +614,7 @@ export function handleAgentOutworkCommand(input: {
   }
 
   if (parsed.action === 'stay') {
-    if (existing === undefined) return reject('not currently on home leave');
+    if (existing === undefined) return reject(refusal('not currently on home leave'));
     if (existing.phase !== 'on-leave') return reject('can only stay in town while on home leave');
     return [
       createEventEnvelope({
@@ -629,9 +634,9 @@ export function handleAgentOutworkCommand(input: {
   }
 
   // action === 'return'
-  if (existing === undefined) return reject('not currently away on outwork');
+  if (existing === undefined) return reject(refusal('not currently away on outwork'));
   if (existing.phase !== 'working')
-    return reject('can only start early return while working at the outside destination');
+    return reject(refusal('can only start early return while working at the outside destination'));
   // Settle accrued pro-rata wages for elapsed unsettled work time through the exact same
   // Outside World Node 0 `external:outwork-employer -> agent` ledger path before charging the
   // return fare, so early return never forfeits earned work and BoP/conservation stay exact.
@@ -639,7 +644,7 @@ export function handleAgentOutworkCommand(input: {
   const shouldSettleProRata = progress.unsettledNetCents > 0 || progress.unsettledFullDays > 0;
   const fareCents = existing.oneWayFareCents;
   const availableBalance = agent.balance + (shouldSettleProRata ? progress.unsettledNetCents : 0);
-  if (availableBalance < fareCents) return reject('insufficient funds for return fare');
+  if (availableBalance < fareCents) return reject(refusal('insufficient funds for return fare'));
 
   const events: WorldEvent[] = [];
   let nextSeq = input.nextSequence;

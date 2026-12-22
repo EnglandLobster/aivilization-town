@@ -1,3 +1,4 @@
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
 import {
   actsForSeller,
@@ -45,7 +46,7 @@ export function counterPublishRefusal(
   if (!Number.isSafeInteger(c.shelf) || c.shelf === undefined || c.shelf < 1)
     return 'counter-shelf-invalid';
   if (c.shelf > s.counter.maxShelf) return 'counter-shelf-invalid';
-  if (sellerStock(ports, seller, c.commodity) < c.shelf) return 'insufficient-stock';
+  if (sellerStock(ports, seller, c.commodity) < c.shelf) return refusal('insufficient-stock');
   return undefined;
 }
 
@@ -60,7 +61,7 @@ export function decideCounterRestock(
   c: Extract<CommerceCommand, { type: 'offers.restock' }>,
   ports: CommercePorts,
 ): CommerceDecision {
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   const offer = s.offers[c.id];
   if (!offer) return no('counter-restock-not-found');
   if (!actsForSeller(ports, actorId, offer)) return no('counter-restock-not-yours');
@@ -72,7 +73,8 @@ export function decideCounterRestock(
     return no('counter-restock-invalid-quantity');
   if ((offer.shelf ?? 0) + c.quantity > s.counter.maxShelf)
     return no('counter-restock-above-max-shelf');
-  if (sellerStock(ports, offer, offer.commodity) < c.quantity) return no('insufficient-stock');
+  if (sellerStock(ports, offer, offer.commodity) < c.quantity)
+    return no(refusal('insufficient-stock'));
   const next: Offer = { ...offer, shelf: (offer.shelf ?? 0) + c.quantity };
   return {
     accepted: true,
@@ -120,7 +122,7 @@ export function decideTakeOwnGoods(
   ports: CommercePorts,
   transactionId: string,
 ): CommerceDecision {
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   const refused = enterpriseSellerRefusal(s, ports, actorId, c.enterpriseId);
   if (refused) return no(refused);
   const firm = ports.enterprise!;
@@ -129,16 +131,16 @@ export function decideTakeOwnGoods(
   const { counter, unitPrice } = ownGoodsTerms(s, c.enterpriseId, c.commodity, shop.unitPrice);
   const placeId = counter?.placeId ?? shop.placeId;
   if (placeId === undefined || ports.isAt?.(actorId, placeId) !== true)
-    return no(`own-goods-at-place:${placeId ?? ''}`);
+    return no(refusal('own-goods-at-place', { placeId: placeId ?? '' }));
   if (!Number.isSafeInteger(c.quantity) || c.quantity < 1)
     return no('invalid-order-quantity-or-id');
-  if (unitPrice === undefined) return no('own-goods-without-price');
+  if (unitPrice === undefined) return no(refusal('own-goods-without-price'));
   const stored = Math.floor(firm.stock(c.enterpriseId, c.commodity));
   const shelf = counter?.shelf ?? 0;
-  if (stored + shelf < c.quantity) return no(`own-goods-short:${stored + shelf}`);
+  if (stored + shelf < c.quantity) return no(refusal('own-goods-short', { held: stored + shelf }));
   const total = roundCents(unitPrice * c.quantity);
   if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
-  if (ports.balance(actorId) < total) return no('insufficient-balance');
+  if (ports.balance(actorId) < total) return no(refusal('insufficient-balance'));
   const fromStore = Math.min(stored, c.quantity);
   const fromShelf = c.quantity - fromStore;
   return {
@@ -204,22 +206,22 @@ export function decideCounterBuyNow(
   ports: CommercePorts,
   transactionId: string,
 ): CommerceDecision {
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   if (!s.counter) return no('counter-not-enabled');
   const offer = s.offers[c.offerId];
   if (!offer?.active || offer.counter !== true || offer.revision !== c.offerRevision)
-    return no('offer-unavailable-or-revised');
-  if (offer.sellerId === actorId) return no('cannot-buy-own-offer');
+    return no(refusal('offer-unavailable-or-revised'));
+  if (offer.sellerId === actorId) return no(refusal('cannot-buy-own-offer'));
   if (Object.hasOwn(s.orders, c.id)) return no('invalid-order-quantity-or-id');
   const shelf = offer.shelf ?? 0;
-  if (shelf < 1) return no('counter-shelf-empty');
+  if (shelf < 1) return no(refusal('counter-shelf-empty'));
   if (!Number.isSafeInteger(c.quantity) || c.quantity < 1)
     return no('invalid-order-quantity-or-id');
   // Counter stock is the live shelf: old restock facts may still carry a smaller opening-stock
   // maxQuantity, but the buyer may take any whole quantity the shelf actually holds.
-  if (c.quantity > shelf) return no('counter-shelf-empty');
+  if (c.quantity > shelf) return no(refusal('counter-shelf-empty'));
   if (offer.placeId === undefined || ports.isAt?.(actorId, offer.placeId) !== true)
-    return no(`counter-buyer-must-be-at:${offer.placeId ?? ''}`);
+    return no(refusal('counter-buyer-must-be-at', { placeId: offer.placeId ?? '' }));
   const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);
   if (enterpriseRefusal) return no(enterpriseRefusal);
   // Buying for an enterprise the actor runs: its cash pays and the goods go into its stock (a
@@ -231,7 +233,7 @@ export function decideCounterBuyNow(
   if (buyerAccount !== undefined) {
     const refused = enterpriseSellerRefusal(s, ports, actorId, buyerAccount.id);
     if (refused) return no(refused);
-    if (offer.sellerAccount?.id === buyerAccount.id) return no('cannot-buy-own-offer');
+    if (offer.sellerAccount?.id === buyerAccount.id) return no(refusal('cannot-buy-own-offer'));
   }
   const total = roundCents(offer.unitPrice * c.quantity);
   if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
@@ -239,7 +241,7 @@ export function decideCounterBuyNow(
     buyerAccount === undefined
       ? ports.balance(actorId)
       : (ports.enterprise?.balance(buyerAccount.id) ?? 0);
-  if (funds < total) return no('insufficient-balance');
+  if (funds < total) return no(refusal('insufficient-balance'));
   const nextOffer: Offer = { ...offer, shelf: shelf - c.quantity };
   const order: Order = {
     id: c.id,
@@ -322,10 +324,10 @@ export function decideOfferBuyNow(
 ): CommerceDecision {
   const offer = s.offers[c.offerId];
   if (offer?.counter === true) return decideCounterBuyNow(s, actorId, at, c, ports, transactionId);
-  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  const no = (reason: RefusalReason): CommerceDecision => ({ accepted: false, reason });
   if (!offer?.active || offer.revision !== c.offerRevision)
-    return no('offer-unavailable-or-revised');
-  if (offer.sellerId === actorId) return no('cannot-buy-own-offer');
+    return no(refusal('offer-unavailable-or-revised'));
+  if (offer.sellerId === actorId) return no(refusal('cannot-buy-own-offer'));
   const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);
   if (enterpriseRefusal) return no(enterpriseRefusal);
   if (
@@ -342,10 +344,10 @@ export function decideOfferBuyNow(
   if (buyerAccount !== undefined) {
     const refused = enterpriseSellerRefusal(s, ports, actorId, buyerAccount.id);
     if (refused) return no(refused);
-    if (offer.sellerAccount?.id === buyerAccount.id) return no('cannot-buy-own-offer');
+    if (offer.sellerAccount?.id === buyerAccount.id) return no(refusal('cannot-buy-own-offer'));
   }
   if (offer.servedOnSite && !ports.isAt?.(actorId, offer.placeId!))
-    return no(`served-on-site:buyer-must-be-at:${offer.placeId}`);
+    return no(refusal('served-on-site-at', { placeId: offer.placeId! }));
   if (offer.deliveryMode === 'shipped') {
     if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
     if (!ports.pickupPoint?.(c.pickupPointId)) return no(`not-a-pickup-point:${c.pickupPointId}`);
@@ -354,9 +356,9 @@ export function decideOfferBuyNow(
   if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
   const buyerSide =
     buyerAccount === undefined ? { buyerId: actorId } : { buyerId: actorId, buyerAccount };
-  if (buyerBalance(ports, buyerSide) < total) return no('insufficient-balance');
+  if (buyerBalance(ports, buyerSide) < total) return no(refusal('insufficient-balance'));
   if (offer.kind === 'goods' && sellerStock(ports, offer, offer.commodity) < c.quantity)
-    return no('insufficient-stock');
+    return no(refusal('insufficient-stock'));
 
   const canSpotSettle =
     offer.kind === 'goods' &&

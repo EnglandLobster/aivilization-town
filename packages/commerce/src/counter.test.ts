@@ -1,3 +1,4 @@
+import { RefusedError } from '@aivilization/sim-core';
 import { expect, test } from 'vitest';
 import {
   COUNTER_POLICY,
@@ -139,7 +140,7 @@ test('a counter offer with stale maxQuantity below its shelf can still sell the 
     'tx-legacy',
   );
   expect(bought.accepted).toBe(true);
-  if (!bought.accepted) throw new Error(bought.reason);
+  if (!bought.accepted) throw new RefusedError(bought.reason);
   const next = bought.events.reduce(applyCommerceEvent, seeded);
   expect(next.offers['legacy-counter']!.shelf).toBe(0);
 });
@@ -348,7 +349,7 @@ test('orders.buy-now settles non-counter on-site offers atomically and holds rem
   });
   expect(deliverShipped).toEqual({
     accepted: false,
-    reason: 'shipped-order-requires-parcel:order-shipped',
+    reason: 'shipped-order-requires-parcel',
   });
 
   // 5. Legacy non-ASCII offer ID already in state stays operable while new non-ASCII IDs remain rejected

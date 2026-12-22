@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   publicTransitCostFloor,
   upcomingPublicTransitDepartures,
@@ -61,7 +62,7 @@ function departuresView(
   const asked = stringArg(args, 'stopId');
   const here = w.agents[actorId]?.locationId ?? '';
   const stopId = asked || (s.stops.includes(here) ? here : '');
-  if (asked && !s.stops.includes(asked)) throw new ToolRefusal('transit-unknown-stop');
+  if (asked && !s.stops.includes(asked)) throw new ToolRefusal(refusal('transit-unknown-stop'));
   const departuresFrom = (id: string) =>
     upcomingPublicTransitDepartures(s, id, at).map((d) => ({ ...d }));
   if (!stopId)
@@ -129,7 +130,7 @@ export function executeTransitTool(
   if (name === 'transit.cancel') {
     // Once the departure has left, the ride is a journey: no between-stop exit.
     if (w.transitByAgent?.[actorId]?.reason === 'public-transit')
-      throw new ToolRefusal('transit-riding');
+      throw new ToolRefusal(refusal('transit-riding'));
     const d = cancelPublicTransitRide({
       projection: w,
       actorId,

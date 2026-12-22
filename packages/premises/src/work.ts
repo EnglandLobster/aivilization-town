@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { authorizePremisesPrincipal, principalPremisesReceipt } from './principal';
 import { authorizeController } from '@aivilization/authority';
 import {
@@ -46,7 +47,7 @@ export function startConstruction(
   const p = s.projects[id];
   if (!p || p.status !== 'open') return no('construction-not-open');
   if (p.revision !== expectedRevision || p.revision >= Number.MAX_SAFE_INTEGER)
-    return no('construction-revision-conflict');
+    return no(refusal('construction-revision-conflict'));
   if (
     !Number.isSafeInteger(at) ||
     at < p.at ||
@@ -244,7 +245,7 @@ export function interruptConstruction(
   if (!p || p.status !== 'open' || !session) return no('active-construction-required');
   if (!Number.isSafeInteger(at) || at !== session.settledAt || at !== p.at)
     return no('construction-interruption-needs-settled-boundary');
-  if (p.revision >= Number.MAX_SAFE_INTEGER) return no('construction-revision-conflict');
+  if (p.revision >= Number.MAX_SAFE_INTEGER) return no(refusal('construction-revision-conflict'));
   return {
     accepted: true,
     materials: [],

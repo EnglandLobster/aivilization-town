@@ -7,7 +7,12 @@
  * Registration is audited by conservation/boundedness/depth/lineage, never by an external price
  * threshold.
  */
-import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  createSeededRandom,
+  reasonOfError,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   auditProductDefinition,
   createProductDefinition,
@@ -46,9 +51,9 @@ export type IndustryCommand<TPayload> = {
 
 export type IndustryHandlerResult =
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[]; readonly data?: unknown }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
-const rejected = (reason: string): IndustryHandlerResult => ({ status: 'rejected', reason });
+const rejected = (reason: RefusalReason): IndustryHandlerResult => ({ status: 'rejected', reason });
 
 function industryEvent<TType extends (typeof INDUSTRY_EVENT_TYPES)[number]>(
   command: IndustryCommand<unknown>,
@@ -320,7 +325,7 @@ export function handleProductDefinitionRegistration(
       policyVersion: 'transformation-laws-v1',
     });
   } catch (error) {
-    return rejected(error instanceof Error ? error.message : 'product:invalid-definition');
+    return rejected(reasonOfError(error));
   }
   if (definition.definitionId !== trial.definitionId)
     return rejected('product:trial-definition-mismatch');

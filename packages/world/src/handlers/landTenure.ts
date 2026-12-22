@@ -5,6 +5,7 @@
  * movement a grant premium or a paid rent needs. It decides nothing about land, rent or breach
  * itself.
  */
+import { reasonOfError, type RefusalReason, refusalCodeOf } from '@aivilization/sim-core';
 import {
   createMoneyTransfer,
   economicAccount,
@@ -45,7 +46,7 @@ export type LandTenureHandlerResult =
       readonly next: LandTenureLedger;
       readonly transaction?: AccountingTransaction;
     }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 type LeasePayload = {
   readonly leaseId: string;
@@ -130,7 +131,7 @@ export function handleAgentSignLeaseCommand(input: {
   try {
     payload = parseLeasePayload(input.command.payload);
   } catch (error) {
-    return { accepted: false, reason: error instanceof Error ? error.message : String(error) };
+    return { accepted: false, reason: reasonOfError(error) };
   }
   const at = input.command.issuedAt;
   const decision =
@@ -293,7 +294,7 @@ export function decideLandTenureAction(
   } catch (error) {
     return {
       accepted: false,
-      reason: error instanceof Error ? error.message : 'invalid-public-land-tenure',
+      reason: refusalCodeOf(reasonOfError(error)),
     };
   }
   return { accepted: true, action: structuredClone(action.terms) };

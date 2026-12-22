@@ -19,6 +19,7 @@ import {
   type HumanCommandAttribution,
   type PartitionKey,
   type SimulationId,
+  refusalLine,
 } from '@aivilization/sim-core';
 import type { ShortTermMemoryRecord } from '@aivilization/memory';
 import { decideLiquidateDeceasedCustomer, type CreditDomainEvent } from '@aivilization/credit';
@@ -1968,7 +1969,7 @@ export function createSimulationWideAuthority(input: {
               });
               if (decision.status === 'rejected') {
                 throw new Error(
-                  `authority departure credit liquidation rejected for ${departedAgentId}: ${decision.reason}`,
+                  `authority departure credit liquidation rejected for ${departedAgentId}: ${refusalLine(decision.reason)}`,
                 );
               }
               for (const domainEvent of decision.events) {

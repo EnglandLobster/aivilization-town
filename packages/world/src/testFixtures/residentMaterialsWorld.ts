@@ -1,6 +1,12 @@
 import { commonAccountsBalance } from '@aivilization/economy';
 import { expect } from 'vitest';
-import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLocationId,
+  createCommandEnvelope,
+  type RefusalReason,
+  RefusedError,
+} from '@aivilization/sim-core';
 import { createMaterialsPolicy, type MaterialCommand } from '@aivilization/materials';
 import { PUBLIC_LAND_USE_POLICY, PREMISES_FACILITY_USE_POLICY } from '@aivilization/premises';
 import { createWorldProjection, applyWorldEvent } from '../projection';
@@ -73,10 +79,12 @@ export function materialsWorldFixture() {
     ).toBeCloseTo(initial.moneySupply, 8);
   };
   const ok = (
-    d: { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string },
+    d:
+      | { accepted: true; events: readonly WorldEvent[] }
+      | { accepted: false; reason: RefusalReason },
   ) => {
     expect(d.accepted, JSON.stringify(d)).toBe(true);
-    if (!d.accepted) throw Error(d.reason);
+    if (!d.accepted) throw new RefusedError(d.reason);
     commit(d.events);
     return d.events;
   };

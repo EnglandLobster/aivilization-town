@@ -86,20 +86,10 @@ export const toWire = (result: AiToolResult, before: Before, dayMs: number): AiT
     ? wireOk(withActivityEnd(result, before, dayMs), dayMs)
     : {
         ...result,
-        error: inTownTime(result.error, dayMs),
-        message: inTownTime(result.message, dayMs),
         ...(result.current === undefined
           ? {}
           : { current: wireData(withoutCommandRecord(result.current), dayMs) }),
       };
-
-/** A refusal of the town names instants in simulated milliseconds; a resident reads the clock. */
-const inTownTime = (text: string, dayMs: number): string =>
-  text
-    .replace(/ \(now \d+\)/u, '')
-    .replace(/(?:simulation time |(?<=\bat[ :]))(\d+)/gu, (_, at: string) =>
-      formatTownTime(Number(at), dayMs),
-    );
 
 const wireOk = (result: AiToolOk, dayMs: number): AiToolOk => ({
   ...result,

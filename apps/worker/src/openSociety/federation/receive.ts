@@ -8,7 +8,13 @@
  * name (`envelope-kind-not-wired:<kind>`). Exactly-once (CA3) rests on the receiving family's
  * watermark (`civWatermarkAdd`). This dispatcher does not change during W5.
  */
-import { assertCivEnvelope, civEnvelopeFamily, type CivEnvelope } from '@aivilization/sim-core';
+import {
+  assertCivEnvelope,
+  civEnvelopeFamily,
+  type CivEnvelope,
+  reasonOfError,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import type { EnvelopeHandlerPort, TownDefinition } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { TRADE_ENVELOPE_HANDLER } from '../trade/receive';
@@ -16,7 +22,7 @@ import { MIGRATION_ENVELOPE_HANDLER } from '../migration/receive';
 
 export type EnvelopeReceipt =
   | { readonly kind: 'effects'; readonly effects: OpenSocietyEffects }
-  | { readonly kind: 'refused'; readonly reason: string };
+  | { readonly kind: 'refused'; readonly reason: RefusalReason };
 
 const HANDLERS: Readonly<
   Record<'trade' | 'migration', EnvelopeHandlerPort<OpenSocietyState, OpenSocietyEffects>>
@@ -32,7 +38,7 @@ export function receiveFederationEnvelope(input: {
   try {
     assertCivEnvelope(envelope);
   } catch (error) {
-    return { kind: 'refused', reason: error instanceof Error ? error.message : 'invalid-envelope' };
+    return { kind: 'refused', reason: reasonOfError(error) };
   }
   const federation = input.definition.civ?.trade?.federation;
   if (federation === undefined) return { kind: 'refused', reason: 'feature-not-enabled' };

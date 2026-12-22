@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import {
   livePublicProposals,
   publicObjectionsOn,
@@ -74,13 +75,13 @@ export function decidePublicCommand(
     if (proposingLive ? !residency!.isResident(actorId) : !s.procedure.electorate.includes(actorId))
       return no('public-proposer-not-eligible');
     if (c.expectedProcedureRevision !== s.procedureRevision)
-      return no('public-procedure-revision-conflict');
+      return no(refusal('public-procedure-revision-conflict'));
     if (Object.hasOwn(s.proposals, c.id)) return no('public-proposal-id-exists');
     if (livePublicProposals(s, at) >= s.policy.maxLiveProposals) return no('public-proposal-limit');
     try {
       assertPublicAction(c.action, s.grant);
     } catch {
-      return no('public-action-outside-grant-or-invalid');
+      return no(refusal('public-action-outside-grant-or-invalid'));
     }
     // town-courts-v1: a ruling is the judge's act; residents reverse it, they do not vote one.
     if (c.action.kind === 'rule-case') return no('public-action-office-only');
@@ -93,7 +94,7 @@ export function decidePublicCommand(
     )
       return no('invalid-public-voting-window');
     if (c.action.kind === 'set-procedure' && c.action.expectedRevision !== s.procedureRevision)
-      return no('public-procedure-revision-conflict');
+      return no(refusal('public-procedure-revision-conflict'));
     if (c.action.kind === 'invalidate-decision' && !invalidationTargetCurrent(s, c.action))
       return no('public-invalidation-target-not-current');
     if (c.action.kind === 'remove-officer' && !officerCurrent(s, c.action))
@@ -137,10 +138,10 @@ export function decidePublicCommand(
     });
   }
   const p = s.proposals[c.id];
-  if (!p) return no('public-proposal-not-found');
-  if (p.revision !== c.expectedRevision) return no('public-proposal-revision-conflict');
+  if (!p) return no(refusal('public-proposal-not-found'));
+  if (p.revision !== c.expectedRevision) return no(refusal('public-proposal-revision-conflict'));
   if (at < p.createdAt) return no('invalid-public-time');
-  if (p.status !== 'voting') return no('public-voting-closed');
+  if (p.status !== 'voting') return no(refusal('public-voting-closed'));
   if (c.type === 'withdraw') {
     if (actorId !== p.authorId) return no('public-author-required');
     if (at >= p.closesAt) return no('public-withdrawal-deadline-passed');
@@ -154,14 +155,15 @@ export function decidePublicCommand(
   }
   if (c.type === 'vote') {
     if (at < (p.votes[actorId]?.at ?? p.createdAt)) return no('invalid-public-time');
-    if (!p.procedure.electorate.includes(actorId)) return no('public-voter-not-eligible');
+    if (!p.procedure.electorate.includes(actorId)) return no(refusal('public-voter-not-eligible'));
     if (p.procedure.electorateRule && !residency?.isResident(actorId))
-      return no('public-voter-not-eligible');
-    if (at >= p.closesAt) return no('public-voting-deadline-passed');
+      return no(refusal('public-voter-not-eligible'));
+    if (at >= p.closesAt) return no(refusal('public-voting-deadline-passed'));
     if (!['yes', 'no', 'abstain'].includes(c.choice)) return no('invalid-public-vote');
-    if (p.votes[actorId] && !p.procedure.allowVoteChanges) return no('public-vote-change-disabled');
+    if (p.votes[actorId] && !p.procedure.allowVoteChanges)
+      return no(refusal('public-vote-change-disabled'));
     if ((p.voteChanges[actorId] ?? 0) >= s.policy.maxVoteChanges)
-      return no('public-vote-change-limit');
+      return no(refusal('public-vote-change-limit'));
     return yes({
       type: 'PublicVoteRecorded',
       proposalId: p.id,
@@ -169,7 +171,7 @@ export function decidePublicCommand(
       vote: { actorId, choice: c.choice, at },
     });
   }
-  if (at < p.closesAt) return no('public-voting-still-open');
+  if (at < p.closesAt) return no(refusal('public-voting-still-open'));
   const counts = { yes: 0, no: 0, abstain: 0 },
     living = { yes: 0, no: 0, abstain: 0 };
   const rule = p.procedure.electorateRule;
@@ -229,7 +231,8 @@ export function preparePublicExecution(
 ) {
   const p = s.proposals[id];
   const rejected = (reason: string) => ({ accepted: false as const, reason });
-  if (!p || p.revision !== expectedRevision) return rejected('public-proposal-revision-conflict');
+  if (!p || p.revision !== expectedRevision)
+    return rejected(refusal('public-proposal-revision-conflict'));
   if (!publicTime(at) || at < (p.closedAt ?? p.closesAt) || at >= p.expiresAt)
     return rejected('public-decision-outside-execution-window');
   if (p.status !== 'approved') return rejected('public-decision-not-approved');
@@ -278,7 +281,8 @@ export function completePublicExecution(
     },
   ];
   if (a.kind === 'set-procedure') {
-    if (a.expectedRevision !== s.procedureRevision) return no('public-procedure-revision-conflict');
+    if (a.expectedRevision !== s.procedureRevision)
+      return no(refusal('public-procedure-revision-conflict'));
     if (publicEqual(a.terms, s.procedure)) return no('public-procedure-unchanged');
     effects.push({
       type: 'PublicProcedureChanged',

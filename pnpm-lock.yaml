@@ -224,15 +224,26 @@ importers:
         specifier: workspace:*
         version: link:../society
 
-  packages/agreements: {}
+  packages/agreements:
+    dependencies:
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
-  packages/authority: {}
+  packages/authority:
+    dependencies:
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/collaboration:
     dependencies:
       '@aivilization/authority':
         specifier: workspace:*
         version: link:../authority
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/commerce:
     dependencies:
@@ -248,6 +259,9 @@ importers:
       '@aivilization/services':
         specifier: workspace:*
         version: link:../services
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/content:
     dependencies:
@@ -356,6 +370,9 @@ importers:
       '@aivilization/industry':
         specifier: workspace:*
         version: link:../industry
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/memory:
     dependencies:
@@ -386,6 +403,9 @@ importers:
       '@aivilization/materials':
         specifier: workspace:*
         version: link:../materials
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/services:
     dependencies:

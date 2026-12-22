@@ -13,6 +13,7 @@
  * Evidence level: `脚本`.
  */
 
+import { refusal } from '@aivilization/sim-core';
 export const ATTESTED_REVIEWS_POLICY_VERSION = 'attested-reviews-v1';
 
 /** The record families a public statement may be attached to. */
@@ -219,9 +220,9 @@ export function decideAttachReview(
     resolution.fact.kind !== fact.kind ||
     resolution.fact.sourceId !== fact.sourceId
   )
-    return { accepted: false, reason: 'review-fact-not-reviewable' };
+    return { accepted: false, reason: refusal('review-fact-not-reviewable') };
   if (resolution.subjectId === authorId)
-    return { accepted: false, reason: 'review-fact-not-reviewable' };
+    return { accepted: false, reason: refusal('review-fact-not-reviewable') };
   if (!validAt(at)) return { accepted: false, reason: 'invalid-review-time' };
   if (Object.hasOwn(state.reviews, reviewKey(fact, authorId)))
     return { accepted: false, reason: 'review-already-attached' };

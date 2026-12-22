@@ -2,6 +2,7 @@
  * Executors of the institution tools: `manage_property`, `bank_account`, `civic_governance` and
  * `court_case`.
  */
+import { refusal } from '@aivilization/sim-core';
 import {
   officeNoticeMs,
   officeNoticeOf,
@@ -27,6 +28,7 @@ import {
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
+  refusedFor,
   formatTownTime,
   placeNameOf,
   residentNameOf,
@@ -304,7 +306,7 @@ function landGrant(input: ToolInput<'manage_property'>, call: AiNativeCallFn): A
   );
   if (!resolved.ok) {
     return aiErr(
-      resolved.matches.length > 1 ? 'ambiguous-parcel' : 'land-grant:unknown-parcel',
+      resolved.matches.length > 1 ? 'ambiguous-parcel' : refusal('land-grant:unknown-parcel'),
       resolved.matches.length > 1
         ? `「${parcelId}」匹配到多个地块，请改传唯一 parcel_id。`
         : `找不到名为「${parcelId}」的可申请公地。`,
@@ -385,7 +387,7 @@ function upgradeHome(input: ToolInput<'manage_property'>, call: AiNativeCallFn):
                   .map(([k, v]) => `${k}×${v}`)
                   .join('、')}`
           }`;
-    return enrichRefusal(upgradeRes.error ?? 'upgrade-refused', upgradeRes.data, {
+    return enrichRefusal(upgradeRes, {
       ...(reqSummary === undefined
         ? {}
         : {
@@ -475,7 +477,7 @@ function withdrawSavings(input: ToolInput<'bank_account'>, call: AiNativeCallFn)
   return wrapResult(
     result,
     `取出 ${amount} 元`,
-    firm === undefined || !String(result.error).includes('withdrawal exceeds deposit balance')
+    firm === undefined || refusedFor(result, 'withdrawal-exceeds-deposit') === undefined
       ? undefined
       : `这里只能取你个人的存款。你的企业「${firm.name}」账上有 ${centsToYuan(firm.balance)} 元，要拿出来用 manage_enterprise(action="dividend", firm_id="${firm.enterpriseId}", amount_yuan=<元>)。`,
   );

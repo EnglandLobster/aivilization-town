@@ -3,6 +3,10 @@ import type {} from '@aivilization/sim-core';
 
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
+    'already-resident': null;
+    'parcel-already-collected': null;
+    'parcel-not-found': null;
+    'residence-full': null;
     'gathering:cancelled': null;
     'gathering:full': null;
     'gathering:not-attending': null;

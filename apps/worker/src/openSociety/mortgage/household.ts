@@ -126,6 +126,7 @@ export function activeSpouseIdOf(state: OpenSocietyState, actorId: string): stri
  */
 export function effectiveHouseholdResidentialTier(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   actorId: string,
 ): HouseholdSharedTier {
   const me = state.world.agents[actorId];
@@ -166,7 +167,7 @@ export function effectiveHouseholdResidentialTier(
     ownTier,
     effectiveTier,
     sharedFromId,
-    sharedFromName: sharedFromId === null ? null : residentNameOf(state, sharedFromId),
+    sharedFromName: sharedFromId === null ? null : residentNameOf(state, sharedFromId, manifest),
   };
 }
 
@@ -296,7 +297,7 @@ export function buildHouseholdLedgerView(input: {
     }
   }
 
-  const shared = effectiveHouseholdResidentialTier(state, actorId);
+  const shared = effectiveHouseholdResidentialTier(state, manifest, actorId);
   const upgradePolicy = policies.residentialTierUpgrade;
   const maxTier =
     upgradePolicy?.maxResidentialTier ??

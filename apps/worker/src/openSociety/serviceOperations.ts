@@ -753,7 +753,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   } catch (error) {
     return refuse(reasonOfError(error));
   }
-  if (customerId === providerId) return refuse('service:with-yourself');
+  if (customerId === providerId) return refuse(refusal('with-yourself'));
   if (!partyExists(world, customerId)) return refuse('service:unknown-customer');
   if (!partyExists(world, providerId)) return refuse('service:unknown-provider');
   if (effect.kind === 'catering') {
@@ -860,7 +860,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
       : { kind: 'enterprise' as const, id: providerEnterpriseId };
   providerId = providerEnterpriseId ?? providerId;
   customerId = parseEnterprisePartyId(customerId) ?? customerId;
-  if (customerId === providerId) return refuse('service:with-yourself');
+  if (customerId === providerId) return refuse(refusal('with-yourself'));
   const orderId = orderIdGiven ?? `so:${agreementId === 'trial' ? context.requestId : agreementId}`;
   if (services.orders[orderId] !== undefined) return refuse('service:order-exists');
   const priceTerms: ServicePaymentTerms = {

@@ -117,6 +117,16 @@ export function isEventWake(reason: string | undefined): boolean {
   );
 }
 
+/** A wake that only means the resident is free again: their own time, or the end of an activity. */
+export function isOwnPaceWake(reason: string | undefined): boolean {
+  return (
+    !isEventWake(reason) ||
+    reason === 'arrived' ||
+    reason?.startsWith('body-completed:') === true ||
+    reason?.startsWith('activity-completed:') === true
+  );
+}
+
 /**
  * The paced wake rule for one addressed event: bring the resident's wake forward to the paced
  * time, never later than it already is; during their own opportunity, only mark it so that

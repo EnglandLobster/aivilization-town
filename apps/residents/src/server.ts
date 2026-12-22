@@ -18,15 +18,9 @@ import {
   type RequestListener,
 } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import {
-  buildAuthorizedFactProjection,
-  lookupAuthorizedFactDetail,
-  queryNecessaryFacts,
-  readSocietyCommitPage,
-  type OpenSocietyRuntime,
-} from '@aivilization/worker';
-import { NECESSARY_DECISION_CATEGORIES, type NecessaryDecisionType } from '@aivilization/memory';
+import { readSocietyCommitPage, type OpenSocietyRuntime } from '@aivilization/worker';
 import type { ResidentCredentials } from './credentials';
+import { answerResident } from './residentRoutes';
 import { OBSERVER_HTML, OBSERVER_JS } from './observer';
 import { OBSERVER_HTML_CSP, type ObserverAsset } from './observer/server';
 import { observerProviders } from './observer/providers';
@@ -318,132 +312,10 @@ export async function startResidentServer(
           }
         }
       } else if (actor !== undefined) {
-        // Phase-1 memory shadow read side: only the caller's own viewer-scoped projection and
-        // current-permission detail lookup. Never accepts a viewer id from the request.
-        if (request.method === 'GET' && url.pathname === '/memory/shadow') {
-          const state = runtime.state;
-          const manifest = runtime.manifest;
-          const projection = buildAuthorizedFactProjection(state, manifest, actor);
-          // The ordinary-wake necessary facts of the same committed state, for the brief's
-          // facts column (memory architecture phase 2): one read, one revision.
-          const necessary = queryNecessaryFacts({
-            state,
-            manifest,
-            viewerId: actor,
-            decisionType: '普通醒来',
-          });
-          respond(response, 200, {
-            version: 'memory-shadow-v1',
-            townId: manifest.simulationId,
-            simTime: state.world.clock.now,
-            revision: state.revision,
-            projection,
-            necessary,
-          });
-          return;
-        }
-        // The same necessary-facts query for one decision (decision type and an optional
-        // counterparty by ID), always for the caller; used before a high-risk action commits.
-        if (request.method === 'POST' && url.pathname === '/memory/necessary') {
-          const value = await body(request);
-          if (Object.keys(value).some((key) => key !== 'decisionType' && key !== 'counterpartyId'))
-            throw new Error('unknown-request-field');
-          if (
-            typeof value.decisionType !== 'string' ||
-            !Object.hasOwn(NECESSARY_DECISION_CATEGORIES, value.decisionType)
-          )
-            throw new HttpRequestError(400, 'invalid-decision-type');
-          if (
-            value.counterpartyId !== undefined &&
-            (typeof value.counterpartyId !== 'string' ||
-              value.counterpartyId.trim() === '' ||
-              value.counterpartyId.length > 200)
-          )
-            throw new HttpRequestError(400, 'invalid-counterparty-id');
-          const state = runtime.state;
-          respond(response, 200, {
-            version: 'memory-necessary-v1',
-            townId: runtime.manifest.simulationId,
-            simTime: state.world.clock.now,
-            revision: state.revision,
-            result: queryNecessaryFacts({
-              state,
-              manifest: runtime.manifest,
-              viewerId: actor,
-              decisionType: value.decisionType as NecessaryDecisionType,
-              ...(typeof value.counterpartyId === 'string'
-                ? { counterpartyId: value.counterpartyId }
-                : {}),
-            }),
-          });
-          return;
-        }
-        if (request.method === 'POST' && url.pathname === '/memory/shadow-detail') {
-          const value = await body(request);
-          if (Object.keys(value).some((key) => key !== 'originalRef'))
-            throw new Error('unknown-request-field');
-          if (typeof value.originalRef !== 'string' || value.originalRef.length > 2_000)
-            throw new HttpRequestError(400, 'invalid-original-ref');
-          const originalRef = string(value.originalRef);
-          if (originalRef.trim() === '') throw new HttpRequestError(400, 'invalid-original-ref');
-          const detail = lookupAuthorizedFactDetail({
-            state: runtime.state,
-            manifest: runtime.manifest,
-            viewerId: actor,
-            originalRef,
-          });
-          respond(response, 200, { detail: detail ?? null });
-          return;
-        }
-        // Phase-2 pre-commit check (lane B): the caller's own call, resolved read-only, and the
-        // necessary facts about whom it binds them to. Nothing is written or run.
-        if (request.method === 'POST' && url.pathname === '/memory/action-check') {
-          const value = await body(request);
-          if (
-            Object.keys(value).some(
-              (key) => !['name', 'arguments', 'dailyIncomeCents'].includes(key),
-            )
-          )
-            throw new Error('unknown-request-field');
-          const name = string(value.name);
-          const args = value.arguments;
-          if (args === null || typeof args !== 'object' || Array.isArray(args))
-            throw new HttpRequestError(400, 'invalid-arguments');
-          const income = value.dailyIncomeCents;
-          if (income !== undefined && (typeof income !== 'number' || !Number.isFinite(income)))
-            throw new HttpRequestError(400, 'invalid-daily-income');
-          respond(
-            response,
-            200,
-            runtime.highRiskActionCheck(
-              actor,
-              {
-                name,
-                arguments: args as Record<string, unknown>,
-                requestId: 'memory-action-check',
-              },
-              income === undefined ? {} : { residentDailyIncomeCents: income },
-            ),
-          );
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/context') {
-          respond(response, 200, runtime.context(actor));
-          return;
-        }
-        if (request.method === 'POST' && url.pathname === '/invoke') {
-          const value = await body(request);
-          if (Object.keys(value).some((key) => !['name', 'arguments', 'requestId'].includes(key)))
-            throw new Error('unknown-request-field');
-          respond(
-            response,
-            200,
-            runtime.invoke(actor, {
-              name: string(value.name),
-              arguments: record(value.arguments),
-              requestId: string(value.requestId),
-            }),
-          );
+        const value = request.method === 'POST' ? await body(request) : undefined;
+        const answer = answerResident(runtime, actor, url.pathname, value);
+        if (answer !== undefined) {
+          respond(response, 200, answer);
           return;
         }
       }

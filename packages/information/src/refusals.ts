@@ -5,7 +5,7 @@ declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
     'communication-blocked': null;
     'group-not-found': null;
-    'no-contact': null;
+    'no-contact': { readonly residentId: string };
     'not-found': null;
     'not-present': null;
     'review-fact-not-reviewable': null;

@@ -31,7 +31,7 @@ export function enrichResidentialTierView(
   input: ViewInput,
   base: Readonly<Record<string, unknown>>,
 ) {
-  const shared = effectiveHouseholdResidentialTier(input.state, input.actorId);
+  const shared = effectiveHouseholdResidentialTier(input.state, input.manifest, input.actorId);
   const sleepMultipliers = input.policies.sleep?.sleepRecoveryMultipliers;
   const upkeepCosts = input.policies.residentialUpkeep?.costs ?? [];
   const upgradeCosts = input.policies.residentialTierUpgrade?.costs ?? [];

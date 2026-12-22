@@ -21,6 +21,9 @@ export type WakePosition =
     };
 
 const isReminder = (content: string) => content.trimStart().startsWith('<system-reminder>');
+/** The user message that opens a wake, not a notice given during one. */
+export const isWakeMessage = (content: string): boolean =>
+  !isReminder(content) && !content.includes(HANDOFF_ONLY);
 
 export function wakePosition(messages: readonly ChatMessage[]): WakePosition {
   const last = messages.at(-1);

@@ -192,8 +192,9 @@ export function executePublicGovernanceTool(
   let actor = actorId;
   if (voice !== undefined) {
     if (name === 'governance.stand') {
-      const refusal = officeRefusal(s, actorId);
-      if (refusal !== undefined) throw new ToolRefusal('public-office-hard-condition', { refusal });
+      const why = officeRefusal(s, actorId);
+      if (why !== undefined)
+        throw new ToolRefusal(refusal('public-office-hard-condition', { why }));
     } else if (name !== 'governance.act' && name !== 'governance.withdraw-candidacy') {
       const voter = voice.voterOf(actorId);
       if (voter === undefined) throw new ToolRefusal(refusal('public-voter-not-eligible'));

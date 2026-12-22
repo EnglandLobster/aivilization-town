@@ -457,14 +457,17 @@ const isCalmWakeReason = (wakeReason: string | undefined): boolean => {
 
 const AMBIENT_BROADCAST_PREFIX_RE = /^(?:各位|大家|家人们|街坊们|老少爷们|全体|乡亲们)/u;
 
+/** How the town reports words spoken to this resident (`interrupts/sources.ts`). */
+const SAID_TO_YOU = ' 对你说：';
+
 const isAmbientInPersonBroadcast = (
   summary: string | undefined,
   actorId: string,
   displayName: string | undefined,
 ): boolean => {
   if (summary === undefined || summary.trim() === '') return false;
-  const marker = summary.indexOf('said to you:');
-  const body = (marker === -1 ? summary : summary.slice(marker + 'said to you:'.length)).trim();
+  const marker = summary.indexOf(SAID_TO_YOU);
+  const body = (marker === -1 ? summary : summary.slice(marker + SAID_TO_YOU.length)).trim();
   if (!AMBIENT_BROADCAST_PREFIX_RE.test(body)) return false;
   if (body.includes(`@${actorId}`) || body.includes(actorId)) return false;
   if (displayName !== undefined && displayName.length >= 2 && body.includes(displayName)) {

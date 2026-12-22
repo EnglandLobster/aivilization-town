@@ -19,6 +19,18 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + (text.length - cjk) / 3.2);
 }
 
+/**
+ * The first `chars` characters without half of an ID or of a written call at the end: a resident
+ * acts on both as they stand.
+ */
+export function cutCleanly(text: string, chars: number): string {
+  if (chars >= text.length) return text;
+  const head = text.slice(0, Math.max(0, chars));
+  const call = /[a-z]+(?:_[a-z]+)+\([^()]*$/u.exec(head);
+  if (call !== null) return head.slice(0, call.index);
+  return /[\w-]/u.test(text[chars] ?? '') ? head.replace(/[A-Za-z][\w-]*$/u, '') : head;
+}
+
 /** The longest prefix of `text` within `tokens`, cut at a line or sentence end when one is near. */
 export function cutToTokens(text: string, tokens: number): string {
   if (estimateTokens(text) <= tokens) return text;
@@ -29,7 +41,7 @@ export function cutToTokens(text: string, tokens: number): string {
     if (estimateTokens(text.slice(0, mid)) <= tokens) low = mid;
     else high = mid - 1;
   }
-  const head = text.slice(0, low);
+  const head = cutCleanly(text, low);
   const end = Math.max(head.lastIndexOf('\n'), head.lastIndexOf('。'), head.lastIndexOf('. '));
   return `${end > low * 0.6 ? head.slice(0, end + 1) : head}…`;
 }

@@ -1,0 +1,356 @@
+/**
+ * A resident who does what the town tells them: every call written in a brief, a receipt or a
+ * refusal is made, as written, and what was refused is tried again once the advice was carried out.
+ * Between that they live by the four rules of `heuristic-v2` and try any act of the contract at
+ * random, so that the town has something to answer. They know only the conversation they are sent.
+ */
+import { QUERY_TOPICS } from '@aivilization/worker';
+import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
+import { BRAIN_ACTS, drawCall, poolOf, type BrainAct } from '../brains/actionSpace';
+import { heuristic } from '../brains/heuristic';
+import { harvest, isWakeMessage, latestSelf, succeeded, wakePosition } from '../brains/perception';
+import { brainRng, type BrainRng } from '../brains/random';
+import { DEFAULT_STEPS_PER_WAKE } from '../brains/zeroIntelligence';
+import { refusalCode } from '../residentAgentReceipt';
+import { argumentsIn, writtenCalls, type WrittenCall } from './writtenCalls';
+
+export type Call = { readonly name: string; readonly args: Readonly<Record<string, unknown>> };
+/** Why a call was made, when the town asked for it. */
+export type Because = {
+  /** The call as the town wrote it. */
+  readonly written: WrittenCall;
+  /** Where: the brief of the wake, or the answer to `after`. */
+  readonly source: string;
+  readonly after?: Call;
+  /** The code of the refusal that gave the advice. */
+  readonly refusedFor?: string;
+  /** The resident filled in what the town left open. */
+  readonly filled: boolean;
+};
+export type Move = Call & {
+  readonly because?: Because;
+  /** The refused call tried again after its advice was carried out. */
+  readonly again?: { readonly advice: Because; readonly answer: string };
+};
+
+/** One advice is carried out this often per resident; the rest are the same words again. */
+const TIMES_EACH = 2;
+const MOST_ACTS = 14;
+const shape = (text: string) => text.replace(/\d+(?:\.\d+)?/gu, '#');
+export const callText = ({ name, args }: Call): string => `${name}(${JSON.stringify(args)})`;
+
+/** Names people use for things that the town does not have, and an ID that is not one. */
+const WRONG_WORDS = ['一碗面', '药', '早饭', '超市', '查无此物'] as const;
+
+export type FollowerState = {
+  readonly pools: Map<string, string[]>;
+  readonly followed: Map<string, number>;
+  /** What to do once the body is free again. */
+  agenda: Move[];
+  seen: number;
+  opening: string;
+  acts: number;
+  /** Something began that takes the body, and they carry on regardless. */
+  busy: boolean;
+  planned: number;
+  last: Move | undefined;
+  ended: boolean;
+};
+const freshState = (): FollowerState => ({
+  pools: new Map(),
+  followed: new Map(),
+  agenda: [],
+  seen: 0,
+  opening: '',
+  acts: 0,
+  busy: false,
+  planned: 0,
+  last: undefined,
+  ended: false,
+});
+
+export type FollowerOptions = {
+  readonly actorId: string;
+  readonly seed: string;
+  readonly state: FollowerState;
+  /** How often each act was tried so far, by everybody. */
+  readonly asked: Map<BrainAct, number>;
+  /** Tells the rehearsal which move the next town call is. */
+  readonly onMove: (move: Move) => void;
+  /** What the resident is sent, once each. */
+  readonly onRead: (role: ChatMessage['role'], text: string) => void;
+  /** Resolves when the resident has thought (the town goes on meanwhile). */
+  readonly think: () => Promise<void>;
+};
+export const newFollowerState = freshState;
+
+const goodsOf = ({ args }: Call) => args.item_or_offer_id ?? args.commodity ?? args.item;
+export const nextOf = (answer: string): string | undefined => /^Next: (.*)$/mu.exec(answer)?.[1];
+const WAKES_LATER = /第 \d+ 天 \d{2}:\d{2}(?= (?:到|结束))/u;
+
+export function createFollower(options: FollowerOptions): ChatCompletionClient {
+  const { state, seed, actorId } = options;
+  let requests = 0;
+
+  /** Fills what the town left open from the candidates it offered, else from what tables showed. */
+  function filled(
+    written: WrittenCall,
+    source: string,
+    after: Call | undefined,
+    rng: BrainRng,
+  ): Call | undefined {
+    // `<对方ID>` after a call that named somebody is that person.
+    const named = (hole: string) =>
+      Object.entries(after?.args ?? {}).find(
+        ([name, value]) =>
+          typeof value === 'string' &&
+          (poolOf(name) === poolOf(hole) || (hole === 'destination' && poolOf(name) === 'person')),
+      )?.[1];
+    const offered = /^Candidates:\n((?:- .*\n?)+)/mu.exec(source)?.[1];
+    const candidates = [...(offered ?? '').matchAll(/^- ([^:\n]+?)(?::|$)/gmu)].map((m) => m[1]!);
+    const args: Record<string, unknown> = { ...written.args };
+    for (const hole of written.holes) {
+      if (hole === '') continue;
+      if (/_yuan$/u.test(hole)) args[hole] = 5;
+      else if (/quantity|hours|days|uses|times|slots|sqm/u.test(hole)) args[hole] = 1;
+      else if (/^(?:text|title|task|what|plan|firm_name|summary|note|purpose)$/u.test(hole))
+        args[hole] = '照镇上说的办';
+      else if (/_time$/u.test(hole)) args[hole] = '3 小时后';
+      else {
+        const value =
+          named(hole) ?? rng.pick(candidates) ?? rng.pick(state.pools.get(poolOf(hole)) ?? []);
+        if (value === undefined) return undefined;
+        args[hole] = value;
+      }
+    }
+    return { name: written.name, args };
+  }
+
+  /** `改传 hours=8` is the refused call with that argument. */
+  function amended(advice: string, after: Call): WrittenCall[] {
+    const prose = writtenCalls(advice).reduce((left, one) => left.replace(one.text, ''), advice);
+    const changes = argumentsIn(after.name, prose);
+    return Object.keys(changes).length === 0
+      ? []
+      : [
+          {
+            name: after.name,
+            args: { ...after.args, ...changes },
+            holes: [],
+            text: Object.entries(changes)
+              .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+              .join(', '),
+          },
+        ];
+  }
+
+  /** The calls a text tells the resident to make, those carried out least often first. */
+  function told(source: string, after: Move | undefined, rng: BrainRng): Move[] {
+    const answer = after === undefined ? undefined : refusalCode(source);
+    // What a refusal says before `Next:` names the call it refused.
+    const advice = answer === undefined ? source : (/^Next: .*$/mu.exec(source)?.[0] ?? '');
+    const all = [...writtenCalls(advice), ...(after === undefined ? [] : amended(advice, after))];
+    // What a refusal names second is for whoever did the first.
+    const first = shape(all[0]?.text ?? '');
+    if (answer !== undefined && (state.followed.get(first) ?? 0) >= TIMES_EACH) return [];
+    return all.flatMap((written): Move[] => {
+      const key = shape(written.text);
+      const times = state.followed.get(key) ?? 0;
+      if (times >= TIMES_EACH) return [];
+      const call = filled(written, source, after, rng);
+      if (call === undefined) return [];
+      state.followed.set(key, times + 1);
+      return [
+        {
+          ...call,
+          because: {
+            written,
+            source,
+            // An amended call keeps the resident's own other arguments.
+            filled: written.holes.length > 0 || !written.text.startsWith(written.name),
+            ...(after === undefined ? {} : { after: { name: after.name, args: after.args } }),
+            ...(answer === undefined ? {} : { refusedFor: answer }),
+          },
+        },
+      ];
+    });
+  }
+
+  function wander(messages: readonly ChatMessage[], rng: BrainRng): Move {
+    // Shopping for something the tables named: what most people do most often.
+    if (rng.chance(0.15)) {
+      // Now and then by a name the town does not have.
+      const item = rng.chance(0.2)
+        ? rng.pick(WRONG_WORDS)
+        : rng.pick(state.pools.get('commodity') ?? []);
+      if (item !== undefined)
+        return { name: 'market_buy', args: { item_or_offer_id: item, quantity: rng.int(1, 3) } };
+    }
+    if (rng.chance(0.45)) {
+      const position = wakePosition(messages);
+      if (position.kind === 'step') {
+        const reply = heuristic({
+          messages,
+          position,
+          pools: state.pools,
+          rng,
+          wakeRng: rng,
+          stepsPerWake: DEFAULT_STEPS_PER_WAKE,
+        });
+        if (reply.kind === 'call' && reply.name !== 'wait_until')
+          return { name: reply.name, args: JSON.parse(reply.arguments) as Record<string, unknown> };
+      }
+    }
+    // Asleep or at work they may still think of somewhere to go.
+    const destination = rng.pick(state.pools.get('place') ?? []);
+    if (state.busy && destination !== undefined && rng.chance(0.4))
+      return { name: 'go_to', args: { destination } };
+    // Of a few acts at random, the one the town has been asked for least: the run covers them all.
+    const [act] = [0, 1, 2, 3]
+      .map(() => rng.pick(BRAIN_ACTS)!)
+      .sort((a, b) => (options.asked.get(a) ?? 0) - (options.asked.get(b) ?? 0));
+    options.asked.set(act!, (options.asked.get(act!) ?? 0) + 1);
+    const drawn = drawCall(act!, {
+      rng,
+      pools: state.pools,
+      mostYuan: Math.max(1, (latestSelf(messages)?.cashYuan ?? 0) / 4),
+      optionalShare: 0.4,
+    });
+    const args = JSON.parse(drawn.arguments) as Record<string, unknown>;
+    const goods = ['item', 'commodity', 'item_or_offer_id'].find((name) => name in args);
+    if (goods !== undefined && rng.chance(0.25)) args[goods] = rng.pick(WRONG_WORDS);
+    return { name: drawn.name, args };
+  }
+
+  /** Ends the wake; one who is busy waits for the very time the town named. */
+  function rest(messages: readonly ChatMessage[], rng: BrainRng): Move {
+    const last = messages.at(-1);
+    const until =
+      last?.role === 'tool' && succeeded(last.content)
+        ? WAKES_LATER.exec(last.content)?.[0]
+        : undefined;
+    const night = (latestSelf(messages)?.hour ?? 12) >= 22;
+    return {
+      name: 'wait_until',
+      args: {
+        summary: '照镇上说的办，办到这里',
+        until_time: rng.chance(0.2)
+          ? `${rng.int(1, 6) * 5} 分钟后`
+          : (until ?? (night ? '明天 07:00' : `${rng.int(1, 5)} 小时后`)),
+      },
+    };
+  }
+
+  function next(messages: readonly ChatMessage[], rng: BrainRng): Move {
+    const last = messages.at(-1)!;
+    if (last.role === 'user' && isWakeMessage(last.content)) {
+      state.acts = 0;
+      // Woken on the road or in the middle of something: errands wait.
+      state.busy = /地点：路上|正在做：/u.test(last.content);
+      state.planned = rng.int(2, 9);
+      state.last = undefined;
+      // What was left waits first: the errand the resident travelled for.
+      state.agenda = [...state.agenda.slice(0, 4), ...told(last.content, undefined, rng)].slice(
+        0,
+        6,
+      );
+    } else if (last.role === 'tool' && state.last !== undefined) {
+      const move = state.last;
+      const answer = last.content;
+      if (succeeded(answer)) {
+        // The advice worked: now what it was for.
+        const before = move.because?.after;
+        if (
+          before !== undefined &&
+          move.because?.refusedFor !== undefined &&
+          move.name !== 'query_table' &&
+          // The town says so when an act only prepares the first one.
+          /先|再|到了|补齐/u.test(nextOf(move.because.source) ?? '') &&
+          move.name !== before.name &&
+          // A good got another way is the end the first call had.
+          !(before.name === 'market_buy' && goodsOf(before) === goodsOf(move))
+        )
+          state.agenda.unshift({
+            ...before,
+            again: { advice: move.because, answer: move.because.source },
+          });
+        state.agenda.push(...told(answer, move, rng).slice(0, 2));
+        // Busy from here on: the rest of the agenda waits for the next wake.
+        // Some forget it and carry on, as a real resident did.
+        if (WAKES_LATER.test(answer) || answer.includes('到了会叫醒你')) {
+          if (!rng.chance(0.2)) return rest(messages, rng);
+          state.busy = true;
+        }
+      } else {
+        // What the same advice said to do next was for after this.
+        const failed = move.because?.source;
+        if (failed !== undefined)
+          state.agenda = state.agenda.filter((one) => one.because?.source !== failed);
+        const code = refusalCode(answer);
+        const depth = move.because?.refusedFor === code ? 0 : 3;
+        state.agenda.unshift(...told(answer, move, rng).slice(0, depth));
+      }
+    }
+    state.acts += 1;
+    if (state.acts > MOST_ACTS) return rest(messages, rng);
+    // Many begin by looking something up; it is also how they come to know IDs.
+    if (state.acts === 1 && rng.chance(0.4))
+      return { name: 'query_table', args: { topic: rng.pick(QUERY_TOPICS) } };
+    // The errands wait until the body is free.
+    const planned = state.busy ? undefined : state.agenda.shift();
+    if (planned !== undefined) return planned;
+    return state.acts > state.planned ? rest(messages, rng) : wander(messages, rng);
+  }
+
+  return {
+    url: 'rehearsal://follower',
+    complete: async (request) => {
+      const { messages } = request;
+      const usage = {
+        promptTokens: Math.ceil(JSON.stringify(messages).length / 4),
+        cachedPromptTokens: 0,
+        completionTokens: 16,
+      };
+      const text = (content: string) => ({
+        model: request.model,
+        message: { role: 'assistant' as const, content },
+        finishReason: 'stop' as const,
+        usage,
+        attempts: 1,
+      });
+      // The night's memory consolidation asks through the same client; there is nothing to add.
+      if (request.admission?.priority === 'background') return text('');
+      const opening = String(messages[1]?.content ?? '').slice(0, 256);
+      // A folded conversation starts anew; what was read before is not read again.
+      if (state.seen > messages.length || state.opening !== opening) state.seen = 0;
+      state.opening = opening;
+      for (const message of messages.slice(state.seen)) {
+        if (message.role === 'tool') harvest(state.pools, message.content);
+        if (message.role !== 'assistant') options.onRead(message.role, message.content);
+      }
+      state.seen = messages.length + 1;
+      await options.think();
+      requests += 1;
+      if (wakePosition(messages).kind === 'closing') return text('照镇上说的办，办到这里');
+      const rng = brainRng(`${seed}|${actorId}|${state.acts}|${messages.length}|${opening}`);
+      const move = next(messages, rng);
+      state.last = move;
+      options.onMove(move);
+      return {
+        ...text(''),
+        message: {
+          role: 'assistant' as const,
+          content: null,
+          toolCalls: [
+            {
+              id: `move-${messages.length}-${requests}`,
+              name: move.name,
+              arguments: JSON.stringify(move.args),
+            },
+          ],
+        },
+        finishReason: 'tool_calls' as const,
+      };
+    },
+  };
+}

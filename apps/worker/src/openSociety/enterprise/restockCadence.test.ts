@@ -249,7 +249,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     });
     expect(unheldBuild.ok).toBe(false);
     expect(unheldBuild.error).toBe('construction:parcel-not-held');
-    expect(unheldBuild.next).toContain('land_grant');
+    expect(unheldBuild.next).toContain('query_table(topic="property")');
 
     // Grant parcel use-right to actor without a permit -> self-healing error points to permit_apply.
     const propState = w3PropertyStateOf(runtime.state.world);

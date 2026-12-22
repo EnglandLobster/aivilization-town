@@ -85,7 +85,7 @@ export type MortgagePlan = {
   readonly parcelId: string;
   readonly propertyId: string | null;
   readonly label: string;
-  readonly areaSqm: number;
+  readonly floorAreaSqm: number;
   readonly estimatedTotalYuan: number;
   readonly downPaymentYuan: number;
   readonly maxLoanYuan: number;
@@ -95,7 +95,8 @@ export type MortgagePlan = {
   readonly availableDownPaymentYuan: number;
   readonly eligible: boolean;
   readonly reason: string | null;
-  readonly callExample: string;
+  /** The call that takes this plan up, when the resident can. */
+  readonly callExample?: string;
 };
 
 /** Estimate construction materials cost for a square-meter target (pure read from market/port). */
@@ -289,7 +290,7 @@ export function buildMortgagePlans(input: {
       parcelId: record.parcelId,
       propertyId: record.propertyId,
       label: `名下地块 ${record.parcelId}（${areaSqm}㎡ 抵押按揭）`,
-      areaSqm,
+      floorAreaSqm: areaSqm,
       estimatedTotalYuan: centsToYuan(totalCents),
       downPaymentYuan: centsToYuan(downRequiredCents),
       maxLoanYuan: centsToYuan(maxLoanCents),
@@ -303,7 +304,11 @@ export function buildMortgagePlans(input: {
       availableDownPaymentYuan: centsToYuan(availableEquityCents),
       eligible: reason === null,
       reason,
-      callExample: `bank_account(action="borrow", amount_yuan=${centsToYuan(Math.max(100, maxLoanCents))}, collateral_id="${record.parcelId}")`,
+      ...(reason === null
+        ? {
+            callExample: `bank_account(action="borrow", amount_yuan=${centsToYuan(maxLoanCents)}, collateral_id="${record.parcelId}")`,
+          }
+        : {}),
     });
   }
 
@@ -327,8 +332,8 @@ export function buildMortgagePlans(input: {
       ref: sampleParcel?.parcelId ?? 'parcel',
       parcelId: sampleParcel?.parcelId ?? 'parcel',
       propertyId: null,
-      label: `参考置业方案：60㎡ 新房（需先通过 property(land_grant) 拿地）`,
-      areaSqm: 60,
+      label: `参考置业方案：60㎡ 新房（要先拿地）`,
+      floorAreaSqm: 60,
       estimatedTotalYuan: centsToYuan(totalCents),
       downPaymentYuan: centsToYuan(downRequiredCents),
       maxLoanYuan: centsToYuan(maxLoanCents),
@@ -345,7 +350,6 @@ export function buildMortgagePlans(input: {
         sampleParcel === undefined
           ? '当前无可申请公地'
           : `需先取得地块使用权（推荐 ${sampleParcel.parcelId}），且备齐 ≥30% 首付（${centsToYuan(downRequiredCents)} 元）`,
-      callExample: `manage_property(action="land_grant", parcel_id="${sampleParcel?.parcelId ?? '<parcelId>'}")`,
     });
   }
 

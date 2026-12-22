@@ -291,6 +291,7 @@ import {
   activePayrollReserveCents,
   earnedPayrollArrears,
   ENTERPRISE_OPERATING_POLICY_VERSION,
+  enterpriseManagementAuthority,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
   STANDING_SUPPLY_CONTRACT_VERSION,
@@ -592,7 +593,9 @@ export class OpenSocietyRuntime {
           return aiErr(
             'sole-owner-required',
             `仅企业主、授权管事、在职员工或到场供货方可将随身物资直接划入「${ent.name}」店仓。`,
-            `想以企业名义进货，用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}")。`,
+            ent.placeId === undefined
+              ? '想帮忙就直接和老板商量。'
+              : `要给店里送货，先到店：go_to(destination="${ent.placeId}")。`,
           );
         }
         const me = state.world.agents[actorId];
@@ -601,7 +604,9 @@ export class OpenSocietyRuntime {
           return aiErr(
             'goods-short',
             `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
-            `请先核对随身数量或调用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}") 直接为企业补货。`,
+            enterpriseManagementAuthority(ent, actorId, 'import') !== undefined
+              ? `不用经你手，直接给店里进货：port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}")。`
+              : '你手里有多少就先送多少。',
           );
         }
         const ev = createEventEnvelope({
@@ -1138,7 +1143,7 @@ export class OpenSocietyRuntime {
           const nextHint = PERMIT_NEEDED.has(code)
             ? `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${floorUse}", area_sqm=${areaSqm}) 申请开发许可，获批后再开工。`
             : PARCEL_NEEDED.has(code)
-              ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query_table(topic="property") 查看可用地块，或通过 manage_property(action="land_grant", parcel_id="${parcelId}") 取得使用权后再开工。`
+              ? `地块「${parcelId}」不在你名下，要先有使用权才能开工。你名下的地和能申请的公地见 query_table(topic="property")。`
               : code === refusal('construction:turnkey-over-budget')
                 ? `请提高 max_budget_yuan 或减小 area_sqm（最小 ${minArea}㎡）${estimateYuan === undefined ? '' : `；这么大面积的材料现价约 ${estimateYuan} 元`}。`
                 : undefined;
@@ -2665,6 +2670,7 @@ export class OpenSocietyRuntime {
         request.name,
         request.arguments,
         (child) => this.invoke(actorId, child, options),
+        () => this.state,
       );
       return {
         ...answer,
@@ -5278,8 +5284,8 @@ export class OpenSocietyRuntime {
     const agreements = this.state.agreements;
     const operation = request.arguments['operation'];
     if (agreements === undefined || typeof operation !== 'string') return undefined;
-    // Parse caller payload (in cents) so a counter-offer with different terms (e.g. a migrant
-    // proposing a lower monthlyRent) creates a new counter-offer instead of accepting the old one.
+    // The caller's own terms (in cents): only a call that names the same terms accepts an offer;
+    // another property or another price is a proposal of its own.
     let callPayload: Record<string, unknown> | undefined;
     const rawPayload = request.arguments['payload'];
     if (typeof rawPayload === 'string') {
@@ -5292,10 +5298,15 @@ export class OpenSocietyRuntime {
       }
     }
     const matchesTerms = (legPayload: Readonly<Record<string, unknown>>): boolean => {
-      if (operation !== 'migrant.rent' || callPayload === undefined) return true;
-      for (const key of ['landlordId', 'placeId', 'monthlyRent'])
-        if (callPayload[key] !== undefined && callPayload[key] !== legPayload[key]) return false;
-      return true;
+      if (callPayload === undefined) return false;
+      // Each side names the other as its counterparty, and words its own note.
+      return Object.entries(callPayload).every(
+        ([key, value]) =>
+          key === 'counterpartyId' ||
+          key === 'note' ||
+          legPayload[key] === undefined ||
+          JSON.stringify(legPayload[key]) === JSON.stringify(value),
+      );
     };
     const offer = [...agreements.openAgreements]
       .reverse()

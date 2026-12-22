@@ -119,7 +119,7 @@ describe('contacts', () => {
     ).toEqual({ accepted: true });
     expect(
       decideDirectMessage({ book, senderId: 'r2', recipientId: 'r1', channel: 'direct' }),
-    ).toMatchObject({ accepted: false, reason: 'no-contact' });
+    ).toMatchObject({ accepted: false, reason: { code: 'no-contact' } });
     expect(
       decideDirectMessage({ book, senderId: 'r2', recipientId: 'r1', channel: 'counter' }),
     ).toEqual({ accepted: true });

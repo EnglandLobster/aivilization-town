@@ -1,5 +1,5 @@
-import { refusal } from '@aivilization/sim-core';
-import { formatYuan, roundCents } from '@aivilization/economy';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
+import { roundCents } from '@aivilization/economy';
 export type EducationAccumulationInput = {
   readonly currentEducationScore: number;
   readonly educationRatePerSecond: number;
@@ -29,7 +29,7 @@ export type EducationInvestmentDecision =
   | {
       readonly status: 'rejected';
       readonly reason: 'insufficient-balance' | 'insufficient-inventory' | 'policy-invalid';
-      readonly detail: string;
+      readonly detail: RefusalReason;
     };
 
 export function accumulateEducation(input: EducationAccumulationInput): number {
@@ -92,7 +92,10 @@ export function evaluateEducationInvestment(input: {
   if (input.agent.balance < requirements.currencyCost) {
     return rejectInvestment(
       refusal('insufficient-balance'),
-      `balance requires ${formatYuan(requirements.currencyCost)}, available ${formatYuan(input.agent.balance)}`,
+      refusal('balance-short', {
+        requiredCents: requirements.currencyCost,
+        availableCents: input.agent.balance,
+      }),
     );
   }
 
@@ -127,7 +130,7 @@ export function evaluateEducationInvestment(input: {
 
 function rejectInvestment(
   reason: Extract<EducationInvestmentDecision, { status: 'rejected' }>['reason'],
-  detail: string,
+  detail: RefusalReason,
 ): EducationInvestmentDecision {
   return { status: 'rejected', reason, detail };
 }

@@ -3,7 +3,7 @@ import { isResidentPresent, outworkPhaseEtaAt, readOutworkByAgent } from '@aivil
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { sameInstantOrderOf } from './scheduleOrder';
-import { isEventWake } from './attention';
+import { isOwnPaceWake, residentBusyUntil } from './attention';
 import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
 import { hasMindToWake } from './lifeCourse/legalCapacity';
 
@@ -224,14 +224,14 @@ function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeSta
 
 /**
  * When a resident's next wake falls. A time they set themselves (a wait, the next free activity)
- * that comes while they are on the way is moved to their arrival: nothing can be done on the road.
- * What someone else or the town owes them (a message, an interrupt) keeps its time.
+ * or the end of one thing, when their body is already at the next (a journey, a shift, a sleep a
+ * habit began), is moved to the end of that: nothing can be done before. What someone else or the
+ * town owes them (a message, an interrupt, a reminder) keeps its time.
  */
 function wakeAtOf(state: OpenSocietyState, resident: ResidentRuntimeState): number {
-  const arrivesAt = state.world.transitByAgent?.[resident.actorId]?.arrivesAt;
-  return arrivesAt === undefined || isEventWake(resident.wakeReason)
-    ? resident.nextWakeAt
-    : Math.max(resident.nextWakeAt, arrivesAt);
+  return isOwnPaceWake(resident.wakeReason)
+    ? Math.max(resident.nextWakeAt, residentBusyUntil(state, resident.actorId))
+    : resident.nextWakeAt;
 }
 
 /**

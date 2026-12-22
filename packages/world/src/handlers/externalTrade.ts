@@ -110,7 +110,7 @@ function settleOutsidePortTrade(
       : input.projection.enterprises[payload.asEnterpriseId];
   if (payload.asEnterpriseId !== undefined) {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise))
-      return rejectCommand(input, commandType, 'enterprise is missing or closed');
+      return rejectCommand(input, commandType, refusal('enterprise-closed'));
   }
   if (direction === 'export' && payload.asEnterpriseId !== undefined) {
     const reserveRefusal = stateOwnedExportRefusal(
@@ -202,7 +202,7 @@ function settleExternalTrade(
       : input.projection.enterprises[payload.asEnterpriseId];
   if (payload.asEnterpriseId !== undefined) {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
-      return rejectCommand(input, commandType, 'enterprise is missing or closed');
+      return rejectCommand(input, commandType, refusal('enterprise-closed'));
     }
     if (
       !enterpriseMayOperate(enterprise, agent.agentId, direction, input.enterpriseAuthorization)

@@ -231,7 +231,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   const world = context.state.world;
   if (parcel.method !== 'negotiated-lease' && parcel.method !== 'homestead-allocation') {
     const granteeId = p['granteeId'] ?? context.actorId;
-    if (!partyExists(world, granteeId)) return refuse('land-grant:unknown-grantee');
+    if (!partyExists(world, granteeId)) return refuse(refusal('land-grant:unknown-grantee'));
     if (!actsFor(context, granteeId)) return refuse(refusal('land-grant:grantee-must-be-caller'));
     const handled = handleLandGrant({
       projection: world,
@@ -251,7 +251,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   if (office === undefined) return refuse('land-grant:no-competent-office');
   const asOffice = holdsOffice(world, context.actorId, terms.grantOfficeIds);
   const granteeId = asOffice ? p['granteeId'] : context.actorId;
-  if (!partyExists(world, granteeId)) return refuse('land-grant:unknown-grantee');
+  if (!partyExists(world, granteeId)) return refuse(refusal('land-grant:unknown-grantee'));
   if (parcel.method === 'homestead-allocation' && world.agents[granteeId] === undefined)
     return refuse(refusal('land-grant:homestead-local-household-only'));
   if (granteeId === office) return refuse(refusal('land-grant:office-holder-cannot-grant-to-self'));

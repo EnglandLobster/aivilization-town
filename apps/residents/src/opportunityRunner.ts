@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import {
   planResidentRound,
@@ -404,7 +403,10 @@ export async function runResidentOpportunities(
     const bounded =
       untilMs === undefined ? deltaMs : Math.min(deltaMs, untilMs - runtime.state.world.clock.now);
     if (bounded <= 0) return;
-    const advanced = runtime.advanceTime(Math.min(bounded, MAX_ADVANCE_MS), randomUUID());
+    const advanced = runtime.advanceTime(
+      Math.min(bounded, MAX_ADVANCE_MS),
+      `runner-advance-${runtime.state.revision}`,
+    );
     if (!advanced.ok) throw Error(advanced.error ?? 'runner-clock-refused');
     const day = dayOf(runtime.state.world.clock.now);
     if (day !== lastDay) {

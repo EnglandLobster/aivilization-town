@@ -1,6 +1,7 @@
 import { isAgentOnOutwork, isResidentPresent } from '@aivilization/world';
 import { formatYuan } from '@aivilization/economy';
 import { personallyControls } from '@aivilization/authority';
+import { refusalCodeOf } from '@aivilization/sim-core';
 import type { OpenAgentRoutinesPolicy } from '@aivilization/agent-runtime';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -619,7 +620,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       `${compiled.id}-intent`,
     );
     if (!submitted.ok) {
-      const reason = submitted.reason;
+      const reason = refusalCodeOf(submitted.reason);
       const skipped = routines.map((entry) =>
         entry.id === routine.id ? withOccurrence(entry, occurrence, 'skipped', now, reason) : entry,
       );

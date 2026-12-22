@@ -1,6 +1,15 @@
+import { timeText } from '../units/humanUnits';
 import type { ActivityStage } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
 import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
+
+const placeName = (state: OpenSocietyState, id: string): string =>
+  state.world.locations[id]?.name ?? id;
+const rideText = (
+  state: OpenSocietyState,
+  ride: { readonly fromStopId: string; readonly toStopId: string; readonly departureAt: number },
+): string =>
+  `${placeName(state, ride.fromStopId)} → ${placeName(state, ride.toStopId)}，${timeText(ride.departureAt, state.interruptClock?.dayLengthMs ?? 86_400_000)} 开车`;
 
 /**
  * The pure activity stage (`resident-body-v1`): what the resident's body is doing, derived only
@@ -34,13 +43,13 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
         stage: 'riding',
         since: journey.departedAt,
         ...(legIndex === undefined ? {} : { legIndex }),
-        detail: `${journey.fromLocationId} → ${journey.toLocationId}`,
+        detail: `${placeName(state, journey.fromLocationId)} → ${placeName(state, journey.toLocationId)}`,
       };
     return {
       stage: 'walking',
       since: journey.departedAt,
       ...(legIndex === undefined ? {} : { legIndex }),
-      detail: `${journey.fromLocationId} → ${journey.toLocationId}`,
+      detail: `${placeName(state, journey.fromLocationId)} → ${placeName(state, journey.toLocationId)}`,
     };
   }
   const cityRide = bookedCityRide(world, actorId);
@@ -49,7 +58,7 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
       stage: 'waiting-transit',
       since: cityRide.bookedAt,
       ...(legIndex === undefined ? {} : { legIndex }),
-      detail: `${cityRide.fromStopId} → ${cityRide.toStopId} at ${cityRide.departureAt}`,
+      detail: rideText(state, cityRide),
     };
   const ride = world.publicTransit?.rides[actorId];
   if (ride !== undefined)
@@ -57,7 +66,7 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
       stage: 'waiting-transit',
       since: ride.bookedAt,
       ...(legIndex === undefined ? {} : { legIndex }),
-      detail: `${ride.fromStopId} → ${ride.toStopId} at ${ride.departureAt}`,
+      detail: rideText(state, ride),
     };
   const restId = world.residentRest?.activeByActor[actorId];
   if (restId !== undefined) {
@@ -140,3 +149,23 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
       return view('leaving');
   }
 }
+
+/** What a person is seen doing. */
+const STAGE_LABEL: Readonly<Record<string, string>> = {
+  idle: '空闲',
+  leaving: '正要出门',
+  walking: '走路',
+  riding: '乘车',
+  'waiting-transit': '等车',
+  arrived: '刚到',
+  working: '工作',
+  studying: '学习',
+  producing: '做工',
+  fetching: '取货',
+  trading: '买卖',
+  delivering: '送货',
+  eating: '吃饭',
+  sleeping: '睡觉',
+};
+
+export const STAGE_OF = (stage: string): string => STAGE_LABEL[stage] ?? stage;

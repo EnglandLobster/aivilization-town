@@ -169,7 +169,7 @@ export function computeActorCreditFacts(
 /** Public registry of actors with unpaid ruled judgment debts (pure facts, sorted descending). */
 export function buildPublicDishonestRegistry(
   state: OpenSocietyState,
-  manifest?: OpenSocietyManifest,
+  manifest: OpenSocietyManifest,
 ): PublicDishonestEntry[] {
   const ag = state.agreements;
   if (ag === undefined) return [];

@@ -171,6 +171,9 @@ const calendarDayMs = (manifest: OpenSocietyManifest): number => {
   return calendar?.dayLengthMs ?? 86_400_000;
 };
 
+const listingCall = (firmId: string, good: string) =>
+  `market_sell(action="list", commodity="${good}", quantity=1, unit_price_yuan=<单价>, as_enterprise_id="${firmId}")`;
+
 export function residentStakes(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -301,7 +304,7 @@ export function residentStakes(
             .join('、');
           lines.push({
             relation: 'firm-stock',
-            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 market_sell(action="list") 上架，补不补由你定）`,
+            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 ${listingCall(enterprise.enterpriseId, soldOutWithBackroom[0]!)} 上架，补不补由你定）`,
           });
         }
         if (soldOutEmpty.length > 0)
@@ -312,16 +315,18 @@ export function residentStakes(
         // Retail / non-recipe firms: surface when nothing is on sale at all so a sold-out shop
         // owner knows whether to shelve backroom stock or procure from market/port.
         if (recipe === undefined && !firmCounters.some((offer) => (offer.shelf ?? 0) > 0)) {
-          const backroom = Object.entries(enterprise.inventory)
-            .filter(([, qty]) => qty >= 1)
-            .sort(([a], [b]) => a.localeCompare(b, 'zh'))
-            .slice(0, 4)
-            .map(([good, qty]) => `${good} ${Math.floor(qty)}`);
+          const onHand = Object.keys(enterprise.inventory)
+            .filter((good) => enterprise.inventory[good]! >= 1)
+            .sort((a, b) => a.localeCompare(b, 'zh'))
+            .slice(0, 4);
+          const backroom = onHand.map(
+            (good) => `${good} ${Math.floor(enterprise.inventory[good]!)}`,
+          );
           lines.push({
             relation: 'firm-stock',
             text:
               backroom.length > 0
-                ? `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 market_sell(action="list") 上架，上不上由你定）`
+                ? `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 ${listingCall(enterprise.enterpriseId, onHand[0]!)} 上架，上不上由你定）`
                 : `店里无货：你的 ${enterprise.name} 库房和柜台都空了（店里现金 ${amount(enterprise.balance)} 元，进不进货由你定）`,
           });
         }
@@ -558,7 +563,7 @@ export function residentStakes(
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' ? `，提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
+      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' && o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0) ? `，提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {
@@ -598,7 +603,7 @@ export function residentStakes(
           duty.push({
             relation: 'town-duty',
             at: seat.holder.until,
-            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；想连任就在最后一天内用 civic_governance(action="stand", office="${seat.officeId}") 报名，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
+            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；${seat.candidates[actorId] === undefined ? `想连任就在最后一天内用 civic_governance(action="stand", office="${seat.officeId}") 报名` : '你已经报名连任'}，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
           });
     if (holds) {
       const n = townNumbers(state, homeOf);

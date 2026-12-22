@@ -5,7 +5,6 @@
  * wrote it, and the town checks and runs it. Two tools are the resident's own memory and stay here.
  * The model reads every answer as short text (`residentAgentReceipt.ts`).
  */
-import { randomUUID } from 'node:crypto';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   isTownTool,
@@ -21,7 +20,7 @@ import {
   type FeedbackInput,
   type ResidentFeedbackSession,
 } from './residentFeedback';
-import { townRequest, type TownConnection } from './townConnection';
+import { newRequestId, townRequest, type TownConnection } from './townConnection';
 
 /** Posts one capability call to the town as the connection's resident. */
 export type ResidentAgentInvoke = (
@@ -196,7 +195,10 @@ async function callTown(
 ): Promise<ResidentAgentToolOutcome> {
   const reached = { capability: name, arguments: args };
   try {
-    const answer = await invoke({ name, arguments: args, requestId: randomUUID() }, connection);
+    const answer = await invoke(
+      { name, arguments: args, requestId: newRequestId(connection) },
+      connection,
+    );
     const cause =
       typeof answer === 'object' && answer !== null && 'cause' in answer ? answer.cause : undefined;
     return {

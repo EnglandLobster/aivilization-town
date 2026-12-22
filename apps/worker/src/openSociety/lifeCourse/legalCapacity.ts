@@ -13,7 +13,13 @@
  * - `full` (an adult): everything. A town without the ledger, or a resident it does not hold, is
  *   treated as adult (the earlier towns behave as before).
  */
-import { refusal } from '@aivilization/sim-core';
+import {
+  refusal,
+  type PlainRefusalCode,
+  type RefusalReason,
+  type StatedRefusal,
+} from '@aivilization/sim-core';
+import { isAgentOnOutwork, outworkAway } from '@aivilization/world';
 import {
   civilCapacityFor,
   residentAgeDays,
@@ -140,6 +146,12 @@ function lightWorkRefusal(
   return undefined;
 }
 
+const lightWorkOnly = (state: OpenSocietyState): RefusalReason =>
+  refusal('light-work-only', {
+    maxHoursPerDay: state.childhood?.work.lightWorkMaxHoursPerDay ?? 0,
+    heavy: state.childhood?.work.heavyOccupations ?? [],
+  });
+
 /** Whether this resident has a mind to wake: the scheduler and `beginTurn` ask this. */
 export function hasMindToWake(state: OpenSocietyState, actorId: string): boolean {
   return legalCapacityOf(state, actorId) !== 'none';
@@ -232,7 +244,9 @@ export function capacityRefusal(
   name: string,
   mutates: boolean,
   args: Readonly<Record<string, unknown>> = {},
-): { readonly reason: string; readonly data: Readonly<Record<string, unknown>> } | undefined {
+):
+  | { readonly reason: RefusalReason; readonly data: Readonly<Record<string, unknown>> }
+  | undefined {
   const capacity = legalCapacityOf(state, actorId);
   if (capacity === 'full') return undefined;
   // Being employed is an agreement (employ, apply-job): a minor of working age may make or accept
@@ -249,10 +263,9 @@ export function capacityRefusal(
     return light === undefined
       ? undefined
       : {
-          reason: 'light-work-only',
+          reason: lightWorkOnly(state),
           data: {
             ...light,
-            note: `未成年只能做轻活：一天最多 ${state.childhood?.work.lightWorkMaxHoursPerDay} 小时，不能做 ${state.childhood?.work.heavyOccupations.join('、')}。`,
           },
         };
   }
@@ -271,10 +284,9 @@ export function capacityRefusal(
     const light = lightWorkRefusal(state, actorId, name, args);
     if (light !== undefined)
       return {
-        reason: 'light-work-only',
+        reason: lightWorkOnly(state),
         data: {
           ...light,
-          note: `未成年只能做轻活：一天最多 ${state.childhood?.work.lightWorkMaxHoursPerDay} 小时，不能做 ${state.childhood?.work.heavyOccupations.join('、')}。`,
         },
       };
   }
@@ -295,6 +307,50 @@ export function capacityRefusal(
           : '未成年人可以自己出门、上学、说话、在柜台买东西、送礼；签约、公职、开店、卖东西、对外贸易、借贷和打官司要成年人来办。',
     },
   };
+}
+
+/** Town tools that are an adult's altogether; what the others do is judged act by act. */
+const ADULT_TOOLS: ReadonlySet<string> = new Set([
+  'port_or_intertown_trade',
+  'manage_enterprise',
+  'set_shop_policy',
+  'manage_property',
+  'market_sell',
+  'bank_account',
+  'civic_governance',
+  'court_case',
+  'outwork_trip',
+]);
+/** Town tools that need the caller's body in town. */
+const IN_TOWN_TOOLS: ReadonlySet<string> = new Set([
+  'go_to',
+  'eat_or_use',
+  'sleep_or_rest',
+  'health_or_study',
+  'market_buy',
+  'market_sell',
+  'port_or_intertown_trade',
+  'manage_enterprise',
+  'manage_property',
+  'bank_account',
+]);
+
+/** What this resident may not do at all now, whatever the arguments: said before anything else. */
+export function toolCapacityRefusal(
+  state: OpenSocietyState,
+  actorId: string,
+  tool: string,
+  args: Readonly<Record<string, unknown>>,
+): PlainRefusalCode | StatedRefusal<'outwork-away'> | undefined {
+  const inTown =
+    IN_TOWN_TOOLS.has(tool) ||
+    args.kind === 'contact_exchange' ||
+    (tool === 'transfer_pay' && args.commodity !== undefined);
+  if (inTown && isAgentOnOutwork(state.world, actorId)) return outworkAway(state.world, actorId);
+  const adults = ADULT_TOOLS.has(tool) || args.as_enterprise_id !== undefined;
+  return adults && legalCapacityOf(state, actorId) !== 'full'
+    ? refusal('no-legal-capacity')
+    : undefined;
 }
 
 /**

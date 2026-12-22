@@ -307,12 +307,20 @@ function proposeFromTemplate(
     )
     .map((agreement) => agreement.id)
     .sort((a, b) => a.localeCompare(b, 'en'));
+  // Only what one proposed oneself can be taken back.
+  const mine = alike.find(
+    (id) => input.state.agreements?.agreements[id]?.proposerId === input.actorId,
+  );
   return wrapResult(
     result,
     `已向 ${to.name} 提出「${template.label}」，等对方答复${
       alike.length === 0
         ? ''
-        : `。你们之间还有没答复的同类约定 ${alike.join('、')}，不要的可用 respond_agreement(ref_id="${alike[0]}", answer="withdraw") 撤回`
+        : `。你们之间还有没答复的同类约定 ${alike.join('、')}${
+            mine === undefined
+              ? '，是对方提的，等你答复'
+              : `，不要的可用 respond_agreement(ref_id="${mine}", answer="withdraw") 撤回`
+          }`
     }`,
   );
 }

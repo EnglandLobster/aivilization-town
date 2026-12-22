@@ -231,7 +231,7 @@ export function executeInformationTool(input: {
         ownerId,
         at,
         kind: 'message',
-        summary: `${actorId} said to ${message.recipientId}: ${message.content}`,
+        summary: `${actorId} 发私信给 ${message.recipientId}：${message.content}`,
         sourceIds: [message.id],
         people: [actorId, message.recipientId],
         provenance: 'message-claim',

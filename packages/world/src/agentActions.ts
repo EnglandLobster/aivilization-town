@@ -1,4 +1,3 @@
-import { refusal } from '@aivilization/sim-core';
 import type { EbikeTerms, WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
@@ -123,7 +122,12 @@ import {
   handleAgentChooseResidenceCommand,
 } from './handlers/housing';
 import type { ResidencePermitPort } from './residencePermit';
-import { handleAgentOutworkCommand, isAgentOnOutwork, type OutworkTerms } from './outwork';
+import {
+  handleAgentOutworkCommand,
+  isAgentOnOutwork,
+  outworkAway,
+  type OutworkTerms,
+} from './outwork';
 import { handleAgentOnlineTradeCommand, type OnlineTradeTerms } from './onlineTrade';
 import { rejectBusyAgentCommand, rejectCommand } from './handlers/shared';
 import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
@@ -494,7 +498,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
     return rejectCommand(
       input,
       input.command.type,
-      refusal('resident is away on outwork and cannot act in town until returning'),
+      outworkAway(input.projection, input.command.actorId),
     );
   }
 

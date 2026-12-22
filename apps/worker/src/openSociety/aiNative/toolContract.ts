@@ -476,7 +476,7 @@ export const TOWN_TOOLS = [
           maxLength: 120,
           description: 'Commodity name (cheapest in stock is chosen) or an exact offer ID',
         },
-        quantity: { type: 'number', minimum: 0.01, description: 'Units (default 1)' },
+        quantity: { type: 'integer', minimum: 1, description: 'Units (default 1)' },
         max_price_yuan: {
           type: 'number',
           minimum: 0.01,

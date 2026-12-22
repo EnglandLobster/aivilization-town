@@ -21,6 +21,7 @@
     "verify:scale:full": "node scripts/scale-bench.mjs --profile full",
     "bop:report": "node scripts/balance-of-payments.mjs",
     "verify:loops": "node scripts/verify-loops.mjs",
+    "verify:rehearsal": "node scripts/rehearse.mjs",
     "verify:offline": "node scripts/verify-resident-agent.mjs && node scripts/verify-town-definition.mjs && node scripts/verify-commit-delivery.mjs && node scripts/verify-journal-recovery.mjs && node scripts/verify-model-replay.mjs",
     "verify:resident-agent": "node scripts/verify-resident-agent.mjs",
     "bench:resident-agent": "node scripts/bench-resident-agent.mjs",

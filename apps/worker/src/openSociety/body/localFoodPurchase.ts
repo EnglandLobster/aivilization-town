@@ -7,8 +7,11 @@
  * receives the money, its shelf stock decreases, and money/inventory remain conserved. Picks the
  * cheapest (per satiety) and nearest stocked local seller; callers only fall back to outside-market
  * import when no local seller in town has any edible food in stock.
+ *
+ * An owner whose own shop has priced food takes it there first (`offers.take-own`), as they would
+ * themselves: they are not its customer, so its counter is not among the sellers they buy from.
  */
-import type { Offer } from '@aivilization/commerce';
+import type { CommerceCommand, Offer } from '@aivilization/commerce';
 import { enterpriseInsider, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   commoditySatietyRecovery,
@@ -17,6 +20,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { ownShopGoods, ownShopsOf } from '../enterprise/ownShop';
 import { digest } from '../journal';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -147,13 +151,46 @@ export type LocalFoodPurchaseResult =
       readonly status: 'bought';
       readonly commodity: string;
       readonly quantity: number;
-      readonly offerId: string;
+      readonly unitPrice: number;
+      /** Absent for goods taken from the buyer's own shop: no offer, no order. */
+      readonly offerId?: string;
       readonly sellerId: string;
       readonly sellerEnterpriseId?: string;
       readonly events: readonly WorldEvent[];
     }
   | { readonly status: 'no-local-food' }
   | { readonly status: 'cannot-afford-local' };
+
+/** Food in the resident's own shops that has a price, most filling for its price first. */
+function ownShopFood(state: OpenSocietyState, policies: WorldCommandPolicies, buyerId: string) {
+  return ownShopsOf(state, buyerId)
+    .flatMap((firm) => {
+      const shelves = Object.values(state.world.residentCommerce?.offers ?? {})
+        .filter((offer) => offer.active && offer.sellerAccount?.id === firm.enterpriseId)
+        .map((offer) => offer.commodity);
+      return [...new Set([...Object.keys(firm.inventory), ...shelves])].flatMap((commodity) => {
+        const recovery =
+          commoditySatietyRecovery(
+            state.world,
+            policies.satietyRecoveryByCommodity,
+            commodity,
+            policies.useSpace,
+          ) ?? 0;
+        const goods = ownShopGoods(state, buyerId, commodity).find(
+          (one) => one.firmId === firm.enterpriseId,
+        );
+        return recovery > 0 && goods?.unitPrice !== undefined
+          ? [{ ...goods, unitPrice: goods.unitPrice, commodity, recovery }]
+          : [];
+      });
+    })
+    .sort(
+      (a, b) =>
+        Number(b.recovery >= STAPLE_MIN_SATIETY) - Number(a.recovery >= STAPLE_MIN_SATIETY) ||
+        a.unitPrice / a.recovery - b.unitPrice / b.recovery ||
+        `${a.firmId}:${a.commodity}`.localeCompare(`${b.firmId}:${b.commodity}`, 'en'),
+    );
+}
 
 /**
  * Attempt to buy food from a stocked local town counter via `orders.buy-now`.
@@ -167,7 +204,7 @@ export function buyFromLocalFoodCounter(input: {
   readonly buyerId: string;
   readonly requestId: string;
   readonly preferredFoods?: readonly string[];
-  readonly desiredQuantity: (offer: Offer, recovery: number) => number;
+  readonly desiredQuantity: (food: { readonly commodity: string }, recovery: number) => number;
   /** Optional treasury top-up for town-care wards before buying from a local counter. */
   readonly prepareFunds?: (
     totalCents: number,
@@ -175,6 +212,49 @@ export function buyFromLocalFoodCounter(input: {
     quantity: number,
   ) => { readonly state: OpenSocietyState; readonly events: readonly WorldEvent[] } | undefined;
 }): LocalFoodPurchaseResult {
+  const memberCollectives = (residentId: string) =>
+    Object.values(input.state.collectives?.charters ?? {})
+      .filter((charter) => charter.members.includes(residentId))
+      .map((charter) => charter.id);
+  const trade = (state: OpenSocietyState, id: string, command: CommerceCommand) =>
+    residentCommerceEvent({
+      projection: state.world,
+      actorId: input.buyerId,
+      command,
+      requestId: `commerce-${digest([input.buyerId, input.requestId, id]).slice(0, 28)}`,
+      simulationId: input.manifest.simulationId,
+      nextSequence: state.worldSequence + 1,
+      satietyRecoveryByCommodity: input.policies.satietyRecoveryByCommodity,
+      ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
+      memberCollectives,
+      inTownCounterErrand: true,
+    });
+
+  // Town care buys with the treasury's money, never from the keeper's own shop.
+  for (const food of input.prepareFunds === undefined
+    ? ownShopFood(input.state, input.policies, input.buyerId)
+    : []) {
+    const wanted = Math.max(1, Math.floor(input.desiredQuantity(food, food.recovery)));
+    for (const quantity of new Set([Math.min(food.held, wanted), 1])) {
+      const taken = trade(input.state, `own:${food.firmId}:${food.commodity}:${quantity}`, {
+        type: 'offers.take-own',
+        enterpriseId: food.firmId,
+        commodity: food.commodity,
+        quantity,
+      });
+      if (taken.accepted)
+        return {
+          status: 'bought',
+          commodity: food.commodity,
+          quantity,
+          unitPrice: food.unitPrice,
+          sellerId: input.buyerId,
+          sellerEnterpriseId: food.firmId,
+          events: taken.events,
+        };
+    }
+  }
+
   const { hasAnyLocalFood, candidates } = stockedLocalFoodCounters({
     state: input.state,
     policies: input.policies,
@@ -182,11 +262,6 @@ export function buyFromLocalFoodCounter(input: {
     ...(input.preferredFoods === undefined ? {} : { preferredFoods: input.preferredFoods }),
   });
   if (!hasAnyLocalFood) return { status: 'no-local-food' };
-
-  const memberCollectives = (residentId: string) =>
-    Object.values(input.state.collectives?.charters ?? {})
-      .filter((charter) => charter.members.includes(residentId))
-      .map((charter) => charter.id);
 
   for (const candidate of candidates) {
     const { offer, recovery } = candidate;
@@ -210,29 +285,19 @@ export function buyFromLocalFoodCounter(input: {
         if (balance < totalCents) continue;
       }
       const orderId = `bmeal-${digest([input.buyerId, input.requestId, offer.id, String(quantity)]).slice(0, 24)}`;
-      const decision = residentCommerceEvent({
-        projection: workingState.world,
-        actorId: input.buyerId,
-        command: {
-          type: 'orders.buy-now',
-          id: orderId,
-          offerId: offer.id,
-          offerRevision: offer.revision,
-          quantity,
-        },
-        requestId: `commerce-${digest([input.buyerId, input.requestId, offer.id, String(quantity)]).slice(0, 28)}`,
-        simulationId: input.manifest.simulationId,
-        nextSequence: workingState.worldSequence + 1,
-        satietyRecoveryByCommodity: input.policies.satietyRecoveryByCommodity,
-        ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
-        memberCollectives,
-        inTownCounterErrand: true,
+      const decision = trade(workingState, `${offer.id}:${quantity}`, {
+        type: 'orders.buy-now',
+        id: orderId,
+        offerId: offer.id,
+        offerRevision: offer.revision,
+        quantity,
       });
       if (!decision.accepted) continue;
       return {
         status: 'bought',
         commodity: offer.commodity,
         quantity,
+        unitPrice: offer.unitPrice,
         offerId: offer.id,
         sellerId: offer.sellerId,
         ...(offer.sellerAccount?.kind === 'enterprise'

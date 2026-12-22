@@ -66,7 +66,7 @@ export function handleAgentChooseResidenceCommand(input: {
     return rejectCommand(
       input,
       'AgentChooseResidence',
-      `agent must be at residential location ${residence.locationId}`,
+      refusal('home-change-at-place', { placeId: residence.locationId }),
     );
   }
   const decision = evaluateResidenceChange({
@@ -79,7 +79,7 @@ export function handleAgentChooseResidenceCommand(input: {
     policy: input.policy,
   });
   if (decision.status === 'rejected') {
-    return rejectCommand(input, 'AgentChooseResidence', `${decision.reason}: ${decision.detail}`);
+    return rejectCommand(input, 'AgentChooseResidence', decision.reason);
   }
   return [
     makeEvent(input, 0, 'AgentResidenceChanged', {

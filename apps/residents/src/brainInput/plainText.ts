@@ -64,6 +64,19 @@ const BODY_STOP: Readonly<Record<string, string>> = {
   interrupted: '：被别的事打断了',
 };
 
+/** What is said when the town does not know why it woke somebody: true of any wake, so no reason. */
+const SOMETHING_INTERRUPTED = '有事打断了你';
+const TIME_TO_LOOK = '到了该看看情况的时候';
+const SOMETHING_DONE = '你要做的事做完了';
+const SOMETHING_ENDED = '手上的事做完了';
+export const UNSAID_WAKE_REASONS: readonly string[] = [
+  '原因不明',
+  SOMETHING_INTERRUPTED,
+  TIME_TO_LOOK,
+  SOMETHING_DONE,
+  SOMETHING_ENDED,
+];
+
 /**
  * Why a resident is awake, in plain words. `nameOf` gives a person's name for an id; codes this
  * does not know are said in general words: no part of a code ever reaches the resident.
@@ -114,14 +127,14 @@ export function wakeReasonText(
     if (second === 'firm-stockout') return '你名下的店铺有原料或货架用完了（进不进货由你定）';
     if (second === 'habit-exception') return '你设的买入习惯遇到例外停下了（改不改由你定）';
     if (second === 'event') return '你身上发生了要紧的事';
-    return '有事打断了你';
+    return SOMETHING_INTERRUPTED;
   }
   if (head === 'message') return ADDRESSED.message!;
   if (head?.startsWith('addressed-'))
     return ADDRESSED[head.slice('addressed-'.length)] ?? '有事点名找你';
   if (head === 'reminder') return `你给自己定的提醒到了：${parts.slice(1).join(':')}`;
-  if (head === 'body-completed') return BODY_DONE[second ?? ''] ?? '你要做的事做完了';
-  if (head === 'activity-completed') return ACTIVITY_DONE[second ?? ''] ?? '手上的事做完了';
+  if (head === 'body-completed') return BODY_DONE[second ?? ''] ?? SOMETHING_DONE;
+  if (head === 'activity-completed') return ACTIVITY_DONE[second ?? ''] ?? SOMETHING_ENDED;
   if (head === 'body-stopped')
     return `你要做的事中途停下了${BODY_STOP[second ?? ''] ?? '，没有办成'}`;
   if (head === 'transit-cancelled') return '你订的车次取消了';
@@ -135,5 +148,5 @@ export function wakeReasonText(
     naturalized: '你成了本镇居民',
     'scheduled-wake': '你约定的醒来时间到了',
   };
-  return plain[head ?? ''] ?? '到了该看看情况的时候';
+  return plain[head ?? ''] ?? TIME_TO_LOOK;
 }

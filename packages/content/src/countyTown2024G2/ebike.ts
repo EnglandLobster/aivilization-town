@@ -219,7 +219,7 @@ export function withG2EbikeOpening(opening: CountyOpening, seed: string): County
           job: '店主',
           employerId: shopId,
           employerKind: 'private' as const,
-          background: 'private wage or own account',
+          background: '受雇于人或自己做买卖',
           locationId: resident.residenceLocationId,
         }
       : resident,

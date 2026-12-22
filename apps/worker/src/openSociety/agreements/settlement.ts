@@ -401,7 +401,7 @@ export function settleLegs(input: {
         requestId: `${input.requestId}:act-${index}`,
       });
       add(act.effects);
-      acts.push(act.data);
+      if (act.data !== undefined) acts.push(act.data);
     }
   });
   return { effects, acts, summary: input.legs.filter((l) => l.kind !== 'deed').map(legText) };

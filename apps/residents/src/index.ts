@@ -22,6 +22,8 @@ export * from './scaleCapacityBudget';
 export * from './residentAgentTools';
 export * from './residentDriver';
 export * from './verifyLoops';
+export * from './rehearsal/rehearsal';
+export { findingText } from './rehearsal/findings';
 export * from './decisionTrace';
 export * from './ablationBench';
 export * from './memoryExam';

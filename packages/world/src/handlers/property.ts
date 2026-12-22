@@ -122,7 +122,8 @@ export function handlePropertySale(input: {
   if (propertyPartyBalance(projection, input.sellerId) === undefined)
     return w3Refused('property:unknown-seller');
   const price = roundCents(input.price);
-  if (buyerBalance + 1e-9 < price) return w3Refused('property:buyer-cannot-pay');
+  if (buyerBalance + 1e-9 < price)
+    return w3Refused(refusal('property:buyer-cannot-pay', { priceCents: price }));
   const transfer: PropertyTransfer = {
     version: PROPERTY_TRANSFER_VERSION,
     transferId: input.transferId,
@@ -228,7 +229,8 @@ export function handleShareSale(input: {
   if (!(price > 0)) return w3Refused('property:price');
   const balance = propertyPartyBalance(input.projection, input.buyerId);
   if (balance === undefined) return w3Refused(refusal('property:unknown-buyer'));
-  if (balance + 1e-9 < price) return w3Refused('property:buyer-cannot-pay');
+  if (balance + 1e-9 < price)
+    return w3Refused(refusal('property:buyer-cannot-pay', { priceCents: price }));
   const after = withShareMoved(record, input.sellerId, [input.buyerId], input.at);
   const transaction = balancedTransaction(input.transferId, 'property-share-sale', [
     { account: propertyPartyAccount(input.projection, input.buyerId), amount: -price },

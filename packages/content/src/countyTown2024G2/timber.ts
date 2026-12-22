@@ -83,7 +83,7 @@ export function withG2TimberOpening(opening: CountyOpening): CountyOpening {
     staffIds.has(resident.id)
       ? {
           ...resident,
-          background: 'private wage or own account',
+          background: '受雇于人或自己做买卖',
           job: '木工',
           employerId: COUNTY_G2_TIMBER_ENTERPRISE_ID,
           employerKind: 'private' as const,

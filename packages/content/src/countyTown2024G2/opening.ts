@@ -293,7 +293,7 @@ export function withG2OpeningTune(opening: CountyOpening, seed: string): CountyO
     if (assignment === undefined) return resident;
     return {
       ...resident,
-      background: 'private wage or own account',
+      background: '受雇于人或自己做买卖',
       job: assignment.occupationName,
       employerId: assignment.enterpriseId,
       employerKind: 'private',

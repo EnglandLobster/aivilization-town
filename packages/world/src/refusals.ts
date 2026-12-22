@@ -42,8 +42,8 @@ declare module '@aivilization/sim-core' {
     'leave your local job before departing for out-of-town work': null;
     'market:insufficient-funds': null;
     'market:not-a-market-day': null;
-    'market:not-a-market-place': null;
-    'market:not-at-place': null;
+    'market:not-a-market-place': { readonly placeIds: readonly string[] };
+    'market:not-at-place': { readonly placeId: string };
     'market:stall-already-open': null;
     'market:stall-window': null;
     'naturalization:already-resident': null;
@@ -53,7 +53,7 @@ declare module '@aivilization/sim-core' {
     'not currently on home leave': null;
     'not-a-final-good': null;
     'not-edible': null;
-    'not-in-one-place': null;
+    'not-in-one-place': { readonly residentId: string };
     'online-order-not-ready': null;
     'online-order-not-returnable': null;
     'online-order-waits-at': { readonly placeId: string };
@@ -70,7 +70,8 @@ declare module '@aivilization/sim-core' {
     'property:unknown-buyer': null;
     'public-labor-enterprise-owner': null;
     'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here': null;
-    'resident is away on outwork and cannot act in town until returning': null;
+    /** Away from town: at work there, or on the way until the given instant. */
+    'outwork-away': { readonly working: boolean; readonly until: number | undefined };
     'return window has passed': null;
     'see-doctor-no-staff-on-duty': null;
     'see-doctor-not-at-a-clinic': null;
@@ -92,7 +93,15 @@ declare module '@aivilization/sim-core' {
     'unknown-online-order': null;
     'unknown-outwork-destination': null;
     'workplace-required': { readonly nearestPlaceId?: string };
-    'enterprise-not-yours-to-trade': null;
+    'enterprise-closed': null;
+    'enterprise-place-already-bound': { readonly placeId: string };
+    'exam-already-taken-this-cycle': null;
+    'property:buyer-cannot-pay': { readonly priceCents: number };
+    'place-held-by': { readonly enterpriseId: string };
+    'founder-must-be-at': { readonly placeId: string };
+    'home-change-at-place': { readonly placeId: string };
+    'not-a-workplace': { readonly placeId: string };
+    'land-grant:unknown-grantee': null;
     'dividend-above-cash': { readonly cashCents: number };
     'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };
     'not-a-home': null;

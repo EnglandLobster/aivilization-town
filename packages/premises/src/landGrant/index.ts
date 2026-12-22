@@ -142,17 +142,20 @@ export function decideLandGrant(input: {
       break;
     }
     case 'listed-floor-price':
-      if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
+      if (input.offer + 1e-9 < parcel.floorPrice)
+        return refuse(refusal('land-grant:below-ask', { askCents: parcel.floorPrice }));
       price = roundCents(input.offer);
       break;
     case 'negotiated-lease':
       if (input.negotiatedConsent !== true) return refuse('land-grant:negotiation-not-agreed');
-      if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
+      if (input.offer + 1e-9 < parcel.floorPrice)
+        return refuse(refusal('land-grant:below-ask', { askCents: parcel.floorPrice }));
       price = roundCents(input.offer);
       break;
     case 'homestead-allocation':
       if (input.negotiatedConsent !== true) return refuse('land-grant:allocation-not-agreed');
-      if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
+      if (input.offer + 1e-9 < parcel.floorPrice)
+        return refuse(refusal('land-grant:below-ask', { askCents: parcel.floorPrice }));
       // Collective allocation charges the published small fee, never a negotiated premium.
       price = roundCents(parcel.floorPrice);
       break;

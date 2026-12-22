@@ -3,6 +3,11 @@ import type { RefusalReason } from '@aivilization/sim-core';
 
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
+    'with-yourself': null;
+    /** The county's hard conditions of an office. */
+    'public-office-hard-condition': { readonly why: string };
+    /** childhood-v1: more hours or a heavier trade than a minor of working age may do. */
+    'light-work-only': { readonly maxHoursPerDay: number; readonly heavy: readonly string[] };
     'agreement:apply-at-a-firm-they-run': null;
     'agreement:counterparty-cannot-sign': null;
     'agreement:employ-at-a-firm-you-run': null;
@@ -17,7 +22,7 @@ declare module '@aivilization/sim-core' {
     'collateral-already-mortgaged': null;
     'collateral-not-held': null;
     'construction:unknown-parcel': null;
-    'contacts:not-face-to-face': null;
+    'contacts:not-face-to-face': { readonly residentId: string };
     'contacts:self': null;
     'contacts:unknown-person': null;
     'custom-venue:venue-full': null;
@@ -58,7 +63,6 @@ declare module '@aivilization/sim-core' {
     'obligation:due-unreadable': null;
     'obligation:unknown-resident': null;
     'obligation:wages-are-settled-on-payday': null;
-    'outwork-away': null;
     'permit:unknown-parcel': null;
     'pledged-goods-gone': null;
     'property:holder-not-a-party': null;

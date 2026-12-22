@@ -219,7 +219,7 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
         ? payload['note']
         : undefined;
     const priceCents = typeof payload['priceCents'] === 'number' ? payload['priceCents'] : 0;
-    return note ?? `服务订单（${kind}）：${priceCents} 分`;
+    return note ?? `服务订单（${kind}）：${yuanText(priceCents)}`;
   }
   if (operation === 'land.grant') {
     const parcelId = typeof payload['parcelId'] === 'string' ? payload['parcelId'] : '公地';
@@ -228,6 +228,10 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
       return `申请宅基地 ${parcelId}${offer === undefined ? '' : `，宅基地分配费 ${yuanText(offer)}`}`;
     return `申请批地 ${parcelId}${offer === undefined ? '' : `，报价 ${yuanText(offer)}`}`;
   }
+  if (operation === 'property.sell')
+    return `买卖房产 ${String(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
+  if (operation === 'property.lien')
+    return `抵押房产 ${String(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }
@@ -279,7 +283,7 @@ export function consentGate(
   if (agreements === undefined)
     return { ready: false, outcome: refuse(`${operation}:needs-agreements`) };
   if (counterpartyId === context.actorId)
-    return { ready: false, outcome: refuse(`${operation}:with-yourself`) };
+    return { ready: false, outcome: refuse(refusal('with-yourself')) };
   // Try the act as if accepted now: what could not be carried out is refused, not offered, unless
   // the operation explicitly defers that check to the counterparty's decision (e.g. rent bargaining).
   const trial = agreedActRunner?.({ context, operation, counterpartyId });

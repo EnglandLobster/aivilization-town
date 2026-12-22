@@ -25,7 +25,7 @@ import {
   roundCents,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import { createEventEnvelope, refusal } from '@aivilization/sim-core';
+import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import type { TownDefinition } from './townDefinition';
@@ -1229,7 +1229,7 @@ export type MarketStallPlan =
       readonly accepted: true;
       readonly event: Extract<WorldEvent, { readonly type: 'MarketStallOpened' }>;
     }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 /**
  * Open one temporary stall at a market place on a market day: the seller is standing there, has no
@@ -1256,14 +1256,18 @@ export function planMarketStallOpen(input: {
 }): MarketStallPlan {
   const { projection: w, schedule } = input;
   const rules = schedule.rules;
-  if (!rules.marketPlaces.includes(input.placeId))
-    return { accepted: false, reason: refusal('market:not-a-market-place') };
+  // The day first: nobody is sent to the market on a day it is not held.
   if (!isMarketDayIndex(schedule, input.dayIndex))
     return { accepted: false, reason: refusal('market:not-a-market-day') };
+  if (!rules.marketPlaces.includes(input.placeId))
+    return {
+      accepted: false,
+      reason: refusal('market:not-a-market-place', { placeIds: rules.marketPlaces }),
+    };
   const agent = w.agents[input.actorId];
   if (agent === undefined) return { accepted: false, reason: 'market:unknown-resident' };
   if (agent.locationId !== input.placeId)
-    return { accepted: false, reason: refusal('market:not-at-place') };
+    return { accepted: false, reason: refusal('market:not-at-place', { placeId: input.placeId }) };
   if (hasActiveMarketStall(w, input.actorId, input.placeId, input.atMs))
     return { accepted: false, reason: refusal('market:stall-already-open') };
   const feeCents = roundCents(rules.stallFeeCents);

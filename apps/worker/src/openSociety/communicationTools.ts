@@ -43,7 +43,7 @@ export function assertDirectMessageReachable(
   if (!decision.accepted && hasReplyRight(state, senderId, recipientId)) return;
   if (!decision.accepted)
     throw new ToolRefusal(
-      decision.reason === 'self' ? refusal('cannot-speak-to-self') : refusal('no-contact'),
+      decision.reason === 'self' ? refusal('cannot-speak-to-self') : decision.reason,
     );
 }
 /**

@@ -1,5 +1,5 @@
 import type { TownWeatherKind } from '@aivilization/world';
-import { residentActivityStage } from '../body/activityStage';
+import { residentActivityStage, STAGE_OF } from '../body/activityStage';
 import { householdContext } from '../household/householdContext';
 import { moodSelfContext } from '../mood/moodTypes';
 import { countersAt, nearbyContext, publicPostsAt } from '../nearby/nearbyIndex';
@@ -27,25 +27,6 @@ const WEATHER_LABEL: Readonly<Record<TownWeatherKind, string>> = {
   snowy: '下雪，天冷',
   foggy: '有雾',
 };
-
-const STAGE_LABEL: Readonly<Record<string, string>> = {
-  idle: '空闲',
-  leaving: '正要出门',
-  walking: '走路',
-  riding: '乘车',
-  'waiting-transit': '等车',
-  arrived: '刚到',
-  working: '工作',
-  studying: '学习',
-  producing: '做工',
-  fetching: '取货',
-  trading: '买卖',
-  delivering: '送货',
-  eating: '吃饭',
-  sleeping: '睡觉',
-};
-
-const STAGE_OF = (stage: string): string => STAGE_LABEL[stage] ?? stage;
 
 /**
  * Ranking of the natural perception items. This only orders and bounds what the resident sees;

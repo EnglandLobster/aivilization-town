@@ -1,0 +1,330 @@
+/**
+ * Whether what a resident was told is so. Nothing here knows a tool or a table: the rules compare
+ * the words with the committed state of the town by what they have in common (a record's ID and its
+ * field names, the money and goods that moved, the instant the body is free again).
+ */
+import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { residentIdentity } from '@aivilization/worker';
+import { writtenCalls } from './writtenCalls';
+
+type State = OpenSocietyRuntime['state'];
+type Fields = Readonly<Record<string, unknown>>;
+export type Mismatch = { readonly key: string; readonly fact: string };
+
+const isRecord = (value: unknown): value is Fields =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isScalar = (value: unknown): value is string | number | boolean =>
+  ['string', 'number', 'boolean'].includes(typeof value);
+const camel = (key: string) => key.replace(/_([a-z0-9])/gu, (_, c: string) => c.toUpperCase());
+const yuan = (cents: number) => Math.round(cents) / 100;
+
+export const DAY_MS = 86_400_000;
+export function townTime(at: number): string {
+  const minutes = Math.floor((at % DAY_MS) / 60_000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `第 ${Math.floor(at / DAY_MS) + 1} 天 ${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+}
+
+/** Every record of the town that carries its own ID, by that ID. */
+export class TownRecords {
+  readonly byId = new Map<string, Fields[]>();
+  constructor(state: State) {
+    const seen = new Set<object>();
+    const walk = (value: unknown, depth: number): void => {
+      if (value === null || typeof value !== 'object' || depth > 7 || seen.has(value)) return;
+      seen.add(value);
+      for (const [key, entry] of Object.entries(value)) {
+        if (isRecord(entry))
+          for (const [name, id] of Object.entries(entry))
+            if (id === key && /(?:^id|Id)$/u.test(name)) {
+              const known = this.byId.get(key);
+              if (known === undefined) this.byId.set(key, [entry]);
+              else if (!known.includes(entry)) known.push(entry);
+              break;
+            }
+        walk(entry, depth + 1);
+      }
+    };
+    // Turns and experiences are the run's own log, not things a resident can be shown.
+    const { world, agreements, information, communication, households, w1, w3, reviews } =
+      state as unknown as Record<string, unknown>;
+    for (const part of [world, agreements, information, communication, households, w1, w3, reviews])
+      walk(part, 0);
+  }
+}
+
+/**
+ * A row that names a record by its ID says the same as the record wherever both have the field:
+ * `unit_price_yuan` is its `unitPrice` (or `unitPriceCents`), `place_id` its `placeId`.
+ */
+export function rowsAgainstRecords(data: unknown, records: TownRecords): Mismatch[] {
+  const wrong: Mismatch[] = [];
+  const check = (row: Fields, table: string): void => {
+    const [idKey, id] =
+      Object.entries(row).find(
+        ([key, value]) =>
+          /(?:^|_)id$/u.test(key) && typeof value === 'string' && records.byId.has(value),
+      ) ?? [];
+    if (idKey === undefined) return;
+    // The record this row is of has a field of that name; `id` fits any.
+    const own = records.byId
+      .get(String(id))!
+      .filter((record) => idKey === 'id' || record[camel(idKey)] === id || record.id === id);
+    if (own.length !== 1) return;
+    const [record] = own as [Fields];
+    for (const [key, shown] of Object.entries(row)) {
+      if (key === idKey) continue;
+      const money = key.endsWith('_yuan');
+      const name = camel(money ? key.slice(0, -5) : key);
+      const held = money ? (record[`${name}Cents`] ?? record[name]) : record[name];
+      if (!isScalar(held) || !isScalar(shown)) continue;
+      const so = money && typeof held === 'number' ? yuan(held) : held;
+      if (typeof so !== typeof shown || so === shown) continue;
+      // `seller_id` of a firm's offer is the firm, which the record keeps as its account.
+      const account = record[`${name.replace(/Id$/u, '')}Account`];
+      if (isRecord(account) && String(shown).endsWith(`:${String(account.id)}`)) continue;
+      wrong.push({
+        key: `表里 ${table}.${key} 和镇上的记录不一样`,
+        fact: `${idKey}=${String(id)} 的 ${name} 是 ${String(so)}，表里写 ${String(shown)}`,
+      });
+    }
+  };
+  const walk = (value: unknown, table: string): void => {
+    if (Array.isArray(value)) for (const entry of value) walk(entry, table);
+    else if (isRecord(value)) {
+      check(value, table);
+      for (const [key, entry] of Object.entries(value))
+        if (typeof entry === 'object') walk(entry, key);
+    }
+  };
+  walk(data, 'data');
+  return wrong;
+}
+
+/** Where a table gives a name beside an ID, it is the name the town knows, never the ID again. */
+export function namesInRows(data: unknown, runtime: OpenSocietyRuntime): Mismatch[] {
+  const { state, manifest } = runtime;
+  const nameOf = (id: string): string | undefined =>
+    state.world.agents[id] !== undefined
+      ? residentIdentity(state, manifest, id)?.displayName
+      : (state.world.locations[id]?.name ?? state.world.enterprises[id]?.name);
+  const wrong: Mismatch[] = [];
+  const walk = (value: unknown, table: string): void => {
+    if (Array.isArray(value)) for (const entry of value) walk(entry, table);
+    else if (isRecord(value)) {
+      for (const [key, shown] of Object.entries(value)) {
+        if (typeof shown === 'object') walk(shown, key);
+        if (typeof shown !== 'string' || !/(?:^|_)name$/u.test(key)) continue;
+        const idKeys =
+          key === 'name'
+            ? ['id', `${table.replace(/s$/u, '')}_id`]
+            : [key.replace(/_name$/u, '_id'), key.replace(/_name$/u, '')];
+        const id = idKeys.map((one) => value[one]).find((one) => typeof one === 'string');
+        const name = typeof id === 'string' ? nameOf(id) : undefined;
+        if (name !== undefined && name !== shown)
+          wrong.push({
+            key: `表里 ${table}.${key} 不是那个人或地方的名字`,
+            fact: `${String(id)} 叫「${name}」，表里写「${shown}」`,
+          });
+      }
+    }
+  };
+  walk(data, 'data');
+  return wrong;
+}
+
+/** What a call can move: the caller's cash and goods and those of the firms they run or work for. */
+export type Holdings = {
+  readonly revision: number;
+  readonly cash: number;
+  readonly goods: Readonly<Record<string, number>>;
+  readonly busyUntil: number;
+};
+export function holdingsOf(state: State, actorId: string): Holdings {
+  const agent = state.world.agents[actorId]!;
+  return {
+    revision: state.revision,
+    cash: agent.balance,
+    goods: { ...agent.inventory },
+    busyUntil: busyUntil(state, actorId),
+  };
+}
+export const busyUntil = (state: State, actorId: string): number =>
+  Math.max(
+    state.world.activityTimeByAgent[actorId]?.availableAt ?? 0,
+    state.world.transitByAgent?.[actorId]?.arrivesAt ?? 0,
+  );
+
+const says = (text: string, amount: number): boolean => {
+  const plain = text.replace(/(?<=\d),(?=\d)/gu, '');
+  return [amount, ...[1, 2, 3, 4].map((digits) => Number(amount.toFixed(digits)))].some((one) =>
+    new RegExp(`(?<![\\d.])${String(one).replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'u').test(plain),
+  );
+};
+
+/** A receipt accounts for what the call moved: every sum, every good, and when the body is free. */
+export function receiptAgainstChange(input: {
+  readonly tool: string;
+  readonly ok: boolean;
+  readonly text: string;
+  readonly asked: string;
+  readonly now: number;
+  readonly before: Holdings;
+  readonly after: Holdings;
+}): Mismatch[] {
+  const { tool, ok, text, before, after, now } = input;
+  const wrong: Mismatch[] = [];
+  const paid = after.cash - before.cash;
+  const moved = Object.keys({ ...before.goods, ...after.goods }).flatMap((good) => {
+    const change = (after.goods[good] ?? 0) - (before.goods[good] ?? 0);
+    return Math.abs(change) < 1e-6 ? [] : [{ good, change }];
+  });
+  if (!ok) {
+    if (paid !== 0 || moved.length > 0)
+      wrong.push({
+        key: `${tool} 说没办成，钱或东西却动了`,
+        fact: `现金 ${yuan(paid)} 元；${moved.map((m) => `${m.good} ${m.change}`).join('、')}`,
+      });
+    return wrong;
+  }
+  const said = `${text}\n${input.asked}`;
+  if (paid !== 0 && !says(said, Math.abs(yuan(paid))))
+    wrong.push({
+      key: `${tool} 的回执没写${paid < 0 ? '付出' : '收到'}的钱`,
+      fact: `现金${paid < 0 ? '少' : '多'}了 ${Math.abs(yuan(paid))} 元`,
+    });
+  for (const { good, change } of moved)
+    if (!said.includes(good) || !says(said, Math.abs(change)))
+      wrong.push({
+        key: `${tool} 的回执没写${change < 0 ? '用掉' : '到手'}的东西`,
+        fact: `${good}${change < 0 ? '少' : '多'}了 ${Math.abs(change)}`,
+      });
+  if (after.busyUntil > now && after.busyUntil !== before.busyUntil) {
+    const until = townTime(after.busyUntil);
+    if (!text.includes(until))
+      wrong.push({
+        key: `${tool} 的回执没写忙到几点`,
+        fact: `这件事要到 ${until} 才完`,
+      });
+  }
+  return wrong;
+}
+
+/** The goods a call asks for by name. */
+export const goodsAsked = (args: Fields): string | undefined =>
+  ['item_or_offer_id', 'item', 'commodity']
+    .map((name) => args[name])
+    .find((value): value is string => typeof value === 'string');
+
+/** Every way the resident could come by a good in town now: the ID and name of who has it. */
+export function sourcesOf(
+  state: State,
+  actorId: string,
+  good: string,
+  forFirm = false,
+): readonly string[][] {
+  const { world } = state;
+  const sources: string[][] = [];
+  for (const firm of Object.values(world.enterprises)) {
+    // An owner takes from their own shop for themselves, not for another firm.
+    const own = !forFirm && firm.ownerAgentId === actorId && firm.status === 'active';
+    if (own && (firm.inventory[good] ?? 0) >= 1) sources.push([firm.enterpriseId, firm.name]);
+  }
+  for (const offer of Object.values(world.residentCommerce?.offers ?? {})) {
+    if (!offer.active || offer.commodity !== good || offer.sellerId === actorId) continue;
+    const firm = offer.sellerAccount?.kind === 'enterprise' ? offer.sellerAccount.id : undefined;
+    const held =
+      offer.counter === true
+        ? (offer.shelf ?? 0)
+        : Math.min(
+            offer.maxQuantity,
+            (firm === undefined
+              ? world.agents[offer.sellerId]?.inventory[good]
+              : world.enterprises[firm]?.inventory[good]) ?? 0,
+          );
+    if (held < 1) continue;
+    const place = offer.placeId === undefined ? undefined : world.locations[offer.placeId]?.name;
+    sources.push(
+      [
+        offer.id,
+        offer.sellerId,
+        firm,
+        firm === undefined ? undefined : world.enterprises[firm]?.name,
+        offer.placeId,
+        place,
+      ].filter((one): one is string => one !== undefined),
+    );
+  }
+  return sources;
+}
+
+/** A refusal for want of a good that somebody in reach has must name one who has it. */
+export function wantOfGoods(input: {
+  readonly state: State;
+  readonly actorId: string;
+  readonly tool: string;
+  readonly args: Fields;
+  readonly text: string;
+}): Mismatch[] {
+  if (
+    !/没有[^。；\n]{0,24}(?:货|卖|在售|食物|商品|库存)|(?:缺|不够|不足)[^。；\n]{0,12}(?:货|料)/u.test(
+      input.text,
+    )
+  )
+    return [];
+  const good = goodsAsked(input.args);
+  if (good === undefined) return [];
+  const sources = sourcesOf(
+    input.state,
+    input.actorId,
+    good,
+    input.args.as_enterprise_id !== undefined,
+  );
+  // Their own goods on sale are a way to them too.
+  const offers = Object.values(input.state.world.residentCommerce?.offers ?? {});
+  if (offers.some((offer) => offer.commodity === good && input.text.includes(offer.id))) return [];
+  if (
+    sources.length === 0 ||
+    sources.some((names) => names.some((name) => input.text.includes(name)))
+  )
+    return [];
+  // Sent to the table that lists it is told too.
+  if (writtenCalls(input.text).some((call) => call.args.topic === 'market')) return [];
+  return [
+    {
+      key: `${input.tool} 说没有货，却有地方有`,
+      fact: `${good} 在 ${sources.map((names) => names.at(-1)).join('、')} 就有`,
+    },
+  ];
+}
+
+type Body = { readonly satiety: number; readonly energy: number; readonly health: number };
+
+/** A wake nobody needed: the body is still at something, or no line of the town was crossed. */
+export function needlessWake(input: {
+  readonly reason: string;
+  readonly at: number;
+  readonly busy: number;
+  readonly body: Body;
+  readonly lines: Body | undefined;
+}): Mismatch[] {
+  const { reason, at, busy, body, lines } = input;
+  const wrong: Mismatch[] = [];
+  if (
+    busy > at &&
+    /^(?:free-activity|scheduled-wake|body-completed|activity-completed|arrived)/u.test(reason)
+  )
+    wrong.push({
+      key: `手上的事没完就叫醒：${reason.replace(/:.*/u, '')}`,
+      fact: `要忙到 ${townTime(busy)}`,
+    });
+  const axis = (['satiety', 'energy', 'health'] as const).find((one) =>
+    reason.includes(`body-threshold:${one}`),
+  );
+  if (axis !== undefined && lines !== undefined && body[axis] > lines[axis])
+    wrong.push({
+      key: `没到镇上的线就为身体叫醒：${axis}`,
+      fact: `${axis} ${body[axis].toFixed(1)}，线是 ${lines[axis]}`,
+    });
+  return wrong;
+}

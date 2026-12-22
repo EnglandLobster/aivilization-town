@@ -10,24 +10,33 @@ import { cityLineFor, hasCityLines } from '../body/cityLines';
 import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from '../body/bodyRoute';
 import type { QueryContext } from './queryContext';
 
+/** People board when the town next moves them, on its grid, not the second they reach the stop. */
+function atStopAt(c: QueryContext, at: number): number {
+  const quantum = c.manifest.policy.wakeGrid?.quantumMs ?? 1;
+  return Math.ceil(at / quantum) * quantum;
+}
+
 function transitMs(c: QueryContext, here: string, destination: string): number | undefined {
   const w = c.state.world;
   const now = w.clock.now;
   if (hasCityLines(w)) {
     const route = cityLineFor(w, here, destination, (from, to) => walkMsBetween(w, from, to));
-    if ('facts' in route) return undefined;
+    // Who cannot pay the fare walks.
+    if ('facts' in route || (w.agents[c.actorId]?.balance ?? 0) < (route.line.farePerSegment ?? 0))
+      return undefined;
     const walkTo = walkMsBetween(w, here, route.fromStopId);
     const walkFrom = walkMsBetween(w, route.toStopId, destination);
     if (walkTo === undefined || walkFrom === undefined) return undefined;
-    const wait = Math.max(0, nextDepartureAt(route.line, now) - now);
-    return walkTo + wait + (route.line.rideSeconds ?? 0) * 1000 + walkFrom;
+    // The bus they catch is the first one after they have walked to the stop.
+    const departsAt = nextDepartureAt(route.line, atStopAt(c, now + walkTo));
+    return departsAt - now + (route.line.rideSeconds ?? 0) * 1000 + walkFrom;
   }
   if (w.publicTransit === undefined) return undefined;
   const pair = chooseTransitPair(c.state, c.actorId, destination, now, here);
   if ('ok' in pair) return undefined;
-  const next = upcomingPublicTransitDepartures(w.publicTransit, pair.fromStopId, now)[0];
-  const wait = next === undefined ? 0 : Math.max(0, next.at - now);
-  return pair.walkToStopMs + wait + pair.rideMs + pair.walkFromStopMs;
+  const atStop = atStopAt(c, now + pair.walkToStopMs);
+  const next = upcomingPublicTransitDepartures(w.publicTransit, pair.fromStopId, atStop)[0];
+  return Math.max(atStop, next?.at ?? atStop) - now + pair.rideMs + pair.walkFromStopMs;
 }
 
 export function travelMinutesFrom(

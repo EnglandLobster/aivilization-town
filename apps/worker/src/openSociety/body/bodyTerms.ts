@@ -501,7 +501,11 @@ export function bindLegTerms(
       const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
       const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
       if (!quote.accepted)
-        return { ok: false, reason: `refused:${quote.reason}`, facts: { reason: quote.reason } };
+        return {
+          ok: false,
+          reason: `refused:${refusalCodeOf(quote.reason)}`,
+          facts: { reason: quote.reason },
+        };
       if (station !== undefined && !station.accepted)
         return {
           ok: false,
@@ -938,7 +942,8 @@ export function checkLegTerms(
         return fail('state-drifted', { study: study !== undefined, locationId });
       const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
       const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
-      if (!quote.accepted) return fail(`refused:${quote.reason}`, { reason: quote.reason });
+      if (!quote.accepted)
+        return fail(`refused:${refusalCodeOf(quote.reason)}`, { reason: quote.reason });
       if (station !== undefined && !station.accepted)
         return fail(`refused:${refusalCodeOf(station.reason)}`, {
           reason: station.reason,

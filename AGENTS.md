@@ -100,7 +100,7 @@
 
 ## 8. 远端 CI 门禁
 
-远端 CI（`.github/workflows/ci.yml`）强制拦住以下六条底线：
+远端 CI（`.github/workflows/ci.yml`）强制拦住以下七条底线：
 
 | 底线                                                                    | 检查                                                                                                                               |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,11 +109,12 @@
 | 钱物守恒、国际收支对平、复式交易平衡                                    | `packages/economy/src/accounting.ts`、`apps/worker/src/openSociety/g2MoneyConservation.test.ts`、`moneyMagnitudeGuard.test.ts`     |
 | 重放一致（按提交逐字节重放与快照恢复）                                  | `packages/sim-core/src/replay.test.ts`、`apps/worker/src/openSociety/liveStateIsReplayState.test.ts`、`commitDraftLineage.test.ts` |
 | 二代镇生活与经营闭环（26 工具 `snake_case` Coding-Agent-Native 闭环）   | `pnpm verify:loops`（`apps/residents/src/verifyLoops.ts`，CI 分片 `1/3..3/3`）                                                     |
+| 告诉居民的话与镇上事实一致、照做行得通（不发模型请求，固定种子）        | `verify:rehearsal`（`apps/residents/src/rehearsal/`）；真跑前手动跑更长、更多种子                                                  |
 | 能力边界与核心不变量                                                    | `apps/worker/src/openSociety/capabilityBoundaries.test.ts`、`kernel.test.ts`、`aiNative/aiNativeWorldConsistency.test.ts`          |
 
 提交前也可通过 `.githooks/pre-commit` 或 `pnpm fix` 自动修复格式与可修复 lint 项。一代镇冻结在 git 标签上，主干不再逐字节钉死历史文件哈希。
 
 ## 9. 完成
 
-跑 `pnpm typecheck` 和改到的测试，涉及居民 CLI 时再跑相关的 `pnpm --filter @aivilization/residents verify:*`。合进一个包就
+跑 `pnpm typecheck` 和改到的测试，改到居民读到的话、工具或醒来时再跑 `verify:rehearsal`，涉及居民 CLI 时再跑相关的 `pnpm --filter @aivilization/residents verify:*`。合进一个包就
 更新 `specs/SOCIETY_STATUS.md` 对应的行。汇报行为变化、兼容性、验证结果和仍然存在的真实限制。

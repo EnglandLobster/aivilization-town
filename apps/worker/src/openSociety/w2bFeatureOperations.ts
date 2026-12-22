@@ -36,6 +36,7 @@ import {
   handleBuyPrepaidCard,
   handleMeteredAccessLicenseCommand,
   isAgentOnOutwork,
+  outworkAway,
   marketCalendarScheduleOf,
   planMarketStallOpen,
   handleMeteredAccessMeasureCommand,
@@ -545,7 +546,7 @@ function marketStall(context: FeatureOperationContext): FeatureOperationOutcome 
   if (schedule === undefined) return refuse('feature-not-defined');
   const world = context.state.world;
   if (world.transitByAgent?.[context.actorId] !== undefined) return refuse('market:in-transit');
-  if (isAgentOnOutwork(world, context.actorId)) return refuse('market:away');
+  if (isAgentOnOutwork(world, context.actorId)) return refuse(outworkAway(world, context.actorId));
   const placeId =
     typeof context.payload['placeId'] === 'string'
       ? context.payload['placeId']
@@ -602,7 +603,7 @@ function contactsExchange(context: FeatureOperationContext): FeatureOperationOut
   if (otherId === context.actorId) return refuse(refusal('contacts:self'));
   const here = hereOf(context);
   if (here === null || here !== hereOf(context, otherId))
-    return refuse(refusal('contacts:not-face-to-face'));
+    return refuse(refusal('contacts:not-face-to-face', { residentId: otherId }));
   return commit(
     'feature.contacts-exchange',
     {

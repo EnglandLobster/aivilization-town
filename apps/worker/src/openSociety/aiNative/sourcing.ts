@@ -69,6 +69,20 @@ export const outsideAskCents = (c: QueryContext, commodity: string): number | un
 export const outsideBidCents = (c: QueryContext, commodity: string): number | undefined =>
   outsideUnitCents(c, commodity, 'export');
 
+/** How many units the port still sells today; undefined where it has no daily limit. */
+export function outsideLeftToday(c: QueryContext, commodity: string): number | undefined {
+  const terms = outsidePortTermsOf(c.manifest);
+  return terms === undefined
+    ? undefined
+    : outsidePortDisplayQuote({
+        terms,
+        seed: outsidePortSeedOf(c.manifest),
+        state: c.state,
+        commodity,
+        direction: 'import',
+      })?.remaining;
+}
+
 function outsideUnitCents(
   c: QueryContext,
   commodity: string,

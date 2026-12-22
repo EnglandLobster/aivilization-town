@@ -60,7 +60,8 @@ export type InfrastructureProjectView = {
   readonly estimatedImportSpendYuan: number | null;
   readonly procurementReady: boolean;
   readonly totalInvestedYuan: number;
-  readonly investCommand: string;
+  /** The call that starts it, for whoever may. */
+  readonly investCommand?: string;
 };
 
 function effectiveMaterialsForTown(
@@ -197,6 +198,17 @@ function estimateProcurement(
   });
 }
 
+/** Whether this resident holds the office that pays out of the treasury now. */
+export function holdsPayOffice(state: OpenSocietyState, actorId: string): boolean {
+  const offices = state.world.publicGovernance?.authority.offices;
+  return (
+    offices?.offices.some(
+      (office) =>
+        office.actions.includes('pay') && offices.seats[office.id]?.holder?.residentId === actorId,
+    ) === true
+  );
+}
+
 /** Compact read-side catalog of public infrastructure projects for `query(gov)` & `query(utilities)`. */
 export function buildInfrastructureProjectsView(
   state: OpenSocietyState,
@@ -204,6 +216,7 @@ export function buildInfrastructureProjectsView(
   actorId: string,
 ): readonly InfrastructureProjectView[] {
   const infraState = readPublicInfraState(state.world);
+  const mayPay = holdsPayOffice(state, actorId);
   return PUBLIC_INFRA_TARGET_IDS.map((targetId) => {
     const spec = PUBLIC_INFRA_SPECS[targetId];
     const tier = publicInfraTierOf(state.world, targetId);
@@ -235,7 +248,12 @@ export function buildInfrastructureProjectsView(
       estimatedImportSpendYuan: quote.ok ? toYuan(quote.importSpendCents) : null,
       procurementReady: quote.ok && tier < spec.maxTier,
       totalInvestedYuan: toYuan(infraState?.targets[targetId]?.totalInvestedCents ?? 0),
-      investCommand: `civic_governance(action="public_spend", to_account="${commandTarget}", amount_yuan=${estimatedCostYuan ?? 5000})`,
+      // Only whoever holds the purse can start it.
+      ...(mayPay && quote.ok && tier < spec.maxTier
+        ? {
+            investCommand: `civic_governance(action="public_spend", to_account="${commandTarget}", amount_yuan=${estimatedCostYuan})`,
+          }
+        : {}),
     };
   });
 }

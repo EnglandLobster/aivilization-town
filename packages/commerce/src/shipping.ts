@@ -45,7 +45,7 @@ export function decideOrderShipment(
       ? o.sellerId === actorId
       : !!input.enterpriseMayAct?.(actorId, o.sellerAccount.id));
   if (o.buyerId !== actorId && o.sellerAccount !== undefined && !sellerParty)
-    return no('not-authorized-for-enterprise');
+    return no(refusal('enterprise-not-yours-to-trade'));
   if (o.buyerId !== actorId && !sellerParty) return no('order-not-found');
   if (!sellerParty) return no('only-the-seller-ships');
   if (o.revision !== input.expectedRevision) return no(refusal('revision-conflict'));

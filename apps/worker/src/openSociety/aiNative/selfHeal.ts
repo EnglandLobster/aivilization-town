@@ -109,15 +109,13 @@ export function formatTownTime(atMs: number, dayLengthMs = DAY_MS_DEFAULT): stri
   return timeText(atMs, dayLengthMs);
 }
 
-/** Normalize a resident display name safely (reuses `residentIdentity` when manifest is passed). */
+/** The name a resident goes by. */
 export function residentNameOf(
   state: OpenSocietyState,
   residentId: string,
-  manifest?: OpenSocietyManifest,
+  manifest: OpenSocietyManifest,
 ): string {
-  if (manifest !== undefined)
-    return residentIdentity(state, manifest, residentId)?.displayName ?? residentId;
-  return state.arrivedResidents?.[residentId]?.displayName ?? residentId;
+  return residentIdentity(state, manifest, residentId)?.displayName ?? residentId;
 }
 
 /** Normalize a place name safely. */
@@ -199,9 +197,9 @@ function residentCandidateDetail(
 export function resolveResident(
   state: OpenSocietyState,
   rawRef: string,
-  options?: {
+  options: {
     readonly excludeDeceased?: boolean;
-    readonly manifest?: OpenSocietyManifest;
+    readonly manifest: OpenSocietyManifest;
     readonly preferColocatedFor?: string;
   },
 ):
@@ -225,18 +223,18 @@ export function resolveResident(
   }
   const normalized = ref.startsWith('agent:') ? ref.slice('agent:'.length) : ref;
   const agents = state.world.agents;
-  const callerId = options?.preferColocatedFor;
+  const callerId = options.preferColocatedFor;
   const alive = (id: string) =>
-    options?.excludeDeceased !== true || state.residents[id]?.deceased === undefined;
+    options.excludeDeceased !== true || state.residents[id]?.deceased === undefined;
 
   if (agents[normalized] !== undefined && alive(normalized)) {
-    return { ok: true, id: normalized, name: residentNameOf(state, normalized, options?.manifest) };
+    return { ok: true, id: normalized, name: residentNameOf(state, normalized, options.manifest) };
   }
   const exact = Object.values(agents)
     .filter(
       (a) =>
         alive(a.agentId) &&
-        (residentNameOf(state, a.agentId, options?.manifest) === normalized ||
+        (residentNameOf(state, a.agentId, options.manifest) === normalized ||
           a.agentId === normalized),
     )
     .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'));
@@ -244,7 +242,7 @@ export function resolveResident(
     return {
       ok: true,
       id: exact[0]!.agentId,
-      name: residentNameOf(state, exact[0]!.agentId, options?.manifest),
+      name: residentNameOf(state, exact[0]!.agentId, options.manifest),
     };
   }
   if (exact.length > 1) {
@@ -254,7 +252,7 @@ export function resolveResident(
         return {
           ok: true,
           id: colocated[0]!.agentId,
-          name: residentNameOf(state, colocated[0]!.agentId, options?.manifest),
+          name: residentNameOf(state, colocated[0]!.agentId, options.manifest),
           disambiguatedColocated: true,
         };
       }
@@ -268,7 +266,7 @@ export function resolveResident(
         {
           candidates: exact.map((a) => ({
             id: a.agentId,
-            name: residentNameOf(state, a.agentId, options?.manifest),
+            name: residentNameOf(state, a.agentId, options.manifest),
             kind: 'resident',
             detail: residentCandidateDetail(state, a, callerId),
           })),
@@ -280,7 +278,7 @@ export function resolveResident(
     .filter(
       (a) =>
         alive(a.agentId) &&
-        (residentNameOf(state, a.agentId, options?.manifest).includes(normalized) ||
+        (residentNameOf(state, a.agentId, options.manifest).includes(normalized) ||
           a.agentId.toLowerCase().includes(normalized.toLowerCase())),
     )
     .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'));
@@ -288,7 +286,7 @@ export function resolveResident(
     return {
       ok: true,
       id: partial[0]!.agentId,
-      name: residentNameOf(state, partial[0]!.agentId, options?.manifest),
+      name: residentNameOf(state, partial[0]!.agentId, options.manifest),
     };
   }
   if (partial.length > 1 && callerId !== undefined) {
@@ -297,7 +295,7 @@ export function resolveResident(
       return {
         ok: true,
         id: colocated[0]!.agentId,
-        name: residentNameOf(state, colocated[0]!.agentId, options?.manifest),
+        name: residentNameOf(state, colocated[0]!.agentId, options.manifest),
         disambiguatedColocated: true,
       };
     }
@@ -314,7 +312,7 @@ export function resolveResident(
         ? {
             candidates: partial.map((a) => ({
               id: a.agentId,
-              name: residentNameOf(state, a.agentId, options?.manifest),
+              name: residentNameOf(state, a.agentId, options.manifest),
               kind: 'resident',
               detail: residentCandidateDetail(state, a, callerId),
             })),
@@ -338,7 +336,9 @@ export function resolveEnterprise(
   if (enterprise !== undefined) {
     return { ok: true, id: normalized, name: enterprise.name };
   }
-  const exact = Object.values(enterprises)
+  // A closed firm is reached only by its own ID.
+  const open = Object.values(enterprises).filter((e) => e.status === 'active');
+  const exact = open
     .filter((e) => e.name === normalized)
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
   if (exact.length === 1) {
@@ -356,13 +356,13 @@ export function resolveEnterprise(
             id: e.enterpriseId,
             name: e.name,
             kind: 'enterprise',
-            detail: `${e.status} · ${placeNameOf(state, e.placeId)}`,
+            detail: e.placeId === undefined ? '没有铺面' : placeNameOf(state, e.placeId),
           })),
         },
       ),
     };
   }
-  const partial = Object.values(enterprises)
+  const partial = open
     .filter(
       (e) =>
         e.name.includes(normalized) ||
@@ -386,7 +386,7 @@ export function resolveEnterprise(
               id: e.enterpriseId,
               name: e.name,
               kind: 'enterprise',
-              detail: `${e.status} · ${placeNameOf(state, e.placeId)}`,
+              detail: e.placeId === undefined ? '没有铺面' : placeNameOf(state, e.placeId),
             })),
           }
         : undefined,

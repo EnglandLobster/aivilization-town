@@ -142,7 +142,13 @@ function makeItem(state: OpenSocietyState, seed: ResolvedItemSeed): NecessaryFac
     ...(seed.fact.participantIds ?? []),
     ...(seed.participantIds ?? []),
   ]);
-  const peerId = seed.peerId ?? seed.fact.peerId;
+  // The other side is somebody one can find; the town's own bank is named in the line.
+  const otherId = seed.peerId ?? seed.fact.peerId;
+  const peerId =
+    otherId === undefined ||
+    (state.world.agents[otherId] === undefined && state.world.enterprises[otherId] === undefined)
+      ? undefined
+      : otherId;
   return {
     itemId: `${seed.category}:${seed.originalRef ?? seed.fact.originalRef}`,
     category: seed.category,

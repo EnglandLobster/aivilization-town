@@ -3,6 +3,7 @@
  * `health_or_study`, `work_shift`, `outwork_trip`, `manage_habit` and `wait_until`.
  */
 
+import { enterpriseManagementAuthority } from '@aivilization/enterprise';
 import type { OpenSocietyState } from '../../types';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import {
@@ -18,6 +19,7 @@ import {
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
+import { outsideAskCents } from '../sourcing';
 import { travelMinutesFrom } from '../travelFacts';
 import {
   aiErr,
@@ -30,6 +32,7 @@ import {
   placeNameOf,
   resolveEnterprise,
   resolvePlace,
+  residentNameOf,
   resolveResident,
   type AiToolResult,
 } from '../selfHeal';
@@ -40,6 +43,7 @@ import {
   featureCall,
   firstEdibleInInventory,
   foodOffersHere,
+  foodOffersInTown,
   GENERIC_FOOD_WORDS,
   hoursToSeconds,
   isSoleEnterpriseOwner,
@@ -152,7 +156,8 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
       const minutes = journeyMinutes(input, targetPlaceId, how);
       return wrapResult(
         res,
-        `已出发前往 ${place}${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，约 ${formatTownTime(departsAt + minutes * 60_000, dayMs)} 到`}。人还在路上，到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾`,
+        // The body sets off when this wake ends; until then they are still standing here.
+        `去 ${place}：你一收尾就动身${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，现在走约 ${formatTownTime(departsAt + minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾`,
       );
     }
     return wrapResult(res, `出发前往 ${targetName}（${how}）`);
@@ -347,7 +352,7 @@ function executeConsume(
     if (refusedFor(res, 'goods-short') !== undefined) {
       return enrichRefusal(res, {
         nextHint:
-          '你随身库存没有「药品」；可先调用 query_table(topic="market", filter="药品") 购买后再服用（eat_or_use(item="药品")），或前往镇卫生院（county-clinic）调用 health_or_study(action="doctor") 就医。',
+          '你随身库存没有「药品」。哪里有卖见 query_table(topic="market", filter="药品")；也可以去镇卫生院（county-clinic）看医生。',
       });
     }
     if (res.ok) {
@@ -411,9 +416,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     return aiErr(
       'no-food-available',
       '你随身库存没有可食用的食物。',
-      hereFood.length > 0
-        ? `你当前所在地点有现货食物可买，请先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。`
-        : '先调用 query_table(topic="market") 查看附近食物并 market_buy(item_or_offer_id="大米", quantity=1) 购买后再吃。',
+      hereFood.length > 0 ? buyHere(input, hereFood) : whereToEat(input),
       hereFood.length > 0 ? { candidates: hereFood } : undefined,
     );
   }
@@ -435,6 +438,12 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     if (consumed.ok) return consumed;
   }
   if (refusedFor(res, 'goods-short') !== undefined) {
+    if (!dishAlias && !isGoodOfTown(input, commodityName))
+      return aiErr(
+        'unknown-commodity',
+        `你没有「${commodityName}」，镇上也没有这种东西。`,
+        whereToEat(input),
+      );
     const isPlace = Object.values(input.state.world.locations).some(
       (l) => l.name === commodityName || l.locationId === commodityName,
     );
@@ -461,7 +470,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
             ? `「${target}」需在家烹饪；你随身有可直接食用的「${readyToEat}」，可调 eat_or_use(item="${readyToEat}")，或${goHint}做饭。`
             : carryIng !== undefined
               ? `「${target}」是成品菜名，你随身有生食材「${carryIng}」；生食材需回家做饭吃（${goHint}，再调 eat_or_use(item="${carryIng}")），或在附近餐馆买现成熟食。`
-              : `你随身库存没有「${target}」；${hereFood.length > 0 ? `可先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。` : '请先调用 query_table(topic="market") 买食物后再吃。'}`,
+              : `你随身库存没有「${target}」；${whereToEat(input)}`,
         ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
       });
     }
@@ -469,13 +478,16 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     return enrichRefusal(res, {
       nextHint: isPlace
         ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 market_buy(item_or_offer_id="<商品名>", quantity=1) 买到手再调用 eat_or_use(item="<商品名>")。`
-        : ownShop !== undefined
-          ? `你随身库存没有「${commodityName}」，你自家的「${ownShop.firmName}」有 ${ownShop.held} 份：${agent?.locationId === ownShop.placeId ? '' : `先 go_to(destination="${ownShop.placeId}")，到店再`}调用 market_buy(item_or_offer_id="${commodityName}", quantity=${eatQty}, place_id="${ownShop.placeId}")，按标价付给店里就能拿。`
-          : ownListing !== undefined
-            ? `你随身库存没有「${commodityName}」，你挂出去卖的还有（${ownListing.id}）；要自己吃，先 market_sell(action="withdraw", offer_id="${ownListing.id}") 撤下来。`
-            : hereFood.length > 0
-              ? `你随身库存没有「${commodityName}」；若在店里请先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。`
-              : `你随身库存没有「${commodityName}」；请先调用 query_table(topic="market") 买到手再调用 eat_or_use(...)。`,
+        : ownShop !== undefined && ownShop.unitPrice === undefined
+          ? `你随身库存没有「${commodityName}」，你自家的「${ownShop.firmName}」有 ${ownShop.held} 份，但还没定价：用 set_shop_policy(firm_id="${ownShop.firmId}", skus=[{"commodity": "${commodityName}", "retail_price_yuan": <单价>}]) 定了价就能去拿。`
+          : ownShop?.unitPrice !== undefined &&
+              ownShop.unitPrice * Math.ceil(eatQty) > (agent?.balance ?? 0)
+            ? `你随身库存没有「${commodityName}」，你自家的「${ownShop.firmName}」有 ${ownShop.held} 份，标价 ${centsToYuan(ownShop.unitPrice)} 元/份，你现在的钱不够。`
+            : ownShop !== undefined
+              ? `你随身库存没有「${commodityName}」，你自家的「${ownShop.firmName}」有 ${ownShop.held} 份：${agent?.locationId === ownShop.placeId ? '' : `先 go_to(destination="${ownShop.placeId}")，到店再`}调用 market_buy(item_or_offer_id="${commodityName}", quantity=${Math.ceil(eatQty)}, place_id="${ownShop.placeId}")，按标价付给店里就能拿。`
+              : ownListing !== undefined
+                ? `你随身库存没有「${commodityName}」，你挂出去卖的还有（${ownListing.id}）；要自己吃，先 market_sell(action="withdraw", offer_id="${ownListing.id}") 撤下来。`
+                : `你随身库存没有「${commodityName}」。${whereToEat(input)}`,
       ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
     });
   }
@@ -609,8 +621,13 @@ function study(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): AiToo
     })),
   });
   if (named !== undefined && !(named.ok && schoolIds.includes(named.id))) {
-    const { message, nextHint, candidates } = goToSchool(`没有叫「${venue}」的学校或付费课程。`);
-    return aiErr('study-place-not-found', message, nextHint, { candidates });
+    const { message, candidates } = goToSchool(`没有叫「${venue}」的学校或付费课程。`);
+    return aiErr(
+      'study-place-not-found',
+      message,
+      '上课要人在学校：去下面任何一所，到了不填 venue_id 也行。',
+      { candidates },
+    );
   }
   const moving = transitRefusalIfMoving(state, actorId, dayLengthOf(input), '学习');
   if (moving !== undefined) return moving;
@@ -635,6 +652,70 @@ function study(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): AiToo
       goToSchool(`${placeNameOf(state, here ?? undefined)}不是上课的地方。`),
     );
   return wrapResult(result, `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`);
+}
+
+/** What somebody without food can buy where they stand, for the money they have. */
+function buyHere(input: ToolContext, offers: ReturnType<typeof foodOffersHere>): string {
+  const cash = input.state.world.agents[input.actorId]?.balance ?? 0;
+  const [affordable] = offers.filter(({ priceCents }) => priceCents <= cash);
+  return affordable === undefined
+    ? `这里卖的吃的（最便宜 ${centsToYuan(offers[0]!.priceCents)} 元/份）你现在买不起。`
+    : `这里能买到${affordable.name}：market_buy(item_or_offer_id="${affordable.id}", quantity=1)，买到手就能吃。`;
+}
+
+/** Whether the town knows a good by this name: somebody holds it, sells it, or can eat it. */
+function isGoodOfTown(input: ToolContext, name: string): boolean {
+  const { world } = input.state;
+  return (
+    commoditySatietyRecovery(
+      world,
+      input.policies.satietyRecoveryByCommodity,
+      name,
+      input.policies.useSpace,
+    ) !== undefined ||
+    outsideAskCents(input, name) !== undefined ||
+    [...Object.values(world.agents), ...Object.values(world.enterprises)].some(
+      ({ inventory }) => (inventory[name] ?? 0) > 0,
+    )
+  );
+}
+
+/** Where the nearest thing to eat is on sale, for somebody with nothing to eat here. */
+function whereToEat(input: ToolContext): string {
+  const here = foodOffersHere(input);
+  if (here.length > 0) return buyHere(input, here);
+  const [nearest] = foodOffersInTown(input)
+    .map((offer) => ({
+      offer,
+      minutes: travelMinutesFrom(input, offer.placeId!).walkMinutes ?? Infinity,
+    }))
+    .sort((a, b) => a.minutes - b.minutes || a.offer.id.localeCompare(b.offer.id, 'en'));
+  return nearest === undefined
+    ? '镇上现在没有现成吃的在卖；口岸和网购有什么见 query_table(topic="market")。'
+    : `最近在卖吃的：${placeNameOf(input.state, nearest.offer.placeId)}有${nearest.offer.commodity}，${centsToYuan(nearest.offer.unitPrice)} 元/份，在 go_to(destination="${nearest.offer.placeId}")。`;
+}
+
+/** How a firm gets the input it lacks, by whoever wants to work there. */
+function howToGetInput(
+  input: ToolContext,
+  enterpriseId: string | undefined,
+  commodity: string | undefined,
+): string {
+  const firm = enterpriseId === undefined ? undefined : input.state.world.enterprises[enterpriseId];
+  if (firm === undefined || commodity === undefined) return '先补齐原料再开工。';
+  if (enterpriseManagementAuthority(firm, input.actorId, 'import') === undefined)
+    return `进货归老板 ${residentNameOf(input.state, firm.ownerAgentId, input.manifest)}（${firm.ownerAgentId}）管：跟老板说一声缺${commodity}，补上了再来上工。`;
+  const need = availableRecipesForFirm(input.policies, firm.industryTag).reduce(
+    // Some batches' worth of the hungriest recipe, not one that is gone at once nor a month's stock.
+    (most, recipe) =>
+      Math.max(
+        most,
+        (recipe.inputs[commodity] ?? 0) *
+          Math.min(10, Math.max(1, Math.floor((8 * 3_600_000) / recipe.workMs))),
+      ),
+    1,
+  );
+  return `给店里进${commodity}：port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${Math.ceil(need)}, as_enterprise_id="${firm.enterpriseId}")，补齐了再开工。`;
 }
 
 export function execWorkShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToolResult {
@@ -681,7 +762,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
     }
     return aiErr(
       'outwork-in-transit',
-      `你正在外出务工往返途中（${owRec.destinationName} · 阶段 ${owRec.phase}），不在镇上，暂不能上工。`,
+      `你正在外出务工往返途中（${owRec.destinationName}），不在镇上，暂不能上工。`,
       `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait_until 等待抵达。`,
       {
         current: {
@@ -953,7 +1034,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
         candidates.length > 0
           ? `请从下方合法配方中选择 id 传入 work_shift(action="start", recipe_id="<配方ID>")。`
           : isNonPayrollOwner
-            ? '该企业属零售或服务类，店主本人无配方产线可开；请改用 set_shop_policy(...) 管理货架或通过服务约定接单（受雇店员仍可到店直接调用 work_shift(action="start") 值班计薪）。'
+            ? '零售和服务店没有配方，老板不用上工：用 set_shop_policy 管货架和定价，或接服务约定。'
             : '零售或服务类门店员工值班无需传配方 ID，请到门店后直接调用 work_shift(action="start") 正常上工计薪。',
       ...(candidates.length > 0 ? { candidates } : {}),
     });
@@ -976,7 +1057,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
     const hint =
       transferable.length > 0
         ? `企业缺料（${missingRaw}），但你随身持有：${transferable.map((t) => `${t.commodity}×${t.qty}`).join('、')}。可先调用 transfer_pay(to_account="enterprise:${defaultFirm!.enterpriseId}", commodity="${transferable[0]!.commodity}", quantity=${transferable[0]!.qty}) 补入店仓后再开工！`
-        : `企业缺少生产原料（${missingRaw || '未知'}），已拒绝启动 8 小时空转锁；请先调用 port_or_intertown_trade(action="import", commodity="<原料>", quantity=<N>, as_enterprise_id="${enterpriseId ?? ''}") 或本地采购补货后再开工。`;
+        : howToGetInput(input, enterpriseId, missingItems[0]);
     return enrichRefusal(workRes, {
       nextHint: hint,
     });
@@ -1302,7 +1383,7 @@ export function execManageHabit(
           return aiErr(
             'habit-missing-workplace',
             '设置通勤上班习惯需要先有在职岗位或指定工作地点。',
-            '先调用 query_table(topic="jobs") 入职后，再调用 manage_habit(action="set", kind="commute-work", at_time="08:00", until_time="16:00")。',
+            '有了工作再设；在招的岗位见 query_table(topic="jobs")。没有岗位也想按时去哪里，用 place_id 写明。',
           );
         }
         payload = {
@@ -1442,9 +1523,14 @@ function wakesWhen(
   const intent = residents[input.actorId]?.body?.intent;
   const leaving = intent?.status === 'active' && intent.legs[intent.leg]?.kind === 'go';
   if (world.transitByAgent?.[input.actorId] !== undefined || leaving) return '到了就叫醒你';
+  // Working away goes on by itself (`roundSchedule.ts`): a time they set does not wake them.
+  const away = readOutworkByAgent(world)?.[input.actorId];
+  if (away?.phase === 'working') {
+    const endsAt = outworkPhaseEtaAt(away);
+    return `你在外地干活，${endsAt === undefined ? '' : `到 ${formatTownTime(endsAt, dayMs)} `}期满才叫醒你，有要紧事会提前叫`;
+  }
   const busyUntil = world.activityTimeByAgent[input.actorId]?.availableAt ?? 0;
-  if (busyUntil > now && busyUntil <= until)
-    return `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`;
+  if (busyUntil > now) return `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`;
   return passedAt === undefined
     ? `最晚 ${formatTownTime(until, dayMs)} 醒来`
     : `${formatTownTime(passedAt, dayMs)} 已经过了（现在 ${formatTownTime(now, dayMs)}），马上叫醒你`;

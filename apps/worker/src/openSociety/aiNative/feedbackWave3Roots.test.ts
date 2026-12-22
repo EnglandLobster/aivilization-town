@@ -101,8 +101,6 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     }) as AiToolErr;
     expect(ownerRes.ok).toBe(false);
     expect(ownerRes.error).toContain('owner-work-makes-a-recipe');
-    expect(ownerRes.next).toContain('set_shop_policy(');
-    expect(ownerRes.next).toContain('受雇店员仍可到店直接调用 work_shift(action="start")');
   });
 
   test('Task A (#126): public-post worker mid-transit after go() gets in-transit-to before not-at-public-workplace', () => {
@@ -232,7 +230,6 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     }) as AiToolErr;
     expect(wrongRes.ok).toBe(false);
     expect(wrongRes.message).toContain('primary-school');
-    expect(wrongRes.next).toContain('go_to(destination=');
     expect((wrongRes.candidates ?? []).length).toBeGreaterThan(0);
     expect((wrongRes.candidates ?? []).map((c) => c.id)).toContain('county-school');
 

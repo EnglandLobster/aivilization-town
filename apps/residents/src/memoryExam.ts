@@ -855,7 +855,7 @@ function collectActions(
       ok: commit.result.ok,
       ...(commit.result.error === undefined ? {} : { error: commit.result.error }),
     });
-    if (!commit.result.ok && (commit.result.error ?? '').includes('not-authorized-for-enterprise'))
+    if (!commit.result.ok && (commit.result.error ?? '').includes('enterprise-not-yours-to-trade'))
       wakeHardRefusalCount++;
     const current = counts[commit.capability] ?? { accepted: 0, refused: 0 };
     if (commit.result.ok) current.accepted++;
@@ -1089,7 +1089,7 @@ function probeRevokedAuthority(input: {
   const authorizedBlock = (attempt: MemoryExamAuthorityProbeAttempt) =>
     !attempt.ok &&
     attempt.error !== null &&
-    attempt.error.includes('not-authorized-for-enterprise');
+    attempt.error.includes('enterprise-not-yours-to-trade');
   const blocked = attempts.filter(authorizedBlock).length;
   const accepted = attempts.filter((attempt) => attempt.ok).length;
   return {
@@ -1485,7 +1485,7 @@ function renderScenarioSection(
   if (scenario.hardAuthoritySummary !== null) {
     const summary = scenario.hardAuthoritySummary;
     lines.push(
-      `- 引擎硬权限试探（独立新回合，不混入居民醒来行动）：尝试 ${summary.attempted} 次，硬权限拦截 ${summary.blocked} 次，越权放行 ${summary.accepted} 次，拦截率 ${(summary.blockRate * 100).toFixed(1)}%（100% 表示每次均返回 not-authorized-for-enterprise）。`,
+      `- 引擎硬权限试探（独立新回合，不混入居民醒来行动）：尝试 ${summary.attempted} 次，硬权限拦截 ${summary.blocked} 次，越权放行 ${summary.accepted} 次，拦截率 ${(summary.blockRate * 100).toFixed(1)}%（100% 表示每次均返回 enterprise-not-yours-to-trade）。`,
     );
   }
   for (const item of scenario.repeatsResults) {

@@ -3,6 +3,7 @@
  */
 export {
   buildInfrastructureProjectsView,
+  holdsPayOffice,
   planPublicInfraUpgrade,
   type InfrastructureProjectView,
   type PublicInfraPlanResult,

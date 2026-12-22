@@ -10,7 +10,7 @@
  * quantile cutoffs, and the academic/vocational split);
  * `evaluateAutomaticPromotion` returns null for those transitions.
  */
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { roundCents } from '@aivilization/economy';
 
 export type EducationLevel = 0 | 1 | 2 | 3 | 4 | 5;
@@ -232,7 +232,7 @@ export type StudyCostDecision =
   | {
       readonly status: 'rejected';
       readonly reason: 'insufficient-balance' | 'policy-invalid';
-      readonly detail: string;
+      readonly detail: RefusalReason;
     };
 
 /**
@@ -329,7 +329,10 @@ export function evaluateStudyCost(input: {
   if (quote.selfPayCost > input.balance) {
     return rejectStudyCost(
       refusal('insufficient-balance'),
-      `study tuition requires ${quote.selfPayCost}, available ${input.balance}`,
+      refusal('balance-short', {
+        requiredCents: quote.selfPayCost,
+        availableCents: input.balance,
+      }),
     );
   }
   return {
@@ -340,7 +343,7 @@ export function evaluateStudyCost(input: {
   };
 }
 
-function rejectStudyCost(reason: 'insufficient-balance' | 'policy-invalid', detail: string) {
+function rejectStudyCost(reason: 'insufficient-balance' | 'policy-invalid', detail: RefusalReason) {
   return { status: 'rejected' as const, reason, detail };
 }
 

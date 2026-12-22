@@ -1,6 +1,7 @@
 /**
  * Executors of the enterprise tools: `job_employment`, `manage_enterprise` and `set_shop_policy`.
  */
+import { refusal } from '@aivilization/sim-core';
 import { getSpotPrice } from '@aivilization/economy';
 import {
   activePayrollReserveCents,
@@ -14,6 +15,8 @@ import { hasActiveFormalEmployment } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyState } from '../../types';
 import {
+  explained,
+  dayLengthOfState,
   aiErr,
   aiOk,
   centsToYuan,
@@ -90,6 +93,9 @@ function actingFirm(
 const ownedBy = (actorId: string) => (firm: Firm) => firm.ownerAgentId === actorId;
 const runBy = (actorId: string) => (firm: Firm) => isEnterpriseOwnerOrManager(firm, actorId);
 
+const notYours = (input: ToolContext): AiToolErr =>
+  explained(refusal('enterprise-owner-only'), dayLengthOfState(input.state));
+
 const ownerOnly = (action: string): AiToolErr =>
   aiErr(
     `delegated-manager-forbidden:${action}`,
@@ -101,13 +107,15 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
   const { args } = input;
   const target = actingFirm(input, args.firm_id, runBy(input.actorId));
   if (!target.ok) return target.err;
+  // Whether it is theirs to run comes before how to ask.
+  if (!runBy(input.actorId)(target.firm)) return notYours(input);
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
   if ((args.service_name === undefined) !== (args.service_price_yuan === undefined))
     return aiErr(
       'missing-argument',
       '开设到店服务要同时给出 service_name 和 service_price_yuan。',
-      `例如 set_shop_policy(firm_id="${target.firm.enterpriseId}", service_name="茶座1小时", service_price_yuan=15)。`,
+      '把缺的那一个补上。',
     );
   if (args.service_minutes !== undefined && args.service_name === undefined)
     return aiErr(
@@ -159,6 +167,8 @@ export function execManageEnterprise(
   const target = actingFirm(input, firmRef, (daily ? runBy : ownedBy)(input.actorId));
   if (!target.ok) return target.err;
   const { firm } = target;
+  // Anybody may put money in; the rest is for whoever runs it.
+  if (action !== 'fund' && !runBy(input.actorId)(firm)) return notYours(input);
   if (!daily && isDelegatedManager(firm, input.actorId)) return ownerOnly(action);
   switch (action) {
     case 'close':
@@ -230,7 +240,9 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     return aiErr(
       'initial-capital-too-low',
       `注册资金 ${capital} 元不够，本镇开办企业至少要 ${minimumYuan} 元。`,
-      `例如 manage_enterprise(action="found", firm_name="${name}", amount_yuan=${Math.ceil(minimumYuan)})。`,
+      (input.state.world.agents[input.actorId]?.balance ?? 0) >= minimumYuan * 100
+        ? `例如 manage_enterprise(action="found", firm_name="${name}", amount_yuan=${Math.ceil(minimumYuan)})。`
+        : '你手上的钱还不够，攒够了再来。',
     );
   const tag = industryTagOf(input, args.industry_tag ?? name);
   if (args.industry_tag !== undefined && tag === undefined)
@@ -548,7 +560,7 @@ function minorRefusal(input: ToolContext, firm: Firm): AiToolErr | undefined {
     return aiErr(
       'no-legal-capacity',
       '你还没到法定务工年龄，不能正式上班。',
-      '可以上学：health_or_study(action="study")。',
+      '可以去上学；学校见 query_table(topic="places")。',
     );
   const terms = input.state.childhood?.work;
   const age = ageDaysOf(input.state, input.actorId);

@@ -98,7 +98,14 @@ const SOON_DAYS = 3;
  * wherever a resident sees one: live run 2's only repeated payment was an accepted wage paid by
  * the town at its due time and then given three more times by a debtor who did not know.
  */
-export function dueText(o: Obligation, viewer: string, name: Names, day: number): string {
+export function dueText(
+  o: Obligation,
+  viewer: string,
+  name: Names,
+  day: number,
+  /** Whether the viewer has the money for it now. */
+  canPay = false,
+): string {
   const due = timeText(o.dueAt, day);
   if (o.content.kind === 'deed') return '';
   const what = obligationWhat(o, name);
@@ -108,12 +115,16 @@ export function dueText(o: Obligation, viewer: string, name: Names, day: number)
       : `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠你的工钱结清；结不清过了宽限期记欠薪违约，你可以领欠薪 job_employment(action="claim_wage")，或起诉 court_case(action="file", against="${o.id}", text="<欠了多少、要法官怎么判>")`;
   if (o.debtorId === viewer)
     return o.content.kind === 'money'
-      ? `${due} 到期时镇上自动从你账上付 ${what} 给${name(o.creditorId)}，不用再给；钱不够就在宽限期里再试，过了宽限期记违约。想提前还：respond_agreement(ref_id="${o.id}", answer="pay")`
+      ? `${due} 到期时镇上自动从你账上付 ${what} 给${name(o.creditorId)}，不用再给；钱不够就在宽限期里再试，过了宽限期记违约。${canPay ? `想提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}`
       : `${due} 到期你们在同一处时自动交给${name(o.creditorId)} ${what}，不用再给`;
   return o.content.kind === 'money'
     ? `${due} 到期时镇上自动从${name(o.debtorId)}账上付你 ${what}`
     : `${due} 到期你们在同一处时${name(o.debtorId)}自动交给你 ${what}`;
 }
+
+const canPayNow = (state: OpenSocietyState, actorId: string, o: Obligation): boolean =>
+  o.content.kind === 'money' &&
+  o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0);
 
 /** Lines for the obligations an accepted agreement opened, as each party will see them settle. */
 export function openedObligationLines(
@@ -173,10 +184,9 @@ const handOverBlocked = (cause: RefusalReason): string => {
       return `${BUSY_WITH[cause.facts.activity] ?? '对方正忙'}，没法当面交货`;
     if (cause.code === 'goods-short')
       return `对方手上的货不够（${cause.facts.commodity}要 ${cause.facts.required}，只有 ${cause.facts.available}）`;
+    if (cause.code === 'not-in-one-place') return '你们不在同一处，没法当面交货';
   }
-  return cause === refusal('not-in-one-place')
-    ? '你们不在同一处，没法当面交货'
-    : '现在没法当面交货';
+  return '现在没法当面交货';
 };
 
 const acceptBlockedFromRefusal = (error: ToolRefusal, dayMs: number): string => {
@@ -319,7 +329,7 @@ export function pendingRequestLines(
         );
       else if (o.dueAt - now <= SOON_DAYS * day)
         lines.push(
-          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o, name)}：${dueText(o, actorId, name, day)}`,
+          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o, name)}：${dueText(o, actorId, name, day, canPayNow(state, actorId, o))}`,
         );
     } else if (o.creditorId === actorId) {
       if (o.status === 'defaulted')

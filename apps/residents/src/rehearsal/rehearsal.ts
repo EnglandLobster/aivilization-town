@@ -1,0 +1,751 @@
+/**
+ * A rehearsal of a real run without a model: the town `residents init` founds, the runner, driver,
+ * briefs and tools of `residents run`, and residents who do what the town tells them
+ * (`follower.ts`). Everything they are told is held against the committed state as it is said, and
+ * every advice is judged by what came of it. The same seed gives the same run, call for call.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
+import { OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
+import type { BrainAct } from '../brains/actionSpace';
+import { brainRng } from '../brains/random';
+import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
+import { resolveCalmHabitAutopilotConfig } from '../habitAutopilot';
+import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
+import { RESIDENT_MEMORY_V2_VERSION } from '../memory/workingMemory';
+import { foundingManifest } from '../operator/founding';
+import { runResidentOpportunities, type ResidentDriverFactory } from '../opportunityRunner';
+import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
+import { createResidentDriver } from '../residentDriver';
+import { inProcessConnection } from '../residentRoutes';
+import { resolveWakeLocalityConfig } from '../wakeLocality';
+import { succeeded } from '../brains/perception';
+import { Findings, type CountedFinding, type Rule } from './findings';
+import {
+  callText,
+  createFollower,
+  type Because,
+  newFollowerState,
+  type FollowerState,
+  type Move,
+} from './follower';
+import { ROSTER } from './roster';
+import {
+  busyUntil,
+  holdingsOf,
+  namesInRows,
+  needlessWake,
+  receiptAgainstChange,
+  rowsAgainstRecords,
+  TownRecords,
+  townTime,
+  wantOfGoods,
+} from './truth';
+import { unreadable } from './words';
+
+export type RehearsalOptions = {
+  readonly seed: string;
+  /** Simulated hours from the founding. */
+  readonly hours: number;
+  readonly residents?: number;
+  readonly concurrency?: number;
+  /** Prints everything this resident reads and does. */
+  readonly watch?: string;
+  readonly print?: (line: string) => void;
+  /** Called when the town's clock enters another hour. */
+  readonly onHour?: (hour: number, wakes: number) => void;
+};
+export type RehearsalReport = {
+  readonly seed: string;
+  readonly hours: number;
+  readonly findings: readonly CountedFinding[];
+  readonly wakes: number;
+  readonly calls: number;
+  readonly refused: number;
+  /** Advice carried out as written, and how it went. */
+  readonly advice: {
+    readonly followed: number;
+    readonly worked: number;
+    /** Refused, but the town or the resident had changed since the advice was given. */
+    readonly overtaken: Readonly<Record<string, number>>;
+  };
+  /** Wakes of several steps during which the town's clock moved on. */
+  readonly clockMovedWakes: number;
+  readonly simulatedMs: number;
+  readonly elapsedMs: number;
+};
+
+type Known = {
+  readonly foreign: number;
+  readonly acts: number;
+  readonly now: number;
+  /** Where everybody was. */
+  readonly places: ReadonlyMap<string, string | null | undefined>;
+};
+type Pending = {
+  readonly move: Move;
+  /** The town as it was when the advice was read. */
+  readonly told: Known;
+};
+type Resident = {
+  readonly follower: FollowerState;
+  /** Commits of their own calls, and those that did something. */
+  ownCommits: number;
+  acts: number;
+  move: Move | undefined;
+  readAt: Known;
+  /** When each advice text was read. */
+  readonly adviceAt: Map<string, Known>;
+  steps: number;
+  wokeAt: number;
+  waitTold: { readonly at: number; readonly text: string } | undefined;
+  /** Since when their body has been seen idle after that. */
+  freeFrom: number | undefined;
+  /** Where and when they were told to arrive. */
+  trip:
+    | {
+        readonly at: number;
+        readonly toldAt: number;
+        readonly place: string;
+        readonly text: string;
+      }
+    | undefined;
+};
+
+/** Leaving some minutes later can cost one bus (30 min), and each leg waits for the town's grid. */
+const ROAD_MARGIN_MS = 45 * 60_000;
+const PROMISES_TO_TELL = /会(?:通知|告诉|提醒|叫醒)你/u;
+const EMPTY = /^\(没有记录\)|^没有想起相关的事|\bempty=/u;
+const TIME = /第 (\d+) 天 (\d{2}):(\d{2})/u;
+const instant = (text: string): number | undefined => {
+  const [, day, hour, minute] = TIME.exec(text) ?? [];
+  return day === undefined
+    ? undefined
+    : ((Number(day) - 1) * 24 * 60 + Number(hour) * 60 + Number(minute)) * 60_000;
+};
+
+export async function rehearse(options: RehearsalOptions): Promise<RehearsalReport> {
+  const started = Date.now();
+  const root = mkdtempSync(join(tmpdir(), 'rehearsal-'));
+  const manifest = foundingManifest({
+    count: String(options.residents ?? 40),
+    seed: options.seed,
+  });
+  const runtime = new OpenSocietyRuntime(join(root, 'town'), manifest);
+  try {
+    return await play(runtime, root, options, started);
+  } finally {
+    await waitForPendingConsolidations();
+    runtime.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function play(
+  runtime: OpenSocietyRuntime,
+  root: string,
+  options: RehearsalOptions,
+  started: number,
+): Promise<RehearsalReport> {
+  const { seed } = options;
+  const { policy } = runtime.manifest;
+  const locality = resolveWakeLocalityConfig({
+    runMode: 'free',
+    concurrency: options.concurrency ?? 6,
+  });
+  // How late the runner itself may start a wake: a resident beside a running wake waits for it (the
+  // lookahead), and the hot cohort may go first (its fairness bound).
+  const late =
+    // Once for the wake beside them, once for the one they were passed over for.
+    2 * (policy.wakeWindow?.lookaheadMs ?? 0) +
+    (locality.mode === 'mru' ? locality.fairnessLagMs : 0) +
+    (policy.wakeGrid?.quantumMs ?? 60_000);
+  const findings = new Findings();
+  const residents = new Map<string, Resident>();
+  const vocabulary = townWords(runtime);
+  const asked = new Map<BrainAct, number>();
+  const thinking = brainRng(`${seed}|thinking`);
+  let requests = 0;
+  let wakes = 0;
+  let calls = 0;
+  let refused = 0;
+  let clockMovedWakes = 0;
+  let longWakes = 0;
+  let hour = -1;
+  const advice = { followed: 0, worked: 0, overtaken: {} as Record<string, number> };
+  const now = () => runtime.state.world.clock.now;
+
+  let recordsAt = -1;
+  let records: TownRecords;
+  const townRecords = () => {
+    if (recordsAt !== runtime.state.revision) {
+      records = new TownRecords(runtime.state);
+      recordsAt = runtime.state.revision;
+    }
+    return records;
+  };
+  let placesAt = -1;
+  let places: ReadonlyMap<string, string | null | undefined> = new Map();
+  const placesNow = () => {
+    if (placesAt !== runtime.state.revision) {
+      placesAt = runtime.state.revision;
+      places = new Map(
+        Object.values(runtime.state.world.agents).flatMap(({ agentId, locationId }) => {
+          const name = residentIdentity(runtime.state, runtime.manifest, agentId)?.displayName;
+          return [agentId, ...(name === undefined ? [] : [name])].map(
+            (key): [string, string | null | undefined] => [key, locationId],
+          );
+        }),
+      );
+    }
+    return places;
+  };
+  const movedSince = (call: Move, then: Known | undefined) =>
+    Object.values(call.args).some(
+      (value) =>
+        typeof value === 'string' &&
+        placesNow().has(value) &&
+        then?.places.get(value) !== placesNow().get(value),
+    );
+  /** Where the body is taking this resident. */
+  const headingFor = (actorId: string): string | undefined => {
+    const intent = runtime.state.residents[actorId]?.body?.intent;
+    const leg = intent?.status === 'active' ? intent.legs[intent.leg] : undefined;
+    return leg?.kind === 'go' ? leg.to : undefined;
+  };
+  const hasArrived = (actorId: string, { args }: Because['written']) => {
+    const { agents, locations, enterprises } = runtime.state.world;
+    const here = agents[actorId]?.locationId;
+    const to = String(args.destination);
+    return (
+      here != null &&
+      (here === to ||
+        locations[here]?.name === to ||
+        enterprises[to]?.placeId === here ||
+        placesNow().get(to) === here)
+    );
+  };
+  const known = (one: Resident): Known => ({
+    foreign: runtime.state.revision - one.ownCommits,
+    acts: one.acts,
+    now: now(),
+    places: placesNow(),
+  });
+  const resident = (actorId: string): Resident => {
+    let one = residents.get(actorId);
+    if (one === undefined) {
+      one = {
+        follower: newFollowerState(),
+        ownCommits: 0,
+        acts: 0,
+        move: undefined,
+        readAt: { foreign: 0, acts: 0, now: 0, places },
+        adviceAt: new Map(),
+        steps: 0,
+        wokeAt: 0,
+        waitTold: undefined,
+        freeFrom: undefined,
+        trip: undefined,
+      };
+      residents.set(actorId, one);
+    }
+    return one;
+  };
+  const report = (
+    rule: Rule,
+    actorId: string,
+    key: string,
+    told: string,
+    fact: string,
+    call?: string,
+  ) => {
+    const at = now();
+    findings.add({
+      rule,
+      key,
+      actorId,
+      at,
+      when: townTime(at),
+      told,
+      fact,
+      ...(call === undefined ? {} : { call }),
+    });
+  };
+
+  /** One call to the town, as the resident's driver makes it. */
+  function ask(actorId: string, request: OpenToolRequest): OpenToolResult {
+    const one = resident(actorId);
+    const before = holdingsOf(runtime.state, actorId);
+    const at = now();
+    const answer = runtime.invoke(actorId, request);
+    const after = holdingsOf(runtime.state, actorId);
+    one.ownCommits += after.revision - before.revision;
+    const { name: tool, arguments: args } = request;
+    const { ok, content: text } = formatTownReceipt(tool, answer, args);
+    const call = callText({ name: tool, args });
+    calls += 1;
+    if (!ok) refused += 1;
+    if (ok && after.revision !== before.revision) one.acts += 1;
+    if ('cause' in answer)
+      report(
+        'words',
+        actorId,
+        `没有说法的拒绝：${String(answer.cause)}`,
+        text,
+        String(answer.cause),
+        call,
+      );
+    for (const wrong of receiptAgainstChange({
+      tool,
+      ok,
+      text,
+      asked: JSON.stringify(args),
+      now: at,
+      before,
+      after,
+    }))
+      report('told', actorId, wrong.key, text, wrong.fact, call);
+    if (!ok)
+      for (const wrong of wantOfGoods({ state: runtime.state, actorId, tool, args, text }))
+        report('hidden', actorId, wrong.key, text, wrong.fact, call);
+    if (ok && tool === 'query_table') {
+      const topic = args.topic as keyof typeof ROSTER;
+      for (const wrong of [
+        ...rowsAgainstRecords(answer.data, townRecords()),
+        ...namesInRows(answer.data, runtime),
+      ])
+        report('told', actorId, `${topic}：${wrong.key}`, wrong.fact, wrong.fact, call);
+      if (Object.keys(args).length === 1)
+        for (const { what, shownBy } of ROSTER[topic]?.(runtime, actorId) ?? [])
+          if (
+            !shownBy.some((word) =>
+              typeof word === 'string' ? text.includes(word) : word.test(text),
+            )
+          )
+            report(
+              'hidden',
+              actorId,
+              `${topic} 表里没有：${what}`,
+              text,
+              shownBy.join(' / '),
+              call,
+            );
+    }
+    // What it promises to tell them, something must be set to tell.
+    if (ok && PROMISES_TO_TELL.test(text) && tool !== 'wait_until' && tool !== 'query_table') {
+      const { residents: minds, reminders } = runtime.state;
+      const pending =
+        after.busyUntil > at ||
+        minds[actorId]?.body?.intent?.status === 'active' ||
+        Object.values(reminders).some((one) => one.ownerId === actorId && !one.done);
+      if (!pending)
+        report(
+          'told',
+          actorId,
+          `${tool} 答应会通知，却没有安排`,
+          text,
+          '没有在做的事，也没有提醒',
+          call,
+        );
+    }
+    // Lying down or starting work first puts the journey off, by their own choice.
+    if (ok && after.busyUntil !== before.busyUntil) one.trip = undefined;
+    if (ok && tool === 'go_to') {
+      const arrival = instant(/约 (第 \d+ 天 \d{2}:\d{2}) 到/u.exec(text)?.[1] ?? '');
+      const place = headingFor(actorId);
+      one.trip =
+        arrival === undefined || place === undefined
+          ? undefined
+          : { at: arrival, toldAt: at, place, text };
+    }
+    if (ok && tool === 'wait_until') {
+      const until = instant(
+        /最晚 ([^；。]+?) 醒来|([^；。]+?) 结束就叫醒你/u.exec(text)?.[0] ?? '',
+      );
+      one.waitTold = until === undefined ? undefined : { at: until, text };
+    }
+    return answer;
+  }
+
+  /** What came of the last move, judged when the resident reads the answer. */
+  function judge(actorId: string, { move, told }: Pending, answer: string): void {
+    const one = resident(actorId);
+    const ok = succeeded(answer);
+    const call = callText(move);
+    if (move.again !== undefined) {
+      const { advice: done, answer: first } = move.again;
+      const code = refusalCode(answer);
+      // Another figure in the same words is a step made.
+      if (
+        ok ||
+        code !== refusalCode(first) ||
+        answer.split('\n', 2).join() !== first.split('\n', 2).join()
+      )
+        return;
+      // Woken on the way: they are not there yet.
+      if (done.written.name === 'go_to' && !hasArrived(actorId, done.written)) return;
+      // Whoever was to be met has moved on: the same words are true again.
+      if (movedSince(move, one.adviceAt.get(first))) return;
+      report(
+        'advice',
+        actorId,
+        `照「${plainly(done.written.text)}」办了，${move.name} 还是 ${code}`,
+        `先说：${first}\n办完再试：${answer}`,
+        '叫做的事做成了，原来的事还是同一个理由办不成',
+        call,
+      );
+      return;
+    }
+    const { because } = move;
+    if (because === undefined) return;
+    advice.followed += 1;
+    const said = around(because.source, because.written.text);
+    const where = because.after === undefined ? '简报' : `${because.after.name} 的回执`;
+    const as = `${where}叫人 ${plainly(because.written.text)}`;
+    if (ok) {
+      if (EMPTY.test(answer)) report('advice', actorId, `${as}，却是空的`, said, answer, call);
+      else advice.worked += 1;
+      return;
+    }
+    const code = refusalCode(answer) ?? '?';
+    const mine = resident(actorId);
+    // What the resident filled in is theirs; that the call takes the argument is the town's word.
+    if (because.filled && !/argument|unknown-tool/u.test(code)) return;
+    if (because.written.holes.includes('') && code === 'missing-argument') return;
+    const changed =
+      told.now !== now() ||
+      told.foreign !== runtime.state.revision - mine.ownCommits ||
+      told.acts !== mine.acts;
+    // They were told what they are busy with when it began.
+    if ((changed || code === 'agent-busy') && !/argument|unknown-tool/u.test(code)) {
+      const key = `${as}：${code}`;
+      advice.overtaken[key] = (advice.overtaken[key] ?? 0) + 1;
+      return;
+    }
+    report('advice', actorId, `${as}，当场照做却是 ${code}`, said, answer, call);
+  }
+
+  const createDriver: ResidentDriverFactory = (input) => {
+    const { actorId } = input;
+    const one = resident(actorId);
+    let told: Known = known(one);
+    const watch = options.watch === actorId ? options.print : undefined;
+    const client = createFollower({
+      actorId,
+      seed,
+      state: one.follower,
+      asked,
+      onMove: (move) => {
+        one.move = move;
+        one.steps += 1;
+        const source = move.because?.source;
+        told = (source === undefined ? undefined : one.adviceAt.get(source)) ?? one.readAt;
+        watch?.(
+          `> ${callText(move)}${move.because === undefined ? '' : `   （照做：${move.because.written.text}）`}`,
+        );
+      },
+      onRead: (role, text) => {
+        watch?.(role === 'system' ? '（系统提示）' : text);
+        one.readAt = known(one);
+        one.adviceAt.set(text, one.readAt);
+        for (const wrong of unreadable(
+          text,
+          townRecords(),
+          new Set([...vocabulary, ...ownWords(one.move)]),
+        ))
+          report(
+            'words',
+            actorId,
+            wrong.key,
+            around(text, wrong.fact.replace(/^「|」$/gu, '')),
+            wrong.fact,
+            role === 'tool' && one.move ? callText(one.move) : undefined,
+          );
+        if (role === 'tool' && one.move !== undefined)
+          judge(actorId, { move: one.move, told }, text);
+        if (role === 'user' && text.includes('【')) briefIsSo(actorId, text);
+      },
+      think: async () => {
+        // The answer takes a while; the runner moves the town on meanwhile, as in a real run.
+        for (let left = thinking.int(0, 5); left > 0; left -= 1)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+      },
+    });
+    const driver = createResidentDriver(
+      {
+        kind: 'agent',
+        model: 'rehearsal',
+        client,
+        memory: RESIDENT_MEMORY_V2_VERSION,
+        debugFeedback: false,
+      },
+      {
+        ...input,
+        connection: inProcessConnection(runtime, actorId, () => `rehearsal-${++requests}`),
+        invoke: (request) => Promise.resolve(ask(actorId, request)),
+      },
+    );
+    return driver;
+  };
+
+  const woke = new Map<
+    string,
+    { cash: number; place: string | null | undefined; at: number; reason: string }
+  >();
+
+  /** The figures a brief opens with are the resident's own at that moment. */
+  function briefIsSo(actorId: string, text: string): void {
+    const then = woke.get(actorId);
+    if (then === undefined) return;
+    const at = /时间：(第 \d+ 天 \d{2}:\d{2})/u.exec(text)?.[1];
+    if (at !== undefined && at !== townTime(then.at))
+      report('told', actorId, '简报里的时间不对', at, townTime(then.at));
+    const cash = /现金 ([\d,.]+) 元/u.exec(text)?.[1]?.replaceAll(',', '');
+    if (cash !== undefined && Number(cash) !== then.cash / 100)
+      report('told', actorId, '简报里的现金不对', cash, String(then.cash / 100));
+    if (then.place && !text.includes(then.place) && !text.includes('外出务工：'))
+      report('told', actorId, '简报里的地点不对', text.slice(0, 200), then.place);
+    const why = /为什么醒：([^\n]*)/u.exec(text)?.[1];
+    if (why !== undefined && UNSAID_WAKE_REASONS.some((words) => why.includes(words)))
+      report(
+        'words',
+        actorId,
+        `说不出为什么叫醒：${then.reason.split(':').slice(0, 3).join(':')}`,
+        why,
+        then.reason,
+      );
+  }
+
+  /** Everybody who was told when they would be woken is: no later, once their body is free. */
+  function promisesKept(): void {
+    const at = now();
+    for (const [actorId, one] of residents) {
+      if (one.waitTold === undefined) continue;
+      const mind = runtime.state.residents[actorId];
+      if (
+        mind === undefined ||
+        mind.deceased !== undefined ||
+        busyUntil(runtime.state, actorId) > at ||
+        mind.body?.intent?.status === 'active'
+      ) {
+        one.freeFrom = undefined;
+        continue;
+      }
+      one.freeFrom ??= at;
+      if (at - Math.max(one.freeFrom, one.waitTold.at) <= late) continue;
+      report(
+        'told',
+        actorId,
+        '说好几点叫醒，过了没有叫',
+        one.waitTold.text,
+        `${townTime(one.freeFrom)} 起闲着，到 ${townTime(at)} 还没叫醒`,
+      );
+      one.waitTold = undefined;
+    }
+  }
+
+  /** Whether there was a reason to wake this resident now. */
+  function onWake(actorId: string, turnId: string): void {
+    const { state } = runtime;
+    const at = now();
+    const reason = state.turns[turnId]?.reason ?? '';
+    const agent = state.world.agents[actorId]!;
+    woke.set(actorId, {
+      cash: agent.balance,
+      place: state.world.transitByAgent?.[actorId] === undefined ? agent.locationId : undefined,
+      at,
+      reason,
+    });
+    const busy = busyUntil(state, actorId);
+    const { trip } = resident(actorId);
+    resident(actorId).trip = undefined;
+    const presence = state.residents[actorId]?.presence;
+    if (
+      trip !== undefined &&
+      presence?.locationId === trip.place &&
+      presence.arrivedAt > trip.at + ROAD_MARGIN_MS
+    )
+      report(
+        'told',
+        actorId,
+        '说好几点到，晚到了很多',
+        trip.text,
+        `${townTime(presence.arrivedAt)} 才到`,
+      );
+    if (
+      trip !== undefined &&
+      at > trip.at + late &&
+      agent.locationId !== trip.place &&
+      state.residents[actorId]?.body?.intent?.status !== 'exited' &&
+      state.residents[actorId]?.body?.intent?.status !== 'cancelled' &&
+      !/stopped|cancelled/u.test(reason)
+    )
+      report(
+        'told',
+        actorId,
+        '说好几点到，过了还没到',
+        trip.text,
+        `${townTime(at)} 人在 ${String(agent.locationId)}`,
+      );
+    if (
+      /body-threshold:satiety/u.test(reason) &&
+      state.world.activityTimeByAgent[actorId]?.activity === 'sleep'
+    ) {
+      const food = foodBoughtFor(state).find((good) => (agent.inventory[good] ?? 0) >= 1);
+      if (food !== undefined)
+        report('body', actorId, '睡着饿醒，睡前手里就有吃的', reason, `随身有 ${food}`);
+    }
+    const { bodyThresholds: lines } = policy.interrupts ?? {};
+    for (const wrong of needlessWake({ reason, at, busy, body: agent.physiology, lines }))
+      report('wake', actorId, wrong.key, reason, wrong.fact);
+    for (const meal of mealsBoughtSince(state, actorId, resident(actorId).wokeAt)) {
+      const own = ownFoodPricedBy(state, actorId, meal.at);
+      if (own !== undefined)
+        report(
+          'body',
+          actorId,
+          '身体去别家买饭，自家店里就有',
+          `${townTime(meal.at)} 买了 ${meal.commodity} ×${meal.quantity}（${meal.sellerId}）`,
+          own,
+        );
+    }
+    for (const { spec, status, id } of state.residents[actorId]?.routines ?? []) {
+      if (status !== 'active' || spec.kind !== 'eat' || busy > at) continue;
+      const food = spec.foods.find(
+        (one) => one.from === 'inventory' && (agent.inventory[one.commodity] ?? 0) >= 1,
+      );
+      if (food !== undefined && agent.physiology.satiety < spec.whenSatietyBelow)
+        report(
+          'body',
+          actorId,
+          '吃饭习惯没有替居民吃',
+          `习惯 ${id}：饱腹低于 ${spec.whenSatietyBelow} 就吃`,
+          `饱腹 ${agent.physiology.satiety.toFixed(1)}，随身有 ${food.commodity}，醒来原因 ${reason}`,
+        );
+    }
+  }
+
+  const outcome = await runResidentOpportunities({
+    runtime,
+    endpoint: 'in-process://town',
+    token: (actorId) => actorId,
+    directory: (actorId) => join(root, 'agent', actorId),
+    createDriver,
+    concurrency: options.concurrency ?? 6,
+    untilMs: options.hours * 3_600_000,
+    timeoutMs: 600_000,
+    failure: { kind: 'stop' },
+    ...(locality.mode === 'mru' ? { wakeLocality: locality } : {}),
+    calmHabitAutopilot: resolveCalmHabitAutopilotConfig({ runMode: 'free' }),
+    onEvent: (event) => {
+      if (event.kind === 'started') {
+        wakes += 1;
+        if (Math.floor(now() / 3_600_000) > hour) {
+          hour = Math.floor(now() / 3_600_000);
+          options.onHour?.(hour, wakes);
+        }
+        const one = resident(event.actorId);
+        one.steps = 0;
+        onWake(event.actorId, event.turnId);
+        one.wokeAt = now();
+        one.waitTold = undefined;
+        one.freeFrom = undefined;
+        promisesKept();
+      } else if (event.kind === 'finished') {
+        const one = resident(event.actorId);
+        // They set off now, not when they were told how long it takes.
+        if (one.trip !== undefined)
+          one.trip = { ...one.trip, at: one.trip.at + now() - one.trip.toldAt };
+        if (one.steps >= 3) {
+          longWakes += 1;
+          if (now() > one.wokeAt) clockMovedWakes += 1;
+        }
+        if (event.status !== 'completed') throw new Error(`${event.actorId}: ${event.summary}`);
+      }
+    },
+  });
+  if (outcome.status !== 'until-reached')
+    throw new Error(`the rehearsal ended as ${outcome.status}`);
+  if (longWakes > 0 && clockMovedWakes * 10 < longWakes)
+    report(
+      'clock',
+      '-',
+      '醒着办事时镇上的钟几乎不走',
+      `${longWakes} 次多步的醒来`,
+      `只有 ${clockMovedWakes} 次钟走了`,
+    );
+  return {
+    seed,
+    hours: options.hours,
+    findings: findings.list(),
+    wakes,
+    calls,
+    refused,
+    advice,
+    clockMovedWakes,
+    simulatedMs: now(),
+    elapsedMs: Date.now() - started,
+  };
+}
+
+type State = OpenSocietyRuntime['state'];
+/** What people here eat: the goods their bodies have bought as meals. */
+const foodBoughtFor = (state: State): readonly string[] => [
+  ...new Set(
+    Object.values(state.world.residentCommerce?.orders ?? {})
+      .filter((order) => order.id.startsWith('bmeal-'))
+      .map((order) => order.commodity),
+  ),
+];
+/** Meals the body bought over a counter by itself. */
+const mealsBoughtSince = (state: State, actorId: string, since: number) =>
+  Object.values(state.world.residentCommerce?.orders ?? {}).filter(
+    (order) => order.buyerId === actorId && order.at > since && order.id.startsWith('bmeal-'),
+  );
+/** Food a resident's own shop had priced and in stock by then: a good somebody's body has bought. */
+function ownFoodPricedBy(state: State, actorId: string, at: number): string | undefined {
+  const meals = foodBoughtFor(state);
+  for (const offer of Object.values(state.world.residentCommerce?.offers ?? {})) {
+    const firm =
+      offer.sellerAccount?.kind === 'enterprise'
+        ? state.world.enterprises[offer.sellerAccount.id]
+        : undefined;
+    if (
+      firm?.ownerAgentId === actorId &&
+      offer.active &&
+      offer.at <= at &&
+      meals.includes(offer.commodity) &&
+      (offer.shelf ?? 0) + (firm.inventory[offer.commodity] ?? 0) >= 4
+    )
+      return `「${firm.name}」有 ${offer.commodity}，标价 ${offer.unitPrice / 100} 元`;
+  }
+  return undefined;
+}
+
+/** What the resident wrote themselves is repeated to them as they wrote it. */
+const ownWords = (move: Move | undefined): readonly string[] =>
+  Object.values(move?.args ?? {}).filter((value) => typeof value === 'string');
+const plainly = (text: string) => text.replace(/"[^"]*"/gu, '"…"').replace(/\d+(?:\.\d+)?/gu, '#');
+/** The part of a long text that says something, with a little before and after. */
+const around = (text: string, piece: string): string => {
+  const at = text.indexOf(piece);
+  return at < 0 ? text.slice(0, 300) : text.slice(Math.max(0, at - 120), at + piece.length + 120);
+};
+
+/** The Latin words of this town's own definition: IDs of goods, recipes, places, posts, policies. */
+function townWords(runtime: OpenSocietyRuntime): ReadonlySet<string> {
+  const words = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (/^[A-Za-z][\w.:-]*$/u.test(value)) words.add(value);
+    } else if (value !== null && typeof value === 'object')
+      for (const [key, entry] of Object.entries(value)) {
+        if (/[-.:]/u.test(key)) words.add(key);
+        walk(entry);
+      }
+  };
+  walk(runtime.townDefinition);
+  return words;
+}

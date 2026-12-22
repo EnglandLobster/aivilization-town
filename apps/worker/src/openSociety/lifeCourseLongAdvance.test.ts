@@ -91,7 +91,7 @@ describe('life course across months', () => {
       for (const birth of Object.values(runtime.state.lifeCourse!.births)) {
         expect(residentIdentity(withoutArrivals, manifest, birth.residentId)).toMatchObject({
           id: birth.residentId,
-          background: 'dependent',
+          background: '由家里照料',
           acquaintances: birth.partnerIds,
         });
       }

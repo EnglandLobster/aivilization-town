@@ -841,7 +841,7 @@ export function handleAgentWorkCommand(input: {
       : input.projection.enterprises[payload.enterpriseId];
   if (payload.enterpriseId !== undefined) {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
-      return rejectCommand(input, 'AgentWork', 'enterprise is missing or closed');
+      return rejectCommand(input, 'AgentWork', refusal('enterprise-closed'));
     }
     if (!enterprise.employeeAgentIds.includes(agent.agentId)) {
       return rejectCommand(input, 'AgentWork', refusal('agent is not an enterprise employee'));
@@ -1038,7 +1038,7 @@ export function handleAgentProduceCommand(input: {
       : input.projection.enterprises[payload.enterpriseId];
   if (payload.enterpriseId !== undefined) {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
-      return rejectCommand(input, 'AgentProduce', 'enterprise is missing or closed');
+      return rejectCommand(input, 'AgentProduce', refusal('enterprise-closed'));
     }
     if (
       !enterpriseMayOperate(enterprise, agent.agentId, 'produce', input.enterpriseAuthorization)

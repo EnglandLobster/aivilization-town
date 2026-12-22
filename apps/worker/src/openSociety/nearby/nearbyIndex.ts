@@ -1,5 +1,5 @@
 import { isResidentPresent, registerTableIndex, type WorldProjection } from '@aivilization/world';
-import { residentActivityStage } from '../body/activityStage';
+import { residentActivityStage, STAGE_OF } from '../body/activityStage';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
 import {
   forgetPresenceIndex,
@@ -432,7 +432,7 @@ export function nearbyAt(
     return {
       residentId: person.residentId,
       arrivedAt: person.arrivedAt,
-      activityStage: residentActivityStage(state, person.residentId).stage,
+      activityStage: STAGE_OF(residentActivityStage(state, person.residentId).stage),
       ...(others.length === 0 ? {} : { speakingWith: others }),
     };
   });

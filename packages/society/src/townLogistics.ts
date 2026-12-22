@@ -495,9 +495,9 @@ export function decideParcelCollection(
       p.recipientId !== input.actorId &&
       !(p.senderAccount !== undefined && input.senderMayCollect === true))
   )
-    return no('parcel-not-found');
+    return no(refusal('parcel-not-found'));
   const where = parcelWaitsFor(p, input.at);
-  if (!where) return no('parcel-already-collected');
+  if (!where) return no(refusal('parcel-already-collected'));
   if (where.phase === 'in-transit')
     return no(refusal('parcel-arrives-at', { arrivesAt: p.arrivesAt }));
   if (where.phase === 'returning')
@@ -550,10 +550,10 @@ export function decideParcelGigDelivery(
     }
   | Refusal {
   const p = Object.hasOwn(s.parcels, input.parcelId) ? s.parcels[input.parcelId] : undefined;
-  if (!p) return no('parcel-not-found');
+  if (!p) return no(refusal('parcel-not-found'));
   if (p.recipientId === input.courierId) return no('recipient-should-pickup-own-parcel');
   const phase = parcelPhase(p, input.at);
-  if (phase === 'collected') return no('parcel-already-collected');
+  if (phase === 'collected') return no(refusal('parcel-already-collected'));
   if (phase === 'returning' || phase === 'returned')
     return no(`parcel-returning-to-sender:back-at:${p.originId}:at:${p.returnsAt}`);
   return {

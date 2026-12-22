@@ -293,6 +293,8 @@ export function residentStanding(
             destinationName: outworkRec.destinationName,
             settledDays: outworkRec.settledDays,
             stayDays: outworkRec.stayDays,
+            // Coming home is paid for on the spot.
+            canPayWayHome: agent.balance >= outworkRec.oneWayFareCents,
             ...(outworkEtaAt === undefined
               ? {}
               : {

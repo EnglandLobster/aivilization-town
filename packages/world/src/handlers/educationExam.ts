@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import {
   calculateRecruitmentCycleNumber,
@@ -61,7 +62,7 @@ export function handleAgentApplyEducationExamCommand(input: {
     return rejectCommand(
       input,
       'AgentApplyEducationExam',
-      `duplicate education exam application in exam cycle ${cycleNumber}`,
+      refusal('exam-already-taken-this-cycle'),
     );
   }
 

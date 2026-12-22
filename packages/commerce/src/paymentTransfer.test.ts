@@ -231,7 +231,7 @@ test('payments.transfer can pay as an enterprise only with its authority', () =>
     note: '越权',
     asEnterpriseId: 'shop',
   });
-  expect(unauthorized).toEqual({ accepted: false, reason: 'not-authorized-for-enterprise' });
+  expect(unauthorized).toEqual({ accepted: false, reason: 'enterprise-not-yours-to-trade' });
 });
 
 test('payments.transfer refuses invalid payees, amounts, notes, purposes and refs', () => {
@@ -276,7 +276,7 @@ test('payments.transfer refuses invalid payees, amounts, notes, purposes and ref
   });
   expect(h.call('alice', { ...base, asEnterpriseId: 'factory' })).toEqual({
     accepted: false,
-    reason: 'not-authorized-for-enterprise',
+    reason: 'enterprise-not-yours-to-trade',
   });
 });
 

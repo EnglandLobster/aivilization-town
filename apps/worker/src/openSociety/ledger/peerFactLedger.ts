@@ -111,6 +111,12 @@ const ACTIVITY_KIND_LABELS: Readonly<Record<string, string>> = {
 };
 const activityKindLabel = (kind: string): string => ACTIVITY_KIND_LABELS[kind] ?? kind;
 
+/** How a contact came to be in the book. */
+const CONTACT_SOURCE: Readonly<Record<string, string>> = {
+  family: '家人',
+  'opening-relation': '开镇前就认识',
+  'face-to-face-exchange': '当面互换',
+};
 const clip = (text: string, max = 80): string => {
   const oneLine = text.replace(/\s+/gu, ' ').trim();
   return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
@@ -1210,7 +1216,7 @@ function addContactChannel(
         channel: 'contact-book',
         occurredAt: entry.addedAt,
         learnedAt: entry.addedAt,
-        summary: `你将${peerName}加入通讯录（来源：${entry.source}）`,
+        summary: `你将${peerName}加入通讯录（${CONTACT_SOURCE[entry.source] ?? '后来认识'}）`,
       },
       { role: 'owner', recordKind: 'contact' },
     );

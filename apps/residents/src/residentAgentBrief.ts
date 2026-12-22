@@ -118,12 +118,13 @@ function outworkLine(standing: ResidentStanding): string | undefined {
     return `外出务工：正在去外地「${ow.destinationName}」的路上${eta === undefined ? '' : `，预计 ${eta} 到达`}（计划干 ${ow.stayDays} 天）；离镇期间不在镇上，请用 wait_until 等待到达，到达后方可提前回镇或探亲。`;
   }
   if (ow.phase === 'working') {
-    const how =
-      '工钱按日自动结算无需调用 work_shift；若想提前回镇可调 outwork_trip(action="return")（已干天数按比例结算），临时回家探亲可调 outwork_trip(action="leave")，或 wait_until 等打工期满';
+    const how = ow.canPayWayHome
+      ? '工钱按日自动结算；若想提前回镇可调 outwork_trip(action="return")（已干天数按比例结算），临时回家探亲可调 outwork_trip(action="leave")，或 wait_until 等打工期满'
+      : '工钱按日自动结算；手上的钱还不够回镇的路费，用 wait_until 等结了工钱再说';
     return `外出务工：正在外地「${ow.destinationName}」打工（已结 ${ow.settledDays}/${ow.stayDays} 天工钱${eta === undefined ? '' : `，预计 ${eta} 返乡`}）；离镇期间不在镇上，${how}。`;
   }
   if (ow.phase === 'returning') {
-    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇途中${eta === undefined ? '' : `，预计 ${eta} 回到镇口`}；无需重复调用 outwork_trip(action="return")，请用 wait_until 等待抵达。`;
+    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇途中${eta === undefined ? '' : `，预计 ${eta} 回到镇口`}；返程已经办好，用 wait_until 等到达就行。`;
   }
   if (ow.phase === 'homeward') {
     return `外出务工：正在从外地「${ow.destinationName}」坐车回镇探亲途中${eta === undefined ? '' : `，预计 ${eta} 到镇口`}（外地工位保留）；请用 wait_until 等待抵达。`;

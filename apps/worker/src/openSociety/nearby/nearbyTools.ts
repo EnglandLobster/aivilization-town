@@ -239,8 +239,8 @@ export function executeNearbyTool(
     at,
     kind: 'message' as const,
     summary: whisper
-      ? `${actorId} whispered to ${recipientIds.join(', ')} beside you; you did not catch the words`
-      : `${actorId} said to ${recipientIds.join(', ')} beside you: ${content}`,
+      ? `${actorId} 在你旁边对 ${recipientIds.join('、')} 说悄悄话，你没听清`
+      : `${actorId} 在你旁边对 ${recipientIds.join('、')} 说：${content}`,
     sourceIds: [statement.id],
     people: [actorId, ...recipientIds],
     locationIds: [locationId],
@@ -253,8 +253,8 @@ export function executeNearbyTool(
     kind: 'message' as const,
     summary:
       ownerId === actorId
-        ? `You said to ${recipientIds.join(', ')}: ${content}`
-        : `${actorId} said to you: ${content}`,
+        ? `你对 ${recipientIds.join('、')} 说：${content}`
+        : `${actorId} 对你说：${content}`,
     sourceIds: [statement.id],
     people,
     provenance: ownerId === actorId ? ('firsthand' as const) : ('message-claim' as const),

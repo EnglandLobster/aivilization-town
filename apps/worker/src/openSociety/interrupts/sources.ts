@@ -587,7 +587,7 @@ const inPersonSource = (asleep: boolean): InterruptSource => ({
             input.policy.interrupts?.replyWake === undefined || asleep
               ? `speaker:${statement.speakerId}`
               : `speaker:${statement.speakerId}:${statement.id}`,
-            `${statement.speakerId} said to you: ${statement.content}`.slice(0, 1000),
+            `${statement.speakerId} 对你说：${statement.content}`.slice(0, 1000),
             [statement.id],
           ),
         );

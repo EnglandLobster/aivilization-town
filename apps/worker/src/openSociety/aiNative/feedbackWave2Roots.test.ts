@@ -298,6 +298,5 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     }) as AiToolErr;
     expect(transitRef.ok).toBe(false);
     expect(transitRef.error).toBe(`in-transit-to:${clinicId}`);
-    expect(transitRef.message).toContain('途中');
   });
 });

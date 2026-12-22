@@ -88,7 +88,11 @@ export function handleAgentGiveResourceCommand(input: {
     targetAgent.locationId === null ||
     sourceAgent.locationId !== targetAgent.locationId
   ) {
-    return rejectCommand(input, 'AgentGiveResource', refusal('not-in-one-place'));
+    return rejectCommand(
+      input,
+      'AgentGiveResource',
+      refusal('not-in-one-place', { residentId: targetAgent.agentId }),
+    );
   }
   const availableQuantity = getInventoryQuantity(sourceAgent.inventory, payload.commodityName);
   const resolved = resolveInventoryRequest(availableQuantity, payload.quantity);
@@ -207,7 +211,7 @@ export function handleAgentTradeCommand(input: {
       : input.projection.enterprises[payload.enterpriseId];
   if (payload.enterpriseId !== undefined) {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
-      return rejectCommand(input, 'AgentTrade', 'enterprise is missing or closed');
+      return rejectCommand(input, 'AgentTrade', refusal('enterprise-closed'));
     }
     if (!enterpriseMayOperate(enterprise, agent.agentId, 'trade', input.enterpriseAuthorization)) {
       return rejectCommand(input, 'AgentTrade', refusal('enterprise-not-yours-to-trade'));

@@ -48,7 +48,7 @@ export function residentIdentity(
   return {
     id,
     displayName: state.world.agents[id]?.registration?.displayName ?? id,
-    background: 'dependent',
+    background: '由家里照料',
     acquaintances: [...birth.partnerIds],
   };
 }

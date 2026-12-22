@@ -114,7 +114,7 @@ function resolveActor(
   command: PortTradeCommand,
   payload: PortTradeCommandPayload,
   authorize?: ControlAuthorizationPort,
-): TradeActor | string {
+): TradeActor | RefusalReason {
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
     if (enterprise === undefined) return `unknown enterprise ${payload.asEnterpriseId}`;
@@ -126,7 +126,7 @@ function resolveActor(
       enterpriseManagementAuthority(enterprise, command.actorId, payload.direction, authorize) ===
       undefined
     )
-      return `port-trade-not-authorized:${payload.asEnterpriseId}`;
+      return refusal('enterprise-not-yours-to-trade');
     return {
       kind: 'enterprise',
       accountSector: 'enterprise',
@@ -197,10 +197,18 @@ export function handleAgentTradePortCommand(input: {
     ...(input.exportOverride === undefined ? {} : { exportOverride: input.exportOverride }),
   });
   if (!decision.accepted)
-    return { status: 'rejected', reason: decision.detail, remaining: decision.remaining };
+    return {
+      status: 'rejected',
+      reason:
+        decision.reason === 'depth-exceeded'
+          ? refusal('port-depth', { commodity: payload.commodity, remaining: decision.remaining })
+          : decision.detail,
+      remaining: decision.remaining,
+    };
 
   const actor = resolveActor(input.projection, input.command, payload, input.authorize);
-  if (typeof actor === 'string') return { status: 'rejected', reason: actor, remaining: 0 };
+  if (typeof actor === 'string' || !('balance' in actor))
+    return { status: 'rejected', reason: actor, remaining: 0 };
 
   const quote = decision.quote;
   const ownerId = payload.asEnterpriseId ?? input.command.actorId;

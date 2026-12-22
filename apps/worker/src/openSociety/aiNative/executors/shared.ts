@@ -3,21 +3,12 @@
  */
 import { type RefusalReason } from '@aivilization/sim-core';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { ownGoodsTerms } from '@aivilization/commerce';
-import {
-  enterpriseInsider,
-  enterpriseMayOperate,
-  isDelegatedManager,
-  netOpenJobSlots,
-} from '@aivilization/enterprise';
-import {
-  commoditySatietyRecovery,
-  resolveEnterpriseTradingPlaceId,
-  type WorldCommandPolicies,
-} from '@aivilization/world';
+import { isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
+import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
+import { ownShopGoods, type OwnShopGoods } from '../../enterprise/ownShop';
 import type { CustomServicePolicyInput } from '../../marketReputation/commerceFreedomBridge';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
@@ -378,23 +369,33 @@ export function openEnterpriseJobCandidates(state: OpenSocietyState, actorId?: s
     }));
 }
 
+/** Everything to eat on sale over a counter in town now. */
+export function foodOffersInTown(input: ToolContext) {
+  return Object.values(input.state.world.residentCommerce?.offers ?? {}).filter((o) => {
+    if (
+      !o.active ||
+      o.placeId === undefined ||
+      o.sellerId === input.actorId ||
+      liveOfferAvailable(input.state, o) <= 0
+    )
+      return false;
+    const sat = commoditySatietyRecovery(
+      input.state.world,
+      input.policies.satietyRecoveryByCommodity,
+      o.commodity,
+      input.policies.useSpace,
+    );
+    return sat !== undefined && sat > 0;
+  });
+}
+
 /** In-stock food offers at the actor's current location (what `eat_or_use` offers when the resident carries none). */
 export function foodOffersHere(input: ToolContext) {
   const meLoc = input.state.world.agents[input.actorId]?.locationId;
   if (meLoc === undefined) return [];
-  const offers = input.state.world.residentCommerce?.offers ?? {};
-  return Object.values(offers)
-    .map((o) => ({ offer: o, avail: liveOfferAvailable(input.state, o) }))
-    .filter(({ offer: o, avail }) => {
-      if (!o.active || o.placeId !== meLoc || avail <= 0) return false;
-      const sat = commoditySatietyRecovery(
-        input.state.world,
-        input.policies.satietyRecoveryByCommodity,
-        o.commodity,
-        input.policies.useSpace,
-      );
-      return sat !== undefined && sat > 0;
-    })
+  return foodOffersInTown(input)
+    .filter((o) => o.placeId === meLoc)
+    .map((offer) => ({ offer, avail: liveOfferAvailable(input.state, offer) }))
     .sort(
       (a, b) => a.offer.unitPrice - b.offer.unitPrice || a.offer.id.localeCompare(b.offer.id, 'en'),
     )
@@ -402,6 +403,7 @@ export function foodOffersHere(input: ToolContext) {
     .map(({ offer: o, avail }) => ({
       id: o.id,
       name: o.commodity,
+      priceCents: o.unitPrice,
       kind: o.counter === true ? 'counter' : 'secondhand',
       detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${avail} 份`,
     }));
@@ -563,8 +565,8 @@ export function transitRefusalIfMoving(
         const destName = placeNameOf(state, destId);
         return aiErr(
           `in-transit-to:${destId}`,
-          `你已出发前往 ${destName}（${destId}），当前仍在途中，尚未到达，暂时无法执行「${actionLabel}」。`,
-          `请先调用 wait_until 等待到达，再执行「${actionLabel}」。`,
+          `你正要去 ${destName}（${destId}），一收尾就动身，还没到，办不了「${actionLabel}」。`,
+          '用 wait_until 收尾，到了会叫醒你。',
           {
             current: {
               toLocationId: destId,
@@ -593,42 +595,10 @@ export function liveOfferAvailable(
   return Math.max(0, Math.min(offer.maxQuantity, Math.floor(sellerStock)));
 }
 
-/** A good of a shop the resident owns and runs: in the back or on its shelf, and what it costs. */
-export type OwnShopGoods = {
-  readonly firmId: string;
-  readonly firmName: string;
-  readonly placeId: string;
-  readonly held: number;
-  readonly unitPrice: number | undefined;
-};
-
 /** Every shop of the resident's own that has this good, most of it first. */
-export function ownShopsWith(input: ToolContext, commodity: string): readonly OwnShopGoods[] {
-  const { world } = input.state;
-  const commerce = world.residentCommerce;
-  if (commerce === undefined) return [];
-  return Object.values(world.enterprises)
-    .flatMap((firm): OwnShopGoods[] => {
-      if (
-        firm.status !== 'active' ||
-        // Staff without a share are ordinary customers of the shop.
-        !enterpriseInsider({ ...firm, employeeAgentIds: [] }, input.actorId, []) ||
-        !enterpriseMayOperate(firm, input.actorId, 'trade')
-      )
-        return [];
-      const { counter, unitPrice } = ownGoodsTerms(
-        commerce,
-        firm.enterpriseId,
-        commodity,
-        firm.operatingPolicy?.skus[commodity]?.retailPriceCents,
-      );
-      const placeId = counter?.placeId ?? resolveEnterpriseTradingPlaceId(world, firm);
-      const held = Math.floor(firm.inventory[commodity] ?? 0) + (counter?.shelf ?? 0);
-      if (placeId === undefined || held < 1) return [];
-      return [{ firmId: firm.enterpriseId, firmName: firm.name, placeId, held, unitPrice }];
-    })
-    .sort((a, b) => b.held - a.held || a.firmId.localeCompare(b.firmId, 'en'));
-}
+export const ownShopsWith = (input: ToolContext, commodity: string): readonly OwnShopGoods[] =>
+  ownShopGoods(input.state, input.actorId, commodity);
+export type { OwnShopGoods };
 
 /** Check whether an actor is the sole 100% owner of an enterprise (no other positive shareholder). */
 export function isSoleEnterpriseOwner(

@@ -46,6 +46,7 @@ const STATIONS = {
   teachingStations: '课位',
   workstations: '工位',
 } as const;
+const LONGEST_SHIFT_MINUTES = 8 * 60;
 const goThere = (placeId: string | undefined) =>
   placeId === undefined
     ? '地点见 query_table(topic="places")。'
@@ -183,9 +184,11 @@ const WORDS: Dictionary = {
     message: '当面交货要买卖双方在同一地点，而且手头都没在忙。',
     next: '对方的位置见 query_table(topic="market", scope="mine")；去碰头或约个时间。',
   },
-  ...same(['outwork-away', 'resident is away on outwork and cannot act in town until returning'], {
-    message: '你正在外地务工或往返途中，办不了镇上的事。',
-    next: '在路上就用 wait_until 等到达；已经在干活的，可以等到期满，也可以 outwork_trip(action="return") 提前回来。',
+  'outwork-away': ({ working, until }, { time }) => ({
+    message: `你人${working ? '在外地务工' : '在外出务工的路上'}${until === undefined ? '' : `，${time(until)} ${working ? '期满' : '到'}`}，办不了镇上的事。`,
+    next: working
+      ? '等期满，或 outwork_trip(action="return") 提前回来。'
+      : '用 wait_until 收尾，到了会叫醒你。',
   }),
   'walk-leg-exceeds-checkpoint-bound': {
     message: '路太远，一次走不到（步行一程最多 60 分钟）。',
@@ -278,8 +281,8 @@ const WORDS: Dictionary = {
   }),
   'loan-already-repaid': { message: '这笔贷款已经还清了。' },
   'no-one-nearby': {
-    message: '对方不在你身边。',
-    next: '先去找对方：go_to(destination="<对方ID>")，或发私信。',
+    message: '这里此刻没有别人，说了没人听见。',
+    next: '要找谁先看人在哪里：query_table(topic="people")。',
   },
   'cannot-speak-to-self': { message: '不能跟自己说话。' },
   ...same(
@@ -353,14 +356,14 @@ const WORDS: Dictionary = {
     next: '先调用 go_to(destination="<地点ID>")。',
   }),
   'transit-riding': { message: '你已经在车上了，到站再下。' },
-  'no-contact': {
+  'no-contact': ({ residentId }) => ({
     message: '你还没有对方的联系方式，不能发私信。',
-    next: '去找对方当面说：go_to(destination="<对方ID>")；见面后可以 speak_or_post(kind="contact_exchange", to_person="<对方ID>")，双方互给后就能私信。',
-  },
-  'contacts:not-face-to-face': {
+    next: `去找对方当面说：go_to(destination="${residentId}")。见了面可以互换联系方式，以后就能私信。`,
+  }),
+  'contacts:not-face-to-face': ({ residentId }) => ({
     message: '交换联系方式要当面，对方不在你身边。',
-    next: '先去找对方：go_to(destination="<对方ID>")。',
-  },
+    next: `先去找对方：go_to(destination="${residentId}")。`,
+  }),
   ...same(['notice:not-present', 'not-present', 'service:patient-not-present'], {
     message: '人不在办这件事的地方。',
     next: '先调用 go_to(destination="<地点或对方ID>")，到了再办。',
@@ -548,9 +551,16 @@ const WORDS: Dictionary = {
   },
   'see-doctor-no-staff-on-duty': { message: '卫生院现在没有医护值班，过一会儿再来。' },
   'gathering:not-public-place': { message: '要在公共场所才能开局。' },
-  ...same(['market:not-a-market-place', 'market:not-at-place'], {
+  'market:not-a-market-place': ({ placeIds }) => ({
+    message: '这个地方不是集市，摆不了摊。',
+    next:
+      placeIds[0] === undefined
+        ? '本镇没有集市。'
+        : `集市在 go_to(destination="${placeIds[0]}")；到那里不填 place_id 就能摆。`,
+  }),
+  'market:not-at-place': ({ placeId }) => ({
     message: '摆摊要人在集市。',
-    next: '先调用 go_to(destination="<集市ID>")。',
+    next: goThere(placeId),
   }),
   'market:not-a-market-day': {
     message: '今天不是集日，不能摆摊。',
@@ -595,7 +605,7 @@ const WORDS: Dictionary = {
   },
   'current-public-employment-required': {
     message: '你没有这份公职。',
-    next: '有公职的话直接调用 work_shift(action="start")；想应聘就 job_employment(action="apply", public_post="<岗位>")。',
+    next: '想应聘就 job_employment(action="apply", public_post="<岗位>")；空着的见 query_table(topic="jobs")。',
   },
   'public-labor-enterprise-owner': { message: '名下有在营企业的人不能领公职工资。' },
   'contacts:unknown-person': { message: '镇上没有这个人。', next: PEOPLE },
@@ -690,10 +700,10 @@ const WORDS: Dictionary = {
   },
   'not-a-final-good': { message: '这不是能直接用掉的东西。' },
   'not-edible': { message: '这不能吃。' },
-  'not-in-one-place': {
+  'not-in-one-place': ({ residentId }) => ({
     message: '当面交东西，两个人要在同一个地方。',
-    next: '先去找对方：go_to(destination="<对方ID>")。',
-  },
+    next: `先去找对方：go_to(destination="${residentId}")。`,
+  }),
   'balance-short': ({ requiredCents, availableCents }, { yuan }) => ({
     message: `钱不够：需要 ${yuan(requiredCents)}，只有 ${yuan(availableCents)}。`,
     next: MONEY,
@@ -761,7 +771,10 @@ const WORDS: Dictionary = {
         ? ''
         : `熟手要 ${baseMinutes} 分钟，按你的熟练度 ${proficiencyPercent}% `
     }要 ${needMinutes} 分钟，没有开工。`,
-    next: `改传 hours=${Math.ceil(needMinutes / 30) / 2}；精力不够就先 sleep_or_rest(action="sleep")，或换耗时更短的配方。`,
+    next:
+      needMinutes <= LONGEST_SHIFT_MINUTES
+        ? `改传 hours=${Math.ceil(needMinutes / 30) / 2}，或换耗时更短的配方。`
+        : '一班最多 8 小时，你现在的手艺一班做不完：换耗时更短的配方，或请熟手来做。',
   }),
   'dividend-cuts-payroll': ({ cashCents, reserveCents }, { yuan }) => ({
     message: `店里有 ${yuan(cashCents)}，要留 ${yuan(reserveCents)} 发在岗员工这一班的工资，最多能分 ${yuan(Math.max(0, cashCents - reserveCents))}。`,
@@ -770,6 +783,27 @@ const WORDS: Dictionary = {
   'hire-refused': ({ cause }, say) =>
     HIRE_REFUSED[refusalCodeOf(cause)] ?? wordsFor(cause, say) ?? UNSAID,
   'enterprise-owner-only': { message: '这件事只有老板能办。' },
+  'place-held-by': ({ enterpriseId }) => ({
+    message: `这个地方已经是 ${enterpriseId} 的铺面了。`,
+    next: '换一个空着的地方：地点见 query_table(topic="places")。',
+  }),
+  'enterprise-place-already-bound': ({ placeId }) => ({
+    message: `这家店已经有铺面了（${placeId}），不能再换。`,
+  }),
+  'exam-already-taken-this-cycle': { message: '这一期你已经报过名了，等下一期。' },
+  'property:buyer-cannot-pay': ({ priceCents }, { yuan }) => ({
+    message: `买的人现在付不起 ${yuan(priceCents)}。`,
+    next: '谈个低一点的价，或等对方攒够钱。',
+  }),
+  'parcel-already-collected': { message: '这个包裹已经取走了。' },
+  'parcel-not-found': {
+    message: '没有这个包裹，或者不是你的。',
+    next: '你的包裹和订单见 query_table(topic="market", scope="mine") 和 query_table(topic="online", scope="mine")。',
+  },
+  'enterprise-closed': {
+    message: '这家店已经关了，或者没有这家店。',
+    next: '开着的店见 query_table(topic="business", scope="open")。',
+  },
   'enterprise-not-yours-to-trade': {
     message: '你不能以这家企业的名义做买卖。',
     next: '你能代表的企业见 query_table(topic="business", scope="mine")。',
@@ -788,7 +822,7 @@ const WORDS: Dictionary = {
   }),
   'exam-score-short': ({ exam, required, score }) => ({
     message: `考 ${exam} 级要 ${required} 分，你有 ${score} 分。`,
-    next: '先 health_or_study(action="study") 攒够再报名。',
+    next: '去学校上课攒够了再报名；学校见 query_table(topic="places")。',
   }),
   'exam-track-ineligible': { message: '职业学历不能报考大学。' },
   'exam-attempts-spent': ({ limit }) => ({ message: `最多考 ${limit} 次，你已经考满了。` }),
@@ -840,6 +874,10 @@ const WORDS: Dictionary = {
     next: '换一种办法；这件事在本镇办不了，不用再试。',
   },
   'payee-not-found': { message: '没有这个收款人。', next: PEOPLE },
+  'light-work-only': ({ maxHoursPerDay, heavy }) => ({
+    message: `未成年人只能做轻活：一天最多 ${maxHoursPerDay} 小时，不能做 ${heavy.join('、')}。`,
+    next: '把 hours 改短，或换一份轻活；岗位见 query_table(topic="jobs", scope="open")。',
+  }),
   'land-grant:below-ask': ({ askCents }, { yuan }) => ({
     message: `这块地至少要 ${yuan(askCents)}。`,
     next: '把 price_yuan 提到这个数，或换一块地。',
@@ -881,6 +919,27 @@ const WORDS: Dictionary = {
   'transit:unknown-rider': { message: '你不在镇上，坐不了车。' },
   'transit:rider-travelling': { message: '你正在路上，到了再说。' },
   'transit:rider-resting': { message: '你还在休息，醒了再坐车。' },
+  'counter-withdraw-at-place': AT_THE_COUNTER,
+  'founder-must-be-at': ({ placeId }) => ({
+    message: '在这里开店，人要先到这里看场地。',
+    next: goThere(placeId),
+  }),
+  'not-a-workplace': ({ placeId }) => ({
+    message: `${placeId} 不是能开店做工的地方。`,
+    next: '换一个地方：地点见 query_table(topic="places")。',
+  }),
+  'home-change-at-place': ({ placeId }) => ({
+    message: '搬家要人先到新住处。',
+    next: goThere(placeId),
+  }),
+  'already-resident': { message: '你本来就住在这里。' },
+  'residence-full': {
+    message: '这处房子住满了。',
+    next: '别的住处见 query_table(topic="places")。',
+  },
+  'land-grant:unknown-grantee': { message: '镇上没有这个人或企业。', next: PEOPLE },
+  'public-office-hard-condition': ({ why }) => ({ message: `你${why}，按规定不能参选。` }),
+  'with-yourself': { message: '对方就是你自己，这件事要和别人办。' },
   'counter-shelf-empty': { message: '柜台上的货不够这么多。', next: MARKET },
   'material-stock-unavailable': { message: '这处库存已经不能用了。' },
   'no-stock-here-holds-these': { message: '你在这里没有存着这些货的库存。' },

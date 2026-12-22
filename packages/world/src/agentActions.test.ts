@@ -437,7 +437,7 @@ describe('agent action command handlers', () => {
     ]);
     expect(events[0]?.payload).toMatchObject({
       commandType: 'AgentStudy',
-      reason: 'balance requires 0.1, available 0.05',
+      refusal: { code: 'balance-short', facts: { requiredCents: 10, availableCents: 5 } },
     });
     expect(events.reduce(applyWorldEvent, projection).agents['agent-1']).toEqual(
       projection.agents['agent-1'],
@@ -818,7 +818,7 @@ describe('agent see doctor command handling', () => {
     expect(events[0]).toMatchObject({
       payload: {
         commandType: 'AgentSeeDoctor',
-        reason: 'balance requires 0.36, available 0.1',
+        refusal: { code: 'balance-short', facts: { requiredCents: 36, availableCents: 10 } },
       },
     });
 

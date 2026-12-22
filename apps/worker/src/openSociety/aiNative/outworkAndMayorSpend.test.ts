@@ -403,7 +403,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
       standing: residentStanding(runtime.state, manifest, worker, policies),
       units: { money: '元' },
     })!;
-    expect(header).toContain('无需调用 work_shift');
+    expect(header).toContain('工钱按日自动结算');
     expect(header).toContain('按比例结算');
 
     // 4. Early outwork_return settles exact pro-rata half-day net wage and reconciles BoP!

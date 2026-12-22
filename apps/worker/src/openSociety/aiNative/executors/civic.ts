@@ -244,15 +244,19 @@ export function execManageProperty(
       if (!other.ok) return other.err;
       const sells = args.action === 'sell';
       const amount = sells ? args.price_yuan : args.amount_yuan;
+      const result = featureCall(call, sells ? 'property.sell' : 'property.lien', {
+        propertyId: args.property_id,
+        counterpartyId: other.id,
+        ...(sells ? { price: amount } : { amount }),
+      });
+      // The same terms the other side had already offered are an acceptance.
+      const done =
+        (result.data as { readonly status?: unknown } | null | undefined)?.status === 'accepted';
       return wrapResult(
-        featureCall(call, sells ? 'property.sell' : 'property.lien', {
-          propertyId: args.property_id,
-          counterpartyId: other.id,
-          ...(sells ? { price: amount } : { amount }),
-        }),
+        result,
         sells
-          ? `以 ${amount} 元向 ${other.name} 出售 ${args.property_id}（对方以同样条件确认后成交）`
-          : `把 ${args.property_id} 抵押给 ${other.name}，担保 ${amount} 元（对方以同样条件确认后登记）`,
+          ? `${done ? '成交：' : '向对方提出：'}${args.property_id}，${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才成交'}`
+          : `${done ? '抵押登记好了：' : '向对方提出抵押：'}${args.property_id}，担保 ${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才登记'}`,
       );
     }
     case 'release_pledge':
@@ -311,7 +315,7 @@ function landGrant(input: ToolInput<'manage_property'>, call: AiNativeCallFn): A
         ? `「${parcelId}」匹配到多个地块，请改传唯一 parcel_id。`
         : `找不到名为「${parcelId}」的可申请公地。`,
       openParcels.length > 0
-        ? `请从下方 candidates 选择真实 parcel_id 调用 manage_property(action="land_grant", parcel_id="${openParcels[0]!.id}")。`
+        ? '从下方选一个编号填进 parcel_id，价款要一次付清。'
         : '请先调用 query_table(topic="property") 查看可申请公地。',
       openParcels.length > 0 ? { candidates: openParcels } : undefined,
     );
@@ -359,10 +363,16 @@ function upgradeHome(input: ToolInput<'manage_property'>, call: AiNativeCallFn):
     (entry) => entry.targetResidentialTier === targetResidentialTier,
   );
   let aidedNote: string | undefined;
+  let upgradeRes = call('world.upgrade_home', { targetResidentialTier });
+  // The household is asked only when money is all that is missing: nothing moves for an upgrade
+  // that is refused anyway.
   if (
+    refusedFor(upgradeRes, 'balance-short') !== undefined &&
     nextCost?.currencyCost !== undefined &&
     me !== undefined &&
-    me.balance < nextCost.currencyCost
+    Object.entries(nextCost.inventoryCosts ?? {}).every(
+      ([good, need]) => (me.inventory[good] ?? 0) >= need,
+    )
   ) {
     const shortfallCents = Math.round(nextCost.currencyCost - me.balance);
     const aid = input.hooks.onHouseholdMutualAid({
@@ -373,9 +383,9 @@ function upgradeHome(input: ToolInput<'manage_property'>, call: AiNativeCallFn):
     });
     if (aid.ok) {
       aidedNote = `配偶（${residentNameOf(input.state, aid.spouseId, input.manifest)}）共同家用分担 ${centsToYuan(aid.amountCents)} 元`;
+      upgradeRes = call('world.upgrade_home', { targetResidentialTier });
     }
   }
-  const upgradeRes = call('world.upgrade_home', { targetResidentialTier });
   if (!upgradeRes.ok) {
     const reqSummary =
       nextCost === undefined
@@ -520,7 +530,7 @@ function useCommercialBank(input: ToolInput<'bank_account'>, call: AiNativeCallF
           ? '本镇不止一家商业银行，请说明是哪一家。'
           : `找不到商业银行「${args.bank_id}」。`,
       banks.length === 0
-        ? '在镇银行存取借还不用填 bank_id，例如 bank_account(action="deposit", amount_yuan=100)。'
+        ? '在镇银行存取借还不用填 bank_id，例如 bank_account(action="deposit", amount_yuan=<元>)。'
         : '从下方 candidates 选一个 ID 作为 bank_id 重试。',
       {
         candidates: banks.map((entry) => ({

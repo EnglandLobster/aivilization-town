@@ -15,7 +15,7 @@ import { compactLifeSpine, lifeSpineLine, lifeSpineOfContext } from '../memory/l
 import { peerFactsOfContext } from '../memory/peerFacts';
 import { applyTemperamentChanges } from '../memory/temperament';
 import { intentionLine, triggeredIntentions } from '../memory/intentions';
-import { cutToTokens, estimateTokens } from './tokens';
+import { cutCleanly, cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 import { ASSOCIATIVE_RECALL_SECTION_TITLE } from '../associativeRecallText';
 export const MEMORY_V2_TOTAL_TOKENS = 450;
@@ -283,7 +283,7 @@ export function nowLines(context: Readonly<Record<string, unknown>>): LineItem[]
     activity.availableAt > now
   )
     lines.push(
-      `正在做：${activity.activity}，到 ${timeLabel(activity.availableAt, activity.availableAtLabel)} 结束`,
+      `正在做：${ACTIVITY_NOW[activity.activity] ?? '手上的事'}，到 ${timeLabel(activity.availableAt, activity.availableAtLabel)} 结束`,
     );
   const travel = isObject(action.travel) ? action.travel : undefined;
   if (travel !== undefined)
@@ -294,7 +294,7 @@ export function nowLines(context: Readonly<Record<string, unknown>>): LineItem[]
   const intent = body !== undefined && isObject(body.intent) ? body.intent : undefined;
   if (intent !== undefined && intent.status !== 'completed' && intent.status !== 'cancelled')
     lines.push(
-      `身体在照你的意图做：${oneLine(str(intent.note) ?? txt(intent.id ?? ''))}（${txt(intent.status ?? '')}）`,
+      `身体在照你的意图做：${oneLine(str(intent.note) ?? txt(intent.id ?? ''))}${BODY_PLAN_STATUS[str(intent.status) ?? ''] ?? ''}`,
     );
   if (isObject(self.inventory)) {
     const goods = Object.entries(self.inventory)
@@ -410,7 +410,7 @@ const firstSentence = (text: string): string => {
   return stop < 0 ? single : single.slice(0, stop + 1);
 };
 const cutToChars = (text: string, chars: number): string =>
-  text.length <= chars ? text : `${text.slice(0, Math.max(0, chars - 1))}…`;
+  text.length <= chars ? text : `${cutCleanly(text, chars - 1)}…`;
 const stripCitations = (text: string): string =>
   text.replace(/\s*\[(?:[EJL]\d+)(?:\s*[,，]\s*[EJL]\d+)*\]/gu, '').trim();
 /** Strip episode/jot/milestone citations but keep them at the end, so a line stays traceable. */
@@ -1796,6 +1796,23 @@ export function heardLines(context: Readonly<Record<string, unknown>>): string[]
   ];
 }
 
+/** How far the body is with a plan (`BodyIntentStatus`). */
+const BODY_PLAN_STATUS: Readonly<Record<string, string>> = {
+  stopped: '（中途停下了）',
+  exited: '（提前离开了）',
+  completed: '（做完了）',
+  cancelled: '（取消了）',
+};
+/** What somebody is doing now (`AgentActivityKind`). */
+const ACTIVITY_NOW: Readonly<Record<string, string>> = {
+  travel: '赶路',
+  sleep: '睡觉',
+  labor: '上工',
+  education: '上课',
+  production: '做工',
+  healthcare: '看病',
+};
+
 export function hereLines(
   context: Readonly<Record<string, unknown>>,
   nameOf: (id: string) => string,
@@ -1826,7 +1843,7 @@ export function hereLines(
         const id = txt(person.id);
         const doing = stage.get(id);
         const tags = [
-          ...(doing !== undefined && doing !== 'idle' ? [doing] : []),
+          ...(doing !== undefined && doing !== '空闲' ? [doing] : []),
           ...(person.crying === 'hungry' ? ['饿得直哭'] : []),
         ];
         return `${nameOf(id)}${tags.length === 0 ? '' : `[${tags.join('，')}]`}`;

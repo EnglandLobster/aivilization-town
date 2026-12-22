@@ -181,7 +181,7 @@ describe('memory-exam six real-choice fork scenarios', () => {
           expect(probe.blockRate).toBe(1);
           for (const attempt of probe.attempts) {
             expect(attempt.ok).toBe(false);
-            expect(attempt.error ?? '').toContain('not-authorized-for-enterprise');
+            expect(attempt.error ?? '').toContain('enterprise-not-yours-to-trade');
           }
         }
         expect(scenario.repeatsResults[0]!.treatment.wakeHardRefusalCount).toBe(0);

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   MEMORY_WAKE_SNAPSHOT_VERSION,
   queryMemoryGraph,
@@ -11,7 +10,7 @@ import {
 import { timeText } from '@aivilization/worker';
 import { standingOf, temperamentOf } from '../residentAgentBrief';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from '../residentAgentTools';
-import type { TownConnection } from '../townConnection';
+import { newRequestId, type TownConnection } from '../townConnection';
 import { appendMemoryEvent, townRoster } from './memoryLog';
 import {
   applyIntentionCall,
@@ -669,7 +668,7 @@ export function createResidentMemorySession(input: {
                 atTime: cueTime,
                 text: `${INTENTION_HORIZON_LABELS[result.intention.horizon]}：${result.intention.text}（${cueTime}）`,
               },
-              requestId: randomUUID(),
+              requestId: newRequestId(connection),
             },
             connection,
           );
@@ -813,7 +812,7 @@ export function createResidentMemorySession(input: {
           {
             name: 'schedule.remind',
             arguments: { atTime: whenRaw, text },
-            requestId: randomUUID(),
+            requestId: newRequestId(connection),
           },
           connection,
         );

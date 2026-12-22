@@ -52,13 +52,10 @@ export function decideOrder(
     if (offer.sellerId === a) return no(refusal('cannot-buy-own-offer'));
     const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, a, offer);
     if (enterpriseRefusal) return no(enterpriseRefusal);
-    if (
-      Object.hasOwn(s.orders, c.id) ||
-      !Number.isSafeInteger(c.quantity) ||
-      c.quantity < 1 ||
-      c.quantity > offer.maxQuantity
-    )
+    if (Object.hasOwn(s.orders, c.id) || !Number.isSafeInteger(c.quantity) || c.quantity < 1)
       return no('invalid-order-quantity-or-id');
+    if (c.quantity > offer.maxQuantity)
+      return no(refusal('stock-short', { commodity: offer.commodity }));
     // market-street-v1: a meal (or any service) served on site is ordered by someone who is there.
     if (offer.servedOnSite && !ports.isAt?.(a, offer.placeId!))
       return no(refusal('served-on-site-at', { placeId: offer.placeId! }));

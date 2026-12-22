@@ -8,6 +8,7 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { refusal } from '@aivilization/sim-core';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { parcelPhase } from '@aivilization/society';
@@ -37,7 +38,7 @@ import {
   type AiToolErr,
   type AiToolResult,
 } from '../selfHeal';
-import { outsideAskCents, outsideBidCents } from '../sourcing';
+import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
 import type { TownToolName } from '../toolContract';
 import {
   featureCall,
@@ -145,21 +146,23 @@ export function execTransferPay(
   call: AiNativeCallFn,
 ): AiToolResult {
   const { to_account: account, amount_yuan: amountYuan, commodity, quantity, purpose } = input.args;
+  const payee = resolvePayee(input, account);
+  if (!payee.ok) return payee.err;
   const givesGoods = commodity !== undefined || quantity !== undefined;
   if (givesGoods === (amountYuan !== undefined))
     return aiErr(
       'missing-argument',
       givesGoods ? '给钱和给东西要分两次办。' : '没有说给多少钱，或给什么东西。',
-      `给钱：transfer_pay(to_account="${account}", amount_yuan=20)；给东西：transfer_pay(to_account="${account}", commodity="大米", quantity=2)。`,
+      '给钱就填 amount_yuan；给东西就填 commodity 和 quantity。',
     );
   if (givesGoods && (commodity === undefined || quantity === undefined))
     return aiErr(
       'missing-argument',
       '给东西要同时写明 commodity 和 quantity。',
-      `例如 transfer_pay(to_account="${account}", commodity="${commodity ?? '大米'}", quantity=${quantity ?? 1})。`,
+      '把缺的那一个补上。',
     );
-  const payee = resolvePayee(input, account);
-  if (!payee.ok) return payee.err;
+  if (payee.id === input.actorId)
+    return aiErr('transfer-to-self', '收的人就是你自己，不用给。', '换成要给的人。');
 
   if (commodity !== undefined && quantity !== undefined) {
     if (payee.kind === 'enterprise')
@@ -288,12 +291,15 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   if (placeMatch !== undefined && !placeMatch.ok) return placeMatch.err;
   const placeIdFilter = placeMatch?.id;
   const offers = input.state.world.residentCommerce?.offers ?? {};
+  // A good's own name means that good (电 is not 电动车); part of a name finds what contains it.
+  const isGood =
+    outsideAskCents(input, item) !== undefined ||
+    Object.values(offers).some((o) => o.commodity === item);
   const allActive = Object.values(offers)
-    .filter((o) => {
-      if (!o.active) return false;
-      if (o.id === item) return true;
-      return o.commodity === item || o.commodity.includes(item);
-    })
+    .filter(
+      (o) =>
+        o.active && (o.id === item || (isGood ? o.commodity === item : o.commodity.includes(item))),
+    )
     .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'));
   const availableOf = (o: (typeof allActive)[number]) => liveOfferAvailable(input.state, o);
   const matchingPlace = allActive.filter(
@@ -364,10 +370,15 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       'offer-not-found',
       message,
       altCandidates.length > 0
-        ? `其他地点有现货，可参考下方 candidates（或先 go_to 到对应地点再用 market_buy(item_or_offer_id="${altCandidates[0]!.id}", quantity=${quantity})）；也可调用 query_table(topic="market", filter="${fallbackQuery}")。`
-        : outsideAskCents(input, fallbackQuery) === undefined
-          ? `没有叫「${fallbackQuery}」的商品，口岸也不卖。这里卖什么见 query_table(topic="market", place_id="${placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? ''}")；要填表里的商品名。`
-          : `镇上现在没有现货；可以从口岸买：port_or_intertown_trade(action="import", commodity="${fallbackQuery}", quantity=${quantity})。`,
+        ? !affords(input, altPool[0]!.unitPrice * quantity)
+          ? `别处有现货，最便宜 ${centsToYuan(altPool[0]!.unitPrice)} 元/份，你现在的钱不够买 ${quantity} 份。`
+          : `其他地点有现货，可参考下方 candidates（或先 go_to 到对应地点再用 market_buy(item_or_offer_id="${altCandidates[0]!.id}", quantity=${quantity})）；也可调用 query_table(topic="market", filter="${fallbackQuery}")。`
+        : legalCapacityOf(input.state, input.actorId) !== 'full' &&
+            outsideAskCents(input, fallbackQuery) !== undefined
+          ? '镇上现在没有现货。从口岸进货要大人来办，可以托家里人。'
+          : outsideAskCents(input, fallbackQuery) === undefined
+            ? `没有叫「${fallbackQuery}」的商品，口岸也不卖。这里卖什么见 query_table(topic="market", place_id="${placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? ''}")；要填表里的商品名。`
+            : fromThePort(input, fallbackQuery, quantity),
       altCandidates.length > 0 ? { candidates: altCandidates } : undefined,
     );
   }
@@ -426,6 +437,21 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
         : `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管、商品尚未进入随身库存，需等卖家发货交割并确认收货后才会入库（急用或立刻吃请到有现货的柜台当面购买）`
       : `购买 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）`;
   return tellTrade(res, effectText);
+}
+
+const affords = (input: ToolContext, cents: number): boolean =>
+  cents <= (input.state.world.agents[input.actorId]?.balance ?? 0);
+
+/** A good nobody in town has, for the money the resident has. */
+function fromThePort(input: ToolContext, commodity: string, quantity: number): string {
+  const total = (outsideAskCents(input, commodity) ?? 0) * quantity;
+  const cash = input.state.world.agents[input.actorId]?.balance ?? 0;
+  const left = outsideLeftToday(input, commodity);
+  if (left !== undefined && left < quantity)
+    return `镇上现在没有现货；口岸今天也只剩 ${Math.floor(left)} 份的额度，明天再看。`;
+  return total > cash
+    ? `镇上现在没有现货；从口岸买 ${quantity} 份约要 ${centsToYuan(total)} 元，你现在只有 ${centsToYuan(cash)} 元。`
+    : `镇上现在没有现货；可以从口岸买：port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity})。`;
 }
 
 function takeFromOwnShop(
@@ -611,7 +637,7 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
     return aiErr(
       'missing-argument',
       '没有说卖什么：单件商品填 commodity，套餐填 bundle_items。',
-      '例如 market_sell(action="list", commodity="大米", quantity=10, unit_price_yuan=6.5)。',
+      '例如 market_sell(action="list", commodity="<商品名>", quantity=<份数>, unit_price_yuan=<单价>)。',
     );
   const bundleOnly = (
     ['service_text', 'card_uses', 'card_price_yuan', 'card_valid_days'] as const
@@ -811,7 +837,7 @@ const intertownClosed = (input: ToolContext): AiToolErr | undefined =>
     : aiErr(
         'intertown-not-enabled',
         '本镇还没有和别的镇通商。',
-        '外地进出货走口岸：port_or_intertown_trade(action="import", commodity="大米", quantity=10)，或 action="export"。',
+        '和外地做买卖走口岸：进货用 import，出货用 export；能买卖什么见 query_table(topic="market")。',
       );
 
 function buyFromTown(
@@ -978,7 +1004,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
         ? (input.state.world.enterprises[order.sellerAccount.id]?.name ?? order.sellerAccount.id)
         : order.sellerId;
     return explained(refusal('wait-for-seller-delivery'), dayLengthOfState(input.state), {
-      nextHint: `该订单（${order.id}）已付款托管，请等待卖家「${sellerRef}」发货后再调用 fulfill_order(action="confirm_receipt", order_id="${order.id}") 确认收货；如需放弃可调 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
+      nextHint: `该订单（${order.id}）已付款托管，等卖家「${sellerRef}」交货，货到手了再确认收货；不想等了可以 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
     });
   }
   if (order.deliveryMode === 'shipped' && input.state.world.residentLogistics !== undefined) {
@@ -1039,7 +1065,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
           gigRes,
           bountyYuan > 0
             ? `双方不在同地，已自动转入同城跑腿配送单 ${pid}（锁定跑腿赏金 ${bountyYuan} 元，送往 ${placeNameOf(input.state, destinationId)}）；买家可自提或等待骑手接单送达`
-            : `双方不在同地，已自动转入同城包裹待派单 ${pid}（送往 ${placeNameOf(input.state, destinationId)}）；买家可以用 fulfill_order(action="collect_parcel", order_id="${pid}") 自提，或等骑手送到`,
+            : `双方不在同地，已自动转入同城包裹待派单 ${pid}（送往 ${placeNameOf(input.state, destinationId)}）；到了以后买家自己去取，或等骑手送到`,
         );
       }
     }

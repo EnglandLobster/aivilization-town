@@ -1,10 +1,15 @@
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
 import { formatTownClock } from '@aivilization/society';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
-import { isAgentOnOutwork, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
+import {
+  isAgentOnOutwork,
+  outworkAway,
+  outworkPhaseEtaAt,
+  readOutworkByAgent,
+} from '@aivilization/world';
 import { timeText } from '../units/humanUnits';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
@@ -44,7 +49,7 @@ export type ValidatedBodyIntent =
     }
   | {
       readonly ok: false;
-      readonly reason: string;
+      readonly reason: RefusalReason;
       readonly facts: Readonly<Record<string, unknown>>;
       readonly data?: Readonly<Record<string, unknown>>;
     };
@@ -658,7 +663,7 @@ export function validateBodyIntent(
     const etaText = etaAt === undefined ? undefined : timeText(etaAt, dayLengthMs ?? 86_400_000);
     return {
       ok: false,
-      reason: refusal('outwork-away'),
+      reason: outworkAway(state.world, actorId),
       facts: { missing: [] },
       data: {
         ...(rec === undefined

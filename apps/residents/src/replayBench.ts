@@ -270,15 +270,15 @@ export function classifyIdentity(input: {
   if (firstLine.includes('（老年人）')) return '老人';
   if (roles.boss.has(actorId)) return '老板';
   if (
-    firstLine.includes('private wage or own account') ||
+    firstLine.includes('受雇于人或自己做买卖') ||
     fullText.includes('受雇于') ||
     fullText.includes('你现在的职权：')
   ) {
     if (fullText.includes('你是') && /你是[^。\n]{0,18}(?:镇长|法官)/u.test(fullText) === false) {
-      if (!firstLine.includes('public post')) return '工人';
+      if (!firstLine.includes('在公家单位上班')) return '工人';
     }
   }
-  if (firstLine.includes('private wage or own account')) return '工人';
+  if (firstLine.includes('受雇于人或自己做买卖')) return '工人';
   return '其他';
 }
 

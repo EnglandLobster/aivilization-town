@@ -59,7 +59,7 @@ import { ageDaysOf, legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { ledgerMoneyEntries } from '../ledger/ledger';
 import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
 import { outsideWorldGovView, outsideWorldMarketView } from '../outsideNode';
-import { buildInfrastructureProjectsView } from '../publicInfra';
+import { buildInfrastructureProjectsView, holdsPayOffice } from '../publicInfra';
 import {
   buildBundleAndCardViews,
   buildCustomVenueRows,
@@ -348,7 +348,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     const sellerName =
       offer.sellerAccount?.kind === 'enterprise'
         ? (w.enterprises[offer.sellerAccount.id]?.name ?? offer.sellerAccount.id)
-        : residentNameOf(state, offer.sellerId);
+        : residentNameOf(state, offer.sellerId, input.manifest);
     const available = liveOfferAvailable(state, offer);
     // Hide empty/unbacked shelves & secondhand offers from buyers so query(topic="market") only
     // advertises genuinely buyable stock. Owners inspecting scope="mine" still see zero-stock offers.
@@ -970,7 +970,9 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
               }))
               .filter((row) => row.inStock < row.needPerBatch);
       const personalStockHints =
-        canContributeEnterpriseInventory(w, firm, actorId) && recipeShortages.length > 0
+        firm.status === 'active' &&
+        canContributeEnterpriseInventory(w, firm, actorId) &&
+        recipeShortages.length > 0
           ? recipeShortages
               .map((row) => {
                 const ownedQty = w.agents[actorId]?.inventory[row.commodity] ?? 0;
@@ -998,7 +1000,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
               )
               .map((c) => ({
                 actorId: c.actorId,
-                actorName: residentNameOf(state, c.actorId),
+                actorName: residentNameOf(state, c.actorId, input.manifest),
                 unpaidYuan: centsToYuan(unpaidEarnedCents(c)),
                 status: c.status,
               }));
@@ -1021,7 +1023,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       const delegatedAudit = readEnterpriseDelegatedAuditFor(w, firm.enterpriseId).map((entry) => ({
         at: formatTownTime(entry.at, dayMs),
         actorId: entry.actorId,
-        actorName: residentNameOf(state, entry.actorId),
+        actorName: residentNameOf(state, entry.actorId, input.manifest),
         action: entry.action,
         detail: entry.detail,
       }));
@@ -1073,13 +1075,13 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         status: firm.status,
         myRole,
         ownerId: firm.ownerAgentId,
-        ownerName: residentNameOf(state, firm.ownerAgentId),
+        ownerName: residentNameOf(state, firm.ownerAgentId, input.manifest),
         ...(activeManagerIds.length === 0
           ? {}
           : {
               managers: activeManagerIds.map((id) => ({
                 id,
-                name: residentNameOf(state, id),
+                name: residentNameOf(state, id, input.manifest),
               })),
             }),
         ...(firm.operatingPolicy?.pieceBonusPerBatchCents === undefined
@@ -1128,20 +1130,26 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           inputs: r.inputs,
           workMinutes: Math.max(1, Math.round(r.workMs / 60_000)),
         })),
-        ...(staleServiceRecipe === undefined
-          ? isUntaggedStartup && availableRecipes.length > 0
-            ? {
+        // How to run a firm is for whoever runs it.
+        ...(firm.status !== 'active' || (myRole !== 'owner' && myRole !== 'manager')
+          ? {}
+          : staleServiceRecipe === undefined
+            ? isUntaggedStartup && availableRecipes.length > 0
+              ? {
+                  productionNote:
+                    '该初创企业尚未绑定行业；直接调用 manage_enterprise(action="set_line", firm_id="' +
+                    firm.enterpriseId +
+                    '", recipe_id="<配方ID>") 选定任意合法配方即可自动绑定对应行业并启用产线。',
+                }
+              : {}
+            : {
                 productionNote:
-                  '该初创企业尚未绑定行业；直接调用 manage_enterprise(action="set_line", firm_id="' +
-                  firm.enterpriseId +
-                  '", recipe_id="<配方ID>") 选定任意合法配方即可自动绑定对应行业并启用产线。',
-              }
-            : {}
-          : {
-              productionNote:
-                '该企业属零售或服务类，原旧配方已下线，无需调用 set_line；零售请用 set_shop_policy / market_sell(action="list")，服务请用服务约定或柜台售卖。',
-            }),
-        ...(firm.operatingPolicy?.autoRestock === true && recipeShortages.length > 0
+                  '零售和服务店没有配方：卖货用 set_shop_policy 定价上架，服务靠服务约定。',
+              }),
+        ...(firm.status === 'active' &&
+        firm.operatingPolicy?.autoRestock === true &&
+        recipeShortages.length > 0 &&
+        (myRole === 'owner' || myRole === 'manager')
           ? {
               restockNote: `auto_restock 仅补齐 skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 port_or_intertown_trade(action="import", commodity="${recipeShortages[0]!.commodity}", quantity=10, as_enterprise_id="${firm.enterpriseId}") 以企业名义采购，或用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
             }
@@ -1163,7 +1171,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           : { personalStockHint: personalStockHints.join('；') }),
         employees: firm.employeeAgentIds.map((id) => ({
           id,
-          name: residentNameOf(state, id),
+          name: residentNameOf(state, id, input.manifest),
           wageYuan: centsToYuan(firm.employeeWageOffers?.[id] ?? firm.jobPosting?.wageOffer ?? 0),
         })),
         openJobSlots: netOpenJobSlots(firm),
@@ -1286,7 +1294,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       propertyId: entry.propertyId,
       parcelId: entry.parcelId,
       holderId: entry.holderId,
-      holderName: residentNameOf(state, entry.holderId),
+      holderName: residentNameOf(state, entry.holderId, input.manifest),
       rightKind: entry.rightKind,
       liens: entry.liens.map((l) => ({
         lienId: l.lienId,
@@ -1368,7 +1376,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
               ...(requiresOfficeConsent && approverId !== undefined
                 ? {
                     approverOfficeHolderId: approverId,
-                    approverOfficeHolderName: residentNameOf(state, approverId),
+                    approverOfficeHolderName: residentNameOf(state, approverId, input.manifest),
                   }
                 : {}),
             };
@@ -1636,8 +1644,12 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
                 paidTodayYuan: centsToYuan(paidTodayCents),
                 remainingCapYuan: centsToYuan(Math.max(0, dailyCapCents - paidTodayCents)),
               }),
-          usage:
-            'civic_governance(action="public_spend", to_account="<居民或企业ID>", amount_yuan=<元>, text="临时困难救济/拨款用途")',
+          ...(holdsPayOffice(state, actorId)
+            ? {
+                usage:
+                  'civic_governance(action="public_spend", to_account="<居民或企业ID>", amount_yuan=<元>, text="<用途>")',
+              }
+            : {}),
         }
       : undefined;
   const relief =
@@ -1817,9 +1829,9 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
         id: a.id,
         status: a.status,
         from: a.proposerId,
-        fromName: residentNameOf(state, a.proposerId),
+        fromName: residentNameOf(state, a.proposerId, input.manifest),
         to: a.counterpartyId,
-        toName: residentNameOf(state, a.counterpartyId),
+        toName: residentNameOf(state, a.counterpartyId, input.manifest),
         text: a.text,
         proposedAt: formatTownTime(a.proposedAt, dayMs),
         ...(cpCredit === undefined
@@ -1921,16 +1933,16 @@ function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
         args.filter === undefined ||
         m.senderId === args.filter ||
         m.recipientId === args.filter ||
-        matchesText(residentNameOf(state, m.senderId), args.filter) ||
-        matchesText(residentNameOf(state, m.recipientId), args.filter),
+        matchesText(residentNameOf(state, m.senderId, input.manifest), args.filter) ||
+        matchesText(residentNameOf(state, m.recipientId, input.manifest), args.filter),
     )
     .sort((a, b) => b.sentAt - a.sentAt)
     .map((m) => ({
       id: m.id,
       from: m.senderId,
-      fromName: residentNameOf(state, m.senderId),
+      fromName: residentNameOf(state, m.senderId, input.manifest),
       to: m.recipientId,
-      toName: residentNameOf(state, m.recipientId),
+      toName: residentNameOf(state, m.recipientId, input.manifest),
       content: m.content,
       at: formatTownTime(m.sentAt, dayMs),
     }));
@@ -1947,7 +1959,7 @@ function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
         .map((m) => ({
           id: m.id,
           authorId: m.authorId,
-          authorName: residentNameOf(state, m.authorId),
+          authorName: residentNameOf(state, m.authorId, input.manifest),
           content: m.content,
           at: formatTownTime(m.at, dayMs),
         })),
@@ -1998,7 +2010,7 @@ function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
       spaceId: d.spaceId,
       title: d.title ?? null,
       authorId: d.authorId,
-      authorName: residentNameOf(state, d.authorId),
+      authorName: residentNameOf(state, d.authorId, input.manifest),
       content: d.content,
       updatedAt: formatTownTime(d.updatedAt, dayMs),
     }));

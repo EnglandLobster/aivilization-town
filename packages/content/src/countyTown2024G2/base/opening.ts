@@ -1243,14 +1243,14 @@ export function countyTownV2Opening(
       gender: person.gender,
       background:
         employerKind === 'public'
-          ? 'public post'
+          ? '在公家单位上班'
           : employerKind === 'private'
-            ? 'private wage or own account'
+            ? '受雇于人或自己做买卖'
             : ageDays < 18 * 365
-              ? 'dependent'
+              ? '由家里照料'
               : retired
-                ? 'retired'
-                : 'household and own account',
+                ? '已经退休'
+                : '操持家务，也做点自己的营生',
       locationId:
         employerKind === 'private' && owner !== undefined
           ? owner.template.placeId

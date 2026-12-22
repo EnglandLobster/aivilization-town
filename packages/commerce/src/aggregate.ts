@@ -204,7 +204,7 @@ export function decideCommerce(
     if (o.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     const shelf = o.shelf ?? 0;
     if (shelf > 0 && (o.placeId === undefined || p.isAt?.(a, o.placeId) !== true))
-      return no(`counter-withdraw-at-place:${o.placeId ?? ''}`);
+      return no(refusal('counter-withdraw-at-place', { placeId: o.placeId ?? '' }));
     return {
       accepted: true,
       events: [
@@ -226,7 +226,7 @@ export function decideCommerce(
   if (c.type === 'offers.reprice') {
     const o = s.offers[c.id];
     if (!o || !actsForSeller(p, a, o)) return no(refusal('offer-not-yours'));
-    if (!o.active) return no('offer-not-active');
+    if (!o.active) return no(refusal('offer-unavailable-or-revised'));
     if (o.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     if (!positive(c.unitPrice)) return no('invalid-offer');
     return yes({
@@ -253,7 +253,7 @@ export function decideCommerce(
           p.enterprise.mayAct(a, c.asEnterpriseId))
       )
     )
-      return no('not-authorized-for-enterprise');
+      return no(refusal('enterprise-not-yours-to-trade'));
     const canonicalFrom = party ? party.canonicalId(fromParty) : fromParty;
     const canonicalTo = party ? party.canonicalId(c.targetId) : c.targetId;
     if (canonicalFrom === canonicalTo) return no(refusal('payment-to-self'));

@@ -114,19 +114,19 @@ export function validateEnterprisePlaceBinding(
   projection: WorldProjection,
   enterpriseId: string,
   placeId: string,
-): string | undefined {
+): RefusalReason | undefined {
   const enterprise = projection.enterprises[enterpriseId];
   if (enterprise === undefined) return 'enterprise is missing';
   if (enterprise.placeId !== undefined && enterprise.placeId !== placeId) {
-    return `enterprise-place-already-bound:${enterprise.placeId}`;
+    return refusal('enterprise-place-already-bound', { placeId: enterprise.placeId });
   }
   if (!projection.locations[placeId]?.activityAffinities.includes('work')) {
-    return `not-a-workplace:${placeId}`;
+    return refusal('not-a-workplace', { placeId });
   }
   const holder = Object.values(projection.enterprises).find(
     (e) => e.status !== 'closed' && e.enterpriseId !== enterpriseId && e.placeId === placeId,
   );
-  if (holder !== undefined) return `place-held-by:${holder.enterpriseId}`;
+  if (holder !== undefined) return refusal('place-held-by', { enterpriseId: holder.enterpriseId });
   return undefined;
 }
 
@@ -141,7 +141,7 @@ export function joinEnterpriseRefusal(input: {
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status !== 'active')
-    return 'enterprise is missing or closed';
+    return refusal('enterprise-closed');
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
   if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId))
@@ -191,7 +191,7 @@ export function fundEnterpriseRefusal(input: {
     (!isEnterpriseOperational(enterprise) &&
       !(enterprise.status === 'bankrupt' && enterprise.earnedPayroll))
   )
-    return 'enterprise is missing or closed';
+    return refusal('enterprise-closed');
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
   const needed = input.amount ?? 1;
@@ -209,7 +209,7 @@ export function payDividendRefusal(input: {
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || !isEnterpriseOperational(enterprise))
-    return 'enterprise is missing or closed';
+    return refusal('enterprise-closed');
   if (isStateOwnedEnterprise(enterprise)) return 'state-owned-enterprise-no-private-dividend';
   if (
     charterSuspendsActor({
@@ -246,7 +246,7 @@ export function closeEnterpriseRefusal(input: {
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status === 'closed')
-    return 'enterprise is missing or closed';
+    return refusal('enterprise-closed');
   if (isStateOwnedEnterprise(enterprise)) return refusal('state-owned-enterprise-cannot-close');
   if (
     charterSuspendsActor({
@@ -306,14 +306,26 @@ export function handleAgentFoundEnterpriseCommand(input: {
   if (payload.placeId !== undefined) {
     const w = input.projection;
     if (!w.locations[payload.placeId]?.activityAffinities.includes('work'))
-      return rejectCommand(input, 'AgentFoundEnterprise', `not-a-workplace:${payload.placeId}`);
+      return rejectCommand(
+        input,
+        'AgentFoundEnterprise',
+        refusal('not-a-workplace', { placeId: payload.placeId }),
+      );
     if (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
-      return rejectCommand(input, 'AgentFoundEnterprise', `founder-must-be-at:${payload.placeId}`);
+      return rejectCommand(
+        input,
+        'AgentFoundEnterprise',
+        refusal('founder-must-be-at', { placeId: payload.placeId }),
+      );
     const holder = Object.values(w.enterprises).find(
       (e) => e.status !== 'closed' && e.placeId === payload.placeId,
     );
     if (holder !== undefined)
-      return rejectCommand(input, 'AgentFoundEnterprise', `place-held-by:${holder.enterpriseId}`);
+      return rejectCommand(
+        input,
+        'AgentFoundEnterprise',
+        refusal('place-held-by', { enterpriseId: holder.enterpriseId }),
+      );
   }
   if (owner.balance < payload.initialCapital) {
     return rejectCommand(
@@ -386,7 +398,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
   }
   const enterprise = input.projection.enterprises[payloadResult.payload.enterpriseId];
   if (enterprise === undefined || enterprise.status !== 'active') {
-    return rejectCommand(input, 'AgentJoinEnterprise', 'enterprise is missing or closed');
+    return rejectCommand(input, 'AgentJoinEnterprise', refusal('enterprise-closed'));
   }
   if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId)) {
     return rejectCommand(

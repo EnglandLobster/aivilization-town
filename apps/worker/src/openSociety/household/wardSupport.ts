@@ -53,9 +53,7 @@ export function supportForWard(input: {
     desiredQuantity: () => portions,
   });
   if (bought.status === 'bought') {
-    const cents = Math.round(
-      (state.world.residentCommerce?.offers[bought.offerId]?.unitPrice ?? 0) * bought.quantity,
-    );
+    const cents = Math.round(bought.unitPrice * bought.quantity);
     return {
       outcome: 'paid',
       effects: { worldEvents: bought.events },

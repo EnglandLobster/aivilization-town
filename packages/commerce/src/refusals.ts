@@ -4,6 +4,8 @@ import type {} from '@aivilization/sim-core';
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
     'cannot-buy-own-offer': null;
+    'enterprise-not-yours-to-trade': null;
+    'counter-withdraw-at-place': { readonly placeId: string };
     'card-expired': null;
     'card-refunded': null;
     'counter-buyer-must-be-at': { readonly placeId: string };

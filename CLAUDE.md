@@ -50,6 +50,7 @@ pnpm fix          # prettier --write . && eslint --fix .
 pnpm format       # prettier --write .
 pnpm format:check # prettier --check .
 pnpm verify:loops # run the sharded/full gen2 loop check (apps/residents/src/verifyLoops.ts)
+pnpm --filter @aivilization/residents verify:rehearsal --seeds a,b --hours 72  # before a real-model run; needs a build
 pnpm verify:residents  # build the residents CLI and run the gen2 loop check
 
 pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one file
@@ -142,7 +143,10 @@ Facts that are easy to get wrong:
   made: `refusal('code', facts)` with the code listed in that package's `refusals.ts`
   (`RefusalCatalog`); an unlisted code or a code without words does not compile. Decisions carry it
   as `RefusalReason`; never build one into a string or parse one out of it (`refusedFor` reads it). Adding or changing a tool =
-  schema + `TOOL_ACTIONS` + executor + `verifyLoops.ts` coverage. `toolHints.test.ts` checks every
+  schema + `TOOL_ACTIONS` + executor + `verifyLoops.ts` coverage. `rehearsal/` (`verify:rehearsal`)
+  lives days in the real town without a model: residents who do what they are told, every brief,
+  receipt and table held against the committed state. A false alarm means its rule is wrong: fix the
+  rule, never list an exception; a true one is fixed where the words or the facts are made. `toolHints.test.ts` checks every
   tool call written in any hint or prompt, and that a Chinese sentence names nothing outside the
   contract; `brains.test.ts` calls every action at random. The open society
   persists to its own single-writer journal, not the canonical partition authority.

@@ -135,7 +135,7 @@ export function quoteResidentStudy(
   actorId: string,
   durationSeconds: number,
   mood?: ResidentMoodPolicy,
-): { accepted: true; terms: StudyTerms } | { accepted: false; reason: string } {
+): { accepted: true; terms: StudyTerms } | { accepted: false; reason: RefusalReason } {
   const state = w.residentStudy,
     a = w.agents[actorId];
   if (!state || !a) return { accepted: false, reason: 'resident-study-not-enabled' };
@@ -246,7 +246,7 @@ function quoteFundedStudy(
   durationSeconds: number,
   level: ReturnType<typeof deriveEducationLevel>,
   mood?: ResidentMoodPolicy,
-): { accepted: true; terms: StudyTerms } | { accepted: false; reason: string } {
+): { accepted: true; terms: StudyTerms } | { accepted: false; reason: RefusalReason } {
   const policy = w.residentStudy!.configuration.education,
     a = w.agents[actorId]!,
     provision = w.publicServices?.provision;

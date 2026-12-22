@@ -167,7 +167,7 @@ test('C-T2: publishing for an enterprise needs it to exist, operate, and authori
   const h = harness();
   expect(h.publish('other')).toMatchObject({
     accepted: false,
-    reason: 'not-authorized-for-enterprise:ent',
+    reason: 'enterprise-not-yours-to-trade',
   });
   h.enterprise.operational = false;
   expect(h.publish('pub')).toMatchObject({
@@ -441,7 +441,7 @@ test('P1-6: only the enterprise’s current manager ships its order', () => {
       parcelId: 'parcel-1',
       enterpriseMayAct: mayAct,
     }),
-  ).toMatchObject({ accepted: false, reason: 'not-authorized-for-enterprise' });
+  ).toMatchObject({ accepted: false, reason: 'enterprise-not-yours-to-trade' });
   expect(
     decideOrderShipment(s, 'successor', 0, {
       id: 'o',

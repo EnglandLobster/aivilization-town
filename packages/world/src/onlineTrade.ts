@@ -1094,7 +1094,7 @@ export function handleAgentOnlineTradeCommand(input: {
           : input.projection.enterprises[parsed.asEnterpriseId];
       if (parsed.asEnterpriseId !== undefined) {
         if (sellerEnterprise === undefined || !isEnterpriseOperational(sellerEnterprise))
-          return reject('enterprise is missing or closed');
+          return reject(refusal('enterprise-closed'));
         if (!enterpriseMayOperate(sellerEnterprise, actorId, 'trade'))
           return reject(refusal('enterprise-not-yours-to-trade'));
       }

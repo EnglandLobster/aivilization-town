@@ -1,4 +1,4 @@
-import { type RefusalReason } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import type { AccountingTransaction, EconomicAccount } from '@aivilization/economy';
 import { economicAccount } from '@aivilization/economy';
 import {
@@ -657,12 +657,12 @@ export function enterpriseSellerRefusal(
   ports: CommercePorts,
   actorId: string,
   enterpriseId: string,
-): string | undefined {
+): RefusalReason | undefined {
   if (!s.enterpriseSellers || !ports.enterprise) return 'enterprise-sellers-not-enabled';
   if (!ports.enterprise.exists(enterpriseId) || !ports.enterprise.operational(enterpriseId))
     return `enterprise-not-operational:${enterpriseId}`;
   if (!ports.enterprise.mayAct(actorId, enterpriseId))
-    return `not-authorized-for-enterprise:${enterpriseId}`;
+    return refusal('enterprise-not-yours-to-trade');
   return undefined;
 }
 /**

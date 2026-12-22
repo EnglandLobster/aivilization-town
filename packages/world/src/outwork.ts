@@ -12,6 +12,7 @@ import {
   type CommandEnvelope,
   refusal,
   type RefusalReason,
+  type StatedRefusal,
   reasonOfError,
 } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
@@ -294,6 +295,18 @@ export function assertAgentOutworkPayload(payload: unknown): AgentOutworkPayload
 export function isAgentOnOutwork(projection: WorldProjection, actorId: string): boolean {
   const record = readOutworkByAgent(projection)?.[actorId];
   return record !== undefined && record.phase !== 'on-leave';
+}
+
+/** The refusal of an act in town by somebody who is not there. */
+export function outworkAway(
+  projection: WorldProjection,
+  actorId: string,
+): StatedRefusal<'outwork-away'> {
+  const record = readOutworkByAgent(projection)?.[actorId];
+  return refusal('outwork-away', {
+    working: record?.phase === 'working',
+    until: record === undefined ? undefined : outworkPhaseEtaAt(record),
+  });
 }
 
 export type OutworkMilestoneKind =

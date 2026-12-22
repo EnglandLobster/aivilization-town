@@ -3,7 +3,7 @@
  * `placeId` and simulated milliseconds, the model reads `place_id` (and passes it back as the
  * argument of that name) and `第 3 天 08:00`. Bookkeeping no resident can use is left out.
  */
-import { formatTownTime, type AiToolOk, type AiToolResult } from './selfHeal';
+import { centsToYuan, formatTownTime, type AiToolOk, type AiToolResult } from './selfHeal';
 
 const BOOKKEEPING: ReadonlySet<string> = new Set([
   'revision',
@@ -15,7 +15,7 @@ const BOOKKEEPING: ReadonlySet<string> = new Set([
   'version',
 ]);
 const isInstant = (key: string, value: unknown): value is number =>
-  typeof value === 'number' && /^at$|(?:At|Until)$/u.test(key);
+  typeof value === 'number' && /^(?:at|asOf)$|(?:At|Until)$/u.test(key);
 
 /** Converts an identifier; IDs, Chinese labels and commodity names used as keys stay as they are. */
 export const wireKey = (key: string): string =>
@@ -30,8 +30,13 @@ export function wireData(value: unknown, dayMs: number): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(record)) {
     if (BOOKKEEPING.has(key)) continue;
-    // One amount, once: in 元.
-    if (key.endsWith('Cents') && `${key.slice(0, -5)}Yuan` in record) continue;
+    // Money is in 元, and one amount is told once.
+    if (key.endsWith('Cents')) {
+      const name = `${key.slice(0, -5)}Yuan`;
+      if (!(name in record))
+        out[wireKey(name)] = typeof entry === 'number' ? centsToYuan(entry) : entry;
+      continue;
+    }
     // `dueAt` beside `dueAtText` is one fact: the readable one, under the plain name.
     if (key.endsWith('Text') && typeof record[key.slice(0, -4)] === 'number')
       out[wireKey(key.slice(0, -4))] = entry;
@@ -53,15 +58,14 @@ function withoutCommandRecord(data: unknown): unknown {
 }
 
 /**
- * A body activity's committed record says when it ends; that is the one thing in it a resident
- * needs, so it joins what the call did and the rest of the record is left out.
+ * Whatever a call started, the town knows when the body is free again; that joins what the call
+ * did, and the rest of a body activity's record is left out.
  */
 function withActivityEnd(result: AiToolOk, before: Before, dayMs: number): AiToolOk {
   const { data } = result;
-  if (data === null || typeof data !== 'object' || !('activity' in data)) return result;
-  const { activity, travel } = data as Record<string, unknown>;
+  const travel = data !== null && typeof data === 'object' && 'travel' in data ? data.travel : null;
   const own = withoutCommandRecord(data);
-  const endsAt = (activity as { readonly availableAt?: unknown } | null)?.availableAt;
+  const { endsAt } = before;
   const [did, ...more] = result.effects ?? [];
   if (
     typeof endsAt !== 'number' ||
@@ -79,7 +83,12 @@ function withActivityEnd(result: AiToolOk, before: Before, dayMs: number): AiToo
 }
 
 /** The clock before the call, and when what the body was doing then ends. */
-type Before = { readonly now: number; readonly busyUntil: number | undefined };
+type Before = {
+  readonly now: number;
+  readonly busyUntil: number | undefined;
+  /** When what the body is doing after the call ends. */
+  readonly endsAt: number | undefined;
+};
 
 export const toWire = (result: AiToolResult, before: Before, dayMs: number): AiToolResult =>
   result.ok

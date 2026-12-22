@@ -66,7 +66,6 @@ export async function fetchHighRiskActionCheck(
   const value = (await townRequest(connection, '/memory/action-check', {
     name: request.name,
     arguments: request.arguments,
-    ...(request.seenLines === undefined ? {} : { seenLines: request.seenLines }),
     ...(dailyIncomeCents === undefined ? {} : { dailyIncomeCents }),
   })) as Partial<HighRiskActionCheck> | null;
   if (
@@ -127,7 +126,7 @@ function receiptContent(receipt: Receipt): string {
     for (const line of section.lines.values()) parts.push(`- ${line}`);
   }
   parts.push('仍要这样办的话，再发起一次就照常办理。');
-  return JSON.stringify({ ok: false, notExecuted: 'necessary-facts', text: parts.join('\n') });
+  return parts.join('\n');
 }
 
 export class HighRiskGate {
@@ -238,7 +237,7 @@ export class HighRiskGate {
     if (hold.kind === 'same-batch') {
       this.stats.sameBatch++;
       return {
-        content: JSON.stringify({ ok: false, notExecuted: 'same-batch', text: SAME_BATCH_NOTE }),
+        content: SAME_BATCH_NOTE,
         amend,
       };
     }

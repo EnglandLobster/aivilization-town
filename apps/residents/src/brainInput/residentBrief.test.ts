@@ -591,11 +591,15 @@ describe('AI-Native batching cue', () => {
       ).toBe(true);
       expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeGreaterThan(110);
       expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeLessThanOrEqual(220);
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('remember');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('wait(结束本轮)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('live(eat)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('live(work或sleep)');
-      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('live(work/sleep/wait/consume)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('remember_note');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('wait_until(summary="...")');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('query_table(topic="market")');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('eat_or_use(...)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('work_shift(...)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('sleep_or_rest(...)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('live(eat)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('trade(buy)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).not.toContain('query(market)');
       expect(AI_NATIVE_BATCH_CUE_LINE).not.toMatch(
         /\b(?:handle|expectedRevision|offerRevision|look|do|town|org|read_guide)\b/iu,
       );

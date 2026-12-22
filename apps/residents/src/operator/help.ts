@@ -70,5 +70,5 @@ export const OPERATOR_HELP =
     ...civCommand.help,
     'init creates a town; replicate creates or resumes a read replica. Other commands open an existing town. Stop serve before using another writer command.',
     'Credentials live in DIR/credentials.json; never put them into prompts or URLs.',
-    'run saves report.json, report.md, and per-resident driver evidence (agent/<id>/<turn>.json or opencode/...).',
+    'run saves report.json, report.md, and per-resident driver evidence (agent/<id>/<turn>.json).',
   ].join('\n') + '\n';

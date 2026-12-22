@@ -25,7 +25,7 @@ import {
   type OpenSocietyState,
 } from '@aivilization/worker';
 import { layoutResidentBrief, type ResidentBriefMode } from './brainInput/residentBrief';
-import { residentCliContext } from './cliContext';
+import { prepareResidentTurnContext } from './residentTurnContext';
 import { listingDigest, townFileDigests } from './counterfactualFork';
 import { buildExperienceGraph } from './memory/experienceGraph';
 import { parseMemoryLines, townRoster } from './memory/memoryLog';
@@ -184,13 +184,12 @@ export function compareMemoryBriefs(options: MemoryBriefCompareOptions): MemoryB
             lifeSpine,
           );
           // Match OpenSocietyRuntime.context(): residents read world amounts in 元, never cents.
-          const context = residentCliContext(
+          const context = prepareResidentTurnContext(
             residentMoneyView(rawContext, {
               kind: 'text',
               currency: storedManifest.townDefinition?.currencyUnit ?? '元',
             }),
-            'function',
-          ) as Readonly<Record<string, unknown>>;
+          );
           const { brief: oldBrief, mode } = archivedRequest(sample);
           const lines = memoryBeforeTurn(
             archiveRoot,

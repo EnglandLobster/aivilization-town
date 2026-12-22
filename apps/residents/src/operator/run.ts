@@ -8,7 +8,6 @@ import {
 } from '@aivilization/worker';
 import { cityAppsVerificationTask, verifyCityAppsChain } from '../cityAppsVerification';
 import { MAX_RUN_CONCURRENCY } from '../experiment';
-import { preflightOpenCode } from '../openCodeExecutable';
 import {
   brainRoutedDriverFactory,
   describeBrainRouting,
@@ -137,7 +136,7 @@ export function continuousUntil(
 export const runCommand: OperatorCommand = {
   name: 'run',
   help: [
-    '  run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]',
+    '  run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent] [--model MODEL] [--concurrency N]',
     '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
     '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
     '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY=N, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
@@ -167,7 +166,6 @@ export const runCommand: OperatorCommand = {
     '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
     "          [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's",
     '          stable facts (town-reference-v1); off only to compare runs without it',
-    '          --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]',
     `          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): up to N residents due at the same simulated`,
     '          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in',
     '          rounds of N); the clock moves only when nobody is running and nobody is due, except in a gen2 town',
@@ -203,7 +201,6 @@ export const runCommand: OperatorCommand = {
       driver: values.driver,
       model: values.model,
       endpoint: values.endpoint,
-      opencode: values.opencode,
       townReference: values['town-reference'],
       softCompactTokens: values['soft-compact-tokens'],
       softCompactLowTokens: values['soft-compact-low-tokens'],
@@ -266,7 +263,6 @@ export const runCommand: OperatorCommand = {
     const config = withTownMemoryDefault(resolved, runtime.manifest);
     print({
       ...describeResidentDriver(config),
-      ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
       ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
       ...(values.mode === 'free'
         ? {

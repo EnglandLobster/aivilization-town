@@ -69,10 +69,17 @@ export const REPEATED_FAILURE_GUARDRAIL = 3;
 export const AI_NATIVE_LOOP_REMIND_AT = 3;
 /** Kimi-style consecutive error hard-stop threshold for `ai-native`. */
 export const AI_NATIVE_LOOP_STOP_AT = 6;
-export const AI_NATIVE_LOOP_REMINDER_TAG =
-  '<system-reminder>你已连续 3 次调用该工具失败。请停止重复相同参数，按上方 Next 提示换一种做法（如先 go_to 到场、query_table 核实，或直接调用 wait_until 结束本轮等待时机）。</system-reminder>';
-export const AI_NATIVE_LOOP_HARD_STOP_TAG =
-  '<system-reminder>你已连续 6 次工具调用失败，本轮将停止继续执行工具。请根据已有信息结束本轮并等待下一步时机。</system-reminder>';
+/** Dynamic reminder tag reporting the actual consecutive failure count (same-tool or mixed). */
+export function aiNativeLoopReminderTag(attempts: number, mixed = false): string {
+  if (mixed)
+    return `<system-reminder>你已连续 ${attempts} 次工具调用失败（不同工具连续报错）。请暂停盲目重试，先核实上方错误提示、用 query_table 检查状态，或直接调用 wait_until 结束本轮等待时机。</system-reminder>`;
+  return `<system-reminder>你已连续 ${attempts} 次调用该工具失败。请停止重复相同参数，按上方 Next 提示换一种做法（如先 go_to 到场、query_table 核实，或直接调用 wait_until 结束本轮等待时机）。</system-reminder>`;
+}
+export function aiNativeLoopHardStopTag(attempts: number): string {
+  return `<system-reminder>你已连续 ${attempts} 次工具调用失败，本轮将停止继续执行工具。请根据已有信息结束本轮并等待下一步时机。</system-reminder>`;
+}
+export const AI_NATIVE_LOOP_REMINDER_TAG = aiNativeLoopReminderTag(AI_NATIVE_LOOP_REMIND_AT);
+export const AI_NATIVE_LOOP_HARD_STOP_TAG = aiNativeLoopHardStopTag(AI_NATIVE_LOOP_STOP_AT);
 const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply with text only; do not call any tools. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 const CONVERSATION_FULL_V2 =
@@ -92,79 +99,11 @@ const textOnlyClosingPrompt = (prompt: string): string =>
     ? prompt
     : `${prompt}\n\nReply with text only; do not call any tools.`;
 
-/**
- * resident-harness-v2: before a conversation closes, one step in which only the notebook can be
- * written, so an impression formed in this conversation and not yet written down is not lost at
- * the handoff. The tools array is unchanged (the cached prefix holds); other calls are answered
- * as not run.
- */
-export const NOTEBOOK_ONLY_STEP =
-  'CONVERSATION CLOSING: before your handoff, one step in which only cognition_update runs (your notebook, e.g. a person-<id> page about someone you met). Do not call any other tools; everything else will not run. Write what you want to keep, or reply with text only and no tool call.';
-const NOT_RUN_WAKE_ENDED = JSON.stringify({ ok: false, error: 'not-run-wake-ended' });
+const NOT_RUN_WAKE_ENDED =
+  '<system-reminder>Tool not executed: wake ended before this call ran (not-run-wake-ended).</system-reminder>';
 /** The answer to each call of a reply cut at the output limit. */
-const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
-  ok: false,
-  error: 'not-run-reply-cut-at-output-limit',
-  message:
-    'Your reply was cut off at the output limit, so its tool calls may be incomplete and none of them was run. Send the calls again, shorter: fewer calls or shorter text in one reply.',
-});
-
-/** A complete line naming a stable handle (menu line or inline shortage/status mention). */
-const MENU_LINE = /\[h[0-9a-z]{6,}\]/u;
-
-const addMenuLine = (into: Set<string>, value: string) => {
-  for (const raw of value.split('\n')) {
-    const line = raw.trim();
-    if (line !== '' && line.length <= 1_000 && MENU_LINE.test(line)) into.add(line);
-  }
-};
-const addJsonMenuLines = (into: Set<string>, value: unknown, depth = 0) => {
-  if (depth > 12) return;
-  if (typeof value === 'string') {
-    addMenuLine(into, value);
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) addJsonMenuLines(into, item, depth + 1);
-    return;
-  }
-  if (value !== null && typeof value === 'object')
-    for (const item of Object.values(value as Record<string, unknown>))
-      addJsonMenuLines(into, item, depth + 1);
-};
-const addToolMenuLines = (into: Set<string>, content: string) => {
-  try {
-    addJsonMenuLines(into, JSON.parse(content) as unknown);
-    return;
-  } catch {
-    // A cut tool result is not JSON; complete quoted strings before the cut are what was sent.
-  }
-  for (const match of content.matchAll(/"(?:[^"\\]|\\.)*"/gu)) {
-    try {
-      const value: unknown = JSON.parse(match[0]);
-      if (typeof value === 'string') addMenuLine(into, value);
-    } catch {
-      // ignore an incomplete string literal at the cut
-    }
-  }
-};
-
-/**
- * Complete menu lines actually present in the messages sent to the model on this request.
- * Plain user/brief lines count when complete; tool results count only their complete strings (a
- * truncated result never vouches for a cut line). Assistant messages are the model's own words.
- * Exported for tests.
- */
-export function deliveredMenuLines(messages: readonly ChatMessage[]): Set<string> {
-  const lines = new Set<string>();
-  for (const message of messages) {
-    if (message.role === 'user' && typeof message.content === 'string')
-      for (const line of message.content.split('\n')) addMenuLine(lines, line);
-    else if (message.role === 'tool' && typeof message.content === 'string')
-      addToolMenuLines(lines, message.content);
-  }
-  return lines;
-}
+const NOT_RUN_OUTPUT_LIMIT =
+  '<system-reminder>Tool not executed: your reply was cut off at the output limit, so its tool calls may be incomplete and none of them was run (not-run-reply-cut-at-output-limit). Send the calls again, shorter: fewer calls or shorter text in one reply.</system-reminder>';
 
 const isJsonObject = (raw: string) => {
   if (raw.trim() === '') return true;
@@ -207,6 +146,7 @@ export type WakeRejection = 'access' | 'request';
 export type LoopStop = {
   readonly tool: string;
   readonly attempts: number;
+  readonly mixed?: boolean;
   readonly error?: string;
 };
 
@@ -215,8 +155,12 @@ function wakeEnded(limit: 'step-limit' | 'loop-stopped' | 'time-limit', loop?: L
   const textOnly = 'Reply with text only; do not call any tools.';
   if (limit === 'time-limit')
     return `WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. ${textOnly} Reply with your brief handoff.`;
-  if (limit === 'loop-stopped')
-    return `WAKE ENDED (loop-stopped): the same tool (${loop?.tool ?? 'tool'}) failed ${loop?.attempts ?? REPEATED_FAILURE_GUARDRAIL} times in a row with identical arguments, so the loop guardrail stopped this wake. No more tools can run now. ${textOnly} Reply with your brief handoff.`;
+  if (limit === 'loop-stopped') {
+    const attempts = loop?.attempts ?? REPEATED_FAILURE_GUARDRAIL;
+    if (loop?.mixed)
+      return `WAKE ENDED (loop-stopped): ${attempts} tool calls failed in a row (last tool: ${loop.tool}), so the loop guardrail stopped this wake. No more tools can run now. ${textOnly} Reply with your brief handoff.`;
+    return `WAKE ENDED (loop-stopped): tool (${loop?.tool ?? 'tool'}) failed ${attempts} times in a row, so the loop guardrail stopped this wake. No more tools can run now. ${textOnly} Reply with your brief handoff.`;
+  }
   return `WAKE ENDED (step-limit): the wake step guardrail was reached, so no more tools can run now. ${textOnly} Reply with your brief handoff.`;
 }
 
@@ -448,40 +392,22 @@ const scalarText = (value: unknown): string | undefined => {
   return undefined;
 };
 /**
- * The same success key within one wake for money/goods calls: same recipient, same amount or
- * good+quantity (a changed note is not a new payment/order), for `give` and `do`. Other tools and
- * malformed calls return undefined and keep their own semantics; different recipients differ.
+ * The same success key within one wake for `transfer_pay`: same recipient and same amount or
+ * good+quantity (a changed note is not a new payment). Other tools and malformed calls return
+ * undefined and keep their own semantics; different recipients differ.
  */
 export function successfulCallKey(name: string, rawArguments: string): string | undefined {
+  if (name !== 'transfer_pay') return undefined;
   const args = parsedObject(rawArguments);
   if (args === undefined) return undefined;
-  if (name === 'give' || name === 'pay' || name === 'transfer_pay') {
-    const to = scalarText(name === 'transfer_pay' ? args.to_account : args.to);
-    if (to === undefined) return undefined;
-    const amount = numericText(
-      name === 'transfer_pay' ? args.amount_yuan : name === 'pay' ? args.amountYuan : args.amount,
-    );
-    if (amount !== undefined) return `${name}|${to}|money|${amount}`;
-    const commodity = scalarText(args.commodity);
-    const quantity = numericText(args.quantity);
-    if (commodity !== undefined && quantity !== undefined)
-      return `${name}|${to}|goods|${commodity}|${quantity}`;
-    return undefined;
-  }
-  if (name === 'do') {
-    const handle =
-      typeof args.handle === 'string' ? args.handle.trim().replace(/^\[|\]$/gu, '') : undefined;
-    if (handle === undefined || handle === '') return undefined;
-    const fields: Record<string, string> = {};
-    for (const field of ['quantity', 'amount', 'to', 'when', 'text', 'commodity']) {
-      const value = args[field];
-      if (value === undefined || value === null) continue;
-      const normalized =
-        field === 'quantity' || field === 'amount' ? numericText(value) : scalarText(value);
-      if (normalized !== undefined) fields[field] = normalized;
-    }
-    return `do|${handle}|${JSON.stringify(sortKeys(fields))}`;
-  }
+  const to = scalarText(args.to_account);
+  if (to === undefined) return undefined;
+  const amount = numericText(args.amount_yuan);
+  if (amount !== undefined) return `${name}|${to}|money|${amount}`;
+  const commodity = scalarText(args.commodity);
+  const quantity = numericText(args.quantity);
+  if (commodity !== undefined && quantity !== undefined)
+    return `${name}|${to}|goods|${commodity}|${quantity}`;
   return undefined;
 }
 /** Capabilities with a built-in read-only meaning for tools the static tree does not name. */
@@ -500,10 +426,9 @@ const READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether a successful call is a read-only one (never money, goods, body or a record change). */
-function isReadOnlyOutcome(callName: string, outcome: ResidentAgentToolOutcome): boolean {
+function isReadOnlyOutcome(outcome: ResidentAgentToolOutcome): boolean {
   if (!outcome.ok) return false;
-  if (outcome.capability !== undefined) return READ_ONLY_CAPABILITIES.has(outcome.capability);
-  return callName === 'read_guide' || callName === 'town' || callName === 'org';
+  return outcome.capability !== undefined && READ_ONLY_CAPABILITIES.has(outcome.capability);
 }
 
 const recordOf = (value: unknown): Record<string, unknown> | undefined =>
@@ -931,7 +856,7 @@ export async function runResidentAgentWake(
           output: outcome.content,
         });
         let callContent = capped(outcome.content);
-        if (!duplicate && isReadOnlyOutcome(call.name, outcome)) {
+        if (!duplicate && isReadOnlyOutcome(outcome)) {
           const readSignature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
           const normalized = normalizedRead(outcome.content);
           const earlier = seenReads.get(readSignature);
@@ -973,15 +898,19 @@ export async function runResidentAgentWake(
               sameAttempts >= AI_NATIVE_LOOP_STOP_AT ||
               aiTotalConsecutiveErrors >= AI_NATIVE_LOOP_STOP_AT
             ) {
-              callContent = `${callContent}\n${AI_NATIVE_LOOP_HARD_STOP_TAG}`;
+              const attempts = Math.max(sameAttempts, aiTotalConsecutiveErrors);
+              callContent = `${callContent}\n${aiNativeLoopHardStopTag(attempts)}`;
               loopStop = {
                 tool: call.name,
-                attempts: Math.max(sameAttempts, aiTotalConsecutiveErrors),
+                attempts,
+                ...(sameAttempts < AI_NATIVE_LOOP_STOP_AT ? { mixed: true } : {}),
                 ...(errorText === undefined ? {} : { error: errorText }),
               };
               stop = 'loop-stopped';
             } else if (sameAttempts >= AI_NATIVE_LOOP_REMIND_AT) {
-              callContent = `${callContent}\n${AI_NATIVE_LOOP_REMINDER_TAG}`;
+              callContent = `${callContent}\n${aiNativeLoopReminderTag(sameAttempts, false)}`;
+            } else if (aiTotalConsecutiveErrors >= AI_NATIVE_LOOP_REMIND_AT) {
+              callContent = `${callContent}\n${aiNativeLoopReminderTag(aiTotalConsecutiveErrors, true)}`;
             }
           }
         }

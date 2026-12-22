@@ -169,6 +169,100 @@ function brief(args: unknown): string {
     .join(' ')
     .slice(0, 200);
 }
+/** Prefixes that mark a tool receipt as failed or never executed. */
+const REJECTED_OR_NOT_RUN_PREFIXES = [
+  'Error [',
+  '<system-reminder>Tool not executed',
+  '没有执行。',
+  '本批未执行，见同批回执。',
+] as const;
+
+const isAcceptedPlainReceipt = (raw: string): boolean => {
+  const trimmed = raw.trim();
+  if (trimmed === '') return false;
+  return !REJECTED_OR_NOT_RUN_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+};
+
+/** Priority order for primary entity/document IDs in plain-text receipts (`snake_case` first, `camelCase` fallback). */
+const RETURNED_ID_PRIORITY: readonly string[] = [
+  'id',
+  'order_id',
+  'orderId',
+  'enterprise_id',
+  'enterpriseId',
+  'agreement_id',
+  'agreementId',
+  'case_id',
+  'caseId',
+  'notice_id',
+  'noticeId',
+  'contract_id',
+  'contractId',
+  'loan_id',
+  'loanId',
+  'lien_id',
+  'lienId',
+  'document_id',
+  'documentId',
+  'post_id',
+  'postId',
+  'message_id',
+  'messageId',
+  'bill_id',
+  'billId',
+  'proposal_id',
+  'proposalId',
+  'listing_id',
+  'listingId',
+  'offer_id',
+  'offerId',
+  'claim_id',
+  'claimId',
+  'job_id',
+  'jobId',
+  'habit_id',
+  'habitId',
+  'parcel_id',
+  'parcelId',
+  'place_id',
+  'placeId',
+  'thread_id',
+  'threadId',
+  'group_id',
+  'groupId',
+  'event_id',
+  'eventId',
+];
+const IGNORED_ID_KEYS = new Set([
+  'actor_id',
+  'actorId',
+  'viewer_id',
+  'viewerId',
+  'request_id',
+  'requestId',
+]);
+
+/** Extract the primary entity/document ID from a plain-text `key=value` tool receipt. */
+function returnedIdFromText(raw: string): string | undefined {
+  const cleaned = raw
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gu, '')
+    .replace(/<system>[\s\S]*?<\/system>/gu, '');
+  const kv = new Map<string, string>();
+  for (const match of cleaned.matchAll(/([a-zA-Z][a-zA-Z0-9_]*)=([^\s|,;()[\]{}]+)/gu)) {
+    const key = match[1]!;
+    const value = match[2]!.replace(/^[`"']+|[`"'.。，；,;]+$/gu, '').trim();
+    if (value !== '' && !kv.has(key)) kv.set(key, value);
+  }
+  for (const key of RETURNED_ID_PRIORITY) {
+    const value = kv.get(key);
+    if (value !== undefined) return value;
+  }
+  for (const [key, value] of kv) {
+    if (/(?:_id|Id)$/u.test(key) && !IGNORED_ID_KEYS.has(key)) return value;
+  }
+  return undefined;
+}
+
 /** The id an accepted call returned (`data.id`, or the id of its first committed event). */
 function returnedId(data: unknown): string | undefined {
   if (!isObject(data)) return undefined;
@@ -288,20 +382,15 @@ export function episodeOf(input: {
       const capability = capabilityOf(call);
       const rawAnswer = answers.get(call.id) ?? '';
       const answer = parsed(rawAnswer);
-      const ok = rawAnswer !== '' && !rawAnswer.startsWith('Error [');
+      const ok = isAcceptedPlainReceipt(rawAnswer);
       if (!capability?.mutates || !ok) continue;
       const args = parsed(call.arguments);
       for (const text of stringsIn(args)) if (known.has(text)) people.add(text);
       if (NOT_ACTS.test(capability.name)) continue;
       if (acts.length >= 10) continue;
-      const id = isObject(answer) ? returnedId(answer.data) : undefined;
-      const name =
-        call.name !== 'town'
-          ? call.name
-          : isObject(args) && typeof args.command === 'string'
-            ? args.command
-            : capability.name;
-      const shown = brief(call.name === 'town' && isObject(args) ? args.args : args);
+      const id = isObject(answer) ? returnedId(answer.data) : returnedIdFromText(rawAnswer);
+      const name = call.name;
+      const shown = brief(args);
       acts.push(`${name}${shown === '' ? '' : ` ${shown}`}${id === undefined ? '' : ` → ${id}`}`);
     }
   }
@@ -350,7 +439,7 @@ export function wentToSleep(wake: readonly ChatMessage[]): boolean {
     if (message.role !== 'tool') continue;
     const raw = message.content ?? '';
     const jsonOk = (parsed(raw) as { ok?: unknown } | undefined)?.ok === true;
-    const plainOk = raw !== '' && !raw.startsWith('Error [') && !raw.trimStart().startsWith('{');
+    const plainOk = isAcceptedPlainReceipt(raw) && !raw.trimStart().startsWith('{');
     if (jsonOk || plainOk) accepted.add(message.toolCallId);
   }
   return wake.some(

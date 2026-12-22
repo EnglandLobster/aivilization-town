@@ -1,9 +1,17 @@
 import { expect, test } from 'vitest';
 import {
+  RESIDENT_DRIVERS,
   describeResidentDriver,
   resolveBackendCompactionLimits,
   resolveResidentDriver,
 } from './residentDriver';
+
+test('only native agent driver is supported; opencode driver is rejected', () => {
+  expect(RESIDENT_DRIVERS).toEqual(['agent']);
+  expect(() => resolveResidentDriver({ driver: 'opencode' }, {})).toThrow(
+    /unknown driver opencode/,
+  );
+});
 
 const base = { AIVILIZATION_LLM_MODEL: 'qwen', AIVILIZATION_LLM_API_KEY: 'k' };
 

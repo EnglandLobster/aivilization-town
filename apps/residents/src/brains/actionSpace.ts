@@ -1,7 +1,10 @@
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { ChatTool } from '@aivilization/llm';
-import { capabilityFunctionName } from '@aivilization/worker';
-import { RESIDENT_COMMANDS } from '../cliCatalog';
+import {
+  OPEN_SOCIETY_TOOLS,
+  capabilityFunctionName,
+  residentCapabilityRoute,
+} from '@aivilization/worker';
 import type { BrainRng } from './random';
 import type { SelfState, ValuePools } from './perception';
 
@@ -45,8 +48,7 @@ export function brainOperations(tools: readonly ChatTool[]): readonly BrainOpera
   const direct = new Set(tools.map((tool) => tool.name));
   const hasTown = direct.has('town');
   const operations: BrainOperation[] = [];
-  for (const command of RESIDENT_COMMANDS) {
-    const definition = command.definition;
+  for (const definition of OPEN_SOCIETY_TOOLS) {
     if (!definition.mutates || OUTSIDE_THE_SPACE.has(definition.name)) continue;
     const name = capabilityFunctionName(definition.name);
     if (direct.has(name))
@@ -54,7 +56,7 @@ export function brainOperations(tools: readonly ChatTool[]): readonly BrainOpera
     else if (hasTown)
       operations.push({
         capability: definition.name,
-        via: { kind: 'town', route: command.route },
+        via: { kind: 'town', route: residentCapabilityRoute(definition.name) },
         definition,
       });
   }

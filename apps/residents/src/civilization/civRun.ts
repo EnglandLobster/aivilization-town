@@ -79,7 +79,6 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           driver: values.driver,
           model: values.model,
           endpoint: values.endpoint,
-          opencode: values.opencode,
           townReference: values['town-reference'],
           brain: values.brain,
           brainSeed: values['brain-seed'],

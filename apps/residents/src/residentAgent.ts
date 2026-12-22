@@ -2,12 +2,7 @@ import type { RequestClass } from './requestMeasurement';
 import { createHash } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
-import { RESIDENT_CLI_VERSION } from './cliCatalog';
-import {
-  balanceOfPaymentsFromContext,
-  residentCliContext,
-  residentSkillVersionForContext,
-} from './cliContext';
+import { balanceOfPaymentsFromContext, prepareResidentTurnContext } from './residentTurnContext';
 import { diffContext, renderContextDiff } from './contextDiff';
 import {
   heldCallsIn,
@@ -712,10 +707,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     id: `agent:${options.model}`,
     run: async (input) => {
       const started = now();
-      const context: Readonly<Record<string, unknown>> = residentCliContext(
-        input.context,
-        'function',
-      );
+      const context: Readonly<Record<string, unknown>> = prepareResidentTurnContext(input.context);
       const associativeMode = associativeRecallModeOf(context);
       const associativeOn = memoryV2 && associativeMode.graph;
       const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
@@ -1522,8 +1514,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
           promptVersion,
           promptSha256,
-          transport: RESIDENT_CLI_VERSION,
-          skillVersion: residentSkillVersionForContext(context),
+          transport: RESIDENT_AGENT_DRIVER_VERSION,
           townReference,
           model: options.model,
           endpointHost: new URL(options.client.url).host,

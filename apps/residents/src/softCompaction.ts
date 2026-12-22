@@ -15,6 +15,105 @@ export const ELIDED_RESULT =
 /** Per-message chat framing overhead, in estimated tokens. */
 const MESSAGE_OVERHEAD = 4;
 
+const PLAIN_ID_KEY_PATTERN = /^(?:id|ref|.*_id|.*Id|.*_ref|.*Ref)$/u;
+const PLAIN_FACT_KEY_PATTERN =
+  /^(?:id|ref|status|amount|price|total|balance|qty|quantity|paid|topic|rows|place|to|from|due|rate|count|error|next|.*_id|.*Id|.*_ref|.*Ref|.*_yuan|.*Yuan)$/u;
+
+function compactPlainTextResult(content: string): string {
+  const footers: string[] = [];
+  const withoutFooters = content
+    .replace(/<(system|system-reminder)>[\s\S]*?<\/\1>/gu, (block) => {
+      footers.push(block.trim());
+      return '';
+    })
+    .trim();
+  const footer = footers.join('\n');
+  const lines = withoutFooters
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  const suffix = `${footer === '' ? '' : `\n${footer}`}${SOFT_COMPACTED_SUFFIX}`;
+
+  // TSV query table: keep header, row count, first row sample, and deduplicated key IDs from ALL rows.
+  if (lines.length >= 3 && lines[0]!.includes('\t')) {
+    const header = lines[0]!;
+    const headers = header.split('\t').map((h) => h.trim());
+    const dataRows = lines.slice(1);
+    const idCols = headers
+      .map((name, index) => (PLAIN_ID_KEY_PATTERN.test(name) ? index : -1))
+      .filter((index) => index >= 0);
+    const targetCols = idCols.length > 0 ? idCols : [0];
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const row of dataRows) {
+      const cells = row.split('\t');
+      for (const col of targetCols) {
+        const cell = cells[col]?.trim();
+        if (
+          cell !== undefined &&
+          cell !== '' &&
+          !seen.has(cell) &&
+          (idCols.length > 0 || /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(cell))
+        ) {
+          seen.add(cell);
+          ids.push(cell);
+        }
+      }
+    }
+    const sample = dataRows[0]!.replace(/\s+/gu, ' ').slice(0, 120);
+    const prefix = `${header}\n共 ${dataRows.length} 行 | 首行: ${sample}`;
+    let idSegment = '';
+    if (ids.length > 0) {
+      const maxIdChars = Math.max(80, content.length - prefix.length - suffix.length - 16);
+      const joined = ids.join(',');
+      if (joined.length <= maxIdChars) {
+        idSegment = `\nids=[${joined}]`;
+      } else {
+        const kept: string[] = [];
+        let used = 0;
+        for (const id of ids) {
+          const addLen = id.length + (kept.length > 0 ? 1 : 0);
+          if (used + addLen + 12 > maxIdChars) break;
+          kept.push(id);
+          used += addLen;
+        }
+        idSegment =
+          kept.length > 0
+            ? `\nids=[${kept.join(',')},…等${ids.length}个]`
+            : `\nids=[共${ids.length}个]`;
+      }
+    }
+    const short = `${prefix}${idSegment}${suffix}`;
+    if (short.length < content.length) return short;
+  }
+
+  // Plain-text write receipt: keep first-line summary and key=value facts (IDs/amounts/status).
+  const firstLine = (lines[0] ?? withoutFooters).replace(/\s+/gu, ' ').trim();
+  const facts: string[] = [];
+  const seenFacts = new Set<string>();
+  for (const match of withoutFooters.matchAll(/([a-zA-Z][a-zA-Z0-9_]*)=([^\s|,;()[\]{}]+)/gu)) {
+    const key = match[1]!;
+    const value = match[2]!.replace(/^[`"']+|[`"'.。，；,;]+$/gu, '').trim();
+    if (value !== '' && PLAIN_FACT_KEY_PATTERN.test(key)) {
+      const token = `${key}=${value}`;
+      if (!seenFacts.has(token) && !firstLine.includes(token)) {
+        seenFacts.add(token);
+        facts.push(token);
+      }
+    }
+  }
+  const headBudget = Math.max(60, Math.min(180, content.length - suffix.length - 20));
+  const head = firstLine.length > headBudget ? `${firstLine.slice(0, headBudget)}…` : firstLine;
+  const factText = facts.length > 0 ? ` | ${facts.join(' ')}` : '';
+  const candidate = `${head}${factText}${suffix}`;
+  if (candidate.length < content.length) return candidate;
+  const fallbackHead = withoutFooters
+    .slice(0, Math.max(60, 180 - footer.length - 1))
+    .replace(/\s+/gu, ' ')
+    .trim();
+  return `${fallbackHead}…${suffix}`;
+}
+
 /**
  * In-place soft compaction of a bulky earlier tool result: keeps ok/error/next and compact key
  * facts (place, app, agreement/record IDs, counts) instead of wiping the result or dropping whole
@@ -58,9 +157,7 @@ export function softCompactToolResult(
           if (typeof val === 'string' && val !== '') parts.push(`${key}:${val.slice(0, 50)}`);
         }
         if (typeof data.at === 'string') parts.push(`at:${data.at.slice(0, 30)}`);
-        if (Array.isArray(data.menu)) parts.push(`menu:${data.menu.length}项`);
         if (Array.isArray(outcome.items)) parts.push(`items:${outcome.items.length}项`);
-        if (Array.isArray(data.menuNow)) parts.push(`menuNow:${data.menuNow.length}项`);
         if (options.preserveReferences === true) {
           for (const key of ['lines', 'records', 'entries', 'orders', 'messages']) {
             const list = outcome[key] ?? data[key];
@@ -125,17 +222,9 @@ export function softCompactToolResult(
       if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;
     }
   } catch {
-    // Non-JSON tool output (e.g. ai-native-v2 plain-text/TSV): keep `<system>` footer when present.
-    const footerMatch = /<system>[\s\S]*?<\/system>/u.exec(content);
-    if (footerMatch !== null) {
-      const footer = footerMatch[0];
-      const headBudget = Math.max(80, 180 - footer.length - 1);
-      const head = content.slice(0, headBudget).replace(/\s+/gu, ' ').trim();
-      const short = `${head}…\n${footer}${SOFT_COMPACTED_SUFFIX}`;
-      if (short.length < content.length) return short;
-    }
+    return compactPlainTextResult(content);
   }
-  return `${content.slice(0, 180).replace(/\s+/gu, ' ').trim()}…${SOFT_COMPACTED_SUFFIX}`;
+  return compactPlainTextResult(content);
 }
 
 export function messageTokens(message: ChatMessage): number {

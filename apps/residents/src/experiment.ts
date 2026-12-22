@@ -37,8 +37,8 @@ import { openOperatorRuntime } from './operator/runtime';
  */
 const EXPERIMENT_VERSION = 'open-society-experiment-v1';
 /**
- * Parallel resident slots in one run (with OpenCode, each is a process of about 550 MB): the
- * runner's bound on wakes in flight (`MAX_RESIDENT_CONCURRENCY`).
+ * Parallel resident slots in one run: the runner's bound on wakes in flight
+ * (`MAX_RESIDENT_CONCURRENCY`).
  */
 export const MAX_RUN_CONCURRENCY = MAX_RESIDENT_CONCURRENCY;
 type ExperimentArm = {
@@ -53,9 +53,8 @@ type ExperimentDefinition = {
   readonly name: string;
   readonly model: string;
   /** Default `agent`; its endpoint and key come from `endpoint` or the environment. */
-  readonly driver?: 'agent' | 'opencode';
+  readonly driver?: 'agent';
   readonly endpoint?: string;
-  readonly opencode?: string;
   readonly timeoutMs: number;
   readonly concurrency: number;
   readonly targetOpportunities: number;
@@ -84,7 +83,6 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
     'model',
     'driver',
     'endpoint',
-    'opencode',
     'timeoutMs',
     'concurrency',
     'targetOpportunities',
@@ -113,17 +111,14 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
   });
   if (new Set(arms.map((a) => resolve(a.root))).size !== arms.length) fail('arms.root-duplicate');
   if (new Set(arms.map((a) => a.name)).size !== arms.length) fail('arms.name-duplicate');
-  if (v.driver !== undefined && v.driver !== 'agent' && v.driver !== 'opencode') fail('driver');
+  if (v.driver !== undefined && v.driver !== 'agent') fail('driver');
   const driver = v.driver ?? 'agent';
-  if (v.opencode !== undefined && driver !== 'opencode') fail('opencode-requires-driver-opencode');
-  if (v.endpoint !== undefined && driver !== 'agent') fail('endpoint-requires-driver-agent');
   return {
     version: EXPERIMENT_VERSION,
     name: text(v.name, 'name'),
     model: text(v.model, 'model'),
     driver,
     ...(v.endpoint === undefined ? {} : { endpoint: text(v.endpoint, 'endpoint') }),
-    ...(v.opencode === undefined ? {} : { opencode: text(v.opencode, 'opencode') }),
     timeoutMs: int(v.timeoutMs, 'timeoutMs', 1000, 600_000),
     concurrency: int(v.concurrency, 'concurrency', 1, MAX_RUN_CONCURRENCY),
     targetOpportunities: int(v.targetOpportunities, 'targetOpportunities', 1, 1_000_000),
@@ -134,18 +129,15 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
 
 /**
  * What may not change once an arm has run: everything except the target and outage limit. The
- * agent driver also pins its prompt version, so a changed prompt cannot extend an arm silently;
- * OpenCode arms keep the pin shape they had before drivers were selectable.
+ * agent driver pins its prompt version, so a changed prompt cannot extend an arm silently.
  */
 function pinned(definition: ExperimentDefinition, arm: ExperimentArm) {
   return {
     version: definition.version,
     name: definition.name,
     model: definition.model,
-    ...(definition.driver === 'opencode'
-      ? {}
-      : { driver: 'agent', promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE }),
-    opencode: definition.opencode ?? null,
+    driver: 'agent',
+    promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
     timeoutMs: definition.timeoutMs,
     concurrency: definition.concurrency,
     arm,
@@ -176,7 +168,6 @@ function prepareExperiment(definition: ExperimentDefinition, cli: string) {
     driver: definition.driver,
     model: definition.model,
     endpoint: definition.endpoint,
-    opencode: definition.opencode,
   });
   const engine = {
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,

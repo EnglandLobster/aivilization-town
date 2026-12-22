@@ -2,7 +2,7 @@
  * The resident side of a person changing towns (W5.F, RFC W5 D5, D9 迁移交接). The towns' journals
  * already carry everything a town needs (the journey, the body, the notebook pages, the memory
  * summary: `migration/handoff.ts`); what lives outside any journal is the resident's own driver
- * directory (`agent/<id>/`: the continuing conversation, or `opencode/<id>/`). When a town commits
+ * directory (`agent/<id>/`: the continuing conversation). When a town commits
  * an arrival, that directory follows the person from the town they left, so their next wake in the
  * new town continues the same conversation and is told what changed by the ordinary context diff.
  *

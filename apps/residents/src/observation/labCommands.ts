@@ -9,6 +9,7 @@ import {
   enabledFeatureOperations,
   forEachCommittedRecord,
   INTERVENTION_CAPABILITY,
+  OPEN_SOCIETY_TOOLS,
   manifestEnabledFeatures,
   type OpenSocietyManifest,
 } from '@aivilization/worker';
@@ -16,7 +17,6 @@ import { readObservationFacts } from '@aivilization/worker/observation';
 import type { OperatorCommandContext } from '../operator/command';
 import { readToolDiagnostics, toolDiagnosticsDigest } from './toolDiagnostics';
 import { computeScorecard, type ScorecardInput } from './scorecard';
-import { RESIDENT_COMMANDS } from '../cliCatalog';
 
 const emit = (context: OperatorCommandContext, payload: unknown) => {
   const text = `${JSON.stringify(payload, null, 2)}\n`;
@@ -35,7 +35,7 @@ const ids = (value: unknown) =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
 
 const MUTATES = new Map(
-  RESIDENT_COMMANDS.map((command) => [command.definition.name, command.definition.mutates]),
+  OPEN_SOCIETY_TOOLS.map((definition) => [definition.name, definition.mutates]),
 );
 /** The labour sessions of a labour fact, at any depth (`session` objects with an id). */
 function sessions(value: unknown, out: { id: string; elapsedMs: number }[]): void {

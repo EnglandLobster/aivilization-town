@@ -12,12 +12,10 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts src/cli.ts src/town.ts src/residentShell.ts src/writeSkill.ts --format esm --clean && node dist/writeSkill.js",
-    "build:dts": "tsup src/index.ts src/cli.ts src/town.ts src/residentShell.ts src/writeSkill.ts --format esm --dts --clean && node dist/writeSkill.js",
+    "build": "tsup src/index.ts src/cli.ts --format esm --clean",
+    "build:dts": "tsup src/index.ts src/cli.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "town": "node dist/town.js",
-    "skill:generate": "node dist/writeSkill.js",
     "bench:scale": "node scripts/bench-scale.mjs",
     "verify:scale": "node scripts/scale-bench.mjs",
     "verify:scale:full": "node scripts/scale-bench.mjs --profile full",
@@ -25,13 +23,9 @@
     "measure:brain-calls": "node scripts/brain-call-mix.mjs",
     "analyze:harness": "node scripts/harness-probe.mjs",
     "verify:loops": "node scripts/verify-loops.mjs",
-    "verify:offline": "node scripts/verify-resident-agent.mjs && node scripts/verify-town-definition.mjs && node scripts/verify-provider-outage.mjs && node scripts/verify-cli.mjs && node scripts/verify-continuity.mjs",
-    "verify:cli": "node scripts/verify-cli.mjs",
-    "verify:provider-outage": "node scripts/verify-provider-outage.mjs",
+    "verify:offline": "node scripts/verify-resident-agent.mjs && node scripts/verify-town-definition.mjs",
     "verify:resident-agent": "node scripts/verify-resident-agent.mjs",
     "bench:resident-agent": "node scripts/bench-resident-agent.mjs",
-    "verify:continuity": "node scripts/verify-continuity.mjs",
-    "verify:society-kernel": "node scripts/verify-society-kernel.mjs",
     "verify:town-definition": "node scripts/verify-town-definition.mjs",
     "verify:life": "node scripts/verify-life.mjs",
     "verify:model-replay": "node scripts/verify-model-replay.mjs",
@@ -41,11 +35,7 @@
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",
     "@aivilization/llm": "workspace:*",
-    "@aivilization/worker": "workspace:*",
-    "opencode-ai": "1.18.31"
-  },
-  "bin": {
-    "town": "./dist/town.js"
+    "@aivilization/worker": "workspace:*"
   },
   "devDependencies": {
     "@aivilization/memory": "workspace:*",

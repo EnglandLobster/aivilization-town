@@ -11,7 +11,6 @@ import {
   type ChatCompletionClient,
   type ModelGateway,
 } from '@aivilization/llm';
-import { createOpenCodeResidentDriver } from './openCode';
 import {
   createResidentAgentDriver,
   resolveBackendCompactionLimits,
@@ -47,73 +46,69 @@ import {
 } from './brains';
 
 /**
- * Which program plays the residents. `agent` (default) is the native in-process tool loop against
- * an OpenAI-compatible endpoint; `opencode` is the OpenCode CLI driver, kept for comparison.
+ * The native in-process tool loop against an OpenAI-compatible endpoint.
  * Resolved once, before any opportunity starts, so a missing endpoint or key fails up front.
  */
-export const RESIDENT_DRIVERS = ['agent', 'opencode'] as const;
+export const RESIDENT_DRIVERS = ['agent'] as const;
 export type ResidentDriverKind = (typeof RESIDENT_DRIVERS)[number];
-export const DEFAULT_OPENCODE_MODEL = 'opencode-go/deepseek-v4.1-flash';
-export type ResidentDriverConfig =
-  | {
-      readonly kind: 'agent';
-      readonly model: string;
-      readonly client: ChatCompletionClient;
-      /** Deliver the town reference (default on); off only to compare runs without it. */
-      readonly townReference?: boolean;
-      /** Level-2 soft-compaction threshold in prompt tokens; the driver's default otherwise. */
-      readonly compactTokens?: number;
-      /** Level-3 hard limit in prompt tokens; the driver's default otherwise. */
-      readonly hardLimitTokens?: number;
-      /** Model context window in tokens; the driver's default (1M) otherwise. */
-      readonly contextWindowTokens?: number;
-      /**
-       * Optional per-backend compaction thresholds (AIVILIZATION_RESIDENT_BACKEND_COMPACTION)
-       * keyed by `x-strata-backend` (or `model:<responseModel>` fallback when header is absent).
-       */
-      readonly backendCompaction?: Readonly<Record<string, BackendCompactionTier>>;
-      /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
-      readonly softCompactTokens?: number;
-      /** Level-1 batch-compaction low watermark; default 50% of softCompactTokens. */
-      readonly softCompactLowTokens?: number;
-      /** Near-verbatim conversation tail kept across an in-place compaction, in tokens. */
-      readonly tailTokens?: number;
-      /** Tool results longer than this many characters are softly compacted in place. */
-      readonly toolSoftCompactChars?: number;
-      /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
-      readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
-      /** Unified continuing conversation (`continuing-v1`). */
-      readonly promptPolicy?: 'continuing-v1';
-      /**
-       * memory-continuity-v1 (default off): one memory per resident for both paths, plugged into
-       * the unified compaction hook (`memory/compactionHook.ts`).
-       */
-      readonly memory?: ResidentMemoryPolicy;
-      /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
-      readonly brain?: BrainConfig;
-      /**
-       * The model servers and each one's gateway (its slot pool, shared by every town and seed in
-       * the process), for the record.
-       */
-      readonly endpoints?: readonly {
-        readonly host: string;
-        readonly gateway: ModelGatewayConfig;
-        readonly weight?: number;
-      }[];
-      /** Debug-phase local `feedback` tool override; defaults to env (`on`). */
-      readonly debugFeedback?: boolean;
-      /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
-      readonly townRoot?: string;
-      /** Provider options every request carries (AIVILIZATION_LLM_EXTRA_BODY), for the record. */
-      readonly extraBody?: Readonly<Record<string, unknown>>;
-      /** Optional default `max_tokens` (AIVILIZATION_LLM_MAX_TOKENS), for the record. */
-      readonly maxTokens?: number;
-      /** Optional default `parallel_tool_calls` (AIVILIZATION_LLM_PARALLEL_TOOL_CALLS), for the record. */
-      readonly parallelToolCalls?: boolean;
-      /** Provider sticky session scope: `conversation` (default) or `resident`. */
-      readonly sessionScope?: ResidentLlmSessionScope;
-    }
-  | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
+export type ResidentDriverConfig = {
+  readonly kind: 'agent';
+  readonly model: string;
+  readonly client: ChatCompletionClient;
+  /** Deliver the town reference (default on); off only to compare runs without it. */
+  readonly townReference?: boolean;
+  /** Level-2 soft-compaction threshold in prompt tokens; the driver's default otherwise. */
+  readonly compactTokens?: number;
+  /** Level-3 hard limit in prompt tokens; the driver's default otherwise. */
+  readonly hardLimitTokens?: number;
+  /** Model context window in tokens; the driver's default (1M) otherwise. */
+  readonly contextWindowTokens?: number;
+  /**
+   * Optional per-backend compaction thresholds (AIVILIZATION_RESIDENT_BACKEND_COMPACTION)
+   * keyed by `x-strata-backend` (or `model:<responseModel>` fallback when header is absent).
+   */
+  readonly backendCompaction?: Readonly<Record<string, BackendCompactionTier>>;
+  /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
+  readonly softCompactTokens?: number;
+  /** Level-1 batch-compaction low watermark; default 50% of softCompactTokens. */
+  readonly softCompactLowTokens?: number;
+  /** Near-verbatim conversation tail kept across an in-place compaction, in tokens. */
+  readonly tailTokens?: number;
+  /** Tool results longer than this many characters are softly compacted in place. */
+  readonly toolSoftCompactChars?: number;
+  /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
+  readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
+  /** Unified continuing conversation (`continuing-v1`). */
+  readonly promptPolicy?: 'continuing-v1';
+  /**
+   * memory-continuity-v1 (default off): one memory per resident for both paths, plugged into
+   * the unified compaction hook (`memory/compactionHook.ts`).
+   */
+  readonly memory?: ResidentMemoryPolicy;
+  /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
+  readonly brain?: BrainConfig;
+  /**
+   * The model servers and each one's gateway (its slot pool, shared by every town and seed in
+   * the process), for the record.
+   */
+  readonly endpoints?: readonly {
+    readonly host: string;
+    readonly gateway: ModelGatewayConfig;
+    readonly weight?: number;
+  }[];
+  /** Debug-phase local `feedback` tool override; defaults to env (`on`). */
+  readonly debugFeedback?: boolean;
+  /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
+  readonly townRoot?: string;
+  /** Provider options every request carries (AIVILIZATION_LLM_EXTRA_BODY), for the record. */
+  readonly extraBody?: Readonly<Record<string, unknown>>;
+  /** Optional default `max_tokens` (AIVILIZATION_LLM_MAX_TOKENS), for the record. */
+  readonly maxTokens?: number;
+  /** Optional default `parallel_tool_calls` (AIVILIZATION_LLM_PARALLEL_TOOL_CALLS), for the record. */
+  readonly parallelToolCalls?: boolean;
+  /** Provider sticky session scope: `conversation` (default) or `resident`. */
+  readonly sessionScope?: ResidentLlmSessionScope;
+};
 
 /** A JSON object from an environment variable; undefined when unset. */
 const jsonObject = (value: string | undefined, name: string) => {
@@ -211,8 +206,6 @@ export function resolveResidentDriver(
     readonly driver?: string | undefined;
     readonly model?: string | undefined;
     readonly endpoint?: string | undefined;
-    /** OpenCode executable; only with the opencode driver. */
-    readonly opencode?: string | undefined;
     /** on (default) or off; only with the agent driver. Else AIVILIZATION_TOWN_REFERENCE. */
     readonly townReference?: string | undefined;
     /** brain-providers-v1: zi-u, zi-c or heuristic-v1 instead of a model (agent driver only). */
@@ -228,18 +221,7 @@ export function resolveResidentDriver(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
   const kind = input.driver ?? 'agent';
-  if (kind === 'opencode') {
-    if (input.endpoint !== undefined) throw new Error('--endpoint is only for --driver agent');
-    if (input.townReference !== undefined)
-      throw new Error('--town-reference is only for --driver agent');
-    return {
-      kind,
-      model: input.model ?? DEFAULT_OPENCODE_MODEL,
-      ...(input.opencode === undefined ? {} : { executable: input.opencode }),
-    };
-  }
-  if (kind !== 'agent') throw new Error(`unknown driver ${kind}; expected agent or opencode`);
-  if (input.opencode !== undefined) throw new Error('--opencode requires --driver opencode');
+  if (kind !== 'agent') throw new Error(`unknown driver ${kind}; expected agent`);
   const brainClient =
     input.brain === undefined
       ? undefined
@@ -275,8 +257,7 @@ export function resolveResidentDriver(
         : '--endpoint (or AIVILIZATION_LLM_ENDPOINT, or AIVILIZATION_LLM_ENDPOINTS)',
       apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY',
     ].filter((item) => item !== undefined);
-    if (missing.length > 0)
-      throw new Error(`the agent driver needs ${missing.join(', ')}; or choose --driver opencode`);
+    if (missing.length > 0) throw new Error(`the agent driver needs ${missing.join(', ')}`);
   }
   const reference = input.townReference ?? env.AIVILIZATION_TOWN_REFERENCE ?? 'on';
   if (reference !== 'on' && reference !== 'off')
@@ -533,13 +514,12 @@ export function endpointsFromEnvironment(
     };
   });
 }
-/** Evidence directory of one resident under a town root: `agent/<id>` or `opencode/<id>`. */
+/** Evidence directory of one resident under a town root: `agent/<id>`. */
 export function residentDriverDirectory(root: string, kind: ResidentDriverKind, actorId: string) {
   return join(root, kind, actorId);
 }
 /** What a run, the daemon or a civilization run prints and records about the driver (no secrets). */
 export function describeResidentDriver(config: ResidentDriverConfig) {
-  if (config.kind !== 'agent') return { driver: config.kind, model: config.model };
   const compactTokens = config.compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const softCompactTokens = config.softCompactTokens ?? defaultSoftCompactTokens(compactTokens);
   const softCompactLowTokens =
@@ -601,50 +581,40 @@ export function createResidentDriver(
     ...(input.loadMemoryShadowDetail && { loadMemoryShadowDetail: input.loadMemoryShadowDetail }),
   };
   const task = input.task === undefined ? {} : { task: input.task };
-  if (config.kind === 'agent')
-    // The resident's conversation continues from its file in `directory`; provider session IDs
-    // are per conversation by default, or sticky per resident when `sessionScope` is `resident`.
-    return createResidentAgentDriver({
-      connection: input.connection,
-      client: config.client,
-      ...ports,
-      model: config.model,
-      directory: input.directory,
-      ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
-      ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
-      ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
-      ...(config.townReference === false ? { townReference: false } : {}),
-      ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
-      ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
-      ...(config.contextWindowTokens === undefined
-        ? {}
-        : { contextWindowTokens: config.contextWindowTokens }),
-      ...(config.backendCompaction === undefined
-        ? {}
-        : { backendCompaction: config.backendCompaction }),
-      ...(config.softCompactTokens === undefined
-        ? {}
-        : { softCompactTokens: config.softCompactTokens }),
-      ...(config.softCompactLowTokens === undefined
-        ? {}
-        : { softCompactLowTokens: config.softCompactLowTokens }),
-      ...(config.tailTokens === undefined ? {} : { tailTokens: config.tailTokens }),
-      ...(config.toolSoftCompactChars === undefined
-        ? {}
-        : { toolSoftCompactChars: config.toolSoftCompactChars }),
-      ...(config.reasoningAcrossWakes === undefined
-        ? {}
-        : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
-      ...(config.memory === undefined ? {} : { memory: config.memory }),
-      ...task,
-    });
-  return createOpenCodeResidentDriver({
+  // The resident's conversation continues from its file in `directory`; provider session IDs
+  // are per conversation by default, or sticky per resident when `sessionScope` is `resident`.
+  return createResidentAgentDriver({
     connection: input.connection,
+    client: config.client,
+    ...ports,
     model: config.model,
     directory: input.directory,
-    ...(config.executable === undefined ? {} : { executable: config.executable }),
-    ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-    ...(input.sessionScope === undefined ? {} : { sessionScope: input.sessionScope }),
+    ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
+    ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
+    ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
+    ...(config.townReference === false ? { townReference: false } : {}),
+    ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
+    ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
+    ...(config.contextWindowTokens === undefined
+      ? {}
+      : { contextWindowTokens: config.contextWindowTokens }),
+    ...(config.backendCompaction === undefined
+      ? {}
+      : { backendCompaction: config.backendCompaction }),
+    ...(config.softCompactTokens === undefined
+      ? {}
+      : { softCompactTokens: config.softCompactTokens }),
+    ...(config.softCompactLowTokens === undefined
+      ? {}
+      : { softCompactLowTokens: config.softCompactLowTokens }),
+    ...(config.tailTokens === undefined ? {} : { tailTokens: config.tailTokens }),
+    ...(config.toolSoftCompactChars === undefined
+      ? {}
+      : { toolSoftCompactChars: config.toolSoftCompactChars }),
+    ...(config.reasoningAcrossWakes === undefined
+      ? {}
+      : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
+    ...(config.memory === undefined ? {} : { memory: config.memory }),
     ...task,
   });
 }

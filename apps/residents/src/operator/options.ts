@@ -173,8 +173,6 @@ export const OPERATOR_OPTIONS = {
   args: { type: 'string', default: '{}' },
   delta: { type: 'string', default: '300000' },
   timeout: { type: 'string', default: '180000' },
-  // Default: the OpenCode release pinned by this package (see openCodeExecutable.ts).
-  opencode: { type: 'string' },
   file: { type: 'string' },
   // counterfactual-lab-v1 `intervene`: the intervention's name, its draw seed, share and amount.
   id: { type: 'string' },

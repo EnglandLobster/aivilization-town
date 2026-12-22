@@ -86,9 +86,7 @@ import {
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
-  isMigrantWalletParty,
   mergeStepEffects,
-  migrantWageSettlementEffects,
   propertyFacts as propertyFactEffects,
   performObligation,
   settleLegs,
@@ -743,19 +741,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const d = decided(
         debtorSettles({ state: agreements, obligationId: settleRef, actorId: settlingActor, at }),
       );
-      const o = d.obligation;
-      if (o.content.kind === 'money' && isMigrantWalletParty(state, o.creditorId)) {
-        const paid = migrantWageSettlementEffects({ state, manifest, obligation: o, requestId });
-        if (paid === undefined) throw new ToolRefusal(refusal('not-enough-money'));
-        return {
-          data: { ref: o.id, status: 'fulfilled' },
-          effects: mergeStepEffects(
-            { agreementEvents: [obligationFulfilled(o, at, 'debtor')] },
-            paid,
-          ),
-        };
-      }
-      return performed(o, 'debtor');
+      return performed(d.obligation, 'debtor');
     }
     case 'obligations.release': {
       const act = args.act;

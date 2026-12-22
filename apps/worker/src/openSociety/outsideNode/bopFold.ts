@@ -110,12 +110,7 @@ function addFlowToBucket(bucket: OutsideBopBucket, flow: BoundaryFlow): OutsideB
     ) {
       return { ...bucket, exportInflowCents: bucket.exportInflowCents + cents };
     }
-    if (
-      r === 'passers-by-purchase' ||
-      acc === 'external:passers-by' ||
-      r === 'migrant-rent' ||
-      r.includes('visitor')
-    ) {
+    if (r === 'passers-by-purchase' || acc === 'external:passers-by' || r.includes('visitor')) {
       return { ...bucket, visitorSpendInflowCents: bucket.visitorSpendInflowCents + cents };
     }
     if (

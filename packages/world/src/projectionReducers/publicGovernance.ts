@@ -25,12 +25,7 @@ import { publicPolicyCommand } from '../publicPolicyAction';
 import { applyEnactedGovernancePolicy } from './governance';
 import { applyPublicEmploymentActivation, applyApprovedEmployment } from '../publicEmployment';
 import { applyPublicPayment } from '../publicPayment';
-import {
-  applyImmigrationAction,
-  applyPublicBankAction,
-  officeActRestoration,
-  standingSetting,
-} from '../publicOffices';
+import { applyPublicBankAction, officeActRestoration, standingSetting } from '../publicOffices';
 import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
 import { readW2bProjection, writeW2bProjection } from '../w2bSidecar';
@@ -91,7 +86,6 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.housingChange ||
       e.payload.publicPayment ||
       e.payload.bankChange ||
-      e.payload.immigrationChange ||
       e.payload.reliefChange ||
       e.payload.transitChange ||
       e.payload.servicesChange ||
@@ -243,8 +237,6 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-payment-effect');
     if (!!e.payload.bankChange !== (p?.action.kind === 'set-bank'))
       throw Error('unapproved-public-bank-effect');
-    if (!!e.payload.immigrationChange !== (p?.action.kind === 'set-immigration'))
-      throw Error('unapproved-public-immigration-effect');
     if (!!e.payload.reliefChange !== (p?.action.kind === 'set-relief'))
       throw Error('unapproved-public-relief-effect');
     if (!!e.payload.transitChange !== (p?.action.kind === 'set-transit'))
@@ -375,10 +367,6 @@ export function applyResidentPublicGovernanceProjection(
       if (effectSecond || e.payload.policyChange || !e.payload.bankChange)
         throw Error('public-bank-effect-mismatch');
       next = applyPublicBankAction(w, p, actorId, e.payload.bankChange);
-    } else if (p.action.kind === 'set-immigration') {
-      if (effectSecond || e.payload.policyChange || !e.payload.immigrationChange)
-        throw Error('public-immigration-effect-mismatch');
-      next = applyImmigrationAction(w, p, actorId, e.payload.immigrationChange);
     } else if (p.action.kind === 'set-relief') {
       if (effectSecond || e.payload.policyChange || !e.payload.reliefChange)
         throw Error('public-relief-effect-mismatch');

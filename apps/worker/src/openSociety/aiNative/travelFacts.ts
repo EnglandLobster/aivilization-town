@@ -83,7 +83,7 @@ export function locationPresenceFact(
     (agent) =>
       agent.locationId === destination &&
       w.transitByAgent?.[agent.agentId] === undefined &&
-      c.state.residents[agent.agentId]?.deceased === undefined,
+      c.state.residents[agent.agentId]?.gone === undefined,
   ).length;
   const capacity = w.locations[destination]?.capacity ?? null;
   if (capacity === null) {

@@ -24,7 +24,7 @@ const hereTogether = (state: OpenSocietyState, actorId: string, otherId: string)
     me !== undefined &&
     me !== null &&
     me === them &&
-    state.residents[otherId]?.deceased === undefined &&
+    state.residents[otherId]?.gone === undefined &&
     state.world.transitByAgent?.[actorId] === undefined &&
     state.world.transitByAgent?.[otherId] === undefined
   );

@@ -160,10 +160,6 @@ export function createTownManifest(
     readonly residenceCapacity?: number;
     /** Off unless given (premises-open-residence-v1); no profile enables it. */
     readonly openResidence?: boolean;
-    /** Off unless given (resident-immigration-v1); no profile enables it. */
-    readonly immigration?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['immigration']
-    >;
     /** Off unless given (resident-memory-v1, resident-addressed-wake-v1); no profile enables them. */
     readonly residentMemory?: boolean;
     readonly addressedWake?: boolean;

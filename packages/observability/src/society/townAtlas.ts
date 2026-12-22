@@ -157,20 +157,13 @@ export type AtlasFact =
       readonly name: string;
       readonly cause: 'old-age' | 'illness' | 'starvation' | 'exhaustion';
     }
-  | { readonly kind: 'migrant'; readonly id: string; readonly occupation?: string }
   | {
-      readonly kind: 'hired';
+      readonly kind: 'newcomer';
       readonly id: string;
-      readonly employer: string;
-      readonly wage?: number;
+      readonly name: string;
+      readonly occupation: string;
     }
-  | {
-      readonly kind: 'rented';
-      readonly id: string;
-      readonly location: string;
-      readonly rent: number;
-    }
-  | { readonly kind: 'naturalized'; readonly id: string; readonly days?: number }
+  | { readonly kind: 'left'; readonly id: string; readonly name: string }
   | {
       readonly kind: 'office';
       readonly id: string;

@@ -15,8 +15,6 @@ export type AtlasOrigin =
 
 export type AtlasOccupant = {
   readonly id: string;
-  /** A migrant worker is housed by a rent contract and is not a town resident. */
-  readonly kind: 'resident' | 'migrant';
   readonly origin: AtlasOrigin;
   readonly since?: AtlasSource;
   /** A sojourner keeps the address while staying in another town. */
@@ -40,7 +38,7 @@ export type AtlasTrade = {
 /** One side of a money flow. Public accounts and the outside are named by their sector. */
 export type AtlasParty =
   | {
-      readonly kind: 'resident' | 'firm' | 'migrant';
+      readonly kind: 'resident' | 'firm';
       readonly id: string;
       readonly location?: string;
     }

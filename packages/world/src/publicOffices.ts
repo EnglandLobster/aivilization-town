@@ -22,8 +22,6 @@ import {
 } from '@aivilization/governance';
 import { createEventEnvelope, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
-  assertResidentImmigrationLimits,
-  type ResidentImmigrationLimits,
   type TaxPolicy,
   type PublicBudgetPolicy,
   type SafetyNetSubsidyPolicy,
@@ -32,22 +30,6 @@ import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 
-/** Publicly set immigration limits (`set-immigration`); the founding policy stays as it was. */
-export type ResidentImmigrationLimitsRevision = {
-  readonly revision: number;
-  readonly terms: ResidentImmigrationLimits;
-  readonly changedAt: number;
-  readonly source: {
-    readonly kind: 'public-decision';
-    readonly proposalId: string;
-    readonly actorId: string;
-    readonly procedureRevision: number;
-  };
-};
-export type ResidentImmigrationLimitsChanged = {
-  readonly previousRevision: number;
-  readonly next: ResidentImmigrationLimitsRevision;
-};
 /** The salary transfers of one settlement, each a whole balanced treasury-to-holder transfer. */
 export type PublicOfficesSettledPayload = {
   readonly settlement: PublicOfficesSettlement;
@@ -63,7 +45,12 @@ export function publicBankWorldPolicies(
   return { ...policies, credit: creditPolicyWithPublicBank(policies.credit, w.publicBank) };
 }
 
-type Source = ResidentImmigrationLimitsRevision['source'];
+type Source = {
+  readonly kind: 'public-decision';
+  readonly proposalId: string;
+  readonly actorId: string;
+  readonly procedureRevision: number;
+};
 const sourceOf = (p: PublicProposal, actorId: string): Source => ({
   kind: 'public-decision',
   proposalId: p.id,
@@ -107,57 +94,6 @@ export function applyPublicBankAction(
   if (!expected.accepted || !publicEqual(expected.change, recorded))
     throw Error('public-bank-effect-mismatch');
   return { ...w, publicBank: applyPublicBankChange(w.publicBank!, recorded) };
-}
-
-export function decideImmigrationAction(
-  w: WorldProjection,
-  p: PublicProposal,
-  actorId: string,
-):
-  | { accepted: true; change: ResidentImmigrationLimitsChanged }
-  | { accepted: false; reason: RefusalReason } {
-  const a = p.action,
-    s = w.residentImmigration;
-  if (a.kind !== 'set-immigration' || !s)
-    return { accepted: false, reason: 'resident-immigration-not-enabled' };
-  const revision = s.limits?.revision ?? 1;
-  if (a.expectedRevision !== revision)
-    return { accepted: false, reason: 'resident-immigration-revision-conflict' };
-  try {
-    assertResidentImmigrationLimits(a.terms, s.policy);
-  } catch {
-    // Above the hard cap fixed at founding, or not whole numbers.
-    return { accepted: false, reason: 'resident-immigration-limits-outside-founding-cap' };
-  }
-  return {
-    accepted: true,
-    change: {
-      previousRevision: revision,
-      next: {
-        revision: revision + 1,
-        terms: {
-          maxArrivalsPerInterval: a.terms.maxArrivalsPerInterval,
-          maxPopulation: a.terms.maxPopulation,
-        },
-        changedAt: w.clock.now,
-        source: sourceOf(p, actorId),
-      },
-    },
-  };
-}
-export function applyImmigrationAction(
-  w: WorldProjection,
-  p: PublicProposal,
-  actorId: string,
-  recorded: ResidentImmigrationLimitsChanged,
-): WorldProjection {
-  const expected = decideImmigrationAction(w, p, actorId);
-  if (!expected.accepted || !publicEqual(expected.change, recorded))
-    throw Error('public-immigration-effect-mismatch');
-  return {
-    ...w,
-    residentImmigration: { ...w.residentImmigration!, limits: structuredClone(recorded.next) },
-  };
 }
 
 /** The policies a standing setting falls back to before any public change (from the town seed). */
@@ -282,16 +218,6 @@ export function standingSetting(
           action: { kind, expectedRevision: t.revision, terms: { ...t.terms } },
         }
       );
-    }
-    case 'set-immigration': {
-      const s = w.residentImmigration;
-      if (!s) return undefined;
-      const r = s.limits?.revision ?? 1;
-      const terms = s.limits?.terms ?? {
-        maxArrivalsPerInterval: s.policy.maxArrivalsPerInterval,
-        maxPopulation: s.policy.maxPopulation,
-      };
-      return { revision: r, action: { kind, expectedRevision: r, terms: { ...terms } } };
     }
     case 'set-sector-tax':
     case 'set-land-tenure':

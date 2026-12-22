@@ -178,7 +178,7 @@ function serviceProviderResidents(state: OpenSocietyState, call: DemandCall): Re
     // Repair and contract building are handwork any adult resident can offer to do.
     for (const id of Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en')))
       if (
-        state.residents[id]?.deceased === undefined &&
+        state.residents[id]?.gone === undefined &&
         world.agents[id] !== undefined &&
         legalCapacityOf(state, id) === 'full'
       )
@@ -239,7 +239,7 @@ function serviceProviderResidents(state: OpenSocietyState, call: DemandCall): Re
     } else {
       for (const id of Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en')))
         if (
-          state.residents[id]?.deceased === undefined &&
+          state.residents[id]?.gone === undefined &&
           world.agents[id]?.job !== null &&
           typeof world.agents[id]?.job === 'string' &&
           world.agents[id].job.includes('厨')

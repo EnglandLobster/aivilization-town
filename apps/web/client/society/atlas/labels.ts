@@ -1,8 +1,7 @@
 import { parcelName, type TownAtlas } from '@aivilization/observability';
 
 /**
- * Human labels for what the fishbowl names. An internal id (`parcel-grant-west-2`, `cg:r100`, a
- * migrant cohort serial) is a key for clicking, never text: a label falls back to a plain
+ * Human labels for what the fishbowl names. An internal id (`parcel-grant-west-2`, `cg:r100`) is a key for clicking, never text: a label falls back to a plain
  * description of what the thing is.
  */
 export { parcelName };
@@ -19,9 +18,8 @@ export function placeName(data: Pick<TownAtlas, 'sites' | 'map'>, id: string): s
   return '镇上某处';
 }
 
-/** Someone the record gives no name: a migrant by trade, otherwise only as a person. */
-export const nameless = (occupation?: string) =>
-  occupation ? '一位外地' + occupation : '一位居民';
+/** Someone the record gives no name. */
+export const nameless = () => '一位居民';
 
 /** A firm that is not on the map at this commit. */
 export const firmName = (data: Pick<TownAtlas, 'sites'>, id: string) =>

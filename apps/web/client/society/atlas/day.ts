@@ -62,8 +62,6 @@ export function describe(
         e.kind === 'enterTown' ? '到镇' : '离镇',
         e.townFrom && e.townTo ? nameOf(e.townFrom) + ' → ' + nameOf(e.townTo) : where,
       );
-    case 'naturalize':
-      return label('入籍', where);
     case 'death':
       return label('去世', '');
     case 'birth':

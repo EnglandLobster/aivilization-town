@@ -134,7 +134,7 @@ test('an account retained at home grants no local presence during a stay in anot
   expect(atlas.resident).toBeUndefined();
 });
 
-test('naturalize, settle, and move back across segmented logs without double-counting', () => {
+test('move in, settle, and move back across segmented logs without double-counting', () => {
   const root = mkdtempSync(join(tmpdir(), 'county-migration-'));
   try {
     const town = (id: string) => join(root, 'towns', id);
@@ -171,7 +171,7 @@ test('naturalize, settle, and move back across segmented logs without double-cou
       expect(doc.inTransit).toBe(transit);
       expect(doc).toEqual(readCountyAtlas(root));
     };
-    const natural = event('NaturalizationRegistered', { residentId: trip.actorId });
+    const natural = event('ResidentMovedIn', { residentId: trip.actorId });
     add(a, natural);
     check([1, 0, 0], 0);
     mkdirSync(join(town(a), 'journal-segments'));
@@ -195,7 +195,7 @@ test('naturalize, settle, and move back across segmented logs without double-cou
     check([0, 0, 0], 0);
     // A stay keeps the home town: a guest where they are, away at home, never settled.
     const stay = { ...trip, actorId: 'lk:2', toTown: c, journeyId: 'stay' };
-    add(a, event('NaturalizationRegistered', { residentId: 'lk:2' }));
+    add(a, event('ResidentMovedIn', { residentId: 'lk:2' }));
     add(a, event('ResidentDepartedForTown', { journey: stay }));
     add(c, event('ResidentArrivedFromTown', { journey: stay, at: 3600000 }));
     check([0, 0, 1], 0);

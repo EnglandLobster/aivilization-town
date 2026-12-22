@@ -67,7 +67,7 @@ export const ROSTER: Readonly<
     Object.values(state.world.locations).map((place) => entry('地点', place.locationId)),
   people: ({ state }, me) =>
     Object.keys(state.world.agents)
-      .filter((id) => id !== me && state.residents[id]?.deceased === undefined)
+      .filter((id) => id !== me && state.residents[id]?.gone === undefined)
       .map((id) => entry('住在镇上的人', id)),
   agreements: ({ state }, me) => [
     ...Object.values(state.agreements?.agreements ?? {})

@@ -57,7 +57,7 @@ function adultIds(runtime: OpenSocietyRuntime, exclude: readonly string[] = []):
     .filter(
       (id) =>
         !skip.has(id) &&
-        runtime.state.residents[id]?.deceased === undefined &&
+        runtime.state.residents[id]?.gone === undefined &&
         legalCapacityOf(runtime.state, id) === 'full',
     )
     .sort((a, b) => a.localeCompare(b, 'en'));

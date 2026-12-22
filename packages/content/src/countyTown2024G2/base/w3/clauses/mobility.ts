@@ -1,13 +1,13 @@
 /**
- * Block Ⅲ mobility, migrant and subscription clauses for `county-town-2024-v3` (RFC W3 §4
+ * Block Ⅲ mobility, moving-in and subscription clauses for `county-town-2024-v3` (RFC W3 §4
  * D12–D14).
  *
  * Two cross-district bus lines from the old centre's market stop, timetabled with real in-vehicle
  * times; their headway and fare are public parameters the town government's staff publish. The
- * opening fleet is the logistics firms' trucks. Migrants arrive at the county gate; naturalization
- * reads only objective, committed facts.
+ * opening fleet is the logistics firms' trucks. Whoever moves here arrives at the county gate.
  */
 import { deepFreeze } from '../../../../deepFreeze';
+import { GIVEN_NAMES, SURNAMES } from '../../opening';
 import type { W3Terms } from '@aivilization/world';
 
 const DAY = 86_400_000;
@@ -54,24 +54,27 @@ export const COUNTY_CARRIAGE = deepFreeze({
   },
 } satisfies NonNullable<W3Terms['carriage']>);
 
-export const COUNTY_MIGRANT_LABOR = deepFreeze({
-  version: 'migrant-labor-v1',
-  cohortId: 'county-v3-migrants',
-  seed: 'county-2024-v3-migrant-seed-1',
+export const COUNTY_OUTSIDE_CANDIDATES = deepFreeze({
+  version: 'outside-candidates-v1',
+  idPrefix: 'county-newcomer',
+  seed: 'county-2024-outside-candidates-1',
+  surnames: SURNAMES,
+  givenNames: GIVEN_NAMES,
   occupations: ['厨师', '泥瓦匠', '搬运工'],
   savingsRange: { minimum: 10_000, maximum: 200_000 },
   ageRange: { minimumDays: 18 * 365, maximumDays: 45 * 365 },
-  dailyConsiderationCap: 2,
+  educationRange: { minimum: 130, maximum: 380 },
+  perDay: 2,
   arrivalPlaceId: 'county-gate',
-} satisfies NonNullable<W3Terms['migrantLabor']>);
+} satisfies NonNullable<W3Terms['outsideCandidates']>);
 
-export const COUNTY_NATURALIZATION = deepFreeze({
-  version: 'naturalization-v1',
+export const COUNTY_VOTING_QUALIFICATION = deepFreeze({
+  version: 'voting-qualification-v1',
   minimumResidentDays: 365,
-  requiresLawfulHousing: true,
   minimumEmployedDays: 180,
+  requiresHome: true,
   maximumArrearsDays: 30,
-} satisfies NonNullable<W3Terms['naturalization']>);
+} satisfies NonNullable<W3Terms['votingQualification']>);
 
 export const COUNTY_SUBSCRIPTIONS = deepFreeze({
   version: 'subscriptions-v1',

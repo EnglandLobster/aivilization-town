@@ -3,7 +3,7 @@
  * `gazette.issue` and `migration.journey` here. It produces only the facts an envelope carries
  * (CA2): a received gazette exactly as published, or the arrival (or the refusal that sends the
  * traveller home with the same cash and bundle). Every decision reads this town's own state: its
- * founding slice names its lines and stations, its voted immigration limit decides the quota.
+ * founding slice names its lines and stations, its free dwellings decide who can stay.
  */
 import { reasonOfError, refusalCodeOf } from '@aivilization/sim-core';
 import type { CivEnvelope, CivEnvelopeKind } from '@aivilization/sim-core';

@@ -23,7 +23,7 @@ function guardiansToAlert(state: OpenSocietyState, wardId: string): string[] {
     id !== wardId &&
     state.world.agents[id] !== undefined &&
     state.residents[id] !== undefined &&
-    state.residents[id].deceased === undefined &&
+    state.residents[id].gone === undefined &&
     legalCapacityOf(state, id) === 'full';
 
   const ledger = state.lifeCourse;

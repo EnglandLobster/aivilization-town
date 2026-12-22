@@ -15,7 +15,6 @@ const kinds = new Map(
 const milestones = new Map(
   Object.entries({
     move: '搬家',
-    naturalize: '落户',
     enterTown: '来到镇上',
     leaveTown: '离镇',
     death: '离世',

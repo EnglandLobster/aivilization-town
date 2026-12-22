@@ -65,7 +65,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     const unemployed = Object.values(runtime.state.world.agents).find(
       (a) =>
         a.job === null &&
-        runtime.state.residents[a.agentId]?.deceased === undefined &&
+        runtime.state.residents[a.agentId]?.gone === undefined &&
         legalCapacityOf(runtime.state, a.agentId) === 'full' &&
         !Object.values(runtime.state.world.enterprises).some(
           (e) => e.ownerAgentId === a.agentId || e.employeeAgentIds.includes(a.agentId),

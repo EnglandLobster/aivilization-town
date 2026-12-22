@@ -60,7 +60,6 @@ export * from './successionControlExecutionModel';
 export * from './successionControlExecution';
 
 export * from './residentAdmission';
-export * from './residentImmigration';
 export * from './residentVitality';
 
 export * from './openLabor';
@@ -81,10 +80,10 @@ export * from './exposure';
 
 export * from './injury';
 
-// W3 Wave 0 contracts: cross-district lines, migrant labour access and naturalization.
+// W3 Wave 0 contracts: cross-district lines; who may move here, and when they vote.
 export * from './transit/crossDistrictTransit';
-export * from './migrantLabor';
-export * from './naturalization/index';
+export * from './outsideCandidates';
+export * from './votingQualification';
 
 // W4 Wave 0 contract (block Ⅱ): tiered public services (care and schooling tiers as data).
 export * from './publicServices/contracts';

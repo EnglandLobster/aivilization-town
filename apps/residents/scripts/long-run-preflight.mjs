@@ -1449,16 +1449,16 @@ async function runSingleChild(ctx, controller) {
         ctx.writeProgress();
       },
       onNewDay: async (day) => {
-        if (config.kind === 'agent' && runtime.townDefinition.w3?.migrantLabor !== undefined) {
-          const outcomes = await residents.runMigrantLightSessions({
+        if (config.kind === 'agent') {
+          const outsiders = await residents.askOutsiders({
             runtime,
-            client: config.client,
-            model: config.model,
-            day,
+            populationLimit: residents.populationLimitOf(runtime),
+            ask: residents.modelAsks(runtime, config.client, config.model, {
+              signal: controller.signal,
+            }),
             signal: controller.signal,
           });
-          if (outcomes.length > 0)
-            process.stdout.write(`${JSON.stringify({ migrantSessions: day, outcomes })}\n`);
+          if (outsiders.length > 0) process.stdout.write(`${JSON.stringify({ day, outsiders })}\n`);
         }
         townState.lastDay = day;
         const sample = buildSample(ctx, 'daily', day, [townState]);

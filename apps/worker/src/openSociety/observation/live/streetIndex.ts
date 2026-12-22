@@ -8,11 +8,7 @@ import type {
   AtlasStreet,
   AtlasTrade,
 } from '@aivilization/observability';
-import {
-  isResidentPresent,
-  readInterTownTradeState,
-  readW3CityProjection,
-} from '@aivilization/world';
+import { isResidentPresent, readInterTownTradeState, newcomersOf } from '@aivilization/world';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
 import { observerDayLengthMs } from './source';
@@ -43,7 +39,6 @@ export function partyOfAccount(accountId: string, sector: string): string {
   const id = rest.join(':');
   if (head === 'agent') return 'a:' + id;
   if (head === 'enterprise') return 'e:' + id;
-  if (head === 'external' && rest[0] === 'wallet' && rest[1]) return 'm:' + rest.slice(1).join(':');
   if (sector === 'external' || sector === 'market' || head === 'external') return 'o';
   if (sector === 'bank' || head === 'bank') return 'b';
   if (['treasury', 'public-service', 'collective', 'estate', 'monetary-authority'].includes(sector))
@@ -59,12 +54,6 @@ export function partyOf(key: string, state?: OpenSocietyState): AtlasParty {
   if (head === 'a')
     return { kind: 'resident', id, ...at(agent?.residenceLocationId ?? agent?.locationId) };
   if (head === 'e') return { kind: 'firm', id, ...at(state?.world.enterprises[id]?.placeId) };
-  if (head === 'm')
-    return {
-      kind: 'migrant',
-      id,
-      ...at(state && readW3CityProjection(state.world)?.migrants?.[id]?.housing?.placeId),
-    };
   if (head === 'p') return { kind: 'public', id };
   if (head === 'n') return id ? { kind: 'neighbour', town: id } : { kind: 'neighbour' };
   if (head === 'f') return { kind: 'neighbour' };
@@ -274,46 +263,18 @@ export class StreetIndex {
             at,
             ref,
             location: p.nextResidenceLocationId,
-            origin: {
-              kind: 'address',
-              ...(p.previousResidenceLocationId ? { location: p.previousResidenceLocationId } : {}),
-            },
+            origin:
+              !p.previousResidenceLocationId && newcomersOf(state.world)[p.agentId]
+                ? { kind: 'county-outside' }
+                : {
+                    kind: 'address',
+                    ...(p.previousResidenceLocationId
+                      ? { location: p.previousResidenceLocationId }
+                      : {}),
+                  },
           });
           break;
         }
-        case 'ResidentArrived': {
-          const home = e.payload.initialState.residenceLocationId;
-          if (home)
-            this.moved(e.payload.agentId, {
-              commit,
-              at,
-              ref,
-              location: home,
-              origin: { kind: 'county-outside' },
-            });
-          break;
-        }
-        case 'NaturalizationRegistered': {
-          const home = e.payload.residenceLocationId;
-          if (home)
-            this.moved(e.payload.residentId, {
-              commit,
-              at,
-              ref,
-              location: home,
-              origin: { kind: 'county-outside' },
-            });
-          break;
-        }
-        case 'MigrantHoused':
-          this.moved(e.payload.visitorId, {
-            commit,
-            at,
-            ref,
-            location: e.payload.placeId,
-            origin: { kind: 'county-outside' },
-          });
-          break;
         case 'ResidentBorn': {
           const home = state.world.agents[e.payload.residentId]?.residenceLocationId;
           if (home)
@@ -339,23 +300,16 @@ export class StreetIndex {
     return { ...base, ...this.flows(day, commit, state) };
   }
 
-  private occupant(
-    id: string,
-    kind: AtlasOccupant['kind'],
-    location: string,
-    commit: number,
-  ): Omit<AtlasOccupant, 'away'> {
+  private occupant(id: string, location: string, commit: number): Omit<AtlasOccupant, 'away'> {
     const last = (this.moves.get(id) ?? []).filter((m) => m.commit <= commit).at(-1);
     if (last?.location === location)
       return {
         id,
-        kind,
         origin: last.origin,
         since: { commit: last.commit, at: last.at, ref: last.ref },
       };
-    if (!last && this.founding.get(id) === location)
-      return { id, kind, origin: { kind: 'founding' } };
-    return { id, kind, origin: { kind: 'unseen' } };
+    if (!last && this.founding.get(id) === location) return { id, origin: { kind: 'founding' } };
+    return { id, origin: { kind: 'unseen' } };
   }
 
   private homes(state: OpenSocietyState, commit: number): AtlasHome[] {
@@ -367,18 +321,12 @@ export class StreetIndex {
     };
     for (const id of Object.keys(state.residents).sort()) {
       const agent = state.world.agents[id];
-      if (!agent?.residenceLocationId || state.residents[id]?.deceased !== undefined) continue;
+      if (!agent?.residenceLocationId || state.residents[id]?.gone !== undefined) continue;
       const away = !isResidentPresent(state.world, id);
       add(agent.residenceLocationId, {
-        ...this.occupant(id, 'resident', agent.residenceLocationId, commit),
+        ...this.occupant(id, agent.residenceLocationId, commit),
         ...(away ? { away: true as const } : {}),
       });
-    }
-    const migrants = readW3CityProjection(state.world)?.migrants ?? {};
-    for (const id of Object.keys(migrants).sort()) {
-      const m = migrants[id]!;
-      if (!m.housing || m.residentId !== undefined) continue;
-      add(m.housing.placeId, this.occupant(id, 'migrant', m.housing.placeId, commit));
     }
     return [...homes].map(([location, occupants]) => ({ location, occupants }));
   }

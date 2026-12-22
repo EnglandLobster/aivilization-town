@@ -28,7 +28,6 @@ import {
   computePopulationValve,
   defaultOutsideScaleForDefinition,
   emptyOutsideBopBucket,
-  evaluateMigrantArrivalGate,
   foldOutsideBopWorldEvent,
   OUTSIDE_BOP_FOLD_VERSION,
   OUTSIDE_NODE_CADENCE_INTERVAL_MS,
@@ -162,7 +161,6 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
       expect(zero.waves.rebalanceActive).toBe(false);
       expect(zero.valve.active).toBe(false);
       expect(zero.valve.touristBuyerQuota).toBe(0);
-      expect(zero.valve.migrantInflowCap).toBe(0);
       expect(zero.valve.reason).toBe('outside-retired');
 
       // Cadence returns undefined immediately when retired.
@@ -500,76 +498,6 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
     });
   });
 
-  test('population valve blocks migrant inflow when no jobs or housing are available', () => {
-    withTempTown(({ runtime }) => {
-      const bop = computeOutsideBalanceOfPayments(runtime.state);
-      const config = resolveOutsideWorldNodeConfig(runtime.manifest, { outsideScale: 1.0 });
-      const waves = computeOutsideDemandWaves({
-        state: runtime.state,
-        manifest: runtime.manifest,
-        config,
-        bop,
-      });
-
-      // Force zero public seat vacancies and zero residence capacity.
-      const zeroLocs = Object.fromEntries(
-        Object.entries(runtime.state.world.locations).map(([id, loc]) => [
-          id,
-          { ...loc, capacity: 0 },
-        ]),
-      );
-      const fullPublicLabor =
-        runtime.state.world.publicLabor === undefined
-          ? undefined
-          : {
-              ...runtime.state.world.publicLabor,
-              configuration: {
-                ...runtime.state.world.publicLabor.configuration,
-                occupationSeats: {},
-              },
-            };
-      const noRoomState = {
-        ...runtime.state,
-        world: {
-          ...runtime.state.world,
-          locations: zeroLocs,
-          ...(fullPublicLabor === undefined ? {} : { publicLabor: fullPublicLabor }),
-        },
-      };
-      const blocked = computePopulationValve({
-        state: noRoomState,
-        manifest: runtime.manifest,
-        config,
-        waves,
-      });
-      expect(blocked.openJobSlots).toBe(0);
-      expect(blocked.vacantRentableHomes).toBe(0);
-      expect(blocked.migrantInflowCap).toBe(0);
-      expect(blocked.reason).toBe('no-jobs-or-housing');
-
-      // When real vacant housing capacity exists, migrant inflow is positive yet capped.
-      const openLocs = Object.fromEntries(
-        Object.entries(runtime.state.world.locations).map(([id, loc]) => [
-          id,
-          { ...loc, capacity: 100 },
-        ]),
-      );
-      const openState = {
-        ...noRoomState,
-        world: { ...noRoomState.world, locations: openLocs },
-      };
-      const allowed = computePopulationValve({
-        state: openState,
-        manifest: runtime.manifest,
-        config,
-        waves,
-      });
-      expect(allowed.vacantRentableHomes).toBeGreaterThan(0);
-      expect(allowed.migrantInflowCap).toBeGreaterThan(0);
-      expect(allowed.migrantInflowCap).toBeLessThanOrEqual(config.maxMigrantsPerCycle);
-    });
-  });
-
   test('market and gov query views attach compact outsideWorld summary', () => {
     withTempTown(({ runtime }) => {
       const actor = Object.keys(runtime.state.world.agents)[0]!;
@@ -722,63 +650,6 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
         expect(capped.quote.unitPrice).toBeLessThanOrEqual(Math.floor(importUnit * 0.98));
         expect(capped.quote.depthRemaining).toBe(good.dailyExportDepth * 2 - 1);
       }
-    });
-  });
-
-  test('population valve includes private enterprise openSlots and migrant gate respects outsideScale=0', () => {
-    withTempTown(({ runtime }) => {
-      const zeroLocs = Object.fromEntries(
-        Object.entries(runtime.state.world.locations).map(([id, loc]) => [
-          id,
-          { ...loc, capacity: 0 },
-        ]),
-      );
-      const emptyPublicLabor =
-        runtime.state.world.publicLabor === undefined
-          ? undefined
-          : {
-              ...runtime.state.world.publicLabor,
-              configuration: {
-                ...runtime.state.world.publicLabor.configuration,
-                occupationSeats: {},
-              },
-            };
-      const firstFirm = Object.values(runtime.state.world.enterprises)[0]!;
-      const filledCount = firstFirm.employeeAgentIds.length;
-      const privateHiringState = {
-        ...runtime.state,
-        world: {
-          ...runtime.state.world,
-          locations: zeroLocs,
-          ...(emptyPublicLabor === undefined ? {} : { publicLabor: emptyPublicLabor }),
-          enterprises: {
-            ...runtime.state.world.enterprises,
-            [firstFirm.enterpriseId]: {
-              ...firstFirm,
-              status: 'active' as const,
-              jobPosting: {
-                wageOffer: 20_000, // 200 yuan/day
-                openSlots: filledCount + 4, // 4 genuine net vacancies
-                postedAt: 0,
-              },
-            },
-          },
-        },
-      };
-
-      const gateActive = evaluateMigrantArrivalGate(privateHiringState, runtime.manifest, {
-        outsideScale: 1.0,
-      });
-      expect(gateActive.valve.openJobSlots).toBe(4);
-      expect(gateActive.valve.migrantInflowCap).toBeGreaterThan(0);
-      expect(gateActive.allowed).toBe(true);
-
-      const gateRetired = evaluateMigrantArrivalGate(privateHiringState, runtime.manifest, {
-        outsideScale: 0,
-      });
-      expect(gateRetired.allowed).toBe(false);
-      expect(gateRetired.reason).toBe('migrant:outside-retired');
-      expect(gateRetired.migrantInflowCap).toBe(0);
     });
   });
 });

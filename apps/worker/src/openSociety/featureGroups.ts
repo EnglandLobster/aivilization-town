@@ -142,8 +142,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     key: 'migration',
-    plain: '外来务工：来镇简报与决定、雇用、发薪、租房、汇款、入籍',
-    members: ['migrant.*', 'naturalization.*'],
+    plain: '搬离本镇',
+    members: ['town.leave'],
   },
   {
     // W5 Wave 0: listed only in a town whose manifest enabled a W5 key (none does by default).
@@ -218,9 +218,6 @@ const GATES: Readonly<Record<string, FeatureGate>> = {
   'an admitted creditor': { label: '已确认的债权人' },
   'a creditor with a committed default fact': { label: '持有已提交违约事实的债权人' },
   'the secured party of a defaulted pledge': { label: '违约质押的担保权人' },
-  'a migrant': { label: '外来务工者' },
-  'a migrant meeting every published objective condition': { label: '满足公布条件的外来务工者' },
-  'a candidate on your light session': { label: '来镇候选人' },
   'a publisher': { label: '发布者' },
 };
 

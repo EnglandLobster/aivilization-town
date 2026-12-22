@@ -1,4 +1,9 @@
-import { asAgentId, createEventEnvelope, RefusedError } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  createEventEnvelope,
+  RefusedError,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   assertResidentVitalityPolicy,
   residentBodyCapable,
@@ -13,6 +18,7 @@ import type { WorldEvent } from './events';
 import { applyWorldEvent, resolveAgentAgeAnchorMs, type WorldProjection } from './projection';
 import { residentCommerceEvent } from './residentCommerce';
 import { prepareResidentEmploymentDeparture } from './residentEmploymentDeparture';
+import type { ResidentPopulationDeparture } from './residentExitCapture';
 
 /** World side of resident-vitality-v1 (rates and rules: `RESIDENT_VITALITY_POLICY`). */
 type Context = {
@@ -64,7 +70,7 @@ export function residentsDueToDie(w: WorldProjection): string[] {
 }
 
 /**
- * Commerce the dying resident could end on their own, ended as they would: their offers are
+ * Commerce a resident who is dying or leaving could end on their own, ended as they would: their offers are
  * withdrawn, their payment requests closed, orders not yet delivered cancelled (escrow back to the
  * buyer, held goods back to the seller) and deposits held for them returned to the payer. All of it
  * settles while the body still holds an account, so their share then passes into the estate with
@@ -72,7 +78,7 @@ export function residentsDueToDie(w: WorldProjection): string[] {
  * yet settled), delivered or disputed orders and deposits they made for someone else stay held
  * until the settlement of the estate (`residentEstate.ts`).
  */
-function commerceEndedByDeath(w: WorldProjection, id: string): CommerceCommand[] {
+function commerceEndedByGoing(w: WorldProjection, id: string): CommerceCommand[] {
   const s = w.residentCommerce;
   if (!s) return [];
   const living = (other: string) => Object.hasOwn(w.agents, other);
@@ -123,15 +129,59 @@ export function prepareResidentDeath(
     readonly exhaustionEnergyThreshold: number;
   },
 ): { readonly cause: ResidentDeathCause; readonly events: readonly WorldEvent[] } {
-  let w = input.projection;
+  const w = input.projection;
   const a = w.agents[input.agentId],
     policy = w.residentVitality?.policy;
   if (!policy || !a || !residentBodyDead(a.physiology.health))
     throw Error('resident-not-due-to-die');
   const at = w.clock.now;
   const cause = a.deathCause ?? residentDeathCause(a.physiology, input.exhaustionEnergyThreshold);
+  const going = prepareResidentGoing({
+    ...input,
+    departure: (sequence) =>
+      createEventEnvelope({
+        id: `${input.requestId}:died`,
+        simulationId: input.simulationId,
+        sequence,
+        occurredAt: at,
+        type: 'AgentDied' as const,
+        payload: {
+          agentId: asAgentId(input.agentId),
+          cause,
+          diedAt: at,
+          // Ageing is not modelled; this is the time since the body entered the world.
+          ageDays: (at - resolveAgentAgeAnchorMs(a)) / 86_400_000,
+          retired: false,
+          policyVersion: policy.version,
+          estate: {
+            burnedCurrency: 0,
+            inventoryByCommodity: {},
+            depositForfeited: 0,
+            writtenOffLoanIds: [],
+          },
+        },
+      }),
+  });
+  if (!going.accepted) throw new RefusedError(going.reason);
+  return { cause, events: going.events };
+}
+
+/**
+ * Somebody is gone from the town, dead or by their own decision: their open commerce ended, their
+ * job left and their activities stopped, then the body removed by `departure`, with what they had
+ * in custody. The caller settles the custody in the same commit (`prepareResidentEstateSettlement`).
+ */
+export function prepareResidentGoing(
+  input: Context & {
+    readonly agentId: string;
+    readonly departure: (sequence: number) => ResidentPopulationDeparture;
+  },
+):
+  | { readonly accepted: true; readonly events: readonly WorldEvent[] }
+  | { readonly accepted: false; readonly reason: RefusalReason } {
+  let w = input.projection;
   const events: WorldEvent[] = [];
-  for (const command of commerceEndedByDeath(w, input.agentId)) {
+  for (const command of commerceEndedByGoing(w, input.agentId)) {
     const d = residentCommerceEvent({
       projection: w,
       actorId: input.agentId,
@@ -140,46 +190,27 @@ export function prepareResidentDeath(
       simulationId: input.simulationId,
       nextSequence: input.nextSequence + events.length,
     });
-    if (!d.accepted) throw new RefusedError(d.reason);
+    if (!d.accepted) return d;
     for (const e of d.events) {
       w = applyWorldEvent(w, e);
       events.push(e);
     }
   }
-  const died = createEventEnvelope({
-    id: `${input.requestId}:died`,
-    simulationId: input.simulationId,
-    sequence: input.nextSequence + events.length,
-    occurredAt: at,
-    type: 'AgentDied' as const,
-    payload: {
-      agentId: asAgentId(input.agentId),
-      cause,
-      diedAt: at,
-      // Ageing is not modelled; this is the time since the body entered the world.
-      ageDays: (at - resolveAgentAgeAnchorMs(a)) / 86_400_000,
-      retired: false,
-      policyVersion: policy.version,
-      estate: {
-        burnedCurrency: 0,
-        inventoryByCommodity: {},
-        depositForfeited: 0,
-        writtenOffLoanIds: [],
-      },
-    },
+  const left = prepareResidentEmploymentDeparture({
+    projection: w,
+    departure: input.departure(input.nextSequence + events.length),
   });
-  const departure = prepareResidentEmploymentDeparture({ projection: w, departure: died });
-  if (!departure.accepted) throw new RefusedError(departure.reason);
-  assertDeathConserves(input.projection, departure.events.reduce(applyWorldEvent, w));
-  return { cause, events: [...events, ...departure.events] };
+  if (!left.accepted) return left;
+  assertGoingConserves(input.projection, left.events.reduce(applyWorldEvent, w));
+  return { accepted: true, events: [...events, ...left.events] };
 }
 
 /**
- * A death moves money and goods, it never creates or destroys them: the money supply is unchanged,
+ * Going moves money and goods into custody, it never creates or destroys them: the money supply is unchanged,
  * and the money and the goods held by residents, enterprises, the treasury, commerce escrow and
  * estate custody add up to the same totals before and after.
  */
-function assertDeathConserves(before: WorldProjection, after: WorldProjection) {
+function assertGoingConserves(before: WorldProjection, after: WorldProjection) {
   const money = (w: WorldProjection) =>
     Object.values(w.agents).reduce((n, a) => n + a.balance, 0) +
     Object.values(w.enterprises).reduce((n, e) => n + e.balance, 0) +
@@ -205,5 +236,5 @@ function assertDeathConserves(before: WorldProjection, after: WorldProjection) {
     !close(money(before), money(after)) ||
     [...new Set([...g0.keys(), ...g1.keys()])].some((k) => !close(g0.get(k) ?? 0, g1.get(k) ?? 0))
   )
-    throw Error('resident-death-must-conserve-money-and-goods');
+    throw Error('resident-going-must-conserve-money-and-goods');
 }

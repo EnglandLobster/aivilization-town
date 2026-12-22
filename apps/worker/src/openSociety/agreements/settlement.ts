@@ -24,7 +24,6 @@ import {
   handlePropertyLien,
   handlePropertyLienRelease,
   handlePropertySecurityForeclosure,
-  planMigrantWage,
   propertyRegistryOf,
   readW3CityProjection,
   type AgreementSettlementGoods,
@@ -109,50 +108,6 @@ function settlementEffects(
       decided.reason === 'insufficient-balance' ? refusal('not-enough-money') : decided.reason,
     );
   return { worldEvents: [decided.event] };
-}
-
-/** Whether `partyId` is an in-town migrant's boundary wallet (not yet a resident). */
-export function isMigrantWalletParty(state: OpenSocietyState, partyId: string): boolean {
-  const migrant = readW3CityProjection(state.world)?.migrants?.[partyId];
-  return migrant !== undefined && migrant.residentId === undefined;
-}
-
-/**
- * A day's migrant wage owed by an employer to an in-town migrant's boundary wallet. The schedule
- * is an ordinary agreement obligation; only the boundary wallet's settlement stays a
- * `MigrantWagePaid` fact until migrants become ordinary parties (3.2). Undefined when the wallet
- * or employer is gone or the employer cannot pay now (the obligation then stays owed/defaults).
- */
-export function migrantWageSettlementEffects(input: {
-  readonly state: OpenSocietyState;
-  readonly manifest: OpenSocietyManifest;
-  readonly obligation: Obligation;
-  readonly requestId: string;
-}): OpenSocietyEffects | undefined {
-  const o = input.obligation;
-  if (o.content.kind !== 'money' || !isMigrantWalletParty(input.state, o.creditorId))
-    return undefined;
-  if (input.state.world.agents[o.debtorId] === undefined) return undefined;
-  const plan = planMigrantWage({
-    projection: input.state.world,
-    visitorId: o.creditorId,
-    employerId: o.debtorId,
-    days: 1,
-    paymentId: `${input.requestId}:wage`,
-  });
-  if (!plan.accepted || plan.payload.amount !== o.content.amountCents) return undefined;
-  return {
-    worldEvents: [
-      createEventEnvelope({
-        id: `${input.requestId}:paid`,
-        simulationId: input.manifest.simulationId,
-        type: 'MigrantWagePaid' as const,
-        sequence: input.state.worldSequence + 1,
-        occurredAt: input.state.world.clock.now,
-        payload: plan.payload,
-      }),
-    ],
-  };
 }
 
 /** Money only (a ruling, a fee), after `before`. */

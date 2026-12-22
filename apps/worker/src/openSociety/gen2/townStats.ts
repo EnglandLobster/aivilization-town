@@ -195,7 +195,7 @@ export function countWorkingAgeEmployment(state: OpenSocietyState): WorkingAgeEm
   let workingAgeCount = 0;
   let employedCount = 0;
   for (const [id, agent] of Object.entries(w.agents)) {
-    if (state.residents[id]?.deceased !== undefined) continue;
+    if (state.residents[id]?.gone !== undefined) continue;
     if (hasResidentRegistry && !Object.hasOwn(state.residents, id)) continue;
     if (agent.retiredAtMs !== undefined) continue;
     const stage = resolvedLifeStage(state, id);
@@ -397,7 +397,7 @@ export function applyTownStatsWorldEvent(
       changed = true;
       break;
     }
-    case 'ResidentArrived': {
+    case 'ResidentMovedIn': {
       immigrants += 1;
       changed = true;
       break;
@@ -686,7 +686,7 @@ export function buildTownStatsBulletin(input: {
   let populationTotal = 0;
   const hasResidentRegistry = Object.keys(state.residents).length > 0;
   for (const [id, agent] of Object.entries(w.agents)) {
-    if (state.residents[id]?.deceased !== undefined) continue;
+    if (state.residents[id]?.gone !== undefined) continue;
     if (hasResidentRegistry && !Object.hasOwn(state.residents, id)) continue;
     populationTotal += 1;
     const stage = resolvedLifeStage(state, id);

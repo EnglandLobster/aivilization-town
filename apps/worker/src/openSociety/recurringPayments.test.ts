@@ -1,7 +1,7 @@
 /**
  * Periodic payments (`pay-every`, `recurring-payments-v1`): each period is an ordinary obligation
  * that settles automatically, defaults when unpaid, and can be sued on; the new g2 town turns the
- * old household cost-share register and migrant daily-wage cadence off, while a legacy manifest
+ * old household cost-share register off, while a legacy manifest
  * without the clause keeps them.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -218,96 +218,6 @@ describe('recurring payments (pay-every)', () => {
             o.content.amountCents === 5_000,
         ),
       ).toBe(true);
-    },
-  );
-
-  test(
-    'migrant daily wage is a pay-every obligation settled to the boundary wallet; unpaid days default instead of arrears fields',
-    { timeout: 120_000 },
-    () => {
-      const runtime = fresh();
-      const cohort = runtime.townDefinition.w3?.migrantLabor;
-      expect(cohort).toBeDefined();
-      const visitor = `${cohort!.cohortId}-0001`;
-      const came = runtime.migrantInvoke(visitor, {
-        requestId: 'recurring-migrant-come',
-        operation: 'migrant.consider',
-        payload: JSON.stringify({ decision: 'come' }),
-      });
-      expect(came.ok, came.error).toBe(true);
-      const employer = adults(runtime)[0]!;
-      const offered = invoke(
-        runtime,
-        employer,
-        'feature.invoke',
-        {
-          operation: 'migrant.hire',
-          payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
-        },
-        'recurring-migrant-offer',
-      );
-      expect(offered.ok, offered.error).toBe(true);
-      const hired = runtime.migrantInvoke(visitor, {
-        requestId: 'recurring-migrant-accept',
-        operation: 'migrant.hire',
-        payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
-      });
-      expect(hired.ok, hired.error).toBe(true);
-      const agreement = Object.values(runtime.state.agreements!.agreements).find(
-        (a) => a.status === 'accepted' && a.counterpartyId === visitor,
-      )!;
-      expect(agreement).toBeDefined();
-      const wageLeg = agreement.legs.find(
-        (leg): leg is Extract<AgreementLeg, { kind: 'pay-every' }> => leg.kind === 'pay-every',
-      );
-      expect(wageLeg).toMatchObject({
-        from: employer,
-        to: visitor,
-        amountCents: 8_000,
-        everyMs: DAY_MS,
-      });
-      const firstId = `${agreement.id}.${agreement.legs.indexOf(wageLeg!) + 1}.1`;
-      const first = runtime.state.agreements!.obligations[firstId]!;
-      const city = () => readW3CityProjection(runtime.state.world)?.migrants?.[visitor];
-      const walletBefore = city()?.walletBalance ?? 0;
-      advanceTo(runtime, first.dueAt + 1_000);
-      expect(city()?.walletBalance).toBe(walletBefore + 8_000);
-      expect(runtime.state.agreements!.obligations[firstId]!.status).toBe('fulfilled');
-      expect(city()?.employments[0]?.settledDays).toBe(1);
-      const allEvents = runtime.journal.commits.flatMap((c) => c.worldEvents ?? []);
-      expect(
-        allEvents.some(
-          (e) =>
-            e.type === 'MigrantWagePaid' &&
-            e.payload.employerId === employer &&
-            e.payload.visitorId === visitor &&
-            e.payload.amount === 8_000,
-        ),
-      ).toBe(true);
-
-      const secondDue = first.dueAt + DAY_MS;
-      setBalance(runtime, employer, 0);
-      advanceTo(runtime, secondDue + DAY_MS + 1_000);
-      const secondId = `${agreement.id}.${agreement.legs.indexOf(wageLeg!) + 1}.2`;
-      expect(runtime.state.agreements!.obligations[secondId]!.status).toBe('defaulted');
-      expect(city()?.employments[0]?.unpaidDays).toBeUndefined();
-      expect(city()?.employments[0]?.arrearsCents).toBeUndefined();
-      const events = runtime.journal.commits.flatMap((c) => c.worldEvents ?? []);
-      expect(events.some((e) => e.type === 'MigrantWageArrearsRecorded')).toBe(false);
-      // The unpaid day is an ordinary defaulted obligation on the worker's court docket and can be
-      // filed as a case; the lightweight migrant session has no resident tool shell yet (the wallet
-      // merge is deferred), so the filing decision is checked at the domain boundary.
-      expect(runtime.state.agreements!.obligations[secondId]!.debtorId).toBe(employer);
-      const filed = fileCase({
-        state: runtime.state.agreements!,
-        id: 'C999',
-        at: runtime.state.world.clock.now,
-        filerId: visitor,
-        subject: { kind: 'obligation', id: secondId },
-        claim: '欠我一天工钱，请判付清',
-        court: true,
-      });
-      expect(filed.ok, filed.ok ? '' : filed.reason).toBe(true);
     },
   );
 

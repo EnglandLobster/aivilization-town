@@ -22,7 +22,8 @@ import {
 } from '@aivilization/premises';
 import type { CarrierQuote, CarriageAgreement, CarriageVehicle } from '@aivilization/commerce';
 import type { CrossDistrictLine, PublishedCrossDistrictLine } from '@aivilization/society';
-import type { WorldAgentState, WorldProjection } from '../projection';
+import type { WorldProjection } from '../projection';
+import type { NewcomerRecord } from './townArrival';
 import { cowSet } from '../projectionDraft';
 import type { DistrictDistanceRequest, DistrictMapPort } from '../w3Ports';
 import type { FunctionalDistrictsTerms } from '../w3Terms';
@@ -58,39 +59,6 @@ export type CityConsignment = {
   readonly deliveredAt?: number;
 };
 
-export type CityMigrant = {
-  readonly visitorId: string;
-  readonly walletId: string;
-  /** The boundary wallet: outside domestic circulation until naturalization. */
-  readonly walletBalance: number;
-  readonly occupation: string;
-  readonly arrivedAt: number;
-  readonly placeId: string;
-  readonly employments: readonly {
-    readonly contractId: string;
-    readonly employerId: string;
-    readonly wagePerDay: number;
-    readonly from: number;
-    readonly to?: number;
-    /** Whole contract days already settled (paid or recorded as arrears). */
-    readonly settledDays?: number;
-    /** Whole days whose wage could not be paid when due. */
-    readonly unpaidDays?: number;
-    /** Unpaid migrant wages accumulated for this contract, in cents. */
-    readonly arrearsCents?: number;
-  }[];
-  readonly housing?: {
-    readonly landlordId: string;
-    readonly placeId: string;
-    readonly districtId: string;
-    readonly since: number;
-    readonly paidThrough: number;
-  };
-  readonly factRefs: readonly string[];
-  readonly naturalizedAt?: number;
-  readonly residentId?: string;
-};
-
 export type W3CityProjectionState = {
   readonly districts?: {
     readonly districtIds: readonly string[];
@@ -111,11 +79,12 @@ export type W3CityProjectionState = {
     readonly quotes: Readonly<Record<string, CityQuote>>;
     readonly consignments: Readonly<Record<string, CityConsignment>>;
   };
-  readonly migrants?: Readonly<Record<string, CityMigrant>>;
-  readonly considerations?: { readonly day: number; readonly visitorIds: readonly string[] };
-  readonly naturalizations?: Readonly<
-    Record<string, { readonly residentId: string; readonly at: number }>
-  >;
+  /** Whoever moved here after the founding, by resident ID. */
+  readonly newcomers?: Readonly<Record<string, NewcomerRecord>>;
+  /** The midnight their standing for the vote was last counted. */
+  readonly votingCountedAt?: number;
+  /** Who outside was asked today whether they come. */
+  readonly outsidersAsked?: { readonly day: number; readonly candidateIds: readonly string[] };
   readonly seriesPublished?: Readonly<Record<string, string>>;
 };
 
@@ -337,7 +306,7 @@ function creditAccount(
 
 /**
  * Applies one city transaction. Domestic entries move balances; an `external` entry is the
- * boundary (a non-resident's wallet or the outside world). The money supply moves by exactly the
+ * boundary (the outside world). The money supply moves by exactly the
  * domestic net, so a balanced domestic transfer leaves it unchanged and a boundary flow changes it
  * by the flow: nothing is minted or burned.
  */
@@ -359,38 +328,4 @@ export function applyCityTransaction(
   }
   const delta = calculateCirculatingMoneyDelta(transaction);
   return delta === 0 ? next : { ...next, moneySupply: next.moneySupply + delta };
-}
-
-/** A new resident's body as the world first records it (naturalization only). */
-export function naturalizedAgentState(input: {
-  readonly residentId: string;
-  readonly locationId: string;
-  readonly residenceLocationId: string;
-  readonly at: number;
-  /** The town's education institution version, when the town records qualifications. */
-  readonly institutionPolicyVersion?: string;
-}): WorldAgentState {
-  return {
-    // No formal record came with the person: the registration records level 0, never a guess.
-    ...(input.institutionPolicyVersion === undefined
-      ? {}
-      : {
-          educationLevel: 0,
-          qualificationOrigin: {
-            source: 'registration-initial-qualification',
-            level: 0,
-            recordedAt: input.at,
-            institutionPolicyVersion: input.institutionPolicyVersion,
-          },
-        }),
-    agentId: input.residentId,
-    locationId: input.locationId,
-    residenceLocationId: input.residenceLocationId,
-    physiology: { energy: 100, satiety: 100, health: 100 },
-    educationScore: 0,
-    balance: 0,
-    residentialTier: 1,
-    job: null,
-    inventory: {},
-  } as WorldAgentState;
 }

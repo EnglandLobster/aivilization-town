@@ -406,8 +406,7 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
     if (w3.districts !== undefined) keys.push('functional-districts-v1');
     if (w3.transit !== undefined) keys.push('cross-district-transit-v1');
     if (w3.diffusion !== undefined) keys.push('field-diffusion-v1');
-    if (w3.migrantLabor !== undefined) keys.push('migrant-labor-v1');
-    if (w3.naturalization !== undefined) keys.push('naturalization-v1');
+    if (w3.outsideCandidates !== undefined) keys.push('outside-candidates-v1');
     if (Object.keys(w3).length > 0) keys.push('live-cadences-v1');
   }
   const w4 = def?.w4;

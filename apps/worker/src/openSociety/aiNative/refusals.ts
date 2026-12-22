@@ -423,14 +423,33 @@ const WORDS: Dictionary = {
     message: '要有自己的、面积够用的经营场所才能开这项服务。',
     next: '场所见 query_table(topic="property")；登记用 set_shop_policy(firm_id="<企业ID>", place_id="<地点ID>")。',
   }),
-  ...same(
-    [
-      'naturalization:already-a-resident',
-      'naturalization:not-an-in-town-nonresident',
-      'naturalization:already-resident',
-    ],
-    { message: '落户是给在本镇暂住的外来人办的，你不用办。' },
-  ),
+  'vote-not-yet': {
+    message: '你还没有选举权：新搬来的人要住满几天、有住处、有工作、没有拖欠旧账。',
+    next: '条件和你的进度见 query_table(topic="gov")。',
+  },
+  'leave-town:insolvency-open': { message: '你的破产案还没有结，结了才能离开本镇。' },
+  'leave-town:not-at-gate': ({ placeId }) => ({
+    message: '离开本镇要从镇口走，你不在那里。',
+    next: `先调用 go_to(destination="${placeId}")。`,
+  }),
+  'leave-town:office-held': { message: '你还担任公职，任期内不能离开本镇。' },
+  'leave-town:owns-firm': ({ enterpriseId }) => ({
+    message: `你名下还有企业 ${enterpriseId}，转让或关掉以后才能离开本镇。`,
+    next: `关掉：manage_enterprise(action="close", firm_id="${enterpriseId}")。`,
+  }),
+  'leave-town:owns-property': ({ propertyId }) => ({
+    message: `你名下还有房产或土地 ${propertyId}，卖掉以后才能离开本镇。`,
+    next: '卖给镇上的人：manage_property(action="sell", property_id="<房产ID>", to_person="<买家>", price_yuan=<价钱>)。',
+  }),
+  'leave-town:ward': ({ wardId }) => ({
+    message: `你是 ${wardId} 的监护人，不能丢下孩子离开本镇。`,
+  }),
+  'leave-town:debt-due': ({ obligationId }) => ({
+    message: `你还有一笔到期的账 ${obligationId} 没还，手里的钱够还，还了才能走。`,
+    next: `respond_agreement(ref_id="${obligationId}", answer="pay")。`,
+  }),
+  'recipient-gone': { message: '对方已经不在镇上了。' },
+  'resident-gone': { message: '你已经离开了这个镇。' },
   'agreement:with-yourself': { message: '不能和自己立约。' },
   'agreement:too-many-open-proposals': {
     message: '你发出去还没人答复的提议太多了。',

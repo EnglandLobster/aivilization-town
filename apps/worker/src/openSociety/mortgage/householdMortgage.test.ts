@@ -96,7 +96,7 @@ function marriedCouple(runtime: OpenSocietyRuntime): [string, string] {
         const a = runtime.state.world.agents[id];
         return (
           a !== undefined &&
-          runtime.state.residents[id]?.deceased === undefined &&
+          runtime.state.residents[id]?.gone === undefined &&
           a.lifeStage !== 'child' &&
           a.lifeStage !== 'teen'
         );
@@ -111,7 +111,7 @@ function adultNotIn(runtime: OpenSocietyRuntime, excluded: readonly string[]): s
     const a = runtime.state.world.agents[id]!;
     return (
       !excluded.includes(id) &&
-      runtime.state.residents[id]?.deceased === undefined &&
+      runtime.state.residents[id]?.gone === undefined &&
       a.lifeStage !== 'child' &&
       a.lifeStage !== 'teen'
     );

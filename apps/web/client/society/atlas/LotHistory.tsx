@@ -22,7 +22,6 @@ const MILESTONE = new Set<AtlasEntry['kind']>([
   'complete',
   'move',
   'open',
-  'naturalize',
   'enterTown',
   'birth',
 ]);
@@ -33,7 +32,7 @@ export function residentsByRecord(entries: readonly AtlasEntry[], here: Readonly
   for (const e of entries) {
     if (!e.resident) continue;
     const into =
-      (e.kind === 'move' || e.kind === 'naturalize' || e.kind === 'enterTown') &&
+      (e.kind === 'move' || e.kind === 'enterTown') &&
       e.location !== undefined &&
       here.has(e.location);
     if (into) living.set(e.resident, e);
@@ -177,9 +176,7 @@ export function LotHistory({
                     title="看这个人这一天"
                     onClick={() => visit(e.resident!, e.commit)}
                   >
-                    {e.resident.startsWith('county-v3-migrants')
-                      ? '外来务工 ' + e.resident.split('-').at(-1)
-                      : news.name(e.resident)}
+                    {news.name(e.resident)}
                   </button>
                 )}
               </div>

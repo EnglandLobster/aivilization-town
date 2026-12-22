@@ -41,17 +41,3 @@ export function runW3FeatureOperation(
     runW3CityFeatureOperation(operation, context)
   );
 }
-
-/**
- * The operations a migrant (an in-town non-resident on a light session) may call through the
- * runtime's migrant entry: the migrant's own side of every migrant-labor and naturalization act.
- * Everything else a non-resident asks for is refused by name.
- */
-export const W3_MIGRANT_SESSION_OPERATIONS: readonly string[] = [
-  'migrant.brief',
-  'migrant.consider',
-  'migrant.hire',
-  'migrant.rent',
-  'migrant.remit',
-  'naturalization.claim',
-];

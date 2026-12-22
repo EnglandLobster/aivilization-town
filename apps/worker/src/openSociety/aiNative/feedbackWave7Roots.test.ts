@@ -62,7 +62,7 @@ function adultIds(runtime: OpenSocietyRuntime, exclude: readonly string[] = []):
     .filter(
       (id) =>
         !skip.has(id) &&
-        runtime.state.residents[id]?.deceased === undefined &&
+        runtime.state.residents[id]?.gone === undefined &&
         legalCapacityOf(runtime.state, id) === 'full',
     )
     .sort((a, b) => a.localeCompare(b, 'en'));
@@ -369,7 +369,7 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
   test('B: minors see accurate jobs/deliveryGigs eligibility and 16–17 light work can deliver while <16 cannot', () => {
     const { runtime } = bootCountyG2({ count: 150, withLife: true });
     const residents = Object.keys(runtime.state.world.agents).filter(
-      (id) => runtime.state.residents[id]?.deceased === undefined,
+      (id) => runtime.state.residents[id]?.gone === undefined,
     );
     const child = residents.find((id) => legalCapacityOf(runtime.state, id) === 'everyday');
     const teen = residents.find((id) => legalCapacityOf(runtime.state, id) === 'everyday-and-work');

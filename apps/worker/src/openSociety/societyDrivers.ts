@@ -17,7 +17,7 @@ import type { OpenSocietyCommit } from './types';
  *   finishing, wear, regrowth, death and its estate; the upkeep of a home held, paid to the
  *   outside (its rate is the housing rules in force); the land value index, a fact derived from
  *   where people are and the market's reserves that moves no money.
- * - outside: the outside market moving and its shocks, the reserve floors, immigration.
+ * - outside: the outside market moving and its shocks, the reserve floors, who moves here.
  * - code: anything else the system starts on its own. Listed by type, so what still runs without
  *   a resident's decision is visible: the free-food safety net, a seeded public budget (one no
  *   resident decision set), the preset public employer's wages, exam cycles under the seeded
@@ -62,7 +62,8 @@ const BY_CAPABILITY: Readonly<Record<string, Driver>> = {
   'system.courts': 'authorised',
   // order-settlement-v2: the confirmation window the seller named and the buyer ordered under.
   'system.orders': 'authorised',
-  'system.immigration': 'outside',
+  'system.outsider-answer': 'outside',
+  'system.voting-standings': 'authorised',
   'system.outside-market': 'outside',
   'system.death': 'physics',
 };
@@ -111,8 +112,9 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   ExternalMarketRebalanced: 'outside',
   ExternalTradeBalancesDecayed: 'outside',
   OutsideMarketSettled: 'outside',
-  ResidentArrivalsEvaluated: 'outside',
-  ResidentArrived: 'outside',
+  OutsiderAnswered: 'outside',
+  ResidentMovedIn: 'outside',
+  VotingStandingsCounted: 'authorised',
 };
 /** Steps of a resident's scheduled program carry its request ID (programExecution). */
 const PROGRAM_EVENT = /^program-[0-9a-f]{32}/;

@@ -33,10 +33,7 @@ const town: TownAtlas = {
     {
       commit: 1,
       at: 1,
-      facts: [
-        { kind: 'migrant', id: 'worker-02', occupation: '泥瓦匠' },
-        { kind: 'pregnancy', id: 'a', pregnancyId: 'p', dueAt: midnight },
-      ],
+      facts: [{ kind: 'pregnancy', id: 'a', pregnancyId: 'p', dueAt: midnight }],
     },
     {
       commit: 2,
@@ -48,7 +45,7 @@ const town: TownAtlas = {
       commit: 3,
       at: midnight,
       changes: [{ kind: 'resident', id: 'worker-02', name: 'worker-02' }],
-      facts: [{ kind: 'naturalized', id: 'worker-02', days: 3 }],
+      facts: [{ kind: 'newcomer', id: 'worker-02', name: '吴师傅', occupation: '泥瓦匠' }],
     },
     {
       commit: 4,
@@ -75,7 +72,7 @@ test('the bulletin separates todays headlines from cumulative growth and cuts be
   expect(news.highlights.find((s) => s.topic === '新来')).toMatchObject({
     commit: 3,
     target: { kind: 'person', id: 'worker-02' },
-    text: '一位外地泥瓦匠在镇上住了 3 天，正式入籍了。',
+    text: '吴师傅从外地搬来镇上，干过泥瓦匠。',
   });
   expect(news.highlights.find((s) => s.topic === '新房')?.target).toEqual({
     kind: 'site',
@@ -83,7 +80,7 @@ test('the bulletin separates todays headlines from cumulative growth and cuts be
   });
   expect(news.name('b')).toBe('小周');
   expect(news.roles.get('child')).toEqual(['今天出生']);
-  expect(news.roles.get('worker-02')).toEqual(['新入籍']);
+  expect(news.roles.get('worker-02')).toEqual(['新居民']);
 });
 test('pending policies remain notices and utility settlement links use the payee site', () => {
   const grid = {
@@ -309,8 +306,7 @@ test('the daily paper names lots by block and side and unnamed people by what th
         commit: 1,
         at: 1,
         facts: [
-          { kind: 'migrant', id: 'cohort-0004', occupation: '泥瓦匠' },
-          { kind: 'hired', id: 'cohort-0004', employer: 'a', wage: 8000 },
+          { kind: 'newcomer', id: 'cohort-0004', name: '吴师傅', occupation: '泥瓦匠' },
           { kind: 'grant', id: 'a', parcel: 'parcel-grant-west-2', price: 50000 },
           { kind: 'support', id: 'a', ward: 'born-x', paid: true, amount: 400 },
         ],
@@ -318,7 +314,7 @@ test('the daily paper names lots by block and side and unnamed people by what th
     ],
   });
   const text = news.stories.map((s) => s.text).join('\n');
-  expect(text).toContain('一位外地泥瓦匠来到镇上务工');
+  expect(text).toContain('吴师傅从外地搬来镇上，干过泥瓦匠');
   expect(text).toContain('小王拿到了老巷东头的宅基地');
   expect(text).not.toMatch(/parcel-|cohort-|born-|0004/u);
 });

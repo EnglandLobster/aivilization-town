@@ -267,7 +267,7 @@ function migratePlan(context: FeatureOperationContext): FeatureOperationOutcome 
     destinationGazette: receivedGazette(context.state.world, toTown) ?? 'no-data',
     carries: { portable, memory: 'a summary of your own recent memories' },
     staysHere: ['property', 'bank deposits', 'debts', 'enterprise shares'],
-    note: 'The destination decides on arrival by its voted immigration limit; if it is full you are carried home with all your cash.',
+    note: 'If the destination has no free dwelling when you arrive, you are carried home with all your cash.',
   });
 }
 

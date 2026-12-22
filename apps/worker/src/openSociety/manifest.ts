@@ -17,7 +17,7 @@ import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
 import { enableHousingOccupancyEvent } from '@aivilization/world';
 import { publicHousingWorldPolicies, enablePublicHousingEvent } from '@aivilization/world';
-import { enableHousingChoiceEvent, enableResidentImmigrationEvent } from '@aivilization/world';
+import { enableHousingChoiceEvent } from '@aivilization/world';
 import {
   enableOpenLaborEvent,
   enablePublicEmploymentEvent,
@@ -104,12 +104,7 @@ import {
   roundCents,
 } from '@aivilization/economy';
 import { COLLECTIVES_POLICY } from '@aivilization/collaboration';
-import {
-  RESIDENT_IMMIGRATION_VERSION,
-  RESIDENT_RHYTHM_POLICY,
-  type ResidentImmigrationPolicy,
-  type ResidentRhythmPolicy,
-} from '@aivilization/society';
+import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization/society';
 import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
 import {
   COMMERCE_POLICY,
@@ -129,18 +124,12 @@ import {
   foundingMarketPools,
   foundTownLayout,
   minimumTownSettlements,
-  newcomerGenerator,
   RESIDENT_INITIALIZATION_VERSION,
   townDefinitionReference,
   townMaxResidents,
 } from '@aivilization/world';
 import { processedGoods } from '@aivilization/economy';
-import {
-  EXPLICIT_RESIDENTS_VERSION,
-  foundingResidents,
-  foundingWorld,
-  generatedArrivals,
-} from './townFounding';
+import { EXPLICIT_RESIDENTS_VERSION, foundingResidents, foundingWorld } from './townFounding';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
   RESIDENT_MESSAGE_PACING_POLICY,
@@ -527,8 +516,6 @@ export function createOpenSocietyManifest(input: {
    * as seeded places do (town-facilities-v1). Requires premises with facility use.
    */
   townFacilities?: boolean;
-  /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
-  immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
   /**
    * The outside is a costly trader that moves on its own (outside-market-trader-v1): it buys below
    * and sells above spot, its pools revert daily toward reference reserves that price processed
@@ -739,8 +726,6 @@ export function createOpenSocietyManifest(input: {
   const count = population.kind === 'explicit' ? population.residents.length : (input.count ?? 3);
   if (!Number.isSafeInteger(count) || count < 1 || count > maxResidents)
     throw new Error(`open-experiment-count-must-be-1-to-${maxResidents}`);
-  if (input.immigration && newcomerGenerator(population) === undefined)
-    throw Error('immigration-requires-a-newcomer-generator');
   if (spatial.layout === 'replicated-districts') {
     const needed = neededDistricts(count);
     const districts = input.districts ?? needed;
@@ -894,7 +879,6 @@ export function createOpenSocietyManifest(input: {
             {
               payments: input.publicPayments === true,
               offices: input.publicOffices === true,
-              immigration: input.immigration !== undefined,
               relief: input.residentProvision === true,
               transit: input.transit === true,
               services: input.publicServices === true,
@@ -1484,17 +1468,6 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
-  if (input.immigration)
-    world = applyWorldEvent(
-      world,
-      enableResidentImmigrationEvent({
-        projection: world,
-        policy: residentImmigrationPolicy(input.immigration),
-        requestId: 'seed-resident-immigration-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
   if (world.bank) {
     world = applyWorldEvent(
       world,
@@ -1536,8 +1509,6 @@ export function createOpenSocietyManifest(input: {
           ...(definition.w3.transit === undefined ? [] : ['cross-district-transit-v1']),
           ...(definition.w3.diffusion === undefined ? [] : ['field-diffusion-v1']),
           ...(definition.w3.carriage === undefined ? [] : ['private-carriage-v1']),
-          ...(definition.w3.migrantLabor === undefined ? [] : ['migrant-labor-v1']),
-          ...(definition.w3.naturalization === undefined ? [] : ['naturalization-v1']),
         ],
   );
   // opening-tenure-v1: the opening's home titles, registered as the town opens.
@@ -1903,7 +1874,6 @@ export function createOpenSocietyManifest(input: {
             coordination: SOCIETY_KERNEL_POLICY.coordination.version,
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
-      ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
       ...(input.outsideTrader
         ? {
             outsideTrader: OUTSIDE_MARKET_TRADER_V2_VERSION,
@@ -2080,49 +2050,6 @@ export function valueAddedPools<
   return pools.map((pool) => ({
     ...pool,
     currencyReserve: roundCents(prices[pool.commodity]! * pool.commodityReserve),
-  }));
-}
-/** One parameter record for resident-immigration-v1: evaluated once per simulated day. */
-export function residentImmigrationPolicy(
-  limits: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>,
-): ResidentImmigrationPolicy {
-  return {
-    version: RESIDENT_IMMIGRATION_VERSION,
-    intervalMs: RESIDENT_RHYTHM_POLICY.dayLengthMs,
-    maxArrivalsPerInterval: limits.maxArrivalsPerInterval,
-    maxPopulation: limits.maxPopulation,
-  };
-}
-/**
- * The residents at creation positions `first`..`first + count - 1` (0-based) as the town's own
- * newcomer generator (its definition's population terms) makes them: next IDs in the series,
- * generated backgrounds (template backgrounds in towns without continuity), no acquaintances, the
- * generated schooling and cash and a full body. O(first + count): the seeded draws are sequential.
- */
-export function generatedNewcomers(
-  manifest: Pick<OpenSocietyManifest, 'seed' | 'rhythm'>,
-  definition: TownDefinition,
-  first: number,
-  count: number,
-) {
-  return generatedArrivals(definition, {
-    seed: manifest.seed,
-    first,
-    count,
-    physiologyMaximum: manifest.rhythm?.physiologyMaximum,
-  }).map((founder) => ({
-    identity: {
-      id: founder.id,
-      displayName: founder.displayName,
-      background: founder.background,
-      ...(founder.acquaintances === undefined ? {} : { acquaintances: founder.acquaintances }),
-    },
-    seed: {
-      physiology: founder.physiology,
-      educationScore: founder.educationScore,
-      balance: founder.balance,
-      residentialTier: founder.residentialTier,
-    },
   }));
 }
 /**

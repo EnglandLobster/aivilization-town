@@ -43,6 +43,12 @@ declare module '@aivilization/sim-core' {
     'insufficient funds for return-to-work fare': null;
     'job-mismatch': { readonly needed: string };
     'labor-effort-spent': null;
+    'leave-town:insolvency-open': null;
+    'leave-town:not-at-gate': { readonly placeId: string };
+    'leave-town:office-held': null;
+    'leave-town:owns-firm': { readonly enterpriseId: string };
+    'leave-town:owns-property': { readonly propertyId: string };
+    'leave-town:ward': { readonly wardId: string };
     'land-grant:grantee-cannot-pay': null;
     'land-grant:homestead-local-household-only': null;
     'leave your local job before departing for out-of-town work': null;
@@ -52,8 +58,6 @@ declare module '@aivilization/sim-core' {
     'market:not-at-place': { readonly placeId: string };
     'market:stall-already-open': null;
     'market:stall-window': null;
-    'naturalization:already-resident': null;
-    'naturalization:not-an-in-town-nonresident': null;
     'no-public-job-to-leave': null;
     'not currently away on outwork': null;
     'not currently on home leave': null;
@@ -104,6 +108,7 @@ declare module '@aivilization/sim-core' {
     'unknown-online-listing': null;
     'unknown-online-order': null;
     'unknown-outwork-destination': null;
+    'vote-not-yet': null;
     'workplace-required': { readonly nearestPlaceId?: string };
     'enterprise-closed': null;
     'enterprise-place-already-bound': { readonly placeId: string };

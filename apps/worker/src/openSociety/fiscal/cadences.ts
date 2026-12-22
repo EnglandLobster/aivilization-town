@@ -91,7 +91,7 @@ function householdPayerOf(
     .filter(
       (memberId) =>
         world.agents[memberId] !== undefined &&
-        state.residents[memberId]?.deceased === undefined &&
+        state.residents[memberId]?.gone === undefined &&
         !isAgentOnOutwork(world, memberId),
     );
   for (const memberId of candidates) {
@@ -127,7 +127,7 @@ function householdUtilityProfileOf(
   for (const memberId of household.memberIds) {
     if (
       world.agents[memberId] !== undefined &&
-      state.residents[memberId]?.deceased === undefined &&
+      state.residents[memberId]?.gone === undefined &&
       !isAgentOnOutwork(world, memberId)
     ) {
       members.add(memberId);
@@ -142,7 +142,7 @@ function householdUtilityProfileOf(
         guardianId !== undefined &&
         members.has(guardianId) &&
         world.agents[residentId] !== undefined &&
-        state.residents[residentId]?.deceased === undefined &&
+        state.residents[residentId]?.gone === undefined &&
         world.agents[residentId].residenceLocationId === household.residenceLocationId
       ) {
         members.add(residentId);
@@ -329,7 +329,7 @@ export function advanceFiscalCadences(input: {
             ? new Set(wardsWithoutMind(input.state))
             : new Set();
         for (const residentId of Object.keys(input.state.residents).sort()) {
-          if (input.state.residents[residentId]?.deceased !== undefined) continue;
+          if (input.state.residents[residentId]?.gone !== undefined) continue;
           // Dependents' bodies are not simulated (`childhood.dependentBodies`): no exposure harm.
           if (dependents.has(residentId)) continue;
           const agent = world.agents[residentId];

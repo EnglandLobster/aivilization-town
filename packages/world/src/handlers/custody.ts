@@ -28,6 +28,7 @@ import {
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
+import { mayVote } from './townArrival';
 import {
   readW3InstitutionState,
   type AuctionListedFact,
@@ -175,15 +176,14 @@ export function isSittingJudge(projection: WorldProjection, actorId: string, at:
 }
 
 /**
- * The electorate: under a live electorate rule every resident still in town (so a naturalized
- * migrant votes, W3 §4 D13), else the public grant's residents still in town, else every agent.
+ * The electorate: under a live electorate rule every resident in town who has the vote, else the public grant's residents still in town, else every agent.
  */
 export function electorateOf(projection: WorldProjection): ReadonlySet<string> {
   const authority = projection.publicGovernance?.authority;
   const listed =
     authority?.procedure.electorateRule === undefined ? authority?.grant.residents : undefined;
   const ids = listed ?? Object.keys(projection.agents);
-  return new Set(ids.filter((id) => projection.agents[id] !== undefined));
+  return new Set(ids.filter((id) => mayVote(projection, id)));
 }
 
 // --- custody ---------------------------------------------------------------------------------

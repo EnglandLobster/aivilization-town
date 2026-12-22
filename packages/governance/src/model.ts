@@ -1,7 +1,6 @@
 import type { PrincipalControlRequest, PrincipalOperationRequest } from '@aivilization/authority';
 import type { PublicBankTerms } from '@aivilization/credit';
 import type {
-  ResidentImmigrationLimits,
   TaxPolicy,
   PublicBudgetPolicy,
   SafetyNetSubsidyPolicy,
@@ -88,12 +87,6 @@ export type PublicAction =
       readonly kind: 'set-bank';
       readonly expectedRevision: number;
       readonly terms: PublicBankTerms;
-    }
-  | {
-      /** public-offices-v1 with resident-immigration-v1: daily arrivals and the population ceiling. */
-      readonly kind: 'set-immigration';
-      readonly expectedRevision: number;
-      readonly terms: ResidentImmigrationLimits;
     }
   | {
       /**

@@ -3,10 +3,6 @@ import { applyResidentVitalityProjection } from './residentVitality';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import { applyResidentEstateProjection } from './residentEstate';
 import {
-  applyResidentImmigrationProjection,
-  type ResidentImmigrationState,
-} from './residentImmigration';
-import {
   applyOutsideTraderProjection,
   assertOutsideSpreadCharge,
   outsideSpreadCharge,
@@ -572,8 +568,6 @@ export type WorldProjection = {
   /** open-labor-v1: no job or home is gated by housing tier, education or rank; absent: the old gates. */
   readonly openLabor?: OpenLaborPolicy;
   readonly housingOccupancy?: HousingOccupancyState;
-  /** Arrival of new residents (resident-immigration-v1); absent: the population is fixed. */
-  readonly residentImmigration?: ResidentImmigrationState;
   /** The outside as a costly trader that moves on its own (outside-market-trader-v1); absent: off. */
   readonly outsideTrader?: OutsideTraderState;
   /** Phase A safeguards (`./townSafeguards`); absent: every mechanism settles as before. */
@@ -1305,8 +1299,6 @@ function applyWorldEventUnobserved(
   assertPhysicalHousingRestEvidence(sourceProjection, event);
   const occupancy = applyHousingOccupancyProjection(sourceProjection, event);
   if (occupancy) return occupancy;
-  const immigration = applyResidentImmigrationProjection(sourceProjection, event);
-  if (immigration) return immigration;
   const outside = applyOutsideTraderProjection(sourceProjection, event);
   if (outside) return outside;
   const offices = applyPublicOfficesSettledProjection(sourceProjection, event);

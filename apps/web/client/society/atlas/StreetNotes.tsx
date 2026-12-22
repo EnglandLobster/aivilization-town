@@ -45,11 +45,7 @@ export function StreetNotes({
             <Icon />
             <span>
               {note.kind === 'resident'
-                ? data.keyframes
-                    .at(-1)
-                    ?.facts?.some((f) => f.kind === 'naturalized' && f.id === note.id)
-                  ? '新居民入籍'
-                  : '新居民到镇'
+                ? '新居民到镇'
                 : note.kind === 'shop'
                   ? '新店开张'
                   : note.buildingId

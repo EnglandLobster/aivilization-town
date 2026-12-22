@@ -122,8 +122,7 @@ export const OBSERVATION_FACT_KINDS = [
   'cross-district-transit',
   'field-diffusion',
   'private-carriage',
-  'migrant-labour',
-  'naturalization',
+  'moving',
   'subscription',
   'bank-loan',
   // Banking, fiscal, public service, schooling, branches
@@ -697,8 +696,7 @@ export type ObservationW3Fact = ObservationFactBase & {
     | 'cross-district-transit'
     | 'field-diffusion'
     | 'private-carriage'
-    | 'migrant-labour'
-    | 'naturalization'
+    | 'moving'
     | 'subscription'
     | 'bank-loan';
   readonly subjectId?: string;
@@ -1370,8 +1368,7 @@ export function parseObservationFact(value: unknown, path = 'observation-fact'):
     case 'cross-district-transit':
     case 'field-diffusion':
     case 'private-carriage':
-    case 'migrant-labour':
-    case 'naturalization':
+    case 'moving':
     case 'subscription':
     case 'bank-loan':
       for (const field of W3_TEXT_FIELDS) optionalString(record, field, path, { nonEmpty: true });

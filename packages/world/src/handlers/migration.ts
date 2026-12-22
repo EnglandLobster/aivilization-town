@@ -4,8 +4,7 @@
  * No domain rule lives here: eligibility, timing, the bundle digest and the quota ruling are
  * `@aivilization/society`'s. This file reads the facts those rules need from the projection, builds
  * the three migration facts, and owns the block's projection sidecar (`civMigration`): the journeys
- * that touched this town, who is here on a sojourn and from where, how many inter-town arrivals the
- * current interval admitted, and the gazettes published here or received from neighbours.
+ * that touched this town, who is here on a sojourn and from where, and the gazettes published here or received from neighbours.
  *
  * Every envelope is carried by the fact that sends it, committed with the act (D4). Its channel
  * sequence is the world sequence of that fact (agreed for W5: monotone town-wide, hence monotone and
@@ -22,7 +21,6 @@ import {
   migrationFareCents,
   migrationJourneyTimes,
   portableDigest,
-  residentImmigrationPolicyWithLimits,
   returnJourneyOf,
   type MigrantNotebookPage,
   type MigrantPerson,
@@ -30,11 +28,11 @@ import {
   type MigrationMode,
   type PortableQualifications,
 } from '@aivilization/society';
+import { admitsAnyResident } from '@aivilization/premises';
 import type { WorldEvent } from '../events';
-import type { WorldProjection } from '../projection';
+import { resolveAgentResidenceLocationId, type WorldProjection } from '../projection';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 import { isResidentPresent } from '../civPresence';
-import { residentDwellingVacancies } from '../residentImmigration';
 import { charterProjectionOf } from '../gApplier';
 import { insolvencyStayActiveFor } from './insolvency';
 
@@ -64,8 +62,6 @@ export type CivMigrationSlice = {
       { readonly homeTown: string; readonly since: number; readonly journeyId: string }
     >
   >;
-  /** Inter-town arrivals admitted per civilization day (the quota interval). */
-  readonly arrivalsByDay: Readonly<Record<string, number>>;
   readonly gazettes: {
     /** This town's own gazettes, by day. */
     readonly published: Readonly<Record<string, TownGazette>>;
@@ -78,7 +74,6 @@ export const EMPTY_CIV_MIGRATION_SLICE: CivMigrationSlice = {
   version: CIV_MIGRATION_SLICE_VERSION,
   journeys: {},
   sojourners: {},
-  arrivalsByDay: {},
   gazettes: { published: {}, received: {} },
 };
 
@@ -94,6 +89,45 @@ export function writeCivMigration(
   slice: CivMigrationSlice,
 ): WorldProjection {
   return { ...projection, civMigration: slice } as WithCivMigration;
+}
+
+/**
+ * Dwellings a newcomer can occupy now: residential places a person may take without anyone's
+ * consent or payment. Those are places with no building and, under premises-open-residence-v1,
+ * usable residence buildings whose controller has opened residence to anyone; a building that
+ * names its residents is not one (nobody can name a person who is not yet in town). Each counts
+ * capacity minus the larger of its registered residents and the bodies present or travelling
+ * there. One pass over residents, transits, buildings and places.
+ */
+export function residentDwellingVacancies(
+  w: WorldProjection,
+): { readonly locationId: string; readonly vacant: number }[] {
+  const registered = new Map<string, number>();
+  const present = new Map<string, number>();
+  const bump = (m: Map<string, number>, id: string | null) => {
+    if (id !== null) m.set(id, (m.get(id) ?? 0) + 1);
+  };
+  for (const agent of Object.values(w.agents)) {
+    bump(registered, resolveAgentResidenceLocationId(w, agent));
+    bump(present, agent.locationId);
+  }
+  for (const transit of Object.values(w.transitByAgent ?? {})) bump(present, transit.toLocationId);
+  const buildings = new Map(
+    Object.values(w.premises?.buildings ?? {}).map((b) => [b.locationId, b] as const),
+  );
+  return Object.values(w.locations)
+    .filter((l) => {
+      const b = buildings.get(l.locationId);
+      return l.kind === 'residence' && l.capacity !== null && (!b || admitsAnyResident(b));
+    })
+    .map((l) => ({
+      locationId: l.locationId,
+      vacant: Math.max(
+        0,
+        l.capacity! - Math.max(registered.get(l.locationId) ?? 0, present.get(l.locationId) ?? 0),
+      ),
+    }))
+    .sort((a, b) => (a.locationId < b.locationId ? -1 : a.locationId > b.locationId ? 1 : 0));
 }
 
 /** The civilization day an instant falls in. */
@@ -302,25 +336,10 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
   // Coming home: a return journey (a sojourner's or a refused arrival's way back) always goes to
   // the town that still keeps their record and registration.
   const comingHome = journey.returning && existing !== undefined;
-  const state = w.residentImmigration;
-  const limits = state
-    ? residentImmigrationPolicyWithLimits(state.policy, state.limits?.terms)
-    : undefined;
   const vacancies = residentDwellingVacancies(w);
-  const day = civDayOf(federation, at);
   const decision = decideInterTownArrival({
     comingHome,
     hasRecord: existing !== undefined,
-    population: civPopulationOf(w).present.length,
-    arrivalsThisInterval: readCivMigration(w)?.arrivalsByDay[String(day)] ?? 0,
-    ...(limits === undefined
-      ? {}
-      : {
-          limits: {
-            maxArrivalsPerInterval: limits.maxArrivalsPerInterval,
-            maxPopulation: limits.maxPopulation,
-          },
-        }),
     vacantDwellings: vacancies.reduce((sum, entry) => sum + entry.vacant, 0),
   });
   const common = {
@@ -346,7 +365,6 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
         at,
         locationId: federation.passengerStationId,
         ...(residence === undefined ? {} : { residenceLocationId: residence }),
-        ...(comingHome ? {} : { day }),
       },
     });
     return { event, admitted: true, journey };

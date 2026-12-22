@@ -35,8 +35,6 @@ export type ResidentArrivedFromTownPayload = {
   readonly locationId?: string;
   /** Block Ⅱ (optional, appended): the dwelling a newcomer takes (absent for a known person). */
   readonly residenceLocationId?: string;
-  /** Block Ⅱ (optional, appended): the civilization day whose inter-town quota this arrival uses. */
-  readonly day?: number;
 };
 export type ResidentArrivalRefusedPayload = {
   readonly envelopeId: string;

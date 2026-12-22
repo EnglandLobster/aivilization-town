@@ -551,7 +551,7 @@ async function play(
       const mind = runtime.state.residents[actorId];
       if (
         mind === undefined ||
-        mind.deceased !== undefined ||
+        mind.gone !== undefined ||
         busyUntil(runtime.state, actorId) > at ||
         mind.body?.intent?.status === 'active'
       ) {

@@ -19,7 +19,6 @@ export const DISTRICT_SERIES_IDS = [
   'district-rent-median',
   'district-turnover',
   'commute-trips',
-  'nonresident-labor',
 ] as const;
 export type DistrictSeriesId = (typeof DISTRICT_SERIES_IDS)[number];
 
@@ -127,8 +126,6 @@ export type DistrictSeriesSamples = {
   readonly turnover: Readonly<Record<string, readonly number[]>>;
   /** Cross-district trips that started in the district. */
   readonly commuteTrips: Readonly<Record<string, number>>;
-  /** Non-residents employed by an employer located in the district. */
-  readonly nonresidentLabor: Readonly<Record<string, number>>;
 };
 
 const median = (values: readonly number[]): number => {
@@ -142,7 +139,7 @@ const median = (values: readonly number[]): number => {
 
 /**
  * Builds one period's publication from committed samples: rent median per square metre, total
- * turnover, commute trips and the non-resident labour force, one frame per district and series. A
+ * turnover and commute trips, one frame per district and series. A
  * cell below k is suppressed and carries no value (0), exactly as the town-wide method does.
  */
 export function planDistrictSeriesPublication(input: {
@@ -182,8 +179,6 @@ export function planDistrictSeriesPublication(input: {
     );
     const trips = input.samples.commuteTrips[districtId] ?? 0;
     frames.push(frame('commute-trips', districtId, trips, trips));
-    const labor = input.samples.nonresidentLabor[districtId] ?? 0;
-    frames.push(frame('nonresident-labor', districtId, labor, labor));
   }
   const publication: DistrictSeriesPublication = {
     version: DISTRICT_SERIES_VERSION,

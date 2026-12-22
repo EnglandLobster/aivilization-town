@@ -24,7 +24,7 @@ export function townNumbers(
   const w = state.world;
   const hungry = new Set<string>();
   for (const [id, a] of Object.entries(w.agents)) {
-    if (state.residents[id]?.deceased !== undefined) continue;
+    if (state.residents[id]?.gone !== undefined) continue;
     if ((a.physiology?.satiety ?? 100) < HUNGRY_BELOW) hungry.add(householdOf(id));
   }
   const { unemployedCount: unemployed } = countWorkingAgeEmployment(state);

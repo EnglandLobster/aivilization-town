@@ -4,7 +4,7 @@
  * Node 0 models the external macro world as a boundary valve isomorphic to an inter-town port:
  * it never reaches into a town to mutate resident wallets or prices directly. Instead, one unified
  * master knob `outsideScale` (0..2.0) scales external raw-material supply floors, elastic export
- * demand waves, tourist visits, and job/housing-gated migrant inflows. As a civilization grows from
+ * demand waves and tourist visits. As a civilization grows from
  * 1 town -> 3 towns -> 10+ towns, lowering `outsideScale` toward 0 retires Node 0 seamlessly.
  */
 import { computeOutsideValveScale } from '@aivilization/world';
@@ -25,7 +25,6 @@ export const DEFAULT_DEFICIT_THRESHOLD_YUAN = 5_000;
 export const DEFAULT_MAX_DEFICIT_EXPORT_BOOST = 1.6;
 export const DEFAULT_MAX_DEFICIT_PRICE_ELASTICITY = 0.15;
 export const DEFAULT_MAX_TOURISTS_PER_CYCLE = 12;
-export const DEFAULT_MAX_MIGRANTS_PER_CYCLE = 3;
 
 /** Bulk raw materials eligible for outside supply-floor backing (matched against town port). */
 export const BASE_INDUSTRIAL_RAW_MATERIALS: readonly string[] = [
@@ -134,7 +133,6 @@ export type OutsideWorldNodeConfig = {
   readonly maxDeficitExportBoost: number;
   readonly maxDeficitPriceElasticity: number;
   readonly maxTouristsPerCycle: number;
-  readonly maxMigrantsPerCycle: number;
 };
 
 /** Default `outsideScale` derived purely from the town definition preset id. */
@@ -209,11 +207,6 @@ export function validateOutsideWorldNodeConfig(
       `invalid-outside-node-config:maxTouristsPerCycle:${String(config.maxTouristsPerCycle)}`,
     );
   }
-  if (!Number.isFinite(config.maxMigrantsPerCycle) || config.maxMigrantsPerCycle < 0) {
-    throw new Error(
-      `invalid-outside-node-config:maxMigrantsPerCycle:${String(config.maxMigrantsPerCycle)}`,
-    );
-  }
   return config;
 }
 
@@ -241,7 +234,6 @@ export function resolveOutsideWorldNodeConfig(
     maxDeficitPriceElasticity:
       override?.maxDeficitPriceElasticity ?? DEFAULT_MAX_DEFICIT_PRICE_ELASTICITY,
     maxTouristsPerCycle: override?.maxTouristsPerCycle ?? DEFAULT_MAX_TOURISTS_PER_CYCLE,
-    maxMigrantsPerCycle: override?.maxMigrantsPerCycle ?? DEFAULT_MAX_MIGRANTS_PER_CYCLE,
   };
   return validateOutsideWorldNodeConfig(config);
 }

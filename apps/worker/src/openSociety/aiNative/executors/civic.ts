@@ -786,8 +786,14 @@ export function execCivicGovernance(
         `${args.move_kind === 'settle' ? '迁往' : '暂住'} ${args.to_town_id}，随身带 ${args.amount_yuan ?? 0} 元`,
       );
     }
-    case 'naturalize':
-      return done(featureCall(call, 'naturalization.claim', {}), '申请登记为本镇居民');
+    case 'leave_town': {
+      const left = featureCall(call, 'town.leave', {});
+      const { takenCents = 0 } = (left.data ?? {}) as { readonly takenCents?: number };
+      return done(
+        left,
+        `离开了这个镇，不再是这里的居民，带走现金 ${centsToYuan(takenCents)} 元和随身的东西`,
+      );
+    }
   }
 }
 

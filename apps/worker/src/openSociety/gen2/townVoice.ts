@@ -35,7 +35,7 @@ const isAdult = (state: OpenSocietyState, id: string): boolean => {
   const agent = state.world.agents[id];
   return (
     agent !== undefined &&
-    state.residents[id]?.deceased === undefined &&
+    state.residents[id]?.gone === undefined &&
     agent.lifeStage !== 'child' &&
     agent.lifeStage !== 'teen'
   );
@@ -246,10 +246,7 @@ export function officialFacts(
       0,
     ),
     starved: Object.values(state.residents).filter(
-      (r) =>
-        r.deceased !== undefined &&
-        r.deceased.cause === 'starvation' &&
-        r.deceased.at >= holder.since,
+      (r) => r.gone !== undefined && r.gone.cause === 'starvation' && r.gone.at >= holder.since,
     ).length,
     hungryHouseholds: townNumbers(state, householdOf).hungryHouseholds,
     reliefOn: w.publicRelief !== undefined && publicReliefOn(w.publicRelief.current.terms),

@@ -26,7 +26,15 @@ import {
   splitLoanPayment,
   type CreditEvent,
 } from '@aivilization/credit';
-import { applyEstateCashEvent, estateCashBalance, type Inventory } from '@aivilization/economy';
+import {
+  applyEstateCashEvent,
+  calculateCirculatingMoneyDelta,
+  createMoneyTransfer,
+  economicAccount,
+  estateCashBalance,
+  type AccountingTransaction,
+  type Inventory,
+} from '@aivilization/economy';
 import {
   applyEnterpriseCommerceCash,
   applyEnterpriseDomainEvent,
@@ -62,9 +70,9 @@ import {
 } from './residentHouseholdSuccession';
 
 /**
- * resident-vitality-v1: the estate of a resident who has just died is settled in the same commit
- * as the death, by one public rule (escheat), so nothing they owned, controlled or were party to is
- * locked. First what has a counterparty closes; then everything left passes to the public: cash to
+ * resident-vitality-v1: what a resident who has just died, or left for good (`townDeparture.ts`),
+ * had is settled in the same commit by one public rule, so nothing they owned, controlled or were
+ * party to is locked. Whoever left takes the rest along; the dead leave it to the public. First what has a counterparty closes; then everything left passes to the public: cash to
  * the treasury, goods into one public stock at the place they were, and control of the stocks and
  * buildings they controlled to the public controller that public governance manages.
  */
@@ -82,7 +90,8 @@ export type EstateHolder =
       readonly kind: 'resident' | 'estate' | 'enterprise' | 'stock' | 'parcel';
       readonly id: string;
     }
-  | { readonly kind: 'escrow' | 'bank' | 'treasury' };
+  /** `outside`: with somebody who left, and took what was theirs along. */
+  | { readonly kind: 'escrow' | 'bank' | 'treasury' | 'outside' };
 export type EstateCashMove = {
   readonly from: EstateHolder;
   readonly to: EstateHolder;
@@ -126,6 +135,8 @@ export type ResidentEstateSettledPayload = {
   readonly control: readonly PrincipalControlChanged[];
   readonly cash: readonly EstateCashMove[];
   readonly goods: readonly EstateGoodsMove[];
+  /** The money somebody who left took out of the town. */
+  readonly takenOut?: AccountingTransaction;
   readonly losses: readonly EstateLoss[];
   readonly kept: readonly EstateKept[];
   /** In-flight parcels cancelled with a closing enterprise, with the goods they held. */
@@ -164,7 +175,7 @@ const holderKey = (h: EstateHolder) => ('id' in h ? `${h.kind}:${h.id}` : h.kind
  *    creditor's recorded loss;
  * 3. an enterprise the dead resident wholly owned, with nobody employed and nothing owed, closes:
  *    its cash and goods join the estate (any other enterprise is kept, and reported);
- * 4. the rest passes to the public.
+ * 4. the rest passes to the public, or leaves with whoever left.
  *
  * Money and goods are only moved; the totals and the money supply are asserted unchanged.
  */
@@ -181,7 +192,6 @@ export function prepareResidentEstateSettlement(
   if (
     !w.residentVitality ||
     !exit ||
-    exit.cause !== 'death' ||
     exit.at !== w.clock.now ||
     w.residentExits!.cash.accounts[exit.cashAccountId]?.status !== 'held'
   )
@@ -216,6 +226,7 @@ export function prepareResidentEstateSettlement(
           }),
         );
     }
+  const settled = settlementPayload(w, id, exit.populationEventId, input.householdSuccession);
   append(
     createEventEnvelope({
       id: `${input.requestId}:estate`,
@@ -223,7 +234,7 @@ export function prepareResidentEstateSettlement(
       sequence: input.nextSequence + events.length,
       occurredAt: w.clock.now,
       type: 'ResidentEstateSettled' as const,
-      payload: settlementPayload(w, id, exit.populationEventId, input.householdSuccession),
+      payload: settled,
     }),
   );
   // The registered properties pass on in the same settlement: a will first, then the household.
@@ -246,7 +257,7 @@ export function prepareResidentEstateSettlement(
         payload: fact.payload,
       }) as unknown as WorldEvent,
     );
-  assertEstateConserves(before, w);
+  assertEstateConserves(before, w, settled);
   return events;
 }
 
@@ -520,7 +531,39 @@ function settlementPayload(
         estateGoods[commodity] = (estateGoods[commodity] ?? 0) + quantity;
       }
   }
-  // 4. The rest to the public, unless the town recorded a household succession order.
+  // 4. The rest is still theirs when they left; the dead leave it to the public, unless the town
+  // recorded a household succession order.
+  const takenOut =
+    record.cause === 'emigration' && estateCash > 0
+      ? createMoneyTransfer({
+          transactionId: `${populationEventId}:taken-along`,
+          reason: 'moved-away-with-money',
+          from: economicAccount('estate', record.cashAccountId),
+          to: economicAccount('external', 'outside-town'),
+          amount: estateCash,
+        })
+      : undefined;
+  if (takenOut !== undefined) {
+    cash.push({
+      from: estate,
+      to: { kind: 'outside' },
+      amount: estateCash,
+      reason: 'taken-along',
+    });
+    estateCash = 0;
+  }
+  if (record.cause === 'emigration')
+    for (const [commodity, quantity] of Object.entries(estateGoods).sort(([a], [b]) => cmp(a, b))) {
+      if (quantity > 0)
+        goods.push({
+          from: estate,
+          to: { kind: 'outside' },
+          commodity,
+          quantity,
+          reason: 'taken-along',
+        });
+      delete estateGoods[commodity];
+    }
   if (estateCash > 0 && householdSuccession) {
     const plan = planHouseholdEstateCash({
       total: estateCash,
@@ -683,6 +726,7 @@ function settlementPayload(
     control,
     cash,
     goods,
+    ...(takenOut === undefined ? {} : { takenOut }),
     losses,
     kept,
     ...(recalledParcels.length ? { recalledParcels } : {}),
@@ -737,7 +781,6 @@ export function applyResidentEstateProjection(
     !w.residentVitality ||
     p.policyVersion !== VERSION ||
     e.occurredAt !== w.clock.now ||
-    record.cause !== 'death' ||
     record.at !== w.clock.now ||
     record.populationEventId !== p.populationEventId ||
     exits.cash.accounts[record.cashAccountId]?.status !== 'held'
@@ -1072,10 +1115,21 @@ export function applyResidentEstateProjection(
   // the settling estate, which ends empty.
   const agents = { ...next.agents };
   let treasury = next.treasury;
+  const takenAlong = cashDelta.get('outside') ?? 0;
+  if (
+    ((takenAlong !== 0 || goodsDelta.has('outside')) && record.cause !== 'emigration') ||
+    !near(-takenAlong, p.takenOut === undefined ? 0 : calculateCirculatingMoneyDelta(p.takenOut))
+  )
+    fail('estate-taken-out-mismatch');
   for (const [key, delta] of cashDelta) {
     const [kind, ...rest] = key.split(':');
     const hid = rest.join(':');
-    if (kind === 'escrow' || kind === 'bank' || (kind === 'enterprise' && closing.has(hid)))
+    if (
+      kind === 'escrow' ||
+      kind === 'bank' ||
+      kind === 'outside' ||
+      (kind === 'enterprise' && closing.has(hid))
+    )
       continue;
     if (kind === 'enterprise') {
       // commerce-enterprise-sellers-v1: an enterprise that is not closing still receives what an
@@ -1117,6 +1171,7 @@ export function applyResidentEstateProjection(
     if (
       kind === 'escrow' ||
       kind === 'parcel' ||
+      kind === 'outside' ||
       (kind === 'enterprise' && closing.has(hid)) ||
       key === `estate:${id}`
     )
@@ -1162,6 +1217,7 @@ export function applyResidentEstateProjection(
     ...next,
     agents,
     ...(treasury === undefined ? {} : { treasury }),
+    moneySupply: next.moneySupply - takenAlong,
     residentExits: { ...exits, cash, materials },
   };
   // 4. The public stock for the goods, made in the dead resident's name; then control passes.
@@ -1219,9 +1275,14 @@ export function applyResidentEstateProjection(
 
 /**
  * Money and goods held anywhere (residents, enterprises, treasury, bank, commerce escrow, common
- * accounts, estate custody, stocks) add up to the same totals, and the money supply is unchanged.
+ * accounts, estate custody, stocks) add up to the same totals, and so does the money supply, but
+ * for exactly what somebody who left took along.
  */
-export function assertEstateConserves(before: WorldProjection, after: WorldProjection) {
+export function assertEstateConserves(
+  before: WorldProjection,
+  after: WorldProjection,
+  settled: Pick<ResidentEstateSettledPayload, 'cash' | 'goods'>,
+) {
   const money = (w: WorldProjection) =>
     Object.values(w.agents).reduce((n, a) => n + a.balance, 0) +
     Object.values(w.enterprises).reduce((n, e) => n + e.balance, 0) +
@@ -1249,9 +1310,14 @@ export function assertEstateConserves(before: WorldProjection, after: WorldProje
   };
   const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a));
   const [g0, g1] = [goods(before), goods(after)];
+  const taken = settled.cash
+    .filter((m) => m.to.kind === 'outside')
+    .reduce((n, m) => n + m.amount, 0);
+  for (const m of settled.goods)
+    if (m.to.kind === 'outside') g1.set(m.commodity, (g1.get(m.commodity) ?? 0) + m.quantity);
   if (
-    before.moneySupply !== after.moneySupply ||
-    !near(money(before), money(after)) ||
+    before.moneySupply !== after.moneySupply + taken ||
+    !near(money(before), money(after) + taken) ||
     [...new Set([...g0.keys(), ...g1.keys()])].some((k) => !near(g0.get(k) ?? 0, g1.get(k) ?? 0))
   )
     throw Error('resident-estate-must-conserve-money-and-goods');

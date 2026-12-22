@@ -18,8 +18,6 @@
 //     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
 //     [--resident-memory (resident-memory-v1 context; residents also write notes)]
 //     [--addressed-wake (resident-addressed-wake-v1 on top of the profile)]
-//     [--grow-to N --arrivals-per-day K [--districts D]] (resident-immigration-v1: start with --count,
-//     newcomers arrive once a simulated day up to N residents; D districts of room, default enough for N)
 //     [--vitality (resident-vitality-v1: bodies can die; residents then also eat, buying Apples when out)]
 //     [--messages-per-day R] [--face-to-face-per-day R] [--orders-per-day R] (scripted social load)
 //     [--requests-per-wake N] (default: the Town G measured divisor; requests stay `extrapolated`)
@@ -82,9 +80,6 @@ const { values } = parseArgs({
     verify: { type: 'boolean', default: false },
     'resident-memory': { type: 'boolean', default: false },
     'addressed-wake': { type: 'boolean', default: false },
-    'grow-to': { type: 'string' },
-    'arrivals-per-day': { type: 'string' },
-    districts: { type: 'string' },
     vitality: { type: 'boolean', default: false },
     'messages-per-day': { type: 'string', default: '2' },
     'face-to-face-per-day': { type: 'string' },
@@ -196,15 +191,7 @@ const definition =
           },
         },
       };
-const growTo = values['grow-to'] === undefined ? undefined : Number(values['grow-to']);
-// Room to grow: town-districts-v1 has 100 homes per district.
-const districts =
-  values.districts !== undefined
-    ? Number(values.districts)
-    : growTo === undefined
-      ? undefined
-      : Math.max(Math.ceil(count / 40), Math.ceil(growTo / 100));
-const concurrency = Number(values.concurrency ?? growTo ?? count);
+const concurrency = Number(values.concurrency ?? count);
 const messagesPerDay = Number(values['messages-per-day']);
 const faceToFacePerDay = Number(values['face-to-face-per-day'] ?? (values.life ? '2' : '0'));
 const ordersPerDay = Number(values['orders-per-day']);
@@ -266,17 +253,8 @@ try {
     initialization: 'settled',
     ...(definition === undefined ? {} : { definition }),
     ...(values.life ? { publicRegistries: true, marketStreet: true } : {}),
-    ...(districts === undefined ? {} : { districts }),
     ...(values.vitality ? { vitality: true } : {}),
     ...(values['group-commit'] ? { journalGroupCommit: true } : {}),
-    ...(growTo === undefined
-      ? {}
-      : {
-          immigration: {
-            maxArrivalsPerInterval: Number(values['arrivals-per-day'] ?? growTo),
-            maxPopulation: growTo,
-          },
-        }),
   });
   const manifestMs = performance.now() - foundingStart;
   // Compare schedules on the same town: without the grid (historical) or with another quantum.
@@ -856,16 +834,6 @@ try {
     // Prior `scale-bench-v1` fields, unchanged in meaning, for readers written before v2.
     legacy: {
       count,
-      ...(growTo === undefined
-        ? {}
-        : {
-            growTo,
-            arrivalsPerDay: Number(values['arrivals-per-day'] ?? growTo),
-            districts,
-            finalPopulation: Object.keys(runtime?.state?.world?.agents ?? {}).length,
-            everLived,
-            populationByDay: byDay.map((day) => day.population),
-          }),
       profile: values.profile,
       wakeGrid: manifest.policy.wakeGrid ?? null,
       residentMemory: manifest.policy.memory?.version ?? null,

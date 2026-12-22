@@ -18,10 +18,7 @@ import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalend
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
 import type { EnterpriseOwnership, EnterpriseProductionLine } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
-import type {
-  PublicOfficesSettledPayload,
-  ResidentImmigrationLimitsChanged,
-} from './publicOffices';
+import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
 import type {
@@ -57,12 +54,8 @@ import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aiviliza
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
 import type { HousingChoiceState, HousingStandardChoice } from '@aivilization/society';
-import type { ResidentImmigrationPolicy, ResidentVitalityPolicy } from '@aivilization/society';
+import type { ResidentVitalityPolicy } from '@aivilization/society';
 import type { ResidentEstateSettledPayload } from './residentEstate';
-import type {
-  ResidentArrivalsEvaluatedPayload,
-  ResidentArrivedPayload,
-} from './residentImmigration';
 import type {
   OutsideMarketSettledPayload,
   OutsideSpreadCharge,
@@ -1747,10 +1740,11 @@ export type AgentDiedPayload = {
  */
 export type AgentEmigratedPayload = {
   readonly agentId: AgentId;
-  readonly cause: 'dissatisfaction';
+  /** `own-decision`: a resident of the open town who left by their own act (`town-departure-v1`). */
+  readonly cause: 'dissatisfaction' | 'own-decision';
   readonly emigratedAt: number;
-  /** Settled wellbeing that drove the departure (the policy fallback when unset). */
-  readonly wellbeing: number;
+  /** Settled wellbeing that drove a dissatisfied departure (the policy fallback when unset). */
+  readonly wellbeing?: number;
   /** Age at departure in simulation days; present only with a lifecycle policy. */
   readonly ageDays?: number;
   readonly policyVersion: string;
@@ -2092,9 +2086,6 @@ export type WorldEventPayloadByType = {
   readonly ResidentRestEnabled: { readonly policy: ResidentRestPolicy };
   readonly ResidentHousingOccupancyEnabled: HousingOccupancyState;
   readonly ResidentHousingVacated: HousingVacated;
-  readonly ResidentImmigrationEnabled: { readonly policy: ResidentImmigrationPolicy };
-  readonly ResidentArrivalsEvaluated: ResidentArrivalsEvaluatedPayload;
-  readonly ResidentArrived: ResidentArrivedPayload;
   readonly OutsideTraderEnabled: OutsideTraderEnabledPayload;
   readonly OutsideMarketSettled: OutsideMarketSettledPayload;
   readonly TownSafeguardsEnabled: TownSafeguardsEnabledPayload;
@@ -2130,8 +2121,6 @@ export type WorldEventPayloadByType = {
     readonly publicPayment?: PublicPaymentCommit;
     /** public-offices-v1: `set-bank`, or invalidating an act that set it. */
     readonly bankChange?: PublicBankChanged;
-    /** public-offices-v1: `set-immigration`, or invalidating an act that set it. */
-    readonly immigrationChange?: ResidentImmigrationLimitsChanged;
     /** resident-driven-provision-v1: `set-relief`, or invalidating an act that set it. */
     readonly reliefChange?: PublicReliefChanged;
     /** town-transit-v1: `set-transit`, or invalidating an act that set it. */

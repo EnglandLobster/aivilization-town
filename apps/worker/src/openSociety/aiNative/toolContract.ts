@@ -1058,7 +1058,7 @@ export const TOWN_TOOLS = [
   {
     name: 'civic_governance',
     description:
-      'Take part in public life: stand and vote in elections, propose and vote on bills, pay taxes, move to another town. Office holders act with decree and public_spend. Current policies and their keys are in query_table(topic="gov").',
+      'Take part in public life: stand and vote in elections, propose and vote on bills, pay taxes, move to another town, or leave this one for good (leave_town, at the town gate; you take your money and goods). Office holders act with decree and public_spend. Current policies and their keys are in query_table(topic="gov").',
     parameters: {
       type: 'object',
       properties: {
@@ -1077,7 +1077,7 @@ export const TOWN_TOOLS = [
             'petition_overturn',
             'tax_pay',
             'migrate',
-            'naturalize',
+            'leave_town',
           ],
           description:
             'propose_bill asks residents to vote on a policy change; decree makes it at once if you hold the office',
@@ -1477,7 +1477,7 @@ export const TOOL_ACTIONS: ActionTable = {
       petition_overturn: { required: ['decision_id', 'text'] },
       tax_pay: { required: ['assessment_id'], optional: ['amount_yuan'] },
       migrate: { required: ['move_kind'], optional: ['to_town_id', 'amount_yuan'] },
-      naturalize: {},
+      leave_town: {},
     },
   },
   court_case: {

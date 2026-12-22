@@ -22,7 +22,7 @@ const at = (state: OpenSocietyState, now: number): OpenSocietyState => ({
 });
 const row = (type: string, payload: unknown) => ({ type, payload }) as unknown as StreetEvent;
 
-test('a payer and receivers pair exactly; a migrant wallet is not the outside market', () => {
+test('a payer and receivers pair exactly', () => {
   expect(
     pairs(
       tx(
@@ -36,9 +36,6 @@ test('a payer and receivers pair exactly; a migrant wallet is not the outside ma
     { from: 'e:mill', to: 'a:a', amount: 80 },
     { from: 'e:mill', to: 'p:treasury:public-treasury', amount: 20 },
   ]);
-  expect(
-    pairs(tx('rent', ['external:wallet:v-1', 'external', -5], ['agent:a', 'agent', 5]).entries),
-  ).toEqual([{ from: 'm:v-1', to: 'a:a', amount: 5 }]);
   expect(
     pairs(tx('import', ['agent:a', 'agent', -7], ['external:port', 'external', 7]).entries),
   ).toEqual([{ from: 'a:a', to: 'o', amount: 7 }]);

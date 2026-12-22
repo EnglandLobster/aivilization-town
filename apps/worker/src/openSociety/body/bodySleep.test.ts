@@ -104,7 +104,7 @@ function state(booked: boolean): OpenSocietyState {
     },
   });
   return {
-    residents: { [rider]: { deceased: undefined } },
+    residents: { [rider]: { gone: undefined } },
     world,
     worldSequence: 0,
   } as unknown as OpenSocietyState;

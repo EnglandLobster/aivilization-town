@@ -35,7 +35,6 @@ import {
   assertPublicEmploymentTermsForTown,
   assertPublicHousingState,
   assertPublicHousingTermsForTown,
-  assertResidentImmigrationPolicy,
   assertResidentVitalityPolicy,
   assertResidentRestPolicy,
   assertValidTownGovernancePolicy,
@@ -283,7 +282,6 @@ export function assertTownConsistency(
     assertPublicProcedure(publicGov.authority.procedure, publicGov.authority.grant);
     assertValidTownGovernancePolicy(publicGov.institutionPolicy);
   }
-  if (world.residentImmigration) assertResidentImmigrationPolicy(world.residentImmigration.policy);
   if (world.outsideTrader) assertOutsideTraderPolicy(world.outsideTrader.policy);
   if (world.townSafeguards) assertTownSafeguards(world, definition);
   if (world.residentVitality) {

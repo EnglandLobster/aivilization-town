@@ -7,7 +7,7 @@ export * from './civilization/migrationHandoff';
 
 export * from './daemon';
 export * from './opportunityRunner';
-export { runMigrantLightSessions } from './migrantSessions';
+export { askOutsiders, modelAsks, populationLimitOf } from './outsiders';
 export * from './wakeLocality';
 export * from './replica';
 export * from './authorityEndpoint';

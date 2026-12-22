@@ -361,7 +361,7 @@ const governanceVoteDueSource: InterruptSource = {
     if (authority === undefined) return [];
     const now = input.at;
     const residentIds = Object.keys(target.residents)
-      .filter((id) => !target.residents[id]?.deceased && target.world.agents[id] !== undefined)
+      .filter((id) => !target.residents[id]?.gone && target.world.agents[id] !== undefined)
       .sort((a, b) => a.localeCompare(b, 'en'));
     if (residentIds.length === 0) return [];
     const out = [];

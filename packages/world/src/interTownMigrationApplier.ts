@@ -4,7 +4,7 @@
  * The one applier of the five `INTER_TOWN_MIGRATION_EVENT_TYPES`; every other type returns
  * `undefined` (Z2), so no replay of a town without these facts changes and `projection.ts` never
  * moves. It writes two sidecars only: `civPresence` (D6: who is here) and `civMigration`
- * (journeys, sojourners, the quota count, gazettes).
+ * (journeys, sojourners, gazettes).
  *
  * Money (D8, CV1, CV4): a departure takes the carried cash and the fare out of the traveller's cash
  * and out of this town's money supply (the cash goes into civilization travel custody, the fare to
@@ -217,13 +217,6 @@ export function applyInterTownMigrationEvent(
           journeyId: journey.journeyId,
         };
       else delete sojourners[journey.actorId];
-      const arrivalsByDay =
-        payload.day === undefined
-          ? slice.arrivalsByDay
-          : {
-              ...slice.arrivalsByDay,
-              [String(payload.day)]: (slice.arrivalsByDay[String(payload.day)] ?? 0) + 1,
-            };
       const arrived: WorldProjection = {
         ...projection,
         agents,
@@ -232,7 +225,6 @@ export function applyInterTownMigrationEvent(
       return writeCivMigration(presenceWith(arrived, journey.actorId, undefined), {
         ...slice,
         sojourners,
-        arrivalsByDay,
         journeys: {
           ...slice.journeys,
           [journey.journeyId]: { journey, status: 'arrived', at },

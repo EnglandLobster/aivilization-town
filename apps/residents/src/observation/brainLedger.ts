@@ -280,7 +280,7 @@ export function brainLedgerOfCommits(
     for (const event of commit.worldEvents ?? []) {
       const value = record(event);
       commitTime = Math.max(commitTime, num(value?.occurredAt) ?? 0);
-      if (value?.type !== 'ResidentArrived') continue;
+      if (value?.type !== 'ResidentMovedIn') continue;
       const payload = record(value.payload);
       const agentId = str(payload?.agentId) ?? str(payload?.residentId);
       if (agentId !== undefined) {

@@ -16,7 +16,6 @@ export type AtlasEntry = {
     | 'move'
     | 'enterTown'
     | 'leaveTown'
-    | 'naturalize'
     | 'birth'
     | 'death'
     | 'grant'

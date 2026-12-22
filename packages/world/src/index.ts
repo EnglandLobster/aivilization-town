@@ -2,7 +2,6 @@ export * from './physicalHousingRest';
 export * from './outsideValvePolicy';
 export * from './openLabor';
 export * from './housingOccupancy';
-export * from './residentImmigration';
 export * from './outsideTrader';
 export * from './townSafeguards';
 export * from './residentVitality';
@@ -202,13 +201,13 @@ export * from './handlers/composite';
 // W3.F: the judicial sale of real property across blocks Ⅰ and Ⅱ.
 export * from './handlers/judicialPropertySale';
 export { applyW3CityEvent } from './w3CityApplier';
-// W3 block Ⅲ (city): districts, transit, diffusion, carriage, migrants, naturalization.
+// W3 block Ⅲ (city): districts, transit, diffusion, carriage; who arrived and who left.
 export * from './handlers/districts';
 export * from './handlers/cityEvents';
 export * from './handlers/transit';
 export * from './handlers/diffusion';
-export * from './handlers/migrants';
-export * from './handlers/naturalization';
+export * from './handlers/townArrival';
+export * from './handlers/townDeparture';
 
 // W4 Wave 0 contracts, ports and the two block barrels (RFC W4 §6 S3–S5, S17). Blocks add exports
 // only to their own barrel (`w4Banking.ts`, `w4Metro.ts`); this index does not change during W4.

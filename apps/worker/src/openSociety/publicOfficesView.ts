@@ -249,15 +249,5 @@ export function publicOfficesQuery(
     latestActs: latestActs(o, READ_ACTS),
     actsTotal: o.actCount,
     bank: w.publicBank ?? null,
-    immigrationLimits: w.residentImmigration
-      ? {
-          current: w.residentImmigration.limits ?? null,
-          foundingCap: w.residentImmigration.policy.maxPopulation,
-          founding: {
-            maxArrivalsPerInterval: w.residentImmigration.policy.maxArrivalsPerInterval,
-            maxPopulation: w.residentImmigration.policy.maxPopulation,
-          },
-        }
-      : null,
   };
 }

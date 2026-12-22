@@ -214,8 +214,8 @@ export type ResidentRuntimeState = {
   readonly lastFinishedTurnId?: string;
   /** Provider session of the latest turn that reported one; the next opportunity resumes it. */
   readonly sessionId?: string;
-  /** resident-vitality-v1: the resident died (their body left the world at that instant). */
-  readonly deceased?: { readonly at: number; readonly cause: ResidentDeathCause };
+  /** They are gone from the town from that instant: they died, or left it for good. */
+  readonly gone?: { readonly at: number; readonly cause: ResidentDeathCause | 'left-town' };
   /** resident-body-v1: at most one active intent. Absent in towns without the body policy. */
   readonly body?: ResidentBodyState;
   /** resident-routines-v1: the resident's own standing instructions. Absent when routines are off. */
@@ -382,7 +382,7 @@ export type OpenSocietyState = {
   readonly memoryWindow: number;
   readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
   /**
-   * Residents who arrived after the town was created (resident-immigration-v1), by ID. The
+   * Residents who arrived after the town was created (moved here, born here), by ID. The
    * manifest lists only the initial residents; absent until the first arrival.
    */
   readonly arrivedResidents?: Readonly<Record<string, ResidentIdentity>>;

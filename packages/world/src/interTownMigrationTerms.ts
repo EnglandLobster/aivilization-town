@@ -1,9 +1,6 @@
 /**
  * The block Ⅱ clauses of a town's `civ` part (W5 Wave 0, RFC W5 §6 S2): inter-town migration and
  * the town gazette. Block Ⅱ owns this file after Wave 0 and only appends optional fields.
- *
- * The immigration limit itself is not here: it is the town's publicly voted `set-immigration`
- * setting (`ResidentImmigrationLimits`), the same one that governs arrivals from the world.
  */
 
 export const INTER_TOWN_MIGRATION_TERMS_VERSION = 'inter-town-migration-v1' as const;

@@ -157,12 +157,9 @@ export function createCountyReader(root: string) {
           for (const e of events) if (e.type === 'SimulationTimeAdvanced') at = e.payload.next.now;
           for (const event of events) {
             switch (event.type) {
-              case 'NaturalizationRegistered':
+              case 'ResidentMovedIn':
               case 'ResidentBorn':
                 changes.push({ at, id: event.payload.residentId, present: true });
-                break;
-              case 'ResidentArrived':
-                changes.push({ at, id: event.payload.agentId, present: true });
                 break;
               case 'ResidentArrivedFromTown':
               case 'ResidentDepartedForTown': {

@@ -55,7 +55,7 @@ function adultAtPlace(runtime: OpenSocietyRuntime) {
     .find(
       (id) =>
         legalCapacityOf(runtime.state, id) === 'full' &&
-        runtime.state.residents[id]?.deceased === undefined &&
+        runtime.state.residents[id]?.gone === undefined &&
         runtime.state.world.agents[id]?.locationId !== null &&
         runtime.state.world.agents[id]?.locationId !== undefined,
     )!;

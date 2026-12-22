@@ -10,8 +10,6 @@
  * - `district-series-month-end`: the same periods' district series with k suppression.
  * - `encounter-realtime`: a bounded look at each shared place records who met whom (at most one
  *   sighting per pair, place and day).
- * - `migrant-wage-day`: each completed 24-hour migrant employment contract day is paid from the
- *   employer's own account, or recorded as arrears when the employer cannot pay.
  *
  * A cadence only enumerates boundaries and calls the owning decision through a `world` handler; it
  * never carries a formula. It touches only due entities and catches up boundary by boundary.
@@ -60,7 +58,6 @@ const W3_CITY_CADENCE_IDS = [
   'statistics-month-end',
   'district-series-month-end',
   'encounter-realtime',
-  'migrant-wage-day',
 ] as const;
 
 const definitions = new WeakMap<OpenSocietyManifest, TownDefinition>();
@@ -309,24 +306,12 @@ function districtSeries(
     for (const ride of Object.values(city?.transit?.rides ?? {}))
       if (ride.status === 'departed' && ride.departureAt >= start && ride.departureAt < end)
         commuteTrips[ride.fromDistrictId] = (commuteTrips[ride.fromDistrictId] ?? 0) + 1;
-    const nonresidentLabor: Record<string, number> = {};
-    for (const migrant of Object.values(city?.migrants ?? {})) {
-      if (migrant.residentId !== undefined) continue;
-      const open = migrant.employments.find(
-        (employment) => employment.from < end && (employment.to ?? end) > start,
-      );
-      if (open === undefined) continue;
-      const place = homeOf(`agent:${open.employerId}`);
-      const districtId = place === undefined ? undefined : plan.placeDistricts[place];
-      if (districtId !== undefined)
-        nonresidentLabor[districtId] = (nonresidentLabor[districtId] ?? 0) + 1;
-    }
     const publication = planDistrictSeriesPublication({
       publicationId: `district-series:${period}`,
       period,
       districtIds: plan.districtIds,
       suppressionThresholdK: k,
-      samples: { rentPerM2, turnover, commuteTrips, nonresidentLabor },
+      samples: { rentPerM2, turnover, commuteTrips },
     });
     push('DistrictSeriesPublished', { publication }, input.now);
   }
@@ -355,7 +340,7 @@ function encounters(
   for (const residentId of Object.keys(input.state.residents).sort()) {
     const agent = input.state.world.agents[residentId];
     if (agent?.locationId == null || travelling[residentId] !== undefined) continue;
-    if (input.state.residents[residentId]?.deceased) continue;
+    if (input.state.residents[residentId]?.gone) continue;
     const list = byPlace.get(agent.locationId) ?? [];
     list.push(residentId);
     byPlace.set(agent.locationId, list);

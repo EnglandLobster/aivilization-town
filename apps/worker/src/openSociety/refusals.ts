@@ -62,7 +62,9 @@ declare module '@aivilization/sim-core' {
     'land-grant:grantee-must-be-caller': null;
     'land-grant:office-holder-cannot-grant-to-self': null;
     'loan-already-repaid': null;
-    'naturalization:already-a-resident': null;
+    'leave-town:debt-due': { readonly obligationId: string };
+    'recipient-gone': null;
+    'resident-gone': null;
     'no-active-intent': null;
     'no-legal-capacity': null;
     'no-contact-from-away': null;

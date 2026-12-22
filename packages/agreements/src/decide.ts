@@ -396,6 +396,47 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
   });
 }
 
+/**
+ * A party is gone from the town (dead, or left for good): offers between them and anybody lapse,
+ * their agreements end (nothing more falls due), what was owed to them is released, and what they
+ * still owe is broken, a fact the creditor sees.
+ */
+export function agreementsWithoutParty(
+  state: AgreementsState,
+  partyId: string,
+  at: number,
+): AgreementEvent[] {
+  const ended = Object.values(state.agreements)
+    .filter(
+      (one) =>
+        (one.status === 'open' || one.status === 'accepted') &&
+        (one.proposerId === partyId || one.counterpartyId === partyId),
+    )
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'))
+    .map((one): AgreementEvent => {
+      const status = one.status === 'open' ? 'expired' : 'ended';
+      return {
+        type: 'AgreementChanged',
+        change: status,
+        agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
+      };
+    });
+  const owed = state.openObligations.flatMap((id): AgreementEvent[] => {
+    const one = state.obligations[id]!;
+    if (one.creditorId === partyId)
+      return [
+        {
+          type: 'ObligationChanged',
+          change: 'discharged',
+          obligation: { ...one, status: 'discharged', closedAt: at },
+          by: 'party-gone',
+        },
+      ];
+    return one.debtorId === partyId && one.status === 'open' ? [obligationDefaulted(one, at)] : [];
+  });
+  return [...ended, ...owed];
+}
+
 /** One period's obligation id: `<agreementId>.<legIndex + 1>.<period + 1>`. */
 export const recurringObligationId = (
   agreementId: string,

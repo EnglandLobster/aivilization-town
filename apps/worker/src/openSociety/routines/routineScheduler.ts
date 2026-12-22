@@ -498,7 +498,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
   const ids = Object.keys(working.residents).sort((a, b) => a.localeCompare(b, 'en'));
   for (const actorId of ids) {
     const resident = working.residents[actorId];
-    if (resident === undefined || resident.deceased !== undefined) continue;
+    if (resident === undefined || resident.gone !== undefined) continue;
     if (!isResidentPresent(working.world, actorId)) continue;
     const routines = resident.routines;
     if (routines === undefined || routines.length === 0) continue;

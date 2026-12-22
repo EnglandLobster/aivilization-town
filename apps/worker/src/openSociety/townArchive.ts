@@ -39,6 +39,7 @@ export const HISTORY_KINDS = [
   'ruling',
   'arrival',
   'death',
+  'departure',
   'enterprise-founded',
   'enterprise-closed',
   'organization-listed',
@@ -184,11 +185,20 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
       }
       return out;
     }
-    case 'ResidentArrived':
+    case 'ResidentMovedIn':
       return [
         {
           kind: 'arrival',
-          fact: `${e.payload.agentId} arrived and lives at ${e.payload.initialState.residenceLocationId}`,
+          fact: `${e.payload.residentId} (${e.payload.displayName}) moved here from outside`,
+          people: [e.payload.residentId],
+          record: { id: e.payload.residentId },
+        },
+      ];
+    case 'AgentEmigrated':
+      return [
+        {
+          kind: 'departure',
+          fact: `${e.payload.agentId} left the town for good`,
           people: [e.payload.agentId],
           record: { id: e.payload.agentId },
         },

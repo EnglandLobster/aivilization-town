@@ -659,7 +659,7 @@ export function evaluateCalmHabitAutopilot(
 
   const resident = state.residents[actorId];
   const agent = state.world.agents[actorId];
-  if (resident === undefined || agent === undefined || resident.deceased !== undefined) {
+  if (resident === undefined || agent === undefined || resident.gone !== undefined) {
     return {
       kind: 'wake-llm',
       reasons: ['first-wake-or-no-habit'],

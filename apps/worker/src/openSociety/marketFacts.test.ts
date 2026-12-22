@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 
 import { propertyRegistryOf, readW3CityProjection } from '@aivilization/world';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
-import { livingCostLine, marketFactLine, migrantMarketFacts } from './marketFacts';
+import { livingCostLine, marketFactLine } from './marketFacts';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
@@ -105,35 +105,6 @@ test('opening rent facts, land listings, house sales and living costs are stated
   }
 });
 
-test('an outsider brief carries district housing/shop/land facts and living cost without private agreement detail', () => {
-  const { runtime, manifest } = founded(40);
-  try {
-    const cohort = runtime.townDefinition.w3?.migrantLabor;
-    expect(cohort).toBeDefined();
-    const visitor = `${cohort!.cohortId}-0001`;
-    const facts = migrantMarketFacts(runtime.state, manifest);
-    expect(facts.marketFacts.length).toBeGreaterThanOrEqual(3);
-    expect(facts.marketFacts.join('\n')).toMatch(/住房租金|铺面租金/u);
-    expect(facts.marketFacts.join('\n')).toContain('宅基地');
-    expect(facts.marketFacts.join('\n')).toContain('商用地');
-    expect(facts.livingCost.join('\n')).toContain('生活开支');
-    const brief = runtime.migrantInvoke(visitor, {
-      requestId: 'market-facts-brief',
-      operation: 'migrant.brief',
-    });
-    expect(brief.ok, brief.error).toBe(true);
-    const data = brief.data as {
-      marketFacts?: readonly string[];
-      livingCost?: readonly string[];
-    };
-    expect(data.marketFacts).toEqual(facts.marketFacts);
-    expect(data.livingCost).toEqual(facts.livingCost);
-    expect([...facts.marketFacts, ...facts.livingCost].join('\n')).not.toContain(visitor);
-  } finally {
-    runtime.close();
-  }
-});
-
 test('active room offers are listings; accepted room rent is a separate committed deal', () => {
   const { runtime, manifest } = founded(40);
   try {
@@ -189,7 +160,7 @@ test('active room offers are listings; accepted room rent is a separate committe
       notes: 'test room listing',
     });
     expect(offered.ok, offered.error).toBe(true);
-    let line = marketFactLine({
+    const line = marketFactLine({
       state: runtime.state,
       manifest,
       districtId,
@@ -199,43 +170,6 @@ test('active room offers are listings; accepted room rent is a separate committe
     expect(line).toBeDefined();
     expect(line).toContain('挂牌 1 笔');
     expect(line).toContain('3000 元/月（7 天共 700 元）');
-
-    const cohort = runtime.townDefinition.w3?.migrantLabor;
-    if (cohort === undefined) throw new Error('migrant cohort missing');
-    const visitor = `${cohort.cohortId}-0001`;
-    const came = runtime.migrantInvoke(visitor, {
-      requestId: 'market-migrant-come',
-      operation: 'migrant.consider',
-      payload: JSON.stringify({ decision: 'come' }),
-    });
-    expect(came.ok, came.error).toBe(true);
-    runtime.advanceTime(3_600_000, 'market-migrant-advance');
-    const rentPayload = {
-      visitorId: visitor,
-      landlordId,
-      placeId: home,
-      monthlyRent: 800,
-      floorAreaM2: 12,
-    };
-    const proposed = invokeFeature(landlordId, 'market-migrant-rent', 'migrant.rent', rentPayload);
-    expect(proposed.ok, proposed.error).toBe(true);
-    const accepted = runtime.migrantInvoke(visitor, {
-      requestId: 'market-migrant-rent-accept',
-      operation: 'migrant.rent',
-      payload: JSON.stringify(rentPayload),
-    });
-    expect(accepted.ok, accepted.error).toBe(true);
-    line = marketFactLine({
-      state: runtime.state,
-      manifest,
-      districtId,
-      categories: ['housing-rent'],
-      label: '住房租金行情',
-    });
-    expect(line).toBeDefined();
-    expect(line).toContain('12㎡');
-    expect(line).toContain('800 元/月');
-    expect(line).toMatch(/成交近 7 天/u);
   } finally {
     runtime.close();
   }

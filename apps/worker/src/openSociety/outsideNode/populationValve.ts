@@ -1,11 +1,9 @@
 /**
- * Valve 2: Attractiveness-driven population faucet (tourists & migrant job-seekers).
+ * Valve 2: how many tourists stop by.
  *
  * Reads only objective town facts (`openJobSlots`, `avgDailyWageYuan`, `vacantRentableHomes`,
- * `avgResidentHealth`) to regulate external people inflow scaled by `outsideScale`.
- * Strict zero-junk-population invariant:
- *   - If `outsideScale === 0` => zero tourists, zero migrants.
- *   - If a town has no open jobs AND no vacant rentable housing => zero migrants.
+ * `avgResidentHealth`) to size the tourist flow, scaled by `outsideScale` (0: none). Who moves
+ * here is not its business: people outside decide that themselves (`newcomers/outsiders.ts`).
  *   - Tourist shopping reuses the existing `PassersByServed` event and `external:passers-by`
  *     boundary account so Balance of Payments and money conservation remain 100% exact.
  */
@@ -13,16 +11,11 @@ import type { Offer } from '@aivilization/commerce';
 import { portDayOf, portReferencePriceAt, roundCents } from '@aivilization/economy';
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
-import { readW3CityProjection, type WorldEvent } from '@aivilization/world';
+import type { WorldEvent } from '@aivilization/world';
 import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { computeOutsideBalanceOfPayments } from './bopFold';
-import { computeOutsideDemandWaves, type OutsideDemandWavesSnapshot } from './demandWaves';
-import {
-  resolveOutsideWorldNodeConfig,
-  TOURIST_EXCLUDED_COMMODITIES,
-  type OutsideWorldNodeConfig,
-} from './config';
+import type { OutsideDemandWavesSnapshot } from './demandWaves';
+import { TOURIST_EXCLUDED_COMMODITIES, type OutsideWorldNodeConfig } from './config';
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -36,12 +29,7 @@ export type PopulationValveSnapshot = {
   readonly avgResidentHealth: number;
   readonly attractivenessScore: number;
   readonly touristBuyerQuota: number;
-  readonly migrantInflowCap: number;
-  readonly reason:
-    | 'active'
-    | 'outside-retired'
-    | 'no-jobs-or-housing'
-    | 'tourists-only-no-migrant-capacity';
+  readonly reason: 'active' | 'outside-retired';
 };
 
 export function computePopulationValve(input: {
@@ -59,7 +47,7 @@ export function computePopulationValve(input: {
   let wageCount = 0;
   const labor = w.publicLabor?.configuration;
   const livingAgents = Object.values(w.agents).filter(
-    (a) => state.residents[a.agentId]?.deceased === undefined,
+    (a) => state.residents[a.agentId]?.gone === undefined,
   );
   if (labor !== undefined) {
     const filledByOcc = new Map<string, number>();
@@ -144,7 +132,6 @@ export function computePopulationValve(input: {
       avgResidentHealth,
       attractivenessScore,
       touristBuyerQuota: 0,
-      migrantInflowCap: 0,
       reason: 'outside-retired',
     };
   }
@@ -159,32 +146,8 @@ export function computePopulationValve(input: {
     ),
   );
 
-  if (openJobSlots <= 0 && vacantRentableHomes <= 0) {
-    return {
-      active: touristBuyerQuota > 0,
-      outsideScale: config.outsideScale,
-      openJobSlots,
-      avgDailyWageYuan,
-      vacantRentableHomes,
-      avgResidentHealth,
-      attractivenessScore,
-      touristBuyerQuota,
-      migrantInflowCap: 0,
-      reason: 'no-jobs-or-housing',
-    };
-  }
-
-  const physicalCapacity =
-    openJobSlots > 0 && vacantRentableHomes > 0
-      ? Math.min(openJobSlots, vacantRentableHomes)
-      : Math.max(openJobSlots, vacantRentableHomes);
-  const scaledCap = Math.floor(
-    config.maxMigrantsPerCycle * config.outsideScale * (0.5 + 0.5 * attractivenessScore),
-  );
-  const migrantInflowCap = Math.max(0, Math.min(physicalCapacity, scaledCap));
-
   return {
-    active: touristBuyerQuota > 0 || migrantInflowCap > 0,
+    active: touristBuyerQuota > 0,
     outsideScale: config.outsideScale,
     openJobSlots,
     avgDailyWageYuan,
@@ -192,8 +155,7 @@ export function computePopulationValve(input: {
     avgResidentHealth,
     attractivenessScore,
     touristBuyerQuota,
-    migrantInflowCap,
-    reason: migrantInflowCap > 0 ? 'active' : 'tourists-only-no-migrant-capacity',
+    reason: 'active',
   };
 }
 
@@ -289,60 +251,4 @@ export function planOutsideNodeTouristEvent(input: {
     occurredAt: at,
     payload: { at, servings },
   });
-}
-
-const DAY_MS = 86_400_000;
-
-export type MigrantArrivalGateResult = {
-  readonly allowed: boolean;
-  readonly reason: 'ok' | 'migrant:outside-retired' | 'migrant:inflow-cap-reached';
-  readonly arrivedToday: number;
-  readonly migrantInflowCap: number;
-  readonly valve: PopulationValveSnapshot;
-};
-
-/**
- * Gates `migrant-labor-v1` arrivals against the Outside World Node 0 population valve.
- * Blocks immediately when `outsideScale <= 0` (`migrantInflowCap === 0`) or when today's
- * arrivals already reached the town's job/housing-constrained cap.
- */
-export function evaluateMigrantArrivalGate(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  configOverride?: Partial<OutsideWorldNodeConfig>,
-): MigrantArrivalGateResult {
-  const config = resolveOutsideWorldNodeConfig(manifest, configOverride);
-  const bop = computeOutsideBalanceOfPayments(state);
-  const waves = computeOutsideDemandWaves({ state, manifest, config, bop });
-  const valve = computePopulationValve({ state, manifest, config, waves });
-  const day = Math.floor(state.world.clock.now / DAY_MS);
-  const migrants = readW3CityProjection(state.world)?.migrants ?? {};
-  const arrivedToday = Object.values(migrants).filter(
-    (m) => Math.floor(m.arrivedAt / DAY_MS) === day,
-  ).length;
-  if (config.outsideScale <= 0) {
-    return {
-      allowed: false,
-      reason: 'migrant:outside-retired',
-      arrivedToday,
-      migrantInflowCap: 0,
-      valve,
-    };
-  }
-  if (arrivedToday >= valve.migrantInflowCap) {
-    return {
-      allowed: false,
-      reason: 'migrant:inflow-cap-reached',
-      arrivedToday,
-      migrantInflowCap: valve.migrantInflowCap,
-      valve,
-    };
-  }
-  return {
-    allowed: true,
-    reason: 'ok',
-    arrivedToday,
-    migrantInflowCap: valve.migrantInflowCap,
-    valve,
-  };
 }

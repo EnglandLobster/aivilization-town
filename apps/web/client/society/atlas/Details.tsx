@@ -470,8 +470,8 @@ function Diary({
         <small className="at-kicker">
           {entries.some((s) => s.topic === '去世')
             ? '追忆'
-            : entries.some((s) => s.topic === '务工')
-              ? '外来务工记录'
+            : entries.some((s) => s.topic === '离镇')
+              ? '已离镇'
               : '历史记录'}
         </small>
         <h2>{name}</h2>

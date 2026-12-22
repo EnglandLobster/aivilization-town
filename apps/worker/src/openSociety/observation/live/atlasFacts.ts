@@ -316,41 +316,20 @@ export function atlasFacts(
           });
         break;
       }
-      case 'MigrantAccessGranted': {
-        const { access, occupation } = event.payload;
-        facts.push({
-          kind: 'migrant',
-          id: access.visitorId,
-          ...(occupation ? { occupation } : {}),
-        });
+      case 'ResidentMovedIn': {
+        const { residentId, displayName, occupation } = event.payload;
+        facts.push({ kind: 'newcomer', id: residentId, name: displayName, occupation });
         break;
       }
-      case 'MigrantEmployed': {
-        const { visitorId, employerId, wagePerDay } = event.payload;
+      case 'AgentEmigrated': {
+        const { agentId } = event.payload;
         facts.push({
-          kind: 'hired',
-          id: visitorId,
-          employer: employerId,
-          ...(wagePerDay === undefined ? {} : { wage: wagePerDay }),
-        });
-        break;
-      }
-      case 'MigrantHoused': {
-        const { visitorId, placeId, monthlyRent } = event.payload;
-        facts.push({ kind: 'rented', id: visitorId, location: placeId, rent: monthlyRent });
-        break;
-      }
-      case 'NaturalizationRegistered': {
-        const { residentId, claimId } = event.payload;
-        const claim = effects.worldEvents?.find(
-          (e) => e.type === 'NaturalizationClaimed' && e.payload.claim.claimId === claimId,
-        );
-        facts.push({
-          kind: 'naturalized',
-          id: residentId,
-          ...(claim?.type === 'NaturalizationClaimed'
-            ? { days: claim.payload.claim.residentDays }
-            : {}),
+          kind: 'left',
+          id: agentId,
+          name:
+            names.get(agentId) ??
+            observedResidentName(before.arrivedResidents?.[agentId]?.displayName, agentId) ??
+            '一位居民',
         });
         break;
       }

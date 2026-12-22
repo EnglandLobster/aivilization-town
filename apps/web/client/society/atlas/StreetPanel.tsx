@@ -125,13 +125,12 @@ function Homes({
                     (movedToday(o, street.day) ? ' at-new' : '') +
                     (o.origin.kind === 'founding' ? ' at-old' : '')
                   }
-                  disabled={o.kind === 'migrant'}
                   onClick={() =>
                     o.since ? visit(o.id, o.since.commit) : select({ kind: 'person', id: o.id })
                   }
                 >
                   <b>
-                    {o.kind === 'migrant' ? '外来务工 ' + o.id.split('-').at(-1) : news.name(o.id)}
+                    {news.name(o.id)}
                     {o.away && <em>暂住在外</em>}
                   </b>
                   <small>

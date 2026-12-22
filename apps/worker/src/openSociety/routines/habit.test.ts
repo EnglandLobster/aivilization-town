@@ -106,7 +106,7 @@ function makeTown(seed = 'habit-v3-test') {
         agent.balance >= 50_000 &&
         agent.agentId !== owner &&
         legalCapacityOf(runtime.state, agent.agentId) === 'full' &&
-        runtime.state.residents[agent.agentId]?.deceased === undefined,
+        runtime.state.residents[agent.agentId]?.gone === undefined,
     )
     .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'))[0]!;
 
@@ -442,7 +442,7 @@ test('habit-v3 short account stops and hands back instead of buying on credit', 
       (id) =>
         id !== t.buyer &&
         id !== t.owner &&
-        t.runtime.state.residents[id]?.deceased === undefined &&
+        t.runtime.state.residents[id]?.gone === undefined &&
         legalCapacityOf(t.runtime.state, id) === 'full',
     )
     .sort()[0]!;

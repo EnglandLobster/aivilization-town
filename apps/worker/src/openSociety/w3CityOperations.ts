@@ -1,11 +1,11 @@
 /**
  * W3 block Ⅲ's `feature.invoke` operations (RFC W3 §4 D11–D14): districts and their networks,
- * cross-district transit, field diffusion, private carriage, migrant labour, naturalization and
+ * cross-district transit, field diffusion, private carriage, leaving the town and
  * subscriptions.
  *
  * Each operation reads committed state, calls the owning domain decision through a `world` handler
  * and returns a stable refusal, a read, or the effects of one ordinary commit. Two-party acts
- * (commissioning a network expansion, consigning goods, hiring, renting, subscribing) use the shared
+ * (commissioning a network expansion, consigning goods, subscribing) use the shared
  * consent gate: each side's call records consent to the exact terms and the second matching call
  * performs the act. A malformed or unauthorized call is refused by name and commits nothing.
  *
@@ -23,20 +23,12 @@ import {
   rationDistrictSupply,
 } from '@aivilization/premises';
 import {
-  decideNaturalization,
-  measureNaturalizationClaim,
-  migrantCandidateOf,
-} from '@aivilization/society';
-import {
   createDistrictMapPort,
+  leavingTownBlocker,
   planCrossDistrictLineChange,
   planCrossDistrictRide,
-  planMigrantConsideration,
-  planMigrantEmployment,
-  planMigrantHousing,
-  planMigrantRemittance,
-  planNaturalization,
   readW3CityProjection,
+  townDepartureEvents,
   serviceStateOf,
   utilityNetworkLedgerOf,
   type W3CityProjectionState,
@@ -50,9 +42,7 @@ import {
   type FeatureOperationOutcome,
 } from './featureOperations';
 import { readSubscriptionsFamily } from './city/cityState';
-import { migrantRoomServiceFacts } from './housing/migrantRentOrder';
-import { evaluateMigrantArrivalGate } from './outsideNode';
-import { migrantMarketFacts } from './marketFacts';
+import { effectsOfGoing } from './gone';
 import type { OpenSocietyEffects } from './types';
 import type { AgreementLeg } from '@aivilization/agreements';
 
@@ -339,419 +329,56 @@ function diffusionRead(context: FeatureOperationContext): FeatureOperationOutcom
   });
 }
 
-// --- migrant labour and naturalization ------------------------------------------------------------
+// --- leaving the town ------------------------------------------------------------------------------
 
-function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome {
-  const cohort = context.definition.w3?.migrantLabor;
-  if (cohort === undefined) return refuse('migrant:not-defined');
-  const visitorId = context.payload['visitorId'] ?? context.actorId;
-  const city = cityOf(context);
-  const candidate = isName(visitorId) ? migrantCandidateOf(cohort, visitorId) : undefined;
-  const rents: Record<string, number[]> = {};
-  for (const fact of Object.values(city.rents ?? {}))
-    (rents[fact.districtId] ??= []).push(
-      // Shown in yuan per m² (rents are recorded in cents).
-      Math.round(fact.monthlyRent / fact.floorAreaM2) / 100,
-    );
-  const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
-  const anchorDistrict =
-    inTown?.housing?.districtId ??
-    (inTown === undefined
-      ? undefined
-      : inTown.placeId === undefined
-        ? undefined
-        : city.districts?.placeDistricts[inTown.placeId]);
-  const market = migrantMarketFacts(context.state, context.manifest, anchorDistrict);
-  // What residents have offered this person (work, a room), every still-open offer listed (soonest
-  // expiry first), each accepted by calling its operation with the same payload: the offer's terms
-  // govern. For room offers the brief also notes whether the migrant's current wallet covers the
-  // rent, and how to send a counter-offer at their own price.
-  const offers = Object.values(context.state.agreements?.agreements ?? {})
-    .filter(
-      (a) =>
-        a.status === 'open' &&
-        a.counterpartyId === visitorId &&
-        a.expiresAt > context.state.world.clock.now,
-    )
-    .sort(
-      (a, b) =>
-        a.expiresAt - b.expiresAt || a.proposedAt - b.proposedAt || a.id.localeCompare(b.id, 'en'),
-    )
-    .flatMap((a) =>
-      a.legs.flatMap((leg) => {
-        if (leg.kind !== 'act') return [];
-        const rentOffer =
-          leg.operation === 'migrant.rent' && typeof leg.payload['monthlyRent'] === 'number';
-        return [
-          {
-            agreementId: a.id,
-            from: a.proposerId,
-            text: a.text,
-            accept: { operation: leg.operation, payload: leg.payload },
-            ...(rentOffer && inTown !== undefined
-              ? {
-                  affordable: (leg.payload['monthlyRent'] as number) <= inTown.walletBalance + 1e-9,
-                  counterOfferWith: {
-                    operation: 'migrant.rent',
-                    payload: {
-                      visitorId: leg.payload['visitorId'],
-                      landlordId: leg.payload['landlordId'],
-                      placeId: leg.payload['placeId'],
-                      floorAreaM2: leg.payload['floorAreaM2'],
-                    },
-                    note: 'To bargain, call migrant.rent with this payload plus your own monthlyRent (yuan, within walletBalance).',
-                  },
-                }
-              : {}),
-          },
-        ];
-      }),
-    );
-  const natConditions = context.definition.w3?.naturalization;
-  const naturalization =
-    isName(visitorId) &&
-    inTown !== undefined &&
-    inTown.residentId === undefined &&
-    natConditions !== undefined
-      ? (() => {
-          const claim = measureNaturalizationClaim({
-            claimId: `preview:${visitorId}`,
-            applicantId: visitorId,
-            facts: {
-              arrivedAt: inTown.arrivedAt,
-              ...(inTown.housing === undefined
-                ? {}
-                : {
-                    housing: {
-                      since: inTown.housing.since,
-                      paidThrough: inTown.housing.paidThrough,
-                    },
-                  }),
-              employmentSpans: inTown.employments.map((employment) => ({
-                from: employment.from,
-                ...(employment.to === undefined ? {} : { to: employment.to }),
-              })),
-              factRefs: inTown.factRefs,
-            },
-            at: context.state.world.clock.now,
-          });
-          const decision = decideNaturalization({
-            claim,
-            conditions: natConditions,
-            offered: {},
-          });
-          return {
-            eligible: decision.accepted,
-            ...(decision.accepted ? {} : { missingReason: decision.reason }),
-            residentDays: claim.residentDays,
-            employedDays: claim.employedDays,
-            lawfulHousing: claim.lawfulHousing,
-            arrearsDays: claim.arrearsDays,
-            conditions: {
-              minimumResidentDays: natConditions.minimumResidentDays,
-              minimumEmployedDays: natConditions.minimumEmployedDays,
-              requiresLawfulHousing: natConditions.requiresLawfulHousing,
-              maximumArrearsDays: natConditions.maximumArrearsDays,
-            },
-          };
-        })()
-      : undefined;
-  return read({
-    ...(candidate === undefined ? {} : { candidate }),
-    ...(inTown === undefined
-      ? {}
-      : {
-          inTown: {
-            walletBalance: inTown.walletBalance,
-            employers: inTown.employments
-              .filter((e) => e.to === undefined)
-              .map((e) => ({ employerId: e.employerId, wagePerDay: e.wagePerDay })),
-            ...(inTown.housing === undefined ? {} : { housing: inTown.housing }),
-          },
-        }),
-    ...(naturalization === undefined ? {} : { naturalization }),
-    ...(offers.length === 0 ? {} : { offers }),
-    rentsPerM2ByDistrict: rents,
-    marketFacts: market.marketFacts,
-    livingCost: market.livingCost,
-    seriesPublished: city.seriesPublished ?? {},
-    considerationsToday: city.considerations?.visitorIds.length ?? 0,
-    dailyConsiderationCap: cohort.dailyConsiderationCap,
+function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { state, manifest, actorId, requestId } = context;
+  const terms = context.definition.w3?.outsideCandidates;
+  if (terms === undefined) return refuse(refusal('feature-not-enabled'));
+  const blocked = leavingTownBlocker({
+    projection: state.world,
+    residentId: actorId,
+    gatePlaceId: terms.arrivalPlaceId,
+    wardIds: Object.keys(state.lifeCourse?.guardianships.records ?? {}).filter(
+      (id) =>
+        state.lifeCourse?.guardianships.records[id]?.guardianId === actorId &&
+        state.world.agents[id] !== undefined,
+    ),
   });
-}
-
-function migrantConsider(context: FeatureOperationContext): FeatureOperationOutcome {
-  const cohort = context.definition.w3?.migrantLabor;
-  if (cohort === undefined) return refuse('migrant:not-defined');
-  const decision = context.payload['decision'];
-  if (decision !== 'come' && decision !== 'stay-away') return refuse('migrant:decision');
-  // Only the candidate's own light session answers for the candidate.
-  if (migrantCandidateOf(cohort, context.actorId) === undefined)
-    return refuse('migrant:actor-not-a-candidate');
-  const arrival =
-    cohort.arrivalPlaceId ??
-    cityOf(context).districts?.gateways[
-      context.definition.w3?.districts?.townCentreDistrictId ?? ''
-    ];
-  if (arrival === undefined) return refuse('migrant:no-arrival-place');
-  if (decision === 'come') {
-    const gate = evaluateMigrantArrivalGate(context.state, context.manifest);
-    if (!gate.allowed) return refuse(gate.reason);
-  }
-  const plan = planMigrantConsideration({
-    projection: context.state.world,
-    cohort,
-    visitorId: context.actorId,
-    came: decision === 'come',
-    arrivalPlaceId: arrival,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.migrant-consider',
-    [
-      { type: 'MigrantConsidered', payload: plan.payload.considered },
-      ...(plan.payload.access === undefined
-        ? []
-        : [{ type: 'MigrantAccessGranted', payload: plan.payload.access }]),
-    ],
-    { came: plan.payload.considered.came, visitorId: context.actorId },
+  if (blocked !== undefined) return refuse(blocked);
+  const now = state.world.clock.now;
+  const cash = state.world.agents[actorId]?.balance ?? 0;
+  const debt = Object.values(state.agreements?.obligations ?? {}).find(
+    (one) =>
+      one.debtorId === actorId &&
+      (one.status === 'defaulted' || (one.status === 'open' && one.dueAt <= now)) &&
+      one.content.kind === 'money' &&
+      one.content.amountCents <= cash,
   );
-}
-
-function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const visitorId = p['visitorId'];
-  const employerId = p['employerId'];
-  const wagePerDay = p['wagePerDay'];
-  if (!isName(visitorId) || !isName(employerId) || !isWhole(wagePerDay))
-    return refuse('migrant:hire-payload');
-  if (context.actorId !== visitorId && context.actorId !== employerId)
-    return refuse('migrant:not-a-party');
-  // The feature payload boundary has already read the day wage in 元 into whole cents.
-  const wagePerDayCents = roundCents(wagePerDay);
-  if (!Number.isSafeInteger(wagePerDayCents) || wagePerDayCents <= 0)
-    return refuse('migrant:hire-payload');
-  const dayMs = 86_400_000;
-  const extraLegs: readonly AgreementLeg[] = [
-    {
-      kind: 'pay-every',
-      from: employerId,
-      to: visitorId,
-      amountCents: wagePerDayCents,
-      everyMs: dayMs,
-      // The offer lapses within a day, so acceptance is before this first payday.
-      start: context.state.world.clock.now + dayMs,
+  if (debt !== undefined) return refuse(refusal('leave-town:debt-due', { obligationId: debt.id }));
+  const worldEvents = townDepartureEvents({
+    projection: state.world,
+    simulationId: manifest.simulationId,
+    requestId,
+    nextSequence: state.worldSequence + 1,
+    residentId: actorId,
+  });
+  const settled = worldEvents.find((event) => event.type === 'ResidentEstateSettled');
+  const taken = settled?.type === 'ResidentEstateSettled' ? settled.payload.takenOut : undefined;
+  return {
+    kind: 'commit',
+    capability: 'feature.town-leave',
+    effects: effectsOfGoing({
+      state,
+      manifest,
+      requestId,
+      going: [{ residentId: actorId, cause: 'left-town' }],
+      worldEvents,
+    }),
+    data: {
+      takenCents: taken?.entries.find((entry) => entry.amount > 0)?.amount ?? 0,
     },
-  ];
-  const gate = consentGate(
-    context,
-    'migrant.hire',
-    context.actorId === visitorId ? employerId : visitorId,
-    { visitorId, employerId, wagePerDay },
-    extraLegs,
-  );
-  if (!gate.ready) return gate.outcome;
-  const plan = planMigrantEmployment({
-    projection: context.state.world,
-    visitorId,
-    employerId,
-    contractId: `${context.requestId}:employment`,
-    wagePerDay: wagePerDayCents,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.migrant-hire',
-    [{ type: 'MigrantEmployed', payload: plan.payload }],
-    { contractId: plan.payload.contractId },
-  );
-}
-
-function migrantPay(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse('migrant:pay-retired');
-}
-
-/**
- * A migrant gets one light session per simulated day; a room offer has to remain open across the
- * next wake even when the landlord proposed it right at a day boundary. Keep it for three days.
- */
-const MIGRANT_RENT_OFFER_TTL_MS = 3 * 86_400_000;
-
-function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const visitorId = p['visitorId'];
-  const landlordId = p['landlordId'];
-  const placeId = p['placeId'];
-  const monthlyRent = p['monthlyRent'];
-  const floorAreaM2 = p['floorAreaM2'];
-  if (
-    !isName(visitorId) ||
-    !isName(landlordId) ||
-    !isName(placeId) ||
-    !isWhole(monthlyRent) ||
-    !isPositive(floorAreaM2)
-  )
-    return refuse('migrant:rent-payload');
-  if (context.actorId !== visitorId && context.actorId !== landlordId)
-    return refuse('migrant:not-a-party');
-  // Let landlords propose rent without upfront wallet rejection: the migrant sees the offer in
-  // their brief and decides whether to accept, ignore, or send a counter-offer at their own price.
-  // Accounting conservation is still enforced by `planMigrantHousing` upon actual acceptance.
-  const gate = consentGate(
-    context,
-    'migrant.rent',
-    context.actorId === visitorId ? landlordId : visitorId,
-    { visitorId, landlordId, placeId, monthlyRent, floorAreaM2 },
-    [],
-    ['migrant:rent-unaffordable'],
-    context.state.world.clock.now + MIGRANT_RENT_OFFER_TTL_MS,
-  );
-  if (!gate.ready) return gate.outcome;
-  const plan = planMigrantHousing({
-    projection: context.state.world,
-    visitorId,
-    landlordId,
-    placeId,
-    monthlyRent,
-    floorAreaM2,
-    paymentId: context.requestId,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  const now = context.state.world.clock.now;
-  const previousPaidThrough = readW3CityProjection(context.state.world)?.migrants?.[visitorId]
-    ?.housing?.paidThrough;
-  const paidFrom =
-    previousPaidThrough !== undefined && previousPaidThrough > now ? previousPaidThrough : now;
-  const facts: { readonly type: string; readonly payload: unknown }[] = [
-    { type: 'MigrantHoused', payload: plan.payload },
-  ];
-  const serviceOrders = context.manifest.townDefinition?.industry !== undefined;
-  if (serviceOrders && context.agreementId !== undefined) {
-    const trial = context.agreementId === 'trial';
-    if (!trial) {
-      const conflict = conflictingUseRight(
-        Object.values(serviceStateOf(context.state.world).useRights),
-        {
-          asset: { kind: 'room', id: placeId },
-          from: paidFrom,
-          to: plan.payload.paidThrough,
-        },
-      );
-      if (conflict !== undefined) return refuse(`service:use-right-conflict:${conflict.grantId}`);
-    }
-    facts.push(
-      ...migrantRoomServiceFacts({
-        visitorId,
-        landlordId,
-        placeId,
-        monthlyRent,
-        from: paidFrom,
-        to: plan.payload.paidThrough,
-        at: now,
-        orderId: `so:${trial ? context.requestId : context.agreementId}`,
-        ...(trial ? {} : { agreementId: context.agreementId }),
-        evidenceFactId: `${context.requestId}:MigrantHoused:0`,
-      }),
-    );
-  }
-  return worldCommit(context, 'feature.migrant-rent', facts, {
-    paidThrough: plan.payload.paidThrough,
-    ...(serviceOrders && context.agreementId !== undefined
-      ? {
-          orderId: `so:${context.agreementId === 'trial' ? context.requestId : context.agreementId}`,
-        }
-      : {}),
-  });
-}
-
-function migrantRemit(context: FeatureOperationContext): FeatureOperationOutcome {
-  const amount = context.payload['amount'];
-  if (!isWhole(amount)) return refuse('migrant:remit-payload');
-  const plan = planMigrantRemittance({
-    projection: context.state.world,
-    visitorId: context.actorId,
-    amount,
-    paymentId: context.requestId,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.migrant-remit',
-    [{ type: 'MigrantRemitted', payload: plan.payload }],
-    {
-      amount,
-    },
-  );
-}
-
-function naturalizationClaim(context: FeatureOperationContext): FeatureOperationOutcome {
-  const conditions = context.definition.w3?.naturalization;
-  if (conditions === undefined) return refuse('naturalization:not-defined');
-  const plan = planNaturalization({
-    projection: context.state.world,
-    visitorId: context.actorId,
-    claimId: `${context.requestId}:claim`,
-    conditions,
-    offered: context.payload,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  const residentId = plan.registered.residentId;
-  if (context.state.residents[residentId] !== undefined)
-    return refuse(refusal('naturalization:already-a-resident'));
-  const occupation =
-    context.definition.w3?.migrantLabor === undefined
-      ? undefined
-      : migrantCandidateOf(context.definition.w3.migrantLabor, context.actorId)?.occupation;
-  const at = context.state.world.clock.now;
-  // W3.F: the registered migrant becomes a full open-society resident in the same commit, through
-  // the ordinary arrival effects (identity, runtime record, first experience), so live commit and
-  // replay admit them identically and no copy path or projection code changes.
-  return worldCommit(
-    context,
-    'feature.naturalization-claim',
-    [
-      { type: 'NaturalizationClaimed', payload: plan.claimed },
-      { type: 'NaturalizationRegistered', payload: plan.registered },
-    ],
-    { residentId, claim: plan.claimed.claim },
-    {
-      arrivals: [
-        {
-          id: residentId,
-          // The cohort records a trade, not a name; a resident id is never a name.
-          displayName: occupation === undefined ? '新落户居民' : '新落户的' + occupation,
-          background:
-            occupation === undefined
-              ? 'Came to town as a migrant worker and registered as a resident.'
-              : `Came to town as a migrant worker (${occupation}) and registered as a resident.`,
-        },
-      ],
-      residents: [
-        {
-          actorId: residentId,
-          lastTurnOrdinal: 0,
-          nextWakeAt: at,
-          wakeReason: 'naturalized',
-          unreadMessageIds: [],
-        },
-      ],
-      experiences: [
-        {
-          id: `experience-naturalized-${residentId}`,
-          ownerId: residentId,
-          at,
-          kind: 'observation',
-          summary:
-            'You met every published condition and are now registered as a resident of this town.',
-          sourceIds: [context.requestId],
-          people: [],
-          provenance: 'firsthand',
-        },
-      ],
-    },
-  );
+  };
 }
 
 // --- subscriptions --------------------------------------------------------------------------------
@@ -907,13 +534,7 @@ const HANDLERS: Readonly<
   'transit-line.board': transitRide,
   'transit-line.set': transitSet,
   'diffusion.read': diffusionRead,
-  'migrant.brief': migrantBrief,
-  'migrant.consider': migrantConsider,
-  'migrant.hire': migrantHire,
-  'migrant.pay': migrantPay,
-  'migrant.rent': migrantRent,
-  'migrant.remit': migrantRemit,
-  'naturalization.claim': naturalizationClaim,
+  'town.leave': leaveTown,
   'subscription.open': subscriptionOpen,
   'subscription.post': subscriptionPost,
   'subscription.read': subscriptionRead,

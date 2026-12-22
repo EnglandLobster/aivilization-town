@@ -53,7 +53,7 @@ export function residentVitalityContext(
   });
   const known = (residentIdentity(state, manifest, actorId)?.acquaintances ?? [])
     .flatMap((id) => {
-      const died = state.residents[id]?.deceased;
+      const died = state.residents[id]?.gone;
       return died
         ? [
             {

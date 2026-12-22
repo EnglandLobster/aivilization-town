@@ -198,8 +198,7 @@ export type SectionA = {
     readonly initialResidents: number;
     readonly births: number;
     readonly deaths: number;
-    readonly immigrationAccessGrants: number;
-    readonly immigrationEmployed: number;
+    readonly movedIn: number;
     readonly emigrantsOrExits: number;
     readonly arrivedResidents: number;
     readonly employed: number;
@@ -722,16 +721,13 @@ const timelineOfEvent = (
         participants: participants(payload.residentId),
         summary: `公职任命：${str('officeId')}`,
       };
-    case 'MigrantAccessGranted':
+    case 'ResidentMovedIn':
       return {
-        participants: participants(payload.visitorId),
-        summary: `外来人员准入许可：${str('occupation')}`,
+        participants: participants(payload.residentId),
+        summary: `从外地搬来：${str('displayName')}，干过${str('occupation')}`,
       };
-    case 'MigrantEmployed':
-      return {
-        participants: participants(payload.visitorId, payload.employerId),
-        summary: `外来人员受雇：${str('occupation') || str('visitorId')}`,
-      };
+    case 'AgentEmigrated':
+      return { participants: participants(payload.agentId), summary: '离开了这个镇' };
     default:
       return null;
   }
@@ -860,9 +856,8 @@ type TownScan = {
   offerChangedEvents: number;
   commerceOrderCompleted: number;
   paymentReceiptRecorded: number;
-  immigrationAccessGrants: number;
-  immigrationEmployed: number;
-  migrantConsidered: number;
+  movedIn: number;
+  outsidersAsked: number;
   applicationsSubmitted: number;
   applicationsAccepted: number;
   applicationsRejected: number;
@@ -1036,9 +1031,8 @@ function scanJournal(
     offerChangedEvents: 0,
     commerceOrderCompleted: 0,
     paymentReceiptRecorded: 0,
-    immigrationAccessGrants: 0,
-    immigrationEmployed: 0,
-    migrantConsidered: 0,
+    movedIn: 0,
+    outsidersAsked: 0,
     applicationsSubmitted: 0,
     applicationsAccepted: 0,
     applicationsRejected: 0,
@@ -1140,14 +1134,11 @@ function scanJournal(
         case 'ResidentDeath':
           scan.deaths += 1;
           break;
-        case 'MigrantConsidered':
-          scan.migrantConsidered += 1;
+        case 'OutsiderAnswered':
+          scan.outsidersAsked += 1;
           break;
-        case 'MigrantAccessGranted':
-          scan.immigrationAccessGrants += 1;
-          break;
-        case 'MigrantEmployed':
-          scan.immigrationEmployed += 1;
+        case 'ResidentMovedIn':
+          scan.movedIn += 1;
           break;
         case 'JobApplicationSubmitted': {
           scan.applicationsSubmitted += 1;
@@ -2141,7 +2132,7 @@ function buildDossiers(input: {
       const initialAgent = initialAgents[id];
       const finalAgent = finalAgents[id];
       const runtime = isObject(runtimeResidents[id]) ? runtimeResidents[id] : undefined;
-      const deceased = runtime !== undefined && isObject(runtime.deceased);
+      const deceased = runtime !== undefined && isObject(runtime.gone);
       const leftTown =
         isObject(exits[id]) || (finalAgent === undefined && initialAgent !== undefined);
       const alive = finalAgent !== undefined && !deceased;
@@ -2439,7 +2430,7 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
   const runtime = state as unknown as Record<string, unknown>;
   const residentsRuntime = isObject(runtime.residents) ? runtime.residents : {};
   const deceasedCount = Object.values(residentsRuntime).filter(
-    (value) => isObject(value) && isObject(value.deceased),
+    (value) => isObject(value) && isObject(value.gone),
   ).length;
   const exitsRecordCount =
     isObject(world.residentExits) && isObject(world.residentExits.records)
@@ -2475,8 +2466,7 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
     initialResidents: Array.isArray(manifestRaw.residents) ? manifestRaw.residents.length : 0,
     births: scan.births,
     deaths: Math.max(scan.deaths, deceasedCount),
-    immigrationAccessGrants: scan.immigrationAccessGrants,
-    immigrationEmployed: scan.immigrationEmployed,
+    movedIn: scan.movedIn,
     emigrantsOrExits: Math.max(exitsRecordCount, exitEventCount),
     arrivedResidents: Object.keys(recordsOf(runtime.arrivedResidents)).length,
     employed,
@@ -2786,9 +2776,9 @@ function renderSectionAMarkdown(
       `${b.sectionA.wakes.guardrailHits} 次（命中率 ${pct(b.sectionA.wakes.guardrailHitRate)}；实测最大 step 数 ${b.sectionA.wakes.maxStepsObserved}；loop-stopped ${b.sectionA.wakes.loopStopped} 次）`,
   );
   row(
-    '人口（当前 / manifest 初始 / 出生 / 死亡 / 外来准入 / 外来受雇 / 离镇退出 / 已到达）',
+    '人口（当前 / manifest 初始 / 出生 / 死亡 / 搬来 / 离镇退出 / 已到达）',
     (b) =>
-      `${b.sectionA.population.total} / ${b.sectionA.population.initialResidents} / ${b.sectionA.population.births} / ${b.sectionA.population.deaths} / ${b.sectionA.population.immigrationAccessGrants} / ${b.sectionA.population.immigrationEmployed} / ${b.sectionA.population.emigrantsOrExits} / ${b.sectionA.population.arrivedResidents}`,
+      `${b.sectionA.population.total} / ${b.sectionA.population.initialResidents} / ${b.sectionA.population.births} / ${b.sectionA.population.deaths} / ${b.sectionA.population.movedIn} / ${b.sectionA.population.emigrantsOrExits} / ${b.sectionA.population.arrivedResidents}`,
   );
   row(
     '人口年龄层 / 就业 / 成年无业',

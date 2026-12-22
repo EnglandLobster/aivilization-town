@@ -13,14 +13,7 @@ type Session = {
   readonly revision: number;
 };
 
-const MILESTONES = new Set<AtlasEntry['kind']>([
-  'move',
-  'open',
-  'naturalize',
-  'enterTown',
-  'complete',
-  'birth',
-]);
+const MILESTONES = new Set<AtlasEntry['kind']>(['move', 'open', 'enterTown', 'complete', 'birth']);
 
 // A parcel's gateway is not the building on that parcel. Bind an address only on
 // completion, never retrospectively from the last snapshot.
@@ -298,15 +291,11 @@ export class DayIndex {
           });
           break;
         }
-        case 'MigrantHoused': {
-          add(ref, { kind: 'move', resident: e.payload.visitorId, location: e.payload.placeId });
-          break;
-        }
-        case 'ResidentArrived':
+        case 'ResidentMovedIn':
           add(ref, {
             kind: 'enterTown',
-            resident: e.payload.agentId,
-            location: e.payload.initialState.locationId,
+            resident: e.payload.residentId,
+            location: e.payload.placeId,
           });
           break;
         case 'AgentEmigrated':
@@ -318,15 +307,6 @@ export class DayIndex {
         case 'ResidentBorn':
           add(ref, { kind: 'birth', resident: e.payload.residentId });
           break;
-        case 'NaturalizationRegistered': {
-          const location = e.payload.residenceLocationId;
-          add(ref, {
-            kind: 'naturalize',
-            resident: e.payload.residentId,
-            ...(location ? { location } : {}),
-          });
-          break;
-        }
         case 'AgentResidenceChanged': {
           const from = e.payload.previousResidenceLocationId;
           add(ref, {

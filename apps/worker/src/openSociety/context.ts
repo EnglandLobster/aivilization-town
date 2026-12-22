@@ -310,7 +310,7 @@ export function buildOpenResidentContext(
 ) {
   const identity = residentIdentity(state, manifest, actorId);
   const resident = state.residents[actorId];
-  if (resident?.deceased) throw new ToolRefusal('resident-deceased');
+  if (resident?.gone) throw new ToolRefusal('resident-gone');
   if (identity === undefined || resident === undefined || state.world.agents[actorId] === undefined)
     throw new ToolRefusal('unknown-resident');
   const { policy } = manifest;

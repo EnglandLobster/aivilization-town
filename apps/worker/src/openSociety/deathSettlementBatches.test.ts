@@ -90,7 +90,7 @@ describe('death settlement batches at one instant', () => {
       // The aging fact records the cause on the projection alongside the zeroed body.
       (agent as unknown as { deathCause?: 'old-age' }).deathCause = 'old-age';
       internal.settleDeaths();
-      expect(runtime.state.residents[id]?.deceased?.cause).toBe('old-age');
+      expect(runtime.state.residents[id]?.gone?.cause).toBe('old-age');
       const deathCommit = runtime.journal.commits.find(
         (commit) => commit.capability === 'system.death',
       );
@@ -101,7 +101,7 @@ describe('death settlement batches at one instant', () => {
       runtime.close();
       const reopened = new OpenSocietyRuntime(dir, manifest);
       try {
-        expect(reopened.state.residents[id]?.deceased?.cause).toBe('old-age');
+        expect(reopened.state.residents[id]?.gone?.cause).toBe('old-age');
         expect(digest(reopened.state)).toBe(live);
       } finally {
         reopened.close();

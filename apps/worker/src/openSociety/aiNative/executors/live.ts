@@ -75,7 +75,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
     }
     if (targetPlaceId === undefined) {
       const personMatch = resolveResident(input.state, toRaw, {
-        excludeDeceased: true,
+        excludeGone: true,
         manifest: input.manifest,
       });
       if (personMatch.ok) {

@@ -16,7 +16,7 @@ import {
   resolveConsolidationMaxConcurrency,
   waitForPendingConsolidations,
 } from '../memory/consolidationScheduler';
-import { runMigrantLightSessions } from '../migrantSessions';
+import { askOutsiders, modelAsks, populationLimitOf } from '../outsiders';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
   runResidentOpportunities,
@@ -162,6 +162,8 @@ export const runCommand: OperatorCommand = {
     '          guardrail for adult, child and reply wakes; also records at founding with init --wake-steps N',
     '          [--wake-steps N] (default manifest policy maxCallsPerTurn = 40; or AIVILIZATION_RESIDENT_WAKE_STEPS=N):',
     '          one wake step guardrail shared by adult, child and reply wakes; init --wake-steps records it',
+    '          [--population-limit N] (default half as many again as founded) how many people this run thinks for: from',
+    '          there on nobody outside is asked whether they move here; the town is not told of it',
     '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
     `          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): up to N residents due at the same simulated`,
     '          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in',
@@ -296,6 +298,12 @@ export const runCommand: OperatorCommand = {
         throw new Error('concurrency-is-only-for-free-mode');
       if (values['target-opportunities'] !== undefined && values.mode !== 'free')
         throw new Error('target-opportunities-is-only-for-free-mode');
+      const populationLimit = populationLimitOf(
+        runtime,
+        values['population-limit'] === undefined
+          ? undefined
+          : integer(values['population-limit'], 1, 100_000),
+      );
       const untilMs = continuousUntil(values, runtime.state.world.clock.now);
       const outcome = await runResidentOpportunities({
         runtime,
@@ -342,23 +350,20 @@ export const runCommand: OperatorCommand = {
         ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
         ...(calmHabitAutopilot.mode === 'on' ? { calmHabitAutopilot } : {}),
         signal: controller.signal,
-        // W4 §7: a migrant's light session runs once a simulated day on the tier-C model.
-        ...(config.kind === 'agent' && runtime.townDefinition.w3?.migrantLabor !== undefined
+        // People outside are asked once a simulated day whether they come, on the tier-C model.
+        ...(config.kind === 'agent'
           ? {
               onNewDay: async (day: number) => {
-                const outcomes = await runMigrantLightSessions({
+                const outsiders = await askOutsiders({
                   runtime,
-                  client: config.client,
-                  model: routing?.models.C ?? config.model,
-                  ...(routing === undefined ? {} : { routingId: brainRoutingId(routing) }),
-                  day,
+                  populationLimit,
+                  ask: modelAsks(runtime, config.client, routing?.models.C ?? config.model, {
+                    ...(routing === undefined ? {} : { routingId: brainRoutingId(routing) }),
+                    signal: controller.signal,
+                  }),
                   signal: controller.signal,
-                  memory: config.memory ?? null,
-                  ...(config.promptPolicy === undefined
-                    ? {}
-                    : { promptPolicy: config.promptPolicy }),
                 });
-                if (outcomes.length > 0) print({ migrantSessions: day, outcomes });
+                if (outsiders.length > 0) print({ day, outsiders });
               },
             }
           : {}),

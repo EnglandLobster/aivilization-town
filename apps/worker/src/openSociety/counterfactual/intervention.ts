@@ -68,9 +68,7 @@ export function planWindfall(
   if (!(Number.isFinite(input.amount) && input.amount > 0 && input.amount <= 1e9))
     throw new Error('intervention-amount-out-of-range');
   const living = Object.keys(state.residents)
-    .filter(
-      (id) => state.residents[id]?.deceased === undefined && state.world.agents[id] !== undefined,
-    )
+    .filter((id) => state.residents[id]?.gone === undefined && state.world.agents[id] !== undefined)
     .sort((a, b) => a.localeCompare(b, 'en'));
   const treated = treatedResidents(living, input.seed, input.share);
   if (treated.length === 0) throw new Error('intervention-treats-nobody');

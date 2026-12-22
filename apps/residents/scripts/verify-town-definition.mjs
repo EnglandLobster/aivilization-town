@@ -92,10 +92,6 @@ try {
     [['--districts', '2'], 'town-districts-require-replicated-layout'],
     [['--residence-capacity', '10'], 'town-residence-capacity-requires-replicated-layout'],
     [['--initialization', 'newcomers'], 'explicit-population-cannot-found-as-newcomers'],
-    [
-      ['--immigration-max-per-day', '1', '--immigration-max-population', '9'],
-      'immigration-requires-a-newcomer-generator',
-    ],
   ])
     refused(['init', '--root', elsewhere, '--definition', example, ...flags], error);
   refused(

@@ -243,7 +243,6 @@ export const OFFICE_ACTION_KINDS = [
   'control-resource',
   'pay',
   'set-bank',
-  'set-immigration',
   'set-relief',
   'set-transit',
   'set-services',
@@ -484,7 +483,6 @@ export type OfficeLevers = {
   readonly logistics: boolean;
   readonly courts: boolean;
   readonly townRules?: boolean;
-  readonly immigration: boolean;
   /**
    * agreements-v1 (gen2): the town's cases, which an elected judge rules (`rule-case`) without the
    * order/escrow court of town-courts. Absent: false.
@@ -501,10 +499,9 @@ const LEVER_MECHANISM: Partial<Record<(typeof OFFICE_ACTION_KINDS)[number], keyo
   'set-courts': 'courts',
   'rule-case': 'courts',
   'set-town-rule': 'townRules',
-  'set-immigration': 'immigration',
 };
-/** The levers a public authority's grant (and the town's immigration) make available. */
-export function officeLeversOf(s: PublicGovernanceState, immigration: boolean): OfficeLevers {
+/** The levers a public authority's grant makes available. */
+export function officeLeversOf(s: PublicGovernanceState): OfficeLevers {
   return {
     payments: !!s.grant.payments,
     relief: !!s.grant.relief,
@@ -513,7 +510,6 @@ export function officeLeversOf(s: PublicGovernanceState, immigration: boolean): 
     logistics: !!s.grant.logistics,
     courts: !!s.grant.courts,
     townRules: s.grant.actions.includes('set-town-rule'),
-    immigration,
   };
 }
 /**
@@ -550,7 +546,6 @@ export function enablePublicOfficesAuthority(
   input: {
     readonly offices: readonly PublicOffice[];
     readonly at: number;
-    readonly immigration: boolean;
     /** The town's office scale (its definition's); absent: public-offices-v1. */
     readonly scale?: OfficeScale;
     /** The town's office checks (its definition's); present: public-offices-v3. */
@@ -580,12 +575,9 @@ export function enablePublicOfficesAuthority(
     !s.grant.courts
   )
     throw Error('public-offices-court-levers-require-courts');
-  if (held.has('set-immigration') && !input.immigration)
-    throw Error('public-offices-immigration-lever-requires-immigration');
   const added: PublicAction['kind'][] = [
     'remove-officer',
     'set-bank',
-    ...(input.immigration ? (['set-immigration'] as const) : []),
     ...(held.has('set-commons-rules') && !s.grant.actions.includes('set-commons-rules')
       ? (['set-commons-rules'] as const)
       : []),

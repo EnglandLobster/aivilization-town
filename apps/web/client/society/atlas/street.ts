@@ -45,7 +45,6 @@ const reasons: Record<string, string> = {
   'cross-district-transit-fare': '车费',
   'public-office-salary': '公职薪水',
   'land-lease-rent': '地租',
-  'nonresident-rent': '外来务工房租',
   'inter-town-escrow': '邻镇货款（托管）',
   'inter-town-freight': '跨镇运费',
   'inter-town-settlement': '邻镇货款到账',
@@ -55,7 +54,8 @@ const reasons: Record<string, string> = {
   'bundle-sale': '套餐成交',
   'personal-cash-preserved-on-departure': '离镇时留下的现金',
   'custody-deposit': '托管押金',
-  'naturalization-capital-transfer': '入籍带入的钱',
+  'moved-in-with-savings': '搬来时带的积蓄',
+  'moved-away-with-money': '离镇时带走的钱',
 };
 export function reasonLabel(reason: string) {
   if (reasons[reason]) return reasons[reason];
@@ -80,11 +80,6 @@ export function partyName(p: AtlasParty, names: Names): string {
       return names.name(p.id);
     case 'firm':
       return names.firm(p.id);
-    case 'migrant': {
-      // The chronicle names a migrant by trade when it saw them arrive; the serial is not a name.
-      const known = names.name(p.id);
-      return known === nameless() ? '外来务工者' : known;
-    }
     case 'public':
       return p.id.startsWith('treasury')
         ? '镇财政'
@@ -122,7 +117,7 @@ export function originText(o: AtlasOccupant, place: (id: string) => string) {
     case 'town':
       return when + '从' + (o.origin.town ? nameOf(o.origin.town) : '外镇') + '迁来定居';
     case 'county-outside':
-      return when + (o.kind === 'migrant' ? '县外来务工，租住' : '从县外来');
+      return when + '从县外来';
   }
 }
 
@@ -158,8 +153,6 @@ export function lotLabel(
       return '开业';
     case 'enterTown':
       return e.stay === 'settle' ? '外镇迁来，落户这里' : '到镇';
-    case 'naturalize':
-      return '入籍，登记住这里';
     case 'arrive':
       return '到达';
     case 'depart':

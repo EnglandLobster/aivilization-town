@@ -31,7 +31,6 @@ export const MIGRATION_REFUSAL_REASONS = [
   'migration:not-at-station',
   'migration:no-route',
   'migration:fare-short',
-  'migration:quota-full',
   'migration:not-away',
   'migration:in-journey',
   // Block Ⅱ appends (append-only):

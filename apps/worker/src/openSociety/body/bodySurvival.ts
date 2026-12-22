@@ -116,7 +116,7 @@ export function bodyEatForResident(input: {
   const { state, residentId } = input;
   const resident = state.residents[residentId];
   const agent = state.world.agents[residentId];
-  if (resident === undefined || resident.deceased !== undefined || agent === undefined) {
+  if (resident === undefined || resident.gone !== undefined || agent === undefined) {
     return undefined;
   }
   // Wards without a mind are fed by their guardian (`wardCare.ts`).

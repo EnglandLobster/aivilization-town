@@ -19,7 +19,7 @@ function isLivingResident(state: OpenSocietyState, residentId: string): boolean 
   return (
     state.residents[residentId] !== undefined &&
     state.world.agents[residentId] !== undefined &&
-    state.residents[residentId]?.deceased === undefined
+    state.residents[residentId]?.gone === undefined
   );
 }
 

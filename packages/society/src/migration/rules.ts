@@ -8,8 +8,8 @@
  *   officer grant held, a line to the destination, enough cash for the fare and what they carry).
  * - `migrationJourneyTimes`: the next passenger departure and the arrival instant on the line.
  * - `portableDigest`: the digest of what a person carries; equal at departure and arrival (CV4).
- * - `decideInterTownArrival`: the destination's publicly voted limit decides; a person coming
- *   home is always admitted.
+ * - `decideInterTownArrival`: a dwelling somebody new could take decides; a person coming home is
+ *   always admitted.
  * - `civPopulationFailures` / `journeyCashFailures`: the CV4 checks, numbers in, named failures out.
  */
 import { roundCents } from '@aivilization/economy';
@@ -110,12 +110,6 @@ export type ArrivalFacts = {
   readonly comingHome: boolean;
   /** The traveller already has a record here (a home or an earlier stay). */
   readonly hasRecord: boolean;
-  /** People present here now. */
-  readonly population: number;
-  /** Inter-town arrivals already admitted in the current interval. */
-  readonly arrivalsThisInterval: number;
-  /** The voted `set-immigration` limits, or the founding ones; absent: no limit was ever set. */
-  readonly limits?: { readonly maxArrivalsPerInterval: number; readonly maxPopulation: number };
   /** Dwellings a newcomer could take now. */
   readonly vacantDwellings: number;
 };
@@ -124,16 +118,9 @@ export type ArrivalDecision =
   | { readonly admitted: true }
   | { readonly admitted: false; readonly reason: MigrationRefusalReason };
 
-/** The destination's public limit decides; coming home is never refused. */
+/** Somebody new needs a dwelling; coming home is never refused. */
 export function decideInterTownArrival(facts: ArrivalFacts): ArrivalDecision {
   if (facts.comingHome) return { admitted: true };
-  const limits = facts.limits;
-  if (
-    limits !== undefined &&
-    (facts.arrivalsThisInterval >= limits.maxArrivalsPerInterval ||
-      facts.population + 1 > limits.maxPopulation)
-  )
-    return { admitted: false, reason: 'migration:quota-full' };
   if (!facts.hasRecord && facts.vacantDwellings < 1)
     return { admitted: false, reason: 'migration:no-dwelling' };
   return { admitted: true };

@@ -100,7 +100,7 @@ function adultResidents(runtime: OpenSocietyRuntime): string[] {
     .filter((id) => {
       const a = runtime.state.world.agents[id]!;
       return (
-        runtime.state.residents[id]?.deceased === undefined &&
+        runtime.state.residents[id]?.gone === undefined &&
         a.lifeStage !== 'child' &&
         a.lifeStage !== 'teen'
       );

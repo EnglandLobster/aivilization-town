@@ -72,7 +72,7 @@ function standingAt(state: OpenSocietyState, actorId: string): string {
   if (state.nearby === undefined) throw new ToolRefusal('nearby-not-enabled');
   const resident = state.residents[actorId];
   if (resident === undefined) throw new ToolRefusal('unknown-resident');
-  if (resident.deceased) throw new ToolRefusal('resident-deceased');
+  if (resident.gone) throw new ToolRefusal('resident-gone');
   const agent = state.world.agents[actorId];
   if (agent === undefined || agent.locationId === null) throw new ToolRefusal('not-at-a-place');
   if (state.world.transitByAgent?.[actorId] !== undefined)
@@ -153,7 +153,7 @@ export function executeNearbyTool(
   const present = autoRecipients
     ? presentResidentIdsAt(state, locationId, actorId).filter(
         (residentId) =>
-          state.residents[residentId]?.deceased === undefined &&
+          state.residents[residentId]?.gone === undefined &&
           !communicationBlocked(state.communication, residentId, actorId),
       )
     : [];
@@ -191,7 +191,7 @@ export function executeNearbyTool(
     if (recipientId === actorId) throw new ToolRefusal(refusal('cannot-speak-to-self'));
     const recipient = state.residents[recipientId];
     if (recipient === undefined) throw new ToolRefusal(`unknown-recipient:${recipientId}`);
-    if (recipient.deceased) throw new ToolRefusal(`recipient-deceased:${recipientId}`);
+    if (recipient.gone) throw new ToolRefusal('recipient-gone');
     const agent = state.world.agents[recipientId];
     if (agent === undefined || agent.locationId !== locationId)
       throw new ToolRefusal(refusal('recipient-not-here'));
@@ -209,7 +209,7 @@ export function executeNearbyTool(
   // The people named beyond the cap come first, so the cap on bystanders never leaves them out.
   const awakeHere = (id: string) =>
     !recipientIds.includes(id) &&
-    state.residents[id]?.deceased === undefined &&
+    state.residents[id]?.gone === undefined &&
     residentActivityStage(state, id).stage !== 'sleeping';
   const namedHearers = alsoNamed.filter(awakeHere);
   const bystanders =

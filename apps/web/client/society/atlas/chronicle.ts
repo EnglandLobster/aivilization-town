@@ -15,7 +15,7 @@ export type Topic =
   | '工艺'
   | '水电'
   | '孕讯'
-  | '务工'
+  | '离镇'
   | '服务'
   | '建设'
   | '出行';
@@ -77,19 +77,20 @@ export function chronicle(data: TownAtlas) {
   const stories: Story[] = [];
   const names = new Map<string, string>();
   for (const p of data.people) if (p.displayName) names.set(p.residentId, p.displayName);
-  // A migrant cohort serial is not a name: the record gives their trade only.
-  const trades = new Map<string, string | undefined>();
   for (const frame of data.keyframes)
     for (const fact of frame.facts ?? []) {
-      if (fact.kind === 'death' && fact.name !== fact.id) names.set(fact.id, fact.name);
-      if (fact.kind === 'migrant') trades.set(fact.id, fact.occupation);
+      if (
+        (fact.kind === 'death' || fact.kind === 'newcomer' || fact.kind === 'left') &&
+        fact.name !== fact.id
+      )
+        names.set(fact.id, fact.name);
     }
   const roles = new Map<string, string[]>();
   const badge = (id: string, label: string) => roles.set(id, [...(roles.get(id) ?? []), label]);
   const firms = new Map(
     data.sites.flatMap((s) => s.firms.map((f) => [f.id, { firm: f, site: s }] as const)),
   );
-  const name = (id: string, unnamed = nameless(trades.get(id))) =>
+  const name = (id: string, unnamed = nameless()) =>
     names.get(id) ?? firms.get(id)?.firm.name ?? unnamed;
   const firm = (id: string) => firms.get(id)?.firm.name ?? firmName(data, id);
   const address = (id: string) => placeName(data, id);
@@ -185,38 +186,12 @@ export function chronicle(data: TownAtlas) {
         case 'death':
           add('去世', name(id) + '因' + causes[fact.cause] + '去世了。', who);
           break;
-        case 'migrant':
-          add('务工', name(id) + '来到镇上务工。', who);
+        case 'newcomer':
+          badge(id, '新居民');
+          add('新来', `${name(id)}从外地搬来镇上，干过${fact.occupation}。`, who);
           break;
-        case 'hired':
-          add(
-            '务工',
-            name(fact.employer) +
-              '雇了' +
-              name(id) +
-              (fact.wage === undefined ? '' : '，日薪 ' + money(fact.wage)) +
-              '。',
-            who,
-            fact.employer,
-          );
-          break;
-        case 'rented':
-          add(
-            '务工',
-            name(id) + '在' + address(fact.location) + '租了房，月租 ' + money(fact.rent) + '。',
-            who,
-            'place:' + fact.location,
-          );
-          break;
-        case 'naturalized':
-          badge(id, '新入籍');
-          add(
-            '新来',
-            name(id) +
-              (fact.days === undefined ? '' : '在镇上住了 ' + fact.days + ' 天，') +
-              '正式入籍了。',
-            who,
-          );
+        case 'left':
+          add('离镇', name(id) + '离开了这个镇。', who);
           break;
         case 'support':
           add(
@@ -561,9 +536,7 @@ export function chronicle(data: TownAtlas) {
     for (const c of frame.changes ?? []) {
       if (c.kind === 'resident') {
         if (
-          !frame.facts?.some(
-            (f) => (f.kind === 'naturalized' || f.kind === 'birth') && f.id === c.id,
-          )
+          !frame.facts?.some((f) => (f.kind === 'newcomer' || f.kind === 'birth') && f.id === c.id)
         ) {
           badge(c.id, '新居民');
           add('新来', c.name + '成为镇上的居民。', person(c.id));
@@ -631,7 +604,7 @@ export function chronicle(data: TownAtlas) {
     '孕讯',
     '去世',
     '建设',
-    '务工',
+    '离镇',
     '抚养',
     '出行',
   ];

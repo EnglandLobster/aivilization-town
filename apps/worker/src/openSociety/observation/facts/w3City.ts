@@ -1,7 +1,7 @@
 /**
  * W3 block Ⅲ's observation translator (RFC W3 §4 D11–D14, invariant 15).
  *
- * Districts, transit, diffusion, carriage, migrant labour, naturalization and subscriptions become
+ * Districts, transit, diffusion, carriage, moving in and subscriptions become
  * neutral facts in the v5 stream: who, where, how much, never a score. A subscriber-only item is
  * reported without its body (the read side never widens a visibility). Read side only: nothing
  * here flows back into a resident's context, a tool, a condition or a notice.
@@ -19,15 +19,9 @@ const W3_CITY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'CarrierQuotePosted',
   'CarriageAgreed',
   'CarriageDelivered',
-  'MigrantConsidered',
-  'MigrantAccessGranted',
-  'MigrantEmployed',
-  'MigrantWagePaid',
-  'MigrantWageArrearsRecorded',
-  'MigrantHoused',
-  'MigrantRemitted',
-  'NaturalizationClaimed',
-  'NaturalizationRegistered',
+  'OutsiderAnswered',
+  'ResidentMovedIn',
+  'VotingStandingsCounted',
   'SubscriptionOpened',
   'SubscriptionEnded',
   'SubscriberPostPublished',
@@ -193,105 +187,35 @@ export function translateW3CityFact(input: W3TranslateInput): W3TranslateResult 
         }),
       );
       break;
-    case 'MigrantConsidered':
+    case 'OutsiderAnswered':
       facts.push(
         fact(input, {
-          kind: 'migrant-labour',
-          change: p['came'] === true ? 'came' : 'stayed-away',
-          subjectId: str(p['visitorId']),
+          kind: 'moving',
+          change: p['came'] === true ? 'comes' : 'stays-away',
+          subjectId: str(p['candidateId']),
         }),
       );
       break;
-    case 'MigrantAccessGranted':
+    case 'ResidentMovedIn':
       facts.push(
         fact(input, {
-          kind: 'migrant-labour',
-          change: 'access-granted',
-          subjectId: str(rec(p['access'])['visitorId']),
-          placeId: str(p['placeId']),
-        }),
-      );
-      break;
-    case 'MigrantEmployed':
-      facts.push(
-        fact(input, {
-          kind: 'migrant-labour',
-          change: 'employed',
-          subjectId: str(p['visitorId']),
-          residentId: str(p['employerId']),
-          amount: num(p['wagePerDay']),
-        }),
-      );
-      break;
-    case 'MigrantWagePaid':
-      facts.push(
-        fact(input, {
-          kind: 'migrant-labour',
-          change: 'wage-paid',
-          subjectId: str(p['visitorId']),
-          residentId: str(p['employerId']),
-          amount: num(p['amount']),
-        }),
-      );
-      break;
-    case 'MigrantWageArrearsRecorded':
-      facts.push(
-        fact(input, {
-          kind: 'migrant-labour',
-          change: 'wage-arrears',
-          subjectId: str(p['visitorId']),
-          residentId: str(p['employerId']),
-          amount: num(p['amountCents']),
-          quantity: num(p['days']),
-          status: num(p['totalArrearsCents'])?.toString(),
-        }),
-      );
-      break;
-    case 'MigrantHoused':
-      facts.push(
-        fact(input, {
-          kind: 'migrant-labour',
-          change: 'housed',
-          subjectId: str(p['visitorId']),
-          residentId: str(p['landlordId']),
-          placeId: str(p['placeId']),
-          districtId: str(p['districtId']),
-          amount: num(p['monthlyRent']),
-        }),
-      );
-      break;
-    case 'MigrantRemitted':
-      facts.push(
-        fact(input, {
-          kind: 'migrant-labour',
-          change: 'remitted',
-          subjectId: str(p['visitorId']),
-          amount: num(p['amount']),
-        }),
-      );
-      break;
-    case 'NaturalizationClaimed': {
-      const claim = rec(p['claim']);
-      facts.push(
-        fact(input, {
-          kind: 'naturalization',
-          change: 'claimed',
-          caseId: str(claim['claimId']),
-          subjectId: str(claim['applicantId']),
-        }),
-      );
-      break;
-    }
-    case 'NaturalizationRegistered':
-      facts.push(
-        fact(input, {
-          kind: 'naturalization',
-          change: 'registered',
-          caseId: str(p['claimId']),
+          kind: 'moving',
+          change: 'moved-in',
           residentId: str(p['residentId']),
-          placeId: str(p['residenceLocationId']),
+          placeId: str(p['placeId']),
         }),
       );
+      break;
+    case 'VotingStandingsCounted':
+      for (const standing of p['standings'] as readonly unknown[])
+        if (rec(standing)['votes'] === true)
+          facts.push(
+            fact(input, {
+              kind: 'moving',
+              change: 'has-the-vote',
+              residentId: str(rec(standing)['residentId']),
+            }),
+          );
       break;
     case 'SubscriptionOpened': {
       const terms = rec(p['terms']);

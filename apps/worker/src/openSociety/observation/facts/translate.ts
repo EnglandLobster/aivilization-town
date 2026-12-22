@@ -288,8 +288,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentHousingStandardChosen',
   'ResidentHousingOccupancyEnabled',
   'ResidentHousingVacated',
-  'ResidentImmigrationEnabled',
-  'ResidentArrivalsEvaluated',
   'ResidentPhysicalHousingRestEnabled',
   'ResidentPublicHousingEnabled',
   'ResidentPublicEmploymentEnabled',
@@ -963,7 +961,7 @@ function translateCommit(context: TranslateContext): void {
   // a fact; an idle stage whose `since` is recomputed every commit is not a new event.
   for (const residentId of Object.keys(after.residents).sort()) {
     const resident = after.residents[residentId];
-    if (resident?.deceased !== undefined) continue;
+    if (resident?.gone !== undefined) continue;
     const stage = residentActivityStage(after, residentId);
     const previous = context.lastStage.get(residentId);
     const changed =
@@ -1054,7 +1052,6 @@ function translatedWorldType(type: string): boolean {
     case 'EnterpriseClosed':
     case 'AgentLocationChanged':
     case 'AgentRegistered':
-    case 'ResidentArrived':
     case 'TradeExecuted':
     case 'ExternalTradeExecuted':
     case 'JobAssigned':
@@ -1295,8 +1292,7 @@ function translateWorldEvent(
       });
       break;
     }
-    case 'AgentRegistered':
-    case 'ResidentArrived': {
+    case 'AgentRegistered': {
       const residentId = str(payload.agentId);
       const to = after.world.agents[residentId ?? '']?.locationId;
       if (residentId === undefined || to === null || to === undefined) break;

@@ -81,7 +81,7 @@ export function residentialTierLabel(tier: number): string {
 }
 
 function isAlive(state: OpenSocietyState, id: string): boolean {
-  return state.world.agents[id] !== undefined && state.residents[id]?.deceased === undefined;
+  return state.world.agents[id] !== undefined && state.residents[id]?.gone === undefined;
 }
 
 function isMinorStage(stage: string | undefined): boolean {

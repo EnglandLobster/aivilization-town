@@ -203,7 +203,7 @@ export function assignBrainTiers(input: {
   const { state, policy, at, history } = input;
   const seats = brainTierSeats(state, policy);
   const ids = Object.keys(state.residents)
-    .filter((id) => state.world.agents[id] !== undefined && !state.residents[id]?.deceased)
+    .filter((id) => state.world.agents[id] !== undefined && !state.residents[id]?.gone)
     .sort();
   const base = ids.map((residentId) =>
     brainTierOf({ residentId, policy, at, state, history, seats }),
@@ -232,11 +232,6 @@ export function routedBrainTierOf(input: {
   readonly history: BrainTierHistory;
 }): BrainTierAssignment | undefined {
   return assignBrainTiers(input).get(input.residentId);
-}
-
-/** A migrant's light session: always C (RFC W4 §4), whatever the town's state. */
-export function migrantBrainTier(visitorId: string, at: number): BrainTierAssignment {
-  return { residentId: visitorId, tier: 'C', reason: 'migrant-light-session', at };
 }
 
 /** Which tiers wake by the historical rule: A and B. */

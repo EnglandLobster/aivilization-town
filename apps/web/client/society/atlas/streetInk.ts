@@ -17,7 +17,6 @@ export function anchorOf(
   switch (party.kind) {
     case 'resident':
     case 'firm':
-    case 'migrant':
       return party.location ? plotAt(party.location) : undefined;
     case 'public': {
       const office = named(/county-office|town-hall|office/);

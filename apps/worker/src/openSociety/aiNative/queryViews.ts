@@ -24,6 +24,7 @@ import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { canReadSpace } from '@aivilization/information';
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import {
+  mayVote,
   firmRecipeUnitsInStock,
   industryUseSpaceConfigOf,
   interTownV2BoardView,
@@ -96,6 +97,8 @@ import {
   portQuote,
 } from './sourcing';
 import { travelMinutesFrom } from './travelFacts';
+import { homesWithRoom } from '../newcomers/townOpenings';
+import { votingFactsOf } from '../newcomers/votingStandings';
 import type { QueryContext } from './queryContext';
 import type { OpenSocietyState } from '../types';
 import type { ToolArgs } from './toolContract';
@@ -1478,6 +1481,17 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
     minFloorAreaSqm,
+    homesWithRoom: homesWithRoom(w, input.manifest.townDefinition).map((home) => ({
+      placeId: home.placeId,
+      placeName: placeNameOf(state, home.placeId),
+      holders: home.holderIds.map((id) => ({
+        id,
+        name: residentNameOf(state, id, input.manifest),
+      })),
+      freeBeds: home.beds,
+      lastMonthlyRentYuan:
+        home.lastMonthlyRentCents === undefined ? null : centsToYuan(home.lastMonthlyRentCents),
+    })),
     myResidentialTier,
     mortgagePlans,
     availableParcels,
@@ -1624,6 +1638,9 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
           lapsedCount: w.publicRelief.lapsed,
         };
 
+  // Somebody who moved here reads what their vote still waits for.
+  const votingTerms = input.manifest.townDefinition?.w3?.votingQualification;
+  const votingFacts = votingFactsOf(state, actorId, input.policies);
   const officeActs = Object.values(gov?.authority.offices?.acts ?? {})
     .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id, 'en'))
     .slice(0, 10)
@@ -1650,6 +1667,20 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     treasuryBalanceYuan: centsToYuan(treasuryCents),
     ...(publicSpend === undefined ? {} : { publicSpend }),
     ...(relief === undefined ? {} : { relief }),
+    ...(votingFacts === undefined || votingTerms === undefined
+      ? {}
+      : {
+          myVotingRight: {
+            canVote: mayVote(w, actorId),
+            daysHere: votingFacts.residentDays,
+            daysHereNeeded: votingTerms.minimumResidentDays,
+            daysEmployed: votingFacts.employedDays,
+            daysEmployedNeeded: votingTerms.minimumEmployedDays,
+            hasHome: votingFacts.hasHome,
+            daysInArrears: votingFacts.arrearsDays,
+            daysInArrearsAllowed: votingTerms.maximumArrearsDays,
+          },
+        }),
     offices,
     proposals,
     policies,
@@ -1957,7 +1988,7 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
   const me = w.agents[actorId];
   const people = Object.values(w.agents)
     .filter((a) => {
-      if (args.scope === 'open' && state.residents[a.agentId]?.deceased !== undefined) return false;
+      if (args.scope === 'open' && state.residents[a.agentId]?.gone !== undefined) return false;
       if (args.scope === 'mine' && a.locationId !== me?.locationId) return false;
       if (
         args.filter !== undefined &&
@@ -1980,7 +2011,7 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
         here: me?.locationId !== undefined && a.locationId === me.locationId,
         walkMin: walkMinOf(c, a.locationId ?? undefined) ?? null,
         job: a.job ?? null,
-        deceased: state.residents[a.agentId]?.deceased !== undefined,
+        deceased: state.residents[a.agentId]?.gone !== undefined,
         creditRecord: {
           onTimeFulfilledCount: credit.onTimeFulfilledCount,
           defaultedCount: credit.defaultedCount,
@@ -2024,7 +2055,7 @@ function queryPlaces(input: AiQueryInput, args: AiQueryArgs) {
         (a) =>
           a.locationId === l.locationId &&
           w.transitByAgent?.[a.agentId] === undefined &&
-          state.residents[a.agentId]?.deceased === undefined,
+          state.residents[a.agentId]?.gone === undefined,
       ).length;
       return {
         placeId: l.locationId,

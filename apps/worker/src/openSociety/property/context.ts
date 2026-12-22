@@ -63,10 +63,8 @@ export function w3KeyEnabled(context: FeatureOperationContext, key: string): boo
       return w3.transit !== undefined;
     case 'field-diffusion-v1':
       return w3.diffusion !== undefined;
-    case 'migrant-labor-v1':
-      return w3.migrantLabor !== undefined;
-    case 'naturalization-v1':
-      return w3.naturalization !== undefined;
+    case 'outside-candidates-v1':
+      return w3.outsideCandidates !== undefined;
     default:
       return false;
   }

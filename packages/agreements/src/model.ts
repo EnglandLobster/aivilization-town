@@ -154,7 +154,9 @@ export type AgreementStatus =
   | 'declined'
   | 'countered'
   | 'withdrawn'
-  | 'expired';
+  | 'expired'
+  /** Accepted, and over because one of its parties is gone from the town. */
+  | 'ended';
 
 export type Agreement = {
   readonly id: string;
@@ -321,7 +323,8 @@ export type AgreementChange =
   | 'declined'
   | 'countered'
   | 'withdrawn'
-  | 'expired';
+  | 'expired'
+  | 'ended';
 export type ObligationChange =
   | 'created'
   | 'fulfilled'
@@ -347,9 +350,10 @@ export type AgreementEvent =
       /**
        * fulfilled: who met it (`auto` is the agreed settlement at the due time); discharged:
        * `judge` by a ruling, `security` by the enforcement of the right that secured it, `unpaid`
-       * goods that stayed with their seller because the buyer could not pay for them.
+       * goods that stayed with their seller because the buyer could not pay for them,
+       * `party-gone` when whoever it was owed to is gone from the town.
        */
-      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security' | 'unpaid';
+      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security' | 'unpaid' | 'party-gone';
     }
   | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case }
   | {

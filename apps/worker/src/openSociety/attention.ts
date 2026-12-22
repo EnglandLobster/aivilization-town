@@ -518,7 +518,7 @@ export function brainPromotions(
   for (const [residentId, event] of [...causes].sort(([x], [y]) => (x < y ? -1 : 1))) {
     if (brain.ledger.tierOf(residentId) !== 'C') continue;
     const resident = state.residents[residentId];
-    if (resident === undefined || resident.deceased || state.world.agents[residentId] === undefined)
+    if (resident === undefined || resident.gone || state.world.agents[residentId] === undefined)
       continue;
     if (resident.wakeReason === 'turn-active' || resident.nextWakeAt <= bound) continue;
     const wakeAt = Math.max(at, bound);

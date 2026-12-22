@@ -44,7 +44,6 @@ export const OFFICE_NOTICE_SETTING_KINDS = [
   'set-courts',
   'set-employment',
   'set-housing',
-  'set-immigration',
   'set-logistics',
   'set-relief',
   'set-services',

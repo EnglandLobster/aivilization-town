@@ -25,7 +25,6 @@ export function seedPublicGovernance(
   options: {
     payments?: boolean;
     offices?: boolean;
-    immigration?: boolean;
     relief?: boolean;
     transit?: boolean;
     services?: boolean;
@@ -95,17 +94,15 @@ export function seedPublicGovernance(
     : riding;
   const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
   const paying = options.courts ? enablePublicCourtsAuthority(shipping, scale.courts) : shipping;
-  const immigration = options.immigration === true;
   return {
     authority: options.offices
       ? enablePublicOfficesAuthority(paying, {
           offices: foundingPublicOffices(
             requireInstitutionTerms(definition, 'offices'),
-            { ...officeLeversOf(paying, immigration), cases: options.cases === true },
+            { ...officeLeversOf(paying), cases: options.cases === true },
             scale.offices,
           ),
           at: world.clock.now,
-          immigration,
           ...(options.cases === true ? { cases: true } : {}),
           ...(scale.offices ? { scale: scale.offices } : {}),
           ...(options.officeChecks ? { checks: options.officeChecks } : {}),

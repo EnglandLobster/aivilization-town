@@ -26,18 +26,11 @@ import {
 } from '@aivilization/world';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
-import { isMigrantRoomRent, migrantRentPayment } from '../housing/migrantRent';
 import { isTownDebt, townDebtInstallment } from './townDebt';
 import { buildPartialJudgmentSweepEffects } from '../justiceCredit/enforcement';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import {
-  isMigrantWalletParty,
-  mergeStepEffects,
-  migrantWageSettlementEffects,
-  performObligation,
-  withSecurityReleases,
-} from './settlement';
+import { mergeStepEffects, performObligation, withSecurityReleases } from './settlement';
 import { agreementRulesOf, personOfParty } from './agreementPolicy';
 import { townDefinitionOf } from '../townDefinition';
 
@@ -106,26 +99,6 @@ export function settleAgreementsNow(input: {
       running = applyOpenSocietyEffects(running, step);
       continue;
     }
-    // A migrant's daily wage: an ordinary recurring obligation to the boundary wallet.
-    if (o.content.kind === 'money' && isMigrantWalletParty(running, o.creditorId)) {
-      const paid = migrantWageSettlementEffects({
-        state: running,
-        manifest: input.manifest,
-        obligation: o,
-        requestId: `${input.requestId}:${o.id}`,
-      });
-      const agreementEvents: AgreementEvent[] =
-        paid !== undefined
-          ? [obligationFulfilled(o, at, 'auto')]
-          : lapsedIds.has(o.id)
-            ? [obligationDefaulted(o, at)]
-            : [];
-      if (agreementEvents.length === 0) continue;
-      const step = mergeStepEffects(paid ?? {}, { agreementEvents });
-      effects = mergeStepEffects(effects, step);
-      running = applyOpenSocietyEffects(running, step);
-      continue;
-    }
     // The town's judgment debt: an installment from the treasury, never a default.
     if (
       input.manifest.townDefinition !== undefined &&
@@ -139,26 +112,6 @@ export function settleAgreementsNow(input: {
         requestId: `${input.requestId}:${o.id}`,
       });
       if (Object.keys(step).length === 0) continue;
-      effects = mergeStepEffects(effects, step);
-      running = applyOpenSocietyEffects(running, step);
-      continue;
-    }
-    // A migrant's month of rent is paid from their wallet, extending the paid month.
-    if (isMigrantRoomRent(o)) {
-      const paid = migrantRentPayment(
-        running,
-        input.manifest,
-        input.manifest.simulationId,
-        o,
-        input.requestId,
-      );
-      const step =
-        paid !== undefined
-          ? mergeStepEffects({ agreementEvents: [obligationFulfilled(o, at, 'auto')] }, paid)
-          : lapsedIds.has(o.id)
-            ? { agreementEvents: [obligationDefaulted(o, at)] }
-            : undefined;
-      if (step === undefined) continue;
       effects = mergeStepEffects(effects, step);
       running = applyOpenSocietyEffects(running, step);
       continue;

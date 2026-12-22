@@ -86,7 +86,7 @@ export function bodySleepForResident(input: {
   const { state, residentId, policies } = input;
   const resident = state.residents[residentId];
   const agent = state.world.agents[residentId];
-  if (resident === undefined || resident.deceased !== undefined || agent === undefined)
+  if (resident === undefined || resident.gone !== undefined || agent === undefined)
     return undefined;
   if (state.world.residentRest === undefined || policies.sleep === undefined) return undefined;
   const now = state.world.clock.now;

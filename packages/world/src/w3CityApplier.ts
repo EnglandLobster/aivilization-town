@@ -1,10 +1,10 @@
 /**
  * W3 block Ⅲ's world-event family: districts, cross-district transit, diffusion, private carriage,
- * migrant labour, naturalization and subscriptions (RFC W3 §4 D11–D14).
+ * who moves in and subscriptions (RFC W3 §4 D11–D14).
  *
  * The applier folds the committed facts into the optional `w3City` sidecar and moves exactly the
- * money and goods each fact carries: a fare, a freight share, a wage, a rent, a remittance, a
- * subscription fee or a naturalization's capital transfer. It never decides: the handlers ran the
+ * money and goods each fact carries: a fare, a freight share, a
+ * subscription fee or the savings somebody moves in with. It never decides: the handlers ran the
  * domain decisions and the facts carry their results, so a replay applies the same bytes. Goods on
  * a vehicle leave the shipper's stock at agreement and reach the consignee at delivery; fuel burned
  * leaves the carrier's stock; nothing is created.
@@ -16,15 +16,15 @@ import { normalizeInventoryQuantity } from '@aivilization/economy';
 import { cowSet } from './projectionDraft';
 import {
   applyCityTransaction,
-  naturalizedAgentState,
   readW3CityProjection,
   writeW3CityProjection,
-  type CityMigrant,
-  type W3CityProjectionState,
 } from './handlers/districts';
+import {
+  applyOutsiderAnswered,
+  applyResidentMovedIn,
+  applyVotingStandingsCounted,
+} from './handlers/townArrival';
 import { W3_CITY_EVENT_TYPES } from './handlers/cityEvents';
-
-const DAY_MS = 86_400_000;
 
 function moveStock(
   projection: WorldProjection,
@@ -67,31 +67,6 @@ function moveStock(
     };
   }
   throw new Error(`w3-city-unknown-holder:${eventType}:${holderId}`);
-}
-
-function migrantOf(city: W3CityProjectionState, visitorId: string, eventType: string): CityMigrant {
-  const migrant = city.migrants?.[visitorId];
-  if (migrant === undefined) throw new Error(`w3-city-unknown-migrant:${eventType}:${visitorId}`);
-  return migrant;
-}
-
-function withMigrant(city: W3CityProjectionState, migrant: CityMigrant): W3CityProjectionState {
-  return { ...city, migrants: { ...(city.migrants ?? {}), [migrant.visitorId]: migrant } };
-}
-
-/** The wallet side of a boundary transaction: the external entry on the migrant's wallet. */
-function walletDelta(
-  transaction: {
-    readonly entries: readonly {
-      readonly account: { readonly accountId: string };
-      readonly amount: number;
-    }[];
-  },
-  walletId: string,
-): number {
-  return transaction.entries
-    .filter((entry) => entry.account.accountId === `external:${walletId}`)
-    .reduce((sum, entry) => sum + entry.amount, 0);
 }
 
 export function applyW3CityEvent(
@@ -280,210 +255,12 @@ export function applyW3CityEvent(
         },
       });
     }
-    case 'MigrantConsidered': {
-      const payload = event.payload;
-      const day = Math.floor(payload.at / DAY_MS);
-      const prior = city.considerations?.day === day ? city.considerations.visitorIds : [];
-      return writeW3CityProjection(projection, {
-        ...city,
-        considerations: { day, visitorIds: [...prior, payload.visitorId] },
-      });
-    }
-    case 'MigrantAccessGranted': {
-      const payload = event.payload;
-      const access = payload.access;
-      if (city.migrants?.[access.visitorId] !== undefined)
-        throw new Error(`w3-city-migrant-already-in-town:${access.visitorId}`);
-      return writeW3CityProjection(
-        projection,
-        withMigrant(city, {
-          visitorId: access.visitorId,
-          walletId: access.walletId,
-          walletBalance: payload.walletBalance ?? 0,
-          occupation: payload.occupation ?? '',
-          arrivedAt: payload.at ?? event.occurredAt,
-          placeId: payload.placeId ?? '',
-          employments: [],
-          factRefs: [event.id],
-        }),
-      );
-    }
-    case 'MigrantEmployed': {
-      const payload = event.payload;
-      const migrant = migrantOf(city, payload.visitorId, type);
-      return writeW3CityProjection(
-        projection,
-        withMigrant(city, {
-          ...migrant,
-          employments: [
-            ...migrant.employments,
-            {
-              contractId: payload.contractId,
-              employerId: payload.employerId,
-              wagePerDay: payload.wagePerDay ?? 0,
-              from: payload.at,
-            },
-          ],
-          factRefs: [...migrant.factRefs, event.id],
-        }),
-      );
-    }
-    case 'MigrantWagePaid': {
-      const payload = event.payload;
-      const migrant = migrantOf(city, payload.visitorId, type);
-      const next = applyCityTransaction(projection, payload.transaction, type);
-      // Older events predate the optional `days` field and the settled-days counter; the old
-      // applier left them untracked, so replay must not invent days from the amount (that changed
-      // old archive snapshots). Every new payment carries `days` explicitly.
-      const days =
-        payload.days !== undefined && Number.isSafeInteger(payload.days) && payload.days >= 1
-          ? payload.days
-          : undefined;
-      const employments =
-        days === undefined
-          ? migrant.employments
-          : migrant.employments.map((employment) =>
-              employment.contractId === payload.contractId
-                ? { ...employment, settledDays: (employment.settledDays ?? 0) + days }
-                : employment,
-            );
-      return writeW3CityProjection(
-        next,
-        withMigrant(city, {
-          ...migrant,
-          employments,
-          walletBalance: migrant.walletBalance + walletDelta(payload.transaction, migrant.walletId),
-        }),
-      );
-    }
-    case 'MigrantWageArrearsRecorded': {
-      const payload = event.payload;
-      const migrant = migrantOf(city, payload.visitorId, type);
-      const employment = migrant.employments.find(
-        (entry) => entry.contractId === payload.contractId,
-      );
-      if (employment === undefined) throw new Error(`w3-city-unknown-employment:${type}`);
-      const arrearsBefore = employment.arrearsCents ?? 0;
-      if (
-        !Number.isSafeInteger(payload.days) ||
-        payload.days < 1 ||
-        !Number.isSafeInteger(payload.amountCents) ||
-        payload.amountCents <= 0 ||
-        payload.totalArrearsCents !== arrearsBefore + payload.amountCents
-      )
-        throw new Error(`w3-city-migrant-arrears-mismatch:${type}`);
-      const employments = migrant.employments.map((entry) =>
-        entry.contractId === payload.contractId
-          ? {
-              ...entry,
-              settledDays: (entry.settledDays ?? 0) + payload.days,
-              unpaidDays: (entry.unpaidDays ?? 0) + payload.days,
-              arrearsCents: payload.totalArrearsCents,
-            }
-          : entry,
-      );
-      return writeW3CityProjection(
-        projection,
-        withMigrant(city, {
-          ...migrant,
-          employments,
-          factRefs: [...migrant.factRefs, event.id],
-        }),
-      );
-    }
-    case 'MigrantHoused': {
-      const payload = event.payload;
-      const migrant = migrantOf(city, payload.visitorId, type);
-      const balance = migrant.walletBalance + walletDelta(payload.transaction, migrant.walletId);
-      if (balance < -1e-9) throw new Error(`w3-city-wallet-overdrawn:${payload.visitorId}`);
-      const next = applyCityTransaction(projection, payload.transaction, type);
-      return writeW3CityProjection(next, {
-        ...withMigrant(city, {
-          ...migrant,
-          walletBalance: balance,
-          housing: {
-            landlordId: payload.landlordId,
-            placeId: payload.placeId,
-            districtId: payload.districtId,
-            since:
-              migrant.housing?.landlordId === payload.landlordId
-                ? migrant.housing.since
-                : payload.at,
-            paidThrough: payload.paidThrough,
-          },
-          factRefs: [...migrant.factRefs, event.id],
-        }),
-        rents: {
-          ...(city.rents ?? {}),
-          [event.id]: {
-            factId: event.id,
-            districtId: payload.districtId,
-            placeId: payload.placeId,
-            monthlyRent: payload.monthlyRent,
-            floorAreaM2: payload.floorAreaM2,
-            at: payload.at,
-            source: 'committed',
-          },
-        },
-      });
-    }
-    case 'MigrantRemitted': {
-      const payload = event.payload;
-      const migrant = migrantOf(city, payload.visitorId, type);
-      const balance = migrant.walletBalance - payload.amount;
-      if (balance < -1e-9) throw new Error(`w3-city-wallet-overdrawn:${payload.visitorId}`);
-      // Both legs are outside: the wallet pays the outside world and domestic money is untouched.
-      const next = applyCityTransaction(projection, payload.transaction, type);
-      return writeW3CityProjection(next, withMigrant(city, { ...migrant, walletBalance: balance }));
-    }
-    case 'NaturalizationClaimed':
-      return writeW3CityProjection(projection, city);
-    case 'NaturalizationRegistered': {
-      const payload = event.payload;
-      const visitorId = Object.values(city.migrants ?? {}).find(
-        (candidate) =>
-          candidate.residentId === undefined && candidate.visitorId === payload.residentId,
-      )?.visitorId;
-      if (visitorId === undefined)
-        throw new Error(`w3-city-unknown-applicant:${payload.residentId}`);
-      const migrant = migrantOf(city, visitorId, type);
-      if (projection.agents[payload.residentId] !== undefined)
-        throw new Error(`w3-city-resident-id-taken:${payload.residentId}`);
-      const home = payload.residenceLocationId ?? migrant.housing?.placeId ?? migrant.placeId;
-      let next: WorldProjection = {
-        ...projection,
-        agents: cowSet(
-          'agents',
-          projection.agents,
-          payload.residentId,
-          naturalizedAgentState({
-            residentId: payload.residentId,
-            locationId: home,
-            residenceLocationId: home,
-            at: payload.at,
-            ...(projection.educationAuthority === undefined
-              ? {}
-              : {
-                  institutionPolicyVersion: projection.educationAuthority.institution.policyVersion,
-                }),
-          }),
-        ),
-      };
-      // The boundary wallet becomes a domestic account: a capital transfer in, by exactly its balance.
-      next = applyCityTransaction(next, payload.transaction, type);
-      return writeW3CityProjection(next, {
-        ...withMigrant(city, {
-          ...migrant,
-          walletBalance: migrant.walletBalance + walletDelta(payload.transaction, migrant.walletId),
-          naturalizedAt: payload.at,
-          residentId: payload.residentId,
-        }),
-        naturalizations: {
-          ...(city.naturalizations ?? {}),
-          [payload.claimId]: { residentId: payload.residentId, at: payload.at },
-        },
-      });
-    }
+    case 'OutsiderAnswered':
+      return applyOutsiderAnswered(projection, event.payload);
+    case 'ResidentMovedIn':
+      return applyResidentMovedIn(projection, event.payload);
+    case 'VotingStandingsCounted':
+      return applyVotingStandingsCounted(projection, event.payload);
     case 'SubscriptionOpened': {
       const payload = event.payload;
       const next =

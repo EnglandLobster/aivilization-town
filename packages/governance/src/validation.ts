@@ -198,7 +198,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
     );
   require(grant.actions.includes('remove-officer') === !!grant.offices);
   require(grant.actions.includes('set-bank') === !!grant.offices);
-  if (grant.actions.includes('set-immigration')) require(!!grant.offices);
   if (grant.payments) require(publicEqual(grant.payments, PUBLIC_PAYMENTS_GRANT));
   require(grant.actions.includes('pay') === !!grant.payments);
   if (grant.construction)
@@ -239,7 +238,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'invalidate-decision',
           'pay',
           'set-bank',
-          'set-immigration',
           'set-relief',
           'set-transit',
           'set-services',
@@ -377,25 +375,14 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     }
     return;
   }
-  if (a.kind === 'set-bank' || a.kind === 'set-immigration') {
+  if (a.kind === 'set-bank') {
     keys(a, ['kind', 'expectedRevision', 'terms']);
     require(!!grant.offices && a.expectedRevision >= 1);
-    if (a.kind === 'set-bank') {
-      try {
-        assertPublicBankTerms(a.terms);
-      } catch {
-        require(false);
-      }
-      return;
+    try {
+      assertPublicBankTerms(a.terms);
+    } catch {
+      require(false);
     }
-    // The founding cap is a world fact, checked when the action takes effect.
-    keys(a.terms, ['maxArrivalsPerInterval', 'maxPopulation']);
-    require(
-      Number.isSafeInteger(a.terms.maxArrivalsPerInterval) &&
-        a.terms.maxArrivalsPerInterval >= 0 &&
-        Number.isSafeInteger(a.terms.maxPopulation) &&
-        a.terms.maxPopulation >= 1,
-    );
     return;
   }
   if (a.kind === 'control-resource' || a.kind === 'manage-resource') {

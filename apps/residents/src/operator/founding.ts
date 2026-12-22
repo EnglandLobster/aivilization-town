@@ -31,21 +31,6 @@ export const SAFEGUARD_FLAGS = [
   ['transit-demand', 'transitDemand'],
 ] as const;
 
-/** Both immigration limits or neither: immigration is off unless the operator names its caps. */
-export function immigrationOption(values: Partial<OperatorValues>) {
-  const perDay = values['immigration-max-per-day'];
-  const population = values['immigration-max-population'];
-  if (perDay === undefined && population === undefined) return {};
-  if (perDay === undefined || population === undefined)
-    throw new Error('immigration-requires-max-per-day-and-max-population');
-  return {
-    immigration: {
-      maxArrivalsPerInterval: integer(perDay, 0, 9999),
-      maxPopulation: integer(population, 1, 9999),
-    },
-  };
-}
-
 /**
  * The manifest `init` founds, from the flags and (optionally) a definition file.
  *
@@ -102,7 +87,6 @@ export function foundingManifest(
     // byte-identical to one founded before the option existed.
     ...townSeedOption(values.seed),
     ...(values['open-residence'] ? { openResidence: true } : {}),
-    ...immigrationOption(values),
     // tiered-history-v1 (small-model contexts): off unless given, in every profile.
     ...(values['tiered-history'] ? { tieredHistory: true } : {}),
     // W5 founding-time policies (RFC W5 §3): off unless given.

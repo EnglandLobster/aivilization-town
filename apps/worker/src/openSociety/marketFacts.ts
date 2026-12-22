@@ -165,7 +165,7 @@ function collectMarketFacts(
     plan.placeDistricts[placeId] ?? plan.areaDistricts[placeId];
   const out: MarketFact[] = [];
 
-  // 1. Committed rent facts: the opening slice's leases and every committed MigrantHoused fact.
+  // 1. Committed rent facts: the opening slice's leases and the deals since.
   for (const fact of Object.values(city.rents ?? {})) {
     if (!isPositive(fact.monthlyRent) || !isPositive(fact.floorAreaM2)) continue;
     const kind = world.locations[fact.placeId]?.kind;
@@ -622,39 +622,4 @@ export function livingCostLine(
         })();
 
   return `生活开支（按近 30 天已提交记录）｜${food}；${housing}；${utilities}；${transport}。`;
-}
-
-/** Outsider-facing brief: the town centre and its adjacent districts, plus living-cost facts. */
-export function migrantMarketFacts(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  districtId?: string,
-): { readonly marketFacts: readonly string[]; readonly livingCost: readonly string[] } {
-  const dayLengthMs = manifest.rhythm?.dayLengthMs ?? DAY_MS;
-  const base = {
-    state,
-    manifest,
-    ...(districtId === undefined ? {} : { districtId }),
-    dayLengthMs,
-  };
-  const marketFacts: string[] = [];
-  const housing = marketFactLine({
-    ...base,
-    categories: ['housing-rent', 'house-sale'],
-    label: '住房行情',
-  });
-  if (housing !== undefined) marketFacts.push(housing);
-  const shop = marketFactLine({ ...base, categories: ['shop-rent'], label: '铺面行情' });
-  if (shop !== undefined) marketFacts.push(shop);
-  const land = marketFactLine({
-    ...base,
-    categories: ['homestead', 'commercial-land'],
-    label: '地块行情',
-  });
-  if (land !== undefined) marketFacts.push(land);
-  const living = livingCostLine(state, manifest);
-  return {
-    marketFacts,
-    livingCost: living === undefined ? [] : [living],
-  };
 }

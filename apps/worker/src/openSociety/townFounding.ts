@@ -4,7 +4,6 @@ import {
   createWorldProjection,
   explicitPopulation,
   generatePopulation,
-  newcomerGenerator,
   type FoundedTownLayout,
   type FoundingResident,
   type Physiology,
@@ -65,34 +64,6 @@ export function foundingResidents(
     body,
     ...(input.initialization === undefined ? {} : { initialization: input.initialization }),
     ...places,
-  });
-}
-
-/**
- * Arrivals at creation positions `first`..`first + count - 1` from the town's newcomer generator,
- * with no place yet (immigration places them).
- */
-export function generatedArrivals(
-  definition: TownDefinition,
-  input: {
-    readonly seed: string;
-    readonly first: number;
-    readonly count: number;
-    readonly physiologyMaximum: number | undefined;
-  },
-): FoundingResident[] {
-  const { first, count } = input;
-  if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(count) || count < 0)
-    throw Error('invalid-newcomer-range');
-  if (count === 0) return [];
-  const generator = newcomerGenerator(definition.founding.population);
-  if (generator === undefined) throw Error('town-population-has-no-newcomer-generator');
-  return generatePopulation(generator, {
-    seed: input.seed,
-    first,
-    count,
-    body: foundingBody(definition, input.physiologyMaximum),
-    ...(input.physiologyMaximum === undefined ? {} : { initialization: 'newcomers' as const }),
   });
 }
 

@@ -274,7 +274,7 @@ export type OpportunityRunnerOptions = {
   readonly isolation?: Partial<ResidentIsolationPolicy>;
   /**
    * Called once each time the clock crosses into a new simulated day (the day's index), before
-   * anyone acts on it: the migrant light sessions (RFC W4 §7) run here. Absent: nothing runs.
+   * anyone acts on it: people outside are asked here whether they come. Absent: nothing runs.
    */
   readonly onNewDay?: (day: number) => Promise<void>;
   /**

@@ -333,6 +333,7 @@ const AGREEMENT_LABELS: Readonly<Record<Agreement['status'], string>> = {
   countered: '已反提议',
   withdrawn: '已撤回',
   expired: '已过期',
+  ended: '已终止（一方不在镇上了）',
 };
 
 const OBLIGATION_LABELS: Readonly<Record<Obligation['status'], string>> = {

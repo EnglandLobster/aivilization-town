@@ -11,11 +11,10 @@
  *   rate, in basis points (the law, not a model of it).
  * - `postedDepositRateBps` / `postedLoanRateBps`: the best rates commercial banks posted (any
  *   product named for deposits or loans); without a posting, the public bank's terms, annualised.
- * - `immigrationVacancies`: dwellings a newcomer could take now, capped by the voted ceiling.
+ * - `immigrationVacancies`: dwellings a newcomer could take now.
  * - `openJobs`: not yet published by any v1 source, so always `no-data`.
  */
 import type { GazetteField } from '@aivilization/governance';
-import { residentImmigrationPolicyWithLimits } from '@aivilization/society';
 import {
   civPopulationOf,
   residentDwellingVacancies,
@@ -76,10 +75,6 @@ export function publishedGazetteValues(input: {
   const topIncome = brackets.length === 0 ? undefined : Math.max(...brackets.map((b) => b.rate));
   const posted = postedRates(world);
   const bank = definition?.credit.bank;
-  const immigration = world.residentImmigration;
-  const limits = immigration
-    ? residentImmigrationPolicyWithLimits(immigration.policy, immigration.limits?.terms)
-    : undefined;
   const vacant = residentDwellingVacancies(world).reduce((sum, entry) => sum + entry.vacant, 0);
   const values: Partial<Record<GazetteField, number | undefined>> = {
     population: present,
@@ -91,8 +86,7 @@ export function publishedGazetteValues(input: {
       posted.deposit ?? bps(bank === undefined ? undefined : bank.depositDailyInterestRate * 365),
     postedLoanRateBps:
       posted.loan ?? bps(bank === undefined ? undefined : bank.loanDailyInterestRate * 365),
-    immigrationVacancies:
-      limits === undefined ? vacant : Math.max(0, Math.min(vacant, limits.maxPopulation - present)),
+    immigrationVacancies: vacant,
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }

@@ -25,7 +25,6 @@ export const BRAIN_TIER_REASONS = [
   'significant-event',
   'default',
   'quiet-routine',
-  'migrant-light-session',
 ] as const;
 export type BrainTierReason = (typeof BRAIN_TIER_REASONS)[number];
 

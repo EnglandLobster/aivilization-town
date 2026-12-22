@@ -43,7 +43,12 @@ import type {
   PropertyTransfer,
 } from '@aivilization/premises';
 import type { CarrierQuote, CarriageAgreement, FranchiseSign } from '@aivilization/commerce';
-import type { CrossDistrictLine, MigrantAccess, NaturalizationClaim } from '@aivilization/society';
+import type { CrossDistrictLine } from '@aivilization/society';
+import type {
+  OutsiderAnsweredPayload,
+  ResidentMovedInPayload,
+  VotingStandingsCountedPayload,
+} from './handlers/townArrival';
 
 /** The subscription clause is information data; `world` never imports `information` (RFC W3 §3). */
 export type W3SubscriptionTerms = Readonly<Record<string, unknown>>;
@@ -357,80 +362,6 @@ export type UtilityNetworkExpandedPayload = {
   readonly at: number;
 };
 
-/** Migrant labour and naturalization (D13). */
-export type MigrantConsideredPayload = {
-  readonly cohortId: string;
-  readonly visitorId: string;
-  readonly at: number;
-  readonly came: boolean;
-};
-export type MigrantAccessGrantedPayload = {
-  readonly access: MigrantAccess;
-  /** Block Ⅲ additive: the boundary wallet's opening balance and where the migrant stands. */
-  readonly walletBalance?: number;
-  readonly placeId?: string;
-  readonly occupation?: string;
-  readonly at?: number;
-};
-export type MigrantEmployedPayload = {
-  readonly visitorId: string;
-  readonly employerId: string;
-  readonly contractId: string;
-  readonly at: number;
-  /** Block Ⅲ additive: the agreed daily wage. */
-  readonly wagePerDay?: number;
-};
-/** Block Ⅲ additive: a wage paid to a non-resident (a domestic account to the boundary wallet). */
-export type MigrantWagePaidPayload = {
-  readonly visitorId: string;
-  readonly employerId: string;
-  readonly contractId: string;
-  readonly amount: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-  /** Days this payment settles (manual or daily cadence); absent on older events. */
-  readonly days?: number;
-};
-/** A day's migrant wage due when the employer could not pay it: recorded as arrears, not money. */
-export type MigrantWageArrearsRecordedPayload = {
-  readonly visitorId: string;
-  readonly employerId: string;
-  readonly contractId: string;
-  readonly days: number;
-  readonly amountCents: number;
-  readonly totalArrearsCents: number;
-  readonly at: number;
-};
-/** Block Ⅲ additive: a rented room; the rent leaves the boundary wallet for the landlord. */
-export type MigrantHousedPayload = {
-  readonly visitorId: string;
-  readonly landlordId: string;
-  readonly placeId: string;
-  readonly districtId: string;
-  readonly monthlyRent: number;
-  readonly floorAreaM2: number;
-  readonly paidThrough: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-export type MigrantRemittedPayload = {
-  readonly visitorId: string;
-  readonly amount: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-export type NaturalizationClaimedPayload = {
-  readonly claim: NaturalizationClaim;
-};
-export type NaturalizationRegisteredPayload = {
-  readonly claimId: string;
-  readonly residentId: string;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-  /** Block Ⅲ additive: where the new resident lives. */
-  readonly residenceLocationId?: string;
-};
-
 /** Subscriptions (D14). */
 export type SubscriptionOpenedPayload = {
   readonly terms: W3SubscriptionTerms;
@@ -500,20 +431,14 @@ export const W3_EVENT_TYPES = [
   'FieldDiffused',
   'CarrierQuotePosted',
   'CarriageAgreed',
-  'MigrantConsidered',
-  'MigrantAccessGranted',
-  'MigrantEmployed',
-  'MigrantRemitted',
-  'NaturalizationClaimed',
-  'NaturalizationRegistered',
+  'OutsiderAnswered',
+  'ResidentMovedIn',
+  'VotingStandingsCounted',
   'SubscriptionOpened',
   'SubscriptionEnded',
   'TransitRideBooked',
   'CarriageDelivered',
   'UtilityNetworkExpanded',
-  'MigrantWagePaid',
-  'MigrantWageArrearsRecorded',
-  'MigrantHoused',
   'SubscriberPostPublished',
 ] as const;
 export type W3EventType = (typeof W3_EVENT_TYPES)[number];
@@ -567,20 +492,14 @@ export type W3EventPayloadByType = {
   readonly FieldDiffused: FieldDiffusedPayload;
   readonly CarrierQuotePosted: CarrierQuotePostedPayload;
   readonly CarriageAgreed: CarriageAgreedPayload;
-  readonly MigrantConsidered: MigrantConsideredPayload;
-  readonly MigrantAccessGranted: MigrantAccessGrantedPayload;
-  readonly MigrantEmployed: MigrantEmployedPayload;
-  readonly MigrantRemitted: MigrantRemittedPayload;
-  readonly NaturalizationClaimed: NaturalizationClaimedPayload;
-  readonly NaturalizationRegistered: NaturalizationRegisteredPayload;
+  readonly OutsiderAnswered: OutsiderAnsweredPayload;
+  readonly ResidentMovedIn: ResidentMovedInPayload;
+  readonly VotingStandingsCounted: VotingStandingsCountedPayload;
   readonly SubscriptionOpened: SubscriptionOpenedPayload;
   readonly SubscriptionEnded: SubscriptionEndedPayload;
   readonly TransitRideBooked: TransitRideBookedPayload;
   readonly CarriageDelivered: CarriageDeliveredPayload;
   readonly UtilityNetworkExpanded: UtilityNetworkExpandedPayload;
-  readonly MigrantWagePaid: MigrantWagePaidPayload;
-  readonly MigrantWageArrearsRecorded: MigrantWageArrearsRecordedPayload;
-  readonly MigrantHoused: MigrantHousedPayload;
   readonly SubscriberPostPublished: SubscriberPostPublishedPayload;
 };
 

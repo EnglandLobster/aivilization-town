@@ -65,7 +65,7 @@ export const foodOutInterruptSource: InterruptSource = {
     for (const residentId of input.indexes?.routineHolders(state, input.effects) ??
       sortedResidentIds(state.residents)) {
       const resident = state.residents[residentId]!;
-      if (resident.deceased !== undefined) continue;
+      if (resident.gone !== undefined) continue;
       const agent = state.world.agents[residentId];
       if (agent === undefined) continue;
       for (const routine of resident.routines ?? []) {
@@ -108,7 +108,7 @@ export const selfConditionInterruptSource: InterruptSource = {
     for (const residentId of input.indexes?.routineHolders(state, input.effects) ??
       sortedResidentIds(state.residents)) {
       const resident = state.residents[residentId]!;
-      if (resident.deceased !== undefined) continue;
+      if (resident.gone !== undefined) continue;
       for (const routine of resident.routines ?? []) {
         if (routine.status !== 'active' || routine.spec.kind !== 'watch') continue;
         const price = spotPrice(state, residentId, routine.spec.commodity);

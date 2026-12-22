@@ -8,10 +8,10 @@ import { deepFreeze } from '../../../deepFreeze';
 import type { W3Terms } from '@aivilization/world';
 import {
   COUNTY_CARRIAGE,
-  COUNTY_MIGRANT_LABOR,
-  COUNTY_NATURALIZATION,
+  COUNTY_OUTSIDE_CANDIDATES,
   COUNTY_SUBSCRIPTIONS,
   COUNTY_TRANSIT,
+  COUNTY_VOTING_QUALIFICATION,
 } from './clauses/mobility';
 import { COUNTY_DIFFUSION, COUNTY_DISTRICTS } from './clauses/districts';
 import {
@@ -50,7 +50,7 @@ export const COUNTY_W3 = deepFreeze({
   transit: COUNTY_TRANSIT,
   diffusion: COUNTY_DIFFUSION,
   carriage: COUNTY_CARRIAGE,
-  migrantLabor: COUNTY_MIGRANT_LABOR,
-  naturalization: COUNTY_NATURALIZATION,
+  outsideCandidates: COUNTY_OUTSIDE_CANDIDATES,
+  votingQualification: COUNTY_VOTING_QUALIFICATION,
   subscriptions: COUNTY_SUBSCRIPTIONS,
 } satisfies W3Terms);

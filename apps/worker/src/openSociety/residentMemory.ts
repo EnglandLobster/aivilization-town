@@ -103,7 +103,7 @@ export function residentNotebook(
     return {
       id,
       name: residentIdentity(state, manifest, id)?.displayName ?? id,
-      ...(state.residents[id]?.deceased ? { died: state.residents[id].deceased } : {}),
+      ...(state.residents[id]?.gone ? { died: state.residents[id].gone } : {}),
       why,
       notes: notes.slice(0, policy.notesPerPerson).map((e) => indexLine(e, policy.titleChars)),
       notesTotal: notes.length,

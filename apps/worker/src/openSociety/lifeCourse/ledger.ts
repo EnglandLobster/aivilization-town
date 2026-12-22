@@ -10,6 +10,7 @@ import {
   GUARDIANSHIP_OPERATIONS,
   applyLifeCourseFact,
   brainProfileForAge,
+  stageForAge,
   type BirthRegistration,
   type GuardianshipOperation,
   type LifeCourseState,
@@ -165,6 +166,19 @@ export function applyLifeCourseWorldEvent(
           at: event.occurredAt,
           amount: payload.amount,
         },
+      });
+    }
+    case 'ResidentMovedIn': {
+      const { residentId, ageDays, at } = event.payload;
+      return applyLifeCourseFact(state, {
+        type: 'seeded',
+        residentId,
+        bornAtMs: 0,
+        measuredAgeDays: ageDays,
+        at,
+        stage: stageForAge(state.terms, ageDays),
+        brain: brainProfileForAge(state.terms, ageDays),
+        populationEventId: event.id,
       });
     }
     case 'AgentDied':

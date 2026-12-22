@@ -34,11 +34,11 @@ import {
 } from '@aivilization/premises';
 import {
   assertCrossDistrictTransitTerms,
-  assertMigrantPotentialCohort,
-  assertNaturalizationConditions,
+  assertOutsideCandidatesTerms,
+  assertVotingQualificationTerms,
   type CrossDistrictTransitTerms,
-  type MigrantPotentialCohort,
-  type NaturalizationConditions,
+  type OutsideCandidatesTerms,
+  type VotingQualificationTerms,
 } from '@aivilization/society';
 import { assertCarrierQuote } from '@aivilization/commerce';
 import { assertDistrictRentFact, type DistrictRentFact } from '@aivilization/economy';
@@ -203,8 +203,10 @@ export type W3Terms = {
   readonly transit?: CrossDistrictTransitTerms;
   readonly diffusion?: FieldDiffusionTerms;
   readonly carriage?: PrivateCarriageTerms;
-  readonly migrantLabor?: MigrantPotentialCohort;
-  readonly naturalization?: NaturalizationConditions;
+  /** Who outside may move here. */
+  readonly outsideCandidates?: OutsideCandidatesTerms;
+  /** When somebody who moved here gets the vote; absent: at once. */
+  readonly votingQualification?: VotingQualificationTerms;
   readonly subscriptions?: SubscriptionsTerms;
   readonly constructionLedger?: ConstructionLedgerTerms;
 };
@@ -227,8 +229,8 @@ const W3_KEYS = [
   'transit',
   'diffusion',
   'carriage',
-  'migrantLabor',
-  'naturalization',
+  'outsideCandidates',
+  'votingQualification',
   'subscriptions',
   'constructionLedger',
 ] as const satisfies readonly (keyof W3Terms)[];
@@ -502,10 +504,10 @@ export function assertW3Terms(terms: W3Terms): void {
   if (terms.diffusion !== undefined)
     part('diffusion', () => assertFieldDiffusionTerms(terms.diffusion!));
   if (terms.carriage !== undefined) part('carriage', () => assertCarriageTerms(terms.carriage!));
-  if (terms.migrantLabor !== undefined)
-    part('migrantLabor', () => assertMigrantPotentialCohort(terms.migrantLabor!));
-  if (terms.naturalization !== undefined)
-    part('naturalization', () => assertNaturalizationConditions(terms.naturalization!));
+  if (terms.outsideCandidates !== undefined)
+    part('outsideCandidates', () => assertOutsideCandidatesTerms(terms.outsideCandidates!));
+  if (terms.votingQualification !== undefined)
+    part('votingQualification', () => assertVotingQualificationTerms(terms.votingQualification!));
   if (terms.subscriptions !== undefined)
     part('subscriptions', () => assertSubscriptionsTerms(terms.subscriptions!));
   if (terms.constructionLedger !== undefined)

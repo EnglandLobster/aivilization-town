@@ -164,8 +164,8 @@ export function executeInformationTool(input: {
       };
       break;
     case 'messages.send':
-      if (state.residents[stringArg(args, 'recipientId')]?.deceased)
-        throw new ToolRefusal('recipient-deceased');
+      if (state.residents[stringArg(args, 'recipientId')]?.gone)
+        throw new ToolRefusal('recipient-gone');
       if (communicationBlocked(state.communication, stringArg(args, 'recipientId'), actorId))
         throw new ToolRefusal(refusal('communication-blocked'));
       // `contact-book-v1`: the one send gate. Absent state means the feature is off, so the old

@@ -48,7 +48,7 @@ export type CountyV2Size = (typeof COUNTY_SUPPORTED_SIZES)[number];
 const RETIREMENT_AGE_DAYS = 60 * 365;
 const BRAIN_THRESHOLD_DAYS = 6 * 365;
 
-const SURNAMES = [
+export const SURNAMES = [
   '王',
   '李',
   '张',
@@ -70,7 +70,7 @@ const SURNAMES = [
   '马',
   '罗',
 ];
-const GIVEN_NAMES = [
+export const GIVEN_NAMES = [
   '建国',
   '秀兰',
   '桂英',

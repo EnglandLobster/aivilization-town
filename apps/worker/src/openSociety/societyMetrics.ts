@@ -143,7 +143,7 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   const residents = new Set(manifest.residents.map((resident) => resident.id));
   const initialPopulation = residents.size;
   let arrivals = 0;
-  let evaluations = 0;
+  let asked = 0;
   // resident-vitality-v1: each death with its time and cause, in journal order.
   const deaths: { residentId: string; at: number; cause: string }[] = [];
   const dayMs = manifest.rhythm?.dayLengthMs ?? 86_400_000;
@@ -283,8 +283,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     const at = num(event.occurredAt) || commitAt;
     // A newcomer is a resident from the event that brings them, so their starting cash (an
     // accounting inflow from the external sector, traced below) is their first inflow.
-    if (type === 'ResidentArrived' && str(p.agentId) !== undefined) {
-      residents.add(str(p.agentId)!);
+    if (type === 'ResidentMovedIn' && str(p.residentId) !== undefined) {
+      residents.add(str(p.residentId)!);
       arrivals++;
     }
     // Passive time records its resulting state too; only its declared flows are money movements.
@@ -341,8 +341,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'ResourceTransferred':
         interact(str(p.sourceAgentId), str(p.targetAgentId), 'gift', at);
         return;
-      case 'ResidentArrivalsEvaluated':
-        evaluations++;
+      case 'OutsiderAnswered':
+        asked++;
         return;
       case 'OutsideMarketSettled': {
         // Outside supply and demand moves market reserves only; no resident's money moves.
@@ -651,8 +651,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         // The living (resident-vitality-v1: the dead no longer count); everLived is cumulative.
         population: residents.size - deaths.length,
         everLived: residents.size,
-        // resident-immigration-v1: newcomers' starting cash is inflow external:resident-immigration.
-        immigration: { initialPopulation, arrivals, evaluations },
+        // Newcomers' savings are inflow external:moved-in-with-savings.
+        movingIn: { initialPopulation, asked, arrivals },
         deaths: {
           total: deaths.length,
           byCause: deaths.reduce<Bag>((bag, d) => (add(bag, d.cause), bag), {}),

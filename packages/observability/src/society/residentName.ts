@@ -3,7 +3,7 @@
  *
  * Civ-g2 openings before the given-name fix recorded half of each town as `韩undefined`; those
  * towns keep their record, and readers write the surname with 某, the usual way to name someone
- * whose given name is not known. A name that only repeats the resident id (a naturalized migrant
+ * whose given name is not known. A name that only repeats the resident id (an old record's newcomer
  * the record never named) is no name at all.
  */
 export function observedResidentName(

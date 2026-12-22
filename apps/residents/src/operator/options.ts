@@ -55,8 +55,6 @@ export const OPERATOR_OPTIONS = {
   districts: { type: 'string' },
   'residence-capacity': { type: 'string' },
   'open-residence': { type: 'boolean' },
-  'immigration-max-per-day': { type: 'string' },
-  'immigration-max-population': { type: 'string' },
   'addressed-wake': { type: 'boolean' },
   'resident-products': { type: 'boolean' },
   'tiered-history': { type: 'boolean' },
@@ -69,6 +67,7 @@ export const OPERATOR_OPTIONS = {
   'g2-variant': { type: 'string' },
   // Wake step guardrail (default 40) recorded in the manifest policy at init.
   'wake-steps': { type: 'string' },
+  'population-limit': { type: 'string' },
   // Gen2 wake window lookahead override in minutes, recorded at founding (default: definition's).
   'wake-lookahead-minutes': { type: 'string' },
   // Free-mode ready-queue locality ordering (run / civ run): off|mru (default mru in free mode).

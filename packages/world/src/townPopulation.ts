@@ -3,8 +3,7 @@
  * (`generated`, the v0 town) or explicit residents and households (`explicit`, a snapshot of a real
  * place). Initial conditions only, never fabricated autobiographical events or personality rules.
  *
- * Founding only: nothing here runs after a town exists except the generator, which immigration
- * reuses for arrivals (the town's own definition, so a later definition never changes them).
+ * Founding only: nothing here runs after a town exists.
  */
 import {
   asAgentId,
@@ -115,8 +114,6 @@ export type ExplicitPopulationTerms = {
     readonly householdId: string;
     readonly memberIds: readonly string[];
   }[];
-  /** How later arrivals are generated; absent, the town cannot enable immigration. */
-  readonly newcomers?: GeneratedPopulationTerms;
 };
 
 export type PopulationTerms = GeneratedPopulationTerms | ExplicitPopulationTerms;
@@ -186,20 +183,6 @@ export function assertPopulationTerms(terms: PopulationTerms): void {
       if (!ids.has(id) || members.has(id)) fail(`household-member:${h.householdId}:${id}`);
       members.add(id);
     }
-  if (terms.newcomers === undefined) return;
-  assertGenerated(terms.newcomers, fail);
-  // Arrivals continue the newcomer series after the founding residents, so no listed resident
-  // may hold an ID that a later arrival will be given.
-  const { idPrefix, serialDigits } = terms.newcomers.series;
-  for (const id of ids) {
-    const serial = id.startsWith(`${idPrefix}-`) ? id.slice(idPrefix.length + 1) : '';
-    if (
-      /^\d+$/.test(serial) &&
-      Number(serial) > terms.residents.length &&
-      serial === String(Number(serial)).padStart(serialDigits, '0')
-    )
-      fail(`resident-id-in-newcomer-series:${id}`);
-  }
 }
 
 /** Every good and occupation the population terms name, for the definition's cross-checks. */
@@ -207,7 +190,7 @@ export function populationReferences(terms: PopulationTerms): {
   readonly goods: readonly string[];
   readonly occupations: readonly string[];
 } {
-  const generated = terms.kind === 'generated' ? terms : terms.newcomers;
+  const generated = terms.kind === 'generated' ? terms : undefined;
   const goods = new Set(generated?.settled.inventory.map((entry) => entry.good) ?? []);
   const occupations = new Set(
     generated?.settled.jobsByMinimumEducation.flatMap((entry) =>
@@ -341,11 +324,6 @@ export function explicitPopulation(
     residenceLocationId:
       r.residenceLocationId === null ? null : asLocationId(r.residenceLocationId),
   }));
-}
-
-/** The generator later arrivals come from, or `undefined` when the town has none. */
-export function newcomerGenerator(terms: PopulationTerms): GeneratedPopulationTerms | undefined {
-  return terms.kind === 'generated' ? terms : terms.newcomers;
 }
 
 function drawJob(

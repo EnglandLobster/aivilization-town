@@ -52,7 +52,7 @@ export function wardsWithoutMind(state: OpenSocietyState): string[] {
         ledger.residents[id]!.brain === 'none' &&
         state.world.agents[id] !== undefined &&
         state.residents[id] !== undefined &&
-        state.residents[id].deceased === undefined,
+        state.residents[id].gone === undefined,
     )
     .sort();
 }
@@ -109,7 +109,7 @@ function wardHousehold(
 const living = (state: OpenSocietyState, id: string) =>
   state.world.agents[id] !== undefined &&
   state.residents[id] !== undefined &&
-  state.residents[id].deceased === undefined;
+  state.residents[id].gone === undefined;
 
 /**
  * The child's guardian, and whether the statutory record already names them. A recorded guardian

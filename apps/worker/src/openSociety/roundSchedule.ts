@@ -351,7 +351,6 @@ export {
 } from './brainTier/routing';
 export { readBrainLedger, parseBrainLedger } from './brainTier/ledger';
 export { auditBrainLedger, type BrainLedgerAudit } from './brainTier/recompute';
-export { migrantBrainTier } from './brainTier/tier';
 export {
   BRAIN_TIER_LEDGER_FILE,
   BRAIN_TIER_LEDGER_VERSION,

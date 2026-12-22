@@ -35,8 +35,6 @@ const INIT_ONLY_OPTIONS = [
   'districts',
   'residence-capacity',
   'open-residence',
-  'immigration-max-per-day',
-  'immigration-max-population',
   'addressed-wake',
   'tiered-history',
   'schedule-order',

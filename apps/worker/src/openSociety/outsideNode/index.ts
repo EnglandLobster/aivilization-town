@@ -6,7 +6,6 @@ export {
   DEFAULT_DEFICIT_THRESHOLD_YUAN,
   DEFAULT_MAX_DEFICIT_EXPORT_BOOST,
   DEFAULT_MAX_DEFICIT_PRICE_ELASTICITY,
-  DEFAULT_MAX_MIGRANTS_PER_CYCLE,
   DEFAULT_MAX_TOURISTS_PER_CYCLE,
   DEFAULT_TOURIST_CADENCE_INTERVAL_MS,
   DEFAULT_TOURIST_CADENCE_OFFSET_MS,
@@ -44,9 +43,7 @@ export {
 } from './demandWaves';
 export {
   computePopulationValve,
-  evaluateMigrantArrivalGate,
   planOutsideNodeTouristEvent,
-  type MigrantArrivalGateResult,
   type PopulationValveSnapshot,
 } from './populationValve';
 export {

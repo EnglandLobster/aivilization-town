@@ -144,7 +144,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const patient = Object.values(runtime.state.world.agents).find(
       (a) =>
         !clinicTerms.staffOccupations.includes(a.job ?? '') &&
-        runtime.state.residents[a.agentId]?.deceased === undefined &&
+        runtime.state.residents[a.agentId]?.gone === undefined &&
         legalCapacityOf(runtime.state, a.agentId) === 'full',
     )!;
     (patient as { locationId: string | null }).locationId = clinicId;
@@ -203,7 +203,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     }
     const p2 = Object.values(emptyRuntime.state.world.agents).find(
       (a) =>
-        emptyRuntime.state.residents[a.agentId]?.deceased === undefined &&
+        emptyRuntime.state.residents[a.agentId]?.gone === undefined &&
         legalCapacityOf(emptyRuntime.state, a.agentId) === 'full',
     )!;
     (p2 as { locationId: string | null }).locationId = clinicId;
@@ -219,7 +219,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const { runtime } = bootCountyG2({ withLife: true });
     const student = Object.values(runtime.state.world.agents).find(
       (a) =>
-        runtime.state.residents[a.agentId]?.deceased === undefined &&
+        runtime.state.residents[a.agentId]?.gone === undefined &&
         legalCapacityOf(runtime.state, a.agentId) === 'full',
     )!;
     (student as { locationId: string | null }).locationId = 'county-home-6';
@@ -248,7 +248,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const { runtime: runtime2 } = bootCountyG2({ withLife: true });
     const s2 = Object.values(runtime2.state.world.agents).find(
       (a) =>
-        runtime2.state.residents[a.agentId]?.deceased === undefined &&
+        runtime2.state.residents[a.agentId]?.gone === undefined &&
         legalCapacityOf(runtime2.state, a.agentId) === 'full' &&
         runtime2.state.world.agents[a.agentId]!.balance >= 10_000,
     )!;
@@ -265,7 +265,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     const { runtime } = bootCountyG2({ withLife: true });
     const agents = Object.values(runtime.state.world.agents).filter(
       (a) =>
-        runtime.state.residents[a.agentId]?.deceased === undefined &&
+        runtime.state.residents[a.agentId]?.gone === undefined &&
         legalCapacityOf(runtime.state, a.agentId) === 'full' &&
         !Object.values(runtime.state.world.enterprises).some(
           (e) => e.ownerAgentId === a.agentId || e.employeeAgentIds.includes(a.agentId),

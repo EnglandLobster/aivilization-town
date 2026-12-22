@@ -41,19 +41,16 @@ import {
   isIndustryFactoryFeatureOperation,
   runIndustryFactoryFeatureOperation,
 } from './industryFactoryOperations';
-import {
-  isW3FeatureOperation,
-  runW3FeatureOperation,
-  W3_MIGRANT_SESSION_OPERATIONS,
-} from './w3FeatureOperations';
+import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
 import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import {
   healthDeclinePerDay,
-  migrantCandidateOf,
+  type OutsideCandidate,
   mortalityDrawKills,
   mortalityHazardPerDay,
   residentAgeDays,
   residentDeathCause,
+  type ResidentDeathCause,
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { capacityRefusal, hasMindToWake } from './lifeCourse/legalCapacity';
@@ -79,7 +76,9 @@ import { onlineSalesEffects } from './onlineTradeCadence';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
-import { migrantRentObligations } from './housing/migrantRent';
+import { effectsOfGoing } from './gone';
+import { outsiderAnswerEffects, outsiderBrief, outsidersToday } from './newcomers/outsiders';
+import { nextVotingCount, votingStandings } from './newcomers/votingStandings';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
 import { caseJudgeOf, dayLengthOf, personOfParty } from './agreements/agreementPolicy';
@@ -137,13 +136,10 @@ import {
 import { BUILDING_OF, publishedParcel } from './property/land';
 import {
   applyWorldEvent,
-  nextResidentImmigrationBoundary,
   prepareResidentDeath,
   prepareResidentEstateSettlement,
   residentsDueToDie,
   registerConstructionSiteEvent,
-  residentArrivalsEvaluatedEvent,
-  residentArrivedEvent,
   transferScheduleProjectionOf,
   handleLowCashReminderScanCommand,
   handleCharterIssueGrantCommand,
@@ -271,7 +267,7 @@ import {
   OpenSocietyJournal,
   type OpenSocietyJournalStorage,
 } from './journal';
-import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from './manifest';
+import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { verifiedTownDefinition } from './townDefinition';
 import { checkHighRiskAction } from './ledger/highRiskAction';
 import { HIGH_RISK_ACTION_CHECK_VERSION, type HighRiskActionCheck } from '@aivilization/memory';
@@ -2156,7 +2152,7 @@ export class OpenSocietyRuntime {
       resident?.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
     if (resident === undefined || turn === undefined) throw new ToolRefusal('no-active-turn');
     // The death ended the opportunity; a driver that finishes it afterwards changes nothing.
-    if (resident.deceased) return turn;
+    if (resident.gone) return turn;
     if (input.requeue && input.status === 'provider-error' && turn.calls === 0) {
       const failed: ResidentTurn = {
         ...turn,
@@ -3340,8 +3336,7 @@ export class OpenSocietyRuntime {
     // Household obligations due at this instant settle before any death at the same instant: the
     // living wallet pays or records arrears, and only then does the estate process the death.
     this.settleHouseholdSettlements();
-    // Deaths, then arrivals, due at the current instant (an earlier advance stopped there) come
-    // first: a home a death vacated is vacant for the arrivals.
+    // Deaths due at the current instant (an earlier advance stopped there) come first.
     this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
@@ -3360,7 +3355,7 @@ export class OpenSocietyRuntime {
     this.settleServices();
     this.settleDemandCalls();
     this.settleOrderConfirmations();
-    this.settleImmigration();
+    this.settleVotingStandings();
     this.settleOutsideMarket();
     this.settleTownStats();
     const events: WorldEvent[] = [];
@@ -3372,11 +3367,11 @@ export class OpenSocietyRuntime {
       this.state.world.residentVitality === undefined ? new WeakSet<object>() : undefined;
     const requested = working.world.clock.now + deltaMs;
     if (!Number.isSafeInteger(requested)) return this.failure('invalid-time-target');
-    // An advance ends at the next arrival boundary, so arrivals are decided on the world at it.
-    // Likewise at the next public-office boundary (public-offices-v1): salaries and elections.
+    // An advance ends at the midnight that counts who may vote, and at the next public-office
+    // boundary (public-offices-v1): salaries and elections.
     let target = Math.min(
       requested,
-      nextResidentImmigrationBoundary(working.world) ?? requested,
+      nextVotingCount(working) ?? requested,
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
       // household-registry-v1: a written household period is decided at its exact due instant.
       this.state.households
@@ -3793,7 +3788,7 @@ export class OpenSocietyRuntime {
     this.settleAgreements();
     this.settleServices();
     this.settleOrderConfirmations();
-    this.settleImmigration();
+    this.settleVotingStandings();
     this.settleOutsideMarket();
     this.settleLifeCourse();
     this.settleAging();
@@ -3831,7 +3826,7 @@ export class OpenSocietyRuntime {
     const ended: string[] = [];
     for (const id of Object.keys(ledger.residents).sort()) {
       const agent = this.state.world.agents[id];
-      if (agent === undefined || this.state.residents[id]?.deceased !== undefined) continue;
+      if (agent === undefined || this.state.residents[id]?.gone !== undefined) continue;
       if (agent.physiology.health <= 0) continue;
       // Dependents are not simulated item by item (`childhood.dependentBodies`): no decline, no death.
       if (
@@ -3918,7 +3913,7 @@ export class OpenSocietyRuntime {
     for (const pregnancy of expecting) {
       const carrier = pregnancy.carryingPartnerId;
       const agent = this.state.world.agents[carrier];
-      if (agent === undefined || this.state.residents[carrier]?.deceased !== undefined) continue;
+      if (agent === undefined || this.state.residents[carrier]?.gone !== undefined) continue;
       if ((readAgentLaborCapacity(agent) ?? 1) !== pregnancy.laborCapacityMultiplier)
         capacity(carrier, pregnancy.laborCapacityMultiplier, 'pregnancy');
       // Days lived in the town's records: a pregnancy the opening carries is charged from then.
@@ -4376,9 +4371,7 @@ export class OpenSocietyRuntime {
     let world = this.state.world;
     const events: WorldEvent[] = [];
     const estateEvents: WorldEvent[] = [];
-    const deaths: { residentId: string; cause: string }[] = [];
-    const residents: ResidentRuntimeState[] = [];
-    const turns: ResidentTurn[] = [];
+    const deaths: { residentId: string; cause: ResidentDeathCause }[] = [];
     for (const actorId of due) {
       const d = prepareResidentDeath({
         projection: world,
@@ -4418,15 +4411,6 @@ export class OpenSocietyRuntime {
         estateEvents.push(event);
       }
       deaths.push({ residentId: actorId, cause: d.cause });
-      const resident = this.state.residents[actorId];
-      if (resident === undefined) continue;
-      const turn =
-        resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
-      if (turn?.status === 'running') turns.push({ ...turn, status: 'completed' });
-      residents.push({
-        ...resident,
-        deceased: { at, cause: d.cause },
-      });
     }
     const dead = new Set(due);
     // A guardian who dies hands their wards over in the same instant, as a registered fact: to the
@@ -4453,54 +4437,19 @@ export class OpenSocietyRuntime {
         }),
       );
     }
-    // From this instant the dead stop counting: they leave collectives (their open ballots with
-    // them), groups and open proposals; mandates they gave or were to run are void.
-    let collectives = this.state.collectives,
-      coordination = this.state.coordination,
-      collaboration = this.state.collaboration,
-      communication = this.state.communication;
-    const collectiveEvents: CollectiveEvent[] = [],
-      coordinationEvents: CoordinationEvent[] = [],
-      collaborationEvents: CollaborationEvent[] = [],
-      communicationEvents: CommunicationEvent[] = [];
-    for (const actorId of due) {
-      if (collectives) {
-        const changed = collectivesWithoutDeceased(collectives, actorId);
-        for (const e of changed) collectives = applyCollectiveEvent(collectives, e);
-        collectiveEvents.push(...changed);
-      }
-      if (coordination) {
-        const changed = coordinationWithoutDeceased(coordination, actorId, at);
-        for (const e of changed) coordination = applyCoordinationEvent(coordination, e);
-        coordinationEvents.push(...changed);
-      }
-      if (collaboration) {
-        const changed = proposalsWithoutDeceased(collaboration, actorId, at);
-        for (const e of changed) collaboration = applyCollaborationEvent(collaboration, e);
-        collaborationEvents.push(...changed);
-      }
-      if (communication) {
-        const changed = groupsWithoutDeceased(communication, actorId, at);
-        for (const e of changed) communication = applyCommunicationEvent(communication, e);
-        communicationEvents.push(...changed);
-      }
-    }
     this.systemCommit(
       'system',
       requestId,
       'system.death',
       {
-        worldEvents: events,
-        residents,
-        turns,
+        ...effectsOfGoing({
+          state: this.state,
+          manifest: this.manifest,
+          requestId,
+          going: deaths.map(({ residentId, cause }) => ({ residentId, cause })),
+          worldEvents: events,
+        }),
         experiences: worldExperiences(this.state, estateEvents).filter((x) => !dead.has(x.ownerId)),
-        reminders: Object.values(this.state.reminders)
-          .filter((reminder) => dead.has(reminder.ownerId))
-          .map((reminder) => ({ ...reminder, done: true })),
-        ...(collectiveEvents.length ? { collectiveEvents } : {}),
-        ...(coordinationEvents.length ? { coordinationEvents } : {}),
-        ...(collaborationEvents.length ? { collaborationEvents } : {}),
-        ...(communicationEvents.length ? { communicationEvents } : {}),
       },
       { at, deaths },
     );
@@ -4974,21 +4923,14 @@ export class OpenSocietyRuntime {
     const w1 = this.state.w1;
     if (w1 === undefined) return;
     const requestId = `public-rent-${this.state.world.clock.now}-${this.state.revision}`;
-    let effects = publicRentEffects({
+    const effects = publicRentEffects({
       state: this.state,
       definition: this.townDefinition,
       simulationId: this.manifest.simulationId,
       requestId,
       from: w1.lastRentCheckpointAt,
     });
-    // A housed migrant's next month falls due as a debt to the landlord when the paid one ends.
-    const rooms = migrantRentObligations(this.state, this.townDefinition);
-    if (rooms.length > 0)
-      effects = {
-        ...effects,
-        agreementEvents: [...(effects.agreementEvents ?? []), ...rooms],
-      };
-    if ((effects.worldEvents ?? []).length === 0 && rooms.length === 0) return;
+    if ((effects.worldEvents ?? []).length === 0) return;
     this.systemCommit(
       'system',
       requestId,
@@ -5279,84 +5221,67 @@ export class OpenSocietyRuntime {
     );
   }
   /**
-   * At an arrival boundary (resident-immigration-v1), commits the public evaluation and its
-   * arrivals in one system commit: each newcomer's body as a world event (their starting cash an
-   * explicit inflow from outside the town), their identity and their runtime record. A newcomer is
-   * due at once and is scheduled like everyone else. Nothing happens when immigration is off.
+   * `voting-qualification-v1`: at a midnight, one count of what the vote of those who moved here
+   * still waits for. Whoever meets the conditions has the vote from then on and is told.
    */
-  private settleImmigration(): void {
-    const world = this.state.world;
-    const boundary = nextResidentImmigrationBoundary(world);
-    if (boundary === undefined || world.clock.now < boundary) return;
-    if (world.clock.now > boundary) throw new Error('resident-immigration-boundary-passed');
-    const requestId = `immigration-${boundary}`;
-    const at = world.clock.now;
-    const evaluated = residentArrivalsEvaluatedEvent({
-      projection: world,
-      simulationId: this.manifest.simulationId,
-      requestId: `${requestId}:evaluated`,
-      nextSequence: this.state.worldSequence + 1,
-    });
-    if (evaluated.type !== 'ResidentArrivalsEvaluated') throw new Error('unexpected-event');
-    const decision = evaluated.payload.decision;
-    const events: WorldEvent[] = [evaluated];
-    let working = applyWorldEvent(world, evaluated);
-    const newcomers = generatedNewcomers(
-      this.manifest,
-      this.townDefinition,
-      Object.keys(this.state.residents).length,
-      decision.arrivals,
-    );
-    for (const { identity, seed } of newcomers) {
-      if (this.state.residents[identity.id] !== undefined || working.agents[identity.id])
-        throw new Error('resident-id-taken');
-      const arrived = residentArrivedEvent({
-        projection: working,
-        simulationId: this.manifest.simulationId,
-        requestId: `${requestId}:${identity.id}`,
-        nextSequence: this.state.worldSequence + events.length + 1,
-        agentId: identity.id,
-        seed,
-      });
-      events.push(arrived);
-      working = applyWorldEvent(working, arrived);
-    }
+  private settleVotingStandings(): void {
+    const terms = this.townDefinition.w3?.votingQualification;
+    if (terms === undefined) return;
+    const counted = votingStandings(this.state, terms, this.policies());
+    if (counted === undefined) return;
+    const { at } = counted;
+    const requestId = `voting-standings-${at}`;
+    const votes = counted.standings.filter((one) => one.votes).map((one) => one.residentId);
     this.systemCommit(
       'system',
       requestId,
-      'system.immigration',
+      'system.voting-standings',
       {
-        worldEvents: events,
-        arrivals: newcomers.map((n) => n.identity),
-        residents: newcomers.map(({ identity }) => ({
-          actorId: identity.id,
-          lastTurnOrdinal: 0,
-          nextWakeAt: at,
-          wakeReason: 'arrived',
-          unreadMessageIds: [],
+        worldEvents: [
+          createEventEnvelope({
+            id: `${requestId}:counted`,
+            simulationId: this.manifest.simulationId,
+            type: 'VotingStandingsCounted' as const,
+            occurredAt: at,
+            sequence: this.state.worldSequence + 1,
+            payload: counted,
+          }),
+        ],
+        experiences: votes.map((ownerId) => ({
+          id: `experience-vote-${ownerId}`,
+          ownerId,
+          at,
+          kind: 'observation' as const,
+          summary: '我住满了日子，有住处也有工作，从今天起在镇上有选举权，能投票，也能参选。',
+          sourceIds: [requestId],
+          people: [],
+          provenance: 'firsthand' as const,
         })),
-        experiences: newcomers.map(({ identity }) => {
-          const home = working.agents[identity.id]!.residenceLocationId!;
-          return {
-            id: `experience-arrival-${identity.id}`,
-            ownerId: identity.id,
-            at,
-            kind: 'observation' as const,
-            summary: `You arrived in town. Your registered home is ${working.locations[home]?.name ?? home} (${home}), where you are now.`,
-            sourceIds: [requestId],
-            people: [],
-            provenance: 'firsthand' as const,
-          };
-        }),
       },
-      {
-        policyVersion: evaluated.payload.policyVersion,
-        at,
-        population: decision.population,
-        vacancy: decision.vacancy,
-        limitedBy: decision.limitedBy,
-        arrived: newcomers.map((n) => n.identity.id),
-      },
+      { at, votes },
+    );
+  }
+  /** Who outside is thinking about moving here today, each with what they can know of the town. */
+  outsidersToday(): readonly { readonly candidate: OutsideCandidate; readonly brief: string }[] {
+    const town = { state: this.state, manifest: this.manifest };
+    return outsidersToday(town).map((candidate) => ({
+      candidate,
+      brief: outsiderBrief(town, candidate),
+    }));
+  }
+  /** Their own answer: coming makes them a resident of the town at once. */
+  outsiderAnswers(candidateId: string, come: boolean): OpenToolResult {
+    this.drainRecoveredBody();
+    const town = { state: this.state, manifest: this.manifest };
+    const candidate = outsidersToday(town).find((one) => one.id === candidateId);
+    if (candidate === undefined) return this.failure('outsider-not-asked-today');
+    const requestId = `outsider-${candidateId}`;
+    return this.systemCommit(
+      'system',
+      requestId,
+      'system.outsider-answer',
+      outsiderAnswerEffects(town, { candidate, come, requestId }),
+      { candidateId, come },
     );
   }
   /**
@@ -5405,7 +5330,7 @@ export class OpenSocietyRuntime {
   ): OpenToolResult {
     // agreements-v1 (gen2): the counterparty's own call of a two-party act is their acceptance of
     // the newest open offer of that act addressed to them (the offer's terms govern), committed as
-    // `agreements.respond`; a migrant's light session accepts this way too.
+    // `agreements.respond`.
     const accepted = this.acceptByMatchingCall(actorId, request);
     if (accepted !== undefined) return accepted;
     const result = this.featureMoneyView(this.featureInvokeOperation(actorId, request));
@@ -5727,43 +5652,6 @@ export class OpenSocietyRuntime {
     );
   }
   /**
-   * The light-session entry of an in-town migrant (`migrant-labor-v1`, `naturalization-v1`). A
-   * migrant is not a resident: it has no turn, no tool table and no brain of its own here. Its
-   * light session calls only its own side of the migrant acts (`W3_MIGRANT_SESSION_OPERATIONS`);
-   * the call is journalled, fingerprinted and retried exactly like `feature.invoke`, and a
-   * resident, an unknown id or any other operation is refused by name with nothing committed.
-   */
-  migrantInvoke(
-    visitorId: string,
-    request: { readonly requestId: string; readonly operation: string; readonly payload?: string },
-  ): OpenToolResult {
-    this.drainRecoveredBody();
-    if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
-    if (this.journal.isHistoricalRequest(request.requestId))
-      return this.failure('historical-request-id');
-    if (this.state.residents[visitorId] !== undefined) return this.failure('migrant:is-a-resident');
-    const cohort = this.townDefinition.w3?.migrantLabor;
-    if (cohort === undefined || migrantCandidateOf(cohort, visitorId) === undefined)
-      return this.failure('migrant:unknown-visitor');
-    if (!W3_MIGRANT_SESSION_OPERATIONS.includes(request.operation))
-      return this.failure(`migrant:operation-not-allowed:${request.operation}`);
-    const toolRequest = {
-      requestId: request.requestId,
-      name: 'feature.invoke',
-      arguments: {
-        operation: request.operation,
-        ...(request.payload === undefined ? {} : { payload: request.payload }),
-      },
-    } as OpenToolRequest & { readonly name: string };
-    const fingerprint = digest({ name: toolRequest.name, arguments: toolRequest.arguments });
-    const cached = this.journal.lookup(visitorId, request.requestId);
-    if (cached !== undefined)
-      return cached.fingerprint === fingerprint
-        ? cached.result
-        : this.failure('request-id-conflict');
-    return this.featureInvoke(visitorId, toolRequest);
-  }
-  /**
    * One batch-4 operation (`featureOperations.ts`). The commit carries the entry's request
    * fingerprint, so `invoke`'s lookup returns it for an identical retry and refuses the same
    * request id with other arguments; a read commits nothing.
@@ -5821,7 +5709,7 @@ export class OpenSocietyRuntime {
     );
   }
   private requireResident(actorId: string) {
-    if (this.state.residents[actorId]?.deceased) throw new ToolRefusal('resident-deceased');
+    if (this.state.residents[actorId]?.gone) throw new ToolRefusal('resident-gone');
     if (
       this.state.residents[actorId] === undefined ||
       this.state.world.agents[actorId] === undefined

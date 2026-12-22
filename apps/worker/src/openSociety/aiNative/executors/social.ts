@@ -133,7 +133,7 @@ function talk(input: Talk, call: AiNativeCallFn): AiToolResult {
   for (const ref of to.split(/[,，、]/u).map((part) => part.trim())) {
     if (ref === '') continue;
     const person = resolveResident(input.state, ref, {
-      excludeDeceased: true,
+      excludeGone: true,
       manifest: input.manifest,
       preferColocatedFor: input.actorId,
     });

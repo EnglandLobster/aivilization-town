@@ -1,4 +1,5 @@
 import { floorCents } from '@aivilization/economy';
+import { mayVote } from './handlers/townArrival';
 import { publicPremisesOperation } from './publicPremisesOperation';
 import type { ResidentPremisesPayload, PremisesAuthorization } from './residentPremises';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
@@ -63,11 +64,9 @@ import { decidePublicPayment, type PublicPaymentCommit } from './publicPayment';
 import type { Controller } from '@aivilization/authority';
 import type { PublicBankChanged } from '@aivilization/credit';
 import {
-  decideImmigrationAction,
   decidePublicBankAction,
   officeActRestoration,
   standingSetting,
-  type ResidentImmigrationLimitsChanged,
   type StandingPolicies,
 } from './publicOffices';
 import { decideReliefAction } from './publicRelief';
@@ -206,7 +205,6 @@ type PublicEffects = {
   employmentChange?: PublicEmploymentChanged;
   publicPayment?: PublicPaymentCommit;
   bankChange?: PublicBankChanged;
-  immigrationChange?: ResidentImmigrationLimitsChanged;
   reliefChange?: PublicReliefChanged;
   transitChange?: PublicTransitChanged;
   servicesChange?: PublicServicesChanged;
@@ -301,11 +299,6 @@ function decidePublicEffects(
     if (!d.accepted) return d;
     effects.bankChange = d.change;
   }
-  if (action.kind === 'set-immigration') {
-    const d = decideImmigrationAction(input.projection, proposal, input.actorId);
-    if (!d.accepted) return d;
-    effects.immigrationChange = d.change;
-  }
   if (action.kind === 'set-relief') {
     const d = decideReliefAction(input.projection, proposal, input.actorId);
     if (!d.accepted) return d;
@@ -385,7 +378,6 @@ function effectsPayload(effects: PublicEffects) {
     ...(effects.employmentChange ? { employmentChange: effects.employmentChange } : {}),
     ...(effects.publicPayment ? { publicPayment: effects.publicPayment } : {}),
     ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
-    ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
     ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
     ...(effects.transitChange ? { transitChange: effects.transitChange } : {}),
     ...(effects.servicesChange ? { servicesChange: effects.servicesChange } : {}),
@@ -441,12 +433,15 @@ export function residentPublicGovernanceCommand(
     c = input.command,
     eventId = `${input.requestId}:public`,
     alive = (id: string) => Object.hasOwn(input.projection.agents, id),
+    votes = (id: string) => mayVote(input.projection, id),
     residency: PublicResidency = {
-      isResident: alive,
-      residents: () => input.voters?.() ?? Object.keys(input.projection.agents).sort(),
+      isResident: votes,
+      residents: () =>
+        (input.voters?.() ?? Object.keys(input.projection.agents).sort()).filter(votes),
     };
+  if (c.type !== 'act' && !votes(input.actorId)) return no(refusal('vote-not-yet'));
   if (c.type === 'stand' || c.type === 'withdraw-candidacy' || c.type === 'elect') {
-    const d = decidePublicOfficeCommand(state.authority, input.actorId, at, c, alive);
+    const d = decidePublicOfficeCommand(state.authority, input.actorId, at, c, votes);
     return d.accepted ? committed(input, eventId, d.events) : d;
   }
   if (c.type === 'act') {

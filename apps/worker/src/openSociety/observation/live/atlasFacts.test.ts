@@ -20,7 +20,7 @@ function town() {
 }
 const base = { sequence: 1, occurredAt: 0, simulationId: 'atlas', id: 'sample' };
 
-test('the same arrival is never both a newborn and a new migrant, even between snapshots', () => {
+test('the same arrival is never both a newborn and a newcomer, even between snapshots', () => {
   const { state, id } = town();
   const birth = createEventEnvelope({
     ...base,

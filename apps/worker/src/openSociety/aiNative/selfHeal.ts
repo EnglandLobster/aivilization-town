@@ -198,7 +198,7 @@ export function resolveResident(
   state: OpenSocietyState,
   rawRef: string,
   options: {
-    readonly excludeDeceased?: boolean;
+    readonly excludeGone?: boolean;
     readonly manifest: OpenSocietyManifest;
     readonly preferColocatedFor?: string;
   },
@@ -225,7 +225,7 @@ export function resolveResident(
   const agents = state.world.agents;
   const callerId = options.preferColocatedFor;
   const alive = (id: string) =>
-    options.excludeDeceased !== true || state.residents[id]?.deceased === undefined;
+    options.excludeGone !== true || state.residents[id]?.gone === undefined;
 
   if (agents[normalized] !== undefined && alive(normalized)) {
     return { ok: true, id: normalized, name: residentNameOf(state, normalized, options.manifest) };

@@ -10,7 +10,7 @@
     "fix": "prettier --write . && eslint --fix .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint --max-warnings=0 --concurrency=4 .",
+    "lint": "eslint --max-warnings=0 --concurrency=4",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "drill:runtime-recovery": "pnpm --filter @aivilization/server recovery-drill",
     "regrade:runtime-resource-envelope": "node --enable-source-maps apps/server/dist/localRuntimeTownResourceEnvelopeCliMain.js",

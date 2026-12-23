@@ -10,6 +10,9 @@ declare module '@aivilization/sim-core' {
     'bank-unavailable': null;
     'bank:insufficient-cash': null;
     'bundle:insufficient-funds': null;
+    'bundle:unknown': null;
+    'bundle:your-own': null;
+    'bundle:no-card': null;
     'can only start early return while working at the outside destination': null;
     'cannot depart for outwork while busy with an in-town activity': null;
     'cannot depart for outwork while in transit': null;
@@ -76,6 +79,7 @@ declare module '@aivilization/sim-core' {
     /** Somebody is making something in the firm: it closes when that is done or put down. */
     'enterprise-work-under-way': null;
     'prepaid-card:insufficient-funds': null;
+    'prepaid-card:seller-refunds': { readonly sellerId: string };
     'prepaid-card:seller-insufficient-funds': null;
     'property:seller-not-a-co-owner': null;
     'property:unknown-buyer': null;

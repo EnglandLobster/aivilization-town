@@ -250,13 +250,13 @@ export function handleBuyBundle(input: {
   const { command, projection } = input;
   const state = commerceFreedomStateOf(projection);
   if (state?.bundles.bundles[command.payload.bundleId] === undefined)
-    return rejected('bundle:unknown-bundle');
+    return rejected(refusal('bundle:unknown'));
   const seller = sellerParty(state, command.payload.bundleId);
   if (
     seller.kind === 'enterprise' &&
     projection.enterprises[seller.id]?.ownerAgentId === command.actorId
   )
-    return rejected('bundle:seller-cannot-buy-own-bundle');
+    return rejected(refusal('bundle:your-own'));
   const decided = sellBundle({
     state: state.bundles,
     bundleId: command.payload.bundleId,
@@ -301,14 +301,14 @@ export function handleBuyPrepaidCard(input: {
   const bundle = state?.bundles.bundles[command.payload.bundleId];
   const offer = state?.cardOffers[command.payload.bundleId];
   if (state === undefined || bundle === undefined || !bundle.active)
-    return rejected('prepaid-card:unknown-bundle');
-  if (offer === undefined) return rejected('prepaid-card:bundle-sells-no-card');
+    return rejected(refusal('bundle:unknown'));
+  if (offer === undefined) return rejected(refusal('bundle:no-card'));
   const seller = sellerParty(state, bundle.bundleId);
   if (
     seller.kind === 'enterprise' &&
     projection.enterprises[seller.id]?.ownerAgentId === command.actorId
   )
-    return rejected('prepaid-card:seller-cannot-buy-own-card');
+    return rejected(refusal('bundle:your-own'));
   if ((projection.agents[command.actorId]?.balance ?? 0) < offer.price)
     return rejected(refusal('prepaid-card:insufficient-funds'));
   const card: PrepaidCard = {
@@ -398,7 +398,8 @@ export function handleRefundPrepaidCard(input: {
   const state = commerceFreedomStateOf(projection);
   const card = state?.bundles.cards[command.payload.cardId];
   if (state === undefined || card === undefined) return rejected('prepaid-card:unknown-card');
-  if (card.sellerId !== command.actorId) return rejected('prepaid-card:not-card-seller');
+  if (card.sellerId !== command.actorId)
+    return rejected(refusal('prepaid-card:seller-refunds', { sellerId: card.sellerId }));
   const decided = refundPrepaidCard({
     state: state.bundles,
     cardId: card.cardId,

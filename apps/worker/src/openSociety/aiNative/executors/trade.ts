@@ -746,9 +746,17 @@ function listBundle(input: ToolInput<'market_sell'>): AiToolResult {
     );
   const firm = firmActedFor(input, args.as_enterprise_id);
   if (!firm.ok) return firm.err;
+  // Left out, it is the firm that has them all, as with goods sold by themselves.
+  const holders = items.map(({ commodity, quantity }) =>
+    inferSoleStockedEnterpriseId(input.state, input.actorId, commodity, quantity, (one, actor) =>
+      enterpriseMayOperate(one, actor, 'trade'),
+    ),
+  );
+  const enterpriseId =
+    firm.id ?? (holders.every((id) => id === holders[0]) ? holders[0] : undefined);
   return input.hooks.onPublishBundle({
     actorId: input.actorId,
-    ...(firm.id === undefined ? {} : { enterpriseId: firm.id }),
+    ...(enterpriseId === undefined ? {} : { enterpriseId }),
     items,
     serviceText: args.service_text ?? items.map((i) => `${i.commodity}×${i.quantity}`).join('+'),
     priceCents: yuanToCents(args.unit_price_yuan)!,

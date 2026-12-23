@@ -18,6 +18,7 @@ import {
 } from '@aivilization/worker';
 import {
   builtPlaces,
+  commerceFreedomStateOf,
   CONSTRUCTION_TRADE,
   commerceFreedomStateOf,
   factoryStateOf,
@@ -1625,6 +1626,58 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         Object.values(runtime.state.reviews!.reviews).some((one) => one.authorId === b),
         'the review is nowhere',
       );
+    },
+  },
+  {
+    id: 'bundle-and-card',
+    domain: 'commerce',
+    description:
+      'A shop sells two goods as one bundle, and a card for several of them; a customer buys both, uses the card and gives it back',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const world = () => runtime.state.world;
+      const freedom = () => commerceFreedomStateOf(world())!.bundles;
+      const goodsOf = (firm: { readonly inventory: Readonly<Record<string, number>> }) =>
+        Object.keys(firm.inventory).filter((good) => firm.inventory[good]! >= 8);
+      const firm = Object.values(world().enterprises).find(
+        (one) =>
+          one.status === 'active' &&
+          one.placeId !== undefined &&
+          ctx.wakeableIds.includes(String(one.ownerAgentId)) &&
+          goodsOf(one).length >= 1,
+      )!;
+      const owner = String(firm.ownerAgentId);
+      const buyer = ctx.wakeableIds.find((id) => id !== owner)!;
+      const [good] = goodsOf(firm) as [string];
+      await ctx.fundFromRichest(buyer, 200);
+      for (const id of [owner, buyer]) await ctx.goToAndArrive(id, firm.placeId!);
+      await ctx.mustOk(owner, 'market_sell', {
+        action: 'list',
+        bundle_items: [{ commodity: good, quantity: 1 }],
+        unit_price_yuan: 10,
+        card_uses: 3,
+        card_price_yuan: 24,
+      });
+      const bundle = Object.keys(freedom().bundles).at(-1)!;
+      const had = () => world().agents[buyer]!.inventory[good] ?? 0;
+      const start = had();
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: `bundle:${bundle}` });
+      need(had() === start + 1, 'the bundle did not come');
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: `card:${bundle}` });
+      const card = Object.keys(freedom().cards).at(-1)!;
+      await ctx.mustOk(buyer, 'fulfill_order', { action: 'use_card', order_id: `card:${card}` });
+      need(had() === start + 2, 'the card brought nothing');
+      const cash = ctx.balanceOf(buyer);
+      const alone = await ctx.call(buyer, 'fulfill_order', {
+        action: 'refund',
+        order_id: `card:${card}`,
+      });
+      need(alone.content.includes(owner), `not told who gives the money back: ${alone.content}`);
+      await ctx.mustOk(owner, 'fulfill_order', { action: 'refund', order_id: `card:${card}` });
+      need(ctx.balanceOf(buyer) > cash, 'nothing back for the uses that were left');
     },
   },
   {

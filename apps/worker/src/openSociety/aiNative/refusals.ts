@@ -701,6 +701,16 @@ const WORDS: Dictionary = {
     message: '镇财政的钱不够付这笔拨款。',
   }),
   'public-payment-recipient-not-available': { message: '收款方现在不能收款（不存在或已停业）。' },
+  'bundle:unknown': {
+    message: '没有这个套餐，或者已经不卖了。',
+    next: '在卖的见 query_table(topic="market")。',
+  },
+  'bundle:your-own': { message: '这是你自己店里的套餐，不能自己买。' },
+  'bundle:no-card': { message: '这个套餐不卖次卡，只能单买。' },
+  'prepaid-card:seller-refunds': ({ sellerId }) => ({
+    message: `退卡由卖家 ${sellerId} 办，没用完的次数折成钱退给你。`,
+    next: `跟卖家说：talk(to_person="${sellerId}", text="<想退卡>")。`,
+  }),
   'group-needs-others': {
     message: '群里除了你没有别人。',
     next: '用 to_person 写上要拉进群的人。',

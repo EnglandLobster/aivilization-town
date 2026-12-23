@@ -1,0 +1,237 @@
+/**
+ * Who a traveller is, read here when they leave, and what they have not settled here once they live
+ * elsewhere. Everything comes from the town's own registers: family, contacts, practice, agreements,
+ * cases and the bank.
+ */
+import type { Obligation } from '@aivilization/agreements';
+import { dueInstallment } from '@aivilization/credit';
+import type { AffairElsewhere, KnownPerson, MigrantPerson, PaidBy } from '@aivilization/society';
+import {
+  isInTown,
+  parseEnterprisePartyId,
+  readCivMigration,
+  strangersOf,
+  tradesOf,
+  type CreditPolicy,
+  type TownMailContext,
+  type WorldEvent,
+  type WorldProjection,
+} from '@aivilization/world';
+import { createEventEnvelope } from '@aivilization/sim-core';
+import { activePartnershipsOf, kinOf } from '../household/householdRegistry';
+import { familyOf, lineageOf } from '../household/family';
+import { ageDaysOf } from '../lifeCourse/legalCapacity';
+import { residentIdentity } from '../residentIdentity';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+
+const HOUR_MS = 3_600_000;
+
+type Town = { readonly state: OpenSocietyState; readonly manifest: OpenSocietyManifest };
+
+/** Whom somebody has in their contact book. */
+const contactIdsOf = ({ w2b }: OpenSocietyState, id: string): readonly string[] =>
+  Object.values(
+    (w2b?.families['contacts']?.['entries'] ?? {}) as Readonly<
+      Record<string, { readonly ownerId: string; readonly contactId: string }>
+    >,
+  )
+    .filter((one) => one.ownerId === id)
+    .map((one) => one.contactId);
+
+function knownPerson({ state, manifest }: Town, id: string, townId: string): KnownPerson {
+  const { genderOf, parentsOf } = lineageOf(state);
+  const gender = genderOf(id);
+  const parentIds = parentsOf(id);
+  return {
+    id,
+    displayName: residentIdentity(state, manifest, id)?.displayName ?? id,
+    townId: isInTown(state.world, id) ?? townId,
+    ...(gender === undefined ? {} : { gender }),
+    ...(parentIds.length === 0 ? {} : { parentIds }),
+  };
+}
+
+/** How somebody is known to a town that has never heard of them. */
+export const introduced = (town: Town, id: string): KnownPerson =>
+  knownPerson(town, id, readCivMigration(town.state.world)!.federation!.townId);
+
+export function migrantPersonOf(
+  town: Town & { readonly toTown: string; readonly credit: CreditPolicy | undefined },
+  actorId: string,
+): MigrantPerson {
+  const { state, manifest, toTown } = town;
+  const { world } = state;
+  const agent = world.agents[actorId]!;
+  const identity = residentIdentity(state, manifest, actorId);
+  const ageDays = ageDaysOf(state, actorId);
+  const { townId } = readCivMigration(world)!.federation!;
+  const me = knownPerson(town, actorId, townId);
+  const [partnership] =
+    state.households === undefined ? [] : activePartnershipsOf(state.households, actorId);
+  const kin = state.households === undefined ? [] : kinOf(state.households, actorId);
+  const contactIds = contactIdsOf(state, actorId).filter((id) => world.agents[id] !== undefined);
+  const here = affairsHereOf(town, actorId);
+  const affairs = {
+    ...readCivMigration(world)?.people?.affairs[actorId],
+    ...(here.length === 0 ? {} : { [townId]: here }),
+  };
+  const knows = [
+    ...new Set([
+      ...familyOf(state, actorId).map((one) => one.id),
+      ...contactIds,
+      ...here.flatMap((one) => (one.kind === 'debt' && one.withId ? [one.withId] : [])),
+    ]),
+  ]
+    .filter((id) => id !== actorId && world.agents[id] !== undefined)
+    .sort()
+    .map((id) => knownPerson(town, id, townId));
+  return {
+    displayName: identity?.displayName ?? actorId,
+    background: identity?.background ?? '',
+    physiology: { ...agent.physiology },
+    educationScore: agent.educationScore,
+    ...(agent.educationLevel === undefined ? {} : { educationLevel: agent.educationLevel }),
+    residentialTier: agent.residentialTier,
+    ...(ageDays === undefined ? {} : { ageDays }),
+    ...(me.gender === undefined ? {} : { gender: me.gender }),
+    ...(me.parentIds === undefined ? {} : { parentIds: me.parentIds }),
+    practiceMs: Object.fromEntries(
+      tradesOf(world, actorId).map(({ trade, hours }) => [trade, hours * HOUR_MS]),
+    ),
+    ...(partnership === undefined
+      ? {}
+      : {
+          partnership: {
+            id: partnership.id,
+            memberIds: partnership.memberIds,
+            since: partnership.since,
+          },
+        }),
+    ...(kin.length === 0 ? {} : { kin }),
+    ...(knows.length === 0 ? {} : { knows }),
+    ...(contactIds.length === 0 ? {} : { contactIds }),
+    ...(Object.keys(affairs).length === 0
+      ? {}
+      : {
+          affairs: Object.fromEntries(Object.entries(affairs).filter(([town]) => town !== toTown)),
+        }),
+  };
+}
+
+/** What somebody has not settled here: debts and claims in money, bank loans, open cases. */
+export function affairsHereOf(
+  town: Town & { readonly credit: CreditPolicy | undefined },
+  personId: string,
+): readonly AffairElsewhere[] {
+  const { state, manifest, credit } = town;
+  const { world, agreements } = state;
+  const now = world.clock.now;
+  const nameOf = (partyId: string): string => {
+    const firm = parseEnterprisePartyId(partyId);
+    if (firm !== undefined) return world.enterprises[firm]?.name ?? firm;
+    return partyId === 'public'
+      ? '镇公共账户'
+      : (residentIdentity(state, manifest, partyId)?.displayName ?? partyId);
+  };
+  const withPerson = (partyId: string) =>
+    world.agents[partyId] === undefined ? {} : { withId: partyId };
+  const inMoney = (one: Obligation): readonly AffairElsewhere[] => {
+    if (one.content.kind !== 'money') return [];
+    const { id, dueAt, debtorId, creditorId } = one;
+    const { amountCents } = one.content;
+    if (creditorId === personId)
+      return [{ kind: 'claim', id, withName: nameOf(debtorId), amountCents, dueAt }];
+    if (debtorId !== personId) return [];
+    return [
+      {
+        kind: 'debt',
+        id,
+        ...withPerson(creditorId),
+        withName: nameOf(creditorId),
+        amountCents,
+        dueAt,
+        ...(one.source.kind === 'case' ? { anyPart: true } : {}),
+        // The court takes what a judgment gave whenever there is some; the rest waits for them.
+        ...(one.status === 'defaulted' && one.source.kind !== 'case' ? { defaulted: true } : {}),
+      },
+    ];
+  };
+  const obligations = (agreements?.openObligations ?? []).flatMap((id) =>
+    inMoney(agreements!.obligations[id]!),
+  );
+  const loans = Object.values(world.bank?.loans ?? {}).flatMap((loan): AffairElsewhere[] => {
+    if (credit === undefined || loan.borrowerAgentId !== personId || loan.status !== 'active')
+      return [];
+    const dueAt = (Math.floor(now / credit.accrualCadenceMs) + 1) * credit.accrualCadenceMs;
+    return [
+      {
+        kind: 'debt',
+        id: `loan:${loan.loanId}@${dueAt}`,
+        withName: '镇银行',
+        amountCents: Math.ceil(dueInstallment(loan, credit, dueAt).due),
+        dueAt,
+      },
+    ];
+  });
+  const cases = (agreements?.openCases ?? []).flatMap((id): AffairElsewhere[] => {
+    const one = agreements!.cases[id]!;
+    if (one.filerId !== personId && one.respondentId !== personId) return [];
+    const role = one.filerId === personId ? 'filer' : 'respondent';
+    return [
+      {
+        kind: 'case',
+        id,
+        role,
+        withName: nameOf(role === 'filer' ? one.respondentId : one.filerId),
+        claim: one.claim,
+      },
+    ];
+  });
+  return [...obligations, ...loans, ...cases].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** Who paid somebody here after an instant, in their own words. */
+export const paidByOf =
+  ({ state, manifest }: Town) =>
+  (personId: string, since: number): readonly PaidBy[] =>
+    Object.values(state.world.residentCommerce?.receipts ?? {})
+      .filter((one) => one.toId === personId && one.at >= since && one.fromId !== personId)
+      .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+      .map((one) => ({
+        id: one.fromId,
+        displayName: residentIdentity(state, manifest, one.fromId)?.displayName ?? one.fromId,
+        amountCents: one.amount,
+        note: one.note,
+      }));
+
+/** The records of people this town did not know, and what goes with them: a name, no life here. */
+export function peopleKnownEffects(
+  context: Omit<TownMailContext, 'federation'>,
+  known: readonly KnownPerson[],
+  townId: string,
+): OpenSocietyEffects {
+  const strangers = strangersOf(context.projection, known, townId);
+  if (strangers.length === 0) return {};
+  const at = context.projection.clock.now;
+  const event: WorldEvent = createEventEnvelope({
+    id: `${context.requestId}:PeopleElsewhereKnown`,
+    simulationId: context.simulationId,
+    commandId: context.requestId,
+    type: 'PeopleElsewhereKnown' as const,
+    occurredAt: at,
+    sequence: context.nextSequence,
+    payload: { people: strangers, at },
+  });
+  return {
+    worldEvents: [event],
+    arrivals: strangers.map(({ id, displayName }) => ({ id, displayName, background: '' })),
+    residents: strangers.map(({ id }) => ({
+      actorId: id,
+      lastTurnOrdinal: 0,
+      nextWakeAt: at,
+      wakeReason: 'lives-elsewhere',
+      unreadMessageIds: [],
+      gone: { at, cause: 'lives-elsewhere' as const },
+    })),
+  };
+}

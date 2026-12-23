@@ -7,7 +7,9 @@
  */
 import type { CognitiveEvent } from '@aivilization/memory';
 import type { MigrantNotebookPage, MigrationJourney } from '@aivilization/society';
-import type { WorldEvent } from '@aivilization/world';
+import { createEventEnvelope } from '@aivilization/sim-core';
+import { applyWorldEvent, type TownMailContext, type WorldEvent } from '@aivilization/world';
+import { peopleKnownEffects } from './people';
 import type {
   OpenSocietyEffects,
   OpenSocietyState,
@@ -100,7 +102,7 @@ export function departureExperience(
     kind: 'action',
     summary: `${what}, carrying ${yuan(journey.cashCents)} yuan in cash; the fare was ${yuan(journey.fareCents)} yuan. ${
       journey.mode === 'settle' && !journey.returning
-        ? 'You took the goods you had with you and left your job, your groups and your agreements behind.'
+        ? 'You took the goods you had with you and left your job behind. What you owe and are owed there still stands: money for it is sent from your purse when it falls due, and money that comes for you there is sent on.'
         : 'What you own, owe and work at stays where it is.'
     }`,
     sourceIds: [requestId],
@@ -115,20 +117,24 @@ function backInTown({ gone: _gone, ...resident }: ResidentRuntimeState): Residen
   return resident;
 }
 
-/** The receiving town's effects for an admitted journey (the world fact already built). */
+/** The receiving town's effects for an arrival (the world fact already built). */
 export function arrivalEffects(input: {
   readonly state: OpenSocietyState;
   readonly journey: MigrationJourney;
   readonly event: WorldEvent;
-  readonly requestId: string;
-  readonly at: number;
+  readonly context: Omit<TownMailContext, 'federation'> & {
+    readonly federation: { readonly townId: string };
+  };
 }): OpenSocietyEffects {
-  const { state, journey, at } = input;
-  const recorded = state.residents[journey.actorId];
+  const { state, journey, event, context } = input;
+  const { person, actorId } = journey;
+  const { requestId } = context;
+  const at = state.world.clock.now;
+  const recorded = state.residents[actorId];
   const runtime: ResidentRuntimeState =
     recorded === undefined
       ? {
-          actorId: journey.actorId,
+          actorId,
           lastTurnOrdinal: 0,
           nextWakeAt: at,
           wakeReason: 'arrived-from-town',
@@ -142,27 +148,93 @@ export function arrivalEffects(input: {
     journey.memorySummary.length > 0 ? ` What you remember: ${journey.memorySummary}` : '';
   const experience: ResidentExperience = {
     id: `experience-arrival-${journey.journeyId}`,
-    ownerId: journey.actorId,
+    ownerId: actorId,
     at,
     kind: 'observation',
     summary: `${summary}${memory}`,
-    sourceIds: [input.requestId],
+    sourceIds: [requestId],
     people: [],
     provenance: 'firsthand',
   };
-  const person = journey.person;
   const notebook = notebookEvents(state, journey, at);
+  const { gender, parentIds = [], partnership, kin = [], knows = [], contactIds = [] } = person;
+  const projection = applyWorldEvent(state.world, event);
+  const known = peopleKnownEffects(
+    { ...context, projection, nextSequence: context.nextSequence + 1 },
+    knows,
+    context.federation.townId,
+  );
+  const worldEvents = [event, ...(known.worldEvents ?? [])];
+  const fact = <TType extends string, TPayload>(type: TType, payload: TPayload) =>
+    createEventEnvelope({
+      id: `${requestId}:${type}:${worldEvents.length}`,
+      simulationId: context.simulationId,
+      commandId: requestId,
+      type,
+      occurredAt: at,
+      sequence: context.nextSequence + worldEvents.length,
+      payload,
+    }) as unknown as WorldEvent;
+  if (state.w2b?.families['contacts'] !== undefined)
+    for (const contactId of contactIds)
+      if (projection.agents[contactId] !== undefined || knows.some(({ id }) => id === contactId))
+        worldEvents.push(
+          fact('ContactAdded', {
+            ownerId: actorId,
+            contactId,
+            source: 'opening-relation',
+            sourceFactId: requestId,
+            addedAt: at,
+          }),
+        );
+  if (person.guardianId !== undefined && state.lifeCourse !== undefined)
+    worldEvents.push(
+      fact('GuardianshipEstablished', {
+        residentId: actorId,
+        at,
+        change: 'guardianship-established' as const,
+        guardianId: person.guardianId,
+        wardId: actorId,
+        ...succeededGuardian(state, actorId),
+      }),
+    );
+  const lineage = Object.fromEntries(
+    [{ id: actorId, gender, parentIds }, ...knows].flatMap(({ id, gender: sex, parentIds: of }) =>
+      sex === undefined ? [] : [[id, { gender: sex, parentIds: of ?? [] }]],
+    ),
+  );
   return {
-    worldEvents: [input.event],
-    residents: [runtime],
+    worldEvents,
+    residents: [runtime, ...(known.residents ?? [])],
     ...(notebook.length === 0 ? {} : { cognitiveEvents: notebook }),
-    ...(recorded === undefined && person !== undefined
-      ? {
-          arrivals: [
-            { id: journey.actorId, displayName: person.displayName, background: person.background },
+    arrivals: [
+      ...(recorded === undefined || recorded.gone?.cause === 'lives-elsewhere'
+        ? [{ id: actorId, displayName: person.displayName, background: person.background }]
+        : []),
+      ...(known.arrivals ?? []),
+    ],
+    ...(state.households === undefined
+      ? {}
+      : {
+          householdEvents: [
+            {
+              type: 'HouseholdFamilyCame' as const,
+              residentId: actorId,
+              lineage,
+              kin,
+              ...(partnership === undefined
+                ? {}
+                : { partnership: { ...partnership, status: 'active' as const } }),
+              at,
+            },
           ],
-        }
-      : {}),
+        }),
     experiences: [experience],
   };
+}
+
+/** Whom the child's guardian takes over from here, when this town had another down for them. */
+function succeededGuardian(state: OpenSocietyState, wardId: string) {
+  const before = state.lifeCourse?.guardianships.records[wardId];
+  return before === undefined ? {} : { succeeds: before.guardianId };
 }

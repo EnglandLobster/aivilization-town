@@ -6,6 +6,7 @@ import {
   residentAgeDays,
   type Lineage,
 } from '@aivilization/society';
+import { livesInTown } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { activePartnersOf, kinIdsOf } from './householdRegistry';
 
@@ -35,7 +36,9 @@ const ageDaysNow = (state: OpenSocietyState, id: string): number | undefined =>
 export function bloodRelativesOf(state: OpenSocietyState, id: string): readonly string[] {
   const { parentsOf } = lineageOf(state);
   const parents = parentsOf(id);
-  const others = Object.keys(state.residents).filter(
+  const others = [
+    ...new Set([...Object.keys(state.residents), ...Object.keys(state.households?.lineage ?? {})]),
+  ].filter(
     (other) =>
       other !== id && parentsOf(other).some((parent) => parent === id || parents.includes(parent)),
   );
@@ -58,7 +61,15 @@ export function familyOf(
   ].map((id) => {
     const age = ageDaysNow(state, id);
     const word = kinshipWord(lineage, actorId, id) ?? '亲属';
-    return { id, relation: age === undefined ? word : `${word}，${ageText(age)}` };
+    const town = livesInTown(state.world, id);
+    return {
+      id,
+      relation: [
+        word,
+        ...(age === undefined ? [] : [ageText(age)]),
+        ...(town === undefined ? [] : [`住在 ${town}`]),
+      ].join('，'),
+    };
   });
 }
 

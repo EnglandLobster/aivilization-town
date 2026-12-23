@@ -1,6 +1,7 @@
 import { yuanForDisplay } from '@aivilization/economy';
-import { formatTownClock } from '@aivilization/society';
+import { formatTownClock, type PaidBy, type TownMailPayload } from '@aivilization/society';
 import {
+  affairsElsewhereOf,
   parseEnterprisePartyId,
   readInterTownTradeState,
   type AgreementSettlementTransfer,
@@ -56,6 +57,15 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly firmName?: string;
       /** Why it came back (a refusal of the seller's town). */
       readonly why?: string;
+    }
+  /** Money of theirs came from another town they are known in, or went there for what they owe. */
+  | {
+      readonly kind: 'purse-elsewhere';
+      readonly town: string;
+      readonly cents: number;
+      /** Whom it pays there; absent: it came. */
+      readonly paidTo?: string;
+      readonly paidBy?: readonly PaidBy[];
     }
 );
 export type ResultsToTell = Readonly<Record<string, readonly ToldResult[]>>;
@@ -189,6 +199,44 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           ...(why === undefined ? {} : { why }),
         });
       }
+      case 'TownMailCame': {
+        if (event.payload.kind !== 'people.money') return [];
+        const mail = event.payload.mail as TownMailPayload['people.money'];
+        // For a debt here it is not theirs to spend: their creditor is told of the payment.
+        if (mail.affairId !== undefined) return [];
+        return [
+          {
+            residentId: mail.personId,
+            result: {
+              ...of,
+              kind: 'purse-elsewhere',
+              town: event.payload.fromTown,
+              cents: mail.amountCents,
+              ...(mail.paidBy === undefined ? {} : { paidBy: mail.paidBy }),
+            },
+          },
+        ];
+      }
+      case 'TownMailSent': {
+        const { envelope, settles } = event.payload;
+        if (settles === undefined) return [];
+        const mail = envelope.payload as TownMailPayload['people.money'];
+        const debt = affairsElsewhereOf(state.world, mail.personId).find(
+          ({ affair, townId }) => townId === envelope.toTown && affair.id === mail.affairId,
+        )?.affair;
+        return [
+          {
+            residentId: mail.personId,
+            result: {
+              ...of,
+              kind: 'purse-elsewhere',
+              town: envelope.toTown,
+              cents: mail.amountCents,
+              paidTo: debt?.withName ?? envelope.toTown,
+            },
+          },
+        ];
+      }
       case 'ResidentAgreementSettled': {
         const { ref: agreementId, reason, transfers } = event.payload;
         if (reason === 'firm-payment')
@@ -314,6 +362,16 @@ export function resultText(
         partners: '退股或改份额',
       };
       return `${when} 「${result.firmName}」${why[result.why]}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
+    }
+    case 'purse-elsewhere': {
+      const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;
+      if (result.paidTo !== undefined)
+        return `${when} 从你手里汇了 ${money}去 ${result.town}，还你欠 ${result.paidTo} 的钱`;
+      const from = (result.paidBy ?? []).map(
+        (one) =>
+          `${one.displayName}（${one.id}）${yuanForDisplay(one.amountCents).toLocaleString('en-US')} 元「${one.note}」`,
+      );
+      return `${when} 从 ${result.town} 汇来 ${money}，在你手里${from.length === 0 ? '' : `：${from.join('、')}`}`;
     }
     case 'with-town': {
       const goods = `${result.commodity} ×${result.quantity}`;

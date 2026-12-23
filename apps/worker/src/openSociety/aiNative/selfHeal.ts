@@ -10,7 +10,7 @@ import {
   type RefusalReason,
 } from '@aivilization/sim-core';
 import { enterpriseRoleLabel } from '@aivilization/enterprise';
-import { isAgentOnOutwork } from '@aivilization/world';
+import { isAgentOnOutwork, livesInTown } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { residentIdentity } from '../residentIdentity';
 import { timeText } from '../units/humanUnits';
@@ -197,6 +197,8 @@ export function resolveResident(
   rawRef: string,
   options: {
     readonly excludeGone?: boolean;
+    /** With `excludeGone`: also whoever lives in another town (a letter or money reaches them). */
+    readonly elsewhereToo?: boolean;
     readonly manifest: OpenSocietyManifest;
     readonly preferColocatedFor?: string;
   },
@@ -223,8 +225,23 @@ export function resolveResident(
   const agents = state.world.agents;
   const callerId = options.preferColocatedFor;
   const alive = (id: string) =>
-    options.excludeGone !== true || state.residents[id]?.gone === undefined;
+    options.excludeGone !== true ||
+    state.residents[id]?.gone === undefined ||
+    (options.elsewhereToo === true && livesInTown(state.world, id) !== undefined);
 
+  const named = Object.keys(agents).filter(
+    (id) => id === normalized || residentNameOf(state, id, options.manifest) === normalized,
+  );
+  const away = named.find((id) => livesInTown(state.world, id) !== undefined);
+  if (away !== undefined && !named.some(alive))
+    return {
+      ok: false,
+      err: aiErr(
+        'person-lives-elsewhere',
+        `${residentNameOf(state, away, options.manifest)}（${away}）住在 ${livesInTown(state.world, away)}，不在本镇。`,
+        `写信用 talk(to_person="${away}", text="<要说的话>")，汇钱用 transfer_pay(to_account="${away}", amount_yuan=<元>)。`,
+      ),
+    };
   if (agents[normalized] !== undefined && alive(normalized)) {
     return { ok: true, id: normalized, name: residentNameOf(state, normalized, options.manifest) };
   }

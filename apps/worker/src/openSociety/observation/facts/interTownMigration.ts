@@ -26,6 +26,7 @@ type JourneyLike = {
   readonly returning?: boolean;
   readonly cashCents?: number;
 };
+type MailLike = { readonly personId?: string; readonly amountCents?: number };
 type GazetteLike = { readonly townId?: string; readonly gazetteId?: string; readonly day?: number };
 
 const text = (value: unknown): string | undefined =>
@@ -103,21 +104,30 @@ export function translateInterTownMigrationFact(
         ],
       };
     }
-    case 'ResidentArrivalRefused':
+    case 'TownMailSent':
+    case 'TownMailCame': {
+      const envelope = payload['envelope'] as
+        | { envelopeId?: string; toTown?: string; kind?: string; payload?: MailLike }
+        | undefined;
+      const mail = envelope?.payload ?? ((payload['mail'] ?? {}) as MailLike);
       return {
         recognized: true,
         facts: [
           fact(input, {
-            kind: 'migration',
-            change: 'refused',
-            counterpartTown: text((payload['envelope'] as { toTown?: string } | undefined)?.toTown),
-            residentId: text(payload['actorId']),
-            journeyId: text(payload['journeyId']),
-            envelopeId: text(payload['envelopeId']),
-            status: text(payload['reason']),
+            kind: 'town-mail',
+            change: envelope === undefined ? 'came' : 'sent',
+            counterpartTown: text(envelope?.toTown ?? payload['fromTown']),
+            residentId: text(mail.personId),
+            amountCents: cents(mail.amountCents),
+            status: text(envelope?.kind ?? payload['kind']),
+            envelopeId: text(envelope?.envelopeId ?? payload['envelopeId']),
           }),
         ],
       };
+    }
+    // Names written down, nothing that happened to anybody.
+    case 'PeopleElsewhereKnown':
+      return { recognized: true, facts: [] };
     default:
       return { recognized: false, facts: [] };
   }

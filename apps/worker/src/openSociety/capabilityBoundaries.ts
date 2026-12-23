@@ -187,7 +187,11 @@ const declarations: readonly Declaration[] = [
     'files.create files.update files.delete',
     claim('information', 'base', ['informationEvents']),
   ),
-  declare('messages.send', claim('information', 'base', ['informationEvents', 'residents'])),
+  // A letter to another town goes in the post: that one world fact, and no other.
+  declare(
+    'messages.send',
+    claim('information', 'base', ['informationEvents', 'residents', 'worldEvents']),
+  ),
   declare('feature.invoke', {
     ...authority('world', 'base', ['worldEvents', 'agreementEvents', 'householdEvents']),
     changes:
@@ -334,6 +338,13 @@ export function assertCapabilityEffects(tool: OpenToolDefinition, effects: OpenS
     if (!boundary.effects.includes(key as EffectFamily))
       throw new Error(`capability-effect-boundary-violation:${tool.name}:${key}`);
   }
+  if (
+    tool.name === 'messages.send' &&
+    effects.worldEvents?.some(
+      (e) => e.type !== 'TownMailSent' || e.payload.envelope.kind !== 'people.letter',
+    )
+  )
+    throw new Error(`capability-letters-only:${tool.name}`);
   if (
     tool.name.startsWith('resources.') &&
     effects.worldEvents?.some((e) => e.type !== 'ResidentEnterpriseControlCommitted')

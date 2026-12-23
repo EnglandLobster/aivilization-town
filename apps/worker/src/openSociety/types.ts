@@ -189,7 +189,11 @@ export type ResidentRuntimeState = {
   /** Provider session of the latest turn that reported one; the next opportunity resumes it. */
   readonly sessionId?: string;
   /** They are gone from the town from that instant: they died, or left it for good. */
-  readonly gone?: { readonly at: number; readonly cause: ResidentDeathCause | 'left-town' };
+  readonly gone?: {
+    readonly at: number;
+    /** `lives-elsewhere`: their home is in another town of the county; they may come back. */
+    readonly cause: ResidentDeathCause | 'left-town' | 'lives-elsewhere';
+  };
   /** resident-body-v1: at most one active intent. Absent in towns without the body policy. */
   readonly body?: ResidentBodyState;
   /** resident-routines-v1: the resident's own standing instructions. Absent when routines are off. */

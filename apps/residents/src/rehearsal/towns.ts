@@ -2,7 +2,7 @@
  * Several towns of a civilization rehearsed side by side: each played as `rehearsal.ts` plays one,
  * all under the coordinator of `civ run`. Beyond their own living their people have two things to
  * do with the neighbours: firms offer what they can spare and restock where it lands cheapest
- * (`livelihood.ts`), and some people move: a partner of a firm for good, somebody without a firm for
+ * (`livelihood.ts`), and some people move: one for good, owing a relative who stays, another for
  * half a day and back. At the end every town is looked over by itself and the ledger between them whole.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +13,8 @@ import {
   civilizationPaths,
   civilizationPreset,
   civLedgerGenesisHash,
+  canMessage,
+  familyOf,
   legalCapacityOf,
   openCivLedger,
   OpenSocietyRuntime,
@@ -23,6 +25,7 @@ import {
 } from '@aivilization/worker';
 import {
   isResidentPresent,
+  livesInTown,
   readCivMigration,
   readInterTownTradeState,
   settlingElsewhereBlocker,
@@ -49,6 +52,8 @@ export type TownsReport = {
   /** What each town dealt with its neighbours, from its own books. */
   readonly trade: Readonly<Record<string, Pick<InterTownTradeState, 'flows' | 'refused'>>>;
   readonly moves: readonly string[];
+  /** What whoever moved away still owed where they came from. */
+  readonly debts: readonly string[];
   /** What the ledger between the towns says that is not so. */
   readonly ledgerFaults: readonly string[];
   readonly elapsedMs: number;
@@ -114,6 +119,9 @@ export async function rehearseTowns(
         }),
       ),
       moves,
+      debts: Object.entries(runtimes).flatMap(([townId, { state: town }]) =>
+        debtsLeftBehind(town).map((one) => `${townId}: ${one}`),
+      ),
       ledgerFaults: civHistoryFailures({
         epochMs: clock.epochMs,
         records: ledger.records(),
@@ -133,12 +141,17 @@ export async function rehearseTowns(
   }
 }
 
-const wardsOf = (state: OpenSocietyRuntime['state'], id: string) =>
-  Object.values(state.lifeCourse?.guardianships.records ?? {}).flatMap((one) =>
-    one.guardianId === id ? [one.wardId] : [],
-  );
+/** Whoever moved away for good, and what became of the debts they left with. */
+const debtsLeftBehind = ({ world, agreements }: OpenSocietyRuntime['state']): readonly string[] =>
+  Object.values(agreements?.obligations ?? {})
+    .filter((one) => one.content.kind === 'money' && livesInTown(world, one.debtorId) !== undefined)
+    .filter(({ createdAt }) => createdAt > 0)
+    .map((one) => `${one.id}: ${one.debtorId} (${livesInTown(world, one.debtorId)}) ${one.status}`);
 
-/** Who moves: a partner for good, somebody without a firm for a while; and every guest goes home. */
+/**
+ * Who moves: somebody who owes a relative who stays, for good, and from there writes home and sends
+ * money; somebody without a firm for a while; and every guest goes home.
+ */
 function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
   const { federation, townId } = readInterTownTradeState(runtime.state.world)!;
   const station = federation.passengerStationId;
@@ -163,29 +176,47 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
     if (one === undefined) known.set(key, (one = { ...make(), fills: {} }));
     return one;
   };
-  const { world } = runtime.state;
-  const owners = new Set(Object.values(world.enterprises).map((firm) => String(firm.ownerAgentId)));
-  const holders = Object.values(world.enterprises).flatMap((firm) =>
-    Object.keys(firm.ownershipShares ?? {}),
-  );
-  // Whoever has a child, a house or a firm to see to first does not go in a day.
-  const free = (id: string) =>
-    !owners.has(id) &&
-    legalCapacityOf(runtime.state, id) === 'full' &&
-    settlingElsewhereBlocker({
-      projection: world,
-      residentId: id,
-      wardIds: wardsOf(runtime.state, id),
-    }) === undefined;
-  const [partner] = holders.filter(free).sort();
-  const [visitor] = Object.keys(world.agents)
-    .sort()
-    .filter((id) => id !== partner && free(id));
+  /** Chosen when the time has come: whoever has a house or a firm to see to does not go in a day. */
+  const chosen = () => {
+    const { state } = runtime;
+    const free = Object.keys(state.world.agents)
+      .sort()
+      .filter(
+        (id) =>
+          legalCapacityOf(state, id) === 'full' &&
+          isResidentPresent(state.world, id) &&
+          // Whoever has only just come here has their own part to play (`newcomers.ts`).
+          runtime.manifest.residents.some((one) => one.id === id) &&
+          settlingElsewhereBlocker({ projection: state.world, residentId: id }) === undefined,
+      );
+    const family = (id: string) => familyOf(state, id).map((one) => one.id);
+    const staysWith = (id: string) =>
+      family(id).find(
+        (one) => legalCapacityOf(state, one) === 'full' && canMessage(state, one, id),
+      );
+    const settler = free.find((id) => staysWith(id) !== undefined);
+    const relative = settler === undefined ? undefined : staysWith(settler);
+    // Nobody leaves children behind for half a day.
+    const visitor = free.find(
+      (id) =>
+        id !== settler &&
+        id !== relative &&
+        family(id).every((one) => legalCapacityOf(state, one) === 'full'),
+    );
+    return { settler, relative, visitor };
+  };
+  let movers: ReturnType<typeof chosen> | undefined;
   const hours = MOVING_FROM_HOUR + 30;
+  const lentBy = (relative: string, state: OpenSocietyRuntime['state']) =>
+    Object.values(state.agreements?.agreements ?? {}).find(
+      (one) => one.proposerId === relative && one.templateId === 'loan',
+    );
   return () => {
     const { state } = runtime;
     const now = state.world.clock.now;
     if (now < MOVING_FROM_HOUR * HOUR_MS) return [];
+    movers ??= chosen();
+    const { settler, relative, visitor } = movers;
     for (const [id, { since, journeyId }] of Object.entries(
       readCivMigration(state.world)?.sojourners ?? {},
     ))
@@ -195,11 +226,77 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
           hours: since / HOUR_MS + STAY_HOURS + 30,
           steps: leave(id, '启程回家', { move_kind: 'return', amount_yuan: 50 }),
         }));
-    if (partner !== undefined)
+    for (const { journey, status, at } of Object.values(
+      readCivMigration(state.world)?.journeys ?? {},
+    )) {
+      const { actorId: who } = journey;
+      const home = familyOf(state, who).find(
+        ({ id }) => livesInTown(state.world, id) !== undefined && canMessage(state, who, id),
+      )?.id;
+      if (status !== 'arrived' || journey.mode !== 'settle' || home === undefined) continue;
+      const wrote = (current: OpenSocietyRuntime['state']) =>
+        Object.values(current.information.messages).some(
+          (one) => one.senderId === who && one.recipientId === home,
+        );
+      deal(`home from:${journey.journeyId}`, () => ({
+        name: '搬走的人写信、汇钱回家',
+        hours: at / HOUR_MS + 30,
+        steps: [
+          {
+            who,
+            brings: '写信回家',
+            reached: wrote,
+            call: () => ({ name: 'talk', args: { to_person: home, text: '我到了，都好。' } }),
+          },
+          {
+            who,
+            brings: '汇钱回家',
+            reached: (current) =>
+              Object.values(current.world.residentCommerce?.receipts ?? {}).some(
+                (one) => one.fromId === who && one.toId === home,
+              ),
+            call: () => ({
+              name: 'transfer_pay',
+              args: { to_account: home, amount_yuan: 30, purpose: '给家里' },
+            }),
+          },
+        ],
+      }));
+    }
+    if (settler !== undefined && relative !== undefined)
       deal('settle', () => ({
-        name: '合伙人迁去邻镇',
+        name: '借了钱的人迁去邻镇',
         hours,
-        steps: leave(partner, '迁走', { move_kind: 'settle', to_town_id: toTown }),
+        steps: [
+          {
+            who: relative,
+            brings: '家里人提出借钱给他',
+            reached: (current) => lentBy(relative, current) !== undefined,
+            call: () => ({
+              name: 'propose_agreement',
+              args: {
+                template: 'loan',
+                to_person: settler,
+                text: '借你两百做路费，明天还我。',
+                amount_yuan: 200,
+                repay_yuan: 200,
+                due_time: '1 天后',
+              },
+            }),
+          },
+          {
+            who: settler,
+            brings: '他答应',
+            reached: (current) => lentBy(relative, current)?.status === 'accepted',
+            written: (current) =>
+              new RegExp(`ref_id="${lentBy(relative, current)?.id}", answer="accept"`, 'u'),
+          },
+          ...leave(settler, '迁走', {
+            move_kind: 'settle',
+            to_town_id: toTown,
+            with_children: true,
+          }),
+        ],
       }));
     if (visitor !== undefined)
       deal('visit', () => ({

@@ -1,7 +1,7 @@
 /**
  * W5 block Ⅱ's world-event applier (RFC W5 §5): the gazette and inter-town migration.
  *
- * The one applier of the five `INTER_TOWN_MIGRATION_EVENT_TYPES`; every other type returns
+ * The one applier of the `INTER_TOWN_MIGRATION_EVENT_TYPES`; every other type returns
  * `undefined` (Z2), so no replay of a town without these facts changes and `projection.ts` never
  * moves. It writes two sidecars only: `civPresence` (D6: who is here) and `civMigration`
  * (journeys, sojourners, gazettes).
@@ -9,12 +9,11 @@
  * Money (D8, CV1, CV4): a departure takes the carried cash and the fare out of the traveller's cash
  * and out of this town's money supply (the cash goes into civilization travel custody, the fare to
  * the outside carrier); an arrival credits exactly the carried cash and adds it to the supply of the
- * town it reaches, both by the transactions the fact carries. A refused arrival moves no money here:
- * the cash stays in custody on the way home. Whoever goes for a while keeps home, job, goods, debts
- * and shares here. Whoever settles elsewhere has none of them left here (`handlers/townDeparture.ts`):
- * they carry their goods and keep only their name on this town's record.
+ * town it reaches, both by the transactions the fact carries. Whoever goes for a while keeps home, job, goods, debts
+ * and shares here. Whoever settles elsewhere (`handlers/townDeparture.ts`) carries their goods and
+ * leaves a name, what they have not settled, and a purse whose money follows them (`townMail.ts`).
  */
-import { asAgentId, asLocationId } from '@aivilization/sim-core';
+import { asAgentId, asLocationId, canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   createAccountingTransaction,
   normalizeInventoryQuantity,
@@ -22,25 +21,35 @@ import {
 } from '@aivilization/economy';
 import { assertTownGazette } from '@aivilization/governance';
 import {
-  INTER_TOWN_BODY_TRANSFER_VERSION,
   portableDigest,
   recognizeInitialQualification,
   type EducationLevel,
   type MigrationJourney,
+  type TownMailPayload,
 } from '@aivilization/society';
 import type { WorldEvent } from './events';
-import type { WorldProjection } from './projection';
+import type { WorldAgentState, WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { INTER_TOWN_MIGRATION_EVENT_TYPES } from './interTownMigrationEvents';
 import { applyCityTransaction } from './handlers/districts';
-import { readCivPresence, writeCivPresence, type CivPresenceRecord } from './civPresence';
+import {
+  livesInTown,
+  readCivPresence,
+  writeCivPresence,
+  type CivPresenceRecord,
+} from './civPresence';
+import { withInterTownReceipt } from './handlers/federation';
+import { debtKey } from './handlers/townMail';
+import { practiceHoursOf, withPractice } from './workPractice';
 import {
   EMPTY_CIV_MIGRATION_SLICE,
+  NOBODY_ELSEWHERE,
   readCivMigration,
   writeCivMigration,
   type CivMigrationSlice,
 } from './handlers/migration';
 
+const HOUR_MS = 3_600_000;
 const OWNED: ReadonlySet<string> = new Set(INTER_TOWN_MIGRATION_EVENT_TYPES);
 
 function presenceWith(
@@ -161,7 +170,7 @@ export function applyInterTownMigrationEvent(
           [journey.actorId]: {
             ...gone,
             inventory: goodsWith(gone.inventory, journey.goods ?? {}, -1),
-            ...(settles ? { job: null, residenceLocationId: null } : {}),
+            ...(settles ? { job: null, residenceLocationId: null, locationId: null } : {}),
           },
         },
       };
@@ -192,63 +201,45 @@ export function applyInterTownMigrationEvent(
       if (prior !== undefined && prior.status !== 'departed')
         throw new Error(`migration-arrival-duplicate:${journey.journeyId}`);
       const existing = projection.agents[journey.actorId];
-      const location = payload.locationId;
-      if (location === undefined || projection.locations[location] === undefined)
+      const { person } = journey;
+      const { locationId: location } = payload;
+      if (projection.locations[location] === undefined)
         throw new Error('migration-arrival-location');
-      let agents = projection.agents;
-      if (existing !== undefined) {
-        const carriedBody =
-          journey.bodyTransfer === INTER_TOWN_BODY_TRANSFER_VERSION && journey.person !== undefined
-            ? { physiology: { ...journey.person.physiology } }
-            : {};
-        agents = {
-          ...agents,
-          [journey.actorId]: {
-            ...existing,
-            locationId: asLocationId(location),
-            inventory: goodsWith(existing.inventory, journey.goods ?? {}, 1),
-            ...carriedBody,
-          },
-        };
-      } else {
-        const person = journey.person;
-        const residence = payload.residenceLocationId;
-        if (person === undefined) throw new Error('migration-arrival-person-missing');
-        if (residence === undefined || projection.locations[residence]?.kind !== 'residence')
-          throw new Error('migration-arrival-residence');
-        const agentId = asAgentId(journey.actorId);
-        // The carried formal record, recognised by this town's own education authority.
-        const origin = projection.educationAuthority
-          ? recognizeInitialQualification({
-              educationScore: person.educationScore,
-              ...(person.educationLevel === undefined
-                ? {}
-                : { educationLevel: person.educationLevel as EducationLevel }),
-              at,
-              mode: 'legacy',
-              policy: projection.educationAuthority.institution,
-            })
-          : undefined;
-        agents = {
-          ...agents,
-          [agentId]: {
-            agentId,
-            locationId: asLocationId(location),
-            residenceLocationId: asLocationId(residence),
-            physiology: { ...person.physiology },
+      const agentId = asAgentId(journey.actorId);
+      // Their schooling as it stands where they come from, recognised by this town's own authority.
+      const origin = projection.educationAuthority
+        ? recognizeInitialQualification({
             educationScore: person.educationScore,
-            ...(origin !== undefined
-              ? { educationLevel: origin.level, qualificationOrigin: origin }
-              : person.educationLevel === undefined
-                ? {}
-                : { educationLevel: person.educationLevel as EducationLevel }),
+            ...(person.educationLevel === undefined
+              ? {}
+              : { educationLevel: person.educationLevel as EducationLevel }),
+            at,
+            mode: 'legacy',
+            policy: projection.educationAuthority.institution,
+          })
+        : undefined;
+      // Whoever this town knows keeps what is theirs here: their purse, their home, their goods.
+      const agents = {
+        ...projection.agents,
+        [agentId]: {
+          ...(existing ?? {
+            agentId,
+            residenceLocationId: null,
             balance: 0,
             residentialTier: person.residentialTier,
             job: null,
-            inventory: { ...journey.goods },
-          },
-        };
-      }
+          }),
+          locationId: asLocationId(location),
+          physiology: { ...person.physiology },
+          educationScore: person.educationScore,
+          ...(origin !== undefined
+            ? { educationLevel: origin.level, qualificationOrigin: origin }
+            : person.educationLevel === undefined
+              ? {}
+              : { educationLevel: person.educationLevel as EducationLevel }),
+          inventory: goodsWith(existing?.inventory ?? {}, journey.goods ?? {}, 1),
+        },
+      };
       const sojourners = { ...slice.sojourners };
       if (journey.mode === 'sojourn' && !journey.returning)
         sojourners[journey.actorId] = {
@@ -258,8 +249,18 @@ export function applyInterTownMigrationEvent(
         };
       else delete sojourners[journey.actorId];
       const arrived = moveMoney({ ...projection, agents }, payload.transactions, event.type);
-      return writeCivMigration(presenceWith(arrived, journey.actorId, undefined), {
+      const { practiceMs, affairs: open = {} } = person;
+      const practised = Object.entries(practiceMs ?? {}).reduce(
+        (next, [trade, ms]) => withPracticeOf(next, journey.actorId, trade, ms),
+        arrived,
+      );
+      // What they left open in this very town is simply theirs again.
+      const { [journey.toTown]: _here, ...elsewhere } = open;
+      void _here;
+      const people = slice.people ?? NOBODY_ELSEWHERE;
+      return writeCivMigration(presenceWith(practised, journey.actorId, undefined), {
         ...slice,
+        people: { ...people, affairs: { ...people.affairs, [journey.actorId]: elsewhere } },
         sojourners,
         journeys: {
           ...slice.journeys,
@@ -267,31 +268,136 @@ export function applyInterTownMigrationEvent(
         },
       });
     }
-    case 'ResidentArrivalRefused': {
-      const { envelope, at, reason } = event.payload;
-      const back = (envelope.payload as { journey?: MigrationJourney }).journey;
-      if (back === undefined || !back.returning || back.actorId !== event.payload.actorId)
-        throw new Error('migration-refusal-envelope');
-      assertJourney(back);
-      if (slice.journeys[event.payload.journeyId] !== undefined)
-        throw new Error(`migration-arrival-duplicate:${event.payload.journeyId}`);
-      return writeCivMigration(projection, {
-        ...slice,
-        journeys: {
-          ...slice.journeys,
-          [event.payload.journeyId]: {
-            journey: { ...back, journeyId: event.payload.journeyId },
-            status: 'refused',
-            at,
-            reason,
+    case 'PeopleElsewhereKnown':
+      return event.payload.people.reduce(
+        (next, { id, townId }) =>
+          presenceWith(
+            {
+              ...next,
+              agents: { ...next.agents, [id]: nameOnly(next, id, event.payload.at) },
+            },
+            id,
+            { status: 'departed', townId, since: event.payload.at },
+          ),
+        projection,
+      );
+    case 'TownMailSent': {
+      const { envelope, transactions, settles, at } = event.payload;
+      const people = slice.people ?? NOBODY_ELSEWHERE;
+      const paid = moveMoney(projection, transactions ?? [], event.type);
+      const { personId } = envelope.payload as { readonly personId: string };
+      if (envelope.kind === 'people.affairs') {
+        const { affairs } = envelope.payload as TownMailPayload['people.affairs'];
+        const held = Object.fromEntries(
+          Object.entries(people.held[personId] ?? {}).filter(([id]) =>
+            affairs.some((one) => one.id === id),
+          ),
+        );
+        return writeCivMigration(paid, {
+          ...slice,
+          people: {
+            ...people,
+            told: { ...people.told, [personId]: canonicalJsonDigest(affairs) },
+            held: { ...people.held, [personId]: held },
           },
-          [back.journeyId]: { journey: back, status: 'departed', at },
-        },
+        });
+      }
+      if (envelope.kind !== 'people.money') return paid;
+      return writeCivMigration(paid, {
+        ...slice,
+        people:
+          settles === undefined
+            ? { ...people, sentOnAt: { ...people.sentOnAt, [personId]: at } }
+            : { ...people, sent: { ...people.sent, [settles]: true } },
       });
+    }
+    case 'TownMailCame': {
+      const { envelopeId, kind, fromTown, mail, transactions } = event.payload;
+      const before = slice.people ?? NOBODY_ELSEWHERE;
+      let people = { ...before, received: withInterTownReceipt(before.received, envelopeId) };
+      const { personId } = mail as { readonly personId: string };
+      const known = projection.agents[personId] !== undefined;
+      if (kind === 'people.affairs' && known && livesInTown(projection, personId) === undefined) {
+        const { affairs } = mail as TownMailPayload['people.affairs'];
+        const open = new Set(
+          affairs.flatMap((one) => (one.kind === 'debt' ? [debtKey(fromTown, one)] : [])),
+        );
+        const theirs = (people.affairs[personId]?.[fromTown] ?? []).flatMap((one) =>
+          one.kind === 'debt' ? [debtKey(fromTown, one)] : [],
+        );
+        people = {
+          ...people,
+          affairs: {
+            ...people.affairs,
+            [personId]: { ...people.affairs[personId], [fromTown]: affairs },
+          },
+          sent: Object.fromEntries(
+            Object.entries(people.sent).filter(([key]) => open.has(key) || !theirs.includes(key)),
+          ),
+        };
+      }
+      if (kind === 'people.money' && known) {
+        const { affairId, amountCents } = mail as TownMailPayload['people.money'];
+        if (affairId !== undefined) {
+          const held = people.held[personId] ?? {};
+          people = {
+            ...people,
+            held: {
+              ...people.held,
+              [personId]: { ...held, [affairId]: (held[affairId] ?? 0) + amountCents },
+            },
+          };
+        }
+      }
+      const paid = moveMoney(projection, transactions ?? [], event.type);
+      return writeCivMigration(
+        kind === 'people.gone' && known ? presenceWith(paid, personId, GONE) : paid,
+        { ...slice, people },
+      );
     }
     default:
       return undefined;
   }
+}
+
+/** Dead, or out of the county: in no town. */
+const GONE: CivPresenceRecord = { status: 'departed', since: 0 };
+
+/** Their hours as they stood where they come from; hours here before that are among them. */
+function withPracticeOf(
+  projection: WorldProjection,
+  residentId: string,
+  trade: string,
+  practisedMs: number,
+): WorldProjection {
+  const here = practiceHoursOf(projection, residentId, trade) * HOUR_MS;
+  return withPractice(projection, residentId, trade, practisedMs - here);
+}
+
+/** The record of somebody who does not live here: a purse, and nothing else of theirs. */
+function nameOnly(projection: WorldProjection, id: string, at: number): WorldAgentState {
+  if (projection.agents[id] !== undefined) throw new Error(`already-known-here:${id}`);
+  const origin =
+    projection.educationAuthority === undefined
+      ? undefined
+      : recognizeInitialQualification({
+          educationScore: 0,
+          at,
+          mode: 'scenario',
+          policy: projection.educationAuthority.institution,
+        });
+  return {
+    agentId: asAgentId(id),
+    locationId: null,
+    residenceLocationId: null,
+    physiology: { energy: 100, satiety: 100, health: 100 },
+    educationScore: 0,
+    ...(origin === undefined ? {} : { educationLevel: origin.level, qualificationOrigin: origin }),
+    balance: 0,
+    residentialTier: 1,
+    job: null,
+    inventory: {},
+  };
 }
 
 registerWorldEventApplier(applyInterTownMigrationEvent);

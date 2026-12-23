@@ -159,7 +159,12 @@ export function execLeaveTown(input: ToolInput<'leave_town'>, call: AiNativeCall
 }
 
 function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolResult {
-  const { amount_yuan: cash, move_kind: kind, to_town_id: toTown } = input.args;
+  const {
+    amount_yuan: cash,
+    move_kind: kind,
+    to_town_id: toTown,
+    with_children: withChildren,
+  } = input.args;
   const cashCents = cash === undefined ? 0 : yuanToCents(cash)!;
   if (kind === 'return')
     return wrapResult(featureCall(call, 'migrate.return', { cashCents }), '启程回原来的镇');
@@ -175,15 +180,27 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
       '迁走是把手里的钱和东西全部带走，不用填 amount_yuan。',
       `leave_town(action="migrate", move_kind="settle", to_town_id="${toTown}")；只带一部分钱出去一阵，用 move_kind="sojourn"。`,
     );
-  const left = featureCall(call, 'migrate.depart', { toTown, mode: kind, cashCents });
-  const { cashCents: carried = 0, arrivesAt } = (left.data ?? {}) as {
+  const left = featureCall(call, 'migrate.depart', {
+    toTown,
+    mode: kind,
+    cashCents,
+    ...(withChildren === undefined ? {} : { withChildren }),
+  });
+  const {
+    cashCents: carried = 0,
+    arrivesAt,
+    children = [],
+  } = (left.data ?? {}) as {
     readonly cashCents?: number;
     readonly arrivesAt?: number;
+    readonly children?: readonly string[];
   };
   return wrapResult(
     left,
     `${kind === 'settle' ? '迁往' : '去暂住'} ${toTown}，随身带 ${centsToYuan(carried)} 元${
-      kind === 'settle' ? '和手里的东西，本镇的工作和约定都结束了' : ''
+      kind === 'settle'
+        ? `和手里的东西${children.length === 0 ? '' : `，带着 ${children.join('、')}`}；本镇的工作结束了，没到期的欠账照旧，到期自动从你手里汇过来`
+        : ''
     }${arrivesAt === undefined ? '' : `，${formatTownTime(arrivesAt, dayLengthOfState(input.state))} 到`}`,
   );
 }

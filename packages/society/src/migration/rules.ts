@@ -9,8 +9,6 @@
  * - `timetabledTrip`: the next departure on a timetable and the arrival at the road's speed, for people
  *   and for goods.
  * - `portableDigest`: the digest of what a person carries; equal at departure and arrival (CV4).
- * - `decideInterTownArrival`: a dwelling somebody new could take decides; a person coming home is
- *   always admitted.
  * - `civPopulationFailures` / `journeyCashFailures`: the CV4 checks, numbers in, named failures out.
  */
 import { roundCents } from '@aivilization/economy';
@@ -28,7 +26,7 @@ export type DepartureFacts = {
   readonly present: boolean;
   /** Here on a sojourn: they leave only by `migrate.return`. */
   readonly sojourning: boolean;
-  /** Minor wards whose statutory guardian they are. */
+  /** Minor wards left with nobody. */
   readonly dependentIds: readonly string[];
   /** Public seats and active officer grants they hold. */
   readonly officesHeld: readonly string[];
@@ -104,47 +102,8 @@ export function portableDigest(portable: PortableQualifications): string {
   return canonicalJsonDigest(portable);
 }
 
-export type ArrivalFacts = {
-  /** The traveller is coming back to the town they are registered in. */
-  readonly comingHome: boolean;
-  /** The traveller already has a record here (a home or an earlier stay). */
-  readonly hasRecord: boolean;
-  /** Dwellings a newcomer could take now. */
-  readonly vacantDwellings: number;
-};
-
-export type ArrivalDecision =
-  | { readonly admitted: true }
-  | { readonly admitted: false; readonly reason: MigrationRefusalReason };
-
-/** Somebody new needs a dwelling; coming home is never refused. */
-export function decideInterTownArrival(facts: ArrivalFacts): ArrivalDecision {
-  if (facts.comingHome) return { admitted: true };
-  if (!facts.hasRecord && facts.vacantDwellings < 1)
-    return { admitted: false, reason: 'migration:no-dwelling' };
-  return { admitted: true };
-}
-
-/** The return journey a refused arrival sends home: same cash, same bundle, no second fare. */
-export function returnJourneyOf(
-  journey: MigrationJourney,
-  times: { readonly departsAt: number; readonly arrivesAt: number },
-): MigrationJourney {
-  return {
-    ...journey,
-    journeyId: `${journey.journeyId}:return`,
-    fromTown: journey.toTown,
-    toTown: journey.fromTown,
-    returning: true,
-    fareCents: 0,
-    departsAt: times.departsAt,
-    arrivesAt: times.arrivesAt,
-  };
-}
-
 /**
- * CV4, money and bundle: each journey's departure cash is credited exactly once on arrival (or on
- * the return home), and the bundle digest is the same at both ends.
+ * CV4, money and bundle: each journey's departure cash is credited exactly once on arrival, and the bundle digest is the same at both ends.
  */
 export function journeyCashFailures(input: {
   readonly departures: readonly {
@@ -161,21 +120,19 @@ export function journeyCashFailures(input: {
   const failures: CivConservationFailure[] = [];
   const open = new Map(input.departures.map((entry) => [entry.journeyId, entry]));
   for (const credit of input.credits) {
-    // A return journey settles the outbound journey it reverses.
-    const outbound = credit.journeyId.replace(/:return$/u, '');
-    const departure = open.get(outbound);
+    const departure = open.get(credit.journeyId);
     if (departure === undefined) {
       failures.push({ invariant: 'CV4', detail: `credit-without-departure:${credit.journeyId}` });
       continue;
     }
-    open.delete(outbound);
+    open.delete(credit.journeyId);
     if (departure.cashCents !== credit.cashCents)
       failures.push({
         invariant: 'CV4',
-        detail: `cash:${outbound}:${departure.cashCents}!=${credit.cashCents}`,
+        detail: `cash:${credit.journeyId}:${departure.cashCents}!=${credit.cashCents}`,
       });
     if (departure.portableDigest !== credit.portableDigest)
-      failures.push({ invariant: 'CV4', detail: `bundle:${outbound}` });
+      failures.push({ invariant: 'CV4', detail: `bundle:${credit.journeyId}` });
   }
   return failures;
 }

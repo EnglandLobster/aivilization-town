@@ -11,17 +11,13 @@
  *   rate, in basis points (the law, not a model of it).
  * - `postedDepositRateBps` / `postedLoanRateBps`: the best rates commercial banks posted (any
  *   product named for deposits or loans); without a posting, the public bank's terms, annualised.
- * - `immigrationVacancies`: dwellings a newcomer could take now.
+ * - `immigrationVacancies`: beds a newcomer could rent now.
  * - `openJobs`: not yet published by any v1 source, so always `no-data`.
  */
 import type { GazetteField } from '@aivilization/governance';
-import {
-  civPopulationOf,
-  residentDwellingVacancies,
-  type TownDefinition,
-  type WorldProjection,
-} from '@aivilization/world';
+import { civPopulationOf, type TownDefinition, type WorldProjection } from '@aivilization/world';
 import { readCityLedgerFamily } from '../city/cityState';
+import { homesWithRoom } from '../newcomers/townOpenings';
 import type { OpenSocietyState } from '../types';
 
 const median = (values: readonly number[]): number | undefined => {
@@ -55,7 +51,7 @@ export function publishedGazetteValues(input: {
   const brackets = tax?.incomeTaxBrackets ?? [];
   const topIncome = brackets.length === 0 ? undefined : Math.max(...brackets.map((b) => b.rate));
   const bank = definition?.credit.bank;
-  const vacant = residentDwellingVacancies(world).reduce((sum, entry) => sum + entry.vacant, 0);
+  const vacant = homesWithRoom(input.state, definition).reduce((sum, home) => sum + home.beds, 0);
   const values: Partial<Record<GazetteField, number | undefined>> = {
     population: present,
     medianWageCents: wage === undefined ? undefined : Math.round(wage),

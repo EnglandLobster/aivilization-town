@@ -95,6 +95,8 @@ export type HomeWithRoom = {
   readonly placeId: string;
   /** Who hold a home there; each can let somebody in. */
   readonly holderIds: readonly string[];
+  /** An inn: its beds are there to be let, by the night too. */
+  readonly inn?: true;
   /** Beds nobody lives in and nobody has rented. */
   readonly beds: number;
   /** The last rent known to have been paid there, for a month; absent: none was. */
@@ -133,6 +135,7 @@ export function homesWithRoom(
       : homes.holdersAt(placeId).filter((id) => living.includes(id));
     if (holders.length > 0) lettableBy.set(placeId, holders);
   }
+  const inns = new Set<string>();
   // An inn: a firm in a house nobody holds the title of, and whoever runs it lets its beds.
   for (const firm of Object.values(world.enterprises))
     if (
@@ -140,8 +143,10 @@ export function homesWithRoom(
       firm.placeId !== undefined &&
       !titled.has(firm.placeId) &&
       world.locations[firm.placeId]?.kind === 'residence'
-    )
+    ) {
       lettableBy.set(firm.placeId, [String(firm.ownerAgentId)]);
+      inns.add(firm.placeId);
+    }
   const { useRights, orders } = serviceStateOf(world);
   return [...lettableBy]
     .flatMap(([placeId, holderIds]): HomeWithRoom[] => {
@@ -166,6 +171,7 @@ export function homesWithRoom(
         {
           placeId,
           holderIds,
+          ...(inns.has(placeId) ? { inn: true as const } : {}),
           beds,
           ...(paid === undefined || paid.cents <= 0
             ? {}

@@ -15,7 +15,9 @@ import type {
   ResidentExperience,
 } from './types';
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
+import { isInTown, readCivMigration, townMailSentEvent } from '@aivilization/world';
 import { digest } from './journal';
+import { introduced } from './migration/people';
 import { messageWakeAt } from './attention';
 import { assertDirectMessageReachable } from './communicationTools';
 import { remoteMessagesUseInterruptHook } from './interrupts/socialPolicy';
@@ -154,7 +156,10 @@ export function executeInformationTool(input: {
       };
       break;
     case 'messages.send':
-      if (state.residents[stringArg(args, 'recipientId')]?.gone)
+      if (
+        state.residents[stringArg(args, 'recipientId')]?.gone &&
+        isInTown(state.world, stringArg(args, 'recipientId')) === undefined
+      )
         throw new ToolRefusal('recipient-gone');
       // `contact-book-v1`: the one send gate. Absent state means the feature is off, so the old
       // semantics and bytes are untouched; a refusal is a structured fact and changes no money.
@@ -191,8 +196,42 @@ export function executeInformationTool(input: {
     data,
     effects:
       event?.type === 'MessageSent'
-        ? deliveredMessages(state, manifest, [event.message])
+        ? isInTown(state.world, event.message.recipientId) === undefined
+          ? deliveredMessages(state, manifest, [event.message])
+          : letterEffects(state, manifest, event.message, requestId)
         : { informationEvents: decision.events },
+  };
+}
+
+/** A message to somebody in another town: written down here, and in the post. */
+function letterEffects(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  message: InformationMessage,
+  requestId: string,
+): OpenSocietyEffects {
+  const { senderId, recipientId, content } = message;
+  const { residents: _unread, ...written } = deliveredMessages(state, manifest, [message]);
+  void _unread;
+  return {
+    ...written,
+    worldEvents: [
+      townMailSentEvent({
+        projection: state.world,
+        federation: readCivMigration(state.world)!.federation!,
+        simulationId: manifest.simulationId,
+        requestId,
+        nextSequence: state.worldSequence + 1,
+        kind: 'people.letter',
+        toTown: isInTown(state.world, recipientId)!,
+        payload: {
+          personId: recipientId,
+          messageId: message.id,
+          content,
+          sender: introduced({ state, manifest }, senderId),
+        },
+      }),
+    ],
   };
 }
 

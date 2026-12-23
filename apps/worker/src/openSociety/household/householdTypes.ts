@@ -36,7 +36,18 @@ export type HouseholdRegistryState = {
   >;
 };
 
+export type HouseholdLineage = NonNullable<HouseholdRegistryState['lineage']>[string];
+
 export type HouseholdEvent =
+  /** Somebody came from another town with their family, whether or not it came too. */
+  | {
+      readonly type: 'HouseholdFamilyCame';
+      readonly residentId: string;
+      readonly lineage: Readonly<Record<string, HouseholdLineage>>;
+      readonly partnership?: HouseholdPartnership;
+      readonly kin: readonly HouseholdKin[];
+      readonly at: number;
+    }
   | { readonly type: 'HouseholdPartnershipStarted'; readonly partnership: HouseholdPartnership }
   | {
       readonly type: 'HouseholdPartnershipEnded';

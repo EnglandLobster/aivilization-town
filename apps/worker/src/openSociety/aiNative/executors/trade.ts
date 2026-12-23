@@ -13,6 +13,9 @@ import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
 import { parcelPhase } from '@aivilization/society';
 import {
+  affairsElsewhereOf,
+  isInTown,
+  livesInTown,
   commerceFreedomStateOf,
   interTownV2BoardView,
   readInterTownTradeState,
@@ -194,6 +197,13 @@ export function execTransferPay(
       refusal('balance-short', { requiredCents: cents, availableCents: cash }),
       dayLengthOfState(input.state),
     );
+  const town = payee.kind === 'resident' ? isInTown(input.state.world, payee.id) : undefined;
+  if (town !== undefined && commodity !== undefined)
+    return aiErr(
+      'goods-do-not-go-by-post',
+      `${payee.name}在 ${town}，东西寄不过去；没有给出。`,
+      '只汇钱就去掉 commodity 和 quantity；要给东西，等见了面。',
+    );
   const goods =
     commodity === undefined ? undefined : handOverGoods(input, call, payee, commodity, quantity!);
   if (goods !== undefined && (!goods.ok || cents === 0)) return goods;
@@ -244,6 +254,18 @@ function payMoney(
   cents: number,
 ): AiToolResult {
   if (payee.kind === 'resident') {
+    const elsewhere = affairsElsewhereOf(input.state.world, input.actorId).find(
+      ({ affair, moneySent }) =>
+        affair.kind === 'debt' &&
+        !moneySent &&
+        affair.withId === payee.id &&
+        affair.amountCents === cents,
+    );
+    if (elsewhere !== undefined)
+      return tellTrade(
+        featureCall(call, 'affair.pay', { affairId: elsewhere.affair.id }),
+        `把欠 ${payee.name} 的 ${amountYuan} 元汇去 ${elsewhere.townId}，到了就结清 ${elsewhere.affair.id}`,
+      );
     const owed = Object.values(input.state.agreements?.obligations ?? {}).filter(
       (o) =>
         o.debtorId === input.actorId &&
@@ -271,7 +293,11 @@ function payMoney(
       amount: amountYuan,
       note: input.args.purpose ?? '转账',
     }),
-    `实付 ${amountYuan} 元 → ${payee.name}`,
+    `实付 ${amountYuan} 元 → ${payee.name}${
+      payee.kind === 'resident' && livesInTown(input.state.world, payee.id) !== undefined
+        ? `，汇到 ${livesInTown(input.state.world, payee.id)}，路上要些时间`
+        : ''
+    }`,
   );
 }
 
@@ -291,7 +317,11 @@ function resolvePayee(
     return match.ok ? ({ ...match, kind: 'enterprise' } as const) : match;
   };
   if (account.startsWith('enterprise:')) return firm();
-  const person = resolveResident(input.state, account, { manifest: input.manifest });
+  const person = resolveResident(input.state, account, {
+    excludeGone: true,
+    elsewhereToo: true,
+    manifest: input.manifest,
+  });
   if (person.ok) return { ok: true, kind: 'resident', id: person.id, name: person.name };
   if (person.err.error === 'ambiguous-resident') return person;
   const match = firm();

@@ -1,6 +1,7 @@
 /**
  * The `people` and `places` tables.
  */
+import { isInTown } from '@aivilization/world';
 import { endTimeText } from '../../units/humanUnits';
 import { seenAs } from '../../household/family';
 import { buildPublicDishonestRegistry, computeActorCreditFacts } from '../../justiceCredit';
@@ -53,6 +54,7 @@ export function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
         placeId: placeOf(a.agentId) ?? null,
         placeName: placeNameOf(state, placeOf(a.agentId)),
         here: hereWithMe(a.agentId),
+        ...(isInTown(w, a.agentId) === undefined ? {} : { inTown: isInTown(w, a.agentId) }),
         ...(trip === undefined
           ? {}
           : { onTheWayUntil: endTimeText(trip.arrivesAt, dayMsOf(input.policies)) }),

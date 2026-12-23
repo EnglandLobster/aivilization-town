@@ -1,7 +1,7 @@
 /**
  * Executors of words: `talk` to people, `post_public` for everybody to read.
  */
-import { isAgentOnOutwork } from '@aivilization/world';
+import { civRouteTo, isAgentOnOutwork, isInTown, readCivMigration } from '@aivilization/world';
 import { resolveReviewFact } from '../../facts/factResolvers';
 import { freshId } from '../../mechanicalArguments';
 import { presentAtPlace } from '../../nearby/nearbyIndex';
@@ -11,6 +11,8 @@ import {
   aiOk,
   type AiToolErr,
   type AiToolResult,
+  dayLengthOfState,
+  formatTownTime,
   refusedFor,
   resolveResident,
 } from '../selfHeal';
@@ -83,6 +85,7 @@ export function peopleNamed(
     if (ref === '') continue;
     const person = resolveResident(input.state, ref, {
       excludeGone: true,
+      elsewhereToo: true,
       manifest: input.manifest,
       preferColocatedFor: input.actorId,
     });
@@ -116,9 +119,21 @@ function writeTo(input: Words, call: AiNativeCallFn, person: Person): AiToolResu
     isAgentOnOutwork(input.state.world, input.actorId);
   return wrapResult(
     sent,
-    `私信 ${person.name}`,
+    letterText(input, person),
     away ? '等你回到镇上，再去找对方当面说。' : undefined,
   );
+}
+
+/** A letter to another town says when it is there. */
+function letterText({ state }: Words, person: Person): string {
+  const town = isInTown(state.world, person.id);
+  const route =
+    town === undefined
+      ? undefined
+      : civRouteTo(readCivMigration(state.world)!.federation!, town)?.messageLatencyMs;
+  return route === undefined
+    ? `私信 ${person.name}`
+    : `写信给 ${town} 的 ${person.name}，${formatTownTime(state.world.clock.now + route, dayLengthOfState(state))} 到`;
 }
 
 /** Speaks in a group, new or old, with whoever is named added to it first. */

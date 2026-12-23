@@ -763,6 +763,16 @@ function handleAdvanceSimulationTimeInterval(
       if (list === undefined) endingAt.set(end, [agent]);
       else list.push(agent);
     }
+  let creditSettledAt = previous.now;
+  const absentBorrowers = [
+    ...new Set(
+      Object.values(input.projection.bank?.loans ?? {})
+        .filter((loan) => loan.status === 'active')
+        .map((loan) => loan.borrowerAgentId),
+    ),
+  ]
+    .filter((id) => input.projection.agents[id] !== undefined && !passive.has(id))
+    .sort();
   for (const currentSettlementTime of settlementTimes) {
     if (budgetInSettlement) settleBudgetThrough(currentSettlementTime);
     let eventStart = events.length;
@@ -1301,7 +1311,12 @@ function handleAdvanceSimulationTimeInterval(
     // Credit daily accrual settles after household charges and safety nets so
     // auto-collection sees the agent's post-subsidy cash for the interval.
     if (input.credit !== undefined && creditBank !== undefined) {
-      const settlingAgentStateById = new Map(agents.map((agent) => [agent.agentId, agent]));
+      // A loan runs on for whoever is in another town: it is paid out of the purse they have here.
+      const borrowers = [
+        ...agents,
+        ...absentBorrowers.map((id) => settlementProjection.agents[id]!),
+      ];
+      const settlingAgentStateById = new Map(borrowers.map((agent) => [agent.agentId, agent]));
       creditBank = appendCreditAccrualEvents({
         command: input.command,
         projection: input.projection,
@@ -1309,7 +1324,7 @@ function handleAdvanceSimulationTimeInterval(
         events,
         policy: input.credit,
         bank: creditBank,
-        agents,
+        agents: borrowers,
         balanceOf: (agentId) => {
           const agentState = settlingAgentStateById.get(agentId);
           return agentState === undefined
@@ -1319,8 +1334,15 @@ function handleAdvanceSimulationTimeInterval(
         setBalance: (agentId, balance) => {
           balanceByAgent.set(agentId, balance);
         },
-        intervalFor: currentInterval,
+        intervalFor: (agent) =>
+          passive.has(agent.agentId)
+            ? currentInterval(agent)
+            : {
+                previousSimulationTime: creditSettledAt,
+                currentSimulationTime: currentSettlementTime,
+              },
       });
+      creditSettledAt = currentSettlementTime;
     }
 
     fold(events.slice(eventStart));

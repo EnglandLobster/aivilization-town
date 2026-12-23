@@ -1,0 +1,214 @@
+/**
+ * Mail about people reaching this town (`people.*` envelopes). Whoever it is for lives here, or
+ * has moved on, and then it is sent after them. Money for a debt here settles it at once, the way
+ * they would settle it themselves.
+ */
+import { refusalCodeOf, reasonOfError, type CivEnvelope } from '@aivilization/sim-core';
+import type { TownMailKind, TownMailPayload } from '@aivilization/society';
+import {
+  livesInTown,
+  readCivMigration,
+  townMailCameEvent,
+  townMailDue,
+  townMailSentEvent,
+  type TownMailContext,
+  type WorldCommandPolicies,
+  type WorldEvent,
+} from '@aivilization/world';
+import { ToolRefusal } from '../arguments';
+import { agreementRulesOf } from '../agreements/agreementPolicy';
+import {
+  mergeStepEffects,
+  performObligation,
+  withSecurityReleases,
+} from '../agreements/settlement';
+import { effectsOfGoing } from '../gone';
+import { activePartnershipsOf } from '../household/householdRegistry';
+import { deliveredMessages } from '../informationTools';
+import { applyOpenSocietyEffects } from '../state';
+import { townDefinitionOf } from '../townDefinition';
+import type {
+  OpenSocietyEffects,
+  OpenSocietyManifest,
+  OpenSocietyState,
+  ResidentRuntimeState,
+} from '../types';
+import { affairsHereOf, paidByOf, peopleKnownEffects } from './people';
+
+type Input = {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly envelope: CivEnvelope;
+};
+
+type GoneCause = NonNullable<ResidentRuntimeState['gone']>['cause'];
+
+/** Whether they have their home here and were only out for a while. */
+const wasHere = (state: OpenSocietyState, id: string) =>
+  state.residents[id] !== undefined && state.residents[id].gone === undefined;
+
+export function receiveTownMail(
+  input: Input,
+): { readonly refused: string } | { readonly effects: OpenSocietyEffects } {
+  const { state, manifest, envelope } = input;
+  const slice = readCivMigration(state.world);
+  const federation = slice?.federation;
+  if (federation === undefined || slice?.enabled?.migration !== true)
+    return { refused: 'feature-not-enabled' };
+  const requestId = `civ-envelope:${envelope.envelopeId}`;
+  let running = state;
+  let effects: OpenSocietyEffects = {};
+  const add = (step: OpenSocietyEffects) => {
+    effects = mergeStepEffects(effects, step);
+    running = applyOpenSocietyEffects(running, step);
+  };
+  const context = (): TownMailContext => ({
+    projection: running.world,
+    federation,
+    simulationId: manifest.simulationId,
+    requestId,
+    nextSequence: running.worldSequence + 1,
+  });
+  try {
+    add({ worldEvents: [townMailCameEvent({ ...context(), envelope })] });
+  } catch (error) {
+    return { refused: refusalCodeOf(reasonOfError(error)) };
+  }
+  const kind = envelope.kind as TownMailKind;
+  const { personId } = envelope.payload as { readonly personId: string };
+  const movedTo = livesInTown(state.world, personId);
+  const heardAlready =
+    kind === 'people.gone' && state.residents[personId]?.gone?.cause !== 'lives-elsewhere';
+  if (state.world.agents[personId] === undefined || (heardAlready && !wasHere(state, personId)))
+    return { effects };
+  // Money that came for them follows by itself, like any money of theirs here (`townMailDue`).
+  if (movedTo !== undefined && (kind === 'people.letter' || kind === 'people.affairs')) {
+    add({
+      worldEvents: [
+        townMailSentEvent({
+          ...context(),
+          kind,
+          toTown: movedTo,
+          payload: envelope.payload as TownMailPayload[typeof kind],
+        }),
+      ],
+    });
+    return { effects };
+  }
+  switch (kind) {
+    case 'people.money':
+      add(settleWith(input, running, requestId));
+      break;
+    case 'people.letter': {
+      const { sender, messageId, content } = envelope.payload as TownMailPayload['people.letter'];
+      add(peopleKnownEffects(context(), [sender], federation.townId));
+      add(
+        deliveredMessages(running, manifest, [
+          {
+            id: messageId,
+            senderId: sender.id,
+            recipientId: personId,
+            content,
+            sentAt: running.world.clock.now,
+          },
+        ]),
+      );
+      break;
+    }
+    case 'people.affairs': {
+      const { affairs } = envelope.payload as TownMailPayload['people.affairs'];
+      const before = new Set(
+        (slice.people?.affairs[personId]?.[envelope.fromTown] ?? []).map((one) => one.id),
+      );
+      // A claim against them, or a debt gone bad, is news worth waking for.
+      const news = affairs.some(
+        (one) =>
+          (one.kind === 'case' && one.role === 'respondent' && !before.has(one.id)) ||
+          (one.kind === 'debt' && one.anyPart === true && !before.has(one.id)),
+      );
+      const resident = running.residents[personId];
+      const { now } = running.world.clock;
+      if (news && resident !== undefined && resident.nextWakeAt > now)
+        add({
+          residents: [{ ...resident, nextWakeAt: now, wakeReason: 'affairs-elsewhere' }],
+        });
+      break;
+    }
+    case 'people.gone': {
+      const partnerships =
+        running.households === undefined ? [] : activePartnershipsOf(running.households, personId);
+      add(
+        effectsOfGoing({
+          state: running,
+          manifest,
+          requestId,
+          going: [
+            {
+              residentId: personId,
+              cause: (envelope.payload as TownMailPayload['people.gone']).cause as GoneCause,
+            },
+          ],
+          worldEvents: [],
+        }),
+      );
+      add({
+        householdEvents: partnerships.map((one) => ({
+          type: 'HouseholdPartnershipEnded' as const,
+          partnershipId: one.id,
+          at: running.world.clock.now,
+        })),
+      });
+    }
+  }
+  return { effects };
+}
+
+/** The debt here that money came for is paid now; what the bank takes daily stays in the purse. */
+function settleWith(input: Input, state: OpenSocietyState, requestId: string): OpenSocietyEffects {
+  const { affairId } = input.envelope.payload as TownMailPayload['people.money'];
+  const owed = affairId === undefined ? undefined : state.agreements?.obligations[affairId];
+  if (owed === undefined || (owed.status !== 'open' && owed.status !== 'defaulted')) return {};
+  try {
+    const { effects } = performObligation({
+      state,
+      manifest: input.manifest,
+      obligation: owed,
+      by: 'debtor',
+      graceMs: agreementRulesOf(townDefinitionOf(input.manifest), input.policies).graceMs,
+      requestId: `${requestId}:${owed.id}`,
+      ports: {
+        policies: input.policies,
+        performAct: () => {
+          throw new ToolRefusal('no-act-in-an-obligation');
+        },
+      },
+    });
+    return withSecurityReleases({ state, manifest: input.manifest, requestId, before: effects });
+  } catch (error) {
+    // Part of a judgment: the court takes what there is (`agreementCadence.ts`).
+    if (error instanceof ToolRefusal) return {};
+    throw error;
+  }
+}
+
+/** What this town posts by itself at this instant. */
+export function townMailDueNow(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly requestId: string;
+}): readonly WorldEvent[] {
+  const { state, manifest, policies, requestId } = input;
+  const slice = readCivMigration(state.world);
+  if (slice?.federation === undefined || slice.enabled?.migration !== true) return [];
+  return townMailDue({
+    projection: state.world,
+    federation: slice.federation,
+    simulationId: manifest.simulationId,
+    requestId: `${requestId}-town-mail`,
+    nextSequence: state.worldSequence + 1,
+    affairsOf: (personId) => affairsHereOf({ state, manifest, credit: policies.credit }, personId),
+    paidByOf: paidByOf({ state, manifest }),
+  });
+}

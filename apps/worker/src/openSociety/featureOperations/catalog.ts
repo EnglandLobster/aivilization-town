@@ -25,6 +25,7 @@ export type TradeV2OperationName = keyof typeof TRADE_V2_OPERATION_KEYS;
 export const MIGRATION_OPERATION_KEYS = {
   'migrate.depart': 'inter-town-migration-v1',
   'migrate.return': 'inter-town-migration-v1',
+  'affair.pay': 'inter-town-migration-v1',
 } as const satisfies Readonly<Record<string, string>>;
 export type MigrationOperationName = keyof typeof MIGRATION_OPERATION_KEYS;
 
@@ -45,9 +46,10 @@ const HELP: Readonly<Record<InterTownOperationName, readonly [string, string]>> 
   ],
   'trade.v2.withdraw': ['Take back what is left of an offer to other towns.', '{"offerId": text}'],
   'migrate.depart': [
-    'Leave from this town’s passenger station with the cash you name; property, deposits and debts stay here.',
-    '{"toTown": text, "mode": "settle"|"sojourn", "cashCents": integer}',
+    'Leave from this town’s passenger station with the cash you name; whoever settles takes all they have, and what they owe here stands.',
+    '{"toTown": text, "mode": "settle"|"sojourn", "cashCents": integer, "withChildren"?: boolean}',
   ],
+  'affair.pay': ['Send the money for a debt of yours in another town.', '{"affairId": text}'],
   'migrate.return': ['Return to your home town while sojourning.', '{"cashCents": integer}'],
 };
 

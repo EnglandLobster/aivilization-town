@@ -1,15 +1,30 @@
 /**
  * What else ends when somebody is gone from the town, dead, away for good or settled in another,
  * beside their body, job, trade and money (world events): they stop counting in groups, their
- * agreements end, the rooms they rented are free again, and their own running
- * wake and reminders are over. One set of effects for both, in the commit that takes them away.
+ * agreements end (those of somebody who moved to another town stand, and only their offers lapse), the rooms they rented are free again, and their own running
+ * wake and reminders are over. A home their family goes on living in stays rented in their name. One set of effects for both, in the commit that takes them away.
  */
-import { agreementsWithoutParty, applyAgreementEvents } from '@aivilization/agreements';
+import {
+  agreementsWithoutParty,
+  applyAgreementEvents,
+  offersWithoutParty,
+  tenancyGivenUp,
+} from '@aivilization/agreements';
 import type { AgreementEvent } from '@aivilization/agreements';
 import { applyGroupEvent, groupsWithoutDeceased, type GroupEvent } from '@aivilization/information';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { serviceStateOf, type WorldEvent } from '@aivilization/world';
+import {
+  civNeighbours,
+  isResidentPresent,
+  readCivMigration,
+  resolveAgentResidenceLocationId,
+  serviceStateOf,
+  townMailSentEvent,
+  type WorldEvent,
+} from '@aivilization/world';
 import { withAddressedWakes } from './attention';
+import { familyOf } from './household/family';
+import { tenanciesInForce } from './housing/residencePermit';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
@@ -33,6 +48,26 @@ export function dueDebtOf(
   return undefined;
 }
 
+const homeOf = (state: OpenSocietyState, id: string) => {
+  const agent = state.world.agents[id];
+  return agent === undefined
+    ? undefined
+    : (resolveAgentResidenceLocationId(state.world, agent) ?? undefined);
+};
+
+/** Whether family of theirs goes on living in the home they leave: then it stays rented for them. */
+function familyStaysAt(
+  state: OpenSocietyState,
+  id: string,
+  gone: ReadonlyMap<string, unknown>,
+): boolean {
+  const home = homeOf(state, id);
+  return (
+    home !== undefined &&
+    familyOf(state, id).some((one) => !gone.has(one.id) && homeOf(state, one.id) === home)
+  );
+}
+
 export function effectsOfGoing(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -50,18 +85,35 @@ export function effectsOfGoing(input: {
   let { groups, agreements } = state;
   const groupEvents: GroupEvent[] = [];
   const agreementEvents: AgreementEvent[] = [];
-  for (const id of gone.keys()) {
+  for (const [id, cause] of gone) {
     const left = groupsWithoutDeceased(groups, id);
     groups = left.reduce(applyGroupEvent, groups);
     groupEvents.push(...left);
     if (agreements) {
-      const changed = agreementsWithoutParty(agreements, id, at);
+      // Whoever moves to another town still owes and is owed what they signed for here.
+      const changed = (cause === 'lives-elsewhere' ? offersWithoutParty : agreementsWithoutParty)(
+        agreements,
+        id,
+        at,
+      );
+      if (cause === 'lives-elsewhere' && !familyStaysAt(state, id, gone))
+        for (const { agreementId } of tenanciesInForce(state, id))
+          changed.push(...tenancyGivenUp(agreements, agreementId, at));
       agreements = applyAgreementEvents(agreements, changed);
       agreementEvents.push(...changed);
     }
   }
   const rooms = Object.values(serviceStateOf(state.world).useRights)
-    .filter((right) => right.status === 'active' && gone.has(right.customerId))
+    .filter(
+      (right) =>
+        right.status === 'active' &&
+        gone.has(right.customerId) &&
+        !(
+          gone.get(right.customerId) === 'lives-elsewhere' &&
+          right.locationId === homeOf(state, right.customerId) &&
+          familyStaysAt(state, right.customerId, gone)
+        ),
+    )
     .sort((a, b) => a.grantId.localeCompare(b.grantId, 'en'))
     .map(({ grantId }, index) =>
       createEventEnvelope({
@@ -73,6 +125,31 @@ export function effectsOfGoing(input: {
         payload: { grantId, at },
       }),
     );
+  // The other towns that know them hear of it; whoever does not, forgets it.
+  const { federation, enabled } = readCivMigration(state.world) ?? {};
+  const told =
+    federation === undefined || enabled?.migration !== true
+      ? []
+      : [...gone]
+          .filter(
+            ([id, cause]) => cause !== 'lives-elsewhere' && isResidentPresent(state.world, id),
+          )
+          .flatMap(([personId, cause]) =>
+            civNeighbours(federation).map((toTown) => ({ personId, cause, toTown })),
+          )
+          .map(({ toTown, ...payload }, index) =>
+            townMailSentEvent({
+              projection: state.world,
+              federation,
+              simulationId: manifest.simulationId,
+              requestId: `${requestId}:gone`,
+              nextSequence:
+                state.worldSequence + input.worldEvents.length + rooms.length + index + 1,
+              kind: 'people.gone',
+              toTown,
+              payload,
+            }),
+          );
   const residents = [...gone].flatMap(([id, cause]): ResidentRuntimeState[] => {
     const resident = state.residents[id];
     return resident === undefined ? [] : [{ ...resident, gone: { at, cause } }];
@@ -81,7 +158,7 @@ export function effectsOfGoing(input: {
     state,
     manifest.policy,
     {
-      worldEvents: [...input.worldEvents, ...rooms],
+      worldEvents: [...input.worldEvents, ...rooms, ...told],
       residents,
       turns: residents.flatMap(({ activeTurnId }) => {
         const turn = activeTurnId === undefined ? undefined : state.turns[activeTurnId];

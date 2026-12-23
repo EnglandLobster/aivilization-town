@@ -148,6 +148,7 @@ export const OBSERVATION_FACT_KINDS = [
   'inter-town-settlement',
   'gazette',
   'migration',
+  'town-mail',
 ] as const;
 export type ObservationFactKind = (typeof OBSERVATION_FACT_KINDS)[number];
 
@@ -733,7 +734,8 @@ export type ObservationInterTownFact = ObservationFactBase & {
     | 'inter-town-shipment'
     | 'inter-town-settlement'
     | 'gazette'
-    | 'migration';
+    | 'migration'
+    | 'town-mail';
   readonly counterpartTown?: string;
   readonly residentId?: string;
   readonly contractId?: string;
@@ -1325,6 +1327,7 @@ export function parseObservationFact(value: unknown, path = 'observation-fact'):
     case 'inter-town-settlement':
     case 'gazette':
     case 'migration':
+    case 'town-mail':
       for (const field of INTER_TOWN_TEXT_FIELDS)
         optionalString(record, field, path, { nonEmpty: true });
       optionalNumber(record, 'quantity', path, { minimum: 0 });

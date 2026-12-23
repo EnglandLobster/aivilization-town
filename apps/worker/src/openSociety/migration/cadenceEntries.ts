@@ -7,6 +7,8 @@
  */
 import { civDayOf, readCivMigration, townGazettePublishedEvent } from '@aivilization/world';
 import type { WorldEvent } from '@aivilization/world';
+import { applyOpenSocietyEffects } from '../state';
+import { townMailDueNow } from './mail';
 import type { DomainCadenceEntry, DomainCadenceInput } from '../cadences/registry';
 import { publishedGazetteValues } from './gazetteValues';
 
@@ -23,6 +25,16 @@ export const MIGRATION_CADENCE_ENTRIES: readonly DomainCadenceEntry[] = [
 ];
 
 export function advanceMigrationCadences(input: DomainCadenceInput): readonly WorldEvent[] {
+  const gazette = gazetteDue(input);
+  const { manifest, requestId, policies } = input;
+  const state =
+    gazette.length === 0
+      ? input.state
+      : applyOpenSocietyEffects(input.state, { worldEvents: gazette });
+  return [...gazette, ...townMailDueNow({ state, manifest, requestId, policies: policies() })];
+}
+
+function gazetteDue(input: DomainCadenceInput): readonly WorldEvent[] {
   const slice = readCivMigration(input.state.world);
   const federation = slice?.federation;
   const clause = input.manifest.townDefinition?.civ?.migration?.gazette;

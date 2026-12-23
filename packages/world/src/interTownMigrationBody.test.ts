@@ -1,10 +1,5 @@
 import { asAgentId, asLocationId, createEventEnvelope } from '@aivilization/sim-core';
-import {
-  INTER_TOWN_BODY_TRANSFER_VERSION,
-  RESIDENT_REST_POLICY,
-  portableDigest,
-  type MigrationJourney,
-} from '@aivilization/society';
+import { RESIDENT_REST_POLICY, portableDigest, type MigrationJourney } from '@aivilization/society';
 import { expect, test } from 'vitest';
 import { interTownArrival } from './interTownAccounting';
 import {
@@ -80,10 +75,7 @@ function projection(): WorldProjection {
   };
 }
 
-function arrivalEvent(
-  w: WorldProjection,
-  options: { readonly bodyTransfer: boolean; readonly energy: number },
-): WorldEvent {
+function arrivalEvent(w: WorldProjection, energy: number): WorldEvent {
   const portable = { licenses: [], skillTiers: {} };
   const journey: MigrationJourney = {
     journeyId: 'journey-return',
@@ -102,14 +94,13 @@ function arrivalEvent(
     person: {
       displayName: '朱秀兰',
       background: '',
-      physiology: { energy: options.energy, satiety: 57, health: 99 },
+      physiology: { energy, satiety: 57, health: 99 },
       educationScore: 0,
       residentialTier: 1,
     },
-    ...(options.bodyTransfer ? { bodyTransfer: INTER_TOWN_BODY_TRANSFER_VERSION } : {}),
   };
   return createEventEnvelope({
-    id: `return:${options.bodyTransfer ? 'new' : 'old'}`,
+    id: 'return',
     simulationId: 'sim',
     sequence: 2,
     occurredAt: w.clock.now,
@@ -140,13 +131,9 @@ test('departure interrupts an active rest session at the boundary and clears its
   expect(after.activityTimeByAgent['lk:r028']!.availableAt).toBe(1_000);
 });
 
-test('a new inter-town journey restores the arriving body; an older journey keeps the old record', () => {
+test('whoever comes home comes in the body they travelled in', () => {
   const base = projection();
-  const restored = applyWorldEvent(base, arrivalEvent(base, { bodyTransfer: true, energy: 38 }));
-  expect(restored.agents['lk:r028']!.physiology).toEqual({ energy: 38, satiety: 57, health: 99 });
-  expect(restored.agents['lk:r028']!.balance).toBe(10_500);
-
-  const legacy = applyWorldEvent(base, arrivalEvent(base, { bodyTransfer: false, energy: 38 }));
-  expect(legacy.agents['lk:r028']!.physiology).toEqual({ energy: 50, satiety: 60, health: 100 });
-  expect(legacy.agents['lk:r028']!.balance).toBe(10_500);
+  const home = applyWorldEvent(base, arrivalEvent(base, 38)).agents['lk:r028']!;
+  expect(home.physiology).toEqual({ energy: 38, satiety: 57, health: 99 });
+  expect(home.balance).toBe(10_500);
 });

@@ -8,7 +8,13 @@ import type {
   AtlasStreet,
   AtlasTrade,
 } from '@aivilization/observability';
-import { isResidentPresent, readInterTownTradeState, newcomersOf } from '@aivilization/world';
+import {
+  isResidentPresent,
+  newcomersOf,
+  readCivMigration,
+  readInterTownTradeState,
+  type WorldProjection,
+} from '@aivilization/world';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
 import { observerDayLengthMs } from './source';
@@ -34,6 +40,12 @@ const FLOW_LIMIT = 160;
 const REF_LIMIT = 8;
 
 /** Account ids are `sector:id`; party keys keep the observer's own vocabulary. */
+/** The town of the county somebody last came from. */
+const cameFrom = (world: WorldProjection, id: string): string | undefined =>
+  Object.values(readCivMigration(world)?.journeys ?? {})
+    .filter(({ journey, status }) => journey.actorId === id && status === 'arrived')
+    .sort((a, b) => b.at - a.at)[0]?.journey.fromTown;
+
 export function partyOfAccount(accountId: string, sector: string): string {
   const [head, ...rest] = accountId.split(':');
   const id = rest.join(':');
@@ -209,18 +221,6 @@ export class StreetIndex {
           }
           break;
         }
-        case 'ResidentArrivedFromTown': {
-          const j = e.payload.journey;
-          if (e.payload.residenceLocationId)
-            this.moved(j.actorId, {
-              commit,
-              at,
-              ref,
-              location: e.payload.residenceLocationId,
-              origin: { kind: 'town', town: j.fromTown },
-            });
-          break;
-        }
         case 'AgentResidenceChanged': {
           const p = e.payload;
           this.moved(p.agentId, {
@@ -231,12 +231,14 @@ export class StreetIndex {
             origin:
               !p.previousResidenceLocationId && newcomersOf(state.world)[p.agentId]
                 ? { kind: 'county-outside' }
-                : {
-                    kind: 'address',
-                    ...(p.previousResidenceLocationId
-                      ? { location: p.previousResidenceLocationId }
-                      : {}),
-                  },
+                : !p.previousResidenceLocationId && cameFrom(state.world, p.agentId) !== undefined
+                  ? { kind: 'town', town: cameFrom(state.world, p.agentId)! }
+                  : {
+                      kind: 'address',
+                      ...(p.previousResidenceLocationId
+                        ? { location: p.previousResidenceLocationId }
+                        : {}),
+                    },
           });
           break;
         }

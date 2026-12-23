@@ -450,6 +450,23 @@ export function decideLiquidateCustomer(input: {
   return { status: 'accepted', events };
 }
 
+/** What a day of a loan asks for: that day's interest and an even share of the principal left. */
+export function dueInstallment(
+  loan: LoanState,
+  policy: Pick<CreditPolicy, 'accrualCadenceMs'>,
+  now: number,
+): { readonly interestAccrued: number; readonly accruedWithToday: number; readonly due: number } {
+  const interestAccrued = ceilCents(loan.principal * loan.dailyInterestRate);
+  const installmentIndex = Math.ceil((now - loan.issuedAt) / policy.accrualCadenceMs);
+  const remainingInstallments = Math.max(1, loan.termDays - installmentIndex + 1);
+  const accruedWithToday = loan.accruedInterest + interestAccrued;
+  return {
+    interestAccrued,
+    accruedWithToday,
+    due: roundCents(loan.principal / remainingInstallments) + accruedWithToday,
+  };
+}
+
 export function evaluateDailyCreditAccrualTimed(
   input: DailyCreditAccrualInput & { readonly riskPolicy: CreditRiskPolicy },
 ): { readonly events: readonly CreditEvent[] } {
@@ -482,11 +499,11 @@ export function evaluateDailyCreditAccrualTimed(
   for (const loan of activeLoans) {
     const cash = cashOf(loan.borrowerAgentId);
     if (cash === undefined) continue;
-    const interestAccrued = ceilCents(loan.principal * loan.dailyInterestRate);
-    const installmentIndex = Math.ceil((input.now - loan.issuedAt) / input.policy.accrualCadenceMs);
-    const remainingInstallments = Math.max(1, loan.termDays - installmentIndex + 1);
-    const accruedWithToday = loan.accruedInterest + interestAccrued;
-    const due = roundCents(loan.principal / remainingInstallments) + accruedWithToday;
+    const { interestAccrued, accruedWithToday, due } = dueInstallment(
+      loan,
+      input.policy,
+      input.now,
+    );
     const cashPaid = Math.min(due, cash);
     const depositSetOff = Math.min(
       Math.max(0, due - cashPaid),

@@ -12,7 +12,6 @@ import {
   RefusedError,
   type RefusalReason,
 } from '@aivilization/sim-core';
-import { isUnresolvedDefault } from '@aivilization/credit';
 import { heldBySeveral } from '@aivilization/enterprise';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
@@ -33,6 +32,7 @@ export function leavingTownBlocker(input: {
   readonly gatePlaceId: string;
   readonly wardIds: readonly string[];
 }): RefusalReason | undefined {
+  if (input.wardIds.length > 0) return refusal('leave-town:ward', { wardId: input.wardIds[0]! });
   const held = heldHereBlocker(input);
   if (held !== undefined) return held;
   if (input.projection.agents[input.residentId]?.locationId !== input.gatePlaceId)
@@ -44,10 +44,8 @@ export function leavingTownBlocker(input: {
 function heldHereBlocker(input: {
   readonly projection: WorldProjection;
   readonly residentId: string;
-  readonly wardIds: readonly string[];
 }): RefusalReason | undefined {
   const { projection: w, residentId: id } = input;
-  if (input.wardIds.length > 0) return refusal('leave-town:ward', { wardId: input.wardIds[0]! });
   if (officesHeldBy(w, id).length > 0) return refusal('leave-town:office-held');
   // A firm held with others goes on with them (`sharesTakenOut`).
   const firm = Object.values(w.enterprises).find(
@@ -77,24 +75,11 @@ function heldHereBlocker(input: {
 }
 
 /**
- * Why this resident cannot move to a neighbour town for good now. What holds somebody who leaves
- * the county holds them too; and as this town keeps their name, not an estate to settle, they
- * close their account with its bank themselves.
+ * Why this resident cannot move to a neighbour town for good now: what nobody else can hold for
+ * them. Debts, claims, loans and cases hold nobody: they stand here, and their money follows
+ * (`townMail.ts`).
  */
-export function settlingElsewhereBlocker(input: {
-  readonly projection: WorldProjection;
-  readonly residentId: string;
-  readonly wardIds: readonly string[];
-}): RefusalReason | undefined {
-  const { projection: w, residentId: id } = input;
-  const held = heldHereBlocker(input);
-  if (held !== undefined) return held;
-  const owes = Object.values(w.bank?.loans ?? {}).some(
-    (loan) =>
-      loan.borrowerAgentId === id && (loan.status === 'active' || isUnresolvedDefault(loan)),
-  );
-  return owes || (w.bank?.deposits[id] ?? 0) > 0 ? refusal('leave-town:bank-open') : undefined;
-}
+export const settlingElsewhereBlocker = heldHereBlocker;
 
 /**
  * What a settler gives up here before they set off, in one batch: the work in their hands, their

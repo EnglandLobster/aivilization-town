@@ -1,9 +1,4 @@
-/**
- * Appended optional journey marker: the traveller's simulated body travels with the journey.
- * A town that still keeps an older record replaces its physiology from `person` on arrival;
- * journeys committed before this marker keep their historical projection unchanged.
- */
-export const INTER_TOWN_BODY_TRANSFER_VERSION = 'inter-town-body-v1' as const;
+import type { AffairElsewhere, KnownPerson } from './people';
 
 /** `settle` moves registration; `sojourn` keeps it and works away, free to return. */
 export const MIGRATION_MODES = ['settle', 'sojourn'] as const;
@@ -20,7 +15,6 @@ export const MIGRATION_REFUSAL_REASONS = [
   'migration:in-journey',
   // Block Ⅱ appends (append-only):
   'migration:sojourning',
-  'migration:no-dwelling',
   'migration:invalid-request',
 ] as const;
 export type MigrationRefusalReason = (typeof MIGRATION_REFUSAL_REASONS)[number];
@@ -49,24 +43,14 @@ export type MigrationJourney = {
   /** Digest of `portable`; equal at departure and arrival (CV4). */
   readonly portableDigest: string;
   readonly memorySummary: string;
-  /**
-   * Block Ⅱ (optional, appended): the person a newcomer town founds a record from (D5: the
-   * receiving town replays alone). Absent only on a journey whose traveller already has a record
-   * at the destination.
-   */
-  readonly person?: MigrantPerson;
+  /** Who they are: the town they reach reads nothing of the town they leave. */
+  readonly person: MigrantPerson;
   /**
    * W5.F (optional, appended): the traveller's own notebook as it stood at departure (their active
    * notes, beliefs, goals and person pages), so the person keeps it in the town they reach. Absent
    * on journeys committed before it existed and when the notebook is empty.
    */
   readonly notebook?: readonly MigrantNotebookPage[];
-  /**
-   * Appended optional marker (inter-town-body-v1): the town they leave has settled their body up
-   * to departure (any local rest ended there), and the town they reach restores `person.physiology`
-   * when it already has a record for them. Absent on older journeys, whose replay stays unchanged.
-   */
-  readonly bodyTransfer?: typeof INTER_TOWN_BODY_TRANSFER_VERSION;
 };
 
 /** One notebook page a traveller carries: the resident's own words, never a town fact. */
@@ -81,7 +65,10 @@ export type MigrantNotebookPage = {
   readonly people?: readonly string[];
 };
 
-/** The body and public identity a traveller brings; never property, deposits or debts. */
+/**
+ * Who a traveller is, wherever they live: body, name, sex and family, what they have practised, who
+ * they know, and what they have not settled in the towns they come from.
+ */
 export type MigrantPerson = {
   readonly displayName: string;
   readonly background: string;
@@ -95,7 +82,30 @@ export type MigrantPerson = {
   readonly residentialTier: number;
   /** Their age on the day they leave; absent: the town they leave keeps none for them. */
   readonly ageDays?: number;
+  readonly gender?: 'female' | 'male';
+  readonly parentIds?: readonly string[];
+  /** Milliseconds worked, by trade. */
+  readonly practiceMs?: Readonly<Record<string, number>>;
+  readonly partnership?: {
+    readonly id: string;
+    readonly memberIds: readonly [string, string];
+    readonly since: number;
+  };
+  readonly kin?: readonly {
+    readonly id: string;
+    readonly memberIds: readonly string[];
+    readonly registeredAt: number;
+  }[];
+  /** Family, contacts and those they still have something open with. */
+  readonly knows?: readonly KnownPerson[];
+  /** Whom they can write to. */
+  readonly contactIds?: readonly string[];
+  /** Unsettled in other towns than the one they go to, by town. */
+  readonly affairs?: Readonly<Record<string, readonly AffairElsewhere[]>>;
+  /** A child: who takes care of them and travels with them. */
+  readonly guardianId?: string;
 };
 
 // Block Ⅱ's pure rules (eligibility, the portable bundle, the quota ruling, CV4) live beside this file.
 export * from './rules';
+export * from './people';

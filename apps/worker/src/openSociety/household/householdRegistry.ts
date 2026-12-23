@@ -59,6 +59,25 @@ export function applyHouseholdEvent(
   event: HouseholdEvent,
 ): HouseholdRegistryState {
   switch (event.type) {
+    case 'HouseholdFamilyCame': {
+      const { residentId, lineage, partnership, kin, at } = event;
+      // Couples as they are now, also when one began or ended elsewhere.
+      const ended = Object.fromEntries(
+        activePartnershipsOf(state, residentId)
+          .filter((one) => one.id !== partnership?.id)
+          .map((one) => [one.id, { ...one, status: 'ended' as const, endedAt: at }]),
+      );
+      return {
+        ...state,
+        lineage: { ...lineage, ...state.lineage },
+        partnerships: {
+          ...state.partnerships,
+          ...ended,
+          ...(partnership === undefined ? {} : { [partnership.id]: partnership }),
+        },
+        kin: { ...state.kin, ...Object.fromEntries(kin.map((one) => [one.id, one])) },
+      };
+    }
     case 'HouseholdPartnershipStarted': {
       const { partnership } = event;
       if (state.partnerships[partnership.id] !== undefined)

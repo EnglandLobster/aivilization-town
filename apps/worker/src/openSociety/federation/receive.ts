@@ -4,7 +4,7 @@
  *
  * It checks the envelope's structure and address (a town only receives its own mail), refuses a
  * town that never joined a federation, and hands the kind to the one family that owns it
- * (`trade/receive.ts` or `migration/receive.ts`). A kind its family does not list is refused by
+ * (`trade/receive.ts`, `migration/receive.ts` or `migration/mail.ts`). A kind its family does not list is refused by
  * name (`envelope-kind-not-wired:<kind>`). Exactly-once (CA3) rests on the receiving family's
  * watermark (`civWatermarkAdd`). This dispatcher does not change during W5.
  */
@@ -15,9 +15,14 @@ import {
   reasonOfError,
   type RefusalReason,
 } from '@aivilization/sim-core';
-import type { EnvelopeHandlerPort, TownDefinition } from '@aivilization/world';
+import type {
+  EnvelopeHandlerPort,
+  TownDefinition,
+  WorldCommandPolicies,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { TRADE_ENVELOPE_HANDLER } from '../trade/receive';
+import { receiveTownMail } from '../migration/mail';
 import { MIGRATION_ENVELOPE_HANDLER } from '../migration/receive';
 
 export type EnvelopeReceipt =
@@ -32,6 +37,7 @@ export function receiveFederationEnvelope(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly definition: TownDefinition;
+  readonly policies: WorldCommandPolicies;
   readonly envelope: CivEnvelope;
 }): EnvelopeReceipt {
   const { envelope } = input;
@@ -46,7 +52,14 @@ export function receiveFederationEnvelope(input: {
     return { kind: 'refused', reason: 'envelope-not-addressed-here' };
   if (envelope.civilizationId !== federation.civilizationId)
     return { kind: 'refused', reason: 'envelope-foreign-civilization' };
-  const handler = HANDLERS[civEnvelopeFamily(envelope.kind)];
+  const family = civEnvelopeFamily(envelope.kind);
+  if (family === 'people') {
+    const received = receiveTownMail(input);
+    return 'refused' in received
+      ? { kind: 'refused', reason: received.refused }
+      : { kind: 'effects', effects: received.effects };
+  }
+  const handler = HANDLERS[family];
   if (!handler.kinds.includes(envelope.kind))
     return { kind: 'refused', reason: `envelope-kind-not-wired:${envelope.kind}` };
   const result = handler.receive(envelope.kind, envelope, input.state, input.definition);

@@ -288,7 +288,15 @@ test('a temporary arrival is a replay boundary without a new-resident announceme
         portable: { licenses: [], skillTiers: {} },
         portableDigest: 'd',
         memorySummary: '',
+        person: {
+          displayName: id,
+          background: '',
+          physiology: { energy: 100, satiety: 100, health: 100 },
+          educationScore: 0,
+          residentialTier: 1,
+        },
       },
+      locationId: 'county-gate',
     } as const,
   });
   expect(atlasMoment(state, after, 3, [], [arrival])).toEqual({

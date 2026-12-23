@@ -343,7 +343,7 @@ export const TOWN_TOOLS = [
   {
     name: 'leave_town',
     description:
-      'Go to work elsewhere for some days, to live in another town, or away for good. While you work away wages arrive by themselves: just call wait_until.',
+      'Work elsewhere for some days, move to another town, or go away for good. Wages from away arrive by themselves: just wait_until.',
     parameters: {
       type: 'object',
       properties: {
@@ -351,17 +351,18 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['work_away', 'home_leave', 'return', 'migrate', 'leave_for_good'],
           description:
-            'home_leave: visit home, keeping the job. return: come home early, paid for the days worked, or go back to work from home leave. leave_for_good: from the town gate, with your money and goods',
+            'home_leave: visit home, keeping the job. return: come home early, or go back to work from home leave. leave_for_good: from the town gate, with all you have',
         },
         destination_id: { type: 'string', description: 'Where to work (work_away; see jobs)' },
         days: { ...COUNT, maximum: 365, description: 'Days to work away (default 30)' },
         move_kind: {
           type: 'string',
           enum: ['settle', 'sojourn', 'return'],
-          description: 'For good, for a while, or back where you came from (migrate)',
+          description: 'For good, a while, or back where you came from (migrate)',
         },
         to_town_id: { type: 'string', description: 'Town to move to (migrate)' },
         amount_yuan: { ...YUAN, description: 'Cash to take (sojourn, return)' },
+        with_children: { type: 'boolean', description: 'Take wards (settle)' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -577,7 +578,7 @@ export const TOWN_TOOLS = [
           ...YUAN,
           description: 'Most you pay or least you take for one (default: as quoted)',
         },
-        offer_id: { type: 'string', description: 'Offer to buy from (intertown_buy)' },
+        offer_id: { type: 'string', description: 'Offer (intertown_buy)' },
         as_enterprise_id: AS_FIRM,
       },
       required: ['action'],
@@ -1160,7 +1161,10 @@ export const TOOL_ACTIONS: ActionTable = {
       work_away: { required: ['destination_id'], optional: ['days'] },
       home_leave: {},
       return: {},
-      migrate: { required: ['move_kind'], optional: ['to_town_id', 'amount_yuan'] },
+      migrate: {
+        required: ['move_kind'],
+        optional: ['to_town_id', 'amount_yuan', 'with_children'],
+      },
       leave_for_good: {},
     },
   },

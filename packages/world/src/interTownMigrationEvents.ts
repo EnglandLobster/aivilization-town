@@ -1,9 +1,9 @@
 /**
  * W5 block Ⅱ's event vocabulary: the town gazette and inter-town migration (W5 Wave 0, RFC W5 §5).
  *
- * 5 types, frozen in Wave 0; block Ⅱ may only append optional fields. The one applier is
+ * The one applier is
  * `interTownMigrationApplier.ts`. A departure carries the journey's envelope and the whole journey
- * (cash in cents, the portable bundle and its digest, the memory summary); an arrival or a refusal
+ * (cash in cents, the portable bundle and its digest, the memory summary); an arrival
  * names the envelope it received, so each town replays alone (D5).
  *
  * Types and frozen constants only.
@@ -11,7 +11,7 @@
 import type { CivEnvelope, EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { TownGazette } from '@aivilization/governance';
-import type { MigrationJourney } from '@aivilization/society';
+import type { KnownPerson, MigrationJourney, TownMailKind } from '@aivilization/society';
 
 export type TownGazettePublishedPayload = {
   readonly gazette: TownGazette;
@@ -36,18 +36,29 @@ export type ResidentArrivedFromTownPayload = {
   /** The cash carried, reaching the traveller here. */
   readonly transactions: readonly AccountingTransaction[];
   readonly at: number;
-  /** Block Ⅱ (optional, appended): the passenger station they step off at. */
-  readonly locationId?: string;
-  /** Block Ⅱ (optional, appended): the dwelling a newcomer takes (absent for a known person). */
-  readonly residenceLocationId?: string;
+  /** The passenger station they step off at. A home they find themselves, like anybody who comes. */
+  readonly locationId: string;
 };
-export type ResidentArrivalRefusedPayload = {
-  readonly envelopeId: string;
-  readonly journeyId: string;
-  readonly actorId: string;
-  readonly reason: string;
-  /** The return journey (`returning: true`) carrying the same cash and bundle home. */
+/** Mail about somebody leaves this town (`handlers/townMail.ts`). */
+export type TownMailSentPayload = {
   readonly envelope: CivEnvelope;
+  readonly transactions?: readonly AccountingTransaction[];
+  /** The debt elsewhere this money is for: it is not sent twice. */
+  readonly settles?: string;
+  readonly at: number;
+};
+/** Mail about somebody comes to this town. */
+export type TownMailCamePayload = {
+  readonly envelopeId: string;
+  readonly kind: TownMailKind;
+  readonly fromTown: string;
+  readonly mail: Readonly<Record<string, unknown>>;
+  readonly transactions?: readonly AccountingTransaction[];
+  readonly at: number;
+};
+/** Somebody who lives in another town is known here from now on, by name. */
+export type PeopleElsewhereKnownPayload = {
+  readonly people: readonly KnownPerson[];
   readonly at: number;
 };
 
@@ -56,7 +67,9 @@ export const INTER_TOWN_MIGRATION_EVENT_TYPES = [
   'TownGazetteReceived',
   'ResidentDepartedForTown',
   'ResidentArrivedFromTown',
-  'ResidentArrivalRefused',
+  'TownMailSent',
+  'TownMailCame',
+  'PeopleElsewhereKnown',
 ] as const;
 
 export type InterTownMigrationEventPayloadByType = {
@@ -64,5 +77,7 @@ export type InterTownMigrationEventPayloadByType = {
   readonly TownGazetteReceived: TownGazetteReceivedPayload;
   readonly ResidentDepartedForTown: ResidentDepartedForTownPayload;
   readonly ResidentArrivedFromTown: ResidentArrivedFromTownPayload;
-  readonly ResidentArrivalRefused: ResidentArrivalRefusedPayload;
+  readonly TownMailSent: TownMailSentPayload;
+  readonly TownMailCame: TownMailCamePayload;
+  readonly PeopleElsewhereKnown: PeopleElsewhereKnownPayload;
 };

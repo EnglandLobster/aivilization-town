@@ -8,7 +8,7 @@
  * computes, so sequences relay contiguously. Block Ⅲ and W5.F fold the W3/W4 calls into this
  * registry; this dispatcher does not change during W5.
  */
-import type { WorldEvent } from '@aivilization/world';
+import type { WorldCommandPolicies, WorldEvent } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { liveCadencesEnabled } from '../w3Cadences';
@@ -34,6 +34,7 @@ export type DomainCadenceEntry = {
 export type DomainCadenceInput = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
+  readonly policies: () => WorldCommandPolicies;
   readonly requestId: string;
   readonly from: number;
   readonly now: number;

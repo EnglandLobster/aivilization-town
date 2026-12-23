@@ -460,6 +460,46 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
   });
 }
 
+/** Whoever lived somewhere on this agreement is gone from there: what was not yet due is owed no more. */
+export function tenancyGivenUp(
+  state: AgreementsState,
+  agreementId: string,
+  at: number,
+): AgreementEvent[] {
+  const agreement = state.agreements[agreementId]!;
+  return [
+    {
+      type: 'AgreementChanged',
+      change: 'ended',
+      agreement: { ...agreement, status: 'ended' },
+    },
+    ...state.openObligations
+      .map((id) => state.obligations[id]!)
+      .filter(
+        (one) =>
+          one.source.kind === 'agreement' &&
+          one.source.id === agreementId &&
+          one.status === 'open' &&
+          one.dueAt > at,
+      )
+      .map(
+        (one): AgreementEvent => ({
+          type: 'ObligationChanged',
+          change: 'discharged',
+          obligation: { ...one, status: 'discharged', closedAt: at },
+          by: 'party-gone',
+        }),
+      ),
+  ];
+}
+
+/** Offers somebody made or was made lapse; what is signed stands (they live in another town now). */
+export const offersWithoutParty = (
+  state: AgreementsState,
+  partyId: string,
+  at: number,
+): AgreementEvent[] => endedWithoutParty(state, partyId, at, (one) => one.status === 'open');
+
 /**
  * A party is gone from the town (dead, or left for good): offers they are in lapse, their
  * agreements with one other end (nothing more falls due), what was owed to them is released, and
@@ -471,21 +511,12 @@ export function agreementsWithoutParty(
   partyId: string,
   at: number,
 ): AgreementEvent[] {
-  const ended = Object.values(state.agreements)
-    .filter(
-      (one) =>
-        (one.status === 'open' || (one.status === 'accepted' && !isBetweenSeveral(one))) &&
-        agreementParties(one).includes(partyId),
-    )
-    .sort((a, b) => a.id.localeCompare(b.id, 'en'))
-    .map((one): AgreementEvent => {
-      const status = one.status === 'open' ? 'expired' : 'ended';
-      return {
-        type: 'AgreementChanged',
-        change: status,
-        agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
-      };
-    });
+  const ended = endedWithoutParty(
+    state,
+    partyId,
+    at,
+    (one) => one.status === 'open' || (one.status === 'accepted' && !isBetweenSeveral(one)),
+  );
   const owed = state.openObligations.flatMap((id): AgreementEvent[] => {
     const one = state.obligations[id]!;
     if (one.creditorId === partyId)
@@ -501,6 +532,24 @@ export function agreementsWithoutParty(
   });
   return [...ended, ...owed];
 }
+
+const endedWithoutParty = (
+  state: AgreementsState,
+  partyId: string,
+  at: number,
+  ends: (one: Agreement) => boolean,
+): AgreementEvent[] =>
+  Object.values(state.agreements)
+    .filter((one) => ends(one) && agreementParties(one).includes(partyId))
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'))
+    .map((one): AgreementEvent => {
+      const status = one.status === 'open' ? 'expired' : 'ended';
+      return {
+        type: 'AgreementChanged',
+        change: status,
+        agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
+      };
+    });
 
 /**
  * A firm ends, and what it still owed or was owed is its holders': money by their shares (`divide`),

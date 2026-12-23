@@ -4,11 +4,12 @@ import type {} from '@aivilization/sim-core';
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
     'already-resident': null;
+    /** Whoever moves has to say whether the children in their care come along. */
+    'migration:children': { readonly wardIds: readonly string[] };
     'migration:dependents': null;
     'migration:fare-short': { readonly fareCents: number };
     'migration:in-journey': null;
     'migration:invalid-request': null;
-    'migration:no-dwelling': null;
     'migration:no-route': null;
     'migration:not-at-station': { readonly placeId: string };
     'migration:not-away': null;

@@ -18,6 +18,7 @@ import {
 } from '@aivilization/society';
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
+import { livesInTown } from '../civPresence';
 import { withPractice } from '../workPractice';
 import { applyCityTransaction, readW3CityProjection, writeW3CityProjection } from './districts';
 
@@ -220,6 +221,7 @@ export function newcomersOf(projection: WorldProjection): Readonly<Record<string
 /** Whether a resident in town has the vote (and may stand). */
 export function mayVote(projection: WorldProjection, residentId: string): boolean {
   if (!Object.hasOwn(projection.agents, residentId)) return false;
+  if (livesInTown(projection, residentId) !== undefined) return false;
   const newcomer = newcomersOf(projection)[residentId];
   return newcomer === undefined || newcomer.votesSince !== undefined;
 }

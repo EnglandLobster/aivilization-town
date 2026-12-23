@@ -223,14 +223,13 @@ export const NEVER_OFFLINE = [
     ],
   },
   {
-    why: '三座镇的排练里不一定碰上：卖家没货退款、带着笔记搬家、没有空床位',
+    why: '三座镇的排练里不一定碰上：卖家没货退款、带着笔记搬家',
     sometimes: true,
     what: [
       'InterTownContractRefused',
       'InterTownEscrowRefunded',
       'OpenSocietyState.cognition',
       'PersonalCognitionUpdated',
-      'ResidentArrivalRefused',
     ],
   },
   {

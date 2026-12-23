@@ -266,6 +266,8 @@ export {
   type W2bStateEventApplier,
 } from './openSociety/w2bStateAppliers';
 export type { ResidentSelfContextFragment } from './openSociety/contextDelivery';
+export { canMessage } from './openSociety/communicationTools';
+export { familyOf } from './openSociety/household/family';
 export {
   ageDaysOf,
   capacityRefusal,

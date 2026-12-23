@@ -23,15 +23,24 @@ export const CIV_TRADE_ENVELOPE_KINDS = [
   'trade.settlement',
 ] as const;
 export const CIV_MIGRATION_ENVELOPE_KINDS = ['gazette.issue', 'migration.journey'] as const;
+/** What passes about people: money for them, a letter, what they left open, that they are gone. */
+export const CIV_PEOPLE_ENVELOPE_KINDS = [
+  'people.money',
+  'people.letter',
+  'people.affairs',
+  'people.gone',
+] as const;
 export const CIV_ENVELOPE_KINDS = [
   ...CIV_TRADE_ENVELOPE_KINDS,
   ...CIV_MIGRATION_ENVELOPE_KINDS,
+  ...CIV_PEOPLE_ENVELOPE_KINDS,
 ] as const;
 export type CivEnvelopeKind = (typeof CIV_ENVELOPE_KINDS)[number];
 
 /** Which handler family receives a kind (one handler per kind, RFC W5 §5). */
-export function civEnvelopeFamily(kind: CivEnvelopeKind): 'trade' | 'migration' {
-  return (CIV_TRADE_ENVELOPE_KINDS as readonly string[]).includes(kind) ? 'trade' : 'migration';
+export function civEnvelopeFamily(kind: CivEnvelopeKind): 'trade' | 'migration' | 'people' {
+  if ((CIV_TRADE_ENVELOPE_KINDS as readonly string[]).includes(kind)) return 'trade';
+  return (CIV_PEOPLE_ENVELOPE_KINDS as readonly string[]).includes(kind) ? 'people' : 'migration';
 }
 
 export type CivEnvelope<TPayload = Readonly<Record<string, unknown>>> = {

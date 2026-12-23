@@ -2653,6 +2653,7 @@ export class OpenSocietyRuntime {
         state: this.state,
         manifest: this.manifest,
         definition: this.townDefinition,
+        policies: this.policies(),
         envelope,
       });
       if (receipt.kind === 'refused') return this.failure(receipt.reason);
@@ -2921,6 +2922,7 @@ export class OpenSocietyRuntime {
       const domainCadenceEffects = advanceDomainCadences({
         state: working,
         manifest: this.manifest,
+        policies: () => this.policiesFor(working.world),
         requestId,
         from: stepFrom,
         now: working.world.clock.now,

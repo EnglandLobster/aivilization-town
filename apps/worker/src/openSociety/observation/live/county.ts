@@ -58,11 +58,6 @@ class CountyArrivals {
         this.purchases.delete(contractId);
         break;
       }
-      case 'ResidentArrivalRefused': {
-        const { journey } = event.payload.envelope.payload as { journey: { journeyId: string } };
-        this.turnedBack.add(journey.journeyId);
-        break;
-      }
       case 'ResidentArrivedFromTown': {
         const { journey: j, at } = event.payload;
         const kind = j.returning ? 'return' : j.mode;
@@ -164,19 +159,6 @@ export function createCountyReader(root: string) {
                   present,
                   stay: j.returning ? 'return' : j.mode === 'settle' ? 'settle' : 'sojourn',
                   ...(present ? { arrive: j.journeyId } : { depart: j.journeyId }),
-                });
-                break;
-              }
-              case 'ResidentArrivalRefused': {
-                const { journey } = event.payload.envelope.payload as {
-                  journey: { journeyId: string };
-                };
-                changes.push({
-                  at,
-                  id: event.payload.actorId,
-                  present: false,
-                  arrive: event.payload.journeyId,
-                  depart: journey.journeyId,
                 });
                 break;
               }

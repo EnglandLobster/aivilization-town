@@ -85,13 +85,14 @@ if (seeds.length > 1) {
     if (report.findings.length > 0) process.exitCode = 1;
   };
   if (Number(values.towns) > 1) {
-    const { towns, trade, moves, ledgerFaults } = await rehearseTowns({
+    const { towns, trade, moves, debts, ledgerFaults } = await rehearseTowns({
       ...options,
       towns: Number(values.towns),
     });
     for (const [town, report] of Object.entries(towns)) say(report, ` ${town}`);
     for (const [town, books] of Object.entries(trade)) print(`${town} ${JSON.stringify(books)}`);
     for (const move of moves) print(move);
+    for (const debt of debts) print(`debt of who moved, ${debt}`);
     for (const fault of ledgerFaults) print(`ledger between the towns: ${fault}`);
     if (ledgerFaults.length > 0) process.exitCode = 1;
   } else say(await rehearse(options));

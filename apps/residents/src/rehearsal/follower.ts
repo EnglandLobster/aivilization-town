@@ -97,7 +97,7 @@ export const newFollowerState = freshState;
 
 const goodsOf = ({ args }: Call) => args.item_or_offer_id ?? args.commodity ?? args.item;
 export const nextOf = (answer: string): string | undefined => /^Next: (.*)$/mu.exec(answer)?.[1];
-const WAKES_LATER = /第 \d+ 天 \d{2}:\d{2}(?= (?:到|结束))/u;
+const WAKES_LATER = /第 \d+ 天 \d{2}:\d{2}(?= (?:到(?!期)|结束))/u;
 
 export function createFollower(options: FollowerOptions): ChatCompletionClient {
   const { state, seed, actorId } = options;

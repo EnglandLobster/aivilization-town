@@ -481,14 +481,17 @@ const WORDS: Dictionary = {
     next: '先结婚：propose_agreement(template="marriage", to_person="<对方>", text="…")。',
   },
   'couple:relatives': { message: '你们是近亲，不能结婚。' },
-  'leave-town:bank-open': {
-    message: '你在本镇银行还有存款或贷款，结清了才能迁走。',
-    next: '存款用 bank_account(action="withdraw", amount_yuan=<金额>) 取出来，贷款用 bank_account(action="repay", amount_yuan=<金额>) 还清；只是出去一阵不用结清，把 move_kind 写成 "sojourn"。',
-  },
   'leave-town:goods-on-the-way': ({ contractId }) => ({
     message: `你和邻镇的一笔买卖 ${contractId} 还在路上，货到款清以后才能走。`,
   }),
-  'migration:dependents': { message: '你监护着未成年的孩子，不能丢下孩子去别的镇。' },
+  'migration:dependents': {
+    message: '你监护着未成年的孩子，不能丢下孩子出去暂住。',
+    next: '要带孩子一起走，就迁过去：leave_town(action="migrate", move_kind="settle", to_town_id="<镇>", with_children=true)。',
+  },
+  'migration:children': ({ wardIds }) => ({
+    message: `你监护着 ${wardIds.join('、')}，迁走前要说孩子跟不跟你走；还没有动身。`,
+    next: '带走填 with_children=true（车票按人头算）；填 false 就留给家里别的大人，没有大人就由镇上照看。',
+  }),
   'migration:office-held': { message: '你还担任公职，任期内不能去别的镇。' },
   'migration:sojourning': {
     message: '你是来本镇暂住的，户口在老家；要先回老家，再从那里去别的镇。',
@@ -507,7 +510,6 @@ const WORDS: Dictionary = {
   'migration:fare-short': ({ fareCents }, { yuan }) => ({
     message: `钱不够：车费 ${yuan(fareCents)}，要在随身带的钱以外另付。`,
   }),
-  'migration:no-dwelling': { message: '那个镇没有空床位。' },
   'migration:invalid-request': { message: '没有说清去哪个镇、带多少钱。' },
   'leave-town:not-at-gate': ({ placeId }) => ({
     message: '离开本镇要从镇口走，你不在那里。',

@@ -3,10 +3,9 @@
  * journey, folded from the civilization ledger alone.
  *
  * A journey is in custody from its departure (the envelope is carried by the departure fact) until
- * its `deliverAt`: on delivery the cash is either credited at the destination or, when the arrival
- * is refused, carried on by the return journey's own envelope (same cash, a later `deliverAt`). So
- * at an instant `at`, custody is exactly the `migration.journey` envelopes sent at or before `at`
- * and not yet delivered. `custodyOf` reads that at the latest epoch checkpoint of the view;
+ * its `deliverAt`, when the cash is credited at the destination. So at an instant `at`, custody is
+ * exactly the `migration.journey` and `people.money` envelopes sent at or before `at` and not yet
+ * delivered. `custodyOf` reads that at the latest epoch checkpoint of the view;
  * `migrationCustodyAt` takes the instant explicitly (the coordinator computes a checkpoint's custody
  * before the checkpoint record exists).
  */
@@ -15,6 +14,7 @@ import {
   type CivCustodySnapshot,
   type CivLedgerRecord,
 } from '@aivilization/sim-core';
+import type { TownMailPayload } from '@aivilization/society';
 import type { CivCustodyContributionPort, CivLedgerView } from '@aivilization/world';
 
 type JourneyPayload = {
@@ -30,8 +30,10 @@ export function migrationCustodyAt(
   for (const record of records) {
     if (record.kind !== 'envelope') continue;
     const envelope = record.envelope;
-    if (envelope.kind !== 'migration.journey') continue;
     if (envelope.sentAt > at || envelope.deliverAt <= at) continue;
+    if (envelope.kind === 'people.money')
+      travelCents += (envelope.payload as TownMailPayload['people.money']).amountCents;
+    if (envelope.kind !== 'migration.journey') continue;
     const journey = (envelope.payload as JourneyPayload).journey;
     travelCents += journey?.cashCents ?? 0;
     if (journey?.actorId !== undefined) inJourney.push(journey.actorId);

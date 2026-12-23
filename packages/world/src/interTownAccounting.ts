@@ -154,3 +154,40 @@ export function interTownArrival(journey: MigrationJourney): readonly Accounting
     },
   ]);
 }
+
+type Remittance = { readonly personId: string; readonly amountCents: number };
+
+/** Money leaves the purse somebody has here for the one they have in another town. */
+export const interTownMoneyOut = (
+  mailId: string,
+  { personId, amountCents }: Remittance,
+  toTown: string,
+): readonly AccountingTransaction[] =>
+  transfers([
+    {
+      transactionId: `${mailId}:out`,
+      reason: REASON.carried,
+      from: economicAccount('agent', personId),
+      to: neighbour(toTown),
+      amount: amountCents,
+    },
+  ]);
+
+/** And comes to it there; to the town when they are no longer known. */
+export const interTownMoneyIn = (
+  projection: WorldProjection,
+  mailId: string,
+  { personId, amountCents }: Remittance,
+  fromTown: string,
+): readonly AccountingTransaction[] =>
+  transfers([
+    {
+      transactionId: `${mailId}:in`,
+      reason: REASON.carried,
+      from: neighbour(fromTown),
+      to: purseOf(
+        projection.agents[personId] === undefined ? undefined : { kind: 'agent', id: personId },
+      ),
+      amount: amountCents,
+    },
+  ]);

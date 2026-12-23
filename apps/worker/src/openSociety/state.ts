@@ -625,9 +625,10 @@ function applyUnorderedSocietyEffects(
     const added: Record<string, ResidentIdentity> = { ...arrivedResidents };
     for (const identity of effects.arrivals) {
       if (
-        Object.hasOwn(added, identity.id) ||
         !residents[identity.id] ||
-        state.residents[identity.id] ||
+        // Whoever was only a name here so far comes as who they are.
+        (state.residents[identity.id] !== undefined &&
+          state.residents[identity.id]!.gone?.cause !== 'lives-elsewhere') ||
         !world.agents[identity.id]
       )
         throw Error('invalid-resident-arrival-effects');

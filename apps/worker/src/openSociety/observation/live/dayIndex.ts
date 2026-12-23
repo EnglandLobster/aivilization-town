@@ -278,8 +278,6 @@ export class DayIndex {
         case 'ResidentArrivedFromTown':
         case 'ResidentDepartedForTown': {
           const j = e.payload.journey;
-          const home =
-            e.type === 'ResidentArrivedFromTown' ? e.payload.residenceLocationId : undefined;
           add(ref, {
             kind: e.type === 'ResidentArrivedFromTown' ? 'enterTown' : 'leaveTown',
             resident: j.actorId,
@@ -287,7 +285,6 @@ export class DayIndex {
             townFrom: j.fromTown,
             townTo: j.toTown,
             stay: j.mode === 'settle' ? 'settle' : 'sojourn',
-            ...(home ? { location: home } : {}),
           });
           break;
         }

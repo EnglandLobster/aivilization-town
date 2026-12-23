@@ -18,10 +18,13 @@
  * per-counterparty flows directly.
  */
 import type { CivEnvelope } from '@aivilization/sim-core';
-import type { MigrationJourney } from '@aivilization/society';
 import { civPopulationOf, readInterTownTradeState } from '@aivilization/world';
 import type { OpenSocietyRuntime } from '../openSociety/runtime';
 import type { CivTownHandle, CivTownReading } from './epochLoop';
+
+/** The money in a piece of mail about somebody. */
+const remittedCents = (kind: string, mail: Readonly<Record<string, unknown>>): number =>
+  kind === 'people.money' ? Number(mail['amountCents']) : 0;
 
 export type CivTownDrive = (runtime: OpenSocietyRuntime, untilMs: number) => Promise<void>;
 
@@ -34,7 +37,7 @@ export function openSocietyTownHandle(input: {
 }): CivTownHandle {
   const { townId, runtime } = input;
   let advances = 0;
-  // Migration cash crossing this town's boundary, accumulated from its own commits.
+  // Migration cash and money sent to people crossing this town's boundary, accumulated from its own commits.
   let scanned = 0;
   let migrationNetCents = 0;
   const scanMigration = () => {
@@ -42,10 +45,17 @@ export function openSocietyTownHandle(input: {
     if (revision <= scanned) return;
     for (const commit of runtime.journal.readCommits(scanned + 1, revision - scanned))
       for (const event of commit.worldEvents ?? []) {
-        const journey = (event.payload as { journey?: MigrationJourney }).journey;
-        if (journey === undefined) continue;
-        if (event.type === 'ResidentDepartedForTown') migrationNetCents -= journey.cashCents;
-        if (event.type === 'ResidentArrivedFromTown') migrationNetCents += journey.cashCents;
+        if (event.type === 'ResidentDepartedForTown')
+          migrationNetCents -= event.payload.journey.cashCents;
+        if (event.type === 'ResidentArrivedFromTown')
+          migrationNetCents += event.payload.journey.cashCents;
+        if (event.type === 'TownMailSent')
+          migrationNetCents -= remittedCents(
+            event.payload.envelope.kind,
+            event.payload.envelope.payload,
+          );
+        if (event.type === 'TownMailCame')
+          migrationNetCents += remittedCents(event.payload.kind, event.payload.mail);
       }
     scanned = revision;
   };

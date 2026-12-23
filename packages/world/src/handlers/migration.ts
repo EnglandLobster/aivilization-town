@@ -17,26 +17,22 @@ import {
   refusal,
   type RefusalReason,
 } from '@aivilization/sim-core';
-import type { CivEnvelope } from '@aivilization/sim-core';
+import type { CivEnvelope, CivReceiptWatermark } from '@aivilization/sim-core';
 import type { TownGazette } from '@aivilization/governance';
 import {
-  INTER_TOWN_BODY_TRANSFER_VERSION,
   decideDeparture,
-  decideInterTownArrival,
   interruptResidentRest,
-  migrationFareCents,
   timetabledTrip,
   portableDigest,
-  returnJourneyOf,
+  type AffairElsewhere,
   type MigrantNotebookPage,
   type MigrantPerson,
   type MigrationJourney,
   type MigrationMode,
   type PortableQualifications,
 } from '@aivilization/society';
-import { admitsAnyResident } from '@aivilization/premises';
 import type { WorldEvent } from '../events';
-import { resolveAgentResidenceLocationId, type WorldProjection } from '../projection';
+import type { WorldProjection } from '../projection';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 import { isResidentPresent } from '../civPresence';
 import { interTownArrival, interTownDeparture } from '../interTownAccounting';
@@ -46,9 +42,8 @@ export const CIV_MIGRATION_SLICE_VERSION = 'inter-town-migration-slice-v1' as co
 
 export type CivJourneyRecord = {
   readonly journey: MigrationJourney;
-  readonly status: 'departed' | 'arrived' | 'refused';
+  readonly status: 'departed' | 'arrived';
   readonly at: number;
-  readonly reason?: string;
 };
 
 export type CivMigrationSlice = {
@@ -68,12 +63,36 @@ export type CivMigrationSlice = {
       { readonly homeTown: string; readonly since: number; readonly journeyId: string }
     >
   >;
+  /** What passes about people between this town and others (`townMail.ts`); absent: nothing yet. */
+  readonly people?: TownPeopleElsewhere;
   readonly gazettes: {
     /** This town's own gazettes, by day. */
     readonly published: Readonly<Record<string, TownGazette>>;
     /** Gazettes as they arrived here: town id → day → gazette. */
     readonly received: Readonly<Record<string, Readonly<Record<string, TownGazette>>>>;
   };
+};
+
+export type TownPeopleElsewhere = {
+  /** Of those who live here: what they have not settled elsewhere, by town, as it last wrote. */
+  readonly affairs: Readonly<Record<string, Readonly<Record<string, readonly AffairElsewhere[]>>>>;
+  /** Debts elsewhere (`debtKey`) the money for which has been sent. */
+  readonly sent: Readonly<Record<string, true>>;
+  /** Of those who live elsewhere: the digest of what their town was last told. */
+  readonly told: Readonly<Record<string, string>>;
+  /** Money that came for a debt here, by person and debt. */
+  readonly held: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** When their purse here was last emptied to where they live. */
+  readonly sentOnAt: Readonly<Record<string, number>>;
+  readonly received: Readonly<Record<string, CivReceiptWatermark>>;
+};
+export const NOBODY_ELSEWHERE: TownPeopleElsewhere = {
+  affairs: {},
+  sent: {},
+  told: {},
+  held: {},
+  sentOnAt: {},
+  received: {},
 };
 
 export const EMPTY_CIV_MIGRATION_SLICE: CivMigrationSlice = {
@@ -95,45 +114,6 @@ export function writeCivMigration(
   slice: CivMigrationSlice,
 ): WorldProjection {
   return { ...projection, civMigration: slice } as WithCivMigration;
-}
-
-/**
- * Dwellings a newcomer can occupy now: residential places a person may take without anyone's
- * consent or payment. Those are places with no building and, under premises-open-residence-v1,
- * usable residence buildings whose controller has opened residence to anyone; a building that
- * names its residents is not one (nobody can name a person who is not yet in town). Each counts
- * capacity minus the larger of its registered residents and the bodies present or travelling
- * there. One pass over residents, transits, buildings and places.
- */
-export function residentDwellingVacancies(
-  w: WorldProjection,
-): { readonly locationId: string; readonly vacant: number }[] {
-  const registered = new Map<string, number>();
-  const present = new Map<string, number>();
-  const bump = (m: Map<string, number>, id: string | null) => {
-    if (id !== null) m.set(id, (m.get(id) ?? 0) + 1);
-  };
-  for (const agent of Object.values(w.agents)) {
-    bump(registered, resolveAgentResidenceLocationId(w, agent));
-    bump(present, agent.locationId);
-  }
-  for (const transit of Object.values(w.transitByAgent ?? {})) bump(present, transit.toLocationId);
-  const buildings = new Map(
-    Object.values(w.premises?.buildings ?? {}).map((b) => [b.locationId, b] as const),
-  );
-  return Object.values(w.locations)
-    .filter((l) => {
-      const b = buildings.get(l.locationId);
-      return l.kind === 'residence' && l.capacity !== null && (!b || admitsAnyResident(b));
-    })
-    .map((l) => ({
-      locationId: l.locationId,
-      vacant: Math.max(
-        0,
-        l.capacity! - Math.max(registered.get(l.locationId) ?? 0, present.get(l.locationId) ?? 0),
-      ),
-    }))
-    .sort((a, b) => (a.locationId < b.locationId ? -1 : a.locationId > b.locationId ? 1 : 0));
 }
 
 /** The civilization day an instant falls in. */
@@ -252,7 +232,10 @@ export function residentDepartureEvent(
     readonly cashCents: number;
     /** Goods a settler takes along; absent: what they have stays here. */
     readonly goods?: Readonly<Record<string, number>>;
+    readonly fareCents: number;
     readonly returning: boolean;
+    /** A child taken along: whoever takes them is at the station. */
+    readonly escorted?: boolean;
     readonly dependentIds: readonly string[];
     readonly memorySummary: string;
     readonly person: MigrantPerson;
@@ -267,13 +250,13 @@ export function residentDepartureEvent(
   const sojourn = readCivMigration(w)?.sojourners[input.actorId];
   if (input.returning && (sojourn === undefined || !isResidentPresent(w, input.actorId)))
     return { kind: 'refused', reason: refusal('migration:not-away') };
-  const fareCents = route ? migrationFareCents(route.distanceKm, route.passenger.farePerKm) : 0;
+  const { fareCents } = input;
   const decision = decideDeparture({
     present: isResidentPresent(w, input.actorId),
     sojourning: !input.returning && sojourn !== undefined,
     dependentIds: input.dependentIds,
     officesHeld: officesHeldBy(w, input.actorId),
-    atStation: agent.locationId === federation.passengerStationId,
+    atStation: input.escorted === true || agent.locationId === federation.passengerStationId,
     routeKnown: route !== undefined && input.toTown !== federation.townId,
     mode: input.mode,
     cashCents: input.cashCents,
@@ -317,7 +300,6 @@ export function residentDepartureEvent(
     portableDigest: portableDigest(portable),
     memorySummary: input.memorySummary,
     person: input.person,
-    bodyTransfer: INTER_TOWN_BODY_TRANSFER_VERSION,
     ...(input.notebook === undefined || input.notebook.length === 0
       ? {}
       : { notebook: input.notebook }),
@@ -340,85 +322,34 @@ export function residentDepartureEvent(
   return { kind: 'event', event, journey };
 }
 
-/**
- * A `migration.journey` envelope reaching this town: the arrival fact (a new record, or the person's
- * own record restored), or a refusal fact that sends them home with every cent (`ResidentArrivalRefused`).
- */
+/** A `migration.journey` envelope reaching this town: somebody new, or somebody it knows, arrives. */
 export function journeyReceiptEvent(input: EventContext & { readonly envelope: CivEnvelope }): {
   readonly event: WorldEvent;
-  readonly admitted: boolean;
   readonly journey: MigrationJourney;
 } {
   const { projection: w, federation, envelope } = input;
-  const journey = (envelope.payload as { readonly journey: MigrationJourney }).journey;
+  const { journey } = envelope.payload as { readonly journey: MigrationJourney };
   if (journey === undefined || journey.toTown !== federation.townId)
     throw new Error('migration-journey-misaddressed');
   if (journey.portableDigest !== portableDigest(journey.portable))
     throw new Error('migration-bundle-digest-mismatch');
   const at = w.clock.now;
-  const existing = w.agents[journey.actorId];
-  // Coming home: a return journey (a sojourner's or a refused arrival's way back) always goes to
-  // the town that still keeps their record and registration.
-  const comingHome = journey.returning && existing !== undefined;
-  const vacancies = residentDwellingVacancies(w);
-  const decision = decideInterTownArrival({
-    comingHome,
-    hasRecord: existing !== undefined,
-    vacantDwellings: vacancies.reduce((sum, entry) => sum + entry.vacant, 0),
-  });
-  const common = {
+  const event = createEventEnvelope({
+    id: `${input.requestId}:ResidentArrivedFromTown`,
     simulationId: input.simulationId,
     commandId: input.requestId,
+    type: 'ResidentArrivedFromTown' as const,
     occurredAt: at,
     sequence: input.nextSequence,
-  };
-  if (decision.admitted) {
-    const residence =
-      existing === undefined
-        ? [...vacancies].sort(
-            (a, b) => b.vacant - a.vacant || (a.locationId < b.locationId ? -1 : 1),
-          )[0]?.locationId
-        : undefined;
-    const event = createEventEnvelope({
-      ...common,
-      id: `${input.requestId}:ResidentArrivedFromTown`,
-      type: 'ResidentArrivedFromTown' as const,
-      payload: {
-        envelopeId: envelope.envelopeId,
-        journey,
-        transactions: interTownArrival(journey),
-        at,
-        locationId: federation.passengerStationId,
-        ...(residence === undefined ? {} : { residenceLocationId: residence }),
-      },
-    });
-    return { event, admitted: true, journey };
-  }
-  const route = civRouteTo(federation, journey.fromTown);
-  if (route === undefined) throw new Error('migration-no-route-home');
-  const times = timetabledTrip({
-    now: at,
-    startsAt: federation.startsAt,
-    dayLengthMs: federation.dayLengthMs,
-    departures: route.passenger.departures,
-    distanceKm: route.distanceKm,
-    speedKmPerHour: route.passenger.speedKmPerHour,
-  });
-  const back = journeyEnvelope(input, returnJourneyOf(journey, times));
-  const event = createEventEnvelope({
-    ...common,
-    id: `${input.requestId}:ResidentArrivalRefused`,
-    type: 'ResidentArrivalRefused' as const,
     payload: {
       envelopeId: envelope.envelopeId,
-      journeyId: journey.journeyId,
-      actorId: journey.actorId,
-      reason: decision.reason,
-      envelope: back,
+      journey,
+      transactions: interTownArrival(journey),
       at,
+      locationId: federation.passengerStationId,
     },
   });
-  return { event, admitted: false, journey };
+  return { event, journey };
 }
 
 /**

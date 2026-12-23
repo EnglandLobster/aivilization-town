@@ -76,6 +76,11 @@ export function withoutHomeOrWorkLines(input: {
           ? `那里的房主${home.holderIds.map(who).join('、')}，要租就找到对方当面提：${call}`
           : `房主${who(ask)}就在你身边，要租就提：${call}`,
       );
+      const inn = homes.find((one) => one.inn === true);
+      if (inn !== undefined && inn.placeId !== home.placeId)
+        lines.push(
+          `没谈妥之前可以先住旅馆：${placeNameOf(state, inn.placeId)}（${inn.placeId}），空着 ${inn.beds} 张床，按天租也行，找${who(inn.holderIds[0]!)}谈：go_to(destination="${inn.holderIds[0]!}")`,
+        );
     }
   }
 

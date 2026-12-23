@@ -57,3 +57,19 @@ export function passiveResidentIds(projection: WorldProjection): ReadonlySet<str
     Object.keys(projection.agents).filter((agentId) => isResidentPresent(projection, agentId)),
   );
 }
+
+/** The town somebody with a record here has their home in, when it is not this one. */
+export function livesInTown(projection: WorldProjection, actorId: string): string | undefined {
+  const record = readCivPresence(projection)?.residents[actorId];
+  return record?.status === 'departed' ? record.townId : undefined;
+}
+
+/** Whether somebody's home is in this town, also while they are away for a while. */
+export const isAtHomeHere = (projection: WorldProjection, actorId: string): boolean =>
+  readCivPresence(projection)?.residents[actorId]?.status !== 'departed';
+
+/** The town somebody is in now, for a while or for good, when it is not this one. */
+export function isInTown(projection: WorldProjection, actorId: string): string | undefined {
+  const record = readCivPresence(projection)?.residents[actorId];
+  return record === undefined || record.status === 'present' ? undefined : record.townId;
+}

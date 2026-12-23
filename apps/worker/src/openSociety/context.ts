@@ -28,6 +28,7 @@ import {
   townFacilitiesOn,
 } from '@aivilization/world';
 import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
+import { affairsElsewhereLines } from './migration/affairsElsewhere';
 import { withoutHomeOrWorkLines } from './newcomers/withoutHomeOrWork';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
@@ -410,7 +411,10 @@ export function buildOpenResidentContext(
         };
   const ledgerLines =
     ledger === undefined ? [] : stakesLines(ledger, manifest.rhythm?.dayLengthMs ?? 86_400_000);
-  const without = withoutHomeOrWorkLines({ state, manifest, policies, actorId });
+  const without = [
+    ...withoutHomeOrWorkLines({ state, manifest, policies, actorId }),
+    ...affairsElsewhereLines(state, actorId, manifest.rhythm?.dayLengthMs ?? 86_400_000),
+  ];
   const townMoney =
     ledger === undefined
       ? []

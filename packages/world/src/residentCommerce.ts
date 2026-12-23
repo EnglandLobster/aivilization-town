@@ -27,7 +27,6 @@ import {
   createEventEnvelope,
   type RefusalReason,
 } from '@aivilization/sim-core';
-import { courtRecordKey } from '@aivilization/governance';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
@@ -410,19 +409,15 @@ export type ResidentOrdersAutoConfirmedPayload = {
 };
 
 /**
- * The next instant a delivered order confirms itself; undefined: none due (or v1). An order with an
- * open court case waits for the ruling or the lapse and is no boundary: the clock never stops at a
- * moment where nothing can settle.
+ * The next instant a delivered order confirms itself; undefined: none due (or v1).
  */
 export function nextOrderConfirmationBoundary(w: WorldProjection): number | undefined {
   const commerce = w.residentCommerce;
   if (!commerce?.orderSettlement) return undefined;
-  const cases = w.publicCourts?.openByRecord ?? {};
   let next: number | undefined;
   for (const order of Object.values(commerce.orders)) {
     const due = orderConfirmationDueAt(commerce, order);
-    if (due === undefined || Object.hasOwn(cases, courtRecordKey({ kind: 'order', id: order.id })))
-      continue;
+    if (due === undefined) continue;
     if (next === undefined || due < next) next = due;
   }
   return next;
@@ -431,10 +426,8 @@ export function nextOrderConfirmationBoundary(w: WorldProjection): number | unde
 function decideOrderAutoConfirmation(w: WorldProjection, transactionId: string) {
   const commerce = w.residentCommerce;
   if (!commerce) return undefined;
-  // An order with an open court case waits for the ruling or the lapse.
-  const cases = w.publicCourts?.openByRecord ?? {};
   return settleExpiredDeliveredOrders(commerce, w.clock.now, {
-    hasOpenCase: (id) => Object.hasOwn(cases, courtRecordKey({ kind: 'order', id })),
+    hasOpenCase: () => false,
     transactionId,
     enterprise: {
       operational: (id) => {

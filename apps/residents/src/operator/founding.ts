@@ -111,8 +111,6 @@ export function foundingManifest(
     ...(values['skilled-work'] ? { skilledWork: true } : {}),
     ...(values.transit ? { transit: true } : {}),
     ...(values['public-services'] ? { publicServices: true } : {}),
-    ...(values.courts ? { courts: true } : {}),
-    ...(values['town-archive'] ? { townArchive: true } : {}),
     ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
     // Phase A safeguards: each its own versioned opt-in.
     ...(Object.fromEntries(

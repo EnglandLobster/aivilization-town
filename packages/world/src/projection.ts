@@ -158,7 +158,6 @@ import { applyPublicReliefSettledProjection } from './publicRelief';
 import { applyPublicTransitProjection } from './publicTransit';
 import { applyPublicCareChargedProjection } from './publicServices';
 import { applyResidentLogisticsProjection } from './residentLogistics';
-import { applyPublicCourtsSettledProjection, applyResidentCourtProjection } from './publicCourts';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
@@ -590,8 +589,6 @@ export type WorldProjection = {
   readonly marketDay?: MarketDayState;
   /** town-rules-v1: current values of the definition's generic town rule entries. */
   readonly townRules?: TownRulesState;
-  /** town-courts-v1: cases, rulings and the court's terms; absent: no court. */
-  readonly publicCourts?: PublicCourtsState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
   readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;
@@ -1288,10 +1285,6 @@ function applyWorldEventUnobserved(
   if (transit) return transit;
   const care = applyPublicCareChargedProjection(sourceProjection, event);
   if (care) return care;
-  const court = applyResidentCourtProjection(sourceProjection, event);
-  if (court) return court;
-  const courts = applyPublicCourtsSettledProjection(sourceProjection, event);
-  if (courts) return courts;
   const vitality = applyResidentVitalityProjection(sourceProjection, event);
   if (vitality) return vitality;
   const estate = applyResidentEstateProjection(sourceProjection, event);
@@ -4111,6 +4104,6 @@ function withoutPendingApplicationsOf<
     (application) => application.agentId !== agentId || application.status !== 'pending',
   );
 }
-import type { PublicCourtsState, PublicGovernanceState } from '@aivilization/governance';
+import type { PublicGovernanceState } from '@aivilization/governance';
 import type { TownGovernancePolicy } from '@aivilization/society';
 import { applyResidentPublicGovernanceProjection } from './projectionReducers/publicGovernance';

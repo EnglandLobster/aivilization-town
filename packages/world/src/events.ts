@@ -34,12 +34,6 @@ import type {
 } from './publicTransit';
 import type { PublicCareChargedPayload } from './publicServices';
 import type { ResidentLogisticsPayload } from './residentLogistics';
-import type {
-  CourtRulingCommit,
-  PublicCourtsSettledPayload,
-  ResidentCourtPayload,
-} from './publicCourts';
-import type { CourtTermsChanged } from '@aivilization/governance';
 import type { AgreementSettlementPayload } from './agreementSettlement';
 import type { ClinicFeeChargedPayload } from './clinicCare';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
@@ -2112,10 +2106,6 @@ export type WorldEventPayloadByType = {
     readonly servicesChange?: PublicServicesChanged;
     /** town-logistics-v1: `set-logistics`, or invalidating an act that set it. */
     readonly logisticsChange?: LogisticsTermsChanged;
-    /** town-courts-v1: `set-courts`, or invalidating an act that set it. */
-    readonly courtsChange?: CourtTermsChanged;
-    /** town-courts-v1: a judge's `rule-case` act and the money and goods it moved. */
-    readonly courtRuling?: CourtRulingCommit;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicOfficeAppointed: PublicOfficeAppointedPayload;
@@ -2124,12 +2114,10 @@ export type WorldEventPayloadByType = {
   readonly PublicTransitRideCancelled: PublicTransitRideCancelledPayload;
   readonly PublicTransitDeparturesSettled: PublicTransitSettledPayload;
   readonly PublicCareCharged: PublicCareChargedPayload;
-  readonly ResidentCourtCommitted: ResidentCourtPayload;
   /** agreements-v1 (gen2): the money one agreement, obligation or ruling step moves. */
   readonly ResidentAgreementSettled: AgreementSettlementPayload;
   /** town-clinic-v1 (gen2): a consultation's fee into the treasury. */
   readonly ClinicFeeCharged: ClinicFeeChargedPayload;
-  readonly PublicCourtsSettled: PublicCourtsSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

@@ -94,8 +94,6 @@ export const OPERATOR_OPTIONS = {
   'skilled-work': { type: 'boolean' },
   transit: { type: 'boolean' },
   'public-services': { type: 'boolean' },
-  courts: { type: 'boolean' },
-  'town-archive': { type: 'boolean' },
   'balance-of-payments': { type: 'boolean' },
   'price-index-winsor': { type: 'boolean' },
   'transit-demand': { type: 'boolean' },

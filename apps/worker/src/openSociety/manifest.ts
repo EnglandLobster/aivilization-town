@@ -569,19 +569,6 @@ export function createOpenSocietyManifest(input: {
    */
   logistics?: boolean;
   /**
-   * A public court (town-courts-v1): a party to an order, deposit or payment request files a case
-   * for a fee to the treasury; an elected judge rules within the remedies code enforces (divide the
-   * escrow, order a bounded payment, dismiss), executed at once; unruled cases lapse. The mayor or a
-   * direct proposal sets its terms. Requires publicOffices and commerce; absent: no court.
-   */
-  courts?: boolean;
-  /**
-   * The town's public history as an official register (town-archive-v1): elections, office acts,
-   * decisions and reversals, rulings, arrivals and deaths, enterprises, associations and shops, one
-   * line each, newest first, with a signpost count. Requires publicRegistries; absent: none.
-   */
-  townArchive?: boolean;
-  /**
    * balance-of-payments-v1: keep an optional boundary-flow sub-projection and serve one read-only
    * report in the government app. Off unless given; no profile enables it.
    */
@@ -624,10 +611,6 @@ export function createOpenSocietyManifest(input: {
   if (input.socialNeed && !input.nearby) throw Error('social-need-requires-nearby');
   if (input.readableTime && input.continuity !== true)
     throw Error('readable-time-requires-calendar');
-  if (input.courts && (!input.publicOffices || input.life === false))
-    throw Error('courts-require-public-offices-and-commerce');
-  if (input.townArchive && !input.publicRegistries)
-    throw Error('town-archive-requires-public-registries');
   if (input.residentProvision && !input.publicGovernance)
     throw Error('resident-provision-requires-public-governance');
   if (input.residentSpending && !input.publicGovernance)
@@ -840,7 +823,6 @@ export function createOpenSocietyManifest(input: {
               transit: input.transit === true,
               services: input.publicServices === true,
               logistics: input.logistics === true,
-              courts: input.courts === true,
               ...(input.publicOffices ? { officeChecks: townOfficeChecks(definition) } : {}),
               ...(input.officeNotice
                 ? {
@@ -901,15 +883,6 @@ export function createOpenSocietyManifest(input: {
               requireInstitutionTerms(definition, 'logistics'),
               settlements,
             ),
-          ),
-        }
-      : {}),
-    ...(input.courts
-      ? {
-          publicCourts: createPublicCourtsState(
-            premisesWorld.clock.now,
-            requireInstitutionTerms(definition, 'courts'),
-            definition.scale?.courts,
           ),
         }
       : {}),
@@ -1536,7 +1509,6 @@ export function createOpenSocietyManifest(input: {
     world = { ...world, streetFootfall: createStreetFootfallState() };
   return {
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
-    ...(input.townArchive ? { townArchivePolicy: TOWN_ARCHIVE_POLICY } : {}),
     ...(balanceOfPaymentsPolicy ? { balanceOfPaymentsPolicy } : {}),
     ...(definition.industry === undefined
       ? {}
@@ -1782,12 +1754,6 @@ export function createOpenSocietyManifest(input: {
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
-      ...(input.courts
-        ? {
-            courts: townCourtsPolicy(definition.scale?.courts).version,
-          }
-        : {}),
-      ...(input.townArchive ? { townArchive: TOWN_ARCHIVE_POLICY.version } : {}),
       ...(input.residentProvision
         ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
         : {}),
@@ -1943,7 +1909,6 @@ function assertDefinitionCovers(
   input: Parameters<typeof createOpenSocietyManifest>[0],
 ) {
   if (input.publicOffices) requireInstitutionTerms(definition, 'offices');
-  if (input.courts) requireInstitutionTerms(definition, 'courts');
   if (input.transit) requireInstitutionTerms(definition, 'transit');
   if (input.logistics) requireInstitutionTerms(definition, 'logistics');
   if (input.publicServices) requireInstitutionTerms(definition, 'publicServices');
@@ -1959,9 +1924,7 @@ function assertDefinitionCovers(
 import {
   PUBLIC_GOVERNANCE_POLICY,
   PUBLIC_PAYMENTS_GRANT,
-  createPublicCourtsState,
   publicOfficesPolicy,
-  townCourtsPolicy,
 } from '@aivilization/governance';
 import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { publicBankWorldPolicies } from '@aivilization/world';
@@ -1988,7 +1951,6 @@ import { enableOutsideTraderEvent } from '@aivilization/world';
 import { OUTSIDE_PORT_COMMANDS_PROVENANCE } from '@aivilization/world';
 import { deriveValueAddedReferencePrices } from '@aivilization/economy';
 import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
-import { TOWN_ARCHIVE_POLICY } from './townArchive';
 import {
   emptyResidentExitState,
   enableResidentVitalityEvent,

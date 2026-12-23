@@ -726,8 +726,6 @@ export function buildOpenResidentContext(
     capabilities: [
       ...(state.world.materials?.extraction ? ['sources'] : []),
       ...(state.world.publicGovernance ? ['governance'] : []),
-      ...(state.world.publicCourts ? ['courts'] : []),
-      ...(state.townArchive ? ['history'] : []),
       'rules',
       ...(state.world.materials ? ['stocks', 'production'] : []),
       ...(state.world.premises ? ['sites', 'construction', 'premises', 'materials'] : []),

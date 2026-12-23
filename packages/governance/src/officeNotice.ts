@@ -41,7 +41,6 @@ export function assertOfficeNotice(notice: OfficeNotice): void {
 export const OFFICE_NOTICE_SETTING_KINDS = [
   'set-bank',
   'set-budget',
-  'set-courts',
   'set-employment',
   'set-housing',
   'set-logistics',

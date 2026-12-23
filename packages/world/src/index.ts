@@ -127,7 +127,6 @@ export * from './publicRelief';
 export * from './publicTransit';
 export * from './publicServices';
 export * from './residentLogistics';
-export * from './publicCourts';
 export * from './agreementSettlement';
 export * from './clinicCare';
 export * from './publicInfra';

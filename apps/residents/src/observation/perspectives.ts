@@ -167,11 +167,6 @@ function correspondence(commits: Records, id: string, at: number) {
             );
           }
         }
-      if (e.type === 'ResidentCourtCommitted') {
-        const filing = e.payload.event;
-        if (filing.type === 'CourtCaseFiled' && filing.case.filerId === id)
-          add('本人诉求', filing.case.claim, true);
-      }
     }
     for (const e of c.agreementEvents ?? [])
       if (e.type === 'CaseChanged') {

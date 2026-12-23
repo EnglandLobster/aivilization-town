@@ -46,7 +46,6 @@ import { initialLifeCourseStateFor } from './lifeCourseRuntime';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
 import { foldOutsideBopWorldEvent } from './outside/balance';
-import { emptyTownArchive, recordArchiveFacts } from './townArchive';
 import { emptyInPersonState } from './nearby/nearbyTypes';
 import {
   derivePresenceAfter,
@@ -251,9 +250,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.publicRegistriesPolicy
       ? { publicRegistries: emptyPublicRegistries(manifest.publicRegistriesPolicy) }
       : {}),
-    ...(manifest.townArchivePolicy
-      ? { townArchive: emptyTownArchive(manifest.townArchivePolicy) }
-      : {}),
     ...(manifest.balanceOfPaymentsPolicy
       ? {
           balanceOfPayments: initialBalanceOfPayments(manifest, manifest.balanceOfPaymentsPolicy),
@@ -336,7 +332,7 @@ export function applyOpenSocietyEffects(
  * `scale-engine-v2` E1 (RFC W4 §10): the per-resident world tables a lineage writes in place across
  * commits. They are the tables nearly every commit touches (bodies, activities, study and rest
  * sessions, mood) and that no reader of the state a commit started from consults once the commit is
- * applied (`recordPublicFacts`, `recordArchiveFacts` and `recordReviewFacts` read other slices).
+ * applied (`recordPublicFacts` and `recordReviewFacts` read other slices).
  */
 const LINEAGE_IN_PLACE_TABLES = [
   'agents',
@@ -957,7 +953,7 @@ export function applyOpenSocietyCommit(
           createProjectionDraft(options.lineage?.worldTables),
           options.lineage,
         );
-        const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
+        const recorded = recordPublicFacts(state, next, commit);
         return {
           ...recordResultsToTell(recordReviewFacts(state, recorded, commit), commit),
           revision: commit.sequence,

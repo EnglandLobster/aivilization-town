@@ -550,20 +550,6 @@ export function residentStakes(
       text: `你申请了公职「${own.occupationName}」${decision === undefined ? '' : `，${decision.at} 出结果（${decision.how}）`}；一起申请的还有 ${rivals.length} 人${rivals.length === 0 ? '' : `：${rivals.map(name).join('、')}`}`,
     });
   }
-  for (const courtCase of Object.values(state.world.publicCourts?.cases ?? {}).sort(
-    (a, b) => a.n - b.n,
-  )) {
-    if (courtCase.status !== 'pending') continue;
-    if (courtCase.filerId !== actorId && courtCase.respondentId !== actorId) continue;
-    const filer = courtCase.filerId === actorId;
-    const other = filer ? courtCase.respondentId : courtCase.filerId;
-    party(other);
-    lines.push({
-      relation: 'court',
-      at: courtCase.filedAt,
-      text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${courtCase.id}）`,
-    });
-  }
   // agreements-v1 (gen2): obligations still owed (defaults included) and open cases, by record.
   const agreements = state.agreements;
   const utilityLedger = utilityNetworkLedgerOf(state.world);
@@ -739,26 +725,6 @@ export function stakesFeed(
         text: `${name(speech.authorId)} 公开${speech.kind === 'post' ? '发帖' : speech.kind === 'review' ? '写了评价' : '回复了评价'}：「${speech.summary}」`,
       });
     }
-    const archive = state.townArchive;
-    if (archive !== undefined) {
-      const seen = new Set<number>();
-      const size = archive.policy.itemsPerPage;
-      for (const id of parties) {
-        const index = archive.byPerson[id];
-        if (index === undefined) continue;
-        // Newest first within the person's index until the lines are older than `since`.
-        for (let i = index.total - 1; i >= 0; i--) {
-          const n = index.pages[String(Math.floor(i / size))]?.[i % size];
-          if (n === undefined) continue;
-          // The index holds each line's number, 1-based; the log holds line n at position n - 1.
-          const item = archive.items.pages[String(Math.floor((n - 1) / size))]?.[(n - 1) % size];
-          if (item === undefined || item.at < since) break;
-          if (seen.has(n) || item.people.includes(actorId)) continue;
-          seen.add(n);
-          items.push({ at: item.at, kind: 'archive', partyId: id, id: item.id, text: item.fact });
-        }
-      }
-    }
     const commerce = state.world.residentCommerce;
     if (commerce !== undefined) {
       const mine = new Set(
@@ -781,8 +747,9 @@ export function stakesFeed(
             text: `${name(offer.sellerId)} ${offer.active ? `挂出 ${offer.commodity}，${amount(offer.unitPrice)} 元一份` : `撤下了 ${offer.commodity} 的报价`}（报价 ${offer.id}）`,
           });
     }
-    for (const courtCase of Object.values(state.world.publicCourts?.cases ?? {}))
+    for (const courtCase of Object.values(state.agreements?.cases ?? {}))
       if (
+        courtCase.judgeKind === 'court' &&
         courtCase.filedAt >= since &&
         courtCase.filerId !== actorId &&
         courtCase.respondentId !== actorId &&

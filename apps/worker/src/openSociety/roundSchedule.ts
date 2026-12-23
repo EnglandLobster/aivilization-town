@@ -96,7 +96,7 @@ function nextFinalDayBallotBoundary(
  *
  * Inflections that still wake an away worker immediately:
  * - urgent household / family care crisis (`household-care`, `immediate`, due now)
- * - pending court case / summons (`publicCourts.cases` or `agreements.cases`)
+ * - pending court case / summons (`agreements.cases`)
  * - defaulted / overdue obligation or matured unpaid commercial loan
  * - unvoted eligible town election or proposal inside its final 24h window
  * - explicit illness / wage crisis wake reason
@@ -134,18 +134,15 @@ export function hasUrgentOutworkInflection(
   }
   const agreements = state.agreements;
   const hasCourtCase =
-    Object.values(state.world.publicCourts?.cases ?? {}).some(
-      (c) => c.status === 'pending' && (c.filerId === actorId || c.respondentId === actorId),
-    ) ||
-    (agreements !== undefined &&
-      agreements.openCases.some((id) => {
-        const c = agreements.cases[id];
-        return (
-          c !== undefined &&
-          c.status === 'open' &&
-          (c.filerId === actorId || c.respondentId === actorId)
-        );
-      }));
+    agreements !== undefined &&
+    agreements.openCases.some((id) => {
+      const c = agreements.cases[id];
+      return (
+        c !== undefined &&
+        c.status === 'open' &&
+        (c.filerId === actorId || c.respondentId === actorId)
+      );
+    });
   if (hasCourtCase) return true;
   const hasUrgentDebt =
     agreements !== undefined &&

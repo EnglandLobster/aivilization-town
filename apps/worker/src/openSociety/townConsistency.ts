@@ -1,15 +1,12 @@
 import { assertPublicBankTerms } from '@aivilization/credit';
 import {
-  assertCourtTerms,
   assertPublicOffices,
   officeChecksOf,
   officeNoticeOf,
-  publicCourtsGrant,
   publicOfficesGrant,
   publicOfficesPolicy,
   publicServicesGrant,
   publicTransitGrant,
-  townCourtsPolicy,
 } from '@aivilization/governance';
 import {
   PUBLIC_TRANSIT_DEMAND_VERSION,
@@ -93,7 +90,6 @@ export function assertTownConsistency(
   definition: TownDefinition,
 ): void {
   if (world.publicGovernance?.authority.offices) requireInstitutionTerms(definition, 'offices');
-  if (world.publicCourts) requireInstitutionTerms(definition, 'courts');
   if (world.publicTransit) requireInstitutionTerms(definition, 'transit');
   if (world.residentLogistics) requireInstitutionTerms(definition, 'logistics');
   if (world.publicServices) requireInstitutionTerms(definition, 'publicServices');
@@ -176,18 +172,9 @@ export function assertTownConsistency(
   if (!!world.materials?.resourcePrincipals !== !!grant?.resourceCustody)
     throw Error('inconsistent-resource-principals-state');
   if (!!world.publicBank !== !!grant?.offices) throw Error('inconsistent-public-offices-state');
-  if (!!world.publicCourts !== !!grant?.courts) throw Error('inconsistent-public-courts-state');
   // Scaled institutions (scale track S3): the recorded policy and grant are the ones the town's
   // definition gives (v1 without its scale entry), and the terms in force are within them.
   const scale = definition.scale ?? {};
-  if (world.publicCourts) {
-    const policy = townCourtsPolicy(scale.courts);
-    if (!publicEqual(world.publicCourts.policy, policy))
-      throw Error('unsupported-town-courts-policy');
-    if (!publicEqual(grant?.courts, publicCourtsGrant(scale.courts)))
-      throw Error('inconsistent-public-courts-grant');
-    assertCourtTerms(world.publicCourts.terms.terms, policy);
-  }
   if (!!world.publicRelief !== !!grant?.relief) throw Error('inconsistent-public-relief-state');
   if (world.publicRelief) assertPublicReliefTerms(world.publicRelief.current.terms);
   if (!!world.publicTransit !== !!grant?.transit) throw Error('inconsistent-public-transit-state');

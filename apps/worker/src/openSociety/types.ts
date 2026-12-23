@@ -61,7 +61,6 @@ import type {
 } from '@aivilization/information';
 import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
 import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
-import type { TownArchivePolicy, TownArchiveState } from './townArchive';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import type { LandTenureLedger } from '@aivilization/premises';
 import type { PortBook } from '@aivilization/economy';
@@ -90,8 +89,6 @@ export type OpenSocietyManifest = {
   readonly canonicalMemoryContinuation?: CanonicalMemoryContinuation;
   /** public-registries-v1: official registers, wake signposts, only addressed group messages pushed. */
   readonly publicRegistriesPolicy?: PublicRegistriesPolicy;
-  /** town-archive-v1: the town's public history, one line per committed public fact. */
-  readonly townArchivePolicy?: TownArchivePolicy;
   /** balance-of-payments-v1: the optional boundary-flow sub-projection; absent keeps old bytes. */
   readonly balanceOfPaymentsPolicy?: BalanceOfPaymentsPolicy;
   /**
@@ -310,8 +307,6 @@ export type OpenSocietyState = {
   readonly cityChannels?: CityChannelDirectory;
   /** public-registries-v1; derived from committed facts at each commit (see recordPublicFacts). */
   readonly publicRegistries?: PublicRegistriesState;
-  /** town-archive-v1; derived from committed facts at each commit (see recordArchiveFacts). */
-  readonly townArchive?: TownArchiveState;
   /** balance-of-payments-v1: present exactly when the manifest enables the policy. */
   readonly balanceOfPayments?: BalanceOfPaymentsState;
   /** exact O(1) boundary-flow fold (lifetime + rolling 24h), lazy. */

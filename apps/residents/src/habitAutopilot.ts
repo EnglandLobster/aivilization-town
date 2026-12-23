@@ -736,9 +736,6 @@ export function evaluateCalmHabitAutopilot(
     );
   }
 
-  const publicCourtCases = Object.values(state.world.publicCourts?.cases ?? {}).filter(
-    (c) => c.status === 'pending' && (c.filerId === actorId || c.respondentId === actorId),
-  ).length;
   const agreementCases =
     agreements === undefined
       ? 0
@@ -747,9 +744,7 @@ export function evaluateCalmHabitAutopilot(
           if (c === undefined || c.status !== 'open') return false;
           return c.filerId === actorId || c.respondentId === actorId;
         }).length;
-  if (publicCourtCases > 0 || agreementCases > 0) {
-    add('court-notice', `publicCases=${publicCourtCases} agreementCases=${agreementCases}`);
-  }
+  if (agreementCases > 0) add('court-notice', `cases=${agreementCases}`);
 
   // 3. Enterprise owner/manager alerts & worker unemployment/wage alerts.
   const ownFirms = Object.values(state.world.enterprises).filter((ent) =>

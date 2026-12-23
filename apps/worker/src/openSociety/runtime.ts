@@ -2739,7 +2739,6 @@ export class OpenSocietyRuntime {
     this.settleDecisions();
     this.settleRelief();
     this.settleTransit();
-    this.settleCourts();
     this.settlePublicRent();
     this.settleSpoilage();
     this.settleOutside();
@@ -2775,8 +2774,6 @@ export class OpenSocietyRuntime {
       nextPublicReliefBoundary(working.world) ?? requested,
       // town-transit-v1: departures are decided on the world at the instant they are due.
       nextPublicTransitBoundary(working.world) ?? requested,
-      // town-courts-v1: a case lapses on the world at its pending limit.
-      nextPublicCourtsBoundary(working.world) ?? requested,
       // order-settlement-v2: a delivered order confirms itself on the world at its due instant.
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
@@ -3080,7 +3077,6 @@ export class OpenSocietyRuntime {
     this.settleDecisions();
     this.settleRelief();
     this.settleTransit();
-    this.settleCourts();
     this.settlePublicRent();
     this.settleSpoilage();
     this.settleOutside();
@@ -4181,32 +4177,6 @@ export class OpenSocietyRuntime {
     });
   }
   /**
-   * town-courts-v1: at a pending limit, the cases nobody ruled on lapse in one system commit; their
-   * escrow follows its normal rules. Moves no money and wakes nobody (each party sees it in their
-   * context). Nothing happens without a court or between boundaries.
-   */
-  private settleCourts(): void {
-    const world = this.state.world;
-    const boundary = nextPublicCourtsBoundary(world);
-    if (boundary === undefined || world.clock.now < boundary) return;
-    const requestId = `courts-${world.clock.now}-${this.state.revision}`;
-    const event = publicCourtsSettledEvent({
-      projection: world,
-      simulationId: this.manifest.simulationId,
-      requestId,
-      nextSequence: this.state.worldSequence + 1,
-    });
-    if (event?.type !== 'PublicCourtsSettled') return;
-    const s = event.payload.settlement;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.courts',
-      { worldEvents: [event] },
-      { at: s.at, policyVersion: s.policyVersion, lapsed: s.lapsed },
-    );
-  }
-  /**
    * agreements-v1 (gen2): at an instant something falls due, one system commit: offers lapse, due
    * money and goods obligations settle as agreed when the debtor can, unmet ones past their grace
    * are recorded as defaulted (and addressed to both parties).
@@ -5071,8 +5041,6 @@ import { executeTransitTool } from './transitTools';
 import { TRANSIT_CANCEL_TOOLS_BY_NAME } from './transitCatalog';
 import {
   nextOrderConfirmationBoundary,
-  nextPublicCourtsBoundary,
-  publicCourtsSettledEvent,
   residentOrdersAutoConfirmedEvent,
 } from '@aivilization/world';
 import {

@@ -225,6 +225,8 @@ export function publicOfficesGrant(
     scale: { maxSalaryPerDay: scale.maxSalaryPerDay },
   };
 }
+/** What an office may do: a public action by itself, or judge the town's cases. */
+export type OfficeLever = PublicAction['kind'] | 'rule-case';
 /** What an office may list: never the procedure itself, invalidation or removal (direct procedure only). */
 export const OFFICE_ACTION_KINDS = [
   'set-tax',
@@ -239,18 +241,18 @@ export const OFFICE_ACTION_KINDS = [
   'set-transit',
   'set-services',
   'set-logistics',
-  'set-courts',
   'set-sector-tax',
   'set-land-tenure',
   'set-commons-rules',
   'set-town-rule',
   'set-state-owned',
+  /** The judge's: whoever holds it rules the town's cases (agreements-v1). It is no public action. */
   'rule-case',
-] as const satisfies readonly PublicAction['kind'][];
+] as const satisfies readonly OfficeLever[];
 export type PublicOffice = {
   readonly id: string;
   readonly title: string;
-  readonly actions: readonly PublicAction['kind'][];
+  readonly actions: readonly OfficeLever[];
   readonly termMs: number;
   /** Paid from the treasury to the holder, pro rata, at each settlement; what it cannot pay lapses. */
   readonly salaryPerDay: number;
@@ -473,12 +475,8 @@ export type OfficeLevers = {
   readonly transit: boolean;
   readonly services: boolean;
   readonly logistics: boolean;
-  readonly courts: boolean;
   readonly townRules?: boolean;
-  /**
-   * agreements-v1 (gen2): the town's cases, which an elected judge rules (`rule-case`) without the
-   * order/escrow court of town-courts. Absent: false.
-   */
+  /** agreements-v1 (gen2): the town's cases, which an elected judge rules (`rule-case`). */
   readonly cases?: boolean;
 };
 /** The mechanism a lever governs; levers not listed govern what every public authority has. */
@@ -488,8 +486,7 @@ const LEVER_MECHANISM: Partial<Record<(typeof OFFICE_ACTION_KINDS)[number], keyo
   'set-transit': 'transit',
   'set-services': 'services',
   'set-logistics': 'logistics',
-  'set-courts': 'courts',
-  'rule-case': 'courts',
+  'rule-case': 'cases',
   'set-town-rule': 'townRules',
 };
 /** The levers a public authority's grant makes available. */
@@ -500,7 +497,6 @@ export function officeLeversOf(s: PublicGovernanceState): OfficeLevers {
     transit: !!s.grant.transit,
     services: !!s.grant.services,
     logistics: !!s.grant.logistics,
-    courts: !!s.grant.courts,
     townRules: s.grant.actions.includes('set-town-rule'),
   };
 }
@@ -518,8 +514,6 @@ export function foundingPublicOffices(
   assertPublicOffices(roster, publicOfficesPolicy(scale));
   const offices = roster.flatMap((office) => {
     const actions = office.actions.filter((kind) => {
-      // A judge rules the cases of agreements-v1 as well as town-courts' docket.
-      if (kind === 'rule-case' && levers.cases === true) return true;
       const mechanism = LEVER_MECHANISM[kind as (typeof OFFICE_ACTION_KINDS)[number]];
       return mechanism === undefined || levers[mechanism] === true;
     });
@@ -544,7 +538,7 @@ export function enablePublicOfficesAuthority(
     readonly checks?: OfficeChecks;
     /** The town's notice rules; present: public-offices-v4 (requires checks). */
     readonly notice?: OfficeNotice;
-    /** agreements-v1 (gen2): a judge's seat rules the town's cases without town-courts. */
+    /** agreements-v1 (gen2): a judge's seat rules the town's cases. */
     readonly cases?: boolean;
   },
 ): PublicGovernanceState {
@@ -562,11 +556,8 @@ export function enablePublicOfficesAuthority(
     throw Error('public-offices-services-lever-requires-public-services');
   if (held.has('set-logistics') && !s.grant.logistics)
     throw Error('public-offices-logistics-lever-requires-logistics');
-  if (
-    (held.has('set-courts') || (held.has('rule-case') && input.cases !== true)) &&
-    !s.grant.courts
-  )
-    throw Error('public-offices-court-levers-require-courts');
+  if (held.has('rule-case') && input.cases !== true)
+    throw Error('public-offices-judge-requires-cases');
   const added: PublicAction['kind'][] = [
     'remove-officer',
     'set-bank',

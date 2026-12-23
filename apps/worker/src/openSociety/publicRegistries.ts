@@ -70,9 +70,7 @@ type PublicPlace =
   /** market-street-v1: every review in town. */
   | 'reviews'
   /** market-street-v1: reviews of my own sales; a cursor for what is pushed to me, not a signpost. */
-  | 'reviews-of-me'
-  /** town-archive-v1: the town's public history. */
-  | 'history';
+  | 'reviews-of-me';
 export type PublicRegistriesState = {
   readonly policy: PublicRegistriesPolicy;
   readonly commerce: {
@@ -261,8 +259,6 @@ function placeTotal(
       return r.decisions;
     case 'office-acts':
       return r.officeActs;
-    case 'history':
-      return state.townArchive?.items.total ?? 0;
   }
 }
 /**

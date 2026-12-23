@@ -210,15 +210,6 @@ export function standingSetting(
         }
       );
     }
-    case 'set-courts': {
-      const t = w.publicCourts?.terms;
-      return (
-        t && {
-          revision: t.revision,
-          action: { kind, expectedRevision: t.revision, terms: { ...t.terms } },
-        }
-      );
-    }
     case 'set-sector-tax':
     case 'set-land-tenure':
     case 'set-commons-rules':
@@ -253,10 +244,8 @@ export function officeActRestoration(
   if (!act.replaced)
     // A standing setting that did not exist before the act (a town's first subsidy) has no
     // earlier value to return to: residents change it directly instead.
-    // A ruling, like a payment, is not undone: the money it moved stays where it went.
-    return act.action.kind === 'pay' ||
-      act.action.kind === 'control-resource' ||
-      act.action.kind === 'rule-case'
+    // A payment is not undone: the money it moved stays where it went.
+    return act.action.kind === 'pay' || act.action.kind === 'control-resource'
       ? { accepted: true }
       : { accepted: false, reason: 'public-office-act-nothing-to-restore' };
   const now = standingSetting(w, act.action.kind, policies);

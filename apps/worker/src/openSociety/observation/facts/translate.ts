@@ -231,7 +231,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'RegionalServiceQualityUpdated',
   'RenewableResourceExtracted',
   'RenewableResourceRegenerated',
-  'ResidentCourtCommitted',
   // Agreement steps (filing fees, obligation and court transfers) are balanced domestic transfers
   // already carried by their accounting transactions into the money-flow matrix; the v7 contract
   // has no neutral agreement-settlement fact family.
@@ -307,7 +306,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentLogisticsCommitted',
   'ResidentMaterialsCommitted',
   'ResidentPremisesCommitted',
-  'ResidentCourtCommitted',
   'ResidentRestSessionChanged',
   'ResidentPublicGovernanceCommitted',
   'AgentRegistrationRejected',

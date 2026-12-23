@@ -138,9 +138,6 @@ test('institutions and features: optional entries, each by its owner, nothing el
   expect(() => institutions({ transit: { ...v0.institutions.transit!, fare: 100_000 } })).toThrow(
     'invalid-town-definition:institutions:transit:',
   );
-  expect(() => institutions({ courts: { ...v0.institutions.courts!, filingFee: -1 } })).toThrow(
-    'invalid-town-definition:institutions:courts:court-terms-outside-bounds',
-  );
   expect(() => institutions({ offices: [] })).toThrow(
     'invalid-town-definition:institutions:offices:invalid-public-offices',
   );

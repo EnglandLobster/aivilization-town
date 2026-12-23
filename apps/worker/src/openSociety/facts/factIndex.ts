@@ -276,8 +276,6 @@ function factsOfCommit(
         for (const governanceEvent of event.payload.events) {
           if (governanceEvent.type === 'PublicOfficeActed') {
             const act = governanceEvent.act;
-            // A ruling is its own fact kind, recorded from the court's exact event below.
-            if (act.action.kind === 'rule-case') continue;
             add(records, {
               kind: 'office-act',
               sourceId: act.id,
@@ -290,34 +288,31 @@ function factsOfCommit(
             });
           }
         }
-        const ruled = event.payload.courtRuling?.event;
-        if (ruled && ruled.type === 'CourtCaseRuled') {
-          const courtCase =
-            before.world.publicCourts?.cases[ruled.caseId] ??
-            after.world.publicCourts?.cases[ruled.caseId];
-          if (courtCase) {
-            const ruling = ruled.ruling;
-            add(records, {
-              kind: 'ruling',
-              sourceId: ruled.caseId,
-              parties: [
-                { role: 'judge', residentId: ruling.judgeId },
-                { role: 'filer', residentId: courtCase.filerId },
-                { role: 'respondent', residentId: courtCase.respondentId },
-              ],
-              occurredAt: ruling.at,
-              attachRoles: 'public',
-              subjectRole: 'judge',
-              publicFields: { remedy: ruling.remedy.kind },
-              publicKind: true,
-            });
-          }
-        }
         break;
       }
       default:
         break;
     }
+  }
+  for (const event of commit.agreementEvents ?? []) {
+    if (event.type !== 'CaseChanged' || event.change !== 'ruled') continue;
+    const { case: kase } = event;
+    const judgeId = kase.actingJudgeId ?? kase.judgeId;
+    if (kase.judgeKind !== 'court' || kase.ruling === undefined || judgeId === undefined) continue;
+    add(records, {
+      kind: 'ruling',
+      sourceId: kase.id,
+      parties: [
+        { role: 'judge', residentId: judgeId },
+        { role: 'filer', residentId: kase.filerId },
+        { role: 'respondent', residentId: kase.respondentId },
+      ],
+      occurredAt: kase.ruling.at,
+      attachRoles: 'public',
+      subjectRole: 'judge',
+      publicFields: { remedy: kase.ruling.remedies.map((one) => one.kind).join(',') },
+      publicKind: true,
+    });
   }
   return records;
 }

@@ -4,13 +4,6 @@ import {
 } from '@aivilization/authority';
 import { assertPublicBankTerms } from '@aivilization/credit';
 import {
-  assertCourtRemedy,
-  assertCourtScale,
-  assertCourtTerms,
-  publicCourtsGrant,
-  townCourtsPolicy,
-} from './courts';
-import {
   assertOfficeScale,
   publicOfficesGrant,
   type OfficeChecks,
@@ -56,7 +49,6 @@ import {
   PUBLIC_TRANSIT_GRANT,
   PUBLIC_SERVICES_GRANT,
   PUBLIC_LOGISTICS_GRANT,
-  PUBLIC_COURTS_GRANT,
   grantScale,
   type PublicAction,
   type PublicMoneyAccount,
@@ -125,10 +117,6 @@ function checkedOfficesGrantValid(grant: object): boolean {
     return false;
   }
 }
-/** The court policy a grant's terms are bounded by. */
-export function grantCourtsPolicy(grant: PublicJurisdictionGrant) {
-  return townCourtsPolicy(grant.courts ? grantScale(grant.courts) : undefined);
-}
 /** The transit policy a grant's terms are bounded by. */
 export function grantTransitPolicy(grant: PublicJurisdictionGrant) {
   return publicTransitPolicy(grant.transit ? grantScale(grant.transit) : undefined);
@@ -152,7 +140,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
       'transit',
       'services',
       'logistics',
-      'courts',
     ],
   );
   if (grant.transit)
@@ -167,12 +154,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   require(grant.actions.includes('set-transit') === !!grant.transit);
   if (grant.logistics) require(publicEqual(grant.logistics, PUBLIC_LOGISTICS_GRANT));
   require(grant.actions.includes('set-logistics') === !!grant.logistics);
-  if (grant.courts)
-    require(
-      scaledGrantValid(grant.courts, PUBLIC_COURTS_GRANT, publicCourtsGrant, assertCourtScale),
-    );
-  require(grant.actions.includes('set-courts') === !!grant.courts);
-  require(grant.actions.includes('rule-case') === !!grant.courts);
   if (grant.relief) require(publicEqual(grant.relief, PUBLIC_RELIEF_GRANT));
   require(grant.actions.includes('set-relief') === !!grant.relief);
   if (grant.services)
@@ -245,8 +226,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'remove-officer',
           'fund-service',
           'fund-goods',
-          'set-courts',
-          'rule-case',
           'set-sector-tax',
           'set-land-tenure',
           'set-commons-rules',
@@ -355,26 +334,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   require(publicTime(a.expectedRevision));
-  if (a.kind === 'set-courts') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
-    require(!!grant.courts && a.expectedRevision >= 1);
-    try {
-      assertCourtTerms(a.terms, grantCourtsPolicy(grant));
-    } catch {
-      require(false);
-    }
-    return;
-  }
-  if (a.kind === 'rule-case') {
-    keys(a, ['kind', 'caseId', 'expectedRevision', 'remedy']);
-    require(!!grant.courts && publicId(a.caseId) && a.expectedRevision >= 1);
-    try {
-      assertCourtRemedy(a.remedy);
-    } catch {
-      require(false);
-    }
-    return;
-  }
   if (a.kind === 'set-bank') {
     keys(a, ['kind', 'expectedRevision', 'terms']);
     require(!!grant.offices && a.expectedRevision >= 1);

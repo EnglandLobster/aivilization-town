@@ -161,34 +161,6 @@ function closePeerSet(
   return peers;
 }
 
-type CaseParties = { readonly filerId?: string; readonly respondentId?: string };
-
-/** Collect filed cases' parties from committed events so a later ruling can name them. */
-function casePartiesOf(events: readonly LifeSpineSourceEvent[]): Map<string, CaseParties> {
-  const map = new Map<string, CaseParties>();
-  for (const event of events) {
-    const payload = event.payload;
-    if (!isObject(payload)) continue;
-    const note = (courtCase: unknown) => {
-      if (!isObject(courtCase)) return;
-      const id = str(courtCase.id);
-      if (id === undefined) return;
-      const filerId = str(courtCase.filerId);
-      const respondentId = str(courtCase.respondentId);
-      map.set(id, {
-        ...(filerId === undefined ? {} : { filerId }),
-        ...(respondentId === undefined ? {} : { respondentId }),
-      });
-    };
-    if (event.type === 'ResidentCourtCommitted' && isObject(payload.event)) {
-      if (payload.event.type === 'CourtCaseFiled') note(payload.event.case);
-    } else if (event.type === 'CourtCaseFiled') {
-      note(payload.case);
-    }
-  }
-  return map;
-}
-
 function enterpriseOwnersOf(events: readonly LifeSpineSourceEvent[]): Map<string, string> {
   const owners = new Map<string, string>();
   for (const event of events) {
@@ -224,19 +196,11 @@ function parseInnerGovernance(
       );
     }
   }
-  const ruling =
-    isObject(payload.courtRuling) && isObject(payload.courtRuling.event)
-      ? payload.courtRuling.event
-      : undefined;
-  if (ruling !== undefined && ruling.type === 'CourtCaseRuled') {
-    out.push(...courtRuling(payload, ruling, actorId, input, make));
-  }
   return out;
 }
 
 type MilestoneInput = {
   readonly closePeers: ReadonlySet<string>;
-  readonly caseParties: ReadonlyMap<string, CaseParties>;
   readonly enterpriseOwners: ReadonlyMap<string, string>;
   readonly partnershipMembers: ReadonlyMap<string, readonly string[]>;
   readonly learnedAt: number;
@@ -269,50 +233,13 @@ function milestoneMaker(
   });
 }
 
-function remedyText(remedy: unknown): string {
-  if (!isObject(remedy)) return '已裁决';
-  if (remedy.kind === 'dismiss') return '驳回';
-  if (remedy.kind === 'escrow') return '按裁决分配托管物';
-  if (remedy.kind === 'payment') {
-    const amount = num(remedy.amount);
-    return amount === undefined ? '判令付款' : `判令付款 ${amount} 元`;
-  }
-  return '已裁决';
-}
-
-function courtRuling(
-  payload: Record<string, unknown>,
-  rulingEvent: Record<string, unknown>,
-  actorId: string,
-  input: MilestoneInput,
-  make: MilestoneMaker,
-): Built[] {
-  const caseId =
-    str(rulingEvent.caseId) ??
-    str(isObject(rulingEvent.case) ? rulingEvent.case.id : undefined) ??
-    '';
-  const known = caseId === '' ? undefined : input.caseParties.get(caseId);
-  const ruling = isObject(rulingEvent.ruling) ? rulingEvent.ruling : undefined;
-  const judgeId = str(ruling?.judgeId);
-  const parties = [
-    ...(known?.filerId === undefined ? [] : [known.filerId]),
-    ...(known?.respondentId === undefined ? [] : [known.respondentId]),
-    ...strs(payload.partyIds),
-    ...(judgeId === undefined ? [] : [judgeId]),
-  ];
-  const actorInvolved =
-    parties.includes(actorId) ||
-    str(payload.actorId) === actorId ||
-    str(isObject(rulingEvent.case) ? rulingEvent.case.filerId : undefined) === actorId ||
-    str(isObject(rulingEvent.case) ? rulingEvent.case.respondentId : undefined) === actorId;
-  if (!actorInvolved) return [];
-  return [
-    make(
-      'court',
-      `法庭对案件${caseId === '' ? '' : ` ${caseId} `}作出裁决：${remedyText(ruling?.remedy)}`,
-      parties,
-    ),
-  ];
+function remediesText(remedies: unknown): string {
+  const list = Array.isArray(remedies) ? remedies.filter(isObject) : [];
+  const cents = list
+    .filter(({ kind }) => kind === 'transfer' || kind === 'judgment-obligation')
+    .reduce((sum, one) => sum + (num(one.amountCents) ?? 0), 0);
+  if (cents > 0) return `判付 ${cents / 100} 元`;
+  return list.some(({ kind }) => kind === 'dismiss') ? '驳回' : '已裁决';
 }
 
 function milestoneOfEvent(
@@ -591,13 +518,19 @@ function milestoneOfEvent(
         ),
       ];
     }
-    case 'ResidentCourtCommitted': {
-      const inner = isObject(payload.event) ? payload.event : undefined;
-      if (inner === undefined || inner.type !== 'CourtCaseRuled') return [];
-      return courtRuling(payload, inner, actorId, input, make);
-    }
-    case 'CourtCaseRuled': {
-      return courtRuling(payload, payload, actorId, input, make);
+    case 'CaseChanged': {
+      const kase = isObject(payload.case) ? payload.case : undefined;
+      if (payload.change !== 'ruled' || kase === undefined) return [];
+      const [filer, respondent] = [str(kase.filerId), str(kase.respondentId)];
+      const ruling = isObject(kase.ruling) ? kase.ruling : undefined;
+      if (filer !== actorId && respondent !== actorId) return [];
+      return [
+        make(
+          'court',
+          `${filer === actorId ? '你告的' : '告你的'}案子 ${str(kase.id) ?? ''} 判了：${remediesText(ruling?.remedies)}`,
+          [filer, respondent].filter((id): id is string => id !== undefined),
+        ),
+      ];
     }
     case 'PublicOfficeAppointed': {
       const appointed = str(payload.residentId);
@@ -675,7 +608,6 @@ function householdMembersOf(events: readonly LifeSpineSourceEvent[]): {
 /** What a life is told from: every kind read above, and nothing else a town commits. */
 export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'ResidentPublicGovernanceCommitted',
-  'CourtCaseFiled',
   'EnterpriseMemberJoined',
   'JobAssigned',
   'ResidentRetired',
@@ -702,8 +634,7 @@ export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'ResidentIllnessChanged',
   'LoanDefaulted',
   'ObligationChanged',
-  'ResidentCourtCommitted',
-  'CourtCaseRuled',
+  'CaseChanged',
   'PublicOfficeAppointed',
   'PublicOfficerRemoved',
   'PublicOfficeRemoved',
@@ -813,14 +744,12 @@ export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {
   }
   const visibleSources = visibleEvents.map((entry) => entry.event);
   const closePeers = closePeerSet(visibleSources, input.actorId, input.closePeerIds ?? []);
-  const caseParties = casePartiesOf(visibleSources);
   const enterpriseOwners = enterpriseOwnersOf(visibleSources);
   const { partnershipMembers } = householdMembersOf(visibleSources);
   const built: Built[] = [];
   for (const { event, learnedAt } of visibleEvents) {
     for (const item of milestoneOfEvent(event, input.actorId, {
       closePeers,
-      caseParties,
       enterpriseOwners,
       partnershipMembers,
       learnedAt,

@@ -89,11 +89,15 @@ const events: LifeSpineSourceEvent[] = [
     eventId: 'ev-court',
     seq: 10,
     occurredAt: occurred(4, 16),
-    type: 'CourtCaseRuled',
+    type: 'CaseChanged',
     payload: {
-      caseId: 'c1',
-      case: { id: 'c1', filerId: 'r1', respondentId: 'r2' },
-      ruling: { judgeId: 'r3', remedy: { kind: 'payment', amount: 30 } },
+      change: 'ruled',
+      case: {
+        id: 'c1',
+        filerId: 'r1',
+        respondentId: 'r2',
+        ruling: { remedies: [{ kind: 'transfer', from: 'r2', to: 'r1', amountCents: 3_000 }] },
+      },
     },
   },
   {
@@ -184,7 +188,7 @@ test('lifeSpine projects milestones deterministically and ignores daily noise', 
   expect(before.find((entry) => entry.eventId === 'ev-ill-end')?.text).toContain('好转');
   const court = before.find((entry) => entry.eventId === 'ev-court');
   expect(court?.category).toBe('court');
-  expect(court?.text).toContain('判令付款 30 元');
+  expect(court?.text).toContain('判付 30 元');
   const office = before.find((entry) => entry.eventId === 'ev-office');
   expect(office?.category).toBe('office');
   expect(office?.text).toContain('clerk');

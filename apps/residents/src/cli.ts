@@ -45,8 +45,6 @@ const INIT_ONLY_OPTIONS = [
   'skilled-work',
   'transit',
   'public-services',
-  'courts',
-  'town-archive',
   'balance-of-payments',
   'bank-distribution-guard',
   'engine',

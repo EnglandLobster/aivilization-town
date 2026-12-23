@@ -108,7 +108,6 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   PublicOfficesSettled: 'authorised',
   PublicReliefSettled: 'authorised',
   PublicTransitRideCancelled: 'resident',
-  PublicCourtsSettled: 'authorised',
   ExternalMarketRebalanced: 'outside',
   ExternalTradeBalancesDecayed: 'outside',
   OutsideMarketSettled: 'outside',

@@ -122,7 +122,6 @@ function makeState(
     readonly requests?: Record<string, unknown>;
     readonly proposals?: Record<string, unknown>;
     readonly seats?: Record<string, unknown>;
-    readonly publicCourtCases?: Record<string, unknown>;
     readonly agreements?: Record<string, unknown>;
   } = {},
 ): AutopilotEvalState {
@@ -180,7 +179,6 @@ function makeState(
           offices: { offices: [], seats: overrides.seats ?? {} },
         },
       },
-      publicCourts: { cases: overrides.publicCourtCases ?? {} },
       activityTimeByAgent: {},
       transitByAgent: {},
     },
@@ -406,8 +404,13 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
       state: makeState({
         now: at(2, 8, 5),
         routines: baseRoutines,
-        publicCourtCases: {
-          c1: { id: 'c1', status: 'pending', filerId: 'r2', respondentId: 'r1' },
+        agreements: {
+          openAgreements: [],
+          agreements: {},
+          openObligations: [],
+          obligations: {},
+          openCases: ['C1'],
+          cases: { C1: { id: 'C1', status: 'open', filerId: 'r2', respondentId: 'r1' } },
         },
       }),
       actorId: 'r1',

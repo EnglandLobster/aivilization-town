@@ -2462,6 +2462,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // What was won, and the 20 yuan filing fee the winner had advanced.
       if (ctx.balanceOf(plaintiff!) !== owner + 7000)
         throw new Error('the ruling did not move the money');
+      for (const id of [plaintiff!, defendant!])
+        if (!JSON.stringify(ctx.runtime.context(id)).includes(`案子 ${caseId} 判了：判付 50 元`))
+          throw new Error(`${id} does not find the ruling in their life`);
+      await ctx.mustOk(plaintiff!, 'post_public', {
+        action: 'review',
+        record_id: caseId,
+        text: '判得公道。',
+      });
       ctx.assertNoMoneyFromOutside(before, 'governance-and-court');
     },
   },

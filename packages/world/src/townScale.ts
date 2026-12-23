@@ -14,11 +14,9 @@
  * premises calibration (`premises.policy`).
  */
 import {
-  assertCourtScale,
   assertOfficeChecks,
   assertOfficeNotice,
   assertOfficeScale,
-  type CourtScale,
   type OfficeChecks,
   type OfficeNotice,
   type OfficeScale,
@@ -41,8 +39,6 @@ export type PopulationCapacity = {
 export const DEFAULT_TOWN_MAX_RESIDENTS = 2_000;
 
 export type ScaleTerms = {
-  /** The largest payment one court ruling may order (town-courts-v2). */
-  readonly courts?: CourtScale;
   /** The highest daily salary of an elected office (public-offices-v2). */
   readonly offices?: OfficeScale;
   /** The highest transit fare (town-transit-v2). */
@@ -71,7 +67,6 @@ export type ScaleTerms = {
 };
 
 export const SCALE_ENTRIES = [
-  'courts',
   'offices',
   'transit',
   'publicServices',
@@ -94,7 +89,6 @@ export function assertScaleTerms(terms: ScaleTerms): void {
       throw Error(`${name}:${error instanceof Error ? error.message : String(error)}`);
     }
   };
-  entry('courts', terms.courts, assertCourtScale);
   entry('offices', terms.offices, assertOfficeScale);
   entry('transit', terms.transit, assertPublicTransitScale);
   entry('publicServices', terms.publicServices, assertPublicServicesScale);

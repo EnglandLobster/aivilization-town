@@ -152,27 +152,6 @@ export class IncidentIndex {
             [e.payload.agentId],
           );
           break;
-        case 'ResidentCourtCommitted':
-        case 'ResidentPublicGovernanceCommitted': {
-          const event =
-            e.type === 'ResidentCourtCommitted' ? e.payload.event : e.payload.courtRuling?.event;
-          if (!event) break;
-          const r =
-            event.type === 'CourtCaseFiled' ? event.case : w.publicCourts?.cases[event.caseId];
-          if (r)
-            add(
-              '案件',
-              r.id +
-                ' · ' +
-                (event.type === 'CourtCaseFiled'
-                  ? '立案'
-                  : event.type === 'CourtCaseAnswered'
-                    ? '答辩'
-                    : '裁决'),
-              [r.filerId, r.respondentId, r.ruling?.judgeId],
-            );
-          break;
-        }
         case 'ResidentCommerceCommitted':
           for (const event of e.payload.events)
             if (event.type === 'PaymentReceiptRecorded' && event.receipt.purpose === 'gift') {

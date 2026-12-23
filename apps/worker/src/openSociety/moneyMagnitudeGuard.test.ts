@@ -18,7 +18,7 @@ import {
   MONEY_UNIT,
   pensionBenefitAmount,
 } from '@aivilization/economy';
-import { PUBLIC_OFFICES_POLICY, TOWN_COURTS_POLICY } from '@aivilization/governance';
+import { PUBLIC_OFFICES_POLICY } from '@aivilization/governance';
 import {
   DEFAULT_BIRTH_POLICY,
   PUBLIC_SERVICES_POLICY,
@@ -236,18 +236,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       PUBLIC_TRANSIT_POLICY.costPerSeatSpeed,
       0.1,
       20,
-    );
-    expectRealisticYuan(
-      'TOWN_COURTS_POLICY.bounds.filingFee.max',
-      TOWN_COURTS_POLICY.bounds.filingFee.max,
-      50,
-      20_000,
-    );
-    expectRealisticYuan(
-      'TOWN_COURTS_POLICY.bounds.maxOrderedPayment.max',
-      TOWN_COURTS_POLICY.bounds.maxOrderedPayment.max,
-      500,
-      200_000,
     );
     expectRealisticYuan(
       'PUBLIC_OFFICES_POLICY.maxSalaryPerDay',

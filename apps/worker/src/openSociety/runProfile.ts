@@ -183,10 +183,6 @@ export function createTownManifest(
     readonly marketStreet?: boolean;
     /** Off unless given (town-logistics-v1); no profile enables it. */
     readonly logistics?: boolean;
-    /** Off unless given (town-courts-v1, needs publicOffices); no profile enables it. */
-    readonly courts?: boolean;
-    /** Off unless given (town-archive-v1, needs publicRegistries); no profile enables it. */
-    readonly townArchive?: boolean;
     /** Off unless given (balance-of-payments-v1); no profile enables it. */
     readonly balanceOfPayments?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['balanceOfPayments']

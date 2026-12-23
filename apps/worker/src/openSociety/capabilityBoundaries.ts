@@ -33,7 +33,6 @@ type Feature =
   | 'market-street'
   | 'public-transit'
   | 'logistics'
-  | 'courts'
   | 'town-archive'
   | 'resident-body'
   | 'resident-routines'

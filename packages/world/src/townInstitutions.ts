@@ -13,12 +13,9 @@
  */
 import type { ScaleTerms } from './townScale';
 import {
-  assertCourtTerms,
   assertLiveElectorateRule,
   assertPublicOffices,
   publicOfficesPolicy,
-  townCourtsPolicy,
-  type CourtTerms,
   type LiveElectorateRule,
   type PublicOffice,
 } from '@aivilization/governance';
@@ -58,8 +55,6 @@ export type InstitutionTerms = {
    * those whose mechanism the town has and leaves out an office left with none.
    */
   readonly offices?: readonly PublicOffice[];
-  /** The court's founding fee, payment cap, pending limit and docket (town-courts-v1). */
-  readonly courts?: CourtTerms;
   /** The transit network's founding fare, headway, seats, speed and cost (town-transit-v1). */
   readonly transit?: PublicTransitTerms;
   /** The parcel network's founding fees, speeds, per-settlement capacity and holding period. */
@@ -79,7 +74,6 @@ export type InstitutionTerms = {
 
 export const INSTITUTION_ENTRIES = [
   'offices',
-  'courts',
   'transit',
   'logistics',
   'publicServices',
@@ -106,9 +100,6 @@ export function assertInstitutionTerms(terms: InstitutionTerms, scale: ScaleTerm
   };
   entry('offices', terms.offices, (offices) =>
     assertPublicOffices(offices, publicOfficesPolicy(scale.offices)),
-  );
-  entry('courts', terms.courts, (courts) =>
-    assertCourtTerms(courts, townCourtsPolicy(scale.courts)),
   );
   entry('transit', terms.transit, (transit) =>
     assertPublicTransitTerms(transit, publicTransitPolicy(scale.transit)),

@@ -13,7 +13,6 @@ import type {
   PublicTransitScale,
   PublicServicesScale,
 } from '@aivilization/society';
-import type { CourtScale } from './courts';
 import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
@@ -66,22 +65,6 @@ export type PublicPaymentRecipient =
   | { readonly kind: 'enterprise'; readonly id: string }
   | { readonly kind: 'common-account'; readonly id: string };
 export type PublicAction =
-  | {
-      /** town-courts-v1: the court's parameters (filing fee, payment cap, pending limit, docket). */
-      readonly kind: 'set-courts';
-      readonly expectedRevision: number;
-      readonly terms: CourtTerms;
-    }
-  | {
-      /**
-       * town-courts-v1, the judge's office only: rule on a pending case at its exact revision. The
-       * remedy is executed by code in the same commit.
-       */
-      readonly kind: 'rule-case';
-      readonly caseId: string;
-      readonly expectedRevision: number;
-      readonly remedy: CourtRemedy;
-    }
   | {
       /** public-offices-v1: the bank governor's lever (deposit and loan rates, reserve ratio). */
       readonly kind: 'set-bank';
@@ -251,21 +234,15 @@ export type PublicJurisdictionGrant = {
   readonly transit?: PublicTransitGrant;
   readonly services?: PublicServicesGrant;
   readonly logistics?: typeof PUBLIC_LOGISTICS_GRANT;
-  readonly courts?: PublicCourtsGrant;
 };
 /**
- * A grant whose institution a town's definition scales (town-courts-v2, public-offices-v2,
- * town-transit-v2, public-services-v2): the v1 grant, or the same grant under the scaled version
+ * A grant whose institution a town's definition scales (public-offices-v2, town-transit-v2,
+ * public-services-v2): the v1 grant, or the same grant under the scaled version
  * with the scale the institution's terms are bounded by, so a decision is checked against it.
  */
 export type ScaledGrant<G extends { readonly version: string }, V extends string, S> =
   | G
   | (Omit<G, 'version'> & { readonly version: V; readonly scale: S });
-/** Court grant with scale and ruling checks (`town-courts-v3`). */
-export type PublicCourtsGrant = Omit<typeof PUBLIC_COURTS_GRANT, 'version'> & {
-  readonly version: 'town-courts-v3';
-  readonly scale: CourtScale;
-};
 /** public-offices-v3 records the checks its offices are held to beside the scale. */
 export type PublicOfficesGrant =
   | ScaledGrant<typeof PUBLIC_OFFICES_GRANT, 'public-offices-v2', OfficeScale>
@@ -326,17 +303,6 @@ export const PUBLIC_LOGISTICS_GRANT = {
   source: 'explicit-scenario-extension',
   scope: 'parcel-network-fees-speed-capacity-holding',
   effect: 'for-parcels-sent-from-execution',
-} as const;
-/**
- * town-courts-v1: a public court. Its parameters are a public setting (`set-courts`); its rulings
- * are acts of an elected judge (`rule-case`, office only), executed at once and reversible like any
- * other office act (money already moved is not clawed back).
- */
-export const PUBLIC_COURTS_GRANT = {
-  version: 'town-courts-v1',
-  source: 'explicit-scenario-extension',
-  scope: 'court-terms-and-rulings-on-commerce-records',
-  effect: 'ruling-executed-at-once-public-and-reversible-by-direct-procedure',
 } as const;
 /**
  * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays
@@ -529,4 +495,3 @@ export const PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT = {
   scope: 'exact-project-authority-not-personal-labor',
 } as const;
 import type { PublicOfficeEvent, PublicOfficesState } from './offices';
-import type { CourtRemedy, CourtTerms } from './courts';

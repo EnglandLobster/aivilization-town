@@ -7,7 +7,6 @@ import {
   enablePublicTransitAuthority,
   enablePublicServicesAuthority,
   enablePublicLogisticsAuthority,
-  enablePublicCourtsAuthority,
   foundingPublicOffices,
   officeLeversOf,
   type LiveElectorateRule,
@@ -29,7 +28,6 @@ export function seedPublicGovernance(
     transit?: boolean;
     services?: boolean;
     logistics?: boolean;
-    courts?: boolean;
     /** public-offices-v3: the checks the offices are held to; absent: v1/v2. */
     officeChecks?: OfficeChecks;
     /** public-offices-v4: notices before a setting act or large payment takes effect. */
@@ -93,13 +91,12 @@ export function seedPublicGovernance(
     ? enablePublicServicesAuthority(riding, scale.publicServices)
     : riding;
   const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
-  const paying = options.courts ? enablePublicCourtsAuthority(shipping, scale.courts) : shipping;
   return {
     authority: options.offices
-      ? enablePublicOfficesAuthority(paying, {
+      ? enablePublicOfficesAuthority(shipping, {
           offices: foundingPublicOffices(
             requireInstitutionTerms(definition, 'offices'),
-            { ...officeLeversOf(paying), cases: options.cases === true },
+            { ...officeLeversOf(shipping), cases: options.cases === true },
             scale.offices,
           ),
           at: world.clock.now,
@@ -108,7 +105,7 @@ export function seedPublicGovernance(
           ...(options.officeChecks ? { checks: options.officeChecks } : {}),
           ...(options.officeNotice ? { notice: options.officeNotice } : {}),
         })
-      : paying,
+      : shipping,
     institutionPolicy: createAivilizationTownGovernancePolicy(definition),
   };
 }

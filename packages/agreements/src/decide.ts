@@ -116,8 +116,10 @@ export function legProblem(
     } else if (leg.kind === 'pay' || leg.kind === 'deed') {
       // Money is promised by who signs; the work may be done, and its pay received, by a firm.
       const [payer, other] = leg.kind === 'pay' ? [leg.from, leg.to] : [leg.to, leg.from];
-      if (!parties.has(payer) || payer === other || !isText(other, 200)) return `${at_}:parties`;
-      if (!parties.has(other) && !other.startsWith('enterprise:')) return `${at_}:parties`;
+      if (payer === other || !isText(other, 200)) return `${at_}:parties`;
+      for (const personId of [payer, other])
+        if (!parties.has(personId) && (personId === payer || !personId.startsWith('enterprise:')))
+          return refusal('agreement:payment-between-others', { personId });
     } else if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
     if (leg.kind === 'habit') {

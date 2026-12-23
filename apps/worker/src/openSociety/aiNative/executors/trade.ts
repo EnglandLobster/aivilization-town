@@ -394,7 +394,9 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     return aiErr(
       'offer-not-found',
       `${placeNameOf(input.state, placeIdFilter)}没有「${item}」在卖；你自己的店里就有。`,
-      `从自己店里拿：market_buy(item_or_offer_id="${offers[item]?.commodity ?? item}", quantity=${quantity}, place_id="${mine.placeId}")。`,
+      mine.unitPrice === undefined
+        ? priceFirst(mine, offers[item]?.commodity ?? item)
+        : `从自己店里拿：market_buy(item_or_offer_id="${offers[item]?.commodity ?? item}", quantity=${quantity}, place_id="${mine.placeId}")。`,
     );
   if (candidates.length === 0) {
     const exactOffer = offers[item];
@@ -568,13 +570,17 @@ function takeFromOwnShop(
   if (refusedFor(res, 'own-goods-without-price') !== undefined)
     return enrichRefusal(res, {
       message: `你自家「${shop.firmName}」有${commodity}，但还没定价，没法算钱给店里。`,
-      nextHint: `先用 set_shop_policy(firm_id="${shop.firmId}", skus=[{"commodity": "${commodity}", "retail_price_yuan": <单价>}]) 定个价，再来拿。`,
+      nextHint: priceFirst(shop, commodity),
     });
   if (!res.ok || unitPrice === undefined) return wrapResult(res);
   return aiOk(null, [
     `从自家「${shop.firmName}」拿了 ${commodity} ×${quantity}，按标价 ${centsToYuan(unitPrice)} 元/份付给店里 ${centsToYuan(Math.round(unitPrice * quantity))} 元；货在你手里，钱在店的账上`,
   ]);
 }
+
+/** A shop's goods have a price before its owner takes any: what they pay the shop. */
+const priceFirst = (shop: OwnShopGoods, commodity: string): string =>
+  `先用 set_shop_policy(firm_id="${shop.firmId}", skus=[{"commodity": "${commodity}", "retail_price_yuan": <单价>}]) 定个价，再来拿。`;
 
 /** A service somebody offers, by the ID of the offer; its provider then takes the order or not. */
 function bookService(

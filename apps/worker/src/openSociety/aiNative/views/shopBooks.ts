@@ -35,6 +35,7 @@ function goodsMade(w: WorldProjection, firm: Firm): readonly string[] {
   ];
 }
 
+/** What visitors from outside pay goes into the firm's cash and is in no book by day: it is left out. */
 const salesOn = (state: OpenSocietyState, enterpriseId: string, day: number): number =>
   periodEnterpriseSales(readCityLedgerFamily(state.w3?.families['cityLedger']), day, day + 1)[
     enterpriseId
@@ -81,8 +82,12 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
     ...(goods.length === 0 ? {} : { goodsWeMake: goods }),
     ...(day === 0
       ? {}
-      : { salesYesterdayYuan: centsToYuan(salesOn(state, firm.enterpriseId, day - 1)) }),
-    salesTodayYuan: centsToYuan(salesOn(state, firm.enterpriseId, day)),
+      : {
+          salesYesterdayWithoutVisitorsYuan: centsToYuan(
+            salesOn(state, firm.enterpriseId, day - 1),
+          ),
+        }),
+    salesTodayWithoutVisitorsYuan: centsToYuan(salesOn(state, firm.enterpriseId, day)),
     stockWorthYuan: centsToYuan(Math.round(worth.reduce((sum, one) => sum + one.cents, 0))),
     mostWorthInStock: worth.slice(0, 5).map(({ commodity, quantity, cents }) => ({
       commodity,

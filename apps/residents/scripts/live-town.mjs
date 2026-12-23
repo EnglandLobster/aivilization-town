@@ -208,6 +208,9 @@ async function start() {
     AIVILIZATION_LLM_MAX_TOKENS: 8_192,
     AIVILIZATION_LLM_TIMEOUT_MS: 240_000,
     AIVILIZATION_LLM_SESSION_HEADER: 'X-Session-Id',
+    // One id per resident, compactions and restarts included: behind one address with several
+    // machines it keeps them on the machine that holds their prefix.
+    AIVILIZATION_LLM_SESSION_SCOPE: 'resident',
     AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: 0,
     AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: 12_000,
     AIVILIZATION_RESIDENT_TAIL_TOKENS: 5_000,

@@ -265,7 +265,7 @@ const RECORD_TOKEN = /\[(E\d+|J\d+|[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,})\]
 /** Arguments of the resident tools (`TOWN_TOOLS`) that name a person, a place, goods or a pursuit. */
 const PERSON_ARG_KEYS = /^(?:to_person|to_account|person_id|candidate_id|employee_id|against)$/u;
 const PLACE_ARG_KEYS = /^(?:destination|place_id)$/u;
-const GOODS_ARG_KEYS = /^(?:commodity|item|item_or_offer_id|collateral_item)$/u;
+const GOODS_ARG_KEYS = /^(?:commodity|item|item_or_offer_id|collateral)$/u;
 const ACTIVITY_ARG_KEYS = /^(?:occupation|public_post|recipe_id|title)$/u;
 
 const sourceKeyOf = (
@@ -352,8 +352,7 @@ function goodsFields(
 ): NonNullable<RawEntityRef['goods']> | undefined {
   const category = values.category;
   const subcategory = values.subcategory;
-  const product =
-    values.commodity ?? values.item ?? values.item_or_offer_id ?? values.collateral_item;
+  const product = values.commodity ?? values.item ?? values.item_or_offer_id ?? values.collateral;
   const experience = values.experience;
   const place = values.place;
   const any = category ?? subcategory ?? product ?? experience;

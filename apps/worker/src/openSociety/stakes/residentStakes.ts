@@ -407,7 +407,7 @@ export function residentStakes(
       lines.push({
         relation: 'governance-vote',
         at: proposal.closesAt,
-        text: `全镇表决：「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}（联名的户数已够，请每户投一票，${clockAt(proposal.closesAt)} 截止；用 civic_governance(action="vote_bill", bill_id="${proposal.id}", choice="yes|no") 投，投什么由你家定）`,
+        text: `全镇表决：「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}（联名的户数已够，请每户投一票，${clockAt(proposal.closesAt)} 截止；用 vote(bill_id="${proposal.id}", choice="yes|no") 投，投什么由你家定）`,
       });
       continue;
     }
@@ -436,7 +436,7 @@ export function residentStakes(
     lines.push({
       relation: 'governance-vote',
       at: proposal.closesAt,
-      text: `提案投票：「${proposal.text}」（${why}；已投 ${Object.keys(proposal.votes).length} 票，${clockAt(proposal.closesAt)} 截止；想投就 civic_governance(action="vote_bill", bill_id="${proposal.id}", choice="yes|no")，投不投由你定）`,
+      text: `提案投票：「${proposal.text}」（${why}；已投 ${Object.keys(proposal.votes).length} 票，${clockAt(proposal.closesAt)} 截止；想投就 vote(bill_id="${proposal.id}", choice="yes|no")，投不投由你定）`,
     });
   }
   const offices = governance?.offices;
@@ -469,9 +469,7 @@ export function residentStakes(
               const sitting = seat.holder?.residentId === id ? seat.holder : undefined;
               return `${name(id)}（${id}）「${seat.candidates[id]!.statement}」${sitting === undefined ? '' : recordOf(seat.officeId, id, sitting.since)}`;
             })
-            .join(
-              '；',
-            )}；用 civic_governance(action="vote_election", office="${seat.officeId}", candidate_id="<候选人ID>") 投，投谁由你家定`,
+            .join('；')}；用 vote(candidate_id="<候选人ID>") 投，投谁由你家定`,
         });
       continue;
     }
@@ -492,7 +490,7 @@ export function residentStakes(
       lines.push({
         relation: 'governance-vote',
         at: seat.electionClosesAt,
-        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map((id) => `${name(id)}（${id}）`).join('、')}；${clockAt(seat.electionClosesAt)} 截止；想投就 civic_governance(action="vote_election", office="${seat.officeId}", candidate_id="<候选人ID>")，投不投由你定）`,
+        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map((id) => `${name(id)}（${id}）`).join('、')}；${clockAt(seat.electionClosesAt)} 截止；想投就 vote(candidate_id="<候选人ID>")，投不投由你定）`,
       });
     }
   }

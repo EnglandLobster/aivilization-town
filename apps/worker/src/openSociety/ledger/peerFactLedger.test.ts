@@ -245,7 +245,7 @@ function baseState(): Record<string, unknown> {
           proposerId: 'alice',
           counterpartyIds: ['bob'],
           text: '借给鲍勃五百元',
-          templateId: 'private-loan',
+          templateId: 'loan',
           legs: [],
           status: 'accepted',
           proposedAt: 300,

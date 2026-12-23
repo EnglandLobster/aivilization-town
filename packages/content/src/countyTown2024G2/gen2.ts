@@ -4,38 +4,52 @@
  * tolerance caps, the human-units port, overhearing and the stakes feed. Every generation-2 definition mounts these (a size
  * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
  */
-import type { AgreementTemplate, Gen2Terms } from '@aivilization/world';
+import type {
+  AgreementSide,
+  AgreementTemplate,
+  AgreementTemplateLeg,
+  AgreementTemplateParameter,
+  Gen2Terms,
+} from '@aivilization/world';
 import { COUNTY_CATALOG_SHELF_LIFE_MS } from './base/shelfLife';
 
-/** Starting forms; a resident may also write the legs out without one. */
+/** Done once, or again every so many days: so many times in all, or until a day. */
+const AGAIN = [
+  { name: 'everyDays', label: '每几天一次', unit: 'quantity', optional: true },
+  { name: 'count', label: '共几次', unit: 'quantity', optional: true },
+  { name: 'until', label: '或者到什么时候为止（含当日）', unit: 'time', optional: true },
+] as const satisfies readonly AgreementTemplateParameter[];
+const REPEAT = { everyDays: '$everyDays', count: '$count', until: '$until' } as const;
+
+/** The daily round of whoever works somewhere, as the habit their body keeps. */
+const commute = (worker: AgreementSide): AgreementTemplateLeg => ({
+  kind: 'habit',
+  from: worker,
+  spec: {
+    kind: 'commute-work',
+    occupationName: '$occupation',
+    placeId: '$place',
+    leaveAt: '$leaveAt',
+    workUntil: '$workUntil',
+    returnHome: true,
+  },
+  summary: '每天 $leaveAt 出门去 $place 做$occupation，干到 $workUntil',
+});
+
 export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
   {
     id: 'loan',
     label: '借钱',
-    description: '你现在借给对方一笔钱，对方到期还你约定的数目。',
-    example: '借给李四 500 元，第 33 天 18:00 前还 520 元',
-    parameters: [
-      { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
-      { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
-      { name: 'due', label: '还款期限', unit: 'time' },
-    ],
-    legs: [
-      { kind: 'pay', from: 'proposer', amount: '$amount' },
-      { kind: 'pay', from: 'counterparty', amount: '$repay', due: '$due' },
-    ],
-  },
-  {
-    id: 'secured-loan',
-    label: '押货借钱',
     description:
-      '你现在借给对方一笔钱，对方到期还你约定的数目，并拿一批货作押；到期不还，你可以把押的货收走抵债。',
+      '你现在借给对方一笔钱，对方到期还你约定的数目；可以押一批货或一处房产，到期不还归你抵债。',
     example: '借给李四 800 元，第 40 天前还 850 元，押大米 50 斤',
     parameters: [
       { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
       { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
       { name: 'due', label: '还款期限', unit: 'time' },
-      { name: 'collateral', label: '押的货', unit: 'commodity' },
-      { name: 'collateralQuantity', label: '押的数量', unit: 'quantity' },
+      { name: 'collateral', label: '押的货', unit: 'commodity', optional: true },
+      { name: 'collateralQuantity', label: '押的数量', unit: 'quantity', optional: true },
+      { name: 'property', label: '抵押的房产', unit: 'property', optional: true },
     ],
     legs: [
       { kind: 'pay', from: 'proposer', amount: '$amount' },
@@ -45,36 +59,34 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
         from: 'counterparty',
         commodity: '$collateral',
         quantity: '$collateralQuantity',
+        if: '$collateral',
       },
+      { kind: 'pledge', from: 'counterparty', property: '$property', if: '$property' },
     ],
   },
   {
-    id: 'mortgage',
-    label: '房产抵押借钱',
+    id: 'payment',
+    label: '到期付款',
     description:
-      '你现在借给对方一笔钱，对方到期还你约定的数目，并以一处房产作抵押（登记在产权上）；到期不还，房产归你抵债。',
-    example: '借给李四 30000 元，第 200 天前还 33000 元，抵押他的门面房',
+      '你到期付给对方一笔钱，可以只付一次（欠条），也可以每几天付一次；到期自动从你账上付，付不出过了宽限期记违约。',
+    example: '从第 3 天起每 30 天付给李四 500 元，共付 6 次',
     parameters: [
-      { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
-      { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
-      { name: 'due', label: '还款期限', unit: 'time' },
-      { name: 'property', label: '抵押的房产', unit: 'property' },
+      { name: 'amount', label: '每次金额（元）', unit: 'yuan' },
+      { name: 'due', label: '付款时间（分几次的，是第一次）', unit: 'time' },
+      ...AGAIN,
     ],
-    legs: [
-      { kind: 'pay', from: 'proposer', amount: '$amount' },
-      { kind: 'pay', from: 'counterparty', amount: '$repay', due: '$due' },
-      { kind: 'pledge', from: 'counterparty', property: '$property' },
-    ],
+    legs: [{ kind: 'pay', from: 'proposer', amount: '$amount', due: '$due', repeat: REPEAT }],
   },
   {
     id: 'sale',
-    label: '买卖（钱货两清）',
-    description: '你交给对方一批货，对方当场付钱。',
+    label: '买卖',
+    description: '你现在交给对方一批货，对方当场付钱；说好了付款期限的，是赊账，到期付。',
     example: '卖给王五 大米 10 斤，每斤 3.2 元',
     parameters: [
       { name: 'commodity', label: '货品', unit: 'commodity' },
       { name: 'quantity', label: '数量', unit: 'quantity' },
       { name: 'unitPrice', label: '单价（元）', unit: 'yuan' },
+      { name: 'due', label: '付款期限（不当场付的话）', unit: 'time', optional: true },
     ],
     legs: [
       {
@@ -83,28 +95,22 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
         commodity: '$commodity',
         quantity: '$quantity',
         unitPrice: '$unitPrice',
+        unless: '$due',
       },
-    ],
-  },
-  {
-    id: 'credit-sale',
-    label: '赊账',
-    description: '你现在交货，对方到期付钱。',
-    example: '赊给王五 面粉 5 斤，每斤 4 元，第 30 天前付',
-    parameters: [
-      { name: 'commodity', label: '货品', unit: 'commodity' },
-      { name: 'quantity', label: '数量', unit: 'quantity' },
-      { name: 'unitPrice', label: '单价（元）', unit: 'yuan' },
-      { name: 'due', label: '付款期限', unit: 'time' },
-    ],
-    legs: [
-      { kind: 'deliver', from: 'proposer', commodity: '$commodity', quantity: '$quantity' },
+      {
+        kind: 'deliver',
+        from: 'proposer',
+        commodity: '$commodity',
+        quantity: '$quantity',
+        if: '$due',
+      },
       {
         kind: 'pay',
         from: 'counterparty',
         amount: '$unitPrice',
         per: '$quantity',
         due: '$due',
+        if: '$due',
       },
     ],
   },
@@ -112,7 +118,7 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     id: 'supply',
     label: '供货（货到付款）',
     description:
-      '一方到约好的时间交一批货，货到对方当场付钱；可以只交一次，也可以每几天一次、共几次。各自开店的，货从卖方店里出、进买方店里，钱也走店里的账。',
+      '一方到约好的时间交一批货，货到对方当场付钱；可以只交一次，也可以每几天一次。各自开店的，货从卖方店里出、进买方店里，钱也走店里的账。',
     example: '每 3 天供面馆 面粉 20 斤，每斤 4 元，第 3 天 08:00 第一次交，共 5 次',
     eitherSide: true,
     betweenFirms: true,
@@ -120,9 +126,8 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
       { name: 'commodity', label: '货品', unit: 'commodity' },
       { name: 'quantity', label: '每次交多少', unit: 'quantity' },
       { name: 'unitPrice', label: '单价（元）', unit: 'yuan' },
-      { name: 'start', label: '第一次交货时间', unit: 'time' },
-      { name: 'everyDays', label: '每几天交一次', unit: 'quantity', optional: true },
-      { name: 'count', label: '共交几次', unit: 'quantity', optional: true },
+      { name: 'due', label: '交货时间（分几次的，是第一次）', unit: 'time' },
+      ...AGAIN,
     ],
     legs: [
       {
@@ -131,13 +136,13 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
         commodity: '$commodity',
         quantity: '$quantity',
         unitPrice: '$unitPrice',
-        due: '$start',
-        repeat: { everyDays: '$everyDays', count: '$count' },
+        due: '$due',
+        repeat: REPEAT,
       },
     ],
   },
   {
-    id: 'hire',
+    id: 'paid_task',
     label: '雇人干活',
     description:
       '一方到期前替另一方做一件事；雇的人确认做到了，工钱当场付。到期没确认不会自动付，也不作废：可以催，谈不拢由法官定。',
@@ -146,10 +151,9 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     parameters: [
       { name: 'task', label: '要做的事', unit: 'text' },
       { name: 'place', label: '在哪儿做', unit: 'text', optional: true },
-      { name: 'price', label: '每次的工钱（元）', unit: 'yuan' },
+      { name: 'amount', label: '每次的工钱（元）', unit: 'yuan' },
       { name: 'due', label: '期限（做几次的，是第一次）', unit: 'time' },
-      { name: 'everyDays', label: '每几天做一次', unit: 'quantity', optional: true },
-      { name: 'count', label: '共做几次', unit: 'quantity', optional: true },
+      ...AGAIN,
     ],
     legs: [
       {
@@ -157,9 +161,9 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
         from: 'provider',
         text: '$task',
         place: '$place',
-        price: '$price',
+        price: '$amount',
         due: '$due',
-        repeat: { everyDays: '$everyDays', count: '$count' },
+        repeat: REPEAT,
       },
     ],
   },
@@ -167,7 +171,7 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     id: 'shift',
     label: '排班（按班上工）',
     description:
-      '你（东家或经理）请对方按班上工：每天到点去干活，干到点回家。对方答应后这就是对方自己的习惯，身体照班去；工钱照雇佣关系发。',
+      '东家请店里的人按班上工：每天到点去干活，干到点回家。对方答应后这就是对方自己的习惯，身体照班去；工钱照原来的发。',
     example: '请李四每天 8:00 到面馆做帮厨，干到 14:00',
     parameters: [
       { name: 'occupation', label: '做什么工', unit: 'text' },
@@ -175,128 +179,36 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
       { name: 'leaveAt', label: '几点出门（HH:MM）', unit: 'text' },
       { name: 'workUntil', label: '干到几点（HH:MM）', unit: 'text' },
     ],
-    legs: [
-      {
-        kind: 'habit',
-        from: 'counterparty',
-        spec: {
-          kind: 'commute-work',
-          occupationName: '$occupation',
-          placeId: '$place',
-          leaveAt: '$leaveAt',
-          workUntil: '$workUntil',
-          returnHome: true,
-        },
-        summary: '每天 $leaveAt 出门去 $place 做$occupation，干到 $workUntil',
-      },
-    ],
+    legs: [commute('counterparty')],
   },
   {
     id: 'employ',
     label: '长期雇工（日薪，定期结）',
     description:
-      '你（开店的）长期雇对方来你店里干活：对方答应就进你店里的名册，照班上工；工钱按日薪、按上工时长算，店里有钱当天就付；每隔几天的发薪日镇上把还欠的工钱结清，结不清过了宽限期算欠薪违约，对方可以讨薪、起诉。',
+      '开店的长期雇人：两边谁先提都行，对方答应了，做工的就进店里的名册，照班上工；工钱按日薪、按上工时长算，店里有钱当天就付；每隔几天的发薪日镇上把还欠的工钱结清，结不清过了宽限期算欠薪违约，可以讨薪、起诉。',
     example:
       '雇李四来老周磨坊做磨坊工，每天 08:00 到 16:00，日薪 160 元，每 30 天结一次，干到第 90 天',
+    eitherSide: true,
     parameters: [
       { name: 'occupation', label: '做什么工', unit: 'text' },
-      { name: 'place', label: '在哪儿上工（你店的场所 ID）', unit: 'text' },
-      { name: 'leaveAt', label: '几点出门（HH:MM）', unit: 'text' },
-      { name: 'workUntil', label: '干到几点（HH:MM）', unit: 'text' },
+      { name: 'place', label: '在哪儿上工（店的场所 ID）', unit: 'text' },
+      { name: 'leaveAt', label: '几点出门（HH:MM）', unit: 'text', default: '08:00' },
+      { name: 'workUntil', label: '干到几点（HH:MM）', unit: 'text', default: '16:00' },
       { name: 'wage', label: '日薪（元）', unit: 'yuan' },
-      { name: 'payEvery', label: '几天结一次（天）', unit: 'quantity' },
-      { name: 'until', label: '雇到什么时候', unit: 'time' },
+      { name: 'payEvery', label: '几天结一次（天）', unit: 'quantity', default: 30 },
+      { name: 'until', label: '干到什么时候', unit: 'time', default: '365 天后' },
     ],
     legs: [
       {
         kind: 'employ',
-        from: 'proposer',
+        from: 'payer',
         place: '$place',
         occupation: '$occupation',
         wage: '$wage',
         everyDays: '$payEvery',
         until: '$until',
       },
-      {
-        kind: 'habit',
-        from: 'counterparty',
-        spec: {
-          kind: 'commute-work',
-          occupationName: '$occupation',
-          placeId: '$place',
-          leaveAt: '$leaveAt',
-          workUntil: '$workUntil',
-          returnHome: true,
-        },
-        summary: '每天 $leaveAt 出门去 $place 做$occupation，干到 $workUntil',
-      },
-    ],
-  },
-  {
-    id: 'apply-job',
-    label: '应聘（请店主雇我）',
-    description:
-      '你请开店的对方长期雇你：对方答应你才进店里名册，照班上工；工钱按日薪、按上工时长算，店里有钱当天就付，每隔几天的发薪日镇上把还欠的工钱结清。答不答应由店主定。',
-    example:
-      '请王五雇我在老周磨坊做磨坊工，每天 08:00 到 16:00，日薪 160 元，每 30 天结一次，干到第 90 天',
-    parameters: [
-      { name: 'occupation', label: '做什么工', unit: 'text' },
-      { name: 'place', label: '对方的店（场所 ID）', unit: 'text' },
-      { name: 'leaveAt', label: '几点出门（HH:MM）', unit: 'text' },
-      { name: 'workUntil', label: '干到几点（HH:MM）', unit: 'text' },
-      { name: 'wage', label: '日薪（元）', unit: 'yuan' },
-      { name: 'payEvery', label: '几天结一次（天）', unit: 'quantity' },
-      { name: 'until', label: '干到什么时候', unit: 'time' },
-    ],
-    legs: [
-      {
-        kind: 'employ',
-        from: 'counterparty',
-        place: '$place',
-        occupation: '$occupation',
-        wage: '$wage',
-        everyDays: '$payEvery',
-        until: '$until',
-      },
-      {
-        kind: 'habit',
-        from: 'proposer',
-        spec: {
-          kind: 'commute-work',
-          occupationName: '$occupation',
-          placeId: '$place',
-          leaveAt: '$leaveAt',
-          workUntil: '$workUntil',
-          returnHome: true,
-        },
-        summary: '每天 $leaveAt 出门去 $place 做$occupation，干到 $workUntil',
-      },
-    ],
-  },
-  // The old `rent` template is gone from generation 2: renting a room is a `service-orders-v1`
-  // use-right order (S5/S6), not an agreements-v1 template. Opening tenancies and generation-1
-  // towns keep their historical records/replay paths untouched.
-  {
-    id: 'pay-every',
-    label: '定期付款（每 N 天付一次）',
-    description:
-      '你从某天开始，每过 N 天付给对方一笔钱，付够约定的次数，或付到约定的日期为止；付款日到期自动从你账上付，付不出在宽限期后记违约，可被宽限、豁免或起诉。',
-    example: '从第 3 天起每 30 天付给李四 500 元，共付 6 次',
-    parameters: [
-      { name: 'amount', label: '每次金额（元）', unit: 'yuan' },
-      { name: 'everyDays', label: '每几天付一次', unit: 'quantity' },
-      { name: 'start', label: '第一次付款时间', unit: 'time' },
-      { name: 'count', label: '共付几次', unit: 'quantity', optional: true },
-      { name: 'until', label: '或者付到什么时候（含当日）', unit: 'time', optional: true },
-    ],
-    legs: [
-      {
-        kind: 'pay',
-        from: 'proposer',
-        amount: '$amount',
-        due: '$start',
-        repeat: { everyDays: '$everyDays', count: '$count', until: '$until' },
-      },
+      commute('provider'),
     ],
   },
   {
@@ -305,12 +217,12 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     description: '双方答应在某时某地见面。',
     example: '约李四 第 5 天 19:00 在老街面馆吃饭',
     parameters: [
-      { name: 'plan', label: '在哪见、做什么', unit: 'text' },
-      { name: 'at', label: '时间', unit: 'time' },
+      { name: 'task', label: '在哪见、做什么', unit: 'text' },
+      { name: 'due', label: '时间', unit: 'time' },
     ],
     legs: [
-      { kind: 'deed', from: 'proposer', text: '$plan', due: '$at' },
-      { kind: 'deed', from: 'counterparty', text: '$plan', due: '$at' },
+      { kind: 'deed', from: 'proposer', text: '$task', due: '$due' },
+      { kind: 'deed', from: 'counterparty', text: '$task', due: '$due' },
     ],
   },
   {
@@ -319,21 +231,10 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     description: '你答应对方到期做到一件事；做不到会留下违约记录。',
     example: '答应李四 第 8 天前把账本还给他',
     parameters: [
-      { name: 'what', label: '答应做的事', unit: 'text' },
+      { name: 'task', label: '答应做的事', unit: 'text' },
       { name: 'due', label: '期限', unit: 'time' },
     ],
-    legs: [{ kind: 'deed', from: 'proposer', text: '$what', due: '$due' }],
-  },
-  {
-    id: 'iou',
-    label: '欠条',
-    description: '你承认欠对方一笔钱，到期归还。',
-    example: '欠张三 300 元，第 20 天前还清',
-    parameters: [
-      { name: 'amount', label: '金额（元）', unit: 'yuan' },
-      { name: 'due', label: '期限', unit: 'time' },
-    ],
-    legs: [{ kind: 'pay', from: 'proposer', amount: '$amount', due: '$due' }],
+    legs: [{ kind: 'deed', from: 'proposer', text: '$task', due: '$due' }],
   },
 ];
 

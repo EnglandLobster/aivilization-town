@@ -67,8 +67,8 @@ export function workedTodaySeconds(state: OpenSocietyState, actorId: string): nu
 }
 
 /**
- * The job and shift of an employment agreement this call makes or accepts (template employ or
- * apply-job; an accepted agreement whose terms are only a job and its shift), else undefined.
+ * The job and shift of an employment agreement this call makes or accepts (template employ;
+ * an accepted agreement whose terms are only a job and its shift), else undefined.
  */
 function employmentTerms(
   state: OpenSocietyState,
@@ -82,10 +82,7 @@ function employmentTerms(
       readonly placeId: unknown;
     }
   | undefined {
-  if (
-    name === 'agreements.propose' &&
-    (args.template === 'apply-job' || args.template === 'employ')
-  ) {
+  if (name === 'agreements.propose' && args.template === 'employ') {
     const values = (args.values ?? {}) as Readonly<Record<string, unknown>>;
     return {
       leaveAt: values.leaveAt,
@@ -242,6 +239,10 @@ function isOwnParcelPickup(name: string, args: Readonly<Record<string, unknown>>
   return false;
 }
 
+/** Children swap contacts with whoever they meet, as they talk to them. */
+const isSwappingContacts = (name: string, args: Readonly<Record<string, unknown>>): boolean =>
+  name === 'feature.invoke' && args.operation === 'contacts.exchange';
+
 /** Local errand delivery gigs are light work allowed for working-stage minors (16–17), not <16. */
 function isLightDeliveryGig(name: string, args: Readonly<Record<string, unknown>>): boolean {
   if (name === 'parcels.collect') return args.gigDeliver === true;
@@ -265,7 +266,7 @@ export function capacityRefusal(
   | undefined {
   const capacity = legalCapacityOf(state, actorId);
   if (capacity === 'full') return undefined;
-  // Being employed is an agreement (employ, apply-job): a minor of working age may make or accept
+  // Being employed is an agreement (template employ): a minor of working age may make or accept
   // one whose only terms are the job and its shift, within light work; declining anything is theirs.
   if (name === 'agreements.respond' && args.answer === 'decline') return undefined;
   const job = employmentTerms(state, name, args);
@@ -313,6 +314,7 @@ export function capacityRefusal(
       : !mutates ||
         EVERYDAY.has(name) ||
         isOwnParcelPickup(name, args) ||
+        isSwappingContacts(name, args) ||
         (capacity === 'everyday-and-work' && (WORK.has(name) || isLightDeliveryGig(name, args)));
   if (allowed) return undefined;
   return {
@@ -331,12 +333,14 @@ const ADULT_TOOLS: ReadonlySet<string> = new Set([
   'port_or_intertown_trade',
   'manage_enterprise',
   'set_shop_policy',
+  'build_on_land',
   'manage_property',
   'market_sell',
   'bank_account',
+  'vote',
   'civic_governance',
   'court_case',
-  'outwork_trip',
+  'leave_town',
 ]);
 /** Town tools that need the caller's body in town. */
 const IN_TOWN_TOOLS: ReadonlySet<string> = new Set([
@@ -348,6 +352,7 @@ const IN_TOWN_TOOLS: ReadonlySet<string> = new Set([
   'market_sell',
   'port_or_intertown_trade',
   'manage_enterprise',
+  'build_on_land',
   'manage_property',
   'bank_account',
 ]);
@@ -361,7 +366,7 @@ export function toolCapacityRefusal(
 ): PlainRefusalCode | StatedRefusal<'outwork-away'> | undefined {
   const inTown =
     IN_TOWN_TOOLS.has(tool) ||
-    args.kind === 'contact_exchange' ||
+    args.swap_contacts === true ||
     (tool === 'transfer_pay' && args.commodity !== undefined);
   if (inTown && isAgentOnOutwork(state.world, actorId)) return outworkAway(state.world, actorId);
   const adults = ADULT_TOOLS.has(tool) || args.as_enterprise_id !== undefined;

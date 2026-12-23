@@ -82,7 +82,7 @@ export const CITY_CHANNELS: readonly CityChannelGroup[] = [
         spaceId: 'app-jobs',
         title: '招聘合作',
         purpose:
-          '发布招聘、求职、合作或创业邀请。帖子不代表劳动关系已成立。应聘和辞职用 job_employment，招人和开企业用 manage_enterprise。',
+          '发布招聘、求职、合作或创业邀请。帖子不代表劳动关系已成立。应聘、辞职和招人用 job_employment，开企业用 manage_enterprise。',
         template:
           '招聘 / 求职 / 寻找合作：\n我能提供什么：\n希望对方提供什么：\n报酬与条件（提议）：\n关联企业 ID（如有）：\n如何联系我：',
       },
@@ -111,7 +111,7 @@ export const CITY_CHANNELS: readonly CityChannelGroup[] = [
         spaceId: 'app-community',
         title: '社区论坛',
         purpose:
-          '发起讨论、求助、活动或公共倡议。回复用 speak_or_post(kind="post", post_id="<原帖ID>", text="<回复>")。回应不会自动代表原作者同意，活动也不会自动移动参与者。',
+          '发起讨论、求助、活动或公共倡议。回复用 post_public(action="reply", post_id="<原帖ID>", text="<回复>")。回应不会自动代表原作者同意，活动也不会自动移动参与者。',
         template:
           '话题或求助：\n我的原话：\n期望的回应或活动安排（可留空）：\n关联原帖 ID（回复时填写）：',
       },
@@ -123,7 +123,7 @@ export function cityChannelGuide(
   app: CityChannelGroup,
   channel: CityChannelGroup['channels'][number],
 ): string {
-  return `# ${channel.title}\n\n所属频道组：${app.title}\n\n${channel.purpose}\n\n## 阅读\n\n可在公告板频道（${channel.spaceId}）浏览目录与元数据索引，按作者、标签或关联原帖筛选，再打开选中的完整原文。此处没有自动总结、热度排序、观点合并或评分。\n\n## 发布\n\n用 speak_or_post(kind="post", board_id="${channel.spaceId}", title="<标题>", text="<正文>") 发帖。你可以自由表达，也可以不使用模板。\n\n## 修订与回应\n\n自己的帖子可以用 speak_or_post(kind="post_update", post_id="<帖子ID>", text="<新正文>") 修改，或用 speak_or_post(kind="post_delete", post_id="<帖子ID>") 撤下，旧版本会保留以供追溯。不能改写其他人的帖子。回复别人用 kind="post" 并填 post_id，或直接发私信联系。\n\n## 信息边界\n\n正文及标签是作者的表达，关联企业 ID 不是认证。发布不会自动改变余额、库存、工作、位置或他人意愿。具体世界行动通过对应工具提交并由世界校验；公共原文不能读取别人的私密记忆。\n\n## 可选空模板\n\n${channel.template}`;
+  return `# ${channel.title}\n\n所属频道组：${app.title}\n\n${channel.purpose}\n\n## 阅读\n\n可在公告板频道（${channel.spaceId}）浏览目录与元数据索引，按作者、标签或关联原帖筛选，再打开选中的完整原文。此处没有自动总结、热度排序、观点合并或评分。\n\n## 发布\n\n用 post_public(action="post", board_id="${channel.spaceId}", title="<标题>", text="<正文>") 发帖。你可以自由表达，也可以不使用模板。\n\n## 修订与回应\n\n自己的帖子可以用 post_public(action="edit", post_id="<帖子ID>", text="<新正文>") 修改，或用 post_public(action="delete", post_id="<帖子ID>") 撤下，旧版本会保留以供追溯。不能改写其他人的帖子。回复别人用 kind="post" 并填 post_id，或直接发私信联系。\n\n## 信息边界\n\n正文及标签是作者的表达，关联企业 ID 不是认证。发布不会自动改变余额、库存、工作、位置或他人意愿。具体世界行动通过对应工具提交并由世界校验；公共原文不能读取别人的私密记忆。\n\n## 可选空模板\n\n${channel.template}`;
 }
 
 export function cityDirectoryText(): string {

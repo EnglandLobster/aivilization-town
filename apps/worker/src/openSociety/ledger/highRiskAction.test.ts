@@ -80,7 +80,13 @@ test('guarded decisions are classified as the town would run them, with the coun
   // Applying for a job through the town's template is hiring/applying; a table between three is checked for both others.
   const apply = runtime.highRiskActionCheck(
     a,
-    request('agreements.propose', { to: [b], text: '应聘', template: 'apply-job', values: {} }),
+    request('agreements.propose', {
+      to: [b],
+      text: '应聘',
+      template: 'employ',
+      side: 'provide',
+      values: {},
+    }),
   );
   expect(apply.action?.decisionType).toBe('雇人应聘');
   const shared = runtime.highRiskActionCheck(

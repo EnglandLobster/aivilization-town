@@ -114,6 +114,7 @@ const cooking = (cook: string, enterpriseId?: string) => {
       ...one,
       coordinates: goodCoordinates(opening, industry.useSpace, one.commodity)!,
     })),
+    fuels: [],
     dimensions: industry.useSpace.dimensions,
   });
   if (!recipe.ok) throw new Error('no recipe');

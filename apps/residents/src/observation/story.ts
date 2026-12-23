@@ -355,7 +355,7 @@ export function writeStory(input: { readonly root: string; readonly out: string 
       return `- 查了 ${[args.topic, args.scope, args.filter, args.query].map(words).filter(Boolean).join(' / ')}`;
     }
     const { text, to_person: to } = fields(parsed(call.args));
-    if (call.tool === 'speak_or_post' && call.ok)
+    if (call.tool === 'talk' && call.ok)
       return `- 说${words(to) === '' ? '' : `（对 ${who(words(to))}）`}：“${words(text)}”`;
     return `- ${call.ok ? '✓' : '✗ 没办成'} ${call.tool} ${oneLine(call.args, 500)}\n  → ${oneLine(call.answer)}`;
   };

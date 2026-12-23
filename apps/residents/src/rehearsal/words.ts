@@ -12,7 +12,9 @@ const MILLISECONDS = /^\d{6,}$/u;
 
 /** The contract's own descriptions are the tool's words, in its language. */
 const DESCRIPTIONS = [...TOOLS.values()]
-  .flatMap((tool) => Object.values(tool.parameters.properties).map((one) => one.description))
+  .flatMap((tool) =>
+    Object.values(tool.parameters.properties).flatMap((one) => one.description ?? []),
+  )
   .sort((a, b) => b.length - a.length);
 const withoutDescriptions = (text: string) =>
   DESCRIPTIONS.reduce((left, one) => left.replaceAll(one, ''), text);

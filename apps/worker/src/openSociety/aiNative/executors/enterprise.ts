@@ -1,53 +1,46 @@
 /**
- * Executors of the enterprise tools: `job_employment`, `manage_enterprise` and `set_shop_policy`.
+ * Executors of running a firm: `manage_enterprise` and `set_shop_policy`.
  */
-import { recipesKnownTo } from '../../industry/ownRecipes';
-import { refusal } from '@aivilization/sim-core';
 import { getSpotPrice } from '@aivilization/economy';
 import {
   activePayrollReserveCents,
   earnedPayrollArrears,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
-  netOpenJobSlots,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
-import { enterpriseWorkRoom, hasActiveFormalEmployment, sitesOfFirm } from '@aivilization/world';
-import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
-import { publicPostDecision, recruitmentCycleNow } from '../../publicPostDecision';
+import { refusal } from '@aivilization/sim-core';
+import { sitesOfFirm } from '@aivilization/world';
+import { recipesKnownTo } from '../../industry/ownRecipes';
 import type { OpenSocietyState } from '../../types';
 import {
-  explained,
-  dayLengthOfState,
+  type AiCandidate,
   aiErr,
   aiOk,
+  type AiToolErr,
+  type AiToolResult,
   centsToYuan,
+  dayLengthOfState,
   enrichRefusal,
-  refusedFor,
+  explained,
   placeNameOf,
+  refusedFor,
   residentNameOf,
   resolveEnterprise,
   resolvePlace,
-  resolveResident,
   yuanToCents,
-  type AiCandidate,
-  type AiToolErr,
-  type AiToolResult,
 } from '../selfHeal';
 import {
+  type AiNativeCallFn,
   availableRecipesForFirm,
   enterpriseSlug,
-  isPrivateEnterprise,
-  openEnterpriseJobCandidates,
-  wrapResult,
-  type AiNativeCallFn,
   type ShopPolicyChange,
   type ToolContext,
   type ToolInput,
-  ownEnterprisesOf,
+  wrapResult,
 } from './shared';
 
-type Firm = OpenSocietyState['world']['enterprises'][string];
+export type Firm = OpenSocietyState['world']['enterprises'][string];
 
 const firmCandidate = (firm: Firm): AiCandidate => ({
   id: firm.enterpriseId,
@@ -60,7 +53,7 @@ const firmCandidate = (firm: Firm): AiCandidate => ({
  * The firm the resident acts for: the one named, or the only one they may act for. With several
  * the choice is theirs, so it is asked for instead of guessed.
  */
-function actingFirm(
+export function actingFirm(
   input: ToolContext,
   ref: string | undefined,
   mayAct: (firm: Firm) => boolean,
@@ -92,13 +85,14 @@ function actingFirm(
   };
 }
 
-const ownedBy = (actorId: string) => (firm: Firm) => firm.ownerAgentId === actorId;
-const runBy = (actorId: string) => (firm: Firm) => isEnterpriseOwnerOrManager(firm, actorId);
+export const ownedBy = (actorId: string) => (firm: Firm) => firm.ownerAgentId === actorId;
 
-const notYours = (input: ToolContext): AiToolErr =>
+export const runBy = (actorId: string) => (firm: Firm) => isEnterpriseOwnerOrManager(firm, actorId);
+
+export const notYours = (input: ToolContext): AiToolErr =>
   explained(refusal('enterprise-owner-only'), dayLengthOfState(input.state));
 
-const ownerOnly = (action: string): AiToolErr =>
+export const ownerOnly = (action: string): AiToolErr =>
   aiErr(
     `delegated-manager-forbidden:${action}`,
     '店长只管日常经营（调价、补货、排产线、招工、企业买卖），这件事只有企业主本人能办。',
@@ -162,7 +156,7 @@ export function execManageEnterprise(
 ): AiToolResult {
   const { action, firm_id: firmRef } = input.args;
   if (action === 'found') return foundFirm(input, call);
-  const daily = action === 'set_line' || action === 'post_job';
+  const daily = action === 'set_line';
   const target = actingFirm(input, firmRef, (daily ? runBy : ownedBy)(input.actorId));
   if (!target.ok) return target.err;
   const { firm } = target;
@@ -187,21 +181,6 @@ export function execManageEnterprise(
     }
     case 'set_line':
       return setLine(input, call, firm);
-    case 'post_job':
-      return postJob(input, call, firm);
-    case 'layoff': {
-      const employee = resolveResident(input.state, input.args.employee_id!, {
-        manifest: input.manifest,
-      });
-      if (!employee.ok) return employee.err;
-      return wrapResult(
-        call('world.layoff_employee', {
-          enterpriseId: firm.enterpriseId,
-          employeeAgentId: employee.id,
-        }),
-        `辞退 ${employee.name}`,
-      );
-    }
     case 'fund':
       return wrapResult(
         call('world.fund_enterprise', {
@@ -390,53 +369,6 @@ function shelveFirstOutput(input: ToolContext, firm: Firm, good: string): string
     : '';
 }
 
-function postJob(
-  input: ToolInput<'manage_enterprise'>,
-  call: AiNativeCallFn,
-  firm: Firm,
-): AiToolResult {
-  const vacancies = input.args.open_slots!;
-  const posted = firm.jobPosting?.wageOffer ?? 0;
-  const wage = input.args.daily_wage_yuan ?? (posted > 0 ? centsToYuan(posted) : undefined);
-  if (wage === undefined)
-    return aiErr(
-      'missing-argument',
-      '第一次招聘要给出日薪 daily_wage_yuan。',
-      `例如 manage_enterprise(action="post_job", firm_id="${firm.enterpriseId}", open_slots=${Math.max(1, vacancies)}, daily_wage_yuan=168)。`,
-    );
-  const job = input.args.occupation_name ?? firm.jobPosting?.occupationName;
-  const staff = firm.employeeAgentIds.length;
-  // The posting records the head count hired up to; a resident says how many more they want.
-  const holds = enterpriseWorkRoom(input.state.world, firm) ?? Infinity;
-  const headcount = vacancies === 0 ? 0 : Math.min(holds, staff + vacancies);
-  if (vacancies > 0 && headcount <= staff)
-    return aiErr(
-      'workplace-too-small',
-      `「${firm.name}」的地方最多装得下 ${holds} 个人做工，已经有 ${staff} 人了。`,
-      '换个大些的地方：盖楼，或租空铺（query_table(topic="property")），再用 manage_enterprise(action="move", place_id="<地点ID>") 搬过去。',
-    );
-  const result = call('world.post_job', {
-    enterpriseId: firm.enterpriseId,
-    openSlots: headcount,
-    wageOffer: wage,
-    ...(job === undefined ? {} : { occupationName: job }),
-  });
-  const open = Math.max(0, headcount - staff);
-  const summary =
-    headcount === 0
-      ? '停止招聘'
-      : `招聘${job === undefined ? '' : `「${job}」`} ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）`;
-  if (result.ok && isDelegatedManager(firm, input.actorId))
-    input.hooks.onRecordDelegatedAction({
-      actorId: input.actorId,
-      enterpriseId: firm.enterpriseId,
-      action: 'post_job',
-      detail: summary,
-      requestId: input.requestId,
-    });
-  return wrapResult(result, summary);
-}
-
 function payDividend(
   input: ToolInput<'manage_enterprise'>,
   call: AiNativeCallFn,
@@ -503,157 +435,4 @@ function payDividend(
     });
   }
   return wrapResult(divRes, `${settledWagesNote}分红 ${amountYuan} 元`);
-}
-
-export function execJobEmployment(
-  input: ToolInput<'job_employment'>,
-  call: AiNativeCallFn,
-): AiToolResult {
-  switch (input.args.action) {
-    case 'apply':
-      return applyForJob(input, call);
-    case 'leave':
-      return leaveJob(input, call);
-    case 'claim_wage':
-      return claimWage(input, call);
-  }
-}
-
-function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiToolResult {
-  const { firm_id: firmRef, public_post: post } = input.args;
-  if ((firmRef === undefined) === (post === undefined))
-    return aiErr(
-      'missing-argument',
-      '应聘企业填 firm_id，应聘公职填 public_post，只填其中一个。',
-      '先调用 query_table(topic="jobs") 查看在招岗位。',
-    );
-  if (post !== undefined) {
-    const decision = publicPostDecision(
-      input.state.world,
-      recruitmentCycleNow(input.state.world),
-      input.policies.calendar?.dayLengthMs,
-    );
-    return wrapResult(
-      call('world.apply_job', { occupationName: post }),
-      `申请了公职「${post}」${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}`}`,
-    );
-  }
-  const match = resolveEnterprise(input.state, firmRef!);
-  if (!match.ok) return match.err;
-  const firm = input.state.world.enterprises[match.id]!;
-  if (!isPrivateEnterprise(input.state, firm.enterpriseId))
-    return wrapResult(
-      call('world.apply_job', { occupationName: firm.occupationName }),
-      `应聘「${firm.name}」`,
-    );
-  const job = input.state.world.agents[input.actorId]?.job;
-  if (
-    job !== null &&
-    job !== undefined &&
-    hasActiveFormalEmployment(input.state.world, input.actorId)
-  )
-    return aiErr(
-      'already-employed',
-      `你现在有工作「${job}」，同时只能有一份正式工作。`,
-      '想换工作就先调用 job_employment(action="leave") 离职。',
-    );
-  const unfit = minorRefusal(input, firm);
-  if (unfit !== undefined) return unfit;
-  const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
-  if (refusedFor(result, 'enterprise job posting has no open slots') !== undefined) {
-    const candidates = openEnterpriseJobCandidates(input.state, input.actorId);
-    return enrichRefusal(result, {
-      message: `「${firm.name}」现在不缺人（空缺 ${netOpenJobSlots(firm)}）。`,
-      nextHint:
-        candidates.length > 0
-          ? '下方是还在招人的企业。'
-          : '眼下没有企业在招人；公职、跑腿零工和外地岗位见 query_table(topic="jobs")。',
-      candidates,
-    });
-  }
-  return wrapResult(result, `加入「${firm.name}」`);
-}
-
-/** Why a minor cannot take this job, if so. */
-function minorRefusal(input: ToolContext, firm: Firm): AiToolErr | undefined {
-  const capacity = legalCapacityOf(input.state, input.actorId);
-  if (capacity === 'none' || capacity === 'everyday')
-    return aiErr(
-      'no-legal-capacity',
-      '你还没到法定务工年龄，不能正式上班。',
-      '可以去上学；学校见 query_table(topic="places")。',
-    );
-  const terms = input.state.childhood?.work;
-  const age = ageDaysOf(input.state, input.actorId);
-  if (
-    capacity !== 'everyday-and-work' ||
-    terms === undefined ||
-    age === undefined ||
-    age >= terms.lightWorkUntilAgeDays ||
-    !terms.heavyOccupations.includes(firm.occupationName)
-  )
-    return undefined;
-  const candidates = openEnterpriseJobCandidates(input.state, input.actorId);
-  return aiErr(
-    'light-work-only',
-    `未成年人每天最多做 ${terms.lightWorkMaxHoursPerDay} 小时轻活，不能做「${firm.occupationName}」（禁做：${terms.heavyOccupations.join('、')}）。`,
-    candidates.length > 0
-      ? '下方是你能做的岗位。'
-      : '眼下没有合适的企业岗位；跑腿配送零工见 query_table(topic="jobs")。',
-    { candidates },
-  );
-}
-
-function leaveJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiToolResult {
-  const { world } = input.state;
-  if (input.args.firm_id !== undefined) {
-    const match = resolveEnterprise(input.state, input.args.firm_id);
-    if (!match.ok) return match.err;
-    return wrapResult(
-      call('world.leave_enterprise', { enterpriseId: match.id }),
-      `离开「${match.name}」`,
-    );
-  }
-  const firms = Object.values(world.enterprises).filter((firm) => firm.status === 'active');
-  const employer = firms.find((firm) => firm.employeeAgentIds.some((id) => id === input.actorId));
-  if (employer !== undefined)
-    return wrapResult(
-      call('world.leave_enterprise', { enterpriseId: employer.enterpriseId }),
-      `从「${employer.name}」离职`,
-    );
-  // A founder may still carry the title of a firm that never employed them: hand that back.
-  const job = world.agents[input.actorId]?.job;
-  const owned = ownEnterprisesOf(input.state, input.actorId)[0];
-  if (job != null && owned !== undefined && !hasActiveFormalEmployment(world, input.actorId))
-    return wrapResult(
-      call('world.leave_enterprise', { enterpriseId: owned.enterpriseId }),
-      `不再挂「${job}」的名`,
-    );
-  return wrapResult(call('world.leave_public_job', {}), '辞去公职');
-}
-
-function claimWage(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiToolResult {
-  const named =
-    input.args.firm_id === undefined
-      ? undefined
-      : resolveEnterprise(input.state, input.args.firm_id);
-  if (named !== undefined && !named.ok) return named.err;
-  const firms = Object.values(input.state.world.enterprises).filter(
-    (firm) => named === undefined || firm.enterpriseId === named.id,
-  );
-  const claims = firms
-    .flatMap((firm) => Object.values(firm.earnedPayroll?.claims ?? {}))
-    .filter((claim) => claim.actorId === input.actorId && unpaidEarnedCents(claim) > 0)
-    .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id, 'en'));
-  const oldest = claims[0];
-  if (oldest === undefined)
-    return aiErr(
-      'no-unpaid-wage-claim',
-      '没有欠你的工资。',
-      '刚下班的话，工资会在结算后到账；明细见 query_table(topic="ledger", scope="mine")。',
-    );
-  return wrapResult(
-    call('world.claim_wage', { id: oldest.id, expectedRevision: oldest.revision }),
-    `领取欠薪 ${centsToYuan(unpaidEarnedCents(oldest))} 元${claims.length > 1 ? `（还有 ${claims.length - 1} 笔，可继续领）` : ''}`,
-  );
 }

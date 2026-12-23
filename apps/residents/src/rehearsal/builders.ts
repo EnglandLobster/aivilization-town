@@ -140,7 +140,7 @@ function begins(who: string, hand: string, parcelId: string, use: string): reado
       brings: `申请 ${parcelId}`,
       reached: (state) => holds(state) || asked(state) !== undefined,
       call: () => ({
-        name: 'manage_property',
+        name: 'build_on_land',
         args: { action: 'land_grant', parcel_id: parcelId },
       }),
     },
@@ -155,7 +155,7 @@ function begins(who: string, hand: string, parcelId: string, use: string): reado
       brings: '申请许可',
       reached: (state) => permit(state) !== undefined,
       call: () => ({
-        name: 'manage_property',
+        name: 'build_on_land',
         args: {
           action: 'permit_apply',
           parcel_id: parcelId,
@@ -442,8 +442,8 @@ function dealsFor(
               to_person: landlord!,
               template: 'rent',
               text: '租您新房一间，一个月二十块。',
-              price_yuan: 20,
-              start_time: '1 小时后',
+              amount_yuan: 20,
+              due_time: '1 小时后',
               until_time: '30 天后',
               place_id: house.place(now)!,
             },

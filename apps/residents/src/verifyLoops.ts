@@ -379,7 +379,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           .map((one) => /recipe_id="([^"]+)"/u.exec(one.summary)?.[1])
           .find((one) => one !== undefined);
       const tryOut = (args: Readonly<Record<string, unknown>>) =>
-        ctx.call(cook, 'work_shift', { action: 'try_recipe', method: 'mix', ...args });
+        ctx.call(cook, 'cook_or_craft', { action: 'try', method: 'mix', ...args });
 
       // Away from home there is nowhere to do it.
       await ctx.goToAndArrive(cook, 'county-market');
@@ -402,8 +402,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       let recipeId: string | undefined;
       for (let time = 0; time < 5 && recipeId === undefined; time++) {
         const grain = held(cook, GRAIN);
-        const tried = await ctx.mustOk(cook, 'work_shift', {
-          action: 'try_recipe',
+        const tried = await ctx.mustOk(cook, 'cook_or_craft', {
+          action: 'try',
           recipe_name: '甲',
           method: 'mix',
           materials,
@@ -421,8 +421,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(recipeId !== undefined, 'nothing came of five tries');
       // Put down half way: nothing made, and every ingredient back.
       const whole = { ...world().agents[cook]!.inventory };
-      await ctx.mustOk(cook, 'work_shift', {
-        action: 'try_recipe',
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'try',
         recipe_name: '半途',
         method: 'mix',
         materials,
@@ -436,26 +436,26 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'what was not used did not come back',
       );
       need(!('半途' in labels(cook)), 'something came of a trial put down');
-      const unregistered = await ctx.call(cook, 'work_shift', {
-        action: 'make_recipe',
+      const unregistered = await ctx.call(cook, 'cook_or_craft', {
+        action: 'make',
         recipe_id: recipeId,
       });
       need(!unregistered.ok, 'an unregistered recipe was made again');
-      await ctx.mustOk(cook, 'work_shift', {
-        action: 'register_recipe',
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'register',
         recipe_id: recipeId,
         recipe_name: '乙',
       });
-      const stolen = await ctx.call(eater, 'work_shift', {
-        action: 'make_recipe',
+      const stolen = await ctx.call(eater, 'cook_or_craft', {
+        action: 'make',
         recipe_id: recipeId,
       });
       need(!stolen.ok, 'somebody made a recipe that was never opened to them');
 
       const makeAs = async (label: string) => {
         const had = { ...world().agents[cook]!.inventory };
-        await ctx.mustOk(cook, 'work_shift', {
-          action: 'make_recipe',
+        await ctx.mustOk(cook, 'cook_or_craft', {
+          action: 'make',
           recipe_id: recipeId,
           times: 2,
         });
@@ -471,8 +471,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       };
       const dish = await makeAs('乙');
       // Another name is the same thing.
-      await ctx.mustOk(cook, 'work_shift', {
-        action: 'register_recipe',
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'register',
         recipe_id: recipeId,
         recipe_name: '治百病',
       });
@@ -480,8 +480,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(satietyOfOne(renamed) === satietyOfOne(dish), 'a name changed what it does');
 
       // Worked over again it holds no more than it did.
-      await ctx.mustOk(cook, 'work_shift', {
-        action: 'try_recipe',
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'try',
         recipe_name: '丙',
         method: 'mix',
         materials: [{ commodity: renamed, quantity: 3 }],
@@ -558,8 +558,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           commodity,
           quantity,
         });
-      await ctx.mustOk(cook, 'work_shift', {
-        action: 'make_recipe',
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'make',
         recipe_id: recipeId,
         firm_id: firmId,
       });
@@ -611,24 +611,31 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         practiceHoursOf(world(), cook, 'catering') > 2,
         'cooking at home and in the shop are not in one book',
       );
-      // Heat wants something to burn and something that heats; what is burnt is no part of the food.
-      const cooked = { recipe_name: '丁', method: 'heat', materials };
-      need(!(await tryOut(cooked)).ok, 'heated without fuel');
+      // Heat wants something to burn and something that heats. A home has both, for as little as
+      // one likes; a firm burns what is in its store.
+      const cooked = { method: 'heat', materials: [{ commodity: GRAIN, quantity: 0.5 }] };
+      const cold = await tryOut({ ...cooked, recipe_name: '丁', firm_id: firmId });
+      need(!cold.ok && cold.content.includes('电'), `heated without power: ${cold.content}`);
+      const uncooked = held(cook, GRAIN);
       await ctx.mustOk(cook, 'port_or_intertown_trade', {
         action: 'import',
-        commodity: '电',
+        commodity: GRAIN,
         quantity: 2,
       });
-      const bare = await tryOut({ ...cooked, fuel: '电' });
-      need(!bare.ok && bare.content.includes('工具'), `heated with bare hands: ${bare.content}`);
-      await ctx.mustOk(cook, 'port_or_intertown_trade', {
-        action: 'import',
-        commodity: '工具',
-        quantity: 1,
-      });
-      const heated = await tryOut({ ...cooked, fuel: '电' });
-      need(heated.ok && held(cook, '电') < 2, `not heated: ${heated.content}`);
-      rest();
+      for (let time = 0; time < 4 && triedRight(cook, '丁') === undefined; time++) {
+        await ctx.mustOk(cook, 'cook_or_craft', { action: 'try', recipe_name: '丁', ...cooked });
+        rest();
+      }
+      const porridge = Object.keys(world().agents[cook]!.inventory).find((one) =>
+        one.startsWith('丁#'),
+      );
+      need(porridge !== undefined, 'nothing cooked on the stove at home');
+      need(held(cook, '电') === 0, 'power was put in a pocket');
+      need(
+        held(cook, porridge!) * satietyOfOne(porridge!) <= 0.5 * BY_NAME[GRAIN]! + 1e-6 &&
+          held(cook, GRAIN) < uncooked + 2,
+        'half a portion of rice made more than half a portion of food',
+      );
 
       // Whoever gets the same thing right alone may make it, whoever registered it first.
       const theirs = world().agents[eater]!.residenceLocationId!;
@@ -642,23 +649,23 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           quantity,
         });
       await ctx.goToAndArrive(eater, theirs);
-      const copy = { action: 'try_recipe', recipe_name: '戊', method: 'mix', materials };
+      const copy = { action: 'try', recipe_name: '戊', method: 'mix', materials };
       for (let time = 0; time < 5; time++) {
-        await ctx.mustOk(eater, 'work_shift', copy);
+        await ctx.mustOk(eater, 'cook_or_craft', copy);
         ctx.advance(2 * HOUR_MS);
         if (triedRight(eater, '戊') !== undefined) break;
       }
-      const second = await ctx.call(eater, 'work_shift', {
-        action: 'register_recipe',
+      const second = await ctx.call(eater, 'cook_or_craft', {
+        action: 'register',
         recipe_id: recipeId,
       });
       need(!second.ok && second.content.includes(recipeId!), `registered twice: ${second.content}`);
-      await ctx.mustOk(eater, 'work_shift', { action: 'make_recipe', recipe_id: recipeId });
+      await ctx.mustOk(eater, 'cook_or_craft', { action: 'make', recipe_id: recipeId });
       ctx.advance(2 * HOUR_MS);
 
       // Opened to all, anybody may read it and make it.
-      await ctx.mustOk(cook, 'work_shift', {
-        action: 'register_recipe',
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'register',
         recipe_id: recipeId,
         is_public: true,
       });
@@ -715,7 +722,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         );
       }
 
-      await ctx.mustOk(founder, 'manage_enterprise', {
+      await ctx.mustOk(founder, 'job_employment', {
         action: 'post_job',
         firm_id: firm.enterpriseId,
         open_slots: 1,
@@ -901,8 +908,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         quantity: 4,
       });
       await ctx.goToAndArrive(cook, world().agents[cook]!.residenceLocationId!);
-      const started = await ctx.mustOk(cook, 'work_shift', {
-        action: 'try_recipe',
+      const started = await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'try',
         method: 'mix',
         recipe_name: '试一试',
         materials: [{ commodity: '大米', quantity: 2 }],
@@ -973,11 +980,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // A job for pay: the money moves when whoever pays confirms it, and not before.
       await ctx.mustOk(alice, 'propose_agreement', {
         to_person: bob,
-        template: 'hire',
+        template: 'paid_task',
         text: '帮我打扫院子，20 元，扫完就付。',
         my_side: 'pay',
         task: '打扫院子',
-        price_yuan: 20,
+        amount_yuan: 20,
         place_id: place,
         due_time: '3 小时后',
       });
@@ -1194,12 +1201,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (destId === undefined || destId === '' || destId === 'destination_id') {
         throw new Error('no outwork destination configured in county-g2');
       }
-      await ctx.mustOk(migrant, 'outwork_trip', {
-        action: 'depart',
+      await ctx.mustOk(migrant, 'leave_town', {
+        action: 'work_away',
         destination_id: destId,
       });
       ctx.advance(2 * DAY_MS);
-      await ctx.mustOk(migrant, 'outwork_trip', { action: 'return' });
+      await ctx.mustOk(migrant, 'leave_town', { action: 'return' });
     },
   },
   {
@@ -1255,16 +1262,23 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         row.includes(inn) && row.includes('on_the_way_until'),
         `they are not on the way: ${row}`,
       );
-      const card = { kind: 'contact_exchange', to_person: id };
+      const card = { text: '师傅，加个联系方式。', to_person: id, swap_contacts: true };
       need(
-        (await ctx.call(boss, 'speak_or_post', card)).content.startsWith('Error ['),
+        (await ctx.call(boss, 'talk', card)).content.startsWith('Error ['),
         'a contact reached somebody gone',
       );
       await ctx.mustOk(boss, 'go_to', { destination: id });
       ctx.advance(HOUR_MS);
       need(world().agents[boss]!.locationId === inn, 'who follows them does not find them');
-      await ctx.mustOk(boss, 'speak_or_post', { to_person: id, text: '师傅，来我这里干活吧。' });
-      await ctx.mustOk(boss, 'manage_enterprise', {
+      const book = () =>
+        (runtime.state.w2b?.families['contacts']?.['entries'] ?? {}) as Record<string, unknown>;
+      // Once, face to face, is enough for both to write to each other afterwards.
+      await ctx.mustOk(boss, 'talk', { ...card, text: '师傅，来我这里干活吧。' });
+      need(
+        [`${boss}/${id}`, `${id}/${boss}`].every((one) => one in book()),
+        'contacts were swapped one way only',
+      );
+      await ctx.mustOk(boss, 'job_employment', {
         action: 'post_job',
         firm_id: firm.enterpriseId,
         open_slots: firm.employeeAgentIds.length + 1,
@@ -1278,16 +1292,16 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         need(open !== undefined, `${whose} offered ${by} nothing`);
         await ctx.mustOk(by, 'respond_agreement', { ref_id: open!.id, answer: 'accept' });
       };
-      await ctx.mustOk(boss, 'propose_agreement', {
-        to_person: id,
-        template: 'employ',
+      await ctx.mustOk(boss, 'job_employment', {
+        action: 'hire',
+        employee_id: id,
         text: '来做工，一天 120 元。',
-        occupation: '看门保洁',
-        place_id: firm.placeId,
-        leave_at: '08:00',
+        occupation_name: '看门保洁',
+        firm_id: firm.enterpriseId,
+        work_from: '08:00',
         work_until: '16:00',
         daily_wage_yuan: 120,
-        every_days: 1,
+        payday_days: 1,
         until_time: '第 20 天 18:00',
       });
       await accept(boss, id);
@@ -1296,6 +1310,20 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'they are not on the roster',
       );
       need(world().agents[id]!.job === '看门保洁', 'they are registered as something else');
+      // For somebody on the staff the same call is about their hours.
+      await ctx.mustOk(boss, 'job_employment', {
+        action: 'hire',
+        employee_id: id,
+        work_from: '09:00',
+        work_until: '15:00',
+      });
+      await accept(boss, id);
+      need(
+        runtime.state.residents[id]!.routines?.some((one) =>
+          JSON.stringify(one.spec).includes('09:00'),
+        ) === true,
+        'their hours did not change',
+      );
 
       // A landlord lets them a bed; they move in, and the next bed goes to somebody else.
       const homes = (await ctx.mustOk(id, 'query_table', { topic: 'property' })).content;
@@ -1312,8 +1340,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '租您家一张床，住十天，先付二十元。',
         place_id: placeId,
         quantity: 1,
-        price_yuan: 20,
-        start_time: '1 分钟后',
+        amount_yuan: 20,
+        due_time: '1 分钟后',
         until_time: '10 天后',
       });
       const before = ctx.balanceOf(landlordId);
@@ -1353,8 +1381,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         template: 'rent',
         text: '也租您家的床，住十天。',
         place_id: placeId,
-        price_yuan: 20,
-        start_time: '1 分钟后',
+        amount_yuan: 20,
+        due_time: '1 分钟后',
         until_time: '10 天后',
       };
       for (const [asked, code] of [
@@ -1370,11 +1398,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // The rent of the days after falls due by itself.
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,
-        template: 'pay-every',
+        template: 'payment',
         text: '房租还有两笔，每天付十元。',
         amount_yuan: 10,
         every_days: 1,
-        start_time: '2 天后',
+        due_time: '2 天后',
         times: 2,
       });
       await accept(id, landlordId);
@@ -1431,19 +1459,19 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // Work away and back: still one of the town, still at home here.
       const count = Object.keys(world().agents).length;
       await ctx.mustOk(id, 'job_employment', { action: 'leave' });
-      await ctx.mustOk(id, 'outwork_trip', {
-        action: 'depart',
+      await ctx.mustOk(id, 'leave_town', {
+        action: 'work_away',
         destination_id: 'prefecture-factory',
       });
       ctx.advance(DAY_MS);
       need(Object.keys(world().agents).length === count, 'somebody working away left the count');
       need(world().agents[id]!.residenceLocationId === placeId, 'they lost their room meanwhile');
-      await ctx.mustOk(id, 'outwork_trip', { action: 'return' });
+      await ctx.mustOk(id, 'leave_town', { action: 'return' });
       ctx.advance(DAY_MS);
 
       await ctx.goToAndArrive(id, 'county-gate');
       const [taken, all] = [ctx.balanceOf(id), ctx.totalDomesticMoneyCents()];
-      await ctx.mustOk(id, 'civic_governance', { action: 'leave_town' });
+      await ctx.mustOk(id, 'leave_town', { action: 'leave_for_good' });
       need(world().agents[id] === undefined, 'they left and are still here');
       need(ctx.totalDomesticMoneyCents() === all - taken, 'the money they took is still counted');
       need(
@@ -1538,7 +1566,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         world().enterprises[joiner.enterpriseId]!.balance,
         world().moneySupply,
       ];
-      const started = await ctx.mustOk(owner, 'manage_property', {
+      const started = await ctx.mustOk(owner, 'build_on_land', {
         ...begin,
         budget_yuan: 2_500,
         buy_from: 'cheapest',
@@ -1611,12 +1639,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
 
       // The house goes to the joiner for a price: part now, the rest when it stands.
-      await ctx.mustOk(client, 'manage_property', {
+      await ctx.mustOk(client, 'build_on_land', {
         action: 'build_contract',
         parcel_id: HOUSE_LOT,
         firm_id: joiner.enterpriseId,
         price_yuan: 3_000,
-        amount_yuan: 1_000,
+        advance_yuan: 1_000,
         due_time: '5 天后',
       });
       const job = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
@@ -1662,11 +1690,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           office,
           text: '为大家办事',
         });
-        await ctx.mustOk(plaintiff!, 'civic_governance', {
-          action: 'vote_election',
-          office,
-          candidate_id: person,
-        });
+        // Whom they vote for says for which office; the same vote twice is one vote.
+        await ctx.mustOk(plaintiff!, 'vote', { candidate_id: person });
+        await ctx.mustOk(plaintiff!, 'vote', { candidate_id: person });
       }
       // The first office holders sit until the count closes; then the winners take their seats.
       const elected = () =>
@@ -1696,8 +1722,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       const billId = /bill_id=([\w-]+)/u.exec(petition.content)?.[1];
       if (billId === undefined) throw new Error(`the bill was not filed: ${petition.content}`);
-      await ctx.mustOk(defendant!, 'civic_governance', {
-        action: 'vote_bill',
+      await ctx.mustOk(defendant!, 'vote', {
         bill_id: billId,
         choice: 'yes',
       });

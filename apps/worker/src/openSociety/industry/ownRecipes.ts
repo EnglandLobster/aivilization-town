@@ -149,6 +149,6 @@ export function makingEndText(end: RecipeMakingEndedPayload): string {
   const keep =
     end.repeated === true || end.outcome === undefined || end.outcome === 'failed'
       ? ''
-      : `。想以后照着做，先登记：work_shift(action="register_recipe", recipe_id="${end.definitionId}")`;
+      : `。想以后照着做，先登记：cook_or_craft(action="register", recipe_id="${end.definitionId}")`;
   return `「${end.displayName}」${end.reason === 'done' ? '做完了' : PUT_DOWN[end.reason]}：${made}${back}${keep}`;
 }

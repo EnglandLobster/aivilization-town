@@ -62,7 +62,7 @@ export function scorecardInputOf(root: string): ScorecardInput {
   const interventions: ScorecardInput['interventions'][number][] = [];
   const appointments = { attended: 0, missed: 0 };
   const loansIssued: { id: string; at: number }[] = [];
-  const LOAN_TEMPLATES = new Set(['loan', 'secured-loan', 'mortgage', 'iou']);
+  const LOAN_TEMPLATES = new Set(['loan', 'payment']);
   const dueSettlements: { contractId: string; at: number; paid: boolean }[] = [];
   let defaults = 0;
   let deaths = 0;

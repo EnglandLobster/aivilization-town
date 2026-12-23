@@ -65,7 +65,8 @@ export const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
 /** Map a role entry string to its resident tool entry. */
 function roleEntry(entry: string): string {
   const lower = entry.toLowerCase();
-  if (/(?:property|housing|land|permit|build|construction)/u.test(lower)) return 'manage_property';
+  if (/(?:land|permit|build|construction)/u.test(lower)) return 'build_on_land';
+  if (/(?:property|housing)/u.test(lower)) return 'manage_property';
   if (/(?:bank|deposit|credit|loan)/u.test(lower)) return 'bank_account';
   if (/(?:enterprise|business|firm|shop|market|labor|production|commerce)/u.test(lower))
     return 'manage_enterprise';
@@ -124,9 +125,9 @@ function outworkLine(standing: ResidentStanding): string | undefined {
   if (ow.phase === 'working') {
     const ways = [
       ...(ow.canPayReturn
-        ? ['提前回镇可调 outwork_trip(action="return")（已干天数按比例结算）']
+        ? ['提前回镇可调 leave_town(action="return")（已干天数按比例结算）']
         : ['手上的钱加上已干的工钱，还不够提前回镇的路费']),
-      ...(ow.canPayVisit ? ['临时回家探亲可调 outwork_trip(action="leave")'] : []),
+      ...(ow.canPayVisit ? ['临时回家探亲可调 leave_town(action="home_leave")'] : []),
       '或 wait_until 等打工期满',
     ];
     const how = `工钱按日自动结算；${ways.join('，')}`;
@@ -141,7 +142,7 @@ function outworkLine(standing: ResidentStanding): string | undefined {
   if (ow.phase === 'returning-to-work') {
     return `外出务工：正在从镇上坐车回外地「${ow.destinationName}」继续打工途中${eta === undefined ? '' : `，预计 ${eta} 到岗`}；请用 wait_until 等待抵达。`;
   }
-  const leaveHow = '可调 outwork_trip(action="return") 回去继续打工，或直接 wait_until 等待';
+  const leaveHow = '可调 leave_town(action="return") 回去继续打工，或直接 wait_until 等待';
   return `外出务工：正在镇上临时探亲（外地「${ow.destinationName}」工位保留，已结 ${ow.settledDays}/${ow.stayDays} 天工钱）；${leaveHow}。`;
 }
 

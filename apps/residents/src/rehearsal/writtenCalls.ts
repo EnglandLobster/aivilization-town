@@ -159,13 +159,23 @@ function valueOf(written: string): unknown {
   }
 }
 
+/**
+ * Every place in a text where a tool call opens: a tool's name, or two words joined that could be
+ * one, before a bracket. One plain word is as good a name for a tool (`talk`) as for a function.
+ */
+export const callsIn = (text: string) =>
+  text.matchAll(/(?<![\w.$])([a-z]+(?:_[a-z]+)+|talk|vote)\(/gu);
+/** Whether what is in the brackets is written as a tool's arguments are. */
+export const isWrittenCall = (name: string, written: string): boolean =>
+  (TOOLS.has(name) && name.includes('_')) || /^\s*[a-z_]+\s*=(?!=|>)/u.test(written);
+
 /** Every tool call written out in a text, in the order written. */
 export function writtenCalls(text: string): WrittenCall[] {
   const calls: WrittenCall[] = [];
-  for (const match of text.matchAll(/(?<![\w.$])([a-z]+(?:_[a-z]+)+)\(/gu)) {
+  for (const match of callsIn(text)) {
     const name = match[1]!;
     const written = inside(text, match.index + match[0].length - 1);
-    if (written === undefined || (!TOOLS.has(name) && !/^\s*[a-z_]+\s*=/u.test(written))) continue;
+    if (written === undefined || !isWrittenCall(name, written)) continue;
     const args: Record<string, unknown> = {};
     const holes: string[] = [];
     for (const part of splitArguments(written)) {

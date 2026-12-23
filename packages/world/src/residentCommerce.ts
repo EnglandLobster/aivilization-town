@@ -131,11 +131,17 @@ function enterpriseSellerPort(
     },
   };
 }
-/** Whether somebody could hand goods over now: in town, not on the way and not at anything. */
-export const freeToHandOver = (w: WorldProjection, id: string): boolean =>
-  w.agents[id] !== undefined &&
-  w.transitByAgent?.[id] === undefined &&
-  (w.activityTimeByAgent[id]?.availableAt ?? 0) <= w.clock.now;
+/** Whether goods can pass through somebody's hands now, at work or not: awake and not on the way. */
+export const canHandOver = (w: WorldProjection, id: string): boolean => {
+  const doing = w.activityTimeByAgent[id];
+  return (
+    w.agents[id] !== undefined &&
+    w.transitByAgent?.[id] === undefined &&
+    (doing === undefined ||
+      doing.availableAt <= w.clock.now ||
+      (doing.activity !== 'sleep' && doing.activity !== 'travel'))
+  );
+};
 
 export function residentCommerceEvent(input: {
   projection: WorldProjection;
@@ -199,7 +205,6 @@ export function residentCommerceEvent(input: {
     return stateOwnedRecordOf(w, order.sellerAccount.id)?.commodity === order.commodity;
   })();
   const allowTownWideGrid = input.inTownCounterErrand === true || isGridUtilityOffer;
-  const idle = (id: string) => freeToHandOver(w, id);
   const d = decideCommerce(
     s,
     input.actorId,
@@ -223,8 +228,8 @@ export function residentCommerceEvent(input: {
       },
       coLocated: (a, b) =>
         isGridUtilityDelivery ||
-        (idle(a) &&
-          idle(b) &&
+        (canHandOver(w, a) &&
+          canHandOver(w, b) &&
           w.agents[a]?.locationId !== null &&
           w.agents[a]?.locationId === w.agents[b]?.locationId),
       ...(s.market

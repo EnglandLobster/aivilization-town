@@ -9,6 +9,8 @@ import {
   type UseDimension,
 } from '@aivilization/industry';
 
+import { isHeld } from './industryStock';
+
 type Goods = Readonly<Record<string, number>>;
 
 const round = (value: number): number => Math.round(value * 1e9) / 1e9;
@@ -52,9 +54,10 @@ export function evaluationOfFirst(
     : undefined;
 }
 
+/** What it took out of a stock. */
 export const goodsUsed = (evaluation: MethodEvaluationSuccess | undefined): Goods => {
   const used: Record<string, number> = {};
-  for (const { definitionId, quantity } of evaluation?.consumed ?? [])
+  for (const { definitionId, quantity } of (evaluation?.consumed ?? []).filter(isHeld))
     used[definitionId] = round((used[definitionId] ?? 0) + quantity);
   return used;
 };

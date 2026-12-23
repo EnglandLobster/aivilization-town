@@ -1,22 +1,15 @@
-/** Recipes of a resident's own, through `work_shift`: try one out, register it, make it again. */
+/** Executor of `cook_or_craft`: recipes of a resident's own, tried out, registered, made again. */
 import { goodsText, recipesKnownTo } from '../../industry/ownRecipes';
+import { aiErr, aiOk, type AiToolErr, type AiToolResult, resolveEnterprise } from '../selfHeal';
 import {
-  aiErr,
-  aiOk,
-  formatTownTime,
-  resolveEnterprise,
-  type AiToolErr,
-  type AiToolResult,
-} from '../selfHeal';
-import {
-  featureCall,
-  wrapResult,
   type AiNativeCallFn,
+  featureCall,
   type ToolContext,
   type ToolInput,
+  wrapResult,
 } from './shared';
 
-type RecipeCall = ToolInput<'work_shift'>;
+type RecipeCall = ToolInput<'cook_or_craft'>;
 
 /** What the town says of a making that began. */
 type Making = {
@@ -74,14 +67,17 @@ function make(
   ]);
 }
 
-export function execTryRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
-  const { recipe_name: label, materials, method, fuel } = input.args;
-  return make(
-    input,
-    call,
-    { label, method, ingredients: materials, ...(fuel === undefined ? {} : { fuel }) },
-    `试做「${label}」`,
-  );
+export function execCookOrCraft(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
+  switch (input.args.action) {
+    case 'try': {
+      const { recipe_name: label, materials, method } = input.args;
+      return make(input, call, { label, method, ingredients: materials }, `试做「${label}」`);
+    }
+    case 'register':
+      return registerRecipe(input, call);
+    case 'make':
+      return makeAgain(input, call);
+  }
 }
 
 /** Put down what one is making. */
@@ -98,14 +94,21 @@ export function stopMaking(call: AiNativeCallFn): AiToolResult {
   return aiOk({ made, returned }, [`停下了「${name}」：${kept}${back}`]);
 }
 
-export function execMakeRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
+function makeAgain(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
+  const line = input.policies.firmRecipes?.find((one) => one.id === input.args.recipe_id);
+  if (line !== undefined)
+    return aiErr(
+      'recipe-of-the-trade',
+      `${line.id} 是行当的产线，不是自己的配方。`,
+      `到做这一行的店里上工就是在做它：work_shift(action="start", recipe_id="${line.id}")。`,
+    );
   const recipe = recipeMeant(input, input.args.recipe_id!);
   if (!recipe.ok) return recipe.err;
   const times = input.args.times ?? 1;
   return make(input, call, { recipeId: recipe.id, times }, `照配方做 ${times} 次`);
 }
 
-export function execRegisterRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
+function registerRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
   const recipe = recipeMeant(input, input.args.recipe_id!);
   if (!recipe.ok) return recipe.err;
   const { recipe_name: label, is_public: isPublic } = input.args;
@@ -120,6 +123,6 @@ export function execRegisterRecipe(input: RecipeCall, call: AiNativeCallFn): AiT
     result,
     `配方「${told.name}」记在你名下，${
       told.isPublic ? '做法公开，谁都能看、能照做' : '做法不公开，别人只看得到用了什么料'
-    }；再做：work_shift(action="make_recipe", recipe_id="${recipe.id}")`,
+    }；再做：cook_or_craft(action="make", recipe_id="${recipe.id}")`,
   );
 }

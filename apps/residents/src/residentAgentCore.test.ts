@@ -23,6 +23,7 @@ import {
   residentStickySessionId,
 } from './residentAgent';
 import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
+import { RESIDENT_TOOLS } from './residentAgentTools';
 import { holdsAnswer } from './conversationRecords';
 import { episodeOf } from './memory/memoryLog';
 import { HighRiskGate } from './highRiskGate';
@@ -159,7 +160,7 @@ test('continuing conversation preserves exact system prefix and messages across 
     role: 'system',
     content: RESIDENT_AGENT_SYSTEM_PROMPT,
   });
-  expect(provider.requests[0]!.tools).toHaveLength(26);
+  expect(provider.requests[0]!.tools).toHaveLength(RESIDENT_TOOLS.length);
   // Wake 2 appends onto the exact byte prefix of wake 1's last request.
   const wake1Prefix = provider.requests[1]!.messages;
   expect(provider.requests[2]!.messages.slice(0, wake1Prefix.length)).toEqual(wake1Prefix);
@@ -263,14 +264,7 @@ test('episodeOf extracts result IDs from plain-text receipts (snake_case and cam
 });
 
 test('loop breaker reports actual attempt count, warns on mixed-tool errors, and avoids JSON NOT_RUN', async () => {
-  const names = [
-    'market_buy',
-    'go_to',
-    'work_shift',
-    'eat_or_use',
-    'speak_or_post',
-    'transfer_pay',
-  ];
+  const names = ['market_buy', 'go_to', 'work_shift', 'eat_or_use', 'talk', 'transfer_pay'];
   let step = 0;
   const client: ChatCompletionClient = {
     url: 'https://llm.example.test/v1/chat/completions',

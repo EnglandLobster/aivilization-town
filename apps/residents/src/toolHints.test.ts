@@ -11,7 +11,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, test } from 'vitest';
-import { contractWords, inside, problemsOf, TOOLS, unknownWords } from './rehearsal/writtenCalls';
+import {
+  callsIn,
+  contractWords,
+  inside,
+  isWrittenCall,
+  problemsOf,
+  unknownWords,
+} from './rehearsal/writtenCalls';
 
 const REPO = resolve(import.meta.dirname, '../../..');
 const SOURCES = [
@@ -35,11 +42,9 @@ test('every tool call a resident can read is one the contract accepts', () => {
   let calls = 0;
   for (const file of SOURCES.flatMap((source) => sourceFiles(join(REPO, source)))) {
     const text = readFileSync(file, 'utf8');
-    for (const match of text.matchAll(/(?<![\w.$])([a-z]+(?:_[a-z]+)+)\(/gu)) {
+    for (const match of callsIn(text)) {
       const written = inside(text, match.index + match[0].length - 1);
-      if (written === undefined) continue;
-      // A name that is no tool counts only when it is written the way a tool call is.
-      if (!TOOLS.has(match[1]!) && !/^\s*[a-z_]+\s*=(?!=|>)/u.test(written)) continue;
+      if (written === undefined || !isWrittenCall(match[1]!, written)) continue;
       calls += 1;
       const problems = problemsOf(match[1]!, written);
       if (problems.length > 0) {

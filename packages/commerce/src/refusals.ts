@@ -24,7 +24,7 @@ declare module '@aivilization/sim-core' {
     'own-goods-at-place': { readonly placeId: string };
     'own-goods-short': { readonly held: number };
     'own-goods-without-price': null;
-    'participants-must-be-idle-and-colocated': null;
+    'not-face-to-face': null;
     'premises-not-held': null;
     'premises-too-small': null;
     'seat-already-sold': null;

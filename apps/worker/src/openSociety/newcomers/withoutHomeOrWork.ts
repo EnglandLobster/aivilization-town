@@ -10,7 +10,7 @@ import {
   serviceStateOf,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { isHere } from '../aiNative/executors/social';
+import { isHere } from '../aiNative/executors/talk';
 import { travelMinutesFrom } from '../aiNative/travelFacts';
 import { formatTownTime, placeNameOf, residentNameOf } from '../aiNative/selfHeal';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
@@ -69,7 +69,7 @@ export function withoutHomeOrWorkLines(input: {
       const call =
         here === undefined
           ? `go_to(destination="${ask}")`
-          : `propose_agreement(template="rent", to_person="${ask}", place_id="${home.placeId}", quantity=<租几张床>, price_yuan=<租金总数>, start_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
+          : `propose_agreement(template="rent", to_person="${ask}", place_id="${home.placeId}", quantity=<租几张床>, amount_yuan=<租金总数>, due_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
       lines.push(
         `你没有住处。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），空着 ${home.beds} 张床，${lastRentText(home)}。全镇有 ${homes.length} 处：query_table(topic="property")`,
         here === undefined

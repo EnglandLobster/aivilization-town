@@ -22,6 +22,7 @@ import { RESIDENT_ACTIVITY_PROGRESS_VERSION } from './events';
 import { makingEndsAt, makingOf, makingOutcome } from './making';
 import { cowSet } from './projectionDraft';
 import { registerWorldEventApplier } from './applierRegistry';
+import { isHeld } from './industryStock';
 import { industryStateOf, withMadeGoods, writeIndustryProjection } from './industryProjection';
 
 const EPSILON = 1e-6;
@@ -164,7 +165,7 @@ function applyMakingStarted(
   )
     throw new Error(`industry-trial-duplicate:${payload.trialId}`);
   let next = projection;
-  for (const consumed of evaluation.consumed)
+  for (const consumed of evaluation.consumed.filter(isHeld))
     next = adjustInventory(
       next,
       payload.ownerId,
@@ -173,7 +174,7 @@ function applyMakingStarted(
       -consumed.quantity,
     );
   const toolDurability = { ...current.toolDurability };
-  for (const wear of evaluation.toolWear) {
+  for (const wear of evaluation.toolWear.filter(isHeld)) {
     const previous = toolDurability[wear.batchId];
     const remaining =
       previous === undefined

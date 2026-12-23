@@ -16,7 +16,11 @@ export type TemplateShape = {
     readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity' | 'property';
     readonly optional?: boolean;
   }[];
-  readonly legs: readonly (
+  readonly legs: readonly ({
+    /** The leg is there only when this parameter is given (`if`), or only when it is not. */
+    readonly if?: string;
+    readonly unless?: string;
+  } & (
     | {
         readonly kind: 'pay';
         readonly from: Side;
@@ -72,7 +76,7 @@ export type TemplateShape = {
         readonly quantity?: string;
         readonly property?: string;
       }
-  )[];
+  ))[];
 };
 
 /**
@@ -158,7 +162,11 @@ export function instantiateTemplate(
     refused = found;
     return {};
   };
-  const legs = template.legs.map((leg): AgreementLeg => {
+  const asked = template.legs.filter(
+    (leg) =>
+      (leg.if === undefined || given(leg.if)) && (leg.unless === undefined || !given(leg.unless)),
+  );
+  const legs = asked.map((leg): AgreementLeg => {
     if (leg.kind === 'pay')
       return {
         kind: 'pay',

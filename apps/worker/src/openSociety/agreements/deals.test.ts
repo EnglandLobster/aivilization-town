@@ -115,7 +115,7 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
     commodity: '砖',
     quantity: 10,
     unit_price_yuan: 2.5,
-    start_time: '5 小时后',
+    due_time: '5 小时后',
   };
   expect(refused(sellerId, 'propose_agreement', { ...offer, times: 3 })).toBe(
     'agreement:repeat-needs-both',
@@ -161,11 +161,11 @@ test('a job is paid when it is confirmed, never by the clock', () => {
   setCash(hand, 5_000);
   const offer = {
     to_person: hand,
-    template: 'hire',
+    template: 'paid_task',
     text: '下午来店里洗菜打下手，工钱八十，干完当天给。',
     my_side: 'pay',
     task: '洗菜、打下手',
-    price_yuan: 80,
+    amount_yuan: 80,
     due_time: '5 小时后',
   };
   const told = done(boss, 'propose_agreement', offer);
@@ -212,8 +212,8 @@ test('an offer made while the other is thinking wakes them once they are done, w
     to_person: hand,
     template: 'meet',
     text: '明天中午来店里坐坐。',
-    plan: '店里见面',
-    at_time: '明天 12:00',
+    task: '店里见面',
+    due_time: '明天 12:00',
   });
   const waiting = town.invoke(hand, {
     name: 'wait_until',
@@ -235,11 +235,11 @@ test('pay nobody confirmed is claimed before the judge, who reads what the town 
   // Whoever looks for work may propose it as well.
   done(hand, 'propose_agreement', {
     to_person: boss,
-    template: 'hire',
+    template: 'paid_task',
     text: '我下午来帮您洗菜，八十块，干完当天结。',
     my_side: 'provide',
     task: '洗菜、打下手',
-    price_yuan: 80,
+    amount_yuan: 80,
     due_time: '3 小时后',
   });
   const id = last();
@@ -294,7 +294,7 @@ test('a case against the judge is heard by somebody else the county names', () =
   setCash(judge, 9_000);
   done(judge, 'propose_agreement', {
     to_person: hand,
-    template: 'iou',
+    template: 'payment',
     text: '欠你五十块。',
     amount_yuan: 50,
     due_time: '2 天后',

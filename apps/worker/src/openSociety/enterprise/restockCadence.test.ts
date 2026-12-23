@@ -238,7 +238,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     );
 
     const unheldBuild = runtime.invoke(actor, {
-      name: 'manage_property',
+      name: 'build_on_land',
       arguments: {
         action: 'build',
         parcel_id: 'parcel-grant-west-1',
@@ -279,7 +279,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     );
 
     const noPermitBuild = runtime.invoke(actor, {
-      name: 'manage_property',
+      name: 'build_on_land',
       arguments: {
         action: 'build',
         parcel_id: heldParcel,
@@ -293,7 +293,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     });
     expect(noPermitBuild.ok).toBe(false);
     expect(noPermitBuild.error).toBe('construction:permit-required');
-    expect(noPermitBuild.next).toContain('manage_property(action="permit_apply"');
+    expect(noPermitBuild.next).toContain('build_on_land(action="permit_apply"');
     runtime.finishTurn(actor, { summary: 'ai-business-property-ok' });
   });
 

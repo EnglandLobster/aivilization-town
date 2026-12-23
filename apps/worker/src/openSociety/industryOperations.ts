@@ -61,7 +61,7 @@ function composed(
 ):
   | { readonly ok: true; readonly method: MethodSpec }
   | { readonly ok: false; readonly reason: RefusalReason } {
-  const { method: wanted, ingredients, fuel } = context.payload;
+  const { method: wanted, ingredients, enterpriseId } = context.payload;
   const method = terms.methods.find((one) => one.methodId === wanted || one.family === wanted);
   if (method === undefined)
     return {
@@ -82,17 +82,29 @@ function composed(
       return { ok: false, reason: refusal('recipe:ingredient-unfit', { commodity }) };
     chosen.push({ commodity, quantity: Math.round(quantity * 1e6) / 1e6, coordinates });
   }
-  if (fuel !== undefined && !isName(fuel)) return { ok: false, reason: 'industry:fuel' };
-  const fuelCoordinates = fuel === undefined ? undefined : known(fuel);
-  if (fuel !== undefined && fuelCoordinates === undefined)
-    return { ok: false, reason: refusal('recipe:not-a-fuel', { commodity: fuel }) };
+  // Nobody is asked what to burn: a home has its mains, a firm what is in its store.
+  const mains = terms.policy.home?.mains;
+  const store = isName(enterpriseId)
+    ? Object.keys(context.state.world.enterprises[enterpriseId]?.inventory ?? {})
+    : Object.keys(context.state.world.agents[context.actorId]?.inventory ?? {});
+  const burning = (one: { readonly coordinates: Readonly<Record<string, number>> }) =>
+    one.coordinates['energy'] ?? 0;
+  const fuels = (enterpriseId === undefined && mains !== undefined ? [mains, ...store] : store)
+    .flatMap((commodity) => {
+      const coordinates = known(commodity);
+      return coordinates === undefined ? [] : [{ commodity, coordinates }];
+    })
+    .sort(
+      (a, b) =>
+        Number(b.commodity === mains) - Number(a.commodity === mains) ||
+        burning(b) - burning(a) ||
+        a.commodity.localeCompare(b.commodity, 'en'),
+    );
   return composeRecipe({
     method,
     ingredients: chosen,
     dimensions: terms.useSpace.dimensions,
-    ...(fuel === undefined || fuelCoordinates === undefined
-      ? {}
-      : { fuel: { commodity: fuel, coordinates: fuelCoordinates } }),
+    fuels,
   });
 }
 
@@ -126,7 +138,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
   // The firm's trade; at home, the trade the town counts household cooking and the like under.
   const trade =
     enterpriseId === undefined
-      ? terms.policy.homeTrade
+      ? terms.policy.home?.trade
       : world.enterprises[enterpriseId]?.industryTag;
   const step = proficiencyOf(
     world,
@@ -152,6 +164,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
       maxDepth: terms.policy.maxDepth,
       seed: context.manifest.seed,
       ...(trade === undefined ? {} : { trade }),
+      ...(terms.policy.home === undefined ? {} : { home: terms.policy.home }),
       proficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
       nextSequence: context.state.worldSequence + 1,
     }),

@@ -596,10 +596,10 @@ const plainWeight = (value: unknown): MemoryWeight | undefined =>
 const HEAVY_TEXT =
   /(去世|过世|死了|病逝|丧事|办丧|结婚|婚嫁|成亲|出嫁|娶妻|娶媳妇|生下|生了孩子|出生|流产|坠胎|上法庭|起诉|提告|打官司|违约|绝交|打架|被打|挨打|被开除|被辞退|被赶出|赶出家门|拒婚|退婚)/u;
 const HEAVY_ACT =
-  /〔(?:propose_agreement|respond_agreement|court_case|manage_property|manage_enterprise action=(?:found|close)|job_employment)\b/u;
+  /〔(?:propose_agreement|respond_agreement|court_case|build_on_land|manage_property|manage_enterprise action=(?:found|close)|job_employment)\b/u;
 const MEDIUM_TEXT =
   /(认识|头一回|第一次|送礼|礼物|随礼|帮了|帮忙|被帮|照顾|请客|拒绝|被拒|不同意|没收下|不收下|送给我|借给|借我)/u;
-const MEDIUM_ACT = /〔(?:transfer_pay|bank_account|civic_governance|outwork_trip)\b/u;
+const MEDIUM_ACT = /〔(?:transfer_pay|bank_account|civic_governance|vote|leave_town)\b/u;
 const CONFLICT_HEAVY =
   /(被打|挨打|打架|吵架|冲突|被开除|被辞退|开除|辞退|被拒婚|拒婚|退婚|绝交|被赶出|赶出)/u;
 

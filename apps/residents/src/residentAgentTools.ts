@@ -79,7 +79,8 @@ export const REMEMBER_NOTE_TOOL: ResidentToolDefinition = {
       kind: {
         type: 'string',
         enum: ['note', 'guess', 'turning_point', 'intention', 'temperament'],
-        description: 'Default note; temperament rewords how you see yourself (needs ref_id)',
+        description:
+          'Default note, or intention with horizon or status; temperament rewords how you see yourself (needs ref_id)',
       },
       about: {
         type: 'string',
@@ -115,7 +116,7 @@ export const REMEMBER_NOTE_TOOL: ResidentToolDefinition = {
 
 const MEMORY_TOOLS = [RECALL_MEMORY_TOOL, REMEMBER_NOTE_TOOL] as const;
 
-/** The 26 tools every resident has, in one fixed order (the provider caches this prefix). */
+/** The tools every resident has, in one fixed order (the provider caches this prefix). */
 export const RESIDENT_TOOLS: readonly ResidentToolDefinition[] = [
   TOWN_TOOLS[0],
   ...MEMORY_TOOLS,
@@ -248,12 +249,16 @@ async function remember(
   const read = readToolArguments(REMEMBER_NOTE_TOOL, raw);
   if (!read.ok) return refusedArguments(read.err);
   if (memory === undefined) return NO_MEMORY;
-  const { text, kind, about, when, ref_id: ref, horizon, status } = read.args;
+  const { text, about, when, ref_id: ref, horizon, status } = read.args;
+  // How far ahead it reaches, how it stands: whatever has these is an intention, called so or not.
+  const plain = read.args.kind === undefined || read.args.kind === 'note';
+  const kind =
+    plain && (horizon !== undefined || status !== undefined) ? 'intention' : read.args.kind;
   if (kind !== 'intention' && (horizon !== undefined || status !== undefined))
     return formatLocalError(
       'argument-not-used-here',
       'horizon 和 status 只用于打算；没有记下。',
-      '记打算请加 kind="intention"，否则去掉这两个参数。',
+      `记打算就用 kind="intention"；记成 ${String(kind)} 就去掉这两个参数。`,
     );
   if (kind === 'temperament' && ref === undefined)
     return formatLocalError(

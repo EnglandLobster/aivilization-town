@@ -113,9 +113,9 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     },
   ];
   const shop = employer.placeId!;
-  const job = { task: '洗菜、打下手', price_yuan: 5 };
-  const first = (now: State) => obligationOf(now, boss, 'hire', '1');
-  const second = (now: State) => obligationOf(now, hand, 'hire', '1');
+  const job = { task: '洗菜、打下手', amount_yuan: 5 };
+  const first = (now: State) => obligationOf(now, boss, 'paid_task', '1');
+  const second = (now: State) => obligationOf(now, hand, 'paid_task', '1');
   const [commodity] = most(seller);
   // Three who run no shop share one agreement: who pays whom and when, signed by all. The building
   // sites hire from the head of this list and find their customers at its end (`builders.ts`):
@@ -138,7 +138,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       steps: [
         go(boss, shop),
         go(hand, shop),
-        ...offer(boss, 'hire', {
+        ...offer(boss, 'paid_task', {
           ...job,
           to_person: hand,
           text: '店里忙，来洗菜打下手，五块钱，干完就给。',
@@ -152,7 +152,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           paid: (now) => ({ ref: first(now)?.id, to: hand }),
           written: (now) => new RegExp(`ref_id="${first(now)?.id}", answer="confirm"`, 'u'),
         },
-        ...offer(hand, 'hire', {
+        ...offer(hand, 'paid_task', {
           ...job,
           to_person: boss,
           text: '我再帮您洗一回菜，还是五块，干完您给我。',
@@ -191,7 +191,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           commodity,
           quantity: 2,
           unit_price_yuan: 1,
-          start_time: '2 小时后',
+          due_time: '2 小时后',
           every_days: 1,
           times: 2,
         }),

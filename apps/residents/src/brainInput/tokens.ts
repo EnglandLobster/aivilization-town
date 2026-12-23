@@ -26,7 +26,7 @@ export function estimateTokens(text: string): number {
 export function cutCleanly(text: string, chars: number): string {
   if (chars >= text.length) return text;
   const head = text.slice(0, Math.max(0, chars));
-  const call = /[a-z]+(?:_[a-z]+)+\([^()]*$/u.exec(head);
+  const call = /(?:[a-z]+(?:_[a-z]+)+|talk|vote)\([^()]*$/u.exec(head);
   if (call !== null) return head.slice(0, call.index);
   return /[\w-]/u.test(text[chars] ?? '') ? head.replace(/[A-Za-z][\w-]*$/u, '') : head;
 }

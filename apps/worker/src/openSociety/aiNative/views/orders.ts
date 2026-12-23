@@ -1,0 +1,186 @@
+/**
+ * Orders under way: those of the market, and the `online` table.
+ */
+import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { canHandOver, onlineOrderPhase, readOnlineTrade } from '@aivilization/world';
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { buildDeliveryGigs } from '../../logistics/view';
+import {
+  centsToYuan,
+  DAY_MS_DEFAULT,
+  formatTownTime,
+  placeNameOf,
+  residentNameOf,
+} from '../selfHeal';
+import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText, walkMinOf } from './shared';
+
+/** Build compact actionable order views with in-person handover locations and counterparty hints. */
+export function openOrderRowsFor(
+  input: AiQueryInput,
+  options?: { readonly target?: string; readonly enterpriseId?: string },
+): Record<string, unknown>[] {
+  const { state, actorId, manifest } = input;
+  const c = input;
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  const orders = w.residentCommerce?.orders ?? {};
+  const hasLogistics = w.residentLogistics !== undefined;
+  const actsFor = (entId: string | undefined) => {
+    if (entId === undefined) return false;
+    const ent = w.enterprises[entId];
+    return ent !== undefined && enterpriseMayOperate(ent, actorId, 'trade');
+  };
+  return Object.values(orders)
+    .filter((o) => {
+      if (['completed', 'cancelled', 'refunded', 'settled'].includes(o.status)) return false;
+      const isBuyer = o.buyerId === actorId || actsFor(o.buyerAccount?.id);
+      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
+      if (!isBuyer && !isSeller) return false;
+      if (options?.enterpriseId !== undefined) {
+        return (
+          o.buyerAccount?.id === options.enterpriseId ||
+          o.sellerAccount?.id === options.enterpriseId
+        );
+      }
+      if (
+        options?.target !== undefined &&
+        o.id !== options.target &&
+        !matchesText(o.commodity, options.target)
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))
+    .map((o) => {
+      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
+      const role = isSeller ? 'seller' : 'buyer';
+      const counterpartyId = isSeller ? o.buyerId : o.sellerId;
+      const counterpartyName = residentNameOf(state, counterpartyId, manifest);
+      const counterpartyPlaceId = w.agents[counterpartyId]?.locationId ?? undefined;
+      const actorPlaceId = w.agents[actorId]?.locationId ?? undefined;
+      const deliveryMode = o.deliveryMode ?? 'in-person';
+      const isInPerson = deliveryMode !== 'shipped' && deliveryMode !== 'remote';
+      const colocated =
+        actorPlaceId !== undefined &&
+        counterpartyPlaceId !== undefined &&
+        actorPlaceId === counterpartyPlaceId;
+      const handoverPlaceId = o.placeId ?? counterpartyPlaceId;
+      // Only a paid order is still to be handed over; what the others wait for is said instead.
+      const handoverHint =
+        o.status === 'delivered'
+          ? isSeller
+            ? '货已交出，等买家确认收货，钱就到卖家账上。'
+            : `货已交到，没问题就确认收货：fulfill_order(action="confirm_receipt", order_id="${o.id}")。`
+          : o.status === 'shipped'
+            ? '包裹已寄出，等送到或去取件。'
+            : o.status !== 'paid'
+              ? '还没有付款，现在不能交货。'
+              : isInPerson
+                ? colocated
+                  ? !canHandOver(w, actorId) || !canHandOver(w, counterpartyId)
+                    ? `双方都在 ${placeNameOf(state, actorPlaceId)}，但有一方还睡着或在路上，等一等才能交货。`
+                    : `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
+                  : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
+                : deliveryMode === 'shipped'
+                  ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`
+                  : '远程交割单：无需当面碰头。';
+      return {
+        orderId: o.id,
+        role,
+        status: o.status,
+        commodity: o.commodity,
+        quantity: o.quantity,
+        totalYuan: centsToYuan(o.total),
+        deliveryMode,
+        ...(handoverPlaceId === undefined
+          ? {}
+          : {
+              handoverPlaceId,
+              handoverPlaceName: placeNameOf(state, handoverPlaceId),
+            }),
+        counterpartyId,
+        counterpartyName,
+        counterpartyPlaceId: counterpartyPlaceId ?? null,
+        counterpartyPlaceName:
+          counterpartyPlaceId === undefined ? null : placeNameOf(state, counterpartyPlaceId),
+        counterpartyWalkMin: walkMinOf(c, counterpartyPlaceId) ?? null,
+        colocated,
+        handoverHint,
+        createdAt: formatTownTime(o.at, dayMs),
+      };
+    });
+}
+
+export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
+  const { state, manifest, actorId } = input;
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  const online = readOnlineTrade(w);
+  const terms = manifest.townDefinition?.gen2?.onlineTrade;
+  const stations = Object.values(online?.stations ?? {}).map((st) => ({
+    enterpriseId: st.enterpriseId,
+    name: w.enterprises[st.enterpriseId]?.name ?? st.enterpriseId,
+    pickupFeeYuan: centsToYuan(st.pickupFeeCents),
+    deliveryFeeYuan: centsToYuan(st.deliveryFeeCents),
+    courierPieceWageYuan: centsToYuan(st.courierPieceWageCents),
+  }));
+  const listings = Object.values(online?.listings ?? {})
+    .filter((l) => l.status === 'active')
+    .filter((l) => args.scope !== 'mine' || l.sellerId === actorId)
+    .filter((l) => args.filter === undefined || matchesText(l.commodity, args.filter))
+    .map((l) => ({
+      listingId: l.id,
+      sellerId: l.sellerId,
+      commodity: l.commodity,
+      quantity: l.quantity,
+      remaining: l.remaining,
+      unitPriceYuan: centsToYuan(l.unitPrice),
+    }));
+  const orders = Object.values(online?.orders ?? {})
+    .filter((o) => args.scope !== 'mine' || o.buyerId === actorId)
+    .filter(
+      (o) =>
+        args.filter === undefined || o.id === args.filter || matchesText(o.commodity, args.filter),
+    )
+    .map((o) => ({
+      orderId: o.id,
+      buyerId: o.buyerId,
+      commodity: o.commodity,
+      quantity: o.quantity,
+      phase: onlineOrderPhase(o, w.clock.now),
+      totalPaidYuan: centsToYuan(o.totalPaid),
+      arrivesAt: formatTownTime(o.arrivesAt, dayMs),
+      pickupLocationId: o.pickupLocationId,
+      pickupPlaceName: placeNameOf(state, o.pickupLocationId),
+    }));
+  const onlineCapacity = legalCapacityOf(state, actorId);
+  const deliveryGigs = buildDeliveryGigs({
+    state,
+    manifest,
+    actorId,
+    ...(args.filter === undefined ? {} : { target: args.filter }),
+    ...(args.place_id === undefined ? {} : { place: args.place_id }),
+    mineOnly: args.scope === 'mine',
+    canDeliver: onlineCapacity === 'full' || onlineCapacity === 'everyday-and-work',
+    canPickup: onlineCapacity !== 'none',
+  });
+  return {
+    topic: 'online',
+    asOf: formatTownTime(w.clock.now, dayMs),
+    note: '能网购的商品在 query_table(topic="market") 里，channel 为 online；下单用 market_buy(item_or_offer_id="<商品名>", online=true)。',
+    importTerms:
+      terms === undefined
+        ? null
+        : {
+            deliveryBaseFeeYuan: centsToYuan(terms.deliveryBaseFeeCents),
+            deliveryPerKgFeeYuan: centsToYuan(terms.deliveryPerKgFeeCents),
+            deliveryDays: terms.deliveryDays,
+            returnWindowDays: Math.max(1, Math.round(terms.returnWindowMs / DAY_MS_DEFAULT)),
+            returnShippingFeeYuan: centsToYuan(terms.returnShippingFeeCents),
+          },
+    stations,
+    listings,
+    orders,
+    deliveryGigs,
+  };
+}

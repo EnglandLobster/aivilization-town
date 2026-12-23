@@ -41,10 +41,11 @@ import {
 } from '../industryEvents';
 import { allocateMethodInputs } from '../industryFactory';
 import { goodCoordinates, industryStateOf, mayMakeRecipe } from '../industryProjection';
-import { stockProfiles, stockTools } from '../industryStock';
+import { homeSupplies, stockProfiles, stockTools } from '../industryStock';
 import { makingEndedEvent, makingOf, makingOutcome } from '../making';
 import { goodsUsed } from '../partialWork';
 import { enterpriseWorkplace, stationRequired, stationsInUse } from '../townFacilities';
+import type { HomeKitchen } from '../industryTerms';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 
@@ -150,6 +151,8 @@ export type RecipeMakingInput = {
   readonly maxDepth: number;
   readonly seed: string;
   readonly trade?: string;
+  /** What a home has for whoever makes something there for themselves. */
+  readonly home?: HomeKitchen;
   /** The maker's practice in this trade, in [0, 1]. */
   readonly proficiency: number;
   readonly nextSequence: number;
@@ -199,7 +202,11 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
     inventory: (firm ?? maker).inventory,
     space,
   };
-  const stock = stockProfiles(holder);
+  const home =
+    firm === undefined && input.home !== undefined && maker.residenceLocationId != null
+      ? homeSupplies(holder, input.home, maker.residenceLocationId)
+      : undefined;
+  const stock = [...(home?.stock ?? []), ...stockProfiles(holder)];
   const inputs = allocateMethodInputs(method, stock, payload.times);
   if ('missingSlot' in inputs) {
     const slot = method.inputs.find((one) => one.slotId === inputs.missingSlot)!;
@@ -227,11 +234,13 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
     depth,
     lineage,
   });
-  const tools = stockTools(holder).map(({ batchId, capabilities, durability }) => ({
-    batchId,
-    capabilities,
-    durability,
-  }));
+  const tools = [...(home?.tools ?? []), ...stockTools(holder)].map(
+    ({ batchId, capabilities, durability }) => ({
+      batchId,
+      capabilities,
+      durability,
+    }),
+  );
   const environment = { hiddenParameter: repeated ? 0 : hiddenParameterOf(input.seed, command.id) };
   const evaluation = evaluateTransformation({
     spec: method,

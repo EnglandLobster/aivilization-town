@@ -47,7 +47,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       hours: 48,
       fills: {
         text: '租您家一张床，住十天，二十块。',
-        price_yuan: 20,
+        amount_yuan: 20,
         quantity: 1,
         until_time: '10 天后',
       },
@@ -67,7 +67,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
             return (now.jobPosting?.openSlots ?? 0) > firm.employeeAgentIds.length;
           },
           call: () => ({
-            name: 'manage_enterprise',
+            name: 'job_employment',
             args: {
               action: 'post_job',
               firm_id: firm.enterpriseId,
@@ -81,17 +81,15 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           brings: '老板提出雇他',
           reached: (state) => offered(state, 'employ', boss) !== undefined,
           call: () => ({
-            name: 'propose_agreement',
+            name: 'job_employment',
             args: {
-              template: 'employ',
-              to_person: stays,
+              action: 'hire',
+              firm_id: firm.enterpriseId,
+              employee_id: stays,
               text: '来我店里做工，一天 120 元。',
-              occupation: firm.occupationName,
-              place_id: firm.placeId,
-              leave_at: '08:00',
-              work_until: '16:00',
+              occupation_name: firm.occupationName,
               daily_wage_yuan: 120,
-              every_days: 1,
+              payday_days: 1,
               until_time: '20 天后',
             },
           }),
@@ -160,7 +158,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           who: leaves,
           brings: '他离开了镇子',
           reached: (state) => state.residents[leaves]?.gone?.cause === 'left-town',
-          call: () => ({ name: 'civic_governance', args: { action: 'leave_town' } }),
+          call: () => ({ name: 'leave_town', args: { action: 'leave_for_good' } }),
         },
       ],
     },

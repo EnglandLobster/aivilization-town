@@ -201,7 +201,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     if (rng.chance(0.15)) {
       const person = rng.chance(0.5) ? rng.pick(state.pools.get('person') ?? []) : undefined;
       return {
-        name: 'speak_or_post',
+        name: 'talk',
         args: {
           text: somethingToSay(rng),
           ...(person === undefined ? {} : { to_person: person }),
@@ -241,7 +241,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     const args = JSON.parse(drawn.arguments) as Record<string, unknown>;
     const goods = ['item', 'commodity', 'item_or_offer_id'].find((name) => name in args);
     if (goods !== undefined && rng.chance(0.25)) args[goods] = rng.pick(WRONG_WORDS);
-    if (drawn.name === 'speak_or_post' && 'text' in args) args.text = somethingToSay(rng);
+    if (drawn.name === 'talk' && 'text' in args) args.text = somethingToSay(rng);
     return { name: drawn.name, args };
   }
 

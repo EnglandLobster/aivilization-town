@@ -593,8 +593,8 @@ function contactsFamily(context: FeatureOperationContext) {
 }
 
 /**
- * Giving the person in front of you your contact (gen2, report A §R8): one-sided, as telling
- * someone your number is; the other gives theirs by their own call. Face to face only.
+ * Swapping contacts with the person in front of you: each has the other's from then on, as it goes
+ * when two people add each other. Face to face only.
  */
 function contactsExchange(context: FeatureOperationContext): FeatureOperationOutcome {
   if (context.payload['noticeId'] !== undefined) return noticeTakeContact(context);
@@ -608,20 +608,24 @@ function contactsExchange(context: FeatureOperationContext): FeatureOperationOut
   return commit(
     'feature.contacts-exchange',
     {
-      worldEvents: envelopes(context, [
-        {
-          type: 'ContactAdded',
+      worldEvents: envelopes(
+        context,
+        [
+          [otherId, context.actorId],
+          [context.actorId, otherId],
+        ].map(([ownerId, contactId]) => ({
+          type: 'ContactAdded' as const,
           payload: {
-            ownerId: otherId,
-            contactId: context.actorId,
-            source: 'face-to-face-exchange',
+            ownerId: ownerId!,
+            contactId: contactId!,
+            source: 'face-to-face-exchange' as const,
             sourceFactId: context.requestId,
             addedAt: context.state.world.clock.now,
           },
-        },
-      ]),
+        })),
+      ),
     },
-    { gaveContactTo: otherId, placeId: here },
+    { otherId, placeId: here },
   );
 }
 

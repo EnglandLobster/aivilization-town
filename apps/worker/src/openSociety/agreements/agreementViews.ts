@@ -655,7 +655,7 @@ function permitLines(
   )) {
     if (permit.status === 'applied' && decides && permit.applicantId !== actorId)
       lines.push(
-        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批：manage_property(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"，并用 reason 说明理由`,
+        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批：build_on_land(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"，并用 reason 说明理由`,
       );
     else if (
       permit.status === 'granted' &&

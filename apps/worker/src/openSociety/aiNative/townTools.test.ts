@@ -533,7 +533,7 @@ describe('business', () => {
   });
 
   test('building needs to know the money, the wage, the hands and whom to buy from', () => {
-    const missing = refused(run('manage_property', { action: 'build', parcel_id: 'parcel-1' }));
+    const missing = refused(run('build_on_land', { action: 'build', parcel_id: 'parcel-1' }));
     expect(missing).toMatchObject({ error: 'missing-argument' });
     for (const name of ['budget_yuan', 'daily_wage_yuan', 'open_slots', 'buy_from'])
       expect(`${missing.message}${missing.next}`).toContain(name);
@@ -548,9 +548,10 @@ describe('people', () => {
     const other = adults
       .slice(1)
       .find((id) => everyone.filter((name) => name === nameOf(id)).length === 1)!;
-    const [call] = run('speak_or_post', {
-      kind: 'contact_exchange',
+    const [call] = run('talk', {
+      text: '加个联系方式',
       to_person: nameOf(other),
+      swap_contacts: true,
     }).calls;
     expect(call).toMatchObject({
       name: 'feature.invoke',
@@ -560,10 +561,10 @@ describe('people', () => {
   });
 
   test('a post lands on a real board, and an unknown board names the real ones', () => {
-    const [call] = run('speak_or_post', { kind: 'post', title: '开业', text: '欢迎光临' }).calls;
+    const [call] = run('post_public', { action: 'post', title: '开业', text: '欢迎光临' }).calls;
     expect(call!.name).toBe('files.create');
     const unknown = refused(
-      run('speak_or_post', { kind: 'post', board_id: 'nowhere', text: 'hi' }),
+      run('post_public', { action: 'post', board_id: 'nowhere', text: 'hi' }),
     );
     expect(unknown.error).toBe('board-not-found');
     expect(unknown.candidates?.length).toBeGreaterThan(0);

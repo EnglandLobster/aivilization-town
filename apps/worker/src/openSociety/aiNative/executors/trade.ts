@@ -8,49 +8,50 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
-import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
-import { refusal } from '@aivilization/sim-core';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { refusal } from '@aivilization/sim-core';
 import { parcelPhase } from '@aivilization/society';
 import {
   commerceFreedomStateOf,
   interTownV2BoardView,
   readInterTownTradeState,
   resolveEnterpriseTradingPlaceId,
+  serviceStateOf,
 } from '@aivilization/world';
-import type { OpenSocietyState } from '../../types';
-import { freshId } from '../../mechanicalArguments';
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { resolveOpenParcelId } from '../../logistics/view';
+import { freshId } from '../../mechanicalArguments';
+import type { OpenSocietyState } from '../../types';
 import {
   aiErr,
   aiOk,
+  type AiToolErr,
+  type AiToolResult,
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
   explained,
-  refusedFor,
   placeNameOf,
+  refusedFor,
   residentNameOf,
   resolveEnterprise,
   resolvePlace,
   resolveResident,
   yuanToCents,
-  type AiToolErr,
-  type AiToolResult,
 } from '../selfHeal';
 import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
 import type { TownToolName } from '../toolContract';
 import {
+  type AiNativeCallFn,
   featureCall,
   inferSoleStockedEnterpriseId,
   liveOfferAvailable,
-  ownShopsWith,
-  transitRefusalIfMoving,
-  wrapResult,
-  type AiNativeCallFn,
   type OwnShopGoods,
+  ownShopsWith,
   type ToolContext,
   type ToolInput,
+  transitRefusalIfMoving,
+  wrapResult,
 } from './shared';
 
 function orderCandidatesFor(
@@ -145,53 +146,80 @@ export function execTransferPay(
   input: ToolInput<'transfer_pay'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { to_account: account, amount_yuan: amountYuan, commodity, quantity, purpose } = input.args;
+  const { to_account: account, amount_yuan: amountYuan, commodity, quantity } = input.args;
   const payee = resolvePayee(input, account);
   if (!payee.ok) return payee.err;
-  const givesGoods = commodity !== undefined || quantity !== undefined;
-  if (givesGoods === (amountYuan !== undefined))
-    return aiErr(
-      'missing-argument',
-      givesGoods ? '给钱和给东西要分两次办。' : '没有说给多少钱，或给什么东西。',
-      '给钱就填 amount_yuan；给东西就填 commodity 和 quantity。',
-    );
-  if (givesGoods && (commodity === undefined || quantity === undefined))
+  if ((commodity === undefined) !== (quantity === undefined))
     return aiErr(
       'missing-argument',
       '给东西要同时写明 commodity 和 quantity。',
       '把缺的那一个补上。',
     );
+  const cents = amountYuan === undefined ? 0 : yuanToCents(amountYuan, { allowZero: true })!;
+  if (cents === 0 && commodity === undefined)
+    return aiErr(
+      'missing-argument',
+      '没有说给多少钱，或给什么东西。',
+      '给钱填 amount_yuan；给东西填 commodity 和 quantity。',
+    );
   if (payee.id === input.actorId)
     return aiErr('transfer-to-self', '收的人就是你自己，不用给。', '换成要给的人。');
-
-  if (commodity !== undefined && quantity !== undefined) {
-    if (payee.kind === 'enterprise')
-      return input.hooks.onContributeEnterpriseInventory({
-        actorId: input.actorId,
-        enterpriseId: payee.id,
-        commodity,
-        quantity,
-        ...(purpose === undefined ? {} : { note: purpose }),
-        requestId: input.requestId,
-      });
-    if (payee.kind === 'public')
-      return aiErr(
-        'public-account-takes-money-only',
-        '镇公共账户只收钱，不收东西。',
-        '捐钱：transfer_pay(to_account="public", amount_yuan=<元>)。',
-      );
-    return tellTrade(
-      call('world.give', {
-        targetAgentId: payee.id,
-        commodityName: commodity,
-        quantity,
-        ...(purpose === undefined ? {} : { note: purpose }),
-      }),
-      `交付 ${commodity} ×${quantity} → ${payee.name}`,
+  // Goods and money go together or not at all: the money is counted before the goods are handed over.
+  const cash = input.state.world.agents[input.actorId]?.balance ?? 0;
+  if (commodity !== undefined && cents > cash)
+    return explained(
+      refusal('balance-short', { requiredCents: cents, availableCents: cash }),
+      dayLengthOfState(input.state),
     );
-  }
+  const goods =
+    commodity === undefined ? undefined : handOverGoods(input, call, payee, commodity, quantity!);
+  if (goods !== undefined && (!goods.ok || cents === 0)) return goods;
+  const money = payMoney(input, call, payee, amountYuan!, cents);
+  if (goods === undefined || !money.ok) return money;
+  return { ...money, effects: [...(goods.effects ?? []), ...(money.effects ?? [])] };
+}
 
-  const cents = yuanToCents(amountYuan)!;
+function handOverGoods(
+  input: ToolInput<'transfer_pay'>,
+  call: AiNativeCallFn,
+  payee: Payee,
+  commodity: string,
+  quantity: number,
+): AiToolResult {
+  const { purpose } = input.args;
+  if (payee.kind === 'enterprise')
+    return input.hooks.onContributeEnterpriseInventory({
+      actorId: input.actorId,
+      enterpriseId: payee.id,
+      commodity,
+      quantity,
+      ...(purpose === undefined ? {} : { note: purpose }),
+      requestId: input.requestId,
+    });
+  if (payee.kind === 'public')
+    return aiErr(
+      'public-account-takes-money-only',
+      '镇公共账户只收钱，不收东西。',
+      '捐钱：transfer_pay(to_account="public", amount_yuan=<元>)。',
+    );
+  return tellTrade(
+    call('world.give', {
+      targetAgentId: payee.id,
+      commodityName: commodity,
+      quantity,
+      ...(purpose === undefined ? {} : { note: purpose }),
+    }),
+    `交付 ${commodity} ×${quantity} → ${payee.name}`,
+  );
+}
+
+function payMoney(
+  input: ToolInput<'transfer_pay'>,
+  call: AiNativeCallFn,
+  payee: Payee,
+  amountYuan: number,
+  cents: number,
+): AiToolResult {
   if (payee.kind === 'resident') {
     const owed = Object.values(input.state.agreements?.obligations ?? {}).filter(
       (o) =>
@@ -218,7 +246,7 @@ export function execTransferPay(
     call('payments.transfer', {
       targetId: payee.kind === 'enterprise' ? `enterprise:${payee.id}` : payee.id,
       amount: amountYuan,
-      note: purpose ?? '转账',
+      note: input.args.purpose ?? '转账',
     }),
     `实付 ${amountYuan} 元 → ${payee.name}`,
   );
@@ -284,7 +312,9 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     );
   }
 
-  const special = buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
+  const special =
+    buyBundleCardOrVenue(input, item, quantity, maxPriceYuan) ??
+    bookService(input, call, item, quantity, maxPriceYuan);
   if (special !== undefined) return special;
 
   const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
@@ -520,6 +550,33 @@ function takeFromOwnShop(
   return aiOk(null, [
     `从自家「${shop.firmName}」拿了 ${commodity} ×${quantity}，按标价 ${centsToYuan(unitPrice)} 元/份付给店里 ${centsToYuan(Math.round(unitPrice * quantity))} 元；货在你手里，钱在店的账上`,
   ]);
+}
+
+/** A service somebody offers, by the ID of the offer; its provider then takes the order or not. */
+function bookService(
+  input: ToolContext,
+  call: AiNativeCallFn,
+  offerId: string,
+  quantity: number,
+  maxPriceYuan: number | undefined,
+): AiToolResult | undefined {
+  const offer = serviceStateOf(input.state.world).offers[offerId];
+  if (offer === undefined) return undefined;
+  if (maxPriceYuan !== undefined && offer.priceCents > yuanToCents(maxPriceYuan)!)
+    return aiErr(
+      'price-above-cap',
+      `这项服务 ${centsToYuan(offer.priceCents)} 元，高于你的上限 ${maxPriceYuan} 元，没有订。`,
+      `接受现价就把 max_price_yuan 改成 ${centsToYuan(offer.priceCents)}。`,
+    );
+  return wrapResult(
+    featureCall(call, 'service.order', {
+      offerId,
+      note: offer.notes ?? '按挂出的价订',
+      // An offer is priced per unit or per hour; the town reads the one its terms use.
+      ...(quantity === 1 ? {} : { quantity, hours: quantity }),
+    }),
+    `预订服务 ${offerId}`,
+  );
 }
 
 /**
@@ -1042,7 +1099,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
     expectedRevision: order.revision,
     content: deliveryContent,
   });
-  if (refusedFor(deliverRes, 'participants-must-be-idle-and-colocated') !== undefined) {
+  if (refusedFor(deliverRes, 'not-face-to-face') !== undefined) {
     const buyerName = input.state.arrivedResidents?.[order.buyerId]?.displayName ?? order.buyerId;
     const buyerPlaceId = input.state.world.agents[order.buyerId]?.locationId ?? undefined;
     const buyerPlaceName =
@@ -1089,7 +1146,7 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
       }
     }
     const hint = isColocated
-      ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，请等双方都结束移动/劳作保持空闲后重试 fulfill_order(action="deliver", order_id="${order.id}")。`
+      ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，有一方还睡着或在路上，等一等再 fulfill_order(action="deliver", order_id="${order.id}")。`
       : `该订单需当面交割：买家 ${buyerName}（${order.buyerId}）当前在 ${buyerPlaceName}${buyerPlaceId === undefined ? '' : `（${buyerPlaceId}）`}，你在 ${myPlaceName}。请先调用 go_to(destination="${buyerPlaceId ?? order.buyerId}") 碰头，或发消息约定对方来 ${myPlaceName} 后再调用 fulfill_order(action="deliver", order_id="${order.id}")${hasLogistics ? '（若双方改走驿站包裹寄送，可发消息另约寄送单）' : ''}。`;
     return enrichRefusal(deliverRes, {
       nextHint: hint,
@@ -1154,7 +1211,7 @@ function confirmReceipt(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn)
       return aiErr(
         'wait-for-buyer-confirm',
         `你已发货成功（订单 ${order.id} 当前状态为 delivered），卖家无需再调 confirm_receipt；正等待买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款 ${centsToYuan(order.total)} 元。`,
-        `可用 speak_or_post(to_person="${order.buyerId}", text="订单 ${order.id} 已发货，请调用 fulfill_order(action=\\"confirm_receipt\\", order_id=\\"${order.id}\\") 确认收货。") 提醒买家确认。`,
+        `可用 talk(to_person="${order.buyerId}", text="订单 ${order.id} 已发货，请调用 fulfill_order(action=\\"confirm_receipt\\", order_id=\\"${order.id}\\") 确认收货。") 提醒买家确认。`,
       );
     }
     if (order.status === 'paid') {
@@ -1211,7 +1268,7 @@ function confirmReceipt(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn)
       return aiErr(
         refusal('wait-for-seller-delivery'),
         `订单 ${order.id} 已付款托管，卖家「${sellerRef}（${sellerIdHint}）」尚未发货，暂不能确认收货。`,
-        `请等待卖家「${sellerRef}」调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（可用 speak_or_post 提醒对方）；如需放弃可调用 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
+        `请等待卖家「${sellerRef}」调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（可用 talk 提醒对方）；如需放弃可调用 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
       );
     }
     return aiErr(

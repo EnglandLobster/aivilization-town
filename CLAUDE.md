@@ -91,7 +91,7 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 
 Easy to get wrong:
 
-- **Tools.** Residents have 26 tools: 24 in `apps/worker/src/openSociety/aiNative/toolContract.ts`, two
+- **Tools.** Residents have 30 tools: 28 in `apps/worker/src/openSociety/aiNative/toolContract.ts`, two
   memory tools in `apps/residents/src/residentAgentTools.ts`. Schema, validation and executor types all
   come from `TOWN_TOOLS`; `TOOL_ACTIONS` says which arguments each action takes. A new or changed tool
   needs schema, `TOOL_ACTIONS`, executor and a step in `verifyLoops.ts`.

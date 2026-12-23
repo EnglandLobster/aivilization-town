@@ -53,11 +53,10 @@ const call = (
   );
 
 describe('the contract', () => {
-  test('26 tools, 27 with feedback; every level is named, typed, described and closed', () => {
-    expect(RESIDENT_TOOLS).toHaveLength(26);
-    expect(RESIDENT_TOOLS_WITH_FEEDBACK).toHaveLength(27);
+  test('every level is named, typed and closed, and it all stays short enough to read', () => {
+    // The table is read at every wake: a longer word in it has to replace another.
+    expect(JSON.stringify(TOWN_TOOLS).length).toBeLessThanOrEqual(30_100);
     const check = (schema: ToolPropertySchema, path: string) => {
-      expect(schema.description.length, `${path} says what it is`).toBeGreaterThan(0);
       if (schema.type !== 'array') return;
       if (schema.items.type !== 'object') return check(schema.items, `${path}[]`);
       expect(schema.items.additionalProperties).toBe(false);
@@ -74,6 +73,35 @@ describe('the contract', () => {
       for (const [key, schema] of Object.entries(parameters.properties)) {
         expect(key).toMatch(SNAKE_CASE);
         check(schema, `${name}.${key}`);
+      }
+    }
+  });
+
+  test('nothing is asked for that the town can tell from what was said', () => {
+    // What a record settles by itself, and what a resident has or runs just one of.
+    const settledBy: Readonly<Record<string, readonly string[]>> = {
+      candidate_id: ['office'],
+      item_or_offer_id: ['to_person', 'place_id', 'max_price_yuan'],
+      offer_id: ['commodity', 'place_id', 'quantity'],
+      order_id: ['to_person', 'commodity', 'quantity'],
+      ref_id: ['template', 'amount_yuan'],
+      permit_id: ['parcel_id'],
+      pledge_id: ['property_id', 'to_person'],
+      post_id: ['board_id'],
+      record_id: ['review_of'],
+      recipe_id: ['materials', 'method', 'recipe_name'],
+      loan_offer_id: ['amount_yuan', 'bank_id'],
+      term_id: ['amount_yuan', 'bank_id'],
+      employee_id: ['firm_id', 'occupation_name'],
+    };
+    const oneOfTheirOwn = ['as_enterprise_id', 'their_enterprise_id', 'bank_id', 'fuel'];
+    for (const { name, parameters } of TOWN_TOOLS) {
+      const actions = Object.entries(TOOL_ACTIONS[name]?.actions ?? { '': {} });
+      for (const [action, { required = [] }] of actions as [string, ActionArguments][]) {
+        const asked: readonly string[] = [...parameters.required, ...required];
+        const known = asked.flatMap((key) => settledBy[key] ?? []);
+        for (const key of [...known, ...oneOfTheirOwn])
+          expect(asked, `${name}(${action}) asks for ${key}`).not.toContain(key);
       }
     }
   });
@@ -144,8 +172,10 @@ describe('reading arguments', () => {
     ['market_buy', {}, 'missing-argument', 'item_or_offer_id'],
     ['market_buy', { item_or_offer_id: '大米', max_price_yuan: 1.234 }, 'invalid-argument', '1.23'],
     ['sleep_or_rest', { action: 'eat' }, 'invalid-argument', 'join_gathering'],
-    ['sleep_or_rest', { action: 'sleep', hours: 12 }, 'invalid-argument', '8'],
-    ['civic_governance', { action: 'vote_bill', bill_id: 'P1' }, 'missing-argument', 'choice'],
+    ['sleep_or_rest', { action: 'sleep', hours: 14 }, 'invalid-argument', '12'],
+    ['cook_or_craft', { action: 'make' }, 'missing-argument', 'recipe_id'],
+    ['transfer_pay', { to_account: 'a', amount_yuan: -1 }, 'invalid-argument', '0'],
+    ['market_buy', { item_or_offer_id: '大米', quantity: 0 }, 'invalid-argument', '大于 0'],
     ['court_case', { action: 'rule', case_id: 'C1', text: '理由' }, 'missing-argument', 'remedies'],
     ['go_to', { destination: 'a', mode: 'fly' }, 'invalid-argument', 'ebike'],
     [
@@ -406,10 +436,18 @@ test('every agreement template can be proposed as its schema says', async () => 
     });
     const cases: readonly Record<string, unknown>[] = [
       { template: 'loan', text: '借钱', amount_yuan: 50, repay_yuan: 52, due_time: '3 天后' },
-      { template: 'iou', text: '欠条', amount_yuan: 30, due_time: '3 天后' },
+      { template: 'payment', text: '欠条', amount_yuan: 30, due_time: '3 天后' },
+      {
+        template: 'payment',
+        text: '定期付',
+        amount_yuan: 20,
+        every_days: 7,
+        due_time: '2 天后',
+        until_time: '30 天后',
+      },
       { template: 'sale', text: '买卖', commodity: '大米', quantity: 1, unit_price_yuan: 6 },
       {
-        template: 'credit-sale',
+        template: 'sale',
         text: '赊账',
         commodity: '大米',
         quantity: 1,
@@ -423,89 +461,55 @@ test('every agreement template can be proposed as its schema says', async () => 
         commodity: '大米',
         quantity: 1,
         unit_price_yuan: 6,
-        start_time: '3 天后',
+        due_time: '3 天后',
         every_days: 2,
         times: 4,
       },
       {
-        template: 'hire',
+        template: 'paid_task',
         text: '雇人',
         my_side: 'pay',
         task: '看店',
-        price_yuan: 50,
+        amount_yuan: 50,
         due_time: '3 天后',
         place_id: placeId,
       },
+      { template: 'meet', text: '约见', task: '广场见面', due_time: '2 天后' },
+      { template: 'promise', text: '承诺', task: '还书', due_time: '3 天后' },
       {
-        template: 'shift',
-        text: '排班',
-        occupation: '店员',
-        place_id: placeId,
-        leave_at: '08:00',
-        work_until: '16:00',
-      },
-      {
-        template: 'employ',
-        text: '长期雇工',
-        occupation: '磨坊工',
-        place_id: placeId,
-        leave_at: '08:00',
-        work_until: '16:00',
-        daily_wage_yuan: 120,
-        every_days: 7,
-        until_time: '30 天后',
-      },
-      {
-        template: 'apply-job',
-        text: '应聘',
-        occupation: '磨坊工',
-        place_id: theirs!.placeId!,
-        leave_at: '08:00',
-        work_until: '16:00',
-        daily_wage_yuan: 120,
-        every_days: 7,
-        until_time: '30 天后',
-      },
-      {
-        template: 'pay-every',
-        text: '定期付',
-        amount_yuan: 20,
-        every_days: 7,
-        start_time: '2 天后',
-        until_time: '30 天后',
-      },
-      {
-        template: 'pay-every',
-        text: '分期付',
-        amount_yuan: 20,
-        every_days: 7,
-        start_time: '2 天后',
-        times: 3,
-      },
-      { template: 'meet', text: '约见', plan: '广场见面', at_time: '2 天后' },
-      { template: 'promise', text: '承诺', what: '还书', due_time: '3 天后' },
-      {
-        template: 'secured-loan',
+        template: 'loan',
         text: '押货借',
         amount_yuan: 50,
         repay_yuan: 55,
         due_time: '5 天后',
-        collateral_item: '大米',
+        collateral: '大米',
         collateral_quantity: 5,
       },
     ];
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
-    const elsewhere = ['mortgage', 'rent', 'service', 'joint'];
+    const elsewhere = ['rent', 'joint'];
     expect(
       [...new Set([...cases.map((one) => String(one.template)), ...elsewhere])].sort(),
     ).toEqual([...(template as { readonly enum: readonly string[] }).enum].sort());
-    for (const payload of cases) {
+    const offers = [
+      ...cases.map((one) => ({ name: 'propose_agreement', args: { to_person: bob, ...one } })),
+      // A job is offered from either side by the same tool.
+      {
+        name: 'job_employment',
+        args: { action: 'hire', employee_id: bob, daily_wage_yuan: 120 },
+      },
+      {
+        name: 'job_employment',
+        args: { action: 'apply', firm_id: theirs!.enterpriseId, daily_wage_yuan: 120 },
+      },
+    ];
+    for (const { name, args } of offers) {
       runtime.beginTurn(alice);
-      const outcome = await call('propose_agreement', { to_person: bob, ...payload }, (request) =>
+      const outcome = await call(name, args, (request) =>
         Promise.resolve(runtime.invoke(alice, request)),
       );
-      expect(outcome.ok, `${String(payload.template)}: ${outcome.content}`).toBe(true);
+      expect(outcome.ok, `${JSON.stringify(args)}: ${outcome.content}`).toBe(true);
       const open = runtime.state.agreements!.openAgreements.at(-1)!;
       await call('respond_agreement', { ref_id: open, answer: 'withdraw' }, (request) =>
         Promise.resolve(runtime.invoke(alice, request)),

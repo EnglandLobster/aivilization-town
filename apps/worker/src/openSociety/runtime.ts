@@ -1353,82 +1353,6 @@ export class OpenSocietyRuntime {
           { enterpriseId, actorId, action },
         );
       },
-      onAgreementAccepted: ({ agreementId, requestId }) => {
-        const effects: string[] = [];
-        const agreement = this.state.agreements?.agreements[agreementId];
-        if (agreement === undefined) return effects;
-        const now = this.state.world.clock.now;
-        // Auto-grant delegated manager authority for accepted employ agreements designating 店长/管事/经理/manager.
-        const employLeg = agreement.legs.find((leg) => leg.kind === 'employ');
-        if (
-          employLeg !== undefined &&
-          employLeg.kind === 'employ' &&
-          /店长|管事|经理|manager/iu.test(agreement.text)
-        ) {
-          const firm = this.state.world.enterprises[employLeg.enterpriseId];
-          if (
-            firm !== undefined &&
-            String(firm.ownerAgentId) === employLeg.from &&
-            firm.employeeAgentIds.some((id) => String(id) === employLeg.to)
-          ) {
-            const existingPolicy = firm.operatingPolicy;
-            const nextManagers = [
-              ...new Set([
-                ...(existingPolicy?.managerIds ?? []).map((id) => String(id)),
-                employLeg.to,
-              ]),
-            ]
-              .sort((a, b) => a.localeCompare(b, 'en'))
-              .map((id) => asAgentId(id));
-            const nextPolicy: EnterpriseOperatingPolicy = {
-              version: ENTERPRISE_OPERATING_POLICY_VERSION,
-              updatedAt: now,
-              updatedBy: asAgentId(employLeg.from),
-              cashReserveCents: existingPolicy?.cashReserveCents ?? 0,
-              autoRestock: existingPolicy?.autoRestock ?? false,
-              buyFrom: existingPolicy?.buyFrom ?? 'town-first',
-              skus: existingPolicy?.skus ?? {},
-              managerIds: nextManagers,
-              ...(existingPolicy?.pieceBonusPerBatchCents === undefined
-                ? {}
-                : { pieceBonusPerBatchCents: existingPolicy.pieceBonusPerBatchCents }),
-            };
-            const handled = handleSetEnterpriseOperatingPolicyCommand({
-              projection: this.state.world,
-              enterpriseId: firm.enterpriseId,
-              actorId: employLeg.from,
-              policy: nextPolicy,
-              simulationId: this.manifest.simulationId,
-              requestId: `${requestId}:mgr`,
-              nextSequence: this.state.worldSequence + 1,
-              at: now,
-            });
-            if (handled.accepted) {
-              const workingAfter = applyWorldEvent(this.state.world, handled.event);
-              const auditEv = buildDelegatedActionEvent({
-                world: workingAfter,
-                simulationId: this.manifest.simulationId,
-                requestId: `${requestId}:mgr-audit`,
-                nextSequence: this.state.worldSequence + 2,
-                enterpriseId: firm.enterpriseId,
-                actorId: employLeg.from,
-                action: 'appoint_manager',
-                detail: `经雇佣约定委任 ${employLeg.to} 为店长/管事`,
-                at: now,
-              });
-              this.systemCommit(
-                employLeg.from,
-                `${requestId}:appoint-manager`,
-                'business.appoint_manager',
-                { worldEvents: [handled.event, auditEv] },
-                { enterpriseId: firm.enterpriseId, managerId: employLeg.to, agreementId },
-              );
-              effects.push(`已自动授予 ${employLeg.to} 对「${firm.name}」的店长代管权限`);
-            }
-          }
-        }
-        return effects;
-      },
       onMarkMessagesRead: ({ actorId, messageIds, requestId }) => {
         const resident = this.state.residents[actorId];
         if (resident === undefined || messageIds.length === 0) return;
@@ -2381,7 +2305,7 @@ export class OpenSocietyRuntime {
     }
     if (request.name === 'feature.invoke') {
       // The institutional operations (land, credit, firms, family law, …) are an adult's.
-      const refused = capacityRefusal(this.state, actorId, request.name, true);
+      const refused = capacityRefusal(this.state, actorId, request.name, true, request.arguments);
       if (refused !== undefined)
         return { ...this.failure(refused.reason), data: this.humanized(refused.data) };
       const result = this.featureInvoke(actorId, request);

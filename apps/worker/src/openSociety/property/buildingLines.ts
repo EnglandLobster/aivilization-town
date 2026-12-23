@@ -30,7 +30,7 @@ const DAY_MS = 86_400_000;
 
 /** The two ways to have a building put up, as calls to fill in. */
 export const buildCalls = (parcelId: string): string =>
-  `自己雇人盖：manage_property(action="build", parcel_id="${parcelId}", budget_yuan=<给工地买料付工钱的钱>, daily_wage_yuan=<日工资>, open_slots=<招几个人>, buy_from="<cheapest、town-first 或 port-only>")。整个包给一家店：manage_property(action="build_contract", parcel_id="${parcelId}", firm_id="<企业ID>", price_yuan=<总价>, due_time="<几天后盖好>")。要多少料、多少工、哪里什么价，见 query_table(topic="property")`;
+  `自己雇人盖：build_on_land(action="build", parcel_id="${parcelId}", budget_yuan=<给工地买料付工钱的钱>, daily_wage_yuan=<日工资>, open_slots=<招几个人>, buy_from="<cheapest、town-first 或 port-only>")。整个包给一家店：build_on_land(action="build_contract", parcel_id="${parcelId}", firm_id="<企业ID>", price_yuan=<总价>, due_time="<几天后盖好>")。要多少料、多少工、哪里什么价，见 query_table(topic="property")`;
 
 /** Why nothing gets built, and when or how it can go on. */
 export function stallText(
@@ -42,7 +42,7 @@ export function stallText(
   const id = site.enterpriseId;
   switch (stall.reason) {
     case 'hands':
-      return `有料没人干，停了一整天。加工钱或多招人：manage_enterprise(action="post_job", firm_id="${id}", open_slots=<人数>, daily_wage_yuan=<日工资>)；老板自己也能到工地上工`;
+      return `有料没人干，停了一整天。加工钱或多招人：job_employment(action="post_job", firm_id="${id}", open_slots=<人数>, daily_wage_yuan=<日工资>)；老板自己也能到工地上工`;
     case 'money':
       return `${goods === '' ? `账上的钱买料付工钱，只够盖到 ${site.reach}%` : `账上的钱不够买${goods}，停工了`}。加钱：manage_enterprise(action="fund", firm_id="${id}", amount_yuan=<金额>)，钱到了镇上会接着买料`;
     case 'materials': {

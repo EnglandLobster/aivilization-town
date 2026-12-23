@@ -1,0 +1,236 @@
+/**
+ * The `gov` and `calendar` tables.
+ */
+import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
+import {
+  marketCalendarScheduleOf,
+  marketDayFactsAt,
+  mayVote,
+  publicInfraSpentWithinDay,
+  readMarketDayState,
+} from '@aivilization/world';
+import { buildCaseJudgeDossier, buildPublicDishonestRegistry } from '../../justiceCredit';
+import { votingFactsOf } from '../../newcomers/votingStandings';
+import { outsideWorldGovView } from '../../outsideNode';
+import { buildInfrastructureProjectsView, holdsPayOffice } from '../../publicInfra';
+import { publicPolicies } from '../publicPolicies';
+import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
+import { type AiQueryArgs, type AiQueryInput, dayMsOf } from './shared';
+
+export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
+  const { state, actorId } = input;
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  const gov = w.publicGovernance;
+  const offices = Object.entries(gov?.authority.offices?.seats ?? {}).map(([seatId, seat]) => {
+    const voteCounts: Record<string, number> = {};
+    for (const ballot of Object.values(seat.ballots ?? {})) {
+      voteCounts[ballot.candidateId] = (voteCounts[ballot.candidateId] ?? 0) + 1;
+    }
+    const candidates = Object.values(seat.candidates ?? {})
+      .sort((a, b) => a.order - b.order || a.residentId.localeCompare(b.residentId, 'en'))
+      .map((cand) => ({
+        residentId: cand.residentId,
+        name: residentNameOf(state, cand.residentId, input.manifest),
+        statement: cand.statement,
+        voteCount: voteCounts[cand.residentId] ?? 0,
+      }));
+    return {
+      seatId,
+      holderId: seat.holder?.residentId ?? null,
+      holderName:
+        seat.holder === undefined
+          ? null
+          : residentNameOf(state, seat.holder.residentId, input.manifest),
+      electionClosesAt: formatTownTime(seat.electionClosesAt, dayMs),
+      candidates,
+      totalBallots: Object.keys(seat.ballots ?? {}).length,
+      myVote: seat.ballots?.[actorId]?.candidateId ?? null,
+    };
+  });
+  const cases = Object.values(state.agreements?.cases ?? {})
+    .filter((kase) => {
+      if (args.scope === 'open' && kase.status !== 'open') return false;
+      if (
+        args.scope === 'mine' &&
+        kase.filerId !== actorId &&
+        kase.respondentId !== actorId &&
+        kase.judgeId !== actorId
+      )
+        return false;
+      if (args.filter !== undefined && kase.id !== args.filter) return false;
+      return true;
+    })
+    .sort((a, b) => b.filedAt - a.filedAt)
+    .map((kase) =>
+      buildCaseJudgeDossier({
+        state,
+        manifest: input.manifest,
+        policies: input.policies,
+        kase,
+        dayMs,
+      }),
+    );
+  const proposalsRaw = gov?.authority.proposals ?? {};
+  const proposals = Object.values(proposalsRaw)
+    .filter((prop) => {
+      if (args.scope === 'open' && prop.status !== 'voting') return false;
+      if (args.scope === 'mine' && prop.authorId !== actorId) return false;
+      if (args.filter !== undefined && prop.id !== args.filter) return false;
+      return true;
+    })
+    .map((prop) => {
+      const votes = prop.votes ?? {};
+      const counts = { yes: 0, no: 0, abstain: 0 };
+      for (const v of Object.values(votes)) {
+        if (v.choice === 'yes' || v.choice === 'no' || v.choice === 'abstain')
+          counts[v.choice] += 1;
+      }
+      return {
+        billId: prop.id,
+        proposerId: prop.authorId,
+        text: prop.text,
+        status: prop.status,
+        yesCount: counts.yes,
+        noCount: counts.no,
+        abstainCount: counts.abstain,
+        myVote: votes[actorId]?.choice ?? null,
+        closesAt: formatTownTime(prop.closesAt, dayMs),
+      };
+    });
+
+  const payOffice = gov?.authority.offices?.offices.find((o) => o.actions.includes('pay'));
+  const payChecks =
+    gov?.authority.offices === undefined ? undefined : officeChecksOf(gov.authority.offices.policy);
+  const treasuryCents = w.treasury ?? 0;
+  const dailyCapCents =
+    payChecks === undefined
+      ? undefined
+      : Math.floor(payChecks.maxDailyPayShare * Math.max(0, treasuryCents));
+  const paidTodayCents =
+    gov?.authority.offices === undefined || payOffice === undefined
+      ? 0
+      : officePaidWithinDay(gov.authority.offices, payOffice.id, w.clock.now) +
+        publicInfraSpentWithinDay(w, w.clock.now, gov.authority.offices.policy.dayMs);
+  const publicSpend =
+    gov?.authority.grant.payments !== undefined && payOffice !== undefined
+      ? {
+          enabled: true,
+          mode: 'office-pay' as const,
+          officeId: payOffice.id,
+          ...(dailyCapCents === undefined
+            ? {}
+            : {
+                dailyPayShare: payChecks!.maxDailyPayShare,
+                dailyCapYuan: centsToYuan(dailyCapCents),
+                paidTodayYuan: centsToYuan(paidTodayCents),
+                remainingCapYuan: centsToYuan(Math.max(0, dailyCapCents - paidTodayCents)),
+              }),
+          ...(holdsPayOffice(state, actorId)
+            ? {
+                usage:
+                  'civic_governance(action="public_spend", to_account="<居民或企业ID>", amount_yuan=<元>, text="<用途>")',
+              }
+            : {}),
+        }
+      : undefined;
+  const relief =
+    w.publicRelief === undefined
+      ? undefined
+      : {
+          revision: w.publicRelief.current.revision,
+          axis: w.publicRelief.current.terms.axis,
+          below: w.publicRelief.current.terms.below,
+          amountYuan: centsToYuan(w.publicRelief.current.terms.amount),
+          paidCount: w.publicRelief.paid,
+          lapsedCount: w.publicRelief.lapsed,
+        };
+
+  // Somebody who moved here reads what their vote still waits for.
+  const votingTerms = input.manifest.townDefinition?.w3?.votingQualification;
+  const votingFacts = votingFactsOf(state, actorId, input.policies);
+  const officeActs = Object.values(gov?.authority.offices?.acts ?? {})
+    .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id, 'en'))
+    .slice(0, 10)
+    .map((act) => ({
+      decisionId: act.id,
+      office: act.officeId,
+      holderId: act.holderId,
+      text: act.text ?? act.action.kind,
+      status: act.status,
+      effectiveAt: act.tookEffectAt ?? act.effectiveAt ?? act.at,
+    }));
+  const policies = publicPolicies(input).map(({ key, name, value, unit, allowed, changedBy }) => ({
+    policyKey: key,
+    name,
+    value,
+    unit,
+    allowed,
+    changedBy,
+  }));
+
+  return {
+    topic: 'gov',
+    asOf: formatTownTime(w.clock.now, dayMs),
+    treasuryBalanceYuan: centsToYuan(treasuryCents),
+    ...(publicSpend === undefined ? {} : { publicSpend }),
+    ...(relief === undefined ? {} : { relief }),
+    ...(votingFacts === undefined || votingTerms === undefined
+      ? {}
+      : {
+          myVotingRight: {
+            canVote: mayVote(w, actorId),
+            daysHere: votingFacts.residentDays,
+            daysHereNeeded: votingTerms.minimumResidentDays,
+            daysEmployed: votingFacts.employedDays,
+            daysEmployedNeeded: votingTerms.minimumEmployedDays,
+            hasHome: votingFacts.hasHome,
+            daysInArrears: votingFacts.arrearsDays,
+            daysInArrearsAllowed: votingTerms.maximumArrearsDays,
+          },
+        }),
+    offices,
+    proposals,
+    policies,
+    officeActs,
+    cases,
+    dishonestRegistry: buildPublicDishonestRegistry(state, input.manifest),
+    infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
+    outsideWorld: outsideWorldGovView(state, input.manifest),
+  };
+}
+
+export function queryCalendar(input: AiQueryInput) {
+  const { state, policies } = input;
+  const w = state.world;
+  const dayMs = dayMsOf(policies);
+  const now = w.clock.now;
+  const schedule = marketCalendarScheduleOf(input.manifest.townDefinition, w);
+  const facts = schedule === undefined ? undefined : marketDayFactsAt(schedule, now, dayMs);
+  return {
+    topic: 'calendar',
+    asOf: formatTownTime(now, dayMs),
+    ...(schedule === undefined || facts === undefined
+      ? {}
+      : {
+          today: `第 ${facts.dayNumber} 天，${facts.solarDate}，农历${facts.lunarText}`,
+          marketDays: `农历逢 ${schedule.rules.marketLunarDays.join('、')} 是集日`,
+          isMarketDay: facts.isMarketDay,
+          ...(facts.nextMarketDay === undefined
+            ? {}
+            : {
+                nextMarketDay: `第 ${facts.nextMarketDay.dayNumber} 天（农历${facts.nextMarketDay.lunarText}）`,
+              }),
+          stallPlaces: facts.marketPlaces.map((id) => ({ id, name: placeNameOf(state, id) })),
+          stallFeeYuan: centsToYuan(facts.stallFeeCents),
+          openStalls: Object.values(readMarketDayState(w)?.stalls ?? {}).filter(
+            (stall) => stall.openedAt <= now && now < stall.validUntil,
+          ).length,
+          ...(facts.festival.next === undefined
+            ? {}
+            : {
+                nextFestival: `${facts.festival.next.name}，还有 ${facts.festival.next.daysUntil} 天`,
+              }),
+        }),
+  };
+}

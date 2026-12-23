@@ -376,7 +376,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // 1. land_grant (registers use-right PropertyRecord)
     const granted = runtime.invoke(buyer, {
-      name: 'manage_property',
+      name: 'build_on_land',
       arguments: { action: 'land_grant', parcel_id: parcel!.parcel_id },
       requestId: 'a3-mtg-grant',
     });
@@ -466,7 +466,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // 4. Apply permit, grant permit, and build 60㎡ house on mortgaged parcel.
     const permitRes = runtime.invoke(buyer, {
-      name: 'manage_property',
+      name: 'build_on_land',
       arguments: { action: 'permit_apply', parcel_id: parcel!.parcel_id, area_sqm: 60 },
       requestId: 'a3-mtg-permit',
     });
@@ -493,7 +493,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     } as WorldProjection;
 
     const buildRes = runtime.invoke(buyer, {
-      name: 'manage_property',
+      name: 'build_on_land',
       arguments: {
         action: 'build',
         parcel_id: parcel!.parcel_id,

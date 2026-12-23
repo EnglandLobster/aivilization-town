@@ -95,7 +95,7 @@ const ensureEmployee = (runtime: OpenSocietyRuntime, firmId: string, candidateId
   const ownerId = String(firm.ownerAgentId);
   withTurn(runtime, ownerId, () => {
     const res = runtime.invoke(ownerId, {
-      name: 'manage_enterprise',
+      name: 'job_employment',
       arguments: {
         action: 'post_job',
         firm_id: firmId,
@@ -204,7 +204,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
 
       // Manager posts a job.
       const postJob = runtime.invoke(candidate, {
-        name: 'manage_enterprise',
+        name: 'job_employment',
         arguments: {
           action: 'post_job',
           firm_id: firm.enterpriseId,
@@ -308,7 +308,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     // Owner laying off the manager immediately revokes delegated authority.
     withTurn(runtime, ownerId, () => {
       const layoff = runtime.invoke(ownerId, {
-        name: 'manage_enterprise',
+        name: 'job_employment',
         arguments: { action: 'layoff', firm_id: firm.enterpriseId, employee_id: candidate },
         requestId: 'mgr-layoff',
       });
@@ -437,7 +437,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     expect(again.events).toHaveLength(0);
   });
 
-  test('propose(template="employ", is_manager=true) grants delegated manager on accept', () => {
+  test('hiring somebody in words as a manager gives them no say; naming them one does', () => {
     const { runtime } = freshTown(true);
     const firm = pickPrivateFirmWithRecipe(runtime);
     const ownerId = String(firm.ownerAgentId);
@@ -456,18 +456,14 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     });
     withTurn(runtime, ownerId, () => {
       const prop = runtime.invoke(ownerId, {
-        name: 'propose_agreement',
+        name: 'job_employment',
         arguments: {
-          to_person: candidate,
-          template: 'employ',
+          action: 'hire',
+          employee_id: candidate,
           text: '聘请担任店长负责日常经营',
-          place_id: firm.placeId ?? firm.enterpriseId,
-          occupation: '店长',
-          is_manager: true,
-          leave_at: '08:00',
-          work_until: '16:00',
+          occupation_name: '店长',
           daily_wage_yuan: 180,
-          every_days: 7,
+          payday_days: 7,
           until_time: '第 30 天 18:00',
         },
         requestId: 'employ-mgr-propose',
@@ -489,11 +485,17 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
 
     const updated = runtime.state.world.enterprises[firm.enterpriseId]!;
     expect(updated.employeeAgentIds.some((id) => String(id) === candidate)).toBe(true);
-    expect(isDelegatedManager(updated, candidate)).toBe(true);
-    expect(
-      readEnterpriseDelegatedAuditFor(runtime.state.world, firm.enterpriseId).some(
-        (e) => e.action === 'appoint_manager' && e.detail.includes(candidate),
-      ),
-    ).toBe(true);
+    expect(isDelegatedManager(updated, candidate)).toBe(false);
+    withTurn(runtime, ownerId, () => {
+      const named = runtime.invoke(ownerId, {
+        name: 'set_shop_policy',
+        arguments: { firm_id: firm.enterpriseId, manager_ids: [candidate] },
+        requestId: 'name-manager',
+      });
+      expect(named.ok, named.error).toBe(true);
+    });
+    expect(isDelegatedManager(runtime.state.world.enterprises[firm.enterpriseId]!, candidate)).toBe(
+      true,
+    );
   });
 });

@@ -47,11 +47,19 @@ const fromJsonText = (value: unknown): unknown => {
   }
 };
 
-function range(schema: { readonly minimum?: number; readonly maximum?: number }): string {
-  if (schema.minimum !== undefined && schema.maximum !== undefined)
-    return `${schema.minimum}～${schema.maximum}`;
-  if (schema.minimum !== undefined) return `不小于 ${schema.minimum}`;
-  return `不大于 ${schema.maximum}`;
+type Bounds = { readonly minimum?: number; readonly maximum?: number };
+
+/** Text is as long as this unless its schema allows more: a name, an ID, a time. */
+const LONGEST_TEXT = 120;
+
+/** A number is above 0 unless its schema gives a minimum. */
+const withinRange = (value: number, { minimum, maximum }: Bounds): boolean =>
+  (minimum === undefined ? value > 0 : value >= minimum) &&
+  (maximum === undefined || value <= maximum);
+
+function range({ minimum, maximum }: Bounds): string {
+  const from = minimum === undefined ? '大于 0' : `不小于 ${minimum}`;
+  return maximum === undefined ? from : `${from}，不大于 ${maximum}`;
 }
 
 function readValue(value: unknown, schema: ToolPropertySchema, path: string): unknown {
@@ -70,10 +78,11 @@ function readValue(value: unknown, schema: ToolPropertySchema, path: string): un
           `参数 ${path} 不能是「${text}」。`,
           `${path} 可用值：${schema.enum.join(' | ')}。`,
         );
-      if (schema.maxLength !== undefined && [...text].length > schema.maxLength)
+      const longest = schema.maxLength ?? LONGEST_TEXT;
+      if ([...text].length > longest)
         throw new ArgumentError(
           'invalid-argument',
-          `参数 ${path} 太长（${[...text].length} 字，最多 ${schema.maxLength} 字）。`,
+          `参数 ${path} 太长（${[...text].length} 字，最多 ${longest} 字）。`,
           `请把 ${path} 缩短后重试。`,
         );
       return text;
@@ -95,10 +104,7 @@ function readValue(value: unknown, schema: ToolPropertySchema, path: string): un
           `参数 ${path} 必须是整数，收到 ${parsed}。`,
           `请改成整数后重试。`,
         );
-      if (
-        (schema.minimum !== undefined && parsed < schema.minimum) ||
-        (schema.maximum !== undefined && parsed > schema.maximum)
-      )
+      if (!withinRange(parsed, schema))
         throw new ArgumentError(
           'invalid-argument',
           `参数 ${path}=${parsed} 超出范围（${range(schema)}）。`,
@@ -151,6 +157,11 @@ function readValue(value: unknown, schema: ToolPropertySchema, path: string): un
   }
 }
 
+const meaningOf = (key: string, schema: ToolObjectSchema): string => {
+  const said = schema.properties[key]!.description;
+  return said === undefined ? key : `${key}（${said}）`;
+};
+
 function arrayExample(items: ToolPropertySchema | ToolObjectSchema): string {
   if (items.type !== 'object') return '["…"]';
   return `[{${items.required.map((key) => `${key}:…`).join(', ')}}]`;
@@ -185,14 +196,14 @@ function readObject(
       throw new ArgumentError(
         'missing-argument',
         `缺少参数 ${at(key)}。`,
-        `${at(key)}：${schema.properties[key]!.description}。`,
+        `请补上 ${meaningOf(key, schema)}。`,
       );
   return out;
 }
 
 /** One line per argument, so a refusal tells the model what to fill in without another lookup. */
 const describe = (tool: ResidentToolDefinition, keys: readonly string[]): string =>
-  keys.map((key) => `${key}（${tool.parameters.properties[key]!.description}）`).join('；');
+  keys.map((key) => meaningOf(key, tool.parameters)).join('；');
 
 function checkAction(
   tool: ResidentToolDefinition,

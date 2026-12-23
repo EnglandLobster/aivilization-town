@@ -1,0 +1,417 @@
+/**
+ * The `property` and `utilities` tables.
+ */
+import { landAuctionAsk, parcelRightHolder, workLeftMs } from '@aivilization/premises';
+import { useRightIsLive } from '@aivilization/services';
+import {
+  builtPlaces,
+  firmAt,
+  hasActiveFormalEmployment,
+  landAuctionSettings,
+  listedParcels,
+  propertyRegistryOf,
+  readStateOwnedState,
+  serviceStateOf,
+  siteHands,
+  siteOwner,
+  utilityNetworkLedgerOf,
+  vacantShopfronts,
+  w3PropertyStateOf,
+  wasteStockLedgerOf,
+  workRoomAt,
+  type WorldProjection,
+} from '@aivilization/world';
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
+import { homesWithRoom } from '../../newcomers/townOpenings';
+import { buildNeeds, goingDailyWageCents, materialOffers } from '../../property/buildCost';
+import { officeHolder } from '../../property/context';
+import { buildInfrastructureProjectsView } from '../../publicInfra';
+import type { QueryContext } from '../queryContext';
+import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
+import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText, walkMinOf } from './shared';
+
+/** Somebody rents it, whole or a bed of it: it cannot be let as a shop now. */
+const hasTenant = (w: WorldProjection, placeId: string): boolean =>
+  Object.values(serviceStateOf(w).useRights).some(
+    (right) => right.locationId === placeId && useRightIsLive(right, w.clock.now),
+  );
+
+/** Shops nobody is in: the town's, at their rent, and residents' buildings, by agreement. */
+function shopsToLet(c: QueryContext) {
+  const w = c.state.world;
+  const row = (placeId: string) => ({
+    placeId,
+    placeName: placeNameOf(c.state, placeId),
+    holds: workRoomAt(w, placeId) ?? null,
+    // An inn has beds to let.
+    beds: w.locations[placeId]?.kind === 'residence' ? w.locations[placeId]!.capacity : null,
+    walkMin: walkMinOf(c, placeId) ?? null,
+  });
+  const built = builtPlaces(w).flatMap(({ parcelId, locationId }) => {
+    const holderId = parcelRightHolder(propertyRegistryOf(w), parcelId, 'building-title');
+    return holderId === undefined ||
+      !w.locations[locationId]?.activityAffinities.includes('work') ||
+      firmAt(w, locationId) !== undefined ||
+      hasTenant(w, locationId)
+      ? []
+      : [
+          {
+            ...row(locationId),
+            landlordId: holderId,
+            landlordName: residentNameOf(c.state, holderId, c.manifest),
+            monthlyRentYuan: null,
+          },
+        ];
+  });
+  return [
+    ...built,
+    ...vacantShopfronts(w, c.policies.shopfronts ?? []).map(({ placeId, rentPerPeriod }) => ({
+      ...row(placeId),
+      landlordId: 'public',
+      landlordName: '镇上',
+      monthlyRentYuan: centsToYuan(rentPerPeriod),
+    })),
+  ];
+}
+
+export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
+  const { state, actorId } = input;
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  const p = w3PropertyStateOf(w);
+
+  const grants = Object.values(p.landGrants ?? {})
+    .filter((entry) => {
+      if (args.scope === 'mine' && entry.granteeId !== actorId) return false;
+      if (
+        args.filter !== undefined &&
+        !matchesText(entry.parcelId, args.filter) &&
+        !matchesText(entry.grantId, args.filter)
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => a.parcelId.localeCompare(b.parcelId, 'en'))
+    .map((entry) => ({
+      grantId: entry.grantId,
+      parcelId: entry.parcelId,
+      granteeId: entry.granteeId,
+      priceYuan: centsToYuan(entry.price),
+      method: entry.method,
+      grantedAt: formatTownTime(entry.grantedAt, dayMs),
+    }));
+
+  const permits = Object.values(p.permits ?? {})
+    .filter((entry) => {
+      if (args.scope === 'mine' && entry.applicantId !== actorId) return false;
+      if (args.scope === 'open' && entry.status !== 'applied' && entry.status !== 'granted')
+        return false;
+      if (
+        args.filter !== undefined &&
+        !matchesText(entry.permitId, args.filter) &&
+        !matchesText(entry.parcelId, args.filter)
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => a.permitId.localeCompare(b.permitId, 'en'))
+    .map((entry) => ({
+      permitId: entry.permitId,
+      parcelId: entry.parcelId,
+      applicantId: entry.applicantId,
+      use: entry.use,
+      floorAreaSqm: entry.floorAreaSqm,
+      status: entry.status,
+      used: p.construction?.usedPermits?.[entry.permitId] !== undefined,
+    }));
+
+  const properties = Object.values(p.property?.records ?? {})
+    .filter((entry) => {
+      if (args.scope === 'mine' && entry.holderId !== actorId) return false;
+      if (
+        args.filter !== undefined &&
+        !matchesText(entry.propertyId, args.filter) &&
+        !matchesText(entry.parcelId, args.filter)
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => a.propertyId.localeCompare(b.propertyId, 'en'))
+    .map((entry) => ({
+      propertyId: entry.propertyId,
+      parcelId: entry.parcelId,
+      holderId: entry.holderId,
+      holderName:
+        w.enterprises[entry.holderId]?.name ??
+        residentNameOf(state, entry.holderId, input.manifest),
+      rightKind: entry.rightKind,
+      liens: entry.liens.map((l) => ({
+        lienId: l.lienId,
+        holderId: l.holderId,
+        securedAmountYuan: centsToYuan(l.amount),
+      })),
+    }));
+
+  const openConstructions = Object.entries(p.construction?.open ?? {})
+    .filter(([id, proj]) => {
+      const builderId = w.enterprises[proj.enterpriseId]?.ownerAgentId;
+      if (args.scope === 'mine' && siteOwner(w, proj) !== actorId && builderId !== actorId)
+        return false;
+      if (
+        args.filter !== undefined &&
+        !matchesText(id, args.filter) &&
+        !matchesText(proj.parcelId, args.filter)
+      )
+        return false;
+      return true;
+    })
+    .map(([id, proj]) => ({
+      processId: id,
+      parcelId: proj.parcelId,
+      ownerId: siteOwner(w, proj),
+      specId: proj.specId,
+      floorAreaSqm: proj.floors.reduce((sum, f) => sum + f.areaM2, 0),
+      status: 'under-construction',
+      uses: [...new Set(proj.floors.map((f) => f.use))],
+      startedAt: formatTownTime(proj.at, dayMs),
+      placeId: proj.place.locationId,
+      builderFirmId: proj.enterpriseId,
+      builtPercent: Math.floor((proj.workedMs / proj.workMs) * 100),
+      workHoursLeft: Math.round(workLeftMs(proj) / 3_600_000),
+      handsNow: siteHands(w, proj).length,
+      ...(proj.dueAt === undefined ? {} : { dueAt: formatTownTime(proj.dueAt, dayMs) }),
+    }));
+
+  const recentSales = Object.entries(p.property?.lastPrice ?? {})
+    .slice(-30)
+    .map(([propertyId, fact]) => ({
+      propertyId,
+      priceYuan: centsToYuan(fact.price),
+      at: formatTownTime(fact.at, dayMs),
+    }));
+
+  const permitTerms = input.manifest.townDefinition?.w3?.permits;
+  const minFloorAreaSqm =
+    (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ?? 40;
+  const landTerms = input.manifest.townDefinition?.w3?.landGrant;
+  const grantedMap = p.landGrants ?? {};
+  const myBalance = w.agents[actorId]?.balance ?? 0;
+  const c = input;
+  const approverId =
+    landTerms === undefined ? undefined : officeHolder(w, landTerms.grantOfficeIds);
+  const auctionCfg = landTerms === undefined ? undefined : landAuctionSettings(landTerms);
+  const availableParcels =
+    landTerms === undefined || auctionCfg === undefined
+      ? []
+      : listedParcels(w, landTerms)
+          .filter((parcel) => grantedMap[parcel.parcelId] === undefined)
+          .filter((parcel) => landTerms.methods.includes(parcel.method))
+          .filter(
+            (parcel) =>
+              args.filter === undefined ||
+              matchesText(parcel.parcelId, args.filter) ||
+              matchesText(parcel.districtId, args.filter) ||
+              matchesText(parcel.use, args.filter),
+          )
+          .map((parcel) => {
+            const currentAskCents =
+              parcel.method === 'judicial-auction'
+                ? landAuctionAsk(parcel, auctionCfg, w.clock.now)
+                : parcel.floorPrice;
+            const requiresOfficeConsent =
+              parcel.method === 'negotiated-lease' || parcel.method === 'homestead-allocation';
+            return {
+              parcelId: parcel.parcelId,
+              areaSqm: parcel.areaSqm,
+              use: parcel.use,
+              ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
+              method: parcel.method,
+              floorPriceYuan: centsToYuan(parcel.floorPrice),
+              currentAskYuan: centsToYuan(currentAskCents),
+              affordable: myBalance + 1e-9 >= currentAskCents,
+              requiresOfficeConsent,
+              ...(requiresOfficeConsent && approverId !== undefined
+                ? {
+                    approverOfficeHolderId: approverId,
+                    approverOfficeHolderName: residentNameOf(state, approverId, input.manifest),
+                  }
+                : {}),
+            };
+          });
+
+  const registry = propertyRegistryOf(w);
+  const heldParcelIds = new Set<string>();
+  const allPublishedParcels = [
+    ...(landTerms?.parcels ?? []).map((entry) => ({
+      parcelId: entry.parcelId,
+      areaSqm: entry.areaSqm,
+      use: entry.use,
+      districtId: entry.districtId,
+    })),
+    ...(input.manifest.townDefinition?.w1?.land.parcels ?? []).map((entry) => ({
+      parcelId: entry.parcelId,
+      areaSqm: entry.areaSqm,
+      use: permitTerms?.defaultUse ?? 'residential',
+      districtId: undefined,
+    })),
+  ];
+  const heldUnbuiltParcels = allPublishedParcels
+    .filter((entry) => {
+      if (heldParcelIds.has(entry.parcelId)) return false;
+      const holder = parcelRightHolder(registry, entry.parcelId, 'use-right');
+      if (holder !== actorId) return false;
+      heldParcelIds.add(entry.parcelId);
+      return true;
+    })
+    .map((entry) => {
+      const activePermit = Object.values(p.permits ?? {}).find(
+        (perm) =>
+          perm.parcelId === entry.parcelId &&
+          perm.applicantId === actorId &&
+          (perm.status === 'applied' || perm.status === 'granted') &&
+          p.construction?.usedPermits?.[perm.permitId] === undefined,
+      );
+      return {
+        parcelId: entry.parcelId,
+        areaSqm: entry.areaSqm,
+        use: entry.use,
+        ...(entry.districtId === undefined ? {} : { districtId: entry.districtId }),
+        permitStatus: activePermit?.status ?? 'none',
+        ...(activePermit === undefined ? {} : { permitId: activePermit.permitId }),
+      };
+    });
+
+  const specs = input.manifest.townDefinition?.w2?.builtStock?.specs ?? [];
+  const buildSpecs = specs.map((spec) => ({
+    specId: spec.specId,
+    maxFloors: spec.maxFloors,
+    maxFloorAreaM2: spec.maxFloorAreaM2,
+    estimates: [40, 60, 100]
+      .filter((sqm) => sqm >= minFloorAreaSqm - 1e-6 && sqm <= spec.maxFloorAreaM2 * spec.maxFloors)
+      .map((areaSqm) => ({ areaSqm, ...buildNeeds(c, spec, areaSqm) })),
+  }));
+  const cents = (value: number | undefined) => (value === undefined ? null : centsToYuan(value));
+  const buildMaterials = [...new Set(specs.flatMap((spec) => Object.keys(spec.materialCosts)))]
+    .sort((a, b) => a.localeCompare(b, 'zh'))
+    .map((good) => {
+      const { commodity, townCents, townStock, portCents, portLeftToday } = materialOffers(c, good);
+      return {
+        commodity,
+        townPriceYuan: cents(townCents),
+        townStock,
+        portPriceYuan: cents(portCents),
+        portLeftToday: portLeftToday ?? null,
+      };
+    });
+  /** Who could build it: people without a job here, and what those with one are paid. */
+  const buildHands = {
+    peopleWithoutJob: Object.keys(w.agents).filter(
+      (id) => legalCapacityOf(state, id) === 'full' && !hasActiveFormalEmployment(w, id),
+    ).length,
+    goingDailyWageYuan: cents(goingDailyWageCents(w)),
+  };
+
+  const me = w.agents[actorId];
+  const upgradePolicy = input.policies.residentialTierUpgrade;
+  const currentTier = me?.residentialTier ?? 1;
+  const maxTier =
+    upgradePolicy?.maxResidentialTier ??
+    (upgradePolicy !== undefined && upgradePolicy.costs.length > 0
+      ? Math.max(...upgradePolicy.costs.map((entry) => entry.targetResidentialTier))
+      : undefined);
+  const nextTier = maxTier !== undefined && currentTier >= maxTier ? null : currentTier + 1;
+  const nextCost =
+    nextTier === null
+      ? undefined
+      : upgradePolicy?.costs.find((entry) => entry.targetResidentialTier === nextTier);
+  const myResidentialTier = enrichResidentialTierView(
+    { state, manifest: input.manifest, policies: input.policies, actorId },
+    {
+      currentTier,
+      maxTier: maxTier ?? null,
+      nextTier,
+      ...(nextCost === undefined
+        ? {}
+        : {
+            requirements: {
+              currencyCostYuan: centsToYuan(nextCost.currencyCost ?? 0),
+              minEducationScore: nextCost.minEducationScore ?? 0,
+              inventoryCosts: nextCost.inventoryCosts ?? {},
+            },
+            canUpgrade:
+              me !== undefined &&
+              me.balance >= (nextCost.currencyCost ?? 0) &&
+              me.educationScore >= (nextCost.minEducationScore ?? 0) &&
+              Object.entries(nextCost.inventoryCosts ?? {}).every(
+                ([good, need]) => (me.inventory[good] ?? 0) >= need,
+              ),
+          }),
+    },
+  );
+  const mortgagePlans = buildMortgagePlans({
+    state,
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId,
+  });
+
+  return {
+    topic: 'property',
+    asOf: formatTownTime(w.clock.now, dayMs),
+    minFloorAreaSqm,
+    homesWithRoom: homesWithRoom(state, input.manifest.townDefinition).map((home) => ({
+      placeId: home.placeId,
+      placeName: placeNameOf(state, home.placeId),
+      holders: home.holderIds.map((id) => ({
+        id,
+        name: residentNameOf(state, id, input.manifest),
+      })),
+      freeBeds: home.beds,
+      lastMonthlyRentYuan:
+        home.lastMonthlyRentCents === undefined ? null : centsToYuan(home.lastMonthlyRentCents),
+      lastRentFor: home.lastRentFor ?? null,
+    })),
+    myResidentialTier,
+    mortgagePlans,
+    availableParcels,
+    heldUnbuiltParcels,
+    buildSpecs,
+    buildMaterials,
+    buildHands,
+    grants,
+    permits,
+    properties,
+    openConstructions,
+    ...(args.scope === 'mine' ? {} : { shopsToLet: shopsToLet(input) }),
+    recentSales,
+  };
+}
+
+export function queryUtilities(input: AiQueryInput, args: AiQueryArgs) {
+  const { state, actorId } = input;
+  const w = state.world;
+  const so = readStateOwnedState(w);
+  const network = utilityNetworkLedgerOf(w);
+  const waste = wasteStockLedgerOf(w);
+  const suppliers = Object.values(so?.enterprises ?? {}).map((entry) => ({
+    enterpriseId: entry.enterpriseId,
+    name: w.enterprises[entry.enterpriseId]?.name ?? entry.enterpriseId,
+    commodity: entry.commodity,
+    minPriceYuan: centsToYuan(entry.minPrice),
+    maxPriceYuan: centsToYuan(entry.maxPrice),
+    minShelfTarget: entry.minShelfTarget,
+    dailySubsidyCapYuan: centsToYuan(entry.dailySubsidyCap),
+  }));
+  const connections = Object.values(network?.connections ?? {}).filter(
+    (conn) => args.scope !== 'mine' || conn.accountId === actorId,
+  );
+  return {
+    topic: 'utilities',
+    asOf: formatTownTime(w.clock.now, dayMsOf(input.policies)),
+    suppliers,
+    connections,
+    wasteStocks: waste?.stocks ?? {},
+    infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
+  };
+}

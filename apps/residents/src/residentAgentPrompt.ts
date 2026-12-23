@@ -68,7 +68,7 @@ export const RESIDENT_AGENT_PROMPT_SHA256_DEBUG = staticPromptSha256(
 );
 
 /**
- * The single static resident prompt (26 snake_case tools, or 27 with debug `submit_feedback`).
+ * The single static resident prompt (`RESIDENT_TOOLS`, and `submit_feedback` when debugging).
  */
 export function residentAgentStaticPrompt(debugFeedback = false): {
   readonly version: string;

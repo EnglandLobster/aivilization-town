@@ -5,9 +5,10 @@
  * own with its own amount. The result is an ordinary `MethodSpec`: the evaluator, the registry (the
  * amounts are part of the content id) and a firm's production need nothing else to work it.
  *
- * - It makes whole portions, never more than the units that went in. What a portion holds of an
- *   extensive dimension (kilograms, energy, satiety) is its share of the total, so dividing the
- *   same food into fewer or more portions neither makes nor loses any.
+ * - It makes whole portions, never more than the units that went in; from less than one unit, that
+ *   much of a portion. What a portion holds of an extensive dimension (kilograms, energy, satiety)
+ *   is its share of the total, so dividing the same food into fewer or more portions neither makes
+ *   nor loses any.
  * - Food takes only food: one inedible ingredient among edible ones refuses the whole.
  */
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
@@ -24,8 +25,6 @@ export type ComposedRecipe =
   | { readonly ok: true; readonly method: MethodSpec }
   | { readonly ok: false; readonly reason: RefusalReason };
 
-/** The least a portion is made from, in units of its ingredients together. */
-const LEAST_UNITS = 1;
 const round = (value: number): number => Math.round(value * 1e9) / 1e9;
 
 export const isEdible = (coordinates: Readonly<Record<string, number>>): boolean =>
@@ -43,10 +42,11 @@ const materialSlotOf = (method: MethodSpec): MethodInputSlot | undefined => {
 export function composeRecipe(input: {
   readonly method: MethodSpec;
   readonly ingredients: readonly RecipeIngredient[];
-  readonly fuel?: Omit<RecipeIngredient, 'quantity'>;
+  /** What there is to burn, the preferred first; used only by a method that burns something. */
+  readonly fuels: readonly Omit<RecipeIngredient, 'quantity'>[];
   readonly dimensions: readonly UseDimension[];
 }): ComposedRecipe {
-  const { method, fuel } = input;
+  const { method } = input;
   const no = (reason: RefusalReason): ComposedRecipe => ({ ok: false, reason });
   const bulk = materialSlotOf(method);
   if (bulk === undefined)
@@ -68,32 +68,30 @@ export function composeRecipe(input: {
   if (unfit !== undefined)
     return no(refusal('recipe:ingredient-unfit', { commodity: unfit.commodity }));
   const units = round(ingredients.reduce((sum, one) => sum + one.quantity, 0));
-  if (units < LEAST_UNITS)
-    return no(refusal('recipe:too-little', { given: units, required: LEAST_UNITS }));
 
   const fuelSlot = method.inputs.find((slot) => slot.role === 'fuel');
+  const fuel =
+    fuelSlot === undefined
+      ? undefined
+      : input.fuels.find(
+          (one) =>
+            // Food is not burnt, nor what is being worked.
+            !isEdible(one.coordinates) &&
+            !ingredients.some(({ commodity }) => commodity === one.commodity) &&
+            coordinatesMeetRequirement(fuelSlot.requirement, one.commodity, one.coordinates),
+        );
   if (fuelSlot !== undefined && fuel === undefined)
     return no(refusal('recipe:fuel-needed', { method: method.family }));
-  if (fuelSlot === undefined && fuel !== undefined)
-    return no(refusal('recipe:no-fuel-needed', { method: method.family }));
-  if (
-    fuelSlot !== undefined &&
-    fuel !== undefined &&
-    !coordinatesMeetRequirement(fuelSlot.requirement, fuel.commodity, fuel.coordinates)
-  )
-    return no(refusal('recipe:not-a-fuel', { commodity: fuel.commodity }));
 
   // How many times over the method's own batch this is, and the portions it comes to.
   const times = units / bulk.requirement.quantity;
   const made = method.outputQuantity.unitsPerBatch * times;
-  const portions = Math.max(1, Math.min(Math.round(made), Math.floor(units)));
+  const portions =
+    units < 1 ? round(made) : Math.max(1, Math.min(Math.round(made), Math.floor(units)));
   const extensive = new Set(
     input.dimensions.filter((one) => one.kind === 'extensive').map((one) => one.id),
   );
-  const slotIdOfFuel =
-    fuel === undefined || ingredients.some((one) => one.commodity === fuel.commodity)
-      ? `${fuel?.commodity ?? ''}（燃料）`
-      : fuel.commodity;
+  const slotIdOfFuel = fuel?.commodity ?? '';
   const spread = (primitive: MethodPrimitive, share: number): MethodPrimitive => {
     if (primitive.kind !== 'weighted' && primitive.kind !== 'min') return primitive;
     const slots = primitive.slotIds.flatMap((slotId, at) => {

@@ -294,13 +294,14 @@ describe('transformation-law-v1 seven families', () => {
       coordinates: space.points.find((point) => point.definitionId === commodity)!.coordinates,
     });
     const compose = (...ingredients: ReturnType<typeof of>[]) =>
-      composeRecipe({ method: mix, ingredients, dimensions: space.dimensions });
+      composeRecipe({ method: mix, ingredients, fuels: [], dimensions: space.dimensions });
     const foodIn = (ingredients: readonly ReturnType<typeof of>[]) =>
       ingredients.reduce((sum, one) => sum + one.quantity * one.coordinates['nutrition']!, 0);
     for (const amounts of [
       [1, 0.4],
       [2.5, 0.7],
       [0.3, 0.7],
+      [0.3, 0.2],
     ] as const) {
       const ingredients = [of('大米', amounts[0]), of('豆腐', amounts[1])];
       const recipe = compose(...ingredients);
@@ -333,14 +334,14 @@ describe('transformation-law-v1 seven families', () => {
         });
         if (!made.ok) throw new Error(made.reason);
         const total = made.output.quantity * made.output.coordinates['nutrition']!;
-        expect(Number.isInteger(made.output.quantity)).toBe(true);
+        if (amounts[0] + amounts[1] < 1) expect(made.output.quantity).toBeLessThan(times);
+        else expect(Number.isInteger(made.output.quantity)).toBe(true);
         expect(total).toBeLessThanOrEqual(times * foodIn(ingredients) + 1e-6);
         if (hiddenParameter === 0) expect(total).toBeCloseTo(times * foodIn(ingredients), 4);
         else if (hiddenParameter < 0) expect(total).toBeLessThan(foodIn(ingredients));
       }
     }
-    // Too little to share out would multiply what a portion can do; and food takes only food.
-    expect(compose(of('大米', 0.5))).toMatchObject({ reason: { code: 'recipe:too-little' } });
+    // Food takes only food.
     expect(compose(of('大米', 1), of('砖', 1))).toMatchObject({
       reason: { code: 'recipe:inedible', facts: { commodities: ['砖'] } },
     });

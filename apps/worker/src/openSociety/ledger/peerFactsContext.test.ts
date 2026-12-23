@@ -303,7 +303,7 @@ function withChannel(
         proposerId: actorId,
         counterpartyIds: [peerId],
         text: '借给阿福五百元',
-        templateId: 'private-loan',
+        templateId: 'loan',
         legs: [],
         status: 'accepted',
         proposedAt: 200,

@@ -23,8 +23,20 @@ export type TransformationPolicyTerms = {
   readonly version: typeof TRANSFORMATION_POLICY_VERSION;
   /** Maximum provenance depth of an input batch accepted by a transformation. */
   readonly maxDepth: number;
+  readonly home?: HomeKitchen;
+};
+
+/** What any home in the town has for making things, beside what its people hold. */
+export type HomeKitchen = {
   /** The trade whose practice counts when somebody makes something at home. */
-  readonly homeTrade?: string;
+  readonly trade: string;
+  /** What its stove and knives can do (`cap.heat`, `cap.cut`); they do not wear out. */
+  readonly equipment: Readonly<Record<string, number>>;
+  /**
+   * The network good a home draws from its wiring instead of holding it. It is paid by the month
+   * with the household's usage (`householdUsage`), which counts what its people cook with.
+   */
+  readonly mains: string;
 };
 
 export type IndustryTerms = {
@@ -87,6 +99,13 @@ export function assertIndustryTerms(terms: IndustryTerms): void {
     throw new Error('invalid-industry-terms:policy:version');
   if (!Number.isSafeInteger(policy.maxDepth) || policy.maxDepth < 1)
     throw new Error('invalid-industry-terms:policy:max-depth');
+  const { home } = policy;
+  if (home === undefined) return;
+  const abilities = new Set(terms.useSpace.dimensions.map((one) => one.id));
+  if (!Object.keys(home.equipment).every((id) => id.startsWith('cap.') && abilities.has(id)))
+    throw new Error('invalid-industry-terms:policy:home-equipment');
+  if (!terms.useSpace.points.some((one) => one.definitionId === home.mains))
+    throw new Error('invalid-industry-terms:policy:home-mains');
 }
 
 /** The S1 use-space terms + conversion policy when the definition carries both. */

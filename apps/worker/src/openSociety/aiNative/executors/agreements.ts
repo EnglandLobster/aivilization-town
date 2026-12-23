@@ -1,233 +1,50 @@
 /**
- * Executors of the social tools: `speak_or_post`, `propose_agreement` and `respond_agreement`.
+ * Executors of binding deals: `propose_agreement` and `respond_agreement`.
  */
 import { agreementParties } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { freshId } from '../../mechanicalArguments';
-import { isAgentOnOutwork } from '@aivilization/world';
+import { propertyRegistryOf } from '@aivilization/world';
 import { ToolRefusal } from '../../arguments';
-import { assertDirectMessageReachable, canMessage } from '../../communicationTools';
-import { presentAtPlace } from '../../nearby/nearbyIndex';
-import { explainRefusal } from '../refusals';
+import { assertDirectMessageReachable } from '../../communicationTools';
 import { readTime } from '../../units/humanUnits';
+import { explainRefusal } from '../refusals';
 import {
   aiErr,
+  type AiToolResult,
+  centsToYuan,
   dayLengthOfState,
   placeNameOf,
   resolveEnterprise,
   resolvePlace,
-  centsToYuan,
-  refusedFor,
   resolveResident,
-  type AiToolErr,
-  type AiToolResult,
 } from '../selfHeal';
 import type { ToolParam } from '../toolContract';
-import { execFulfillOrder } from './trade';
 import {
-  featureCall,
-  filePathSlug,
-  resolveBoardSpace,
-  wrapResult,
   type AiNativeCallFn,
+  dayLengthOf,
+  featureCall,
   type ToolContext,
   type ToolInput,
+  wrapResult,
 } from './shared';
-
-export function execSpeakOrPost(
-  input: ToolInput<'speak_or_post'>,
-  call: AiNativeCallFn,
-): AiToolResult {
-  const { args } = input;
-  const text = args.text;
-  switch (args.kind ?? 'talk') {
-    case 'talk':
-      return talk(input, call);
-    case 'post': {
-      const board = resolveBoardSpace(input.state, args.board_id);
-      if (!board.ok) return board.err;
-      return wrapResult(
-        call('files.create', {
-          spaceId: board.spaceId,
-          path: filePathSlug('posts', input.actorId, input.requestId),
-          title: args.title ?? text!.slice(0, 30),
-          content: text,
-          ...(args.post_id === undefined ? {} : { relatedTo: args.post_id }),
-        }),
-        args.post_id === undefined ? `发帖到 ${board.spaceId}` : `回复帖子 ${args.post_id}`,
-      );
-    }
-    case 'post_update':
-    case 'post_delete': {
-      const post = postAddress(input, args.post_id!, args.board_id);
-      if (!post.ok) return post.err;
-      if (args.kind === 'post_delete')
-        return wrapResult(call('files.delete', post.address), `删除帖子 ${args.post_id}`);
-      return wrapResult(
-        call('files.update', {
-          ...post.address,
-          content: text,
-          ...(args.title === undefined ? {} : { title: args.title }),
-        }),
-        `修改帖子 ${args.post_id}`,
-      );
-    }
-    case 'notice':
-      return wrapResult(
-        featureCall(call, 'notice.post', { body: text, withContact: true }),
-        '在这里张贴告示（附你的联系方式）',
-      );
-    case 'notice_withdraw':
-      return wrapResult(
-        featureCall(call, 'notice.withdraw', { noticeId: args.notice_id }),
-        `撤下告示 ${args.notice_id}`,
-      );
-    case 'review':
-      return wrapResult(
-        call('reviews.attach', {
-          kind: args.review_of ?? 'order',
-          sourceId: args.record_id,
-          content: text,
-        }),
-        `评价 ${args.record_id}`,
-      );
-    case 'group_create':
-      return createGroup(input, call);
-    case 'group_invite': {
-      const person = resolveResident(input.state, args.to_person!, { manifest: input.manifest });
-      if (!person.ok) return person.err;
-      return wrapResult(
-        call('groups.invite', { groupId: args.group_id, residentId: person.id }),
-        `邀请 ${person.name} 进群 ${args.group_id}`,
-      );
-    }
-    case 'contact_exchange': {
-      const person = resolveResident(input.state, args.to_person!, { manifest: input.manifest });
-      if (!person.ok) return person.err;
-      const result = featureCall(call, 'contacts.exchange', { otherId: person.id });
-      return wrapResult(
-        result,
-        canMessage(input.state, input.actorId, person.id)
-          ? `已把联系方式给 ${person.name}，你们可以互发私信`
-          : `已把联系方式给 ${person.name}；对方也给你之后，你才能给对方发私信`,
-      );
-    }
-  }
-}
-
-type Talk = ToolContext & {
-  readonly args: Pick<ToolInput<'speak_or_post'>['args'], 'text' | 'to_person' | 'group_id'>;
-};
-
-function talk(input: Talk, call: AiNativeCallFn): AiToolResult {
-  const { text, to_person: to, group_id: groupId } = input.args;
-  if (groupId !== undefined) {
-    if (to !== undefined)
-      return aiErr(
-        'argument-not-used-here',
-        '在群里说话和对某人说话只能选一个；没有发出。',
-        '去掉 to_person 或 group_id 后重试。',
-      );
-    return wrapResult(call('groups.send', { groupId, content: text }), `在群 ${groupId} 里说`);
-  }
-  if (to === undefined) return wrapResult(call('nearby.speak', { content: text }), '对在场的人说');
-  const people: { readonly id: string; readonly name: string }[] = [];
-  for (const ref of to.split(/[,，、]/u).map((part) => part.trim())) {
-    if (ref === '') continue;
-    const person = resolveResident(input.state, ref, {
-      excludeGone: true,
-      manifest: input.manifest,
-      preferColocatedFor: input.actorId,
-    });
-    if (!person.ok) return person.err;
-    people.push({ id: person.id, name: `${person.name}（${person.id}）` });
-  }
-  const names = people.map((person) => person.name).join('、');
-  if (people.every((person) => isHere(input, person.id)) && input.state.nearby !== undefined)
-    return wrapResult(
-      call('nearby.speak', { content: text, recipientIds: people.map((person) => person.id) }),
-      `当面对 ${names} 说`,
-    );
-  if (people.length > 1)
-    return aiErr(
-      'recipients-not-here',
-      `${names} 不都在你身边，不能当面一起说；没有发出。`,
-      '分开发私信（每次一个 to_person），或建群后用 group_id 说。',
-    );
-  const sent = call('messages.send', { recipientId: people[0]!.id, content: text });
-  // The way to somebody without a contact is to their face: not from out of town.
-  const away =
-    refusedFor(sent, 'no-contact') !== undefined &&
-    isAgentOnOutwork(input.state.world, input.actorId);
-  return wrapResult(sent, `私信 ${names}`, away ? '等你回到镇上，再去找对方当面说。' : undefined);
-}
-
-/** Whether someone is at the same place as the speaker, neither of them on the way. */
-export function isHere(input: Pick<ToolContext, 'state' | 'actorId'>, otherId: string): boolean {
-  const here = input.state.world.agents[input.actorId]?.locationId;
-  return (
-    typeof here === 'string' &&
-    presentAtPlace(input.state, input.actorId, here) &&
-    presentAtPlace(input.state, otherId, here)
-  );
-}
-
-function createGroup(input: ToolInput<'speak_or_post'>, call: AiNativeCallFn): AiToolResult {
-  const id = freshId('group', input.actorId, input.requestId);
-  const created = call('groups.create', { id, title: input.args.title });
-  const summary = `建群「${input.args.title}」（${id}）`;
-  if (!created.ok || input.args.text === undefined) return wrapResult(created, summary);
-  const first = call('groups.send', { groupId: id, content: input.args.text });
-  return wrapResult(
-    created,
-    first.ok ? `${summary}，并发出第一条消息` : `${summary}；第一条消息没有发出`,
-  );
-}
-
-/** A post is named by `<board>/<path>`, or by its path with `board_id`. */
-function postAddress(
-  input: ToolContext,
-  postId: string,
-  boardId: string | undefined,
-):
-  | { readonly ok: true; readonly address: { readonly spaceId: string; readonly path: string } }
-  | { readonly ok: false; readonly err: AiToolErr } {
-  const slash = postId.indexOf('/');
-  const first = slash > 0 ? postId.slice(0, slash) : undefined;
-  if (first !== undefined && first !== 'posts')
-    return { ok: true, address: { spaceId: first, path: postId.slice(slash + 1) } };
-  const board = resolveBoardSpace(input.state, boardId);
-  return board.ok ? { ok: true, address: { spaceId: board.spaceId, path: postId } } : board;
-}
-
-type AgreementArgs = ToolInput<'propose_agreement'>['args'];
+import { execTalk, isHere, peopleNamed, type Person } from './talk';
+import { execFulfillOrder } from './trade';
 
 /** Which argument carries each value a town's agreement template asks for. */
 export const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propose_agreement'>>> = {
   amount: 'amount_yuan',
   repay: 'repay_yuan',
-  price: 'price_yuan',
   unitPrice: 'unit_price_yuan',
   due: 'due_time',
   commodity: 'commodity',
   quantity: 'quantity',
   task: 'task',
-  wage: 'daily_wage_yuan',
-  occupation: 'occupation',
-  leaveAt: 'leave_at',
-  workUntil: 'work_until',
-  payEvery: 'every_days',
   everyDays: 'every_days',
-  start: 'start_time',
   until: 'until_time',
   count: 'times',
-  plan: 'plan',
-  at: 'at_time',
-  what: 'what',
-  collateral: 'collateral_item',
-  collateralQuantity: 'collateral_quantity',
-  property: 'property_id',
   place: 'place_id',
+  collateral: 'collateral',
+  collateralQuantity: 'collateral_quantity',
 };
 
 /**
@@ -238,16 +55,31 @@ export function execProposeAgreement(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { args, state } = input;
+  const { args } = input;
   const several = args.template === 'joint';
-  const people: Person[] = [];
-  for (const ref of several ? args.to_person.split(/[,，、]/u) : [args.to_person]) {
-    if (several && ref.trim() === '') continue;
-    const to = resolveResident(state, ref, { manifest: input.manifest });
-    if (!to.ok) return to.err;
-    people.push(to);
-  }
-  // Everybody is told or nobody is asked.
+  const found = peopleNamed(input, args.to_person);
+  if (!found.ok) return found.err;
+  const [first, second] = found.people;
+  if (first === undefined || (second !== undefined && !several))
+    return aiErr(
+      'invalid-argument',
+      first === undefined ? '没写跟谁签。' : `「${args.template}」是两个人之间的约定。`,
+      first === undefined ? '在 to_person 写上对方。' : '几个人一起签用 template="joint"。',
+    );
+  return offerAndTell(input, call, found.people, args.text, () =>
+    several ? offerToSeveral(input, call, found.people) : offerTo(input, call, first),
+  );
+}
+
+/** Makes an offer to people and says it to them: everybody is told, or nobody is asked. */
+export function offerAndTell(
+  input: ToolContext,
+  call: AiNativeCallFn,
+  people: readonly Person[],
+  text: string,
+  offer: () => AiToolResult,
+): AiToolResult {
+  const { state } = input;
   for (const to of people) {
     if (state.nearby !== undefined && isHere(input, to.id)) continue;
     try {
@@ -255,40 +87,33 @@ export function execProposeAgreement(
     } catch (error) {
       if (!(error instanceof ToolRefusal)) throw error;
       const { message, next } = explainRefusal(error.refused, dayLengthOfState(state));
-      const who = several ? `${to.name}（${to.id}）：` : '';
+      const who = people.length > 1 ? `${to.name}：` : '';
       return aiErr(error.reason, `${who}${message}约定没有提出。`, next ?? '先见到对方再提。');
     }
   }
-  const [first] = people;
-  if (first === undefined)
-    return aiErr('missing-argument', '没写跟谁签。', '在 to_person 写上要签字的人。');
-  const offered = several ? offerToSeveral(input, call, people) : offerTo(input, call, first);
+  const offered = offer();
   if (!offered.ok) return offered;
   const { proposed, already } = (offered.data ?? {}) as {
     readonly proposed?: string;
     readonly already?: string;
   };
   if (already !== undefined) return offered;
-  const said = `${args.text}（我正式提了约定${proposed === undefined ? '' : ` ${proposed}`}，等你答复）`;
-  // Together when all are here, else each on their own.
-  const together = state.nearby !== undefined && people.every(({ id }) => isHere(input, id));
-  const tellings = together ? [people.map(({ id }) => id).join('、')] : people.map(({ id }) => id);
+  const said = `${text}（我正式提了约定${proposed === undefined ? '' : ` ${proposed}`}，等你答复）`;
+  const told = execTalk(
+    { ...input, args: { text: said, to_person: people.map(({ id }) => id).join('、') } },
+    call,
+  );
+  const { note } = ((told.ok ? told.data : undefined) ?? {}) as { readonly note?: string };
   return {
     ...offered,
     effects: [
       ...(offered.effects ?? []),
-      ...tellings.map((to_person) => {
-        const told = talk({ ...input, args: { text: said, to_person } }, call);
-        const { note } = ((told.ok ? told.data : undefined) ?? {}) as { readonly note?: string };
-        return told.ok
-          ? `${(told.effects ?? []).join('；')}：「${said}」${note === undefined ? '' : `。${note}`}`
-          : `这份约定已经记下，但话没有带到：${told.message}`;
-      }),
+      told.ok
+        ? `${(told.effects ?? []).join('；')}：「${said}」${note === undefined ? '' : `。${note}`}`
+        : `这份约定已经记下，但话没有带到：${told.message}`,
     ],
   };
 }
-
-type Person = { readonly id: string; readonly name: string };
 
 /** One agreement among several people: a table of who pays whom, signed by all or by nobody. */
 function offerToSeveral(
@@ -330,42 +155,10 @@ function offerToSeveral(
 function offerTo(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
-  to: { readonly id: string; readonly name: string },
+  to: Person,
 ): AiToolResult {
   const { args } = input;
-  switch (args.template) {
-    case 'rent':
-      return offerToRent(input, call, to);
-    case 'service':
-      return wrapResult(
-        featureCall(call, 'service.order', {
-          offerId: args.service_offer_id,
-          note: args.text,
-          // An offer is priced per unit or per hour; the town reads the one its terms use.
-          ...(args.quantity === undefined ? {} : { quantity: args.quantity, hours: args.quantity }),
-        }),
-        `向 ${to.name} 预订服务 ${args.service_offer_id}`,
-      );
-    default:
-      return proposeFromTemplate(input, call, to);
-  }
-}
-
-function proposeFromTemplate(
-  input: ToolInput<'propose_agreement'>,
-  call: AiNativeCallFn,
-  to: { readonly id: string; readonly name: string },
-): AiToolResult {
-  const { args } = input;
-  const template = input.manifest.townDefinition?.gen2?.agreements?.templates.find(
-    (entry) => entry.id === args.template,
-  );
-  if (template === undefined)
-    return aiErr(
-      'agreement-template-not-here',
-      `本镇没有「${args.template}」这种约定。`,
-      '换一个 template，或用 template="promise" 把约定写成一句承诺。',
-    );
+  if (args.template === 'rent') return offerToRent(input, call, to);
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
   const firms: Record<string, string> = {};
@@ -378,24 +171,55 @@ function proposeFromTemplate(
     if (!firm.ok) return firm.err;
     firms[name] = firm.id;
   }
-  const given: AgreementArgs = place === undefined ? args : { ...args, place_id: place.id };
+  // What is pledged says itself whether it is a property or goods.
+  const { collateral, ...rest } = args;
+  const property =
+    collateral !== undefined &&
+    propertyRegistryOf(input.state.world).records[collateral] !== undefined;
+  if (collateral !== undefined && !property && args.collateral_quantity === undefined)
+    return aiErr(
+      'missing-argument',
+      `没写押多少${collateral}。`,
+      '押货要写 collateral_quantity；押房产就把 collateral 填成房产编号。',
+    );
+  const given = {
+    ...rest,
+    ...(property || collateral === undefined ? {} : { collateral }),
+    ...(place === undefined ? {} : { place_id: place.id }),
+  };
   const values = Object.fromEntries(
-    template.parameters.flatMap(({ name }) => {
-      const value = given[TEMPLATE_VALUE_ARGUMENTS[name]!];
-      return value === undefined ? [] : [[name, value]];
-    }),
+    Object.entries(TEMPLATE_VALUE_ARGUMENTS).flatMap(([name, key]) =>
+      given[key] === undefined ? [] : [[name, given[key]]],
+    ),
   );
-  const result = call('agreements.propose', {
-    to: [to.id],
-    template: template.id,
-    // The town reads a store manager's appointment from the words both sides agree to.
-    text: args.is_manager === true ? `${args.text}（任店长，代管日常经营）` : args.text,
-    values,
+  return proposeTemplate(input, call, to, {
+    template: args.template,
+    text: args.text,
+    values: property ? { ...values, property: collateral } : values,
     ...(args.my_side === undefined ? {} : { side: args.my_side }),
     ...firms,
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
     ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
   });
+}
+
+/** Proposes one of the town's own forms of agreement to one person. */
+export function proposeTemplate(
+  input: ToolContext,
+  call: AiNativeCallFn,
+  to: Person,
+  offer: Readonly<Record<string, unknown>> & { readonly template: string; readonly text: string },
+): AiToolResult {
+  const template = input.manifest.townDefinition?.gen2?.agreements?.templates.find(
+    (entry) => entry.id === offer.template,
+  );
+  if (template === undefined)
+    return aiErr(
+      'agreement-template-not-here',
+      `本镇没有「${offer.template}」这种约定。`,
+      '用 propose_agreement(template="promise", …) 把约定写成一句承诺。',
+    );
+  const result = call('agreements.propose', { to: [to.id], ...offer });
   const { proposed, terms } = (result.data ?? {}) as {
     readonly proposed?: string;
     readonly terms?: string;
@@ -433,27 +257,24 @@ function proposeFromTemplate(
 function offerToRent(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
-  to: { readonly id: string; readonly name: string },
+  to: Person,
 ): AiToolResult {
-  const { args } = input;
-  if ((args.property_id === undefined) === (args.place_id === undefined))
-    return aiErr(
-      'missing-argument',
-      '租房产填 property_id，租场所填 place_id，只填其中一个。',
-      '房产见 query_table(topic="property")，场所见 query_table(topic="places")。',
-    );
-  const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
+  const { args, state } = input;
+  const wanted = args.place_id!;
+  const property = propertyRegistryOf(state.world).records[wanted] !== undefined;
+  const place = property ? undefined : resolvePlace(state, wanted);
   if (place !== undefined && !place.ok) return place.err;
-  const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
-  const now = input.state.world.clock.now;
-  const from = readTime(args.start_time, now, dayMs);
+  const dayMs = dayLengthOf(input);
+  const now = state.world.clock.now;
+  const from = readTime(args.due_time, now, dayMs);
   const until = readTime(args.until_time, now, dayMs);
   if (from === undefined || until === undefined || until <= from)
     return aiErr(
       'invalid-argument',
-      `租期「${args.start_time}」到「${args.until_time}」读不懂，或结束不晚于开始。`,
-      '例如 start_time="明天 08:00", until_time="第 30 天 08:00"。',
+      `租期「${args.due_time}」到「${args.until_time}」读不懂，或结束不晚于开始。`,
+      '例如 due_time="明天 08:00", until_time="第 30 天 08:00"。',
     );
+  const beds = args.quantity;
   return wrapResult(
     featureCall(call, 'service.order', {
       counterpartyId: to.id,
@@ -461,16 +282,14 @@ function offerToRent(
       effect: {
         kind: 'use-right',
         asset:
-          place === undefined
-            ? { kind: 'property', id: args.property_id }
-            : { kind: 'space', id: place.id },
+          place === undefined ? { kind: 'property', id: wanted } : { kind: 'space', id: place.id },
         from,
         to: until,
-        ...(args.quantity === undefined ? {} : { capacityUnits: args.quantity }),
+        ...(beds === undefined ? {} : { capacityUnits: beds }),
       },
-      price: args.price_yuan,
+      price: args.amount_yuan,
     }),
-    `向 ${to.name} 提出租用 ${place === undefined ? args.property_id : placeNameOf(input.state, place.id)}${args.quantity === undefined ? '（整处，租期内别人租不了）' : `的 ${args.quantity} 张床`}，租金共 ${args.price_yuan} 元`,
+    `向 ${to.name} 提出租用 ${place === undefined ? wanted : placeNameOf(state, place.id)}${beds === undefined ? '（整处，租期内别人租不了）' : `的 ${beds} 张床`}，租金共 ${args.amount_yuan} 元`,
   );
 }
 
@@ -511,11 +330,6 @@ export function execRespondAgreement(
     case 'accept': {
       const result = call('agreements.respond', { ref, answer });
       if (!result.ok) return wrapResult(result);
-      const effects = input.hooks.onAgreementAccepted({
-        actorId: input.actorId,
-        agreementId: ref,
-        requestId: input.requestId,
-      });
       // What it settled at once and what the town will do later is for both to know.
       const {
         later = [],
@@ -527,7 +341,7 @@ export function execRespondAgreement(
       };
       if (waitingFor !== undefined)
         return { ok: true, data, effects: [`签了约定 ${ref}`, waitingFor] };
-      return { ok: true, data, effects: [`接受约定 ${ref}`, ...effects, ...later] };
+      return { ok: true, data, effects: [`接受约定 ${ref}`, ...later] };
     }
     case 'decline': {
       return wrapResult(call('agreements.respond', { ref, answer }), `谢绝约定 ${ref}`);
@@ -611,7 +425,7 @@ function workOnServiceOrder(
         'agreement-deed-requires-creditor-confirm',
         `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是服务订单，不能用 answer="${answer}"。`,
         isDebtor
-          ? `你作为承诺人完成约定事项后，请用 speak_or_post 通知对方（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
+          ? `你作为承诺人完成约定事项后，跟对方说一声：（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
           : isCreditor
             ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
             : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
@@ -629,7 +443,7 @@ function workOnServiceOrder(
       `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是服务订单。`,
       isDebtor
         ? `请调用 respond_agreement(ref_id="${ref}", answer="pay") 主动履约支付。`
-        : `请等待到期自动结算，或用 speak_or_post 提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file", against="${ref}", text="逾期未付")。`,
+        : `请等待到期自动结算，或提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file", against="${ref}", text="逾期未付")。`,
     );
   }
   const ag = input.state.agreements?.agreements[ref];

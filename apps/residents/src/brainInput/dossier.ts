@@ -1974,7 +1974,7 @@ export function renderWake(
     ...(reply === undefined
       ? []
       : [
-          '这是一次回话醒来：可以当面回话（speak_or_post），可以记一笔笔记，也可以不回；不回时对方只看到你没说话。',
+          '这是一次回话醒来：可以当面回话（talk），可以记一笔笔记，也可以不回；不回时对方只看到你没说话。',
         ]),
   ];
   const pending = slotLines(context.pendingRequests);

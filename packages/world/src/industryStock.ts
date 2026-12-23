@@ -2,6 +2,7 @@
 import type { Inventory } from '@aivilization/economy';
 import type { BatchProfile, UseSpaceTerms } from '@aivilization/industry';
 import { goodCoordinates, industryStateOf } from './industryProjection';
+import type { HomeKitchen } from './industryTerms';
 import type { FactoryToolFact } from './industryFactoryModel';
 import type { WorldProjection } from './projection';
 
@@ -57,4 +58,43 @@ export function stockTools(
           },
         ];
   });
+}
+
+/** Whether a batch or tool is a good somebody holds; what a home has built in is in no stock. */
+export const isHeld = ({ batchId }: { readonly batchId: string }): boolean =>
+  batchId.startsWith('inv:');
+
+/** More than anybody draws in one sitting. */
+const MAINS_UNITS = 1e6;
+
+/** What a home adds to the stock and the tools of whoever makes something there. */
+export function homeSupplies(
+  holder: StockHolder,
+  home: HomeKitchen,
+  placeId: string,
+): { readonly stock: readonly BatchProfile[]; readonly tools: readonly FactoryToolFact[] } {
+  const coordinates = goodCoordinates(holder.projection, holder.space, home.mains);
+  return {
+    stock:
+      coordinates === undefined
+        ? []
+        : [
+            {
+              batchId: `mains:${placeId}:${home.mains}`,
+              definitionId: home.mains,
+              ownerId: holder.ownerId,
+              quantity: MAINS_UNITS,
+              coordinates,
+              provenanceDepth: 1,
+            },
+          ],
+    tools: [
+      {
+        batchId: `home:${placeId}`,
+        definitionId: `home:${placeId}`,
+        capabilities: home.equipment,
+        durability: 1,
+      },
+    ],
+  };
 }

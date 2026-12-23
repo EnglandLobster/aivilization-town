@@ -135,7 +135,11 @@ export type AgreementLegRepeat = {
  * parameter (`$name`) or give a literal. A leg with `due` is an obligation that falls due later;
  * one without settles on acceptance, atomically with every other immediate leg.
  */
-export type AgreementTemplateLeg =
+export type AgreementTemplateLeg = {
+  /** The leg is there only when this parameter is given (`if`), or only when it is not. */
+  readonly if?: string;
+  readonly unless?: string;
+} & (
   | {
       readonly kind: 'pay';
       readonly from: AgreementSide;
@@ -203,7 +207,8 @@ export type AgreementTemplateLeg =
       readonly commodity?: string;
       readonly quantity?: string;
       readonly property?: string;
-    };
+    }
+);
 
 /** A template parameter the proposer fills in: its unit decides how it is read and shown. */
 export type AgreementTemplateParameter = {
@@ -211,6 +216,8 @@ export type AgreementTemplateParameter = {
   readonly label: string;
   readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity' | 'property';
   readonly optional?: boolean;
+  /** What it is when nobody says, in the unit it is written in. */
+  readonly default?: string | number;
 };
 
 /** A starting form in the definition's data: a label, an example and leg patterns. */
@@ -776,7 +783,7 @@ const versioned = (clause: unknown, version: string, clauseName: string) => {
 };
 
 function assertTemplate(template: AgreementTemplate): void {
-  if (!isRecord(template) || !/^[a-z][a-z0-9-]{0,47}$/u.test(String(template.id)))
+  if (!isRecord(template) || !/^[a-z][a-z0-9_]{0,47}$/u.test(String(template.id)))
     throw new Error('template-id');
   const at = (detail: string) => new Error(`template:${template.id}:${detail}`);
   for (const key of ['label', 'description', 'example'] as const)
@@ -800,6 +807,8 @@ function assertTemplate(template: AgreementTemplate): void {
   for (const leg of template.legs) {
     const sides = template.eitherSide ? ['provider', 'payer'] : ['proposer', 'counterparty'];
     if (!sides.includes(leg.from)) throw at('leg-side');
+    reference(leg.if, 'if');
+    reference(leg.unless, 'unless');
     if ('repeat' in leg && leg.repeat !== undefined) {
       reference(leg.repeat.everyDays, 'everyDays');
       reference(leg.repeat.count, 'count');

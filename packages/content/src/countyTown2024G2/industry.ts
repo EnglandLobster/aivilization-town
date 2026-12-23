@@ -327,5 +327,9 @@ export const G2_INDUSTRY_TERMS: IndustryTerms = deepFreeze({
   useSpace: COUNTY_G2_USE_SPACE.terms,
   useSpacePolicy: COUNTY_G2_USE_SPACE.policy,
   methods: SEED_METHODS,
-  policy: { version: 'transformation-policy-v1', maxDepth: 8, homeTrade: 'catering' },
+  policy: {
+    version: 'transformation-policy-v1',
+    maxDepth: 8,
+    home: { trade: 'catering', equipment: { 'cap.heat': 0.2, 'cap.cut': 0.4 }, mains: '电' },
+  },
 });

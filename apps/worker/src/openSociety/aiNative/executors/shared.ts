@@ -1,27 +1,27 @@
 /**
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
-import type { BuyFrom } from '@aivilization/enterprise';
-import { type RefusalReason } from '@aivilization/sim-core';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
+import { type BuyFrom, isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
+import type { RefusalReason } from '@aivilization/sim-core';
 import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
-import { digest } from '../../journal';
 import { ownShopGoods, type OwnShopGoods } from '../../enterprise/ownShop';
-import type { CustomServicePolicyInput } from '../../marketReputation/commerceFreedomBridge';
+import { digest } from '../../journal';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import type { CustomServicePolicyInput } from '../../marketReputation/commerceFreedomBridge';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import {
   aiErr,
   aiOk,
+  type AiToolErr,
+  type AiToolResult,
   centsToYuan,
+  dayLengthOfState,
   enrichRefusal,
   formatTownTime,
   placeNameOf,
-  type AiToolErr,
-  type AiToolResult,
   type TownResult,
 } from '../selfHeal';
 import type { ToolArgs, TownToolName } from '../toolContract';
@@ -180,12 +180,6 @@ export type AiNativeHooks = {
     readonly detail: string;
     readonly requestId: string;
   }) => void;
-  /** After an accepted employ agreement that names a manager: their authority over the firm. */
-  readonly onAgreementAccepted: (input: {
-    readonly actorId: string;
-    readonly agreementId: string;
-    readonly requestId: string;
-  }) => readonly string[];
   /** Mark delivered direct message IDs as read once `query_table` has shown them. */
   readonly onMarkMessagesRead: (input: {
     readonly actorId: string;
@@ -243,7 +237,7 @@ export function defaultSleepSeconds(state: OpenSocietyState, dayMs: number): num
   } else {
     hours = 7;
   }
-  return clampDurationSeconds(hours * 3600, 60);
+  return Math.round(hours * 3600);
 }
 
 /** Zero-pad `H:MM` or `HH:MM` into canonical `HH:MM` required by `routines.set`. */
@@ -448,6 +442,9 @@ export function buildBodyTravelRule(
   if (!hasTransit && !hasEbike) return { mode: 'walk' };
   return { mode: 'auto', maxFare: fare, ifUnavailable: 'walk', walkUpToMinutes: 30 };
 }
+
+export const dayLengthOf = (input: ToolContext): number =>
+  input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
 
 /** Convert a free-form string into a safe bounded path slug for `files.create`. */
 export function filePathSlug(prefix: string, actorId: string, requestId: string): string {

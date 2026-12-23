@@ -29,7 +29,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** What a brief writes that a sensible resident does when it is there. */
 const DONE_AS_WRITTEN =
-  /^(?:respond_agreement\(.*answer="(?:accept|confirm|pay|start|complete)"|manage_property\(action="(?:home_move|permit_decide|build)"|job_employment|propose_agreement\(template="rent"|fulfill_order|civic_governance\(action="(?:decree|vote_election|tax_pay)"|go_to)/u;
+  /^(?:respond_agreement\(.*answer="(?:accept|confirm|pay|start|complete)"|manage_property\(action="home_move"|build_on_land\(action="(?:permit_decide|build)"|job_employment|propose_agreement\(template="rent"|fulfill_order|vote\(candidate_id|civic_governance\(action="(?:decree|tax_pay)"|go_to)/u;
 /** What the rules of thumb are made of. */
 const THUMB = {
   daysOfInputs: 3,
@@ -162,8 +162,8 @@ export class Livelihood {
       return away === undefined
         ? undefined
         : {
-            name: 'outwork_trip',
-            args: { action: 'depart', destination_id: away, days: 10 },
+            name: 'leave_town',
+            args: { action: 'work_away', destination_id: away, days: 10 },
           };
     });
   }
@@ -176,7 +176,7 @@ export class Livelihood {
       if (written.name === 'go_to' && !/你没有住处|你租下了/u.test(brief)) continue;
       const rent = /最近一份房租是一个月 ([\d,]+(?:\.\d+)?) 元/u.exec(brief)?.[1];
       const fills: Readonly<Record<string, unknown>> = {
-        price_yuan: Math.min(
+        amount_yuan: Math.min(
           rent === undefined ? 200 : Number(rent.replaceAll(',', '')),
           Math.floor(cash / 200),
         ),
@@ -184,8 +184,6 @@ export class Livelihood {
         quantity: 1,
         text: '照镇上说的办。',
         max_budget_yuan: Math.floor(cash / 100),
-        amount_yuan: 5_000,
-        firm_name: '新开的店',
       };
       if (written.holes.some((hole) => hole !== '' && fills[hole] === undefined)) continue;
       done.add(written.text);
@@ -248,6 +246,10 @@ export class Livelihood {
     const wage = firm.jobPosting?.wageOffer ?? THUMB.wageCents;
     const manage = (args: Readonly<Record<string, unknown>>): Call => ({
       name: 'manage_enterprise',
+      args: { firm_id: id, ...args },
+    });
+    const staff = (args: Readonly<Record<string, unknown>>): Call => ({
+      name: 'job_employment',
       args: { firm_id: id, ...args },
     });
     const trade = (action: string, commodity: string, quantity: number): Call => ({
@@ -326,13 +328,13 @@ export class Livelihood {
       (recipe !== undefined || hands === 0)
     ) {
       const posted = once(`hire:${id}`, () =>
-        manage({ action: 'post_job', open_slots: hands + 1, daily_wage_yuan: wage / 100 }),
+        staff({ action: 'post_job', open_slots: hands + 1, daily_wage_yuan: wage / 100 }),
       );
       if (posted !== undefined) return posted;
     }
     if (hands > 0 && firm.balance < 2 * wage * hands && ownCash < 300_000) {
       const less = once(`layoff:${id}`, () =>
-        manage({ action: 'layoff', employee_id: String(firm.employeeAgentIds.at(-1)) }),
+        staff({ action: 'layoff', employee_id: String(firm.employeeAgentIds.at(-1)) }),
       );
       if (less !== undefined) return less;
     }
@@ -373,7 +375,7 @@ export class Livelihood {
       const asked = Object.values(permitsOf(world)).some((one) => one.parcelId === parcelId);
       if (!asked)
         return once(`permit:${parcelId}`, () => ({
-          name: 'manage_property',
+          name: 'build_on_land',
           args: {
             action: 'permit_apply',
             parcel_id: parcelId,
@@ -391,7 +393,7 @@ export class Livelihood {
       const [lot] = lots;
       if (lot !== undefined) {
         const got = once('land', () => ({
-          name: 'manage_property',
+          name: 'build_on_land',
           args: { action: 'land_grant', parcel_id: lot.parcelId },
         }));
         if (got !== undefined) return got;

@@ -1,0 +1,231 @@
+/**
+ * Executors of words: `talk` to people, `post_public` for everybody to read.
+ */
+import { isAgentOnOutwork } from '@aivilization/world';
+import { resolveReviewFact } from '../../facts/factResolvers';
+import { freshId } from '../../mechanicalArguments';
+import { presentAtPlace } from '../../nearby/nearbyIndex';
+import {
+  aiErr,
+  aiOk,
+  type AiToolErr,
+  type AiToolResult,
+  refusedFor,
+  resolveResident,
+} from '../selfHeal';
+import {
+  type AiNativeCallFn,
+  featureCall,
+  filePathSlug,
+  resolveBoardSpace,
+  type ToolContext,
+  type ToolInput,
+  wrapResult,
+} from './shared';
+
+type Words = ToolContext & { readonly args: ToolInput<'talk'>['args'] };
+export type Person = { readonly id: string; readonly name: string };
+
+export function execTalk(input: Words, call: AiNativeCallFn): AiToolResult {
+  const { text, to_person: to, group_id: groupId, new_group: newGroup } = input.args;
+  const found = to === undefined ? { ok: true as const, people: [] } : peopleNamed(input, to);
+  if (!found.ok) return found.err;
+  const { people } = found;
+  if (newGroup !== undefined || groupId !== undefined) return talkInGroup(input, call, people);
+  if (people.length === 0)
+    return wrapResult(call('nearby.speak', { content: text }), '对在场的人说');
+  const present = people.filter(({ id }) => input.state.nearby !== undefined && isHere(input, id));
+  const absent = people.filter((one) => !present.includes(one));
+  if (input.args.swap_contacts === true) {
+    // Whoever is not here is named by the refusal, before a word is said.
+    for (const { id } of [...absent, ...present]) {
+      const swapped = featureCall(call, 'contacts.exchange', { otherId: id });
+      if (!swapped.ok) return wrapResult(swapped);
+    }
+  }
+  const told = [
+    ...(present.length === 0
+      ? []
+      : [
+          wrapResult(
+            call('nearby.speak', { content: text, recipientIds: present.map(({ id }) => id) }),
+            `当面对 ${namesOf(present)} 说${input.args.swap_contacts === true ? '，并互换了联系方式，往后能互发私信' : ''}`,
+          ),
+        ]),
+    ...absent.map((one) => writeTo(input, call, one)),
+  ];
+  const [only] = told;
+  if (told.length === 1 || told.every((one) => !one.ok)) return only!;
+  return aiOk(
+    null,
+    told.flatMap((one, index) =>
+      one.ok
+        ? (one.effects ?? [])
+        : [
+            `${absent[index - (told.length - absent.length)]?.name ?? namesOf(present)} 没有听到：${one.message}${one.next ?? ''}`,
+          ],
+    ),
+  );
+}
+
+const namesOf = (people: readonly Person[]): string => people.map(({ name }) => name).join('、');
+
+/** Everybody a list of names means, or why one of them cannot be told who it is. */
+export function peopleNamed(
+  input: ToolContext,
+  names: string,
+):
+  | { readonly ok: true; readonly people: readonly Person[] }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const people: Person[] = [];
+  for (const ref of names.split(/[,，、]/u).map((part) => part.trim())) {
+    if (ref === '') continue;
+    const person = resolveResident(input.state, ref, {
+      excludeGone: true,
+      manifest: input.manifest,
+      preferColocatedFor: input.actorId,
+    });
+    if (!person.ok) return person;
+    if (people.every(({ id }) => id !== person.id))
+      people.push({ id: person.id, name: `${person.name}（${person.id}）` });
+  }
+  return { ok: true, people };
+}
+
+function writeTo(input: Words, call: AiNativeCallFn, person: Person): AiToolResult {
+  const sent = call('messages.send', { recipientId: person.id, content: input.args.text });
+  // The way to somebody without a contact is to their face: not from out of town.
+  const away =
+    refusedFor(sent, 'no-contact') !== undefined &&
+    isAgentOnOutwork(input.state.world, input.actorId);
+  return wrapResult(
+    sent,
+    `私信 ${person.name}`,
+    away ? '等你回到镇上，再去找对方当面说。' : undefined,
+  );
+}
+
+/** Speaks in a group, new or old, once whoever is named has been invited into it. */
+function talkInGroup(input: Words, call: AiNativeCallFn, people: readonly Person[]): AiToolResult {
+  const { text, new_group: title, group_id: old } = input.args;
+  if (title !== undefined && old !== undefined)
+    return aiErr(
+      'argument-not-used-here',
+      'group_id 是在老群里说，new_group 是另开一个群，只能选一个；没有发出。',
+      '去掉其中一个再说。',
+    );
+  const groupId = old ?? freshId('group', input.actorId, input.requestId);
+  if (title !== undefined) {
+    const created = call('groups.create', { id: groupId, title });
+    if (!created.ok) return wrapResult(created);
+  }
+  const members = input.state.communication?.groups[groupId]?.members ?? [];
+  const invited = people
+    .filter(({ id }) => !members.includes(id))
+    .map((one) => {
+      const result = wrapResult(call('groups.invite', { groupId, residentId: one.id }));
+      return result.ok ? `请了 ${one.name} 进群` : `没请到 ${one.name}：${result.message}`;
+    });
+  const said = wrapResult(call('groups.send', { groupId, content: text }), `在群 ${groupId} 里说`);
+  if (!said.ok) return said;
+  return aiOk(title === undefined ? null : { groupId }, [
+    ...(title === undefined ? [] : [`建群「${title}」（${groupId}）`]),
+    ...invited,
+    ...(said.effects ?? []),
+  ]);
+}
+
+/** Whether someone is at the same place as the speaker, neither of them on the way. */
+export function isHere(input: Pick<ToolContext, 'state' | 'actorId'>, otherId: string): boolean {
+  const here = input.state.world.agents[input.actorId]?.locationId;
+  return (
+    typeof here === 'string' &&
+    presentAtPlace(input.state, input.actorId, here) &&
+    presentAtPlace(input.state, otherId, here)
+  );
+}
+
+export function execPostPublic(
+  input: ToolInput<'post_public'>,
+  call: AiNativeCallFn,
+): AiToolResult {
+  const { action, text, title, post_id: postId } = input.args;
+  switch (action) {
+    case 'post':
+    case 'reply': {
+      // A reply goes on the board its post is on.
+      const board =
+        postId === undefined
+          ? resolveBoardSpace(input.state, input.args.board_id)
+          : postAddress(input, postId);
+      if (!board.ok) return board.err;
+      return wrapResult(
+        call('files.create', {
+          spaceId: board.spaceId,
+          path: filePathSlug('posts', input.actorId, input.requestId),
+          title: title ?? text!.slice(0, 30),
+          content: text,
+          ...(postId === undefined ? {} : { relatedTo: postId }),
+        }),
+        postId === undefined ? `发帖到 ${board.spaceId}` : `回复帖子 ${postId}`,
+      );
+    }
+    case 'edit':
+    case 'delete': {
+      const post = postAddress(input, postId!);
+      if (!post.ok) return post.err;
+      const address = { spaceId: post.spaceId, path: post.path };
+      if (action === 'delete')
+        return wrapResult(call('files.delete', address), `删除帖子 ${postId}`);
+      return wrapResult(
+        call('files.update', {
+          ...address,
+          content: text,
+          ...(title === undefined ? {} : { title }),
+        }),
+        `修改帖子 ${postId}`,
+      );
+    }
+    case 'notice':
+      return wrapResult(
+        featureCall(call, 'notice.post', { body: text, withContact: true }),
+        '在这里张贴告示（附你的联系方式）',
+      );
+    case 'take_down_notice':
+      return wrapResult(
+        featureCall(call, 'notice.withdraw', { noticeId: input.args.notice_id }),
+        `撤下告示 ${input.args.notice_id}`,
+      );
+    case 'review':
+      return review(input, call);
+  }
+}
+
+/** What can be reviewed, by the kind of record it is. */
+const REVIEWED = ['order', 'employment', 'medical', 'office-act', 'ruling'] as const;
+
+/** The record says itself what it is: an order, a job, a visit, an act or a ruling. */
+function review(input: ToolInput<'post_public'>, call: AiNativeCallFn): AiToolResult {
+  const sourceId = input.args.record_id!;
+  const kind = REVIEWED.find(
+    (one) => resolveReviewFact(input.state, { kind: one, sourceId }, input.actorId) !== undefined,
+  );
+  return wrapResult(
+    call('reviews.attach', { kind: kind ?? 'order', sourceId, content: input.args.text }),
+    `评价 ${sourceId}`,
+  );
+}
+
+/** The post an ID means, whole or without the board it is on; an unknown one is not found there. */
+function postAddress(
+  input: ToolContext,
+  postId: string,
+):
+  | { readonly ok: true; readonly spaceId: string; readonly path: string }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const { documents } = input.state.information;
+  const post = Object.values(documents).find(({ id, path }) => id === postId || path === postId);
+  if (post !== undefined) return { ok: true, spaceId: post.spaceId, path: post.path };
+  const board = resolveBoardSpace(input.state, undefined);
+  return board.ok ? { ok: true, spaceId: board.spaceId, path: postId } : board;
+}

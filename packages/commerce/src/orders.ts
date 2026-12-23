@@ -222,10 +222,10 @@ export function decideOrder(
     if (o.deliveryMode === 'shipped') return no(refusal('shipped-order-requires-parcel'));
     const handoverWith = o.sellerAccount ? a : o.sellerId;
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, handoverWith)) {
-      if (!s.orderSettlement) return no(refusal('participants-must-be-idle-and-colocated'));
+      if (!s.orderSettlement) return no(refusal('not-face-to-face'));
       return {
         accepted: false,
-        reason: refusal('participants-must-be-idle-and-colocated'),
+        reason: refusal('not-face-to-face'),
         guidance: inPersonDeliveryGuidance(o),
       };
     }

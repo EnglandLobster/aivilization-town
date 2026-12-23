@@ -278,8 +278,8 @@ const WORDS: Dictionary = {
     message: '老板自己上工要说明生产哪个配方。',
     next: '配方 ID 见 query_table(topic="business", scope="mine")；零售和服务店没有配方，靠 set_shop_policy 经营。',
   },
-  'participants-must-be-idle-and-colocated': {
-    message: '当面交货要买卖双方在同一地点，而且手头都没在忙。',
+  'not-face-to-face': {
+    message: '当面交货要买卖双方在同一地点，都醒着，不在路上。',
     next: '对方的位置见 query_table(topic="market", scope="mine")；去碰头或约个时间。',
   },
   'outwork-away': ({ working, until, fareShortCents }, { time }) => ({
@@ -287,7 +287,7 @@ const WORDS: Dictionary = {
     next: working
       ? fareShortCents > 0
         ? `等期满，用 wait_until 收尾；想提前回来还差 ${fareShortCents / 100} 元路费。`
-        : '等期满，或 outwork_trip(action="return") 提前回来。'
+        : '等期满，或 leave_town(action="return") 提前回来。'
       : '现在用 wait_until 收尾。',
   }),
   'walk-leg-exceeds-checkpoint-bound': {
@@ -444,11 +444,11 @@ const WORDS: Dictionary = {
   }),
   ...same(['construction:parcel-not-held', 'permit:parcel-not-held'], {
     message: '你没有这块地的使用权。',
-    next: '先拿地：manage_property(action="land_grant", parcel_id="<地块ID>")；公地见 query_table(topic="property")。',
+    next: '先拿地：build_on_land(action="land_grant", parcel_id="<地块ID>")；公地见 query_table(topic="property")。',
   }),
   'construction:permit-required': {
     message: '这块地还没有可用的开发许可。',
-    next: '先申请：manage_property(action="permit_apply", parcel_id="<地块ID>", area_sqm=<面积>)。',
+    next: '先申请：build_on_land(action="permit_apply", parcel_id="<地块ID>", area_sqm=<面积>)。',
   },
   ...same(['gathering:not-here', 'gathering:not-at-place'], {
     message: '你还没到那里。',
@@ -461,7 +461,7 @@ const WORDS: Dictionary = {
   },
   'no-contact': ({ residentId }) => ({
     message: '你还没有对方的联系方式，不能发私信。',
-    next: `去找对方当面说：go_to(destination="${residentId}")。见了面可以互换联系方式，以后就能私信。`,
+    next: `去找对方当面说：go_to(destination="${residentId}")。见了面说话时带上 swap_contacts=true 就互换了联系方式，以后能私信。`,
   }),
   'contacts:not-face-to-face': ({ residentId }) => ({
     message: '交换联系方式要当面，对方不在你身边。',
@@ -492,7 +492,7 @@ const WORDS: Dictionary = {
   }),
   'leave-town:owns-property': ({ propertyId }) => ({
     message: `你名下还有房产或土地 ${propertyId}，卖掉以后才能离开本镇。`,
-    next: '卖给镇上的人：manage_property(action="sell", property_id="<房产ID>", to_person="<买家>", price_yuan=<价钱>)。',
+    next: '卖给镇上的人：manage_property(action="sell", property_id="<房产ID>", to_person="<买家>", amount_yuan=<价钱>)。',
   }),
   'leave-town:ward': ({ wardId }) => ({
     message: `你是 ${wardId} 的监护人，不能丢下孩子离开本镇。`,
@@ -703,7 +703,7 @@ const WORDS: Dictionary = {
   }),
   'construction:crew-at-work': ({ firmName, enterpriseId }) => ({
     message: `你自己的「${firmName}」正在盖这栋楼。`,
-    next: `改工钱或人数：manage_enterprise(action="post_job", firm_id="${enterpriseId}", …)；加钱：action="fund"；要换人盖，先把它关掉：action="close"。`,
+    next: `改工钱或人数：job_employment(action="post_job", firm_id="${enterpriseId}", …)；加钱：manage_enterprise(action="fund", firm_id="${enterpriseId}", amount_yuan=<元>)；要换人盖，先把它关掉：manage_enterprise(action="close", firm_id="${enterpriseId}")。`,
   }),
   'construction:under-contract': ({ firmName, dueAt }, { time }) => ({
     message: `「${firmName}」答应 ${time(dueAt)} 前盖好，还没到期，不能换人。`,
@@ -711,7 +711,7 @@ const WORDS: Dictionary = {
   }),
   'construction:own-firm': {
     message: '那是你自己的店，不用跟自己签约。',
-    next: '用 manage_property(action="build", …) 直接开工。',
+    next: '用 build_on_land(action="build", …) 直接开工。',
   },
   'construction:advance-below-price': {
     message: '先付的钱要少于总价。',
@@ -846,25 +846,13 @@ const WORDS: Dictionary = {
     message: `materials 里「${commodity}」写了两次。`,
     next: '合成一行，写总数量。',
   }),
-  'recipe:too-little': ({ given, required }) => ({
-    message: `料太少：一共 ${given}，做一份至少要 ${required}。`,
-    next: '把 materials 的数量加上去。',
-  }),
   'recipe:method-takes-no-mixture': ({ method }) => ({
     message: `没有「${method}」这种加工法。`,
     next: 'method 可用 mix、heat、cut、refine。',
   }),
-  'recipe:fuel-needed': ({ method }) => ({
-    message: `method="${method}" 要烧东西才做得成。`,
-    next: '用 fuel 写明烧什么，如 fuel="电"，手上（或店仓里）要有。',
-  }),
-  'recipe:no-fuel-needed': ({ method }) => ({
-    message: `method="${method}" 不烧东西，用不上 fuel。`,
-    next: '去掉 fuel 再做；要加热就用 method="heat"。',
-  }),
-  'recipe:not-a-fuel': ({ commodity }) => ({
-    message: `「${commodity}」烧不了。`,
-    next: 'fuel 要填能烧的东西，如电、柴油。',
+  'recipe:fuel-needed': () => ({
+    message: '加热要烧东西，店仓里没有电，也没有别的能烧的。',
+    next: '给店里进些电再做；在家做就不用，家里通着电。',
   }),
   'recipe:place-required': ({ placeId, firmName }) => ({
     message:
@@ -894,7 +882,7 @@ const WORDS: Dictionary = {
   },
   'recipe:not-tried': {
     message: '你没有试成过这个配方，登记不了。',
-    next: '先 work_shift(action="try_recipe", ...) 试成了，再用回执里的 recipe_id 登记。',
+    next: '先 cook_or_craft(action="try", ...) 试成了，再用回执里的 recipe_id 登记。',
   },
   'recipe:unknown': { message: '没有登记过这个配方。', next: RECIPES },
   'recipe:not-yours': ({ registrantId }) => ({
@@ -903,7 +891,7 @@ const WORDS: Dictionary = {
   }),
   'recipe:already-registered': ({ recipeId, registrantId }) => ({
     message: `同样的做法 ${registrantId} 已经登记过了。`,
-    next: `你自己试成过，照样能做：work_shift(action="make_recipe", recipe_id="${recipeId}")。`,
+    next: `你自己试成过，照样能做：cook_or_craft(action="make", recipe_id="${recipeId}")。`,
   }),
   'unknown-recipe': { message: '这家企业没有这个配方。', next: RECIPES },
   'recipe-not-of-this-trade': { message: '这个配方不是这一行的。', next: RECIPES },
@@ -997,7 +985,7 @@ const WORDS: Dictionary = {
   }),
   'job-named-as-a-public-post': ({ occupation }) => ({
     message: `「${occupation}」是镇上的公职，店里雇人不能叫这个名字。`,
-    next: '在 occupation 里写这份活实际做什么，如 "看门保洁"。',
+    next: '在 occupation_name 里写这份活实际做什么，如 "看门保洁"。',
   }),
   'workplace-too-small': ({ holds }) => ({
     message: `地方不够：这里最多装得下 ${holds} 个人做工。`,

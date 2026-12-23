@@ -300,6 +300,8 @@ const commodity = {
   quantity: number('Positive quantity', 0.000001),
 };
 const enterprise = { enterpriseId: text('Enterprise ID', 96) };
+/** Anybody may sleep in; nobody works or studies as long in one go. */
+export const LONGEST_SLEEP_SECONDS = 12 * 3_600;
 export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevisions([
   world(
     'move',
@@ -324,7 +326,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'sleep',
     'AgentSleep',
     'Sleep for a duration; world enforces location, time and physiological recovery.',
-    duration,
+    { durationSeconds: { ...duration.durationSeconds, maximum: LONGEST_SLEEP_SECONDS } },
   ),
   world(
     'doctor',

@@ -10,24 +10,17 @@ import { dayLengthOfState, explained, type AiToolResult } from './selfHeal';
 import { accountsOf, withSettlement } from './settlementLine';
 import { toolCapacityRefusal } from '../lifeCourse/legalCapacity';
 import { toWire } from './wireFormat';
-import { execJobEmployment, execManageEnterprise, execSetShopPolicy } from './executors/business';
-import {
-  execBankAccount,
-  execCivicGovernance,
-  execCourtCase,
-  execManageProperty,
-} from './executors/civic';
-import {
-  execEatOrUse,
-  execGoTo,
-  execHealthOrStudy,
-  execManageHabit,
-  execOutworkTrip,
-  execSleepOrRest,
-  execWaitUntil,
-  execWorkShift,
-} from './executors/live';
-import { execProposeAgreement, execRespondAgreement, execSpeakOrPost } from './executors/social';
+import { execProposeAgreement, execRespondAgreement } from './executors/agreements';
+import { execBankAccount } from './executors/bank';
+import { execEatOrUse, execHealthOrStudy, execSleepOrRest } from './executors/body';
+import { execCivicGovernance, execVote } from './executors/civic';
+import { execCourtCase } from './executors/court';
+import { execCookOrCraft } from './executors/craft';
+import { execJobEmployment } from './executors/employment';
+import { execManageEnterprise, execSetShopPolicy } from './executors/enterprise';
+import { execManageHabit, execWaitUntil } from './executors/habits';
+import { execBuildOnLand, execManageProperty } from './executors/property';
+import { execPostPublic, execTalk } from './executors/talk';
 import {
   execFulfillOrder,
   execMarketBuy,
@@ -35,6 +28,8 @@ import {
   execPortOrIntertownTrade,
   execTransferPay,
 } from './executors/trade';
+import { execGoTo, execLeaveTown } from './executors/travel';
+import { execWorkShift } from './executors/work';
 import {
   makeDispatcher,
   type AiNativeCallFn,
@@ -56,10 +51,12 @@ const EXECUTORS: Executors = {
   sleep_or_rest: execSleepOrRest,
   health_or_study: execHealthOrStudy,
   work_shift: execWorkShift,
-  outwork_trip: execOutworkTrip,
+  cook_or_craft: execCookOrCraft,
+  leave_town: execLeaveTown,
   manage_habit: execManageHabit,
   wait_until: execWaitUntil,
-  speak_or_post: execSpeakOrPost,
+  talk: execTalk,
+  post_public: execPostPublic,
   transfer_pay: execTransferPay,
   market_buy: execMarketBuy,
   market_sell: execMarketSell,
@@ -70,8 +67,10 @@ const EXECUTORS: Executors = {
   set_shop_policy: execSetShopPolicy,
   propose_agreement: execProposeAgreement,
   respond_agreement: execRespondAgreement,
+  build_on_land: execBuildOnLand,
   manage_property: execManageProperty,
   bank_account: execBankAccount,
+  vote: execVote,
   civic_governance: execCivicGovernance,
   court_case: execCourtCase,
 };

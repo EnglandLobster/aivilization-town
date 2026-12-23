@@ -35,8 +35,8 @@ test('at the limit of the run nobody is asked; whoever came and whoever left is 
 
     town.beginTurn(one);
     const left = town.invoke(one, {
-      name: 'civic_governance',
-      arguments: { action: 'leave_town' },
+      name: 'leave_town',
+      arguments: { action: 'leave_for_good' },
       requestId: 'leave',
     });
     expect(left.ok, JSON.stringify(left)).toBe(true);

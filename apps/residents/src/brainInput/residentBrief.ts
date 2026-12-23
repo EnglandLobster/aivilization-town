@@ -485,8 +485,8 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     push(
       'action',
       isDefinitelyAbsent(replySpeakerId)
-        ? `这是一次回话醒来（对方已离开，此刻不在你身边；如需联系请发私信 speak_or_post(to_person="${replySpeakerId}", text="…") 或先 go_to(destination="${replySpeakerId}") 去找对方），也可以记一笔或不回。`
-        : '这是一次回话醒来：可以当面回话（speak_or_post(text="…")），可以记一笔，也可以不回；不回时对方只看到我没说话。',
+        ? `这是一次回话醒来（对方已离开，此刻不在你身边；如需联系请发私信 talk(to_person="${replySpeakerId}", text="…") 或先 go_to(destination="${replySpeakerId}") 去找对方），也可以记一笔或不回。`
+        : '这是一次回话醒来：可以当面回话（talk(text="…")），可以记一笔，也可以不回；不回时对方只看到我没说话。',
     );
   }
   for (const note of input.notes ?? []) push('action', `说明：${note}`);

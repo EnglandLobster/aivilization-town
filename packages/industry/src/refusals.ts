@@ -7,10 +7,7 @@ declare module '@aivilization/sim-core' {
     'recipe:inedible': { readonly commodities: readonly string[] };
     'recipe:ingredient-unfit': { readonly commodity: string };
     'recipe:ingredient-twice': { readonly commodity: string };
-    'recipe:too-little': { readonly given: number; readonly required: number };
     'recipe:method-takes-no-mixture': { readonly method: string };
     'recipe:fuel-needed': { readonly method: string };
-    'recipe:no-fuel-needed': { readonly method: string };
-    'recipe:not-a-fuel': { readonly commodity: string };
   }
 }

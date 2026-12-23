@@ -22,7 +22,7 @@ export const BRAIN_ACTS: readonly BrainAct[] = TOWN_TOOLS.filter(
   return table === undefined
     ? [{ tool: name }]
     : Object.keys(table.actions)
-        .filter((action) => action !== 'leave_town')
+        .filter((action) => action !== 'leave_for_good')
         .map((action) => ({ tool: name, action }));
 });
 
@@ -54,7 +54,7 @@ function draw(name: string, schema: ToolPropertySchema, context: DrawContext): u
     case 'integer': {
       if (name.endsWith('_yuan'))
         return Math.max(0.01, Math.round(rng.next() * context.mostYuan * 100) / 100);
-      const low = Math.ceil(schema.minimum ?? 0);
+      const low = Math.ceil(schema.minimum ?? 1);
       return rng.int(low, Math.max(low, schema.maximum ?? low + 9));
     }
     case 'array':
@@ -70,7 +70,8 @@ function draw(name: string, schema: ToolPropertySchema, context: DrawContext): u
       ];
     case 'string': {
       if (schema.enum !== undefined) return rng.pick(schema.enum);
-      if (schema.maxLength === 5) return `${String(rng.int(0, 23)).padStart(2, '0')}:00`;
+      if (schema.description?.includes('HH:MM'))
+        return `${String(rng.int(0, 23)).padStart(2, '0')}:00`;
       if (/_time$/u.test(name)) return `${rng.int(1, 72)} 小时后`;
       return rng.pick(pools.get(poolOf(name)) ?? []) ?? '随便';
     }

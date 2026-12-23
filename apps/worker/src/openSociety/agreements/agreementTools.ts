@@ -183,7 +183,7 @@ function templateValues(
     });
   const values: Record<string, number | string> = {};
   for (const p of template.parameters) {
-    const v = raw[p.name];
+    const v = raw[p.name] ?? p.default;
     if (v === undefined) continue;
     const read =
       p.unit === 'yuan'

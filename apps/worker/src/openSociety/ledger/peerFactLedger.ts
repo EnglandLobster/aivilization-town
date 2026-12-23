@@ -404,7 +404,11 @@ function addOrderChannel(
 }
 
 const OPENING_LOAN_KINDS = new Set(['private-loan', 'family-loan', 'trade-credit']);
-const LOAN_TEMPLATE_HINT = /loan|mortgage|credit|iou|borrow/iu;
+/** Money owed later for something had now: lent, sold on credit, or owned up to in one payment. */
+const isCredit = ({ templateId, legs }: Agreement): boolean =>
+  templateId === 'loan' ||
+  templateId === 'sale' ||
+  (templateId === 'payment' && legs.every((leg) => leg.kind === 'pay' && leg.repeat === undefined));
 
 function openingObligationKind(
   manifest: OpenSocietyManifest,
@@ -427,8 +431,8 @@ export function isCreditObligation(
     return /loan|credit|borrow/iu.test(obligation.source.id);
   }
   if (obligation.source.kind === 'agreement') {
-    const templateId = agreements[obligation.source.id]?.templateId;
-    return templateId !== undefined && LOAN_TEMPLATE_HINT.test(templateId);
+    const agreement = agreements[obligation.source.id];
+    return agreement !== undefined && isCredit(agreement);
   }
   return false;
 }

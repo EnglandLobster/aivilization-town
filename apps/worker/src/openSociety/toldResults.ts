@@ -1,0 +1,200 @@
+import { yuanForDisplay } from '@aivilization/economy';
+import { formatTownClock } from '@aivilization/society';
+import {
+  parseEnterprisePartyId,
+  type AgreementSettlementTransfer,
+  type RecipeMakingEndedPayload,
+} from '@aivilization/world';
+import { makingEndText } from './industry/ownRecipes';
+import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types';
+
+/**
+ * What came of something a resident set going, told to them once: in the first wake they read
+ * after it. One rule for every kind of thing. A result is taken from the committed event itself, so
+ * a replay or a restart finds the same ones; it waits in the resident's own list and leaves it when
+ * a wake that opened with it has ended (as private messages do), so one that came in the middle of a
+ * wake, or before one the model never answered, is still to be told. Nobody is woken for it, and
+ * nobody else reads it. What a resident did with their own call they have read in its receipt.
+ *
+ * What an obligation came to is told by the agreements' own history (`ledger/necessaryFacts.ts`).
+ */
+export type ToldResult = { readonly id: string; readonly at: number } & (
+  | { readonly kind: 'making'; readonly end: RecipeMakingEndedPayload }
+  | { readonly kind: 'exam'; readonly level: number; readonly admitted: boolean }
+  | {
+      readonly kind: 'public-post';
+      readonly post: string;
+      readonly accepted: boolean;
+      /** Who got it instead. */
+      readonly taken: readonly string[];
+    }
+  | {
+      readonly kind: 'paid-at-signing';
+      readonly agreementId: string;
+      readonly transfers: readonly Pick<AgreementSettlementTransfer, 'from' | 'to' | 'amount'>[];
+    }
+);
+export type ResultsToTell = Readonly<Record<string, readonly ToldResult[]>>;
+
+/** The person who answers for a party: themselves, or a firm's owner. */
+function personOf(state: OpenSocietyState, partyId: string | undefined): string | undefined {
+  if (partyId === undefined) return undefined;
+  const firmId = parseEnterprisePartyId(partyId);
+  return firmId === undefined ? partyId : state.world.enterprises[firmId]?.ownerAgentId;
+}
+
+type Told = { readonly residentId: string | undefined; readonly result: ToldResult };
+
+function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
+  const events = commit.worldEvents ?? [];
+  return events.flatMap((event): readonly Told[] => {
+    const of = { id: event.id, at: state.world.clock.now };
+    switch (event.type) {
+      case 'RecipeMakingEnded':
+        return [
+          {
+            residentId: event.payload.actorId,
+            result: { ...of, at: event.payload.at, kind: 'making', end: event.payload },
+          },
+        ];
+      case 'EducationExamResolved':
+        return [
+          {
+            residentId: event.payload.agentId,
+            result: {
+              ...of,
+              kind: 'exam',
+              level: event.payload.targetLevel,
+              admitted: event.payload.status === 'admitted',
+            },
+          },
+        ];
+      case 'JobApplicationResolved': {
+        const { agentId, occupationName: post, status } = event.payload;
+        const taken = events.flatMap((other) =>
+          other.type === 'JobApplicationResolved' &&
+          other.payload.occupationName === post &&
+          other.payload.status === 'accepted' &&
+          other.payload.agentId !== agentId
+            ? [String(other.payload.agentId)]
+            : [],
+        );
+        const accepted = status === 'accepted';
+        return [
+          {
+            residentId: agentId,
+            result: {
+              ...of,
+              kind: 'public-post',
+              post,
+              accepted,
+              taken: accepted ? [] : taken,
+            },
+          },
+        ];
+      }
+      case 'ResidentAgreementSettled': {
+        const { ref: agreementId, reason, transfers } = event.payload;
+        if (reason !== 'agreement-leg' || transfers.length === 0) return [];
+        const people = new Set(
+          transfers.flatMap((one) => [personOf(state, one.from), personOf(state, one.to)]),
+        );
+        return [...people].map((residentId) => ({
+          residentId,
+          result: {
+            ...of,
+            kind: 'paid-at-signing',
+            agreementId,
+            transfers: transfers
+              .filter((one) =>
+                [one.from, one.to].some((party) => personOf(state, party) === residentId),
+              )
+              .map(({ from, to, amount }) => ({
+                from,
+                ...(to === undefined ? {} : { to }),
+                amount,
+              })),
+          },
+        }));
+      }
+      default:
+        return [];
+    }
+  });
+}
+
+/** A wake that ended, and in which the resident read what it opened with. */
+const wasRead = (turn: ResidentTurn): boolean =>
+  turn.status !== 'running' && turn.status !== 'provider-error' && turn.unreadSince === undefined;
+
+/** The lists after a commit: what it brought about is added, what its ended wakes read is gone. */
+export function recordResultsToTell(
+  state: OpenSocietyState,
+  commit: OpenSocietyCommit,
+): OpenSocietyState {
+  const next: Record<string, readonly ToldResult[]> = { ...state.resultsToTell };
+  let changed = false;
+  for (const turn of commit.turns ?? []) {
+    const { [turn.actorId]: waiting } = next;
+    if (waiting === undefined || turn.openedWithResultIds === undefined || !wasRead(turn)) continue;
+    const left = waiting.filter((one) => !turn.openedWithResultIds!.includes(one.id));
+    if (left.length === 0) delete next[turn.actorId];
+    else next[turn.actorId] = left;
+    changed = true;
+  }
+  for (const { residentId, result } of resultsOf(state, commit)) {
+    if (residentId === undefined || residentId === commit.actorId) continue;
+    if (state.residents[residentId] === undefined) continue;
+    next[residentId] = [...(next[residentId] ?? []), result];
+    changed = true;
+  }
+  return changed ? { ...state, resultsToTell: next } : state;
+}
+
+/** What a resident is told in the wake they are in, or would be in the next one. */
+export function resultsToTell(state: OpenSocietyState, actorId: string): readonly ToldResult[] {
+  const waiting = state.resultsToTell?.[actorId] ?? [];
+  const active = state.residents[actorId]?.activeTurnId;
+  const turn = active === undefined ? undefined : state.turns[active];
+  return turn?.status === 'running'
+    ? waiting.filter((one) => turn.openedWithResultIds?.includes(one.id))
+    : waiting;
+}
+
+export function resultText(
+  state: OpenSocietyState,
+  actorId: string,
+  result: ToldResult,
+  dayMs: number,
+  nameOf: (id: string) => string,
+): string {
+  const when = formatTownClock(result.at, dayMs).label;
+  const who = (partyId: string | undefined) => {
+    if (partyId === undefined || partyId === 'public') return '镇公共账户';
+    const firmId = parseEnterprisePartyId(partyId);
+    if (firmId !== undefined) {
+      const firm = state.world.enterprises[firmId];
+      return firm?.ownerAgentId === actorId ? `你的${firm.name}` : (firm?.name ?? firmId);
+    }
+    return partyId === actorId ? '你' : `${nameOf(partyId)}（${partyId}）`;
+  };
+  switch (result.kind) {
+    case 'making':
+      return `${when} ${makingEndText(result.end)}`;
+    case 'exam':
+      return `${when} 你考的 ${result.level} 级考试${result.admitted ? '录取了' : '没录取'}，学历档现在是 ${state.world.agents[actorId]?.educationLevel ?? 0}`;
+    case 'public-post':
+      return `${when} 你申请的公职「${result.post}」${
+        result.accepted
+          ? '录上了'
+          : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}`
+      }`;
+    case 'paid-at-signing':
+      return `${when} 约定 ${result.agreementId} 签成，钱当场就付了：${result.transfers
+        .map(
+          (one) =>
+            `${who(one.from)}付给${who(one.to)} ${yuanForDisplay(one.amount).toLocaleString('en-US')} 元`,
+        )
+        .join('；')}。这笔不用再付`;
+  }
+}

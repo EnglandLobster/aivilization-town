@@ -62,6 +62,7 @@ import {
 } from './nearby/nearbyIndex';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
+import { recordResultsToTell } from './toldResults';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
 import { applyActivityEvent } from '@aivilization/society';
@@ -1035,7 +1036,7 @@ export function applyOpenSocietyCommit(
         );
         const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
         return {
-          ...recordReviewFacts(state, recorded, commit),
+          ...recordResultsToTell(recordReviewFacts(state, recorded, commit), commit),
           revision: commit.sequence,
         };
       }),

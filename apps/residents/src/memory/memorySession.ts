@@ -111,15 +111,6 @@ function placesInContext(context: Readonly<Record<string, unknown>>): PlaceName[
   return [...places.values()];
 }
 
-/** Whether a `when` string names a town clock time (only those set a reminder). */
-export function looksLikeTownTime(text: string): boolean {
-  const trimmed = text.trim();
-  if (/\d{1,2}\s*[:：]\s*\d{2}/u.test(trimmed)) return true;
-  if (/\d{1,2}\s*[点时]/u.test(trimmed)) return true;
-  if (/(?:第\s*\d+\s*天|明天|后天|今晚|明早|明晚|\d+\s*(?:小时|天)后)/u.test(trimmed)) return true;
-  return false;
-}
-
 function resolveAbout(
   about: string,
   people: ReadonlyMap<string, string>,
@@ -578,11 +569,50 @@ export function createResidentMemorySession(input: {
   const peerFacts = peerFactsOfContext(context);
   let nextJotSeq = snapshot.nextJotSeq;
   const remembered = new Map<string, string>();
+  const dayLengthMsOf = (): number => {
+    const clock = isObject(context.clock) ? context.clock : undefined;
+    return typeof clock?.dayLengthMs === 'number' && clock.dayLengthMs > 0
+      ? clock.dayLengthMs
+      : 86_400_000;
+  };
+  const dayLengthMs = dayLengthMsOf();
   const intentionsOn = context.intentionsVersion === RESIDENT_INTENTIONS_VERSION;
   const temperamentOn = temperamentOf(context) !== undefined;
   const intentions: Intention[] = [...(snapshot.intentions ?? [])];
   let nextIntentionSeq = snapshot.nextIntentionSeq ?? 1;
   const temperamentChanges: TemperamentChange[] = [...(snapshot.temperamentChanges ?? [])];
+
+  /** Asks the town for a reminder and says what came of it; the note stands either way. */
+  const remind = async (
+    when: string,
+    text: string,
+    connection: TownConnection,
+    invoke: ResidentAgentInvoke,
+  ): Promise<string> => {
+    const notSet = (why: string) =>
+      `但提醒没设成：${why}。要到时候叫你，用 remember_note 重记一条，when 写成 明天 15:40 或 第 5 天 18:00`;
+    try {
+      const answer = await invoke(
+        {
+          name: 'schedule.remind',
+          arguments: { atTime: when, text },
+          requestId: newRequestId(connection),
+        },
+        connection,
+      );
+      const { ok, error, data } = isObject(answer) ? answer : {};
+      if (ok === true) {
+        const at = isObject(data) ? data.at : undefined;
+        return `提醒设好了${typeof at === 'number' ? `：${timeText(at, dayLengthMs)}` : ''}`;
+      }
+      if (error === 'invalid-time') return notSet(`「${when}」看不出是哪天几点`);
+      if (error === 'reminder-must-be-in-future') return notSet(`「${when}」已经过了`);
+      if (error === 'reminder-limit') return '但提醒没设成：你等着的提醒已经满 100 条';
+      return notSet('镇上没有收下');
+    } catch {
+      return notSet('镇上没有回话');
+    }
+  };
 
   const remember = async (
     args: Readonly<Record<string, unknown>>,
@@ -654,32 +684,20 @@ export function createResidentMemorySession(input: {
         } else intentions[index] = result.intention;
       }
       const cueTime = result.intention.cues?.time;
-      if (
-        result.changed &&
-        cueTime !== undefined &&
-        looksLikeTownTime(cueTime) &&
-        result.intention.status === 'active'
-      ) {
-        try {
-          await invoke(
-            {
-              name: 'schedule.remind',
-              arguments: {
-                atTime: cueTime,
-                text: `${INTENTION_HORIZON_LABELS[result.intention.horizon]}：${result.intention.text}（${cueTime}）`,
-              },
-              requestId: newRequestId(connection),
-            },
-            connection,
-          );
-        } catch {
-          // the intention stays; a reminder can be set again later
-        }
-      }
+      const reminder =
+        result.changed && cueTime !== undefined && result.intention.status === 'active'
+          ? await remind(
+              cueTime,
+              `${INTENTION_HORIZON_LABELS[result.intention.horizon]}：${result.intention.text}（${cueTime}）`,
+              connection,
+              invoke,
+            )
+          : undefined;
       const content = JSON.stringify({
         ok: true,
         message: '记下了',
         ref: result.intention.id,
+        ...(reminder === undefined ? {} : { reminder }),
       });
       remembered.set(key, content);
       return { capability: 'memory.remember', ok: true, content };
@@ -804,36 +822,18 @@ export function createResidentMemorySession(input: {
     };
     appendMemoryEvent(input.directory, jot);
 
-    if (whenRaw !== undefined && looksLikeTownTime(whenRaw)) {
-      // The reminder is best-effort: a refused or failed reminder never undoes the jot. The
-      // reply is only that it was noted, as the design says; the reminder is not echoed.
-      try {
-        await invoke(
-          {
-            name: 'schedule.remind',
-            arguments: { atTime: whenRaw, text },
-            requestId: newRequestId(connection),
-          },
-          connection,
-        );
-      } catch {
-        // keep the jot; the reminder can be set again later
-      }
-    }
-
-    const content = JSON.stringify({ ok: true, message: '记下了' });
+    const reminder =
+      whenRaw === undefined ? undefined : await remind(whenRaw, text, connection, invoke);
+    const content = JSON.stringify({
+      ok: true,
+      message: '记下了',
+      ...(reminder === undefined ? {} : { reminder }),
+    });
     remembered.set(key, content);
     return { capability: 'memory.remember', ok: true, content };
   };
 
   const recallCache = new Map<string, string>();
-  const dayLengthMsOf = (): number => {
-    const clock = isObject(context.clock) ? context.clock : undefined;
-    return typeof clock?.dayLengthMs === 'number' && clock.dayLengthMs > 0
-      ? clock.dayLengthMs
-      : 86_400_000;
-  };
-  const dayLengthMs = dayLengthMsOf();
 
   const recallViaGraph = (
     args: Readonly<Record<string, unknown>>,

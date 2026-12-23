@@ -1912,6 +1912,7 @@ export class OpenSocietyRuntime {
             this.interruptClock(),
             reason ?? resident.wakeReason,
           );
+    const results = this.state.resultsToTell?.[actorId] ?? [];
     const replyPolicy = this.manifest.policy.interrupts?.replyWake;
     const speakerId =
       replyPolicy === undefined ? undefined : replyWakeSpeaker(reason ?? resident.wakeReason);
@@ -1934,6 +1935,7 @@ export class OpenSocietyRuntime {
               this.manifest.policy.contextMessages,
             ),
           }),
+      ...(results.length === 0 ? {} : { openedWithResultIds: results.map((one) => one.id) }),
       nextWakeAt:
         at + (resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs),
     };

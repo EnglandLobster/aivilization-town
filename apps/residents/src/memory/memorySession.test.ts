@@ -1,6 +1,6 @@
 /**
  * resident-memory-v2 (step 2): append-only `remember` and read-only `recall` on a frozen snapshot.
- * `remember` writes only the resident's own `memory.jsonl` (one `jot`), returns only "记下了", is
+ * `remember` writes only the resident's own `memory.jsonl` (one `jot`), says whether its reminder was set, is
  * idempotent within one wake, sets a best-effort reminder only for a town-time `when`, and never
  * echoes into the wake; `recall` searches the frozen snapshot and returns at most five entries.
  */
@@ -68,7 +68,7 @@ const context = (extra: Record<string, unknown> = {}) => ({
 
 const connection = { endpoint: 'http://127.0.0.1:1', token: 't' };
 
-test('remember appends one jot, resolves person/place/agreement from the roster, returns only 记下了', async () => {
+test('remember appends one jot, resolves person/place/agreement from the roster, says it is noted and the reminder set', async () => {
   const dir = directory();
   const memory = projectWorkingMemory([]);
   const session = createResidentMemorySession({
@@ -91,7 +91,7 @@ test('remember appends one jot, resolves person/place/agreement from the roster,
   expect(result).toEqual({
     capability: 'memory.remember',
     ok: true,
-    content: JSON.stringify({ ok: true, message: '记下了' }),
+    content: JSON.stringify({ ok: true, message: '记下了', reminder: '提醒设好了' }),
   });
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatchObject({
@@ -188,18 +188,22 @@ test('remember is best-effort on the reminder and refuses an empty sentence', as
     invoke,
   );
   expect(failed.ok).toBe(true);
+  expect(failed.content).toContain('提醒没设成');
   expect(attempts).toBe(1);
   expect(loadWorkingMemory(dir).jots[0]!.text).toBe('晚上要去茶馆');
 
-  // A cue that is not a town time never calls the town.
+  // Town-1: 「每天 15:40」 and 「第 5 天 放学」 were noted, the town refused them, and nobody was told.
   const session2 = createResidentMemorySession({
     directory: dir,
     context: context(),
     memory: loadWorkingMemory(dir),
     turnId: 't2',
   });
-  await session2.remember({ text: '见到王二问问钱', when: '下次见到他' }, connection, invoke);
-  expect(attempts).toBe(1);
+  const unread = await session2.remember({ text: '接孩子', when: '每天 15:40' }, connection, () =>
+    Promise.resolve({ ok: false, error: 'invalid-time' }),
+  );
+  expect(unread.ok).toBe(true);
+  expect(unread.content).toContain('提醒没设成：「每天 15:40」看不出是哪天几点');
 
   const before = readMemoryLog(dir).events.length;
   const empty = await session2.remember({ text: '   ' }, connection, invoke);

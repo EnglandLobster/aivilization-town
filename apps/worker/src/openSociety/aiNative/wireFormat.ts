@@ -3,6 +3,7 @@
  * `placeId` and simulated milliseconds, the model reads `place_id` (and passes it back as the
  * argument of that name) and `第 3 天 08:00`. Bookkeeping no resident can use is left out.
  */
+import { endTimeText } from '../units/humanUnits';
 import { centsToYuan, formatTownTime, type AiToolOk, type AiToolResult } from './selfHeal';
 
 const BOOKKEEPING: ReadonlySet<string> = new Set([
@@ -79,7 +80,7 @@ function withActivityEnd(result: AiToolOk, before: Before, dayMs: number): AiToo
     did === undefined
   )
     return { ...result, data: own };
-  const end = `${formatTownTime(endsAt, dayMs)} ${travel == null ? '结束' : '到'}`;
+  const end = `${endTimeText(endsAt, dayMs)} ${travel == null ? '结束' : '到'}`;
   return {
     ...result,
     data: own,

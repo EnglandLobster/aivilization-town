@@ -266,6 +266,11 @@ function buildersIn({ initialWorld }: OpenSocietyManifest): readonly string[] {
     .sort();
 }
 
+const withHome = (manifest: OpenSocietyManifest): readonly string[] =>
+  buildersIn(manifest).filter(
+    (id) => manifest.initialWorld.agents[id]?.residenceLocationId != null,
+  );
+
 export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'daily-life-cycle',
@@ -324,9 +329,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       'Two bought ingredients tried out at home, registered, made again, sold, eaten; the same recipe at a firm',
     async run(ctx) {
       const world = () => ctx.runtime.state.world;
-      const [cook, eater] = buildersIn(ctx.runtime.manifest).filter(
-        (id) => world().agents[id]?.residenceLocationId != null,
-      );
+      const [cook, eater] = withHome(ctx.runtime.manifest);
       if (cook === undefined || eater === undefined) throw new Error('nobody free with a home');
       const need = (ok: boolean, what: string) => {
         if (!ok) throw new Error(what);
@@ -869,6 +872,64 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (sold < 1) throw new Error('a market-day crowd bought nothing from the stall');
       if (held() > goods - sold) throw new Error('goods sold at the stall are still in hand');
       if (ctx.balanceOf(seller) <= money) throw new Error('the stall sold and was not paid');
+    },
+  },
+  {
+    id: 'told-results',
+    domain: 'daily-life',
+    description:
+      'A making and a payment at signing: whoever set it going reads what came of it once',
+    async run(ctx) {
+      const world = () => ctx.runtime.state.world;
+      const [cook, other] = withHome(ctx.runtime.manifest) as [string, string];
+      const results = (id: string) =>
+        ctx
+          .brief(id)
+          .split('\n')
+          .filter((line) => line.startsWith('结果：'));
+      const once = (id: string, what: string) => {
+        const told = results(id);
+        if (told.length !== 1 || !told[0]!.includes(what))
+          throw new Error(`${id} should read of 「${what}」 once, read ${JSON.stringify(told)}`);
+        const again = results(id);
+        if (again.length > 0) throw new Error(`${id} was told twice: ${again.join('；')}`);
+      };
+
+      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '大米',
+        quantity: 4,
+      });
+      await ctx.goToAndArrive(cook, world().agents[cook]!.residenceLocationId!);
+      const started = await ctx.mustOk(cook, 'work_shift', {
+        action: 'try_recipe',
+        method: 'mix',
+        recipe_name: '试一试',
+        materials: [{ commodity: '大米', quantity: 2 }],
+      });
+      const overAt = world().activityTimeByAgent[cook]!.availableAt;
+      const [, hour, minute] = /第 \d+ 天 (\d\d):(\d\d) 结束/u.exec(started.content) ?? [];
+      const toldAt = (Number(hour) * 60 + Number(minute)) * 60_000;
+      if (!(toldAt >= overAt % DAY_MS))
+        throw new Error(`told it is over too early: ${hour}:${minute}`);
+      if (results(cook).length > 0) throw new Error('told of a making that is not over');
+      ctx.advance(overAt - world().clock.now + 60_000);
+      if (results(other).length > 0) throw new Error("read of somebody else's making");
+      once(cook, '试一试');
+
+      for (const id of [cook, other]) await ctx.goToAndArrive(id, 'county-market');
+      await ctx.mustOk(cook, 'propose_agreement', {
+        to_person: other,
+        template: 'loan',
+        text: '借 50 元 3 天后还 52 元',
+        amount_yuan: 50,
+        repay_yuan: 52,
+        due_time: '3 天后',
+      });
+      const ref = Object.values(ctx.runtime.state.agreements!.agreements).at(-1)!.id;
+      await ctx.mustOk(other, 'respond_agreement', { ref_id: ref, answer: 'accept' });
+      once(cook, '50 元');
+      if (results(other).length > 0) throw new Error('told what their own call did');
     },
   },
   {

@@ -4,6 +4,7 @@ import type { TownStatsState } from './gen2/townStats';
 import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
 import type { AgreementEventHistoryState } from './agreementEventHistory';
+import type { ResultsToTell } from './toldResults';
 import type {
   ChildhoodTerms,
   EbikeTerms,
@@ -196,6 +197,8 @@ export type ResidentTurn = {
   readonly replyWake?: { readonly speakerId: string; readonly maxSteps: number };
   /** The private messages this wake opened with: these are read once it has ended. */
   readonly openedWithMessageIds?: readonly string[];
+  /** The results this wake opened with: told once it has ended. */
+  readonly openedWithResultIds?: readonly string[];
   /** Repeated identical failing calls stopped this wake (`loop-stopped`); shown next wake. */
   readonly loopStopped?: {
     readonly tool: string;
@@ -309,6 +312,8 @@ export type OpenSocietyState = {
    * and in towns that never committed an agreement event.
    */
   readonly agreementEventHistory?: AgreementEventHistoryState;
+  /** What came of things residents set going, by resident, until it is told (`toldResults.ts`). */
+  readonly resultsToTell?: ResultsToTell;
   /** habit-v2 (gen2): the definition's tolerance caps a habit or body intent may write. */
   readonly habitTerms?: HabitTerms;
   /** childhood-v1 (gen2): how children are cared for, think and may work. */

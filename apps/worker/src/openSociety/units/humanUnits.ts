@@ -92,6 +92,15 @@ export function timeText(atMs: number, dayLengthMs: number): string {
   return formatTownClock(Math.max(0, atMs), dayLengthMs).label;
 }
 
+/**
+ * When something is over, to the minute: the first minute by which it is. A making that ends at
+ * 07:15:57 read as over at 07:15, and its maker came to look 57 seconds too early (town-1).
+ */
+export function endTimeText(atMs: number, dayLengthMs: number): string {
+  const minute = dayLengthMs / 1_440;
+  return timeText(Math.ceil(atMs / minute) * minute, dayLengthMs);
+}
+
 const RELATIVE = /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;
 const DAY_CN = /^\s*第\s*(\d+)\s*天\s*(\d{1,2})[:：](\d{2})\s*$/u;
 const DAY_ONLY = /^\s*(?:第\s*(\d+)\s*天|day\s*(\d+))\s*$/iu;

@@ -57,6 +57,7 @@ import {
   pendingLines,
   signpostLines,
   slotLines,
+  resultLines,
   spokenToLines,
 } from './dossier';
 import { wakeReasonText } from './plainText';
@@ -499,6 +500,8 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
       'action',
       `（待回应共 ${pending.total} 条，另有 ${pending.total - pending.lines.length} 条，${activeRoutes.pending}）`,
     );
+  for (const line of resultLines(context))
+    push('action', `结果：${line}`, undefined, LINE_TOKENS.quote);
   for (const { text, route } of spokenToLines(context))
     push('action', `听到：${text}`, route, LINE_TOKENS.quote);
   for (const line of inboxLines(context, nameOf))

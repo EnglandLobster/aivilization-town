@@ -1785,6 +1785,9 @@ const spokenLines = (context: Readonly<Record<string, unknown>>, slice: unknown)
     speakerId: txt(item.speakerId ?? ''),
   }));
 };
+/** What came of what I set going, told once (the town's `toldResults.ts`). */
+export const resultLines = (context: Readonly<Record<string, unknown>>): string[] =>
+  Array.isArray(context.results) ? context.results.map(txt) : [];
 /** What was said to my face since my last wake, word for word, and where to read it again. */
 export function spokenToLines(
   context: Readonly<Record<string, unknown>>,
@@ -1983,6 +1986,7 @@ export function renderWake(
   );
   const action = renderPart(
     dedupeSections([
+      { title: '【结果】', lines: resultLines(context).map(criticalLine), share: 1 },
       {
         title: '【待你回应】',
         lines: cleanPending,

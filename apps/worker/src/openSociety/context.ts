@@ -39,6 +39,7 @@ import { residentStanding } from './standing/residentStanding';
 import { settledMoneyLines, stakesFor, stakesLines, stakesParties } from './gen2/stakes';
 import { personCards, wakeCausePerson } from './standing/personCards';
 import { lastFinishedTurn, unreadSince } from './residentTurns';
+import { resultsToTell, resultText } from './toldResults';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { residentParcels } from './logisticsTools';
@@ -379,6 +380,9 @@ export function buildOpenResidentContext(
   // overhearing-v1 and stakes-feed-v1 read what happened since the last wake they read began.
   const sinceLastWake = unreadSince(lastTurn);
   const nameOf = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
+  const results = resultsToTell(state, actorId).map((one) =>
+    resultText(state, actorId, one, manifest.rhythm?.dayLengthMs ?? 86_400_000, nameOf),
+  );
   const overheardView =
     policy.overhearing === undefined
       ? undefined
@@ -516,6 +520,7 @@ export function buildOpenResidentContext(
             total: ledgerLines.length + (stakesView?.totalLines ?? 0),
           },
         }),
+    ...(results.length === 0 ? {} : { results }),
     ...(townMoney.length === 0 ? {} : { townMoney: { lines: townMoney } }),
     ...(stakesFeedView === undefined ? {} : { stakesFeed: stakesFeedView }),
     ...(followView === undefined ? {} : { follow: followView }),

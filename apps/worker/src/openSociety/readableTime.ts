@@ -1,5 +1,6 @@
 import { formatTownClock } from '@aivilization/society';
 import type { OpenSocietyState } from './types';
+import { endTimeText } from './units/humanUnits';
 
 /**
  * resident-readable-time-v1: pure labels beside simulated milliseconds. The town calendar's
@@ -32,6 +33,9 @@ export function townClock(
   return { nowMs, dayLengthMs, now: clock.label, day: clock.day, minuteOfDay: clock.minuteOfDay };
 }
 
+/** Fields that say when something is over. */
+const ENDS: ReadonlySet<string> = new Set(['availableAt', 'arrivesAt', 'until']);
+
 type Segment = { readonly key: string; readonly each: boolean };
 
 function parsePath(path: string): Segment[] {
@@ -58,7 +62,10 @@ function withLabelsAt(value: unknown, segments: readonly Segment[], dayLengthMs:
   if (rest.length === 0) {
     const at = source[head!.key];
     if (typeof at !== 'number' || !Number.isFinite(at)) return value;
-    return { ...source, [`${head!.key}Label`]: formatTownClock(at, dayLengthMs).label };
+    const label = ENDS.has(head!.key)
+      ? endTimeText(at, dayLengthMs)
+      : formatTownClock(at, dayLengthMs).label;
+    return { ...source, [`${head!.key}Label`]: label };
   }
   const child = source[head!.key];
   const next = withLabelsAt(child, rest, dayLengthMs);

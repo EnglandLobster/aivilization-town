@@ -163,7 +163,7 @@ export function formatLocalReceipt(
   if (tool === 'remember_note')
     return {
       ok: true,
-      content: `记下了${textOf(answer.ref) === undefined ? '' : `（${textOf(answer.ref)}）`}。`,
+      content: `记下了${textOf(answer.ref) === undefined ? '' : `（${textOf(answer.ref)}）`}。${textOf(answer.reminder) ?? ''}`,
     };
   const items = (Array.isArray(answer.items) ? answer.items : []).filter(isRecord).map(memoryRow);
   const total = typeof answer.total === 'number' ? answer.total : items.length;

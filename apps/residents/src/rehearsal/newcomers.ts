@@ -1,0 +1,157 @@
+/**
+ * People who move here during the rehearsal: everybody asked says yes. The first is hired face to
+ * face by a shopkeeper and rents a room, the second finds nothing for them and leaves again. The
+ * others live like everybody else, by what the town tells them. Their first steps are the ones the
+ * brief of somebody without a job or a home wrote out.
+ */
+import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { outsideCandidateId } from '@aivilization/society';
+import { isAt, type Deal, type Step } from './dealers';
+import { shopkeepers } from './builders';
+
+type State = OpenSocietyRuntime['state'];
+
+const homeOf = (state: State, id: string) =>
+  state.world.agents[id]?.residenceLocationId ?? undefined;
+
+/** Two who arrive on the first morning, and who hires one of them. */
+export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
+  const terms = runtime.townDefinition.w3?.outsideCandidates;
+  const { world } = runtime.state;
+  // Those with the fullest shelves deal with each other, the last ones build.
+  const boss = shopkeepers(world)[3];
+  const firm = Object.values(world.enterprises).find((one) => String(one.ownerAgentId) === boss);
+  if (terms === undefined || boss === undefined || firm?.placeId === undefined) return [];
+  const [stays, leaves] = [1, 2].map((serial) => outsideCandidateId(terms, serial)) as [
+    string,
+    string,
+  ];
+  const gate = terms.arrivalPlaceId;
+  const offered = (state: State, template: string, by: string) =>
+    Object.values(state.agreements?.agreements ?? {}).find(
+      (one) => one.proposerId === by && one.templateId === template,
+    );
+  const lease = (state: State) =>
+    Object.values(state.agreements?.agreements ?? {}).find(
+      (one) =>
+        one.proposerId === stays &&
+        one.legs.some((leg) => leg.kind === 'act' && leg.operation === 'service.order'),
+    );
+  const arrives = (who: string): Step => ({
+    who,
+    brings: '到了镇口',
+    reached: (state) => state.world.agents[who] !== undefined,
+    call: () => ({ name: 'wait_until', args: { summary: '等着' } }),
+  });
+  const landlordIn = (state: State) => lease(state)?.counterpartyId;
+  return [
+    {
+      name: '搬来的人：当面受雇、租房、搬进去',
+      hours: 48,
+      fills: { text: '租您家一间房，住十天，二十块。', price_yuan: 20, until_time: '10 天后' },
+      steps: [
+        arrives(stays),
+        {
+          who: boss,
+          brings: '老板去见他',
+          reached: (state) => isAt(state, boss, state.world.agents[stays]?.locationId ?? undefined),
+          call: () => ({ name: 'go_to', args: { destination: stays } }),
+        },
+        {
+          who: boss,
+          brings: '老板贴出招工',
+          reached: (state) => {
+            const now = state.world.enterprises[firm.enterpriseId]!;
+            return (now.jobPosting?.openSlots ?? 0) > firm.employeeAgentIds.length;
+          },
+          call: () => ({
+            name: 'manage_enterprise',
+            args: {
+              action: 'post_job',
+              firm_id: firm.enterpriseId,
+              open_slots: firm.employeeAgentIds.length + 1,
+              daily_wage_yuan: 120,
+            },
+          }),
+        },
+        {
+          who: boss,
+          brings: '老板提出雇他',
+          reached: (state) => offered(state, 'employ', boss) !== undefined,
+          call: () => ({
+            name: 'propose_agreement',
+            args: {
+              template: 'employ',
+              to_person: stays,
+              text: '来我店里做工，一天 120 元。',
+              occupation: firm.occupationName,
+              place_id: firm.placeId,
+              leave_at: '08:00',
+              work_until: '16:00',
+              daily_wage_yuan: 120,
+              every_days: 1,
+              until_time: '20 天后',
+            },
+          }),
+        },
+        {
+          who: stays,
+          brings: '他答应，进了名册',
+          reached: (state) =>
+            state.world.enterprises[firm.enterpriseId]!.employeeAgentIds.map(String).includes(
+              stays,
+            ),
+          written: (state) =>
+            new RegExp(`ref_id="${offered(state, 'employ', boss)?.id}", answer="accept"`, 'u'),
+        },
+        {
+          who: stays,
+          brings: '他照简报去找房主',
+          reached: (state) =>
+            Object.values(state.world.agents).some(
+              (one) =>
+                String(one.agentId) !== boss &&
+                String(one.agentId) !== stays &&
+                homeOf(state, String(one.agentId)) !== undefined &&
+                isAt(state, stays, one.locationId ?? undefined) &&
+                one.locationId !== gate,
+            ),
+          written: () => /^go_to\(destination="[^"]+"\)$/u,
+        },
+        {
+          who: stays,
+          brings: '他提出租房',
+          reached: (state) => lease(state) !== undefined,
+          written: () => /template="rent"/u,
+        },
+        {
+          who: '房主',
+          whoNow: landlordIn,
+          brings: '房主答应',
+          reached: (state) => lease(state)?.status === 'accepted',
+          written: (state) => new RegExp(`ref_id="${lease(state)?.id}", answer="accept"`, 'u'),
+        },
+        {
+          who: stays,
+          brings: '他搬进去',
+          reached: (state) => homeOf(state, stays) !== undefined,
+          written: () => /action="home_move"/u,
+        },
+      ],
+    },
+    {
+      name: '搬来的人：没找到合意的，自己离开',
+      hours: 30,
+      fills: {},
+      steps: [
+        arrives(leaves),
+        {
+          who: leaves,
+          brings: '他离开了镇子',
+          reached: (state) => state.residents[leaves]?.gone?.cause === 'left-town',
+          call: () => ({ name: 'civic_governance', args: { action: 'leave_town' } }),
+        },
+      ],
+    },
+  ];
+}

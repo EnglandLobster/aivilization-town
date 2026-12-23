@@ -4,6 +4,7 @@ import type { AgentActivityKind } from './events';
 
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
+    'already-applied': { readonly occupation: string };
     'agent-busy': { readonly activity: AgentActivityKind; readonly until: number };
     'already away on outwork': null;
     'bank-unavailable': null;

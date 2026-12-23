@@ -22,6 +22,8 @@ export type OutsideCandidatesTerms = {
   readonly educationRange: { readonly minimum: number; readonly maximum: number };
   /** How many people a day hear of the town and think about coming. */
   readonly perDay: number;
+  /** From this hour of the day on: whoever comes arrives by day. */
+  readonly askedFromHour: number;
   /** Where somebody who comes first stands. */
   readonly arrivalPlaceId: string;
 };
@@ -56,8 +58,14 @@ export function assertOutsideCandidatesTerms(terms: OutsideCandidatesTerms): voi
   require(isRange(terms.ageRange.minimumDays, terms.ageRange.maximumDays), 'ages');
   require(isRange(terms.educationRange.minimum, terms.educationRange.maximum), 'education');
   require(Number.isSafeInteger(terms.perDay) && terms.perDay > 0, 'per-day');
+  require(Number.isSafeInteger(terms.askedFromHour) &&
+    terms.askedFromHour >= 0 &&
+    terms.askedFromHour < 24, 'hour');
   require(isName(terms.arrivalPlaceId), 'arrival-place');
 }
+
+export const outsideCandidateId = (terms: OutsideCandidatesTerms, serial: number): string =>
+  `${terms.idPrefix}-${String(serial).padStart(4, '0')}`;
 
 /** The candidate with this serial (from 1); `taken` names already borne in town are not drawn. */
 export function outsideCandidate(
@@ -78,7 +86,7 @@ export function outsideCandidate(
   for (let tries = 0; taken.has(displayName) && tries < 100; tries += 1)
     displayName = pick(terms.surnames) + pick(terms.givenNames);
   return {
-    id: `${terms.idPrefix}-${String(serial).padStart(4, '0')}`,
+    id: outsideCandidateId(terms, serial),
     displayName,
     occupation,
     savings,

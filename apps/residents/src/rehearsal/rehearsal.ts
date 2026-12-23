@@ -17,6 +17,7 @@ import { resolveCalmHabitAutopilotConfig } from '../habitAutopilot';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
 import { RESIDENT_MEMORY_V2_VERSION } from '../memory/workingMemory';
 import { foundingManifest } from '../operator/founding';
+import { askOutsiders, populationLimitOf } from '../outsiders';
 import { runResidentOpportunities, type ResidentDriverFactory } from '../opportunityRunner';
 import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
 import { createResidentDriver } from '../residentDriver';
@@ -664,6 +665,18 @@ async function play(
     failure: { kind: 'stop' },
     ...(locality.mode === 'mru' ? { wakeLocality: locality } : {}),
     calmHabitAutopilot: resolveCalmHabitAutopilotConfig({ runMode: 'free' }),
+    onTimePassed: async () => {
+      await askOutsiders({
+        runtime,
+        populationLimit: populationLimitOf(runtime),
+        ask: (question, brief, id) => {
+          if (options.watch === id) options.print?.(`${question}\n${brief}`);
+          for (const wrong of unreadable(brief, townRecords(), vocabulary))
+            report('words', id, wrong.key, brief, wrong.fact);
+          return Promise.resolve('{"come": true}');
+        },
+      });
+    },
     onEvent: (event) => {
       if (event.kind === 'started') {
         wakes += 1;

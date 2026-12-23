@@ -10,7 +10,8 @@ import type { BrainRng } from './random';
 /**
  * What a zero-intelligence brain can do: every action of every town tool that acts, straight from
  * the contract an LLM resident is given. Nothing is ranked or filtered by usefulness; an act the
- * town refuses is refused by the town.
+ * town refuses is refused by the town. Leaving the town for good is not drawn: it ends the life that
+ * is to be observed.
  */
 export type BrainAct = { readonly tool: TownToolName; readonly action?: string };
 
@@ -20,7 +21,9 @@ export const BRAIN_ACTS: readonly BrainAct[] = TOWN_TOOLS.filter(
   const table = TOOL_ACTIONS[name];
   return table === undefined
     ? [{ tool: name }]
-    : Object.keys(table.actions).map((action) => ({ tool: name, action }));
+    : Object.keys(table.actions)
+        .filter((action) => action !== 'leave_town')
+        .map((action) => ({ tool: name, action }));
 });
 
 export type DrawContext = {

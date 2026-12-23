@@ -451,6 +451,14 @@ const WORDS: Dictionary = {
   'recipient-gone': { message: '对方已经不在镇上了。' },
   'resident-gone': { message: '你已经离开了这个镇。' },
   'agreement:with-yourself': { message: '不能和自己立约。' },
+  'agreement:same-account': {
+    message: '东西或钱进出的是同一个账户，不用立约。',
+    next: '想换一头就用 as_enterprise_id 或 their_enterprise_id 写明是哪家企业。',
+  },
+  'already-applied': ({ occupation }) => ({
+    message: `你已经申请了「${occupation}」，还没出结果，不用再申请。`,
+    next: '用 wait_until 等结果。',
+  }),
   'agreement:too-many-open-proposals': {
     message: '你发出去还没人答复的提议太多了。',
     next: '等对方答复，或撤回旧的：respond_agreement(ref_id="<编号>", answer="withdraw")。',

@@ -27,7 +27,7 @@ const BUILT = {
 const wait: Call = { name: 'wait_until', args: { summary: '等着', until_time: '1 小时后' } };
 
 /** Shopkeepers with one shop, those with the fullest shelves first. */
-function shopkeepers(world: State['world']): readonly string[] {
+export function shopkeepers(world: State['world']): readonly string[] {
   const firms = Object.values(world.enterprises);
   const most = (firm: (typeof firms)[number]) => Math.max(0, ...Object.values(firm.inventory));
   return firms

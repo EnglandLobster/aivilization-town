@@ -65,6 +65,7 @@ export const COUNTY_OUTSIDE_CANDIDATES = deepFreeze({
   ageRange: { minimumDays: 18 * 365, maximumDays: 45 * 365 },
   educationRange: { minimum: 130, maximum: 380 },
   perDay: 2,
+  askedFromHour: 8,
   arrivalPlaceId: 'county-gate',
 } satisfies NonNullable<W3Terms['outsideCandidates']>);
 

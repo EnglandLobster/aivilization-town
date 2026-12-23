@@ -10,6 +10,7 @@ import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import {
   candidateSerialsOfDay,
   outsideCandidate,
+  outsideCandidateId,
   recognizeInitialQualification,
   type OutsideCandidate,
   type OutsideCandidatesTerms,
@@ -20,7 +21,8 @@ import { cowSet } from '../projectionDraft';
 import { residentIdentityAdmissionRejection } from '../residentAdmission';
 import { applyCityTransaction, readW3CityProjection, writeW3CityProjection } from './districts';
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 /** A person outside thought about the town and gave their answer. */
 export type OutsiderAnsweredPayload = {
@@ -67,18 +69,22 @@ const dayOf = (at: number) => Math.floor(at / DAY_MS);
 export function outsidersToAsk(
   projection: WorldProjection,
   terms: OutsideCandidatesTerms,
-  takenNames: ReadonlySet<string>,
+  takenNames: () => ReadonlySet<string>,
 ): readonly OutsideCandidate[] {
   const day = dayOf(projection.clock.now);
+  if (projection.clock.now - day * DAY_MS < terms.askedFromHour * HOUR_MS) return [];
   const asked = readW3CityProjection(projection)?.outsidersAsked;
-  return candidateSerialsOfDay(terms, day)
-    .map((serial) => outsideCandidate(terms, serial, takenNames))
-    .filter(
-      ({ id }) =>
-        !(asked?.day === day && asked.candidateIds.includes(id)) &&
-        projection.agents[id] === undefined &&
-        residentIdentityAdmissionRejection(projection, id) === undefined,
+  const open = candidateSerialsOfDay(terms, day).filter((serial) => {
+    const id = outsideCandidateId(terms, serial);
+    return (
+      !(asked?.day === day && asked.candidateIds.includes(id)) &&
+      projection.agents[id] === undefined &&
+      residentIdentityAdmissionRejection(projection, id) === undefined
     );
+  });
+  if (open.length === 0) return [];
+  const taken = takenNames();
+  return open.map((serial) => outsideCandidate(terms, serial, taken));
 }
 
 /** The body, the schooling and the money of somebody who decided to come, as one fact. */

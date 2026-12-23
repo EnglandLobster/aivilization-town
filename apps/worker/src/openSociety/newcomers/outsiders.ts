@@ -20,10 +20,11 @@ type Town = { readonly state: OpenSocietyState; readonly manifest: OpenSocietyMa
 export function outsidersToday({ state, manifest }: Town): readonly OutsideCandidate[] {
   const terms = manifest.townDefinition?.w3?.outsideCandidates;
   if (terms === undefined || resolveOutsideWorldNodeConfig(manifest).outsideScale <= 0) return [];
-  const names = new Set(
-    Object.keys(state.residents).map((id) => residentNameOf(state, id, manifest)),
+  return outsidersToAsk(
+    state.world,
+    terms,
+    () => new Set(Object.keys(state.residents).map((id) => residentNameOf(state, id, manifest))),
   );
-  return outsidersToAsk(state.world, terms, names);
 }
 
 const listed = (title: string, rows: readonly string[], none: string): string =>

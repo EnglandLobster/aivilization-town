@@ -641,9 +641,7 @@ export function handleAgentApplyJobCommand(input: {
       (application) => application.occupationName === payload.occupationName,
     )
   ) {
-    return refuse(
-      `duplicate application for ${payload.occupationName} in recruitment cycle ${cycleNumber}`,
-    );
+    return refuse(refusal('already-applied', { occupation: payload.occupationName }));
   }
   // education-system-v4: vocational-track (中职) applicants are evaluated at
   // their effective education score (raw + tier bonus) for both the

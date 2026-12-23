@@ -350,10 +350,10 @@ export const runCommand: OperatorCommand = {
         ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
         ...(calmHabitAutopilot.mode === 'on' ? { calmHabitAutopilot } : {}),
         signal: controller.signal,
-        // People outside are asked once a simulated day whether they come, on the tier-C model.
+        // People outside are asked whether they come, on the tier-C model.
         ...(config.kind === 'agent'
           ? {
-              onNewDay: async (day: number) => {
+              onTimePassed: async () => {
                 const outsiders = await askOutsiders({
                   runtime,
                   populationLimit,
@@ -363,7 +363,7 @@ export const runCommand: OperatorCommand = {
                   }),
                   signal: controller.signal,
                 });
-                if (outsiders.length > 0) print({ day, outsiders });
+                if (outsiders.length > 0) print({ outsiders });
               },
             }
           : {}),

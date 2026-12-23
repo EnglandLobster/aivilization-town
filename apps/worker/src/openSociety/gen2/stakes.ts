@@ -4,7 +4,7 @@ import {
   parseEnterprisePartyId,
   STAKES_VERSION,
   utilityNetworkLedgerOf,
-  publicPostOpenAt,
+  publicPostVacancies,
 } from '@aivilization/world';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
@@ -215,9 +215,7 @@ export function stakesFor(
         (entry) =>
           entry.contenderIds.includes(actorId) &&
           // A post is competed for until somebody holds it.
-          (entry.kind !== 'same-post' ||
-            entry.placeId === undefined ||
-            publicPostOpenAt(state.world, entry.placeId)),
+          (entry.post === undefined || publicPostVacancies(state.world, entry.post) !== 0),
       )
       .map((entry) => ({
         id: entry.id,

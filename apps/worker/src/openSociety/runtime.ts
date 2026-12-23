@@ -5261,13 +5261,13 @@ export class OpenSocietyRuntime {
       { at, votes },
     );
   }
-  /** Who outside is thinking about moving here today, each with what they can know of the town. */
-  outsidersToday(): readonly { readonly candidate: OutsideCandidate; readonly brief: string }[] {
-    const town = { state: this.state, manifest: this.manifest };
-    return outsidersToday(town).map((candidate) => ({
-      candidate,
-      brief: outsiderBrief(town, candidate),
-    }));
+  /** Who outside is thinking about moving here today and has not answered. */
+  outsidersToday(): readonly OutsideCandidate[] {
+    return outsidersToday({ state: this.state, manifest: this.manifest });
+  }
+  /** What one of them can know of the town now. */
+  outsiderBrief(candidate: OutsideCandidate): string {
+    return outsiderBrief({ state: this.state, manifest: this.manifest }, candidate);
   }
   /** Their own answer: coming makes them a resident of the town at once. */
   outsiderAnswers(candidateId: string, come: boolean): OpenToolResult {

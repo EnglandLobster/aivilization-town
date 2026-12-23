@@ -56,8 +56,8 @@ export function legProblem(
       // A periodic payment may name any party able to hold an account (a resident, a firm
       // `enterprise:<id>`, or the town `public`), not only the two who signed the agreement; so may
       // a delivery name the account the goods leave and the one they enter.
-      if (!isText(leg.from, 200) || !isText(leg.to, 200) || leg.from === leg.to)
-        return `${at_}:parties`;
+      if (leg.from === leg.to) return refusal('agreement:same-account');
+      if (!isText(leg.from, 200) || !isText(leg.to, 200)) return `${at_}:parties`;
     } else if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
     if (leg.kind === 'habit') {

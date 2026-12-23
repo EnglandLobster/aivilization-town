@@ -6,8 +6,8 @@ import type { OpenSocietyManifest } from '../types';
  * The gen2 application state: each resident's own earnings by simulated day, folded from the
  * committed money movements (the same balanced transactions the money trace reads). A resident's
  * earnings are what reaches their own account from someone else: wages, sales, transfers and
- * pensions. Credit (a loan's principal, a repayment received), their own savings moving and
- * refunds are not earnings. Present only in a town whose definition carries `gen2.stakes` or
+ * pensions. Credit (a loan's principal, a repayment received), their own savings moving
+ * (also into the town, when they move here) and refunds are not earnings. Present only in a town whose definition carries `gen2.stakes` or
  * `gen2.mood`, so every other town's state bytes are unchanged.
  *
  * Read by the stakes ledger and mood v2 (relative income against one's own reference): never by a
@@ -15,7 +15,8 @@ import type { OpenSocietyManifest } from '../types';
  */
 export const GEN2_EARNINGS_DAYS = 8;
 const DAY_MS = 86_400_000;
-const NOT_EARNINGS = /(loan|deposit|withdraw|escrow|refund|principal|collateral|pledge|reserve)/iu;
+const NOT_EARNINGS =
+  /(loan|deposit|withdraw|escrow|refund|principal|collateral|pledge|reserve|savings)/iu;
 
 export type ResidentEarningsDay = { readonly day: number; readonly amount: number };
 

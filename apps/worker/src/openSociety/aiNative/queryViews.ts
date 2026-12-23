@@ -1819,7 +1819,7 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
           : computeActorCreditFacts(state, counterpartyId);
       return {
         id: a.id,
-        status: a.status,
+        status: a.status === 'ended' ? '终止：一方已不在镇上' : a.status,
         from: a.proposerId,
         fromName: residentNameOf(state, a.proposerId, input.manifest),
         to: a.counterpartyId,
@@ -1859,7 +1859,14 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
       content:
         o.content.kind === 'money'
           ? { kind: 'money', amountYuan: centsToYuan(o.content.amountCents) }
-          : o.content,
+          : o.content.kind === 'wages'
+            ? {
+                kind: 'wages',
+                enterpriseId: o.content.enterpriseId,
+                everyDays: o.content.everyMs / dayMs,
+                until: formatTownTime(o.content.until, dayMs),
+              }
+            : o.content,
       ...(o.priceCents === undefined ? {} : { priceYuan: centsToYuan(o.priceCents) }),
       dueAt: formatTownTime(o.dueAt, dayMs),
       ...attended(state, input.manifest, o, actorId, dayMs),
@@ -1988,7 +1995,6 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
   const me = w.agents[actorId];
   const people = Object.values(w.agents)
     .filter((a) => {
-      if (args.scope === 'open' && state.residents[a.agentId]?.gone !== undefined) return false;
       if (args.scope === 'mine' && a.locationId !== me?.locationId) return false;
       if (
         args.filter !== undefined &&
@@ -2011,7 +2017,6 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
         here: me?.locationId !== undefined && a.locationId === me.locationId,
         walkMin: walkMinOf(c, a.locationId ?? undefined) ?? null,
         job: a.job ?? null,
-        deceased: state.residents[a.agentId]?.gone !== undefined,
         creditRecord: {
           onTimeFulfilledCount: credit.onTimeFulfilledCount,
           defaultedCount: credit.defaultedCount,

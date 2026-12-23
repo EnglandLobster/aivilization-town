@@ -739,6 +739,10 @@ export async function runResidentAgentWake(
           // is usually narration ("I'll wait now").
           const written = outcome.arguments?.summary;
           summary = (typeof written === 'string' && written) || text;
+        } else if (outcome.arguments?.action === 'leave_town' && outcome.ok) {
+          // They are gone from the town: there is nothing more to do in it.
+          stop = 'waiting';
+          summary = text;
         } else if (budgetRefusal) stop = 'step-limit';
       }
       if (stop === undefined && input.maxCalls !== undefined && commands >= input.maxCalls)

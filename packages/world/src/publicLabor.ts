@@ -711,16 +711,3 @@ export function publicPostPlaces(
     labor.locationIds
   );
 }
-
-/** Whether a public post worked at this place still has a seat to fill. */
-export function publicPostOpenAt(w: WorldProjection, placeId: string): boolean {
-  const labor = w.publicLabor?.configuration;
-  return (
-    labor !== undefined &&
-    Object.keys(labor.occupationWages).some(
-      (occupation) =>
-        (publicPostVacancies(w, occupation) ?? 0) > 0 &&
-        publicPostPlaces(labor, occupation).includes(placeId),
-    )
-  );
-}

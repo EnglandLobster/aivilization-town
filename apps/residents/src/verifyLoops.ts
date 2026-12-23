@@ -28,6 +28,7 @@ export type VerifyLoopResult = {
     | 'online-logistics'
     | 'household-property-bank'
     | 'outwork'
+    | 'moving-in'
     | 'governance-court'
     | 'memory-habits';
   readonly ok: boolean;
@@ -537,6 +538,202 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       ctx.advance(2 * DAY_MS);
       await ctx.mustOk(migrant, 'outwork_trip', { action: 'return' });
+    },
+  },
+  {
+    id: 'moving-in',
+    domain: 'moving-in',
+    description:
+      'Somebody from outside arrives, is hired face to face, works and is paid, rents and moves in, eats, pays the next rent, gets the vote, works away, and leaves for good',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const events = (type: string) =>
+        runtime.journal.commits
+          .flatMap((commit) => commit.worldEvents ?? [])
+          .filter((e) => e.type === type);
+      ctx.advance(8 * HOUR_MS);
+      // What they read before they come is what the town has.
+      const [asked, other] = runtime.outsidersToday();
+      need(asked !== undefined && other !== undefined, 'nobody outside thinks about coming');
+      const brief = runtime.outsiderBrief(asked!);
+      need(/空 \d+ 个/u.test(brief), `no word about jobs: ${brief}`);
+      need(/还能住 \d+ 人，房主/u.test(brief), `no word about homes: ${brief}`);
+      const supply = ctx.totalDomesticMoneyCents();
+      const people = Object.keys(world().agents).length;
+      need(runtime.outsiderAnswers(other!.id, false).ok, 'a no is not heard');
+      need(Object.keys(world().agents).length === people, 'somebody came who said no');
+      const { id, displayName, savings } = asked!;
+      need(runtime.outsiderAnswers(id, true).ok, 'a yes is not heard');
+      need(runtime.outsidersToday().length === 0, 'somebody is asked twice');
+      need(ctx.balanceOf(id) === savings, 'they did not bring their savings');
+      need(ctx.totalDomesticMoneyCents() === supply + savings, 'the savings are not new money');
+
+      // An owner who has what the work takes sees them in the table of people, and hires them.
+      const firm = world().enterprises['mill'] ?? Object.values(world().enterprises)[0]!;
+      const boss = String(firm.ownerAgentId);
+      const table = await ctx.mustOk(boss, 'query_table', { topic: 'people' });
+      need(table.content.includes(displayName), `${displayName} is not in the table of people`);
+      await ctx.goToAndArrive(boss, 'county-gate');
+      await ctx.mustOk(boss, 'speak_or_post', { to_person: id, text: '师傅，来我这里干活吧。' });
+      await ctx.mustOk(boss, 'manage_enterprise', {
+        action: 'post_job',
+        firm_id: firm.enterpriseId,
+        open_slots: firm.employeeAgentIds.length + 1,
+        daily_wage_yuan: 120,
+      });
+      const accept = async (whose: string, by: string) => {
+        const open = Object.values(runtime.state.agreements!.agreements).find(
+          (one) => one.status === 'open' && one.proposerId === whose && one.counterpartyId === by,
+        );
+        need(open !== undefined, `${whose} offered ${by} nothing`);
+        await ctx.mustOk(by, 'respond_agreement', { ref_id: open!.id, answer: 'accept' });
+      };
+      await ctx.mustOk(boss, 'propose_agreement', {
+        to_person: id,
+        template: 'employ',
+        text: '来做工，一天 120 元。',
+        occupation: firm.occupationName,
+        place_id: firm.placeId,
+        leave_at: '08:00',
+        work_until: '16:00',
+        daily_wage_yuan: 120,
+        every_days: 1,
+        until_time: '第 20 天 18:00',
+      });
+      await accept(boss, id);
+      need(
+        world().enterprises[firm.enterpriseId]!.employeeAgentIds.map(String).includes(id),
+        'they are not on the roster',
+      );
+
+      // A landlord lets them a room; they move in.
+      const homes = (await ctx.mustOk(id, 'query_table', { topic: 'property' })).content;
+      const placeId = /^(county-home-\d+)\t/mu.exec(homes.split('homes_with_room')[1] ?? '')?.[1];
+      need(placeId !== undefined, `no home with room in the table: ${homes.slice(0, 600)}`);
+      const landlord = Object.values(world().agents).find(
+        (one) => one.residenceLocationId === placeId && homes.includes(String(one.agentId)),
+      )!;
+      const landlordId = String(landlord.agentId);
+      await ctx.goToAndArrive(id, String(landlord.locationId));
+      await ctx.mustOk(id, 'propose_agreement', {
+        to_person: landlordId,
+        template: 'rent',
+        text: '租您家一间，住十天，先付二十元。',
+        place_id: placeId,
+        price_yuan: 20,
+        start_time: '1 分钟后',
+        until_time: '10 天后',
+      });
+      const before = ctx.balanceOf(landlordId);
+      await accept(id, landlordId);
+      need(ctx.balanceOf(landlordId) === before + 2_000, 'the rent did not reach the landlord');
+      // The rent of the days after falls due by itself.
+      await ctx.mustOk(id, 'propose_agreement', {
+        to_person: landlordId,
+        template: 'pay-every-times',
+        text: '房租还有两笔，每天付十元。',
+        amount_yuan: 10,
+        every_days: 1,
+        start_time: '2 天后',
+        times: 2,
+      });
+      await accept(id, landlordId);
+      await ctx.goToAndArrive(id, placeId!);
+      await ctx.mustOk(id, 'manage_property', { action: 'home_move', place_id: placeId });
+      need(world().agents[id]!.residenceLocationId === placeId, 'they did not move in');
+
+      const filling = new Set(
+        runtime.townDefinition.economy.goods.goods
+          .filter((good) => (good.satiety ?? 0) > 0)
+          .map((good) => good.name),
+      );
+      const meal = Object.values(world().residentCommerce?.offers ?? {}).find(
+        (offer) =>
+          offer.active &&
+          offer.counter === true &&
+          (offer.shelf ?? 0) > 0 &&
+          filling.has(offer.commodity),
+      );
+      need(meal?.placeId !== undefined, 'nobody sells a meal');
+      await ctx.goToAndArrive(id, meal!.placeId!);
+      await ctx.mustOk(id, 'market_buy', { item_or_offer_id: meal!.id, quantity: 1 });
+      // Some food is cooked at home, and now they have one.
+      await ctx.goToAndArrive(id, placeId!);
+      await ctx.mustOk(id, 'eat_or_use', { item: meal!.commodity, quantity: 1 });
+
+      await ctx.goToAndArrive(id, firm.placeId!);
+      const made = () =>
+        Object.values(world().enterprises[firm.enterpriseId]!.inventory).reduce((a, b) => a + b, 0);
+      const [stock, cash] = [made(), ctx.balanceOf(id)];
+      await ctx.mustOk(id, 'work_shift', {
+        action: 'start',
+        firm_id: firm.enterpriseId,
+        hours: 4,
+      });
+      ctx.advance(5 * HOUR_MS);
+      need(made() !== stock, 'their work made nothing');
+      need(ctx.balanceOf(id) > cash, 'their work was not paid');
+
+      const vote = { action: 'stand', office: 'mayor', text: '为大家办事' };
+      const early = await ctx.call(id, 'civic_governance', vote);
+      need(early.content.includes('vote-not-yet'), `the vote came at once: ${early.content}`);
+      ctx.advance(4 * DAY_MS);
+      need(events('ResidentAgreementSettled').length > 0, 'no agreement was settled');
+      const rents = Object.values(runtime.state.agreements!.obligations).filter(
+        (one) => one.debtorId === id && one.creditorId === landlordId,
+      );
+      need(
+        rents.length >= 2 && rents.every((one) => one.status === 'fulfilled'),
+        `the rent that fell due was not paid: ${JSON.stringify(rents)}`,
+      );
+      await ctx.mustOk(id, 'civic_governance', vote);
+
+      // Work away and back: still one of the town, still at home here.
+      const count = Object.keys(world().agents).length;
+      await ctx.mustOk(id, 'job_employment', { action: 'leave' });
+      await ctx.mustOk(id, 'outwork_trip', {
+        action: 'depart',
+        destination_id: 'prefecture-factory',
+      });
+      ctx.advance(DAY_MS);
+      need(Object.keys(world().agents).length === count, 'somebody working away left the count');
+      need(world().agents[id]!.residenceLocationId === placeId, 'they lost their room meanwhile');
+      await ctx.mustOk(id, 'outwork_trip', { action: 'return' });
+      ctx.advance(DAY_MS);
+
+      await ctx.goToAndArrive(id, 'county-gate');
+      const [taken, all] = [ctx.balanceOf(id), ctx.totalDomesticMoneyCents()];
+      await ctx.mustOk(id, 'civic_governance', { action: 'leave_town' });
+      need(world().agents[id] === undefined, 'they left and are still here');
+      need(ctx.totalDomesticMoneyCents() === all - taken, 'the money they took is still counted');
+      need(
+        !Object.values(world().enterprises).some((one) =>
+          one.employeeAgentIds.map(String).includes(id),
+        ),
+        'a firm still employs them',
+      );
+      const { agreements, obligations, openObligations } = runtime.state.agreements!;
+      need(
+        !Object.values(agreements).some(
+          (one) =>
+            [one.proposerId, one.counterpartyId].includes(id) &&
+            (one.status === 'open' || one.status === 'accepted'),
+        ) &&
+          !openObligations.some(
+            (ref) =>
+              obligations[ref]!.creditorId === id ||
+              (obligations[ref]!.status === 'open' && obligations[ref]!.debtorId === id),
+          ),
+        'an agreement with them is still open',
+      );
+      need(
+        !(await ctx.mustOk(boss, 'query_table', { topic: 'people' })).content.includes(displayName),
+        'the table of people still names them',
+      );
     },
   },
   {

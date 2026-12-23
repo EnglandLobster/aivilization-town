@@ -93,7 +93,7 @@ line on screen comes from committed records or the residents' own words.
 - **Real space and time.** The street map is a real county core (~1.6 km across) with farmland and
   yards 2–4 km out, a street graph walked at ~1.2 m/s, two bus lines timed from road distance, a
   lunar calendar with market days and festivals, and an explicit growth clock for laws too slow to
-  finish in a week-long run, such as gestation and naturalization (`map.ts`, `marketCalendar.ts`,
+  finish in a week-long run, such as gestation and a newcomer's vote (`map.ts`, `marketCalendar.ts`,
   `growthClock.ts`).
 - **Market facts shown, never prices suggested.** Residents can read what listings and settled deals
   say about rent, land and house prices and living costs in their own and neighbouring districts,
@@ -225,15 +225,15 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 ### Property and city-building (地产与城建)
 
-| Mechanism               | What it does                                                                             | Status |
-| ----------------------- | ---------------------------------------------------------------------------------------- | ------ |
-| Street map              | Real county core and outskirts, street graph, walking time, parcels                      | on     |
-| Transit and e-bikes     | Two bus lines with departures and fares; household e-bikes on the same road network      | on     |
-| Land tenure             | Home titles, tenancies with real landlords, town land rent, residence-permit move rules  | on     |
-| Home sales              | Sale agreements transfer titles                                                          | on     |
-| Land grants and permits | Public land grants, development permits, building construction and move-in               | on     |
-| Districts               | Three functional districts with monthly series (rent, turnover, commute, migrant labour) | on     |
-| Fire and work injury    | Daily hazard settlement records losses                                                   | on     |
+| Mechanism               | What it does                                                                            | Status |
+| ----------------------- | --------------------------------------------------------------------------------------- | ------ |
+| Street map              | Real county core and outskirts, street graph, walking time, parcels                     | on     |
+| Transit and e-bikes     | Two bus lines with departures and fares; household e-bikes on the same road network     | on     |
+| Land tenure             | Home titles, tenancies with real landlords, town land rent, residence-permit move rules | on     |
+| Home sales              | Sale agreements transfer titles                                                         | on     |
+| Land grants and permits | Public land grants, development permits, building construction and move-in              | on     |
+| Districts               | Three functional districts with monthly series (rent, turnover, commute)                | on     |
+| Fire and work injury    | Daily hazard settlement records losses                                                  | on     |
 
 ### Institutions and government (制度与政务)
 
@@ -283,8 +283,8 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 | Mechanism               | What it does                                                                                                                                            | Status |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Migrant labour          | Outsiders come to work in town                                                                                                                          | on     |
-| Naturalization          | Migrants claim residence after residence and work conditions                                                                                            | on     |
+| Moving in               | People outside decide themselves whether to move here; they are residents from arrival, and may leave                                                   | on     |
+| Voting right            | Newcomers get the vote after days of residence, a home and work                                                                                         | on     |
 | Working away (外出务工) | Residents go to outside destinations at 2024 wages and costs, send money home, return, visit home before festivals                                      | on     |
 | Civilization            | Towns linked by envelopes: trade at landed price with freight and capacity, migration, gazettes (`civ init --preset civilization-2024-g2-v2` or `-x10`) | switch |
 

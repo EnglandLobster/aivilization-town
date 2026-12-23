@@ -7,6 +7,7 @@
  */
 import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
 import { buildersOf } from './builders';
+import { newcomersOf } from './newcomers';
 import type { Because, Call, Move } from './follower';
 import { writtenCalls } from './writtenCalls';
 
@@ -14,6 +15,8 @@ type State = OpenSocietyRuntime['state'];
 export type Step = {
   /** A resident, or `judge` or `mayor`: whoever holds that office now. */
   readonly who: string;
+  /** Whoever it turned out to be; `who` only says what they are. */
+  readonly whoNow?: (state: State) => string | undefined;
   /** What this step brings about; the next one waits for it. */
   readonly brings: string;
   readonly reached: (state: State) => boolean;
@@ -200,7 +203,7 @@ export class Dealers {
   private readonly progress = new Map<Deal, number>();
   private readonly tries = new Map<Step, number>();
   constructor(private readonly runtime: OpenSocietyRuntime) {
-    this.settling = dealsOf(runtime);
+    this.settling = [...dealsOf(runtime), ...newcomersOf(runtime)];
     this.building = buildersOf(runtime);
   }
   private get deals(): readonly Deal[] {
@@ -286,7 +289,11 @@ export class Dealers {
     });
   }
 
-  private whoOf = ({ who }: Step) =>
-    who === 'judge' || who === 'mayor' ? holderOf(this.runtime.state, who) : who;
+  private whoOf = ({ who, whoNow }: Step) =>
+    whoNow !== undefined
+      ? whoNow(this.runtime.state)
+      : who === 'judge' || who === 'mayor'
+        ? holderOf(this.runtime.state, who)
+        : who;
   private is = (step: Step, actorId: string) => this.whoOf(step) === actorId;
 }

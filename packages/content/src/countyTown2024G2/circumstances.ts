@@ -154,6 +154,7 @@ const COMPETITIONS = [
     roles: ['h07.wife', 'h12.single', 'h15.younger'],
     subject: '镇卫生院在招的一个护士岗位',
     placeId: 'county-clinic',
+    post: '护士',
   },
   {
     id: 'east-shopfront',
@@ -233,6 +234,7 @@ export function fishbowlCircumstances(
       contenderIds: entry.roles.map(id),
       subject: entry.subject,
       ...('placeId' in entry ? { placeId: entry.placeId } : {}),
+      ...('post' in entry ? { post: entry.post } : {}),
     })),
     referenceIncomes: adults.flatMap((resident) => {
       const income = referenceIncome(opening, resident.id, rng);

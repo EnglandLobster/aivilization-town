@@ -141,11 +141,12 @@ export type Holdings = {
   readonly busyUntil: number;
 };
 export function holdingsOf(state: State, actorId: string): Holdings {
-  const agent = state.world.agents[actorId]!;
+  // Whoever left the town has nothing in it any more.
+  const agent = state.world.agents[actorId];
   return {
     revision: state.revision,
-    cash: agent.balance,
-    goods: { ...agent.inventory },
+    cash: agent?.balance ?? 0,
+    goods: { ...agent?.inventory },
     busyUntil: busyUntil(state, actorId),
   };
 }

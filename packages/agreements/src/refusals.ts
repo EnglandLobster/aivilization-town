@@ -8,6 +8,7 @@ declare module '@aivilization/sim-core' {
     'agreement:expired': null;
     'agreement:not-addressed-to-you': null;
     'agreement:not-yours': null;
+    'agreement:same-account': null;
     'agreement:repeat-shape': null;
     'agreement:too-many-open-proposals': null;
     'agreement:unknown': null;

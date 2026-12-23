@@ -1448,7 +1448,7 @@ async function runSingleChild(ctx, controller) {
         recordOpportunityEvent(townState, event);
         ctx.writeProgress();
       },
-      onNewDay: async (day) => {
+      onTimePassed: async () => {
         if (config.kind === 'agent') {
           const outsiders = await residents.askOutsiders({
             runtime,
@@ -1458,8 +1458,10 @@ async function runSingleChild(ctx, controller) {
             }),
             signal: controller.signal,
           });
-          if (outsiders.length > 0) process.stdout.write(`${JSON.stringify({ day, outsiders })}\n`);
+          if (outsiders.length > 0) process.stdout.write(`${JSON.stringify({ outsiders })}\n`);
         }
+      },
+      onNewDay: async (day) => {
         townState.lastDay = day;
         const sample = buildSample(ctx, 'daily', day, [townState]);
         appendSample(ctx, sample);

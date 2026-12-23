@@ -373,6 +373,8 @@ export type OpeningCompetition = {
   readonly contenderIds: readonly string[];
   readonly subject: string;
   readonly placeId?: string;
+  /** `same-post`: the public post they are after. */
+  readonly post?: string;
 };
 
 /** An unsettled matter from before the town's records: each side's own account, no verdict. */

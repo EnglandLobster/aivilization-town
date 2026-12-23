@@ -175,6 +175,10 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
     ...(owLine === undefined ? [] : [owLine]),
     ...(social === undefined ? [] : [social]),
     `工作：${jobText(standing)}`,
+    // What the town has for somebody without a home or without work.
+    ...(Array.isArray(context.without)
+      ? context.without.filter((line): line is string => typeof line === 'string')
+      : []),
     ...(standing.householdTotal === 0
       ? []
       : [

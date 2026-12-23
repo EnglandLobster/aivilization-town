@@ -1,5 +1,5 @@
 /**
- * Once a simulated day the people outside who have heard of the town are asked, one light model
+ * Each simulated day a few people outside who have heard of the town are asked, one light model
  * call each, whether they move there. The question states what the town has and nothing else; no
  * answer, or an unreadable one, is no. Without a model nobody is asked: code never answers for them.
  *
@@ -41,13 +41,12 @@ export async function askOutsiders(input: {
 }): Promise<readonly OutsiderOutcome[]> {
   const { runtime } = input;
   const outcomes: OutsiderOutcome[] = [];
-  for (const { candidate } of runtime.outsidersToday()) {
-    if (input.signal?.aborted) break;
-    if (Object.keys(runtime.state.world.agents).length >= input.populationLimit) break;
-    // Whoever came before them today may have taken the job or the room: read the town again.
-    const now = runtime.outsidersToday().find((one) => one.candidate.id === candidate.id);
-    if (now === undefined) continue;
-    const answer = comes(await input.ask(QUESTION, now.brief, candidate.id));
+  const room = () => Object.keys(runtime.state.world.agents).length < input.populationLimit;
+  if (!room()) return outcomes;
+  for (const candidate of runtime.outsidersToday()) {
+    if (input.signal?.aborted || !room()) break;
+    // Whoever came before them today may have taken the job or the room: the brief is of now.
+    const answer = comes(await input.ask(QUESTION, runtime.outsiderBrief(candidate), candidate.id));
     // A run that was stopped meanwhile leaves the question open; it is asked again.
     if (input.signal?.aborted) break;
     const came = answer === true;
@@ -55,7 +54,7 @@ export async function askOutsiders(input: {
     if (!kept.ok) throw new Error(`outsider-answer-not-kept:${kept.error ?? 'unknown'}`);
     outcomes.push({
       id: candidate.id,
-      name: now.candidate.displayName,
+      name: candidate.displayName,
       came,
       ...(answer === undefined ? { unread: true as const } : {}),
     });

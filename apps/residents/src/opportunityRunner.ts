@@ -274,9 +274,11 @@ export type OpportunityRunnerOptions = {
   readonly isolation?: Partial<ResidentIsolationPolicy>;
   /**
    * Called once each time the clock crosses into a new simulated day (the day's index), before
-   * anyone acts on it: people outside are asked here whether they come. Absent: nothing runs.
+   * anyone acts on it. Absent: nothing runs.
    */
   readonly onNewDay?: (day: number) => Promise<void>;
+  /** Called after each step of the clock: people outside are asked here whether they come. */
+  readonly onTimePassed?: () => Promise<void>;
   /**
    * Ready-queue working-set locality (`wakeLocality.ts`): `off` keeps the same-instant order
    * byte-for-byte; `mru` prefers the bounded hot cohort under fairness bounds. Absent: off.
@@ -413,6 +415,7 @@ export async function runResidentOpportunities(
       lastDay = day;
       await options.onNewDay?.(day);
     }
+    await options.onTimePassed?.();
     // Let the town's HTTP server and stop handlers run between advances.
     await yieldToEventLoop();
   };

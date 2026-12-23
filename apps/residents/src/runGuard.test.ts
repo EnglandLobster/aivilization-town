@@ -1,14 +1,7 @@
 /** A real-model run stays within its limits, across stops, and never acts on another model's words. */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
-import { createRunGuard } from './runGuard';
+import { expect, test } from 'vitest';
+import { createRunGuard, NO_USAGE, tokensOf, type RunUsage } from './runGuard';
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
 const answer = (model: string, prompt = 900, completion = 100) =>
   new Response(
     JSON.stringify({ model, usage: { prompt_tokens: prompt, completion_tokens: completion } }),
@@ -16,13 +9,12 @@ const answer = (model: string, prompt = 900, completion = 100) =>
 function guarded(
   respond: () => Response | Promise<Response>,
   maxTotalTokens = 10_000,
-  at?: string,
+  before: RunUsage = NO_USAGE,
 ) {
-  const root = at ?? mkdtempSync(join(tmpdir(), 'run-guard-'));
-  if (at === undefined) roots.push(root);
   const told: string[] = [];
   const guard = createRunGuard({
-    root,
+    before,
+    keep: () => {},
     concurrency: 1,
     maxTotalTokens,
     servedModel: 'ours',
@@ -32,20 +24,21 @@ function guarded(
   });
   const ask = () =>
     guard.fetch('http://model.test', { method: 'POST', body: '{"max_tokens":100}' });
-  return { root, told, guard, ask };
+  return { told, guard, ask, tokens: () => tokensOf(guard.usage()) };
 }
 
 test('drains near the limit, sends nothing past it, and a later process goes on from the same count', async () => {
   const first = guarded(() => answer('ours'));
   for (let i = 0; i < 8; i++) await first.ask();
   expect(first.told).toEqual(['drain token-limit-near']);
-  const second = guarded(() => answer('ours'), 10_000, first.root);
+  const second = guarded(() => answer('ours'), 10_000, first.guard.usage());
   expect(second.told).toEqual(['drain token-limit-near']);
   await second.ask();
   await second.ask();
   await expect(second.ask()).rejects.toThrow('token-limit');
   expect(second.told.at(-1)).toBe('stop token-limit');
-  expect(second.guard.usage()).toMatchObject({ requests: 10, totalTokens: 10_000 });
+  expect(second.guard.usage().requests).toBe(10);
+  expect(second.tokens()).toBe(10_000);
 });
 
 test('another model, a refused key and a spent quota end the run at the first answer', async () => {
@@ -66,10 +59,10 @@ test('another model, a refused key and a spent quota end the run at the first an
 test('a request that was sent and never answered counts; one that never arrived does not', async () => {
   const lost = guarded(() => Promise.reject(new Error('aborted')));
   await expect(lost.ask()).rejects.toThrow('aborted');
-  expect(lost.guard.usage().totalTokens).toBeGreaterThan(100);
+  expect(lost.tokens()).toBeGreaterThan(100);
   const away = guarded(() =>
     Promise.reject(new Error('fetch failed', { cause: { code: 'ECONNREFUSED' } })),
   );
   await expect(away.ask()).rejects.toThrow('fetch failed');
-  expect(away.guard.usage().totalTokens).toBe(0);
+  expect(away.tokens()).toBe(0);
 });

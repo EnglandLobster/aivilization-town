@@ -65,8 +65,6 @@ export type ChatCompletionUsage = {
 export type ChatCompletionResult = {
   readonly measurement?: { readonly serializedChars: number; readonly cacheReported: boolean };
   readonly model: string;
-  /** Serving backend ID reported by the gateway via `x-strata-backend`, when present. */
-  readonly backend?: string;
   readonly message: ChatAssistantMessage;
   readonly finishReason: string;
   readonly usage?: ChatCompletionUsage;
@@ -111,8 +109,6 @@ export type ChatCompletionClientConfig = {
    * not count it. Past it, the answer counts as an ordinary failure.
    */
   readonly maxBackpressureMs?: number;
-  /** Told each time a full queue is waited out (an endpoint router steers new wakes away). */
-  readonly onBackpressure?: (retryAfterMs: number) => void;
   /** Uniform in [0, 1) for retry jitter (default `Math.random`; tests inject it). */
   readonly random?: () => number;
   /** Waits between attempts, rejecting when `signal` aborts (default: a timer; tests inject it). */
@@ -323,18 +319,15 @@ export function createChatCompletionClient(
           });
           if (response.ok) {
             const text = await response.text();
-            const backendHeader = response.headers.get('x-strata-backend')?.trim();
-            const backend = backendHeader ? backendHeader : undefined;
             settled = true;
             try {
-              const parsed = parseResponse(
-                JSON.parse(text) as unknown,
-                request.model,
-                request.measureRequest ? body.length : undefined,
-              );
               return {
                 ok: true,
-                result: backend === undefined ? parsed : { ...parsed, backend },
+                result: parseResponse(
+                  JSON.parse(text) as unknown,
+                  request.model,
+                  request.measureRequest ? body.length : undefined,
+                ),
               };
             } catch (error) {
               return {
@@ -451,7 +444,6 @@ export function createChatCompletionClient(
           // together do not return together), off the wake's budget, and ask again.
           const wait = Math.min(retryAfterMs * (1 + 0.25 * random()), MAX_RETRY_DELAY_MS);
           backpressureMs += wait;
-          config.onBackpressure?.(retryAfterMs);
           request.admission?.waiting?.(true);
           try {
             await sleep(wait, request.signal);

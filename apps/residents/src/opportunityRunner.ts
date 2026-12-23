@@ -247,6 +247,11 @@ export type OpportunityRunnerOptions = {
   /** The resident's driver evidence directory. */
   readonly directory: (actorId: string) => string;
   readonly createDriver: ResidentDriverFactory;
+  /**
+   * Where a resident's wake would think, and how many wakes that place takes at once; absent: one
+   * place, `concurrency` wide. A wake waits for its own place, never for another's.
+   */
+  readonly placeOf?: (actorId: string) => { readonly name: string; readonly concurrency: number };
   /** Wakes running at once (at least 1). */
   readonly concurrency: number;
   /** Turns to begin, or opportunities in which someone acts; absent runs until idle or stopped. */
@@ -364,6 +369,8 @@ export async function runResidentOpportunities(
   const wakeSignal =
     signal === undefined ? failed.signal : AbortSignal.any([signal, failed.signal]);
   const inFlight = new Map<string, Promise<void>>();
+  /** Where the wakes in flight think. */
+  const thinksAt = new Map<string, string>();
   const locality =
     options.wakeLocalityScheduler ??
     (options.wakeLocality?.mode === 'mru'
@@ -402,6 +409,36 @@ export async function runResidentOpportunities(
           : options.limit.acted - acted - inFlight.size,
       );
     return free;
+  };
+  /** Who of those due starts now: from each place as many as it has slots for, `free` in all. */
+  const starting = (due: readonly string[], free: number): string[] => {
+    const now = runtime.state.world.clock.now;
+    const pick = (actorIds: readonly string[], limit: number) =>
+      locality === undefined
+        ? actorIds.slice(0, limit)
+        : locality.rank(
+            actorIds.map((actorId) => ({
+              actorId,
+              nextWakeAt: runtime.state.residents[actorId]?.nextWakeAt ?? now,
+            })),
+            now,
+            limit,
+          );
+    const { placeOf } = options;
+    if (placeOf === undefined) return pick(due, free);
+    const places = new Map<string, { slots: number; readonly due: string[] }>();
+    for (const actorId of due) {
+      const { name, concurrency } = placeOf(actorId);
+      const place = places.get(name) ?? {
+        slots: concurrency - [...thinksAt.values()].filter((at) => at === name).length,
+        due: [],
+      };
+      place.due.push(actorId);
+      places.set(name, place);
+    }
+    return [...places.values()]
+      .flatMap((place) => pick(place.due, Math.max(0, Math.min(free, place.slots))))
+      .slice(0, free);
   };
   const dayOf = (at: number) => Math.floor(at / MAX_ADVANCE_MS);
   let lastDay = dayOf(runtime.state.world.clock.now);
@@ -444,6 +481,7 @@ export async function runResidentOpportunities(
             now: turnStartedAt,
             wakeReason: runtime.state.residents[actorId]?.wakeReason,
           });
+    if (options.placeOf !== undefined) thinksAt.set(actorId, options.placeOf(actorId).name);
     const sessionId = residentSessionId(runtime.state, actorId);
     const turn = runtime.beginTurn(actorId);
     const opportunity = ++started;
@@ -586,6 +624,7 @@ export async function runResidentOpportunities(
       .finally(() => {
         locality?.finished(actorId);
         inFlight.delete(actorId);
+        thinksAt.delete(actorId);
       });
     inFlight.set(actorId, wake);
   };
@@ -636,33 +675,14 @@ export async function runResidentOpportunities(
       ) {
         const free = slots();
         if (free > 0) {
-          const plan =
-            locality === undefined
-              ? planResidentRound(
-                  runtime.state,
-                  runtime.manifest.policy,
-                  free,
-                  new Set(inFlight.keys()),
-                )
-              : planResidentRound(
-                  runtime.state,
-                  runtime.manifest.policy,
-                  Number.MAX_SAFE_INTEGER,
-                  new Set(inFlight.keys()),
-                );
+          const plan = planResidentRound(
+            runtime.state,
+            runtime.manifest.policy,
+            Number.MAX_SAFE_INTEGER,
+            new Set(inFlight.keys()),
+          );
           if (plan.kind === 'round') {
-            let actorIds = plan.actorIds;
-            if (locality !== undefined) {
-              const now = runtime.state.world.clock.now;
-              actorIds = locality.rank(
-                actorIds.map((actorId) => ({
-                  actorId,
-                  nextWakeAt: runtime.state.residents[actorId]?.nextWakeAt ?? now,
-                })),
-                now,
-                free,
-              );
-            }
+            const actorIds = starting(plan.actorIds, free);
             // A batch of due residents runs as separate turns, each committing a journal entry and
             // building its context synchronously. Yield between starts so a pending stop signal is
             // handled before the next wake, and never begin another turn once the run stopped.

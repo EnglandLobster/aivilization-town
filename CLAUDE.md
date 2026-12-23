@@ -61,8 +61,9 @@ pnpm residents --help
 ```
 
 A real-model run of some days goes through `apps/residents/scripts/live-town.mjs` (`prepare`, `start`,
-`status`, `stop`, `archive`; usage at its top): program without `node_modules`, key by file, total-token,
-concurrency and day limits, and it ends when another model answers or access is refused. Walk it without a
+`status`, `stop`, `archive`; usage at its top): program without `node_modules`, a list of one or more
+model backends (key by file, own concurrency, compaction and token limit), a day limit. A backend that
+refuses or answers as another model is left; with none left the run ends. Walk it without a
 model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 

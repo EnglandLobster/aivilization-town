@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   brainRoutingId,
@@ -28,7 +28,14 @@ import {
   resolveResidentDriver,
   withTownMemoryDefault,
 } from '../residentDriver';
-import { createRunGuard, RUN_USAGE_FILE } from '../runGuard';
+import type { OpenAiCompatibleFetch } from '@aivilization/llm';
+import {
+  backendEnvironment,
+  BACKENDS_FILE,
+  openBackends,
+  parseBackends,
+  type BackendPlan,
+} from '../backends';
 import { residentReport, verifyResidentChain, writeResidentReportJson } from '../report';
 import { startResidentServer } from '../server';
 import {
@@ -140,9 +147,12 @@ export const runCommand: OperatorCommand = {
     '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
     '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
     '          (or AIVILIZATION_LLM_API_KEY_FILE, a file holding it)',
-    `          AIVILIZATION_LLM_MAX_TOTAL_TOKENS=N bounds the town over all its runs (counted in DIR/${RUN_USAGE_FILE}): near it no new wake`,
-    '          starts and the running ones finish; AIVILIZATION_LLM_SERVED_MODEL=NAME ends the run when the server answers as another model.',
-    '          With either set, an answer about access, quota or rate (401, 402, 403, 429) ends the run too',
+    `          AIVILIZATION_LLM_MAX_TOTAL_TOKENS=N bounds the town over all its runs (counted in DIR/${BACKENDS_FILE}): near it no new wake`,
+    '          starts and the running ones finish; AIVILIZATION_LLM_SERVED_MODEL=NAME refuses the words of any other model.',
+    '          With either set, an answer about access, quota or rate (401, 402, 403, 429) ends the use of the server.',
+    '          AIVILIZATION_LLM_BACKENDS=FILE names several backends instead of one, a JSON array of {name, endpoint, keyFile, model,',
+    '          concurrency, contextWindowTokens, compactTokens, hardLimitTokens, maxTotalTokens, extraBody?}: each resident lives on one,',
+    '          each has both bounds above, and the residents of one that stops go on on the others; --concurrency is then their sum',
     '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY=N, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
     '          conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed.',
     '          Unified three-level soft compaction (one path for every model tier, tuned only by parameters):',
@@ -159,8 +169,6 @@ export const runCommand: OperatorCommand = {
     '          3) AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 220000) closes the wake safely and compacts in place,',
     '          with provider overflow/reopening as the fallback; ..._CONTEXT_WINDOW_TOKENS (default 1000000) bounds all',
     '          thresholds (e.g. a 128k deployment sets context 128000, compact 80000, hard 110000);',
-    '          optional AIVILIZATION_RESIDENT_BACKEND_COMPACTION (JSON object keyed by x-strata-backend or model:<name>)',
-    '          overrides compactTokens/hardLimitTokens/contextWindowTokens dynamically per serving backend;',
     '          AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=keep|drop (default keep): drop leaves the reasoning text of finished',
     '          wakes out of the saved conversation',
     '          AIVILIZATION_RESIDENT_WAKE_STEPS=N (default 40, or the town policy maxCallsPerTurn): one wake step',
@@ -213,38 +221,66 @@ export const runCommand: OperatorCommand = {
       controller.abort(reason);
     };
     const {
+      AIVILIZATION_LLM_BACKENDS: backendsFile,
       AIVILIZATION_LLM_MAX_TOTAL_TOKENS: totalTokens,
       AIVILIZATION_LLM_SERVED_MODEL: served,
     } = process.env;
-    const guard =
-      values.brain !== undefined || !(totalTokens || served)
-        ? undefined
-        : createRunGuard({
-            root,
-            concurrency: integer(values.concurrency, 1, MAX_RUN_CONCURRENCY),
-            ...(totalTokens
-              ? { maxTotalTokens: integer(totalTokens, 1, Number.MAX_SAFE_INTEGER) }
-              : {}),
-            ...(served ? { servedModel: served } : {}),
-            drain,
-            stop: (reason) => {
-              process.exitCode = 1;
-              abort(reason);
+    const several = Boolean(backendsFile) && values.brain === undefined;
+    if (several && (values.endpoint !== undefined || values.model !== undefined))
+      throw new Error('AIVILIZATION_LLM_BACKENDS names the endpoints and models');
+    const configure =
+      (
+        one: { readonly model?: string | undefined; readonly endpoint?: string | undefined },
+        env = {},
+      ) =>
+      (fetch: OpenAiCompatibleFetch | undefined) =>
+        withTownMemoryDefault(
+          resolveResidentDriver(
+            {
+              ...one,
+              driver: values.driver,
+              softCompactTokens: values['soft-compact-tokens'],
+              softCompactLowTokens: values['soft-compact-low-tokens'],
+              brain: values.brain,
+              brainSeed: values['brain-seed'],
+              brainSteps: values['brain-steps'],
+              fetch,
             },
-          });
+            { ...process.env, ...env },
+          ),
+        );
     // Resolved before the town is opened or anyone's opportunity is taken.
-    const resolved = resolveResidentDriver({
-      driver: values.driver,
-      model: values.model,
-      endpoint: values.endpoint,
-      softCompactTokens: values['soft-compact-tokens'],
-      softCompactLowTokens: values['soft-compact-low-tokens'],
-      brain: values.brain,
-      brainSeed: values['brain-seed'],
-      brainSteps: values['brain-steps'],
-      fetch: guard?.fetch,
+    const plans: readonly BackendPlan[] = several
+      ? parseBackends(JSON.parse(readFileSync(backendsFile!, 'utf8'))).map((one) => ({
+          name: one.name,
+          concurrency: one.concurrency,
+          maxTotalTokens: one.maxTotalTokens,
+          servedModel: one.model,
+          configure: configure({}, backendEnvironment(one)),
+        }))
+      : [
+          {
+            name: 'model',
+            concurrency: integer(values.concurrency, 1, MAX_RUN_CONCURRENCY),
+            ...(values.brain !== undefined || !totalTokens
+              ? {}
+              : { maxTotalTokens: integer(totalTokens, 1, Number.MAX_SAFE_INTEGER) }),
+            ...(values.brain !== undefined || !served ? {} : { servedModel: served }),
+            configure: configure({ model: values.model, endpoint: values.endpoint }),
+          },
+        ];
+    const pool = openBackends({
+      root,
+      plans,
+      drain,
+      stop: (reason) => {
+        process.exitCode = 1;
+        abort(reason);
+      },
+      onStopped: (backend, reason) => print({ backend, status: 'backend-stopped', reason }),
     });
-    const concurrencyBeforeRun = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+    const { config } = pool.backends[0]!;
+    const concurrencyBeforeRun = plans.reduce((sum, one) => sum + one.concurrency, 0);
     const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
     const wakeLocality = resolveWakeLocalityConfig({
       flag: values['wake-locality'],
@@ -269,8 +305,10 @@ export const runCommand: OperatorCommand = {
     const routing = resolveBrainRouting({
       brainTiers: values['brain-tiers'],
       brainRouting: values['brain-routing'],
-      model: resolved.model,
+      model: config.model,
     });
+    if (routing !== undefined && plans.length > 1)
+      throw new Error('a model per tier and several backends exclude each other');
     const wakeStepGuardrail =
       values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
     const stop = () => (draining.signal.aborted ? abort('run-stopped') : drain('stop-signal'));
@@ -294,10 +332,15 @@ export const runCommand: OperatorCommand = {
       throw error;
     }
     const { runtime, credentials } = opened;
-    // A generation-2 town runs with memory-continuity-v1 unless the run says otherwise.
-    const config = withTownMemoryDefault(resolved, runtime.manifest);
     print({
-      ...describeResidentDriver(config),
+      ...(plans.length === 1
+        ? describeResidentDriver(config)
+        : {
+            backends: pool.backends.map((one) => ({
+              name: one.name,
+              ...describeResidentDriver(one.config),
+            })),
+          }),
       ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
       ...(values.mode === 'free'
         ? {
@@ -341,13 +384,16 @@ export const runCommand: OperatorCommand = {
           ? undefined
           : integer(values['population-limit'], 1, 100_000),
       );
+      pool.settle(Object.keys(runtime.state.residents).sort());
       const untilMs = continuousUntil(values, runtime.state.world.clock.now);
       const outcome = await runResidentOpportunities({
         runtime,
         endpoint: server.url,
         token: (actorId) => credentials.issue(actorId),
         directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
-        createDriver: brainRoutedDriverFactory(config, routing, runtime),
+        createDriver: (input) =>
+          brainRoutedDriverFactory(pool.of(input.actorId).config, routing, runtime)(input),
+        placeOf: pool.of,
         concurrency,
         ...(untilMs === undefined ? {} : { untilMs }),
         // Continuous mode runs to its instant; a town-wide target or --turns still bounds a run.
@@ -392,10 +438,11 @@ export const runCommand: OperatorCommand = {
         ...(config.kind === 'agent'
           ? {
               onTimePassed: async () => {
+                const asked = pool.any().config;
                 const outsiders = await askOutsiders({
                   runtime,
                   populationLimit,
-                  ask: modelAsks(runtime, config.client, routing?.models.C ?? config.model, {
+                  ask: modelAsks(runtime, asked.client, routing?.models.C ?? asked.model, {
                     ...(routing === undefined ? {} : { routingId: brainRoutingId(routing) }),
                     signal: controller.signal,
                   }),
@@ -464,7 +511,7 @@ export const runCommand: OperatorCommand = {
           observerCommand: `pnpm residents serve --root ${root}`,
           ...(wakeLocalityStats === undefined ? {} : { wakeLocality: wakeLocalityStats }),
           ...(calmAutopilotStats === undefined ? {} : { calmAutopilot: calmAutopilotStats }),
-          ...(guard === undefined ? {} : { modelUse: guard.usage() }),
+          modelUse: pool.usage(),
         });
       } finally {
         runtime.close();

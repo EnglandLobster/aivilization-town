@@ -1,10 +1,5 @@
 import { expect, test } from 'vitest';
-import {
-  RESIDENT_DRIVERS,
-  describeResidentDriver,
-  resolveBackendCompactionLimits,
-  resolveResidentDriver,
-} from './residentDriver';
+import { RESIDENT_DRIVERS, describeResidentDriver, resolveResidentDriver } from './residentDriver';
 
 test('only native agent driver is supported; opencode driver is rejected', () => {
   expect(RESIDENT_DRIVERS).toEqual(['agent']);
@@ -15,38 +10,23 @@ test('only native agent driver is supported; opencode driver is rejected', () =>
 
 const base = { AIVILIZATION_LLM_MODEL: 'qwen', AIVILIZATION_LLM_API_KEY: 'k' };
 
-test('one server by default, several from AIVILIZATION_LLM_ENDPOINTS; each its own pool, recorded without the key', () => {
-  const one = resolveResidentDriver({}, { ...base, AIVILIZATION_LLM_ENDPOINT: 'http://a.test/v1' });
-  expect(describeResidentDriver(one)).toMatchObject({
-    endpoints: [{ host: 'a.test', gateway: { maxConcurrent: 16, adaptive: { minConcurrent: 8 } } }],
-  });
-  const two = resolveResidentDriver(
-    {},
-    {
-      ...base,
-      AIVILIZATION_LLM_ENDPOINTS:
-        '[{"endpoint":"http://a.test/v1","maxConcurrent":16},{"endpoint":"http://b.test/v1","maxConcurrent":8}]',
-      AIVILIZATION_LLM_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}',
-    },
+test('the record of a run names its server and pool, never the key', () => {
+  const record = describeResidentDriver(
+    resolveResidentDriver(
+      {},
+      {
+        ...base,
+        AIVILIZATION_LLM_ENDPOINT: 'http://a.test/v1',
+        AIVILIZATION_LLM_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}',
+      },
+    ),
   );
-  const record = describeResidentDriver(two);
   expect(record).toMatchObject({
-    endpoints: [
-      { host: 'a.test', gateway: { maxConcurrent: 16 } },
-      { host: 'b.test', gateway: { maxConcurrent: 8, adaptive: { minConcurrent: 8 } } },
-    ],
+    endpointHost: 'a.test',
+    gateway: { maxConcurrent: 16, adaptive: { minConcurrent: 8 } },
     extraBody: { chat_template_kwargs: { enable_thinking: false } },
   });
   expect(JSON.stringify(record)).not.toContain('"k"');
-  expect(() =>
-    resolveResidentDriver(
-      { endpoint: 'http://c.test/v1' },
-      { ...base, AIVILIZATION_LLM_ENDPOINTS: '[{"endpoint":"http://a.test/v1"}]' },
-    ),
-  ).toThrow(/exclude each other/);
-  expect(() =>
-    resolveResidentDriver({}, { ...base, AIVILIZATION_LLM_ENDPOINTS: '[{"url":"x"}]' }),
-  ).toThrow(/JSON array/);
 });
 
 test('brain providers use the same resident run settings (compaction, memory, prompt policy) as model runs', () => {
@@ -302,125 +282,4 @@ test('AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS and AIVI
       { ...base, AIVILIZATION_LLM_SESSION_SCOPE: 'global' },
     ),
   ).toThrow(/conversation or resident/u);
-});
-
-test('AIVILIZATION_RESIDENT_BACKEND_COMPACTION parses, validates, describes only when set, and resolves limits', () => {
-  const defaults = resolveResidentDriver({ model: 'qwen', endpoint: 'http://a.test/v1' }, base);
-  expect(describeResidentDriver(defaults)).not.toHaveProperty('backendCompaction');
-
-  const cloudTier = {
-    compactTokens: 256_000,
-    hardLimitTokens: 300_000,
-    contextWindowTokens: 1_048_576,
-  };
-  const localTier = {
-    compactTokens: 48_000,
-    hardLimitTokens: 64_000,
-    contextWindowTokens: 131_072,
-  };
-  const configuredMap = {
-    'aliyun-tokenplan-qwen4': cloudTier,
-    'opencode-hy4-flash': cloudTier,
-    'minimax-m31-flash': cloudTier,
-    '8259cl-split': localTier,
-    'i9-gpu0': localTier,
-    'model:hy4-flash': cloudTier,
-  };
-  const configured = resolveResidentDriver(
-    { model: 'qwen', endpoint: 'http://a.test/v1' },
-    {
-      ...base,
-      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '48000',
-      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '64000',
-      AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '131072',
-      AIVILIZATION_RESIDENT_BACKEND_COMPACTION: JSON.stringify(configuredMap),
-    },
-  );
-  expect(describeResidentDriver(configured)).toMatchObject({
-    compactTokens: 48_000,
-    hardLimitTokens: 64_000,
-    contextWindowTokens: 131_072,
-    backendCompaction: configuredMap,
-  });
-
-  // Pure resolution rules.
-  expect(
-    resolveBackendCompactionLimits(localTier, undefined, 'aliyun-tokenplan-qwen4', 'hy4-flash'),
-  ).toBe(localTier);
-  expect(
-    resolveBackendCompactionLimits(localTier, configuredMap, 'aliyun-tokenplan-qwen4', 'qwen'),
-  ).toEqual(cloudTier);
-  expect(
-    resolveBackendCompactionLimits(localTier, configuredMap, '8259cl-split', 'hy4-flash'),
-  ).toEqual(localTier);
-  expect(resolveBackendCompactionLimits(localTier, configuredMap, undefined, 'hy4-flash')).toEqual(
-    cloudTier,
-  );
-  // Explicit unknown backend falls back to baseLimits rather than model:*.
-  expect(
-    resolveBackendCompactionLimits(localTier, configuredMap, 'unknown-node', 'hy4-flash'),
-  ).toEqual(localTier);
-  expect(resolveBackendCompactionLimits(localTier, configuredMap, 'toString', undefined)).toEqual(
-    localTier,
-  );
-
-  // Validation errors.
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      { ...base, AIVILIZATION_RESIDENT_BACKEND_COMPACTION: '[]' },
-    ),
-  ).toThrow(/JSON object/u);
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_BACKEND_COMPACTION: JSON.stringify({
-          'bad-tier': {
-            compactTokens: 64_000,
-            hardLimitTokens: 64_000,
-            contextWindowTokens: 131_072,
-          },
-        }),
-      },
-    ),
-  ).toThrow(/below hardLimitTokens/u);
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_BACKEND_COMPACTION: JSON.stringify({
-          'bad-window': {
-            compactTokens: 48_000,
-            hardLimitTokens: 140_000,
-            contextWindowTokens: 131_072,
-          },
-        }),
-      },
-    ),
-  ).toThrow(/contextWindowTokens/u);
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_BACKEND_COMPACTION: JSON.stringify({
-          'extra-key': { ...localTier, extra: 1 },
-        }),
-      },
-    ),
-  ).toThrow(/unexpected keys/u);
-  expect(() =>
-    resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_BACKEND_COMPACTION: JSON.stringify({
-          ' padded ': localTier,
-        }),
-      },
-    ),
-  ).toThrow(/trimmed/u);
 });

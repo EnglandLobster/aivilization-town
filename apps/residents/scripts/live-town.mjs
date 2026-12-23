@@ -2,15 +2,19 @@
 // One town lived by a real model for some days: prepared, started, stopped, gone on with, kept.
 //
 //   node scripts/live-town.mjs prepare --dir DIR [--count 40] [--seed SEED]
-//   node scripts/live-town.mjs start   --dir DIR --endpoint URL --key-file FILE --concurrency 4
-//                                      --max-total-tokens 50000000 (--until-day 1 | --hours 2)
-//                                      [--model NAME] [--thinking on|off]
+//   node scripts/live-town.mjs start   --dir DIR --backends FILE (--until-day 1 | --hours 2)
+//                                      [--thinking on|off]
 //   node scripts/live-town.mjs status  --dir DIR
 //   node scripts/live-town.mjs stop    --dir DIR      (running wakes finish first; start goes on)
 //   node scripts/live-town.mjs archive --dir DIR --to FILE.tar.zst
 //
-// DIR holds `program/` (the CLI in one piece, without node_modules), `town/` and `run.log`. The key
-// stays in its file: only the path is passed on. The token limit is the town's over all its starts.
+// DIR holds `program/` (the CLI in one piece, without node_modules), `town/` and `run.log`.
+// FILE lists the model backends, one or several, all of the same model; each resident lives on one:
+//   [{ "name": "own", "endpoint": "http://HOST:PORT/v1", "keyFile": "/path/key", "model": "NAME",
+//      "concurrency": 4, "contextWindowTokens": 131072, "compactTokens": 48000,
+//      "hardLimitTokens": 64000, "maxTotalTokens": 50000000,
+//      "extraBody": { "strata_prefix": { "messages": 1 } } }, …]
+// A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   accessSync,
@@ -34,13 +38,9 @@ const { values, positionals } = parseArgs({
     dir: { type: 'string' },
     count: { type: 'string', default: '40' },
     seed: { type: 'string' },
-    endpoint: { type: 'string' },
-    'key-file': { type: 'string' },
-    concurrency: { type: 'string' },
-    'max-total-tokens': { type: 'string' },
+    backends: { type: 'string' },
     'until-day': { type: 'string' },
     hours: { type: 'string' },
-    model: { type: 'string', default: 'qwen4-35b-a3b-ud-iq4_xs' },
     thinking: { type: 'string', default: 'on' },
     to: { type: 'string' },
   },
@@ -70,18 +70,12 @@ const systemctl = (...args) =>
   spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' }).stdout.trim();
 const running = () =>
   ['active', 'deactivating', 'activating'].includes(systemctl('is-active', unit));
-const usage = () => {
-  const file = join(town, 'llm-usage.json');
-  return existsSync(file)
-    ? json(file)
-    : {
-        requests: 0,
-        promptTokens: 0,
-        cachedPromptTokens: 0,
-        completionTokens: 0,
-        unansweredTokens: 0,
-      };
+/** By backend: what the town used there, and why it stopped, if it did. */
+const used = () => {
+  const file = join(town, 'llm-backends.json');
+  return existsSync(file) ? json(file).backends : {};
 };
+const total = (one) => one.promptTokens + one.completionTokens + one.unansweredTokens;
 /** The town's clock as the log last told it; before the first run, the hour it opens at. */
 const clock = () =>
   Number(
@@ -183,45 +177,37 @@ const reachable = ({ hostname, port, protocol }) =>
 async function start() {
   if (running()) fail(`${unit} is running`);
   check();
-  const url = new URL(need('endpoint'));
-  if (url.pathname === '/') url.pathname = '/v1';
-  const keyFile = resolve(need('key-file'));
-  accessSync(keyFile);
-  if ((statSync(keyFile).mode & 0o077) !== 0)
-    fail('the key file must be readable by its owner only');
-  if (readFileSync(keyFile, 'utf8').trim() === '') fail('the key file is empty');
+  const backends = json(resolve(need('backends')));
+  for (const one of backends) {
+    accessSync(one.keyFile);
+    if ((statSync(one.keyFile).mode & 0o077) !== 0)
+      fail(`${one.name}: the key file must be readable by its owner only`);
+    if (readFileSync(one.keyFile, 'utf8').trim() === '') fail(`${one.name}: the key file is empty`);
+    const url = new URL(one.endpoint);
+    if (!(await reachable(url))) fail(`${one.name}: ${url.host} does not answer`);
+    one.extraBody = {
+      chat_template_kwargs: { enable_thinking: values.thinking === 'on' },
+      ...one.extraBody,
+    };
+  }
   if ((values['until-day'] === undefined) === (values.hours === undefined))
     fail('give --until-day or --hours');
   if (!['on', 'off'].includes(values.thinking)) fail('--thinking is on or off');
-  const concurrency = whole('concurrency');
-  const limit = whole('max-total-tokens');
   const now = clock();
   const until =
     values.hours === undefined ? whole('until-day') * DAY_MS : now + whole('hours') * 3_600_000;
   if (until <= now) fail(`the town is already at ${(now / DAY_MS).toFixed(2)} days`);
   const { bavail, bsize } = statfsSync(dir);
   if (bavail * bsize < LEAST_FREE_BYTES) fail('less than 5 GB left on the disk');
-  if (!(await reachable(url))) fail(`${url.host} does not answer`);
+  // The run reads the list as it was at its start; it names key files and holds no key.
+  const list = join(dir, 'backends.json');
+  writeFileSync(list, `${JSON.stringify(backends, null, 2)}\n`, { mode: 0o600 });
   const env = {
     NODE_OPTIONS: '--max-old-space-size=6144',
-    AIVILIZATION_LLM_ENDPOINT: url.href,
-    AIVILIZATION_LLM_API_KEY_FILE: keyFile,
-    AIVILIZATION_LLM_MODEL: values.model,
-    AIVILIZATION_LLM_SERVED_MODEL: values.model,
-    AIVILIZATION_LLM_MAX_TOTAL_TOKENS: limit,
-    AIVILIZATION_LLM_MAX_CONCURRENCY: concurrency,
-    AIVILIZATION_LLM_MIN_CONCURRENCY: 1,
+    AIVILIZATION_LLM_BACKENDS: list,
     AIVILIZATION_LLM_MAX_TOKENS: 8_192,
     AIVILIZATION_LLM_TIMEOUT_MS: 240_000,
     AIVILIZATION_LLM_SESSION_HEADER: 'X-Session-Id',
-    AIVILIZATION_LLM_EXTRA_BODY: JSON.stringify({
-      chat_template_kwargs: { enable_thinking: values.thinking === 'on' },
-      strata_prefix: { messages: 1 },
-    }),
-    // The local tier: a server with a 128K context.
-    AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: 131_072,
-    AIVILIZATION_RESIDENT_COMPACT_TOKENS: 48_000,
-    AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: 64_000,
     AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: 0,
     AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: 12_000,
     AIVILIZATION_RESIDENT_TAIL_TOKENS: 5_000,
@@ -246,22 +232,21 @@ async function start() {
     'run',
     `--root=${town}`,
     '--mode=free',
-    `--concurrency=${concurrency}`,
     '--timeout=300000',
     `--until-ms=${until}`,
   ]);
   appendFileSync(
     starts,
-    `${JSON.stringify({ at: new Date().toISOString(), host: url.host, model: values.model, thinking: values.thinking, concurrency, limit, until, clock: now, usage: usage() })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), backends, thinking: values.thinking, until, clock: now, used: used() })}\n`,
   );
   process.stdout.write(
-    `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末，总量上限 ${limit}\n`,
+    `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末；${backends
+      .map((one) => `${one.name} 并发 ${one.concurrency}、上限 ${one.maxTotalTokens}`)
+      .join('；')}\n`,
   );
 }
 
 function status() {
-  const now = usage();
-  const total = now.promptTokens + now.completionTokens + now.unansweredTokens;
   const at = clock();
   const last = existsSync(log)
     ? [
@@ -272,37 +257,50 @@ function status() {
     : undefined;
   const lines = [
     `${running() ? '在跑' : '停着'}；镇上过了 ${(at / 3_600_000).toFixed(1)} 小时；最近一次结束：${last ? `${last[1]} ${last[2] ?? ''}` : '没有'}`,
-    `请求 ${now.requests}，总 token ${total}（输入 ${now.promptTokens}，其中缓存 ${now.cachedPromptTokens}；输出 ${now.completionTokens}；没等到回答的按最多算 ${now.unansweredTokens}）`,
   ];
+  const now = used();
   const began = existsSync(starts)
     ? JSON.parse(readFileSync(starts, 'utf8').trim().split('\n').at(-1))
     : undefined;
-  if (began !== undefined && at > began.clock) {
-    // Of the last start only: how fast, how much, how well cached, and the wait for an answer.
-    const from = Date.parse(began.at);
-    const took = [];
-    let wakes = 0;
-    let latest = from;
-    const agents = join(town, 'agent');
-    for (const id of existsSync(agents) ? readdirSync(agents) : []) {
-      if (!statSync(join(agents, id)).isDirectory()) continue;
-      for (const file of readdirSync(join(agents, id))) {
-        const path = join(agents, id, file);
-        if (!/^turn-.*\.json$/u.test(file) || statSync(path).mtimeMs < from) continue;
-        wakes += 1;
-        latest = Math.max(latest, statSync(path).mtimeMs);
-        for (const one of json(path).requestMeasurements ?? [])
-          if (one.ok) took.push(one.elapsedMs);
-      }
+  const from = began === undefined ? 0 : Date.parse(began.at);
+  // Of the last start only: the wakes and the waits for an answer, by the host that answered.
+  const hosts = new Map();
+  let latest = from;
+  const agents = join(town, 'agent');
+  for (const id of began !== undefined && existsSync(agents) ? readdirSync(agents) : []) {
+    if (!statSync(join(agents, id)).isDirectory()) continue;
+    for (const file of readdirSync(join(agents, id))) {
+      const path = join(agents, id, file);
+      if (!/^turn-.*\.json$/u.test(file) || statSync(path).mtimeMs < from) continue;
+      latest = Math.max(latest, statSync(path).mtimeMs);
+      const turn = json(path);
+      const host = hosts.get(turn.endpointHost) ?? { wakes: 0, took: [] };
+      hosts.set(turn.endpointHost, host);
+      host.wakes += 1;
+      for (const one of turn.requestMeasurements ?? []) if (one.ok) host.took.push(one.elapsedMs);
     }
+  }
+  const hours = (latest - from) / 3_600_000;
+  let tokens = 0;
+  let requests = 0;
+  for (const [name, { usage, stopped }] of Object.entries(now)) {
+    const before = began?.used[name]?.usage;
+    const since = (field) => usage[field] - (before?.[field] ?? 0);
+    tokens += total(usage) - (before === undefined ? 0 : total(before));
+    requests += since('requests');
+    const { endpoint, maxTotalTokens } = began?.backends.find((one) => one.name === name) ?? {};
+    const { wakes, took } = hosts.get(endpoint && new URL(endpoint).host) ?? { wakes: 0, took: [] };
     took.sort((a, b) => a - b);
     const second = (share) => ((took[Math.floor(took.length * share)] ?? 0) / 1000).toFixed(1);
-    const days = (at - began.clock) / DAY_MS;
-    const hours = (latest - from) / 3_600_000;
-    const used = (name) => now[name] - began.usage[name];
-    const tokens = used('promptTokens') + used('completionTokens') + used('unansweredTokens');
     lines.push(
-      `这一次：${wakes} 次醒来，${used('requests')} 次请求，每分钟 ${(used('requests') / (hours * 60)).toFixed(1)} 次；缓存命中 ${((100 * used('cachedPromptTokens')) / Math.max(1, used('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`,
+      `【${name}】${stopped === undefined ? '' : `已停用（${stopped.at}：${stopped.why}）；`}共请求 ${usage.requests}，总 token ${total(usage)}${maxTotalTokens ? `，上限 ${maxTotalTokens}` : ''}（输入 ${usage.promptTokens}，其中缓存 ${usage.cachedPromptTokens}；输出 ${usage.completionTokens}；没等到回答的按最多算 ${usage.unansweredTokens}）`,
+      `  这一次：${wakes} 次醒来，${since('requests')} 次请求${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`,
+    );
+  }
+  if (began !== undefined && at > began.clock) {
+    const days = (at - began.clock) / DAY_MS;
+    lines.push(
+      `这一次合计：每分钟 ${(requests / (hours * 60)).toFixed(1)} 次请求`,
       ...[1, 3, 7].map(
         (many) =>
           `照这个速度 ${many} 天：${(((tokens / days) * many) / 1e6).toFixed(0)} 百万 token，${((hours / days) * many).toFixed(1)} 小时`,

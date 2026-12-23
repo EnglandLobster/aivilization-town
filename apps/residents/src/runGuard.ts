@@ -1,21 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { OpenAiCompatibleFetch } from '@aivilization/llm';
 import { estimateTokens } from './brainInput/tokens';
-import { replaceFileDurably } from './durableFile';
 
 /**
- * What bounds one town's real-model run, at the only place its requests leave the process: every
- * attempt of every wake, memory consolidation and question to an outsider passes `fetch`.
+ * What bounds a town's use of one model backend, at the only place its requests leave the process:
+ * every attempt of every wake, memory consolidation and question to an outsider passes `fetch`.
  *
  * - `maxTotalTokens` (prompt and completion, cached ones included) holds for the town, not for a
- *   process: `llm-usage.json` in the town directory carries what was used across stops. Near the
- *   limit the run drains (no new wake, running ones finish); a request that could pass the limit is
- *   not sent. A request whose answer never came counts at its worst.
+ *   process: the caller keeps `usage` across stops. Near the limit the backend drains (no new wake,
+ *   running ones finish); a request that could pass the limit is not sent. A request whose answer
+ *   never came counts at its worst.
  * - `servedModel`: the name the server must answer with. Another model's words never reach a resident.
- * - An answer about access, quota or rate ends the run: asking again would not help.
+ * - An answer about access, quota or rate ends its use: asking again would not help.
  */
-export const RUN_USAGE_FILE = 'llm-usage.json';
 /** What a request may answer when it states no `max_tokens`. */
 const UNSTATED_OUTPUT_TOKENS = 8_192;
 /** Left for the wakes that are running when the drain begins: above nine in ten whole wakes. */
@@ -32,7 +28,7 @@ export type RunUsage = {
   /** Held for requests on their way; what a killed process leaves here is counted as unanswered. */
   readonly heldTokens: number;
 };
-const NOTHING: RunUsage = {
+export const NO_USAGE: RunUsage = {
   requests: 0,
   answered: 0,
   promptTokens: 0,
@@ -41,12 +37,14 @@ const NOTHING: RunUsage = {
   unansweredTokens: 0,
   heldTokens: 0,
 };
-const spent = (usage: RunUsage) =>
+export const tokensOf = (usage: RunUsage) =>
   usage.promptTokens + usage.completionTokens + usage.unansweredTokens;
 
 export type RunGuard = {
   readonly fetch: OpenAiCompatibleFetch;
-  readonly usage: () => RunUsage & { readonly totalTokens: number };
+  readonly usage: () => RunUsage;
+  /** Take no request any more; the reason is what every later one fails with. */
+  readonly halt: (reason: string) => Error;
 };
 
 const REFUSED = new Set([401, 402, 403, 429]);
@@ -57,7 +55,9 @@ const numberOf = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
 export function createRunGuard(input: {
-  readonly root: string;
+  /** What the town used here before, and where the count is kept. */
+  readonly before: RunUsage;
+  readonly keep: (usage: RunUsage) => void;
   readonly concurrency: number;
   readonly maxTotalTokens?: number;
   readonly servedModel?: string;
@@ -65,22 +65,24 @@ export function createRunGuard(input: {
   readonly drain: (reason: string) => void;
   /** End now: no request can or may succeed. */
   readonly stop: (reason: string) => void;
+  /** This many requests in a row found no working server. */
+  readonly failing?: (inARow: number) => void;
   readonly fetch?: OpenAiCompatibleFetch;
 }): RunGuard {
-  const file = join(input.root, RUN_USAGE_FILE);
   const send = input.fetch ?? ((url, init) => fetch(url, init));
   const limit = input.maxTotalTokens ?? Number.POSITIVE_INFINITY;
   const reserve = Math.min(input.concurrency * DRAIN_TOKENS_PER_WAKE, limit / 5);
-  const before = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as RunUsage) : NOTHING;
+  const { before } = input;
   let usage: RunUsage = {
     ...before,
     unansweredTokens: before.unansweredTokens + before.heldTokens,
     heldTokens: 0,
   };
   let halted: string | undefined;
+  let failed = 0;
   const save = (change: Partial<RunUsage>) => {
     usage = { ...usage, ...change };
-    replaceFileDurably(file, `${JSON.stringify(usage, null, 2)}\n`);
+    input.keep(usage);
   };
   const halt = (reason: string): Error => {
     if (halted === undefined) {
@@ -90,20 +92,21 @@ export function createRunGuard(input: {
     return new Error(halted);
   };
   const near = () => {
-    if (spent(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
+    if (tokensOf(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
   };
   save({});
   near();
 
   return {
-    usage: () => ({ ...usage, totalTokens: spent(usage) }),
+    usage: () => usage,
+    halt,
     fetch: async (url, init) => {
       if (halted !== undefined) throw new Error(halted);
       const body = typeof init?.body === 'string' ? init.body : '';
       const stated = /"max_tokens":(\d+)/u.exec(body)?.[1];
       const worst =
         Math.ceil(estimateTokens(body) * 1.1) + Number(stated ?? UNSTATED_OUTPUT_TOKENS);
-      if (spent(usage) + usage.heldTokens + worst > limit) throw halt('token-limit');
+      if (tokensOf(usage) + usage.heldTokens + worst > limit) throw halt('token-limit');
       save({ requests: usage.requests + 1, heldTokens: usage.heldTokens + worst });
       const settle = (change: Partial<RunUsage>) => {
         save({ ...change, heldTokens: usage.heldTokens - worst });
@@ -121,13 +124,18 @@ export function createRunGuard(input: {
         const code = ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code;
         if (code !== undefined && NOT_REACHED.has(code)) settle({});
         else unanswered();
+        // A wake that was cut off says nothing of the server.
+        if (init?.signal?.aborted !== true || (error as Error).name === 'TimeoutError')
+          input.failing?.((failed += 1));
         throw error;
       }
       if (status < 200 || status > 299) {
         settle({});
+        if (status >= 500) input.failing?.((failed += 1));
         if (REFUSED.has(status) || QUOTA.test(text)) throw halt(`provider-refused:${status}`);
         return new Response(text, { status, headers });
       }
+      failed = 0;
       let answer: { model?: unknown; usage?: Record<string, unknown> } | undefined;
       try {
         answer = JSON.parse(text) as typeof answer;

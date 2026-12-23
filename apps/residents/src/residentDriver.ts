@@ -3,21 +3,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   createChatCompletionClient,
-  backpressureCoolingMs,
-  createEndpointRouter,
   createModelGateway,
-  type EndpointRouter,
   type ModelGatewayConfig,
-  type RoutedEndpoint,
   type ChatCompletionClient,
   type OpenAiCompatibleFetch,
   type ModelGateway,
 } from '@aivilization/llm';
 import {
   createResidentAgentDriver,
-  resolveBackendCompactionLimits,
-  validateBackendCompactionTier,
-  type BackendCompactionTier,
   type ResidentAgentDriverOptions,
   DEFAULT_COMPACT_TOKENS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -32,7 +25,6 @@ import {
   type ReasoningAcrossWakes,
   type ResidentLlmSessionScope,
 } from './residentAgent';
-export { resolveBackendCompactionLimits, type BackendCompactionTier };
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import { resolveDebugFeedbackEnabled } from './residentFeedback';
@@ -63,11 +55,6 @@ export type ResidentDriverConfig = {
   readonly hardLimitTokens?: number;
   /** Model context window in tokens; the driver's default (1M) otherwise. */
   readonly contextWindowTokens?: number;
-  /**
-   * Optional per-backend compaction thresholds (AIVILIZATION_RESIDENT_BACKEND_COMPACTION)
-   * keyed by `x-strata-backend` (or `model:<responseModel>` fallback when header is absent).
-   */
-  readonly backendCompaction?: Readonly<Record<string, BackendCompactionTier>>;
   /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
   readonly softCompactTokens?: number;
   /** Level-1 batch-compaction low watermark; default 50% of softCompactTokens. */
@@ -87,15 +74,8 @@ export type ResidentDriverConfig = {
   readonly memory?: ResidentMemoryPolicy;
   /** brain-providers-v2: a non-model brain behind the same client (no endpoint, no key). */
   readonly brain?: BrainConfig;
-  /**
-   * The model servers and each one's gateway (its slot pool, shared by every town and seed in
-   * the process), for the record.
-   */
-  readonly endpoints?: readonly {
-    readonly host: string;
-    readonly gateway: ModelGatewayConfig;
-    readonly weight?: number;
-  }[];
+  /** The slot pool of its model server, shared by everybody in the process, for the record. */
+  readonly gateway?: ModelGatewayConfig;
   /** Debug-phase local `feedback` tool override; defaults to env (`on`). */
   readonly debugFeedback?: boolean;
   /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
@@ -143,46 +123,6 @@ const optionalBoolean = (value: string | undefined, name: string): boolean | und
   if (value === 'off' || value === 'false') return false;
   throw new Error(`${name} must be on, true, off or false`);
 };
-/**
- * Parses `AIVILIZATION_RESIDENT_BACKEND_COMPACTION`, a JSON object mapping `x-strata-backend`
- * IDs (or `model:<responseModel>`) to `{ compactTokens, hardLimitTokens, contextWindowTokens }`.
- */
-function backendCompactionFrom(
-  env: Readonly<Record<string, string | undefined>>,
-): Readonly<Record<string, BackendCompactionTier>> | undefined {
-  const name = 'AIVILIZATION_RESIDENT_BACKEND_COMPACTION';
-  const raw = jsonObject(env[name], name);
-  if (raw === undefined) return undefined;
-  const result: Record<string, BackendCompactionTier> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (!key.trim() || key !== key.trim())
-      throw new Error(`${name} keys must be non-empty trimmed backend IDs`);
-    if (value === null || typeof value !== 'object' || Array.isArray(value))
-      throw new Error(`${name}[${key}] must be an object`);
-    const { compactTokens, hardLimitTokens, contextWindowTokens, ...rest } = value as Record<
-      string,
-      unknown
-    >;
-    if (Object.keys(rest).length > 0)
-      throw new Error(`${name}[${key}] has unexpected keys: ${Object.keys(rest).join(', ')}`);
-    if (
-      typeof compactTokens !== 'number' ||
-      typeof hardLimitTokens !== 'number' ||
-      typeof contextWindowTokens !== 'number'
-    )
-      throw new Error(
-        `${name}[${key}] must define numeric compactTokens, hardLimitTokens and contextWindowTokens`,
-      );
-    const tier: BackendCompactionTier = {
-      compactTokens,
-      hardLimitTokens,
-      contextWindowTokens,
-    };
-    validateBackendCompactionTier(tier, `${name}[${key}]`);
-    result[key] = tier;
-  }
-  return result;
-}
 /**
  * Default resident configuration uses `resident-memory-v2` unconditionally.
  */
@@ -253,14 +193,12 @@ export function resolveResidentDriver(
     brainClient === undefined
       ? (input.model ?? env.AIVILIZATION_LLM_MODEL)
       : `brain:${brainClient.brain.kind}`;
-  const endpoints = brainClient === undefined ? endpointsFromEnvironment(input.endpoint, env) : [];
+  const endpoint = input.endpoint ?? (env.AIVILIZATION_LLM_ENDPOINT || undefined);
   const apiKey = apiKeyFrom(env);
   if (brainClient === undefined) {
     const missing = [
       model ? undefined : '--model (or AIVILIZATION_LLM_MODEL)',
-      endpoints.length > 0
-        ? undefined
-        : '--endpoint (or AIVILIZATION_LLM_ENDPOINT, or AIVILIZATION_LLM_ENDPOINTS)',
+      endpoint ? undefined : '--endpoint (or AIVILIZATION_LLM_ENDPOINT)',
       apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY (or AIVILIZATION_LLM_API_KEY_FILE)',
     ].filter((item) => item !== undefined);
     if (missing.length > 0) throw new Error(`the agent driver needs ${missing.join(', ')}`);
@@ -302,7 +240,6 @@ export function resolveResidentDriver(
     env.AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS,
     'AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
   );
-  const backendCompaction = backendCompactionFrom(env);
   const softCompactTokens =
     input.softCompactTokens !== undefined
       ? nonNegative(input.softCompactTokens, '--soft-compact-tokens')
@@ -359,7 +296,6 @@ export function resolveResidentDriver(
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-    ...(backendCompaction === undefined ? {} : { backendCompaction }),
     ...(softCompactTokens === undefined ? {} : { softCompactTokens }),
     ...(softCompactLowTokens === undefined ? {} : { softCompactLowTokens }),
     ...(tailTokens === undefined ? {} : { tailTokens }),
@@ -375,45 +311,24 @@ export function resolveResidentDriver(
   };
   if (brainClient !== undefined)
     return { ...common, client: brainClient, brain: brainClient.brain };
+  const gateway = gatewayFromEnvironment(env);
   return {
     ...common,
-    ...(() => {
-      // One client and one gateway (its own slots and AIMD) per server; a conversation stays on
-      // one server, and new wakes leave a server that is full or failing (model-endpoints-v1).
-      const routing: { router?: EndpointRouter } = {};
-      const routed = endpoints.map((entry, index): RoutedEndpoint => {
-        const gateway = gatewayFromEnvironment(env, entry.maxConcurrent);
-        return {
-          gateway,
-          ...(entry.weight === undefined ? {} : { weight: entry.weight }),
-          client: createChatCompletionClient({
-            endpoint: entry.endpoint,
-            apiKey: apiKey!,
-            ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
-            ...(maxAttempts === undefined ? {} : { maxAttempts }),
-            ...(timeoutMs === undefined ? {} : { timeoutMs }),
-            ...(sessionHeader === undefined ? {} : { sessionHeader }),
-            ...(sessionField === undefined ? {} : { sessionField }),
-            ...(extraBody === undefined ? {} : { extraBody }),
-            ...(maxTokens === undefined ? {} : { maxTokens }),
-            ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
-            ...(maxBackpressureMs === undefined ? {} : { maxBackpressureMs }),
-            onBackpressure: (retryAfterMs) =>
-              routing.router?.cool(index, backpressureCoolingMs(retryAfterMs)),
-            gateway,
-          }),
-        };
-      });
-      const router = (routing.router = createEndpointRouter(routed));
-      return {
-        endpoints: routed.map((entry) => ({
-          host: new URL(entry.client.url).host,
-          gateway: entry.gateway.config,
-          ...(entry.weight === undefined ? {} : { weight: entry.weight }),
-        })),
-        client: routed.length === 1 ? routed[0]!.client : router.client,
-      };
-    })(),
+    gateway: gateway.config,
+    client: createChatCompletionClient({
+      endpoint: endpoint!,
+      apiKey: apiKey!,
+      ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
+      ...(maxAttempts === undefined ? {} : { maxAttempts }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(sessionHeader === undefined ? {} : { sessionHeader }),
+      ...(sessionField === undefined ? {} : { sessionField }),
+      ...(extraBody === undefined ? {} : { extraBody }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
+      ...(maxBackpressureMs === undefined ? {} : { maxBackpressureMs }),
+      gateway,
+    }),
   };
 }
 /** The pool's defaults, for a self-hosted server of about 16 slots (Strata on one machine). */
@@ -434,12 +349,9 @@ export const DEFAULT_GATEWAY_MIN_CONCURRENCY = 8;
  */
 export function gatewayFromEnvironment(
   env: Readonly<Record<string, string | undefined>>,
-  /** This server's own ceiling (an `AIVILIZATION_LLM_ENDPOINTS` entry's `maxConcurrent`). */
-  ceiling?: number,
 ): ModelGateway {
   const requestsPerMinute = positive(env.AIVILIZATION_LLM_MAX_RPM, 'AIVILIZATION_LLM_MAX_RPM');
   const maxConcurrent =
-    ceiling ??
     positive(env.AIVILIZATION_LLM_MAX_CONCURRENCY, 'AIVILIZATION_LLM_MAX_CONCURRENCY') ??
     DEFAULT_GATEWAY_MAX_CONCURRENCY;
   const minConcurrent =
@@ -469,54 +381,6 @@ export function gatewayFromEnvironment(
     ...(quantile === undefined ? {} : { hedge: { quantile, minSamples } }),
   });
 }
-/**
- * The model servers: `--endpoint` or AIVILIZATION_LLM_ENDPOINT (one), or AIVILIZATION_LLM_ENDPOINTS,
- * a JSON array of `{"endpoint": URL, "maxConcurrent"?: slots, "weight"?: share}` (several; each
- * gets its own gateway with that ceiling, default AIVILIZATION_LLM_MAX_CONCURRENCY or 16, and a
- * share of conversations by `weight`, default its ceiling). Every server serves the same model
- * with the same key.
- */
-export function endpointsFromEnvironment(
-  endpoint: string | undefined,
-  env: Readonly<Record<string, string | undefined>>,
-): { readonly endpoint: string; readonly maxConcurrent?: number; readonly weight?: number }[] {
-  const list = env.AIVILIZATION_LLM_ENDPOINTS || undefined;
-  if (list === undefined) {
-    const one = endpoint ?? env.AIVILIZATION_LLM_ENDPOINT;
-    return one ? [{ endpoint: one }] : [];
-  }
-  if (endpoint !== undefined)
-    throw new Error('--endpoint and AIVILIZATION_LLM_ENDPOINTS exclude each other');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(list);
-  } catch {
-    parsed = undefined;
-  }
-  const fail = () =>
-    new Error(
-      'AIVILIZATION_LLM_ENDPOINTS must be a JSON array of {"endpoint": URL, "maxConcurrent"?: N, "weight"?: W}',
-    );
-  if (!Array.isArray(parsed) || parsed.length === 0) throw fail();
-  return parsed.map((entry: unknown) => {
-    if (entry === null || typeof entry !== 'object') throw fail();
-    const { endpoint: url, maxConcurrent, weight, ...rest } = entry as Record<string, unknown>;
-    if (typeof url !== 'string' || Object.keys(rest).length > 0) throw fail();
-    if (
-      maxConcurrent !== undefined &&
-      (typeof maxConcurrent !== 'number' ||
-        !Number.isSafeInteger(maxConcurrent) ||
-        maxConcurrent < 1)
-    )
-      throw fail();
-    if (weight !== undefined && !(typeof weight === 'number' && weight > 0)) throw fail();
-    return {
-      endpoint: url,
-      ...(maxConcurrent === undefined ? {} : { maxConcurrent: maxConcurrent }),
-      ...(weight === undefined ? {} : { weight: weight }),
-    };
-  });
-}
 /** Evidence directory of one resident under a town root: `agent/<id>`. */
 export function residentDriverDirectory(root: string, kind: ResidentDriverKind, actorId: string) {
   return join(root, kind, actorId);
@@ -537,9 +401,6 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     compactTokens,
     hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
     contextWindowTokens: config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
-    ...(config.backendCompaction === undefined
-      ? {}
-      : { backendCompaction: config.backendCompaction }),
     softCompactTokens,
     softCompactLowTokens,
     softCompactL1: softCompactLevel1Mode(softCompactTokens, compactTokens),
@@ -551,7 +412,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     ...(config.brain === undefined
       ? {}
       : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
-    ...(config.endpoints === undefined ? {} : { endpoints: config.endpoints }),
+    ...(config.gateway === undefined ? {} : { gateway: config.gateway }),
     ...(config.extraBody === undefined ? {} : { extraBody: config.extraBody }),
     ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
     ...(config.parallelToolCalls === undefined
@@ -598,9 +459,6 @@ export function createResidentDriver(
     ...(config.contextWindowTokens === undefined
       ? {}
       : { contextWindowTokens: config.contextWindowTokens }),
-    ...(config.backendCompaction === undefined
-      ? {}
-      : { backendCompaction: config.backendCompaction }),
     ...(config.softCompactTokens === undefined
       ? {}
       : { softCompactTokens: config.softCompactTokens }),

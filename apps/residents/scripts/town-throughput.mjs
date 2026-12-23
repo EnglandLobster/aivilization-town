@@ -13,7 +13,7 @@
 //      one request's cold tokens at a time, so the aggregate prefill rate is about the
 //      single-stream one; decode batches, so its aggregate rate is higher)
 //     [--servers '[{"slots":16,"prefillTps":3147,"decodeTps":415},{"slots":8,...}]']   several
-//      servers (AIVILIZATION_LLM_ENDPOINTS): their slots and rates add up; this replaces the
+//      servers (AIVILIZATION_LLM_BACKENDS): their slots and rates add up; this replaces the
 //      --server-* flags (a conversation stays on one server, so the sum is the best case)
 //     [--preset strata-qwen4-a3b]   the owner's Strata server (qwen4-35b-a3b, unified entry, 24
 //      slots, cross-resident prefix parking on), measured 2026-12-12 with long inputs (a 5,018-token

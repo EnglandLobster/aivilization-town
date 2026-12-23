@@ -288,7 +288,7 @@ pnpm residents --help          # 所有运维命令和参数
 - `--count 150` 或 `--count 300` 会建出完整的县城开局。要三个相连的 100 人镇：`pnpm residents civ init --root DIR --preset civilization-2024-g2-v2`，然后用 `civ run` 一个周期一个周期地推进。
 - 镇子的内容是一份 `TownDefinition`：`pnpm residents definition show v0 > my-town.json`，然后 `init --definition my-town.json`。功能在开镇时选定。
 - 每一轮的轨迹（消息、工具调用、token 用量、耗时）写在 `DIR/agent/<id>/` 下面。它们说明模型看到了什么、写了什么；只有已提交的事件才能说明发生了什么。`--mode free`（没有剧本目标）和 `--mode verification`（带提示的验收）是两种不同的证据。
-- 网关选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MIN_CONCURRENCY`、`_TARGET_LATENCY_MS`、`_MAX_RPM`、`_HEDGE_QUANTILE`、`_HEDGE_MIN_SAMPLES`、`_MAX_ATTEMPTS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_FIELD`、`_SESSION_HEADER`、`_MAX_BACKPRESSURE_MS`，以及 `AIVILIZATION_LLM_ENDPOINTS`（`{endpoint, maxConcurrent, weight}` 组成的 JSON 数组）。压缩阈值是 `AIVILIZATION_RESIDENT_*`（见 `--help` 里的 `run`）。
+- 网关选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MIN_CONCURRENCY`、`_TARGET_LATENCY_MS`、`_MAX_RPM`、`_HEDGE_QUANTILE`、`_HEDGE_MIN_SAMPLES`、`_MAX_ATTEMPTS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_FIELD`、`_SESSION_HEADER`、`_MAX_BACKPRESSURE_MS`，以及 `AIVILIZATION_LLM_BACKENDS`（一个 JSON 文件，列出几台后端，各有地址、密钥文件、并发、压缩线和用量上限；一位居民固定在一台）。压缩阈值是 `AIVILIZATION_RESIDENT_*`（见 `--help` 里的 `run`）。
 - 一个镇子目录同一时间只能有一个写入者：先停掉 `serve` 或守护进程（`node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`），再用别的 CLI 写。这个目录里有凭据和居民的私密记录，Git 会忽略它；`credentials.json` 里的管理员令牌绝不能给居民。
 - `node apps/residents/scripts/town-throughput.mjs` 根据模型的延迟或 token 速率，估算每个模拟日要花多少墙钟时间。
 - `pnpm --filter @aivilization/residents verify:loops --show` 打印每一次调用和居民读到的回执；`run --brain heuristic-v2`（或 `zi-c`、`zi-u`）不用模型就能跑一个镇，作对照。

@@ -360,7 +360,8 @@ pnpm residents --help          # every operator command and flag
 - Gateway options: `AIVILIZATION_LLM_MAX_CONCURRENCY`, `_MIN_CONCURRENCY`, `_TARGET_LATENCY_MS`,
   `_MAX_RPM`, `_HEDGE_QUANTILE`, `_HEDGE_MIN_SAMPLES`, `_MAX_ATTEMPTS`, `_TIMEOUT_MS`, `_EXTRA_BODY`
   (JSON), `_SESSION_FIELD`, `_SESSION_HEADER`, `_MAX_BACKPRESSURE_MS`,
-  `AIVILIZATION_LLM_ENDPOINTS` (JSON array of `{endpoint, maxConcurrent, weight}`). Compaction
+  `AIVILIZATION_LLM_BACKENDS` (a JSON file of several backends, each with its endpoint, key file,
+  concurrency, compaction and token limit; a resident lives on one). Compaction
   thresholds are `AIVILIZATION_RESIDENT_*` (see `run` in `--help`).
 - One writer per town directory: stop `serve` or the daemon
   (`node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`) before

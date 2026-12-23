@@ -486,7 +486,12 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     return aiErr(
       'price-above-cap',
       `${placeNameOf(input.state, best.placeId)} ${best.commodity}现价 ${centsToYuan(best.unitPrice)} 元/份，高于你的上限 ${maxPriceYuan} 元，没有买。`,
-      `若接受现价可重调 market_buy(item_or_offer_id="${best.id}", quantity=${quantity}, max_price_yuan=${centsToYuan(best.unitPrice)})，或改选下方候选渠道。`,
+      `若接受现价，${
+        (best.counter === true || best.deliveryMode === 'in-person') &&
+        input.state.world.agents[input.actorId]?.locationId !== best.placeId
+          ? `先 go_to(destination="${best.placeId}")，到了再`
+          : '可重调 '
+      }market_buy(item_or_offer_id="${best.id}", quantity=${quantity}, max_price_yuan=${centsToYuan(best.unitPrice)})，或改选下方候选渠道。`,
       {
         candidates: candidates.slice(0, 8).map((o) => ({
           id: o.id,

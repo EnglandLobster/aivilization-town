@@ -773,6 +773,10 @@ const WORDS: Dictionary = {
     message: '这块地已经有一份许可了：在等批，或已经批准。',
     next: '进展见 query_table(topic="property", scope="mine")。',
   },
+  'permit:authority-not-competent': {
+    message: '批建房许可是镇长的事，你不是镇长。',
+    next: '谁在任见 query_table(topic="gov")。',
+  },
   'permit:not-pending': { message: '这份申请已经批过了。' },
   'permit:refusal-needs-reason': {
     message: '不批要说明理由。',

@@ -9,6 +9,8 @@ declare module '@aivilization/sim-core' {
     'land-grant:unknown-parcel': null;
     'permit:floor-area-above-ratio': { readonly ceilingSqm: number };
     'permit:industrial-outside-industrial-district': null;
+    /** Whoever answers does not hold the office that decides. */
+    'permit:authority-not-competent': null;
     'permit:not-pending': null;
     'permit:parcel-has-open-permit': null;
     'permit:parcel-not-held': null;

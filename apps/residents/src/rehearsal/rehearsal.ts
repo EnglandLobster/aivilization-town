@@ -494,7 +494,7 @@ export function playerOf(
       state: one.follower,
       asked,
       dealing: (brief) =>
-        dealers?.has(actorId) === true ? { move: dealers.next(actorId, brief) } : undefined,
+        dealers?.has(actorId) === true ? { move: () => dealers.next(actorId, brief) } : undefined,
       ...(livelihood === undefined
         ? {}
         : { living: (brief: string) => livelihood.next(actorId, brief) }),

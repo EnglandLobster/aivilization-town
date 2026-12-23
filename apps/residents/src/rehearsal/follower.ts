@@ -83,7 +83,7 @@ export type FollowerOptions = {
   /** How often each act was tried so far, by everybody. */
   readonly asked: Map<BrainAct, number>;
   /** Somebody with a deal to see through does that, and otherwise waits for its next turn. */
-  readonly dealing?: (brief: string) => { readonly move: Move | undefined } | undefined;
+  readonly dealing?: (brief: string) => { readonly move: () => Move | undefined } | undefined;
   /** Somebody who minds their living (`livelihood.ts`) does that instead of anything at random. */
   readonly living?: (brief: string) => Move | undefined;
   /** Tells the rehearsal which move the next town call is. */
@@ -328,7 +328,8 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     const dealing = options.dealing?.(state.brief);
     if (dealing !== undefined) {
       // One thing at a time: what became of it is in the next brief.
-      if (state.acts === 1 && dealing.move !== undefined && !state.busy) return dealing.move;
+      const move = state.acts === 1 && !state.busy ? dealing.move() : undefined;
+      if (move !== undefined) return move;
       return {
         name: 'wait_until',
         args: { summary: '等对方', until_time: `${rng.int(2, 4) * 10} 分钟后` },

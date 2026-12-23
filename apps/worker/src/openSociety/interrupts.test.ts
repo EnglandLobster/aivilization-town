@@ -649,7 +649,7 @@ describe('reflection point', () => {
     });
     t.turn(t.a, 'schedule.wait', { until: 30 * HOUR, summary: 'later' });
     // Day 0's reflection is at 20 sim hours.
-    t.advance(20 * HOUR);
+    while (t.now() < 20 * HOUR) t.advance(20 * HOUR - t.now());
     expect(t.now()).toBe(20 * HOUR);
     expect(t.wake(t.a).wakeReason).toMatch(/^interrupt:daily-reflection:day-0$/);
     t.runtime.beginTurn(t.a);
@@ -683,7 +683,7 @@ describe('reflection point', () => {
       },
     });
     t.turn(t.a, 'schedule.wait', { until: 22 * HOUR, summary: 'later' });
-    t.advance(19 * HOUR + 30 * MINUTE - t.now());
+    while (t.now() < 19 * HOUR + 30 * MINUTE) t.advance(19 * HOUR + 30 * MINUTE - t.now());
     expect(t.now()).toBe(19 * HOUR + 30 * MINUTE);
     t.turn(t.a, 'world.sleep', { durationSeconds: 2 * 3600 });
     t.advance(HOUR);

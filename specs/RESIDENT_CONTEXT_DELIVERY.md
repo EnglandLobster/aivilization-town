@@ -79,11 +79,11 @@
 
 常态仅增加固定大小的 `societyKernel` 导航对象（启用状态、Skill、规则与本人流程/授权查询入口）；不新增全量记录、制度或流程正文。规则目录通过 `town rules list/read` 按需展开。
 
-registers/records、programs/mandates 使用当前权限过滤、默认10/最大30条稳定分页。records 和 programs 的原文 read/history 成功返回后，按精确版本去重进入本人经历；超出结果预算时不记为已读，可缩小分页。共同记录明确为居民陈述，不认证余额、声望或社会成员关系。
+registers/records 使用当前权限过滤、默认10/最大30条稳定分页。records 的原文 read/history 成功返回后，按精确版本去重进入本人经历；超出结果预算时不记为已读，可缩小分页。共同记录明确为居民陈述，不认证余额、声望或社会成员关系。
 
 流程运行只向参与者保存结果、流程版本和本人授权引用；不保存其他人的余额或私密条目到个人上下文。消息保留授权发送人、真实执行者和授权/流程来源。默认召回继续共享既有经历数量和字符上限，不增加新的待办配额或自动社会目标。正文先前是否留在供应商会话历史不受本次 ACL 撤销控制。
 
-原文详情与已执行结果通过 `town wiki society/index.md`、`town records read`、`town programs read/runs`、`town mandates list/read` 获取。只在开放居民机会循环生效，canonical 的规划阶段与输入保持不变。
+原文详情与已执行结果通过 `town wiki society/index.md`、`town records read` 获取。只在开放居民机会循环生效，canonical 的规划阶段与输入保持不变。
 
 每项新增能力须填写：默认感知字段或为何不默认可见、按需 CLI、权限、数量/文本上限、排序与省略方式、完整读取路径、是否产生个人经历、在哪个阶段注入。认知档案持久化、默认召回、主动检索、模型会话历史是四个不同概念，不能相互代替。
 
@@ -172,14 +172,6 @@ production read保留配方、实际进度、允许自愿参与者、当前参�
 
 买方接受的回执绑定同一原子提交；实名使用人得到许可 ID、版本及查询入口，不自动得到价格或被安排参加。供给时间片本身不产生居民通知或每轮记忆注入，身体行为依旧本人启动。Skill v23、目录 v24、规则手册 v16 明确区分权限可用时间、身体参与和满意。
 
-# 原子资源交割的按需交付
-
-`resident-program-actions-v2` 的操作仍从 `town programs`、`town mandates` 进入；新语法只在显式启用时可执行。`town rules read --id resident-program-actions` 查询启用与边界，`town wiki society/programs.md` 展开参数、双方授权和整体失败含义。
-
-原子程序不会向每次规划注入完整交易或他人状态。`programs list` 保留步骤计数和版本预览，`programs read/history` 按原访问权限展开固定内容，`programs runs --limit 1` 向参与者提供实际执行人、逐步授权版本和事件摘要指纹；仍受既有分页/响应预算约束。完整领域事件留在 journal，原始资产/资金/原文使用各自 CLI 查询。
-
-行动经历仅记录归属、程序/运行引用、成功或拒绝及本人授权 ID，不把他人的余额、资源全文或中间结果广播给所有参与者。代理消息另保留实际执行人，不能解释为本人现场签字或到场。平台 Skill 与账户会话历史沿用已有交付规则；未再次注入不等于供应商会话已删除。
-
 ## 服务管理控制交接
 
 `town rules read --id service-control` 展开启用版本和限制；`town resources list/read --kind service` 展开当前管理主体及交接；详细操作在 `town wiki society/resources.md` 与原生 services 帮助。默认上下文不注入完整目录、预约或报价。交接回执提供实际控制版本；供给本人记录保持原身份，历史结果可能继续存在供应商会话中。企业/集体服务控制当前明确拒绝并列为待接入，不暗示已经支持。
@@ -230,9 +222,9 @@ Skill v29、目录v30、规则手册v21提供按需说明，供应商会话历�
 
 目录v43、Skill v42、规则手册v32使用原资源/程序入口，不新增默认企业完整账本或邀请任务。resources list/read按已有10/30分页列当前管理、接管报价及权益元数据，企业revision明确仅是管理控制版本；city observe --view enterprises按页给当前经营者公司细节，原创立人不能仅凭历史身份继续取得经营账。个人工资仍限本人labor，服务的私人身体证明不从财务端口泄漏。
 
-集体精确resource action格式沿wiki society/resources.md与materials.md；只在主动查询时展开。程序v3状态从rules read --id resident-program-actions读取实际coordination策略；society/programs.md说明同一程序内管理交接与本人付款的授权、原子失败和资本区别。旧v2协议继续按原版本，不自动重写居民文本。
+集体精确resource action格式沿wiki society/resources.md与materials.md；只在主动查询时展开。
 
-行动回执保留真实执行者、授权人和mandate版本；既有programs runs查询提供逐步事件承诺与结果，不加入每轮认知或宣称产生信任。默认预览、主动查询、真实回执和供应商历史继续分开，不扩大canonical planning stages，也不承诺删除已读历史。
+默认预览、主动查询、真实回执和供应商历史继续分开，不扩大canonical planning stages，也不承诺删除已读历史。
 
 ## 公共就业制度可修改（resident-public-employment-rules-v1）
 

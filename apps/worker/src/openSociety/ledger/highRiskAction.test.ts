@@ -19,7 +19,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function town(): { runtime: OpenSocietyRuntime; a: string; b: string } {
+function town(): { runtime: OpenSocietyRuntime; a: string; b: string; c: string } {
   const root = mkdtempSync(join(tmpdir(), 'high-risk-check-'));
   roots.push(root);
   const runtime = new OpenSocietyRuntime(
@@ -30,7 +30,7 @@ function town(): { runtime: OpenSocietyRuntime; a: string; b: string } {
   const adults = Object.keys(runtime.state.residents)
     .filter((id) => legalCapacityOf(runtime.state, id) === 'full')
     .sort();
-  return { runtime, a: adults[0]!, b: adults[1]! };
+  return { runtime, a: adults[0]!, b: adults[1]!, c: adults[2]! };
 }
 
 const request = (name: string, args: Record<string, unknown>) => ({
@@ -40,12 +40,12 @@ const request = (name: string, args: Record<string, unknown>) => ({
 });
 
 test('guarded decisions are classified as the town would run them, with the counterparty facts', () => {
-  const { runtime, a, b } = town();
+  const { runtime, a, b, c } = town();
   runtime.beginTurn(a);
   const offered = runtime.invoke(a, {
     name: 'agreements.propose',
     arguments: {
-      to: b,
+      to: [b],
       text: '借你 500 元，三天后还 520 元',
       template: 'loan',
       values: { amount: '500 元', repay: '520 元', due: '3 天后' },
@@ -60,7 +60,7 @@ test('guarded decisions are classified as the town would run them, with the coun
   // A second loan proposal to the same person: a loan, about them, with their open offer as a fact.
   const loan = runtime.highRiskActionCheck(
     a,
-    request('agreements.propose', { to: b, text: '再借', template: 'loan', values: {} }),
+    request('agreements.propose', { to: [b], text: '再借', template: 'loan', values: {} }),
   );
   expect(loan.action).toMatchObject({ decisionType: '借入借出', counterpartyIds: [b] });
   expect(loan.counterparties[0]!.facts.items.some((i) => i.counterpartyRelated)).toBe(true);
@@ -77,24 +77,24 @@ test('guarded decisions are classified as the town would run them, with the coun
   );
   expect(no.action).toBeUndefined();
 
-  // Applying for a job through the town's template is hiring/applying; a written sale is a contract.
+  // Applying for a job through the town's template is hiring/applying; a table between three is checked for both others.
   const apply = runtime.highRiskActionCheck(
     a,
-    request('agreements.propose', { to: b, text: '应聘', template: 'apply-job', values: {} }),
+    request('agreements.propose', { to: [b], text: '应聘', template: 'apply-job', values: {} }),
   );
   expect(apply.action?.decisionType).toBe('雇人应聘');
-  const sale = runtime.highRiskActionCheck(
+  const shared = runtime.highRiskActionCheck(
     a,
     request('agreements.propose', {
-      to: b,
-      text: '卖你一份大米',
-      legs: [
-        { kind: 'deliver', from: 'me', commodity: '大米', quantity: 1 },
-        { kind: 'pay', from: 'them', amount: '10 元' },
+      to: [b, c],
+      text: '三个人分摊',
+      payments: [
+        { from: a, to: b, amount: 10, due: '3 天后' },
+        { from: c, to: a, amount: 5, due: '3 天后' },
       ],
     }),
   );
-  expect(sale.action?.decisionType).toBe('签约或约定');
+  expect(shared.action).toMatchObject({ counterpartyIds: [b, c] });
 
   // Browsing is never checked, and no check wrote anything.
   expect(runtime.highRiskActionCheck(a, request('messages.list', {})).action).toBeUndefined();

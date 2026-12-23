@@ -321,3 +321,45 @@ test('a case against the judge is heard by somebody else the county names', () =
   expect(cash(hand) - had).toBe(7_000);
   expect(receipt).toBeDefined();
 }, 60_000);
+
+test('a partnership takes nobody’s money until every member has signed', () => {
+  const { seller, sellerId: owner, buyerId: second, hand: third } = people();
+  const members = [owner, second, third];
+  for (const id of members) setCash(id, 50_000);
+  const terms = {
+    version: 'partnership-v1',
+    form: 'general',
+    jointLiability: true,
+    members: [
+      { memberId: owner, contribution: 100, profitShareBps: 4_000 },
+      { memberId: second, contribution: 200, profitShareBps: 3_000 },
+      { memberId: third, contribution: 300, profitShareBps: 3_000 },
+    ],
+  };
+  const form = () => {
+    done(owner, 'feature.invoke', {
+      operation: 'partnership.form',
+      payload: JSON.stringify({ enterpriseId: seller.enterpriseId, terms }),
+    });
+    return last();
+  };
+  const held = () => members.map(cash);
+  const before = held();
+  const firmHad = firm(seller.enterpriseId).balance;
+  const refusedOne = form();
+  done(second, 'respond_agreement', { ref_id: refusedOne, answer: 'accept' });
+  expect(held()).toEqual(before);
+  done(third, 'respond_agreement', { ref_id: refusedOne, answer: 'decline' });
+  expect(held()).toEqual(before);
+
+  // Somebody cannot pay in at the last signature: nobody has paid in.
+  const short = form();
+  done(second, 'respond_agreement', { ref_id: short, answer: 'accept' });
+  setCash(third, 100);
+  act(third, 'respond_agreement', { ref_id: short, answer: 'accept' });
+  expect([cash(owner), cash(second), cash(third)]).toEqual([before[0], before[1], 100]);
+  setCash(third, 50_000);
+  done(third, 'respond_agreement', { ref_id: short, answer: 'accept' });
+  expect(held()).toEqual([40_000, 30_000, 20_000]);
+  expect(firm(seller.enterpriseId).balance).toBe(firmHad + 60_000);
+}, 60_000);

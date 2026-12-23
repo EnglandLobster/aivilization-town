@@ -13,7 +13,6 @@ import {
   type Obligation,
   type ObligationContent,
 } from '@aivilization/agreements';
-import { canReadProgram } from '@aivilization/collaboration';
 import { enterpriseController, enterpriseRoleLabel } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import { canReadScopedItem, canReadSpace, type ScopedVisibility } from '@aivilization/information';
@@ -200,20 +199,6 @@ export function isPermissionScopeAllowed(
     }
     case 'collective':
       return controllerVisibleTo(state, { kind: 'collective', id: scope.id }, viewerId);
-    case 'program': {
-      const program = state.coordination?.programs[scope.id];
-      return program !== undefined && canReadProgram(program, viewerId);
-    }
-    case 'mandate': {
-      const mandate = state.coordination?.mandates[scope.id];
-      return (
-        mandate !== undefined &&
-        !mandate.revoked &&
-        mandate.expiresAt > now &&
-        mandate.usedRuns < mandate.maxRuns &&
-        (mandate.principalId === viewerId || mandate.runnerId === viewerId)
-      );
-    }
     case 'information-space': {
       const space = state.information?.spaces[scope.id];
       return space !== undefined && canReadSpace(space, viewerId);
@@ -237,16 +222,8 @@ export function isPermissionScopeAllowed(
 function derivedRevocationAt(
   state: OpenSocietyState,
   scope: FactPermissionScope,
-  now: number,
 ): number | undefined {
   switch (scope.kind) {
-    case 'mandate': {
-      const mandate = state.coordination?.mandates[scope.id];
-      if (mandate === undefined) return undefined;
-      if (mandate.revoked) return mandate.at;
-      if (now >= mandate.expiresAt) return mandate.expiresAt;
-      return undefined;
-    }
     case 'enterprise': {
       const firm = state.world.enterprises[scope.id];
       if (firm === undefined) return undefined;
@@ -255,10 +232,6 @@ function derivedRevocationAt(
     case 'collective': {
       const charter = state.collectives?.charters[scope.id];
       return charter !== undefined && charter.status !== 'active' ? charter.at : undefined;
-    }
-    case 'program': {
-      const program = state.coordination?.programs[scope.id];
-      return program !== undefined && !program.active ? program.at : undefined;
     }
     default:
       return undefined;
@@ -281,7 +254,7 @@ function learnedBeforeRevocation(
   )
     return true;
   const explicit = options.revokedAtByScope?.[permissionScopeKey(scope)];
-  const revokedAt = explicit ?? derivedRevocationAt(state, scope, now);
+  const revokedAt = explicit ?? derivedRevocationAt(state, scope);
   if (revokedAt !== undefined) return learnedAt < revokedAt;
   // No exact revocation instant recorded: keep only what was learned before today's sim day.
   const dayLength = dayLengthOfManifest(manifest);
@@ -935,54 +908,6 @@ function addSupplementalFacts(
       defaultLearnedAt: charter.at,
       summary: `你是团体「${charter.title}」（${charter.id}）的成员`,
       permissionScope: { kind: 'collective', id: charter.id },
-    });
-  }
-  for (const program of Object.values(state.coordination?.programs ?? {})) {
-    if (!canReadProgram(program, viewerId)) continue;
-    const role: AuthorizedFactRole =
-      program.ownerId === viewerId
-        ? 'owner'
-        : program.runners.includes(viewerId)
-          ? 'runner'
-          : 'member';
-    add({
-      role,
-      participantIds: uniqueIds([program.ownerId, ...program.runners]),
-      source: {
-        channel: 'authority',
-        recordKind: 'resident-program',
-        recordId: program.id,
-        originalRef: `authority:program:${program.id}`,
-      },
-      occurredAt: program.at,
-      defaultLearnedAt: program.at,
-      summary: `你可查看计划「${program.title}」（${program.id}）`,
-      permissionScope: { kind: 'program', id: program.id },
-    });
-  }
-  for (const mandate of Object.values(state.coordination?.mandates ?? {})) {
-    if (mandate.principalId !== viewerId && mandate.runnerId !== viewerId) continue;
-    const otherId = mandate.principalId === viewerId ? mandate.runnerId : mandate.principalId;
-    const otherPeer = residentPeerOf(state, manifest, viewerId, otherId);
-    const stateText = mandate.revoked
-      ? '已撤销'
-      : `有效，剩余 ${Math.max(0, mandate.maxRuns - mandate.usedRuns)} 次，${timeText(mandate.expiresAt, dayLength)} 到期`;
-    add({
-      role: mandate.principalId === viewerId ? 'principal' : 'runner',
-      ...(otherPeer === undefined
-        ? {}
-        : { peerId: otherPeer, peerName: displayNameOf(state, manifest, otherPeer) }),
-      participantIds: uniqueIds([mandate.principalId, mandate.runnerId]),
-      source: {
-        channel: 'authority',
-        recordKind: 'resident-mandate',
-        recordId: mandate.id,
-        originalRef: `authority:mandate:${mandate.id}`,
-      },
-      occurredAt: mandate.at,
-      defaultLearnedAt: mandate.at,
-      summary: `委托 [${mandate.id}]：${mandate.principalId} 委托 ${mandate.runnerId} 运行计划 ${mandate.programId}（${stateText}）`,
-      permissionScope: { kind: 'mandate', id: mandate.id },
     });
   }
   for (const space of Object.values(state.information?.spaces ?? {})) {

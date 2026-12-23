@@ -116,8 +116,6 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   ResidentMovedIn: 'outside',
   VotingStandingsCounted: 'authorised',
 };
-/** Steps of a resident's scheduled program carry its request ID (programExecution). */
-const PROGRAM_EVENT = /^program-[0-9a-f]{32}/;
 /** A recruitment cycle's events; authorised when it ran under public employment rules. */
 const RECRUITMENT = new Set(['JobApplicationResolved', 'JobAssigned', 'RecruitmentCycleCompleted']);
 
@@ -205,8 +203,6 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
     const fixed = BY_CAPABILITY[commit.capability];
     if (fixed) return bump(fixed, type);
     if (commit.capability !== 'system.advance-time') return bump('code', type);
-    if (typeof event.id === 'string' && PROGRAM_EVENT.test(event.id))
-      return bump('authorised', type);
     if (type === 'PublicBudgetSpent') {
       if (budgetSource === undefined) return bump('code', type);
       const by = (attributedTo[type] ??= {});

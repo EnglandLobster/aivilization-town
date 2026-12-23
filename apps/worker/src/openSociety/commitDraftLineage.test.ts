@@ -115,11 +115,6 @@ function perPacket(state: OpenSocietyState, effects: OpenSocietyEffects): OpenSo
   });
 }
 
-const executesPrograms = (commit: OpenSocietyCommit) =>
-  (commit.coordinationEvents ?? []).some(
-    (event) => event.type === 'ProgramRunRecorded' && event.run.execution !== undefined,
-  );
-
 test(
   'the commit draft, the replay lineage and per-packet drafts build the same bytes',
   { timeout: 60_000 },
@@ -144,7 +139,7 @@ test(
       const next = applyOpenSocietyCommit(copied, commit);
       // A commit never writes the state it started from, whatever its draft shares across packets.
       expect(snapshotJson(copied)).toBe(before);
-      if (commit.effectOrder !== undefined && !executesPrograms(commit)) {
+      if (commit.effectOrder !== undefined) {
         const { sequence, ...effects } = commit;
         void sequence;
         expect(snapshotJson(perPacket(copied, effects))).toBe(

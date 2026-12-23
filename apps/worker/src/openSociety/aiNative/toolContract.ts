@@ -753,7 +753,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           maxLength: 400,
           description:
-            'The other party: resident ID or name. joint: everybody else who signs, separated by 、',
+            'The other party: resident ID or name. joint: everybody else who signs (at most 7), separated by 、',
         },
         template: {
           type: 'string',

@@ -25,7 +25,6 @@ import {
 } from '@aivilization/sim-core';
 import { applyCollectiveEvent, emptyCollectivesState } from '@aivilization/collaboration';
 import { applySharedRecordsEvent, emptySharedRecordsState } from '@aivilization/information';
-import { applyCoordinationEvent, emptyCoordinationState } from '@aivilization/collaboration';
 import { applyCollaborationEvent, emptyCollaborationState } from '@aivilization/collaboration';
 import {
   applyInformationEvent,
@@ -35,7 +34,7 @@ import {
   emptyInformationState,
 } from '@aivilization/information';
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
-import { applyOrderedProgramEffects } from './programTransactionReplay';
+import { applyInOrder } from './effectOrder';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
 import { applyW2bStateEvent } from './w2bStateAppliers';
 import { initialW2bState } from './w2bFounding';
@@ -189,10 +188,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
   )
     throw new Error('group-control-requires-communication-and-resource-control');
   if (manifest.resourceControlPolicy) assertResourceControlPolicy(manifest.resourceControlPolicy);
-  if (manifest.programConditionsPolicy && !manifest.societyKernelPolicy)
-    throw new Error('program-conditions-require-coordination');
-  if (manifest.programActionsPolicy && !manifest.societyKernelPolicy)
-    throw new Error('program-actions-require-coordination');
   if (
     manifest.societyKernelPolicy &&
     manifest.societyKernelPolicy.version !== 'agent-driven-society-v1'
@@ -285,11 +280,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.societyKernelPolicy
       ? {
           sharedRecords: emptySharedRecordsState(manifest.societyKernelPolicy.records),
-          coordination: emptyCoordinationState(
-            manifest.societyKernelPolicy.coordination,
-            manifest.programConditionsPolicy,
-            manifest.programActionsPolicy,
-          ),
         }
       : {}),
     ...(manifest.publicRegistriesPolicy
@@ -525,7 +515,7 @@ function applyEffectsInDraft(
     return { ...next, worldSequence: worldSequenceThrough };
   }
   if (effects.effectOrder !== undefined) {
-    const working = applyOrderedProgramEffects(state, effects, (packetState, packet) =>
+    const working = applyInOrder(state, effects, (packetState, packet) =>
       applyUnorderedSocietyEffects(packetState, packet, draft, lineage, true),
     );
     // UI and cognitive delivery metadata follows the complete atomic domain transition.
@@ -544,16 +534,6 @@ function applyEffectsInDraft(
       lineage,
     );
   }
-  if (
-    effects.coordinationEvents?.some(
-      (e) =>
-        e.type === 'ProgramRunRecorded' &&
-        (e.run.execution ||
-          (e.run.status === 'succeeded' &&
-            state.coordination?.programs[e.run.programId]?.actionPolicyVersion)),
-    )
-  )
-    throw Error('program-ordered-transaction-required');
   return applyUnorderedSocietyEffects(state, effects, draft, lineage);
 }
 /**
@@ -660,9 +640,6 @@ function applyUnorderedSocietyEffects(
   let sharedRecords = state.sharedRecords;
   for (const event of effects.sharedRecordsEvents ?? [])
     sharedRecords = applySharedRecordsEvent(sharedRecords, event);
-  let coordination = state.coordination;
-  for (const event of effects.coordinationEvents ?? [])
-    coordination = applyCoordinationEvent(coordination, event);
   for (const event of effects.collaborationEvents ?? [])
     collaboration = applyCollaborationEvent(collaboration, event);
   let communication = state.communication;
@@ -729,11 +706,6 @@ function applyUnorderedSocietyEffects(
     arrivedResidents = added;
     // Bounds sized for the population follow it (see societyKernelPolicy): they only grow.
     const population = Object.keys(residents).length;
-    if (coordination && coordination.policy.maxDuePerAdvance < population)
-      coordination = {
-        ...coordination,
-        policy: { ...coordination.policy, maxDuePerAdvance: population },
-      };
     if (sharedRecords && sharedRecords.policy.maxRecords < population)
       sharedRecords = {
         ...sharedRecords,
@@ -813,7 +785,6 @@ function applyUnorderedSocietyEffects(
     ...(collaboration ? { collaboration } : {}),
     ...(collectives ? { collectives } : {}),
     ...(sharedRecords ? { sharedRecords } : {}),
-    ...(coordination ? { coordination } : {}),
     cognition,
     memories,
     residents: finalResidents,

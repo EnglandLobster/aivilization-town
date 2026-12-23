@@ -46,10 +46,6 @@ export type InformationDocument = {
   readonly relatedTo?: string;
 };
 export type InformationMessage = {
-  /** Explicit provenance of an exact-content delegated message; never supplied by resident input. */
-  readonly executedBy?: string;
-  readonly mandateId?: string;
-  readonly programRunId?: string;
   readonly id: string;
   readonly senderId: string;
   readonly recipientId: string;

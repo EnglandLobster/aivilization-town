@@ -1,4 +1,4 @@
-import type { OpenSocietyEffects } from './types';
+import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 /** Same family order as applyOpenSocietyEffects. */
 export const ORDERED_EFFECT_FAMILIES = [
@@ -6,7 +6,6 @@ export const ORDERED_EFFECT_FAMILIES = [
   'informationEvents',
   'collectiveEvents',
   'sharedRecordsEvents',
-  'coordinationEvents',
   'collaborationEvents',
   'communicationEvents',
   'cognitiveEvents',
@@ -21,7 +20,7 @@ export type OrderableEffects = Pick<OpenSocietyEffects, OrderedEffectFamily> & {
 };
 const family = (v: unknown): v is OrderedEffectFamily =>
   typeof v === 'string' && ORDERED_EFFECT_FAMILIES.some((f) => f === v);
-export function legacyEffectOrder(effects: OrderableEffects): SocietyEffectOrder {
+function legacyEffectOrder(effects: OrderableEffects): SocietyEffectOrder {
   return {
     version: 'ordered-society-effects-v1',
     entries: ORDERED_EFFECT_FAMILIES.flatMap((f) =>
@@ -70,4 +69,16 @@ export function concatenateEffectOrder(
       })),
     ],
   };
+}
+
+/** Applies the ordered families one event at a time, in the order they were recorded. */
+export function applyInOrder(
+  before: OpenSocietyState,
+  effects: OpenSocietyEffects,
+  apply: (state: OpenSocietyState, effects: OpenSocietyEffects) => OpenSocietyState,
+): OpenSocietyState {
+  return validatedEffectOrder(effects).entries.reduce(
+    (state, { family: name, index }) => apply(state, { [name]: [effects[name]![index]!] }),
+    before,
+  );
 }

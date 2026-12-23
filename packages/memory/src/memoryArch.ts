@@ -424,8 +424,6 @@ export type FactPermissionScope =
   | { readonly kind: 'scoped-item'; readonly id: string; readonly subjectId?: string }
   | { readonly kind: 'enterprise'; readonly id: string }
   | { readonly kind: 'collective'; readonly id: string }
-  | { readonly kind: 'program'; readonly id: string }
-  | { readonly kind: 'mandate'; readonly id: string }
   | { readonly kind: 'office'; readonly id: string };
 
 export type AuthorizedFactSource = {

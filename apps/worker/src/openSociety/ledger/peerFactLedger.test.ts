@@ -243,7 +243,7 @@ function baseState(): Record<string, unknown> {
         'agreement-credit': {
           id: 'agreement-credit',
           proposerId: 'alice',
-          counterpartyId: 'bob',
+          counterpartyIds: ['bob'],
           text: '借给鲍勃五百元',
           templateId: 'private-loan',
           legs: [],
@@ -255,7 +255,7 @@ function baseState(): Record<string, unknown> {
         'agreement-help': {
           id: 'agreement-help',
           proposerId: 'alice',
-          counterpartyId: 'bob',
+          counterpartyIds: ['bob'],
           text: '农忙时互相帮工',
           legs: [],
           status: 'accepted',
@@ -266,7 +266,7 @@ function baseState(): Record<string, unknown> {
         'agreement-employ': {
           id: 'agreement-employ',
           proposerId: 'alice',
-          counterpartyId: 'bob',
+          counterpartyIds: ['bob'],
           text: '来小铺当店员',
           legs: [
             {

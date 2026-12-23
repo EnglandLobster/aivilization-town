@@ -208,6 +208,10 @@ const WORDS: Dictionary = {
     message: '几个人一起签的，每一笔都要写哪天付。',
     next: '给每一行补上 due_time；还没有提出。',
   },
+  'agreement:too-many-people': ({ max }) => ({
+    message: `一份约定连你在内最多 ${max} 个人签。`,
+    next: '人再多就分成几份；还没有提出。',
+  }),
   'agreement:payments-too-many': ({ max }) => ({
     message: `一张付款表最多 24 行、合起来 ${max} 笔。`,
     next: '把期数或行数减下来重试；还没有提出。',

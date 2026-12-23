@@ -204,7 +204,7 @@ export function resolveEnterprisePremisesHolding(input: {
       const metrics = buildingMetricsForParcel(world, candidateParcelId);
       const floorArea = metrics.floorArea ?? defParcel?.areaSqm ?? 0;
       if (floorArea <= 0) {
-        return { ok: false, reason: 'custom-venue:premises-too-small' };
+        return { ok: false, reason: refusal('premises-too-small') };
       }
       return {
         ok: true,

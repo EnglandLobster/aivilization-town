@@ -52,9 +52,6 @@ export const ORIGINAL_READS = new Set([
   'groups.messages',
   'records.read',
   'records.history',
-  'programs.read',
-  'programs.history',
-  'programs.runs',
   'resources.read',
   'collectives.read',
   'collectives.history',
@@ -72,14 +69,12 @@ const LIST_READS = new Set([
   'governance.objections',
   'groups.messages',
   'records.history',
-  'programs.history',
-  'programs.runs',
   'collectives.history',
   'stocks.ledger',
   'funds.ledger',
 ]);
 /** Ledgers of the resident's own committed effects, as opposed to what someone else wrote. */
-const FIRSTHAND_READS = new Set(['stocks.ledger', 'funds.ledger', 'programs.runs']);
+const FIRSTHAND_READS = new Set(['stocks.ledger', 'funds.ledger']);
 const PREMISES_READS = new Set(['construction.read', 'premises.read', 'materials.read']);
 function sourceOf(name: string, artifact: Record<string, unknown>): string {
   if (name.startsWith('governance.'))
@@ -91,13 +86,11 @@ function sourceOf(name: string, artifact: Record<string, unknown>): string {
     return `material-production-${digest([artifact.id, artifact.revision])}`;
   if (name === 'resources.read')
     return `resource-control-${digest([artifact.kind, artifact.id, artifact.revision])}`;
-  if (name === 'programs.runs') return `program-run-${String(artifact.id)}`;
   if (name === 'funds.ledger') return `account-receipt-${String(artifact.id)}`;
   if (name.startsWith('collectives.'))
     return `collective-${name === 'collectives.decision' ? 'decision' : 'charter'}-${digest([artifact.id, artifact.revision])}`;
   if (name.startsWith('records.'))
     return `record-${digest([artifact.registerId, artifact.key, artifact.revision])}`;
-  if (name.startsWith('programs.')) return `program-${digest([artifact.id, artifact.revision])}`;
   if (name === 'groups.messages') return `group-message-${String(artifact.id)}`;
   if (name === 'files.read') return `document-${digest([artifact.id, artifact.revision])}`;
   return `publication-${String(artifact.id)}`;

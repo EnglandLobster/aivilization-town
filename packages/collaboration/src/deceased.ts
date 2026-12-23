@@ -1,10 +1,9 @@
 import type { CollectiveEvent, CollectivesState } from './collectiveModel';
-import type { CoordinationEvent, CoordinationState } from './programModel';
 import type { CollaborationEvent, CollaborationState } from './proposals';
 
 /**
  * resident-vitality-v1: from the instant of a death the dead stop counting. These are system facts
- * recorded with the death, never a vote, a consent or a run on the dead resident's behalf.
+ * recorded with the death, never a vote or a consent on the dead resident's behalf.
  */
 const sorted = <T extends { id: string }>(table: Readonly<Record<string, T>>) =>
   Object.values(table).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -54,32 +53,6 @@ export function collectivesWithoutDeceased(s: CollectivesState, id: string): Col
       },
     });
   }
-  return events;
-}
-
-/**
- * Programs: a mandate the dead gave, or that names them as its runner, is void (revoked); a schedule
- * they run is cancelled. A program that names them as a principal cannot run that step: every run
- * already refuses a principal or a runner without a body (`principal-unavailable`).
- */
-export function coordinationWithoutDeceased(
-  s: CoordinationState,
-  id: string,
-  at: number,
-): CoordinationEvent[] {
-  const events: CoordinationEvent[] = [];
-  for (const m of sorted(s.mandates))
-    if (!m.revoked && (m.principalId === id || m.runnerId === id))
-      events.push({
-        type: 'ResidentMandateChanged',
-        mandate: { ...m, revoked: true, revision: m.revision + 1, at },
-      });
-  for (const v of sorted(s.schedules))
-    if (v.status === 'active' && v.runnerId === id)
-      events.push({
-        type: 'ProgramScheduleChanged',
-        schedule: { ...v, status: 'cancelled', revision: v.revision + 1, at },
-      });
   return events;
 }
 

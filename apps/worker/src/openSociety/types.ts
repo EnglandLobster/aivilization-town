@@ -23,7 +23,6 @@ import type {
 import type { ResourceControlPolicy } from '@aivilization/authority';
 import type { SocietyEffectOrder } from './effectOrder';
 import type { InterruptClock } from './interrupts/interruptTypes';
-import type { ProgramConditionsPolicy, ProgramActionsPolicy } from '@aivilization/collaboration';
 import type {
   CollectivesPolicy,
   CollectivesState,
@@ -32,7 +31,6 @@ import type {
 import type { ResidentDeathCause, ResidentRhythmPolicy } from '@aivilization/society';
 import type { SocietyKernelPolicy } from './kernelPolicy';
 import type { SharedRecordsState, SharedRecordsEvent } from '@aivilization/information';
-import type { CoordinationState, CoordinationEvent } from '@aivilization/collaboration';
 import type {
   CollaborationEvent,
   CollaborationPolicy,
@@ -107,8 +105,6 @@ export type OpenSocietyManifest = {
   readonly canonicalMemoryContinuation?: CanonicalMemoryContinuation;
   readonly groupControlPolicy?: GroupControlPolicy;
   readonly resourceControlPolicy?: ResourceControlPolicy;
-  readonly programConditionsPolicy?: ProgramConditionsPolicy;
-  readonly programActionsPolicy?: ProgramActionsPolicy;
   readonly collectivesPolicy?: CollectivesPolicy;
   /** public-registries-v1: official registers, wake signposts, only addressed group messages pushed. */
   readonly publicRegistriesPolicy?: PublicRegistriesPolicy;
@@ -331,7 +327,6 @@ export type OpenSocietyState = {
   readonly resourceControlPolicy?: ResourceControlPolicy;
   readonly collectives?: CollectivesState;
   readonly sharedRecords?: SharedRecordsState;
-  readonly coordination?: CoordinationState;
   readonly collaboration?: CollaborationState;
   readonly communication?: CommunicationState;
   readonly cityChannels?: CityChannelDirectory;
@@ -408,7 +403,6 @@ export type OpenSocietyEffects = {
   /** attested-reviews-v1: attributed statements attached to already-resolved facts. */
   readonly reviewEvents?: readonly ReviewEvent[];
   readonly sharedRecordsEvents?: readonly SharedRecordsEvent[];
-  readonly coordinationEvents?: readonly CoordinationEvent[];
   readonly collaborationEvents?: readonly CollaborationEvent[];
   readonly communicationEvents?: readonly CommunicationEvent[];
   readonly cityChannels?: CityChannelDirectory;

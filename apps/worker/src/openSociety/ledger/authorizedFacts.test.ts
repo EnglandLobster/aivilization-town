@@ -366,7 +366,7 @@ describe('authorized facts: complete history before presentation truncation', ()
           [agreementId]: {
             id: agreementId,
             proposerId: owner,
-            counterpartyId: viewer,
+            counterpartyIds: [viewer],
             text: '来小铺当店员',
             legs: [
               {
@@ -452,109 +452,81 @@ describe('authorized facts: complete history before presentation truncation', ()
     const viewer = ids[0]!;
     const peer = ids[1]!;
     const now = 5 * DAY;
-    const mandate = {
-      id: 'mand1',
-      principalId: viewer,
-      runnerId: peer,
-      programId: 'prog1',
-      programRevision: 1,
-      maxRuns: 5,
-      usedRuns: 1,
-      expiresAt: 10 * DAY,
-      revoked: true,
-      revision: 2,
-      at: 3 * DAY,
+    // Two hands were hired into the viewer's shop, one before it closed and one, on paper, after.
+    const firm = {
+      enterpriseId: 'shop',
+      name: '小铺',
+      occupationName: '店员',
+      employeeAgentIds: [peer],
+      status: 'active',
+      foundedAt: DAY,
+      balance: 0,
+      inventory: {},
     };
-    const messages = {
-      'msg-pre': {
-        id: 'msg-pre',
-        senderId: peer,
-        recipientId: viewer,
-        content: '撤权前已经知道的事',
-        sentAt: 2 * DAY,
-        mandateId: 'mand1',
-      },
-      'msg-post': {
-        id: 'msg-post',
-        senderId: peer,
-        recipientId: viewer,
-        content: '撤权后才发生的秘密',
-        sentAt: 4 * DAY,
-        mandateId: 'mand1',
-      },
-      'msg-today': {
-        id: 'msg-today',
-        senderId: peer,
-        recipientId: viewer,
-        content: '今天的新秘密',
-        sentAt: 5 * DAY,
-        mandateId: 'mand1',
-      },
-    };
-    const state = atTime(
-      asState({
-        ...base,
-        coordination: {
-          policy: {},
-          programs: {},
-          history: {},
-          mandates: { mand1: mandate },
-          schedules: {},
-          runs: {},
+    const hired = (id: string, at: number) => ({
+      id,
+      proposerId: viewer,
+      counterpartyIds: [peer],
+      text: '长期雇工',
+      legs: [
+        {
+          kind: 'employ',
+          from: viewer,
+          to: peer,
+          enterpriseId: firm.enterpriseId,
+          occupation: '店员',
+          dailyCents: 10_000,
+          everyMs: DAY,
+          until: 30 * DAY,
         },
-        information: { ...base.information, messages },
-      }),
-      now,
-    );
-    const projection = buildAuthorizedFactProjection(state, manifest, viewer);
-    const pre = projection.facts.find(
-      (fact) => fact.source.channel === 'message-inbox' && fact.source.recordId === 'msg-pre',
-    );
-    expect(pre?.originalText).toBe('撤权前已经知道的事');
-    expect(JSON.stringify(projection)).not.toContain('撤权后才发生的秘密');
-    expect(JSON.stringify(projection)).not.toContain('今天的新秘密');
-    expect(projection.facts.some((fact) => fact.source.recordId === 'msg-post')).toBe(false);
-    expect(projection.facts.some((fact) => fact.source.recordId === 'msg-today')).toBe(false);
-    const detailPre = lookupAuthorizedFactDetail({
-      state,
-      manifest,
-      viewerId: viewer,
-      originalRef: 'message-inbox:msg-pre',
+      ],
+      status: 'accepted',
+      proposedAt: at,
+      decidedAt: at,
+      expiresAt: at + DAY,
     });
-    expect(detailPre?.access).toBe('learned-only');
-    expect(detailPre?.reason).toBe('permission-revoked');
-    expect(detailPre?.fact.originalText).toBe('撤权前已经知道的事');
-    const detailPost = lookupAuthorizedFactDetail({
-      state,
-      manifest,
-      viewerId: viewer,
-      originalRef: 'message-inbox:msg-post',
-    });
-    expect(detailPost).toBeUndefined();
-
-    // The same boundary works when the revocation instant is supplied explicitly.
-    const liveMandateState = atTime(
-      asState({
-        ...base,
-        coordination: {
-          ...(base.coordination ?? {}),
-          policy: {},
-          programs: {},
-          history: {},
-          mandates: { mand1: { ...mandate, revoked: false } },
-          schedules: {},
-          runs: {},
-        },
-        information: { ...base.information, messages },
-      }),
-      now,
-    );
-    const explicit = buildAuthorizedFactProjection(liveMandateState, manifest, viewer, {
-      revokedAtByScope: { 'mandate:mand1': 3 * DAY },
-    });
-    expect(explicit.facts.some((fact) => fact.source.recordId === 'msg-pre')).toBe(true);
-    expect(explicit.facts.some((fact) => fact.source.recordId === 'msg-post')).toBe(false);
-    expect(explicit.facts.some((fact) => fact.source.recordId === 'msg-today')).toBe(false);
+    const at = (closedAt: number | undefined) =>
+      atTime(
+        asState({
+          ...base,
+          world: {
+            ...base.world,
+            enterprises: {
+              ...base.world.enterprises,
+              [firm.enterpriseId]: {
+                ...firm,
+                ownerAgentId: closedAt === undefined ? viewer : peer,
+                ...(closedAt === undefined ? {} : { status: 'closed', closedAt }),
+              },
+            },
+          },
+          agreements: {
+            agreements: { before: hired('before', 2 * DAY), after: hired('after', 4 * DAY) },
+            obligations: {},
+            cases: {},
+            openAgreements: [],
+            openObligations: [],
+            openCases: [],
+          },
+        }),
+        now,
+      );
+    const contracts = (state: OpenSocietyState, options = {}) =>
+      buildAuthorizedFactProjection(state, manifest, viewer, options)
+        .facts.filter((fact) => fact.source.recordKind === 'employment-contract')
+        .map((fact) => fact.source.originalRef);
+    const open = contracts(at(undefined));
+    expect(open).toHaveLength(2);
+    const [before, after] = open as [string, string];
+    const state = at(3 * DAY);
+    expect(contracts(state)).toEqual([before]);
+    const detail = (originalRef: string) =>
+      lookupAuthorizedFactDetail({ state, manifest, viewerId: viewer, originalRef });
+    expect(detail(before)).toMatchObject({ access: 'learned-only', reason: 'permission-revoked' });
+    expect(detail(after)).toBeUndefined();
+    // The same boundary works when the instant is supplied explicitly.
+    const explicit = { revokedAtByScope: { [`enterprise:${firm.enterpriseId}`]: DAY } };
+    expect(contracts(state, explicit)).toEqual([]);
   });
 
   test('two people with the same display name are never merged', () => {
@@ -703,7 +675,7 @@ describe('authorized facts: complete history before presentation truncation', ()
             'ag-live': {
               id: 'ag-live',
               proposerId: viewer,
-              counterpartyId: peer,
+              counterpartyIds: [peer],
               text: '一起修缮屋顶',
               legs: [],
               status: 'accepted',
@@ -714,7 +686,7 @@ describe('authorized facts: complete history before presentation truncation', ()
             'ag-open': {
               id: 'ag-open',
               proposerId: peer,
-              counterpartyId: viewer,
+              counterpartyIds: [viewer],
               text: '请你明天帮工',
               legs: [],
               status: 'open',
@@ -724,7 +696,7 @@ describe('authorized facts: complete history before presentation truncation', ()
             'ag-cancel': {
               id: 'ag-cancel',
               proposerId: viewer,
-              counterpartyId: peer,
+              counterpartyIds: [peer],
               text: '原定帮工取消',
               legs: [],
               status: 'withdrawn',
@@ -735,7 +707,7 @@ describe('authorized facts: complete history before presentation truncation', ()
             'ag-employ': {
               id: 'ag-employ',
               proposerId: viewer,
-              counterpartyId: peer,
+              counterpartyIds: [peer],
               text: '来小铺当店员',
               legs: [
                 {
@@ -892,7 +864,7 @@ describe('authorized facts: complete history before presentation truncation', ()
             'ag-employ': {
               id: 'ag-employ',
               proposerId: owner,
-              counterpartyId: viewer,
+              counterpartyIds: [viewer],
               text: '来店里当店员',
               legs: [
                 {
@@ -986,7 +958,7 @@ describe('authorized facts: complete history before presentation truncation', ()
     ) => ({
       id,
       proposerId: viewer,
-      counterpartyId: peer,
+      counterpartyIds: [peer],
       text,
       legs: [],
       status,

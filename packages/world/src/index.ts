@@ -173,6 +173,7 @@ export * from './handlers/charterPorts';
 export * from './hApplier';
 export * from './handlers/partnership';
 export * from './handlers/lowCashReminder';
+export { publicPostApplications } from './handlers/economic';
 
 // W2b block 2: adjudication and commons handlers, real port bindings and the optional sidecar.
 export * from './handlers/commons';

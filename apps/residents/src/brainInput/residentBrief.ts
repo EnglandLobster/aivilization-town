@@ -226,7 +226,7 @@ const LINE_TOKENS = {
   quote: 560,
   /**
    * What waits for their answer, whole: the terms, and at the end the calls that answer it. The
-   * longest is a full table between eight people (`multisign.test.ts`).
+   * longest is a full table between eight people (`longestTable.test.ts`).
    */
   request: 2_000,
   action: 110,

@@ -106,19 +106,6 @@ const ownRegister: Lookup = (s, id, actorId) => {
   const r = has(s.sharedRecords?.registers, id);
   return r && when(personallyControls(r, actorId), r.revision);
 };
-const coordination = (s: OpenSocietyState) => s.coordination;
-const ownProgram: Lookup = (s, id, actorId) => {
-  const p = has(coordination(s)?.programs, id);
-  return when(p?.ownerId === actorId, p?.revision);
-};
-const ownSchedule: Lookup = (s, id, actorId) => {
-  const v = has(coordination(s)?.schedules, id);
-  return when(v?.runnerId === actorId, v?.revision);
-};
-const ownMandate: Lookup = (s, id, actorId) => {
-  const v = has(coordination(s)?.mandates, id);
-  return when(v?.principalId === actorId, v?.revision);
-};
 /** resources offer/cancel/manage: a space, register, group or enterprise you control in person. */
 const controlled = (s: OpenSocietyState, kind: unknown, id: string, actorId: string) => {
   if (kind === 'enterprise') {
@@ -298,10 +285,6 @@ const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, Current
   'materials.withdraw': revision('id', 'stock', ownReservation),
   'registers.configure': revision('id', 'register', ownRegister),
   'registers.nominate': revision('id', 'register', ownRegister),
-  'programs.revise': revision('id', 'program', ownProgram),
-  'programs.disable': revision('id', 'program', ownProgram),
-  'programs.cancel': revision('id', 'schedule', ownSchedule),
-  'mandates.revoke': revision('id', 'mandate', ownMandate),
   'resources.offer': resource,
   'resources.cancel': resource,
   'resources.manage': resource,

@@ -612,9 +612,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       };
 
       // Three take turns. Words the table cannot hold are kept, and said to be only words.
-      const days = ['2 天后', '3 天后', '4 天后'];
+      const days = ['5 小时后', '10 小时后', '15 小时后'];
       const turns = (yuan: number): Row[] =>
-        all.flatMap((taker, turn) =>
+        [c, a, b].flatMap((taker, turn) =>
           all.filter((id) => id !== taker).map((id): Row => [id, taker, yuan, days[turn]!]),
         );
       const words =
@@ -644,8 +644,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       // The same table for a rent one of them has paid: one no, and nobody owes anything.
       const rent: Row[] = [
-        [b, a, 40, '2 天后', { every_days: 1, times: 3 }],
-        [c, a, 40, '2 天后', { every_days: 1, until_time: '4 天后' }],
+        [b, a, 40, '20 小时后', { every_days: 1, times: 3 }],
+        [c, a, 40, '20 小时后', { every_days: 1, until_time: '3 天后' }],
       ];
       const say = '房子是我租的，房租三个人平摊，我先垫了，你们按天还我。';
       const refused = await propose(a, say, rent);
@@ -664,7 +664,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await answer(b, shared.ref, true);
       await answer(c, shared.ref, true);
 
-      // The clock pays each on its day. One of them has nothing left, and only their part is broken.
+      // The clock pays each on its day. Who was paid first spends it all and pays nobody back: only
+      // their part is broken.
       const paid = (from: string, to: string) =>
         runtime.journal.commits
           .flatMap((commit) => commit.worldEvents ?? [])
@@ -672,13 +673,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           .filter(({ ref }) => ref.startsWith(`${second.ref}.`) || ref.startsWith(`${shared.ref}.`))
           .flatMap(({ ref, transfers }) => transfers.map((one) => ({ ref, ...one })))
           .filter((one) => one.from === from && one.to === to);
+      ctx.advance(6 * HOUR_MS);
       const richest = [...ctx.wakeableIds].filter((id) => !all.includes(id))[0]!;
       await ctx.mustOk(c, 'transfer_pay', {
         to_account: richest,
         amount_yuan: Math.floor(ctx.balanceOf(c) / 100),
         purpose: 'other',
       });
-      ctx.advance(4 * DAY_MS + HOUR_MS);
+      ctx.advance(2 * DAY_MS + 16 * HOUR_MS);
       need(
         paid(b, a).length === 4 && new Set(paid(b, a).map(({ ref }) => ref)).size === 4,
         `b did not pay a four times, each once: ${JSON.stringify(paid(b, a))}`,

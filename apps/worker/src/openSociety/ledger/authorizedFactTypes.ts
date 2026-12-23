@@ -44,7 +44,7 @@ export type AuthorizedFactProjectionOptions = {
   /** Explicit learned-time evidence keyed by `sourceId`. */
   readonly learnedAtBySource?: Readonly<Record<string, number>>;
   /**
-   * Revocation instants by permission scope key (`enterprise:<id>`, `mandate:<id>`, ...).
+   * Revocation instants by permission scope key (`enterprise:<id>`, `collective:<id>`, ...).
    * A fact learned after revocation is not shown; one learned before it is kept.
    */
   readonly revokedAtByScope?: Readonly<Record<string, number>>;

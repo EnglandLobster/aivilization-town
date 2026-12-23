@@ -30,7 +30,6 @@ const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
     'collectives.create',
     'collectives.join',
     'funds.open',
-    'programs.publish',
     'registers.create',
   ],
   agreements: [

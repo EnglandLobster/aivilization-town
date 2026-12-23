@@ -43,7 +43,7 @@ import {
   assertAgentUpgradeResidentialTierPayload,
 } from '../commands';
 import type { WorldEvent } from '../events';
-import type { WorldProjection } from '../projection';
+import type { WorldAgentState, WorldProjection } from '../projection';
 import { sortedPopulationEducationScores } from '../policyReadViews';
 import { resolveAgentRegion, resolveMarketPool, resolveMarketPoolKey } from '../regionalMarkets';
 import type { SocialMattersPolicy } from '../matters';
@@ -576,6 +576,43 @@ function createTradeEvents(
   return events;
 }
 
+/** What somebody has applied for in this round of public posts, and how many they may in all. */
+export function publicPostApplications(
+  projection: WorldProjection,
+  agent: Pick<WorldAgentState, 'agentId' | 'residentialTier'>,
+  policy: {
+    readonly quotaByResidentialTier: readonly number[];
+    readonly recruitmentCycle?: RecruitmentCyclePolicy;
+  },
+) {
+  const { recruitmentCycle } = policy;
+  const cycleNumber =
+    recruitmentCycle === undefined
+      ? 0
+      : calculateRecruitmentCycleNumber({
+          simulationTime: projection.clock.now,
+          cycleDurationMs: recruitmentCycle.cycleDurationMs,
+        });
+  const employment = projection.publicEmployment
+    ? publicEmploymentAtCycle(projection.publicEmployment, cycleNumber)
+    : undefined;
+  return {
+    cycleNumber,
+    employment,
+    allowed: employment
+      ? publicEmploymentQuota(employment.terms, agent.residentialTier)
+      : calculateApplicationQuota({
+          residentialTier: agent.residentialTier,
+          quotaByResidentialTier: policy.quotaByResidentialTier,
+        }),
+    made: projection.jobApplications.filter(
+      (one) =>
+        one.agentId === agent.agentId &&
+        (recruitmentCycle === undefined || one.cycleNumber === cycleNumber),
+    ),
+  };
+}
+
 export function handleAgentApplyJobCommand(input: {
   readonly command: CommandEnvelope<'AgentApplyJob', unknown>;
   readonly projection: WorldProjection;
@@ -592,26 +629,9 @@ export function handleAgentApplyJobCommand(input: {
     return rejectCommand(input, 'AgentApplyJob', payloadResult.reason);
   }
 
-  const cycleNumber =
-    input.recruitmentCycle === undefined
-      ? 0
-      : calculateRecruitmentCycleNumber({
-          simulationTime: input.projection.clock.now,
-          cycleDurationMs: input.recruitmentCycle.cycleDurationMs,
-        });
-  const employment = input.projection.publicEmployment
-    ? publicEmploymentAtCycle(input.projection.publicEmployment, cycleNumber)
-    : undefined;
-  const quotaResult = parsePayload(() =>
-    employment
-      ? publicEmploymentQuota(employment.terms, agent.residentialTier)
-      : calculateApplicationQuota({
-          residentialTier: agent.residentialTier,
-          quotaByResidentialTier: input.quotaByResidentialTier,
-        }),
-  );
-  if (quotaResult.status === 'invalid')
-    return rejectCommand(input, 'AgentApplyJob', quotaResult.reason);
+  const found = parsePayload(() => publicPostApplications(input.projection, agent, input));
+  if (found.status === 'invalid') return rejectCommand(input, 'AgentApplyJob', found.reason);
+  const { cycleNumber, employment, allowed, made } = found.payload;
   const refuse = (reason: RefusalReason) =>
     rejectCommand(
       input,
@@ -622,22 +642,12 @@ export function handleAgentApplyJobCommand(input: {
           : reason
         : reason,
     );
-  const applicationsInQuotaWindow = input.projection.jobApplications.filter(
-    (application) =>
-      application.agentId === agent.agentId &&
-      (input.recruitmentCycle === undefined || application.cycleNumber === cycleNumber),
-  );
-  const usedApplications = applicationsInQuotaWindow.length;
-  if (usedApplications >= quotaResult.payload) {
-    return refuse(refusal('job-applications-spent', { allowed: quotaResult.payload }));
-  }
+  if (made.length >= allowed) return refuse(refusal('job-applications-spent', { allowed }));
 
   const payload = payloadResult.payload;
   if (
     input.recruitmentCycle !== undefined &&
-    applicationsInQuotaWindow.some(
-      (application) => application.occupationName === payload.occupationName,
-    )
+    made.some((application) => application.occupationName === payload.occupationName)
   ) {
     return refuse(refusal('already-applied', { occupation: payload.occupationName }));
   }

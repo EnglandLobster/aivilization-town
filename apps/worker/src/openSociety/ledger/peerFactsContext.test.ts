@@ -258,7 +258,7 @@ function withChannel(
           'ag-1': {
             id: 'ag-1',
             proposerId: actorId,
-            counterpartyId: peerId,
+            counterpartyIds: [peerId],
             text: '农忙时互相帮工',
             legs: [],
             status: 'accepted',
@@ -301,7 +301,7 @@ function withChannel(
       (state['agreements'] as { agreements: Record<string, unknown> }).agreements['ag-1'] = {
         id: 'ag-1',
         proposerId: actorId,
-        counterpartyId: peerId,
+        counterpartyIds: [peerId],
         text: '借给阿福五百元',
         templateId: 'private-loan',
         legs: [],

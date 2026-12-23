@@ -26,7 +26,7 @@ type Priced = { readonly priceCents?: number };
 /** One leg of an agreement: what one party owes the other. */
 export type AgreementLeg =
   | {
-      /** Money. `from` and `to` are the parties, or accounts they answer for. */
+      /** Money, promised by one who signs. */
       readonly kind: 'pay';
       readonly from: string;
       readonly to: string;

@@ -8,13 +8,10 @@ import { agreementsWithoutParty, applyAgreementEvents } from '@aivilization/agre
 import {
   applyCollaborationEvent,
   applyCollectiveEvent,
-  applyCoordinationEvent,
   collectivesWithoutDeceased,
-  coordinationWithoutDeceased,
   proposalsWithoutDeceased,
   type CollaborationEvent,
   type CollectiveEvent,
-  type CoordinationEvent,
 } from '@aivilization/collaboration';
 import type { AgreementEvent } from '@aivilization/agreements';
 import {
@@ -46,9 +43,8 @@ export function effectsOfGoing(input: {
   const { state, manifest, requestId } = input;
   const at = state.world.clock.now;
   const gone = new Map(input.going.map(({ residentId, cause }) => [residentId, cause]));
-  let { collectives, coordination, collaboration, communication, agreements } = state;
+  let { collectives, collaboration, communication, agreements } = state;
   const collectiveEvents: CollectiveEvent[] = [];
-  const coordinationEvents: CoordinationEvent[] = [];
   const collaborationEvents: CollaborationEvent[] = [];
   const communicationEvents: CommunicationEvent[] = [];
   const agreementEvents: AgreementEvent[] = [];
@@ -57,11 +53,6 @@ export function effectsOfGoing(input: {
       const changed = collectivesWithoutDeceased(collectives, id);
       collectives = changed.reduce(applyCollectiveEvent, collectives);
       collectiveEvents.push(...changed);
-    }
-    if (coordination) {
-      const changed = coordinationWithoutDeceased(coordination, id, at);
-      coordination = changed.reduce(applyCoordinationEvent, coordination);
-      coordinationEvents.push(...changed);
     }
     if (collaboration) {
       const changed = proposalsWithoutDeceased(collaboration, id, at);
@@ -110,7 +101,6 @@ export function effectsOfGoing(input: {
         .filter((reminder) => gone.has(reminder.ownerId) && !reminder.done)
         .map((reminder) => ({ ...reminder, done: true })),
       ...(collectiveEvents.length ? { collectiveEvents } : {}),
-      ...(coordinationEvents.length ? { coordinationEvents } : {}),
       ...(collaborationEvents.length ? { collaborationEvents } : {}),
       ...(communicationEvents.length ? { communicationEvents } : {}),
       ...(agreementEvents.length ? { agreementEvents } : {}),

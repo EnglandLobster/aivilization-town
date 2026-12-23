@@ -91,11 +91,7 @@ import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './bou
 import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
 import { RESOURCE_CONTROL_POLICY } from '@aivilization/authority';
-import {
-  PROGRAM_CONDITIONS_POLICY,
-  PROGRAM_ACTIONS_POLICY,
-  ENTERPRISE_PROGRAM_ACTIONS_POLICY,
-} from '@aivilization/collaboration';
+import {} from '@aivilization/collaboration';
 import {
   COMMON_ACCOUNTS_POLICY,
   emptyCommonAccountsState,
@@ -352,9 +348,6 @@ export function createOpenSocietyManifest(input: {
   societyKernel?: boolean;
   collectives?: boolean;
   commonAccounts?: boolean;
-  programConditions?: boolean;
-  programActions?: boolean;
-  enterprisePrograms?: boolean;
   elapsedRest?: boolean;
   elapsedStudy?: boolean;
   elapsedLabor?: boolean;
@@ -687,13 +680,6 @@ export function createOpenSocietyManifest(input: {
     throw Error('public-offices-require-public-payments');
   if (input.marketStreet && (!input.publicRegistries || input.life === false))
     throw Error('market-street-requires-public-registries-and-commerce');
-  if (
-    input.enterprisePrograms &&
-    (input.societyKernel === false ||
-      input.resourceControl === false ||
-      input.programActions === false)
-  )
-    throw Error('enterprise-programs-require-resource-control-and-program-actions');
   const definition: TownDefinition = input.definition ?? COUNTY_TOWN_2024_G2_DEFINITION;
   const phaseBProvision = input.publicServiceProvision
     ? (definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision)
@@ -1633,19 +1619,9 @@ export function createOpenSocietyManifest(input: {
       ? {}
       : {
           societyKernelPolicy: societyKernelPolicy(count),
-          ...(input.enterprisePrograms === true || input.programActions === true
-            ? {
-                programActionsPolicy: input.enterprisePrograms
-                  ? ENTERPRISE_PROGRAM_ACTIONS_POLICY
-                  : PROGRAM_ACTIONS_POLICY,
-              }
-            : {}),
           ...(input.resourceControl === false
             ? {}
             : { resourceControlPolicy: RESOURCE_CONTROL_POLICY }),
-          ...(input.programConditions === false
-            ? {}
-            : { programConditionsPolicy: PROGRAM_CONDITIONS_POLICY }),
           ...(input.collectives === false ? {} : { collectivesPolicy: COLLECTIVES_POLICY }),
         }),
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
@@ -1871,7 +1847,6 @@ export function createOpenSocietyManifest(input: {
         : {
             societyKernel: SOCIETY_KERNEL_POLICY.version,
             sharedRecords: SOCIETY_KERNEL_POLICY.records.version,
-            coordination: SOCIETY_KERNEL_POLICY.coordination.version,
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.outsideTrader
@@ -1989,18 +1964,6 @@ export function createOpenSocietyManifest(input: {
             ? RESIDENT_INITIALIZATION_VERSION
             : 'explicit-template-v1-not-lived-memory',
       toolContract: TOWN_TOOL_CONTRACT_SHA256,
-      ...(input.societyKernel === false || input.programConditions === false
-        ? {}
-        : { programConditions: PROGRAM_CONDITIONS_POLICY.version }),
-      ...(input.societyKernel !== false &&
-      (input.enterprisePrograms === true || input.programActions === true)
-        ? {
-            programActions: input.enterprisePrograms
-              ? ENTERPRISE_PROGRAM_ACTIONS_POLICY.version
-              : PROGRAM_ACTIONS_POLICY.version,
-            programExecution: PROGRAM_ACTIONS_POLICY.execution,
-          }
-        : {}),
       ...(commonAccountsEnabled ? { commonAccounts: COMMON_ACCOUNTS_POLICY.version } : {}),
       ...(input.societyKernel === false || input.collectives === false
         ? {}

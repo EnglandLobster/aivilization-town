@@ -27,7 +27,6 @@ export function residentReport(runtime: OpenSocietyRuntime) {
     sharedRecords: state.sharedRecords ?? null,
     collectives: state.collectives ?? null,
     commonAccounts: state.world.commonAccounts ?? null,
-    coordination: state.coordination ?? null,
     provenance: runtime.manifest.provenance,
     moneySupply: state.world.moneySupply,
     // Everyone in town now: the initial residents and any who arrived later.

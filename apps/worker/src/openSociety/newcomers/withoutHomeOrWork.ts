@@ -5,6 +5,7 @@
  */
 import {
   isAgentOnOutwork,
+  publicPostApplications,
   resolveAgentResidenceLocationId,
   serviceStateOf,
   type WorldCommandPolicies,
@@ -93,8 +94,11 @@ export function withoutHomeOrWorkLines(input: {
         .filter((one) => String(one.agentId) === actorId && one.status === 'pending')
         .map((one) => one.occupationName),
     );
+    const rules = input.policies.jobApplication;
+    const posts = rules === undefined ? undefined : publicPostApplications(world, me, rules);
+    const mayApply = posts === undefined || posts.made.length < posts.allowed;
     const jobs = openPositions(world).filter(
-      (one) => one.ownerId !== undefined || !applied.has(one.name),
+      (one) => one.ownerId !== undefined || (mayApply && !applied.has(one.name)),
     );
     const job = nearest(jobs);
     lines.push(

@@ -525,7 +525,7 @@ export function buildOpenResidentContext(
       : {}),
     contextVersion: policy.contextVersion,
     societyKernel: {
-      enabled: !!state.sharedRecords && !!state.coordination,
+      enabled: !!state.sharedRecords,
       discover: 'query_table(topic="gov")',
       rules: 'query_table(topic="gov")',
       collectivesEnabled: !!state.collectives,
@@ -533,7 +533,6 @@ export function buildOpenResidentContext(
       premisesEnabled: !!state.world.premises,
       groupControlEnabled: !!state.communication?.groupControlPolicy,
       resourceControlEnabled: !!state.resourceControlPolicy,
-      programConditionsEnabled: !!state.coordination?.conditionsPolicy,
       commonAccountsEnabled: !!state.world.commonAccounts,
       note: 'Use query() for complete structured tables; no prescribed social goals.',
     },
@@ -694,7 +693,7 @@ export function buildOpenResidentContext(
       ? {
           addressedWake: {
             ...policy.addressedWake,
-            note: 'Requests addressed to you personally (an invitation, a proposal awaiting your consent, the next step of an order, a payment request, a register nomination, a mandate a procedure needs) wake you like a direct message. Group, collective and public items, and requests to more than maxAddressees people, do not; you see them at your next wake. Deadlines are not watched for you.',
+            note: 'Requests addressed to you personally (an invitation, a proposal awaiting your consent, the next step of an order, a payment request, a register nomination) wake you like a direct message. Group, collective and public items, and requests to more than maxAddressees people, do not; you see them at your next wake. Deadlines are not watched for you.',
           },
         }
       : {}),
@@ -738,7 +737,6 @@ export function buildOpenResidentContext(
       ...(state.townArchive ? ['history'] : []),
       'rules',
       ...(state.sharedRecords ? ['registers', 'records'] : []),
-      ...(state.coordination ? ['programs', 'mandates'] : []),
       ...(state.resourceControlPolicy ? ['resources'] : []),
       ...(state.world.materials ? ['stocks', 'production'] : []),
       ...(state.world.premises ? ['sites', 'construction', 'premises', 'materials'] : []),

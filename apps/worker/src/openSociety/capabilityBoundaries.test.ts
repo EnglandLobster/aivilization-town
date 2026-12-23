@@ -56,11 +56,9 @@ test('new and misclassified commands fail closed instead of inheriting a categor
   ).toThrow('orphan-capability-boundary');
   expect(capabilityBoundary(tool('records.put'))).toMatchObject({
     records: ['attributed-claim'],
-    delegation: 'exact-version-limited-mandate',
   });
   expect(capabilityBoundary(tool('world.study'))).toMatchObject({
     participation: 'personal-physical-action',
-    delegation: 'not-enabled',
   });
   expect(capabilityBoundary(tool('world.study')).governingRules.map((r) => r.source)).toEqual([
     'integrity',

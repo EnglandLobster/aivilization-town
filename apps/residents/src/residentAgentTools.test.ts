@@ -497,9 +497,9 @@ test('every agreement template can be proposed as its schema says', async () => 
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
     const elsewhere = ['mortgage', 'rent', 'service', 'joint'];
-    expect([...cases.map((one) => String(one.template)), ...elsewhere].sort()).toEqual(
-      [...(template as { readonly enum: readonly string[] }).enum].sort(),
-    );
+    expect(
+      [...new Set([...cases.map((one) => String(one.template)), ...elsewhere])].sort(),
+    ).toEqual([...(template as { readonly enum: readonly string[] }).enum].sort());
     for (const payload of cases) {
       runtime.beginTurn(alice);
       const outcome = await call('propose_agreement', { to_person: bob, ...payload }, (request) =>

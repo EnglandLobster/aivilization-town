@@ -37,7 +37,8 @@ const isText = (value: string, max: number) =>
 
 export const MAX_AGREEMENT_TEXT = 2000;
 export const MAX_AGREEMENT_LEGS = 8;
-/** Between several people: the rows of their table, and the payments these come to. */
+/** Between several people: how many sign, the rows of their table, and the payments these come to. */
+const MAX_SIGNERS = 8;
 const MAX_TABLE_ROWS = 24;
 export const MAX_TABLE_PAYMENTS = 60;
 
@@ -58,6 +59,8 @@ function tableProblem(
   at: number,
 ): RefusalReason | undefined {
   if (legs.every((leg) => leg.kind === 'act')) return undefined;
+  if (parties.length > MAX_SIGNERS)
+    return refusal('agreement:too-many-people', { max: MAX_SIGNERS });
   const due = new Set<string>();
   for (const leg of legs) {
     if (leg.kind !== 'pay') return 'agreement:several-sign-payments-only';
@@ -106,9 +109,8 @@ export function legProblem(
       if (!isText(leg.operation, 96) || !isText(leg.summary, 400)) return `${at_}:act-shape`;
       continue;
     }
-    if (leg.kind === 'pay' || leg.kind === 'deliver') {
-      // Money and goods may leave and enter any account a signer answers for (a firm
-      // `enterprise:<id>`, or the town `public`), not only their own.
+    if (leg.kind === 'deliver') {
+      // Goods may leave and enter an account a signer answers for (`enterprise:<id>`, `public`).
       if (leg.from === leg.to) return refusal('agreement:same-account');
       if (!isText(leg.from, 200) || !isText(leg.to, 200)) return `${at_}:parties`;
     } else if (leg.kind === 'pay' || leg.kind === 'deed') {

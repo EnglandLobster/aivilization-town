@@ -27,14 +27,12 @@ type Feature =
   | 'records'
   | 'collectives'
   | 'common-accounts'
-  | 'program-conditions'
   | 'resource-control'
   | 'group-control'
   | 'materials'
   | 'finite-material-sources'
   | 'resident-products'
   | 'premises'
-  | 'coordination'
   | 'public-registries'
   | 'market-street'
   | 'public-transit'
@@ -387,15 +385,6 @@ const declarations: readonly Declaration[] = [
   }),
 
   declare(
-    'programs.check',
-    query('collaboration/conditions', 'program-conditions', [
-      'world-fact',
-      'attributed-claim',
-      'interpretation',
-      'authority',
-    ]),
-  ),
-  declare(
     'funds.list funds.read funds.ledger',
     query('economy/common-accounts', 'common-accounts', ['world-fact', 'authority']),
   ),
@@ -596,14 +585,6 @@ const declarations: readonly Declaration[] = [
     claim('information/shared-records', 'records', ['sharedRecordsEvents']),
   ),
   declare(
-    'programs.list programs.read programs.history mandates.list mandates.read programs.schedules programs.runs',
-    query('collaboration/programs', 'coordination', [
-      'attributed-claim',
-      'authority',
-      'world-fact',
-    ]),
-  ),
-  declare(
     'resources.list resources.read',
     query('authority/information/services/enterprise', 'resource-control', ['authority']),
   ),
@@ -616,29 +597,6 @@ const declarations: readonly Declaration[] = [
       'communicationEvents',
     ]),
   ),
-  declare('programs.publish programs.revise programs.disable', {
-    ...claim('collaboration/programs', 'coordination', ['coordinationEvents']),
-    changes:
-      'An exact procedure definition or its availability. Publishing or revising grants no resource authority.',
-  }),
-  declare(
-    'mandates.grant mandates.revoke programs.schedule programs.cancel',
-    authority('collaboration/programs', 'coordination', ['coordinationEvents']),
-  ),
-  declare('programs.run', {
-    ...authority('collaboration/programs', 'coordination', [
-      'coordinationEvents',
-      'sharedRecordsEvents',
-      'informationEvents',
-      'worldEvents',
-      'residents',
-      'communicationEvents',
-      'effectOrder',
-    ]),
-    records: ['world-fact', 'attributed-claim'],
-    changes:
-      'Only the fixed approved steps under independently valid mandates, atomically; failed execution has an attributed record.',
-  }),
   declare('transit.departures', query('society/world', 'public-transit', ['world-fact'])),
   declare('transit.ride', {
     ...physical('society/world/economy', 'public-transit', ['worldEvents']),
@@ -741,8 +699,6 @@ for (const { names, ...boundary } of [
     if (contracts.has(name)) throw new Error(`duplicate-capability-boundary:${name}`);
     contracts.set(name, boundary);
   }
-const delegated = new Set(['payments.transfer', 'records.put', 'records.append', 'messages.send']);
-
 export function capabilityBoundary(tool: OpenToolDefinition) {
   const boundary = contracts.get(tool.name);
   if (!boundary) throw new Error(`missing-capability-boundary:${tool.name}`);
@@ -758,13 +714,7 @@ export function capabilityBoundary(tool: OpenToolDefinition) {
     }),
     choosesPurpose: 'resident' as const,
     executionAuthority: 'domain-validated-command' as const,
-    delegation: delegated.has(tool.name)
-      ? ('exact-version-limited-mandate' as const)
-      : ('not-enabled' as const),
-    automation:
-      tool.name === 'programs.run'
-        ? ('explicit-bounded-program-schedule' as const)
-        : ('no-independent-automatic-execution' as const),
+    automation: 'no-independent-automatic-execution' as const,
   };
 }
 export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[]) {
@@ -813,8 +763,6 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'resident-products': !!state.world.materials?.products,
     premises: !!state.world.premises,
     'group-control': !!state.communication?.groupControlPolicy,
-    'program-conditions': !!state.coordination?.conditionsPolicy,
-    coordination: !!state.coordination,
     'public-registries': !!state.publicRegistries,
     'market-street': !!state.world.residentCommerce?.market,
     'public-transit': !!state.world.publicTransit,

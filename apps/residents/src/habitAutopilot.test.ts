@@ -389,7 +389,7 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
         agreements: {
           openAgreements: ['A1'],
           agreements: {
-            A1: { id: 'A1', status: 'open', proposerId: 'r2', counterpartyId: 'r1' },
+            A1: { id: 'A1', status: 'open', proposerId: 'r2', counterpartyIds: ['r1'] },
           },
           openObligations: [],
           obligations: {},

@@ -15,7 +15,6 @@ const ADDRESSED: Readonly<Record<string, string>> = {
   'collective-application': '有人申请加入你所在的社团',
   'collective-join': '社团通过了接纳你，等你加入',
   'register-nomination': '有人提名你接管一份登记',
-  'program-mandate': '有一份程序要你授权',
   'court-case': '有人对你立了案',
   'court-ruling': '你的案子有了裁决',
   order: '有一笔订单轮到你处理',

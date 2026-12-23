@@ -16,12 +16,9 @@ const RULE_AVAILABILITY: Readonly<Record<string, (state: OpenSocietyState) => bo
   'group-control': (s) => !!s.communication?.groupControlPolicy,
   'resource-control': (s) => !!s.resourceControlPolicy,
   'enterprise-management-control': (s) => !!s.resourceControlPolicy,
-  'resident-program-actions': (s) => !!s.coordination?.actionsPolicy,
-  'resident-program-conditions': (s) => !!s.coordination?.conditionsPolicy,
   'common-accounts': (s) => !!s.world.commonAccounts,
   'resident-collectives': (s) => !!s.collectives,
   'shared-records': (s) => !!s.sharedRecords,
-  'resident-programs': (s) => !!s.coordination,
   agreements: (s) => !!s.collaboration,
   exchange: (s) => !!s.world.residentCommerce,
 };
@@ -47,7 +44,6 @@ export function executeRulebookTool(
               domain: c.domain,
               records: c.records,
               participation: c.participation,
-              delegation: c.delegation,
               adapterEnabled: boundaryAvailability(t, state).adapterEnabled,
             };
           }),
@@ -101,7 +97,6 @@ export function executeRulebookTool(
         records: state.sharedRecords?.policy ?? null,
         collectives: state.collectives?.policy ?? null,
         commonAccounts: state.world.commonAccounts?.policy ?? null,
-        coordination: state.coordination?.policy ?? null,
         materials: state.world.materials?.policy ?? null,
         materialSources: state.world.materials?.extraction?.policy ?? null,
         premises: state.world.premises?.policy ?? null,
@@ -111,8 +106,6 @@ export function executeRulebookTool(
         publicConstructionUse: state.world.premises?.landUsePolicy ?? null,
         groupControl: state.communication?.groupControlPolicy ?? null,
         resourceControl: state.resourceControlPolicy ?? null,
-        programConditions: state.coordination?.conditionsPolicy ?? null,
-        programActions: state.coordination?.actionsPolicy ?? null,
         elapsedRest: state.world.residentRest?.policy ?? null,
         physicalHousingRest: state.world.physicalHousingRest ?? null,
         publicEmployment: state.world.publicEmployment

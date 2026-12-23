@@ -201,18 +201,6 @@ export const SOCIETY_RULES: readonly Rule[] = [
     groups: ['resources'],
   },
   {
-    id: 'resident-program-conditions',
-    kind: 'resident-institution',
-    domain: 'collaboration/information/world',
-    description:
-      'Resident-authored bounded predicates over currently authorized source versions, with claim and fact provenance preserved.',
-    changeAuthority:
-      'Program author defines the predicates; all principals independently authorize the exact program revision; every source keeps its current visibility.',
-    limits:
-      'Condition success grants no extra authority, certifies no subjective claim, cannot proxy private facts to unauthorized participants, and never replaces the domains real effect checks.',
-    groups: ['programs'],
-  },
-  {
     id: 'common-accounts',
     kind: 'resident-institution',
     domain: 'economy/world',
@@ -333,30 +321,6 @@ export const SOCIETY_RULES: readonly Rule[] = [
     limits:
       'All record values are resident claims. The platform does not promote balances, ratings or member lists to world truth.',
     groups: ['registers', 'records'],
-  },
-  {
-    id: 'resident-program-actions',
-    kind: 'integrity',
-    domain: 'collaboration/authority',
-    description:
-      'Explicitly enabled ordered transactions bind every resource, payment, message and record effect to an exact independently mandated step.',
-    changeAuthority:
-      'Operator explicitly enables the versioned action policy. Each principal separately authorizes an exact resident program version.',
-    limits:
-      'resource.control supports personal premises, stock, space, register, view and group control; service requires its explicitly enabled control policy. All steps commit together; original authorship, contents, third-party rights and bodily autonomy remain independently owned facts. Enterprise management requires explicit v3; v2 contracts retain their original grammar and authority. Management exchange never transfers equity or extinguishes claims. Vehicle and collective control composition are not yet enabled.',
-    groups: ['programs', 'mandates'],
-  },
-  {
-    id: 'resident-programs',
-    kind: 'resident-institution',
-    domain: 'collaboration',
-    description:
-      'Versioned finite procedures, exact mandates, bounded manual/simulated-time execution and auditable outcomes.',
-    changeAuthority:
-      'Owner defines; each principal grants their own fixed steps; named runner executes; principal may revoke.',
-    limits:
-      'Transfer, original message and shared-record put/append steps; explicit action-policy v2 adds the closed resource.control operation. No host code, recursive procedures, bodily control, new physics or automatic interpretation of contracts.',
-    groups: ['programs', 'mandates'],
   },
 ];
 /** Integration metadata only; these labels never settle domain behavior. */

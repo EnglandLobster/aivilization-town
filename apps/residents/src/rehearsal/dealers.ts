@@ -1,7 +1,7 @@
 /**
  * Some residents of the rehearsal have something to see through: a shopkeeper and somebody without
  * work (one job that is confirmed, one nobody confirms, which goes to the judge), two shopkeepers
- * over goods, and those who build (`builders.ts`). They make their offers themselves; every answer, confirmation,
+ * over goods, three who sign one table of payments, and those who build (`builders.ts`). They make their offers themselves; every answer, confirmation,
  * claim and ruling is a call their own brief wrote out. Where a brief does not write it, or the
  * call does nothing, the deal stops there and the rehearsal says so.
  */
@@ -117,7 +117,19 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const first = (now: State) => obligationOf(now, boss, 'hire', '1');
   const second = (now: State) => obligationOf(now, hand, 'hire', '1');
   const [commodity] = most(seller);
+  // Three who run no shop share one agreement: who pays whom and when, signed by all.
+  const three = Object.keys(agents)
+    .sort()
+    .filter(
+      (id) =>
+        id !== hand &&
+        agents[id]!.balance >= 5_000 &&
+        legalCapacityOf(state, id) === 'full' &&
+        !all.some((one) => String(one.ownerAgentId) === id),
+    )
+    .slice(0, 3);
   return [
+    ...(three.length < 3 ? [] : [signedByThree(three as [string, string, string])]),
     {
       ...SETTLED,
       name: '临时工：先一次确认付钱，再一次没人确认、去讨',
@@ -194,6 +206,76 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       ],
     },
   ];
+}
+
+const MEETING_PLACE = 'county-gate';
+
+/** One puts the table to the two others; each signs what they read; the clock pays each row. */
+function signedByThree([proposer, second, third]: readonly [string, string, string]): Deal {
+  // Whoever comes first may have walked on when the last one arrives: they come back.
+  const missing = (state: State) =>
+    [proposer, second, third].find((id) => !isAt(state, id, MEETING_PLACE));
+  const signed = (state: State) =>
+    Object.values(state.agreements?.agreements ?? {}).find(
+      (one) => one.proposerId === proposer && one.counterpartyIds.length === 2,
+    );
+  const signs = (who: string): Step => ({
+    who,
+    brings: '看过整张付款表，签了',
+    reached: (now) => signed(now)?.signedIds?.includes(who) === true,
+    written: (now) => new RegExp(`ref_id="${signed(now)?.id}", answer="accept"`, 'u'),
+  });
+  const paidTo = (row: string, to: string): Step => {
+    const owed = (now: State) => now.agreements?.obligations[`${signed(now)?.id}.${row}`];
+    return {
+      who: to,
+      brings: `付款表第 ${row} 笔到期，钱到了`,
+      reached: (now) => owed(now)?.status === 'fulfilled',
+      paid: (now) => ({ ref: owed(now)?.id, to }),
+      call: () => ({ name: 'wait_until', args: { summary: '等到期', until_time: '1 小时后' } }),
+    };
+  };
+  const row = (from_person: string, to_person: string, amount_yuan: number, due_time: string) => ({
+    from_person,
+    to_person,
+    amount_yuan,
+    due_time,
+  });
+  return {
+    ...SETTLED,
+    name: '三个人签同一张付款表：签齐了才算，到期各付各的',
+    steps: [
+      {
+        who: proposer,
+        whoNow: (now) => missing(now) ?? proposer,
+        brings: '三个人到齐，提出约定',
+        reached: (now) => signed(now) !== undefined,
+        call: (now) =>
+          missing(now) !== undefined
+            ? { name: 'go_to', args: { destination: MEETING_PLACE } }
+            : {
+                name: 'propose_agreement',
+                args: {
+                  template: 'joint',
+                  to_person: `${second}、${third}`,
+                  text: '钱先给我用，明天起我按这张表还你们；谁家有急事先说一声。',
+                  payments: [
+                    row(second, proposer, 5, '5 小时后'),
+                    row(third, proposer, 4, '5 小时后'),
+                    { ...row(proposer, second, 2.5, '7 小时后'), every_days: 1, times: 2 },
+                    { ...row(proposer, third, 2, '7 小时后'), every_days: 1, times: 2 },
+                  ],
+                },
+              },
+      },
+      signs(second),
+      signs(third),
+      paidTo('1', proposer),
+      paidTo('2', proposer),
+      paidTo('3.1', second),
+      paidTo('4.1', third),
+    ],
+  };
 }
 
 /** Plays the deals: whose turn it is, and what they do. */

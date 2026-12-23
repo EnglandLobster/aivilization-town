@@ -154,14 +154,8 @@ import { executeCommonAccountTool } from './commonAccountTools';
 import { nextCollectiveBoundary, advanceCollectives } from '@aivilization/collaboration';
 import { decideInformationCommand } from '@aivilization/information';
 import { executeCollectiveTool } from './collectiveTools';
-import { nextProgramBoundary, programRunsDueAt } from '@aivilization/collaboration';
-import { executeCoordinationTool } from './coordinationTools';
 import { executeSharedRecordTool } from './sharedRecordTools';
-import {
-  executeDuePrograms,
-  mergeProgramEffects,
-  mergeProgramEffectsInOrder,
-} from './programExecution';
+import { mergeEffects, mergeEffectsInOrder } from './mergeEffects';
 import { executeRulebookTool } from './rulebook';
 import {
   isPartnershipFeatureOperation,
@@ -341,7 +335,6 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.collaborationEvents?.length ||
     effects.collectiveEvents?.length ||
     effects.sharedRecordsEvents?.length ||
-    effects.coordinationEvents?.length ||
     effects.reviewEvents?.length ||
     effects.arrivals?.length ||
     effects.placeReads?.length ||
@@ -2640,18 +2633,7 @@ export class OpenSocietyRuntime {
           args,
           request.requestId,
         );
-      else if (request.name.startsWith('programs.') || request.name.startsWith('mandates.')) {
-        const program = executeCoordinationTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-        execution = program;
-        error = program.error;
-      } else if (request.name === 'world.observe') {
+      else if (request.name === 'world.observe') {
         if (args.cursor !== undefined && args.view !== 'fiscal')
           throw new ToolRefusal('cursor-only-supported-for-fiscal-observation');
         if (
@@ -3288,13 +3270,10 @@ export class OpenSocietyRuntime {
       // gathering-v1: a card table settles at its end instant.
       nextGatheringSettlementBoundary(working.world) ?? requested,
     );
-    // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
-    // advance at the last boundary within budget, and the caller's next advance continues from
-    // there; admission keeps every single instant within the budget, so time always progresses.
-    let programRuns = 0;
-    const initialEffects: OpenSocietyEffects = working.coordination?.actionsPolicy
-      ? { effectOrder: { version: 'ordered-society-effects-v1', entries: [] } }
-      : {};
+    // An advance is recorded in the order it happened, across every family of events.
+    const initialEffects: OpenSocietyEffects = {
+      effectOrder: { version: 'ordered-society-effects-v1', entries: [] },
+    };
     const batches: OpenSocietyEffects[] = [];
     const appendEffects = (batch: OpenSocietyEffects, apply = applyOpenSocietyEffects) => {
       batches.push(batch);
@@ -3346,7 +3325,6 @@ export class OpenSocietyRuntime {
           ? nextPremisesWearBoundary(working.world.premises, working.world.clock.now)
           : undefined) ?? target,
         nextOpenPremisesBoundary(working) ?? target,
-        nextProgramBoundary(working.coordination) ?? target,
         nextCollectiveBoundary(working.collectives) ?? target,
         // resident-interrupts-v1: a threshold or reflection point can fall inside a step too
         // (for example when a session starts part-way), so re-read it at every boundary.
@@ -3358,16 +3336,6 @@ export class OpenSocietyRuntime {
         // gathering-v1: a card table settles exactly when its window ends.
         nextGatheringSettlementBoundary(working.world) ?? target,
       );
-      const due = programRunsDueAt(working.coordination, until);
-      if (
-        due > 0 &&
-        programRuns > 0 &&
-        programRuns + due > working.coordination!.policy.maxDuePerAdvance
-      ) {
-        target = working.world.clock.now;
-        break;
-      }
-      programRuns += due;
       if (until > working.world.clock.now) {
         const before = working;
         // A step is a pure function of its end instant here: each is advanced at most once.
@@ -3507,12 +3475,10 @@ export class OpenSocietyRuntime {
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];
       appendEffects({ collectiveEvents: dueCollectives });
-      const dueEffects = executeDuePrograms(working, this.manifest);
-      appendEffects(dueEffects);
       settleDueGatherings();
       if (until <= this.state.world.clock.now) throw new Error('advance-clock-stalled');
     }
-    const advanceEffects = mergeProgramEffectsInOrder(initialEffects, batches);
+    const advanceEffects = mergeEffectsInOrder(initialEffects, batches);
     const next = working;
     const experiences = [
       ...worldExperiences(this.state, events),
@@ -3575,7 +3541,7 @@ export class OpenSocietyRuntime {
       this.state,
       this.manifest.policy,
       {
-        ...mergeProgramEffects(recorded, {
+        ...mergeEffects(recorded, {
           ...(next.collaboration
             ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
             : {}),
@@ -3608,7 +3574,7 @@ export class OpenSocietyRuntime {
       requestId,
       fingerprint,
       capability: 'system.advance-time',
-      // Scheduled programs and collective deadlines can address residents too.
+      // Collective deadlines can address residents too.
       effects: withInterruptSignals(
         this.state,
         this.manifest.policy,
@@ -4205,7 +4171,7 @@ export class OpenSocietyRuntime {
    * places their cash and goods in estate custody, and the estate is settled at once by the public
    * rule (`prepareResidentEstateSettlement`): what was open with them is closed, debts are paid,
    * the rest passes to the public. From the same instant they stop counting in collectives,
-   * groups, proposals and mandates. Their runtime record keeps the time and cause, their running
+   * groups and proposals. Their runtime record keeps the time and cause, their running
    * opportunity and plan end and their reminders are done. Nobody is woken: the death is a public
    * fact others find through their own reads, and a resident whose dealings with them were closed
    * finds it in their own record. Nothing happens when nobody is due, which is always the case

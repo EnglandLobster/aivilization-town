@@ -198,7 +198,9 @@ async function play(
     if (placesAt !== runtime.state.revision) {
       placesAt = runtime.state.revision;
       places = new Map(
-        Object.values(runtime.state.world.agents).flatMap(({ agentId, locationId }) => {
+        Object.values(runtime.state.world.agents).flatMap(({ agentId, locationId: from }) => {
+          // Somebody on the way is nowhere: they are not met where they set out from.
+          const locationId = runtime.state.world.transitByAgent?.[agentId] ? null : from;
           const name = residentIdentity(runtime.state, runtime.manifest, agentId)?.displayName;
           return [agentId, ...(name === undefined ? [] : [name])].map(
             (key): [string, string | null | undefined] => [key, locationId],

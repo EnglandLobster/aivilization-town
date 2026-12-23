@@ -6,7 +6,7 @@
  */
 import { explainRefusal } from '../aiNative/refusals';
 import { dayLengthOfState } from '../aiNative/selfHeal';
-import { refusal, type RefusalReason } from '@aivilization/sim-core';
+import type { RefusalReason } from '@aivilization/sim-core';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import {
   agreementParties,
@@ -26,7 +26,7 @@ import {
   permitsOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
-import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
+import type { WorldCommandPolicies } from '@aivilization/world';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { presentAtPlace } from '../nearby/nearbyIndex';
 import { buildCalls, buildingLines } from '../property/buildingLines';

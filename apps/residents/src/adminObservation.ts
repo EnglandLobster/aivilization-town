@@ -112,7 +112,6 @@ export function commitSummary(commit: OpenSocietyCommit) {
     worldEvents: commit.worldEvents?.map((event) => ({ id: event.id, type: event.type })),
     informationEvents: commit.informationEvents?.map((event) => event.type),
     sharedRecordsEvents: commit.sharedRecordsEvents?.map((event) => event.type),
-    coordinationEvents: commit.coordinationEvents?.map((event) => event.type),
     hash: commit.hash,
   };
 }

@@ -618,9 +618,7 @@ function withVariant(definition: TownDefinition, variant: CountyG2Variant): Town
 }
 
 /**
- * Omit `condition-sources-v2` from county-g2: generation-2 residents use agreements and habits,
- * not gen-1 `programs.*` / `resident-program-conditions-v1`, so keeping that switch enabled in
- * county-g2 would be a dead switch. Historical county-v2b/v3 definitions keep it unchanged.
+ * The county's W2b terms without the custom venues and bundles.
  */
 function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
   if (w2b === undefined) return w2b;

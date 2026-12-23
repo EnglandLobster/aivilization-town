@@ -1055,9 +1055,6 @@ function addMessageChannel(
           ? `你向${peerName}发送私信：${message.content}`
           : `${peerName}向你发送私信：${message.content}`,
         originalText: message.content,
-        ...(message.mandateId === undefined
-          ? {}
-          : { permissionScope: { kind: 'mandate', id: message.mandateId } }),
       },
     );
   }

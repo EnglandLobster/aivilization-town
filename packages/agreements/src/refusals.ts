@@ -25,6 +25,7 @@ declare module '@aivilization/sim-core' {
     'agreement:signer-without-payment': { readonly personId: string };
     'agreement:already-signed': { readonly waitingFor: readonly string[] };
     'agreement:too-many-open-proposals': null;
+    'agreement:too-many-people': { readonly max: number };
     'agreement:unknown': null;
     'agreement:with-yourself': null;
     'case:against-yourself': null;

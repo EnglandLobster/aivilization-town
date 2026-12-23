@@ -264,16 +264,6 @@ export function addressedRequests(
       state.sharedRecords?.registers[e.register.id]?.successorId !== e.register.successorId
     )
       out.push({ kind: 'register-nomination', id: e.register.id, to: [e.register.successorId] });
-  for (const e of effects.coordinationEvents ?? [])
-    if (e.type === 'ResidentProgramChanged' && e.program.active) {
-      // Each revision needs fresh mandates from the principals of its steps.
-      const p = e.program;
-      out.push({
-        kind: 'program-mandate',
-        id: p.id,
-        to: [...new Set(p.steps.map((s) => s.principalId))],
-      });
-    }
   // agreements-v1 (gen2): offers, defaults and cases, through the one addressed-request port.
   if (effects.agreementEvents?.length)
     out.push(...agreementAddressedRequests(state, effects.agreementEvents));

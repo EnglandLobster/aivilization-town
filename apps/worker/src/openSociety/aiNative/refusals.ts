@@ -976,6 +976,10 @@ const WORDS: Dictionary = {
     message: `这个地方已经租给别人了，租到 ${time(until)}。`,
     next: '别的空房见 query_table(topic="property")。',
   }),
+  'service:use-right-window-past': {
+    message: '说好的租期已经过去了，这份提议作不得数了。',
+    next: '还想租就让对方按新的日期重新提。',
+  },
   'service:building-under-way': {
     message: '楼还没完工。',
     next: '完工时间见 query_table(topic="property", scope="mine")；到时镇上会自己完工，再来交付。',

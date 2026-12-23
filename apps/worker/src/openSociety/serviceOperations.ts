@@ -584,7 +584,7 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
   const priceCents =
     priceCentsOf(p['price'] ?? p['priceCents'] ?? standingConsent?.unitPriceCents) ?? 0;
   if (effect.kind === 'use-right') {
-    if (effect.to <= now) return refuse('service:use-right-window-past');
+    if (effect.to <= now) return refuse(refusal('service:use-right-window-past'));
     const authorized = authorizeAsset(context, providerId, effect.asset);
     if (!authorized.ok) return refuse(authorized.reason);
   }
@@ -680,7 +680,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
           return refuse('service:hours');
         const start = p['startAt'] === undefined ? now : p['startAt'];
         if (!isTime(start) || start < now || start < effect.from)
-          return refuse('service:use-right-window-past');
+          return refuse(refusal('service:use-right-window-past'));
         const end = start + hours * 3_600_000;
         if (!Number.isSafeInteger(end) || end > effect.to)
           return refuse('service:use-right-window');
@@ -859,7 +859,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   let evidenceFactId: string | undefined;
 
   if (effect.kind === 'use-right') {
-    if (effect.to <= now) return refuse('service:use-right-window-past');
+    if (effect.to <= now) return refuse(refusal('service:use-right-window-past'));
     const authorized = authorizeAsset(context, providerId, effect.asset);
     if (!authorized.ok) return refuse(authorized.reason);
     const existing = Object.values(services.useRights);

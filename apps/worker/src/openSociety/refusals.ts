@@ -91,6 +91,7 @@ declare module '@aivilization/sim-core' {
     'routine-revision-conflict': null;
     'service:already-let': { readonly until: number };
     'service:building-under-way': null;
+    'service:use-right-window-past': null;
     'service:insufficient-funds': null;
     'service:offer-inactive': null;
     'service:provider-not-at-venue': null;

@@ -560,12 +560,13 @@ export function withInterruptSignals(
 }
 
 /**
- * The wake somebody's words still owe a resident whose opportunity ends: said to their face or sent
- * to them after it opened, so that they have not read them. Whatever the resident decided to wait
- * for, they are woken for it when it was due.
+ * The wake still owed to a resident whose opportunity ends, by what happened after it opened and
+ * they do not know of: words said to their face or sent to them, and whatever stopped what their
+ * body was doing for them (a journey they were told they would be woken at the end of). Whatever
+ * they decided to wait for, they are woken for it when it was due.
  */
-export function owedWordsWake(
-  attention: ResidentAttentionState | undefined,
+export function owedWake(
+  { attention, body }: Pick<ResidentRuntimeState, 'attention' | 'body'>,
   unreadMessageIds: readonly string[],
   at: number,
 ): { readonly at: number; readonly reason: string } | undefined {
@@ -574,6 +575,7 @@ export function owedWordsWake(
     if (budgetSuppressed === true || filterBatch === true) continue;
     const unread =
       type === 'in-person' ||
+      (body?.intent?.status === 'stopped' && body.intent.stop?.signal === keyOf(type, key)) ||
       (isRemoteMessage(type, key) && unreadMessageIds.includes(key.slice('message:'.length)));
     const wakeAt = Math.max(at, deliverAt);
     if (unread && (owed === undefined || wakeAt < owed.at))

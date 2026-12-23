@@ -118,7 +118,7 @@ import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import {
   consumeDeliveredInterrupts,
-  owedWordsWake,
+  owedWake,
   withInterruptSignals,
 } from './interrupts/interruptDelivery';
 import { InterruptDueIndexes } from './interrupts/dueIndexes';
@@ -2225,8 +2225,8 @@ export class OpenSocietyRuntime {
       status === 'provider-error' || turn.openedWithMessageIds === undefined
         ? undefined
         : resident.unreadMessageIds.filter((id) => !turn.openedWithMessageIds!.includes(id));
-    const owed = owedWordsWake(
-      resident.attention,
+    const owed = owedWake(
+      resident,
       nextUnreadMessageIds ?? resident.unreadMessageIds,
       this.state.world.clock.now,
     );

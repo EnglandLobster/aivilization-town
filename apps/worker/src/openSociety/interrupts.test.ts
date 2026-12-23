@@ -9,7 +9,11 @@ import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 import { nextBodyBoundary, nextCheckpointAt } from './interrupts/checkpoints';
-import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
+import {
+  consumeDeliveredInterrupts,
+  owedWake,
+  withInterruptSignals,
+} from './interrupts/interruptDelivery';
 import { bodyThresholdSource } from './interrupts/sources';
 import { firstAxisCrossing, firstThresholdInstant } from './interrupts/thresholdInstant';
 import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
@@ -1054,4 +1058,29 @@ test('an interrupt-only town still sees a legacy work commit cross its threshold
   expect(result.ok, result.error).toBe(true);
   const pending = t.runtime.state.residents[a]!.attention?.pending ?? [];
   expect(pending.some((signal) => signal.type === 'body-threshold')).toBe(true);
+});
+
+test('what stopped their journey still wakes a resident who chose to wait; what they handled does not', () => {
+  const signal = (type: string, key: string) =>
+    ({
+      type,
+      key,
+      urgency: 'immediate',
+      detectedAt: HOUR,
+      deliverAt: 2 * HOUR,
+      summary: '',
+      sourceIds: [],
+    }) as const;
+  const resident = (stoppedBy: string) =>
+    ({
+      attention: {
+        pending: [signal('illness', 'illness:i1'), signal('body-threshold', 'satiety')],
+      },
+      body: { intent: { status: 'stopped', stop: { reason: 'interrupted', signal: stoppedBy } } },
+    }) as unknown as Parameters<typeof owedWake>[0];
+  expect(owedWake(resident('illness:illness:i1'), [], HOUR)).toEqual({
+    at: 2 * HOUR,
+    reason: 'interrupt:illness:illness:i1',
+  });
+  expect(owedWake(resident('something:else'), [], HOUR)).toBeUndefined();
 });

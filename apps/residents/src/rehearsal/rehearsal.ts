@@ -678,6 +678,13 @@ async function play(
       });
     },
     onEvent: (event) => {
+      if (
+        (event.kind === 'started' || event.kind === 'finished') &&
+        options.watch === event.actorId
+      )
+        options.print?.(
+          `— ${townTime(now())} ${event.kind} ${runtime.state.turns[event.turnId]?.reason ?? ''}${'autopilot' in event ? '（习惯代办，没有问居民）' : ''}`,
+        );
       if (event.kind === 'started') {
         wakes += 1;
         if (Math.floor(now() / 3_600_000) > hour) {

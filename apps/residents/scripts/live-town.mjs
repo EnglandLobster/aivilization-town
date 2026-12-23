@@ -139,7 +139,6 @@ function whatIsMissing() {
     地和房: definition?.w3?.property,
     放地: definition?.w3?.landGrant,
     盖楼: definition?.w3?.constructionLedger,
-    破产: definition?.w3?.insolvency,
     外来人会来: definition?.w3?.outsideCandidates,
   };
   process.stdout.write(

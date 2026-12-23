@@ -5,7 +5,7 @@
 
 import { enterpriseManagementAuthority } from '@aivilization/enterprise';
 import type { OpenSocietyState } from '../../types';
-import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { ageDaysOf, legalCapacityOf, workedTodaySeconds } from '../../lifeCourse/legalCapacity';
 import {
   commerceFreedomStateOf,
   commoditySatietyRecovery,
@@ -324,6 +324,11 @@ function resolveEatOrConsumeQuantity(
   return 1;
 }
 
+const cookAtHomeHint = (homeId: string | undefined, food: string, quantity: number): string =>
+  homeId === undefined
+    ? '你没有住处，做不了饭：买现成熟食，或先租一张床（query_table(topic="property")）。'
+    : `先调用 go_to(destination="${homeId}") 回家，再调用 eat_or_use(item="${food}", quantity=${quantity}) 简易做饭吃，或在附近餐馆买现成熟食。`;
+
 function executeConsume(
   input: ToolContext,
   call: AiNativeCallFn,
@@ -349,12 +354,10 @@ function executeConsume(
           return wrapResult(eatRes, `在家用 ${target} ×${qty} 简易做饭进食`);
         }
       } else {
-        const goHint =
-          homeId === undefined ? '先回住处' : `先调用 go_to(destination="${homeId}") 回家`;
         return aiErr(
           'raw-ingredient-cook-at-home',
           `「${target}」是可烹饪食材而非即食日用品，不在家中无法直接烹饪使用。`,
-          `${goHint}，再用 eat_or_use(item="${target}", quantity=${qty}) 简易做饭吃；或在附近餐馆买现成熟食。`,
+          cookAtHomeHint(homeId, target, qty),
         );
       }
     }
@@ -436,11 +439,10 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
   }
   const eatQty = resolveEatOrConsumeQuantity(myInv[commodityName] ?? 0, quantity, true);
   if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
-    const goHint = homeId === undefined ? '先回住处' : `先调用 go_to(destination="${homeId}") 回家`;
     return aiErr(
       'raw-ingredient-cook-at-home',
       `「面粉」是生食材，需回家做饭后才能食用。`,
-      `${goHint}，再调用 eat_or_use(item="面粉", quantity=${eatQty}) 简易做饭吃，或在附近餐馆买现成熟食。`,
+      cookAtHomeHint(homeId, '面粉', eatQty),
     );
   }
   const res = call('world.eat', { commodityName, quantity: eatQty });
@@ -804,7 +806,17 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
   }
   const transitRefusal = transitRefusalIfMoving(input.state, input.actorId, dayMs, '上工');
   if (transitRefusal !== undefined) return transitRefusal;
-  const requestedLaborSeconds = hoursToSeconds(hours ?? 4);
+  // A minor who names no hours works what the day still allows them.
+  const childWork = input.state.childhood?.work;
+  const minorsRest =
+    childWork === undefined ||
+    (ageDaysOf(input.state, input.actorId) ?? Infinity) >= childWork.lightWorkUntilAgeDays
+      ? Infinity
+      : childWork.lightWorkMaxHoursPerDay * 3_600 - workedTodaySeconds(input.state, input.actorId);
+  const requestedLaborSeconds =
+    hours === undefined && minorsRest >= 1_800
+      ? Math.min(hoursToSeconds(4), Math.floor(minorsRest))
+      : hoursToSeconds(hours ?? 4);
   let laborSeconds = requestedLaborSeconds;
   let autoFitNote = '';
   const ownFirms = ownEnterprisesOf(input.state, input.actorId);

@@ -196,13 +196,13 @@ export function buildCaseJudgeDossier(input: {
   };
 }
 
-function nextResidualObligationId(state: OpenSocietyState, baseId: string): string {
+/** What is left of a debt is numbered from the debt itself: C5.1r1, C5.1r2, however often it is cut. */
+function nextResidualObligationId(state: OpenSocietyState, id: string): string {
   const obligations = state.agreements?.obligations ?? {};
-  for (let i = 1; i <= 999; i += 1) {
-    const id = `${baseId}r${i}`;
-    if (obligations[id] === undefined) return id;
-  }
-  return `${baseId}r${Date.now()}`;
+  const debt = id.replace(/r\d+$/u, '');
+  let n = 1;
+  while (obligations[`${debt}r${n}`] !== undefined) n += 1;
+  return `${debt}r${n}`;
 }
 
 function obligationSettlementEvents(

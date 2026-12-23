@@ -83,6 +83,13 @@ function rentLine(
   return `租用${what}${capacityUnits === undefined ? '（整处，租期内不能再租给别人）' : `的 ${capacityUnits} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
 }
 
+/** What the habit is, its place by name: an ID cut short is no place at all. */
+export const habitText = (
+  { spec, summary }: Extract<AgreementLeg, { kind: 'habit' }>,
+  place: (id: string) => string,
+): string =>
+  typeof spec.placeId === 'string' ? summary.replace(spec.placeId, place(spec.placeId)) : summary;
+
 /** One leg from the viewer's side: "你付 500 元", "对方第 33 天 18:00 前还你 520 元". */
 export function legLine(
   leg: AgreementLeg,
@@ -93,7 +100,7 @@ export function legLine(
   if (leg.kind === 'act') return `办理：${rentLine(leg, day, place) ?? leg.summary}`;
   const who = name(leg.from);
   const whom = name(leg.to);
-  if (leg.kind === 'habit') return `${who}从此按习惯：${clip(leg.summary, 60)}`;
+  if (leg.kind === 'habit') return `${who}从此按习惯：${clip(habitText(leg, place), 60)}`;
   if (leg.kind === 'employ')
     return `${who}雇${whom}在${name(leg.enterpriseId)}做${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（按上工时长算，店里有钱当天付），每 ${Math.round(leg.everyMs / day)} 天镇上把欠的工钱结清，干到 ${timeText(leg.until, day)}`;
   if (leg.kind === 'pledge')

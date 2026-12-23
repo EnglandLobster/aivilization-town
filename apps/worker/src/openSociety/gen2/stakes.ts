@@ -5,10 +5,12 @@ import {
   parseEnterprisePartyId,
   STAKES_VERSION,
   utilityNetworkLedgerOf,
+  firmAt,
   publicPostVacancies,
 } from '@aivilization/world';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import { habitText } from '../agreements/agreementViews';
 import { residentIdentity } from '../residentIdentity';
 import { ledgerMoneyViewsFor, type LedgerParty } from '../ledger/ledger';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -177,7 +179,9 @@ export function stakesFor(
       text: a.text,
       youProposed,
       at,
-      ...(habit?.kind === 'habit' ? { habit: habit.summary } : {}),
+      ...(habit?.kind === 'habit'
+        ? { habit: habitText(habit, (id) => state.world.locations[id]?.name ?? id) }
+        : {}),
     });
     if (a.status === 'open') {
       if (youSigned) waiting.push(entry(unsignedIn(a), a.expiresAt));
@@ -227,7 +231,9 @@ export function stakesFor(
         (entry) =>
           entry.contenderIds.includes(actorId) &&
           // A post is competed for until somebody holds it.
-          (entry.post === undefined || publicPostVacancies(state.world, entry.post) !== 0),
+          (entry.post === undefined || publicPostVacancies(state.world, entry.post) !== 0) &&
+          // A shop, until somebody trades from it.
+          (entry.kind !== 'same-place' || firmAt(state.world, entry.placeId!) === undefined),
       )
       .map((entry) => ({
         id: entry.id,
@@ -432,7 +438,7 @@ export function stakesLines(
       .map((entry) =>
         entry.several
           ? `约：${entry.ref}「${clip(entry.text, 30)}」你和${all(entry.others)}都签了，${when(entry.at)} 起生效，到期镇上照约定自动划账`
-          : `约：${entry.ref}「${clip(entry.text, 30)}」已成约（${entry.youProposed ? `${all(entry.others)}答应了你` : `你答应了${all(entry.others)}`}，${when(entry.at)}）${entry.habit === undefined ? '' : `，照班：${clip(entry.habit, 40)}`}`,
+          : `约：${entry.ref}「${clip(entry.text, 30)}」已成约（${entry.youProposed ? `${all(entry.others)}答应了你` : `你答应了${all(entry.others)}`}，${when(entry.at)}）${entry.habit === undefined ? '' : `，照班：${clip(entry.habit, 60)}`}`,
       ),
     ...ledger.declined
       .slice(0, limit)
@@ -452,7 +458,7 @@ export function stakesLines(
       (entry) =>
         // Who the dispute is with, by name and ID, before what each side says: the live run's
         // resident took the other side's name for a relative's and settled with the wrong person.
-        `旧账（你和${entry.others.map((other) => `${other.name}（${other.id}）`).join('、')}之间，没有定论）：${entry.subject}，${yuan(entry.amount)}。${
+        `旧账（你和${entry.others.map((other) => `${other.name}（${other.id}）`).join('、')}之间，开镇前没说清的）：${entry.subject}，${yuan(entry.amount)}。${
           entry.mine === undefined ? '' : `你说：${entry.mine}；`
         }${entry.others.map((other) => `${other.name}（${other.id}）说：${other.says}`).join('；')}。谈不拢可以起诉：court_case(action="file", against="${entry.others[0]?.id ?? '<对方ID>'}", text="<旧账 ${entry.id} 的经过和诉求>")`,
     ),

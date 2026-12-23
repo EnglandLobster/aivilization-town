@@ -848,6 +848,9 @@ function officeHeldFor(input: ToolContext, kind: PublicAction['kind']): string |
 function voteElection(input: ToolInput<'civic_governance'>, call: AiNativeCallFn): AiToolResult {
   const office = input.args.office!;
   const wanted = input.args.candidate_id!;
+  // Who may not vote hears that first, not how to stand or whom to pick.
+  if (!mayVote(input.state.world, input.actorId))
+    return wrapResult(call('governance.elect', { office, candidate: wanted }), '投票');
   const seat = input.state.world.publicGovernance?.authority.offices?.seats[office];
   const standing = Object.values(seat?.candidates ?? {})
     .sort((a, b) => a.order - b.order || a.residentId.localeCompare(b.residentId, 'en'))

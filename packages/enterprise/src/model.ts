@@ -44,13 +44,20 @@ export const ENTERPRISE_OPERATING_POLICY_VERSION = 'enterprise-policy-v1' as con
 export const BUY_FROM = ['cheapest', 'town-first', 'port-only'] as const;
 export type BuyFrom = (typeof BUY_FROM)[number];
 
+/** What a counter holds, and so what is kept, of a good nobody said anything about. */
+export const DEFAULT_KEPT_UNITS = 20;
+
 export type EnterpriseSkuPolicy = {
   readonly commodity: string;
   /** Target retail unit price in cents (clamped to regulated band for state-owned firms). */
   readonly retailPriceCents?: number;
   /** Desired active counter shelf stock; engine tops up from enterprise inventory automatically. */
   readonly targetShelf?: number;
-  /** Desired total stock across warehouse + active counter shelf; deficit triggers procurement. */
+  /**
+   * How much the owner keeps in all, in the warehouse and on the counter: what the firm makes is
+   * made up to it, what it buys is bought up to it, and 0 ends either. Left out, a firm makes as
+   * much as its counter holds and buys nothing.
+   */
   readonly targetStock?: number;
   /** Maximum acceptable unit purchase price in cents when auto-restocking. */
   readonly maxBuyPriceCents?: number;

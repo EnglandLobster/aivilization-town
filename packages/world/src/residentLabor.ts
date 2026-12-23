@@ -49,7 +49,7 @@ import {
 } from './construction';
 import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
-import type { IndustryFactoryPolicy } from './industryFactoryModel';
+import { factoryStateOf, type IndustryFactoryPolicy } from './industryFactoryModel';
 import {
   factoryEventsForStoppedLabor,
   factoryStartEvent,
@@ -600,8 +600,7 @@ export function handleResidentLabor(input: {
           sessionId: `${input.command.id}:factory`,
           laborSessionId: labor.session.id,
           shiftMs: p.laborSeconds * 1000,
-          proficiencyOutput: step?.output ?? 1,
-          workerProficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
+          ...handAt(step?.output),
           at: w.clock.now,
           space: input.policies.useSpace,
           factory: input.policies.industryFactory,
@@ -616,7 +615,7 @@ export function handleResidentLabor(input: {
           });
         } else if (plan.status === 'rejected') {
           throw new RefusedError(plan.reason);
-        } else if (factoryLine.kind === 'definition' || factoryLine.kind === 'recipe') {
+        } else if (plan.status === 'empty') {
           throw new RefusedError(plan.reason);
         }
       }
@@ -704,6 +703,82 @@ export function handleResidentLabor(input: {
       tags: ['actual-enterprise-labor'],
     }),
   ];
+}
+
+/** How fast and how well somebody of this practice works. */
+const handAt = (output: number | undefined) => ({
+  proficiencyOutput: output ?? 1,
+  workerProficiency: Math.min(1, Math.max(0, output ?? 0.5)),
+});
+
+/**
+ * People at work whose firm has less again than its owner keeps go on making it. One who can make
+ * nothing now (nothing short, no materials, too little of the shift left) stays at work all the
+ * same, and is paid.
+ */
+export function resumedWorkEvents(input: {
+  readonly projection: WorldProjection;
+  readonly at: number;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly policies: Pick<WorldCommandPolicies, 'industryFactory' | 'useSpace' | 'proficiency'>;
+}): WorldEvent[] {
+  const { at, policies } = input;
+  const { industryFactory: factory, useSpace: space } = policies;
+  let w = input.projection;
+  const labor = w.residentLabor;
+  if (labor === undefined || factory === undefined || space === undefined) return [];
+  const events: WorldEvent[] = [];
+  const work = Object.values(factoryStateOf(w).sessions);
+  const busy = new Set(work.flatMap((one) => (one.status === 'active' ? [one.workerId] : [])));
+  for (const [actorId, laborId] of Object.entries(labor.process.activeByActor).sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  )) {
+    const session = labor.process.sessions[laborId]!;
+    const firm = w.enterprises[session.enterpriseId];
+    // A crop, or a building site, is worked by the hour.
+    if (
+      busy.has(actorId) ||
+      session.until <= at ||
+      firm === undefined ||
+      labor.recipeBySession?.[laborId] !== undefined
+    )
+      continue;
+    const before = work.find((one) => one.laborSessionId === laborId)?.source;
+    const recipeId = before?.kind === 'definition' ? before.definitionId : before?.recipeId;
+    const line = resolveFactoryLine({
+      projection: w,
+      enterprise: firm,
+      ...(recipeId === undefined ? {} : { recipeId }),
+    });
+    if (line === undefined) continue;
+    const plan = planFactoryStart({
+      projection: w,
+      enterpriseId: firm.enterpriseId,
+      workerId: actorId,
+      line,
+      sessionId: `${laborId}:again:${at}`,
+      laborSessionId: laborId,
+      shiftMs: session.until - at,
+      wholeShiftMs: session.until - session.startedAt,
+      ...handAt(proficiencyOf(w, policies, actorId, firm.industryTag)?.output),
+      at,
+      space,
+      factory,
+    });
+    if (plan.status !== 'planned') continue;
+    const event = factoryStartEvent({
+      session: plan.session,
+      requestId: `${input.requestId}:${actorId}`,
+      simulationId: input.simulationId,
+      occurredAt: at,
+      nextSequence: input.nextSequence + events.length,
+    });
+    events.push(event);
+    w = applyWorldEvent(w, event);
+  }
+  return events;
 }
 
 /** Reconcile discrete employment/body facts at their boundary without deleting earned credit. */

@@ -97,7 +97,11 @@ const SKU_ITEM = {
     commodity: COMMODITY,
     retail_price_yuan: { ...YUAN, description: 'Shelf unit price' },
     target_shelf: { type: 'integer', minimum: 0, description: 'Units on the counter' },
-    target_stock: { type: 'integer', minimum: 0, description: 'Units in the warehouse' },
+    target_stock: {
+      type: 'integer',
+      minimum: 0,
+      description: 'Units kept in all: made or bought up to this, 0 = no more',
+    },
     max_buy_price_yuan: { ...YUAN, description: 'Restock price cap' },
   },
   required: ['commodity'],

@@ -3,6 +3,7 @@
  * when it starts and puts what it made in when it ends, and records registrations and labels. A journal whose evaluation
  * numbers do not match the frozen method snapshot and committed input profiles is rejected.
  */
+import { withGoodsMade } from './firmBooks';
 import { normalizeInventoryQuantity } from '@aivilization/economy';
 import {
   assertProductDefinition,
@@ -227,6 +228,7 @@ function applyMakingEnded(
   let next = projection;
   for (const [good, quantity] of [...Object.entries(returned), ...Object.entries(made)])
     next = adjustInventory(next, making.ownerId, making.ownerKind, good, quantity);
+  if (making.ownerKind === 'enterprise') next = withGoodsMade(next, making.ownerId, made);
   const busy = next.activityTimeByAgent[making.actorId];
   if (busy !== undefined && busy.startedAt === making.at && busy.availableAt > payload.at)
     next = {

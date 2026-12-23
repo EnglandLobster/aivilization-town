@@ -28,7 +28,8 @@ import {
 } from '@aivilization/premises';
 import type { ProcessRecipe } from '@aivilization/materials';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
-import { industryStateOf, mayMakeRecipe } from './industryProjection';
+import { batchesToKept } from './keptStock';
+import { goodsMadeBy, industryStateOf, mayMakeRecipe } from './industryProjection';
 import { stockProfiles, stockTools, type StockHolder } from './industryStock';
 import { serviceStateOf } from './serviceProjection';
 import { allocateRequirementsFromInventory } from './useSpace';
@@ -153,7 +154,10 @@ export type FactoryStartPlanInput = {
   readonly line: ResolvedFactoryLine;
   readonly sessionId: string;
   readonly laborSessionId: string;
+  /** The time there is for it: the shift, or what is left of it. */
   readonly shiftMs: number;
+  /** The whole shift, over which its tools wear (absent: this is all of it). */
+  readonly wholeShiftMs?: number;
   readonly proficiencyOutput: number;
   readonly workerProficiency: number;
   readonly at: number;
@@ -164,6 +168,8 @@ export type FactoryStartPlanInput = {
 export type FactoryStartPlanResult =
   | { readonly status: 'planned'; readonly session: FactorySessionRecord }
   | { readonly status: 'empty'; readonly reason: RefusalReason }
+  /** There is as much of it as the owner keeps: nothing to make for now. */
+  | { readonly status: 'enough' }
   | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 type ActiveCalendarEntry = {
@@ -339,6 +345,8 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
       }),
     };
   }
+  const wanted = batchesToKept(input.projection, enterprise, source.outputs);
+  if (wanted < 1) return { status: 'enough' };
   const requirements = definitionRecipeRequirements(recipe);
   const allocate = (batches: number) =>
     allocateRequirementsFromInventory({
@@ -351,7 +359,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
       terms: input.space.terms,
     });
   let low = 0;
-  let high = maxByTime;
+  let high = Math.min(maxByTime, wanted);
   let allocation: ReturnType<typeof allocate> | undefined;
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
@@ -371,6 +379,10 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     return { status: 'empty', reason: refusal('firm-lacks-inputs', { commodities: [] }) };
   }
   const batches = low;
+  // Work that is done at the owner's number is over then; its maker stays, and goes on when some
+  // of it is gone (`resumedWorkEvents`).
+  const durationMs = batches === wanted ? effectiveWorkMs * batches : input.shiftMs;
+  const wearShare = Math.min(1, durationMs / (input.wholeShiftMs ?? input.shiftMs));
   const toolFacts = stockTools(
     stockOf(input, enterprise.inventory),
     source.tools.map((tool) => tool.commodity),
@@ -384,7 +396,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     const fact = toolFacts.find(
       (candidate) =>
         candidate.definitionId === requirement.commodity &&
-        candidate.durability >= requirement.wearPerSession,
+        candidate.durability >= requirement.wearPerSession * wearShare,
     );
     if (fact === undefined) {
       const present = (enterprise.inventory[requirement.commodity] ?? 0) > 0;
@@ -397,8 +409,8 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     }
     toolWear.push({
       batchId: fact.batchId,
-      wear: round(requirement.wearPerSession),
-      remainingDurability: round(fact.durability - requirement.wearPerSession),
+      wear: round(requirement.wearPerSession * wearShare),
+      remainingDurability: round(fact.durability - requirement.wearPerSession * wearShare),
     });
   }
   const consumed = Object.fromEntries(
@@ -408,7 +420,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   const byproducts = scaleTable(source.byproducts, batches);
   const workMs = Math.max(1, effectiveWorkMs * batches);
   const startedAt = input.at;
-  const endsAt = startedAt + input.shiftMs;
+  const endsAt = startedAt + durationMs;
   const slots = source.siteCapacity.slots;
   const entries = calendarEntries(input.projection);
   const reservation = reserveFactorySlot({
@@ -432,7 +444,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     produced,
     byproducts,
     workMs,
-    durationMs: input.shiftMs,
+    durationMs,
     toolWear,
   };
   const session: FactorySessionRecord = {
@@ -575,8 +587,28 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
     if (typeof first.reason !== 'string') return { status: 'empty', reason: first.reason };
     return { status: 'rejected', reason: `factory:${first.reason}` };
   }
+  const wanted = batchesToKept(
+    input.projection,
+    enterprise,
+    Object.fromEntries(
+      goodsMadeBy({
+        definitionId: line.definitionId,
+        label: line.displayName,
+        method,
+        evaluation: {
+          ...first.evaluation,
+          output: { ...first.evaluation.output, definitionId: line.definitionId },
+        },
+      })
+        // What is left over in the making is not what it is made for.
+        .filter(({ good }) => good.byproductId === undefined)
+        .map(({ good, quantity }) => [good.goodId, quantity]),
+    ),
+  );
+  if (wanted < 1) return { status: 'enough' };
   const maxByTime = Math.min(
     1_000,
+    wanted,
     Math.max(1, Math.floor(input.shiftMs / Math.max(1, first.evaluation.durationMs))),
   );
   let best = { batches: 1, ...first };

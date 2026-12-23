@@ -4,6 +4,7 @@
 import { getSpotPrice } from '@aivilization/economy';
 import {
   activePayrollReserveCents,
+  DEFAULT_KEPT_UNITS,
   earnedPayrollArrears,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
@@ -360,7 +361,7 @@ function shelveFirstOutput(input: ToolContext, firm: Firm, good: string): string
     actorId: input.actorId,
     enterpriseId: firm.enterpriseId,
     change: {
-      skus: [{ commodity: good, retailPriceCents: priceCents, targetShelf: 20, targetStock: 0 }],
+      skus: [{ commodity: good, retailPriceCents: priceCents, targetShelf: DEFAULT_KEPT_UNITS }],
     },
     requestId: `${input.requestId}:seed-sku`,
   });

@@ -24,6 +24,7 @@ import {
 } from '@aivilization/economy';
 import {
   applyEnterpriseDomainEvent,
+  DEFAULT_KEPT_UNITS,
   ENTERPRISE_OPERATING_POLICY_VERSION,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
@@ -655,8 +656,8 @@ export function withStateOwnedOperatingPolicies(
 /**
  * Pure helper (`enterprise-policy-v1`): ensures every active opening enterprise with a bound
  * `productionRecipeId` (such as `timber-farm` or other private producers) starts with a valid
- * `operatingPolicy` covering its primary output SKU at reference price, with `targetStock: 0`
- * (never artificially imports its own finished product) and `targetShelf` set so produced stock
+ * `operatingPolicy` covering its primary output SKU at reference price, to keep in all as much
+ * of it as it opens with (none: what its counter holds), and `targetShelf` set so produced stock
  * automatically reaches its counter shelf. Owners/managers remain free to override anytime.
  */
 export function withOpeningEnterpriseOperatingPolicies(
@@ -778,7 +779,7 @@ export function withOpeningEnterpriseOperatingPolicies(
       }
     }
   }
-  const targetShelf = Math.max(1, Math.floor(options.defaultTargetShelf ?? 20));
+  const targetShelf = Math.max(1, Math.floor(options.defaultTargetShelf ?? DEFAULT_KEPT_UNITS));
   let next = projection;
   for (const enterpriseId of Object.keys(next.enterprises).sort((a, b) =>
     a.localeCompare(b, 'en'),
@@ -793,6 +794,7 @@ export function withOpeningEnterpriseOperatingPolicies(
     if (existing?.skus[primaryOutput] !== undefined) continue;
     const refPriceCents = knownPrices.get(primaryOutput);
     if (refPriceCents === undefined || refPriceCents <= 0) continue;
+    const opened = Math.floor(enterprise.inventory[primaryOutput] ?? 0);
     const nextPolicy = normalizeEnterpriseOperatingPolicy({
       version: ENTERPRISE_OPERATING_POLICY_VERSION,
       updatedAt: existing?.updatedAt ?? at,
@@ -810,7 +812,7 @@ export function withOpeningEnterpriseOperatingPolicies(
           commodity: primaryOutput,
           retailPriceCents: refPriceCents,
           targetShelf,
-          targetStock: 0,
+          ...(opened > 0 ? { targetStock: opened } : {}),
         },
       },
     });

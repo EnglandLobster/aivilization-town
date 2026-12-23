@@ -4,6 +4,7 @@
  * calendar and the capacity lane bounds, then applies the physical movements. A tampered journal
  * throws a stable `invalid-factory-event:<detail>`.
  */
+import { withGoodsMade } from './firmBooks';
 import {
   assertMethodParameters,
   evaluateTransformation,
@@ -333,6 +334,22 @@ function subtractInventoryTable(
   return next;
 }
 
+const DAY_MS = 86_400_000;
+
+/** A shift may start and stop many times: a firm's work over for a day is in the journal alone. */
+const withoutOldWork = (
+  sessions: Readonly<Record<string, FactorySessionRecord>>,
+  { enterpriseId, startedAt }: FactorySessionRecord,
+): Readonly<Record<string, FactorySessionRecord>> => {
+  const kept = Object.entries(sessions).filter(
+    ([, one]) =>
+      one.enterpriseId !== enterpriseId ||
+      one.status === 'active' ||
+      (one.completedAt ?? startedAt) > startedAt - DAY_MS,
+  );
+  return kept.length === Object.keys(sessions).length ? sessions : Object.fromEntries(kept);
+};
+
 function applyStarted(
   projection: WorldProjection,
   payload: Extract<WorldEvent, { readonly type: 'FactoryBatchStarted' }>['payload'],
@@ -392,7 +409,7 @@ function applyStarted(
     toolDurability,
     factory: {
       sessions: {
-        ...factory.sessions,
+        ...withoutOldWork(factory.sessions, session),
         [session.sessionId]: {
           ...session,
           tools: session.tools.map((tool) => ({
@@ -434,15 +451,13 @@ function applyBatchesDone(
     invalid('done-batches');
   const enterprise = projection.enterprises[session.enterpriseId];
   if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
+  const made = recipeGoods(session, before, payload.batches);
   return writeIndustryProjection(
     {
-      ...projection,
+      ...withGoodsMade(projection, session.enterpriseId, made),
       enterprises: cowSet('enterprises', projection.enterprises, session.enterpriseId, {
         ...enterprise,
-        inventory: addInventoryTable(
-          enterprise.inventory,
-          recipeGoods(session, before, payload.batches),
-        ),
+        inventory: addInventoryTable(enterprise.inventory, made),
       }),
     },
     {
@@ -465,31 +480,27 @@ function withWorkOver(
   stock: Inventory,
 ): WorldProjection {
   const currentIndustry = industryStateOf(projection);
-  let inventory = stock;
+  let made: Inventory;
   let goods = currentIndustry.goods;
   if (session.evaluation.kind === 'recipe') {
-    inventory = addInventoryTable(
-      inventory,
-      recipeGoods(session, session.handedOver ?? 0, session.evaluation.batches),
-    );
+    made = recipeGoods(session, session.handedOver ?? 0, session.evaluation.batches);
   } else {
     if (session.source.kind !== 'definition') invalid('definition-source-missing');
-    const made = goodsMadeBy({
+    const lots = goodsMadeBy({
       definitionId: session.source.definitionId,
       label: session.source.displayName,
       method: session.source.method,
       evaluation: session.evaluation.evaluation,
     });
-    for (const { good, quantity } of made)
-      inventory = addInventoryTable(inventory, { [good.goodId]: quantity });
-    goods = withMadeGoods(goods, made);
+    made = Object.fromEntries(lots.map(({ good, quantity }) => [good.goodId, quantity]));
+    goods = withMadeGoods(goods, lots);
   }
   return writeIndustryProjection(
     {
-      ...projection,
+      ...withGoodsMade(projection, session.enterpriseId, made),
       enterprises: cowSet('enterprises', projection.enterprises, session.enterpriseId, {
         ...enterprise,
-        inventory,
+        inventory: addInventoryTable(stock, made),
       }),
     },
     {

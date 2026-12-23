@@ -3,6 +3,8 @@
  */
 import { enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
+  firmStockOf,
+  keptOf,
   makingOf,
   maxAvailableLaborSeconds,
   outworkAccruedProgress,
@@ -10,6 +12,7 @@ import {
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
   readOutworkByAgent,
+  resolveFactoryLine,
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import { ageDaysOf, workedTodaySeconds } from '../../lifeCourse/legalCapacity';
@@ -81,8 +84,30 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
   if (!result.ok) return work.kind === 'post' ? wrapResult(result) : whyNot(input, result, work);
   return wrapResult(
     result,
-    `上工（${work.occupation} · ${inHours(length.seconds)} 小时）${length.note}`,
+    `上工（${work.occupation} · ${inHours(length.seconds)} 小时）${length.note}${work.kind === 'firm' ? toMake(input, work) : ''}`,
   );
+}
+
+/** How much of it the owner keeps, and so how much this shift is asked for. */
+function toMake(
+  input: ToolContext,
+  { firm, recipeId }: Extract<Work, { readonly kind: 'firm' }>,
+): string {
+  const { world } = input.state;
+  const line = resolveFactoryLine({
+    projection: world,
+    enterprise: firm,
+    ...(recipeId === undefined ? {} : { recipeId }),
+  });
+  if (line?.kind !== 'recipe') return '';
+  return Object.keys(line.recipe.outputs)
+    .map((good) => {
+      const { warehouse, counter, underWay } = firmStockOf(world, firm, good);
+      const kept = keptOf(firm, good);
+      const short = Math.max(0, Math.ceil(kept - warehouse - counter - underWay));
+      return `；${good}店里要常备 ${kept}，${short === 0 ? '现在够了，先不做' : `还差 ${short}`}；够了就停手，卖掉再接着做，工钱照算`;
+    })
+    .join('');
 }
 
 const inHours = (seconds: number): number => Math.round((seconds / 3_600) * 10) / 10;

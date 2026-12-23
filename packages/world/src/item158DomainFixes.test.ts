@@ -349,7 +349,8 @@ describe('Item 158 Track R1 domain root-cause fixes', () => {
     expect(sku).toBeDefined();
     // 挂面 = round(400 * 1.25) = 500; 牛肉面 = round((500 + 200) * 1.25) = 875.
     expect(sku?.retailPriceCents).toBe(875);
-    expect(sku?.targetStock).toBe(0);
+    // It opens with none, so it keeps what its counter holds.
+    expect(sku?.targetStock).toBeUndefined();
     expect(sku?.targetShelf).toBeGreaterThan(0);
   });
 });

@@ -459,7 +459,8 @@ describe('firms', () => {
     expect(logSku).toBeDefined();
     expect(logSku!.retailPriceCents).toBeGreaterThan(0);
     expect(logSku!.targetShelf).toBeGreaterThan(0);
-    expect(logSku!.targetStock).toBe(0);
+    // What it opened with is what it keeps.
+    expect(logSku!.targetStock).toBeGreaterThan(0);
 
     const out = runEnterpriseAutoRestock({
       world: runtime.state.world,

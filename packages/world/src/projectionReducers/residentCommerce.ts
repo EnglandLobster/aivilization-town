@@ -1,3 +1,4 @@
+import { withFirmDaysClosed } from '../firmBooks';
 import {
   applyCommerceEvent,
   commerceEscrowBalance,
@@ -573,7 +574,7 @@ function applyGoodsSpoiled(
     enterprises,
     residentCommerce: { ...state, offers, spoiledAt: e.payload.at },
   };
-  return projected;
+  return withFirmDaysClosed(projected, e.payload);
 }
 
 /** equipment-depreciation-v1: a value set at founding, or a day's wear booked as a cost. */

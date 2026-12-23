@@ -26,6 +26,7 @@ import { canContributeEnterpriseInventory } from '../executors/shared';
 import { restockHint } from '../restockHint';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { openOrderRowsFor } from './orders';
+import { shopBooks } from './shopBooks';
 import {
   type AiQueryArgs,
   type AiQueryInput,
@@ -213,6 +214,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         maxDividendYuan,
         ...(unpaidEarnedWorkers.length === 0 ? {} : { unpaidEarnedWorkers }),
         inventory: firm.inventory,
+        ...(myRole === 'owner' || myRole === 'manager' ? { books: shopBooks(input, firm) } : {}),
         shelves,
         ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),
         productionMode,

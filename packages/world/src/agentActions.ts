@@ -667,6 +667,9 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.policies.industryFactory === undefined
           ? {}
           : { industryFactory: input.policies.industryFactory }),
+        ...(input.policies.proficiency === undefined
+          ? {}
+          : { proficiency: input.policies.proficiency }),
         ...(input.moodSocialByAgent === undefined
           ? {}
           : { moodSocialByAgent: input.moodSocialByAgent }),

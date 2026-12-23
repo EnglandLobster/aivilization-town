@@ -641,12 +641,19 @@ export class OpenSocietyRuntime {
         const skus: Record<string, EnterpriseSkuPolicy> = Object.fromEntries(
           Object.entries(current?.skus ?? {}).filter(([commodity]) => !removed.has(commodity)),
         );
-        for (const { commodity, ...terms } of change.skus ?? [])
-          skus[commodity] = {
+        for (const { commodity, ...terms } of change.skus ?? []) {
+          const sku: EnterpriseSkuPolicy = {
             ...skus[commodity],
             commodity,
             ...Object.fromEntries(Object.entries(terms).filter(([, term]) => term !== undefined)),
           };
+          // Whoever asks for more on the counter than they keep in all keeps that much.
+          const kept =
+            terms.targetStock === undefined && sku.targetStock !== undefined
+              ? Math.max(sku.targetStock, terms.targetShelf ?? 0)
+              : sku.targetStock;
+          skus[commodity] = kept === undefined ? sku : { ...sku, targetStock: kept };
+        }
         const managerIds = change.managerIds?.map((id) => asAgentId(id)) ?? current?.managerIds;
         const pieceBonusPerBatchCents =
           change.pieceBonusPerBatchCents ?? current?.pieceBonusPerBatchCents;

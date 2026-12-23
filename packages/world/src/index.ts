@@ -311,4 +311,6 @@ export * from './handlers/demandCalls';
 export * from './industryFactoryModel';
 export * from './industryFactoryEvents';
 export * from './industryFactory';
+export * from './keptStock';
+export * from './firmBooks';
 export type * from './refusals';

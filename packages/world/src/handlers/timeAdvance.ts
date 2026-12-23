@@ -16,7 +16,12 @@ import {
   refusalLine,
 } from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
-import { progressResidentLaborEvents, stopUnavailableResidentLabor } from '../residentLabor';
+import {
+  progressResidentLaborEvents,
+  resumedWorkEvents,
+  stopUnavailableResidentLabor,
+} from '../residentLabor';
+import type { WorkProficiencyTerms } from '../gen2Terms';
 import { factoryBatchesDoneEvents, factoryCompletionEvents } from '../industryFactory';
 import { hasActiveFormalEmployment } from './enterprise';
 import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
@@ -272,6 +277,7 @@ export type AdvanceSimulationTimeInput = {
   /** Industry S3: the use-space config and factory policy that advance line batch sessions. */
   readonly useSpace?: UseSpaceConfig;
   readonly industryFactory?: IndustryFactoryPolicy;
+  readonly proficiency?: WorkProficiencyTerms;
   readonly nextSequence: number;
 };
 export function handleAdvanceSimulationTimeCommand(
@@ -1381,6 +1387,16 @@ function handleAdvanceSimulationTimeInterval(
           events.push(...factoryEvents);
           fold(factoryEvents);
         }
+        const resumed = resumedWorkEvents({
+          projection: settlementProjection,
+          at: currentSettlementTime,
+          simulationId: input.command.simulationId,
+          requestId: `${input.command.id}:resumed:${currentSettlementTime}`,
+          nextSequence: input.nextSequence + events.length,
+          policies: input,
+        });
+        events.push(...resumed);
+        fold(resumed);
       }
       const madeEvents = settledMakingEvents({
         projection: settlementProjection,

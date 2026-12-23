@@ -1,6 +1,7 @@
 /**
  * Orders under way: those of the market, and the `online` table.
  */
+import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { canHandOver, onlineOrderPhase, readOnlineTrade } from '@aivilization/world';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
@@ -75,15 +76,19 @@ export function openOrderRowsFor(
             ? '包裹已寄出，等送到或去取件。'
             : o.status !== 'paid'
               ? '还没有付款，现在不能交货。'
-              : isInPerson
-                ? colocated
-                  ? !canHandOver(w, actorId) || !canHandOver(w, counterpartyId)
-                    ? `双方都在 ${placeNameOf(state, actorPlaceId)}，但有一方还睡着或在路上，等一等才能交货。`
-                    : `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
-                  : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
-                : deliveryMode === 'shipped'
-                  ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`
-                  : '远程交割单：无需当面碰头。';
+              : keptAtShop(o)
+                ? isSeller
+                  ? '货已留给买家，买家到店自取；你碰到买家也可以当面交。'
+                  : `货留在 ${placeNameOf(state, o.placeId)}（${o.placeId}），到了那里 fulfill_order(action="confirm_receipt", order_id="${o.id}") 就取走，不用等卖家。`
+                : isInPerson
+                  ? colocated
+                    ? !canHandOver(w, actorId) || !canHandOver(w, counterpartyId)
+                      ? `双方都在 ${placeNameOf(state, actorPlaceId)}，但有一方还睡着或在路上，等一等才能交货。`
+                      : `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
+                    : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
+                  : deliveryMode === 'shipped'
+                    ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`
+                    : '远程交割单：无需当面碰头。';
       return {
         orderId: o.id,
         role,

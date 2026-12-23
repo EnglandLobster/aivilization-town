@@ -11,6 +11,7 @@ import {
   buyerParty,
   enterpriseBuyerRefusal,
   escrowToBuyerAccountStock,
+  keptAtShop,
   escrowToSellerStock,
   notToHandOver,
   sellerBalance,
@@ -246,8 +247,18 @@ export function decideOrder(
     if (s.orderSettlement) o.deliveredAt = at;
   } else if (c.type === 'orders.confirm') {
     if (!buyer) return no('buyer-confirm-required');
-    if (o.status !== 'delivered')
+    const toPickUp = keptAtShop(o) && !sellerUnavailable;
+    if (o.status !== 'delivered' && !toPickUp)
       return no(o.status === 'shipped' ? 'order-parcel-in-transit' : 'order-not-delivered');
+    if (toPickUp) {
+      // As at the counter: whoever takes the goods is there.
+      if (!ports.isAt?.(a, o.placeId!))
+        return no(refusal('counter-buyer-must-be-at', { placeId: o.placeId! }));
+      stockTransfers.push(escrowToBuyerAccountStock(o, o.commodity, o.stockHeld));
+      o.stockHeld = 0;
+      o.delivered = true;
+      if (s.orderSettlement) o.deliveredAt = at;
+    }
     if (o.servedOnSite) {
       if (!ports.isAt?.(a, o.placeId!))
         return no(refusal('served-on-site-at', { placeId: o.placeId! }));

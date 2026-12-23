@@ -952,6 +952,47 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'kept-at-shop',
+    domain: 'commerce',
+    description: 'Pay for goods from afar, go to the shop and take them; the seller does nothing',
+    async run(ctx) {
+      const world = () => ctx.runtime.state.world;
+      const farm = world().enterprises['farm-coop']!;
+      const [buyer] = buildersIn(ctx.runtime.manifest) as [string];
+      await ctx.mustOk(String(farm.ownerAgentId), 'market_sell', {
+        action: 'list',
+        commodity: '蔬菜',
+        quantity: 3,
+        unit_price_yuan: 2,
+        as_enterprise_id: farm.enterpriseId,
+      });
+      const offer = Object.values(world().residentCommerce!.offers).find(
+        (one) => one.sellerAccount?.id === farm.enterpriseId && one.counter !== true && one.active,
+      )!;
+      const paid = await ctx.mustOk(buyer, 'market_buy', {
+        item_or_offer_id: offer.id,
+        quantity: 3,
+      });
+      const [, place] = /go_to\(destination="([^"]+)"\)/u.exec(paid.content) ?? [];
+      const [, orderId] = /order_id="([^"]+)"/u.exec(paid.content) ?? [];
+      if (place === undefined || orderId === undefined)
+        throw new Error(`the buyer is not told where their goods are: ${paid.content}`);
+      const take = { action: 'confirm_receipt', order_id: orderId };
+      const early = await ctx.call(buyer, 'fulfill_order', take);
+      if (early.ok) throw new Error('goods kept at a shop were taken from afar');
+
+      const cash = world().enterprises[farm.enterpriseId]!.balance;
+      const before = world().agents[buyer]!.inventory['蔬菜'] ?? 0;
+      await ctx.goToAndArrive(buyer, place);
+      await ctx.mustOk(buyer, 'fulfill_order', take);
+      if ((world().agents[buyer]!.inventory['蔬菜'] ?? 0) < before + 2)
+        throw new Error('the goods paid for were not handed out');
+      if (world().enterprises[farm.enterpriseId]!.balance < cash + 600)
+        throw new Error('the seller was not paid');
+      if ((await ctx.call(buyer, 'fulfill_order', take)).ok) throw new Error('taken twice');
+    },
+  },
+  {
     id: 'told-results',
     domain: 'daily-life',
     description:

@@ -643,6 +643,18 @@ export function sellerStock(
     ? (ports.enterprise?.stock(rec.sellerAccount.id, commodity) ?? 0)
     : ports.stock(rec.sellerId, commodity);
 }
+/**
+ * Goods paid for and set aside where they are sold: whoever bought them comes and takes them, and
+ * nobody has to be there to hand them over. A bowl of noodles paid from afar could not be had in the
+ * shop itself until its owner thought of delivering it (town-1).
+ */
+export const keptAtShop = (o: Order): boolean =>
+  o.status === 'paid' &&
+  o.kind === 'goods' &&
+  o.stockHeld > 0 &&
+  o.placeId !== undefined &&
+  o.servedOnSite !== true &&
+  (o.deliveryMode ?? 'in-person') === 'in-person';
 /** Whether the enterprise behind a seller record may take new sales now. */
 export function sellerOperational(
   ports: CommercePorts,

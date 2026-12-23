@@ -8,6 +8,7 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
+import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
 import { parcelPhase } from '@aivilization/society';
@@ -452,8 +453,9 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     best.deliveryMode === 'shipped'
       ? (placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? undefined)
       : undefined;
+  const orderId = freshId('order', input.actorId, input.requestId);
   const res = call('orders.buy-now', {
-    id: freshId('order', input.actorId, input.requestId),
+    id: orderId,
     offerId: best.id,
     offerRevision: best.revision,
     quantity,
@@ -483,10 +485,16 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     orderStatus === 'paid'
       ? best.deliveryMode === 'shipped'
         ? `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管、商品尚未进入随身库存，需等卖家寄出包裹并经骑手送达/签收后才会入库（急用或立刻吃请到有现货的柜台当面购买）`
-        : `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管、商品尚未进入随身库存，需等卖家发货交割并确认收货后才会入库（急用或立刻吃请到有现货的柜台当面购买）`
+        : best.kind === 'goods' && best.placeId !== undefined
+          ? `付了款，${best.commodity} ×${quantity} 留在店里（单价 ${centsToYuan(best.unitPrice)} 元），还没到手。${toPickUp(input.state, best.placeId, orderId)}`
+          : `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管，等卖家当面交货、你确认收货后才到手`
       : `购买 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）`;
   return tellTrade(res, effectText);
 }
+
+/** How the buyer gets goods paid for and set aside where they are sold. */
+const toPickUp = (state: OpenSocietyState, placeId: string, orderId: string): string =>
+  `自己去${placeNameOf(state, placeId)}取：go_to(destination="${placeId}")，到了 fulfill_order(action="confirm_receipt", order_id="${orderId}") 就拿走，不用等卖家`;
 
 const affords = (input: ToolContext, cents: number): boolean =>
   cents <= (input.state.world.agents[input.actorId]?.balance ?? 0);
@@ -1099,6 +1107,12 @@ function deliverOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): 
         const ent = input.state.world.enterprises[order.buyerAccount.id];
         return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
       })());
+  if (actsAsBuyer && keptAtShop(order))
+    return explained(
+      refusal('counter-buyer-must-be-at', { placeId: order.placeId! }),
+      dayLengthOfState(input.state),
+      { nextHint: toPickUp(input.state, order.placeId!, order.id) },
+    );
   if (actsAsBuyer && order.status === 'paid') {
     const sellerRef =
       order.sellerAccount?.kind === 'enterprise'
@@ -1254,7 +1268,7 @@ function confirmReceipt(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn)
       );
     }
   }
-  if (isBuyer && order.status !== 'delivered') {
+  if (isBuyer && order.status !== 'delivered' && !keptAtShop(order)) {
     const parcel =
       order.parcelId === undefined
         ? undefined

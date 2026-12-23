@@ -1,4 +1,5 @@
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
+import { firmHasWorkUnderWay } from '../making';
 import { enterpriseCapitalDistributions } from '@aivilization/enterprise';
 import {
   applyEnterpriseDomainEvent,
@@ -147,6 +148,7 @@ export function appendEnterpriseLifecycleEvents(input: {
       if (
         enterprise.status === 'bankrupt' &&
         !hasEnterprisePrincipalAssets(input.projection, enterpriseId) &&
+        !firmHasWorkUnderWay(input.projection, enterpriseId) &&
         (!enterprise.control ||
           enterpriseCapitalDistributions(enterprise).every(
             (d) => !!input.projection.agents[d.agentId],

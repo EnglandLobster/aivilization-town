@@ -3,8 +3,8 @@
  * again.
  *
  * The town checks where the maker is, what the stock holds, the tools and the time, lets the pure
- * evaluator work out what comes of it, and commits one fact with both: the inputs leave the stock,
- * the goods enter it and the maker is busy until it is done. Trying out may go wrong (a hidden
+ * evaluator work out what will come of it, and takes the inputs out of the stock; the maker is busy
+ * until it is done, and only then do the goods enter the stock (`making.ts`). Trying out may go wrong (a hidden
  * parameter drawn from the town's seed); a registered recipe comes out as it should every time.
  */
 import {
@@ -35,18 +35,15 @@ import {
 import { decideStationUse } from '@aivilization/premises';
 import {
   PRODUCT_DEFINITION_EVENT_VERSION,
-  TRANSFORMATION_TRIAL_VERSION,
+  RECIPE_MAKING_VERSION,
   type INDUSTRY_EVENT_TYPES,
   type IndustryEventPayloadByType,
 } from '../industryEvents';
 import { allocateMethodInputs } from '../industryFactory';
-import {
-  goodCoordinates,
-  goodsMadeBy,
-  industryStateOf,
-  mayMakeRecipe,
-} from '../industryProjection';
+import { goodCoordinates, industryStateOf, mayMakeRecipe } from '../industryProjection';
 import { stockProfiles, stockTools } from '../industryStock';
+import { makingEndedEvent, makingOf, makingOutcome } from '../making';
+import { goodsUsed } from '../partialWork';
 import { enterpriseWorkplace, stationRequired, stationsInUse } from '../townFacilities';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
@@ -261,12 +258,11 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
         mostTimes: Math.floor((LONGEST_SITTING_MS * payload.times) / durationMs),
       }),
     );
-  const made = goodsMadeBy({ definitionId, label, method, evaluation });
   return {
     status: 'accepted',
     events: [
-      industryEvent(command, input.nextSequence, 'TransformationTrialCommitted', {
-        version: TRANSFORMATION_TRIAL_VERSION,
+      industryEvent(command, input.nextSequence, 'RecipeMakingStarted', {
+        version: RECIPE_MAKING_VERSION,
         trialId: command.id,
         actorId,
         ownerId: holder.ownerId,
@@ -290,36 +286,39 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
         ...(repeated ? { repeated: true as const } : {}),
         at: issuedAt,
       }),
-      // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: the existing AgentActivityTimeCommitted payload shape.
-      createEventEnvelope({
-        id: `${command.id}:event:1`,
-        simulationId: command.simulationId,
-        commandId: command.id,
-        type: 'AgentActivityTimeCommitted',
-        payload: {
-          agentId: actorId,
-          activity: 'production',
-          commandType: 'AgentProduce',
-          policyVersion: 'exclusive-agent-activity-time-v2',
-          settlementTiming: 'effects-at-commit',
-          startedAt: issuedAt,
-          durationSeconds: durationMs / 1000,
-          availableAt: issuedAt + durationMs,
-        },
-        occurredAt: issuedAt,
-        sequence: input.nextSequence + 1,
-      }) as unknown as WorldEvent,
     ],
     data: {
       recipeId: definitionId,
-      outcome: evaluation.outcome ?? 'success',
-      used: Object.fromEntries(evaluation.consumed.map((one) => [one.definitionId, one.quantity])),
-      made: made.map(({ good, quantity }) => ({
-        commodity: good.goodId,
-        quantity,
-        coordinates: good.coordinates,
-      })),
+      used: goodsUsed(evaluation),
     },
+  };
+}
+
+/** Put down what one is making. */
+export function handleRecipeMakingStop(input: {
+  readonly command: IndustryCommand<unknown>;
+  readonly projection: WorldProjection;
+  readonly nextSequence: number;
+}): IndustryHandlerResult {
+  const { command, projection, nextSequence } = input;
+  const making = makingOf(projection, command.actorId);
+  if (making === undefined) return rejected('industry:nothing-under-way');
+  const { made, returned } = makingOutcome(making, command.issuedAt);
+  return {
+    status: 'accepted',
+    events: [
+      makingEndedEvent(
+        {
+          at: command.issuedAt,
+          simulationId: command.simulationId,
+          requestId: command.id,
+          nextSequence,
+        },
+        making,
+        'stopped',
+      ),
+    ],
+    data: { name: making.displayName, made, returned },
   };
 }
 

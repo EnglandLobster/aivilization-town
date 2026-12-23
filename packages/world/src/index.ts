@@ -66,6 +66,7 @@ export * from './residentStudyModel';
 export * from './residentLabor';
 export * from './residentLaborModel';
 export * from './workPractice';
+export * from './making';
 
 export * from './residentCommonAccounts';
 

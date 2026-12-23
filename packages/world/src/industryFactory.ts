@@ -41,6 +41,7 @@ import {
   factoryRecipeSourceOf,
   factoryStateOf,
   type FactoryDefinitionEvaluation,
+  type FactoryEvaluation,
   type FactoryRecipeEvaluation,
   type FactorySessionRecord,
   type FactoryToolFact,
@@ -48,6 +49,7 @@ import {
 } from './industryFactoryModel';
 import type { FactoryEventPayloadByType } from './industryFactoryEvents';
 import type { WorldEvent } from './events';
+import { batchesDone, evaluationOfFirst, goodsLeft, goodsUsed } from './partialWork';
 import type { WorldProjection } from './projection';
 
 const round = (value: number): number => Math.round(value * 1e9) / 1e9;
@@ -763,6 +765,65 @@ export function factoryCompletionEvents(input: {
   );
 }
 
+/** What a session put down at `at` made, and the materials it did not use. */
+export function factoryStoppedAt(
+  session: FactorySessionRecord,
+  at: number,
+): { readonly evaluation: FactoryEvaluation; readonly returned: Inventory } {
+  const { evaluation, source } = session;
+  const elapsedMs = at - session.startedAt;
+  if (evaluation.kind === 'recipe') {
+    const batches = batchesDone(evaluation.batches, elapsedMs, evaluation.workMs);
+    const part = (goods: Inventory) => scaleTable(goods, batches / evaluation.batches);
+    const consumed = part(evaluation.consumed);
+    return {
+      evaluation: {
+        ...evaluation,
+        batches,
+        consumed,
+        produced: part(evaluation.produced),
+        byproducts: part(evaluation.byproducts),
+      },
+      returned: goodsLeft(evaluation.consumed, consumed),
+    };
+  }
+  if (source.kind !== 'definition') throw new Error('invalid-factory-session:source');
+  const whole = evaluation.evaluation;
+  const wear = new Map(whole.toolWear.map((one) => [one.batchId, one.wear]));
+  const batches = batchesDone(evaluation.batches, elapsedMs, whole.durationMs);
+  const done = evaluationOfFirst(
+    {
+      method: source.method,
+      dimensions: source.dimensions,
+      inputBatches: session.inputBatches,
+      parameters: source.parameters,
+      workerProficiency: session.workerProficiency,
+      // As they were when the work began: the record has them worn already.
+      tools: session.tools.map((tool) => ({
+        ...tool,
+        durability: tool.durability + (wear.get(tool.batchId) ?? 0),
+      })),
+      environment: { hiddenParameter: 0 },
+      evaluation: whole,
+      batches: evaluation.batches,
+    },
+    batches,
+  );
+  return {
+    evaluation: {
+      kind: 'definition',
+      batches: done === undefined ? 0 : batches,
+      evaluation: done ?? {
+        ...whole,
+        consumed: [],
+        output: { ...whole.output, quantity: 0 },
+        byproducts: [],
+      },
+    },
+    returned: goodsLeft(goodsUsed(whole), goodsUsed(done)),
+  };
+}
+
 /** Interrupt (or complete, if already due) the batch tied to one resident labour session. */
 export function factoryEventsForStoppedLabor(input: {
   readonly projection: WorldProjection;
@@ -793,6 +854,7 @@ export function factoryEventsForStoppedLabor(input: {
         },
       }),
     ];
+  const { evaluation, returned } = factoryStoppedAt(session, input.at);
   return [
     factoryEventEnvelope({
       id: `${input.requestId}:factory-interrupt`,
@@ -805,6 +867,8 @@ export function factoryEventsForStoppedLabor(input: {
         version: FACTORY_BATCH_VERSION,
         sessionId: session.sessionId,
         interruptedAt: input.at,
+        batches: evaluation.batches,
+        returned,
         ...(input.reason === undefined ? {} : { reason: input.reason }),
       },
     }),

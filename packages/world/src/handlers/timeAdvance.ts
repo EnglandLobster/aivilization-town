@@ -18,6 +18,7 @@ import {
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
 import { progressResidentLaborEvents, stopUnavailableResidentLabor } from '../residentLabor';
 import { factoryCompletionEvents } from '../industryFactory';
+import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
 import { settleProductiveMaterialInterval } from '../productiveMaterialTime';
 import { stopUnavailableProductiveWork } from '../productiveEmploymentLifecycle';
 import {
@@ -609,13 +610,17 @@ function handleAdvanceSimulationTimeInterval(
   if (input.projection.residentRest || input.mood !== undefined) {
     // Every resident's intervals are also cut at every job's boundaries. Only a boundary inside the
     // advance can cut one, and cutting twice at the same moment changes nothing.
-    const factoryEndsByWorker = new Map<string, number[]>();
+    const workEndsByMaker = new Map<string, number[]>();
     for (const session of activeFactorySessions(factoryStateOf(input.projection)))
       if (session.endsAt > previous.now && session.endsAt < next.now) {
-        const list = factoryEndsByWorker.get(session.workerId) ?? [];
+        const list = workEndsByMaker.get(session.workerId) ?? [];
         list.push(session.endsAt);
-        factoryEndsByWorker.set(session.workerId, list);
+        workEndsByMaker.set(session.workerId, list);
       }
+    for (const making of makingsUnderWay(input.projection)) {
+      const end = makingEndsAt(making);
+      if (end > previous.now && end < next.now) workEndsByMaker.set(making.actorId, [end]);
+    }
     const productionBoundaries = input.projection.productiveEmployment
       ? [
           ...new Set(
@@ -652,7 +657,7 @@ function handleAdvanceSimulationTimeInterval(
         actorId,
         splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, publicWork?.until),
       );
-      for (const boundary of factoryEndsByWorker.get(actorId) ?? [])
+      for (const boundary of workEndsByMaker.get(actorId) ?? [])
         settlementIntervalsByAgent.set(
           actorId,
           splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, boundary),
@@ -1374,6 +1379,15 @@ function handleAdvanceSimulationTimeInterval(
         events.push(...factoryEvents);
         fold(factoryEvents);
       }
+      const madeEvents = settledMakingEvents({
+        projection: settlementProjection,
+        at: currentSettlementTime,
+        simulationId: input.command.simulationId,
+        requestId: `${input.command.id}:making:${currentSettlementTime}`,
+        nextSequence: input.nextSequence + events.length,
+      });
+      events.push(...madeEvents);
+      fold(madeEvents);
       // Debt and real wages precede this boundary's solvency/dividend decision. No future-span distributions.
       const lifecycleStart = events.length;
       appendEnterpriseLifecycleEvents({

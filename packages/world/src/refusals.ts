@@ -72,6 +72,8 @@ declare module '@aivilization/sim-core' {
     'only the buyer may return this order': null;
     'outwork-stay': { readonly minDays: number; readonly maxDays: number };
     'owner-work-makes-a-recipe': null;
+    /** Somebody is making something in the firm: it closes when that is done or put down. */
+    'enterprise-work-under-way': null;
     'prepaid-card:insufficient-funds': null;
     'prepaid-card:seller-insufficient-funds': null;
     'property:seller-not-a-co-owner': null;

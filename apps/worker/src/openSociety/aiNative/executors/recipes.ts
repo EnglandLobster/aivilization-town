@@ -1,7 +1,13 @@
 /** Recipes of a resident's own, through `work_shift`: try one out, register it, make it again. */
-import { satietyOf } from '@aivilization/industry';
-import { recipesKnownTo } from '../../industry/ownRecipes';
-import { aiErr, aiOk, resolveEnterprise, type AiToolErr, type AiToolResult } from '../selfHeal';
+import { goodsText, recipesKnownTo } from '../../industry/ownRecipes';
+import {
+  aiErr,
+  aiOk,
+  formatTownTime,
+  resolveEnterprise,
+  type AiToolErr,
+  type AiToolResult,
+} from '../selfHeal';
 import {
   featureCall,
   wrapResult,
@@ -12,23 +18,11 @@ import {
 
 type RecipeCall = ToolInput<'work_shift'>;
 
-/** What the town says came of a making. */
+/** What the town says of a making that began. */
 type Making = {
   readonly recipeId: string;
-  readonly outcome: 'success' | 'degraded' | 'failed';
   readonly used: Readonly<Record<string, number>>;
-  readonly made: readonly {
-    readonly commodity: string;
-    readonly quantity: number;
-    readonly coordinates: Readonly<Record<string, number>>;
-  }[];
 };
-
-const round = (value: number): number => Math.round(value * 100) / 100;
-const listed = (goods: Readonly<Record<string, number>>): string =>
-  Object.entries(goods)
-    .map(([good, quantity]) => `${good}×${round(quantity)}`)
-    .join('、');
 
 /** The recipe a resident means: its ID, or its name when only one they know is called so. */
 function recipeMeant(
@@ -50,7 +44,7 @@ function recipeMeant(
           id: one.recipeId,
           name: one.name,
           kind: 'recipe',
-          detail: `用料 ${listed(one.materials)}`,
+          detail: `用料 ${goodsText(one.materials)}`,
         })),
       },
     ),
@@ -73,57 +67,42 @@ function make(
     ...(firm === undefined ? {} : { enterpriseId: firm.id }),
   });
   if (!result.ok) return wrapResult(result);
-  const making = result.data as Making;
-  const satiety = (coordinates: Making['made'][number]['coordinates']) =>
-    input.policies.useSpace === undefined
-      ? undefined
-      : satietyOf(input.policies.useSpace.policy, coordinates);
-  const made = making.made.map(({ commodity, quantity, coordinates }) => ({
-    commodity,
-    quantity,
-    satietyPerUnit: round(satiety(coordinates) ?? 0),
-  }));
-  const where = firm === undefined ? '' : '，都从店仓出、进店仓';
-  const came =
-    making.outcome === 'failed'
-      ? '没做成，料用掉了'
-      : `${making.outcome === 'degraded' ? '做得不太好，分量差一些，' : ''}做出 ${made
-          .map(
-            (one) =>
-              `${one.commodity} ×${one.quantity}（${one.satietyPerUnit > 0 ? `每份饱腹 ${one.satietyPerUnit}` : '不能吃'}）`,
-          )
-          .join('、')}`;
-  return aiOk({ recipeId: making.recipeId, outcome: making.outcome, used: making.used, made }, [
-    `${act}：用了 ${listed(making.used)}，${came}${where}`,
+  const { recipeId, used } = result.data as Making;
+  const [from, to] = firm === undefined ? ['', '你手里'] : ['店仓的 ', '店仓'];
+  return aiOk({ recipeId, used }, [
+    `${act}：用了${from}${goodsText(used)}，做完才进${to}${'label' in what ? '，成不成到时才知道' : ''}；中途 work_shift(action="stop") 能停，没做完的料退回`,
   ]);
 }
 
 export function execTryRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
   const { recipe_name: label, materials, method, fuel } = input.args;
-  const tried = make(
+  return make(
     input,
     call,
     { label, method, ingredients: materials, ...(fuel === undefined ? {} : { fuel }) },
     `试做「${label}」`,
   );
-  if (!tried.ok) return tried;
-  const { recipeId, outcome } = tried.data as Pick<Making, 'recipeId' | 'outcome'>;
-  return outcome === 'failed'
-    ? tried
-    : {
-        ...tried,
-        effects: [
-          ...(tried.effects ?? []),
-          `想以后照着做，先登记：work_shift(action="register_recipe", recipe_id="${recipeId}")`,
-        ],
-      };
+}
+
+/** Put down what one is making. */
+export function stopMaking(call: AiNativeCallFn): AiToolResult {
+  const result = featureCall(call, 'industry.stop', {});
+  if (!result.ok) return wrapResult(result);
+  const { name, made, returned } = result.data as {
+    readonly name: string;
+    readonly made: Readonly<Record<string, number>>;
+    readonly returned: Readonly<Record<string, number>>;
+  };
+  const kept = Object.keys(made).length === 0 ? '还没有做出来的' : `做出来的有 ${goodsText(made)}`;
+  const back = Object.keys(returned).length === 0 ? '' : `，没用上的料 ${goodsText(returned)} 退回`;
+  return aiOk({ made, returned }, [`停下了「${name}」：${kept}${back}`]);
 }
 
 export function execMakeRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
   const recipe = recipeMeant(input, input.args.recipe_id!);
   if (!recipe.ok) return recipe.err;
   const times = input.args.times ?? 1;
-  return make(input, call, { recipeId: recipe.id, times }, `照配方做了 ${times} 次`);
+  return make(input, call, { recipeId: recipe.id, times }, `照配方做 ${times} 次`);
 }
 
 export function execRegisterRecipe(input: RecipeCall, call: AiNativeCallFn): AiToolResult {

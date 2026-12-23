@@ -404,26 +404,19 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'TransformationTrialCommitted': {
+    case 'RecipeMakingStarted':
+      // Work in progress is an activity stage; its end carries what came of it.
+      return { recognized: true, facts: [] };
+    case 'RecipeMakingEnded': {
       const trialId = str(payload.trialId);
       const actorId = str(payload.actorId);
       if (trialId === undefined || actorId === undefined) return missing(true);
-      const evaluation = record(payload.evaluation);
-      const output = record(evaluation?.output);
+      const made = record(payload.made) as Readonly<Record<string, number>> | undefined;
       // Making a registered recipe again is work like any other.
       if (payload.repeated === true)
         return one(
-          emit({
-            kind: 'process-output',
-            processId: trialId,
-            actorId,
-            outputs: {
-              [str(payload.displayName) ?? 'unknown']:
-                typeof output?.quantity === 'number' ? output.quantity : 0,
-            },
-          }),
+          emit({ kind: 'process-output', processId: trialId, actorId, outputs: { ...made } }),
         );
-      const outcome = str(evaluation?.outcome) ?? 'success';
       return one(
         emit({
           kind: 'research-trial',
@@ -431,8 +424,11 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           residentId: actorId,
           change: 'completed',
           ...optionalField('artifactId', payload.definitionId),
-          ...optionalNumber('quantity', output?.quantity),
-          status: outcome,
+          ...optionalNumber(
+            'quantity',
+            Object.values(made ?? {}).reduce((sum, quantity) => sum + quantity, 0),
+          ),
+          status: str(payload.outcome) ?? 'interrupted',
         }),
       );
     }

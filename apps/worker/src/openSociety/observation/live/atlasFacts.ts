@@ -366,25 +366,20 @@ export function atlasFacts(
           });
         break;
       }
-      case 'TransformationTrialCommitted': {
-        // Making a registered recipe again is a day's work, not news.
-        if (event.payload.repeated === true) break;
-        const evaluation = event.payload.evaluation as
-          | {
-              readonly outcome?: string;
-              readonly output?: { readonly quantity?: number };
-            }
-          | undefined;
+      case 'RecipeMakingEnded': {
+        // Making a registered recipe again is a day's work, not news; nor is a trial put down.
+        const { payload } = event;
+        if (payload.repeated === true || payload.outcome === undefined) break;
         facts.push({
           kind: 'trial',
-          trialId: event.payload.trialId,
-          displayName: repairRecordedNames(event.payload.displayName),
-          inputs: event.payload.lineage.parentDefinitionIds,
-          id: event.payload.actorId,
-          definitionId: event.payload.definitionId,
-          methodId: event.payload.methodId,
-          outcome: evaluation?.outcome ?? 'success',
-          quantity: evaluation?.output?.quantity ?? 0,
+          trialId: payload.trialId,
+          displayName: repairRecordedNames(payload.displayName),
+          inputs: payload.madeOf,
+          id: payload.actorId,
+          definitionId: payload.definitionId,
+          methodId: payload.methodId,
+          outcome: payload.outcome,
+          quantity: Object.values(payload.made).reduce((sum, quantity) => sum + quantity, 0),
         });
         break;
       }

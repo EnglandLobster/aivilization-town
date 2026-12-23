@@ -140,11 +140,8 @@ export function settlePieceworkBonusesForEvents(input: {
 
   for (let i = startIndex; i < input.emittedEvents.length; i += 1) {
     const event = input.emittedEvents[i]!;
-    if (event.type === 'FactoryBatchCompleted') {
-      const payload = event.payload as {
-        readonly sessionId: string;
-        readonly completedAt: number;
-      };
+    if (event.type === 'FactoryBatchCompleted' || event.type === 'FactoryBatchInterrupted') {
+      const { payload } = event;
       const session = factoryStateOf(working).sessions[payload.sessionId];
       if (session === undefined) continue;
       tryPayBonus({
@@ -152,8 +149,11 @@ export function settlePieceworkBonusesForEvents(input: {
         workerId: session.workerId,
         sourceType: 'factory-batch',
         sourceId: `factory:${session.sessionId}`,
-        completedBatches: Math.max(1, Math.floor(session.evaluation.batches)),
-        at: payload.completedAt,
+        completedBatches:
+          'batches' in payload
+            ? payload.batches
+            : Math.max(1, Math.floor(session.evaluation.batches)),
+        at: 'batches' in payload ? payload.interruptedAt : payload.completedAt,
       });
       continue;
     }

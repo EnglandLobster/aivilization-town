@@ -19,6 +19,7 @@ import {
 } from '@aivilization/world';
 import { CANONICAL_EDUCATION_RATE_PER_SECOND } from '../educationOpportunityCost';
 import { OPEN_WORLD_TOOLS } from './catalog';
+import { makingEndText } from './industry/ownRecipes';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentExperience } from './types';
 import { applyOpenSocietyEffects } from './state';
 import { digest } from './journal';
@@ -300,6 +301,23 @@ export function worldExperiences(
         (event.type === 'PhysiologyChanged' && isPassiveResidentTimeEvent(event)))
     )
       continue;
+    // What one is making is told when it is over, in words.
+    if (event.type === 'RecipeMakingStarted') continue;
+    if (event.type === 'RecipeMakingEnded') {
+      const { payload } = event;
+      if (state.residents[payload.actorId] !== undefined)
+        experiences.push({
+          id: `experience-${event.id}-${payload.actorId}`,
+          ownerId: payload.actorId,
+          at: event.occurredAt,
+          kind: actorId === undefined ? 'observation' : 'action',
+          summary: makingEndText(payload),
+          sourceIds: [event.id],
+          people: [payload.actorId],
+          provenance: 'firsthand',
+        });
+      continue;
+    }
     // Body/session progress is an own bounded action query, not a per-minute memory broadcast.
     if (event.type === 'ResidentRestSessionChanged') continue;
     // resident-mood-v1: the two private dimensions and the actual meal settle on the body's own

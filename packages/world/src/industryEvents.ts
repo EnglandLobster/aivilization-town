@@ -1,14 +1,15 @@
 /**
- * Industry S2 wave facts: transformation trials and product definition registrations.
+ * Industry S2 wave facts: makings by recipes of one's own and product definition registrations.
  *
- * A trial fact carries the whole physical experiment (method snapshot, real batches, parameters,
- * tools, deterministic hidden parameter and the evaluator's result); replay re-evaluates it and
- * rejects a tampered journal. A product registration carries the frozen definition; its display
+ * The start of a making carries the whole physical experiment (method snapshot, real batches,
+ * parameters, tools, deterministic hidden parameter and the evaluator's result); replay re-evaluates
+ * it and rejects a tampered journal. Its end carries what came of it. A product registration carries the frozen definition; its display
  * name is a label kept beside the record and never part of the content-addressed id.
  */
 import type {
   MethodEvaluationBatch,
   MethodEvaluationEnvironment,
+  MethodEvaluationOutcome,
   MethodEvaluationSuccess,
   MethodEvaluationTool,
   MethodFamily,
@@ -18,11 +19,11 @@ import type {
   UseDimension,
 } from '@aivilization/industry';
 
-export const TRANSFORMATION_TRIAL_VERSION = 'transformation-trial-v1' as const;
+export const RECIPE_MAKING_VERSION = 'recipe-making-v1' as const;
 export const PRODUCT_DEFINITION_EVENT_VERSION = 'product-definition-event-v1' as const;
 
-export type TransformationTrialCommittedPayload = {
-  readonly version: typeof TRANSFORMATION_TRIAL_VERSION;
+export type RecipeMakingStartedPayload = {
+  readonly version: typeof RECIPE_MAKING_VERSION;
   readonly trialId: string;
   readonly actorId: string;
   readonly ownerId: string;
@@ -50,6 +51,29 @@ export type TransformationTrialCommittedPayload = {
   readonly at: number;
 };
 
+/** The work is over: what is made enters the stock, what was not used goes back into it. */
+export type RecipeMakingEndedPayload = {
+  readonly version: typeof RECIPE_MAKING_VERSION;
+  readonly trialId: string;
+  readonly actorId: string;
+  readonly ownerId: string;
+  readonly ownerKind: 'agent' | 'enterprise';
+  readonly methodId: string;
+  readonly madeOf: readonly string[];
+  readonly definitionId: string;
+  readonly displayName: string;
+  readonly repeated?: true;
+  /** `done`, or why it was put down before that. */
+  readonly reason: 'done' | 'stopped' | 'worn-out' | 'gone';
+  /** How the batches made came out; absent when none was. */
+  readonly outcome?: MethodEvaluationOutcome;
+  readonly batches: number;
+  readonly ofBatches: number;
+  readonly made: Readonly<Record<string, number>>;
+  readonly returned: Readonly<Record<string, number>>;
+  readonly at: number;
+};
+
 export type ProductDefinitionRegisteredPayload = {
   readonly version: typeof PRODUCT_DEFINITION_EVENT_VERSION;
   readonly record: ProductDefinitionRecord;
@@ -67,14 +91,16 @@ export type ProductDefinitionLabelChangedPayload = {
 };
 
 export const INDUSTRY_EVENT_TYPES = [
-  'TransformationTrialCommitted',
+  'RecipeMakingStarted',
+  'RecipeMakingEnded',
   'ProductDefinitionRegistered',
   'ProductDefinitionLabelChanged',
 ] as const;
 export type IndustryEventType = (typeof INDUSTRY_EVENT_TYPES)[number];
 
 export type IndustryEventPayloadByType = {
-  readonly TransformationTrialCommitted: TransformationTrialCommittedPayload;
+  readonly RecipeMakingStarted: RecipeMakingStartedPayload;
+  readonly RecipeMakingEnded: RecipeMakingEndedPayload;
   readonly ProductDefinitionRegistered: ProductDefinitionRegisteredPayload;
   readonly ProductDefinitionLabelChanged: ProductDefinitionLabelChangedPayload;
 };

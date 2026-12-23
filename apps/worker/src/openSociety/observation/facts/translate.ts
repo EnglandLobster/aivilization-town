@@ -1194,10 +1194,9 @@ function translateWorldEvent(
   if (LEISURE_TYPES.has(type)) return undefined;
   switch (type) {
     case 'FactoryBatchStarted':
-    case 'FactoryBatchInterrupted':
-      // `FactoryBatchCompleted` carries the actual output; work-in-progress is already an activity
-      // stage, and an interrupted batch produced nothing.
+      // Work in progress is already an activity stage; its end carries the actual output.
       break;
+    case 'FactoryBatchInterrupted':
     case 'FactoryBatchCompleted': {
       const facts = factoryCompletedFacts(context, payload, origin);
       for (const fact of facts) {

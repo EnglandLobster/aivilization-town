@@ -13,6 +13,7 @@ import { reasonOfError, refusal, type RefusalReason } from '@aivilization/sim-co
 import {
   goodCoordinates,
   handleRecipeMaking,
+  handleRecipeMakingStop,
   handleRecipeRegistration,
   proficiencyOf,
   type IndustryHandlerResult,
@@ -157,6 +158,17 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
+const stop = (context: FeatureOperationContext): FeatureOperationOutcome =>
+  committed(
+    context,
+    'feature.recipe-stop',
+    handleRecipeMakingStop({
+      command: commandOf(context, {}),
+      projection: context.state.world,
+      nextSequence: context.state.worldSequence + 1,
+    }),
+  );
+
 function register(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = context.definition.industry;
   if (terms === undefined) return refuse('feature-not-defined');
@@ -183,7 +195,7 @@ function register(context: FeatureOperationContext): FeatureOperationOutcome {
 
 const OPERATIONS: Readonly<
   Record<IndustryFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
-> = { 'industry.make': make, 'industry.register': register };
+> = { 'industry.make': make, 'industry.stop': stop, 'industry.register': register };
 
 export function runIndustryFeatureOperation(
   operation: IndustryFeatureOperation,

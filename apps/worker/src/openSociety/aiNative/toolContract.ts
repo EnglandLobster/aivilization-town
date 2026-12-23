@@ -319,7 +319,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['start', 'stop', 'try_recipe', 'register_recipe', 'make_recipe'],
           description:
-            'start/stop a shift. try_recipe: work materials you choose into something new, once; it may fail, and the materials are used either way. register_recipe: keep what you tried with success as your recipe, or rename it or open it to others. make_recipe: make a registered recipe again',
+            'start/stop a shift. try_recipe: work materials you choose into something new, once; it may fail, and the materials are used either way. What you make is yours when it is done, and stopping before gives the unused materials back. register_recipe: keep what you tried with success as your recipe, or rename it or open it to others. make_recipe: make a registered recipe again',
         },
         firm_id: {
           ...FIRM,

@@ -371,6 +371,18 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         { commodity: GREENS, quantity: 0.8 },
       ];
       const total = 1.2 * BY_NAME[GRAIN]! + 0.8 * BY_NAME[GREENS]!;
+      /** How much there is in somebody's hands of what they call so. */
+      const labels = (id: string): Record<string, number> =>
+        Object.fromEntries(
+          Object.entries(world().agents[id]!.inventory).map(([good, n]) => [good.split('#')[0], n]),
+        );
+      /** The recipe somebody got right under this name, as they were told when it was done. */
+      const triedRight = (id: string, name: string) =>
+        ctx.runtime
+          .experiences(id)
+          .filter((one) => one.summary.startsWith(`「${name}」做完了`))
+          .map((one) => /recipe_id="([^"]+)"/u.exec(one.summary)?.[1])
+          .find((one) => one !== undefined);
       const tryOut = (args: Readonly<Record<string, unknown>>) =>
         ctx.call(cook, 'work_shift', { action: 'try_recipe', method: 'mix', ...args });
 
@@ -406,11 +418,29 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           (world().activityTimeByAgent[cook]?.availableAt ?? 0) > world().clock.now,
           'cooking took no time',
         );
+        need(!('甲' in labels(cook)), 'the dish was there before it was done');
+        need(tried.content.includes('做完才进'), `when it is done is not said: ${tried.content}`);
         rest();
-        if (!tried.content.includes('没做成'))
-          recipeId = /recipe_id="([^"]+)"/u.exec(tried.content)?.[1];
+        recipeId = triedRight(cook, '甲');
       }
       need(recipeId !== undefined, 'nothing came of five tries');
+      // Put down half way: nothing made, and every ingredient back.
+      const whole = { ...world().agents[cook]!.inventory };
+      await ctx.mustOk(cook, 'work_shift', {
+        action: 'try_recipe',
+        recipe_name: '半途',
+        method: 'mix',
+        materials,
+      });
+      ctx.advance(60_000);
+      const stopped = await ctx.mustOk(cook, 'work_shift', { action: 'stop' });
+      need(stopped.content.includes('退回'), `no word of the materials: ${stopped.content}`);
+      need(
+        JSON.stringify(world().agents[cook]!.inventory) === JSON.stringify(whole) ||
+          [GRAIN, GREENS].every((good) => near(held(cook, good), whole[good]!)),
+        'what was not used did not come back',
+      );
+      need(!('半途' in labels(cook)), 'something came of a trial put down');
       const unregistered = await ctx.call(cook, 'work_shift', {
         action: 'make_recipe',
         recipe_id: recipeId,
@@ -455,7 +485,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(satietyOfOne(renamed) === satietyOfOne(dish), 'a name changed what it does');
 
       // Worked over again it holds no more than it did.
-      const again = await ctx.mustOk(cook, 'work_shift', {
+      await ctx.mustOk(cook, 'work_shift', {
         action: 'try_recipe',
         recipe_name: '丙',
         method: 'mix',
@@ -466,9 +496,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         good.startsWith('丙#'),
       );
       need(
-        again.content.includes('没做成') ||
-          reworked.reduce((sum, [good, n]) => sum + n * satietyOfOne(good), 0) <=
-            3 * satietyOfOne(renamed) + 1e-6,
+        reworked.reduce((sum, [good, n]) => sum + n * satietyOfOne(good), 0) <=
+          3 * satietyOfOne(renamed) + 1e-6,
         'working a dish over made food out of nothing',
       );
 
@@ -552,6 +581,33 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         store(renamed) > 2 && near(store(renamed) * 0.6 + store(GRAIN), 4.8),
         `the shift does not add up: ${JSON.stringify(world().enterprises[firmId]!.inventory)}`,
       );
+      // A shift stopped half way: the batches done are there, the materials of the others back.
+      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: GRAIN,
+        quantity: 6,
+        as_enterprise_id: firmId,
+      });
+      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: GREENS,
+        quantity: 4,
+        as_enterprise_id: firmId,
+      });
+      const [dishes, grain] = [store(renamed), store(GRAIN)];
+      await ctx.mustOk(cook, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
+      const running = Object.values(factoryStateOf(world()).sessions).find(
+        (one) => one.enterpriseId === firmId && one.status === 'active',
+      )!;
+      need(running.evaluation.batches > 1, 'the shift makes one batch: nothing to stop between');
+      need(store(renamed) === dishes, 'what the shift makes was there at its start');
+      ctx.advance(Math.floor((running.endsAt - running.startedAt) * 0.7));
+      await ctx.mustOk(cook, 'work_shift', { action: 'stop' });
+      const [more, gone] = [store(renamed) - dishes, grain - store(GRAIN)];
+      need(
+        more > 0 && more < running.evaluation.batches * 2 && near(gone, more * 0.6),
+        `a stopped shift does not add up: ${more} made, ${gone} ${GRAIN} gone`,
+      );
       const [shift] = Object.values(factoryStateOf(world()).sessions).filter(
         (one) => one.enterpriseId === firmId,
       );
@@ -593,9 +649,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.goToAndArrive(eater, theirs);
       const copy = { action: 'try_recipe', recipe_name: '戊', method: 'mix', materials };
       for (let time = 0; time < 5; time++) {
-        const tried = await ctx.mustOk(eater, 'work_shift', copy);
+        await ctx.mustOk(eater, 'work_shift', copy);
         ctx.advance(2 * HOUR_MS);
-        if (!tried.content.includes('没做成')) break;
+        if (triedRight(eater, '戊') !== undefined) break;
       }
       const second = await ctx.call(eater, 'work_shift', {
         action: 'register_recipe',

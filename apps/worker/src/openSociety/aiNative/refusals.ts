@@ -270,6 +270,10 @@ const WORDS: Dictionary = {
     message: '没有这块可申请的公地。',
     next: '可申请的见 query_table(topic="property")。',
   },
+  'enterprise-work-under-way': {
+    message: '店里有人正在做东西，做完或者停下来才能关店。',
+    next: '等做完再关；急的话请正在做的人先 work_shift(action="stop")。',
+  },
   'owner-work-makes-a-recipe': {
     message: '老板自己上工要说明生产哪个配方。',
     next: '配方 ID 见 query_table(topic="business", scope="mine")；零售和服务店没有配方，靠 set_shop_policy 经营。',

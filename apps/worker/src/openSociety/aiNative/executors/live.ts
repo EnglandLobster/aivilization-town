@@ -10,6 +10,7 @@ import {
   commerceFreedomStateOf,
   commoditySatietyRecovery,
   laborEffortBudgetRefusal,
+  makingOf,
   maxAvailableLaborSeconds,
   outworkAccruedProgress,
   outworkFareShort,
@@ -25,7 +26,7 @@ import { onTheWay } from '../../nearby/nearbyIndex';
 import { outsideAskCents } from '../sourcing';
 import { travelMinutesFrom } from '../travelFacts';
 import { goodMeant } from '../../industry/ownRecipes';
-import { execMakeRecipe, execRegisterRecipe, execTryRecipe } from './recipes';
+import { execMakeRecipe, execRegisterRecipe, execTryRecipe, stopMaking } from './recipes';
 import {
   aiErr,
   aiOk,
@@ -1153,6 +1154,7 @@ function stopCurrentActivity(input: ToolInput<'work_shift'>, call: AiNativeCallF
       '已提前收工并解除劳作锁定（已干时长按规则结算）',
     );
   }
+  if (makingOf(input.state.world, input.actorId) !== undefined) return stopMaking(call);
   const restId = input.state.world.residentRest?.activeByActor[input.actorId];
   const activeRest =
     restId === undefined ? undefined : input.state.world.residentRest?.sessions[restId];

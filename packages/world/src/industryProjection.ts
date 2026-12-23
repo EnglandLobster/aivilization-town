@@ -17,6 +17,7 @@ import {
 } from '@aivilization/industry';
 import { emptyProductRegistry, holdsProductDefinition } from '@aivilization/industry';
 import type { WorldProjection } from './projection';
+import type { RecipeMakingStartedPayload } from './industryEvents';
 import type { FactoryProjectionState } from './industryFactoryModel';
 
 export type IndustryTrialRecord = {
@@ -59,6 +60,8 @@ export type MadeGood = {
 
 export type IndustryProjectionState = {
   readonly trials: Readonly<Record<string, IndustryTrialRecord>>;
+  /** What is being made now, by the ID of its start; absent until anything was. */
+  readonly makings?: Readonly<Record<string, RecipeMakingStartedPayload>>;
   readonly goods: Readonly<Record<string, MadeGood>>;
   readonly products: ProductRegistryState;
   readonly toolDurability: Readonly<Record<string, number>>;

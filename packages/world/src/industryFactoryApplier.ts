@@ -29,6 +29,7 @@ import {
   type FactorySessionRecord,
   type FactoryToolWear,
 } from './industryFactoryModel';
+import { factoryStoppedAt } from './industryFactory';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 
@@ -405,20 +406,15 @@ function applyStarted(
   return writeIndustryProjection(next, industry);
 }
 
-function applyCompleted(
+/** What the session made enters the firm's stock, and its record is closed. */
+function withWorkOver(
   projection: WorldProjection,
-  payload: Extract<WorldEvent, { readonly type: 'FactoryBatchCompleted' }>['payload'],
+  enterprise: WorldProjection['enterprises'][string],
+  session: FactorySessionRecord,
+  stock: Inventory,
 ): WorldProjection {
   const currentIndustry = industryStateOf(projection);
-  const factory = factoryStateOf(projection);
-  const session = factory.sessions[payload.sessionId];
-  if (session === undefined || session.status !== 'active') invalid('complete-not-active');
-  if (!Number.isSafeInteger(payload.completedAt) || payload.completedAt !== session.endsAt)
-    invalid('completed-at-mismatch');
-  const enterprise = projection.enterprises[session.enterpriseId];
-  if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
-  let next = projection;
-  let inventory = enterprise.inventory;
+  let inventory = stock;
   let goods = currentIndustry.goods;
   if (session.evaluation.kind === 'recipe') {
     inventory = addInventoryTable(inventory, session.evaluation.produced);
@@ -435,30 +431,47 @@ function applyCompleted(
       inventory = addInventoryTable(inventory, { [good.goodId]: quantity });
     goods = withMadeGoods(goods, made);
   }
-  next = {
-    ...next,
-    enterprises: cowSet('enterprises', next.enterprises, session.enterpriseId, {
-      ...enterprise,
-      inventory,
-    }),
-  };
+  return writeIndustryProjection(
+    {
+      ...projection,
+      enterprises: cowSet('enterprises', projection.enterprises, session.enterpriseId, {
+        ...enterprise,
+        inventory,
+      }),
+    },
+    {
+      ...currentIndustry,
+      goods,
+      factory: {
+        sessions: { ...factoryStateOf(projection).sessions, [session.sessionId]: session },
+      },
+    },
+  );
+}
+
+function applyCompleted(
+  projection: WorldProjection,
+  payload: Extract<WorldEvent, { readonly type: 'FactoryBatchCompleted' }>['payload'],
+): WorldProjection {
+  const factory = factoryStateOf(projection);
+  const session = factory.sessions[payload.sessionId];
+  if (session === undefined || session.status !== 'active') invalid('complete-not-active');
+  if (!Number.isSafeInteger(payload.completedAt) || payload.completedAt !== session.endsAt)
+    invalid('completed-at-mismatch');
+  const enterprise = projection.enterprises[session.enterpriseId];
+  if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
   const completed: FactorySessionRecord = {
     ...session,
     status: 'completed',
     completedAt: payload.completedAt,
   };
-  return writeIndustryProjection(next, {
-    ...currentIndustry,
-    goods,
-    factory: { sessions: { ...factory.sessions, [session.sessionId]: completed } },
-  });
+  return withWorkOver(projection, enterprise, completed, enterprise.inventory);
 }
 
 function applyInterrupted(
   projection: WorldProjection,
   payload: Extract<WorldEvent, { readonly type: 'FactoryBatchInterrupted' }>['payload'],
 ): WorldProjection {
-  const currentIndustry = industryStateOf(projection);
   const factory = factoryStateOf(projection);
   const session = factory.sessions[payload.sessionId];
   if (session === undefined || session.status !== 'active') invalid('interrupt-not-active');
@@ -468,20 +481,23 @@ function applyInterrupted(
     payload.interruptedAt >= session.endsAt
   )
     invalid('interrupted-time');
-  return writeIndustryProjection(projection, {
-    ...currentIndustry,
-    factory: {
-      sessions: {
-        ...factory.sessions,
-        [session.sessionId]: {
-          ...session,
-          status: 'interrupted',
-          completedAt: payload.interruptedAt,
-          ...(payload.reason === undefined ? {} : { reason: payload.reason }),
-        },
-      },
+  const enterprise = projection.enterprises[session.enterpriseId];
+  if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
+  const { evaluation, returned } = factoryStoppedAt(session, payload.interruptedAt);
+  if (evaluation.batches !== payload.batches || !closeRecord(returned, payload.returned))
+    invalid('interrupted-outcome');
+  return withWorkOver(
+    projection,
+    enterprise,
+    {
+      ...session,
+      evaluation,
+      status: 'interrupted',
+      completedAt: payload.interruptedAt,
+      ...(payload.reason === undefined ? {} : { reason: payload.reason }),
     },
-  });
+    addInventoryTable(enterprise.inventory, returned),
+  );
 }
 
 export function applyIndustryFactoryEvent(

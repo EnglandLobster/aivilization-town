@@ -8,6 +8,7 @@ import {
   industryStateOf,
   mayMakeRecipe,
   type MadeGood,
+  type RecipeMakingEndedPayload,
   type WorldCommandPolicies,
   type WorldProjection,
 } from '@aivilization/world';
@@ -122,4 +123,32 @@ export function goodMeant(
   const { goods } = industryStateOf(world);
   const same = Object.keys(stock).filter((one) => stock[one]! > 0 && goods[one]?.label === typed);
   return same.length === 1 ? same[0]! : typed;
+}
+
+const round = (value: number): number => Math.round(value * 100) / 100;
+export const goodsText = (goods: Readonly<Record<string, number>>): string =>
+  Object.entries(goods)
+    .map(([good, quantity]) => `${good}×${round(quantity)}`)
+    .join('、');
+
+const PUT_DOWN = { stopped: '停手了', 'worn-out': '撑不住，停了手', gone: '没做完' } as const;
+
+/** What came of a making, as its maker learns it when it is over. */
+export function makingEndText(end: RecipeMakingEndedPayload): string {
+  const where = end.ownerKind === 'enterprise' ? '店仓' : '你手里';
+  const made =
+    end.outcome === undefined
+      ? '一份都没做出来'
+      : end.outcome === 'failed'
+        ? '没做成，料用掉了'
+        : `${end.outcome === 'degraded' ? '做得不太好，分量差一些，' : ''}做出 ${goodsText(end.made)}，进了${where}`;
+  const back =
+    Object.keys(end.returned).length === 0
+      ? ''
+      : `；没用上的料 ${goodsText(end.returned)} 退回${where}`;
+  const keep =
+    end.repeated === true || end.outcome === undefined || end.outcome === 'failed'
+      ? ''
+      : `。想以后照着做，先登记：work_shift(action="register_recipe", recipe_id="${end.definitionId}")`;
+  return `「${end.displayName}」${end.reason === 'done' ? '做完了' : PUT_DOWN[end.reason]}：${made}${back}${keep}`;
 }

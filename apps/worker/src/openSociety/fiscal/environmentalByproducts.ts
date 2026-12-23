@@ -115,10 +115,13 @@ export function appendEnvironmentalByproducts(input: {
       continue;
     }
 
-    if (event.type === 'FactoryBatchCompleted') {
+    if (event.type === 'FactoryBatchCompleted' || event.type === 'FactoryBatchInterrupted') {
       const session = factoryStateOf(input.world).sessions[event.payload.sessionId];
       if (session === undefined || session.enterpriseId === undefined) continue;
-      const units = session.evaluation.batches;
+      const units =
+        event.type === 'FactoryBatchInterrupted'
+          ? event.payload.batches
+          : session.evaluation.batches;
       if (!(units > 0)) continue;
       const enterprise = input.world.enterprises[session.enterpriseId];
       const actor = input.world.agents[session.workerId];

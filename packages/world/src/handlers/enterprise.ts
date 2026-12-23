@@ -1,6 +1,7 @@
 import { formatYuan } from '@aivilization/economy';
 import { closureInventoryValue } from '../townSafeguards';
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
+import { firmHasWorkUnderWay } from '../making';
 import {
   activePayrollReserveCents,
   assertValidEnterpriseOperatingPolicy,
@@ -268,6 +269,8 @@ export function closeEnterpriseRefusal(input: {
       offers: openOffers.length,
       orders: openOrders.length,
     });
+  if (firmHasWorkUnderWay(input.projection, enterprise.enterpriseId))
+    return refusal('enterprise-work-under-way');
   if (hasEnterprisePrincipalAssets(input.projection, enterprise.enterpriseId))
     return 'enterprise-resource-estate-unsettled';
   const decision = decideCloseEnterprise({

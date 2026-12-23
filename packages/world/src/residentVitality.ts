@@ -16,6 +16,7 @@ import { commerceEscrowBalance, type CommerceCommand } from '@aivilization/comme
 import { estateCashBalance } from '@aivilization/economy';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, resolveAgentAgeAnchorMs, type WorldProjection } from './projection';
+import { workPutDownEvents } from './making';
 import { residentCommerceEvent } from './residentCommerce';
 import { prepareResidentEmploymentDeparture } from './residentEmploymentDeparture';
 import type { ResidentPopulationDeparture } from './residentExitCapture';
@@ -167,9 +168,10 @@ export function prepareResidentDeath(
 }
 
 /**
- * Somebody is gone from the town, dead or by their own decision: their open commerce ended, their
- * job left and their activities stopped, then the body removed by `departure`, with what they had
- * in custody. The caller settles the custody in the same commit (`prepareResidentEstateSettlement`).
+ * Somebody is gone from the town, dead or by their own decision: what they were making put down,
+ * their open commerce ended, their job left and their activities stopped, then the body removed by
+ * `departure`, with what they had in custody. The caller settles the custody in the same commit
+ * (`prepareResidentEstateSettlement`).
  */
 export function prepareResidentGoing(
   input: Context & {
@@ -179,8 +181,11 @@ export function prepareResidentGoing(
 ):
   | { readonly accepted: true; readonly events: readonly WorldEvent[] }
   | { readonly accepted: false; readonly reason: RefusalReason } {
-  let w = input.projection;
-  const events: WorldEvent[] = [];
+  const events: WorldEvent[] = [
+    ...workPutDownEvents({ ...input, at: input.projection.clock.now }, input.agentId),
+  ];
+  const handsFree = events.reduce(applyWorldEvent, input.projection);
+  let w = handsFree;
   for (const command of commerceEndedByGoing(w, input.agentId)) {
     const d = residentCommerceEvent({
       projection: w,
@@ -201,7 +206,7 @@ export function prepareResidentGoing(
     departure: input.departure(input.nextSequence + events.length),
   });
   if (!left.accepted) return left;
-  assertGoingConserves(input.projection, left.events.reduce(applyWorldEvent, w));
+  assertGoingConserves(handsFree, left.events.reduce(applyWorldEvent, w));
   return { accepted: true, events: [...events, ...left.events] };
 }
 

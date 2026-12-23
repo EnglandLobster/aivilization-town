@@ -1,6 +1,6 @@
 /**
  * Industry S2 applier: re-evaluates every making before applying it, takes its inputs out of stock
- * and puts what it made in, and records registrations and labels. A journal whose evaluation
+ * when it starts and puts what it made in when it ends, and records registrations and labels. A journal whose evaluation
  * numbers do not match the frozen method snapshot and committed input profiles is rejected.
  */
 import { normalizeInventoryQuantity } from '@aivilization/economy';
@@ -17,15 +17,12 @@ import {
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { withPractice } from './workPractice';
+import { asAgentId } from '@aivilization/sim-core';
+import { RESIDENT_ACTIVITY_PROGRESS_VERSION } from './events';
+import { makingEndsAt, makingOf, makingOutcome } from './making';
+import { cowSet } from './projectionDraft';
 import { registerWorldEventApplier } from './applierRegistry';
-import {
-  goodsMadeBy,
-  industryStateOf,
-  withMadeGoods,
-  writeIndustryProjection,
-  type IndustryProjectionState,
-  type IndustryTrialRecord,
-} from './industryProjection';
+import { industryStateOf, withMadeGoods, writeIndustryProjection } from './industryProjection';
 
 const EPSILON = 1e-6;
 const round = (value: number): number => Math.round(value * 1e9) / 1e9;
@@ -48,7 +45,7 @@ function closeRecord(
 }
 
 function verifyEvaluation(
-  payload: Extract<WorldEvent, { readonly type: 'TransformationTrialCommitted' }>['payload'],
+  payload: Extract<WorldEvent, { readonly type: 'RecipeMakingStarted' }>['payload'],
 ): MethodEvaluationSuccess {
   const recomputed = evaluateTransformation({
     spec: payload.method,
@@ -154,13 +151,17 @@ function adjustInventory(
   };
 }
 
-function applyTrialCommitted(
+function applyMakingStarted(
   projection: WorldProjection,
-  payload: Extract<WorldEvent, { readonly type: 'TransformationTrialCommitted' }>['payload'],
+  payload: Extract<WorldEvent, { readonly type: 'RecipeMakingStarted' }>['payload'],
 ): WorldProjection {
   const evaluation = verifyEvaluation(payload);
   const current = industryStateOf(projection);
-  if (current.trials[payload.trialId] !== undefined)
+  if (
+    current.trials[payload.trialId] !== undefined ||
+    current.makings?.[payload.trialId] !== undefined ||
+    makingOf(projection, payload.actorId) !== undefined
+  )
     throw new Error(`industry-trial-duplicate:${payload.trialId}`);
   let next = projection;
   for (const consumed of evaluation.consumed)
@@ -180,46 +181,84 @@ function applyTrialCommitted(
         : Math.min(previous, wear.remainingDurability);
     toolDurability[wear.batchId] = round(remaining);
   }
-  const made = goodsMadeBy({
-    definitionId: payload.definitionId,
-    label: payload.displayName,
-    method: payload.method,
-    evaluation: payload.evaluation,
-  });
-  for (const { good, quantity } of made)
-    next = adjustInventory(next, payload.ownerId, payload.ownerKind, good.goodId, quantity);
-  const trial: IndustryTrialRecord = {
-    trialId: payload.trialId,
-    actorId: payload.actorId,
-    ownerId: payload.ownerId,
-    ownerKind: payload.ownerKind,
-    method: payload.method,
-    methodId: payload.methodId,
-    family: payload.family,
-    parameters: payload.parameters,
-    definitionId: payload.definitionId,
-    displayName: payload.displayName,
-    ...(payload.description === undefined ? {} : { description: payload.description }),
-    depth: payload.depth,
-    lineage: payload.lineage,
-    inputBatches: payload.inputBatches,
-    tools: payload.tools,
-    dimensions: payload.dimensions,
-    evaluation,
-    at: payload.at,
-  };
-  const state: IndustryProjectionState = {
-    ...current,
-    trials:
-      payload.repeated === true ? current.trials : { ...current.trials, [payload.trialId]: trial },
-    goods: withMadeGoods(current.goods, made),
-    toolDurability,
-  };
+  const maker = asAgentId(payload.actorId);
+  const endsAt = makingEndsAt(payload);
+  return writeIndustryProjection(
+    {
+      ...next,
+      activityTimeByAgent: cowSet('activityTimeByAgent', next.activityTimeByAgent, maker, {
+        agentId: maker,
+        activity: 'production',
+        commandType: 'AgentProduce',
+        policyVersion: RESIDENT_ACTIVITY_PROGRESS_VERSION,
+        settlementTiming: 'effects-during-activity',
+        startedAt: payload.at,
+        availableAt: endsAt,
+        durationSeconds: (endsAt - payload.at) / 1000,
+        committedAt: payload.at,
+      }),
+    },
+    { ...current, toolDurability, makings: { ...current.makings, [payload.trialId]: payload } },
+  );
+}
+
+function applyMakingEnded(
+  projection: WorldProjection,
+  payload: Extract<WorldEvent, { readonly type: 'RecipeMakingEnded' }>['payload'],
+): WorldProjection {
+  const current = industryStateOf(projection);
+  const { [payload.trialId]: making, ...makings } = current.makings ?? {};
+  if (making === undefined) throw new Error(`industry-making-not-under-way:${payload.trialId}`);
+  const endsAt = makingEndsAt(making);
+  if (
+    payload.at < making.at ||
+    payload.at > endsAt ||
+    (payload.reason === 'done') !== (payload.at === endsAt)
+  )
+    throw new Error('industry-making-end-time');
+  const { batches, evaluation, goods, made, returned } = makingOutcome(making, payload.at);
+  if (
+    batches !== payload.batches ||
+    !closeRecord(made, payload.made) ||
+    !closeRecord(returned, payload.returned)
+  )
+    throw new Error('industry-making-outcome-mismatch');
+  let next = projection;
+  for (const [good, quantity] of [...Object.entries(returned), ...Object.entries(made)])
+    next = adjustInventory(next, making.ownerId, making.ownerKind, good, quantity);
+  const busy = next.activityTimeByAgent[making.actorId];
+  if (busy !== undefined && busy.startedAt === making.at && busy.availableAt > payload.at)
+    next = {
+      ...next,
+      activityTimeByAgent: cowSet('activityTimeByAgent', next.activityTimeByAgent, making.actorId, {
+        ...busy,
+        availableAt: payload.at,
+        durationSeconds: (payload.at - making.at) / 1000,
+      }),
+    };
+  const {
+    version: _version,
+    workerProficiency: _proficiency,
+    batchesToMake: _batches,
+    environment: _environment,
+    trade,
+    repeated,
+    ...tried
+  } = making;
+  void [_version, _proficiency, _batches, _environment];
   return withPractice(
-    writeIndustryProjection(next, state),
-    payload.actorId,
-    payload.trade,
-    evaluation.durationMs,
+    writeIndustryProjection(next, {
+      ...current,
+      makings,
+      goods: withMadeGoods(current.goods, goods),
+      trials:
+        repeated === true || evaluation === undefined
+          ? current.trials
+          : { ...current.trials, [making.trialId]: { ...tried, evaluation } },
+    }),
+    making.actorId,
+    trade,
+    payload.at - making.at,
   );
 }
 
@@ -253,13 +292,15 @@ export function applyIndustryEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   const type = event.type as string;
-  if (type === 'TransformationTrialCommitted')
-    return applyTrialCommitted(
+  if (type === 'RecipeMakingStarted')
+    return applyMakingStarted(
       projection,
-      event.payload as Extract<
-        WorldEvent,
-        { readonly type: 'TransformationTrialCommitted' }
-      >['payload'],
+      event.payload as Extract<WorldEvent, { readonly type: 'RecipeMakingStarted' }>['payload'],
+    );
+  if (type === 'RecipeMakingEnded')
+    return applyMakingEnded(
+      projection,
+      event.payload as Extract<WorldEvent, { readonly type: 'RecipeMakingEnded' }>['payload'],
     );
   if (type === 'ProductDefinitionRegistered')
     return applyProductRegistered(

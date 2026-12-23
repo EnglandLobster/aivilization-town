@@ -683,7 +683,7 @@ describe('reflection point', () => {
       },
     });
     t.turn(t.a, 'schedule.wait', { until: 22 * HOUR, summary: 'later' });
-    t.advance(19 * HOUR + 30 * MINUTE);
+    t.advance(19 * HOUR + 30 * MINUTE - t.now());
     expect(t.now()).toBe(19 * HOUR + 30 * MINUTE);
     t.turn(t.a, 'world.sleep', { durationSeconds: 2 * 3600 });
     t.advance(HOUR);

@@ -305,9 +305,14 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   const matchingPlace = allActive.filter(
     (o) => o.id === item || placeIdFilter === undefined || o.placeId === placeIdFilter,
   );
+  // What can be had from where they stand comes before what they would have to walk to.
+  const standsAt = input.state.world.agents[input.actorId]?.locationId;
+  const outOfReach = (o: (typeof allActive)[number]) =>
+    (o.counter === true || o.deliveryMode === 'in-person') && o.placeId !== standsAt ? 1 : 0;
   const inStockHere = matchingPlace
     .filter((o) => availableOf(o) > 0)
     .sort((a, b) => {
+      if (outOfReach(a) !== outOfReach(b)) return outOfReach(a) - outOfReach(b);
       const aEnough = availableOf(a) >= quantity ? 0 : 1;
       const bEnough = availableOf(b) >= quantity ? 0 : 1;
       return aEnough - bEnough || a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en');
@@ -318,7 +323,6 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   // From their own shop a resident takes the goods and pays the firm; they are not its customer.
   if (asEnterpriseId === undefined) {
     const wanted = offers[item];
-    const here = input.state.world.agents[input.actorId]?.locationId;
     const sellerOf = (o: (typeof allActive)[number] | undefined) =>
       o?.sellerAccount?.kind === 'enterprise' ? o.sellerAccount.id : undefined;
     const own = ownShopsWith(input, wanted?.commodity ?? item).find((shop) =>
@@ -326,7 +330,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
         ? sellerOf(wanted) === shop.firmId
         : placeIdFilter !== undefined
           ? placeIdFilter === shop.placeId
-          : here === shop.placeId ||
+          : standsAt === shop.placeId ||
             candidates.length === 0 ||
             sellerOf(candidates[0]) === shop.firmId,
     );

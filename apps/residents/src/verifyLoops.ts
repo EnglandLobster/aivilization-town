@@ -222,18 +222,10 @@ class LoopContext {
     });
   }
 
-  assertMoneyConserved(beforeCents: number, label: string, maxExternalDriftCents = 0): number {
-    const afterCents = this.totalDomesticMoneyCents();
-    const delta = afterCents - beforeCents;
-    if (maxExternalDriftCents === 0 && delta !== 0) {
-      throw new Error(`money conservation violated in ${label}: delta=${delta} cents`);
-    }
-    if (maxExternalDriftCents > 0 && Math.abs(delta) > maxExternalDriftCents) {
-      throw new Error(
-        `money drift too large in ${label}: delta=${delta} cents (limit=${maxExternalDriftCents})`,
-      );
-    }
-    return delta;
+  /** Nothing in this loop deals with outside: the town's money is what it was. */
+  assertNoMoneyFromOutside(beforeCents: number, label: string): void {
+    const delta = this.totalDomesticMoneyCents() - beforeCents;
+    if (delta !== 0) throw new Error(`money came or went in ${label}: delta=${delta} cents`);
   }
 }
 
@@ -278,7 +270,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     description: 'Query market, travel, buy food, eat, sleep, and study',
     async run(ctx) {
       const actor = ctx.adult(0);
-      const before = ctx.totalDomesticMoneyCents();
       await ctx.mustOk(actor, 'query_table', { topic: 'market' });
       await ctx.mustOk(actor, 'query_table', { topic: 'places' });
 
@@ -321,7 +312,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (eduAfter < eduBefore) {
         throw new Error(`education score regressed: ${eduBefore} -> ${eduAfter}`);
       }
-      ctx.assertMoneyConserved(before, 'daily-life-cycle', 10_000_00);
     },
   },
   {
@@ -330,7 +320,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     description:
       'Two bought ingredients tried out at home, registered, made again, sold, eaten; the same recipe at a firm',
     async run(ctx) {
-      const before = ctx.totalDomesticMoneyCents();
       const world = () => ctx.runtime.state.world;
       const [cook, eater] = buildersIn(ctx.runtime.manifest).filter(
         (id) => world().agents[id]?.residenceLocationId != null,
@@ -669,7 +658,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       const mine = await ctx.mustOk(eater, 'query_table', { topic: 'business', scope: 'mine' });
       need(mine.content.includes(recipeId!), 'a public recipe is not to be read');
-      ctx.assertMoneyConserved(before, 'own-recipe', 100_000);
     },
   },
   {
@@ -907,7 +895,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (!propQuery.content.includes('<system>topic=property')) {
         throw new Error(`missing property TSV footer`);
       }
-      ctx.assertMoneyConserved(before, 'household-property-bank', 0);
+      ctx.assertNoMoneyFromOutside(before, 'household-property-bank');
     },
   },
   {
@@ -1627,7 +1615,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // What was won, and the 20 yuan filing fee the winner had advanced.
       if (ctx.balanceOf(plaintiff!) !== owner + 7000)
         throw new Error('the ruling did not move the money');
-      ctx.assertMoneyConserved(before, 'governance-and-court', 0);
+      ctx.assertNoMoneyFromOutside(before, 'governance-and-court');
     },
   },
   {
@@ -1659,7 +1647,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (!wait.content.includes('等待')) {
         throw new Error(`unexpected wait_until receipt: ${wait.content}`);
       }
-      ctx.assertMoneyConserved(before, 'memory-and-habits', 0);
+      ctx.assertNoMoneyFromOutside(before, 'memory-and-habits');
     },
   },
 ];

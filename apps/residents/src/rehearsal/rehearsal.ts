@@ -614,8 +614,15 @@ async function play(
     const { trip } = resident(actorId);
     resident(actorId).trip = undefined;
     const presence = state.residents[actorId]?.presence;
+    // Who was worn out and fell asleep on the way is late by their own body, not by what was said.
+    const slept =
+      trip !== undefined &&
+      Object.values(state.world.residentRest?.sessions ?? {}).some(
+        (one) => one.actorId === actorId && one.startedAt >= trip.toldAt,
+      );
     if (
       trip !== undefined &&
+      !slept &&
       presence?.locationId === trip.place &&
       presence.arrivedAt > trip.at + ROAD_MARGIN_MS
     )
@@ -628,6 +635,7 @@ async function play(
       );
     if (
       trip !== undefined &&
+      !slept &&
       at > trip.at + late &&
       agent.locationId !== trip.place &&
       state.residents[actorId]?.body?.intent?.status !== 'exited' &&

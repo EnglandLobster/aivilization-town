@@ -65,7 +65,11 @@ test('a completed counter order is a trade fact in every observation-facts versi
   }
   const { stream } = readObservationFacts(root);
   const orders = stream.facts.filter(
-    (fact) => fact.kind === 'trade' && (fact as { venue?: string }).venue === 'order',
+    (fact) =>
+      fact.kind === 'trade' &&
+      (fact as { venue?: string }).venue === 'order' &&
+      // Others eat from the town's counters meanwhile.
+      (fact as { commodity?: string }).commodity === '大米',
   ) as unknown as { insideTown: boolean; quantity: number; total: number; commodity: string }[];
   expect(orders, stream.contract).toHaveLength(1);
   expect(orders[0]).toMatchObject({

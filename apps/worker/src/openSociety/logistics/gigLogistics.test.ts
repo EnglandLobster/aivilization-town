@@ -304,9 +304,6 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
         },
       },
     };
-    // Test 2 Part A uses real balance checks; remove unused startMoney variable.
-    const sellerStartCash = runtime.state.world.agents[seller!]!.balance;
-
     // Part A: Local gig parcel self-pickup refunds bounty to seller.
     expect(
       runTool(
@@ -348,6 +345,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const waitMs = Math.max(0, parcel.arrivesAt - runtime.state.world.clock.now) + 1_000;
     expect(runtime.advanceTime(waitMs, 'parcel-arrive').ok).toBe(true);
     const moneyBeforePickup = runtime.state.world.moneySupply;
+    const sellerCash = runtime.state.world.agents[seller!]!.balance;
     const pickupRes = runTool(
       runtime,
       buyer!,
@@ -356,7 +354,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
       'sp-pickup',
     );
     expect(pickupRes.ok, JSON.stringify(pickupRes)).toBe(true);
-    expect(runtime.state.world.agents[seller!]!.balance).toBe(sellerStartCash);
+    expect(runtime.state.world.agents[seller!]!.balance).toBe(sellerCash + parcel.bountyHeld!);
     expect(logisticsBountyEscrowBalance(runtime.state.world.residentLogistics)).toBe(0);
     expect(runtime.state.world.residentCommerce!.orders[order.id]!.status).toBe('delivered');
     expect(runtime.state.world.moneySupply).toBe(moneyBeforePickup);

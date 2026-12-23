@@ -33,6 +33,7 @@ import {
   maxAvailableLaborSeconds,
   nominalConstructionMaterials,
   onlineOrderPhase,
+  freeToHandOver,
   outworkFareShort,
   outworkPhaseEtaAt,
   propertyRegistryOf,
@@ -280,7 +281,9 @@ function openOrderRowsFor(
               ? '还没有付款，现在不能交货。'
               : isInPerson
                 ? colocated
-                  ? `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，保持空闲后可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
+                  ? !freeToHandOver(w, actorId) || !freeToHandOver(w, counterpartyId)
+                    ? `双方都在 ${placeNameOf(state, actorPlaceId)}，但有一方手头还忙着，忙完才能交货。`
+                    : `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
                   : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
                 : deliveryMode === 'shipped'
                   ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`

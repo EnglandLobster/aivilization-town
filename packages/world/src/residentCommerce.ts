@@ -132,6 +132,12 @@ function enterpriseSellerPort(
     },
   };
 }
+/** Whether somebody could hand goods over now: in town, not on the way and not at anything. */
+export const freeToHandOver = (w: WorldProjection, id: string): boolean =>
+  w.agents[id] !== undefined &&
+  w.transitByAgent?.[id] === undefined &&
+  (w.activityTimeByAgent[id]?.availableAt ?? 0) <= w.clock.now;
+
 export function residentCommerceEvent(input: {
   projection: WorldProjection;
   actorId: string;
@@ -194,10 +200,7 @@ export function residentCommerceEvent(input: {
     return stateOwnedRecordOf(w, order.sellerAccount.id)?.commodity === order.commodity;
   })();
   const allowTownWideGrid = input.inTownCounterErrand === true || isGridUtilityOffer;
-  const idle = (id: string) =>
-    w.agents[id] !== undefined &&
-    w.transitByAgent?.[id] === undefined &&
-    (w.activityTimeByAgent[id]?.availableAt ?? 0) <= w.clock.now;
+  const idle = (id: string) => freeToHandOver(w, id);
   const d = decideCommerce(
     s,
     input.actorId,

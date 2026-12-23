@@ -171,6 +171,10 @@ const WORDS: Dictionary = {
     message: `「${label}」不能定成这个值${options === undefined ? '' : `，只能从这些里选：${options.join('、')}`}${min === undefined && max === undefined ? '' : `，范围是 ${min ?? '不限'} 到 ${max ?? '不限'}`}。`,
     next: '现在的规矩和取值见 query_table(topic="gov")。',
   }),
+  'agreement:one-shop': {
+    message: '你们经营的是同一家店，店里的货不用自己卖给自己。',
+    next: '找别家供货：各家见 query_table(topic="business")。',
+  },
   'agreement:which-firm': ({ whose, firms }) => ({
     message: `${whose === 'mine' ? '你' : '对方'}经营着不止一家店，要说清是哪一家：${firms.join('、')}。`,
     next: `补上 ${whose === 'mine' ? 'as_enterprise_id' : 'their_enterprise_id'} 重试；还没有提出。`,

@@ -1065,6 +1065,8 @@ function dealSides(
   };
   const mine = account(me, optional(args, 'asEnterprise'));
   const theirs = account(them, optional(args, 'theirEnterprise'));
+  // Two who run the same shop have nothing to sell each other from it.
+  if (mine === theirs) throw new ToolRefusal(refusal('agreement:one-shop'));
   return side === 'provide'
     ? { providerId: mine, payerId: theirs }
     : { providerId: theirs, payerId: mine };

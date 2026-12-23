@@ -21,6 +21,7 @@ declare module '@aivilization/sim-core' {
       readonly whose: 'mine' | 'theirs';
       readonly firms: readonly string[];
     };
+    'agreement:one-shop': null;
     'agreement:repeat-needs-both': null;
     'agreement:where': null;
     'agreement:which-firm': {

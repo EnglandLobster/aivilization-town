@@ -62,8 +62,7 @@ export function permitRuleViolation(
   if (!(DEVELOPMENT_WORK_KINDS as readonly string[]).includes(application.workKind))
     return 'permit:work-kind';
   if (!(LAND_USE_CLASSES as readonly string[]).includes(application.use)) return 'permit:use';
-  if (parcel.holderId === undefined) return refusal('permit:parcel-not-held');
-  if (parcel.holderId !== application.applicantId) return 'permit:applicant-not-holder';
+  if (parcel.holderId !== application.applicantId) return refusal('permit:parcel-not-held');
   if (
     !Number.isFinite(application.floorAreaSqm) ||
     application.floorAreaSqm < 0 ||

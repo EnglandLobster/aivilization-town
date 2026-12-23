@@ -1,8 +1,8 @@
 /**
  * `contact-book-v1`: a direct message needs a known contact (RFC W2b §4 D14).
  *
- * Contacts enter only through a closed set of sources: family, opening relations, a face-to-face
- * exchange, an inbound-message reply right, an introduction, or a notice that carries contact
+ * Contacts enter only through a closed set of sources: family, opening relations, working for
+ * somebody, an agreement with something still to be done, a tenancy, a face-to-face exchange, an inbound-message reply right, an introduction, or a notice that carries contact
  * details. Public counters (a business, organisation, office, job or listing) stay reachable by
  * anyone, and posts, reviews, follows, votes, naming and in-person speech need no contact at all.
  *
@@ -16,6 +16,9 @@ export type ContactBookVersion = typeof CONTACT_BOOK_VERSION;
 export const CONTACT_SOURCES = [
   'family',
   'opening-relation',
+  'employment',
+  'agreement',
+  'tenancy',
   'face-to-face-exchange',
   'inbound-reply-right',
   'introduction',

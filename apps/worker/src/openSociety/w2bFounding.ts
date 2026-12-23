@@ -4,8 +4,9 @@
  * World side: the regenerating stock's opening ledger from the definition's natural-stock binding,
  * as the projection's optional W2b sidecar, so the first harvest or settlement reads a real stock.
  * Worker side: the information-side state (`state.w2b`) with the opening contact book: everyone's
- * founding household as `family`, and the definition's opening relations (colleagues of the same
- * employer, newcomers excluded) as `opening-relation`. A town without these clauses gets neither,
+ * founding household as `family`, the definition's opening relations (colleagues of the same
+ * employer, newcomers excluded) as `opening-relation`, and whoever works for, owes or rents from
+ * whom at the opening. A town without these clauses gets neither,
  * so its bytes do not move.
  */
 import { EMPTY_METERED_ACCESS_LEDGER, openNaturalStockLedger } from '@aivilization/premises';
@@ -16,6 +17,8 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { openingContactsState } from './contacts/contactsState';
+import { withOpeningTies } from './contacts/relations';
+import { foundingAgreementsState } from './gen2/openingObligations';
 import type { OpenSocietyManifest } from './types';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
 
@@ -82,5 +85,10 @@ export function initialW2bState(manifest: OpenSocietyManifest): OpenSocietyW2bSt
         at,
       });
   }
-  return { families: { contacts: openingContactsState(relations) } };
+  const contacts = withOpeningTies(
+    openingContactsState(relations),
+    manifest.initialWorld,
+    foundingAgreementsState(manifest.townDefinition),
+  );
+  return { families: { contacts } };
 }

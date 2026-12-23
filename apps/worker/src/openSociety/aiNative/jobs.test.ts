@@ -39,12 +39,14 @@ describe('jobs', () => {
     expect(jobsData.enterprise_jobs.every((j) => j.open_slots > 0)).toBe(true);
     expect(jobsData.enterprise_jobs.some((j) => j.enterprise_id === 'supermarket')).toBe(false);
 
-    // Applying to full supermarket returns zero fake candidates (none with 0 net slots).
-    const applyRes = callTool(runtime, unemployed.agentId, 'job_employment', {
+    // A full shop takes nobody in, though its owner, where they can be reached, may be asked.
+    callTool(runtime, unemployed.agentId, 'job_employment', {
       action: 'apply',
       firm_id: 'supermarket',
     });
-    expect(applyRes.ok).toBe(false);
+    expect(runtime.state.world.enterprises['supermarket']!.employeeAgentIds).not.toContain(
+      unemployed.agentId,
+    );
     expect(openEnterpriseJobCandidates(runtime.state, unemployed.agentId)).toEqual([]);
 
     // When a firm truly has `openSlots === employeeAgentIds.length + 1`, netOpenJobSlots is 1.

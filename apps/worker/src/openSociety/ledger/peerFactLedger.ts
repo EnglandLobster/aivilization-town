@@ -120,6 +120,9 @@ const activityKindLabel = (kind: string): string => ACTIVITY_KIND_LABELS[kind] ?
 const CONTACT_SOURCE: Readonly<Record<string, string>> = {
   family: '家人',
   'opening-relation': '开镇前就认识',
+  employment: '老板和雇员',
+  agreement: '签着约定',
+  tenancy: '房东和租客',
   'face-to-face-exchange': '当面互换',
 };
 const clip = (text: string, max = 80): string => {

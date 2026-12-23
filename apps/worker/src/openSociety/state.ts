@@ -36,6 +36,7 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyInOrder } from './effectOrder';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
+import { withNewTies } from './contacts/relations';
 import { applyW2bStateEvent } from './w2bStateAppliers';
 import { initialW2bState } from './w2bFounding';
 import { applyW3StateEvent, initialW3State } from './w3StateAppliers';
@@ -775,7 +776,7 @@ function applyUnorderedSocietyEffects(
   const finalResidents = residentsInPlace
     ? changedTable(residentsBase, overlayChanges(viewResidents), lineage)
     : viewResidents;
-  return {
+  const next: OpenSocietyState = {
     ...state,
     ...(effects.cityChannels === undefined ? {} : { cityChannels: effects.cityChannels }),
     world,
@@ -811,6 +812,7 @@ function applyUnorderedSocietyEffects(
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, viewResidents, effects, lineage),
   };
+  return withNewTies(next, effects);
 }
 /**
  * Merge changed entries into a keyed table. A commit that changes none keeps the same table: the

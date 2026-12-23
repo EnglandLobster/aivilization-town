@@ -61,7 +61,7 @@ import type { ReviewEvent, ReviewStoreState } from './reviews/reviewTypes';
 import type { ReviewFactIndex } from './facts/factIndex';
 import type { HouseholdEvent, HouseholdRegistryState } from './household/householdTypes';
 import type { ResidentBodyState } from './body/bodyTypes';
-import type { ActivityEvent, ActivityState, LifeCourseState } from '@aivilization/society';
+import type { LifeCourseState } from '@aivilization/society';
 import type { LedgerState } from './ledger/ledger';
 import type { ResidentRoutine } from './routines/routineTypes';
 import type { ResidentAttentionState } from './interrupts/interruptTypes';
@@ -84,7 +84,6 @@ import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
 import type { OpenSocietyW3State } from './w3StateAppliers';
-import type { ScaleEnginePolicy } from './scaleEngine/policy';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
 /**
@@ -121,11 +120,6 @@ export type OpenSocietyManifest = {
   readonly journalPolicy?: JournalPolicy;
   /** Frozen seed goods / use-space / method catalog (`seed-catalog-v1`) for definitions with `industry`. */
   readonly industryCatalog?: IndustryCatalogFreeze;
-  /**
-   * `scale-engine-v2` (W4 block Ⅲ): the engine optimisations this town runs. Absent (every town,
-   * Wave 0 included) runs the W2a S2 engine; present or absent, logs and snapshots are identical.
-   */
-  readonly scaleEnginePolicy?: ScaleEnginePolicy;
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;
@@ -320,8 +314,6 @@ export type OpenSocietyState = {
   readonly childhood?: ChildhoodTerms;
   /** ebike-mobility-v1 (gen2): household electric bikes, shop counter and charging terms. */
   readonly ebikes?: EbikeTerms;
-  /** activity-v1 (gen2): generic activities, invitations and life-event occasions. */
-  readonly activity?: ActivityState;
   /** ledger-v2 (gen2): generic read-side fold of committed money and goods movements. */
   readonly ledger?: LedgerState;
   /**
@@ -434,8 +426,6 @@ export type OpenSocietyEffects = {
   /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
   /** agreements-v1 (gen2): agreement, obligation and case changes, each with its whole record. */
   readonly agreementEvents?: readonly AgreementEvent[];
-  /** activity-v1 (gen2): activity and invitation facts. */
-  readonly activityEvents?: readonly ActivityEvent[];
   /** interrupt-filter-v1: a resident's own edited exception list, as a whole new revision. */
   readonly interruptPreferences?: readonly InterruptFilterPreferences[];
   /** town-stats-bulletin-v1 (gen2): one immutable 2-day bulletin published at a period boundary. */

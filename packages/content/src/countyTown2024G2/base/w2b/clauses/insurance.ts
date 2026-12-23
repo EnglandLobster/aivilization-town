@@ -19,4 +19,3 @@ export const COUNTY_V2B_INSURANCE = deepFreeze({
   coverageLimitRatioBps: 10_000,
   auditRules: ['IN1', 'IN2', 'IN3'],
 } satisfies NonNullable<W2bTerms['insurance']>);
-export const OUTSIDE_INSURANCE_CLAUSE = { feature: 'outside-insurance-v1' } as const;

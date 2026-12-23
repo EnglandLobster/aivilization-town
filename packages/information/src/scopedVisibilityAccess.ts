@@ -28,26 +28,3 @@ export function canReadScopedItem(
   if (subject === undefined) return false;
   return request.isMember(subject, request.viewerId, request.at);
 }
-
-/** The reason a public eligibility rule refuses these references, or undefined when it accepts. */
-export function publicEligibilityRefusal(input: {
-  readonly visibility?: VisibilityScope;
-  readonly attestationIds?: readonly string[];
-  readonly scopedItems?: readonly ScopedVisibility[];
-}): string | undefined {
-  if (input.visibility === 'member-scope') return 'public-eligibility-rejects-member-scope';
-  if ((input.attestationIds ?? []).length > 0) return 'public-eligibility-rejects-attestation';
-  for (const item of input.scopedItems ?? [])
-    if (item.scope === 'member-scope') return 'public-eligibility-rejects-member-scope';
-  return undefined;
-}
-
-/** Throws `public-eligibility:<reason>`; public rules call this before reading a qualification. */
-export function assertPublicEligibility(input: {
-  readonly visibility?: VisibilityScope;
-  readonly attestationIds?: readonly string[];
-  readonly scopedItems?: readonly ScopedVisibility[];
-}): void {
-  const reason = publicEligibilityRefusal(input);
-  if (reason !== undefined) throw new Error(`public-eligibility:${reason}`);
-}

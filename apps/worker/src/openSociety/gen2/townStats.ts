@@ -16,7 +16,6 @@ import {
 import {
   industryUseSpaceConfigOf,
   readOutworkByAgent,
-  readW4BankingState,
   useSpaceDefinitionsMatching,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -295,15 +294,6 @@ export function applyTownStatsWorldEvent(
       }
       break;
     }
-    case 'BankLoanIssued': {
-      const principal = Math.round(event.payload.loan.principalCents);
-      if (principal > 0) {
-        newLoansCents += principal;
-        newLoanCount += 1;
-        changed = true;
-      }
-      break;
-    }
     case 'ResidentCommerceCommitted': {
       const completedInEvent = new Set<string>();
       for (const sub of event.payload.events) {
@@ -528,18 +518,7 @@ function unitValuationOf(
 }
 
 function depositsOfResident(world: WorldProjection, residentId: string): number {
-  let total = Math.round(world.bank?.deposits[residentId] ?? 0);
-  const w4 = readW4BankingState(world);
-  if (w4 !== undefined) {
-    for (const bank of Object.values(w4.banks)) {
-      for (const dep of Object.values(bank.ledger.deposits)) {
-        if (dep.holderId === residentId) total += dep.balanceCents;
-      }
-      for (const td of Object.values(bank.ledger.termDeposits)) {
-        if (td.holderId === residentId) total += td.principalCents;
-      }
-    }
-  }
+  const total = Math.round(world.bank?.deposits[residentId] ?? 0);
   return total;
 }
 
@@ -602,25 +581,11 @@ export function buildTownStatsBulletin(input: {
 
   let demandDepositsCents = 0;
   for (const dep of Object.values(w.bank?.deposits ?? {})) demandDepositsCents += Math.round(dep);
-  let termDepositsCents = 0;
+  const termDepositsCents = 0;
   let loanBalanceCents = 0;
   for (const loan of Object.values(w.bank?.loans ?? {})) {
     if (loan.status === 'active' || loan.status === 'defaulted') {
       loanBalanceCents += Math.round(loan.principal + loan.accruedInterest);
-    }
-  }
-  const w4 = readW4BankingState(w);
-  if (w4 !== undefined) {
-    for (const bank of Object.values(w4.banks)) {
-      for (const dep of Object.values(bank.ledger.deposits)) {
-        demandDepositsCents += dep.balanceCents;
-      }
-      for (const td of Object.values(bank.ledger.termDeposits)) {
-        termDepositsCents += td.principalCents;
-      }
-      for (const loan of Object.values(bank.ledger.loans)) {
-        loanBalanceCents += loan.outstandingCents;
-      }
     }
   }
   const m1Cents = m0Cents + demandDepositsCents;

@@ -129,16 +129,6 @@ export function executeInformationTool(input: {
     ...(args.relatedTo === undefined ? {} : { relatedTo: stringArg(args, 'relatedTo') }),
   };
   switch (name) {
-    case 'spaces.create':
-      command = {
-        type: 'space.create',
-        id: stringArg(args, 'id'),
-        title: stringArg(args, 'title'),
-        visibility: stringArg(args, 'visibility') as 'public' | 'private',
-        posting: stringArg(args, 'posting') as 'owner' | 'members' | 'everyone',
-        members: stringArrayArg(args, 'members'),
-      };
-      break;
     case 'files.create':
       command = {
         type: 'file.create',
@@ -177,9 +167,6 @@ export function executeInformationTool(input: {
         recipientId: stringArg(args, 'recipientId'),
         content: stringArg(args, 'content'),
       };
-      break;
-    case 'messages.read':
-      command = { type: 'message.read', id: stringArg(args, 'id') };
       break;
     default:
       throw new ToolRefusal('unknown-information-tool');
@@ -237,31 +224,15 @@ export function executeInformationTool(input: {
         provenance: 'message-claim',
       });
   }
-  if (command.type === 'message.read') {
-    const resident = state.residents[actorId];
-    if (resident !== undefined)
-      residents.push({
-        ...resident,
-        unreadMessageIds: resident.unreadMessageIds.filter((id) => id !== command.id),
-      });
-  }
   const event = decision.events[0];
-  const read = command.type === 'message.read' ? info.messages[command.id] : undefined;
-  const found =
+  const data =
     event === undefined
-      ? command.type === 'message.read'
-        ? read
-        : { unchanged: true }
+      ? { unchanged: true }
       : 'space' in event
         ? event.space
         : 'document' in event
           ? event.document
           : event.message;
-  // person-cards-v1: the reader's own page about the sender, when they wrote one.
-  const data =
-    read !== undefined && found !== null && typeof found === 'object'
-      ? { ...found, ...yourPagesAbout(state, actorId, [read.senderId]) }
-      : found;
   return {
     data,
     effects: {

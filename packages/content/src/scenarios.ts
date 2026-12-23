@@ -82,45 +82,6 @@ export type ScenarioStarvationHealthDecayPolicyConfig = {
   readonly source: string;
 };
 
-export type ScenarioTownWeatherKind =
-  | 'sunny'
-  | 'cloudy'
-  | 'windy'
-  | 'rainy'
-  | 'stormy'
-  | 'snowy'
-  | 'foggy';
-
-export type ScenarioTownWeatherTransitionMatrix = Readonly<
-  Record<ScenarioTownWeatherKind, Readonly<Record<ScenarioTownWeatherKind, number>>>
->;
-
-export type ScenarioTownWeatherPolicyConfig = {
-  readonly policyVersion: string;
-  readonly initialWeather: ScenarioTownWeatherKind;
-  readonly transitionCadenceMs: number;
-  readonly transitions: ScenarioTownWeatherTransitionMatrix;
-  readonly source: string;
-};
-
-export type ScenarioTownServiceQualityPolicyConfig = {
-  readonly policyVersion: string;
-  readonly cadenceMs: number;
-  readonly services: Readonly<
-    Record<
-      'education' | 'healthcare',
-      {
-        readonly requiredFundingPerCadence: number;
-        readonly pressureStartsAtOccupancyRatio: number;
-        readonly qualityAtFullOccupancy: number;
-      }
-    >
-  >;
-  readonly landValueWeight: number;
-  readonly wellbeingPenaltyAtZeroQuality: number;
-  readonly source: string;
-};
-
 export type ScenarioTownGovernancePolicyConfig = {
   readonly policyVersion: string;
   readonly allowedBudgetServices: readonly string[];
@@ -128,33 +89,6 @@ export type ScenarioTownGovernancePolicyConfig = {
   readonly maximumTreasuryReserve: number;
   readonly maximumSubsidyBalanceFloor: number;
   readonly maximumSubsidyPerCadence: number;
-  readonly source: string;
-};
-
-export type ScenarioTownConditionSeverity = 'mild' | 'moderate' | 'severe';
-
-export type ScenarioTownConditionNeed = 'eat' | 'sleep' | 'shelter' | 'warm-up' | 'see-doctor';
-
-export type ScenarioTownPhysiologyConditionConfig = {
-  readonly triggerBelow: number;
-  readonly severeBelow: number;
-  readonly need: ScenarioTownConditionNeed;
-};
-
-export type ScenarioTownWeatherConditionConfig = {
-  readonly outdoorSeverityByWeather: Readonly<Record<string, ScenarioTownConditionSeverity>>;
-  readonly shelteredSeverity?: ScenarioTownConditionSeverity;
-  readonly shelteredMaxResidentialTier?: number;
-  readonly need: ScenarioTownConditionNeed;
-};
-
-export type ScenarioTownConditionsPolicyConfig = {
-  readonly policyVersion: string;
-  readonly soaked: ScenarioTownWeatherConditionConfig;
-  readonly cold: ScenarioTownWeatherConditionConfig;
-  readonly overtired: ScenarioTownPhysiologyConditionConfig;
-  readonly hungry: ScenarioTownPhysiologyConditionConfig;
-  readonly stressed: ScenarioTownPhysiologyConditionConfig;
   readonly source: string;
 };
 
@@ -171,92 +105,6 @@ export type ScenarioSocialMattersPolicyConfig = {
   readonly source: string;
 };
 
-export type ScenarioTownConflictPolicyConfig = {
-  readonly policyVersion: string;
-  readonly grievanceRelationThreshold: number;
-  readonly baseDamage: number;
-  readonly attackerEnergyDamageFactor: number;
-  readonly targetEnergyDefenseFactor: number;
-  readonly minDamage: number;
-  readonly maxDamage: number;
-  readonly attackerEnergyCost: number;
-  readonly minHealthAfterAttack: number;
-  readonly witnessAttitudePenaltyScale: number;
-  /**
-   * Optional wellbeing grievance shift (active only when the run also carries
-   * a town-wellbeing policy): the strained-relation threshold shifts by
-   * maxShift × (50 − wellbeing)/50. Omitted keeps the static threshold.
-   */
-  readonly wellbeingGrievanceShift?: {
-    readonly maxShift: number;
-  };
-  readonly source: string;
-};
-
-export type ScenarioTownWellbeingPolicyConfig = {
-  readonly policyVersion: string;
-  readonly initialValue: number;
-  readonly minValue: number;
-  readonly maxValue: number;
-  readonly baseline: number;
-  readonly convergencePerHour: number;
-  readonly coefficients: {
-    readonly health: number;
-    readonly energy: number;
-    readonly satiety: number;
-    readonly employed: number;
-    readonly unemployed: number;
-    readonly residentialTier: readonly number[];
-    readonly unhoused?: number;
-    readonly lifestyleTier: readonly number[];
-    readonly upkeepArrearsPerUnit: number;
-    readonly distress: number;
-    readonly positiveRelation: number;
-    readonly negativeRelation: number;
-  };
-  readonly source: string;
-};
-
-export type ScenarioTownCalendarPolicyConfig = {
-  readonly policyVersion: string;
-  readonly dayLengthMs: number;
-  readonly phases: readonly {
-    readonly phase: string;
-    readonly startFraction: number;
-  }[];
-  readonly physiologicalDecay: {
-    readonly energyPerHour: number;
-    readonly satietyPerHour: number;
-  };
-  readonly source: string;
-};
-
-export type ScenarioOutMigrationPolicyConfig = {
-  readonly policyVersion: string;
-  readonly maxProbabilityPerHour: number;
-  readonly fallbackWellbeing: number;
-  readonly settlementCadenceMs: number;
-  readonly inMigration: {
-    readonly settlementCadenceMs: number;
-    readonly maximumArrivalsPerCadence: number;
-    readonly minimumAttractiveWellbeing: number;
-    readonly housingDemandWeight: number;
-    readonly jobDemandWeight: number;
-  };
-  readonly source: string;
-};
-
-export type ScenarioHousingConstructionPolicyConfig = {
-  readonly policyVersion: string;
-  readonly minimumOccupancyRatio: number;
-  readonly capacityPerProject: number;
-  readonly maximumLocationCapacity: number;
-  readonly inventoryCosts: Readonly<Record<string, number>>;
-  readonly builderSelection: 'lowest-agent-id-with-materials-per-partition';
-  readonly locationSelection: 'lowest-capacity-then-id';
-  readonly source: string;
-};
-
 export type ScenarioResidentialAssignmentPolicyConfig = {
   readonly policyVersion: string;
   readonly arrivalSelection: 'most-vacancies-then-location-id';
@@ -267,31 +115,6 @@ export type ScenarioCollectiveActionPolicyConfig = {
   readonly policyVersion: string;
   readonly petitionSignatureThreshold: number;
   readonly petitionExpiryMs: number;
-  readonly source: string;
-};
-
-export type ScenarioTownDiscoursePolicyConfig = {
-  readonly policyVersion: string;
-  readonly propagationProbabilityPercent: number;
-  readonly importanceMultiplierRange: readonly [number, number];
-  readonly maxChainDepth: number;
-  readonly source: string;
-};
-
-export type ScenarioTownLifecyclePolicyConfig = {
-  readonly policyVersion: string;
-  readonly dayLengthMs: number;
-  readonly stageThresholdsDays: {
-    readonly teen: number;
-    readonly adult: number;
-    readonly elderly: number;
-  };
-  readonly minLifespanDays: number;
-  readonly maxLifespanDays: number;
-  readonly illnessDeathHealthThreshold: number;
-  readonly illnessDeathProbabilityPerSettlementScale: number;
-  readonly pensionPerHour: number;
-  readonly settlementCadenceMs: number;
   readonly source: string;
 };
 
@@ -507,25 +330,10 @@ export type ScenarioEducationPolicyDefaults = {
 
 /** The wage and job-application terms are society's (`WageTerms`, `JobApplicationTerms`). */
 export type ScenarioWagePolicyDefaults = WageTerms;
-export type ScenarioApplicationQuotaPolicyConfig = ApplicationQuotaTerms;
-export type ScenarioRecruitmentCyclePolicyConfig = RecruitmentCycleTerms;
 export type ScenarioJobApplicationPolicyDefaults = JobApplicationTerms;
 
 export type ScenarioProductionPolicyDefaults = {
   readonly productionEfficiency: ScenarioProductionEfficiencyPolicyConfig;
-};
-
-export type ScenarioRenewableResourcePolicyConfig = {
-  readonly policyVersion: string;
-  readonly regenerationCadenceMs: number;
-  readonly resources: readonly {
-    readonly commodityName: string;
-    readonly initialStock: number;
-    readonly carryingCapacity: number;
-    readonly regenerationPerCadence: number;
-    readonly extractionPerOutputUnit: number;
-  }[];
-  readonly source: string;
 };
 
 export type ScenarioInventorySeed = Readonly<Record<string, number>>;
@@ -622,8 +430,6 @@ const survivalTimePolicySource =
   'AIvilization v0 Section 3.1.1 survival constraints and Section 3.2 labor-consumption feedback default runtime tuning';
 const starvationHealthDecayPolicySource =
   'Survival pressure; starvation-health-decay-v2 converts sustained satiety deficit into deterministic health loss and death on its own cadence so survival outcomes depend on food access rather than action validity alone';
-const renewableResourcePolicySource =
-  'Town carrying capacity; renewable-resources-v1 replaces zero-input primary production with finite regional stocks and deterministic regeneration; rates are repository experiment parameters';
 const physiologicalSafetyNetPolicySource =
   'AIvilization v0 Section 3.1.1 requires essential subsidies after persistent low physiology; physiological-safety-net-v1 thresholds, persistence, cooldown, and inventory targets are repository policy decisions because the paper does not specify them';
 const healthcarePolicySource =
@@ -640,36 +446,16 @@ const recruitmentCyclePolicySource =
   'AIvilization v0 Section 3.2.3 requires recruitment cycles and competitive scarcity; recruitment-cycle-v1 is a repository policy decision because the paper does not specify cadence, capacity, ranking tie-breaks, or matching strategy';
 const productionPolicySource =
   'AIvilization v0 Section 3.1.1 productive efficiency G(S,E,J,R,H) and Section 3.2.1 education score default runtime tuning';
-const townWeatherPolicySource =
-  'Authoritative town weather; town-weather-v2 states, transition matrix, boundary-by-boundary cadence, and seed semantics are repository policy decisions because the paper does not model weather';
-const townServiceQualityPolicySource =
-  'Town service quality; town-service-quality-v1 budget transmission, occupancy pressure, and land-value/wellbeing weights are repository policy decisions benchmarked against the CS2 service-efficiency model';
 const townGovernancePolicySource =
   'Town governance command surface; town-governance-v1 authorization, revision, petition-consumption, and governable policy bounds are repository policy decisions benchmarked against CS2 fiscal controls';
-const townConditionsPolicySource =
-  'Town condition catalog; town-conditions-v1 conditions, thresholds, severities, and implied needs are repository policy decisions because the paper does not model conditions';
 const townBulletinPolicySource =
   'Town bulletin board; town-bulletin-v1 priority and preemption parameters are repository policy decisions because the paper does not model bulletin boards';
 const socialMattersPolicySource =
   'Social matters state machine; social-matters-v1 lifecycle and expiry parameters are repository policy decisions because the paper does not model social matters';
-const townConflictPolicySource =
-  'Town conflict system; town-conflict-v2 grievance and damage parameters are repository policy decisions because the paper does not model conflict';
-const townWellbeingPolicySource =
-  'Town wellbeing; town-wellbeing-v2 baseline, convergence rate, and factor coefficients are repository policy decisions benchmarked against the CS2 citizen Happiness aggregation (health, wealth, employment, actual housing, and social factors feeding one well-being value), because the paper does not model wellbeing';
-const townCalendarPolicySource =
-  'Town calendar; town-calendar-v1 day length, phase boundaries, and passive decay rates are repository policy decisions benchmarked against the CS2 daily cycle (citizen sleep window 0.875→0.175), because the paper does not model a day/night calendar';
-const migrationPolicySource =
-  'Population flow; town-migration-v3 combines the CS2 NotHappy departure shape with repository-defined housing/job/wellbeing arrival demand and cadence, because the paper does not model population turnover';
-const housingConstructionPolicySource =
-  'Housing supply response; town-construction-v1 turns scarce finite residential capacity and owned construction material into durable capacity through an Agent command, benchmarked against the CS2 zone/building supply loop';
 const residentialAssignmentPolicySource =
   'Residential assignment; residential-assignment-v1 separates durable home occupancy from physical presence and serializes vacancy claims on the town authority';
 const collectiveActionPolicySource =
   'Collective action; collective-action-v1 petition threshold and expiry are repository policy decisions (AI-native mechanism with no CS2 counterpart), because the paper does not model collective action';
-const townDiscoursePolicySource =
-  'Town discourse propagation; town-discourse-v1 propagation probability, importance distortion range, and hearsay chain depth are repository policy decisions (AI-native mechanism with no CS2 counterpart), because the paper does not model information propagation';
-const townLifecyclePolicySource =
-  'Town lifecycle; town-lifecycle-v2 stage thresholds, lifespan window, cadence-stable illness-death risk, and pension rate are repository policy decisions benchmarked against the CS2 citizen lifecycle (pre-rolled lifespan, illness death risk concentrated at low health, forced retirement), because the paper does not model population turnover';
 const taxPolicySource =
   'Town public finance; tax-regime-v2 brackets, the CS2-convention 10% neutral rate, the trade tax rate, and the dividend tax rate are repository policy decisions because the paper does not model taxation';
 const lifestylePolicySource =
@@ -837,89 +623,7 @@ export const aivilizationTownGovernancePolicyDefaults = {
   source: townGovernancePolicySource,
 } as const satisfies ScenarioTownGovernancePolicyConfig;
 
-export const aivilizationTownServiceQualityPolicyDefaults = {
-  policyVersion: TOWN_SERVICE_QUALITY_POLICY_VERSION,
-  cadenceMs: 3_600_000,
-  services: {
-    education: {
-      requiredFundingPerCadence: 1000,
-      pressureStartsAtOccupancyRatio: 0.75,
-      qualityAtFullOccupancy: 0.5,
-    },
-    healthcare: {
-      requiredFundingPerCadence: 1000,
-      pressureStartsAtOccupancyRatio: 0.75,
-      qualityAtFullOccupancy: 0.5,
-    },
-  },
-  landValueWeight: 8,
-  wellbeingPenaltyAtZeroQuality: 8,
-  source: townServiceQualityPolicySource,
-} as const satisfies ScenarioTownServiceQualityPolicyConfig;
-
-/**
- * Authoritative town weather. The Markov
- * transition matrix is evaluated once per `transitionCadenceMs` of simulation
- * time; every row sums to 1 so rain can naturally persist or clear. The policy
- * is opt-in (default off) and only settles while explicitly enabled.
- */
-export const aivilizationTownWeatherPolicyDefaults = {
-  policyVersion: TOWN_WEATHER_POLICY_VERSION,
-  initialWeather: 'sunny',
-  transitionCadenceMs: 3_600_000,
-  transitions: {
-    sunny: { sunny: 0.55, cloudy: 0.25, windy: 0.1, rainy: 0, stormy: 0, snowy: 0, foggy: 0.1 },
-    cloudy: { sunny: 0.3, cloudy: 0.35, windy: 0.1, rainy: 0.15, stormy: 0, snowy: 0, foggy: 0.1 },
-    windy: {
-      sunny: 0.15,
-      cloudy: 0.25,
-      windy: 0.3,
-      rainy: 0.15,
-      stormy: 0.1,
-      snowy: 0.05,
-      foggy: 0,
-    },
-    rainy: {
-      sunny: 0,
-      cloudy: 0.25,
-      windy: 0.1,
-      rainy: 0.4,
-      stormy: 0.15,
-      snowy: 0.05,
-      foggy: 0.05,
-    },
-    stormy: { sunny: 0, cloudy: 0.2, windy: 0.2, rainy: 0.35, stormy: 0.25, snowy: 0, foggy: 0 },
-    snowy: { sunny: 0, cloudy: 0.3, windy: 0.1, rainy: 0.1, stormy: 0, snowy: 0.35, foggy: 0.15 },
-    foggy: { sunny: 0.25, cloudy: 0.3, windy: 0, rainy: 0.1, stormy: 0, snowy: 0.05, foggy: 0.3 },
-  },
-  source: townWeatherPolicySource,
-} as const satisfies ScenarioTownWeatherPolicyConfig;
-
 export const TOWN_CONDITIONS_POLICY_VERSION = 'town-conditions-v1';
-
-/**
- * Condition catalog. Conditions are
- * derived read-path state over durable physiology axes, the town weather, and
- * location exposure — never stored. Pure threshold triggers keep derivation
- * deterministic without events or RNG. Opt-in via the town-conditions switch.
- */
-export const aivilizationTownConditionsPolicyDefaults = {
-  policyVersion: TOWN_CONDITIONS_POLICY_VERSION,
-  soaked: {
-    outdoorSeverityByWeather: { rainy: 'moderate', stormy: 'severe' },
-    need: 'shelter',
-  },
-  cold: {
-    outdoorSeverityByWeather: { snowy: 'severe', foggy: 'moderate' },
-    shelteredSeverity: 'mild',
-    shelteredMaxResidentialTier: 1,
-    need: 'warm-up',
-  },
-  overtired: { triggerBelow: 30, severeBelow: 10, need: 'sleep' },
-  hungry: { triggerBelow: 30, severeBelow: 10, need: 'eat' },
-  stressed: { triggerBelow: 40, severeBelow: 20, need: 'see-doctor' },
-  source: townConditionsPolicySource,
-} as const satisfies ScenarioTownConditionsPolicyConfig;
 
 export const TOWN_BULLETIN_POLICY_VERSION = 'town-bulletin-v1';
 
@@ -953,154 +657,13 @@ export const aivilizationSocialMattersPolicyDefaults = {
 
 export const TOWN_CONFLICT_POLICY_VERSION = 'town-conflict-v2';
 
-/**
- * Town conflict system. Opt-in via the
- * town-conflict switch. The world adjudicates grievance issuance, damage, and
- * fallout deterministically; attacks incapacitate but never kill.
- */
-export const aivilizationTownConflictPolicyDefaults = {
-  policyVersion: TOWN_CONFLICT_POLICY_VERSION,
-  grievanceRelationThreshold: 0,
-  baseDamage: 15,
-  attackerEnergyDamageFactor: 0.05,
-  targetEnergyDefenseFactor: 0.02,
-  minDamage: 1,
-  maxDamage: 40,
-  attackerEnergyCost: 10,
-  minHealthAfterAttack: 0,
-  witnessAttitudePenaltyScale: 0.5,
-  // relationScore ∈ [−1, 1]: a max shift of 0.2 means a fully distressed
-  // attacker (wellbeing 0) treats relations below +0.2 as strained, while a
-  // thriving one (wellbeing 100) needs genuine hostility below −0.2.
-  wellbeingGrievanceShift: { maxShift: 0.2 },
-  source: townConflictPolicySource,
-} as const satisfies ScenarioTownConflictPolicyConfig;
-
 export const TOWN_WELLBEING_POLICY_VERSION = 'town-wellbeing-v2';
-
-/**
- * Agent wellbeing (幸福感) authoritative state variable, benchmarked against
- * the Cities: Skylines II citizen Happiness system. Opt-in via the
- * town-wellbeing switch. AdvanceSimulationTime settles one per-agent scalar:
- * the target is the baseline plus per-factor contributions (physiology axes
- * normalized around 50, employment, actual housing plus housing/lifestyle
- * tiers, upkeep arrears,
- * safety-net distress, and social relation means), and the durable value
- * converges toward it by at most convergencePerHour per hour, snapping onto
- * the target once reachable so quiet agents stop emitting events. Coefficients
- * stay mild: every single factor moves the target by at most 10.
- */
-export const aivilizationTownWellbeingPolicyDefaults = {
-  policyVersion: TOWN_WELLBEING_POLICY_VERSION,
-  initialValue: 50,
-  minValue: 0,
-  maxValue: 100,
-  baseline: 50,
-  convergencePerHour: 2,
-  coefficients: {
-    health: 10,
-    energy: 6,
-    satiety: 6,
-    employed: 4,
-    unemployed: -6,
-    // Indexed by residentialTier (tiers start at 1; index 0 is unused).
-    residentialTier: [0, -4, -2, 0, 2, 4, 6],
-    // A quality tier without an assigned home is not shelter. CS2 likewise
-    // treats homelessness as an independent, strong happiness penalty.
-    unhoused: -10,
-    // Indexed by the canonical lifestyle order struggling..affluent.
-    lifestyleTier: [-6, -2, 2, 6],
-    upkeepArrearsPerUnit: -0.05,
-    distress: -8,
-    positiveRelation: 6,
-    negativeRelation: -8,
-  },
-  source: townWellbeingPolicySource,
-} as const satisfies ScenarioTownWellbeingPolicyConfig;
 
 export const TOWN_CALENDAR_POLICY_VERSION = 'town-calendar-v1';
 
-/**
- * Town day/night calendar and passive physiological decay, benchmarked against
- * the Cities: Skylines II daily cycle. Opt-in via the town-calendar switch.
- * One simulation day is 24 simulation hours (86_400_000 ms) — the same grid
- * the land value and education exam cadences already use; at the default
- * public timeScale (7 sim-ms per wall-ms tick of 1000 ms) a phase boundary
- * becomes observable within minutes of wall time. Phase boundaries map the
- * CS2 citizen sleep window (0.875 → 0.175) onto evening + night. Passive
- * decay drains a full 100-point satiety axis in about 8 simulation hours and
- * a full energy axis in about 16, so agents must eat roughly every workday
- * and sleep once per day, matching the CS2 daily routine rhythm.
- */
-export const aivilizationTownCalendarPolicyDefaults = {
-  policyVersion: TOWN_CALENDAR_POLICY_VERSION,
-  dayLengthMs: 86_400_000,
-  phases: [
-    { phase: 'night', startFraction: 0 },
-    { phase: 'dawn', startFraction: 0.175 },
-    { phase: 'day', startFraction: 0.3 },
-    { phase: 'dusk', startFraction: 0.8 },
-    { phase: 'evening', startFraction: 0.875 },
-  ],
-  physiologicalDecay: { energyPerHour: 6.25, satietyPerHour: 12.5 },
-  source: townCalendarPolicySource,
-} as const satisfies ScenarioTownCalendarPolicyConfig;
-
 export const TOWN_LIFECYCLE_POLICY_VERSION = 'town-lifecycle-v2';
 
-/**
- * Population lifecycle minimal set, benchmarked against the Cities: Skylines
- * II citizen lifecycle. Opt-in via the town-lifecycle switch. Every agent is
- * an adult at registration (child/teen are reserved for a future birth
- * mechanism); agents turn elderly after 70 simulation days, die of old age at
- * a per-agent pre-rolled lifespan in [90, 130] days, and can die of illness
- * only below health 30 with quadratically concentrated risk (CS2's
- * `(10 − health/10)²` shape). Elderly agents holding a job are forcibly
- * retired and paid an hourly pension from the public treasury (1 元 an hour, 100 cents, keeps a
- * pensioner above the physiological safety net without competing with wages).
- */
-export const aivilizationTownLifecyclePolicyDefaults = {
-  policyVersion: TOWN_LIFECYCLE_POLICY_VERSION,
-  dayLengthMs: 86_400_000,
-  stageThresholdsDays: { teen: 15, adult: 21, elderly: 70 },
-  minLifespanDays: 90,
-  maxLifespanDays: 130,
-  illnessDeathHealthThreshold: 30,
-  illnessDeathProbabilityPerSettlementScale: 20,
-  pensionPerHour: 100,
-  // One simulation day: aging/retirement/pension/death replay day by day even
-  // inside a merged multi-day advance (probabilistic + stateful effects must
-  // not be merged across cadences).
-  settlementCadenceMs: 86_400_000,
-  source: townLifecyclePolicySource,
-} as const satisfies ScenarioTownLifecyclePolicyConfig;
-
 export const TOWN_MIGRATION_POLICY_VERSION = 'town-migration-v3';
-
-/**
- * Two-way population flow (town-migration switch): the CS2 NotHappy
- * polynomial shape (zero crossing near wellbeing 48) capped at 1%/h — a
- * desperate agent has roughly a one-in-five chance per simulation day, a
- * content one never leaves. fallbackWellbeing 50 keeps flag-off runs
- * migration-free (the interlock with town-wellbeing is explicit). Departure
- * liquidation reuses the lifecycle estate path. Once per simulation day, the
- * authority also evaluates residential vacancy, open jobs and average
- * wellbeing; at most two deterministic arrivals fill real housing vacancies.
- */
-export const aivilizationOutMigrationPolicyDefaults = {
-  policyVersion: TOWN_MIGRATION_POLICY_VERSION,
-  maxProbabilityPerHour: 1,
-  fallbackWellbeing: 50,
-  settlementCadenceMs: 86_400_000,
-  inMigration: {
-    settlementCadenceMs: 86_400_000,
-    maximumArrivalsPerCadence: 2,
-    minimumAttractiveWellbeing: 20,
-    housingDemandWeight: 0.75,
-    jobDemandWeight: 0.25,
-  },
-  source: migrationPolicySource,
-} as const satisfies ScenarioOutMigrationPolicyConfig;
 
 export const TOWN_CONSTRUCTION_POLICY_VERSION = 'town-construction-v1';
 export const RESIDENTIAL_ASSIGNMENT_POLICY_VERSION = 'residential-assignment-v1';
@@ -1111,23 +674,6 @@ export const aivilizationResidentialAssignmentPolicyDefaults = {
   arrivalSelection: 'most-vacancies-then-location-id',
   source: residentialAssignmentPolicySource,
 } as const satisfies ScenarioResidentialAssignmentPolicyConfig;
-
-/**
- * Minimal endogenous housing-supply response. At 80% occupancy, one resident
- * can consume two Wood to add five durable slots to a finite residence. The
- * location ceiling bounds runaway construction while later zoning/property
- * work remains an explicit extension rather than hidden in this policy.
- */
-export const aivilizationHousingConstructionPolicyDefaults = {
-  policyVersion: TOWN_CONSTRUCTION_POLICY_VERSION,
-  minimumOccupancyRatio: 0.8,
-  capacityPerProject: 5,
-  maximumLocationCapacity: 200,
-  inventoryCosts: { Wood: 2 },
-  builderSelection: 'lowest-agent-id-with-materials-per-partition',
-  locationSelection: 'lowest-capacity-then-id',
-  source: housingConstructionPolicySource,
-} as const satisfies ScenarioHousingConstructionPolicyConfig;
 
 export const COLLECTIVE_ACTION_POLICY_VERSION = 'collective-action-v1';
 
@@ -1147,22 +693,6 @@ export const aivilizationCollectiveActionPolicyDefaults = {
 } as const satisfies ScenarioCollectiveActionPolicyConfig;
 
 export const TOWN_DISCOURSE_POLICY_VERSION = 'town-discourse-v1';
-
-/**
- * Hearsay memory propagation over conversations (town-discourse switch):
- * each conversation direction carries one of the speaker's eligible recent
- * memories to the listener with probability 40%, its importance re-rolled
- * within ×[0.7, 1.3] (gossip inflates or deflates), and hearsay copies stop
- * re-sharing after 3 hops so rumors decay instead of circulating forever.
- * The memory package already ranks hearsay below firsthand on retrieval.
- */
-export const aivilizationTownDiscoursePolicyDefaults = {
-  policyVersion: TOWN_DISCOURSE_POLICY_VERSION,
-  propagationProbabilityPercent: 40,
-  importanceMultiplierRange: [0.7, 1.3] as [number, number],
-  maxChainDepth: 3,
-  source: townDiscoursePolicySource,
-} as const satisfies ScenarioTownDiscoursePolicyConfig;
 
 export const aivilizationHealthcarePolicyDefaults = {
   seeDoctorTreatmentCost: {
@@ -1260,77 +790,6 @@ export const aivilizationProductionPolicyDefaults = {
     source: productionPolicySource,
   },
 } as const satisfies ScenarioProductionPolicyDefaults;
-
-/**
- * One-region carrying-capacity baseline for the survival-town experiment.
- * Food regeneration can sustain a moderately organized 100-agent town but is
- * low enough for hoarding, production imbalance, price pressure and import
- * dependence to become visible. Industrial stocks regenerate more slowly so
- * rapid expansion competes with future production capacity.
- */
-export const aivilizationRenewableResourcePolicyDefaults = {
-  policyVersion: 'renewable-resources-v1',
-  regenerationCadenceMs: 3_600_000,
-  resources: [
-    {
-      commodityName: 'Apple',
-      initialStock: 288,
-      carryingCapacity: 288,
-      regenerationPerCadence: 12,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Wheat',
-      initialStock: 192,
-      carryingCapacity: 192,
-      regenerationPerCadence: 8,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Rice',
-      initialStock: 192,
-      carryingCapacity: 192,
-      regenerationPerCadence: 8,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Fish',
-      initialStock: 48,
-      carryingCapacity: 48,
-      regenerationPerCadence: 2,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Wood',
-      initialStock: 360,
-      carryingCapacity: 360,
-      regenerationPerCadence: 15,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Copper Ore',
-      initialStock: 192,
-      carryingCapacity: 192,
-      regenerationPerCadence: 8,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Iron Ore',
-      initialStock: 144,
-      carryingCapacity: 144,
-      regenerationPerCadence: 6,
-      extractionPerOutputUnit: 1,
-    },
-    {
-      commodityName: 'Silicon Ore',
-      initialStock: 96,
-      carryingCapacity: 96,
-      regenerationPerCadence: 4,
-      extractionPerOutputUnit: 1,
-    },
-  ],
-  source: renewableResourcePolicySource,
-} as const satisfies ScenarioRenewableResourcePolicyConfig;
 
 export const TAX_POLICY_VERSION = 'tax-regime-v2';
 

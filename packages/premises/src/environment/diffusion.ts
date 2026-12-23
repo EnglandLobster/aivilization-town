@@ -11,7 +11,6 @@
  */
 
 export const FIELD_DIFFUSION_VERSION = 'field-diffusion-v1' as const;
-export type FieldDiffusionVersion = typeof FIELD_DIFFUSION_VERSION;
 
 export type DiffusionEdge = {
   readonly fromLocationId: string;
@@ -27,9 +26,6 @@ export type FieldDiffusionTerms = {
   /** The definition may cap the number of hops one settlement propagates. */
   readonly maximumHops: number;
 };
-
-/** The founding audit rule id for the stability gate. */
-export const FIELD_DIFFUSION_GATE = 'DF1' as const;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -161,14 +157,4 @@ export function settleFieldDiffusion(input: {
     steps += 1;
   }
   return { state: { readings, daySources, settledThrough: through }, steps };
-}
-
-/** The reading total of a state and its day's source total; diffusion keeps the first ≤ second. */
-export function diffusionTotals(state: FieldDiffusionState): {
-  readonly readings: number;
-  readonly sources: number;
-} {
-  const sum = (values: Readonly<Record<string, number>>) =>
-    Object.values(values).reduce((total, value) => total + value, 0);
-  return { readings: sum(state.readings), sources: sum(state.daySources) };
 }

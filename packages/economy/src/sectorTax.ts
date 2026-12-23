@@ -10,7 +10,6 @@ import { createMoneyTransfer, economicAccount, type AccountingTransaction } from
 export const SECTOR_TAX_VERSION = 'sector-tax' as const;
 export type SectorTaxVersion = typeof SECTOR_TAX_VERSION;
 export const SECTOR_SUBSIDY_VERSION = 'sector-subsidy' as const;
-export type SectorSubsidyVersion = typeof SECTOR_SUBSIDY_VERSION;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -72,10 +71,6 @@ export function assertSectorTaxSchedule(schedule: SectorTaxSchedule): void {
   }
 }
 
-export function scheduleHasSubsidy(schedule: SectorTaxSchedule): boolean {
-  return schedule.items.some((item) => item.rate < 0);
-}
-
 export function sectorTaxLineForTag(
   schedule: SectorTaxSchedule,
   industryTag: string,
@@ -101,17 +96,6 @@ export type SectorTaxSubject = {
 export type SectorTaxPayer =
   | { readonly kind: 'agent'; readonly id: string }
   | { readonly kind: 'enterprise'; readonly id: string };
-
-export function sectorTaxSaleBase(input: {
-  readonly unitPrice: number;
-  readonly quantity: number;
-}): number {
-  if (!Number.isFinite(input.unitPrice) || input.unitPrice < 0)
-    throw new Error('sector-tax:invalid-unit-price');
-  if (!Number.isFinite(input.quantity) || input.quantity < 0)
-    throw new Error('sector-tax:invalid-quantity');
-  return input.unitPrice * input.quantity;
-}
 
 export type SectorTaxAssessment = {
   readonly version: SectorTaxVersion;

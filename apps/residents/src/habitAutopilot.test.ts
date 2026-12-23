@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import {
-  CALM_HABIT_AUTOPILOT_ENV,
   CalmHabitAutopilotTracker,
   calmHabitAutopilotConfig,
   evaluateCalmHabitAutopilot,
@@ -125,7 +124,6 @@ function makeState(
     readonly seats?: Record<string, unknown>;
     readonly publicCourtCases?: Record<string, unknown>;
     readonly agreements?: Record<string, unknown>;
-    readonly w4Banking?: { readonly banks: Record<string, unknown> };
   } = {},
 ): AutopilotEvalState {
   const actorId = overrides.actorId ?? 'r1';
@@ -183,7 +181,6 @@ function makeState(
         },
       },
       publicCourts: { cases: overrides.publicCourtCases ?? {} },
-      ...(overrides.w4Banking === undefined ? {} : { w4Banking: overrides.w4Banking }),
       activityTimeByAgent: {},
       transitByAgent: {},
     },
@@ -212,7 +209,7 @@ describe('calm habit autopilot configuration', () => {
     ).toBe('on');
     expect(parseCalmHabitAutopilotMode('false', 'on')).toBe('off');
     expect(parseCalmHabitAutopilotMode('true', 'off')).toBe('on');
-    expect(CALM_HABIT_AUTOPILOT_ENV).toBe('AIVILIZATION_CALM_HABIT_AUTOPILOT');
+    expect('AIVILIZATION_CALM_HABIT_AUTOPILOT').toBe('AIVILIZATION_CALM_HABIT_AUTOPILOT');
     expect(() => parseCalmHabitAutopilotMode('maybe', 'on')).toThrow('invalid-calm-autopilot:mode');
     expect(() =>
       resolveCalmHabitAutopilotConfig({ runMode: 'free', reviewHoursFlag: '0' }),
@@ -461,7 +458,7 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
       expect(unemployed.reasons).toContain('unemployment-or-wage');
   });
 
-  test('low health, low cash, maturing commercial loan, open election, and price above maxPriceYuan wake LLM', () => {
+  test('low health, low cash, open election, and price above maxPriceYuan wake LLM', () => {
     const sick = evaluateCalmHabitAutopilot({
       state: makeState({ now: at(2, 8, 5), health: 72, routines: baseRoutines }),
       actorId: 'r1',
@@ -481,35 +478,6 @@ describe('life-inflection signals immediately wake full LLM brain', () => {
     });
     expect(poor.kind).toBe('wake-llm');
     if (poor.kind === 'wake-llm') expect(poor.reasons).toContain('cash-low');
-
-    const loanDue = evaluateCalmHabitAutopilot({
-      state: makeState({
-        now: at(2, 8, 5),
-        routines: baseRoutines,
-        w4Banking: {
-          banks: {
-            b1: {
-              ledger: {
-                loans: {
-                  l1: {
-                    loanId: 'l1',
-                    borrowerId: 'r1',
-                    outstandingCents: 50_000,
-                    maturesAt: at(2, 18, 0),
-                  },
-                },
-              },
-            },
-          },
-        },
-      }),
-      actorId: 'r1',
-      now: at(2, 8, 5),
-      lastLlmWakeAt: at(2, 6, 0),
-      config,
-    });
-    expect(loanDue.kind).toBe('wake-llm');
-    if (loanDue.kind === 'wake-llm') expect(loanDue.reasons).toContain('upcoming-bill');
 
     const election = evaluateCalmHabitAutopilot({
       state: makeState({

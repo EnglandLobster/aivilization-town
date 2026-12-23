@@ -362,10 +362,7 @@ export class WorldEventBatch {
  * `engine-shadow-diverged:<type>`. For tests and verification runs only: each narrowed event is
  * applied twice.
  */
-let shadow = false;
-export function setEngineShadow(on: boolean): void {
-  shadow = on;
-}
+const shadow = false;
 const fullJson = (
   before: WorldProjection,
   event: WorldEvent,
@@ -390,15 +387,6 @@ export function applyWorldEventPrecisely(
     ? new WorldEventBatch(projection, collective, undefined, { declaredOnly: true }).apply([event])
         .projection
     : applyWorldEventWithPrincipalAuthority(projection, event, collective);
-}
-
-/** `events.reduce(applyWorldEvent, projection)`, applied as one `WorldEventBatch`. */
-export function applyWorldEvents(
-  projection: WorldProjection,
-  events: readonly WorldEvent[],
-  collective?: PrincipalCollectivePort,
-): WorldProjection {
-  return new WorldEventBatch(projection, collective).apply(events).done();
 }
 
 /**

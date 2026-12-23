@@ -1,16 +1,3 @@
-/**
- * Inter-town trade contracts (W5 Wave 0, RFC W5 D7, §2 `commerce`). Types and frozen constants only;
- * block Ⅰ owns this directory and adds the state machine beside it.
- *
- * A seller posts an offer to neighbouring towns; a buyer accepts it from their own town and the
- * price enters civilization escrow (`civ:escrow:<contractId>`); the seller ships from their town's
- * freight station by the outside trunk carrier; on arrival the goods wait for pickup at the buyer's
- * station and the escrow settles to the seller. A shipment not dispatched by its deadline defaults
- * and the escrow returns. The code never matches, prices or whitelists goods.
- */
-
-export const INTER_TOWN_TRADE_VERSION = 'inter-town-trade-v1' as const;
-
 /** posted → accepted → dispatched → arrived → settled, or defaulted / refunded. */
 export const INTER_TOWN_CONTRACT_STATUSES = [
   'posted',

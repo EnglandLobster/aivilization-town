@@ -223,16 +223,6 @@ export function effectiveAssetCapacity(
   );
 }
 
-/** Active connections of a carrier. */
-export function activeConnections(
-  ledger: UtilityNetworkLedger,
-  carrier: string,
-): readonly NetworkConnectionState[] {
-  return Object.values(ledger.connections).filter(
-    (connection) => connection.carrier === carrier && connection.activeAt !== undefined,
-  );
-}
-
 /** Sum of every asset's effective capacity for the carrier. */
 export function networkCapacityAt(
   ledger: UtilityNetworkLedger,

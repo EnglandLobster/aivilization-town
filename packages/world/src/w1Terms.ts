@@ -197,11 +197,6 @@ export function assertW1Terms(terms: W1Terms): void {
     });
 }
 
-/** True when the definition asks `init` to refuse a non-zero-error audit. */
-export function definitionDeclaresAuditGate(terms: W1Terms | undefined): boolean {
-  return terms?.auditGate !== undefined;
-}
-
 /** Every good the W1 clauses name (for the town definition's cross-part check). */
 export function w1NamedGoods(terms: W1Terms): string[] {
   return [

@@ -1,4 +1,4 @@
-import type { TownIncident, TownScene } from './perspectives';
+import type { TownIncident } from './perspectives';
 import type { AtlasDay } from './atlasDay';
 import type { SocietyMarketDay } from './marketDay';
 import type { AtlasStreet } from './atlasStreet';
@@ -254,27 +254,11 @@ export type AtlasFact =
     }
   | { readonly kind: 'bulletin'; readonly period: number }
   | {
-      readonly kind: 'banquet';
-      readonly id: string;
-      readonly host: string;
-      readonly ceremonyKind: 'wedding' | 'full-month' | 'school' | 'move' | 'birthday' | 'funeral';
-      readonly status: 'planned' | 'held';
-      readonly at: number;
-    }
-  | {
       readonly kind: 'support';
       readonly id: string;
       readonly ward: string;
       readonly paid: boolean;
       readonly amount: number;
-    }
-  | {
-      readonly kind: 'demand';
-      readonly id: string;
-      readonly item?: string;
-      readonly quantity: number;
-      readonly total?: number;
-      readonly unit?: number;
     }
   | {
       readonly kind: 'sale';
@@ -406,5 +390,4 @@ export type TownAtlas = {
   /** market-calendar-v1: lunar date, market-day crowd and festival demand facts. */
   readonly marketDay?: SocietyMarketDay;
   readonly incidents?: readonly TownIncident[];
-  readonly scenes?: readonly TownScene[];
 };

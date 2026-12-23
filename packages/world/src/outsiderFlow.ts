@@ -22,8 +22,6 @@ import {
 } from './marketCalendar';
 import type { PassersByTerms } from './gen2Terms';
 import type { TownDefinition } from './townDefinition';
-
-export const OUTSIDER_FLOW_VERSION = 'outsider-flow-v1';
 export const OUTSIDER_FLOW_ACCOUNT = 'external:passers-by';
 export type OutsiderFlowSource =
   | 'road-passers-by'

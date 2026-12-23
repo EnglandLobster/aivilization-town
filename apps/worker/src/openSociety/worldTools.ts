@@ -3,7 +3,7 @@ import { residencePermitPort } from './housing/residencePermit';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext } from './laborContext';
-import { experiencePeople } from './readingExperiences';
+import { experiencePeople } from './experiencePeople';
 import { ownRestContext } from './restContext';
 import { createCommandEnvelope, type CoreCommandType } from '@aivilization/sim-core';
 import type { ResidentMoodSocialInputs } from '@aivilization/society';

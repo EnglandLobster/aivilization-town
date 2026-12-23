@@ -169,8 +169,3 @@ export function chargeSectorTax(input: {
     },
   };
 }
-
-/** The treasury account id a town names; kept out of the decision so content stays data. */
-export function treasuryAccountForTown(townId: string): string {
-  return townId;
-}

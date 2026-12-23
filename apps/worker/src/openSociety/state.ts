@@ -66,7 +66,6 @@ import { recordReviewFacts } from './facts/factIndex';
 import { recordResultsToTell } from './toldResults';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
-import { applyActivityEvent } from '@aivilization/society';
 import { emptyLedgerState, foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
 import type {
   OpenSocietyCommit,
@@ -653,14 +652,6 @@ function applyUnorderedSocietyEffects(
     if (!households) throw new Error('household-events-without-household-state');
     households = applyHouseholdEvents(households, effects.householdEvents);
   }
-  let activity = state.activity;
-  if (activity !== undefined) {
-    if (effects.activityEvents?.length) {
-      for (const event of effects.activityEvents) activity = applyActivityEvent(activity, event);
-    }
-  } else if (effects.activityEvents?.length) {
-    throw new Error('activity-events-without-activity-state');
-  }
   const ledger =
     state.ledger === undefined
       ? undefined
@@ -806,7 +797,6 @@ function applyUnorderedSocietyEffects(
     ...(agreementEventHistory === undefined || agreementEventHistory === state.agreementEventHistory
       ? {}
       : { agreementEventHistory }),
-    ...(activity === state.activity || activity === undefined ? {} : { activity }),
     ...(ledger === undefined || ledger === state.ledger ? {} : { ledger }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),

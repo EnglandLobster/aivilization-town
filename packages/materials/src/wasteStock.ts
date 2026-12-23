@@ -75,8 +75,3 @@ export function assertWasteStockTerms(terms: WasteStockTerms): void {
     seen.add(key);
   }
 }
-
-/** Every waste commodity name the terms introduce. */
-export function wasteStockNamedGoods(terms: WasteStockTerms): string[] {
-  return terms.stocks.map((stock) => stock.commodity);
-}

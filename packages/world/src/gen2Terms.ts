@@ -534,18 +534,6 @@ export type EquipmentTerms = {
   readonly firms: Readonly<Record<string, { readonly value: number; readonly recipeId?: string }>>;
 };
 
-/** The equipment capital a recipe's session ties up, per hour of work (0 without the terms). */
-export function equipmentCapitalPerHour(
-  terms: EquipmentTerms | undefined,
-  recipeId: string,
-): number {
-  if (terms === undefined) return 0;
-  let value = 0;
-  for (const firm of Object.values(terms.firms))
-    if (firm.recipeId === recipeId) value = Math.max(value, firm.value);
-  return (value * (terms.annualDepreciation + terms.annualReturn)) / terms.operatingHoursPerYear;
-}
-
 export const EBIKE_TERMS_VERSION = 'ebike-mobility-v1';
 
 /**

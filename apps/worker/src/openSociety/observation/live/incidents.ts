@@ -1,17 +1,6 @@
-import type { AtlasEntry, TownIncident, TownScene } from '@aivilization/observability';
-import { readLeisureState, serviceStateOf } from '@aivilization/world';
+import type { AtlasEntry, TownIncident } from '@aivilization/observability';
 import type { OpenSocietyCommit, OpenSocietyState } from '../../types';
 
-const kinds = new Map(
-  Object.entries({
-    wedding: '婚礼',
-    'full-month': '满月酒',
-    school: '升学宴',
-    move: '乔迁宴',
-    birthday: '寿宴',
-    funeral: '丧宴',
-  }),
-);
 const milestones = new Map(
   Object.entries({
     move: '搬家',
@@ -20,24 +9,6 @@ const milestones = new Map(
     death: '离世',
   }),
 );
-
-// A restaurant booking stores its venue on the catering order, not necessarily on
-// the invitation. Resolve only a confirmed booking for this host and this activity.
-function venue(state: OpenSocietyState, a: { placeId?: string; hostId: string; id: string }) {
-  if (a.placeId) return a.placeId;
-  for (const order of Object.values(serviceStateOf(state.world).orders)) {
-    const effect = order.effect;
-    if (
-      effect.kind === 'catering' &&
-      effect.activityId === a.id &&
-      order.customerId === a.hostId &&
-      order.status === 'confirmed' &&
-      effect.venueId
-    )
-      return effect.venueId;
-  }
-  return undefined;
-}
 
 /** A prefix index, separate from the day's routine. No names or affiliations from later frames. */
 export class IncidentIndex {
@@ -124,43 +95,6 @@ export class IncidentIndex {
           [r.filerId, r.respondentId, r.actingJudgeId ?? r.judgeId],
         );
       }
-    const activities = state.activity?.activities;
-    for (const e of c.activityEvents ?? []) {
-      if (e.type === 'ActivityOccasionRecorded') {
-        add('人生', e.occasion.label, [...e.occasion.hostIds]);
-        continue;
-      }
-      const invite =
-        e.type === 'ActivityAnswered'
-          ? state.activity?.invitations[e.invitationId]
-          : e.type === 'ActivityInvited'
-            ? e.invitation
-            : undefined;
-      const a =
-        e.type === 'ActivityPlanned'
-          ? e.activity
-          : activities?.['activityId' in e ? e.activityId : (invite?.activityId ?? '')];
-      if (!a) continue;
-      const verb =
-        e.type === 'ActivityAnswered'
-          ? e.attend
-            ? '应邀'
-            : '婉拒'
-          : e.type === 'ActivityInvited'
-            ? '发请帖'
-            : e.type === 'ActivityHeld'
-              ? '已举办'
-              : e.type === 'ActivityCancelled'
-                ? '取消'
-                : '筹办';
-      add(
-        kinds.has(a.kind) ? '酒席' : '聚会',
-        verb + ' · ' + (kinds.get(a.kind) ?? a.title ?? a.kind),
-        [a.hostId, invite?.guestId],
-        e.type === 'ActivityHeld' ? venue(state, a) : a.placeId,
-        !invite,
-      );
-    }
     const w = state.world;
     for (const e of c.worldEvents ?? []) {
       switch (e.type) {
@@ -236,43 +170,12 @@ export class IncidentIndex {
           for (const event of e.payload.events)
             if (event.type === 'PaymentReceiptRecorded' && event.receipt.purpose === 'gift') {
               const r = event.receipt;
-              const a = r.ref ? activities?.[r.ref] : undefined;
-              add(
-                '酒席',
-                `赠礼 ${r.amount} 分` + (a ? ' · ' + (kinds.get(a.kind) ?? a.kind) : ''),
-                [r.fromId, r.toId],
-                a?.placeId,
-              );
+              add('人生', `赠礼 ${r.amount} 分`, [r.fromId, r.toId]);
             }
           break;
         case 'MarketStallOpened':
           add('赶集', '临时开摊', [e.payload.stall.sellerId], e.payload.stall.placeId);
           break;
-        case 'GatheringOpened':
-        case 'GatheringCancelled':
-        case 'GatheringJoined':
-        case 'GatheringLeft':
-        case 'GatheringPlayed': {
-          const g = e.payload.gathering;
-          const label = {
-            GatheringOpened: '发起',
-            GatheringCancelled: '取消',
-            GatheringJoined: '加入',
-            GatheringLeft: '离开',
-            GatheringPlayed: '牌局结算',
-          }[e.type];
-          add(
-            '聚会',
-            label + ' · ' + g.title,
-            [
-              c.actorId,
-              g.hostId,
-              ...g.attendees.filter((a) => a.leftAt === undefined).map((a) => a.residentId),
-            ],
-            g.placeId,
-          );
-          break;
-        }
         case 'OnlineOrderPlaced': {
           const o = e.payload.order;
           add('驿站', `网购进镇 · ${o.commodity} × ${o.quantity}`, [o.buyerId], o.pickupLocationId);
@@ -320,38 +223,4 @@ export class IncidentIndex {
     }
     return this.rows.length > before;
   }
-}
-
-export function currentScenes(state: OpenSocietyState, dayLength: number) {
-  const scenes: TownScene[] = [];
-  const now = state.world.clock.now;
-  for (const a of Object.values(state.activity?.activities ?? {})) {
-    if (
-      a.status !== 'held' ||
-      a.heldAt === undefined ||
-      a.heldAt > now ||
-      (a.endAt !== undefined
-        ? now >= a.endAt
-        : Math.floor(now / dayLength) !== Math.floor(a.heldAt / dayLength))
-    )
-      continue;
-    const location = venue(state, a);
-    if (!location) continue;
-    scenes.push({
-      location,
-      title: (kinds.get(a.kind) ?? a.title ?? a.kind) + ' · 已举办',
-      kind: a.kind === 'funeral' ? 'mourning' : kinds.has(a.kind) ? 'banquet' : 'gathering',
-      people: [a.hostId],
-    });
-  }
-  for (const g of Object.values(readLeisureState(state.world)?.gatherings ?? {})) {
-    if (g.status !== 'scheduled' || now < g.startsAt || now >= g.endsAt) continue;
-    scenes.push({
-      location: g.placeId,
-      title: g.title,
-      kind: g.game ? 'cards' : /广场舞|跳舞/.test(g.title) ? 'dance' : 'gathering',
-      people: g.attendees.filter((a) => a.leftAt === undefined).map((a) => a.residentId),
-    });
-  }
-  return scenes;
 }

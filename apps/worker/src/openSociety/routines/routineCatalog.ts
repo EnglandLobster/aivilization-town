@@ -78,20 +78,6 @@ export const ROUTINE_TOOLS: readonly OpenToolDefinition[] = [
     { id: routineId, expectedRevision },
     ['id'],
   ),
-  tool(
-    'routines.list',
-    'Read your own routines: terms, status, revision and the last occurrence outcome. Nobody else can read them here.',
-    false,
-    {},
-    [],
-  ),
-  tool(
-    'routines.reflection',
-    'Set the day-clock minute of your own daily reflection. The interrupt hook delivers it; setting it starts no activity.',
-    true,
-    { at: text('Daily reflection time, HH:MM', 5) },
-    ['at'],
-  ),
 ];
 
 /**

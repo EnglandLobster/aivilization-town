@@ -23,11 +23,11 @@ import {
   agreementSettlementEvent,
   handlePropertyLien,
   handlePropertyLienRelease,
-  handlePropertySecurityForeclosure,
   propertyRegistryOf,
   type AgreementSettlementGoods,
   type WorldCommandPolicies,
   type WorldEvent,
+  handlePropertySecurityForeclosure,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';

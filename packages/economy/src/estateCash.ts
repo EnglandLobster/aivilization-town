@@ -319,11 +319,5 @@ export function settleEstateCash(
 ): EstateCashDecision {
   return decide(s, { type: 'EstateCashSettled', ...structuredClone(input) });
 }
-export function closeEstateCash(
-  s: EstateCashState,
-  input: Omit<Extract<EstateCashEvent, { type: 'EstateCashClosed' }>, 'type'>,
-): EstateCashDecision {
-  return decide(s, { type: 'EstateCashClosed', ...structuredClone(input) });
-}
 export const estateCashBalance = (s: EstateCashState | undefined) =>
   Object.values(s?.accounts ?? {}).reduce((n, a) => n + a.balance, 0);

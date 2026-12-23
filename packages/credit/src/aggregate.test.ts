@@ -2,11 +2,9 @@ import { asAgentId, asLoanId } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
   applyCreditDomainEvent,
-  decideDeposit,
   decideIssueLoan,
   decideLiquidateDeceasedCustomer,
   decideRepayLoan,
-  decideWithdraw,
   splitLoanPayment,
   type CreditDomainEvent,
 } from './aggregate';
@@ -76,71 +74,6 @@ describe('credit policy validation and credit-limit schedule', () => {
     expect(
       resolveCreditLimit({ history: { repaidCount: 10, defaultedCount: 0 }, policy }),
     ).toBeCloseTo(15_000);
-  });
-});
-
-describe('deposit and withdrawal decisions', () => {
-  test('deposit accepts a positive amount and bootstraps the bank on replay', () => {
-    const decision = decideDeposit({ bank: undefined, agentId: depositorId, amount: 250 });
-    expect(decision).toEqual({
-      status: 'accepted',
-      events: [{ type: 'DepositMade', agentId: depositorId, amount: 250 }],
-    });
-    if (decision.status !== 'accepted') return;
-    const bank = decision.events.reduce(applyCreditDomainEvent, undefined);
-    expect(bank).toEqual({
-      balance: 250,
-      deposits: { [depositorId]: 250 },
-      loans: {},
-      creditHistoryByAgent: {},
-    });
-  });
-
-  test('deposit rejects non-positive or non-finite amounts', () => {
-    expect(decideDeposit({ bank: undefined, agentId: depositorId, amount: 0 }).status).toBe(
-      'rejected',
-    );
-    expect(decideDeposit({ bank: undefined, agentId: depositorId, amount: -5 }).status).toBe(
-      'rejected',
-    );
-    expect(
-      decideDeposit({ bank: undefined, agentId: depositorId, amount: Number.NaN }).status,
-    ).toBe('rejected');
-  });
-
-  test('withdrawal is bounded by the deposit ledger and by bank liquidity', () => {
-    const bank = bankWith({ balance: 100, deposits: { [depositorId]: 100 } });
-    expect(decideWithdraw({ bank, agentId: depositorId, amount: 60 })).toEqual({
-      status: 'accepted',
-      events: [{ type: 'WithdrawalMade', agentId: depositorId, amount: 60 }],
-    });
-    expect(decideWithdraw({ bank, agentId: depositorId, amount: 101 })).toEqual({
-      status: 'rejected',
-      reason: {
-        code: 'withdrawal-exceeds-deposit',
-        facts: { requestedCents: 101, availableCents: 100 },
-      },
-    });
-    // The deposit ledger may exceed the cash on hand when loans are out.
-    const illiquid = bankWith({ balance: 40, deposits: { [depositorId]: 100 } });
-    expect(decideWithdraw({ bank: illiquid, agentId: depositorId, amount: 60 })).toEqual({
-      status: 'rejected',
-      reason: 'bank has insufficient liquidity',
-    });
-    expect(decideWithdraw({ bank, agentId: depositorId, amount: 0 }).status).toBe('rejected');
-    expect(decideWithdraw({ bank: undefined, agentId: depositorId, amount: 1 })).toEqual({
-      status: 'rejected',
-      reason: 'bank is not initialized',
-    });
-  });
-
-  test('withdrawal replay debits the ledger and drops emptied entries', () => {
-    const bank = bankWith({ balance: 100, deposits: { [depositorId]: 100 } });
-    const decision = decideWithdraw({ bank, agentId: depositorId, amount: 100 });
-    if (decision.status !== 'accepted') throw new Error('expected acceptance');
-    const next = decision.events.reduce(applyCreditDomainEvent, bank);
-    expect(next.balance).toBe(0);
-    expect(next.deposits).toEqual({});
   });
 });
 

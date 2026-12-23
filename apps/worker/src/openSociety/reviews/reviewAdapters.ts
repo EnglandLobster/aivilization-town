@@ -141,43 +141,6 @@ function page<T>(items: readonly T[], args: Readonly<Record<string, unknown>>, m
   };
 }
 
-export function marketReviewPage(
-  state: OpenSocietyState,
-  viewerId: string,
-  subjectId: string,
-  args: Readonly<Record<string, unknown>>,
-  maximum: number,
-) {
-  return page(
-    reviewEntries(state, viewerId).filter((entry) => entry.subjectId === subjectId),
-    args,
-    maximum,
-  );
-}
-
-export function wholeTownReviewPage(
-  state: OpenSocietyState,
-  viewerId: string,
-  args: Readonly<Record<string, unknown>>,
-  maximum: number,
-) {
-  return page(reviewEntries(state, viewerId), args, maximum);
-}
-
-/** The old per-star shape plus the unified per-band counts; no average is computed anywhere. */
-export function marketBandCounts(state: OpenSocietyState, subjectId: string) {
-  const entries = reviewEntries(state, '').filter((entry) => entry.subjectId === subjectId);
-  const band = bandCountsOf(entries);
-  return {
-    stars: {
-      total: entries.length,
-      perStarLevel: { '1': band[1], '2': band[2], '3': band[3], '4': band[4], '5': band[5] },
-      withoutStars: entries.filter((entry) => entry.stars === undefined).length,
-    },
-    bandCounts: band,
-  };
-}
-
 type ReviewQuery = {
   readonly reviewId?: string;
   readonly subjectId?: string;

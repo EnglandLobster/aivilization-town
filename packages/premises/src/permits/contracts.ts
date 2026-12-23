@@ -14,7 +14,6 @@
  */
 
 export const DEVELOPMENT_PERMIT_VERSION = 'development-permit-v1' as const;
-export type DevelopmentPermitVersion = typeof DEVELOPMENT_PERMIT_VERSION;
 
 export const LAND_USE_CLASSES = [
   'mixed-use',
@@ -71,7 +70,6 @@ export type DevelopmentPermitTerms = {
 };
 
 export const LAND_GRANT_VERSION = 'land-grant-v1' as const;
-export type LandGrantVersion = typeof LAND_GRANT_VERSION;
 
 /** The four closed grant methods; the price always goes to the land fund. */
 export const LAND_GRANT_METHODS = [
@@ -94,7 +92,6 @@ export type LandGrant = {
 };
 
 export const PROPERTY_TRANSFER_VERSION = 'property-transfer-v1' as const;
-export type PropertyTransferVersion = typeof PROPERTY_TRANSFER_VERSION;
 
 export const PROPERTY_RIGHT_KINDS = ['use-right', 'building-title'] as const;
 export type PropertyRightKind = (typeof PROPERTY_RIGHT_KINDS)[number];

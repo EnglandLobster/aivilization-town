@@ -1,19 +1,8 @@
-import { RESOURCE_PRINCIPAL_TOOLS } from './resourcePrincipalCatalog';
 import { HOUSING_OCCUPANCY_TOOLS } from './housingOccupancyCatalog';
-import { HOUSING_CHOICE_TOOLS } from './housingChoiceCatalog';
-import { PREMISES_TOOLS } from './premisesCatalog';
-import { MATERIAL_TOOLS } from './materialCatalog';
 import { PUBLIC_GOVERNANCE_TOOLS } from './publicGovernanceCatalog';
-import { RESOURCE_CONTROL_TOOLS } from './resourceControlCatalog';
-import { COMMON_ACCOUNT_TOOLS } from './commonAccountCatalog';
-import { COLLECTIVE_TOOLS } from './collectiveCatalog';
-import { KERNEL_TOOLS } from './kernelCatalog';
-import { LIFE_TOOLS } from './lifeCatalog';
 import { COMMERCE_TOOLS } from './commerceCatalog';
 import { LOGISTICS_TOOLS } from './logisticsCatalog';
-import { COLLABORATION_TOOLS } from './collaborationCatalog';
 import { TRANSIT_TOOLS } from './transitCatalog';
-import { COURTS_TOOLS, HISTORY_TOOLS } from './courtsCatalog';
 import { BODY_TOOLS } from './body/bodyCatalog';
 import { ROUTINE_TOOLS } from './routines/routineCatalog';
 import { NEARBY_CAPABILITY_TOOLS } from './nearby/nearbyCatalog';
@@ -47,21 +36,6 @@ const metadata = {
 };
 export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptionalRevisions([
   tool(
-    'files.index',
-    'Browse original document metadata only, without body summaries or ranking. Read chosen originals with files.read. In city apps use prefix posts/ to see resident posts.',
-    false,
-    {
-      spaceId: document.spaceId,
-      prefix: text('Path prefix, such as posts/', 240),
-      authorId: text('Author ID', 96),
-      tag: text('Exact author-supplied tag', 40),
-      relatedTo: metadata.relatedTo,
-      query: text('Search metadata only', 300),
-      ...page,
-    },
-    [],
-  ),
-  tool(
     'world.observe',
     'Read your own state, location/people, public destinations, market, rules, running action, or fiscal tax/subsidy aggregates. Fiscal is a bounded historical subset, not a complete treasury ledger; use its cursor. Others private state is not visible.',
     false,
@@ -92,104 +66,11 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptiona
     ['view'],
   ),
   tool(
-    'memory.search',
-    'Search your experience archive, newest first. Narrow by text, person or simulation time; results link to original records. Where the context has a notebook (resident-memory-v1), one search reads a fixed window: continue older with cursor=nextCursor instead of offset.',
-    false,
-    {
-      query: text('Words to search', 300),
-      personId: text('Related person', 96),
-      after: integer('Exclusive earliest observation time'),
-      before: integer('Exclusive latest observation time'),
-      sourceId: text('Exact document, message or event source ID', 240),
-      locationId: text('Observed location ID', 96),
-      cursor: integer('nextCursor of the previous search, to continue with older experiences'),
-      ...page,
-    },
-    [],
-  ),
-  tool(
-    'memory.read',
-    'Read one of your experiences including event sources. Another resident memory is private.',
-    false,
-    { id: text('Experience ID', 200) },
-  ),
-  tool(
-    'cognition.list',
-    'Read your notebook: the pages you wrote about yourself (self), your goals, notes and beliefs, in full. key reads one page; query matches words in the text. These are your interpretations, not world facts.',
-    false,
-    {
-      key: text('Exact page key, as in your notebook index', 96),
-      query: text('Words that must all appear in the page', 300),
-      kind: choice(['belief', 'goal', 'note', 'self']),
-      active: { type: 'boolean' },
-      personId: text('Related resident', 96),
-      ...page,
-    },
-    [],
-  ),
-  tool(
-    'cognition.update',
-    'Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. Only key, kind and statement are needed: without expectedRevision the page is created or written over as it now stands, without active it stays active (active=false archives and keeps the text), without confidence it keeps its confidence. Evidence may be empty for new ideas; cited memories must be yours.',
-    true,
-    {
-      key: text('Stable entry key', 96),
-      kind: choice(['belief', 'goal', 'note', 'self']),
-      statement: text('Your interpretation or intention'),
-      confidence: { ...number('Your confidence; optional'), maximum: 1 },
-      evidenceIds: strings,
-      expectedRevision: integer(
-        'Optional guard: the revision you last read (0 = must not exist yet); a mismatch is refused',
-      ),
-      active: { type: 'boolean', description: 'Optional, default true; false archives the page' },
-      pinned: {
-        type: 'boolean',
-        description: 'Keep in your own context; optional, preserved on update',
-      },
-      people: { ...strings, description: 'People this personal interpretation concerns' },
-    },
-    ['key', 'kind', 'statement', 'evidenceIds'],
-  ),
-  tool(
-    'spaces.list',
-    'Discover public spaces and private spaces you may access.',
-    false,
-    { query: text('Search title', 200), ...page },
-    [],
-  ),
-  tool(
-    'spaces.create',
-    'Create an information space. You own it. Public means readable; posting controls who can create their own documents.',
-    true,
-    {
-      id: text('Unique space ID', 96),
-      title: text('Human readable title', 120),
-      visibility: choice(['public', 'private']),
-      posting: choice(['owner', 'members', 'everyone']),
-      members: strings,
-    },
-    ['id', 'title', 'visibility', 'posting'],
-  ),
-  tool(
     'files.create',
     'Create your own document in a space allowing you to contribute. Writing a claim does not execute an economic or physical action.',
     true,
     { ...document, content: text('Document content'), ...metadata },
     ['spaceId', 'path', 'content'],
-  ),
-  tool('files.read', 'Read a visible document and its current revision.', false, document),
-  tool(
-    'files.list',
-    'List visible documents in a space. Deleted entries are omitted.',
-    false,
-    { spaceId: document.spaceId, ...page },
-    ['spaceId'],
-  ),
-  tool(
-    'files.search',
-    'Search the contents and paths of documents you may read. It does not search private spaces belonging to others.',
-    false,
-    { query: text('Search words', 300), spaceId: document.spaceId, ...page },
-    ['query'],
   ),
   tool(
     'files.update',
@@ -210,30 +91,10 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptiona
     { ...document, expectedRevision: integer('Current revision') },
   ),
   tool(
-    'files.history',
-    'Read version history, including deletions, of a visible document.',
-    false,
-    { ...document, ...page },
-    ['spaceId', 'path'],
-  ),
-  tool(
     'messages.send',
     'Send your own message to another resident. Delivery does not imply agreement or a response; the receiver decides independently.',
     true,
     { recipientId: text('Resident ID', 96), content: text('Your message') },
-  ),
-  tool(
-    'messages.list',
-    'List only messages you sent or received, with read state and previews. Use messages.read for the full message and read acknowledgement.',
-    false,
-    { direction: choice(['incoming', 'outgoing', 'both']), ...page },
-    [],
-  ),
-  tool(
-    'messages.read',
-    'Read a message you sent or received, marking it read if you are the recipient.',
-    true,
-    { id: text('Message ID', 96) },
   ),
   tool(
     'schedule.wait',
@@ -261,25 +122,6 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptiona
     },
     ['text'],
   ),
-  tool(
-    'schedule.configure',
-    'Choose your own background free-activity interval. Explicit waits and reminders remain separate; no mandatory routine.',
-    true,
-    { freeActivityIntervalMs: { ...integer('Simulation milliseconds', 86400000), minimum: 60000 } },
-  ),
-  tool(
-    'schedule.list',
-    'List your reminders, including completed/cancelled reminders.',
-    false,
-    { ...page },
-    [],
-  ),
-  tool('schedule.cancel', 'Cancel one of your outstanding reminders.', true, {
-    id: text(
-      'Your full reminder ID returned by remind/list, or the original local ID. Only your own reminder can be cancelled.',
-      193,
-    ),
-  }),
 ]);
 
 export type WorldToolDefinition = OpenToolDefinition & { readonly commandType: CoreCommandType };
@@ -395,17 +237,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
       ),
     },
     ['occupationName', 'laborSeconds'],
-  ),
-  world(
-    'produce',
-    'AgentProduce',
-    'Legacy production, disabled when physicalProduction is enabled. In that mode use town production recipes / create / start or town sources list and town production gather / start; actual labor is required.',
-    {
-      ...commodity,
-      availableLaborSeconds: { ...number('Labor seconds', 1), maximum: 28_800 },
-      enterpriseId: enterprise.enterpriseId,
-    },
-    ['commodityName', 'quantity', 'availableLaborSeconds'],
   ),
   world(
     'stop_work',
@@ -568,15 +399,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     amount: number('Amount', 0.01),
   }),
   world(
-    'repay_loan',
-    'AgentRepayDefaultedLoan',
-    'credit-v2: repay defaulted debt on one of your loans in cash (interest first). While defaulted debt is outstanding the bank lends you nothing and holds your deposit against it.',
-    {
-      loanId: text('Your defaulted loan ID (town city observe --view self shows your loans)', 300),
-      amount: number('Amount', 0.01),
-    },
-  ),
-  world(
     'export',
     'AgentExportCommodity',
     'Export goods through the external market under world rules.',
@@ -617,23 +439,11 @@ export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRev
   ...REVIEW_CAPABILITY_TOOLS,
   ...HOUSEHOLD_CAPABILITY_TOOLS,
   ...PUBLIC_GOVERNANCE_TOOLS,
-  ...COURTS_TOOLS,
-  ...HISTORY_TOOLS,
-  ...HOUSING_CHOICE_TOOLS,
   ...HOUSING_OCCUPANCY_TOOLS,
-  ...RESOURCE_PRINCIPAL_TOOLS,
-  ...MATERIAL_TOOLS,
-  ...PREMISES_TOOLS,
-  ...KERNEL_TOOLS,
-  ...RESOURCE_CONTROL_TOOLS,
-  ...COLLECTIVE_TOOLS,
-  ...COMMON_ACCOUNT_TOOLS,
   ...OPEN_INFORMATION_TOOLS,
   ...COMMUNICATION_TOOLS,
-  ...COLLABORATION_TOOLS,
   ...COMMERCE_TOOLS,
   ...LOGISTICS_TOOLS,
-  ...LIFE_TOOLS,
   ...TRANSIT_TOOLS,
   ...OPEN_WORLD_TOOLS,
 ]);

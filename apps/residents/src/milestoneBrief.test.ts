@@ -150,7 +150,6 @@ describe('milestone-brief', () => {
     expect(first.current.sectionA.memory.v2Available).toBe(true);
     expect(first.current.sectionA.memory.recallOk).toBe(1);
     expect(first.current.sectionA.memory.consolidationsAccepted).toBe(1);
-    expect(first.current.sectionA.social.gatheringsOpened).toBe(0);
     expect(first.current.sectionB.rows.map((row) => row.id)).toContain('stall');
     expect(first.current.sectionC.residents.some((d) => d.residentId === actorId)).toBe(true);
     expect(first.current.sectionC.residents[0]?.memory.latestConsolidation).not.toBeNull();
@@ -193,7 +192,7 @@ describe('milestone-brief', () => {
     );
   });
 
-  test('loan lists accepted private-loan agreements beside bank loans; leisure counts Gathering and participation events', () => {
+  test('loan lists accepted private-loan agreements beside bank loans; leisure counts participation events', () => {
     const root = tempDir('stats-events-');
     const manifest = createOpenSocietyManifest({
       definition: SMALL_COUNTY_TEST_DEFINITION,
@@ -205,79 +204,11 @@ describe('milestone-brief', () => {
     const runtime = new OpenSocietyRuntime(root, manifest);
     const at = runtime.state.world.clock.now;
     const seq0 = runtime.state.worldSequence;
-    const openGathering = {
-      version: 'gathering-v1' as const,
-      gatheringId: 'g-open',
-      hostId: actorId,
-      title: '饭后散步',
-      placeId: 'county-school',
-      startsAt: at,
-      endsAt: at + 7_200_000,
-      visibility: 'public' as const,
-      maxParticipants: 4,
-      attendees: [],
-      status: 'scheduled' as const,
-      openedAt: at,
-    };
-    const playedGathering = {
-      version: 'gathering-v1' as const,
-      gatheringId: 'g-play',
-      hostId: actorId,
-      title: '牌局',
-      placeId: 'county-teahouse',
-      startsAt: at,
-      endsAt: at + 7_200_000,
-      visibility: 'public' as const,
-      maxParticipants: 4,
-      attendees: [
-        { residentId: actorId, joinedAt: at },
-        { residentId: guestId, joinedAt: at },
-      ],
-      status: 'settled' as const,
-      openedAt: at,
-      game: {
-        version: 'cards-chance-skill-v1' as const,
-        stakeCents: 500,
-        minPlayers: 2,
-        maxPlayers: 4,
-        skillEdge: 0.1,
-        practiceHoursPerGame: 1,
-      },
-      result: {
-        version: 'cards-chance-skill-v1' as const,
-        playedAt: at + 7_200_000,
-        winnerId: actorId,
-        stakeCents: 500,
-        players: [
-          { residentId: actorId, score: 10, skillHoursBefore: 0, deltaCents: 500 },
-          { residentId: guestId, score: 2, skillHoursBefore: 0, deltaCents: -500 },
-        ],
-      },
-    };
     const worldEvents = [
-      {
-        type: 'GatheringOpened',
-        id: 'ev-open',
-        sequence: seq0 + 1,
-        occurredAt: at,
-        payload: { gathering: openGathering },
-      },
-      {
-        type: 'GatheringJoined',
-        id: 'ev-join',
-        sequence: seq0 + 2,
-        occurredAt: at,
-        payload: {
-          gathering: {
-            ...openGathering,
-            attendees: [{ residentId: guestId, joinedAt: at }],
-          },
-        },
-      },
       {
         type: 'AgentActivityTimeCommitted',
         id: 'ev-part',
-        sequence: seq0 + 3,
+        sequence: seq0 + 1,
         occurredAt: at,
         payload: {
           agentId: guestId,
@@ -289,13 +220,6 @@ describe('milestone-brief', () => {
           durationSeconds: 7200,
           availableAt: at + 7_200_000,
         },
-      },
-      {
-        type: 'GatheringPlayed',
-        id: 'ev-play',
-        sequence: seq0 + 4,
-        occurredAt: at + 7_200_000,
-        payload: { gathering: playedGathering },
       },
     ] as unknown as WorldEvent[];
     runtime.journal.commit({
@@ -340,14 +264,9 @@ describe('milestone-brief', () => {
     expect(loan.breakdown.activeLoansInBank).toBe(0);
     expect(loan.breakdown.privateLoanAgreementsAccepted).toBe(1);
     const leisure = result.current.sectionB.rows.find((row) => row.id === 'leisure')!;
-    expect(leisure.breakdown.gatheringsOpened).toBe(1);
-    expect(leisure.breakdown.gatheringsJoined).toBe(1);
     expect(leisure.breakdown.participationActivityEvents).toBe(1);
-    expect(leisure.breakdown.gatheringsPlayed).toBe(1);
-    expect(leisure.breakdown.leisureGameHoursEntries).toBe(2);
-    expect(leisure.successes).toBe(4);
-    expect(leisure.attempts).toBe(4);
+    expect(leisure.successes).toBe(1);
+    expect(leisure.attempts).toBe(1);
     expect(leisure.failures).toBe(0);
-    expect(result.current.sectionA.social.gatheringsPlayed).toBe(1);
   });
 });

@@ -27,7 +27,6 @@ export type DepartureFacts = {
   readonly present: boolean;
   /** Here on a sojourn: they leave only by `migrate.return`. */
   readonly sojourning: boolean;
-  readonly legalHold: boolean;
   /** Minor wards whose statutory guardian they are. */
   readonly dependentIds: readonly string[];
   /** Public seats and active officer grants they hold. */
@@ -49,7 +48,6 @@ export function decideDeparture(facts: DepartureFacts): DepartureDecision {
   const refuse = (reason: MigrationRefusalReason): DepartureDecision => ({ ok: false, reason });
   if (!facts.present) return refuse('migration:in-journey');
   if (facts.sojourning) return refuse('migration:sojourning');
-  if (facts.legalHold) return refuse('migration:legal-hold');
   if (facts.dependentIds.length > 0) return refuse('migration:dependents');
   if (facts.officesHeld.length > 0) return refuse('migration:office-held');
   if (!facts.atStation) return refuse('migration:not-at-station');
@@ -141,44 +139,6 @@ export function returnJourneyOf(
     departsAt: times.departsAt,
     arrivesAt: times.arrivesAt,
   };
-}
-
-/**
- * CV4, people: each actor is present in at most one town; an actor in journey is present nowhere;
- * and when an expected total is given, present plus in journey equals it.
- */
-export function civPopulationFailures(input: {
-  readonly towns: readonly { readonly townId: string; readonly present: readonly string[] }[];
-  readonly inJourney: readonly string[];
-  readonly expectedTotal?: number;
-}): CivConservationFailure[] {
-  const failures: CivConservationFailure[] = [];
-  const where = new Map<string, string>();
-  for (const town of input.towns)
-    for (const actorId of town.present) {
-      const seen = where.get(actorId);
-      if (seen !== undefined)
-        failures.push({
-          invariant: 'CV4',
-          detail: `present-twice:${actorId}:${seen}:${town.townId}`,
-        });
-      else where.set(actorId, town.townId);
-    }
-  const travelling = new Set<string>();
-  for (const actorId of input.inJourney) {
-    if (travelling.has(actorId))
-      failures.push({ invariant: 'CV4', detail: `journey-twice:${actorId}` });
-    travelling.add(actorId);
-    const town = where.get(actorId);
-    if (town !== undefined)
-      failures.push({ invariant: 'CV4', detail: `travelling-and-present:${actorId}:${town}` });
-  }
-  if (input.expectedTotal !== undefined) {
-    const total = where.size + travelling.size;
-    if (total !== input.expectedTotal)
-      failures.push({ invariant: 'CV4', detail: `population:${total}!=${input.expectedTotal}` });
-  }
-  return failures;
 }
 
 /**

@@ -6,11 +6,7 @@
  * world's own `clock.now`, no randomness, no I/O.
  */
 import { type RefusalReason } from '@aivilization/sim-core';
-import {
-  type CompositeContext,
-  type W3PropertyFact,
-  type WorldProjection,
-} from '@aivilization/world';
+import { type W3PropertyFact, type WorldProjection } from '@aivilization/world';
 import {
   envelopes,
   type FeatureOperationContext,
@@ -33,12 +29,8 @@ export const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 export const isPositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
-export const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
 export const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export const nowOf = (context: FeatureOperationContext): number => context.state.world.clock.now;
 
@@ -119,44 +111,6 @@ export function officeHolder(
     if (holder !== undefined) return holder;
   }
   return undefined;
-}
-
-/** A price per unit from the outside market's pool: the committed reference for T11. */
-function referencePrice(world: WorldProjection, commodity: string): number {
-  const pool = Object.values(world.marketPools).find(
-    (candidate) => candidate.commodity === commodity,
-  );
-  return pool === undefined || pool.commodityReserve <= 0
-    ? 0
-    : Math.round((pool.currencyReserve / pool.commodityReserve) * 1e6) / 1e6;
-}
-
-/** The W2b registry roots (the definition's own recipes), from the registry clause. */
-function rootArtifactIds(context: FeatureOperationContext): readonly string[] {
-  const clauses = context.definition.w2b?.information as
-    | Readonly<Record<string, unknown>>
-    | undefined;
-  const registry = clauses?.['invention-registry-v1'] as
-    | { readonly rootArtifactIds?: readonly string[] }
-    | undefined;
-  return registry?.rootArtifactIds ?? [];
-}
-
-/** The composite context of this town, or undefined when it lacks the clause or the W2a space. */
-export function compositeContextOf(context: FeatureOperationContext): CompositeContext | undefined {
-  const terms = context.definition.w3?.composite;
-  const w2 = context.definition.w2;
-  if (terms === undefined || w2 === undefined) return undefined;
-  const world = context.state.world;
-  return {
-    terms,
-    attributeSpace: w2.attributeSpace,
-    hedonicPricing: w2.hedonicPricing,
-    combinationLaws: w2.combinationLaws,
-    rootArtifactIds: rootArtifactIds(context),
-    goods: context.definition.economy.goods.goods.map((good) => good.name),
-    priceOf: (commodity) => referencePrice(world, commodity),
-  };
 }
 
 /** Wraps handler facts into one commit's envelopes, numbered after the committed sequence. */

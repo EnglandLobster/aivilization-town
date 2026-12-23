@@ -286,10 +286,3 @@ export function auditProductDefinition(
   }
   return { ok: findings.length === 0, definitionId, findings };
 }
-
-export function auditMethodCatalog(
-  methods: readonly MethodSpec[],
-  space: UseSpaceTerms,
-): readonly MethodAuditReport[] {
-  return methods.map((method) => auditMethodSpec(method, space));
-}

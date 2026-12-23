@@ -458,8 +458,3 @@ export function counterShelfReturn(offer: Offer):
     goods: { to: offer.sellerId, commodity: offer.commodity, quantity: shelf },
   };
 }
-
-/** Kept for callers that need to know a counter stock move returns to an enterprise seller. */
-export function counterEscrowToSeller(offer: Offer, quantity: number): StockTransfer {
-  return escrowToSellerStock(offer, offer.commodity, quantity);
-}

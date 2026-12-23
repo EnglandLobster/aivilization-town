@@ -1,44 +1,6 @@
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
-/**
- * The W1 event payloads, frozen in Wave 0 (RFC §3, §6 W1.1).
- *
- * These are the facts a later track commits; the appliers and command handlers that produce them
- * arrive with their tracks. Every field a replay can derive from an earlier fact is optional, and
- * every new field is optional with an explicit normalization default, so an old snapshot reading a
- * newer journal never has to guess (AGENTS.md §4). Nothing here is added to the `WorldEvent` union
- * yet: a type alone cannot change a town's bytes, and the union is extended per track with its
- * applier.
- */
-
-/** A process session started, interrupted, resumed or completed (production-process-v2). */
-export type ProcessSessionEventPayload = {
-  readonly sessionId: string;
-  readonly processId: string;
-  readonly actorId: string;
-  readonly stationId: string;
-  readonly startedAt: number;
-  readonly skillTier?: 'general' | 'skilled' | 'professional';
-  readonly siteSlot?: number;
-  readonly toolBatchIds?: readonly string[];
-  /** Set on completion or interruption; the final facts a replay needs. */
-  readonly endedAt?: number;
-  readonly outputs?: Readonly<Record<string, number>>;
-  readonly byproducts?: Readonly<Record<string, number>>;
-  readonly wearByBatch?: Readonly<Record<string, number>>;
-  readonly reason?: string;
-};
-
-/** A batch spoiled at a touch or the daily checkpoint (production-process-v2). */
-export type BatchSpoiledEventPayload = {
-  readonly batchId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly at: number;
-  readonly processId?: string;
-};
-
 /** A served meal consumed on the spot (dining is a process with a customer present). */
 export type DiningServiceServedPayload = {
   readonly orderId: string;
@@ -167,24 +129,6 @@ export type ReportPeriodClosedPayload = {
   readonly householdIds?: readonly string[];
 };
 
-/** The W1 event vocabulary a track may extend the world union with. */
-export const W1_EVENT_TYPES = [
-  'ProcessSessionStarted',
-  'ProcessSessionInterrupted',
-  'ProcessSessionCompleted',
-  'BatchSpoiled',
-  'DiningServiceServed',
-  'LeaseSigned',
-  'LeaseTransferred',
-  'LeaseRentDue',
-  'LeaseBreached',
-  'SectorTaxCharged',
-  'PortTradeSettled',
-  'DefinitionTransferPosted',
-  'ReportPeriodClosed',
-] as const;
-export type W1EventType = (typeof W1_EVENT_TYPES)[number];
-
 /**
  * The payload map for the W1 events a track has actually implemented. They stay outside the
  * `WorldEvent` union until the track's applier is dispatched (RFC §7: the projection core belongs
@@ -206,7 +150,3 @@ export type W1EventOf<TType extends keyof W1EventPayloadByType> = EventEnvelope<
   TType,
   W1EventPayloadByType[TType]
 >;
-
-export type W1Event = {
-  readonly [TType in keyof W1EventPayloadByType]: W1EventOf<TType>;
-}[keyof W1EventPayloadByType];

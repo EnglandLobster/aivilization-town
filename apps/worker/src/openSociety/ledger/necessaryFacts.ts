@@ -768,29 +768,6 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
     }
   }
 
-  // Activity invitations awaiting the viewer's answer.
-  for (const invitation of Object.values(state.activity?.invitations ?? {})) {
-    if (invitation.guestId !== viewerId || invitation.status !== 'pending') continue;
-    const fact =
-      factByRecord('activity-v1', invitation.id) ??
-      facts.find(
-        (entry) =>
-          entry.source.channel === 'activity-v1' &&
-          (entry.originalRef ===
-            `activity-v1:${invitation.activityId}:invitation:${invitation.id}` ||
-            entry.originalRef.endsWith(`:${invitation.id}`)),
-      );
-    if (fact === undefined) continue;
-    add({
-      category: 'pending-response',
-      line: `待回应的邀请 [${invitation.id}]：${fact.summary}`,
-      fact,
-      originalRef: fact.originalRef,
-      participantIds: [invitation.hostId, invitation.guestId],
-      peerId: invitation.hostId,
-    });
-  }
-
   // Build items, then apply optional counterparty filter by IDs (never by display name).
   const items: NecessaryFactItem[] = seeds.map((seed) => {
     const base = makeItem(state, seed);

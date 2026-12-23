@@ -289,13 +289,6 @@ export function chronicle(data: TownAtlas) {
           );
           break;
         }
-        case 'demand':
-          add(
-            '求购',
-            `${name(id)}公开求购${fact.item ? item(fact.item) : '符合用途的货品或服务'} × ${fact.quantity}${fact.total !== undefined ? '，总预算 ' + money(fact.total) : ''}${fact.unit !== undefined ? '，单价上限 ' + money(fact.unit) : ''}。`,
-            who,
-          );
-          break;
         case 'trial': {
           if (fact.trialId) trials.set(fact.trialId, fact);
           if (fact.displayName && fact.outcome !== 'failed') {

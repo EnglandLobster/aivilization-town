@@ -18,7 +18,6 @@ import type { GazetteField } from '@aivilization/governance';
 import {
   civPopulationOf,
   residentDwellingVacancies,
-  w4BankingStateOf,
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
@@ -34,24 +33,6 @@ const median = (values: readonly number[]): number | undefined => {
 
 const bps = (rate: number | undefined): number | undefined =>
   rate === undefined || !Number.isFinite(rate) ? undefined : Math.round(rate * 10_000);
-
-function postedRates(world: WorldProjection): { deposit?: number; loan?: number } {
-  let deposit: number | undefined;
-  let loan: number | undefined;
-  for (const bank of Object.values(w4BankingStateOf(world).banks)) {
-    const rates = (bank as { readonly rates?: readonly { product: string; rateBps: number }[] })
-      .rates;
-    for (const rate of rates ?? []) {
-      if (/deposit|存/u.test(rate.product)) deposit = Math.max(deposit ?? 0, rate.rateBps);
-      if (/loan|贷/u.test(rate.product))
-        loan = loan === undefined ? rate.rateBps : Math.min(loan, rate.rateBps);
-    }
-  }
-  return {
-    ...(deposit === undefined ? {} : { deposit }),
-    ...(loan === undefined ? {} : { loan }),
-  };
-}
 
 export function publishedGazetteValues(input: {
   readonly state: OpenSocietyState;
@@ -73,7 +54,6 @@ export function publishedGazetteValues(input: {
   const tax = definition?.society.tax;
   const brackets = tax?.incomeTaxBrackets ?? [];
   const topIncome = brackets.length === 0 ? undefined : Math.max(...brackets.map((b) => b.rate));
-  const posted = postedRates(world);
   const bank = definition?.credit.bank;
   const vacant = residentDwellingVacancies(world).reduce((sum, entry) => sum + entry.vacant, 0);
   const values: Partial<Record<GazetteField, number | undefined>> = {
@@ -82,10 +62,8 @@ export function publishedGazetteValues(input: {
     cpiIndex: latest?.priceIndex,
     personalTaxScale: bps(topIncome),
     businessTaxScale: bps(tax?.tradeTaxRate),
-    postedDepositRateBps:
-      posted.deposit ?? bps(bank === undefined ? undefined : bank.depositDailyInterestRate * 365),
-    postedLoanRateBps:
-      posted.loan ?? bps(bank === undefined ? undefined : bank.loanDailyInterestRate * 365),
+    postedDepositRateBps: bps(bank === undefined ? undefined : bank.depositDailyInterestRate * 365),
+    postedLoanRateBps: bps(bank === undefined ? undefined : bank.loanDailyInterestRate * 365),
     immigrationVacancies: vacant,
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));

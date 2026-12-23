@@ -1,7 +1,7 @@
-import type { TownAtlas, TownScene } from '@aivilization/observability';
+import type { TownAtlas } from '@aivilization/observability';
 import type { Plot, Point } from './layout';
 import { Miniatures } from './geometry';
-import { awning, cream, fir, gold, red, slate, wood } from './buildings/architecture';
+import { awning, cream, fir, gold, red, wood } from './buildings/architecture';
 import { parcel } from './buildings/social';
 
 type Decor = {
@@ -13,7 +13,6 @@ type Decor = {
   stalls: number;
   fair: boolean;
   visitors: number;
-  activity?: TownScene;
   count: number;
   label: string;
 };
@@ -23,12 +22,11 @@ export function decorations(data: TownAtlas, plots: Plot[]) {
   for (const p of plots) {
     const id = p.site.locationId;
     if (!id || p.site.id.startsWith('firm:')) continue;
-    const activity = data.scenes?.find((s) => s.location === id);
     const fair = !!market?.isMarketDay && market.marketPlaces.includes(id);
     const stalls = market?.stallPlaces?.filter((place) => place === id).length ?? 0;
     const visitors = fair && market ? market.crowd.today.marketDayExpected : 0;
     const station = data.onlineTrade?.stations.find((s) => s.placeId === id);
-    if (!activity && !fair && !station && !stalls) continue;
+    if (!fair && !station && !stalls) continue;
     const present = data.people.filter((person) => person.locationId === id && !person.journey);
     const count = present.length;
     const label = [
@@ -36,11 +34,6 @@ export function decorations(data: TownAtlas, plots: Plot[]) {
         ? `驿站 · 快递员在场 ${present.filter((person) => station.courierIds.includes(person.residentId)).length}`
         : '',
       fair || stalls ? `集市 · ${stalls} 摊` + (visitors ? ` · 外客预计 ${visitors} 人` : '') : '',
-
-      activity?.title,
-      activity && ['cards', 'gathering', 'dance'].includes(activity.kind)
-        ? '已加入 ' + activity.people.length
-        : '',
       count ? count + ' 人在场' : '',
     ]
       .filter(Boolean)
@@ -54,7 +47,6 @@ export function decorations(data: TownAtlas, plots: Plot[]) {
       stalls,
       fair,
       visitors,
-      ...(activity ? { activity } : {}),
       count: Math.min(count, 9),
       label,
     });
@@ -93,25 +85,6 @@ export function streetLife(items: Decor[]) {
         }
       }
     }
-    if (item.activity) {
-      const kind = item.activity.kind;
-      const trim =
-        kind === 'mourning' ? slate : kind === 'banquet' ? red : kind === 'cards' ? fir : '#763b81';
-      for (const side of [-1, 1]) {
-        m.part('post', trim, side * 2, 1.72, 3.05, 0.2, 3.42, 0.2);
-        m.part('ball', kind === 'mourning' ? cream : trim, side * 2, 3.59, 3.05, 0.84, 0.91, 0.84);
-        m.bulb(side * 2, 3.13, 3.05, 0.16);
-      }
-      m.box(trim, 0, 3.28, 3.05, 4.28, 0.24, 0.28);
-      m.sign(item.activity.title, 0, 3.39, 3.19, 3, 0.7, trim);
-      for (let i = -3; i < 4; i++)
-        m.bulb(i * 0.43, 2.55 + 0.04 * i * i, 3.11, 0.17, kind === 'mourning' ? cream : '#ffb653');
-      if (kind === 'cards') {
-        m.box(fir, 0, 0.85, 3, 1.53, 0.14, 0.94);
-        for (let i = 0; i < 5; i++) m.box(cream, 0.18 * i - 0.36, 1, 3, 0.15, 0.19, 0.11);
-      }
-      m.pool(0, 3, 6, 4, 0.54, 0.2, trim);
-    }
     for (let i = 0; i < item.count; i++) {
       const x = ((i % 5) - 2) * 1.01 + 0.27 * Math.floor(i / 5),
         z = 3.76 - Math.floor(i / 5) * 0.52;
@@ -119,9 +92,6 @@ export function streetLife(items: Decor[]) {
       m.part('taper', color, x, 0.47, z, 0.43, 0.8, 0.44);
       m.part('ball', cream, x, 1, z, 0.36, 0.36, 0.36);
       m.part('ball', color, x, 1.17, z, 0.42, 0.22, 0.42);
-      if (item.activity?.kind === 'dance' && i < item.activity.people.length)
-        for (const side of [-1, 1])
-          m.box(color, x + side * 0.32, 0.84, z, 0.48, 0.12, 0.12, side * 0.5);
     }
   }
   m.build();

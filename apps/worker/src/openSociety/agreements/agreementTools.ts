@@ -262,14 +262,6 @@ function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[
   });
 }
 
-const withAgreementEvents = (
-  effects: OpenSocietyEffects,
-  events: readonly AgreementEvent[],
-): OpenSocietyEffects => ({
-  ...effects,
-  agreementEvents: [...(effects.agreementEvents ?? []), ...events],
-});
-
 type AgreementToolInput = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -800,8 +792,6 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       throw new ToolRefusal('unknown-agreement-command');
   }
 }
-
-export { withAgreementEvents };
 
 /**
  * An employ leg names the place its firm does business at (or the firm): the firm there that the

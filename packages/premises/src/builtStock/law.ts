@@ -65,17 +65,6 @@ export function builtStockSpec(law: BuiltStockLaw, specId: string): BuiltStockSp
   return spec;
 }
 
-/** Total finished floor area, in square metres. */
-export function builtStockFloorArea(building: BuiltStock): number {
-  return builtFloorArea(building);
-}
-
-/** The money a new build of this shape costs at the law's price per square metre. */
-export function builtConstructionCost(building: BuiltStock, spec: BuiltStockSpec): number {
-  if (spec.costPerM2 === undefined) return 0;
-  return Math.round(builtFloorArea(building) * spec.costPerM2);
-}
-
 /** The goods embodied in a building, per square metre of each floor, in sorted key order. */
 export function builtEmbodiedMaterials(
   building: BuiltStock,

@@ -323,17 +323,6 @@ export function handleAgentTradePortCommand(input: {
   };
 }
 
-/** The depth still available today for a commodity and direction (a query, no side effect). */
-export function portTradeRemaining(input: {
-  readonly terms: OutsidePortTerms;
-  readonly commodity: string;
-  readonly direction: 'import' | 'export';
-  readonly usage: PortDepthUsage;
-}): number {
-  const good = portGoodOf(input.terms, input.commodity);
-  return good === undefined ? 0 : portDepthRemaining(good, input.direction, input.usage);
-}
-
 /**
  * Apply the tracked batches an export moved. A consumed batch is already counted in the commodity
  * total the trade removes, so it carries `inventoryDelta: false`; a batch that spoiled at the touch

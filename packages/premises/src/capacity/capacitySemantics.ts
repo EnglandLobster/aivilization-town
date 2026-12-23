@@ -7,7 +7,6 @@
  * (RFC §4 D3). No clock, no randomness, no content names.
  */
 import type {
-  CapacitySemantics,
   FacilityCapacity,
   PremisesCapacityTermsV2,
   StorageCapacity,
@@ -53,8 +52,6 @@ export type CapacityLedger = {
 export type CapacityDecision =
   | { readonly accepted: true; readonly ledger: CapacityLedger }
   | { readonly accepted: false; readonly reason: string };
-
-export const emptyCapacityLedger = (): CapacityLedger => ({ bookings: {} });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -204,29 +201,4 @@ export function bookCapacity(
     case 'storage':
       return storageDecision(capacity, ledger, booking as StorageBooking);
   }
-}
-
-export function releaseCapacity(ledger: CapacityLedger, bookingId: string): CapacityLedger {
-  if (ledger.bookings[bookingId] === undefined) return ledger;
-  const bookings = { ...ledger.bookings };
-  delete bookings[bookingId];
-  return { bookings };
-}
-
-/** Total used quantity or area for one kind; the caller names the semantic it is asking about. */
-export function capacityUsage(
-  ledger: CapacityLedger,
-  kind: string,
-  semantics: CapacitySemantics,
-): number {
-  let used = 0;
-  for (const booking of Object.values(ledger.bookings))
-    if (booking.kind === kind && booking.semantics === semantics)
-      used +=
-        booking.semantics === 'area-season'
-          ? booking.areaSqm
-          : booking.semantics === 'storage'
-            ? booking.quantity
-            : booking.slots;
-  return used;
 }

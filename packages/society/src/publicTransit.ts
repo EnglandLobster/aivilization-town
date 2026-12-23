@@ -108,10 +108,6 @@ export function publicTransitPolicy(
         })();
   return rideCancellation === undefined ? base : { ...base, rideCancellation };
 }
-/** The scale a transit policy was made from (undefined for v1; v3 always records its bound). */
-export function publicTransitScaleOf(policy: PublicTransitPolicy): PublicTransitScale | undefined {
-  return policy.version === PUBLIC_TRANSIT_POLICY.version ? undefined : { maxFare: policy.maxFare };
-}
 
 export type PublicTransitTerms = {
   /** Whole money per ride, to the treasury. */

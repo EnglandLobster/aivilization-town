@@ -65,8 +65,6 @@ export type OfficeChecks = {
   readonly maxParameterStep: number;
 };
 export const PUBLIC_OFFICES_CHECKED_VERSION = 'public-offices-v3';
-/** The checks of the v3 baseline: a tenth of the treasury a day, at most double or half a step. */
-export const PUBLIC_OFFICES_CHECKS: OfficeChecks = { maxDailyPayShare: 0.1, maxParameterStep: 2 };
 export type PublicOfficesPolicy =
   | typeof PUBLIC_OFFICES_POLICY
   | (Omit<typeof PUBLIC_OFFICES_POLICY, 'version' | 'maxSalaryPerDay'> & {
@@ -167,12 +165,6 @@ export function publicOfficesPolicy(
     version: PUBLIC_OFFICES_SCALED_VERSION,
     maxSalaryPerDay: scale.maxSalaryPerDay,
   };
-}
-/** The scale an offices policy was made from (undefined for v1; v3 always records its bound). */
-export function officeScaleOf(policy: PublicOfficesPolicy): OfficeScale | undefined {
-  return policy.version === PUBLIC_OFFICES_POLICY.version
-    ? undefined
-    : { maxSalaryPerDay: policy.maxSalaryPerDay };
 }
 /** The checks an offices policy enforces (undefined before v3). */
 export function officeChecksOf(policy: PublicOfficesPolicy): OfficeChecks | undefined {

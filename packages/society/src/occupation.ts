@@ -88,25 +88,6 @@ export function calculateEffectiveKnowledgeThreshold(input: {
   );
 }
 
-export function isEligibleForOccupation(input: {
-  readonly occupationName: string;
-  readonly agent: OccupationAgentState;
-  readonly populationEducationScores: EducationScores;
-  readonly catalog: OccupationCatalog;
-}): boolean {
-  const occupation = resolveOccupation(input);
-  const threshold = calculateEffectiveKnowledgeThreshold({
-    educationScores: input.populationEducationScores,
-    educationFloor: occupation.educationFloor,
-    eligibilityShare: occupation.eligibilityShare,
-  });
-
-  return (
-    input.agent.residentialTier >= occupation.minResidentialTier &&
-    input.agent.educationScore >= threshold
-  );
-}
-
 export function evaluateOccupationApplication(input: {
   readonly occupationName: string;
   readonly agent: OccupationApplicationAgentState;

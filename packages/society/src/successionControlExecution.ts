@@ -5,7 +5,6 @@ import {
   type SuccessionControlExecutionEvent,
   type SuccessionControlExecutionsState,
   type SuccessionControlOfferRecord,
-  type SuccessionControlOfferInput,
 } from './successionControlExecutionModel';
 const id = (v: unknown) =>
   typeof v === 'string' &&
@@ -160,68 +159,4 @@ export function assertSuccessionControlOfferSource(
       f.sourceRevision === record.sourceRevision,
     'succession-control-current-owning-resource-required',
   );
-}
-/** Preparation is not consumption. Only the actual domain offer and this event committed atomically consume this finite scope. */
-export function prepareSuccessionControlOffer(
-  arrangements: SuccessionArrangementsState,
-  executions: SuccessionControlExecutionsState,
-  actorId: string,
-  at: number,
-  input: SuccessionControlOfferInput,
-  p: SuccessionPorts,
-) {
-  try {
-    check(
-      exact(input, [
-        'id',
-        'arrangementId',
-        'expectedArrangementRevision',
-        'termsRevision',
-        'kind',
-        'resourceId',
-        'expiresAt',
-      ]) &&
-        id(actorId) &&
-        time(at),
-      'invalid-succession-control-offer-input',
-    );
-    assertSuccessionControlExecutionsState(executions);
-    const a = arrangements.arrangements[input.arrangementId];
-    if (!a) throw Error('succession-arrangement-not-found');
-    if (a.status !== 'triggered' || !a.trigger)
-      throw Error('succession-control-exact-triggered-terms-required');
-    check(actorId === a.executorId, 'succession-control-real-executor-required');
-    const binding = a.bindings.find((b) => b.kind === input.kind && b.id === input.resourceId);
-    if (!binding) throw Error('succession-control-original-binding-required');
-    const f = p.resource(binding);
-    if (!f) throw Error('succession-control-source-unavailable');
-    const record: SuccessionControlOfferRecord = {
-      id: input.id,
-      arrangementId: a.id,
-      arrangementRevision: input.expectedArrangementRevision,
-      termsRevision: input.termsRevision,
-      populationEventId: a.trigger?.fact.eventId ?? '',
-      ownerId: a.ownerId,
-      executorId: actorId,
-      beneficiaryId: a.beneficiaryId,
-      kind: input.kind,
-      resourceId: input.resourceId,
-      controlVersion: binding.entitlementVersion,
-      sourceRevision: f.sourceRevision,
-      at,
-      expiresAt: input.expiresAt,
-    };
-    assertSuccessionControlOfferSource(arrangements, record, p);
-    const event: SuccessionControlExecutionEvent = {
-      type: 'SuccessionControlOfferRecorded',
-      record,
-    };
-    applySuccessionControlExecutionEvent(executions, event);
-    return { accepted: true as const, event };
-  } catch (error) {
-    return {
-      accepted: false as const,
-      reason: error instanceof Error ? error.message : 'invalid-succession-control-offer',
-    };
-  }
 }

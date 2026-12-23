@@ -49,7 +49,6 @@ export { buildW2aLayer, type BuildW2aLayerInput } from './w2aView';
 export {
   isW2bObservedType,
   translateW2bEvent,
-  W2B_KNOWN_IGNORED_EVENT_TYPES,
   W2B_OBSERVED_EVENT_TYPES,
   type W2bFactInput,
   type W2bTranslateInput,

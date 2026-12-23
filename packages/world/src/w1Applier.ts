@@ -31,7 +31,6 @@ import type { WorldProjection, W1DiningReservation } from './projection';
 import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';
 import { applyPortTradeSettled } from './handlers/outsidePort';
-import { applyReportPeriodClosed } from './handlers/reports';
 import type { WorldEvent } from './events';
 import { registerWorldEventApplier } from './applierRegistry';
 
@@ -119,58 +118,6 @@ function creditAccount(
   throw new Error(`w1-transaction-sector-unsupported:${eventType}:${sector}`);
 }
 
-function requireName(value: unknown, field: string, eventType: string): void {
-  if (!nonEmpty(value)) throw new Error(`w1-event-field-missing:${eventType}:${field}`);
-}
-
-/** Apply one served-meal fact's seat and kitchen reservations to the committed calendar. */
-function applyDiningReservation(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'DiningServiceServed' }>,
-): WorldProjection {
-  const payload = event.payload;
-  requireName(payload.orderId, 'orderId', event.type);
-  requireName(payload.customerId, 'customerId', event.type);
-  requireName(payload.chefId, 'chefId', event.type);
-  requireName(payload.seatStationId, 'seatStationId', event.type);
-  requireName(payload.kitchenStationId, 'kitchenStationId', event.type);
-  if (
-    payload.from === undefined ||
-    payload.to === undefined ||
-    !Number.isSafeInteger(payload.from) ||
-    !Number.isSafeInteger(payload.to) ||
-    payload.from < 0 ||
-    payload.to <= payload.from
-  )
-    // An old fact did not record its interval; nothing can be reconstructed from it, and replaying
-    // it must not invent occupancy.
-    return projection;
-  if (!Number.isSafeInteger(payload.seatSlot) || payload.seatSlot < 0)
-    throw new Error('w1-dining-seat-slot-invalid');
-  if (!Number.isSafeInteger(payload.kitchenSlot) || payload.kitchenSlot < 0)
-    throw new Error('w1-dining-kitchen-slot-invalid');
-  const reservations: Record<string, W1DiningReservation> = {
-    ...(projection.w1Dining?.reservations ?? {}),
-  };
-  const add = (lane: 'seat' | 'kitchen') => {
-    const sessionId = `${payload.orderId}:${lane}`;
-    if (reservations[sessionId] !== undefined)
-      throw new Error(`w1-dining-duplicate-reservation:${sessionId}`);
-    reservations[sessionId] = {
-      sessionId,
-      processId: payload.processId,
-      stationId: lane === 'seat' ? payload.seatStationId : payload.kitchenStationId,
-      actorId: lane === 'seat' ? payload.customerId : payload.chefId,
-      slot: lane === 'seat' ? payload.seatSlot : payload.kitchenSlot,
-      from: payload.from!,
-      to: payload.to!,
-    };
-  };
-  add('seat');
-  add('kitchen');
-  return { ...projection, w1Dining: { reservations } };
-}
-
 /** One W1 event applied to the projection; `undefined` means "not a W1 event". */
 export function applyW1ProjectionEvent(
   projection: WorldProjection,
@@ -181,10 +128,6 @@ export function applyW1ProjectionEvent(
       return applyPortTradeSettled(projection, event);
     case 'DefinitionTransferPosted':
       return applyDefinitionTransferPosted(projection, event);
-    case 'ReportPeriodClosed':
-      return applyReportPeriodClosed(projection, event);
-    case 'DiningServiceServed':
-      return applyDiningReservation(projection, event);
     case 'LeaseSigned': {
       // The owning aggregate keeps the lease; the money it moved in the same commit is a
       // domestic balanced transaction the projection applies, so a later event sees the balances.

@@ -90,25 +90,6 @@ export function decideWorldPrincipalControl(
     throw Error('invalid-principal-control-decision');
   return { accepted: true as const, change: change.change };
 }
-export function residentPrincipalControlEvent(
-  input: Context & { actorId: string; request: PrincipalControlRequest },
-) {
-  const d = decideWorldPrincipalControl(input);
-  if (!d.accepted) return d;
-  return {
-    accepted: true as const,
-    events: [
-      createEventEnvelope({
-        id: `${input.requestId}:principal-control`,
-        simulationId: input.simulationId,
-        sequence: input.nextSequence,
-        occurredAt: input.projection.clock.now,
-        type: 'ResidentResourcePrincipalControlCommitted' as const,
-        payload: { actorId: input.actorId, change: d.change },
-      }),
-    ],
-  };
-}
 export function applyWorldPrincipalControl(
   w: WorldProjection,
   actorId: string,

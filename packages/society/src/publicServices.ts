@@ -75,14 +75,6 @@ export function publicServicesPolicy(scale?: PublicServicesScale): PublicService
     maxCareFeePerHour: scale.maxCareFeePerHour,
   };
 }
-/** The scale a public services policy was made from (undefined for v1). */
-export function publicServicesScaleOf(
-  policy: PublicServicesPolicy,
-): PublicServicesScale | undefined {
-  return policy.version === PUBLIC_SERVICES_SCALED_VERSION
-    ? { maxWagePerHour: policy.maxWagePerHour, maxCareFeePerHour: policy.maxCareFeePerHour }
-    : undefined;
-}
 export type PublicServicePayer = 'education' | 'healthcare' | 'infrastructure' | 'treasury';
 export type PublicCareTerms = {
   readonly feePerHour: number;

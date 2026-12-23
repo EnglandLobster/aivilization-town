@@ -569,10 +569,4 @@ describe('people', () => {
     expect(unknown.error).toBe('board-not-found');
     expect(unknown.candidates?.length).toBeGreaterThan(0);
   });
-
-  test('a commercial-bank service in a town without one says so', () => {
-    expect(refused(run('bank_account', { action: 'open_account' })).error).toBe(
-      'no-commercial-bank',
-    );
-  });
 });

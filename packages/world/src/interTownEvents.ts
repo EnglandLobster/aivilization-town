@@ -26,39 +26,6 @@ export const INTER_TOWN_EVENT_TYPES = [
   ...INTER_TOWN_TRADE_EVENT_TYPES,
   ...INTER_TOWN_MIGRATION_EVENT_TYPES,
 ] as const;
-export type InterTownEventType = (typeof INTER_TOWN_EVENT_TYPES)[number];
 
 export type InterTownEventPayloadByType = InterTownTradeEventPayloadByType &
   InterTownMigrationEventPayloadByType;
-
-export type InterTownEventOf<TType extends InterTownEventType> = EventEnvelope<
-  TType,
-  InterTownEventPayloadByType[TType]
->;
-
-/** The two block appliers; block Ⅲ has none (Z4). */
-export const INTER_TOWN_APPLIER_NAMES = [
-  'interTownTradeApplier',
-  'interTownMigrationApplier',
-] as const;
-export type InterTownApplierName = (typeof INTER_TOWN_APPLIER_NAMES)[number];
-
-/** Which applier owns each W5 type (Z3 scans the registered appliers against this at W5.F). */
-export const INTER_TOWN_EVENT_OWNERS: Readonly<Record<InterTownEventType, InterTownApplierName>> =
-  Object.fromEntries([
-    ...INTER_TOWN_TRADE_EVENT_TYPES.map((type) => [type, 'interTownTradeApplier'] as const),
-    ...INTER_TOWN_MIGRATION_EVENT_TYPES.map((type) => [type, 'interTownMigrationApplier'] as const),
-  ]) as Readonly<Record<InterTownEventType, InterTownApplierName>>;
-
-/** Which event a receiver commits for each envelope kind (one handler family per kind). */
-export const INTER_TOWN_RECEIPT_EVENTS: Readonly<Record<CivEnvelopeKind, InterTownEventType>> = {
-  'trade.offer': 'InterTownOfferReceived',
-  'trade.offer-withdrawn': 'InterTownOfferWithdrawn',
-  'trade.accept': 'InterTownContractAccepted',
-  'trade.refused': 'InterTownEscrowRefunded',
-  'trade.shipment': 'InterTownShipmentArrived',
-  'trade.settlement': 'InterTownSettlementReceived',
-  'trade.default': 'InterTownEscrowRefunded',
-  'gazette.issue': 'TownGazetteReceived',
-  'migration.journey': 'ResidentArrivedFromTown',
-};

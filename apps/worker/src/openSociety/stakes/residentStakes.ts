@@ -4,13 +4,10 @@ import {
   firmRecipeUnitsInStock,
   isSiteCrew,
   parseEnterprisePartyId,
-  readDemandCallProjection,
   sitesOfFirm,
   utilityNetworkLedgerOf,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { effectiveDemandCallStatus } from '@aivilization/commerce';
-import { demandCallBriefLine } from '../demandCalls/brief';
 import { publicPostDecision } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
@@ -758,25 +755,6 @@ export function stakesFeed(
           id: courtCase.id,
           text: `${name(courtCase.filerId)} 起诉了 ${name(courtCase.respondentId)}（案件 ${courtCase.id}）`,
         });
-  }
-  const demandCalls = readDemandCallProjection(state.world);
-  if (demandCalls !== undefined) {
-    const now = state.world.clock.now;
-    for (const [callId, notice] of Object.entries(demandCalls.notices)) {
-      if (!notice.recipientIds.includes(actorId)) continue;
-      if (notice.at < since) continue;
-      const call = demandCalls.calls[callId];
-      if (call === undefined) continue;
-      const status = effectiveDemandCallStatus(call, now);
-      if (status !== 'open' && status !== 'partially-filled') continue;
-      items.push({
-        at: notice.at,
-        kind: 'demand-call',
-        partyId: call.publisherId,
-        id: `${callId}:${notice.at}`,
-        text: `与你相关的新需求：${demandCallBriefLine(state, manifest, call, now)}（需求单 ${callId}${state.residents[call.publisherId] === undefined ? '' : `，能供就 propose_agreement(template="supply", my_side="provide", to_person="${call.publisherId}", …)`}）`,
-      });
-    }
   }
   items.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
   return {

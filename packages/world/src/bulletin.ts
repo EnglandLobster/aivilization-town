@@ -1,7 +1,5 @@
 import type { AgentId } from '@aivilization/sim-core';
 
-export const TOWN_BULLETIN_POLICY_VERSION = 'town-bulletin-v1';
-
 export type TownBulletinPriority = 'normal' | 'high';
 
 /**

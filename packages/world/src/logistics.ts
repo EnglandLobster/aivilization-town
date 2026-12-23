@@ -9,8 +9,6 @@
  */
 import { roundCents } from '@aivilization/economy';
 
-export const PARCEL_LOGISTICS_VERSION = 'parcel-logistics-v1' as const;
-
 /** One staffed or unstaffed pickup point's per-piece service terms. */
 export type ParcelHubTerms = {
   readonly enterpriseId: string;

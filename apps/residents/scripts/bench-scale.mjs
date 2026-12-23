@@ -25,7 +25,6 @@
 //     [--engine scale-engine-v3] (RFC W5 §7.1: sole active engine)
 //     computes the town; same bytes) [--engine-off SWITCH,...] (v3 switches turned off, for A/B)
 //     [--rss-abort-mb N] (abort, recorded as a failure, once resident memory passes N MB)
-//     [--w4-brain] (found with w4.brain: heterogeneous-brain-v1 + scale-engine-v2 terms)
 //     [--hours H] (simulate H hours instead of --days)
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
@@ -98,7 +97,6 @@ const { values } = parseArgs({
     engine: { type: 'string' },
     'engine-off': { type: 'string' },
     'rss-abort-mb': { type: 'string' },
-    'w4-brain': { type: 'boolean', default: false },
     hours: { type: 'string' },
     // Start the clock at this simulated hour of the first day (e.g. 6 for an 06:00–12:00 window).
     'start-hour': { type: 'string' },
@@ -131,53 +129,6 @@ const rssAbortMb =
 // A controlled run above the v0 bound must come from a definition that declares the capacity:
 // the manifest refuses the count otherwise (RFC W1 D15).
 const capacity = values.capacity === undefined ? undefined : Number(values.capacity);
-// --w4-brain: definition terms for heterogeneous-brain-v1 + scale-engine-v2.
-const W4_BRAIN_TERMS = {
-  brainTiers: {
-    version: 'heterogeneous-brain-v1',
-    tierAShareCapBps: 1000,
-    significantEventWindowHours: 24,
-    tierCQuietDays: 3,
-    largeTradeShareBps: 2000,
-    healthThreshold: 30,
-    organisationSeatEmployees: 3,
-    tierBInterruptLatencyMinutes: 60,
-  },
-  scaleEngine: {
-    version: 'scale-engine-v2',
-    lineageInPlaceWrites: true,
-    prefetchPreCommitReads: true,
-    readOnlyPreviewOverlay: true,
-    wakeMinHeap: true,
-    partitionedPlaceIndex: true,
-    dueEntityCadences: true,
-  },
-};
-// The profile founds its own definition, so the terms are applied to the founded manifest the way
-// founding with them would: the policy's brainTiers and the manifest's scaleEnginePolicy.
-const withW4Brain = (manifest) => {
-  if (!values['w4-brain']) return manifest;
-  // W4.F: the published metro definition already carries the brain clause; founding chose it.
-  if (manifest.policy?.brainTiers?.version === 'heterogeneous-brain-v1') return manifest;
-  const t = W4_BRAIN_TERMS.brainTiers;
-  return {
-    ...manifest,
-    scaleEnginePolicy: W4_BRAIN_TERMS.scaleEngine,
-    policy: {
-      ...manifest.policy,
-      brainTiers: {
-        version: 'heterogeneous-brain-v1',
-        tierAShareCapBps: t.tierAShareCapBps,
-        significantEventWindowHours: t.significantEventWindowHours,
-        tierCQuietDays: t.tierCQuietDays,
-        tierBInterruptLatencyMs: t.tierBInterruptLatencyMinutes * 60_000,
-        largeTradeShareBps: t.largeTradeShareBps,
-        healthThreshold: t.healthThreshold,
-        organisationSeatEmployees: t.organisationSeatEmployees,
-      },
-    },
-  };
-};
 const definition =
   capacity === undefined
     ? COUNTY_TOWN_2024_G2_DEFINITION
@@ -267,7 +218,7 @@ try {
   if (values['resident-memory']) policy.memory = RESIDENT_MEMORY_POLICY;
   if (values['addressed-wake'])
     policy.addressedWake = { version: 'resident-addressed-wake-v1', maxAddressees: 8 };
-  const manifest = withW4Brain({ ...created, policy });
+  const manifest = { ...created, policy };
   const openStart = performance.now();
   let runtime = new OpenSocietyRuntime(root, manifest, storage);
   const openMs = performance.now() - openStart;

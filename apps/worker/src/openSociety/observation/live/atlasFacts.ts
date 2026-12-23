@@ -90,7 +90,6 @@ export function atlasFacts(
   after: OpenSocietyState,
   effects: Partial<Pick<OpenSocietyCommit, 'capability' | 'result' | 'townStatsBulletin'>> & {
     readonly informationEvents?: NonNullable<OpenSocietyEffects['informationEvents']>;
-    readonly activityEvents?: NonNullable<OpenSocietyEffects['activityEvents']>;
     readonly worldEvents?: readonly StreetEvent[];
   },
   names: ReadonlyMap<string, string>,
@@ -105,46 +104,6 @@ export function atlasFacts(
   const offices = after.world.publicGovernance?.authority.offices;
   if (effects.townStatsBulletin)
     facts.push({ kind: 'bulletin', period: effects.townStatsBulletin.period });
-  for (const event of effects.activityEvents ?? []) {
-    if (event.type === 'ActivityPlanned') {
-      const activity = event.activity;
-      if (
-        activity.kind === 'wedding' ||
-        activity.kind === 'full-month' ||
-        activity.kind === 'school' ||
-        activity.kind === 'move' ||
-        activity.kind === 'birthday' ||
-        activity.kind === 'funeral'
-      )
-        facts.push({
-          kind: 'banquet',
-          id: activity.id,
-          host: activity.hostId,
-          ceremonyKind: activity.kind,
-          status: 'planned',
-          at: activity.startAt,
-        });
-    } else if (event.type === 'ActivityHeld') {
-      const activity = after.activity?.activities[event.activityId];
-      if (
-        activity !== undefined &&
-        (activity.kind === 'wedding' ||
-          activity.kind === 'full-month' ||
-          activity.kind === 'school' ||
-          activity.kind === 'move' ||
-          activity.kind === 'birthday' ||
-          activity.kind === 'funeral')
-      )
-        facts.push({
-          kind: 'banquet',
-          id: activity.id,
-          host: activity.hostId,
-          ceremonyKind: activity.kind,
-          status: 'held',
-          at: event.at,
-        });
-    }
-  }
   if (effects.capability === 'household.ward-support' && effects.result?.ok) {
     const d = effects.result.data as Record<string, unknown>;
     if (
@@ -272,19 +231,6 @@ export function atlasFacts(
           });
         }
         break;
-      case 'DemandCallPublished': {
-        const c = event.payload.call;
-        const item = c.requirement.preferredDefinitionId;
-        facts.push({
-          kind: 'demand',
-          id: c.publisherId,
-          quantity: c.quantity,
-          ...(item ? { item } : {}),
-          ...(c.budget.maxTotalCents !== undefined ? { total: c.budget.maxTotalCents } : {}),
-          ...(c.budget.maxUnitCents !== undefined ? { unit: c.budget.maxUnitCents } : {}),
-        });
-        break;
-      }
       case 'PregnancyStarted': {
         const { carryingPartnerId, pregnancyId, dueAt } = event.payload;
         facts.push({ kind: 'pregnancy', id: carryingPartnerId, pregnancyId, dueAt });

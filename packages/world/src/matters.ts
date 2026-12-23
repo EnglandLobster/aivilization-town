@@ -1,7 +1,5 @@
 import type { AgentId } from '@aivilization/sim-core';
 
-export const SOCIAL_MATTERS_POLICY_VERSION = 'social-matters-v1';
-
 /**
  * Versioned social-matters policy.
  * Opt-in via the social-matters switch: without the policy every matter

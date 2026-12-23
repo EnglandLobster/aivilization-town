@@ -31,4 +31,3 @@ export const COUNTY_V2B_LOSS = deepFreeze({
   },
   ashSharePpm: 400_000,
 } satisfies NonNullable<W2bTerms['loss']>);
-export const LOSS_FACTS_CLAUSE = { feature: 'loss-facts-v1' } as const;

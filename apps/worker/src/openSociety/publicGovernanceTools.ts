@@ -1,5 +1,4 @@
 import { refusal } from '@aivilization/sim-core';
-import { premisesAuthorization } from './premisesTools';
 import { principalCollectiveAuthority } from './principalCollectiveAuthority';
 import { publicHousingQuery } from './publicHousingQuery';
 import { publicEmploymentQuery } from './publicEmploymentQuery';
@@ -147,42 +146,6 @@ export function executePublicGovernanceTool(
       effects: placeReadEffects(s, actorId, 'decisions'),
     };
   const id = stringArg(args, 'id');
-  if (['governance.read', 'governance.votes', 'governance.objections'].includes(name)) {
-    const p = a.proposals[id];
-    if (!Object.hasOwn(a.proposals, id) || !p)
-      throw new ToolRefusal(refusal('public-proposal-not-found'));
-    if (name === 'governance.votes')
-      return result(
-        pageItems(
-          Object.values(p.votes).map((v) => ({
-            ...v,
-            id: `${p.id}:${v.actorId}`,
-            revision: p.voteChanges[v.actorId],
-            authorId: v.actorId,
-            provenance: 'personal-ballot',
-          })),
-          args,
-        ),
-      );
-    if (name === 'governance.objections')
-      return result(
-        pageItems(
-          Object.values(a.objections)
-            .filter((o) => o.proposalId === id)
-            .map((o) => ({ ...o, authorId: o.actorId, provenance: 'attributed-objection' })),
-          args,
-        ),
-      );
-    const { votes, voteChanges, ...original } = p;
-    void voteChanges;
-    return result({
-      ...original,
-      procedure: procedureView(original.procedure, actorId),
-      voteCount: Object.keys(votes).length,
-      executionExpired: at >= p.expiresAt,
-      procedureSuperseded: p.procedureRevision !== a.procedureRevision,
-    });
-  }
   let command: ResidentPublicGovernanceCommand;
   // town-voice-v1: one ballot per household. A household's vote, proposal or execution is made in
   // the name of its first living adult, whichever adult of the household acts; standing is personal
@@ -254,25 +217,18 @@ export function executePublicGovernanceTool(
         throw new ToolRefusal('invalid-public-vote');
       command = { type: 'vote', id, expectedRevision, choice };
     } else if (name === 'governance.close') command = { type: 'close', id, expectedRevision };
-    else if (name === 'governance.withdraw') command = { type: 'withdraw', id, expectedRevision };
     else if (name === 'governance.execute') command = { type: 'execute', id, expectedRevision };
     else throw new ToolRefusal('unknown-public-capability');
   }
   const d = residentPublicGovernanceCommand({
     projection: s.world,
     collective: principalCollectiveAuthority(s),
-    premisesAuthorization: premisesAuthorization(s, () => undefined),
     controllerAvailable: (c) => controllerAvailable(s, c),
     standingPolicies: policies,
     ...(catalogs === undefined ? {} : { catalogs }),
     ...(m.townDefinition?.gen2?.townRules === undefined
       ? {}
       : { townRules: m.townDefinition.gen2.townRules }),
-    // public-offices-v3: an office cannot pay a common account of a collective its holder is in.
-    memberCollectives: (residentId) =>
-      Object.values(s.collectives?.charters ?? {})
-        .filter((c) => c.members.includes(residentId))
-        .map((c) => c.id),
     actorId: actor,
     command,
     ...(voice === undefined ? {} : { voters: voice.voters }),

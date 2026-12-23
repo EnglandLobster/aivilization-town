@@ -56,29 +56,6 @@ const isAmount = (value: unknown): value is number =>
 
 const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
 
-/** Throws `invalid-composite-process:<detail>`; at least two families are required. */
-export function assertCompositeProcessSpec(spec: CompositeProcessSpec): void {
-  if (!isRecord(spec)) throw new Error('invalid-composite-process:shape');
-  if (spec.version !== COMPOSITE_PROCESS_VERSION)
-    throw new Error('invalid-composite-process:version');
-  if (!isName(spec.processId)) throw new Error('invalid-composite-process:id');
-  if (!isArrayOf<string>(spec.inputArtifactIds) || spec.inputArtifactIds.length < 2)
-    throw new Error('invalid-composite-process:inputs');
-  if (!spec.inputArtifactIds.every(isName)) throw new Error('invalid-composite-process:input');
-  if (
-    !isArrayOf<string>(spec.inputProductFamilies) ||
-    spec.inputProductFamilies.length < 2 ||
-    !spec.inputProductFamilies.every(isName)
-  )
-    throw new Error('invalid-composite-process:families');
-  if (new Set(spec.inputProductFamilies).size < 2)
-    throw new Error('invalid-composite-process:family-count');
-  if (!isName(spec.outputCommodity) || !isName(spec.lawId))
-    throw new Error('invalid-composite-process:output');
-  if (!isAmount(spec.outputQuantity) || spec.outputQuantity <= 0)
-    throw new Error('invalid-composite-process:quantity');
-}
-
 /** Throws `invalid-construction-ledger:<detail>`; materials split into built stock or waste. */
 export function assertConstructionLedger(ledger: ConstructionLedger): void {
   if (!isRecord(ledger)) throw new Error('invalid-construction-ledger:shape');

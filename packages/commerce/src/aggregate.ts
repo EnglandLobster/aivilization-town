@@ -21,7 +21,6 @@ import {
   decideTakeOwnGoods,
   counterPublishRefusal,
 } from './counter';
-import { decideMarketReview } from './reviews';
 export function decideCommerce(
   s: CommerceState,
   a: string,
@@ -71,8 +70,6 @@ export function decideCommerce(
     (!/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(c.id) || c.id === 'constructor')
   )
     return no('invalid-id');
-  if (c.type === 'reviews.post' || c.type === 'reviews.reply')
-    return decideMarketReview(s, a, at, c, p);
   if (c.type === 'orders.buy-now') return decideOfferBuyNow(s, a, at, c, p, transactionId);
   if (c.type === 'offers.take-own') return decideTakeOwnGoods(s, a, at, c, p, transactionId);
   if (c.type.startsWith('orders.'))
@@ -287,75 +284,6 @@ export function decideCommerce(
         },
       ],
       transactions: [transaction],
-      stockTransfers: [],
-    };
-  }
-  if (c.type === 'payments.request') {
-    if (
-      Object.hasOwn(s.requests, c.id) ||
-      !positive(c.amountEach) ||
-      !text(c.description) ||
-      c.payers.length < 1 ||
-      c.payers.length > s.policy.maxParticipants ||
-      new Set(c.payers).size !== c.payers.length ||
-      c.payers.some((id) => id === a || !p.exists(id))
-    )
-      return no('invalid-payment-request');
-    return yes({
-      type: 'PaymentRequestChanged',
-      request: {
-        id: c.id,
-        requesterId: a,
-        payers: c.payers,
-        amountEach: c.amountEach,
-        paidBy: [],
-        description: c.description,
-        closed: false,
-        revision: 1,
-        at,
-      },
-    });
-  }
-  if (c.type === 'payments.pay' || c.type === 'payments.cancel') {
-    const r = s.requests[c.id];
-    if (!r) return no('payment-request-not-found');
-    if (r.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
-    if (r.closed) return no('request-closed');
-    if (c.type === 'payments.cancel') {
-      if (a !== r.requesterId) return no('requester-required');
-      return yes({
-        type: 'PaymentRequestChanged',
-        request: { ...r, closed: true, revision: r.revision + 1 },
-      });
-    }
-    if (!r.payers.includes(a) || r.paidBy.includes(a)) return no('not-a-pending-payer');
-    if (p.balance(a) < r.amountEach) return no(refusal('insufficient-balance'));
-    const paidBy = [...r.paidBy, a];
-    return {
-      accepted: true,
-      events: [
-        {
-          type: 'PaymentRequestChanged',
-          request: {
-            ...r,
-            paidBy,
-            closed: paidBy.length === r.payers.length,
-            revision: r.revision + 1,
-          },
-        },
-        {
-          type: 'PaymentReceiptRecorded',
-          receipt: {
-            id: `${transactionId}:receipt`,
-            fromId: a,
-            toId: r.requesterId,
-            amount: r.amountEach,
-            note: r.description,
-            at,
-          },
-        },
-      ],
-      transactions: [transfer(a, r.requesterId, r.amountEach)],
       stockTransfers: [],
     };
   }

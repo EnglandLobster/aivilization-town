@@ -1,25 +1,10 @@
-/**
- * The W3 contract part of a town definition (Wave 0).
- *
- * One optional `w3` key beside `w1`, `w2` and `w2b`; `w2` and `w2b` are not touched, and every
- * earlier definition serializes byte-for-byte because the key is absent. Every sub-clause is
- * optional: a town that carries only the districts clause is valid. A town that enables a key
- * without its clause is refused at founding (RFC W3 §4 D1).
- *
- * This is composition only. The mechanism behind each clause is code plus a policy version the
- * owning block supplies later. Named-good and industry-tag cross checks reuse the definition's
- * own tables.
- */
-import { assertCourtCustodyAccount, assertJudicialAuctionTerms } from '@aivilization/authority';
 import {
-  assertClaimAssignment,
   assertInsolvencyProcedureTerms,
-  assertPublicBondTerms,
   type InsolvencyProcedureTerms,
   type PublicBondTerms,
 } from '@aivilization/credit';
 import { assertHigherLawTerms, type HigherLawTerms } from '@aivilization/governance';
-import { assertJournalEntry, type JournalEntry } from '@aivilization/enterprise';
+import { type JournalEntry } from '@aivilization/enterprise';
 import { assertCompositeInventionSpec } from '@aivilization/knowledge';
 import { assertConstructionLedger } from '@aivilization/materials';
 import {
@@ -40,7 +25,6 @@ import {
   type OutsideCandidatesTerms,
   type VotingQualificationTerms,
 } from '@aivilization/society';
-import { assertCarrierQuote } from '@aivilization/commerce';
 import { assertDistrictRentFact, type DistrictRentFact } from '@aivilization/economy';
 import {
   assertDistrictUtilityLawTerms,
@@ -527,39 +511,4 @@ export function w3NamedGoods(terms: W3Terms): string[] {
 export function w3IndustryTags(terms: W3Terms): string[] {
   void terms;
   return [];
-}
-
-/** True when a W3 name is a non-empty, trimmed label. */
-export function isW3Name(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() === value && value.length > 0;
-}
-
-/**
- * Structural checks a block needs when it composes a clause with a concrete record. Kept here so
- * the frozen contracts have one entry point and no block reaches into another's validator set.
- */
-export function assertW3ClauseRecord(input: {
-  readonly custodyAccount?: Parameters<typeof assertCourtCustodyAccount>[0];
-  readonly auction?: Parameters<typeof assertJudicialAuctionTerms>[0];
-  readonly claimAssignment?: Parameters<typeof assertClaimAssignment>[0];
-  readonly journalEntry?: JournalEntry;
-  readonly bond?: PublicBondTerms;
-  readonly composite?: Parameters<typeof assertCompositeInventionSpec>[0];
-  readonly permit?: Parameters<typeof assertDevelopmentPermit>[0];
-  readonly landGrant?: Parameters<typeof assertLandGrant>[0];
-  readonly property?: Parameters<typeof assertPropertyRecord>[0];
-  readonly construction?: Parameters<typeof assertConstructionLedger>[0];
-  readonly carrierQuote?: Parameters<typeof assertCarrierQuote>[0];
-}): void {
-  if (input.custodyAccount !== undefined) assertCourtCustodyAccount(input.custodyAccount);
-  if (input.auction !== undefined) assertJudicialAuctionTerms(input.auction);
-  if (input.claimAssignment !== undefined) assertClaimAssignment(input.claimAssignment);
-  if (input.journalEntry !== undefined) assertJournalEntry(input.journalEntry);
-  if (input.bond !== undefined) assertPublicBondTerms(input.bond);
-  if (input.composite !== undefined) assertCompositeInventionSpec(input.composite);
-  if (input.permit !== undefined) assertDevelopmentPermit(input.permit);
-  if (input.landGrant !== undefined) assertLandGrant(input.landGrant);
-  if (input.property !== undefined) assertPropertyRecord(input.property);
-  if (input.construction !== undefined) assertConstructionLedger(input.construction);
-  if (input.carrierQuote !== undefined) assertCarrierQuote(input.carrierQuote);
 }

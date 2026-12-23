@@ -3,11 +3,6 @@ export * from './lifecycle';
 export * from './model';
 export * from './policy';
 
-export type CreditModuleStatus = {
-  readonly packageName: '@aivilization/credit';
-  readonly owns: 'town-bank-deposit-loan-and-credit-history-invariants';
-};
-
 export * from './estateCustomerModel';
 export * from './estateCustomers';
 export * from './publicBank';
@@ -22,20 +17,4 @@ export * from './bonds/bondTerms';
 export * from './insolvency/procedure';
 export * from './insolvency/distribution';
 export * from './claims/register';
-
-// W4 Wave 0 contracts (block Ⅰ): the commercial bank ledger, the outside liquidity window, the
-// outside deposit-insurance fund and bank resolution; the bank-resolution
-// waterfall's tiers are in `insolvency/contracts.ts` above. Block Ⅰ adds its folds and decisions beside these.
-export * from './commercialBank/contracts';
-export * from './liquidity/contracts';
-export * from './depositInsurance/contracts';
-export * from './bankResolution/contracts';
-
-// W4 block Ⅰ: the folds and decisions beside the Wave 0 contracts above (the ledger, BC2/BC3 and
-// the charter decision; the window; the fund; the resolution).
-export * from './commercialBank/ledger';
-export * from './commercialBank/charter';
-export * from './liquidity/window';
-export * from './depositInsurance/fund';
-export * from './bankResolution/resolution';
 export type * from './refusals';

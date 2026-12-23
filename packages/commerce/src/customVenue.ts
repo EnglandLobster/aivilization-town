@@ -12,7 +12,6 @@
  */
 import { refusal } from '@aivilization/sim-core';
 export const CUSTOM_VENUE_VERSION = 'custom-venue-v1' as const;
-export type CustomVenueVersion = typeof CUSTOM_VENUE_VERSION;
 
 export type CustomVenueTerms = {
   readonly version: typeof CUSTOM_VENUE_VERSION;

@@ -12,7 +12,6 @@ export type PremisesCapacityVersion = typeof PREMISES_CAPACITY_VERSION;
 
 /** The closed set of capacity semantics. A new semantic is a new contract version. */
 export const CAPACITY_SEMANTICS = ['time-slot', 'area-season', 'storage'] as const;
-export type CapacitySemantics = (typeof CAPACITY_SEMANTICS)[number];
 
 /** Capacity sold in time slots (a stove, a workstation, a dining seat, a consultation desk). */
 export type TimeSlotCapacity = {

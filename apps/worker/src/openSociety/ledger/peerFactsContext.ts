@@ -177,18 +177,7 @@ function collectCandidates(
     }
   }
 
-  // Activity invitations, public banquets of others, and recent gift transfers.
-  const activity = state.activity;
-  if (activity !== undefined) {
-    for (const invitation of Object.values(activity.invitations)) {
-      if (invitation.hostId === actorId) add(invitation.guestId, 70);
-      else if (invitation.guestId === actorId) add(invitation.hostId, 70);
-    }
-    for (const item of Object.values(activity.activities)) {
-      if (item.visibility !== 'public' || item.hostId === actorId) continue;
-      add(item.hostId, 70);
-    }
-  }
+  // Recent gift transfers.
   for (const view of ledgerMoneyViewsFor(state, actorId, { purpose: 'gift' })) {
     if (view.counterparty.kind === 'resident') add(view.counterparty.id, 75);
     else if (view.counterparty.kind === 'enterprise') add(view.counterparty.id, 75);

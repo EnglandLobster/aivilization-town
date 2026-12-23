@@ -25,8 +25,6 @@ import {
   type SubjectHolding,
 } from '../charterKernel';
 
-export const CHARTER_DECISION_VERSION = 'charter-decision-v1' as const;
-
 /** Every reason a decision or a kernel mutation can return. Stable and testable. */
 export const CHARTER_REASONS = [
   'charter-allowed',
@@ -137,11 +135,6 @@ export function decideCharterOperation(
   return allow(grant);
 }
 
-/** Convenience predicate for callers that only need the boolean. */
-export function charterAuthorizes(kernel: CharterKernel, request: CharterDecisionRequest): boolean {
-  return decideCharterOperation(kernel, request).allowed;
-}
-
 export type CharterGrantInput = {
   readonly grantId: string;
   readonly roleId: string;
@@ -204,166 +197,4 @@ export function issueCharterGrant(
     kernel: { ...kernel, grants: [...kernel.grants, grant] },
     grant,
   };
-}
-
-/** Suspend one grant. A suspended grant exists but may never be exercised. */
-export function suspendCharterGrant(
-  kernel: CharterKernel,
-  grantId: string,
-  at: number,
-): CharterMutationResult {
-  if (!isTime(at)) return reject('charter-grant-not-yet-effective');
-  const index = kernel.grants.findIndex((grant) => grant.grantId === grantId);
-  if (index < 0) return reject('charter-grant-missing');
-  const current = kernel.grants[index]!;
-  const suspended: CharterGrant = { ...current, status: 'suspended' };
-  const grants = [...kernel.grants];
-  grants[index] = suspended;
-  return { accepted: true, kernel: { ...kernel, grants }, grant: suspended };
-}
-
-export type CharterAppointmentInput = {
-  readonly appointmentId: string;
-  readonly roleId: string;
-  /** The role the acting holder is acting in when making the appointment. */
-  readonly requesterRoleId: string;
-  readonly operationId: CharterOperationId;
-  readonly holderId: string;
-  readonly from: number;
-  readonly until?: number;
-  readonly at: number;
-};
-
-/** Appoint (or replace) a role holder under the acting holder's own grant. */
-export function appointCharterRole(
-  kernel: CharterKernel,
-  actorId: string,
-  input: CharterAppointmentInput,
-): CharterMutationResult {
-  if (!isName(actorId)) return reject('charter-actor-required');
-  if (kernel.roles.every((role) => role.roleId !== input.roleId))
-    return reject('charter-role-unknown');
-  if (kernel.appointments.some((appointment) => appointment.appointmentId === input.appointmentId))
-    return reject('charter-appointment-duplicate');
-  const decision = decideCharterOperation(kernel, {
-    subjectId: kernel.subjectId,
-    actorId,
-    roleId: input.requesterRoleId,
-    operationId: input.operationId,
-    at: input.at,
-  });
-  if (!decision.allowed) return reject(decision.reason);
-  if (!isName(input.holderId)) return reject('charter-actor-required');
-  if (!isTime(input.from)) return reject('charter-appointment-not-yet-effective');
-  if (input.until !== undefined && (!isTime(input.until) || input.until < input.from))
-    return reject('charter-appointment-ended');
-  const appointment: CharterAppointment = {
-    appointmentId: input.appointmentId,
-    roleId: input.roleId,
-    holderId: input.holderId,
-    from: input.from,
-    ...(input.until === undefined ? {} : { until: input.until }),
-  };
-  return {
-    accepted: true,
-    kernel: { ...kernel, appointments: [...kernel.appointments, appointment] },
-  };
-}
-
-export type CharterAmendmentProposal = {
-  readonly proposalId: string;
-  /** A public body's charter is amended through the W3 constitutional procedure only. */
-  readonly subjectKind: 'private' | 'public';
-  /** The revision the proposer read; a stale proposal is refused, never guessed. */
-  readonly revision: number;
-  readonly proposerActorId: string;
-  readonly consentActorIds: readonly string[];
-  readonly memberActorIds: readonly string[];
-  readonly at: number;
-};
-
-/**
- * Amend a private charter. The proposer must hold one of the charter's proposer roles, the
- * proposal must name the current revision, and consent must reach the charter's threshold.
- * A public body's amendment is refused: that procedure belongs to W3 (RFC §2 ②).
- */
-export function amendCharter(
-  kernel: CharterKernel,
-  proposal: CharterAmendmentProposal,
-): CharterMutationResult {
-  if (proposal.subjectKind === 'public') return reject('charter-amendment-public-w3');
-  if (proposal.revision !== kernel.revision) return reject('charter-amendment-revision-stale');
-  if (!isName(proposal.proposerActorId)) return reject('charter-actor-required');
-  const proposer = kernel.appointments.find(
-    (appointment) =>
-      appointment.holderId === proposal.proposerActorId &&
-      kernel.amendment.proposerRoles.includes(appointment.roleId) &&
-      appointment.from <= proposal.at &&
-      (appointment.until === undefined || proposal.at < appointment.until),
-  );
-  if (proposer === undefined) return reject('charter-amendment-proposer-required');
-  const members = new Set(proposal.memberActorIds);
-  if (members.size === 0) return reject('charter-amendment-consent-insufficient');
-  const consenting = new Set(proposal.consentActorIds.filter((actorId) => members.has(actorId)));
-  const consentBps = Math.floor((consenting.size * 10_000) / members.size);
-  if (consentBps < kernel.amendment.consentBps)
-    return reject('charter-amendment-consent-insufficient');
-  const revision = kernel.revision + 1;
-  return {
-    accepted: true,
-    kernel: {
-      ...kernel,
-      revision,
-      amendment: { ...kernel.amendment, revision },
-    },
-  };
-}
-
-/** Register one subject-holds-subject edge; a cycle is refused at registration. */
-export function registerSubjectHolding(
-  kernel: CharterKernel,
-  holding: SubjectHolding,
-): CharterMutationResult {
-  if (!isName(holding.holderSubjectId) || !isName(holding.heldSubjectId))
-    return reject('charter-actor-required');
-  if (holding.holderSubjectId === holding.heldSubjectId) return reject('charter-holding-self');
-  if (
-    holding.shareBps !== undefined &&
-    (!Number.isSafeInteger(holding.shareBps) || holding.shareBps < 0 || holding.shareBps > 10_000)
-  )
-    return reject('charter-holding-share');
-  if (
-    kernel.holdings.some(
-      (entry) =>
-        entry.holderSubjectId === holding.holderSubjectId &&
-        entry.heldSubjectId === holding.heldSubjectId,
-    )
-  )
-    return reject('charter-holding-duplicate');
-  const holdings = [...kernel.holdings, holding];
-  try {
-    assertNoHoldingCycle(holdings);
-  } catch {
-    return reject('charter-holding-cycle');
-  }
-  return { accepted: true, kernel: { ...kernel, holdings } };
-}
-
-/** The roles one actor holds at `at`; used by adapters that need the acting role. */
-export function rolesHeldBy(
-  kernel: CharterKernel,
-  actorId: string,
-  at: number,
-): readonly CharterRole[] {
-  const roleIds = new Set(
-    kernel.appointments
-      .filter(
-        (appointment) =>
-          appointment.holderId === actorId &&
-          appointment.from <= at &&
-          (appointment.until === undefined || at < appointment.until),
-      )
-      .map((appointment) => appointment.roleId),
-  );
-  return kernel.roles.filter((role) => roleIds.has(role.roleId));
 }

@@ -396,34 +396,6 @@ export function decideRecoverDefaultedLoan(input: {
 }
 
 /**
- * Bank write-off of defaulted debt (the governance path for a bank manager or
- * a town decision; who may invoke it is the application layer's concern).
- */
-export function decideWriteOffDefaultedLoan(input: {
-  readonly bank: BankState | undefined;
-  readonly loanId: LoanId;
-  readonly writtenOffAt: number;
-  readonly riskPolicy: CreditRiskPolicy;
-}): CreditDecisionResult {
-  assertCreditRiskPolicy(input.riskPolicy);
-  if (input.bank === undefined) return rejected('bank is not initialized');
-  const loan = normalizeAndValidate(input.bank).loans[input.loanId];
-  if (loan === undefined) return rejected(refusal('loan-not-found'));
-  if (!isUnresolvedDefault(loan)) {
-    return rejected(refusal('loan-not-defaulted'));
-  }
-  if (!isTime(input.writtenOffAt)) return rejected('writtenOffAt must be non-negative finite');
-  return accepted({
-    type: 'DefaultedLoanWrittenOff',
-    loanId: loan.loanId,
-    borrowerAgentId: loan.borrowerAgentId,
-    writtenOffAt: input.writtenOffAt,
-    outstandingPrincipal: loan.principal,
-    outstandingInterest: loan.accruedInterest,
-  });
-}
-
-/**
  * A depositor who emptied their deposit keeps an open, zero-balance interest period until the next
  * cadence closes it. If they leave the town before then (death, emigration) nothing would ever
  * close it. This is the zero-interest settlement that does: it closes the period at `at` (what

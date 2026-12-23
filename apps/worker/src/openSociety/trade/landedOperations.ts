@@ -5,7 +5,6 @@
 import {
   handleInterTownV2BuyCommand,
   handleInterTownV2OfferCommand,
-  handleInterTownV2WithdrawCommand,
   interTownV2BoardView,
   interTownV2ContractsView,
   readInterTownTradeState,
@@ -18,8 +17,6 @@ import {
 } from '../featureOperations/catalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 import { isName, isPositive, outcomeOf, read, refuse, w3Command } from '../institutions/context';
-
-const BOARD_LIMIT = 30;
 
 function handlerInput(context: FeatureOperationContext) {
   return {
@@ -47,21 +44,6 @@ function routes(context: FeatureOperationContext): FeatureOperationOutcome {
       messageLatencyMs: route.messageLatencyMs,
       scope: '落地价 = 货价 + 运费；每日运量按线路每方向合计，按送出货的镇实际扣减',
     })),
-  });
-}
-
-function board(context: FeatureOperationContext): FeatureOperationOutcome {
-  const state = stateOf(context);
-  if (state === undefined) return refuse('feature-operation-not-wired:trade.v2.board');
-  const limit = context.payload['limit'];
-  if (limit !== undefined && !isPositive(limit)) return refuse('trade:payload');
-  return read({
-    offers: interTownV2BoardView({
-      projection: context.state.world,
-      definition: context.definition,
-      townId: state.townId,
-      limit: Math.min(typeof limit === 'number' ? Math.floor(limit) : BOARD_LIMIT, BOARD_LIMIT),
-    }),
   });
 }
 
@@ -100,16 +82,6 @@ function offer(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
-function withdraw(context: FeatureOperationContext): FeatureOperationOutcome {
-  const offerId = context.payload['offerId'];
-  if (!isName(offerId)) return refuse('trade:payload');
-  return outcomeOf(
-    context,
-    'trade.v2.withdraw',
-    handleInterTownV2WithdrawCommand({ ...handlerInput(context), offerId }),
-  );
-}
-
 function buy(context: FeatureOperationContext): FeatureOperationOutcome {
   const offerId = context.payload['offerId'];
   const asEnterpriseId = context.payload['asEnterpriseId'];
@@ -145,12 +117,8 @@ function orders(context: FeatureOperationContext): FeatureOperationOutcome {
 const RUNNERS: Readonly<
   Record<TradeV2OperationName, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'trade.v2.routes': routes,
-  'trade.v2.board': board,
   'trade.v2.offer': offer,
-  'trade.v2.withdraw': withdraw,
   'trade.v2.buy': buy,
-  'trade.v2.orders': orders,
 };
 
 function wired(name: TradeV2OperationName): RegisteredFeatureOperation['run'] {

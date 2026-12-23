@@ -28,9 +28,7 @@ import {
   type EconomicCompositionRecordedPayload,
   type WorldAgentState,
   type WorldEvent,
-  readW3InstitutionState,
   w3PropertyHeldMoney,
-  w4BankingHeldMoney,
   type WorldProjection,
 } from '@aivilization/world';
 import {
@@ -120,19 +118,6 @@ export function createMarketPriceSnapshotsFromProjections(
  * town-wide spot price per commodity (regional reserves summed, matching the
  * price index's liquidity weighting).
  */
-/**
- * Domestic accounts kept in sidecars: court custody accounts (`court-custody-v1`), land funds
- * (`development-permit-v1`) and, since W4.F, every commercial bank vault `bank:<bankId>`
- * (`local-commercial-bank-v1`, BC1). All are inside the money supply; 0 in every older town.
- */
-function w3DomesticSidecarBalance(projection: WorldProjection): number {
-  const custody = Object.values(readW3InstitutionState(projection)?.custody ?? {}).reduce(
-    (total, record) => total + record.balance,
-    0,
-  );
-  return custody + w3PropertyHeldMoney(projection) + w4BankingHeldMoney(projection);
-}
-
 export function createEconomicCompositionPayload(input: {
   readonly projection: WorldProjection;
   readonly recordedAt: number;
@@ -173,7 +158,7 @@ export function createEconomicCompositionPayload(input: {
           residentStudyEscrowBalance(projection.residentStudy) +
           publicLaborEscrowBalance(projection.publicLabor?.process) +
           publicTransitEscrowBalance(projection) +
-          w3DomesticSidecarBalance(projection),
+          w3PropertyHeldMoney(projection),
       ),
       ammPoolCurrency: pools.reduce((total, pool) => total + pool.currencyReserve, 0),
       ammPoolCommodityValue: pools.reduce(

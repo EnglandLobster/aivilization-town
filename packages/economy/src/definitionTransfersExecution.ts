@@ -62,20 +62,6 @@ export function definitionTransferBoundariesBetween(
   return boundaries;
 }
 
-/** The first whole-period boundary of any rule strictly after `at`, or `undefined` for no rule. */
-export function nextDefinitionTransferBoundary(
-  schedule: DefinitionTransferSchedule,
-  at: number,
-): number | undefined {
-  let next: number | undefined;
-  for (const rule of schedule.rules) {
-    const length = TRANSFER_PERIOD_DAYS[rule.cadence] * DAY_MS;
-    const boundary = (Math.floor(at / length) + 1) * length;
-    if (next === undefined || boundary < next) next = boundary;
-  }
-  return next;
-}
-
 /** One period's posting. The transaction is what the event payload carries. */
 export type DefinitionTransferPosting = {
   readonly ruleId: string;

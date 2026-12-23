@@ -9,7 +9,6 @@
  */
 
 export const REGENERATING_STOCK_VERSION = 'regenerating-stock-v1' as const;
-export type RegeneratingStockVersion = typeof REGENERATING_STOCK_VERSION;
 
 /** One segment of the monotone recovery curve (stock at or above `fromStock`). */
 export type RegenerationSegment = {
@@ -53,9 +52,6 @@ const isName = (value: unknown): value is string =>
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
 /** Throws `invalid-regenerating-stock-law:<detail>`. */
 export function assertRegeneratingStockLaw(law: RegeneratingStockLaw): void {
   if (!isRecord(law)) throw new Error('invalid-regenerating-stock-law:shape');
@@ -96,24 +92,6 @@ export function assertRegeneratingStockTerms(terms: RegeneratingStockTerms): voi
       throw new Error(`invalid-regenerating-stock-terms:duplicate:${law.lawId}`);
     ids.add(law.lawId);
   }
-}
-
-/** Throws `invalid-natural-stock-survey:<detail>`. */
-export function assertNaturalStockSurvey(survey: NaturalStockSurvey): void {
-  if (!isRecord(survey)) throw new Error('invalid-natural-stock-survey:shape');
-  if (survey.version !== REGENERATING_STOCK_VERSION)
-    throw new Error('invalid-natural-stock-survey:version');
-  for (const [field, value] of [
-    ['survey', survey.surveyId],
-    ['parcel', survey.parcelId],
-    ['commodity', survey.commodity],
-    ['surveyor', survey.surveyedBy],
-  ] as const)
-    if (!isName(value)) throw new Error(`invalid-natural-stock-survey:${field}`);
-  if (!isAmount(survey.stock)) throw new Error('invalid-natural-stock-survey:stock');
-  if (!isTime(survey.at)) throw new Error('invalid-natural-stock-survey:at');
-  if (!['private', 'member-scope', 'public'].includes(survey.visibility))
-    throw new Error('invalid-natural-stock-survey:visibility');
 }
 
 /** Runtime defence keeps a typed array typed: `Array.isArray` alone widens to `any[]`. */
@@ -167,52 +145,6 @@ export function settleRegeneratingStock(input: {
     const taken = Math.min(stock, planned);
     stock -= taken;
     harvested += taken;
-  }
-  return { stock, harvested };
-}
-
-/** The yield one unit of effort wins at this stock; it falls with the stock and never exceeds it. */
-export function effortYield(law: RegeneratingStockLaw, stock: number, effort: number): number {
-  assertRegeneratingStockLaw(law);
-  if (!Number.isFinite(effort) || effort < 0) throw new Error('invalid-regenerating-stock:effort');
-  if (stock <= 0 || law.carryingCapacity <= 0) return 0;
-  const proportional = stock / law.carryingCapacity;
-  return Math.min(stock, effort * law.maxDailyEffortYield * proportional);
-}
-
-/** A legal harvest is physically possible even over a licence quota; the caller records the fact. */
-export function harvestNaturalStock(input: {
-  readonly law: RegeneratingStockLaw;
-  readonly stock: number;
-  readonly effort: number;
-}): { readonly harvested: number; readonly remaining: number } {
-  const harvested = effortYield(input.law, input.stock, input.effort);
-  return { harvested, remaining: Math.max(0, input.stock - harvested) };
-}
-
-/**
- * Segmented settlement: each segment is a whole number of days with an optional daily harvest.
- * Calling this with one segment and calling it per segment must agree exactly, which the tests pin.
- */
-export function settleRegeneratingStockSegments(input: {
-  readonly law: RegeneratingStockLaw;
-  readonly openingStock: number;
-  readonly segments: readonly {
-    readonly days: number;
-    readonly harvestByDay?: readonly number[];
-  }[];
-}): { readonly stock: number; readonly harvested: number } {
-  let stock = input.openingStock;
-  let harvested = 0;
-  for (const segment of input.segments) {
-    const settled = settleRegeneratingStock({
-      law: input.law,
-      openingStock: stock,
-      days: segment.days,
-      ...(segment.harvestByDay === undefined ? {} : { harvestByDay: segment.harvestByDay }),
-    });
-    stock = settled.stock;
-    harvested += settled.harvested;
   }
   return { stock, harvested };
 }

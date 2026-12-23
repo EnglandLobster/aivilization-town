@@ -13,7 +13,6 @@ import {
 } from './transformation';
 
 export const PRODUCT_DEFINITION_VERSION = 'product-definition-v1' as const;
-export type ProductDefinitionVersion = typeof PRODUCT_DEFINITION_VERSION;
 
 export type ProductDefinitionLineage = {
   /** Definitions this trial used as inputs, if any; content ids only, never names. */

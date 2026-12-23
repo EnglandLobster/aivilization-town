@@ -26,9 +26,7 @@ import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
-import { commerceLineById, completedOrderLine, executeRegistryTool } from './publicRegistries';
-import { comparePrices } from './priceComparison';
-import { executeMarketRead, marketOfferCatalog, offerFilter } from './marketStreet';
+import { commerceLineById, executeRegistryTool } from './publicRegistries';
 import { dispatchOpenWorldCommand } from './worldTools';
 import { executeUnifiedOrderReview } from './reviews/reviewBridge';
 export function executeCommerceTool(
@@ -57,70 +55,7 @@ export function executeCommerceTool(
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });
   if (name === 'orders.registry') return executeRegistryTool(state, actorId, name, args);
-  if (name === 'offers.storefront' || name === 'orders.reviews')
-    return executeMarketRead(state, actorId, name, args);
-  if (name === 'offers.list' && s.market) return result(marketOfferCatalog(state, args));
-  if (name === 'market.compare') {
-    const quantity = numberArg(args, 'quantity');
-    return result(
-      comparePrices({
-        world: state.world,
-        actorId,
-        commodity: stringArg(args, 'commodity'),
-        quantity,
-        limit: typeof args.limit === 'number' ? args.limit : 10,
-        ...(args.cursor === undefined ? {} : { cursor: stringArg(args, 'cursor') }),
-        outsideQuote: (commodity, side, units) => {
-          const quote = quoteOutsideTrade(state.world, { commodity, side, quantity: units });
-          return quote === undefined
-            ? undefined
-            : {
-                unitPrice: quote.unitPrice,
-                total: quote.total,
-                fee: quote.fee,
-                corrective: quote.corrective,
-              };
-        },
-      }),
-    );
-  }
   const [group, operation] = name.split('.');
-  // An enterprise order concerns its current management, not only the resident who signed it.
-  const operatesSeller = (o: (typeof s.orders)[string]) =>
-    o.sellerAccount
-      ? (() => {
-          const e = state.world.enterprises[o.sellerAccount.id];
-          return e !== undefined && enterpriseMayOperate(e, actorId, 'trade');
-        })()
-      : o.sellerId === actorId;
-  if (operation === 'list' || operation === 'read') {
-    const records =
-      group === 'offers'
-        ? Object.values(s.offers)
-        : group === 'orders'
-          ? Object.values(s.orders).filter((o) => o.buyerId === actorId || operatesSeller(o))
-          : group === 'payments'
-            ? Object.values(s.requests).filter(
-                (r) => r.requesterId === actorId || r.payers.includes(actorId),
-              )
-            : Object.values(s.deposits).filter(
-                (d) => d.payerId === actorId || d.beneficiaryId === actorId,
-              );
-    if (operation === 'list') {
-      const keep = group === 'offers' ? offerFilter(args) : () => true;
-      return result(
-        pageItems(
-          records.filter(
-            (r) => (!('active' in r) || r.active) && (!('sellerId' in r) || keep(r as never)),
-          ),
-          args,
-        ),
-      );
-    }
-    const data = records.find((r) => r.id === id);
-    if (!data) throw new ToolRefusal('record-not-found');
-    return result(data);
-  }
   // A payment matching a money obligation that fell due and was auto-settled at this same instant
   // must not be debited a second time (lr30: manual give at the exact due tick doubled A308.1).
   if (
@@ -180,9 +115,6 @@ export function executeCommerceTool(
         ...(args.shelf === undefined ? {} : { shelf: numberArg(args, 'shelf') }),
       };
       break;
-    case 'offers.restock':
-      c = { type: name, id, quantity: numberArg(args, 'quantity') };
-      break;
     case 'offers.take-own':
       c = {
         type: name,
@@ -212,27 +144,10 @@ export function executeCommerceTool(
     case 'offers.reprice':
       c = { type: name, id, expectedRevision, unitPrice: numberArg(args, 'unitPrice') };
       break;
-    case 'orders.create':
-      c = {
-        type: name,
-        id,
-        offerId: stringArg(args, 'offerId'),
-        offerRevision: numberArg(args, 'offerRevision'),
-        quantity: numberArg(args, 'quantity'),
-        ...(args.pickupPointId === undefined
-          ? {}
-          : { pickupPointId: stringArg(args, 'pickupPointId') }),
-      };
-      break;
-    case 'orders.accept':
-    case 'orders.pay':
     case 'orders.deliver':
     case 'orders.confirm':
     case 'orders.cancel':
-    case 'orders.dispute':
     case 'orders.refund':
-    case 'orders.propose-settlement':
-    case 'orders.respond-settlement':
       c = {
         type: name,
         id,
@@ -269,17 +184,6 @@ export function executeCommerceTool(
       };
       break;
     }
-    case 'payments.request':
-      c = {
-        type: name,
-        id,
-        payers: stringArrayArg(args, 'payers'),
-        amountEach: numberArg(args, 'amountEach'),
-        description: stringArg(args, 'description'),
-      };
-      break;
-    case 'payments.pay':
-    case 'payments.cancel':
     case 'deposits.release':
     case 'deposits.settle':
       c = { type: name, id, expectedRevision };
@@ -291,31 +195,6 @@ export function executeCommerceTool(
         beneficiaryId: stringArg(args, 'beneficiaryId'),
         amount: numberArg(args, 'amount'),
         purpose: stringArg(args, 'purpose'),
-      };
-      break;
-    case 'orders.review': {
-      const registries = state.publicRegistries;
-      if (!s.market || !registries) throw new ToolRefusal('market-street-not-enabled');
-      const orderId = stringArg(args, 'orderId');
-      const order = s.orders[orderId];
-      if (!order || order.buyerId !== actorId)
-        throw new ToolRefusal(refusal('only-the-buyer-of-this-order-may-review-it'));
-      const line = completedOrderLine(registries, actorId, orderId);
-      if (!line) throw new ToolRefusal(refusal('order-not-completed-in-the-register'));
-      c = {
-        type: 'reviews.post',
-        orderId,
-        registerLineId: line.id,
-        ...(args.stars === undefined ? {} : { stars: numberArg(args, 'stars') }),
-        content: stringArg(args, 'content'),
-      };
-      break;
-    }
-    case 'orders.reply':
-      c = {
-        type: 'reviews.reply',
-        reviewId: stringArg(args, 'reviewId'),
-        content: stringArg(args, 'content'),
       };
       break;
     default:
@@ -435,32 +314,26 @@ export function executeCommerceTool(
       ? after.receipts?.[`commerce-${digest([actorId, requestId]).slice(0, 32)}:receipt`]
       : undefined;
   const data =
-    name === 'orders.review' || name === 'orders.reply'
-      ? after.market!.reviews[
-          name === 'orders.reply'
-            ? stringArg(args, 'reviewId')
-            : after.market!.reviewByOrder[stringArg(args, 'orderId')]!
-        ]
-      : name === 'offers.take-own'
-        ? { receipt: paymentReceipt }
-        : group === 'offers'
-          ? after.offers[id]
-          : group === 'orders'
-            ? after.orders[id]
-            : group === 'deposits'
-              ? after.deposits[id]
-              : name === 'payments.transfer'
-                ? {
-                    transferred: true,
-                    amount: args.amount,
-                    to: args.targetId,
-                    ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
-                    ...(typeof args.asEnterpriseId === 'string'
-                      ? { asEnterpriseId: args.asEnterpriseId }
-                      : {}),
-                    ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
-                  }
-                : after.requests[id];
+    name === 'offers.take-own'
+      ? { receipt: paymentReceipt }
+      : group === 'offers'
+        ? after.offers[id]
+        : group === 'orders'
+          ? after.orders[id]
+          : group === 'deposits'
+            ? after.deposits[id]
+            : name === 'payments.transfer'
+              ? {
+                  transferred: true,
+                  amount: args.amount,
+                  to: args.targetId,
+                  ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
+                  ...(typeof args.asEnterpriseId === 'string'
+                    ? { asEnterpriseId: args.asEnterpriseId }
+                    : {}),
+                  ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
+                }
+              : after.requests[id];
   // attested-reviews-v1: the buyer's own completed order is a fact they may review. The receipt
   // only points at it (no rating, no advice), and a town without the policy never sees the key.
   const settledOrder = group === 'orders' ? after.orders[id] : undefined;

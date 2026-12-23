@@ -11,11 +11,6 @@
  */
 
 export const COMPOSITE_INVENTION_VERSION = 'composite-invention-v1' as const;
-export type CompositeInventionVersion = typeof COMPOSITE_INVENTION_VERSION;
-
-/** The two founding audit rules a cross-family combination adds. */
-export const COMPOSITE_AUDIT_RULE_IDS = ['T11', 'T12'] as const;
-export type CompositeAuditRuleId = (typeof COMPOSITE_AUDIT_RULE_IDS)[number];
 
 /** One registered parent artifact, with the product family it belongs to. */
 export type CompositeParent = {

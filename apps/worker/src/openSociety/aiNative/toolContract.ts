@@ -226,22 +226,20 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'sleep_or_rest',
-    description: 'Sleep, wake up, or join, open or leave a leisure gathering.',
+    description: 'Sleep, wake up, or play at a paid venue.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['sleep', 'wake', 'join_gathering', 'open_gathering', 'leave_gathering'],
+          enum: ['sleep', 'wake', 'play'],
         },
         hours: {
           type: 'number',
           maximum: 12,
-          description: 'Hours of sleep (default: until morning), or of play at a paid venue',
+          description: 'Hours of sleep (default: until morning) or of play',
         },
-        gathering_id: { type: 'string', description: 'Gathering, venue or prepaid card ID' },
-        title: { type: 'string', description: 'Name of the gathering you open' },
-        place_id: { ...PLACE, description: 'Where to open the gathering (default: here)' },
+        venue_id: { type: 'string', description: 'Paid venue or prepaid card (play)' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -912,7 +910,7 @@ export const TOWN_TOOLS = [
   {
     name: 'bank_account',
     description:
-      'Save, withdraw, borrow and repay at the town bank, or use a commercial bank (bank_id). Also holds escrow between residents.',
+      'Save, withdraw, borrow and repay at the town bank. Also holds escrow between residents.',
     parameters: {
       type: 'object',
       properties: {
@@ -923,37 +921,18 @@ export const TOWN_TOOLS = [
             'withdraw',
             'borrow',
             'repay',
-            'transfer',
-            'open_account',
-            'open_term',
-            'close_term',
-            'post_rate',
-            'offer_loan',
-            'accept_loan',
             'escrow_lock',
             'escrow_release',
             'escrow_settle',
           ],
-          description: 'post_rate and offer_loan are for bank officers',
         },
         amount_yuan: YUAN,
-        bank_id: { type: 'string', description: 'Commercial bank (default: town bank)' },
         collateral_id: {
           type: 'string',
           description: 'Property or parcel you pledge (borrow)',
         },
         loan_id: { type: 'string', description: 'Loan to repay (default: oldest)' },
-        to_account_id: { type: 'string', description: 'Receiving account (transfer)' },
-        term_id: { type: 'string', description: 'Term deposit (close_term)' },
-        term_days: { ...COUNT, description: 'Length (open_term/offer_loan)' },
-        product: {
-          type: 'string',
-          enum: ['demand-deposit', 'term-deposit'],
-          description: 'Which rate (post_rate)',
-        },
-        rate_percent: { type: 'number', minimum: 0, description: 'Yearly interest rate in %' },
-        to_person: { ...PERSON, description: 'Borrower (offer_loan) or beneficiary (escrow_lock)' },
-        loan_offer_id: { type: 'string', description: 'Loan offer (accept_loan)' },
+        to_person: { ...PERSON, description: 'Beneficiary (escrow_lock)' },
         escrow_id: { type: 'string', description: 'Escrow (release/settle)' },
         purpose: { type: 'string', maxLength: 160 },
       },
@@ -984,7 +963,7 @@ export const TOWN_TOOLS = [
   {
     name: 'civic_governance',
     description:
-      'Stand in elections, propose bills, petition, pay taxes; office holders act with decree and public_spend. Policies and their keys are in query_table(topic="gov").',
+      'Stand in elections, propose bills, petition; office holders act with decree and public_spend. Policies and their keys are in query_table(topic="gov").',
     parameters: {
       type: 'object',
       properties: {
@@ -999,7 +978,6 @@ export const TOWN_TOOLS = [
             'public_spend',
             'petition_remove',
             'petition_overturn',
-            'tax_pay',
           ],
           description:
             'propose_bill asks residents to vote on a policy change; decree makes it at once',
@@ -1027,7 +1005,6 @@ export const TOWN_TOOLS = [
           type: 'string',
           description: 'Resident, firm, common account or public project (public_spend)',
         },
-        assessment_id: { type: 'string', description: 'Tax bill ID (tax_pay)' },
         amount_yuan: { ...YUAN, description: 'Money paid' },
         text: { type: 'string', maxLength: 1000, description: 'Your reason or statement' },
       },
@@ -1116,9 +1093,7 @@ export const TOOL_ACTIONS: ActionTable = {
     actions: {
       sleep: { optional: ['hours'] },
       wake: {},
-      join_gathering: { required: ['gathering_id'], optional: ['hours'] },
-      open_gathering: { required: ['title'], optional: ['place_id'] },
-      leave_gathering: { optional: ['gathering_id'] },
+      play: { required: ['venue_id'], optional: ['hours'] },
     },
   },
   health_or_study: {
@@ -1345,20 +1320,10 @@ export const TOOL_ACTIONS: ActionTable = {
   bank_account: {
     by: 'action',
     actions: {
-      deposit: { required: ['amount_yuan'], optional: ['bank_id'] },
-      withdraw: { required: ['amount_yuan'], optional: ['bank_id'] },
+      deposit: { required: ['amount_yuan'] },
+      withdraw: { required: ['amount_yuan'] },
       borrow: { required: ['amount_yuan'], optional: ['collateral_id'] },
-      repay: { required: ['amount_yuan'], optional: ['loan_id', 'bank_id'] },
-      transfer: { required: ['amount_yuan', 'to_account_id'], optional: ['bank_id'] },
-      open_account: { optional: ['bank_id'] },
-      open_term: { required: ['amount_yuan', 'term_days'], optional: ['bank_id'] },
-      close_term: { required: ['term_id'], optional: ['bank_id'] },
-      post_rate: { required: ['product', 'rate_percent'], optional: ['bank_id'] },
-      offer_loan: {
-        required: ['to_person', 'amount_yuan', 'rate_percent', 'term_days'],
-        optional: ['bank_id'],
-      },
-      accept_loan: { required: ['loan_offer_id'], optional: ['bank_id'] },
+      repay: { required: ['amount_yuan'], optional: ['loan_id'] },
       escrow_lock: { required: ['amount_yuan', 'to_person'], optional: ['purpose'] },
       escrow_release: { required: ['escrow_id'] },
       escrow_settle: { required: ['escrow_id'] },
@@ -1375,7 +1340,6 @@ export const TOOL_ACTIONS: ActionTable = {
       public_spend: { required: ['to_account', 'amount_yuan'], optional: ['text'] },
       petition_remove: { required: ['person_id', 'text'] },
       petition_overturn: { required: ['decision_id', 'text'] },
-      tax_pay: { required: ['assessment_id'], optional: ['amount_yuan'] },
     },
   },
   court_case: {

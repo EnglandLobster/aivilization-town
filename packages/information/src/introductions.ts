@@ -6,7 +6,6 @@
  */
 
 export const INTRODUCTIONS_VERSION = 'introductions-v1' as const;
-export type IntroductionsVersion = typeof INTRODUCTIONS_VERSION;
 
 export const INTRODUCTION_STATUSES = ['proposed', 'accepted', 'declined'] as const;
 export type IntroductionStatus = (typeof INTRODUCTION_STATUSES)[number];

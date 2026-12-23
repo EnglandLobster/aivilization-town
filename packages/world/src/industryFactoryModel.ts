@@ -184,9 +184,6 @@ export const factoryDefinitionSourceOf = (input: {
   dimensions: structuredClone(input.dimensions),
 });
 
-export type FactoryBatchProfile = BatchProfile;
-export type FactoryEvaluationInputTool = MethodEvaluationTool;
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const isName = (value: unknown): value is string =>
@@ -340,8 +337,3 @@ export function factoryStateOf(projection: WorldProjection): FactoryProjectionSt
 export function factorySessionsOf(projection: WorldProjection): readonly FactorySessionRecord[] {
   return Object.values(factoryStateOf(projection).sessions);
 }
-
-export type FactoryEnvironmentTerms = {
-  readonly useSpace: UseSpaceConfig;
-  readonly factory: IndustryFactoryPolicy;
-};

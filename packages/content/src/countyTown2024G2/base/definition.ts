@@ -64,15 +64,6 @@ export const COUNTY_PUBLIC_OCCUPATIONS: readonly string[] = [
   '职教教师',
 ];
 
-export function countyTownV2DefinitionFor(
-  n: CountyV2Size,
-  seed: string = COUNTY_DEFAULT_SEED,
-): TownDefinition {
-  const isBase = n === 150 && seed === COUNTY_DEFAULT_SEED;
-  const id = isBase ? COUNTY_BASE_DEFINITION_ID : `${COUNTY_BASE_DEFINITION_ID}:n${n}:${seed}`;
-  return countyTownV2DefinitionOf(countyTownV2Opening(n, seed), id);
-}
-
 /**
  * The county-v2 definition built on any opening transcript (a v2 slice, or a later generation's
  * own opening such as the gen2 fishbowl): every part is a function of the opening's data.
@@ -241,9 +232,3 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
     w2: countyV2W2Terms(opening),
   });
 }
-
-/** The canonical slice: N=150, default seed. */
-export const COUNTY_TOWN_2024_V2_DEFINITION: TownDefinition = countyTownV2DefinitionFor(
-  150,
-  COUNTY_DEFAULT_SEED,
-);

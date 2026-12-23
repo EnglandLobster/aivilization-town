@@ -22,4 +22,3 @@ export const W3_CITY_EVENT_TYPES = [
   'SubscriptionEnded',
   'SubscriberPostPublished',
 ] as const satisfies readonly W3EventType[];
-export type W3CityEventType = (typeof W3_CITY_EVENT_TYPES)[number];

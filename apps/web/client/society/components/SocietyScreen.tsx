@@ -20,7 +20,6 @@ import { BrainLayer } from './BrainLayer';
 import { IndustryLayer } from './IndustryLayer';
 import { EnterpriseLayer } from './EnterpriseLayer';
 import { W2aLayer } from './W2aLayer';
-import { W4Layer } from './W4Layer';
 import { Timeline } from './Timeline';
 import { ResidentPanel } from './ResidentPanel';
 import { ResidentIndex } from './ResidentIndex';
@@ -38,7 +37,6 @@ const LAYERS: {
   hint: string;
   w1?: true;
   w2a?: true;
-  w4?: 'money' | 'fiscal' | 'brainCost';
 }[] = [
   {
     id: 'life',
@@ -95,24 +93,6 @@ const LAYERS: {
     hint: '在镇非居民的到访、镇内消费与离镇余款',
     w2a: true,
   },
-  {
-    id: 'money',
-    label: '货币与银行',
-    hint: 'M0 · C · M1 · M2 与乘数；各行准备金率、资本充足率、窗口余额、受保存款',
-    w4: 'money',
-  },
-  {
-    id: 'fiscal',
-    label: '财政',
-    hint: '月度税收分税基、滚动收入、欠税与区预算',
-    w4: 'fiscal',
-  },
-  {
-    id: 'brainCost',
-    label: '大脑成本',
-    hint: '运维账：每档醒来次数、token、升降档与保证升档',
-    w4: 'brainCost',
-  },
 ];
 
 export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
@@ -134,8 +114,7 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
   const availableLayers = LAYERS.filter(
     (entry) =>
       (entry.w1 !== true || document?.w1 !== undefined) &&
-      (entry.w2a !== true || document?.w2a !== undefined) &&
-      (entry.w4 === undefined || document?.w4?.[entry.w4] !== undefined),
+      (entry.w2a !== true || document?.w2a !== undefined),
   );
   const layer = LAYERS.find((entry) => entry.id === snapshot.layer) ?? LAYERS[0]!;
   const simLabel = simClock(snapshot.cursorAt);
@@ -287,15 +266,6 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
                     />
                   ) : (
                     <EmptyNote>此镇没有 W2a 观察数据，该面板已隐藏。</EmptyNote>
-                  )
-                ) : null}
-                {snapshot.layer === 'money' ||
-                snapshot.layer === 'fiscal' ||
-                snapshot.layer === 'brainCost' ? (
-                  document.w4 ? (
-                    <W4Layer layer={snapshot.layer} w4={document.w4} />
-                  ) : (
-                    <EmptyNote>此镇没有 W4 观察数据，该面板已隐藏。</EmptyNote>
                   )
                 ) : null}
               </div>

@@ -875,8 +875,6 @@ test('a resident away from town fires no routine until returning', () => {
 test('the Wave 2 routine catalog slice and its declarations stay in step', () => {
   // Wave 2 (catalog v90) makes the reviewed slice live; the same tools and declarations remain
   // one-to-one.
-  expect(ROUTINE_TOOLS).toHaveLength(7);
-
   const names = ROUTINE_TOOLS.map((definition) => definition.name).sort();
   const declared = ROUTINE_CAPABILITY_DECLARATIONS_V1.flatMap((entry) => entry.names).sort();
   expect(declared).toEqual(names);

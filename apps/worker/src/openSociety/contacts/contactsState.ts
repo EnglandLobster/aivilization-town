@@ -118,14 +118,3 @@ export function openingContactsState(
   for (const relation of relations) book = withContact(book, openingContactEntry(relation));
   return { entries: book.entries };
 }
-
-/** One resident's book, sorted, for a tool or a context fragment. */
-export function contactsInBook(
-  state: Readonly<Record<string, unknown>>,
-  ownerId: string,
-): readonly string[] {
-  return Object.values(bookOf(state).entries)
-    .filter((entry) => entry.ownerId === ownerId)
-    .map((entry) => entry.contactId)
-    .sort((a, b) => a.localeCompare(b, 'en'));
-}

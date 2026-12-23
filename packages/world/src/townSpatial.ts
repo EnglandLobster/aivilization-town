@@ -650,20 +650,6 @@ export function townDistrict(
   };
 }
 
-/** Districts 1..count of the replicated layout, linked in both directions. */
-export function createTownDistrictLocations(
-  spatial: ReplicatedDistrictsSpatial,
-  districts: number,
-  residenceCapacity?: number,
-): TownPlace[] {
-  assertPositiveInteger(districts, 'districts');
-  return linkReplicatedDistricts(
-    Array.from({ length: districts }, (_, index) =>
-      replicatedSettlement(spatial, index + 1, residenceCapacity),
-    ),
-  );
-}
-
 function replicatedSettlement(
   spatial: ReplicatedDistrictsSpatial,
   district: number,

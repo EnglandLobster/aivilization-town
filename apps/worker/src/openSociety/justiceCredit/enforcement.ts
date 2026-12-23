@@ -26,7 +26,6 @@ import {
 import { localLowestCounterPriceCents, outsideAskCents } from '../aiNative/sourcing';
 import { mergeStepEffects } from '../agreements/settlement';
 import {
-  evaluateMortgageForeclosure,
   findMortgageLienForLoan,
   MORTGAGE_FORECLOSURE_MISSED_THRESHOLD,
 } from '../mortgage/mortgage';
@@ -618,31 +617,4 @@ export function buildPartialJudgmentSweepEffects(input: {
     worldEvents: [decided.event],
     agreementEvents: agEvents,
   };
-}
-
-/**
- * Judicial foreclosure wrapper delegating directly to `evaluateMortgageForeclosure`
- * (releases bank mortgage lien and transfers collateral to buyer via balanced `handlePropertySale`).
- */
-export function executeCourtMortgageForeclosure(input: {
-  readonly state: OpenSocietyState;
-  readonly manifest: OpenSocietyManifest;
-  readonly loanId: string;
-  readonly buyerId: string;
-  readonly salePriceCents: number;
-  readonly requestId: string;
-  readonly missedThreshold?: number;
-}):
-  | { readonly ok: true; readonly events: readonly WorldEvent[] }
-  | { readonly ok: false; readonly reason: RefusalReason } {
-  return evaluateMortgageForeclosure({
-    state: input.state,
-    manifest: input.manifest,
-    loanId: input.loanId,
-    buyerId: input.buyerId,
-    salePriceCents: input.salePriceCents,
-    requestId: input.requestId,
-    nextSequence: input.state.worldSequence + 1,
-    ...(input.missedThreshold === undefined ? {} : { missedThreshold: input.missedThreshold }),
-  });
 }

@@ -62,22 +62,3 @@ export function withPartyInventory(
     },
   };
 }
-
-/** Move a quantity into (+) or out of (-) a party's goods account; returns a stable reason on failure. */
-export function adjustPartyInventory(
-  world: WorldProjection,
-  partyId: string,
-  commodity: string,
-  delta: number,
-): WorldProjection | string {
-  const inventory = partyInventoryOf(world, partyId);
-  if (inventory === undefined) return `goods-unknown-party:${partyId}`;
-  const rawNext = (inventory[commodity] ?? 0) + delta;
-  if (rawNext < -1e-9) return `goods-short:${partyId}:${commodity}`;
-  const next = normalizeInventoryQuantity(rawNext);
-  const updated: Record<string, number> = { ...inventory };
-  if (next === 0) delete updated[commodity];
-  else updated[commodity] = next;
-  const written = withPartyInventory(world, partyId, updated);
-  return written ?? `goods-unknown-party:${partyId}`;
-}

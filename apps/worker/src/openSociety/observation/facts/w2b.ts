@@ -40,12 +40,6 @@ export const W2B_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   ...SERVICE_EVENT_TYPES,
 ]);
 
-/**
- * W2b types understood but carrying no fact of their own. Today every frozen type maps to at
- * least one fact; the set exists so a later additive event is declared rather than silently lost.
- */
-export const W2B_KNOWN_IGNORED_EVENT_TYPES: ReadonlySet<string> = new Set([]);
-
 export function isW2bObservedType(type: string): boolean {
   return W2B_OBSERVED_EVENT_TYPES.has(type);
 }

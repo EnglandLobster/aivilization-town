@@ -547,34 +547,6 @@ export function emptyCommerceState(
     ...(extras?.counter ? { counter: { ...extras.counter } } : {}),
   };
 }
-/** Trusted opt-in for an existing town: enterprises may be sellers from now on. */
-export function enableEnterpriseSellers(
-  s: CommerceState,
-  policy: EnterpriseSellersPolicy = ENTERPRISE_SELLERS_POLICY,
-): CommerceState {
-  if (s.enterpriseSellers) throw new Error('enterprise-sellers-already-enabled');
-  assertEnterpriseSellersPolicy(policy);
-  return { ...s, enterpriseSellers: { ...policy } };
-}
-/** Trusted opt-in for an existing town with a market street: counters from now on. */
-export function enableCounter(
-  s: CommerceState,
-  policy: CounterPolicy = COUNTER_POLICY,
-): CommerceState {
-  if (s.counter) throw new Error('counter-already-enabled');
-  if (!s.market) throw new Error('counter-requires-market-street');
-  assertCounterPolicy(policy);
-  return { ...s, counter: { ...policy } };
-}
-/** Trusted opt-in for an existing town: order-settlement-v2 from now on. */
-export function enableOrderSettlement(
-  s: CommerceState,
-  policy: OrderSettlementPolicy = ORDER_SETTLEMENT_POLICY,
-): CommerceState {
-  if (s.orderSettlement) throw new Error('order-settlement-already-enabled');
-  assertOrderSettlementPolicy(policy);
-  return { ...s, orderSettlement: { ...policy } };
-}
 export function commerceEscrowBalance(s: CommerceState) {
   return (
     Object.values(s.orders).reduce((n, o) => n + o.escrow, 0) +

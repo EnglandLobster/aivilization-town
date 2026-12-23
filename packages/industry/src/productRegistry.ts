@@ -12,9 +12,6 @@ import {
   type ProductDefinition,
 } from './productDefinition';
 
-export const PRODUCT_REGISTRY_VERSION = 'product-registry-v1' as const;
-export type ProductRegistryVersion = typeof PRODUCT_REGISTRY_VERSION;
-
 export type ProductDefinitionRecord = {
   readonly version: typeof PRODUCT_DEFINITION_VERSION;
   readonly definitionId: string;
@@ -49,13 +46,6 @@ export const emptyProductRegistry = (): ProductRegistryState => ({
 
 export const productHoldingKey = (holderId: string, definitionId: string): string =>
   `${holderId}/${definitionId}`;
-
-export function productDefinitionRecordOf(
-  state: ProductRegistryState,
-  definitionId: string,
-): ProductDefinitionRecord | undefined {
-  return state.definitions[definitionId];
-}
 
 export function holdsProductDefinition(
   state: ProductRegistryState,

@@ -20,16 +20,8 @@ import {
   type CivEnvelopeKind,
   type CivReceiptWatermark,
 } from '@aivilization/sim-core';
-import { nextInterTownDepartureAt } from '@aivilization/commerce';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
-
-const HOUR_MS = 3_600_000;
-
-/** The federation clause of a member town, or `undefined` for a town that never joined. */
-export function federationTermsOf(definition: TownDefinition): CivFederationTerms | undefined {
-  return definition.civ?.trade?.federation;
-}
 
 /** The line between this town and `toTown`, if one exists. */
 export function interTownRouteTo(
@@ -64,22 +56,6 @@ export function interTownUnitWeightKg(
 /** When a message sent now on this line is delivered. */
 export function interTownMessageDeliverAt(route: InterTownRouteTerms, sentAt: number): number {
   return sentAt + route.messageLatencyMs;
-}
-
-/** When goods handed to the trunk carrier now leave and arrive. */
-export function interTownFreightSchedule(
-  federation: CivFederationTerms,
-  route: InterTownRouteTerms,
-  at: number,
-): { readonly departsAt: number; readonly arrivesAt: number } {
-  const departsAt = nextInterTownDepartureAt({
-    departures: route.freight.departures,
-    at,
-    startsAt: federation.startsAt,
-    dayLengthMs: federation.dayLengthMs,
-  });
-  const travelMs = Math.ceil((route.distanceKm / route.freight.speedKmPerHour) * HOUR_MS);
-  return { departsAt, arrivesAt: departsAt + travelMs };
 }
 
 /** One outbound envelope from this town. */

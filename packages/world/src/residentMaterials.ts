@@ -358,72 +358,6 @@ export function settleResidentMaterialEvent(input: Context & { readonly producti
     ),
   );
 }
-export function residentMaterialReservationEvent(
-  input: Context & {
-    readonly command:
-      | { readonly type: 'offer'; readonly offer: MaterialReservationOffer }
-      | { readonly type: 'withdraw'; readonly id: string; readonly revision: number };
-  },
-) {
-  const s = input.projection.materials;
-  if (!s) return { accepted: false as const, reason: 'materials-not-enabled' };
-  const p = principalPorts(input),
-    at = input.projection.clock.now,
-    c = input.command;
-  return wrap(
-    input,
-    c.type === 'offer'
-      ? offerMaterialReservation(s, input.actorId, at, input.requestId, c.offer, p)
-      : returnUnboundMaterialReservation(
-          s,
-          input.actorId,
-          at,
-          input.requestId,
-          c.id,
-          c.revision,
-          p,
-        ),
-  );
-}
-export function expireResidentMaterialReservationEvent(
-  input: Context & { readonly reservationId: string },
-) {
-  const s = input.projection.materials,
-    r = s?.reservations?.records[input.reservationId];
-  if (!s || !r) return { accepted: false as const, reason: 'material-reservation-not-found' };
-  return wrap(
-    input,
-    returnUnboundMaterialReservation(
-      s,
-      input.actorId,
-      input.projection.clock.now,
-      input.requestId,
-      r.id,
-      r.revision,
-      ports(input.projection, input.authorization, input.policies),
-      true,
-    ),
-  );
-}
-export function enableResidentMaterialsEvent(input: {
-  simulationId: string;
-  requestId: string;
-  nextSequence: number;
-  at: number;
-  policy: MaterialsPolicy;
-}): WorldEvent {
-  return createEventEnvelope({
-    id: `${input.requestId}:materials-enabled`,
-    simulationId: input.simulationId,
-    type: 'ResidentMaterialsCommitted',
-    sequence: input.nextSequence,
-    occurredAt: input.at,
-    payload: {
-      policyVersion: 'resident-materials-v2' as const,
-      events: [{ type: 'MaterialsEnabled' as const, policy: input.policy }],
-    },
-  });
-}
 
 /** Explicit, versioned opt-in for learning by doing and/or natural source regrowth. */
 export function enableResidentMaterialGrowthEvent(input: {
@@ -476,30 +410,6 @@ export function enableResidentSkilledWorkEvent(input: {
       events: [{ type: 'MaterialSkilledWorkEnabled' as const, policy: SKILLED_WORK_POLICY }],
     },
   });
-}
-/** Time-boundary regrowth of finite sources; empty when regrowth is not enabled. */
-export function regrowResidentMaterialSourcesEvent(input: {
-  readonly projection: WorldProjection;
-  readonly simulationId: string;
-  readonly requestId: string;
-  readonly nextSequence: number;
-}): readonly WorldEvent[] {
-  const s = input.projection.materials,
-    at = input.projection.clock.now;
-  if (!s?.regrowth || at <= s.regrowth.lastAt) return [];
-  return [
-    createEventEnvelope({
-      id: `${input.requestId}:material-regrowth`,
-      simulationId: input.simulationId,
-      type: 'ResidentMaterialsCommitted',
-      sequence: input.nextSequence,
-      occurredAt: at,
-      payload: {
-        policyVersion: 'resident-materials-v2' as const,
-        events: regrowMaterialSources(s, at),
-      },
-    }),
-  ];
 }
 
 export function assertResidentMaterialInterruption(

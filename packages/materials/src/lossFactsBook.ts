@@ -22,14 +22,6 @@ import {
 export const LOSS_SEVERITY_BANDS = ['minor', 'moderate', 'severe', 'catastrophic'] as const;
 export type LossSeverityBand = (typeof LOSS_SEVERITY_BANDS)[number];
 
-/** How much of a subject's replacement value each band destroys, in parts per million. */
-export const LOSS_SEVERITY_SHARE_PPM: Readonly<Record<LossSeverityBand, number>> = {
-  minor: 50_000,
-  moderate: 200_000,
-  severe: 500_000,
-  catastrophic: 1_000_000,
-};
-
 /** The default share of destroyed inventory that becomes ash; the rest becomes scrap. */
 export const DEFAULT_ASH_SHARE_PPM = 400_000;
 const PPM = 1_000_000;
@@ -86,24 +78,6 @@ const isName = (value: unknown): value is string =>
 function assertAmount(value: unknown, detail: string): asserts value is number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
     throw new Error(`invalid-loss-draft:${detail}`);
-}
-
-/** The severity's share of replacement value, in ppm, from the terms or the policy constant. */
-export function lossSeveritySharePpm(terms: LossFactsTerms, band: LossSeverityBand): number {
-  const share = terms.severitySharePpm?.[band] ?? LOSS_SEVERITY_SHARE_PPM[band];
-  if (!Number.isSafeInteger(share) || share < 0 || share > PPM)
-    throw new Error(`invalid-loss-severity-share:${band}`);
-  return share;
-}
-
-/** The damage value of one band applied to one replacement value, rounded to whole currency. */
-export function lossDamageValue(
-  terms: LossFactsTerms,
-  band: LossSeverityBand,
-  replacementValue: number,
-): number {
-  assertAmount(replacementValue, 'replacement-value');
-  return Math.round((replacementValue * lossSeveritySharePpm(terms, band)) / PPM);
 }
 
 /** Splits one destroyed quantity into the ash and scrap entries the frozen fact shape allows. */

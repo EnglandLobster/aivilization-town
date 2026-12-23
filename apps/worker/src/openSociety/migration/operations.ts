@@ -26,7 +26,6 @@ import {
   portableQualificationsOf,
   readCivMigration,
   readCivPresence,
-  receivedGazette,
   residentDepartureEvent,
   residentTownAbsenceEvents,
   type CivFederationTerms,
@@ -71,70 +70,6 @@ function personOf(context: FeatureOperationContext): MigrantPerson {
     ...(agent.educationLevel === undefined ? {} : { educationLevel: agent.educationLevel }),
     residentialTier: agent.residentialTier,
   };
-}
-
-function lineFrom(federation: CivFederationTerms, toTown: string, now: number) {
-  const route = civRouteTo(federation, toTown);
-  if (route === undefined) return undefined;
-  const times = migrationJourneyTimes({
-    now,
-    startsAt: federation.startsAt,
-    dayLengthMs: federation.dayLengthMs,
-    departures: route.passenger.departures,
-    distanceKm: route.distanceKm,
-    speedKmPerHour: route.passenger.speedKmPerHour,
-  });
-  return {
-    townId: toTown,
-    routeId: route.routeId,
-    distanceKm: route.distanceKm,
-    fareCents: migrationFareCents(route.distanceKm, route.passenger.farePerKm),
-    departuresMinuteOfDay: [...route.passenger.departures],
-    nextDepartureAt: times.departsAt,
-    arrivesAt: times.arrivesAt,
-    gazetteLatencyMs: route.gazetteLatencyMs,
-  };
-}
-
-function civTowns(context: FeatureOperationContext): FeatureOperationOutcome {
-  const federation = federationOf(context);
-  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
-  const now = context.state.world.clock.now;
-  const population = civPopulationOf(context.state.world);
-  return read({
-    civilizationId: federation.civilizationId,
-    here: {
-      townId: federation.townId,
-      passengerStationId: federation.passengerStationId,
-      present: population.present.length,
-      sojourning: population.sojourning.length,
-    },
-    towns: civNeighbours(federation).map((townId) => ({
-      ...lineFrom(federation, townId, now),
-      lastGazette: receivedGazette(context.state.world, townId) ?? 'no-data',
-    })),
-    scope:
-      'Only what reached this town: each neighbour’s gazette arrives one day after it is published.',
-  });
-}
-
-function civGazette(context: FeatureOperationContext): FeatureOperationOutcome {
-  const federation = federationOf(context);
-  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
-  const { townId, day } = context.payload;
-  if (!isName(townId)) return refuse('invalid-gazette-request:townId');
-  if (day !== undefined && (!Number.isSafeInteger(day) || (day as number) < 0))
-    return refuse('invalid-gazette-request:day');
-  const slice = readCivMigration(context.state.world)!;
-  const wanted = day as number | undefined;
-  const gazette =
-    townId === federation.townId
-      ? wanted === undefined
-        ? Object.values(slice.gazettes.published).sort((a, b) => b.day - a.day)[0]
-        : slice.gazettes.published[String(wanted)]
-      : receivedGazette(context.state.world, townId, wanted);
-  if (gazette === undefined) return refuse('gazette-not-received');
-  return read({ gazette });
 }
 
 type DepartRequest = {
@@ -227,50 +162,6 @@ function departure(
   };
 }
 
-function migratePlan(context: FeatureOperationContext): FeatureOperationOutcome {
-  const federation = federationOf(context);
-  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
-  const toTown = context.payload['toTown'];
-  if (!isName(toTown)) return refuse('invalid-migration-request:toTown');
-  const mode = context.payload['mode'] ?? 'settle';
-  if (!(MIGRATION_MODES as readonly unknown[]).includes(mode))
-    return refuse('invalid-migration-request:mode');
-  const line = lineFrom(federation, toTown, context.state.world.clock.now);
-  if (line === undefined || toTown === federation.townId) return refuse('migration:no-route');
-  const agent = context.state.world.agents[context.actorId];
-  if (agent === undefined) return refuse('unknown-resident');
-  // The same rule as a departure, without committing anything: the first refusal, if any.
-  const preview = residentDepartureEvent({
-    projection: context.state.world,
-    federation,
-    simulationId: context.manifest.simulationId,
-    requestId: context.requestId,
-    nextSequence: context.state.worldSequence + 1,
-    actorId: context.actorId,
-    toTown,
-    mode: mode as MigrationMode,
-    cashCents: 0,
-    returning: false,
-    dependentIds: dependentsOf(context),
-    memorySummary: '',
-    person: personOf(context),
-  });
-  const portable = portableQualificationsOf(context.state.world, context.actorId);
-  return read({
-    toTown,
-    mode,
-    line,
-    cashOnHandCents: agent.balance,
-    canDepartNow: preview.kind === 'event',
-    ...(preview.kind === 'refused' ? { refusal: preview.reason } : {}),
-    officesHeld: officesHeldBy(context.state.world, context.actorId),
-    destinationGazette: receivedGazette(context.state.world, toTown) ?? 'no-data',
-    carries: { portable, memory: 'a summary of your own recent memories' },
-    staysHere: ['property', 'bank deposits', 'debts', 'enterprise shares'],
-    note: 'If the destination has no free dwelling when you arrive, you are carried home with all your cash.',
-  });
-}
-
 function migrateDepart(context: FeatureOperationContext): FeatureOperationOutcome {
   const request = parseDepart(context.payload);
   if (typeof request === 'string') return refuse(request);
@@ -291,45 +182,11 @@ function migrateReturn(context: FeatureOperationContext): FeatureOperationOutcom
   );
 }
 
-function migrateStatus(context: FeatureOperationContext): FeatureOperationOutcome {
-  const federation = federationOf(context);
-  if (federation === undefined) return refuse(refusal('feature-not-enabled'));
-  const slice = readCivMigration(context.state.world)!;
-  const sojourn = slice.sojourners[context.actorId];
-  const presence = readCivPresence(context.state.world)?.residents[context.actorId];
-  const journeys = Object.values(slice.journeys)
-    .filter((record) => record.journey.actorId === context.actorId)
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 10)
-    .map((record) => ({
-      journeyId: record.journey.journeyId,
-      fromTown: record.journey.fromTown,
-      toTown: record.journey.toTown,
-      mode: record.journey.mode,
-      returning: record.journey.returning,
-      status: record.status,
-      at: record.at,
-      cashCents: record.journey.cashCents,
-      ...(record.reason === undefined ? {} : { reason: record.reason }),
-    }));
-  return read({
-    townId: federation.townId,
-    here: presence === undefined || presence.status === 'present',
-    registeredHere: sojourn === undefined,
-    ...(sojourn === undefined ? {} : { sojourningFrom: sojourn.homeTown, since: sojourn.since }),
-    journeys,
-  });
-}
-
 const RUNNERS: Readonly<
   Record<MigrationOperationName, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'civ.towns': civTowns,
-  'civ.gazette': civGazette,
-  'migrate.plan': migratePlan,
   'migrate.depart': migrateDepart,
   'migrate.return': migrateReturn,
-  'migrate.status': migrateStatus,
 };
 
 export const MIGRATION_FEATURE_OPERATIONS: Readonly<Record<string, RegisteredFeatureOperation>> =

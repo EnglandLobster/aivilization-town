@@ -33,32 +33,6 @@ export function createCharterAuthorizationPort(kernel: CharterKernel): CharterAu
   };
 }
 
-/** A charter port over a definition kernel plus the projection's committed grants. */
-export function createCommittedCharterAuthorizationPort(input: {
-  readonly kernel: CharterKernel;
-  readonly projection: WorldProjection;
-}): CharterAuthorizationPort {
-  return createCharterAuthorizationPort(charterKernelWithCommitted(input.kernel, input.projection));
-}
-
-/** The Track G question in one binding, for a composition root that already has it. */
-export function createGRealPorts(input: {
-  readonly kernel: CharterKernel;
-  readonly projection?: WorldProjection;
-}): {
-  readonly charter: CharterAuthorizationPort;
-} {
-  return {
-    charter:
-      input.projection === undefined
-        ? createCharterAuthorizationPort(input.kernel)
-        : createCommittedCharterAuthorizationPort({
-            kernel: input.kernel,
-            projection: input.projection,
-          }),
-  };
-}
-
 /**
  * `charter-kernel-v1`: whether committed charter grants suspend `actorId` on `subjectId`.
  *

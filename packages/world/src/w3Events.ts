@@ -502,19 +502,3 @@ export type W3EventPayloadByType = {
   readonly UtilityNetworkExpanded: UtilityNetworkExpandedPayload;
   readonly SubscriberPostPublished: SubscriberPostPublishedPayload;
 };
-
-export type W3EventOf<TType extends W3EventType> = EventEnvelope<
-  TType,
-  W3EventPayloadByType[TType]
->;
-
-export type W3Event = {
-  readonly [TType in W3EventType]: W3EventOf<TType>;
-}[W3EventType];
-/** The three block appliers' shared shape: a fact family is owned by exactly one of them. */
-export const W3_BLOCK_APPLIER_NAMES = [
-  'w3InstitutionApplier',
-  'w3PropertyApplier',
-  'w3CityApplier',
-] as const;
-export type W3BlockApplierName = (typeof W3_BLOCK_APPLIER_NAMES)[number];

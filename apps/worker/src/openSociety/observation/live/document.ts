@@ -1,4 +1,3 @@
-import { currentScenes } from './incidents';
 import { observedResidentName } from '@aivilization/observability';
 import { isResidentPresent } from '@aivilization/world';
 import type {
@@ -39,13 +38,7 @@ import {
   observerManifestDigest,
   observerPolicyVersions,
 } from './source';
-import type {
-  BrainCostProvider,
-  BrainLayerProvider,
-  MoneyFlowProvider,
-  ObserverProviderContext,
-} from './ports';
-import { buildW4Layer } from './w4Layer';
+import type { BrainLayerProvider, MoneyFlowProvider, ObserverProviderContext } from './ports';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
 import { townStatsLayerOf } from '../../gen2/townStats';
 import { observationMarketDay } from './marketDay';
@@ -420,7 +413,6 @@ type BuildDocumentOptions = {
   readonly evidence: SocietyObservationEvidence;
   readonly moneyFlowProvider?: MoneyFlowProvider;
   readonly brainLayerProvider?: BrainLayerProvider;
-  readonly brainCostProvider?: BrainCostProvider;
   readonly frameIntervalMs?: number;
 };
 
@@ -517,20 +509,6 @@ export function buildObservationDocument(
     brains,
     ...(Object.keys(pnlByEnterprise).length === 0 ? {} : { pnlByEnterprise }),
   });
-  const w4 = buildW4Layer({
-    manifest: history.manifest,
-    state,
-    currency: history.currency,
-    reserves: createEconomicCompositionPayload({
-      projection: state.world,
-      recordedAt: state.world.clock.now,
-    }).composition.bank,
-    facts: () => allFacts,
-    ...(() => {
-      const brainCost = options.brainCostProvider?.(context);
-      return brainCost === undefined ? {} : { brainCost };
-    })(),
-  });
   return {
     version: {
       contract: 'society-observation-v1',
@@ -570,7 +548,6 @@ export function buildObservationDocument(
     ),
     ...(w1 === undefined ? {} : { w1 }),
     ...(w2a === undefined ? {} : { w2a }),
-    ...(w4 === undefined ? {} : { w4 }),
     ...(() => {
       const townStats = townStatsLayerOf(state);
       return townStats === undefined ? {} : { townStats };
@@ -724,7 +701,6 @@ export function observationAtlas(
   return {
     schema: 'town-atlas-v1',
     incidents: history.incidents.recent(commit, 32),
-    scenes: currentScenes(state, observerDayLengthMs(history.manifest)),
     ...(history.map ? { map: history.map } : {}),
     commit,
     at,

@@ -12,7 +12,6 @@
 import { roundCents } from '@aivilization/sim-core';
 
 export const DISTRICT_SERIES_VERSION = 'functional-districts-v1' as const;
-export type DistrictSeriesVersion = typeof DISTRICT_SERIES_VERSION;
 
 /** The district series a publication may carry. */
 export const DISTRICT_SERIES_IDS = [

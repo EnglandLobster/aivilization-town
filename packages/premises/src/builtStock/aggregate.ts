@@ -391,54 +391,9 @@ function sameGoods(
   return true;
 }
 
-/**
- * Settles every building to `at`; optional usage is a per-building integer wear in the same units.
- * Iteration is sorted so two replays with the same ledger settle in the same order.
- */
-export function settleBuiltStockLedger(
-  ledger: BuiltStockLedger,
-  at: number,
-  usageByBuilding: Readonly<Record<string, number>> = {},
-): BuiltStockLedger {
-  assertBuiltStockLedger(ledger);
-  if (!isTime(at)) throw new Error('invalid-built-stock-settlement:at');
-  const buildings: Record<string, BuiltBuilding> = {};
-  for (const buildingId of Object.keys(ledger.buildings).sort()) {
-    const building = ledger.buildings[buildingId]!;
-    const spec = builtStockSpecOf(building, ledger.law);
-    const usage = usageByBuilding[buildingId] ?? 0;
-    if (!Number.isSafeInteger(usage) || usage < 0)
-      throw new Error(`invalid-built-stock-settlement:usage:${buildingId}`);
-    let state = settleConditionTime(building.state, spec.designLifeMs, at);
-    if (usage > 0) {
-      const conditionUnits = Math.max(0, state.conditionUnits - usage);
-      state = {
-        ...state,
-        condition: conditionUnitsToNumber(conditionUnits),
-        conditionUnits,
-      };
-    }
-    buildings[buildingId] = { ...building, state };
-  }
-  return { ...ledger, buildings };
-}
-
 /** Every building on one parcel, in building-id order. */
 export function buildingsOnParcel(ledger: BuiltStockLedger, parcelId: string): BuiltBuilding[] {
   return Object.values(ledger.buildings)
     .filter((building) => building.parcelId === parcelId)
     .sort((left, right) => left.buildingId.localeCompare(right.buildingId));
-}
-
-/** The contract building view (float condition) for a projection or an observation fact. */
-export function builtStockOf(building: BuiltBuilding): BuiltStock {
-  return building;
-}
-
-/**
- * The public condition in `[0, 1]` that downstream experience and W2b's fire-danger rate read.
- * It is deliberately just the settled fact: this track computes no experience or fire outcome.
- */
-export function builtConditionOf(building: BuiltBuilding): number {
-  return building.state.condition;
 }

@@ -36,36 +36,6 @@ function emptyInterruptFilterPreferences(residentId: string): InterruptFilterPre
 }
 
 /**
- * The person edits their own list: add or remove people and choose which closed emergency
- * categories may interrupt them. Each edit is a new revision; the content is theirs alone.
- */
-export function editInterruptFilterPreferences(
-  preferences: InterruptFilterPreferences,
-  change: {
-    readonly addExceptionIds?: readonly string[];
-    readonly removeExceptionIds?: readonly string[];
-    readonly addEmergencyCategories?: readonly EmergencyCategory[];
-    readonly removeEmergencyCategories?: readonly EmergencyCategory[];
-  },
-): InterruptFilterPreferences {
-  const exceptions = new Set(preferences.exceptionIds);
-  for (const id of change.addExceptionIds ?? []) {
-    if (id === preferences.residentId) throw new Error('invalid-interrupt-filter:self-exception');
-    exceptions.add(id);
-  }
-  for (const id of change.removeExceptionIds ?? []) exceptions.delete(id);
-  const categories = new Set(preferences.emergencyCategories);
-  for (const category of change.addEmergencyCategories ?? []) categories.add(category);
-  for (const category of change.removeEmergencyCategories ?? []) categories.delete(category);
-  return {
-    ...preferences,
-    exceptionIds: [...exceptions].sort((left, right) => left.localeCompare(right, 'en')),
-    emergencyCategories: EMERGENCY_CATEGORIES.filter((category) => categories.has(category)),
-    revision: preferences.revision + 1,
-  };
-}
-
-/**
  * The sources that are an emergency by their own nature: the sleeper's own body crossing a
  * threshold, and a ward in their care. Every other source is ordinary while asleep.
  */

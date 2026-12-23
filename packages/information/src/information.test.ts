@@ -5,8 +5,6 @@ import {
   applyReviewEvent,
   applySharedRecordsEvent,
   assertContactEntry,
-  assertPublicEligibility,
-  assertScopedVisibility,
   bandCounts,
   canReadRegister,
   canReadScopedItem,
@@ -25,62 +23,6 @@ import {
   withReplyRight,
   withoutContact,
 } from './index';
-
-describe('scopedVisibility', () => {
-  test('validates visibility scope fields and enforces live membership reads', () => {
-    const memberScope = {
-      version: SCOPED_VISIBILITY_VERSION,
-      scope: 'member-scope' as const,
-      memberSubjectId: 'guild-1',
-    };
-    expect(() => assertScopedVisibility(memberScope)).not.toThrow();
-    expect(() =>
-      assertScopedVisibility({ version: SCOPED_VISIBILITY_VERSION, scope: 'member-scope' }),
-    ).toThrow(/member-subject/u);
-    expect(() =>
-      assertScopedVisibility({
-        version: SCOPED_VISIBILITY_VERSION,
-        scope: 'public',
-        memberSubjectId: 'guild-1',
-      }),
-    ).toThrow(/unexpected-member-subject/u);
-
-    expect(
-      canReadScopedItem(memberScope, {
-        viewerId: 'r1',
-        subjectId: 'guild-1',
-        at: 100,
-        isMember: (_subject, viewer, at) => viewer === 'r1' && at < 200,
-      }),
-    ).toBe(true);
-    expect(
-      canReadScopedItem(memberScope, {
-        viewerId: 'r1',
-        subjectId: 'guild-1',
-        at: 200,
-        isMember: (_subject, viewer, at) => viewer === 'r1' && at < 200,
-      }),
-    ).toBe(false);
-    expect(
-      canReadScopedItem(
-        { version: SCOPED_VISIBILITY_VERSION, scope: 'subject-only' },
-        { viewerId: 'r2', subjectId: 'r1', at: 100, isMember: () => true },
-      ),
-    ).toBe(false);
-  });
-
-  test('refuses member scope and attestations in public eligibility rules', () => {
-    expect(() =>
-      assertPublicEligibility({ visibility: 'public', attestationIds: [], scopedItems: [] }),
-    ).not.toThrow();
-    expect(() => assertPublicEligibility({ visibility: 'member-scope' })).toThrow(
-      /rejects-member-scope/u,
-    );
-    expect(() => assertPublicEligibility({ attestationIds: ['att-1'] })).toThrow(
-      /rejects-attestation/u,
-    );
-  });
-});
 
 describe('contacts', () => {
   test('enforces closed contact sources, keeps first edge, and gates direct messages', () => {

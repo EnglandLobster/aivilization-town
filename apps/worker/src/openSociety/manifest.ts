@@ -70,11 +70,8 @@ import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { foundW3CityWorldSlices } from './city/founding';
 import { foundOpeningTitles } from './housing/openingTenure';
 import { industryCatalogFreezeOf } from '@aivilization/world';
-import { foundW4WorldSlices } from './w4Founding';
 import { foundOpeningEquipment } from './equipment';
 import { foundOpeningPractice } from './workPractice';
-import { brainTierPolicyOf } from './brainTier/policy';
-import { scaleEnginePolicyOf } from './scaleEngine/policy';
 import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { foundFederationWorldSlice } from './federation/founding';
@@ -882,10 +879,7 @@ export function createOpenSocietyManifest(input: {
                 ? { sectorTax: true }
                 : {}),
               ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
-              ...(definition.gen2?.townRules !== undefined ||
-              definition.gen2?.activities !== undefined
-                ? { townRules: true }
-                : {}),
+              ...(definition.gen2?.townRules !== undefined ? { townRules: true } : {}),
             },
             definition,
           ),
@@ -989,31 +983,15 @@ export function createOpenSocietyManifest(input: {
       });
     }
   }
-  if (definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined) {
+  if (definition.gen2?.townRules !== undefined) {
     const rules = definition.gen2.townRules;
     const entries: { readonly ruleId: string; readonly value: TownRuleValue }[] = [];
     if (rules !== undefined) {
       for (const rule of rules.rules)
         entries.push({ ruleId: rule.key, value: structuredClone(rule.defaultValue) });
     }
-    if (
-      definition.gen2.activities !== undefined &&
-      !entries.some((entry) => entry.ruleId === 'leisure.stakes')
-    ) {
-      const initial = definition.gen2.activities.game.initialRules;
-      entries.push({
-        ruleId: 'leisure.stakes',
-        value: { mode: initial.mode, maxStakeCents: initial.maxStakeCents },
-      });
-    }
     if (entries.length > 0)
       world = writeTownRulesState(world, createInitialTownRules(entries, world.clock.now));
-  }
-  if (definition.gen2?.activities !== undefined) {
-    world = writeLeisureState(
-      world,
-      createInitialLeisureState(definition.gen2.activities, world.clock.now),
-    );
   }
   // state-owned-v1: open founding utility counters (stock moves enterprise -> counter shelf,
   // conserving total stock) so town electricity/water are immediately available from Day 0.
@@ -1394,9 +1372,6 @@ export function createOpenSocietyManifest(input: {
       enablePublicLaborEvent({
         projection: world,
         policies: policiesOf(world),
-        // W4.F (W3 soak P2-3): a W4 town keeps enterprise owners off the initial public payroll;
-        // every town without `w4` founds its configuration byte for byte as before.
-        ...(definition.w4 !== undefined ? { excludeEnterpriseOwners: true } : {}),
         // The definition's public posts: only those occupations are paid from public money, each
         // at its places (live run 2: every firm's owner drew a public wage at any workshop).
         ...(definition.institutions.publicEmployment?.posts === undefined
@@ -1488,22 +1463,6 @@ export function createOpenSocietyManifest(input: {
   world = foundOpeningPractice(world, definition);
   // equipment-depreciation-v1: the opening firms' equipment, valued as the town opens.
   world = foundOpeningEquipment(world, definition);
-  // W4 founding call point.
-  const enabledW4Features: readonly string[] =
-    definition.w4 === undefined
-      ? []
-      : [
-          ...(definition.w4.banking === undefined ? [] : ['local-commercial-bank-v1']),
-          ...(definition.w4.metro === undefined
-            ? []
-            : ['tax-collection-v1', 'district-administration-v1']),
-          ...(definition.w4.brain === undefined
-            ? []
-            : ['heterogeneous-brain-v1', 'scale-engine-v2']),
-        ];
-  world = foundW4WorldSlices(world, definition, enabledW4Features);
-  const brainTiers = brainTierPolicyOf({ enabledW4Features, definition });
-  const scaleEnginePolicy = scaleEnginePolicyOf({ definition });
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   // W5 founding-time policies.
   const w5Policy = {
@@ -1611,7 +1570,6 @@ export function createOpenSocietyManifest(input: {
     ...(definition.industry === undefined
       ? {}
       : { industryCatalog: industryCatalogFreezeOf(definition)! }),
-    ...(scaleEnginePolicy === undefined ? {} : { scaleEnginePolicy }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
       : {}),
@@ -1663,7 +1621,6 @@ export function createOpenSocietyManifest(input: {
       ...(intentionsPolicy ? { intentions: intentionsPolicy } : {}),
       // heterogeneous-brain-v1 tiers only a town with the interrupt hook: the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
-      ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
       ...w5Policy,
       ...schedulingPolicy,
     },
@@ -2069,12 +2026,10 @@ import {
 } from '@aivilization/society';
 import {
   canonicalAutoCounterOfferId,
-  createInitialLeisureState,
   createInitialStateOwnedState,
   createInitialTownRules,
   publicReliefWorldPolicies,
   resolveEnterpriseTradingPlaceId,
-  writeLeisureState,
   writeStateOwnedState,
   withOpeningEnterpriseOperatingPolicies,
   withStateOwnedOperatingPolicies,

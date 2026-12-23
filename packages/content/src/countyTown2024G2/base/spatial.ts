@@ -55,18 +55,6 @@ type Place = {
   readonly block: string;
 };
 
-export const COUNTY_BLOCKS = [
-  '东街',
-  '西街',
-  '南巷',
-  '北巷',
-  '新街',
-  '河沿',
-  '车站街',
-  'market-square',
-] as const;
-export type CountyV2Block = (typeof COUNTY_BLOCKS)[number];
-
 export const COUNTY_PLACES: readonly Place[] = deepFreeze([
   { locationId: 'county-gate', name: '镇口', type: '镇口', capacity: 300, block: '车站街' },
   {

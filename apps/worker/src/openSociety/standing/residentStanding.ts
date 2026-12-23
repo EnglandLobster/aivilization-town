@@ -23,8 +23,6 @@ import {
   outworkFareShort,
   outworkPhaseEtaAt,
   readOutworkByAgent,
-  readW4BankingState,
-  readW4MetroState,
   resolveAgentResidenceLocationId,
   type WorldCommandPolicies,
 } from '@aivilization/world';
@@ -156,27 +154,7 @@ export function residentRoles(
       ),
     );
   }
-  for (const office of Object.values(readW4MetroState(w)?.offices ?? {}))
-    if (office.holderIds.includes(actorId))
-      roles.push(
-        role('district-office', `区公所公职（${office.districtId}）`, ['区预算', '区公务'], {
-          subjectId: office.officeId,
-        }),
-      );
   const governed = new Set<string>();
-  for (const bank of Object.values(readW4BankingState(w)?.banks ?? {})) {
-    if (bank.status !== 'active' || !bank.officerIds.includes(actorId)) continue;
-    governed.add(bank.bankId);
-    const president = bank.officerIds[0] === actorId;
-    roles.push(
-      role(
-        'bank-officer',
-        `${bank.name}${president ? '行长' : '高管'}`,
-        ['bank.rates', 'bank.lend', 'bank.liquidity'],
-        { subjectId: bank.bankId, since: bank.charteredAt },
-      ),
-    );
-  }
   for (const grant of Object.values(charterProjectionOf(w)?.grants ?? {})) {
     if (grant.actorId !== actorId || grant.status !== 'active') continue;
     if (grant.roleId === 'bank-officer' && governed.has(grant.subjectId)) continue;
@@ -385,15 +363,6 @@ export function roleHolders(
 ): readonly { readonly id: string; readonly name: string; readonly title: string }[] | undefined {
   const w = state.world;
   const named = (id: string, title: string) => ({ id, name: nameOf(state, manifest, id), title });
-  if (kind === 'bank-officer')
-    return Object.values(readW4BankingState(w)?.banks ?? {})
-      .filter((bank) => bank.status === 'active')
-      .filter((bank) => typeof payload.bankId !== 'string' || bank.bankId === payload.bankId)
-      .flatMap((bank) =>
-        bank.officerIds.map((id, index) =>
-          named(id, `${bank.name}${index === 0 ? '行长' : '高管'}`),
-        ),
-      );
   if (kind === 'judge' || kind === 'office') {
     const offices = w.publicGovernance?.authority.offices;
     return (offices?.offices ?? [])
@@ -403,15 +372,6 @@ export function roleHolders(
         return holder === undefined ? [] : [named(holder.residentId, office.title)];
       });
   }
-  if (kind === 'district-office')
-    return Object.values(readW4MetroState(w)?.offices ?? {})
-      .filter(
-        (office) =>
-          typeof payload.districtId !== 'string' || office.districtId === payload.districtId,
-      )
-      .flatMap((office) =>
-        office.holderIds.map((id) => named(id, `区公所公职（${office.districtId}）`)),
-      );
   return undefined;
 }
 

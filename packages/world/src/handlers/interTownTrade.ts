@@ -22,7 +22,6 @@ import { publicInfraAddedCapacityOf } from '../publicInfra';
  */
 import {
   interTownContractsPastDeadline,
-  interTownServiceDay,
   type InterTownBoardStatus,
   type InterTownContract,
   type InterTownOffer,
@@ -135,58 +134,12 @@ export function foundInterTownTradeState(federation: CivFederationTerms): InterT
     freightPaidCents: 0,
   };
 }
-
-// --- envelope payloads (what crosses; a receiver replays from these alone, CV5) -------------
-
-export type TradeOfferEnvelopePayload = { readonly offer: InterTownOffer };
-export type TradeOfferWithdrawnEnvelopePayload = {
-  readonly offerId: string;
-  readonly sellerId: string;
-};
-export type TradeAcceptEnvelopePayload = {
-  readonly contract: InterTownContract;
-  readonly escrowCents: number;
-};
-export type TradeRefusedEnvelopePayload = {
-  readonly contractId: string;
-  readonly offerId: string;
-  readonly buyerId: string;
-  readonly amountCents: number;
-  readonly reason: string;
-};
-export type TradeShipmentEnvelopePayload = {
-  readonly contractId: string;
-  readonly shipmentId: string;
-  readonly sellerId: string;
-  readonly buyerId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly weightKg: number;
-  readonly departsAt: number;
-  readonly arrivesAt: number;
-};
-export type TradeSettlementEnvelopePayload = {
-  readonly contractId: string;
-  readonly sellerId: string;
-  readonly amountCents: number;
-};
 export type TradeDefaultEnvelopePayload = {
   readonly contractId: string;
   readonly buyerId: string;
   readonly amountCents: number;
   readonly shipBy: number;
 };
-
-// --- helpers ----------------------------------------------------------------------------------
-
-/** The capacity key of a departure: `<routeId>:<service day>`. */
-export function interTownCapacityKey(
-  federation: CivFederationTerms,
-  routeId: string,
-  departsAt: number,
-): string {
-  return `${routeId}:${interTownServiceDay(departsAt, federation.startsAt, federation.dayLengthMs)}`;
-}
 
 // --- landed-price inter-town trade (merged from interTownTradeV2) ----------------------------
 
@@ -436,40 +389,6 @@ export function handleInterTownV2OfferCommand(
       accountId: account.id,
     },
   };
-}
-
-export function handleInterTownV2WithdrawCommand(
-  input: TradeContext & { readonly offerId: string },
-): W3HandlerResult {
-  const trade = tradeOf(input);
-  if (!trade.ok) return trade.result;
-  const { federation, state } = trade;
-  const record = state.offers[input.offerId];
-  if (record === undefined) return rejected(refusal('trade:offer-unknown'));
-  if (record.offer.sellerId !== input.command.actorId) return rejected('trade:not-the-seller');
-  if (record.status === 'withdrawn') return rejected(refusal('trade:offer-withdrawn'));
-  if (record.status === 'taken') return rejected(refusal('trade:offer-taken'));
-  const at = input.command.issuedAt;
-  const builder = eventBuilder(input.command);
-  const sequence = input.command.nextSequence + builder.events.length;
-  const envelopes = record.offer.toTowns.map((toTown) =>
-    interTownEnvelope({
-      federation,
-      kind: 'trade.offer-withdrawn',
-      toTown,
-      channelSeq: sequence,
-      sentAt: at,
-      deliverAt: at + interTownRouteTo(federation, toTown)!.messageLatencyMs,
-      payload: { offerId: input.offerId, sellerId: record.offer.sellerId },
-    }),
-  );
-  builder.push('InterTownOfferWithdrawn', {
-    offerId: input.offerId,
-    sellerId: record.offer.sellerId,
-    envelopes,
-    at,
-  });
-  return { status: 'accepted', events: builder.events, data: { offerId: input.offerId } };
 }
 
 /** `trade.v2.buy`: take one whole offer at its landed price (goods escrow + freight to carrier). */
@@ -856,14 +775,6 @@ export function receiveInterTownV2Envelope(input: {
       return rejected(`envelope-kind-not-wired:${envelope.kind}`);
   }
   return { status: 'accepted', events: builder.events, data: { envelopeId } };
-}
-
-/** Store the sidecar after a v2 event; the applier uses the same writer. */
-export function withInterTownV2State(
-  projection: WorldProjection,
-  state: InterTownTradeState,
-): WorldProjection {
-  return writeInterTownTradeState(projection, state);
 }
 
 /** `inter-town-ship-deadline`: every seller-side contract past its ship-by defaults; refund sent. */

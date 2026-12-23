@@ -26,11 +26,6 @@ export * from './productionChain';
 export * from './renewableResources';
 export * from './valuation';
 export * from './twap';
-
-export type EconomyModuleStatus = {
-  readonly packageName: '@aivilization/economy';
-  readonly owns: 'commodities-production-markets';
-};
 export * from './commonAccountModel';
 export * from './commonAccounts';
 export * from './definitionTransfers';
@@ -58,13 +53,7 @@ export * from './statistics/publication';
 export * from './insurance/outsideInsurance';
 export * from './insurance/pricing';
 export * from './regeneratingStock';
-
-// W3 Wave 0 contracts: custody in circulation, the outside public-debt rate law, district series
-// and the composite hedonic reading with T11/T12.
-export * from './custody';
 export * from './districtSeries';
-export * from './compositePricing';
-export * from './compositePricingAudit';
 
 // W4 Wave 0: one barrel per block (RFC W4 §6 S17). Blocks add exports only to their own barrel.
 export * from './w4Banking';

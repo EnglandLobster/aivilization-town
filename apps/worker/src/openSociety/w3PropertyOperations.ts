@@ -11,26 +11,12 @@ import { reasonOfError, refusal } from '@aivilization/sim-core';
 import { W3_PROPERTY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
 import { refuse, w3KeyEnabled } from './property/context';
-import {
-  compositeProduce,
-  compositeRead,
-  compositeRegister,
-  formatRegister,
-  franchiseAgree,
-  franchiseRoyalty,
-  franchiseSign,
-  patentFile,
-  patentLicense,
-  patentRead,
-} from './property/invention';
 import { buildingContract, buildingStart } from './property/building';
 import {
   landGrant,
-  landRead,
   permitApply,
   permitDecide,
   propertyLien,
-  propertyRead,
   propertyRelease,
   propertySell,
 } from './property/land';
@@ -44,26 +30,14 @@ export function isW3PropertyFeatureOperation(name: string): name is W3PropertyFe
 const OPERATIONS: Readonly<
   Record<W3PropertyFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'composite.register': compositeRegister,
-  'composite.produce': compositeProduce,
-  'composite.read': compositeRead,
-  'patent.file': patentFile,
-  'patent.license': patentLicense,
-  'patent.read': patentRead,
-  'format.register': formatRegister,
-  'franchise.agree': franchiseAgree,
-  'franchise.sign': franchiseSign,
-  'franchise.royalty': franchiseRoyalty,
   'permit.apply': permitApply,
   'permit.decide': permitDecide,
   'building.start': buildingStart,
   'building.contract': buildingContract,
   'land.grant': landGrant,
-  'land.read': landRead,
   'property.sell': propertySell,
   'property.lien': propertyLien,
   'property.release': propertyRelease,
-  'property.read': propertyRead,
 };
 
 /**

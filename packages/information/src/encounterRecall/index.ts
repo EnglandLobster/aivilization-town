@@ -1,17 +1,3 @@
-/**
- * `encounter-recall-v1` fold (RFC W2b §4 D14, §9 invariant 15).
- *
- * Only the already-bounded `nearby` sighting view feeds this table: at most one record per
- * (resident, other) pair, incremented when the pair is seen together. No town-wide pair counting
- * happens here, and the fragment a resident reads carries a count and a date, never a score.
- */
-import {
-  ENCOUNTER_RECALL_VERSION,
-  assertEncounterRecallTerms,
-  type EncounterRecallFragment,
-  type EncounterRecallTerms,
-} from '../encounterRecall';
-
 export type EncounterSighting = {
   readonly metCount: number;
   readonly lastSeenAt: number;
@@ -77,33 +63,4 @@ export function decideEncounterRecords(input: {
       placeId: input.placeId,
       at: input.at,
     }));
-}
-
-/** The self-only fragments, most recently seen first, bounded by the definition. */
-export function encounterFragments(
-  state: EncounterRecallState,
-  residentId: string,
-  terms: EncounterRecallTerms,
-): readonly EncounterRecallFragment[] {
-  assertEncounterRecallTerms(terms);
-  const own = state.sightings[residentId] ?? {};
-  return Object.keys(own)
-    .sort((a, b) => {
-      const left = own[a]!;
-      const right = own[b]!;
-      if (left.lastSeenAt !== right.lastSeenAt) return right.lastSeenAt - left.lastSeenAt;
-      return a.localeCompare(b, 'en');
-    })
-    .slice(0, terms.maxFragments)
-    .map((otherId) => {
-      const sighting = own[otherId]!;
-      return {
-        version: ENCOUNTER_RECALL_VERSION,
-        residentId,
-        otherId,
-        metCount: sighting.metCount,
-        lastSeenAt: sighting.lastSeenAt,
-        ...(sighting.lastPlaceId === undefined ? {} : { lastPlaceId: sighting.lastPlaceId }),
-      };
-    });
 }

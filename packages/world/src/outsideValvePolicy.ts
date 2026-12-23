@@ -1,14 +1,3 @@
-/**
- * Deterministic scale-tapering policy for Outside World Node 0 (`outside-valve-policy-v1`).
- *
- * As a civilization scales from a single isolated town (N = 1) to a multi-town regional cluster
- * (3 -> 10 -> 20 -> 50 -> 100+ towns), Node 0's per-town external supply/demand/population valve
- * tapers monotonically so domestic inter-town circulation organically replaces external dependency
- * without hardcoded bans, tariffs, or price controls.
- */
-
-export const OUTSIDE_VALVE_POLICY_VERSION = 'outside-valve-policy-v1' as const;
-
 export const OUTSIDE_VALVE_SCALE_ANCHORS: readonly (readonly [
   townCount: number,
   valveScale: number,

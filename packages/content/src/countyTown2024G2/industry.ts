@@ -7,9 +7,6 @@ import type { DimensionRule, MethodSpec, Requirement, UseSpaceTerms } from '@aiv
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_G2_USE_SPACE } from './useSpace';
 
-/** Kept as a named export for readers that still refer to the terms alone. */
-export const G2_INDUSTRY_USE_SPACE: UseSpaceTerms = COUNTY_G2_USE_SPACE.terms;
-
 const CORE_DIMENSIONS = [
   'mass',
   'energy',

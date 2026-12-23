@@ -185,12 +185,6 @@ function correspondence(commits: Records, id: string, at: number) {
           add('本人诉求', filing.case.claim, true);
       }
     }
-    for (const e of c.activityEvents ?? []) {
-      if (e.type === 'ActivityInvited' && e.invitation.guestId === id)
-        add('收到请帖', e.invitation.hostId + ' · ' + e.invitation.activityId);
-      if (e.type === 'ActivityAnswered' && e.guestId === id)
-        add('本人回帖', e.attend ? '应邀' : '婉拒');
-    }
     for (const e of c.agreementEvents ?? [])
       if (e.type === 'CaseChanged') {
         if (e.change === 'filed' && e.case.filerId === id) add('本人诉求', e.case.claim, true);

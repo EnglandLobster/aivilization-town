@@ -18,7 +18,6 @@ export const MOOD_DIMENSIONS = ['mood', 'stress'] as const;
 export type MoodDimension = (typeof MOOD_DIMENSIONS)[number];
 
 export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v3';
-export const RESIDENT_MOOD_V3_POLICY_VERSION = RESIDENT_MOOD_POLICY_VERSION;
 
 /**
  * The recorded, manifest-facing terms of `resident-mood-v1`. Structurally identical to
@@ -40,8 +39,6 @@ export type ResidentMoodState = {
   readonly mood: number;
   readonly stress: number;
 };
-
-export type MoodState = ResidentMoodState;
 
 /**
  * The settlement rates pinned by `resident-mood-v3`: the body's factors plus the person's social

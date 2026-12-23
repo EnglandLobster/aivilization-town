@@ -31,11 +31,6 @@ export * from './streetFootfall';
 export * from './townPulse';
 export * from './weather';
 
-export type WorldModuleStatus = {
-  readonly packageName: '@aivilization/world';
-  readonly owns: 'server-authoritative-command-event-projection';
-};
-
 export * from './accountingFacts';
 export * from './residentCommerce';
 export * from './goodsOnSale';
@@ -56,7 +51,6 @@ export * from './projectionReducers/registry';
 export * from './projectionDraft';
 export * from './handlers/landTenure';
 export * from './handlers/sectorTax';
-export * from './handlers/reports';
 export {
   clinicOnCallRoster,
   clinicStaffOnDuty,
@@ -174,7 +168,6 @@ export * from './gApplier';
 export * from './handlers/charter';
 export * from './handlers/charterPorts';
 export * from './hApplier';
-export * from './handlers/partnership';
 export * from './handlers/lowCashReminder';
 export { publicPostApplications } from './handlers/economic';
 
@@ -187,13 +180,7 @@ export { applyW2bCommonsEvent } from './w2bCommonsApplier';
 export * from './w3Events';
 export * from './w3Terms';
 export * from './w3Ports';
-export { applyW3InstitutionEvent } from './w3InstitutionApplier';
-// W3 block Ⅰ: the institutions sidecar, handlers and port bindings.
-export { W3_INSTITUTION_EVENT_TYPES } from './w3InstitutionApplier';
-export * from './w3InstitutionSidecar';
 export * from './handlers/custody';
-export * from './handlers/insolvency';
-export * from './handlers/claims';
 export { applyW3PropertyEvent } from './w3PropertyApplier';
 // W3 block Ⅱ: its slice, additive events, handlers and port bindings.
 export * from './w3PropertyApplierState';
@@ -203,9 +190,6 @@ export * from './handlers/landGrant';
 export * from './handlers/permits';
 export * from './handlers/construction';
 export * from './construction';
-export * from './handlers/composite';
-// W3.F: the judicial sale of real property across blocks Ⅰ and Ⅱ.
-export * from './handlers/judicialPropertySale';
 export { applyW3CityEvent } from './w3CityApplier';
 // W3 block Ⅲ (city): districts, transit, diffusion, carriage; who arrived and who left.
 export * from './handlers/districts';
@@ -214,15 +198,6 @@ export * from './handlers/transit';
 export * from './handlers/diffusion';
 export * from './handlers/townArrival';
 export * from './handlers/townDeparture';
-
-// W4 Wave 0 contracts, ports and the two block barrels (RFC W4 §6 S3–S5, S17). Blocks add exports
-// only to their own barrel (`w4Banking.ts`, `w4Metro.ts`); this index does not change during W4.
-export * from './w4Events';
-export * from './w4Terms';
-export * from './w4Ports';
-export * from './w4PortBindings';
-export * from './w4Banking';
-export * from './w4Metro';
 // W5 Wave 0 contracts, ports and the two block barrels (RFC W5 §6 S1–S6, S17). Blocks add exports
 // only to their own barrel (`interTownTrade.ts`, `interTownMigration.ts`); this index does not change
 // during W5.
@@ -241,7 +216,6 @@ export {
   ENTERPRISE_DELEGATED_AUDIT_LIMIT,
   makeEnterpriseOrgEvent,
   PIECE_BONUS_SETTLED_LIMIT,
-  readEnterpriseDelegatedAudit,
   readEnterpriseDelegatedAuditFor,
   readEnterprisePieceBonusSettled,
   type EnterpriseDelegatedActionRecordedPayload,
@@ -254,7 +228,6 @@ export {
   fundEnterpriseRefusal,
   handleSetEnterpriseOperatingPolicyCommand,
   hasActiveFormalEmployment,
-  joinEnterpriseRefusal,
   payDividendRefusal,
   postEnterpriseJobRefusal,
   readEnterpriseRestockAlerts,
@@ -274,19 +247,11 @@ export {
   workRoomAt,
 } from './townFacilities';
 export * from './shopfronts';
-export {
-  townBankDepositRefusal,
-  townBankLoanEligibility,
-  townBankRepayDefaultedLoanRefusal,
-  townBankWithdrawableCents,
-  townBankWithdrawRefusal,
-} from './handlers/credit';
+export { townBankRepayDefaultedLoanRefusal } from './handlers/credit';
 export { resolveSleepRecoveryMultiplier } from './handlers/physiology';
 export * from './firmProduction';
 export * from './standingCrops';
 export * from './outwork';
-export * from './leisure';
-export * from './leisureEvents';
 export * from './townRules';
 export * from './onlineTrade';
 export * from './logistics';
@@ -304,9 +269,6 @@ export * from './serviceProjection';
 
 export * from './associativeRecall';
 export * from './goodsAccounts';
-export * from './demandCallEvents';
-export * from './demandCallProjection';
-export * from './handlers/demandCalls';
 
 export * from './industryFactoryModel';
 export * from './industryFactoryEvents';
@@ -314,3 +276,4 @@ export * from './industryFactory';
 export * from './keptStock';
 export * from './firmBooks';
 export type * from './refusals';
+export * from './handlers/foreclosure';

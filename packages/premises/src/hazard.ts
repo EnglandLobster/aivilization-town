@@ -12,7 +12,6 @@
  */
 
 export const HAZARD_PHYSICS_VERSION = 'hazard-physics-v1' as const;
-export type HazardPhysicsVersion = typeof HAZARD_PHYSICS_VERSION;
 
 export const HAZARD_KINDS = ['fire', 'work-injury'] as const;
 export type HazardKind = (typeof HAZARD_KINDS)[number];

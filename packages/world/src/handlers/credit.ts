@@ -35,54 +35,6 @@ import {
   resolveCommandAgent,
 } from './shared';
 
-/**
- * Shared town-bank preconditions used by both command handlers and affordance menus so menus
- * never offer actions the town bank will unconditionally reject.
- */
-export function townBankDepositRefusal(input: {
-  readonly projection: WorldProjection;
-  readonly agentId: string;
-  readonly amount?: number;
-}): RefusalReason | undefined {
-  const bank = input.projection.bank;
-  if (bank === undefined) return 'bank is unavailable';
-  const agent = input.projection.agents[input.agentId];
-  if (agent === undefined) return 'agent is missing';
-  const needed = input.amount ?? 1;
-  if (agent.balance < needed)
-    return refusal('balance-short', { requiredCents: needed, availableCents: agent.balance });
-  return undefined;
-}
-
-export function townBankWithdrawableCents(input: {
-  readonly projection: WorldProjection;
-  readonly agentId: string;
-}): number {
-  const bank = input.projection.bank;
-  if (bank === undefined) return 0;
-  const id = asAgentId(input.agentId);
-  const deposit = withdrawableDepositBalance(bank, id);
-  return Math.max(0, Math.min(deposit, bank.balance));
-}
-
-export function townBankWithdrawRefusal(input: {
-  readonly projection: WorldProjection;
-  readonly agentId: string;
-  readonly amount?: number;
-}): RefusalReason | undefined {
-  const bank = input.projection.bank;
-  if (bank === undefined) return 'bank is unavailable';
-  const agent = input.projection.agents[input.agentId];
-  if (agent === undefined) return 'agent is missing';
-  const needed = input.amount ?? 1;
-  const available = townBankWithdrawableCents({
-    projection: input.projection,
-    agentId: input.agentId,
-  });
-  if (available < needed) return 'insufficient withdrawable deposit';
-  return undefined;
-}
-
 export function townBankRepayDefaultedLoanRefusal(input: {
   readonly projection: WorldProjection;
   readonly agentId: string;
@@ -101,28 +53,6 @@ export function townBankRepayDefaultedLoanRefusal(input: {
     input.amount === undefined ? agent.balance : Math.min(input.amount, agent.balance);
   if (!(available > 0)) return refusal('insufficient-balance');
   return undefined;
-}
-
-export function townBankLoanEligibility(input: {
-  readonly projection: WorldProjection;
-  readonly agentId: string;
-  readonly policy: CreditPolicy;
-}): { readonly limit: number; readonly open: number; readonly allowed: boolean } {
-  const bank = input.projection.bank;
-  if (bank === undefined) return { limit: 0, open: 0, allowed: false };
-  const id = asAgentId(input.agentId);
-  const limit = resolveCreditLimitForBank({ bank, borrowerAgentId: id, policy: input.policy });
-  const open = countedLoansByBorrower(bank, id).length;
-  const estateBlocked =
-    input.projection.estateCredit !== undefined &&
-    estateCreditOutstandingLoanCount(bank, id) >=
-      input.projection.estateCredit.policy.maxLoansPerCustomer;
-  const capped = Math.min(limit, bank.balance);
-  return {
-    limit: capped,
-    open,
-    allowed: !estateBlocked && capped >= 1 && open < input.policy.maxLoansPerAgent,
-  };
 }
 
 /**

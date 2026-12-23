@@ -11,16 +11,8 @@ import { createOpenSocietyManifest } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import {
-  applyAuthorizedFactsPresentation,
-  buildAuthorizedFactProjection,
-  lookupAuthorizedFactDetail,
-} from './authorizedFacts';
+import { buildAuthorizedFactProjection, lookupAuthorizedFactDetail } from './authorizedFacts';
 import { queryNecessaryFacts } from './necessaryFacts';
-import {
-  loadReadOnlyOpenSocietyState,
-  queryAuthorizedFactsReadOnly,
-} from './readOnlyAuthorizedFacts';
 import { buildPeerFactsContext } from './peerFactsContext';
 import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
@@ -62,115 +54,6 @@ function atTime(base: OpenSocietyState, now: number): OpenSocietyState {
 }
 
 describe('authorized facts: complete history before presentation truncation', () => {
-  test('an eighth peer and more than four facts per peer survive full generation and necessary facts', () => {
-    const { manifest, state: base, ids } = baseTown(12);
-    const viewer = ids[0]!;
-    const peers = ids.slice(1, 11);
-    const now = 10 * DAY;
-    const messages: Record<string, unknown> = {};
-    const obligations: Record<string, unknown> = {};
-    peers.forEach((peer, index) => {
-      for (let n = 0; n < 5; n++) {
-        const id = `m-${index}-${n}`;
-        messages[id] = {
-          id,
-          senderId: peer,
-          recipientId: viewer,
-          content: `第${index + 1}人第${n + 1}条往来`,
-          sentAt: 500 + index * 100 + n,
-        };
-      }
-      const obligationId = `ob-${index}`;
-      obligations[obligationId] = {
-        id: obligationId,
-        source: { kind: 'opening', id: `loan-${index}` },
-        debtorId: peer,
-        creditorId: viewer,
-        content: { kind: 'money', amountCents: 10_000 + index },
-        dueAt: now + 2 * DAY,
-        graceUntil: now + 3 * DAY,
-        status: 'open',
-        createdAt: 200 + index,
-      };
-    });
-    const state = atTime(
-      asState({
-        ...base,
-        information: { ...base.information, messages },
-        agreements: {
-          agreements: {},
-          obligations,
-          cases: {},
-          openAgreements: [],
-          openObligations: Object.keys(obligations),
-          openCases: [],
-        },
-      }),
-      now,
-    );
-    const projection = buildAuthorizedFactProjection(state, manifest, viewer);
-    const factPeers = new Set(
-      projection.facts.map((fact) => fact.peerId).filter((id): id is string => id !== undefined),
-    );
-    for (const peer of peers) expect(factPeers.has(peer)).toBe(true);
-    for (const peer of peers) {
-      const inbox = projection.facts.filter(
-        (fact) => fact.peerId === peer && fact.source.channel === 'message-inbox',
-      );
-      expect(inbox).toHaveLength(5);
-      // Every full fact keeps its original reference, role, source, both times and the full text.
-      for (const fact of inbox) {
-        expect(fact.originalRef).toBe(`message-inbox:${fact.source.recordId}`);
-        expect(fact.role).toBe('recipient');
-        expect(fact.source.recordKind).toBe('message');
-        expect(typeof fact.occurredAt).toBe('number');
-        expect(typeof fact.learnedAt).toBe('number');
-        expect(fact.originalText).toContain('往来');
-      }
-    }
-    const factsForPeer = (peer: string) => projection.facts.filter((fact) => fact.peerId === peer);
-
-    const legacy = buildPeerFactsContext(state, manifest, viewer, { unreadSenders: peers });
-    expect(legacy?.peers).toHaveLength(7);
-    for (const peer of legacy?.peers ?? []) expect(peer.facts.length).toBeLessThanOrEqual(4);
-    const omittedPeer = peers.find(
-      (peer) => !(legacy?.peers ?? []).some((entry) => entry.peerId === peer),
-    );
-    if (omittedPeer === undefined) throw new Error('expected an eighth peer beyond the legacy cap');
-    const fullForOmitted = factsForPeer(omittedPeer);
-    expect(fullForOmitted.length).toBeGreaterThan(4);
-
-    // Presentation truncation is applied only afterwards; it never changes the full projection.
-    const presented = applyAuthorizedFactsPresentation(projection, {
-      maxPeers: 7,
-      factsPerPeer: 4,
-    });
-    expect(presented.totalFacts).toBe(projection.facts.length);
-    expect(presented.omittedPeers).toBeGreaterThanOrEqual(3);
-    expect(presented.omittedFacts).toBeGreaterThan(0);
-    expect(presented.presentation.facts.every((fact) => fact.summary.length > 0)).toBe(true);
-
-    // The necessary-facts entry still reaches the omitted eighth peer's open debt.
-    const necessary = queryNecessaryFacts({
-      state,
-      manifest,
-      viewerId: viewer,
-      decisionType: '借入借出',
-      counterpartyId: omittedPeer,
-      commitPrefix: state.revision,
-    });
-    const omittedDebt = necessary.items.find(
-      (item) => item.category === 'unsettled-money' && item.peerId === omittedPeer,
-    );
-    expect(omittedDebt).toBeDefined();
-    expect(omittedDebt?.details).toEqual({
-      lookup: 'authorized-fact-detail',
-      ref: omittedDebt?.originalRef,
-      recordKind: 'obligation',
-    });
-    expect(omittedDebt?.details.ref).toMatch(/^credit:ob-/);
-  });
-
   test('the fifth default of one person and its later court remedy stay together in one necessary line', () => {
     const { manifest, state: base, ids } = baseTown(4);
     const viewer = ids[0]!;
@@ -1229,54 +1112,5 @@ describe('authorized facts: complete history before presentation truncation', ()
         originalRef: pending!.details.ref,
       }),
     ).toBeDefined();
-  });
-
-  test('read-only commit-prefix query replays to the exact prefix without writing', () => {
-    const { root, runtime, manifest, ids } = baseTown(4);
-    const viewer = ids[0]!;
-    const first = runtime.advanceTime(HOUR, 'lane-a-advance-1');
-    expect(first.ok, first.error).toBe(true);
-    const stateAtOne = runtime.state;
-    expect(stateAtOne.revision).toBeGreaterThan(0);
-    const expected = buildAuthorizedFactProjection(stateAtOne, manifest, viewer);
-    const second = runtime.advanceTime(HOUR, 'lane-a-advance-2');
-    expect(second.ok, second.error).toBe(true);
-    expect(runtime.state.revision).toBeGreaterThan(stateAtOne.revision);
-    const snapshotsDir = join(root, 'journal-snapshots');
-    const beforeFiles = (() => {
-      try {
-        return readdirSync(snapshotsDir).sort();
-      } catch {
-        return [];
-      }
-    })();
-
-    const readOnly = queryAuthorizedFactsReadOnly({
-      townRoot: root,
-      viewerId: viewer,
-      commitPrefix: stateAtOne.revision,
-    });
-    expect(readOnly.commitSequence).toBe(stateAtOne.revision);
-    expect(readOnly.simTime).toBe(stateAtOne.world.clock.now);
-    expect(readOnly.facts).toEqual(expected.facts);
-    const loaded = loadReadOnlyOpenSocietyState({
-      townRoot: root,
-      commitPrefix: stateAtOne.revision,
-    });
-    expect(loaded.state.world.clock.now).toBe(stateAtOne.world.clock.now);
-    const afterFiles = (() => {
-      try {
-        return readdirSync(snapshotsDir).sort();
-      } catch {
-        return [];
-      }
-    })();
-    expect(afterFiles).toEqual(beforeFiles);
-    expect(() =>
-      loadReadOnlyOpenSocietyState({
-        townRoot: root,
-        commitPrefix: runtime.state.revision + 1000,
-      }),
-    ).toThrow('read-only-commit-not-found');
   });
 });

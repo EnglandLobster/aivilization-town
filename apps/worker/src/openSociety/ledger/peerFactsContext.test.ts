@@ -92,7 +92,6 @@ function withChannel(
     | 'inPerson'
     | 'message'
     | 'gift'
-    | 'activity'
     | 'household'
     | 'follow'
     | 'contact'
@@ -142,36 +141,6 @@ function withChannel(
     }
     case 'gift':
       state['ledger'] = giftLedger(actorId, peerId, 120);
-      break;
-    case 'activity':
-      state['activity'] = {
-        version: 'activity-v1',
-        activities: {
-          'activity-1': {
-            id: 'activity-1',
-            hostId: peerId,
-            kind: 'wedding',
-            title: '喜宴',
-            startAt: 130,
-            visibility: 'invited',
-            createdAt: 125,
-            status: 'held',
-            heldAt: 130,
-            endAt: 140,
-          },
-        },
-        invitations: {
-          'invite-1': {
-            id: 'invite-1',
-            activityId: 'activity-1',
-            hostId: peerId,
-            guestId: actorId,
-            status: 'attending',
-            invitedAt: 126,
-          },
-        },
-        occasions: {},
-      };
       break;
     case 'household':
       state['households'] = {
@@ -328,7 +297,6 @@ describe('peerFacts context slice', () => {
       { channel: 'inPerson', fact: 'inPerson', summary: '明天见' },
       { channel: 'message', fact: 'message-inbox', summary: '周三还钱' },
       { channel: 'gift', fact: 'ledger-v1', summary: '用途：随礼' },
-      { channel: 'activity', fact: 'activity-v1', summary: '结婚' },
       { channel: 'household', fact: 'household', summary: '伴侣' },
       { channel: 'contact', fact: 'contact-book', summary: '通讯录' },
       { channel: 'encounter', fact: 'encounterRecall', summary: '偶遇' },

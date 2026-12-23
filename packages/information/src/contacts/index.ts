@@ -135,8 +135,3 @@ export function openingContactEntry(input: {
     addedAt: input.at,
   };
 }
-
-/** True when a source is one of the closed set; used by the worker's anti-corruption fold. */
-export function isContactSource(value: string): value is ContactSource {
-  return (CONTACT_SOURCES as readonly string[]).includes(value);
-}

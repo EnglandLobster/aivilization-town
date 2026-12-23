@@ -26,27 +26,6 @@ const reviewFact = {
 
 export const REVIEW_TOOLS_V1: readonly OpenToolDefinition[] = [
   tool(
-    'reviews.list',
-    'Read reviews as their authors wrote them, newest first, with one record per fact and author. Filter by review, subject, author or the exact fact (kind and source id together). Only per-star-level counts are returned; nothing is averaged, scored or ranked. A non-party’s fact projection carries no amount, price, wage, illness or private text.',
-    false,
-    {
-      reviewId: text('Exact review ID', 120),
-      subjectId: text('Reviews about this resident', 96),
-      authorId: text('Reviews written by this resident', 96),
-      factKind: choice(FACT_REF_KINDS),
-      factSourceId: text('Exact source record ID; factKind is required with it', 240),
-      ...page,
-    },
-    [],
-  ),
-  tool(
-    'reviews.facts',
-    'List the facts you may attach a review to, newest first: orders you were a party to, your employment joins and leaves, your medical charges, public office acts, court rulings and public registrations. Public facts appear to every living resident; party facts only to their parties.',
-    false,
-    { kind: choice(FACT_REF_KINDS), ...page },
-    [],
-  ),
-  tool(
     'reviews.attach',
     'Attach one review, in your own words, to an existing fact you are eligible to review: a party reviews the other party; any living resident reviews the holder of a public office act, a judge’s ruling or a public registrar. Stars 1-5 are optional and yours. One review per fact; it cannot be edited.',
     true,
@@ -56,20 +35,6 @@ export const REVIEW_TOOLS_V1: readonly OpenToolDefinition[] = [
       stars: { ...integer('Your own stars, 1 to 5', 5), minimum: 1 },
     },
     ['kind', 'sourceId', 'content'],
-  ),
-  tool(
-    'reviews.reply',
-    'As the reviewed party, answer one review about you once, in public. For an office act, the office’s current holder may answer the holder at the time. It cannot be edited.',
-    true,
-    { reviewId: text('Review ID (attested-review-N)', 120), content: text('Your reply', 500) },
-    ['reviewId', 'content'],
-  ),
-  tool(
-    'orders.review-reply',
-    'attested-reviews-v1: alias of reviews.reply for the market app; answers exactly one review of an order, once.',
-    true,
-    { reviewId: text('Review ID', 120), content: text('Your reply', 500) },
-    ['reviewId', 'content'],
   ),
 ];
 

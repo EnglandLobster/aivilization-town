@@ -1,18 +1,4 @@
 /**
- * Inter-town migration contracts (W5 Wave 0, RFC W5 D6, D9, D10). Types and frozen constants only;
- * block Ⅱ owns this directory and adds departure eligibility, the portable bundle and the quota
- * ruling beside it.
- *
- * Migration is a real journey: a resident leaves from their town's passenger station, carries cash
- * in civilization custody (`civ:travel:<journeyId>`) and pays the fare to the outside carrier. On
- * arrival the destination's publicly voted immigration limit decides; a full quota sends them back
- * with every cent. Only objective qualifications and their own memory summary travel; property,
- * deposits, debts and shares stay at home and stay theirs.
- */
-
-export const INTER_TOWN_MIGRATION_VERSION = 'inter-town-migration-v1' as const;
-
-/**
  * Appended optional journey marker: the traveller's simulated body travels with the journey.
  * A town that still keeps an older record replaces its physiology from `person` on arrival;
  * journeys committed before this marker keep their historical projection unchanged.

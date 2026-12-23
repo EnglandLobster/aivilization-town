@@ -100,10 +100,8 @@ export {
   emptyLedgerState,
   foldLedgerWorldEvents,
   ledgerAccountsOf,
-  ledgerGoodsEntries,
   ledgerGoodsViewsFor,
   ledgerMoneyEntries,
-  ledgerMoneyEntriesByPurpose,
   ledgerMoneyViewsFor,
   normalizeLedgerState,
 } from './openSociety/ledger/ledger';
@@ -147,7 +145,6 @@ export type {
   SupplementalFactChannel,
 } from './openSociety/ledger/authorizedFactTypes';
 export {
-  applyAuthorizedFactsPresentation,
   buildAuthorizedFactProjection,
   dayLengthOfManifest,
   isPermissionScopeAllowed,
@@ -159,15 +156,6 @@ export {
   classifyHighRiskRequest,
   largePaymentThreshold,
 } from './openSociety/ledger/highRiskAction';
-export {
-  loadReadOnlyOpenSocietyState,
-  queryAuthorizedFactsReadOnly,
-} from './openSociety/ledger/readOnlyAuthorizedFacts';
-export type {
-  ReadOnlyAuthorizedFactsQuery,
-  ReadOnlyStateAtCommit,
-  ReadOnlyStateQuery,
-} from './openSociety/ledger/readOnlyAuthorizedFacts';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefinition';
 /** The town-definition seam interfaces found, verify and export towns through. */

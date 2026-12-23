@@ -43,12 +43,3 @@ export type SuccessionControlExecutionEvent =
       readonly type: 'SuccessionControlOfferRecorded';
       readonly record: SuccessionControlOfferRecord;
     };
-export type SuccessionControlOfferInput = {
-  readonly id: string;
-  readonly arrangementId: string;
-  readonly expectedArrangementRevision: number;
-  readonly termsRevision: number;
-  readonly kind: SuccessionControlKind;
-  readonly resourceId: string;
-  readonly expiresAt: number;
-};

@@ -14,13 +14,6 @@ import { deepFreeze } from '../../deepFreeze';
 
 const source = 'county-town-2024-v2 calibration (2024 county wage, tax and public-budget data)';
 
-/** Daily wage anchors by tier; public and private posts of a tier share the same anchor. */
-export const COUNTY_DAILY_WAGE_ANCHORS = deepFreeze({
-  general: 12_000,
-  skilled: 16_800,
-  professional: 21_600,
-} as const);
-
 export const COUNTY_OCCUPATIONS: OccupationCatalog = deepFreeze({
   occupations: [
     {
@@ -306,28 +299,6 @@ export const COUNTY_OCCUPATIONS: OccupationCatalog = deepFreeze({
   ],
 });
 
-/** Industry tags shared by recipes, skill qualifications and the sector tax. */
-export const COUNTY_INDUSTRY_TAGS: readonly string[] = deepFreeze([
-  'agriculture',
-  'food-processing',
-  'catering',
-  'timber',
-  'building-materials',
-  'carpentry',
-  'textiles',
-  'light-industry',
-  'machinery',
-  'energy',
-  'repair',
-  'logistics',
-  'retail',
-  'services',
-  'personal-service',
-  'health',
-  'education',
-  'public-service',
-]);
-
 /** The unified classification tax/subsidy schedule; public services, health and education collect nothing. */
 export const COUNTY_SECTOR_TAX: SectorTaxSchedule = deepFreeze({
   version: 'sector-tax',
@@ -384,9 +355,3 @@ export function countyV2RemittanceRule(
     fixedAmount,
   };
 }
-
-export const COUNTY_BASE_TRANSFERS: DefinitionTransferSchedule = deepFreeze({
-  version: 'definition-transfers-v1',
-  currency: 'CNY',
-  rules: [COUNTY_SUPERIOR_GRANT],
-});

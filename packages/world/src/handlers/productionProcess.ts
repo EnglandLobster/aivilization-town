@@ -35,27 +35,6 @@ export type ProductionProcessHandlerResult =
   | { readonly accepted: true; readonly events: readonly WorldEvent[] }
   | { readonly accepted: false; readonly reason: string };
 
-/** The process-v2 opt-in, committed as a material fact beside `MaterialsEnabled`. */
-export function enableProductionProcessEvent(input: {
-  readonly simulationId: string;
-  readonly requestId: string;
-  readonly nextSequence: number;
-  readonly at: number;
-  readonly policy: ProcessPolicy;
-}): WorldEvent {
-  return createEventEnvelope({
-    id: `${input.requestId}:process-enabled`,
-    simulationId: input.simulationId,
-    type: 'ResidentMaterialsCommitted',
-    sequence: input.nextSequence,
-    occurredAt: input.at,
-    payload: {
-      policyVersion: 'resident-materials-v2' as const,
-      events: [{ type: 'MaterialProcessEnabled' as const, policy: input.policy }],
-    },
-  });
-}
-
 /** The handler the `process-session` slot names; `request` carries the command family. */
 export function handleAgentStartProcessCommand(
   input: ProductionProcessHandlerInput,

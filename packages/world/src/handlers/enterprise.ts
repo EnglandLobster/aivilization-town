@@ -122,26 +122,6 @@ const holdsOf = (w: WorldProjection, enterprise: EnterpriseState) => {
   return workplaceHolds === undefined ? {} : { workplaceHolds };
 };
 
-/**
- * Shared preconditions used by both enterprise command handlers and affordance menus so the menu
- * never offers an action the world will unconditionally reject.
- */
-export function joinEnterpriseRefusal(input: {
-  readonly projection: WorldProjection;
-  readonly enterpriseId: string;
-  readonly agentId: string;
-}): RefusalReason | undefined {
-  const enterprise = input.projection.enterprises[input.enterpriseId];
-  if (enterprise === undefined || enterprise.status !== 'active')
-    return refusal('enterprise-closed');
-  const agent = input.projection.agents[input.agentId];
-  if (agent === undefined) return 'agent is missing';
-  if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId))
-    return refusal('already-employed', { job: String(agent.job) });
-  const decision = decideJoinEnterprise({ enterprise, agentId: agent.agentId });
-  return decision.status === 'rejected' ? decision.reason : undefined;
-}
-
 export function postEnterpriseJobRefusal(input: {
   readonly projection: WorldProjection;
   readonly enterpriseId: string;

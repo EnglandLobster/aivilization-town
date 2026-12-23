@@ -68,16 +68,6 @@ export type CompositeProducedPayload = {
   readonly at: number;
 };
 
-export type PatentRoyaltyPaidPayload = {
-  readonly licenseId: string;
-  readonly patentId: string;
-  readonly units: number;
-  readonly amount: number;
-  readonly runId: string;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-
 export type W3FormatTemplateRegisteredPayload = FormatTemplateRegisteredPayload & {
   readonly template: FormatTemplate;
   readonly registrantId: string;
@@ -187,31 +177,6 @@ export type ConstructionCompletedPayload = {
   /** The site, now the building. */
   readonly place: BuildingPlace;
   readonly at: number;
-};
-
-export const W3_PROPERTY_LOCAL_EVENT_TYPES = [
-  'CompositeProduced',
-  'PatentRoyaltyPaid',
-  'FranchiseRoyaltyPaid',
-  'ConstructionStarted',
-  'ConstructionTakenOver',
-  'ConstructionStalled',
-  'ConstructionCompleted',
-  'PropertyInherited',
-  'PropertySharesChanged',
-] as const;
-export type W3PropertyLocalEventType = (typeof W3_PROPERTY_LOCAL_EVENT_TYPES)[number];
-
-export type W3PropertyLocalPayloadByType = {
-  readonly CompositeProduced: CompositeProducedPayload;
-  readonly PatentRoyaltyPaid: PatentRoyaltyPaidPayload;
-  readonly FranchiseRoyaltyPaid: FranchiseRoyaltyPaidPayload;
-  readonly ConstructionStarted: ConstructionStartedPayload;
-  readonly ConstructionTakenOver: ConstructionTakenOverPayload;
-  readonly ConstructionStalled: ConstructionStalledPayload;
-  readonly ConstructionCompleted: ConstructionCompletedPayload;
-  readonly PropertyInherited: PropertyInheritedPayload;
-  readonly PropertySharesChanged: PropertySharesChangedPayload;
 };
 
 /**

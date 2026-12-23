@@ -141,8 +141,3 @@ export type InterTownTradeEventPayloadByType = {
   readonly InterTownContractDefaulted: InterTownContractDefaultedPayload;
   readonly InterTownEscrowRefunded: InterTownEscrowRefundedPayload;
 };
-
-export type InterTownTradeEventOf<TType extends InterTownTradeEventType> = EventEnvelope<
-  TType,
-  InterTownTradeEventPayloadByType[TType]
->;

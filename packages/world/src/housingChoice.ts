@@ -2,7 +2,6 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   HOUSING_CHOICE_POLICY,
   assertHousingChoiceState,
-  decideHousingStandardChoice,
   applyHousingStandardChoice,
   recordHousingStandardChange,
 } from '@aivilization/society';
@@ -36,43 +35,6 @@ export function enableHousingChoiceEvent(
     type: 'ResidentHousingChoiceEnabled',
     payload: state,
   });
-}
-export function chooseResidentHousingStandard(
-  input: Context & { actorId: string; targetTier: number; expectedRevision: number },
-) {
-  const w = input.projection,
-    state = w.housingChoice,
-    actor = w.agents[input.actorId];
-  const no = (reason: string) => ({ accepted: false as const, reason });
-  if (!state || !actor) return no('housing-choice-or-actor-unavailable');
-  // Active work/recovery has frozen inputs. Residents may stop it through its own lifecycle first.
-  if (
-    (w.activityTimeByAgent[input.actorId]?.availableAt ?? 0) > w.clock.now ||
-    w.transitByAgent?.[input.actorId]
-  )
-    return no('housing-choice-requires-no-active-physical-commitment');
-  const d = decideHousingStandardChoice({
-    state,
-    actorId: input.actorId,
-    at: w.clock.now,
-    currentTier: actor.residentialTier,
-    targetTier: input.targetTier,
-    expectedRevision: input.expectedRevision,
-  });
-  if (!d.accepted) return d;
-  return {
-    accepted: true as const,
-    events: [
-      createEventEnvelope({
-        id: input.requestId,
-        simulationId: input.simulationId,
-        sequence: input.nextSequence,
-        occurredAt: w.clock.now,
-        type: 'ResidentHousingStandardChosen' as const,
-        payload: d.event,
-      }),
-    ],
-  };
 }
 export function applyHousingChoiceProjection(
   w: WorldProjection,

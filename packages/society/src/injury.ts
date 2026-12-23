@@ -10,7 +10,6 @@
  * versioned policy constant, not a magic number in a handler.
  */
 export const INJURY_POLICY_VERSION = 'injury-v1' as const;
-export type InjuryPolicyVersion = typeof INJURY_POLICY_VERSION;
 
 export const INJURY_SEVERITIES = ['minor', 'moderate', 'severe', 'catastrophic'] as const;
 export type InjurySeverity = (typeof INJURY_SEVERITIES)[number];
@@ -83,18 +82,4 @@ export function injuryConsequence(
     healthLost: rule.healthLost,
     incapacityDays: rule.incapacityDays,
   };
-}
-
-/**
- * Applies a consequence to a health reading; the result never leaves `[0, current]`. The committed
- * share is scaled by the body's own maximum, so a 0.2 band removes 20 of 100 points, not 0.2.
- */
-export function applyInjuryToHealth(
-  health: number,
-  consequence: InjuryConsequence,
-  maxHealth: number = INJURY_HEALTH_MAX,
-): number {
-  if (!isNonNegative(health)) throw new Error('invalid-injury:health');
-  if (!isNonNegative(maxHealth) || maxHealth <= 0) throw new Error('invalid-injury:max-health');
-  return Math.max(0, health - consequence.healthLost * maxHealth);
 }

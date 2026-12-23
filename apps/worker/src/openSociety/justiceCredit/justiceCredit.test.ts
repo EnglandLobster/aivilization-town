@@ -37,11 +37,7 @@ import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import {
-  buildPartialJudgmentSweepEffects,
-  computeActorCreditFacts,
-  executeCourtMortgageForeclosure,
-} from './index';
+import { buildPartialJudgmentSweepEffects, computeActorCreditFacts } from './index';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
 
 const tempDirs: string[] = [];
@@ -535,87 +531,5 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     );
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
     expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
-  });
-
-  test('judicial mortgage foreclosure wrapper releases lien and preserves domestic money supply', () => {
-    const { runtime } = freshCountyG2(40);
-    const adults = adultResidents(runtime);
-    const borrower = adults[0]!;
-    const buyer = adults[1]!;
-
-    seedAgentCash(runtime, buyer, 5_000_000);
-    const wPre = runtime.state.world;
-    const existingProp = Object.values(propertyRegistryOf(wPre).records)[0];
-    const prop =
-      existingProp ??
-      newPropertyRecord({
-        parcelId: 'parcel:b3-foreclose-test',
-        rightKind: 'building-title',
-        holderId: borrower,
-        at: wPre.clock.now,
-      });
-    const loanId = 'b3-foreclose-loan';
-    const supplyBefore = runtime.state.world.moneySupply;
-    (runtime.state as { world: WorldProjection }).world = writeW3PropertyProjection(
-      {
-        ...wPre,
-        bank: {
-          ...wPre.bank!,
-          loans: {
-            ...wPre.bank!.loans,
-            [loanId]: {
-              loanId: loanId as never,
-              borrowerAgentId: borrower as never,
-              principal: 1_000_000,
-              dailyInterestRate: 0.0001,
-              termDays: 360,
-              issuedAt: wPre.clock.now,
-              accruedInterest: 0,
-              lastAccrualAt: wPre.clock.now,
-              missedPayments: 5,
-              status: 'defaulted',
-            },
-          },
-        },
-      },
-      {
-        ...w3PropertyStateOf(wPre),
-        property: {
-          ...propertyRegistryOf(wPre),
-          records: {
-            ...propertyRegistryOf(wPre).records,
-            [prop.propertyId]: {
-              ...prop,
-              holderId: borrower,
-              liens: [
-                {
-                  lienId: `lien:mortgage:${loanId}`,
-                  kind: 'mortgage',
-                  holderId: TOWN_BANK_ACCOUNT_OWNER_ID,
-                  amount: 1_000_000,
-                },
-              ],
-            },
-          },
-        },
-      },
-    );
-
-    const out = executeCourtMortgageForeclosure({
-      state: runtime.state,
-      manifest: runtime.manifest,
-      loanId,
-      buyerId: buyer,
-      salePriceCents: 1_000_000,
-      requestId: 'b3-court-foreclose',
-    });
-    expect(out.ok).toBe(true);
-    if (out.ok) {
-      expect(out.events.map((e) => e.type)).toEqual([
-        'PropertyLienReleased',
-        'PropertyTransferred',
-      ]);
-    }
-    expect(runtime.state.world.moneySupply).toBe(supplyBefore);
   });
 });

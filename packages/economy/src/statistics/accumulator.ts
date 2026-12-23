@@ -21,7 +21,6 @@ import {
 } from './publicStatistics';
 
 export const STATISTICS_ACCUMULATOR_VERSION = 'statistics-accumulator-v1' as const;
-export type StatisticsAccumulatorVersion = typeof STATISTICS_ACCUMULATOR_VERSION;
 
 export type StatisticsSectorRef = {
   readonly sector: StatisticsSector;
@@ -178,15 +177,4 @@ export function statisticsRows(
     }
   }
   return rows;
-}
-
-/** The accumulator's per-cell flow counts, for suppression and its tests. */
-export function statisticsCellState(
-  accumulator: StatisticsAccumulator,
-  period: string,
-  sector: StatisticsSector,
-  statement: StatisticsStatement,
-  accountId: string,
-): StatisticsCellState | undefined {
-  return accumulator.periods[period]?.rows[rowKey(sector, statement)]?.[accountId];
 }

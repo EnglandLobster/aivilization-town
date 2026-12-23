@@ -15,7 +15,6 @@ import {
   type EnvironmentFieldLedger,
 } from '@aivilization/premises';
 import type { EnvironmentFieldKind } from '@aivilization/premises';
-import type { EnvironmentFieldPort } from '../w2aPorts';
 import { exposureDose, type ExposureDoseResponse } from '@aivilization/society';
 import type { WorldProjection } from '../projection';
 import { wastePileSources } from './wasteStock';
@@ -38,15 +37,6 @@ export function enableEnvironmentFields(
     ...projection,
     premises: { ...premises, environmentFields: emptyEnvironmentFieldLedger(law) },
   };
-}
-
-export function withEnvironmentFieldLedger(
-  projection: WorldProjection,
-  ledger: EnvironmentFieldLedger,
-): WorldProjection {
-  const premises = projection.premises;
-  if (premises === undefined) throw new Error('environment-field-needs-premises');
-  return { ...projection, premises: { ...premises, environmentFields: ledger } };
 }
 
 /** The committed waste pile at one place, the only extra source a settlement may read. */
@@ -140,27 +130,4 @@ export function environmentExposureFact(
   } satisfies Extract<EnvironmentFieldFact, { readonly type: 'EnvironmentExposureRecorded' }>;
   applyEnvironmentFieldFact(ledger, fact);
   return fact;
-}
-
-/** The real field-reading binding: a bounded reading at the exact place, `0` when none exists. */
-export function createEnvironmentFieldPort(
-  projection: Pick<WorldProjection, 'premises'>,
-): EnvironmentFieldPort {
-  return {
-    readingAt: (locationId, kind, at) => {
-      const ledger = projection.premises?.environmentFields;
-      if (ledger === undefined) return 0;
-      return fieldReadingAt(ledger, locationId, kind, at);
-    },
-  };
-}
-
-/** A narrow read for one place and kind; never consults a neighbouring place. */
-export function environmentReadingAt(
-  projection: Pick<WorldProjection, 'premises'>,
-  locationId: string,
-  kind: EnvironmentFieldKind,
-  at: number,
-): number {
-  return createEnvironmentFieldPort(projection).readingAt(locationId, kind, at);
 }

@@ -10,7 +10,6 @@
  */
 
 export const FRANCHISE_VERSION = 'franchise-v1' as const;
-export type FranchiseVersion = typeof FRANCHISE_VERSION;
 
 /** The second registrable artifact kind: a business format template. */
 export type FormatTemplate = {
@@ -35,16 +34,6 @@ export type FranchiseAgreement = {
   readonly endsAt: number;
 };
 
-/** A public "加盟 X" sign; it exists only while the agreement is valid. */
-export type FranchiseSign = {
-  readonly version: typeof FRANCHISE_VERSION;
-  readonly signId: string;
-  readonly outletId: string;
-  readonly franchiseeId: string;
-  readonly templateId: string;
-  readonly agreementId: string;
-};
-
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -59,27 +48,6 @@ const isTime = (value: unknown): value is number =>
 
 const isBps = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
-
-const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
-
-/** Throws `invalid-format-template:<detail>`. */
-export function assertFormatTemplate(template: FormatTemplate): void {
-  if (!isRecord(template)) throw new Error('invalid-format-template:shape');
-  if (template.version !== FRANCHISE_VERSION) throw new Error('invalid-format-template:version');
-  if (!isName(template.templateId) || !isName(template.name) || !isName(template.venueFormat))
-    throw new Error('invalid-format-template:identity');
-  if (!isArrayOf<string>(template.bundleIds) || !template.bundleIds.every(isName))
-    throw new Error('invalid-format-template:bundles');
-  if (
-    !isArrayOf<{ readonly itemId: string; readonly price: number }>(template.priceTable) ||
-    template.priceTable.length === 0
-  )
-    throw new Error('invalid-format-template:prices');
-  for (const line of template.priceTable)
-    if (!isRecord(line) || !isName(line.itemId) || !isAmount(line.price))
-      throw new Error('invalid-format-template:price-line');
-  if (!isTime(template.registeredAt)) throw new Error('invalid-format-template:registered-at');
-}
 
 /** Throws `invalid-franchise-agreement:<detail>`. */
 export function assertFranchiseAgreement(agreement: FranchiseAgreement): void {

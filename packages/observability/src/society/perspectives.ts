@@ -2,17 +2,11 @@
 export type TownIncident = {
   commit: number;
   at: number;
-  topic: '人生' | '案件' | '买卖' | '驿站' | '酒席' | '聚会' | '赶集' | '记录';
+  topic: '人生' | '案件' | '买卖' | '驿站' | '赶集' | '记录';
   title: string;
   people: string[];
   location?: string;
   milestone?: true;
-};
-export type TownScene = {
-  location: string;
-  title: string;
-  kind: 'banquet' | 'mourning' | 'cards' | 'dance' | 'gathering';
-  people: string[];
 };
 export type WitnessLine = {
   commit: number;

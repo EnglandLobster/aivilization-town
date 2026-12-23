@@ -5,4 +5,3 @@
  * shared index never changes during W4.
  */
 export * from './balanceOfPayments';
-export * from './monetaryAggregates';

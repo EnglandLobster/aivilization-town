@@ -105,25 +105,6 @@ export type CollectiveEvent =
   | { readonly type: 'CollectiveCharterChanged'; readonly charter: CollectiveCharter }
   | { readonly type: 'CollectiveDecisionChanged'; readonly decision: CollectiveDecision }
   | { readonly type: 'CollectiveApplicationChanged'; readonly application: CollectiveApplication };
-export type CollectiveCommand =
-  | { type: 'create'; id: string; configuration: unknown; expiresAt: number }
-  | { type: 'respond'; id: string; expectedRevision: number; accept: boolean }
-  | { type: 'withdraw'; id: string; expectedRevision: number }
-  | { type: 'leave'; id: string; expectedRevision: number }
-  | {
-      type: 'propose';
-      id: string;
-      collectiveId: string;
-      expectedVersion: number;
-      terms: string;
-      action: unknown;
-      closesAt: number;
-      executeBefore: number;
-    }
-  | { type: 'vote'; id: string; expectedRevision: number; vote: 'yes' | 'no' | 'abstain' }
-  | { type: 'decide' | 'execute'; id: string; expectedRevision: number }
-  | { type: 'join'; id: string; expectedRevision: number; accept: boolean }
-  | { type: 'apply'; id: string; content: string };
 export type CollectiveResult =
   | { accepted: true; events: readonly CollectiveEvent[] }
   | { accepted: false; reason: RefusalReason };
@@ -132,12 +113,8 @@ export const collectiveId = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(v) &&
   !Object.hasOwn(Object.prototype, v);
-export const collectiveText = (v: unknown, max: number): v is string =>
-  typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 export const collectiveOperable = (c: CollectiveCharter) =>
   c.status === 'active' && c.voters.length >= c.quorum && c.voters.length >= c.threshold;
-export const canReadCollective = (c: CollectiveCharter, actorId: string) =>
-  c.members.includes(actorId) || (c.founderId === actorId && c.status !== 'active');
 export const canReadCollectiveDecision = (
   s: CollectivesState,
   d: CollectiveDecision,
@@ -169,98 +146,3 @@ const object = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: Record<string, unknown>, expected: readonly string[]) =>
   Object.keys(v).length === expected.length && expected.every((k) => Object.hasOwn(v, k));
-const CONFIGURATION_KEYS = [
-  'title',
-  'terms',
-  'members',
-  'voters',
-  'threshold',
-  'quorum',
-  'timing',
-  'revote',
-] as const;
-/** `listing` (public-registries-v1) admits the optional boolean `listed`; otherwise it is refused. */
-export function parseCollectiveConfiguration(
-  v: unknown,
-  p: CollectivesPolicy,
-  exists: (id: string) => boolean,
-  listing = false,
-): CollectiveConfiguration | undefined {
-  if (
-    !object(v) ||
-    !keys(v, [
-      ...CONFIGURATION_KEYS,
-      ...(listing && Object.hasOwn(v, 'listed') ? ['listed'] : []),
-    ]) ||
-    (Object.hasOwn(v, 'listed') && typeof v.listed !== 'boolean') ||
-    !collectiveText(v.title, 120) ||
-    !collectiveText(v.terms, p.maxText) ||
-    !Array.isArray(v.members) ||
-    !Array.isArray(v.voters) ||
-    v.members.length < 1 ||
-    !v.members.every((id: unknown) => collectiveId(id) && exists(id)) ||
-    new Set(v.members).size !== v.members.length ||
-    v.voters.length < 1 ||
-    !v.voters.every((id: unknown) => collectiveId(id) && (v.members as unknown[]).includes(id)) ||
-    new Set(v.voters).size !== v.voters.length ||
-    !Number.isSafeInteger(v.threshold) ||
-    Number(v.threshold) < 1 ||
-    !Number.isSafeInteger(v.quorum) ||
-    Number(v.quorum) < Number(v.threshold) ||
-    Number(v.quorum) > v.voters.length ||
-    (v.timing !== 'early' && v.timing !== 'deadline') ||
-    typeof v.revote !== 'boolean'
-  )
-    return undefined;
-  return {
-    title: v.title,
-    terms: v.terms,
-    members: [...(v.members as string[])],
-    voters: [...(v.voters as string[])],
-    threshold: Number(v.threshold),
-    quorum: Number(v.quorum),
-    timing: v.timing,
-    revote: v.revote,
-    ...(v.listed === true ? { listed: true as const } : {}),
-  };
-}
-export function parseCollectiveAction(
-  v: unknown,
-  p: CollectivesPolicy,
-  exists: (id: string) => boolean,
-  listing = false,
-): CollectiveAction | undefined {
-  if (!object(v)) return undefined;
-  if (keys(v, ['kind']) && v.kind === 'statement') return { kind: 'statement' };
-  if (keys(v, ['kind', 'configuration']) && v.kind === 'amend') {
-    const configuration = parseCollectiveConfiguration(v.configuration, p, exists, listing);
-    return configuration && JSON.stringify(configuration).length <= p.maxActionChars
-      ? { kind: 'amend', configuration }
-      : undefined;
-  }
-  if (
-    keys(v, ['kind', 'capability', 'resourceId', 'arguments']) &&
-    v.kind === 'resource' &&
-    typeof v.capability === 'string' &&
-    // Match real CLI operation names, including versioned settlement routes. Adapters still authorize a closed operation set.
-    v.capability.length <= 120 &&
-    /^[a-z][a-zA-Z]*(?:-[a-zA-Z]+)*\.[a-z][a-zA-Z]*(?:-[a-zA-Z]+)*$/.test(v.capability) &&
-    collectiveId(v.resourceId) &&
-    object(v.arguments)
-  ) {
-    try {
-      const json = JSON.stringify(v.arguments);
-      if (json.length > p.maxActionChars) return undefined;
-      // Adapters validate a closed, capability-specific JSON schema before accepting a resource action.
-      return {
-        kind: 'resource',
-        capability: v.capability,
-        resourceId: v.resourceId,
-        arguments: structuredClone(v.arguments),
-      };
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}

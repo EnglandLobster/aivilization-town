@@ -17,9 +17,6 @@ import {
   applyWorldEvent,
   factoryStateOf,
   goodsMadeBy,
-  LEISURE_EVENT_TYPES,
-  leisureRulesOf,
-  readLeisureState,
   W2B_COMMERCE_EVENT_TYPES,
   type WorldEvent,
   type WorldProjection,
@@ -60,7 +57,6 @@ import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
 import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './w2a';
 import { isW2bObservedType, translateW2bEvent, type W2bFactInput } from './w2b';
 import { isW3ObservedType, translateW3Fact, type W3FactInput } from './w3';
-import { isW4ObservedType, translateW4Fact, type W4FactInput } from './w4';
 import {
   isInterTownObservedType,
   translateInterTownFact,
@@ -476,14 +472,7 @@ class FactWriter {
   }
 
   emit(
-    fact:
-      | FactInput
-      | W1FactInput
-      | W2aFactInput
-      | W2bFactInput
-      | W3FactInput
-      | W4FactInput
-      | InterTownFactInput,
+    fact: FactInput | W1FactInput | W2aFactInput | W2bFactInput | W3FactInput | InterTownFactInput,
     at?: number,
   ): void {
     const base = {
@@ -637,46 +626,6 @@ function translateJournal(
       : [...localProduction.entries()]
           .map(([commodity, quantity]) => ({ commodity, quantity }))
           .sort((a, b) => a.commodity.localeCompare(b.commodity));
-  const leisureState = readLeisureState(closingState.world);
-  const leisureRule = leisureState === undefined ? undefined : leisureRulesOf(closingState.world);
-  const leisureExport =
-    leisureState === undefined
-      ? undefined
-      : {
-          activities: Object.values(leisureState.gatherings)
-            .sort(
-              (left, right) =>
-                left.startsAt - right.startsAt ||
-                left.gatheringId.localeCompare(right.gatheringId, 'en'),
-            )
-            .map((gathering) => ({
-              gatheringId: gathering.gatheringId,
-              hostId: gathering.hostId,
-              title: gathering.title,
-              placeId: gathering.placeId,
-              startsAt: gathering.startsAt,
-              endsAt: gathering.endsAt,
-              visibility: gathering.visibility,
-              status: gathering.status,
-              attendees: gathering.attendees.map((attendee) => attendee.residentId),
-              ...(gathering.game === undefined ? {} : { stakeCents: gathering.game.stakeCents }),
-              ...(gathering.result === undefined
-                ? {}
-                : {
-                    winnerId: gathering.result.winnerId,
-                    deltas: Object.fromEntries(
-                      gathering.result.players.map((player) => [
-                        player.residentId,
-                        player.deltaCents,
-                      ]),
-                    ),
-                  }),
-            })),
-          gameHours: { ...leisureState.gameHours },
-          ...(leisureRule === undefined
-            ? {}
-            : { rule: { mode: leisureRule.mode, maxStakeCents: leisureRule.maxStakeCents } }),
-        };
   const popEnd = Object.keys(closingState.residents).length;
   const composition = createEconomicCompositionPayload({
     projection: closingState.world,
@@ -725,7 +674,6 @@ function translateJournal(
         .sort(),
       publicOccupationNames: publicOccupations,
       ...(production === undefined ? {} : { localProduction: production }),
-      ...(leisureExport === undefined ? {} : { leisure: leisureExport }),
       financialAccount: financialAccountOfFlows(facts),
       ignored: {
         total: Object.values(ignored).reduce((total, count) => total + count, 0),
@@ -1039,9 +987,7 @@ function translatedWorldType(type: string): boolean {
   if (isW2aObservedType(type)) return true;
   if (isW2bObservedType(type)) return true;
   if (W2B_COMMERCE_TYPES.has(type)) return true;
-  if (LEISURE_TYPES.has(type)) return true;
   if (isW3ObservedType(type) || BANK_LOAN_TYPES.has(type)) return true;
-  if (isW4ObservedType(type)) return true;
   if (isInterTownObservedType(type)) return true;
   switch (type) {
     case 'EnterpriseFounded':
@@ -1169,12 +1115,6 @@ function translateWorldEvent(
     for (const fact of bankLoanFacts(type, payload)) writer.emit({ ...fact, origin });
     return {};
   }
-  // W4 (Wave 0 seam, RFC W4 §6 S12): v6 dispatches the W4 families to their block translators.
-  if (isW4ObservedType(type)) {
-    const translated = translateW4Fact({ type, payload, at: writer.time, eventIndex: index });
-    for (const fact of translated?.facts ?? []) writer.emit({ ...fact, origin });
-    return translated?.untranslated === true ? { untranslated: true } : {};
-  }
   // W5 (Wave 0 seam, RFC W5 §6 S14): v7 dispatches the W5 families to their block translators.
   if (isInterTownObservedType(type)) {
     const translated = translateInterTownFact({
@@ -1190,9 +1130,6 @@ function translateWorldEvent(
     translateCommerceFreedom(context, type, payload, origin);
     return undefined;
   }
-  // `gathering-v1` facts themselves move no money or ownership; card settlements arrive as ordinary
-  // agreement settlements above. Recognition here keeps them out of `untranslated`.
-  if (LEISURE_TYPES.has(type)) return undefined;
   switch (type) {
     case 'FactoryBatchStarted':
     case 'FactoryBatchesDone':
@@ -1488,7 +1425,6 @@ function translatePublicGovernance(
 
 /** The commercial-freedom facts (W2b integration) that read as v4 trades; the rest carry no fact. */
 const W2B_COMMERCE_TYPES: ReadonlySet<string> = new Set(W2B_COMMERCE_EVENT_TYPES);
-const LEISURE_TYPES: ReadonlySet<string> = new Set(LEISURE_EVENT_TYPES);
 
 /** The paying and paid parties of a balanced transfer, read from its entries. */
 function transferParties(

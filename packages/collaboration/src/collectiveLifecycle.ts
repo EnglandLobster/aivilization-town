@@ -1,20 +1,5 @@
 import { type CollectiveEvent, type CollectivesState } from './collectiveModel';
 import { settleCollectiveDecision } from './collectives';
-
-export function nextCollectiveBoundary(s: CollectivesState | undefined): number | undefined {
-  if (!s) return undefined;
-  const times = [
-    ...Object.values(s.charters)
-      .filter((c) => c.status === 'pending')
-      .map((c) => c.expiresAt),
-    ...Object.values(s.decisions)
-      .filter(
-        (d) => d.status === 'open' || (d.status === 'passed' && d.action.kind !== 'statement'),
-      )
-      .map((d) => (d.status === 'open' ? d.closesAt : d.executeBefore)),
-  ];
-  return times.length ? times.reduce((a, b) => Math.min(a, b), Infinity) : undefined;
-}
 export function advanceCollectives(s: CollectivesState, at: number): CollectiveEvent[] {
   if (!Number.isSafeInteger(at) || at < 0) throw new Error('invalid-collective-time');
   const changes: { at: number; id: string; events: CollectiveEvent[] }[] = [];

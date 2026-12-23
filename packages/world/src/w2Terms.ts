@@ -86,9 +86,6 @@ function isArrayOf(value: unknown): boolean {
   return Array.isArray(value);
 }
 
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
 /** Throws `invalid-w2-terms:<detail>`. */
 export function assertW2Terms(terms: W2Terms): void {
   if (!isRecord(terms)) throw new Error('invalid-w2-terms:shape');
@@ -163,9 +160,4 @@ export function w2NamedGoods(terms: W2Terms): string[] {
 /** Every industry tag the W2a clauses introduce. */
 export function w2IndustryTags(terms: W2Terms): string[] {
   return [...new Set([...terms.sectorTax.items.map((item) => item.industryTag)])];
-}
-
-/** True when a W2a name is a non-empty, trimmed label; used by the golden fixture checks. */
-export function isW2Name(value: unknown): value is string {
-  return isName(value);
 }

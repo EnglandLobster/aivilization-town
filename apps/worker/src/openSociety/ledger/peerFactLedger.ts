@@ -49,7 +49,6 @@ export const PEER_FACT_CHANNELS = [
   'household',
   'follow',
   'contact-book',
-  'activity-v1',
 ] as const;
 export type PeerFactChannel = (typeof PEER_FACT_CHANNELS)[number];
 
@@ -103,18 +102,6 @@ export type CollectedPeerFact = {
 
 const TAG_ORDER = ['伴侣', '亲戚', '雇主', '员工', '同事', '同户', '通讯录'] as const;
 const TOWN_BANK_PEER_ID = 'town-bank';
-const ACTIVITY_KIND_LABELS: Readonly<Record<string, string>> = {
-  wedding: '结婚',
-  'full-month': '满月',
-  school: '升学',
-  move: '乔迁',
-  birthday: '做寿',
-  funeral: '丧事',
-  'market-day': '集市',
-  festival: '节庆',
-  game: '牌局',
-};
-const activityKindLabel = (kind: string): string => ACTIVITY_KIND_LABELS[kind] ?? kind;
 
 /** How a contact came to be in the book. */
 const CONTACT_SOURCE: Readonly<Record<string, string>> = {
@@ -158,7 +145,6 @@ const DEFAULT_RECORD_KIND: Readonly<Record<PeerFactChannel, string>> = {
   household: 'household-link',
   follow: 'follow',
   'contact-book': 'contact',
-  'activity-v1': 'activity',
 };
 
 function ownerOfEnterprise(state: OpenSocietyState, enterpriseId: string): string | undefined {
@@ -1242,118 +1228,6 @@ function addContactChannel(
   }
 }
 
-const INVITATION_STATUS_LABELS: Readonly<Record<string, string>> = {
-  pending: '待答复',
-  attending: '答应赴宴',
-  declined: '婉拒',
-};
-
-function addActivityChannel(
-  state: OpenSocietyState,
-  viewerId: string,
-  manifest: OpenSocietyManifest,
-  addFact: FactAdder,
-): void {
-  const activity = state.activity;
-  if (activity === undefined) return;
-
-  const invitedActivityIds = new Set<string>();
-  for (const invitation of Object.values(activity.invitations)) {
-    const viewerIsHost = invitation.hostId === viewerId;
-    const viewerIsGuest = invitation.guestId === viewerId;
-    if (!viewerIsHost && !viewerIsGuest) continue;
-    const item = activity.activities[invitation.activityId];
-    if (item === undefined) continue;
-    const rawPeerId = viewerIsHost ? invitation.guestId : invitation.hostId;
-    const peerId = residentPeerOf(state, manifest, viewerId, rawPeerId);
-    if (peerId === undefined) continue;
-    invitedActivityIds.add(item.id);
-    const peerName = displayNameOf(state, manifest, peerId);
-    const kind = activityKindLabel(item.kind);
-    const title =
-      item.title === undefined || item.title.trim() === '' ? '' : `「${clip(item.title, 30)}」`;
-    const invalidatedAt =
-      item.status === 'cancelled'
-        ? item.cancelledAt
-        : item.status === 'held'
-          ? item.endAt
-          : undefined;
-    const status =
-      item.status === 'cancelled'
-        ? '活动已取消'
-        : item.status === 'held'
-          ? `${INVITATION_STATUS_LABELS[invitation.status] ?? invitation.status}，活动已举办`
-          : (INVITATION_STATUS_LABELS[invitation.status] ?? invitation.status);
-    const fullTitle =
-      item.title === undefined || item.title.trim() === '' ? '' : `「${item.title}」`;
-    addFact(
-      peerId,
-      {
-        sourceId: invitation.id,
-        channel: 'activity-v1',
-        occurredAt: invitation.invitedAt,
-        learnedAt: invitation.invitedAt,
-        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-        summary: viewerIsHost
-          ? `你邀请${peerName}参加${kind}${title}（状态：${status}）`
-          : `${peerName}邀请你参加${kind}${title}（状态：${status}）`,
-      },
-      {
-        role: viewerIsHost ? 'host' : 'guest',
-        recordKind: 'activity-invitation',
-        fullSummary: viewerIsHost
-          ? `你邀请${peerName}参加${kind}${fullTitle}（状态：${status}）`
-          : `${peerName}邀请你参加${kind}${fullTitle}（状态：${status}）`,
-        ...(item.title === undefined || item.title.trim() === ''
-          ? {}
-          : { originalText: item.title }),
-      },
-    );
-  }
-
-  for (const item of Object.values(activity.activities)) {
-    if (item.visibility !== 'public') continue;
-    if (item.hostId === viewerId) continue;
-    if (invitedActivityIds.has(item.id)) continue;
-    const peerId = residentPeerOf(state, manifest, viewerId, item.hostId);
-    if (peerId === undefined) continue;
-    const hostName = displayNameOf(state, manifest, peerId);
-    const kind = activityKindLabel(item.kind);
-    const title =
-      item.title === undefined || item.title.trim() === '' ? '' : `「${clip(item.title, 30)}」`;
-    const status =
-      item.status === 'held' ? '已举办' : item.status === 'cancelled' ? '已取消' : '已预告';
-    const occurredAt = item.heldAt ?? item.createdAt;
-    const invalidatedAt =
-      item.status === 'cancelled'
-        ? item.cancelledAt
-        : item.status === 'held'
-          ? item.endAt
-          : undefined;
-    const fullTitle =
-      item.title === undefined || item.title.trim() === '' ? '' : `「${item.title}」`;
-    addFact(
-      peerId,
-      {
-        sourceId: item.id,
-        channel: 'activity-v1',
-        occurredAt,
-        learnedAt: item.createdAt,
-        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-        summary: `${hostName}的公开${kind}活动${title}（状态：${status}）`,
-      },
-      {
-        role: 'observer',
-        recordKind: 'activity',
-        fullSummary: `${hostName}的公开${kind}活动${fullTitle}（状态：${status}）`,
-        ...(item.title === undefined || item.title.trim() === ''
-          ? {}
-          : { originalText: item.title }),
-      },
-    );
-  }
-}
-
 type PeerFactCollection = {
   readonly factsByPeer: Map<string, Map<string, CollectedPeerFact>>;
   readonly tagsByPeer: Map<string, Set<string>>;
@@ -1408,7 +1282,6 @@ function collectPeerFactState(
   addEncounterChannel(state, viewerId, manifest, addFact);
   addFollowChannel(state, viewerId, manifest, addFact);
   addContactChannel(state, viewerId, manifest, addFact, addTag);
-  addActivityChannel(state, viewerId, manifest, addFact);
 
   return { factsByPeer, tagsByPeer };
 }

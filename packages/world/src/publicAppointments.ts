@@ -22,51 +22,6 @@ export type PublicOfficeAppointedPayload = {
   readonly note?: string;
 };
 
-export type AppointmentRule = {
-  readonly officeId: string;
-  /** Occupations the superior draws from first, in this order of preference. */
-  readonly occupations: readonly string[];
-};
-
-/**
- * The vacant seats and who fills each: the first living adult (lowest ID) of the preferred
- * occupations not already serving a seat, then any living adult. Pure on the projection.
- */
-export function chooseAppointees(
-  w: WorldProjection,
-  rules: readonly AppointmentRule[],
-): readonly { readonly officeId: string; readonly residentId: string }[] {
-  const offices = w.publicGovernance?.authority.offices;
-  if (!offices) return [];
-  const serving = new Set(
-    Object.values(offices.seats)
-      .map((s) => s.holder?.residentId ?? s.elect?.residentId)
-      .filter((id): id is string => id !== undefined),
-  );
-  const living = Object.keys(w.agents)
-    .filter((id) => {
-      const stage = w.agents[id]?.lifeStage;
-      return stage !== 'child' && stage !== 'teen';
-    })
-    .sort((a, b) => a.localeCompare(b, 'en'));
-  const out: { officeId: string; residentId: string }[] = [];
-  for (const rule of rules) {
-    const seat = offices.seats[rule.officeId];
-    if (!seat || seat.holder !== undefined || seat.elect !== undefined) continue;
-    const pool = [
-      ...rule.occupations.flatMap((occupation) =>
-        living.filter((id) => w.agents[id]?.job === occupation),
-      ),
-      ...living,
-    ];
-    const pick = pool.find((id) => !serving.has(id));
-    if (pick === undefined) continue;
-    serving.add(pick);
-    out.push({ officeId: rule.officeId, residentId: pick });
-  }
-  return out;
-}
-
 export function publicOfficeAppointedEvent(input: {
   readonly projection: WorldProjection;
   readonly simulationId: string;

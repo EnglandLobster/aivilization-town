@@ -20,7 +20,6 @@ import {
 } from '@aivilization/economy';
 
 export const BUNDLES_VERSION = 'bundles-v1' as const;
-export type BundlesVersion = typeof BUNDLES_VERSION;
 
 export type BundleParty = { readonly kind: 'agent' | 'enterprise'; readonly id: string };
 
@@ -207,22 +206,6 @@ export function sellBundle(input: {
   });
 }
 
-/** Apply the deductions a sale decided; throws if the inventory moved under the decision. */
-export function deductBundleStock(
-  inventory: Readonly<Record<string, number>>,
-  deductions: readonly BundleItem[],
-): Readonly<Record<string, number>> {
-  const next: Record<string, number> = { ...inventory };
-  for (const item of deductions) {
-    const current = next[item.commodity] ?? 0;
-    if (current < item.quantity) throw new Error(`insufficient-stock:${item.commodity}`);
-    const remaining = current - item.quantity;
-    if (remaining === 0) delete next[item.commodity];
-    else next[item.commodity] = remaining;
-  }
-  return next;
-}
-
 /**
  * Issue a prepaid card for real money. The buyer pays the full price up front; the remaining uses
  * are the seller's real liability and no money is created by the issuance.
@@ -365,30 +348,4 @@ export function expirePrepaidCard(
     card: next,
     recognisedRevenue: remainingCardValue(card),
   });
-}
-
-/** The seller's unredeemed liability across active cards. */
-export function prepaidCardLiability(state: BundleState): number {
-  return Object.values(state.cards)
-    .filter((card) => card.status === 'active')
-    .reduce((sum, card) => sum + remainingCardValue(card), 0);
-}
-
-/** Fold a committed redemption; a replay keeps the first use of each redemption id. */
-export function applyCardRedemption(state: BundleState, redemption: CardRedemption): BundleState {
-  const card = state.cards[redemption.cardId];
-  if (card === undefined) return state;
-  const previous = state.redemptions[redemption.cardId] ?? [];
-  if (previous.some((entry) => entry.redemptionId === redemption.redemptionId)) return state;
-  return {
-    ...state,
-    cards: {
-      ...state.cards,
-      [redemption.cardId]: {
-        ...card,
-        remainingUses: Math.max(0, card.remainingUses - redemption.uses),
-      },
-    },
-    redemptions: { ...state.redemptions, [redemption.cardId]: [...previous, redemption] },
-  };
 }

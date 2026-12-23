@@ -6,8 +6,6 @@
  * batches so splitting a trade never changes its total.
  */
 import { roundCents } from '@aivilization/sim-core';
-
-export const EXTERNAL_TRADE_VERSION = 'external-trade-v2' as const;
 export const EXTERNAL_TRADE_REFERENCE_ANCHORS = ['outside-reference', 'twap', 'spot'] as const;
 export type ExternalTradeReferenceAnchor = (typeof EXTERNAL_TRADE_REFERENCE_ANCHORS)[number];
 export type ExternalTradeDirection = 'export' | 'import';
@@ -87,21 +85,6 @@ export function decayExternalTradeBalance(input: {
   validateExternalTradePolicy(input.policy);
   assertFinite(input.balance, 'balance');
   return input.balance * (1 - input.policy.balanceDecayRatioPerCadence);
-}
-
-/**
- * The cumulative impact mass `M(x) = ∫_0^x min(1, √t / S) dt` for an imbalance `x ≥ 0`.
- */
-export function externalTradeImpactMass(imbalance: number, balanceScale: number): number {
-  assertPositiveFinite(balanceScale, 'balanceScale');
-  if (!Number.isFinite(imbalance) || imbalance < 0) {
-    throw new Error('imbalance must be a non-negative finite number');
-  }
-  const saturation = balanceScale * balanceScale;
-  if (imbalance <= saturation) {
-    return (2 / (3 * balanceScale)) * imbalance ** 1.5;
-  }
-  return imbalance - saturation / 3;
 }
 
 /**

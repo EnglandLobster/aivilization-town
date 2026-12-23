@@ -10,7 +10,6 @@
  */
 
 export const LOSS_FACTS_VERSION = 'loss-facts-v1' as const;
-export type LossFactsVersion = typeof LOSS_FACTS_VERSION;
 
 /** The closed cause set: a hazard law's outcome or a definition-declared shock. */
 export const LOSS_CAUSES = ['fire', 'work-injury', 'declared-shock'] as const;

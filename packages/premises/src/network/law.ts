@@ -126,16 +126,3 @@ export function networkRationingRuleOf(
 ): RationingRule | undefined {
   return terms.rationing.find((rule) => rule.carrier === carrier);
 }
-
-/** True when the connection is one the definition knows. */
-export function isNetworkConnection(
-  terms: UtilityNetworkTerms,
-  connection: NetworkConnection,
-): boolean {
-  return terms.connections.some((entry) => entry.connectionId === connection.connectionId);
-}
-
-/** True when the asset belongs to the definition's asset table. */
-export function isNetworkAsset(terms: UtilityNetworkTerms, asset: NetworkAsset): boolean {
-  return terms.assets.some((entry) => entry.assetId === asset.assetId);
-}

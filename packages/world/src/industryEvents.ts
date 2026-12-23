@@ -96,7 +96,6 @@ export const INDUSTRY_EVENT_TYPES = [
   'ProductDefinitionRegistered',
   'ProductDefinitionLabelChanged',
 ] as const;
-export type IndustryEventType = (typeof INDUSTRY_EVENT_TYPES)[number];
 
 export type IndustryEventPayloadByType = {
   readonly RecipeMakingStarted: RecipeMakingStartedPayload;
@@ -104,5 +103,3 @@ export type IndustryEventPayloadByType = {
   readonly ProductDefinitionRegistered: ProductDefinitionRegisteredPayload;
   readonly ProductDefinitionLabelChanged: ProductDefinitionLabelChangedPayload;
 };
-
-export type ProductDefinitionSnapshot = ProductDefinition;

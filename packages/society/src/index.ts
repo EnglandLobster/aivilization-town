@@ -13,7 +13,6 @@ export * from './discourse';
 export * from './definitionAudit';
 export * from './healthcare';
 export * from './moodIllness';
-export * from './householdLedger';
 export * from './governance';
 export * from './landValue';
 export * from './lifecycle';
@@ -34,16 +33,10 @@ export * from './residence';
 export * from './housingConstruction';
 export * from './serviceQuality';
 export * from './social';
-export * from './activity';
 export * from './tax';
 export * from './wage';
 export * from './welfare';
 export * from './wellbeing';
-
-export type SocietyModuleStatus = {
-  readonly packageName: '@aivilization/society';
-  readonly owns: 'education-occupation-relationships';
-};
 
 export * from './residentRhythm';
 export * from './productivePhysiology';
@@ -85,11 +78,6 @@ export * from './injury';
 export * from './transit/crossDistrictTransit';
 export * from './outsideCandidates';
 export * from './votingQualification';
-
-// W4 Wave 0 contract (block Ⅱ): tiered public services (care and schooling tiers as data).
-export * from './publicServices/contracts';
-// W4 block Ⅱ: the decisions of tiered care and schooling.
-export * from './publicServices/tiers';
 
 // W5 Wave 0 contract (block Ⅱ): inter-town migration.
 export * from './migration/contracts';

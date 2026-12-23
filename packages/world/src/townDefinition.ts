@@ -75,7 +75,6 @@ import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2T
 import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from './w2bTerms';
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
 import { assertIndustryTerms, industryNamedGoods, type IndustryTerms } from './industryTerms';
-import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
 import {
   assertGen2Terms,
@@ -153,7 +152,6 @@ export type TownDefinition = {
    * tiers, the scale engine). Optional and absent from every earlier definition; each block and
    * each sub-clause is optional too, and `w1`…`w3` are untouched.
    */
-  readonly w4?: W4Terms;
   /**
    * The W5 clauses (Wave 0): `trade` (federation membership, the trunk lines touching this town,
    * inter-town trade) and `migration` (inter-town migration, the town gazette). Optional and absent
@@ -274,12 +272,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
     )
       fail('w3:higher-law-required');
   }
-  if (definition.w4 !== undefined) {
-    const w4 = definition.w4;
-    part('w4', () => assertW4Terms(w4));
-    const crossPart = w4CrossPartFailures(w4, definition.w3);
-    if (crossPart.length > 0) fail(`w4:${crossPart[0]!}`);
-  }
   if (definition.civ !== undefined) {
     const civ = definition.civ;
     part('civ', () => assertCivTownTerms(civ));
@@ -356,7 +348,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['w2', definition.w2 === undefined ? [] : w2NamedGoods(definition.w2)],
     ['w2b', definition.w2b === undefined ? [] : w2bNamedGoods(definition.w2b)],
     ['w3', definition.w3 === undefined ? [] : w3NamedGoods(definition.w3)],
-    ['w4', definition.w4 === undefined ? [] : w4NamedGoods(definition.w4)],
     ['gen2', passersByGoods(definition.gen2)],
     ['industry', definition.industry === undefined ? [] : industryNamedGoods(definition.industry)],
   ];

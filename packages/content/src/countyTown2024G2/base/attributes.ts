@@ -280,34 +280,3 @@ export const COUNTY_COMBINATION_LAWS = deepFreeze(
     masterySlot: 'tier-nominal-v1' as const,
   })),
 );
-
-/** The consumer types the v3 proof uses: no point may be best for all of them (T4). */
-export const COUNTY_CONSUMER_TYPES = deepFreeze([
-  {
-    consumerTypeId: 'family',
-    weights: { mass: 0.05, nutrition: 1.1, freshness: 0.9, quality: 1 },
-  },
-  { consumerTypeId: 'gourmet', weights: { flavour: 1.3, freshness: 0.9, quality: 1 } },
-  { consumerTypeId: 'builder', weights: { strength: 1, durability: 1.1, purity: 0.8 } },
-  { consumerTypeId: 'comfort-seeker', weights: { comfort: 0.9, duration: 0.7, quality: 1 } },
-]);
-
-/** Goods another law consumes; each needs independent demand (T3). */
-export const COUNTY_INDEPENDENT_DEMAND = deepFreeze([
-  '面粉',
-  '挂面',
-  '猪肉',
-  '板材',
-  '砖',
-  '水泥',
-  '修缮耗材',
-  '棉布',
-  '五金件',
-  '大米',
-  '日化用品',
-]);
-
-/** Every point has positive renewal demand after a destruction shock (T10). */
-export const COUNTY_RENEWAL_DEMAND: Readonly<Record<string, number>> = deepFreeze(
-  Object.fromEntries(COUNTY_CATALOG_GOOD_SPECS.map((spec) => [spec.name, 1])),
-);

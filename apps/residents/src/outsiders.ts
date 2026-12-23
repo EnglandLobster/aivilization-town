@@ -87,14 +87,5 @@ export const modelAsks =
       ],
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    runtime.recordBrainWake({
-      residentId: id,
-      tier: 'C',
-      model,
-      routingId: options.routingId ?? 'uniform',
-      ...(usage === undefined
-        ? {}
-        : { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens }),
-    });
     return typeof message.content === 'string' ? message.content : '';
   };

@@ -726,43 +726,6 @@ export type ObservationBankSheet = {
   readonly insuredDepositsCents?: number;
 };
 
-export type ObservationW4Fact = ObservationFactBase & {
-  readonly kind:
-    | 'bank-account'
-    | 'bank-deposit-flow'
-    | 'bank-transfer'
-    | 'bank-credit'
-    | 'bank-sheet'
-    | 'bank-liquidity'
-    | 'deposit-insurance'
-    | 'bank-resolution'
-    | 'pledge-enforcement'
-    | 'tax'
-    | 'fiscal-revenue'
-    | 'public-service'
-    | 'schooling'
-    | 'branch'
-    | 'district-office';
-  readonly subjectId?: string;
-  readonly residentId?: string;
-  readonly bankId?: string;
-  readonly accountId?: string;
-  readonly enterpriseId?: string;
-  readonly branchId?: string;
-  readonly districtId?: string;
-  readonly placeId?: string;
-  readonly caseId?: string;
-  readonly tierId?: string;
-  readonly change?: string;
-  readonly amountCents?: number;
-  readonly amount?: number;
-  readonly period?: string;
-  readonly status?: string;
-  readonly flowSubject?: ObservationFinancialFlowSubject;
-  readonly base?: string;
-  readonly sheet?: ObservationBankSheet;
-};
-
 export type ObservationInterTownFact = ObservationFactBase & {
   readonly kind:
     | 'federation'
@@ -828,7 +791,6 @@ export type ObservationFact =
   | ObservationTransferScheduleFact
   | ObservationW2bFact
   | ObservationW3Fact
-  | ObservationW4Fact
   | ObservationInterTownFact;
 
 export type ObservationUntranslatedCounts = {
@@ -879,22 +841,6 @@ const W3_TEXT_FIELDS = [
   'districtId',
   'placeId',
   'artifactId',
-  'change',
-  'period',
-  'status',
-] as const;
-
-const W4_TEXT_FIELDS = [
-  'subjectId',
-  'residentId',
-  'bankId',
-  'accountId',
-  'enterpriseId',
-  'branchId',
-  'districtId',
-  'placeId',
-  'caseId',
-  'tierId',
   'change',
   'period',
   'status',
@@ -1379,36 +1325,6 @@ export function parseObservationFact(value: unknown, path = 'observation-fact'):
         record['readSideReclassification'] !== true
       )
         throw new Error(`invalid-contract:${path}.readSideReclassification:expected-true`);
-      break;
-    case 'bank-account':
-    case 'bank-deposit-flow':
-    case 'bank-transfer':
-    case 'bank-credit':
-    case 'bank-sheet':
-    case 'bank-liquidity':
-    case 'deposit-insurance':
-    case 'bank-resolution':
-    case 'pledge-enforcement':
-    case 'tax':
-    case 'fiscal-revenue':
-    case 'public-service':
-    case 'schooling':
-    case 'branch':
-    case 'district-office':
-      for (const field of W4_TEXT_FIELDS) optionalString(record, field, path, { nonEmpty: true });
-      optionalNumber(record, 'amountCents', path, { integer: true, minimum: 0 });
-      optionalNumber(record, 'amount', path, { minimum: 0 });
-      if (record['flowSubject'] !== undefined)
-        expectEnum(record, 'flowSubject', path, OBSERVATION_FINANCIAL_FLOW_SUBJECTS);
-      optionalString(record, 'base', path, { nonEmpty: true });
-      if (record['sheet'] !== undefined) {
-        const sheet = expectRecord(record['sheet'], `${path}.sheet`);
-        for (const key of Object.keys(sheet))
-          if (!(BANK_SHEET_FIELDS as readonly string[]).includes(key))
-            throw new Error(`invalid-contract:${path}.sheet.${key}:unknown-field`);
-        for (const field of BANK_SHEET_FIELDS)
-          optionalNumber(sheet, field, `${path}.sheet`, { integer: true });
-      }
       break;
     case 'federation':
     case 'inter-town-offer':

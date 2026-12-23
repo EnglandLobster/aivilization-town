@@ -1,17 +1,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  brainRoutingId,
-  lastFinishedTurn,
-  residentIds,
-  type OpenSocietyRuntime,
-} from '@aivilization/worker';
+import { lastFinishedTurn, residentIds, type OpenSocietyRuntime } from '@aivilization/worker';
 import { MAX_RUN_CONCURRENCY } from '../experiment';
-import {
-  brainRoutedDriverFactory,
-  describeBrainRouting,
-  resolveBrainRouting,
-} from '../brainRouting';
 import {
   resolveConsolidationMaxConcurrency,
   waitForPendingConsolidations,
@@ -21,6 +11,7 @@ import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
   runResidentOpportunities,
   type OpportunityEvent,
+  residentDriverFactory,
 } from '../opportunityRunner';
 import {
   describeResidentDriver,
@@ -201,9 +192,6 @@ export const runCommand: OperatorCommand = {
     '          verification modes: one resident at a time; the first provider failure ends the run',
     '          SIGINT/SIGTERM: no new wake starts, the running ones finish and the report is written; a second signal',
     '          aborts the running ones (their turns are finished, or handed back)',
-    '          [--brain-tiers FILE] (heterogeneous-brain-v1 towns): {"version":"brain-ledger-v2","models":{"A":..,"B":..,"C":..}}',
-    "          routes each wake to its tier's model;",
-    '          [--brain-routing uniform] one model for every tier (wake rules unchanged)',
     '          [--brain zi-u|zi-c|heuristic-v2 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v2, agent',
     '          driver, no model or network): zero-intelligence acts drawn from the capability catalog (zi-c: within the cash,',
     '          refused acts redrawn) or four myopic rules; acts per wake default to a geometric draw with mean 4.66',
@@ -301,14 +289,6 @@ export const runCommand: OperatorCommand = {
       reviewHoursEnv: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS,
       runMode: values.mode,
     });
-    // heterogeneous-brain-v1: a model per tier is a run setting, resolved before the town opens.
-    const routing = resolveBrainRouting({
-      brainTiers: values['brain-tiers'],
-      brainRouting: values['brain-routing'],
-      model: config.model,
-    });
-    if (routing !== undefined && plans.length > 1)
-      throw new Error('a model per tier and several backends exclude each other');
     const wakeStepGuardrail =
       values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
     const stop = () => (draining.signal.aborted ? abort('run-stopped') : drain('stop-signal'));
@@ -341,7 +321,6 @@ export const runCommand: OperatorCommand = {
               ...describeResidentDriver(one.config),
             })),
           }),
-      ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
       ...(values.mode === 'free'
         ? {
             wakeLocality: wakeLocalitySummary(wakeLocality),
@@ -350,19 +329,6 @@ export const runCommand: OperatorCommand = {
           }
         : {}),
     });
-    if (routing !== undefined) {
-      if (runtime.manifest.policy.brainTiers === undefined && !routing.uniform) {
-        runtime.close();
-        removeStop();
-        throw new Error('--brain-tiers needs a town founded with heterogeneous-brain-v1');
-      }
-      // The run's own record (AC7), beside the report; never town data.
-      writeFileSync(
-        join(root, 'brain-routing.json'),
-        `${JSON.stringify(describeBrainRouting(routing), null, 2)}\n`,
-        { mode: 0o600 },
-      );
-    }
     const server = await startResidentServer(runtime, credentials).catch((error: unknown) => {
       runtime.close();
       removeStop();
@@ -391,8 +357,7 @@ export const runCommand: OperatorCommand = {
         endpoint: server.url,
         token: (actorId) => credentials.issue(actorId),
         directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
-        createDriver: (input) =>
-          brainRoutedDriverFactory(pool.of(input.actorId).config, routing, runtime)(input),
+        createDriver: (input) => residentDriverFactory(pool.of(input.actorId).config)(input),
         placeOf: pool.of,
         concurrency,
         ...(untilMs === undefined ? {} : { untilMs }),
@@ -434,7 +399,7 @@ export const runCommand: OperatorCommand = {
         ...(calmHabitAutopilot.mode === 'on' ? { calmHabitAutopilot } : {}),
         signal: controller.signal,
         drain: draining.signal,
-        // People outside are asked whether they come, on the tier-C model.
+        // People outside are asked whether they come.
         ...(config.kind === 'agent'
           ? {
               onTimePassed: async () => {
@@ -442,8 +407,7 @@ export const runCommand: OperatorCommand = {
                 const outsiders = await askOutsiders({
                   runtime,
                   populationLimit,
-                  ask: modelAsks(runtime, asked.client, routing?.models.C ?? asked.model, {
-                    ...(routing === undefined ? {} : { routingId: brainRoutingId(routing) }),
+                  ask: modelAsks(runtime, asked.client, asked.model, {
                     signal: controller.signal,
                   }),
                   signal: controller.signal,

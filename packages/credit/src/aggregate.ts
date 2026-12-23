@@ -123,49 +123,6 @@ export type CreditDecision =
   | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 /**
- * Deposit command decision. The agent-side balance check is an application
- * concern (the world handler rejects overdraws); the aggregate owns the
- * deposit ledger invariant (positive amounts only).
- */
-export function decideDeposit(input: {
-  readonly bank: BankState | undefined;
-  readonly agentId: AgentId;
-  readonly amount: number;
-}): CreditDecision {
-  if (!Number.isFinite(input.amount) || input.amount <= 0) {
-    return rejected('deposit amount must be positive finite');
-  }
-  return accepted({ type: 'DepositMade', agentId: input.agentId, amount: input.amount });
-}
-
-export function decideWithdraw(input: {
-  readonly bank: BankState | undefined;
-  readonly agentId: AgentId;
-  readonly amount: number;
-}): CreditDecision {
-  const bank = requireBank(input.bank);
-  if (bank.status === 'rejected') {
-    return bank;
-  }
-  if (!Number.isFinite(input.amount) || input.amount <= 0) {
-    return rejected('withdrawal amount must be positive finite');
-  }
-  const deposit = bank.bank.deposits[input.agentId] ?? 0;
-  if (input.amount > deposit) {
-    return rejected(
-      refusal('withdrawal-exceeds-deposit', {
-        requestedCents: input.amount,
-        availableCents: deposit,
-      }),
-    );
-  }
-  if (input.amount > bank.bank.balance) {
-    return rejected(refusal('bank has insufficient liquidity'));
-  }
-  return accepted({ type: 'WithdrawalMade', agentId: input.agentId, amount: input.amount });
-}
-
-/**
  * Loan approval is issuance: the aggregate enforces the credit limit (history
  * scaled), the per-agent concurrency cap, and the reserve requirement — after
  * issuance the bank must still hold `reserveRatio` of total deposits in cash

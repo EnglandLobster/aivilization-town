@@ -8,7 +8,6 @@
  * `escrow-adjudicator-v1`, not by this code.
  */
 import {
-  harvestNaturalStock,
   settleRegeneratingStock,
   type AccountingTransaction,
   type NaturalStockSurvey,
@@ -20,14 +19,7 @@ import {
   type PublicParameterDecision,
   type PublicProposal,
 } from '@aivilization/governance';
-import {
-  committedNaturalStock,
-  licenseMeteredAccess,
-  measureMeteredAccess,
-  surveyNaturalStock,
-  type MeteredAccessLedger,
-  type NaturalStockLedger,
-} from '@aivilization/premises';
+import { type MeteredAccessLedger, type NaturalStockLedger } from '@aivilization/premises';
 import type {
   MeteredAccessLicense,
   MeteredAccessMeasurement,
@@ -138,65 +130,6 @@ export function handleNaturalStockSettleCommand(input: {
   return { status: 'accepted', events };
 }
 
-/** A survey reads the committed stock; the reading is the surveyor's fact. */
-export function handleNaturalStockSurveyCommand(input: {
-  readonly command: CommonsCommandBase;
-  readonly ledger: NaturalStockLedger;
-  readonly surveyId: string;
-  readonly parcelId: string;
-  readonly commodity: string;
-  readonly visibility: NaturalStockSurvey['visibility'];
-}): CommonsHandlerResult {
-  try {
-    const survey = surveyNaturalStock({
-      ledger: input.ledger,
-      surveyId: input.surveyId,
-      parcelId: input.parcelId,
-      commodity: input.commodity,
-      surveyedBy: input.command.actorId,
-      at: input.command.issuedAt,
-      visibility: input.visibility,
-    });
-    return {
-      status: 'accepted',
-      events: [event(input.command, 'NaturalStockSurveyed', { survey })],
-    };
-  } catch (error) {
-    return { status: 'rejected', reason: reasonOfError(error) };
-  }
-}
-
-export function handleMeteredAccessLicenseCommand(input: {
-  readonly command: CommonsCommandBase;
-  readonly ledger: MeteredAccessLedger;
-  readonly terms: MeteredAccessTerms;
-  readonly license: MeteredAccessLicense;
-  readonly transaction?: AccountingTransaction;
-}): CommonsHandlerResult {
-  try {
-    const ledger = licenseMeteredAccess({
-      ledger: input.ledger,
-      license: input.license,
-      terms: input.terms,
-    });
-    void ledger;
-    return {
-      status: 'accepted',
-      events: [
-        event(input.command, 'MeteredAccessLicensed', {
-          license: input.license,
-          ...(input.transaction === undefined ? {} : { transaction: input.transaction }),
-        }),
-      ],
-    };
-  } catch (error) {
-    return {
-      status: 'rejected',
-      reason: reasonOfError(error),
-    };
-  }
-}
-
 /**
  * Validate a `set-commons-rules` public action (mayor office act or public referendum) against
  * committed governance revisions and the town's natural-stock commons parcels.
@@ -225,47 +158,4 @@ export function decideCommonsRuleAction(
     Object.values(commons.stock).some((entry) => entry.parcelId === action.terms.parcelId);
   if (!hasParcel) return { accepted: false, reason: 'commons-rule:unknown-parcel' };
   return { accepted: true, action };
-}
-
-/** Record a measurement. Over quota is possible; it is measured and reported, never punished. */
-export function handleMeteredAccessMeasureCommand(input: {
-  readonly command: CommonsCommandBase;
-  readonly ledger: MeteredAccessLedger;
-  readonly measurement: MeteredAccessMeasurement;
-}): CommonsHandlerResult {
-  try {
-    const measured = measureMeteredAccess({
-      ledger: input.ledger,
-      measurement: input.measurement,
-    });
-    return {
-      status: 'accepted',
-      events: [
-        event(input.command, 'MeteredAccessMeasured', {
-          measurement: measured.measurement,
-          overQuota: measured.overQuota,
-        }),
-      ],
-    };
-  } catch (error) {
-    return {
-      status: 'rejected',
-      reason: reasonOfError(error),
-    };
-  }
-}
-
-/** The physically possible yield at the current stock, for a caller that wants to show it. */
-export function previewHarvest(input: {
-  readonly ledger: NaturalStockLedger;
-  readonly law: RegeneratingStockLaw;
-  readonly parcelId: string;
-  readonly commodity: string;
-  readonly effort: number;
-}): { readonly harvested: number; readonly remaining: number } {
-  return harvestNaturalStock({
-    law: input.law,
-    stock: committedNaturalStock(input.ledger, input.parcelId, input.commodity),
-    effort: input.effort,
-  });
 }

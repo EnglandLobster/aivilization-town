@@ -152,25 +152,6 @@ export function residentBrainProfile(state: LifeCourseState, residentId: string)
   return requireResident(state, residentId).brain;
 }
 
-export function residentLaborCapacity(
-  state: LifeCourseState,
-  residentId: string,
-  nowMs: number,
-): number {
-  const base = laborCapacityForStage(residentStage(state, residentId));
-  const carrying = Object.values(state.pregnancies).find(
-    (pregnancy) =>
-      pregnancy.status === 'expecting' &&
-      pregnancy.carryingPartnerId === residentId &&
-      nowMs < pregnancy.dueAt,
-  );
-  return base * (carrying?.laborCapacityMultiplier ?? 1);
-}
-
-export function isRetired(state: LifeCourseState, residentId: string): boolean {
-  return state.retirements[residentId] !== undefined;
-}
-
 /** Applies one life-course fact. Every branch validates, so a forged or duplicate fact throws. */
 export function applyLifeCourseFact(state: LifeCourseState, fact: LifeCourseFact): LifeCourseState {
   if (fact.type === 'seeded') {

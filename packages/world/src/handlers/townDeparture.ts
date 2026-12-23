@@ -18,7 +18,6 @@ import { applyWorldEvent } from '../projection';
 import { prepareResidentEstateSettlement } from '../residentEstate';
 import { prepareResidentGoing } from '../residentVitality';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
-import { insolvencyStayActiveFor } from './insolvency';
 import { officesHeldBy } from './migration';
 
 export const TOWN_DEPARTURE_VERSION = 'town-departure-v1' as const;
@@ -31,7 +30,6 @@ export function leavingTownBlocker(input: {
   readonly wardIds: readonly string[];
 }): RefusalReason | undefined {
   const { projection: w, residentId: id } = input;
-  if (insolvencyStayActiveFor(w, id)) return refusal('leave-town:insolvency-open');
   if (input.wardIds.length > 0) return refusal('leave-town:ward', { wardId: input.wardIds[0]! });
   if (officesHeldBy(w, id).length > 0) return refusal('leave-town:office-held');
   const firm = Object.values(w.enterprises).find(

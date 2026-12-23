@@ -1,14 +1,3 @@
-/**
- * `waste-stock-v1` place ledger and replay appliers (Track U).
- *
- * Waste enters a place as a committed fact (consumption or a process) and leaves only through a
- * collection or processing fact. The ledger stores the stock and the period totals, so the exact
- * identity `opening + generated === closing + collected + processed` can be checked from committed
- * facts without a second book. The same stock list is the waste-pile field source: uncollected
- * waste stays where it is (RFC §4 D12).
- */
-import { settleWastePeriod, type WastePeriodFlow } from '@aivilization/materials';
-
 export const WASTE_LEDGER_VERSION = 'waste-stock-v1' as const;
 
 export type WasteStockEntry = {
@@ -144,23 +133,4 @@ export function wasteStockEntries(ledger: WasteStockLedger): readonly WasteStock
   return Object.values(ledger.stocks).flatMap((byCommodity) =>
     Object.values(byCommodity).filter((entry) => entry.quantity > 0),
   );
-}
-
-/** The exact period flow for one place and commodity, or `undefined` when no stock ever existed. */
-export function wastePeriodFlow(
-  ledger: WasteStockLedger,
-  locationId: string,
-  commodity: string,
-): WastePeriodFlow | undefined {
-  const entry = ledger.stocks[locationId]?.[commodity];
-  const totals = ledger.totals[locationId]?.[commodity];
-  if (entry === undefined && totals === undefined) return undefined;
-  return settleWastePeriod({
-    locationId,
-    commodity,
-    opening: 0,
-    generated: totals?.generated ?? 0,
-    collected: totals?.collected ?? 0,
-    processed: totals?.processed ?? 0,
-  });
 }

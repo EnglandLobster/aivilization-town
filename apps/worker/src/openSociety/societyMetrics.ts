@@ -24,20 +24,11 @@ type Bag = Record<string, number>;
 type Pair = { interactions: number; days: Set<number>; channels: Bag; directions: Set<string> };
 
 const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
-  organizations: [
-    'world.found_enterprise',
-    'world.join_enterprise',
-    'collectives.create',
-    'collectives.join',
-    'funds.open',
-    'registers.create',
-  ],
+  organizations: ['world.found_enterprise', 'world.join_enterprise'],
   agreements: [
-    'proposals.create',
     'capital.propose',
     'households.propose',
     'obligations.prepare',
-    'orders.create',
     'orders.accept',
     'trades.accept',
     'engagements.accept',
@@ -49,7 +40,6 @@ const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
     'governance.propose',
     'governance.vote',
     'governance.execute',
-    'spaces.create',
     'files.create',
     'groups.create',
     'groups.invite',
@@ -62,36 +52,11 @@ const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
  * simplified where evidence says it matters instead of by guesswork.
  */
 const FUNNELS: Readonly<Record<string, readonly string[]>> = {
-  hiring: [
-    'world.found_enterprise',
-    'world.post_job',
-    'world.apply_job',
-    'world.join_enterprise',
-    'production.create',
-    'production.start',
-  ],
-  collectives: [
-    'collectives.create',
-    'collectives.respond',
-    'collectives.join',
-    'collectives.propose',
-    'collectives.vote',
-    'collectives.decide',
-    'collectives.execute',
-    'funds.open',
-    'funds.contribute',
-  ],
-  construction: [
-    'sites.list',
-    'construction.plan',
-    'materials.reserve',
-    'construction.create',
-    'construction.start',
-    'construction.finish',
-  ],
+  hiring: ['world.found_enterprise', 'world.post_job', 'world.apply_job', 'world.join_enterprise'],
+  collectives: [],
+  construction: ['construction.finish'],
   residentTrade: [
     'offers.publish',
-    'orders.create',
     'orders.accept',
     'orders.pay',
     'orders.deliver',

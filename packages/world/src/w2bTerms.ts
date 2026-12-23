@@ -151,8 +151,3 @@ export function w2bIndustryTags(terms: W2bTerms): string[] {
   void terms;
   return [];
 }
-
-/** True when a W2b name is a non-empty, trimmed label; used by the golden fixture checks. */
-export function isW2bName(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() === value && value.length > 0;
-}

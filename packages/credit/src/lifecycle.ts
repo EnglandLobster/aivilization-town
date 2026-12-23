@@ -41,9 +41,6 @@ export const CREDIT_SHARED_CASH_BUDGET_POLICY = {
   order: 'loan-id-before-deposit-interest',
   cashRead: 'one-actual-source-read-per-customer-per-cadence',
 } as const;
-export function evaluateDailyCreditAccrual(input: DailyCreditAccrualInput): CreditAccrualDecision {
-  return evaluateCreditCadence(input, false);
-}
 export function evaluateDailyCreditAccrualWithSharedCashBudget(
   input: DailyCreditAccrualInput & {
     readonly collectionPolicy: typeof CREDIT_SHARED_CASH_BUDGET_POLICY;

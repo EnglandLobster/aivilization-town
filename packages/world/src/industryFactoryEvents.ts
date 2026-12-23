@@ -39,14 +39,6 @@ export type FactoryBatchInterruptedPayload = {
   readonly reason?: string;
 };
 
-export const FACTORY_EVENT_TYPES = [
-  'FactoryBatchStarted',
-  'FactoryBatchesDone',
-  'FactoryBatchCompleted',
-  'FactoryBatchInterrupted',
-] as const;
-export type FactoryEventType = (typeof FACTORY_EVENT_TYPES)[number];
-
 export type FactoryEventPayloadByType = {
   readonly FactoryBatchStarted: FactoryBatchStartedPayload;
   readonly FactoryBatchesDone: FactoryBatchesDonePayload;

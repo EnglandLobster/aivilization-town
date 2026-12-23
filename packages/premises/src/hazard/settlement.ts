@@ -112,26 +112,3 @@ export function settleHazard(input: {
     hits,
   };
 }
-
-/**
- * The definition-declared shocks at one instant. A short script run uses one of these instead of
- * amplifying the physical law: the shock's band and entity list are committed definition data, and
- * the loss builder still books a normal conserved fact.
- */
-export function declaredShocksAt(
-  terms: HazardPhysicsTerms,
-  at: number,
-): readonly ExternalShockDeclaration[] {
-  if (!Number.isSafeInteger(at) || at < 0) throw new Error('invalid-hazard-shock:at');
-  return terms.externalShocks.filter((shock) => shock.at === at);
-}
-
-/** True when the draw is a valid hit draw, exposed so a caller can validate seeds up front. */
-export function isHazardDraw(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value < HAZARD_DRAW_SCALE
-  );
-}

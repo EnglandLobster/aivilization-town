@@ -52,30 +52,12 @@ function isArrayOf(value: unknown): boolean {
   return Array.isArray(value);
 }
 
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
 const isNonNegative = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /** True when `value` is a frozen field kind. */
 export function isEnvironmentFieldKind(value: unknown): value is EnvironmentFieldKind {
   return (ENVIRONMENT_FIELD_KINDS as readonly unknown[]).includes(value);
-}
-
-/** Throws `invalid-environment-field:<detail>`. */
-export function assertEnvironmentFieldReading(reading: EnvironmentFieldReading): void {
-  if (!isRecord(reading)) throw new Error('invalid-environment-field:shape');
-  if (!isName(reading.locationId)) throw new Error('invalid-environment-field:location');
-  if (!isEnvironmentFieldKind(reading.kind)) throw new Error('invalid-environment-field:kind');
-  if (!isNonNegative(reading.reading)) throw new Error('invalid-environment-field:reading');
-  if (!isNonNegative(reading.ceiling) || reading.ceiling === 0)
-    throw new Error('invalid-environment-field:ceiling');
-  if (reading.reading > reading.ceiling) throw new Error('invalid-environment-field:above-ceiling');
-  if (!isNonNegative(reading.decayPerDay) || reading.decayPerDay > 1)
-    throw new Error('invalid-environment-field:decay');
-  if (!Number.isSafeInteger(reading.at) || reading.at < 0)
-    throw new Error('invalid-environment-field:at');
 }
 
 /** Throws `invalid-environment-field-terms:<detail>`. */

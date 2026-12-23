@@ -14,12 +14,7 @@ import {
   type CountyOpening,
   type CountyV2Size,
 } from '..';
-import { countyTownV2bDefinitionFor } from '../w2b';
 import { COUNTY_W3 } from './w3';
-
-export const COUNTY_W3_DEFINITION_ID = 'county-town-2024-v3';
-
-export type CountyV3Size = CountyV2Size;
 
 /**
  * The v2 opening wrote each household's flat-rate connection at its own price; the district law the
@@ -75,20 +70,6 @@ function openingFirmsWorkWhereTheyStand(
   return { spatial: { ...spatial, placeTypes } };
 }
 
-/** The v3 definition for one opening: v2b plus the W3 part. */
-export function countyTownV3DefinitionFor(
-  n: CountyV3Size,
-  seed: string = COUNTY_DEFAULT_SEED,
-): TownDefinition {
-  const isBase = n === 150 && seed === COUNTY_DEFAULT_SEED;
-  const id = `${COUNTY_W3_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}`;
-  return countyTownV3DefinitionOf(
-    countyTownV2bDefinitionFor(n, seed),
-    countyTownV2Opening(n, seed),
-    id,
-  );
-}
-
 /** The v3 definition on any v2b definition and the opening it was built on. */
 export function countyTownV3DefinitionOf(
   base: TownDefinition,
@@ -103,9 +84,3 @@ export function countyTownV3DefinitionOf(
     w3: COUNTY_W3,
   });
 }
-
-/** The canonical slice: N=150, default seed. */
-export const COUNTY_TOWN_2024_V3_DEFINITION: TownDefinition = countyTownV3DefinitionFor(
-  150,
-  COUNTY_DEFAULT_SEED,
-);

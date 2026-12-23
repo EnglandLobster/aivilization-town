@@ -76,10 +76,6 @@ export function townCourtsPolicy(scale?: CourtScale): TownCourtsPolicy {
     },
   };
 }
-/** The scale a court policy was made from. */
-export function courtScaleOf(policy: TownCourtsPolicy): CourtScale {
-  return { maxOrderedPayment: policy.bounds.maxOrderedPayment.max };
-}
 /** Unified court grant, recording the scale. */
 export function publicCourtsGrant(scale?: CourtScale): PublicCourtsGrant {
   const policy = townCourtsPolicy(scale);

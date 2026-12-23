@@ -108,16 +108,6 @@ export function lowCashReminderProjectionOf(
   return asH(projection).w2aLowCashReminders;
 }
 
-/** Every low-cash reminder visible to one viewer: only reminders for firms that viewer owns. */
-export function lowCashRemindersVisibleTo(
-  projection: WorldProjection,
-  viewerId: string,
-): readonly LowCashReminderProjectionState['reminders'][string][] {
-  const state = lowCashReminderProjectionOf(projection);
-  if (state === undefined) return [];
-  return Object.values(state.reminders).filter((reminder) => reminder.ownerAgentId === viewerId);
-}
-
 function creditAccountH(
   projection: WorldProjection,
   sector: EconomicAccountSector,

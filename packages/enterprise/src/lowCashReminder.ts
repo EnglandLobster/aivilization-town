@@ -49,8 +49,3 @@ export function evaluateLowCashReminder(input: {
     threshold: input.policy.threshold,
   };
 }
-
-/** True only for the owner. The reminder is never public. */
-export function lowCashReminderVisibleTo(reminder: LowCashReminder, viewerId: string): boolean {
-  return reminder.ownerAgentId === viewerId;
-}

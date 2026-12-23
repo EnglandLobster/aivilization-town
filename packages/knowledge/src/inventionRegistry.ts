@@ -15,7 +15,6 @@
  */
 
 export const INVENTION_REGISTRY_VERSION = 'invention-registry-v1' as const;
-export type InventionRegistryVersion = typeof INVENTION_REGISTRY_VERSION;
 
 /** First phase opens exactly one kind: a variant inside an existing product family. */
 export const ARTIFACT_KINDS = ['recipe-variant'] as const;

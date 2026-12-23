@@ -51,31 +51,6 @@ export function recordRefusal(
   return { ...book, refusals: [...book.refusals, payload] };
 }
 
-/** The claims already settled against one policy, for the duplicate and aggregate checks. */
-export function priorClaimsFor(
-  book: InsuranceBook,
-  policyId: string,
-): readonly { readonly claimId: string; readonly amount: number }[] {
-  return book.claims
-    .filter((claim) => claim.policyId === policyId)
-    .map((claim) => ({ claimId: claim.claimId, amount: claim.amount }));
-}
-
-/** The aggregate committed loss a stop-loss policy has already attached, including refusals. */
-export function aggregateLossFor(
-  book: InsuranceBook,
-  policyId: string,
-  extraLosses: readonly LossFactValue[],
-): number {
-  const cited = new Set<string>();
-  for (const claim of book.claims)
-    if (claim.policyId === policyId) for (const id of claim.lossFactIds) cited.add(id);
-  let total = 0;
-  for (const id of cited) total += book.lossFacts[id]?.replacementValue ?? 0;
-  for (const loss of extraLosses) total += loss.replacementValue;
-  return total;
-}
-
 /** Adds committed loss facts to the book; a duplicate id is refused, never overwritten. */
 export function addLossFacts(book: InsuranceBook, losses: readonly LossFact[]): InsuranceBook {
   const lossFacts = { ...book.lossFacts };

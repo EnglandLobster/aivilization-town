@@ -1,5 +1,4 @@
 import { publicOfficesContext } from './publicOfficesView';
-import { publicCourtsContext } from './courtsTools';
 import type { WorldProjection } from '@aivilization/world';
 /** At most three identifiers/deadlines; public original text, full ballots and old history remain explicit queries. */
 export function publicGovernanceContext(world: WorldProjection, actorId: string, limit: number) {
@@ -57,12 +56,9 @@ export function publicGovernanceContext(world: WorldProjection, actorId: string,
       expiresAt: p.expiresAt,
     })),
     total: pending.length,
-    ...(world.publicHousing ? {} : {}),
-    ...(world.publicEmployment ? {} : {}),
     note: 'Procedure facts only. Participation is optional; read exact terms before choosing.',
     ...(s.offices ? { offices: publicOfficesContext(world, actorId) } : {}),
     ...(noticeActs.length ? { pendingOfficeActs: noticeActs.slice(0, 3) } : {}),
     ...(electSeats.length ? { electSeats: electSeats.slice(0, 3) } : {}),
-    ...(world.publicCourts ? { courts: publicCourtsContext(world, actorId) } : {}),
   };
 }

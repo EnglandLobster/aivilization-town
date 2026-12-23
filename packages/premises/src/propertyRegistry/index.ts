@@ -120,16 +120,6 @@ export function withShareMoved(
   );
 }
 
-/** Equal shares among several holders (the first IDs take the leftover basis points). */
-export function equalShares(holderIds: readonly string[]): readonly PropertyShare[] {
-  const ids = [...new Set(holderIds)].sort();
-  const base = Math.floor(10_000 / ids.length);
-  return ids.map((holderId, index) => ({
-    holderId,
-    bps: base + (index < 10_000 - base * ids.length ? 1 : 0),
-  }));
-}
-
 /** The holder of a parcel's right of one kind, or undefined. */
 export function parcelRightHolder(
   state: PropertyRegistryState,

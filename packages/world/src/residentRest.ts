@@ -20,32 +20,6 @@ import {
 } from './handlers/shared';
 import { resolveSleepRecoveryMultiplier } from './handlers/physiology';
 
-export function enableResidentRestEvent(input: {
-  readonly projection: WorldProjection;
-  readonly policies: WorldCommandPolicies;
-  readonly requestId: string;
-  readonly simulationId: string;
-  readonly nextSequence: number;
-}): WorldEvent {
-  assertResidentRestTimeCompatibility(input.policies);
-  if (input.projection.residentRest) throw Error('resident-rest-already-enabled');
-  if (
-    Object.values(input.projection.activityTimeByAgent).some(
-      (a) =>
-        a.availableAt > input.projection.clock.now && a.settlementTiming === 'effects-at-commit',
-    )
-  )
-    throw Error('rest-activation-requires-no-active-prepaid-effects');
-  return createEventEnvelope({
-    id: `${input.requestId}:rest-enabled`,
-    simulationId: input.simulationId,
-    type: 'ResidentRestEnabled',
-    payload: { policy: RESIDENT_REST_POLICY },
-    sequence: input.nextSequence,
-    occurredAt: input.projection.clock.now,
-  });
-}
-
 export function handleElapsedSleep(input: {
   readonly command: CommandEnvelope<'AgentSleep', unknown>;
   readonly projection: WorldProjection;

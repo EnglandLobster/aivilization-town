@@ -10,7 +10,6 @@
  */
 
 export const CONTACT_BOOK_VERSION = 'contact-book-v1' as const;
-export type ContactBookVersion = typeof CONTACT_BOOK_VERSION;
 
 /** The closed set of ways a person or a counter becomes reachable. */
 export const CONTACT_SOURCES = [
@@ -35,19 +34,6 @@ export type ContactEntry = {
   readonly addedAt: number;
 };
 
-/** A public counter never needs a contact: it is delivered to the role its charter names. */
-export type CounterEntry = {
-  readonly version: typeof CONTACT_BOOK_VERSION;
-  readonly counterId: string;
-  readonly subjectId: string;
-  readonly deliveredToRole: string;
-};
-
-export type ContactBookTerms = {
-  readonly version: typeof CONTACT_BOOK_VERSION;
-  readonly counters: readonly CounterEntry[];
-};
-
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !isArrayOf(value);
 
@@ -68,27 +54,6 @@ export function assertContactEntry(entry: ContactEntry): void {
     throw new Error('invalid-contact-entry:source');
   if (!isName(entry.sourceFactId)) throw new Error('invalid-contact-entry:source-fact');
   if (!isTime(entry.addedAt)) throw new Error('invalid-contact-entry:added-at');
-}
-
-/** Throws `invalid-contact-book-terms:<detail>`. */
-export function assertContactBookTerms(terms: ContactBookTerms): void {
-  if (!isRecord(terms)) throw new Error('invalid-contact-book-terms:shape');
-  if (terms.version !== CONTACT_BOOK_VERSION) throw new Error('invalid-contact-book-terms:version');
-  if (!isArrayOf(terms.counters)) throw new Error('invalid-contact-book-terms:counters');
-  const ids = new Set<string>();
-  for (const counter of terms.counters) {
-    if (counter.version !== CONTACT_BOOK_VERSION)
-      throw new Error('invalid-contact-book-terms:counter-version');
-    if (
-      !isName(counter.counterId) ||
-      !isName(counter.subjectId) ||
-      !isName(counter.deliveredToRole)
-    )
-      throw new Error('invalid-contact-book-terms:counter');
-    if (ids.has(counter.counterId))
-      throw new Error(`invalid-contact-book-terms:duplicate:${counter.counterId}`);
-    ids.add(counter.counterId);
-  }
 }
 
 /** Runtime defence keeps a typed array typed: `Array.isArray` alone widens to `any[]`. */

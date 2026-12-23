@@ -29,7 +29,6 @@ export * from './combinationLaws';
 export * from './attributeBatches';
 
 export * from './wasteStock';
-export * from './wasteStockFlow';
 
 // W2b contracts: loss facts.
 export * from './lossFacts';
@@ -39,5 +38,5 @@ export * from './lossFactsBook';
 export * from './composite';
 export * from './compositeLaw';
 export * from './constructionLedger';
-export * from './transport';
 export type * from './refusals';
+export * from './transport';

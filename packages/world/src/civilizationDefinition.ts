@@ -42,8 +42,6 @@ export type CivilizationDefinition = {
   readonly outsideValveScale?: number;
 };
 
-export const CIVILIZATION_FOUNDING_CHECKS = ['CF1', 'CF2', 'CF3', 'CF4', 'CF5', 'CF6'] as const;
-
 export function civilizationDefinitionDigest(definition: CivilizationDefinition): string {
   return canonicalJsonDigest(definition);
 }

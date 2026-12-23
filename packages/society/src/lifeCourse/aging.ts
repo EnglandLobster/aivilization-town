@@ -10,7 +10,6 @@
 import type { LifeCourseTerms, LifeStage } from './contract';
 
 export const LIFE_COURSE_AGING_V2_VERSION = 'life-course-aging-v2' as const;
-export type LifeCourseAgingVersion = typeof LIFE_COURSE_AGING_V2_VERSION;
 
 /**
  * `life-course-aging-v2`: annual mortality probabilities from China's current life table, by

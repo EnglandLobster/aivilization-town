@@ -10,10 +10,6 @@
 export const ENTERPRISE_LIFECYCLE_REMINDER_VERSION = 'enterprise-lifecycle-reminder-v1' as const;
 export type EnterpriseLifecycleReminderVersion = typeof ENTERPRISE_LIFECYCLE_REMINDER_VERSION;
 
-/** Lifecycle modes. `auto-close` is the legacy threshold behaviour; `remind-only` is W2a. */
-export const ENTERPRISE_LIFECYCLE_MODES = ['auto-close', 'remind-only'] as const;
-export type EnterpriseLifecycleMode = (typeof ENTERPRISE_LIFECYCLE_MODES)[number];
-
 /** A private reminder fact: only the owner sees it, and nothing follows from it. */
 export type LowCashReminderPolicy = {
   readonly version: EnterpriseLifecycleReminderVersion;
@@ -26,11 +22,6 @@ export type LowCashReminderPolicy = {
 
 const isRecord = <T>(value: T): value is T =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-
-/** True when `value` is a frozen lifecycle mode. */
-export function isEnterpriseLifecycleMode(value: unknown): value is EnterpriseLifecycleMode {
-  return (ENTERPRISE_LIFECYCLE_MODES as readonly unknown[]).includes(value);
-}
 
 /** Throws `invalid-low-cash-reminder:<detail>`. */
 export function assertLowCashReminderPolicy(policy: LowCashReminderPolicy): void {

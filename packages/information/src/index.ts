@@ -6,9 +6,6 @@ export * from './sharedRecords';
 export * from './resourceControl';
 export * from './deceased';
 export * from './reviews';
-
-// W2b Wave 0 contracts: attestations, member scope, contacts, introductions, notices, encounters.
-export * from './attestations';
 export * from './scopedVisibility';
 export * from './scopedVisibilityAccess';
 export * from './contacts';

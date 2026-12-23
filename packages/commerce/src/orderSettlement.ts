@@ -34,17 +34,6 @@ export function orderConfirmationDueAt(s: CommerceState, o: Order): number | und
   return deliveredAt + (o.confirmationTimeoutMs ?? policy.defaultConfirmationTimeoutMs);
 }
 
-/** The next instant a delivered order is due to confirm itself; undefined: none. O(orders). */
-export function nextOrderConfirmationDue(s: CommerceState): number | undefined {
-  if (!s.orderSettlement) return undefined;
-  let next: number | undefined;
-  for (const o of Object.values(s.orders)) {
-    const due = orderConfirmationDueAt(s, o);
-    if (due !== undefined && (next === undefined || due < next)) next = due;
-  }
-  return next;
-}
-
 export type OrderAutoConfirmation = {
   readonly orderIds: readonly string[];
   readonly events: readonly CommerceEvent[];

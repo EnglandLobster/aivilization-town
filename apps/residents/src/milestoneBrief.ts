@@ -270,10 +270,6 @@ export type SectionA = {
     readonly socialInteractions: number;
     readonly householdCareTransfers: number;
     readonly ledgerGiftEntries: number | null;
-    readonly gatheringsOpened: number;
-    readonly gatheringsJoined: number;
-    readonly gatheringsPlayed: number;
-    readonly leisureGameHoursEntries: number;
     readonly renqingEnabled: boolean;
   };
   readonly memory: {
@@ -476,16 +472,16 @@ const FUNNELS: readonly Funnel[] = [
   {
     id: 'renqing',
     title: '人情 / 随礼 / 宴席',
-    opportunities: '人情往来、随礼、请客与聚会菜单',
+    opportunities: '人情往来、随礼、请客菜单',
     dataScope:
-      'ResourceTransferred/SocialInteractionCompleted/HouseholdCareTransferred/Gathering 事件；renqing-customs-v1 未开启时单独标注',
+      'ResourceTransferred/SocialInteractionCompleted/HouseholdCareTransferred 事件；renqing-customs-v1 未开启时单独标注',
   },
   {
     id: 'leisure',
     title: '棋牌 / 休闲',
     opportunities: '下棋、打牌、棋牌、休闲娱乐与散步锻炼菜单',
     dataScope:
-      '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交 GatheringOpened/GatheringJoined/GatheringPlayed 与 AgentActivityTimeCommitted(activity=participation) 事件及快照 leisure.gameHours；免费休闲活动（发起/参加）与带彩牌局结算（gatheringsPlayed/leisureGameHoursEntries）在明细中分列；未观测到则明确记 0',
+      '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交 AgentActivityTimeCommitted(activity=participation) 事件；未观测到则明确记 0',
   },
 ];
 
@@ -506,7 +502,6 @@ const timelineOfEvent = (
   const nameOf = (id: string): string => names.get(id) ?? id;
   const stall = isObject(payload.stall) ? payload.stall : undefined;
   const order = isObject(payload.order) ? payload.order : undefined;
-  const gathering = isObject(payload.gathering) ? payload.gathering : undefined;
   switch (type) {
     case 'JobApplicationSubmitted':
       return {
@@ -652,13 +647,6 @@ const timelineOfEvent = (
         participants: participants(payload.payerId, payload.beneficiaryId),
         summary: `家庭照护转账 ${yuan(intOf(payload.amount))}：${nameOf(str('payerId'))} → ${nameOf(str('beneficiaryId'))}${str('reason') ? `（${str('reason')}）` : ''}`,
       };
-    case 'GatheringOpened':
-      return {
-        participants: participants(gathering?.hostId, payload.hostId),
-        summary: `发起聚会「${textOf(gathering?.title) || str('title')}」（${textOf(gathering?.placeId)}）`,
-      };
-    case 'GatheringJoined':
-      return { participants: participants(payload.agentId, payload.guestId), summary: '参加聚会' };
     case 'ResidentBorn':
       return {
         participants: participants(
@@ -761,7 +749,6 @@ type ResidentFacts = {
   socialInteractions: number;
   resourceTransfers: number;
   careTransfers: number;
-  gatherings: number;
   permits: number;
   landGrants: number;
   properties: number;
@@ -785,7 +772,6 @@ const emptyResidentFacts = (): ResidentFacts => ({
   socialInteractions: 0,
   resourceTransfers: 0,
   careTransfers: 0,
-  gatherings: 0,
   permits: 0,
   landGrants: 0,
   properties: 0,
@@ -851,9 +837,6 @@ type TownScan = {
   resourceTransfers: number;
   socialInteractions: number;
   householdCareTransfers: number;
-  gatheringsOpened: number;
-  gatheringsJoined: number;
-  gatheringsPlayed: number;
   activityTimeByActivity: Map<string, number>;
   clinics: number;
 };
@@ -1026,9 +1009,6 @@ function scanJournal(
     resourceTransfers: 0,
     socialInteractions: 0,
     householdCareTransfers: 0,
-    gatheringsOpened: 0,
-    gatheringsJoined: 0,
-    gatheringsPlayed: 0,
     activityTimeByActivity: new Map(),
     clinics: 0,
   };
@@ -1250,19 +1230,6 @@ function scanJournal(
             if (id !== '') factsOf(scan, id).careTransfers += 1;
           break;
         }
-        case 'GatheringOpened': {
-          scan.gatheringsOpened += 1;
-          const gathering = isObject(payload.gathering) ? payload.gathering : undefined;
-          const id = textOf(gathering?.hostId) || participant('hostId');
-          if (id !== '') factsOf(scan, id).gatherings += 1;
-          break;
-        }
-        case 'GatheringJoined':
-          scan.gatheringsJoined += 1;
-          break;
-        case 'GatheringPlayed':
-          scan.gatheringsPlayed += 1;
-          break;
         case 'AgentActivityTimeCommitted': {
           const activity = textOf(payload.activity) || 'unknown';
           increment(scan.activityTimeByActivity, activity);
@@ -1578,7 +1545,6 @@ function buildFunnels(input: {
   readonly state: OpenSocietyState;
   readonly world: Record<string, unknown>;
   readonly ledgerGiftEntries: number | null;
-  readonly leisureGameHoursEntries: number;
   readonly renqingEnabled: boolean;
 }): readonly FunnelRow[] {
   const { scan } = input;
@@ -1786,11 +1752,7 @@ function buildFunnels(input: {
   });
 
   const renqingSuccesses =
-    scan.resourceTransfers +
-    scan.socialInteractions +
-    scan.householdCareTransfers +
-    scan.gatheringsOpened +
-    scan.gatheringsJoined;
+    scan.resourceTransfers + scan.socialInteractions + scan.householdCareTransfers;
   rows.push({
     id: 'renqing',
     title: '人情 / 随礼 / 宴席',
@@ -1802,8 +1764,6 @@ function buildFunnels(input: {
       resourceTransferred: scan.resourceTransfers,
       socialInteractionCompleted: scan.socialInteractions,
       householdCareTransferred: scan.householdCareTransfers,
-      gatheringsOpened: scan.gatheringsOpened,
-      gatheringsJoined: scan.gatheringsJoined,
       ledgerGiftEntries: input.ledgerGiftEntries ?? 0,
       renqingFeatureEnabled: input.renqingEnabled ? 1 : 0,
       rejectedActions: renqingRej.count,
@@ -1828,12 +1788,7 @@ function buildFunnels(input: {
   for (const type of scan.eventTypes.keys())
     if (/^(Game|Chess|Card|Leisure)/u.test(type)) legacyLeisureEvents += count(type);
   const leisureEventSuccesses =
-    scan.gatheringsOpened +
-    scan.gatheringsJoined +
-    scan.gatheringsPlayed +
-    participationActivityEvents +
-    leisureActivityEvents +
-    legacyLeisureEvents;
+    participationActivityEvents + leisureActivityEvents + legacyLeisureEvents;
   rows.push({
     id: 'leisure',
     title: '棋牌 / 休闲',
@@ -1842,11 +1797,7 @@ function buildFunnels(input: {
     successes: leisureEventSuccesses,
     failures: leisureRej.count,
     breakdown: {
-      gatheringsOpened: scan.gatheringsOpened,
-      gatheringsJoined: scan.gatheringsJoined,
       participationActivityEvents,
-      gatheringsPlayed: scan.gatheringsPlayed,
-      leisureGameHoursEntries: input.leisureGameHoursEntries,
       leisureActivityEvents,
       rejectedActions: leisureRej.count,
     },
@@ -2029,7 +1980,6 @@ function selectionFactsOf(candidate: Candidate): string[] {
   if (facts.socialInteractions > 0) parts.push(`社交互动 ${facts.socialInteractions} 次`);
   if (facts.resourceTransfers > 0) parts.push(`物资转移 ${facts.resourceTransfers} 次`);
   if (facts.careTransfers > 0) parts.push(`家庭照护转账 ${facts.careTransfers} 次`);
-  if (facts.gatherings > 0) parts.push(`发起聚会 ${facts.gatherings} 次`);
   if (facts.permits > 0) parts.push(`开发许可申请 ${facts.permits} 次`);
   if (facts.landGrants > 0) parts.push(`获批地块 ${facts.landGrants} 次`);
   if (facts.properties > 0) parts.push(`产权登记 ${facts.properties} 次`);
@@ -2153,13 +2103,7 @@ function buildDossiers(input: {
       a.facts.jobAssigned + a.facts.jobAccepted + a.facts.enterpriseJoined > 0 ? 1 : 0,
       a.facts.stalls + a.facts.onlineOrders > 0 ? 1 : 0,
       a.facts.permits + a.facts.landGrants + a.facts.properties > 0 ? 1 : 0,
-      a.facts.socialInteractions +
-        a.facts.resourceTransfers +
-        a.facts.careTransfers +
-        a.facts.gatherings >
-      0
-        ? 1
-        : 0,
+      a.facts.socialInteractions + a.facts.resourceTransfers + a.facts.careTransfers > 0 ? 1 : 0,
       a.ownedActive > 0 ? 1 : 0,
       a.ownedAny > 0 ? 1 : 0,
       (a.cashDelta ?? 0) > 0 ? 1 : 0,
@@ -2169,13 +2113,7 @@ function buildDossiers(input: {
       b.facts.jobAssigned + b.facts.jobAccepted + b.facts.enterpriseJoined > 0 ? 1 : 0,
       b.facts.stalls + b.facts.onlineOrders > 0 ? 1 : 0,
       b.facts.permits + b.facts.landGrants + b.facts.properties > 0 ? 1 : 0,
-      b.facts.socialInteractions +
-        b.facts.resourceTransfers +
-        b.facts.careTransfers +
-        b.facts.gatherings >
-      0
-        ? 1
-        : 0,
+      b.facts.socialInteractions + b.facts.resourceTransfers + b.facts.careTransfers > 0 ? 1 : 0,
       b.ownedActive > 0 ? 1 : 0,
       b.ownedAny > 0 ? 1 : 0,
       (b.cashDelta ?? 0) > 0 ? 1 : 0,
@@ -2185,16 +2123,8 @@ function buildDossiers(input: {
     const deltaDiff =
       (b.cashDelta ?? Number.NEGATIVE_INFINITY) - (a.cashDelta ?? Number.NEGATIVE_INFINITY);
     if (Number.isFinite(deltaDiff) && deltaDiff !== 0) return deltaDiff;
-    const socialA =
-      a.facts.socialInteractions +
-      a.facts.resourceTransfers +
-      a.facts.careTransfers +
-      a.facts.gatherings;
-    const socialB =
-      b.facts.socialInteractions +
-      b.facts.resourceTransfers +
-      b.facts.careTransfers +
-      b.facts.gatherings;
+    const socialA = a.facts.socialInteractions + a.facts.resourceTransfers + a.facts.careTransfers;
+    const socialB = b.facts.socialInteractions + b.facts.resourceTransfers + b.facts.careTransfers;
     if (socialA !== socialB) return socialB - socialA;
     return a.id.localeCompare(b.id);
   };
@@ -2237,7 +2167,7 @@ function buildDossiers(input: {
       f.onlineOrders > 0 ||
       f.permits + f.landGrants + f.properties > 0 ||
       (candidate.cashDelta ?? 0) > 0 ||
-      f.socialInteractions + f.resourceTransfers + f.careTransfers + f.gatherings > 0 ||
+      f.socialInteractions + f.resourceTransfers + f.careTransfers > 0 ||
       f.officeAppointments > 0
     );
   };
@@ -2414,8 +2344,6 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
       const status = textOf(order.status) || 'unknown';
       onlineOrderStatuses[status] = (onlineOrderStatuses[status] ?? 0) + 1;
     }
-  const leisure = isObject(world.leisure) ? world.leisure : undefined;
-  const gameHours = isObject(leisure?.gameHours) ? leisure.gameHours : {};
   const ledgerGiftEntries = countLedgerGiftEntries(state);
   const renqingEnabled = manifestHasFeature(manifestRaw, 'renqing-customs-v1');
   const surnamesPolicy = isObject(manifestRaw.policy) ? manifestRaw.policy : undefined;
@@ -2527,10 +2455,6 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
       socialInteractions: scan.socialInteractions,
       householdCareTransfers: scan.householdCareTransfers,
       ledgerGiftEntries,
-      gatheringsOpened: scan.gatheringsOpened,
-      gatheringsJoined: scan.gatheringsJoined,
-      gatheringsPlayed: scan.gatheringsPlayed,
-      leisureGameHoursEntries: Object.keys(gameHours).length,
       renqingEnabled,
     },
     memory: {
@@ -2571,7 +2495,6 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
     state,
     world,
     ledgerGiftEntries,
-    leisureGameHoursEntries: Object.keys(gameHours).length,
     renqingEnabled,
   });
   const sectionC = buildDossiers({
@@ -2786,10 +2709,6 @@ function renderSectionAMarkdown(
     const s = b.sectionA.social;
     return `${s.resourceTransfers} / ${s.socialInteractions} / ${s.householdCareTransfers} / ${s.ledgerGiftEntries ?? '无账本'} / renqing=${s.renqingEnabled ? '开' : '关'}`;
   });
-  row('高频社会（聚会发起/参加/结算；休闲 gameHours 条目）', (b) => {
-    const s = b.sectionA.social;
-    return `${s.gatheringsOpened} / ${s.gatheringsJoined} / ${s.gatheringsPlayed}；${s.leisureGameHoursEntries}`;
-  });
   row('记忆 v2（日志文件 / v2 文件 / episode / jot / 转折点 / 整理总/接受/接受率）', (b) => {
     const m = b.sectionA.memory;
     return `${m.logFiles} / ${m.v2LogFiles} / ${m.episodes} / ${m.jots} / ${m.turningPoints} / ${m.consolidationsTotal}/${m.consolidationsAccepted}（${pct(m.consolidationAcceptanceRate)}）`;
@@ -2813,7 +2732,7 @@ function renderSectionAMarkdown(
   );
   lines.push('');
   lines.push(
-    '口径说明：人口死亡优先取事件并核对运行时死亡记录；企业、建筑、订单状态、账本、gameHours 与 agreements 取最终快照；事件计数取已提交 journal 全量 worldEvents；唤醒、记忆工具调用与菜单关键词取 agent 轨迹（排除 `-attempt-`），40 步护栏按轨迹 `end=step-limit` 计，`loop-stopped` 单列。金额在 JSON 中为整数分，Markdown 按元展示。',
+    '口径说明：人口死亡优先取事件并核对运行时死亡记录；企业、建筑、订单状态、账本 与 agreements 取最终快照；事件计数取已提交 journal 全量 worldEvents；唤醒、记忆工具调用与菜单关键词取 agent 轨迹（排除 `-attempt-`），40 步护栏按轨迹 `end=step-limit` 计，`loop-stopped` 单列。金额在 JSON 中为整数分，Markdown 按元展示。',
   );
   return lines.join('\n');
 }

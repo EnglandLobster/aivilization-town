@@ -29,13 +29,6 @@ import { yourPagesAbout } from '../standing/personCards';
 
 export const NEARBY_TOOLS: readonly OpenToolDefinition[] = [
   tool(
-    'nearby.look',
-    'Look around the place you are standing. Returns the people present (arrival order, capped with the real total), their pure activity stage, who is speaking with whom, active cash counters and public posts tied to this place, each capped with its total. It shows no one’s mood, stress, health, money or private words, and it cannot look at another place.',
-    false,
-    {},
-    [],
-  ),
-  tool(
     'nearby.speak',
     'Say something face to face to up to the town limit of people who are standing here with you and not travelling. Where overhearing is on, the others here who are awake hear your words too, unless you whisper: a whisper reaches only the named recipients, and the others see only that you whispered. Where it is off, the words reach only the recipients and others see only that you are speaking with them. This is not a direct message and does not wake sleeping recipients until their next checkpoint. Leave recipientIds out to speak to everyone here who is not travelling and has not blocked you.',
     true,
@@ -54,13 +47,6 @@ export const NEARBY_TOOLS: readonly OpenToolDefinition[] = [
       },
     },
     ['content'],
-  ),
-  tool(
-    'nearby.speech',
-    'Read face-to-face statements you took part in (as speaker or recipient) or overheard where you stood, newest first. A whisper you were not named in shows no words.',
-    false,
-    { id: text('One statement ID', 200), ...page },
-    [],
   ),
 ];
 

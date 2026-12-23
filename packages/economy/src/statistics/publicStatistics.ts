@@ -12,7 +12,6 @@
  */
 
 export const PUBLIC_STATISTICS_VERSION = 'public-statistics-v1' as const;
-export type PublicStatisticsVersion = typeof PUBLIC_STATISTICS_VERSION;
 
 /** The five institutional sectors every statement covers. */
 export const STATISTICS_SECTORS = [

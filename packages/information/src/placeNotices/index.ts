@@ -77,24 +77,6 @@ export function decidePostNotice(
   return { accepted: true, notice };
 }
 
-export type ReadNoticeDecision =
-  | { readonly accepted: true; readonly notice: PlaceNotice }
-  | { readonly accepted: false; readonly reason: 'not-present' | 'expired' | 'withdrawn' };
-
-/** Reading needs presence; an expired or withdrawn notice is not readable, it is a fact. */
-export function decideReadNotice(input: {
-  readonly notice: PlaceNotice;
-  readonly readerId: string;
-  readonly readerPlaceId: string | null;
-  readonly at: number;
-}): ReadNoticeDecision {
-  if (input.readerPlaceId !== input.notice.placeId)
-    return { accepted: false, reason: refusal('not-present') };
-  if (input.notice.withdrawnAt !== undefined) return { accepted: false, reason: 'withdrawn' };
-  if (input.at >= input.notice.expiresAt) return { accepted: false, reason: 'expired' };
-  return { accepted: true, notice: input.notice };
-}
-
 export type WithdrawNoticeDecision =
   | { readonly accepted: true; readonly notice: PlaceNotice }
   | { readonly accepted: false; readonly reason: string };
@@ -159,9 +141,4 @@ export function readableNotices(
         ? a.noticeId.localeCompare(b.noticeId, 'en')
         : b.postedAt - a.postedAt,
     );
-}
-
-/** True when the notice carried a contact id; reading it is what grants the reply right. */
-export function noticeGrantsContact(notice: PlaceNotice): string | undefined {
-  return notice.contactId;
 }

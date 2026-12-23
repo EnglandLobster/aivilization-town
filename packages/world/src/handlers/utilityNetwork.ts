@@ -20,12 +20,6 @@ import {
   type UtilityNetworkLaw,
   type UtilityNetworkLedger,
 } from '@aivilization/premises';
-import {
-  assertPublicUtilityRationingTerms,
-  assertPublicUtilityTariffTerms,
-  type PublicUtilityRationingTerms,
-  type PublicUtilityTariffTerms,
-} from '@aivilization/governance';
 import type { NetworkAvailabilityPort } from '../w2aPorts';
 import type { WorldProjection } from '../projection';
 
@@ -34,60 +28,6 @@ export function utilityNetworkLedgerOf(
   projection: WorldProjection,
 ): UtilityNetworkLedger | undefined {
   return projection.premises?.utilityNetwork;
-}
-
-/** Opens the feature on a town whose premises aggregate exists. */
-export function enableUtilityNetwork(
-  projection: WorldProjection,
-  law: UtilityNetworkLaw,
-  customerKinds: Readonly<Record<string, NetworkCustomerKind>>,
-): WorldProjection {
-  const premises = projection.premises;
-  if (premises === undefined) throw new Error('utility-network-needs-premises');
-  if (premises.utilityNetwork !== undefined) throw new Error('utility-network-already-enabled');
-  return {
-    ...projection,
-    premises: { ...premises, utilityNetwork: emptyUtilityNetworkLedger(law, customerKinds) },
-  };
-}
-
-/** The published public tariff rows, converted to the premises law rows (D16). */
-export function networkTariffsFromPublic(
-  terms: PublicUtilityTariffTerms,
-): readonly NetworkTariff[] {
-  assertPublicUtilityTariffTerms(terms);
-  return terms.items.map((item) => ({
-    carrier: item.carrier,
-    meteredUnitPrice: item.meteredUnitPrice,
-    flatMonthlyPrice: item.flatMonthlyPrice,
-    outsideUnitPrice: item.outsideUnitPrice,
-  }));
-}
-
-/**
- * The published rationing rows, converted to the Wave 0 rule shape. A proportional rule carries an
- * empty order, which is exactly how the settlement code identifies an equal brownout.
- */
-export function networkRationingFromPublic(
-  terms: PublicUtilityRationingTerms,
-): readonly RationingRule[] {
-  assertPublicUtilityRationingTerms(terms);
-  return terms.rules.map((rule) => ({
-    ruleId: rule.ruleId,
-    carrier: rule.carrier,
-    priorityOrder: rule.mode === 'priority' ? [...rule.priorityOrder] : [],
-    publishedAt: rule.publishedAt,
-  }));
-}
-
-/** Writes a ledger back into the projection without inventing any other change. */
-export function withUtilityNetworkLedger(
-  projection: WorldProjection,
-  ledger: UtilityNetworkLedger,
-): WorldProjection {
-  const premises = projection.premises;
-  if (premises === undefined) throw new Error('utility-network-needs-premises');
-  return { ...projection, premises: { ...premises, utilityNetwork: ledger } };
 }
 
 export type UtilityPeriodOutcome = {

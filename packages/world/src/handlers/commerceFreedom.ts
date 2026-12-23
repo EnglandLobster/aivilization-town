@@ -49,9 +49,6 @@ export type CommerceFreedomResult =
 
 const rejected = (reason: RefusalReason): CommerceFreedomResult => ({ status: 'rejected', reason });
 
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
 function envelope(
   command: CommerceFreedomCommand<unknown>,
   type: string,
@@ -72,20 +69,6 @@ function envelope(
 
 const accountOf = (party: BundleParty) =>
   economicAccount(party.kind === 'agent' ? 'agent' : 'enterprise', party.id);
-
-/** The party an act is paid to: the actor, or an enterprise the actor owns. */
-export function actingParty(
-  projection: WorldProjection,
-  actorId: string,
-  enterpriseId: unknown,
-): BundleParty | string {
-  if (enterpriseId === undefined) return { kind: 'agent', id: actorId };
-  if (!isName(enterpriseId)) return 'invalid-enterprise';
-  const enterprise = projection.enterprises[enterpriseId];
-  if (enterprise === undefined || enterprise.status === 'closed') return 'unknown-enterprise';
-  if (enterprise.ownerAgentId !== actorId) return refusal('enterprise-owner-only');
-  return { kind: 'enterprise', id: enterpriseId };
-}
 
 export function handleOpenCustomVenue(input: {
   readonly command: CommerceFreedomCommand<{

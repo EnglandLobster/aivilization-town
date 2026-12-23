@@ -18,7 +18,6 @@ import {
 import { numberArg, stringArg, ToolRefusal } from './arguments';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
-import { executeMaterialTool } from './materialTools';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
@@ -131,7 +130,7 @@ export function executeLogisticsTool(
   if (name === 'parcels.quote') return { data: quote(state, actorId, args), effects: {} };
   if (name === 'parcels.list') return { data: list(state, actorId, args), effects: {} };
   let command: ResidentLogisticsCommand;
-  let before = state;
+  const before = state;
   let worldEvents: WorldEvent[] = [];
   if (name === 'parcels.collect') {
     command =
@@ -187,23 +186,6 @@ export function executeLogisticsTool(
         tier: tierArg(args),
         ...note,
       };
-      // From a stock here: the stock's own withdraw rule moves the goods to the sender's hands in
-      // the same commit, so nothing is taken from a stock the sender may not withdraw from.
-      const stockId = stringArg(args, 'stockId');
-      if (stockId) {
-        if (idleAt(state.world, actorId) === null)
-          throw new ToolRefusal('logistics-sender-must-be-idle-at-a-pickup-point');
-        const withdrawn = executeMaterialTool(
-          state,
-          manifest,
-          actorId,
-          'stocks.withdraw',
-          { id: stockId, items: { [commodity]: quantity } },
-          `${requestId}:parcel-stock`,
-        );
-        worldEvents = [...(withdrawn.effects.worldEvents ?? [])];
-        before = applyOpenSocietyEffects(state, { worldEvents });
-      }
     }
   } else throw new ToolRefusal('unknown-logistics-command');
   const d = residentLogisticsEvent({

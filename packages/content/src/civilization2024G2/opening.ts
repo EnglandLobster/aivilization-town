@@ -949,13 +949,3 @@ export function civG2OpeningOfDefinition(definition: {
   }
   return opening;
 }
-
-export const CIV_G2_TOWN_OPENINGS: Readonly<Record<CivG2CoreTownId, CountyOpening>> =
-  Object.fromEntries(
-    CIV_G2_TOWNS.map(({ townId }) => [townId, civG2TownOpening(townId)]),
-  ) as Readonly<Record<CivG2CoreTownId, CountyOpening>>;
-
-export const CIV_G2_X10_TOWN_OPENINGS: Readonly<Record<CivG2TownId, CountyOpening>> =
-  Object.fromEntries(
-    CIV_G2_X10_TOWNS.map(({ townId }) => [townId, civG2TownOpening(townId)]),
-  ) as Readonly<Record<CivG2TownId, CountyOpening>>;

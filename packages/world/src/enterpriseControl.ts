@@ -2,50 +2,11 @@ import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyEnterpriseDomainEvent,
-  decideEnterpriseControl,
   assertEnterpriseManagementAuthority,
 } from '@aivilization/enterprise';
 import type { ControlCommand, Controller, ControlAuthorizationPort } from '@aivilization/authority';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
-export function enterpriseControlEvent(input: {
-  projection: WorldProjection;
-  actorId: string;
-  enterpriseId: string;
-  command: ControlCommand;
-  authorize: ControlAuthorizationPort;
-  available: (controller: Controller) => boolean;
-  simulationId: string;
-  requestId: string;
-  nextSequence: number;
-}) {
-  const e = input.projection.enterprises[input.enterpriseId];
-  if (!e || !input.projection.agents[input.actorId])
-    return { accepted: false as const, reason: 'enterprise-control-actor-or-resource-missing' };
-  const d = decideEnterpriseControl({
-    enterprise: e,
-    actorId: input.actorId,
-    at: input.projection.clock.now,
-    command: input.command,
-    authorize: input.authorize,
-    available: (c) =>
-      c.kind === 'resident' ? !!input.projection.agents[c.id] : input.available(c),
-  });
-  if (!d.accepted) return d;
-  return {
-    accepted: true as const,
-    events: [
-      createEventEnvelope({
-        id: `${input.requestId}:enterprise-control`,
-        simulationId: input.simulationId,
-        sequence: input.nextSequence,
-        occurredAt: input.projection.clock.now,
-        type: 'ResidentEnterpriseControlCommitted',
-        payload: { actorId: input.actorId, event: d.event },
-      }),
-    ],
-  };
-}
 export function applyEnterpriseControlProjection(
   w: WorldProjection,
   event: WorldEvent,

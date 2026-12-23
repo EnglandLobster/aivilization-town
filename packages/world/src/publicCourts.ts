@@ -139,31 +139,6 @@ function decideResidentCourt(
     },
   };
 }
-export function residentCourtCommand(input: {
-  readonly projection: WorldProjection;
-  readonly actorId: string;
-  readonly command: ResidentCourtCommand;
-  readonly requestId: string;
-  readonly simulationId: string;
-  readonly nextSequence: number;
-}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: RefusalReason } {
-  const eventId = `${input.requestId}:court`;
-  const d = decideResidentCourt(input.projection, input.actorId, input.command, eventId);
-  if (!d.accepted) return d;
-  return {
-    accepted: true,
-    events: [
-      createEventEnvelope({
-        id: eventId,
-        simulationId: input.simulationId,
-        type: 'ResidentCourtCommitted' as const,
-        sequence: input.nextSequence,
-        occurredAt: input.projection.clock.now,
-        payload: d.payload,
-      }),
-    ],
-  };
-}
 /** Re-decides the recorded filing or answer on the pre-state; then moves exactly the fee. */
 export function applyResidentCourtProjection(
   w: WorldProjection,

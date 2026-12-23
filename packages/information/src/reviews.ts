@@ -118,16 +118,6 @@ export function isReviewStarBand(value: unknown): value is ReviewStarBand {
   return typeof value === 'number' && (REVIEW_STAR_BANDS as readonly number[]).includes(value);
 }
 
-export function reviewsOfFact(
-  state: ReviewStoreState,
-  fact: ReviewedFact,
-): readonly AttestedReview[] {
-  const key = factKey(fact);
-  return Object.values(state.reviews)
-    .filter((review) => factKey(review.fact) === key)
-    .sort(compareReviews);
-}
-
 export function reviewsOfSubject(
   state: ReviewStoreState,
   subjectId: string,

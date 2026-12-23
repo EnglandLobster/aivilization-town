@@ -248,14 +248,6 @@ function Almanac({
             → {data.sites.find((s) => s.locationId === r.to)?.name ?? r.to}
           </p>
         ))}
-        <h3>酒席与聚会</h3>
-        <small>在场人数包含同址居民，应邀不代表到场。</small>
-        {!data.scenes?.length && <small>此刻无场地标记</small>}
-        {data.scenes?.map((r, i) => (
-          <button key={i} onClick={() => locate(r.location)}>
-            {r.title} · {data.sites.find((s) => s.locationId === r.location)?.name ?? r.location}
-          </button>
-        ))}
       </section>
       <section>
         <h3>选一件事 · 看各方当时所知</h3>

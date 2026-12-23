@@ -30,9 +30,7 @@ import {
   type InterruptFilterPreferences,
 } from '@aivilization/society';
 import {
-  handleAgentSignLeaseCommand,
   utilityNetworkLedgerOf,
-  wasteRemovalFact,
   wasteStockLedgerOf,
   type TownDefinition,
   type WorldEvent,
@@ -41,13 +39,9 @@ import { countyOpeningOfDefinition } from './countyG2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { landGrant } from './property/land';
 import type { HouseholdRegistryState } from './household/householdTypes';
-import {
-  editInterruptFilterPreferences,
-  interruptPreferencesOf,
-} from './interrupts/interruptFilter';
+import { interruptPreferencesOf } from './interrupts/interruptFilter';
 import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
 import { startPregnancy } from './lifeCourse/service';
-import { ledgerStatementsFor } from './institutions/ledgerReports';
 import { yuanText } from './units/humanUnits';
 import type {
   FeatureConsent,
@@ -57,16 +51,7 @@ import type {
 } from './types';
 
 /** The operations this module performs; the runtime dispatches the other fourteen itself. */
-export const BATCH4_FEATURE_OPERATIONS = [
-  'lease.sign',
-  'report.period',
-  'birth.agree',
-  'presence.reserve',
-  'presence.release',
-  'interrupt.preferences',
-  'utility.connect',
-  'waste.collect',
-] as const;
+export const BATCH4_FEATURE_OPERATIONS = ['birth.agree', 'utility.connect'] as const;
 export type Batch4FeatureOperation = (typeof BATCH4_FEATURE_OPERATIONS)[number];
 
 export function isBatch4FeatureOperation(name: string): name is Batch4FeatureOperation {
@@ -104,10 +89,6 @@ const commit = (
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const isPositive = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -332,96 +313,6 @@ export function consentGate(
   };
 }
 
-// --- W1: secured credit and land -------------------------------------------------------------
-
-function leaseSign(context: FeatureOperationContext): FeatureOperationOutcome {
-  const w1 = context.state.w1;
-  if (w1 === undefined) return refuse('w1-not-enabled');
-  const p = context.payload;
-  const parentLeaseId = p['parentLeaseId'];
-  const from = p['from'];
-  const lesseeId = p['lesseeId'];
-  if (!isTime(from)) return refuse('lease:term');
-  if (!isName(lesseeId)) return refuse('lease:lesseeId');
-  // The due schedule is the one the committed lease fact records (monthly from the start), so the
-  // terms decided here are exactly the terms a replay folds.
-  const due = { version: 'due-schedule-v1', cadence: 'monthly', firstDueAt: from, graceMs: 0 };
-  const command = {
-    leaseId: p['leaseId'],
-    parcelId: p['parcelId'],
-    lessorId: p['lessorId'],
-    lesseeId,
-    use: p['use'],
-    from,
-    to: p['to'],
-    rentPerPeriod: p['rentPerPeriod'],
-    due,
-    ...(isName(parentLeaseId) ? { parentLeaseId } : {}),
-    ...(p['premium'] === undefined ? {} : { premium: p['premium'] }),
-  };
-  if (!isName(parentLeaseId)) {
-    // A public grant: the grantee asks for itself and pays any premium; the town must publish a
-    // grant policy for its parcels.
-    if (command.lessorId !== 'public') return refuse('lease:not-current-holder');
-    if (lesseeId !== context.actorId) return refuse('lease:grantee-must-be-caller');
-    // W3 block Ⅱ: a town that publishes a land-grant policy grants through one of its methods.
-    if (context.definition.w3?.landGrant !== undefined)
-      return landGrant({
-        ...context,
-        payload: { parcelId: p['parcelId'], offer: p['premium'], granteeId: lesseeId },
-      });
-    return refuse('lease:grant-policy-required');
-  }
-  const parent = w1.leases.leases[parentLeaseId];
-  if (parent === undefined) return refuse(`lease:unknown-parent:${parentLeaseId}`);
-  if (command.lessorId !== parent.lesseeId) return refuse('lease:not-current-holder');
-  // The holder signs in person, or through its owner when the holder is an enterprise.
-  const holderActorId =
-    context.state.world.enterprises[parent.lesseeId]?.ownerAgentId ?? parent.lesseeId;
-  if (context.actorId !== holderActorId && context.actorId !== lesseeId)
-    return refuse('lease:caller-not-a-party');
-  if (context.state.world.agents[lesseeId] === undefined)
-    return refuse(`lease:unknown-lessee:${lesseeId}`);
-  if (lesseeId === holderActorId) return refuse('lease:self-dealing');
-  const counterpartyId = context.actorId === holderActorId ? lesseeId : holderActorId;
-  const gate = consentGate(context, 'lease.sign', counterpartyId, command);
-  if (!gate.ready) return gate.outcome;
-  const result = handleAgentSignLeaseCommand({
-    command: { id: context.requestId, issuedAt: context.state.world.clock.now, payload: command },
-    ledger: w1.leases,
-    treasuryAccountId: 'treasury',
-  });
-  if (!result.accepted) return refuse(result.reason);
-  const facts = result.events.flatMap((event) =>
-    event.type === 'LeaseSigned'
-      ? [
-          {
-            type: 'LeaseSigned',
-            payload: {
-              leaseId: event.lease.leaseId,
-              parcelId: event.lease.parcelId,
-              lessorId: event.lease.lessorId,
-              lesseeId: event.lease.lesseeId,
-              use: event.lease.use,
-              from: event.lease.from,
-              to: event.lease.to,
-              rentPerPeriod: event.lease.rentPerPeriod,
-              parentLeaseId,
-              at: event.at,
-            },
-          },
-        ]
-      : [],
-  );
-  return commit(
-    'feature.lease-sign',
-    {
-      worldEvents: envelopes(context, facts),
-    },
-    { leaseId: command.leaseId, parentLeaseId },
-  );
-}
-
 // --- W2a: utilities, waste, reports -----------------------------------------------
 
 function utilityConnect(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -478,64 +369,6 @@ function ownAccounts(context: FeatureOperationContext): ReadonlySet<string> {
   for (const enterprise of Object.values(context.state.world.enterprises))
     if (enterprise.ownerAgentId === context.actorId) accounts.add(enterprise.enterpriseId);
   return accounts;
-}
-
-function wasteCollect(context: FeatureOperationContext): FeatureOperationOutcome {
-  const world = context.state.world;
-  const ledger = wasteStockLedgerOf(world);
-  if (ledger === undefined) return refuse('waste-stock-not-enabled');
-  const agent = world.agents[context.actorId];
-  const locationId = context.payload['locationId'] ?? agent?.locationId;
-  if (!isName(locationId)) return refuse('waste:locationId');
-  // Collection is physical work: the collector stands at the pile.
-  if (agent?.locationId !== locationId) return refuse('waste:collector-not-present');
-  const piles = ledger.stocks[locationId] ?? {};
-  const commodity = context.payload['commodity'] ?? Object.keys(piles).sort()[0];
-  if (!isName(commodity)) return refuse('waste:nothing-to-collect');
-  const pile = piles[commodity]?.quantity ?? 0;
-  if (pile <= 0) return refuse('waste:nothing-to-collect');
-  const requested = context.payload['quantity'];
-  if (requested !== undefined && !isPositive(requested)) return refuse('waste:quantity');
-  const quantity = Math.min(pile, requested ?? pile);
-  const at = world.clock.now;
-  let fact;
-  try {
-    fact = wasteRemovalFact(world, { change: 'collected', locationId, at, commodity, quantity });
-  } catch (error) {
-    return refuse(reasonOfError(error));
-  }
-  return commit(
-    'feature.waste-collect',
-    {
-      worldEvents: envelopes(context, [
-        {
-          type: 'WasteCollected',
-          payload: { locationId, at, change: 'collected', commodity, quantity: fact.quantity },
-        },
-      ]),
-    },
-    { locationId, commodity, quantity: fact.quantity, remaining: pile - fact.quantity },
-  );
-}
-
-function reportPeriod(context: FeatureOperationContext): FeatureOperationOutcome {
-  const enterpriseIds = context.payload['enterpriseIds'];
-  if (
-    enterpriseIds !== undefined &&
-    (!Array.isArray(enterpriseIds) || !enterpriseIds.every(isName))
-  )
-    return refuse('report-period:enterprise-ids');
-  for (const id of enterpriseIds ?? []) {
-    const enterprise = context.state.world.enterprises[id];
-    if (enterprise === undefined || enterprise.ownerAgentId !== context.actorId)
-      return refuse(`report-not-authorized:enterprise:${id}`);
-  }
-  // A statement is a fold of committed accounting entries (revenue, wages, input cost …). A town
-  // with the W3 enterprise ledger folds it from its committed double entries; elsewhere no entry
-  // ledger exists, so a closed period would be an empty statement presented as a real one.
-  const statements = ledgerStatementsFor(context, enterpriseIds ?? []);
-  if (statements !== undefined) return read({ statements });
-  return refuse('report-entry-ledger-not-committed');
 }
 
 // --- W2a: birth, presence, interrupt filter ----------------------------------------------------
@@ -627,81 +460,11 @@ function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
-function presenceReserve(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-function presenceRelease(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-const isEmergencyCategory = (value: unknown): value is EmergencyCategory =>
-  (EMERGENCY_CATEGORIES as readonly unknown[]).includes(value);
-
-function interruptPreferences(context: FeatureOperationContext): FeatureOperationOutcome {
-  const seed = context.definition.w2?.interruptFilter;
-  if (seed === undefined) return refuse('feature-not-defined');
-  const current: InterruptFilterPreferences = interruptPreferencesOf(
-    context.manifest.policy.interrupts,
-    context.actorId,
-    context.state.interruptPreferences,
-  ) ??
-    (seed.residentId === context.actorId ? seed : undefined) ?? {
-      version: seed.version,
-      residentId: context.actorId,
-      exceptionIds: [],
-      emergencyCategories: [...EMERGENCY_CATEGORIES],
-      revision: 1,
-    };
-  const p = context.payload;
-  const lists = [
-    'addExceptionIds',
-    'removeExceptionIds',
-    'addEmergencyCategories',
-    'removeEmergencyCategories',
-  ] as const;
-  if (lists.every((key) => p[key] === undefined))
-    return read({ preferences: current, emergencyCategories: EMERGENCY_CATEGORIES });
-  for (const key of lists)
-    if (p[key] !== undefined && (!Array.isArray(p[key]) || !(p[key] as unknown[]).every(isName)))
-      return refuse(`interrupt-preferences:${key}`);
-  for (const key of ['addEmergencyCategories', 'removeEmergencyCategories'] as const)
-    if (!((p[key] ?? []) as unknown[]).every(isEmergencyCategory))
-      return refuse('interrupt-preferences:unknown-emergency-category');
-  for (const id of (p['addExceptionIds'] ?? []) as string[])
-    if (context.state.world.agents[id] === undefined)
-      return refuse(`interrupt-preferences:unknown-person:${id}`);
-  let next: InterruptFilterPreferences;
-  try {
-    next = editInterruptFilterPreferences(current, {
-      addExceptionIds: (p['addExceptionIds'] ?? []) as string[],
-      removeExceptionIds: (p['removeExceptionIds'] ?? []) as string[],
-      addEmergencyCategories: (p['addEmergencyCategories'] ?? []) as EmergencyCategory[],
-      removeEmergencyCategories: (p['removeEmergencyCategories'] ?? []) as EmergencyCategory[],
-    });
-  } catch (error) {
-    return refuse(reasonOfError(error));
-  }
-  return commit(
-    'feature.interrupt-preferences',
-    { interruptPreferences: [next] },
-    { preferences: next },
-  );
-}
-
 const OPERATIONS: Readonly<
   Record<Batch4FeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'lease.sign': leaseSign,
-  'report.period': reportPeriod,
   'birth.agree': birthAgree,
-  'presence.reserve': presenceReserve,
-  'presence.release': presenceRelease,
-  'interrupt.preferences': interruptPreferences,
   'utility.connect': utilityConnect,
-  'waste.collect': wasteCollect,
 };
 
 /** Runs one batch-4 operation; the caller has already checked that its mechanism is enabled. */

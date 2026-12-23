@@ -68,15 +68,6 @@ export type HedonicPricing = {
 export const ATTRIBUTE_REVEAL_TIMINGS = ['on-use', 'on-inspection'] as const;
 export type AttributeRevealTiming = (typeof ATTRIBUTE_REVEAL_TIMINGS)[number];
 
-/**
- * The two slots a combination law freezes now so W2b never has to version every county law:
- * a local hidden parameter and a continuous mastery degree. W2a uses definitions' defaults.
- */
-export const LOCAL_HIDDEN_PARAMETER_SLOTS = ['definition-seed-v1'] as const;
-export type LocalHiddenParameterSlot = (typeof LOCAL_HIDDEN_PARAMETER_SLOTS)[number];
-export const MASTERY_SLOTS = ['tier-nominal-v1'] as const;
-export type MasterySlot = (typeof MASTERY_SLOTS)[number];
-
 const isRecord = <T>(value: T): value is T =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -91,11 +82,6 @@ const isName = (value: unknown): value is string =>
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
-
-/** True when `value` names one of the frozen reveal timings. */
-export function isAttributeRevealTiming(value: unknown): value is AttributeRevealTiming {
-  return (ATTRIBUTE_REVEAL_TIMINGS as readonly unknown[]).includes(value);
-}
 
 /** Throws `invalid-attribute-space:<detail>`. */
 export function assertAttributeSpaceTerms(terms: AttributeSpaceTerms): void {

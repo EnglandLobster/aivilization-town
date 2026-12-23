@@ -13,7 +13,6 @@
 import type { AdjudicatedGrant } from '@aivilization/authority';
 
 export const INSOLVENCY_PROCEDURE_VERSION = 'insolvency-procedure-v2' as const;
-export type InsolvencyProcedureVersion = typeof INSOLVENCY_PROCEDURE_VERSION;
 
 /** The closed procedure states; a plan decision moves only from `plan-voted`. */
 export const INSOLVENCY_STATUSES = [
@@ -83,15 +82,6 @@ export type InsolvencyClaim = {
   readonly filedAt: number;
 };
 
-/** One group's vote at the voting boundary. */
-export type InsolvencyGroupVote = {
-  readonly tier: InsolvencyPriorityTier;
-  readonly inFavorCount: number;
-  readonly againstCount: number;
-  readonly inFavorAmount: number;
-  readonly againstAmount: number;
-};
-
 /** A liquidation or reorganization proposal. */
 export type InsolvencyPlan = {
   readonly version: typeof INSOLVENCY_PROCEDURE_VERSION;
@@ -137,19 +127,11 @@ export type InsolvencyProcedureRecord = {
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
 const isBps = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
-
-const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
 
 /** Throws `invalid-insolvency-terms:<detail>`. */
 export function assertInsolvencyProcedureTerms(terms: InsolvencyProcedureTerms): void {
@@ -172,115 +154,3 @@ export function assertInsolvencyProcedureTerms(terms: InsolvencyProcedureTerms):
     if (terms[field] !== undefined && (!Number.isSafeInteger(terms[field]) || terms[field] < 0))
       throw new Error(`invalid-insolvency-terms:${field}`);
 }
-
-/** Throws `invalid-insolvency-claim:<detail>`. */
-export function assertInsolvencyClaim(claim: InsolvencyClaim): void {
-  if (!isRecord(claim)) throw new Error('invalid-insolvency-claim:shape');
-  if (claim.version !== INSOLVENCY_PROCEDURE_VERSION)
-    throw new Error('invalid-insolvency-claim:version');
-  if (!isName(claim.claimId) || !isName(claim.caseId) || !isName(claim.creditorId))
-    throw new Error('invalid-insolvency-claim:identity');
-  if (!(INSOLVENCY_PRIORITY_TIERS as readonly string[]).includes(claim.tier))
-    throw new Error('invalid-insolvency-claim:tier');
-  if (!isAmount(claim.amount) || claim.amount <= 0)
-    throw new Error('invalid-insolvency-claim:amount');
-  if (
-    !isArrayOf<string>(claim.factRefs) ||
-    claim.factRefs.length === 0 ||
-    !claim.factRefs.every(isName)
-  )
-    throw new Error('invalid-insolvency-claim:fact-refs');
-  if (!isTime(claim.filedAt)) throw new Error('invalid-insolvency-claim:filed-at');
-}
-
-/** Throws `invalid-insolvency-plan:<detail>`. */
-export function assertInsolvencyPlan(plan: InsolvencyPlan): void {
-  if (!isRecord(plan)) throw new Error('invalid-insolvency-plan:shape');
-  if (plan.version !== INSOLVENCY_PROCEDURE_VERSION)
-    throw new Error('invalid-insolvency-plan:version');
-  if (!isName(plan.planId) || !isName(plan.caseId))
-    throw new Error('invalid-insolvency-plan:identity');
-  if (plan.kind !== 'liquidation' && plan.kind !== 'reorganization')
-    throw new Error('invalid-insolvency-plan:kind');
-  if (!isTime(plan.filedAt)) throw new Error('invalid-insolvency-plan:filed-at');
-  if (plan.kind === 'reorganization') {
-    const lines = plan.reorganizationLines;
-    if (
-      !isArrayOf<NonNullable<InsolvencyPlan['reorganizationLines']>[number]>(lines) ||
-      lines.length === 0
-    )
-      throw new Error('invalid-insolvency-plan:reorganization-lines');
-    for (const line of lines) {
-      if (
-        !isRecord(line) ||
-        !isName(line.creditorId) ||
-        !['reduce', 'extend', 'equity'].includes(line.treatment)
-      )
-        throw new Error('invalid-insolvency-plan:reorganization-line');
-      if (!isAmount(line.amount) || line.amount <= 0)
-        throw new Error('invalid-insolvency-plan:reorganization-amount');
-    }
-  }
-}
-
-/**
- * True when a group carries: a strict count majority and at least the definition's amount share.
- * This is a pure predicate over committed vote counts; it decides nothing about the case.
- */
-export function groupVotePassed(
-  vote: InsolvencyGroupVote,
-  terms: InsolvencyProcedureTerms,
-): boolean {
-  const count = vote.inFavorCount + vote.againstCount;
-  const amount = vote.inFavorAmount + vote.againstAmount;
-  if (count === 0 || amount === 0) return false;
-  return (
-    vote.inFavorCount * 2 > count && vote.inFavorAmount * 10_000 >= amount * terms.amountMajorityBps
-  );
-}
-
-/** Throws `invalid-insolvency-distribution:<detail>`; every line must sum to the realization. */
-export function assertInsolvencyDistribution(distribution: InsolvencyDistribution): void {
-  if (!isRecord(distribution)) throw new Error('invalid-insolvency-distribution:shape');
-  if (distribution.version !== INSOLVENCY_PROCEDURE_VERSION)
-    throw new Error('invalid-insolvency-distribution:version');
-  if (!isName(distribution.caseId)) throw new Error('invalid-insolvency-distribution:case');
-  if (!isAmount(distribution.realizedAmount) || distribution.realizedAmount <= 0)
-    throw new Error('invalid-insolvency-distribution:realized');
-  if (!isTime(distribution.at)) throw new Error('invalid-insolvency-distribution:at');
-  if (!isArrayOf<InsolvencyDistributionLine>(distribution.lines) || distribution.lines.length === 0)
-    throw new Error('invalid-insolvency-distribution:lines');
-  let total = 0;
-  for (const line of distribution.lines) {
-    if (!isRecord(line) || !isName(line.claimId))
-      throw new Error('invalid-insolvency-distribution:line');
-    if (!(INSOLVENCY_PRIORITY_TIERS as readonly string[]).includes(line.tier))
-      throw new Error('invalid-insolvency-distribution:tier');
-    if (!isAmount(line.amount)) throw new Error('invalid-insolvency-distribution:amount');
-    total += line.amount;
-  }
-  if (Math.abs(total - distribution.realizedAmount) > 1e-9)
-    throw new Error('invalid-insolvency-distribution:sum');
-}
-
-// ---------------------------------------------------------------------------------------------
-// The bank-resolution waterfall's tier order (W4 block Ⅰ, RFC W4 §1 D8), in integer cents.
-// ---------------------------------------------------------------------------------------------
-
-/**
- * The v2 priority order, highest first: procedure costs, secured (collateral realised by judicial
- * auction inside the procedure, liened real property included), wages, tax (from `TaxClaimPort`),
- * depositors (with the subrogated insurance fund), ordinary, subordinated (insiders, bank insider
- * loans included), then equity holders.
- */
-export const INSOLVENCY_PRIORITY_TIERS_V2 = [
-  'procedure-costs',
-  'secured',
-  'wages',
-  'tax',
-  'depositors',
-  'ordinary',
-  'subordinated',
-  'equity',
-] as const;
-export type InsolvencyPriorityTierV2 = (typeof INSOLVENCY_PRIORITY_TIERS_V2)[number];

@@ -169,32 +169,6 @@ function checkActionForTown(
   }
   return undefined;
 }
-export function enableResidentPublicGovernanceEvent(
-  input: Omit<Context, 'actorId'> & {
-    grant: PublicJurisdictionGrant;
-    procedure: PublicProcedure;
-    institutionPolicy: TownGovernancePolicy;
-  },
-): WorldEvent {
-  if (input.projection.publicGovernance) throw Error('public-governance-already-enabled');
-  if (input.grant.residents.some((id) => !input.projection.agents[id]))
-    throw Error('public-grant-resident-not-in-world');
-  createPublicGovernanceState(input.grant, input.procedure);
-  assertValidTownGovernancePolicy(input.institutionPolicy);
-  return createEventEnvelope({
-    id: `${input.requestId}:public-enabled`,
-    simulationId: input.simulationId,
-    type: 'ResidentPublicGovernanceEnabled',
-    sequence: input.nextSequence,
-    occurredAt: input.projection.clock.now,
-    payload: {
-      policy: PUBLIC_GOVERNANCE_POLICY,
-      grant: structuredClone(input.grant),
-      procedure: structuredClone(input.procedure),
-      institutionPolicy: structuredClone(input.institutionPolicy),
-    },
-  });
-}
 /** World effects of one public action, decided on current facts; shared by decisions and office acts. */
 type PublicEffects = {
   principalChange?: PrincipalControlChanged;

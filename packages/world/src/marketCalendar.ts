@@ -32,8 +32,6 @@ import type { TownDefinition } from './townDefinition';
 import { townRuleValues } from './townRules';
 
 export const MARKET_CALENDAR_VERSION = 'market-calendar-v1' as const;
-export const LUNAR_CALENDAR_VERSION = 'lunar-calendar-v1' as const;
-export const MARKET_DAY_TERMS_VERSION = 'market-calendar-v1' as const;
 
 const DAY_MS = 86_400_000;
 
@@ -943,12 +941,6 @@ export function marketDayFactsAt(
   };
 }
 
-/** Town day index for an instant; the one day definition every mechanism uses. */
-export function townDayIndexOf(atMs: number, dayLengthMs?: number): number {
-  const dayMs = dayLengthMs === undefined ? DAY_MS : dayLengthMs;
-  return Math.floor(atMs / dayMs);
-}
-
 /** Milliseconds into a town day for an HH:MM town-clock time (fraction of the town day). */
 export function townClockMinuteAt(
   at: string,
@@ -1082,7 +1074,6 @@ export function assertMarketCalendarTerms(
 // ---------------------------------------------------------------------------------------------
 
 export const MARKET_STALL_EVENT_VERSION = 'market-stall-v1' as const;
-export const MARKET_CALENDAR_CROWD_POLICY_VERSION = 'market-crowd-v1' as const;
 
 export type MarketStallRecord = {
   readonly stallId: string;
@@ -1134,17 +1125,6 @@ export function hasActiveMarketStall(
       stall.openedAt <= at &&
       at < stall.validUntil,
   );
-}
-
-export function activeMarketStallAt(
-  projection: object,
-  sellerId: string,
-  at: number,
-): MarketStallRecord | undefined {
-  const state = readMarketDayState(projection);
-  return Object.values(state?.stalls ?? {})
-    .filter((stall) => stall.sellerId === sellerId && stall.openedAt <= at && at < stall.validUntil)
-    .sort((a, b) => b.openedAt - a.openedAt || a.stallId.localeCompare(b.stallId, 'en'))[0];
 }
 
 /** The stalls a market day carries over: past-day records are pruned from the sidecar. */

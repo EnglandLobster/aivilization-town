@@ -8,12 +8,7 @@
  * bus. The headway and fare are public parameters published by the governing body's staff.
  */
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import {
-  changeCrossDistrictLine,
-  decideCrossDistrictRide,
-  decideDepartureOperatingCost,
-  type PublishedCrossDistrictLine,
-} from '@aivilization/society';
+import { decideCrossDistrictRide, type PublishedCrossDistrictLine } from '@aivilization/society';
 import type { AccountingTransaction } from '@aivilization/economy';
 import { publicServiceBalance } from '../publicServices';
 import {
@@ -34,14 +29,6 @@ import { readW3CityProjection, type CityRide } from './districts';
 export type TransitPlan<T> =
   | { readonly accepted: true; readonly payload: T }
   | { readonly accepted: false; readonly reason: RefusalReason };
-
-/** The line as published now, or undefined. */
-export function cityLineOf(
-  projection: WorldProjection,
-  lineId: string,
-): PublishedCrossDistrictLine | undefined {
-  return readW3CityProjection(projection)?.transit?.lines[lineId];
-}
 
 /** Book one seat: the rider must stand at the stop of one of the line's two districts. */
 export function planCrossDistrictRide(input: {
@@ -111,38 +98,6 @@ export function planCrossDistrictRide(input: {
         : {}),
       at: input.projection.clock.now,
     },
-  };
-}
-
-/** Publish a changed headway or fare; the caller has checked the publisher's public office. */
-export function planCrossDistrictLineChange(input: {
-  readonly projection: WorldProjection;
-  readonly lineId: string;
-  readonly publishedBy: string;
-  readonly headwayMs?: number;
-  readonly farePerSegment?: number;
-}): TransitPlan<TransitLineOpenedPayload> {
-  const line = cityLineOf(input.projection, input.lineId);
-  if (line === undefined) return { accepted: false, reason: refusal('transit:unknown-line') };
-  if (input.headwayMs === undefined && input.farePerSegment === undefined)
-    return { accepted: false, reason: 'transit:no-change' };
-  let changed: PublishedCrossDistrictLine;
-  try {
-    changed = changeCrossDistrictLine(
-      line,
-      {
-        ...(input.headwayMs === undefined ? {} : { headwayMs: input.headwayMs }),
-        ...(input.farePerSegment === undefined ? {} : { farePerSegment: input.farePerSegment }),
-      },
-      input.projection.clock.now,
-    );
-  } catch (error) {
-    return { accepted: false, reason: reasonOfError(error) };
-  }
-  const { publishedAt, ...published } = changed;
-  return {
-    accepted: true,
-    payload: { line: published, at: publishedAt, publishedBy: input.publishedBy },
   };
 }
 
@@ -249,37 +204,3 @@ export function dueCrossDistrictDepartures(
  * overdraft. Without the cost every departure is free, exactly as before. The W3 departure cadence
  * that would call this is outside block Ⅱ's files (wired at W4.F).
  */
-export function planCrossDistrictDepartureCost(input: {
-  readonly projection: WorldProjection;
-  readonly lineId: string;
-  readonly departureAt: number;
-  readonly operatingCost: number | undefined;
-  /** The public budget account the line runs on (e.g. `transit`). */
-  readonly budgetService: string;
-  /** Who is paid for running the departure (the operator's account). */
-  readonly operatorAccount: ReturnType<typeof economicAccount>;
-}):
-  | { readonly kind: 'free' }
-  | {
-      readonly kind: 'charge';
-      readonly amount: number;
-      readonly transaction: AccountingTransaction;
-    }
-  | { readonly kind: 'stop'; readonly shortfall: number } {
-  const decided = decideDepartureOperatingCost({
-    cost: input.operatingCost,
-    budgetBalance: publicServiceBalance(input.projection, input.budgetService),
-  });
-  if (decided.kind !== 'charge') return decided;
-  return {
-    kind: 'charge',
-    amount: decided.amount,
-    transaction: createMoneyTransfer({
-      transactionId: `transit-operating:${input.lineId}:${input.departureAt}`,
-      reason: 'transit-operating-cost',
-      from: economicAccount('public-service', input.budgetService),
-      to: input.operatorAccount,
-      amount: decided.amount,
-    }),
-  };
-}

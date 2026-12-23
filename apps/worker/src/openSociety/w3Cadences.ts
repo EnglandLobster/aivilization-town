@@ -18,10 +18,6 @@ import { advanceBlockIICadences } from './property/cadences';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
 import { advanceW3CityCadences } from './city/cadences';
-import {
-  advanceDebtServiceCadence,
-  advanceInsolvencyDeadlineCadence,
-} from './institutions/cadences';
 
 /** True when the town definition carries any W3 clause. */
 export function liveCadencesEnabled(manifest: OpenSocietyManifest): boolean {
@@ -46,12 +42,8 @@ export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffe
   // Every block's entries run in one fixed order, each on the state the previous block's facts
   // produced: its events are applied before the next block computes, so sequences relay strictly
   // and contiguously after the committed one and a later block sees an earlier block's facts.
-  // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines.
-  // Block Ⅱ: hazard day-end, mastery month-end, patent and sign expiry.
-  // Block Ⅲ (city): transit departures, diffusion, statistics and district series, encounters.
+  // Hazards first, then the city (departures, diffusion, encounters), then the public books.
   const blocks: readonly ((input: W3CadenceAdvanceInput) => OpenSocietyEffects | undefined)[] = [
-    (step) => advanceDebtServiceCadence(step),
-    (step) => advanceInsolvencyDeadlineCadence(step),
     (step) => {
       const res = advanceBlockIICadences(step);
       return res.events.length === 0 ? undefined : { worldEvents: res.events };

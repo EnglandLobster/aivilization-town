@@ -20,8 +20,8 @@ import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
   MAX_RESIDENT_CONCURRENCY,
   runResidentOpportunities,
+  residentDriverFactory,
 } from './opportunityRunner';
-import { brainRoutedDriverFactory } from './brainRouting';
 import { resolveWakeLocalityConfig, wakeLocalitySummary } from './wakeLocality';
 import { residentReport, writeResidentReportJson } from './report';
 import { startResidentServer } from './server';
@@ -302,7 +302,7 @@ async function runArm(
         endpoint: server.url,
         token: (actorId) => credentials.issue(actorId),
         directory: (actorId) => residentDriverDirectory(root, driver.kind, actorId),
-        createDriver: brainRoutedDriverFactory(driver, undefined, runtime),
+        createDriver: residentDriverFactory(driver),
         concurrency: definition.concurrency,
         limit: {
           acted: Math.max(0, definition.targetOpportunities - runtime.state.actedOpportunities),

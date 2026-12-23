@@ -16,20 +16,8 @@ import type { QuantifiedAttributeBatchKey } from './combinationLaws';
 
 export const ATTRIBUTE_BATCH_LEDGER_VERSION = 'attribute-batches-v1' as const;
 export type AttributeBatchLedgerVersion = typeof ATTRIBUTE_BATCH_LEDGER_VERSION;
-
-/** Default quantization grid per dimension; a definition may override it. */
-export const DEFAULT_ATTRIBUTE_KEY_TIERS = 16;
-/** Default finite quality tiers; the hidden tier is one of these integers. */
-export const DEFAULT_QUALITY_TIERS = 8;
 /** Hard memory guard: the quantized grid bounds the count, this only catches a runaway owner set. */
 export const MAX_ATTRIBUTE_BATCH_ENTRIES = 4_096;
-
-/** The shape the quantizer needs from a dimension; a narrower mirror keeps `materials` independent. */
-export type AttributeBatchDimension = {
-  readonly id: string;
-  readonly min: number;
-  readonly max: number;
-};
 
 export type AttributeBatchLedgerEntry = {
   /** Canonical, deterministic id: owner, commodity and the quantized key. */
@@ -75,47 +63,6 @@ const sortedEntries = (record: Readonly<Record<string, number>>): readonly [stri
 /** A fresh, empty ledger. */
 export function emptyAttributeBatchLedger(): AttributeBatchLedger {
   return { version: ATTRIBUTE_BATCH_LEDGER_VERSION, entries: {} };
-}
-
-/**
- * Snap a key onto the finite grid: each coordinate to `1 / tiers` of its dimension span and the
- * quality tier to an integer in `[0, qualityTiers)`. Two keys that quantize equal are the same
- * batch for merging purposes.
- */
-export function quantizeAttributeKey(
-  key: QuantifiedAttributeBatchKey,
-  dimensions: readonly AttributeBatchDimension[],
-  options: { readonly tiers?: number; readonly qualityTiers?: number } = {},
-): QuantifiedAttributeBatchKey {
-  if (!isName(key.commodity)) throw new Error('invalid-attribute-batch:commodity');
-  const tiers = options.tiers ?? DEFAULT_ATTRIBUTE_KEY_TIERS;
-  const qualityTiers = options.qualityTiers ?? DEFAULT_QUALITY_TIERS;
-  if (!Number.isSafeInteger(tiers) || tiers < 1) throw new Error('invalid-attribute-batch:tiers');
-  if (!Number.isSafeInteger(qualityTiers) || qualityTiers < 1)
-    throw new Error('invalid-attribute-batch:quality-tiers');
-  const byDimension = new Map(dimensions.map((dimension) => [dimension.id, dimension]));
-  const attributes: Record<string, number> = {};
-  for (const [dimensionId, value] of sortedEntries(key.attributes)) {
-    const dimension = byDimension.get(dimensionId);
-    if (dimension === undefined)
-      throw new Error(`invalid-attribute-batch:unknown-dimension:${dimensionId}`);
-    if (!isFinite(value)) throw new Error(`invalid-attribute-batch:value:${dimensionId}`);
-    const span = dimension.max - dimension.min;
-    const clamped = Math.min(dimension.max, Math.max(dimension.min, value));
-    const step = span <= 0 ? 0 : Math.round(((clamped - dimension.min) / span) * (tiers - 1));
-    attributes[dimensionId] = dimension.min + (span <= 0 ? 0 : (step / (tiers - 1)) * span);
-  }
-  let qualityTier: number | undefined;
-  if (key.qualityTier !== undefined) {
-    if (!isFinite(key.qualityTier)) throw new Error('invalid-attribute-batch:quality-tier');
-    qualityTier = Math.min(qualityTiers - 1, Math.max(0, Math.round(key.qualityTier)));
-  }
-  return {
-    commodity: key.commodity,
-    attributes,
-    ...(qualityTier === undefined ? {} : { qualityTier }),
-    ...(key.revealedAt === undefined ? {} : { revealedAt: key.revealedAt }),
-  };
 }
 
 /** The canonical entry id: owner, commodity and the (already quantized) attributes in order. */
@@ -212,30 +159,10 @@ export function revealAttributeBatch(
   };
 }
 
-/** The number of distinct quantized entries; bounded by the grid, not by history. */
-export function attributeBatchCardinality(ledger: AttributeBatchLedger): number {
-  return Object.keys(ledger.entries).length;
-}
-
 /** Deterministic lookup by canonical id. */
 export function attributeBatchEntry(
   ledger: AttributeBatchLedger,
   batchId: string,
 ): AttributeBatchLedgerEntry | undefined {
   return ledger.entries[batchId];
-}
-
-/**
- * The theoretical upper bound of the quantized grid: commodities × (tiers ^ dimensions) × quality
- * tiers. The golden-town test pins that real cardinality never exceeds this.
- */
-export function attributeBatchGridBound(input: {
-  readonly commodities: number;
-  readonly dimensions: number;
-  readonly tiers?: number;
-  readonly qualityTiers?: number;
-}): number {
-  const tiers = input.tiers ?? DEFAULT_ATTRIBUTE_KEY_TIERS;
-  const qualityTiers = input.qualityTiers ?? DEFAULT_QUALITY_TIERS;
-  return input.commodities * Math.pow(tiers, input.dimensions) * qualityTiers;
 }

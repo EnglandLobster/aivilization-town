@@ -29,4 +29,3 @@ export const COUNTY_V2B_STATISTICS = deepFreeze({
     ],
   },
 } satisfies NonNullable<W2bTerms['statistics']>);
-export const PUBLIC_STATISTICS_CLAUSE = { feature: 'public-statistics-v1' } as const;

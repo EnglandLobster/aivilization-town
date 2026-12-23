@@ -13,17 +13,10 @@
 import { roundCents } from '@aivilization/sim-core';
 import {
   FRANCHISE_VERSION,
-  assertFormatTemplate,
   assertFranchiseAgreement,
   type FormatTemplate,
   type FranchiseAgreement,
 } from './formats';
-
-/** The definition's franchise ceilings (the `w3.franchise` clause). */
-export type FranchiseCeilings = {
-  readonly maximumRoyaltyBps: number;
-  readonly maximumTermMs: number;
-};
 
 export type FormatTemplateRecord = FormatTemplate & { readonly registrantId: string };
 
@@ -38,65 +31,6 @@ export type FormatLedgerState = {
 };
 
 export const emptyFormatLedger = (): FormatLedgerState => ({ templates: {}, agreements: {} });
-
-export type FormatDecision<T> =
-  | { readonly accepted: true; readonly value: T }
-  | { readonly accepted: false; readonly reason: string };
-
-const accept = <T>(value: T): FormatDecision<T> => ({ accepted: true, value });
-const refuse = <T>(reason: string): FormatDecision<T> => ({ accepted: false, reason });
-
-/** Registers a template; the only rule is a well-formed, new template id. */
-export function decideFormatTemplate(input: {
-  readonly state: FormatLedgerState;
-  readonly template: FormatTemplate;
-  readonly registrantId: string;
-}): FormatDecision<FormatTemplateRecord> {
-  try {
-    assertFormatTemplate(input.template);
-  } catch (error) {
-    return refuse(error instanceof Error ? error.message : 'franchise:template');
-  }
-  if (input.state.templates[input.template.templateId] !== undefined)
-    return refuse('franchise:duplicate-template');
-  return accept({ ...input.template, registrantId: input.registrantId });
-}
-
-/** An agreement: the template's registrant licenses it within the definition's ceilings. */
-export function decideFranchiseAgreement(input: {
-  readonly state: FormatLedgerState;
-  readonly agreement: FranchiseAgreement;
-  readonly ceilings: FranchiseCeilings;
-}): FormatDecision<FranchiseAgreement> {
-  const { agreement } = input;
-  try {
-    assertFranchiseAgreement(agreement);
-  } catch (error) {
-    return refuse(error instanceof Error ? error.message : 'franchise:agreement');
-  }
-  const template = input.state.templates[agreement.templateId];
-  if (template === undefined) return refuse('franchise:unknown-template');
-  if (template.registrantId !== agreement.franchisorId)
-    return refuse('franchise:franchisor-not-registrant');
-  if (input.state.agreements[agreement.agreementId] !== undefined)
-    return refuse('franchise:duplicate-agreement');
-  if (agreement.royaltyBps > input.ceilings.maximumRoyaltyBps)
-    return refuse('franchise:royalty-above-cap');
-  if (agreement.endsAt - agreement.startsAt > input.ceilings.maximumTermMs)
-    return refuse('franchise:term-above-cap');
-  return accept(agreement);
-}
-
-/** True inside the agreement window `[startsAt, endsAt)`. */
-export function franchiseActiveAt(agreement: FranchiseAgreement, at: number): boolean {
-  return at >= agreement.startsAt && at < agreement.endsAt;
-}
-
-/** The royalty a franchisee owes on `sales` of committed takings: `sales × bps`, to the cent. */
-export function franchiseRoyalty(agreement: FranchiseAgreement, sales: number): number {
-  if (!Number.isFinite(sales) || sales < 0) throw new Error('invalid-franchise-royalty:sales');
-  return roundCents((sales * agreement.royaltyBps) / 10_000);
-}
 
 export function withFormatTemplate(
   state: FormatLedgerState,

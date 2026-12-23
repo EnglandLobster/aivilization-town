@@ -52,42 +52,6 @@ export function recordHousingStandardChange(
   if (!Number.isSafeInteger(revision)) throw Error('housing-choice-revision-exhausted');
   return { ...s, revisions: { ...s.revisions, [actor]: revision } };
 }
-export function decideHousingStandardChoice(input: {
-  state: HousingChoiceState;
-  actorId: string;
-  at: number;
-  currentTier: number;
-  targetTier: number;
-  expectedRevision: number;
-}) {
-  const { state, actorId, at, currentTier, targetTier, expectedRevision } = input;
-  assertHousingChoiceState(state);
-  const no = (reason: string) => ({ accepted: false as const, reason });
-  if (
-    !validActor(actorId) ||
-    !Number.isSafeInteger(at) ||
-    at < 0 ||
-    ![currentTier, targetTier].every(validTier)
-  )
-    return no('invalid-housing-standard-choice');
-  if (expectedRevision !== housingChoiceRevision(state, actorId))
-    return no(refusal('housing-choice-revision-conflict'));
-  if (!state.availableTiers.includes(targetTier)) return no('housing-standard-not-supported');
-  if (targetTier >= currentTier) return no('housing-choice-requires-lower-standard');
-  if (!Number.isSafeInteger(expectedRevision + 1)) return no('housing-choice-revision-exhausted');
-  return {
-    accepted: true as const,
-    event: {
-      policyVersion: state.policy.version,
-      actorId,
-      at,
-      previousRevision: expectedRevision,
-      revision: expectedRevision + 1,
-      previousTier: currentTier,
-      nextTier: targetTier,
-    } satisfies HousingStandardChoice,
-  };
-}
 export function applyHousingStandardChoice(
   s: HousingChoiceState,
   currentTier: number,

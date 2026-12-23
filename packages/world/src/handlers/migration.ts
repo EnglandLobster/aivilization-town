@@ -34,7 +34,6 @@ import { resolveAgentResidenceLocationId, type WorldProjection } from '../projec
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 import { isResidentPresent } from '../civPresence';
 import { charterProjectionOf } from '../gApplier';
-import { insolvencyStayActiveFor } from './insolvency';
 
 export const CIV_MIGRATION_SLICE_VERSION = 'inter-town-migration-slice-v1' as const;
 
@@ -263,7 +262,6 @@ export function residentDepartureEvent(
   const decision = decideDeparture({
     present: isResidentPresent(w, input.actorId),
     sojourning: !input.returning && sojourn !== undefined,
-    legalHold: insolvencyStayActiveFor(w, input.actorId),
     dependentIds: input.dependentIds,
     officesHeld: officesHeldBy(w, input.actorId),
     atStation: agent.locationId === federation.passengerStationId,

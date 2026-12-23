@@ -205,29 +205,6 @@ export function managePremises(
     ],
   };
 }
-/** Strictly additive aging is evaluated from the last completed physical interval. No society preference is inferred. */
-export function agePremises(s: PremisesState, at: number): ConstructionDecision {
-  if (!Number.isSafeInteger(at) || at < 0) return no('invalid-premises-time');
-  const events: PremisesEvent[] = [];
-  for (const b of Object.values(s.buildings).sort((a, b) => a.id.localeCompare(b.id))) {
-    if (b.status === 'demolished') continue;
-    if (at < b.at || at < b.wearSettledAt) return no('invalid-premises-time');
-    const intervals = Math.floor((at - b.wearSettledAt) / s.policy.wearIntervalMs);
-    if (!intervals) continue;
-    if (b.revision >= Number.MAX_SAFE_INTEGER) return no('premises-revision-limit');
-    events.push({
-      type: 'PremisesBuildingChanged',
-      building: {
-        ...b,
-        condition: Math.max(0, b.condition - intervals * s.policy.wearPerInterval),
-        wearSettledAt: b.wearSettledAt + intervals * s.policy.wearIntervalMs,
-        revision: b.revision + 1,
-        at,
-      },
-    });
-  }
-  return { accepted: true, materials: [], events };
-}
 export function nextPremisesWearBoundary(s: PremisesState, now: number): number | undefined {
   const values = Object.values(s.buildings)
     .filter((b) => b.status !== 'demolished')

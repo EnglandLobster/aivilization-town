@@ -54,11 +54,6 @@ export function landAuctionSettings(terms: LandGrantTerms) {
   };
 }
 
-/** The land fund's committed balance (the `LandFundPort` reading). */
-export function landFundBalance(projection: WorldProjection, terms: LandGrantTerms): number {
-  return w3PropertyStateOf(projection).landFunds?.[landFundIdOf(terms)] ?? 0;
-}
-
 /** One grant: price into the land fund, the use right registered to the grantee. */
 export function handleLandGrant(input: {
   readonly projection: WorldProjection;

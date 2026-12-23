@@ -29,11 +29,7 @@ import { balanceOfPaymentsReportOf } from '../boundary/committed';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
-import {
-  evaluateMortgageForeclosure,
-  MORTGAGE_RATE_MULTIPLIER,
-  MORTGAGE_TERM_MULTIPLIER,
-} from './mortgage';
+import { MORTGAGE_RATE_MULTIPLIER, MORTGAGE_TERM_MULTIPLIER } from './mortgage';
 
 const tempDirs: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -531,75 +527,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(releasedRec.liens).toEqual([]);
     expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
 
-    // 6. Foreclosure evaluator test on a simulated delinquent mortgage lien.
-    const wCur = runtime.state.world;
-    const forecloseLoanId = 'test-defaulted-mortgage';
-    const forecloseLienId = `lien:mortgage:${forecloseLoanId}`;
-    seedAgentCash(runtime, tenant, 5_000_000);
-    const wPre = runtime.state.world;
-    const propRec = propertyRegistryOf(wPre).records[loanInfo.property_id]!;
-    (runtime.state as { world: WorldProjection }).world = writeW3PropertyProjection(
-      {
-        ...wPre,
-        bank: {
-          ...wPre.bank!,
-          loans: {
-            ...wPre.bank!.loans,
-            [forecloseLoanId]: {
-              loanId: forecloseLoanId as never,
-              borrowerAgentId: buyer as never,
-              principal: 1_000_000,
-              dailyInterestRate: 0.0001,
-              termDays: 360,
-              issuedAt: wPre.clock.now,
-              accruedInterest: 0,
-              lastAccrualAt: wPre.clock.now,
-              missedPayments: 4,
-              status: 'defaulted',
-            },
-          },
-        },
-      },
-      {
-        ...w3PropertyStateOf(wPre),
-        property: {
-          ...propertyRegistryOf(wPre),
-          records: {
-            ...propertyRegistryOf(wPre).records,
-            [loanInfo.property_id]: {
-              ...propRec,
-              liens: [
-                {
-                  lienId: forecloseLienId,
-                  kind: 'mortgage',
-                  holderId: TOWN_BANK_ACCOUNT_OWNER_ID,
-                  amount: 1_000_000,
-                },
-              ],
-            },
-          },
-        },
-      },
-    );
-    const foreclose = evaluateMortgageForeclosure({
-      state: runtime.state,
-      manifest: runtime.manifest,
-      loanId: forecloseLoanId,
-      buyerId: tenant,
-      salePriceCents: 1_000_000,
-      requestId: 'a3-foreclose',
-      nextSequence: runtime.state.worldSequence + 1,
-    });
-    expect(foreclose.ok).toBe(true);
-    if (foreclose.ok) {
-      expect(foreclose.events.map((e) => e.type)).toEqual([
-        'PropertyLienReleased',
-        'PropertyTransferred',
-      ]);
-    }
-    expect(wCur.clock.now).toBeGreaterThanOrEqual(0);
-
-    // 7. Live event-sourced BoP has zero unclassified external flows and zero residual.
+    // 6. Live event-sourced BoP has zero unclassified external flows and zero residual.
     if (runtime.state.balanceOfPayments !== undefined) {
       const bop = balanceOfPaymentsReportOf(runtime.state.balanceOfPayments);
       expect(bop.unclassified.count).toBe(0);

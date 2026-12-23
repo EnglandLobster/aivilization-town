@@ -9,7 +9,6 @@ import { TOWN_BODY_TERMS } from '../townBodyTerms';
 import { TOWN_REPLY_WAKE } from '../townLifeTerms';
 import { decideReplyWake, emptyReplyWakeLedger } from '../interrupts/replyWake';
 import { socialWakeReport } from '../interrupts/socialWakeReport';
-import { brainCostPanelOfLines } from '../observation/live/w4Layer';
 import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 /**
@@ -86,50 +85,6 @@ function town(
   return { runtime, ids, call, turn };
 }
 
-describe('person cards', () => {
-  test('my page about someone reaches me when they write to me or are here; never them', () => {
-    const t = town(3, true, undefined, ['county-home-1', 'county-transport', 'county-home-1']);
-    const [a, b] = t.ids as [string, string];
-    t.turn(a, () => {
-      const written = t.call(a, 'cognition.update', {
-        key: `person-${b}`,
-        kind: 'note',
-        statement: '王二：上次赊了我 5 元，说周三还。',
-        evidenceIds: [],
-        people: [b],
-      });
-      expect(written.ok, written.error).toBe(true);
-    });
-    t.turn(b, () => {
-      const sent = t.call(b, 'messages.send', { recipientId: a, content: '周三还钱' });
-      expect(sent.ok, sent.error).toBe(true);
-      const moved = t.call(b, 'world.move', { targetLocationId: 'county-home-1' });
-      expect(moved.ok, moved.error).toBe(true);
-    });
-    t.runtime.advanceTime(300_000, 'b-arrives');
-    t.runtime.beginTurn(a);
-    const cards = t.runtime.context(a).personCards;
-    expect(cards[0]).toMatchObject({
-      id: b,
-      page: { key: `person-${b}`, text: '王二：上次赊了我 5 元，说周三还。', truncated: false },
-    });
-    expect(cards[0]!.why).toEqual(expect.arrayContaining(['unread-message', 'here']));
-    expect(cards[0]!.facts[0]!.fact).toContain('周三还钱');
-    // nearby.look and messages.read carry my own page about the people they name.
-    const look = t.call(a, 'nearby.look').data as { yourPages?: { personId: string }[] };
-    expect(look.yourPages).toEqual([expect.objectContaining({ personId: b })]);
-    t.runtime.finishTurn(a, { summary: '' });
-    // Privacy: b's own context and look never contain a's page.
-    t.runtime.beginTurn(b);
-    expect(JSON.stringify(t.runtime.context(b))).not.toContain('赊了我');
-    expect(JSON.stringify(t.call(b, 'nearby.look').data)).not.toContain('赊了我');
-    expect(JSON.stringify(t.call(b, 'cognition.list', { key: `person-${b}` }))).not.toContain(
-      '赊了我',
-    );
-    t.runtime.finishTurn(b, { summary: '' });
-  });
-});
-
 describe('reply wake', () => {
   test('an awake listener gets a 3-step wake after the words take their time; silence is legal', () => {
     const t = town();
@@ -155,8 +110,8 @@ describe('reply wake', () => {
     // Every wake class uses the one guardrail (default 40), not the reply policy's old 3-step
     // reservation.
     expect(context.budget.maxCallsPerTurn).toBe(40);
-    for (let i = 0; i < 40; i++) expect(t.call(b, 'nearby.look').ok).toBe(true);
-    expect(t.call(b, 'nearby.look').error).toBe('turn-budget-exhausted');
+    for (let i = 0; i < 40; i++) expect(t.call(b, 'world.observe', { view: 'self' }).ok).toBe(true);
+    expect(t.call(b, 'world.observe', { view: 'self' }).error).toBe('turn-budget-exhausted');
     // Ending without a word is legal; the calls come out of the day's allowance.
     t.runtime.finishTurn(b, { summary: '' });
     expect(t.runtime.state.residents[b]!.attention?.replyWake?.steps).toBe(40);
@@ -167,8 +122,8 @@ describe('reply wake', () => {
     const [a] = t.ids as [string, string];
     const turn = t.runtime.beginTurn(a);
     expect(t.runtime.context(a).budget.maxCallsPerTurn).toBe(7);
-    for (let i = 0; i < 7; i++) expect(t.call(a, 'nearby.look').ok).toBe(true);
-    expect(t.call(a, 'nearby.look').error).toBe('turn-budget-exhausted');
+    for (let i = 0; i < 7; i++) expect(t.call(a, 'world.observe', { view: 'self' }).ok).toBe(true);
+    expect(t.call(a, 'world.observe', { view: 'self' }).error).toBe('turn-budget-exhausted');
     t.runtime.finishTurn(a, { summary: '' });
     expect(t.runtime.state.turns[turn.id]?.status).toBe('budget-exhausted');
   });
@@ -179,12 +134,12 @@ describe('reply wake', () => {
     t.runtime.beginTurn(a);
     t.runtime.finishTurn(a, {
       summary: '停了。',
-      loopStopped: { tool: 'nearby.look', attempts: 3, error: 'unknown-place' },
+      loopStopped: { tool: 'world.observe', attempts: 3, error: 'unknown-place' },
     });
     t.runtime.beginTurn(a);
     const context = t.runtime.context(a) as { previousWakeNote?: string };
     expect(context.previousWakeNote).toContain('连续 3 次');
-    expect(context.previousWakeNote).toContain('nearby.look');
+    expect(context.previousWakeNote).toContain('world.observe');
     expect(context.previousWakeNote).toContain('被护栏停下');
     t.runtime.finishTurn(a, { summary: '' });
   });
@@ -260,29 +215,4 @@ describe('reply wake', () => {
     expect(plain.runtime.context(y)).not.toHaveProperty('replyWake');
     plain.runtime.finishTurn(y, { summary: '' });
   });
-});
-
-test('brain cost: wake reasons, conversation lengths, reply wakes and held lines are reported', () => {
-  const t = town();
-  const [a, b] = t.ids as [string, string];
-  t.turn(b, () => undefined);
-  t.turn(a, () => t.call(a, 'nearby.speak', { recipientIds: [b], content: '在吗' }));
-  const at = t.runtime.state.world.clock.now;
-  expect(t.runtime.advanceTime(t.runtime.state.residents[b]!.nextWakeAt - at, 'reply').ok).toBe(
-    true,
-  );
-  t.turn(b, () => t.call(b, 'nearby.speak', { recipientIds: [a], content: '在' }));
-  const report = socialWakeReport(t.runtime.state, t.runtime.turnHistory());
-  expect(report.byReason).toEqual(
-    expect.arrayContaining([expect.objectContaining({ reason: 'reply-wake', wakes: 1 })]),
-  );
-  expect(report.conversations).toEqual({ count: 1, linesMedian: 2, linesP99: 2 });
-  expect(report.replyWakes).toEqual({ wakes: 1, meanCalls: 1 });
-  const panel = brainCostPanelOfLines([
-    { kind: 'wake', tier: 'A', reason: 'reply-wake', promptTokens: 900 },
-    { kind: 'wake', tier: 'A', reason: 'reply-wake', promptTokens: 1_100 },
-    { kind: 'wake', tier: 'B', reason: 'free-activity', promptTokens: 5_000 },
-  ]);
-  expect(panel.replyWakes).toEqual({ wakes: 2, meanPromptTokens: 1_000 });
-  expect(panel.byReason?.[0]).toEqual({ reason: 'reply-wake', wakes: 2, promptTokens: 2_000 });
 });

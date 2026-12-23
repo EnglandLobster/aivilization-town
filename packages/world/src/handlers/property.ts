@@ -398,15 +398,3 @@ export function handlePropertyLienRelease(input: {
     },
   ]);
 }
-
-/** One property's public view: holder, liens and last committed price (never an appraisal). */
-export function propertyView(
-  projection: WorldProjection,
-  propertyId: string,
-): (PropertyRecord & { readonly lastPrice?: number }) | undefined {
-  const registry = propertyRegistryOf(projection);
-  const record = registry.records[propertyId];
-  if (record === undefined) return undefined;
-  const last = registry.lastPrice[propertyId];
-  return last === undefined ? record : { ...record, lastPrice: last.price };
-}

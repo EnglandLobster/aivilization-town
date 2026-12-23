@@ -112,24 +112,3 @@ export function residentCommonAccountEvent(input: {
     ],
   };
 }
-export function enableCommonAccountsEvent(input: {
-  simulationId: string;
-  requestId: string;
-  nextSequence: number;
-  at: number;
-  policy: CommonAccountsPolicy;
-}): WorldEvent {
-  return createEventEnvelope({
-    id: input.requestId + ':common-accounts-enabled',
-    simulationId: input.simulationId,
-    type: 'ResidentCommonAccountsCommitted',
-    sequence: input.nextSequence,
-    occurredAt: input.at,
-    payload: {
-      policyVersion: 'resident-common-accounts-v2' as const,
-      events: [{ type: 'CommonAccountsEnabled' as const, policy: input.policy }],
-      transactions: [],
-      enterpriseFunding: [],
-    },
-  });
-}

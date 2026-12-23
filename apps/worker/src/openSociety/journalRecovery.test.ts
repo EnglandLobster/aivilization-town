@@ -27,19 +27,9 @@ function fixture() {
   r.beginTurn(a);
   const call = (name: string, args: Record<string, unknown>, requestId: string) =>
     r.invoke(a, { name, arguments: args, requestId });
+  expect(call('groups.create', { id: 'notes', title: '原文' }, 'space').ok).toBe(true);
   expect(
-    call(
-      'spaces.create',
-      { id: 'notes', title: '原文', visibility: 'public', posting: 'everyone' },
-      'space',
-    ).ok,
-  ).toBe(true);
-  expect(
-    call(
-      'files.create',
-      { spaceId: 'notes', path: 'story.md', content: '中文原文，不是扣款权' },
-      'file',
-    ).ok,
+    call('groups.send', { groupId: 'notes', content: '中文原文，不是扣款权' }, 'file').ok,
   ).toBe(true);
   const request = { name: 'world.deposit', arguments: { amount: 7 }, requestId: 'deposit' };
   const receipt = r.invoke(a, request);

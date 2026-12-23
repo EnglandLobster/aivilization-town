@@ -331,19 +331,3 @@ function shareOf(terms: LossFactsTerms, band: LossSeverityBand): number {
   }
   return share / 1_000_000;
 }
-
-/** The loss payloads for the hits, one per hit, in settlement order. */
-export function hazardLosses(input: {
-  readonly hits: readonly HazardHit[];
-  readonly losses: (hit: HazardHit) => LossFact;
-}): readonly LossRecordedPayload[] {
-  return input.hits.map((hit) => ({ loss: input.losses(hit) }));
-}
-
-/** Exposed for the tests: the law spec a two-hazard definition carries for one kind. */
-export function hazardSpec(
-  terms: HazardPhysicsTerms,
-  kind: 'fire' | 'work-injury',
-): HazardRateSpec {
-  return kind === 'fire' ? terms.fire : terms.workInjury;
-}

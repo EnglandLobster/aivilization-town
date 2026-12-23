@@ -9,7 +9,6 @@
 import type { ArtifactTechnique } from './inventionRegistry';
 
 export const KNOWLEDGE_TRANSFER_VERSION = 'knowledge-transfer-v1' as const;
-export type KnowledgeTransferVersion = typeof KNOWLEDGE_TRANSFER_VERSION;
 
 /** The first phase opens three paths; presence-watching and reverse engineering stay in W3. */
 export const KNOWLEDGE_TRANSFER_CHANNELS = ['teaching', 'license', 'registry'] as const;

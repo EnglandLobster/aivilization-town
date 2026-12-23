@@ -99,9 +99,6 @@ export async function startObserverServer(options: ObserverServerOptions) {
       : { keyframeEveryCommits: options.keyframeEveryCommits }),
     ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
     ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
-    ...(provided?.brainCostProvider === undefined
-      ? {}
-      : { brainCostProvider: provided.brainCostProvider }),
   });
   const member = memberAtlasReader(observer);
   const civRoot = options.civRoot ?? civilizationRootOf(options.root);

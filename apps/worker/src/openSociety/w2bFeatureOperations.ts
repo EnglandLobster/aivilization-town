@@ -13,44 +13,33 @@
 import type { BundleItem, BundleParty, VenuePremisesHolding } from '@aivilization/commerce';
 import {
   createAccountingTransaction,
-  harvestNaturalStock,
   roundCents,
   settleRegeneratingStock,
-  type InsuranceClaimRequest,
   type RegeneratingStockLaw,
 } from '@aivilization/economy';
-import { resolveCommonsAccessRule } from '@aivilization/premises';
 import {
-  decideIntroduction,
   decidePostNotice,
   decideWithdrawNotice,
   type PlaceNoticesTerms,
 } from '@aivilization/information';
 import { asAgentId, refusal, type RefusalReason, refusalCodeOf } from '@aivilization/sim-core';
 import {
-  actingParty,
   builtStockLedgerOf,
   commerceFreedomStateOf,
   handleBookCustomVenue,
   handleBuyBundle,
   handleBuyPrepaidCard,
-  handleMeteredAccessLicenseCommand,
   isAgentOnOutwork,
   outworkAway,
   marketCalendarScheduleOf,
   planMarketStallOpen,
-  handleMeteredAccessMeasureCommand,
-  handleNaturalStockSurveyCommand,
   handleOpenCustomVenue,
   handlePublishBundle,
   handleRedeemPrepaidCard,
   handleRefundPrepaidCard,
-  issueDirectPolicy,
   readW2bProjection,
-  requestInsuranceClaim,
   type WorldEvent,
 } from '@aivilization/world';
-import { contactsInBook } from './contacts/contactsState';
 import {
   consentGate,
   envelopes,
@@ -58,11 +47,9 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
-import { aggregateLossFor, priorClaimsFor } from './insurance/book';
 import { readInsuranceFamily } from './insurance/state';
 import { presentAtPlace } from './nearby/nearbyIndex';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
-import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
 import type { OpenSocietyEffects } from './types';
 
 const DAY_MS = 86_400_000;
@@ -70,32 +57,10 @@ const HOUR_MS = 3_600_000;
 
 /** Every operation this module performs, with the feature key that enables it. */
 export const W2B_FEATURE_OPERATION_KEYS = {
-  'insurance.buy': 'outside-insurance-v1',
-  'insurance.claim': 'outside-insurance-v1',
-  'attestation.issue': 'attestations-v1',
-  'attestation.reply': 'attestations-v1',
-  'attestation.revoke': 'attestations-v1',
-  'commons.license': 'metered-access-v1',
-  'commons.harvest': 'regenerating-stock-v1',
-  'commons.survey': 'regenerating-stock-v1',
   'market.stall': 'market-calendar-v1',
-  'research.start': 'research-trials-v1',
-  'research.complete': 'research-trials-v1',
-  'invention.register': 'invention-registry-v1',
   'contacts.exchange': 'contact-book-v1',
-  'contacts.list': 'contact-book-v1',
-  'introduction.propose': 'introductions-v1',
-  'introduction.accept': 'introductions-v1',
   'notice.post': 'place-notices-v1',
   'notice.withdraw': 'place-notices-v1',
-  'notice.read': 'place-notices-v1',
-  'venue.open': 'custom-venue-v1',
-  'venue.book': 'custom-venue-v1',
-  'bundle.publish': 'bundles-v1',
-  'bundle.buy': 'bundles-v1',
-  'card.buy': 'bundles-v1',
-  'card.redeem': 'bundles-v1',
-  'card.refund': 'bundles-v1',
 } as const;
 type W2bFeatureOperation = keyof typeof W2B_FEATURE_OPERATION_KEYS;
 
@@ -113,10 +78,6 @@ const commit = (
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
-const isPositive = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0;
-const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const names = (value: unknown): readonly string[] | undefined =>
   value === undefined ? [] : Array.isArray(value) && value.every(isName) ? value : undefined;
 
@@ -132,13 +93,6 @@ function command<T>(context: FeatureOperationContext, payload: T, actorId = cont
 
 const nextSequence = (context: FeatureOperationContext) => context.state.worldSequence + 1;
 
-const worldCommit = (
-  context: FeatureOperationContext,
-  capability: string,
-  events: readonly WorldEvent[],
-  data: unknown,
-) => commit(capability, { worldEvents: sequenced(context, events) }, data);
-
 function informationClause<T>(context: FeatureOperationContext, key: string): T | undefined {
   const clauses = context.definition.w2b?.information as
     | Readonly<Record<string, unknown>>
@@ -148,396 +102,6 @@ function informationClause<T>(context: FeatureOperationContext, key: string): T 
 
 function hereOf(context: FeatureOperationContext): string | null {
   return context.state.world.agents[context.actorId]?.locationId ?? null;
-}
-
-/** A price per unit from the outside market's pool, for the registry's T1 review. */
-// --- insurance -------------------------------------------------------------------------------
-
-function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.insurance;
-  const hazardTerms = context.definition.w2b?.hazard;
-  const loss = context.definition.w2b?.loss;
-  if (terms === undefined || hazardTerms === undefined || loss === undefined)
-    return refuse('feature-not-defined');
-  const p = context.payload;
-  const subjectId = p['subjectId'] ?? context.actorId;
-  if (!isName(subjectId)) return refuse('insurance:subject');
-  if (!isPositive(p['replacementValue'])) return refuse('insurance:replacement-value');
-  const termDays = p['termDays'] ?? 30;
-  if (!Number.isSafeInteger(termDays) || (termDays as number) < 1 || (termDays as number) > 365)
-    return refuse('insurance:term-days');
-  if (p['deductible'] !== undefined && !isAmount(p['deductible']))
-    return refuse('insurance:deductible');
-  const hazardSpec =
-    p['hazardKind'] === 'work-injury' ||
-    (p['hazardKind'] === undefined && subjectId === context.actorId)
-      ? hazardTerms.workInjury
-      : hazardTerms.fire;
-  const asEnterpriseId = p['asEnterpriseId'];
-  let ownerAccountId = `agent:${context.actorId}`;
-  let availableBalance = context.state.world.agents[context.actorId]?.balance ?? 0;
-  if (asEnterpriseId !== undefined) {
-    if (!isName(asEnterpriseId)) return refuse('insurance:enterprise');
-    const firm = context.state.world.enterprises[asEnterpriseId];
-    if (firm === undefined || firm.ownerAgentId !== context.actorId)
-      return refuse('insurance:not-enterprise-owner');
-    ownerAccountId = `enterprise:${asEnterpriseId}`;
-    availableBalance = firm.balance;
-  }
-  const book = readInsuranceFamily(context.state.w2b?.families['insurance'] ?? {});
-  const at = context.state.world.clock.now;
-  const shares = loss.severitySharePpm ?? {};
-  const issued = issueDirectPolicy({
-    terms,
-    existingPolicies: book.policies,
-    quote: {
-      terms,
-      quoteId: context.requestId,
-      subjectId,
-      coverageId: `cover:${subjectId}`,
-      termStart: at,
-      termEnd: at + (termDays as number) * DAY_MS,
-      replacementValue: p['replacementValue'],
-      // The worst rate the bounded law can reach for the whole term, as the clause requires.
-      worstStateRatePpm: hazardSpec.maxRatePpm,
-      severity: hazardSpec.severity.map((band) => ({
-        band: band.band,
-        weightPpm: band.weightPpm,
-        damageSharePpm: shares[band.band] ?? 1_000_000,
-      })),
-      ...(p['deductible'] === undefined ? {} : { deductible: p['deductible'] }),
-    },
-    ownerAccountId,
-    context: {
-      simulationId: context.manifest.simulationId,
-      commandId: context.requestId,
-      issuedAt: at,
-      nextSequence: nextSequence(context),
-    },
-  });
-  if (issued.status !== 'issued') return refuse(`insurance:${refusalCodeOf(issued.reason)}`);
-  if (availableBalance < issued.policy.premium)
-    return refuse('insurance:insufficient-funds-for-premium');
-  const event = {
-    ...issued.event,
-    payload: { ...issued.event.payload, policy: issued.policy },
-  } as unknown as WorldEvent;
-  return worldCommit(context, 'feature.insurance-buy', [event], { policy: issued.policy });
-}
-
-function insuranceClaim(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const book = readInsuranceFamily(context.state.w2b?.families['insurance'] ?? {});
-  const policy = book.policies.find((candidate) => candidate.policyId === p['policyId']);
-  if (policy === undefined) return refuse('insurance:unknown-policy');
-  const lossFactIds = names(p['lossFactIds']);
-  if (lossFactIds === undefined) return refuse('insurance:loss-fact-ids');
-  if (!isAmount(p['claimedAmount'])) return refuse('insurance:claimed-amount');
-  const request: InsuranceClaimRequest = {
-    version: 'outside-insurance-v1',
-    claimId: context.requestId,
-    quoteId: policy.quoteId,
-    claimantId: context.actorId,
-    lossFactIds,
-    claimedAmount: p['claimedAmount'],
-  };
-  const asEnterpriseId = p['asEnterpriseId'];
-  let claimantAccountId = `agent:${context.actorId}`;
-  if (asEnterpriseId !== undefined) {
-    if (!isName(asEnterpriseId)) return refuse('insurance:enterprise');
-    const firm = context.state.world.enterprises[asEnterpriseId];
-    if (firm === undefined || firm.ownerAgentId !== context.actorId)
-      return refuse('insurance:not-enterprise-owner');
-    claimantAccountId = `enterprise:${asEnterpriseId}`;
-  }
-  const decided = requestInsuranceClaim({
-    policy,
-    request,
-    lossFacts: book.lossFacts,
-    priorClaims: priorClaimsFor(book, policy.policyId),
-    priorAggregateLoss: aggregateLossFor(book, policy.policyId, []),
-    claimantAccountId,
-    context: {
-      simulationId: context.manifest.simulationId,
-      commandId: context.requestId,
-      issuedAt: context.state.world.clock.now,
-      nextSequence: nextSequence(context),
-    },
-  });
-  // A refusal is an honest committed fact too: it moves no money.
-  return worldCommit(
-    context,
-    'feature.insurance-claim',
-    [decided.event],
-    decided.status === 'paid'
-      ? { status: 'paid', amount: decided.amount }
-      : { status: 'refused', reason: decided.reason },
-  );
-}
-
-// --- attestations ----------------------------------------------------------------------------
-
-function attestationIssue(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-function attestationReply(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-function attestationRevoke(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-// --- commons ---------------------------------------------------------------------------------
-
-function commonsBinding(context: FeatureOperationContext, parcelId: unknown) {
-  const natural = context.definition.w2b?.naturalStock;
-  const laws = context.definition.w2b?.regeneratingStock?.laws ?? [];
-  const binding =
-    natural?.bindings.find((candidate) => candidate.parcelId === parcelId) ??
-    (parcelId === undefined ? natural?.bindings[0] : undefined);
-  const law: RegeneratingStockLaw | undefined = laws.find(
-    (candidate) => candidate.lawId === binding?.lawId,
-  );
-  return binding === undefined || law === undefined ? undefined : { binding, law };
-}
-
-function commonsBase(context: FeatureOperationContext) {
-  return {
-    id: context.requestId,
-    simulationId: context.manifest.simulationId,
-    issuedAt: context.state.world.clock.now,
-    actorId: asAgentId(context.actorId),
-    nextSequence: nextSequence(context),
-  };
-}
-
-function commonsLicense(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.meteredAccess;
-  const found = commonsBinding(context, context.payload['parcelId']);
-  if (terms === undefined || found === undefined) return refuse('feature-not-defined');
-  const commons = readW2bProjection(context.state.world)?.commons;
-  const rule = resolveCommonsAccessRule(terms, commons?.rules, found.binding.parcelId);
-  const requestedQuota = context.payload['quota'];
-  const quota =
-    requestedQuota === undefined
-      ? rule.quota
-      : rule.enacted
-        ? Math.min(Number(requestedQuota), rule.quota)
-        : requestedQuota;
-  if (!isPositive(quota)) return refuse('commons:quota');
-  const at = context.state.world.clock.now;
-  const fee = roundCents(rule.fee);
-  const depositAmount = roundCents(rule.deposit);
-  const holdCustody = custodyEnabled(context) && depositAmount > 0;
-  const agent = context.state.world.agents[context.actorId];
-  const totalCashNeeded = fee + (holdCustody ? depositAmount : 0);
-  if (totalCashNeeded > 0 && (agent === undefined || agent.balance + 1e-9 < totalCashNeeded))
-    return refuse('commons:insufficient-funds');
-  const transaction =
-    fee > 0
-      ? createAccountingTransaction({
-          transactionId: `${context.requestId}:fee`,
-          reason: 'commons-licence-fee',
-          entries: [
-            { account: { accountId: `agent:${context.actorId}`, sector: 'agent' }, amount: -fee },
-            { account: { accountId: 'treasury:public', sector: 'treasury' }, amount: fee },
-          ],
-        })
-      : undefined;
-  const handled = handleMeteredAccessLicenseCommand({
-    command: commonsBase(context),
-    ledger: commons?.access ?? { licenses: {}, measurements: {} },
-    terms,
-    license: {
-      version: 'metered-access-v1',
-      licenseId: context.requestId,
-      parcelId: found.binding.parcelId,
-      holderId: context.actorId,
-      quota,
-      fee,
-      deposit: depositAmount,
-      adjudicationTermsId: 'none',
-      from: at,
-      to: at + rule.periodDays * DAY_MS,
-    },
-    ...(transaction === undefined ? {} : { transaction }),
-  });
-  if (handled.status !== 'accepted') return refuse(`commons:${refusalCodeOf(handled.reason)}`);
-  // W3 court custody: the agreed deposit is frozen in custody, not a written figure.
-  const deposit = holdCustody
-    ? meteredDepositCustody(context, { licenseId: context.requestId, amount: depositAmount })
-    : undefined;
-  if (deposit !== undefined && !deposit.ok) return refuse(`commons:deposit:${deposit.reason}`);
-  return worldCommit(
-    context,
-    'feature.commons-license',
-    [...handled.events, ...(deposit?.ok ? deposit.events : [])],
-    { licenseId: context.requestId, quota, fee, deposit: depositAmount },
-  );
-}
-
-function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutcome {
-  const found = commonsBinding(context, context.payload['parcelId']);
-  if (found === undefined) return refuse('feature-not-defined');
-  const actor = context.state.world.agents[context.actorId];
-  if (found.binding.locationId !== undefined && actor?.locationId !== found.binding.locationId)
-    return refuse('commons:not-at-location');
-  const effort = context.payload['effort'] ?? 1;
-  if (!isPositive(effort) || effort > 24) return refuse('commons:effort');
-  const at = context.state.world.clock.now;
-  const commons = readW2bProjection(context.state.world)?.commons;
-  const key = `${found.binding.parcelId}/${found.binding.commodity}`;
-  const entry = commons?.stock[key];
-  if (entry === undefined) return refuse('commons:unknown-stock');
-  const rule = resolveCommonsAccessRule(
-    context.definition.w2b?.meteredAccess,
-    commons?.rules,
-    found.binding.parcelId,
-  );
-  const license =
-    rule.mode === 'metered'
-      ? Object.values(commons?.access.licenses ?? {}).find(
-          (candidate) =>
-            candidate.holderId === context.actorId &&
-            candidate.parcelId === found.binding.parcelId &&
-            candidate.from <= at &&
-            at < candidate.to,
-        )
-      : undefined;
-  if (rule.mode === 'metered' && license === undefined) return refuse('commons:no-active-licence');
-  // Whole days since the stock was last settled regenerate first, then the effort harvests.
-  const lastAt = commons?.settledAt?.[key] ?? 0;
-  const days = Math.max(0, Math.floor(at / DAY_MS) - Math.floor(lastAt / DAY_MS));
-  const regenerated = settleRegeneratingStock({ law: found.law, openingStock: entry.stock, days });
-  const harvest = harvestNaturalStock({
-    law: found.law,
-    stock: regenerated.stock,
-    effort: effort,
-  });
-  const events: WorldEvent[] = envelopes(context, [
-    {
-      type: 'NaturalStockSettled',
-      payload: {
-        parcelId: found.binding.parcelId,
-        commodity: found.binding.commodity,
-        stock: harvest.remaining,
-        at,
-      },
-    },
-    ...(harvest.harvested > 0
-      ? [
-          {
-            type: 'InventoryChanged',
-            payload: {
-              agentId: context.actorId,
-              itemName: found.binding.commodity,
-              delta: harvest.harvested,
-              reason: 'natural-stock-harvest',
-            },
-          },
-        ]
-      : []),
-  ]);
-  if (license !== undefined) {
-    const measured = handleMeteredAccessMeasureCommand({
-      command: { ...commonsBase(context), nextSequence: nextSequence(context) + events.length },
-      ledger: commons!.access,
-      measurement: {
-        version: 'metered-access-v1',
-        licenseId: license.licenseId,
-        measuredQuantity: harvest.harvested,
-        at,
-      },
-    });
-    if (measured.status !== 'accepted') return refuse(`commons:${refusalCodeOf(measured.reason)}`);
-    return worldCommit(context, 'feature.commons-harvest', [...events, ...measured.events], {
-      harvested: harvest.harvested,
-      remaining: harvest.remaining,
-      regeneratedDays: days,
-    });
-  }
-  return worldCommit(context, 'feature.commons-harvest', events, {
-    harvested: harvest.harvested,
-    remaining: harvest.remaining,
-    regeneratedDays: days,
-  });
-}
-
-function commonsSurvey(context: FeatureOperationContext): FeatureOperationOutcome {
-  const found = commonsBinding(context, context.payload['parcelId']);
-  if (found === undefined) return refuse('feature-not-defined');
-  const actor = context.state.world.agents[context.actorId];
-  if (found.binding.locationId !== undefined && actor?.locationId !== found.binding.locationId)
-    return refuse('commons:not-at-location');
-  const visibility = context.payload['visibility'] ?? 'private';
-  if (visibility !== 'private' && visibility !== 'public') return refuse('commons:visibility');
-  const at = context.state.world.clock.now;
-  const commons = readW2bProjection(context.state.world)?.commons;
-  const key = `${found.binding.parcelId}/${found.binding.commodity}`;
-  const entry = commons?.stock[key];
-  if (entry === undefined) return refuse('commons:unknown-stock');
-  const lastAt = commons?.settledAt?.[key] ?? 0;
-  const days = Math.max(0, Math.floor(at / DAY_MS) - Math.floor(lastAt / DAY_MS));
-  const regenerated =
-    days > 0
-      ? settleRegeneratingStock({ law: found.law, openingStock: entry.stock, days })
-      : undefined;
-  const settleEvents: WorldEvent[] =
-    regenerated !== undefined && regenerated.stock !== entry.stock
-      ? envelopes(context, [
-          {
-            type: 'NaturalStockSettled',
-            payload: {
-              parcelId: found.binding.parcelId,
-              commodity: found.binding.commodity,
-              stock: regenerated.stock,
-              at,
-            },
-          },
-        ])
-      : [];
-  const stockLedger =
-    regenerated !== undefined && regenerated.stock !== entry.stock
-      ? { ...commons!.stock, [key]: { ...entry, stock: regenerated.stock } }
-      : (commons?.stock ?? {});
-  const handled = handleNaturalStockSurveyCommand({
-    command: {
-      ...commonsBase(context),
-      nextSequence: nextSequence(context) + settleEvents.length,
-    },
-    ledger: stockLedger,
-    surveyId: context.requestId,
-    parcelId: found.binding.parcelId,
-    commodity: found.binding.commodity,
-    visibility,
-  });
-  if (handled.status !== 'accepted') return refuse(`commons:${refusalCodeOf(handled.reason)}`);
-  return worldCommit(context, 'feature.commons-survey', [...settleEvents, ...handled.events], {
-    surveyId: context.requestId,
-    stock: stockLedger[key]?.stock ?? entry.stock,
-  });
-}
-
-// --- research, inventions and knowledge ------------------------------------------------------
-
-function researchStart(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-function researchComplete(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
-}
-
-function inventionRegister(_context: FeatureOperationContext): FeatureOperationOutcome {
-  void _context;
-  return refuse(refusal('feature-not-enabled'));
 }
 
 // --- market calendar -------------------------------------------------------------------------
@@ -586,12 +150,6 @@ function marketStall(context: FeatureOperationContext): FeatureOperationOutcome 
   );
 }
 
-// --- contacts, introductions, notices --------------------------------------------------------
-
-function contactsFamily(context: FeatureOperationContext) {
-  return context.state.w2b?.families['contacts'] ?? {};
-}
-
 /**
  * Swapping contacts with the person in front of you: each has the other's from then on, as it goes
  * when two people add each other. Face to face only.
@@ -626,88 +184,6 @@ function contactsExchange(context: FeatureOperationContext): FeatureOperationOut
       ),
     },
     { otherId, placeId: here },
-  );
-}
-
-function introductionPropose(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const parties = names(p['partyIds']);
-  if (parties === undefined || parties.length !== 2 || parties[0] === parties[1])
-    return refuse('introduction:parties');
-  const entries = (contactsFamily(context)['entries'] ?? {}) as Readonly<
-    Record<string, { readonly sourceFactId: string }>
-  >;
-  // Absent references: the committed facts the introducer knows each party by.
-  const given = names(p['factRefs']);
-  if (given === undefined) return refuse('introduction:fact-refs');
-  const factRefs =
-    given.length > 0
-      ? given
-      : [
-          ...new Set(
-            parties
-              .map((party) => entries[`${context.actorId}/${party}`]?.sourceFactId)
-              .filter((ref): ref is string => ref !== undefined),
-          ),
-        ];
-  const book = { entries: entries as never };
-  const decided = decideIntroduction({
-    book,
-    introduction: {
-      version: 'introductions-v1',
-      introductionId: context.requestId,
-      introducerId: context.actorId,
-      partyIds: [parties[0]!, parties[1]!],
-      factRefs,
-      proposedAt: context.state.world.clock.now,
-      status: 'proposed',
-    } as never,
-  });
-  if (!decided.accepted) return refuse(`introduction:${decided.reason}`);
-  return commit(
-    'feature.introduction-propose',
-    {
-      worldEvents: envelopes(context, [
-        {
-          type: 'IntroductionProposed',
-          payload: {
-            introductionId: context.requestId,
-            introducerId: context.actorId,
-            partyIds: [parties[0], parties[1]],
-            factRefs,
-            proposedAt: context.state.world.clock.now,
-          },
-        },
-      ]),
-    },
-    { introductionId: context.requestId },
-  );
-}
-
-function introductionAccept(context: FeatureOperationContext): FeatureOperationOutcome {
-  const introductionId = context.payload['introductionId'];
-  const introductions = (context.state.w2b?.families['introductions']?.['introductions'] ??
-    {}) as Readonly<
-    Record<string, { readonly partyIds: readonly string[]; readonly status: string }>
-  >;
-  const introduction = isName(introductionId) ? introductions[introductionId] : undefined;
-  if (introduction === undefined) return refuse('introduction:unknown');
-  if (introduction.status !== 'proposed') return refuse('introduction:not-open');
-  if (!introduction.partyIds.includes(context.actorId)) return refuse('introduction:not-a-party');
-  const otherId = introduction.partyIds.find((id) => id !== context.actorId)!;
-  const gate = consentGate(context, 'introduction.accept', otherId, { introductionId });
-  if (!gate.ready) return gate.outcome;
-  return commit(
-    'feature.introduction-accept',
-    {
-      worldEvents: envelopes(context, [
-        {
-          type: 'IntroductionAccepted',
-          payload: { introductionId, at: context.state.world.clock.now },
-        },
-      ]),
-    },
-    { introductionId },
   );
 }
 
@@ -795,19 +271,6 @@ function noticeWithdraw(context: FeatureOperationContext): FeatureOperationOutco
   );
 }
 
-function noticeRead(context: FeatureOperationContext): FeatureOperationOutcome {
-  const here = hereOf(context);
-  if (here === null) return refuse(refusal('notice:not-present'));
-  return read({
-    placeId: here,
-    notices: noticesReadableAt(context.state.w2b?.families['placeNotices'] ?? {}, {
-      placeId: here,
-      readerPlaceId: here,
-      at: context.state.world.clock.now,
-    }),
-  });
-}
-
 /**
  * `contacts.exchange` with a notice: taking down the contact a notice here carries (contact-book-v1
  * source `notice-contact`). The reader stands at the notice, which is up and gives its author's
@@ -847,268 +310,13 @@ function noticeTakeContact(context: FeatureOperationContext): FeatureOperationOu
   );
 }
 
-// --- commercial freedom ----------------------------------------------------------------------
-
-/**
- * The premises a venue may open on: a land parcel the actor, or an enterprise the actor owns,
- * holds the current lease of. Floor area is the parcel's; condition is the
- * built-stock building's on that parcel when one exists, else new; comfort has no reading in this
- * definition and is neutral.
- */
-function venueHolding(
-  context: FeatureOperationContext,
-  premisesId: string,
-): { readonly holding: VenuePremisesHolding; readonly payee: BundleParty } | string {
-  const ledger = context.state.w1?.leases;
-  const parcel = ledger?.parcels[premisesId];
-  if (ledger === undefined || parcel === undefined) return 'unknown-premises';
-  const leaseId = ledger.currentLeaseByParcel[premisesId];
-  const lessee = leaseId === undefined ? undefined : ledger.leases[leaseId]?.lesseeId;
-  const world = context.state.world;
-  const enterprise = lessee === undefined ? undefined : world.enterprises[lessee];
-  const actorHolds = lessee === context.actorId || enterprise?.ownerAgentId === context.actorId;
-  if (!actorHolds) return refusal('premises-not-held');
-  const building = Object.values(builtStockLedgerOf(world)?.buildings ?? {}).find(
-    (candidate) => candidate.parcelId === premisesId,
-  ) as { readonly condition?: number } | undefined;
-  return {
-    holding: {
-      premisesId,
-      ownerId: parcel.owner,
-      tenantId: context.actorId,
-      floorArea: parcel.areaSqm,
-      condition: building?.condition ?? 1,
-      comfort: 0.5,
-    },
-    payee:
-      enterprise !== undefined && enterprise.ownerAgentId === context.actorId
-        ? { kind: 'enterprise', id: lessee! }
-        : { kind: 'agent', id: context.actorId },
-  };
-}
-
-function venueOpen(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.commerce?.customVenue;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['premisesId'])) return refuse('venue:premises');
-  if (typeof p['serviceLabel'] !== 'string') return refuse('venue:service-label');
-  if (!isAmount(p['unitPrice'])) return refuse('venue:unit-price');
-  const held = venueHolding(context, p['premisesId']);
-  if (typeof held === 'string') return refuse(`venue:${held}`);
-  const handled = handleOpenCustomVenue({
-    command: command(context, {
-      venueId: isName(p['venueId']) ? p['venueId'] : context.requestId,
-      premisesId: p['premisesId'],
-      serviceLabel: p['serviceLabel'],
-      unitPrice: p['unitPrice'],
-    }),
-    projection: context.state.world,
-    terms,
-    holding: held.holding,
-    payee: held.payee,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.venue-open', handled.events, {
-    venueId: isName(p['venueId']) ? p['venueId'] : context.requestId,
-  });
-}
-
-function venueBook(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.commerce?.customVenue;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const state = commerceFreedomStateOf(context.state.world);
-  const venue = state?.venues.venues[p['venueId'] as string];
-  if (venue === undefined) return refuse('venue:unknown-venue');
-  const minutes = p['stayMinutes'] ?? 60;
-  if (!Number.isSafeInteger(minutes) || (minutes as number) < 1) return refuse('venue:stay');
-  // The first free seat when none is named.
-  const at = context.state.world.clock.now;
-  const stayMs = (minutes as number) * 60_000;
-  const taken = new Set(
-    (state!.venues.bookings[venue.venueId] ?? [])
-      .filter(
-        (booking) => booking.slotStart < at + stayMs && at < booking.slotStart + booking.stayMs,
-      )
-      .map((booking) => booking.seat),
-  );
-  let seat = p['seat'] as number | undefined;
-  if (seat === undefined)
-    for (let candidate = 1; candidate <= venue.capacity; candidate += 1)
-      if (!taken.has(candidate)) {
-        seat = candidate;
-        break;
-      }
-  if (seat === undefined) return refuse(refusal('venue:venue-full'));
-  const building = Object.values(builtStockLedgerOf(context.state.world)?.buildings ?? {}).find(
-    (candidate) => candidate.parcelId === venue.premisesId,
-  ) as { readonly condition?: number } | undefined;
-  const handled = handleBookCustomVenue({
-    command: command(context, {
-      bookingId: context.requestId,
-      venueId: venue.venueId,
-      seat,
-      stayMs,
-    }),
-    projection: context.state.world,
-    terms,
-    buildingCondition: building?.condition ?? 1,
-    comfort: 0.5,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.venue-book', handled.events, {
-    bookingId: context.requestId,
-    seat,
-    price: venue.unitPrice,
-  });
-}
-
-function bundleItems(value: unknown): readonly BundleItem[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const items: BundleItem[] = [];
-  for (const raw of value) {
-    if (raw === null || typeof raw !== 'object') return undefined;
-    const entry = raw as Record<string, unknown>;
-    if (!isName(entry['commodity']) || !isPositive(entry['quantity'])) return undefined;
-    items.push({ commodity: entry['commodity'], quantity: entry['quantity'] });
-  }
-  return items;
-}
-
-function bundlePublish(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.commerce?.bundles;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const items = bundleItems(p['items']);
-  if (items === undefined) return refuse('bundle:items');
-  if (!isPositive(p['price'])) return refuse('bundle:price');
-  const seller = actingParty(context.state.world, context.actorId, p['enterpriseId']);
-  if (typeof seller === 'string') return refuse(`bundle:${seller}`);
-  const goods = new Set(context.definition.economy.goods.goods.map((good) => good.name));
-  for (const item of items) if (!goods.has(item.commodity)) return refuse('bundle:unknown-good');
-  const rawCard = p['card'];
-  let card: { totalUses: number; price: number; validityMs: number } | undefined;
-  if (rawCard !== undefined) {
-    if (rawCard === null || typeof rawCard !== 'object') return refuse('bundle:card');
-    const c = rawCard as Record<string, unknown>;
-    card = {
-      totalUses: c['uses'] as number,
-      price: c['price'] as number,
-      validityMs: ((c['validDays'] as number) ?? 30) * DAY_MS,
-    };
-  }
-  const bundleId = isName(p['bundleId']) ? p['bundleId'] : context.requestId;
-  const handled = handlePublishBundle({
-    command: command(context, {
-      bundleId,
-      items,
-      serviceText: typeof p['serviceText'] === 'string' ? p['serviceText'] : '',
-      price: p['price'],
-      ...(card === undefined ? {} : { card }),
-    }),
-    projection: context.state.world,
-    terms,
-    seller,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.bundle-publish', handled.events, { bundleId });
-}
-
-function bundleBuy(context: FeatureOperationContext): FeatureOperationOutcome {
-  const quantity = context.payload['quantity'] ?? 1;
-  if (!Number.isSafeInteger(quantity) || (quantity as number) < 1) return refuse('bundle:quantity');
-  const handled = handleBuyBundle({
-    command: command(context, {
-      bundleId: context.payload['bundleId'] as string,
-      quantity: quantity as number,
-    }),
-    projection: context.state.world,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.bundle-buy', handled.events, {
-    saleId: context.requestId,
-  });
-}
-
-function cardBuy(context: FeatureOperationContext): FeatureOperationOutcome {
-  const cardId = isName(context.payload['cardId']) ? context.payload['cardId'] : context.requestId;
-  const handled = handleBuyPrepaidCard({
-    command: command(context, { cardId, bundleId: context.payload['bundleId'] as string }),
-    projection: context.state.world,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.card-buy', handled.events, { cardId });
-}
-
-function cardRedeem(context: FeatureOperationContext): FeatureOperationOutcome {
-  const uses = context.payload['uses'] ?? 1;
-  if (!Number.isSafeInteger(uses) || (uses as number) < 1) return refuse('prepaid-card:uses');
-  const handled = handleRedeemPrepaidCard({
-    command: command(context, {
-      cardId: context.payload['cardId'] as string,
-      uses: uses as number,
-      redemptionId: context.requestId,
-    }),
-    projection: context.state.world,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.card-redeem', handled.events, {
-    cardId: context.payload['cardId'],
-  });
-}
-
-function cardRefund(context: FeatureOperationContext): FeatureOperationOutcome {
-  const handled = handleRefundPrepaidCard({
-    command: command(context, { cardId: context.payload['cardId'] as string }),
-    projection: context.state.world,
-    nextSequence: nextSequence(context),
-  });
-  if (handled.status !== 'accepted') return refuse(handled.reason);
-  return worldCommit(context, 'feature.card-refund', handled.events, {
-    cardId: context.payload['cardId'],
-  });
-}
-
-function contactsList(context: FeatureOperationContext): FeatureOperationOutcome {
-  return read({ contacts: contactsInBook(contactsFamily(context), context.actorId) });
-}
-
 const OPERATIONS: Readonly<
   Record<W2bFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'insurance.buy': insuranceBuy,
-  'insurance.claim': insuranceClaim,
-  'attestation.issue': attestationIssue,
-  'attestation.reply': attestationReply,
-  'attestation.revoke': attestationRevoke,
-  'commons.license': commonsLicense,
-  'commons.harvest': commonsHarvest,
   'market.stall': marketStall,
-  'commons.survey': commonsSurvey,
-  'research.start': researchStart,
-  'research.complete': researchComplete,
-  'invention.register': inventionRegister,
   'contacts.exchange': contactsExchange,
-  'contacts.list': contactsList,
-  'introduction.propose': introductionPropose,
-  'introduction.accept': introductionAccept,
   'notice.post': noticePost,
   'notice.withdraw': noticeWithdraw,
-  'notice.read': noticeRead,
-  'venue.open': venueOpen,
-  'venue.book': venueBook,
-  'bundle.publish': bundlePublish,
-  'bundle.buy': bundleBuy,
-  'card.buy': cardBuy,
-  'card.redeem': cardRedeem,
-  'card.refund': cardRefund,
 };
 
 /** Runs one W2b operation; the caller has already checked that its feature is enabled. */

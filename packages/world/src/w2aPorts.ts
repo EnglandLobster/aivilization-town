@@ -28,36 +28,7 @@ export type CharterAuthorizationPort = {
   authorize(request: CharterAuthorizationRequest): boolean;
 };
 
-export type GuardianshipRequest = {
-  readonly guardianId: string;
-  readonly wardId: string;
-  readonly operationId: string;
-};
-
-export type GuardianshipPort = {
-  guardianOf(wardId: string): string | undefined;
-  /** True only when the guardian's statutory authority covers this operation for this ward. */
-  authorizes(request: GuardianshipRequest): boolean;
-};
-
 export type NetworkAvailabilityPort = {
   /** Units of the carrier available to the connection at `at`; never negative. */
   available(connectionId: string, at: number): number;
-};
-
-export type EnvironmentFieldPort = {
-  /** The bounded reading at a place, or 0 when no field exists there. */
-  readingAt(locationId: string, kind: EnvironmentFieldKind, at: number): number;
-};
-
-export type InterruptFilterRequest = {
-  readonly residentId: string;
-  readonly senderId: string;
-  readonly category: EmergencyCategory | 'ordinary';
-  readonly asleep: boolean;
-};
-
-export type InterruptFilterPort = {
-  /** True when the message may wake the resident now. */
-  shouldWake(request: InterruptFilterRequest): boolean;
 };

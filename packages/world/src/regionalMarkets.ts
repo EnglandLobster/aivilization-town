@@ -102,18 +102,3 @@ export function* iterateMarketPoolsByRegion(
     }
   }
 }
-
-/**
- * Group every pool in a projection by region id. Used by the read-only market
- * override and society projection to expose per-region market views.
- */
-export function groupMarketPoolsByRegion(
-  projection: WorldProjection,
-): Readonly<Record<string, readonly AmmPool[]>> {
-  const grouped: Record<string, AmmPool[]> = {};
-  for (const [poolKey, pool] of Object.entries(projection.marketPools)) {
-    const regionId = regionIdFromPoolKey(poolKey);
-    (grouped[regionId] ??= []).push(pool);
-  }
-  return grouped;
-}

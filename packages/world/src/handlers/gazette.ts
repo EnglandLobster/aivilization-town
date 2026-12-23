@@ -88,17 +88,3 @@ export function townGazetteReceivedEvent(
     payload: { envelopeId: input.envelope.envelopeId, gazette, at: input.projection.clock.now },
   });
 }
-
-/** The latest gazette received from a town (or the one of a given day), as it arrived here. */
-export function receivedGazette(
-  projection: WorldProjection,
-  townId: string,
-  day?: number,
-): TownGazette | undefined {
-  const byDay = readCivMigration(projection)?.gazettes.received[townId] ?? {};
-  if (day !== undefined) return byDay[String(day)];
-  const days = Object.keys(byDay)
-    .map(Number)
-    .sort((a, b) => b - a);
-  return days.length === 0 ? undefined : byDay[String(days[0])];
-}

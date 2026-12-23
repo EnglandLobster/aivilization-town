@@ -6,7 +6,6 @@
 import { coordinatesMeetRequirement, type Requirement, type UseSpaceTerms } from './useSpace';
 
 export const USE_SPACE_POLICY_VERSION = 'use-space-policy-v1' as const;
-export type UseSpacePolicyVersion = typeof USE_SPACE_POLICY_VERSION;
 
 export type UseSpacePolicy = {
   readonly version: typeof USE_SPACE_POLICY_VERSION;

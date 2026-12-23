@@ -17,7 +17,6 @@ import {
   decideRecoverDefaultedLoan,
   decideStartTimeWeightedDepositAccrual,
   decideTimedWithdraw,
-  decideWriteOffDefaultedLoan,
   delinquentDebt,
   evaluateDailyCreditAccrualTimed,
   outstandingDebt,
@@ -340,55 +339,6 @@ describe('credit-v2 closes the default loop', () => {
         riskPolicy: risk,
       }),
     );
-  });
-
-  test('write-off is the bank-side resolution: book loss, no cash, block lifted, history kept', () => {
-    const town = v2Town({ [borrower]: 0, [shop]: 0 });
-    town.accept(
-      decideIssueLoanChecked({
-        bank: town.bank,
-        loanId: asLoanId('loan-1'),
-        borrowerAgentId: borrower,
-        amount: 1000,
-        issuedAt: 0,
-        policy,
-        riskPolicy: risk,
-      }),
-    );
-    town.pay(borrower, shop, 1000);
-    for (let day = 1; day <= 4; day += 1) town.cadenceV2(day * DAY);
-    const cashBefore = town.mustBank().balance;
-    town.accept(
-      decideWriteOffDefaultedLoan({
-        bank: town.bank,
-        loanId: asLoanId('loan-1'),
-        writtenOffAt: 4 * DAY + 1,
-        riskPolicy: risk,
-      }),
-    );
-    expect(town.mustBank().balance).toBe(cashBefore);
-    expect(loanOf(town, 'loan-1').status).toBe('written-off');
-    expect(unresolvedDefaultedDebt(town.mustBank(), borrower)).toBe(0);
-    expect(town.mustBank().creditHistoryByAgent[borrower]?.defaultedCount).toBe(1);
-    expect(
-      decideWriteOffDefaultedLoan({
-        bank: town.bank,
-        loanId: asLoanId('loan-1'),
-        writtenOffAt: 4 * DAY + 2,
-        riskPolicy: risk,
-      }),
-    ).toMatchObject({ status: 'rejected' });
-    expect(
-      decideIssueLoanChecked({
-        bank: town.bank,
-        loanId: asLoanId('loan-2'),
-        borrowerAgentId: borrower,
-        amount: 2500,
-        issuedAt: 4 * DAY + 3,
-        policy,
-        riskPolicy: risk,
-      }),
-    ).toMatchObject({ status: 'accepted' });
   });
 
   test('an overdue active loan holds the deposit up to the outstanding debt', () => {

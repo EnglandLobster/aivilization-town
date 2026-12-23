@@ -20,13 +20,10 @@ import {
   handleShareSale,
   landAuctionSettings,
   listedParcels,
-  landFundBalance,
   permitParcelFacts,
   permitsOf,
   propertyRegistryOf,
-  propertyView,
   w3PropertyStateOf,
-  debtorUnderStay,
   type TownDefinition,
 } from '@aivilization/world';
 import {
@@ -222,25 +219,6 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   return factsCommit(context, 'feature.land-grant', handled.facts, handled.data, {});
 }
 
-/** The parcels on offer with their methods, current asks and whether they are taken. */
-export function landRead(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w3?.landGrant;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const world = context.state.world;
-  const granted = w3PropertyStateOf(world).landGrants ?? {};
-  const at = nowOf(context);
-  return read({
-    landFund: landFundBalance(world, terms),
-    parcels: listedParcels(world, terms).map((parcel) => ({
-      ...parcel,
-      granted: granted[parcel.parcelId] !== undefined,
-      ...(parcel.method === 'judicial-auction'
-        ? { currentAsk: landAuctionAsk(parcel, landAuctionSettings(terms), at) }
-        : {}),
-    })),
-  });
-}
-
 // --- the property registry -------------------------------------------------------------------
 
 export function propertySell(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -252,8 +230,6 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
   if (record === undefined) return refuse(refusal('property:unknown-property'));
-  // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
-  if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   // A co-owner's own consent to a sale of the whole (no other party acts).
   if (p['coOwnerConsent'] === true) return propertyCoConsent(context);
   const counterpartyId = p['counterpartyId'];
@@ -379,8 +355,6 @@ export function propertyLien(context: FeatureOperationContext): FeatureOperation
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
   if (record === undefined) return refuse(refusal('property:unknown-property'));
-  // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
-  if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   const counterpartyId = p['counterpartyId'];
   if (!partyExists(world, counterpartyId)) return refuse(refusal('property:unknown-counterparty'));
   const asHolder = actsFor(context, record.holderId);
@@ -425,22 +399,4 @@ export function propertyRelease(context: FeatureOperationContext): FeatureOperat
   });
   if (!handled.accepted) return refuse(handled.reason);
   return factsCommit(context, 'feature.property-release', handled.facts, handled.data);
-}
-
-/** The registry is public: holder, liens and the last committed price of a property. */
-export function propertyRead(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.definition.w3?.property === undefined) return refuse('feature-not-defined');
-  const propertyId = context.payload['propertyId'];
-  const world = context.state.world;
-  if (isName(propertyId)) {
-    const view = propertyView(world, propertyId);
-    return view === undefined
-      ? refuse(refusal('property:unknown-property'))
-      : read({ property: view });
-  }
-  return read({
-    yours: Object.values(propertyRegistryOf(world).records)
-      .filter((record) => record.holderId === context.actorId)
-      .map((record) => propertyView(world, record.propertyId)),
-  });
 }

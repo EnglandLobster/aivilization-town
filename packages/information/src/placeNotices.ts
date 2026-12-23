@@ -7,7 +7,6 @@
  */
 
 export const PLACE_NOTICES_VERSION = 'place-notices-v1' as const;
-export type PlaceNoticesVersion = typeof PLACE_NOTICES_VERSION;
 
 export type PlaceNotice = {
   readonly version: typeof PLACE_NOTICES_VERSION;

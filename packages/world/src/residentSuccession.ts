@@ -3,13 +3,11 @@ import {
   applySuccessionControlExecutionEvent,
   assertSuccessionControlExecutionsState,
   assertSuccessionControlOfferSource,
-  prepareSuccessionControlOffer,
   applySuccessionEvent,
   decideSuccessionArrangement,
   type SuccessionEvent,
   type SuccessionCommand,
   type SuccessionControlExecutionEvent,
-  type SuccessionControlOfferInput,
 } from '@aivilization/society';
 import {
   successionControlOfferTerms,
@@ -213,72 +211,6 @@ function proofFor(
     source,
   };
   return { request, authorization };
-}
-export function residentSuccessionControlOfferEvent(
-  input: Context & { readonly actorId: string; readonly offer: SuccessionControlOfferInput },
-) {
-  try {
-    const w = input.projection,
-      state = enabled(w),
-      d = prepareSuccessionControlOffer(
-        state.arrangements,
-        w.successionControlExecutions!,
-        input.actorId,
-        w.clock.now,
-        input.offer,
-        residentSuccessionPorts(w, undefined, personalCashEnabled(w)),
-      );
-    if (!d.accepted) return d;
-    if (d.event.type !== 'SuccessionControlOfferRecorded')
-      throw Error('succession-control-offer-event-required');
-    const { request, authorization } = proofFor(w, d.event);
-    const ports = {
-      actorId: input.actorId,
-      at: w.clock.now,
-      request,
-      authorize: (principal: PrincipalAuthorization['principal'], r: PrincipalControlRequest) =>
-        equal(principal, authorization.principal) && samePrincipalRequest(r, request)
-          ? authorization
-          : undefined,
-      available: (p: PrincipalAuthorization['principal']) => worldPrincipalAvailable(w, p),
-    };
-    let change: PrincipalControlChanged;
-    if (request.resourceKind === 'stock' && w.materials) {
-      const own = decideMaterialPrincipalControl({ ...ports, state: w.materials });
-      if (!own.accepted) return own;
-      const e = own.events[0];
-      if (own.events.length !== 1 || e?.type !== 'MaterialPrincipalControlChanged')
-        throw Error('succession-single-resource-effect-required');
-      change = e.change;
-    } else if (request.resourceKind === 'premises' && w.premises) {
-      const own = decidePremisesPrincipalControl({ ...ports, state: w.premises });
-      if (!own.accepted) return own;
-      if (own.event.type !== 'PremisesPrincipalControlChanged')
-        throw Error('succession-single-resource-effect-required');
-      change = own.event.change;
-    } else
-      return {
-        accepted: false as const,
-        reason: 'succession-owning-resource-adapter-not-connected',
-      };
-    return {
-      accepted: true as const,
-      events: [
-        wrap(input, {
-          policyVersion: POLICY.version,
-          kind: 'control-offer',
-          actorId: input.actorId,
-          event: d.event,
-          change,
-        }),
-      ],
-    };
-  } catch (error) {
-    return {
-      accepted: false as const,
-      reason: reasonOfError(error),
-    };
-  }
 }
 function assertArrangementSource(
   w: WorldProjection,

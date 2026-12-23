@@ -373,7 +373,7 @@ export function execSleepOrRest(
   input: ToolInput<'sleep_or_rest'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { action, hours, gathering_id: gatheringId, title } = input.args;
+  const { action, hours, venue_id: venue } = input.args;
   switch (action) {
     case 'sleep': {
       const dayMs = dayLengthOf(input);
@@ -402,27 +402,14 @@ export function execSleepOrRest(
         '已结束当前休息并清醒',
       );
     }
-    case 'join_gathering': {
-      const venueOrCard = tryCustomVenueOrCardLive(input, 'play', gatheringId, hours);
-      if (venueOrCard !== undefined) return venueOrCard;
-      return wrapResult(featureCall(call, 'activity.join', { gatheringId }));
-    }
-    case 'open_gathering': {
-      const place =
-        input.args.place_id === undefined
-          ? undefined
-          : resolvePlace(input.state, input.args.place_id);
-      if (place !== undefined && !place.ok) return place.err;
-      return wrapResult(
-        featureCall(call, 'activity.open', {
-          title,
-          ...(place === undefined ? {} : { placeId: place.id }),
-        }),
-      );
-    }
-    case 'leave_gathering':
-      return wrapResult(
-        featureCall(call, 'activity.leave', gatheringId === undefined ? {} : { gatheringId }),
+    case 'play':
+      return (
+        tryCustomVenueOrCardLive(input, 'play', venue, hours) ??
+        aiErr(
+          'venue-not-found',
+          `没有叫「${venue}」的收费场馆，你手上也没有这张次卡。`,
+          '开着的场馆和你的次卡见 query_table(topic="market")。',
+        )
       );
   }
 }

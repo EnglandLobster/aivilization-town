@@ -340,25 +340,11 @@ export function applyVisitorProjectionEvent(
   }
 }
 
-/** The committed visitor slice, or `undefined` while the feature has produced no fact. */
-export function visitorProjectionOf(
-  projection: WorldProjection,
-): VisitorProjectionState | undefined {
-  return asV(projection).w2aVisitors;
-}
-
 /** The committed transfer-schedule slice, or `undefined` while no benefit has been paid. */
 export function transferScheduleProjectionOf(
   projection: WorldProjection,
 ): TransferScheduleProjectionState | undefined {
   return asV(projection).w2aTransferSchedule;
-}
-
-/** The committed subsidy slice, or `undefined` while the feature has produced no fact. */
-export function sectorSubsidyProjectionOf(
-  projection: WorldProjection,
-): SectorSubsidyProjectionState | undefined {
-  return asV(projection).w2aSectorSubsidies;
 }
 
 registerWorldEventApplier(applyVisitorProjectionEvent);

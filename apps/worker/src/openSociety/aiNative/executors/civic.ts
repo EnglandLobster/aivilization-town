@@ -184,14 +184,6 @@ export function execCivicGovernance(
         `撤销决定 ${id}：${args.text}`,
       );
     }
-    case 'tax_pay':
-      return done(
-        featureCall(call, 'tax.pay', {
-          assessmentId: args.assessment_id,
-          ...(args.amount_yuan === undefined ? {} : { amount: args.amount_yuan }),
-        }),
-        `缴纳税单 ${args.assessment_id}`,
-      );
   }
 }
 

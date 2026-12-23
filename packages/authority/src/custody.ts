@@ -12,7 +12,6 @@
  */
 
 export const COURT_CUSTODY_VERSION = 'court-custody-v1' as const;
-export type CourtCustodyVersion = typeof COURT_CUSTODY_VERSION;
 
 /** What a custody account is opened for. */
 export const CUSTODY_SUBJECT_KINDS = ['case', 'procedure'] as const;
@@ -60,51 +59,3 @@ export type JudicialAuctionReading = {
   readonly soldPrice?: number;
   readonly soldAt?: number;
 };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
-const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-/** Throws `invalid-court-custody-account:<detail>`. */
-export function assertCourtCustodyAccount(account: CourtCustodyAccount): void {
-  if (!isRecord(account)) throw new Error('invalid-court-custody-account:shape');
-  if (account.version !== COURT_CUSTODY_VERSION)
-    throw new Error('invalid-court-custody-account:version');
-  if (!isName(account.custodyId) || !isName(account.subjectId))
-    throw new Error('invalid-court-custody-account:identity');
-  if (!(CUSTODY_SUBJECT_KINDS as readonly string[]).includes(account.subjectKind))
-    throw new Error('invalid-court-custody-account:subject-kind');
-  if (account.inCirculation !== true) throw new Error('invalid-court-custody-account:circulation');
-  if (!isTime(account.openedAt)) throw new Error('invalid-court-custody-account:opened-at');
-  if (account.currencyUnit !== undefined && !isName(account.currencyUnit))
-    throw new Error('invalid-court-custody-account:currency-unit');
-}
-
-/** Throws `invalid-judicial-auction-terms:<detail>`. */
-export function assertJudicialAuctionTerms(terms: JudicialAuctionTerms): void {
-  if (!isRecord(terms)) throw new Error('invalid-judicial-auction-terms:shape');
-  if (terms.version !== COURT_CUSTODY_VERSION)
-    throw new Error('invalid-judicial-auction-terms:version');
-  if (!isName(terms.auctionId) || !isName(terms.custodyId) || !isName(terms.assetId))
-    throw new Error('invalid-judicial-auction-terms:identity');
-  if (!['goods', 'property', 'right'].includes(terms.assetKind))
-    throw new Error('invalid-judicial-auction-terms:asset-kind');
-  if (!isAmount(terms.startingPrice) || terms.startingPrice <= 0)
-    throw new Error('invalid-judicial-auction-terms:starting-price');
-  if (!isAmount(terms.floorPrice) || terms.floorPrice <= 0)
-    throw new Error('invalid-judicial-auction-terms:floor-price');
-  if (terms.floorPrice > terms.startingPrice)
-    throw new Error('invalid-judicial-auction-terms:floor-above-start');
-  if (!Number.isSafeInteger(terms.stepBps) || terms.stepBps <= 0 || terms.stepBps >= 10_000)
-    throw new Error('invalid-judicial-auction-terms:step');
-  if (!Number.isSafeInteger(terms.listingWindowMs) || terms.listingWindowMs <= 0)
-    throw new Error('invalid-judicial-auction-terms:window');
-}

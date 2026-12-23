@@ -515,10 +515,6 @@ export function attentionCompetitionOf(scene: AssociativeScene): number {
   return Math.min(0.95, Math.max(0.05, competition));
 }
 
-/** Attention allowance = 1 - competition, for callers that prefer a budget multiplier. */
-export const attentionAllowanceOf = (scene: AssociativeScene): number =>
-  1 - attentionCompetitionOf(scene);
-
 const fnv1a = (text: string): number => {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {

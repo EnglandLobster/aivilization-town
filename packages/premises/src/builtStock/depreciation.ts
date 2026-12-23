@@ -65,11 +65,6 @@ export function assertBuiltStockCondition(state: BuiltStockCondition): void {
     throw new Error('invalid-built-stock-condition:changed');
 }
 
-/** The condition view at a past or present instant, without mutating the building. */
-export function conditionAt(building: BuiltBuilding, designLifeMs: number, at: number): number {
-  return settleConditionTime(building.state, designLifeMs, at).conditionUnits;
-}
-
 /**
  * Settles elapsed time. The numerator is computed in BigInt because `elapsed × 1,000,000` can
  * exceed the safe integer range; the result is truncated to condition units and the remainder is
@@ -98,27 +93,6 @@ export function settleConditionTime(
     settledAt: at,
     decayCarry: Number(numerator % BigInt(designLifeMs)),
   };
-}
-
-/** Removes integer wear units from a settled condition; a floor of zero is physical, not an error. */
-export function applyConditionUsage(
-  state: BuiltStockCondition,
-  usageUnits: number,
-): BuiltStockCondition {
-  if (!isNonNegativeInteger(usageUnits)) throw new Error('invalid-built-stock-usage');
-  const conditionUnits = Math.max(0, state.conditionUnits - usageUnits);
-  if (conditionUnits === state.conditionUnits) return state;
-  return { ...state, condition: conditionUnitsToNumber(conditionUnits), conditionUnits };
-}
-
-/** Settles time and then removes use wear, the one operation a touch or daily checkpoint calls. */
-export function settleCondition(
-  state: BuiltStockCondition,
-  designLifeMs: number,
-  at: number,
-  usageUnits = 0,
-): BuiltStockCondition {
-  return applyConditionUsage(settleConditionTime(state, designLifeMs, at), usageUnits);
 }
 
 /** A restored state: full reset of the decay anchor and remainder at the process instant. */

@@ -6,12 +6,4 @@ import { tool } from '../capabilitySchema';
  * roles committed facts give them beyond an ordinary resident (seat, office, bank seat, grant,
  * enterprise), what each governs and the town groups that hold its operations.
  */
-export const STANDING_TOOLS: readonly OpenToolDefinition[] = [
-  tool(
-    'city.mine',
-    'List your own roles beyond an ordinary resident, from committed facts: public seats, district offices, commercial-bank seats, charter grants and enterprises you own, each with what it governs, since when, and the town groups (and this town’s operations) it works through. The answer differs by who asks; the operation is the same for everyone.',
-    false,
-    {},
-    [],
-  ),
-];
+export const STANDING_TOOLS: readonly OpenToolDefinition[] = [];

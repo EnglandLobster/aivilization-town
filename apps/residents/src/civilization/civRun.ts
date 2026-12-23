@@ -30,7 +30,11 @@ import {
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import { MAX_RUN_CONCURRENCY } from '../experiment';
-import { DEFAULT_PROVIDER_OUTAGE_POLICY, runResidentOpportunities } from '../opportunityRunner';
+import {
+  DEFAULT_PROVIDER_OUTAGE_POLICY,
+  residentDriverFactory,
+  runResidentOpportunities,
+} from '../opportunityRunner';
 import {
   describeResidentDriver,
   residentDriverDirectory,
@@ -38,7 +42,6 @@ import {
   withTownMemoryDefault,
   type ResidentDriverConfig,
 } from '../residentDriver';
-import { brainRoutedDriverFactory } from '../brainRouting';
 import {
   CalmHabitAutopilotTracker,
   calmHabitAutopilotSummary,
@@ -163,7 +166,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           endpoint: server.url,
           token: (actorId) => credentials.issue(actorId),
           directory: (actorId) => residentDriverDirectory(townRoot, config.kind, actorId),
-          createDriver: brainRoutedDriverFactory(config, undefined, town),
+          createDriver: residentDriverFactory(config),
           concurrency,
           untilMs,
           timeoutMs: timeout,

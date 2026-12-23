@@ -30,10 +30,6 @@ const registered: WorldEventApplier[] = [];
  */
 const interceptors: WorldEventApplier[] = [];
 
-export function registerWorldEventInterceptor(interceptor: WorldEventApplier): void {
-  if (!interceptors.includes(interceptor)) interceptors.push(interceptor);
-}
-
 /** Register one family's applier. Registration order is dispatch order. */
 export function registerWorldEventApplier(applier: WorldEventApplier): void {
   if (!registered.includes(applier)) registered.push(applier);
@@ -53,9 +49,4 @@ export function applyRegisteredWorldEvent(
     if (next !== undefined) return next;
   }
   return undefined;
-}
-
-/** The registered families, in order: a seam test pins W1 as the first. */
-export function registeredWorldEventAppliers(): readonly WorldEventApplier[] {
-  return registered;
 }

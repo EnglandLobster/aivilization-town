@@ -25,7 +25,6 @@ export const PEER_FACT_CHANNELS = [
   'household',
   'follow',
   'contact-book',
-  'activity-v1',
 ] as const;
 export type PeerFactChannel = (typeof PEER_FACT_CHANNELS)[number];
 

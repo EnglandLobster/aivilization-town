@@ -19,13 +19,9 @@ export type CountyV2CapacityTerms = CountyV2W1Terms['capacity'];
 export type CountyV2LandParcel = CountyV2W1Terms['land']['parcels'][number];
 export type CountyV2LeaseTerms = CountyV2W1Terms['land']['leases'][number];
 export type CountyV2OpeningBalanceSheet = CountyV2W1Terms['openingBalanceSheet'];
-export type CountyV2PortTerms = CountyV2W1Terms['port'];
 export type CountyV2BuiltStockTerms = CountyV2W2Terms['builtStock'];
 export type CountyV2UtilityTerms = CountyV2W2Terms['utilityNetwork'];
 export type CountyV2WasteTerms = CountyV2W2Terms['wasteStock'];
-
-export const DAY = DAY_MS;
-export const YEAR = 365 * DAY_MS;
 
 /** The life stage the opening generator assigns; `unborn` is carried only by a pregnancy. */
 export type CountyV2LifeStage = 'infant' | 'child' | 'adolescent' | 'adult' | 'elder';

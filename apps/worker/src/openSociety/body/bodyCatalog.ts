@@ -41,27 +41,6 @@ export const BODY_TOOLS_V1: readonly OpenToolDefinition[] = [
     ['note', 'validUntil', 'legs'],
   ),
   tool(
-    'body.preview',
-    'Compile an intent without submitting it: the route and stops, the bound terms, estimated fare and arrival, and any reason it would be refused. Nothing is committed.',
-    false,
-    bodyPlanProperties,
-    ['note', 'validUntil', 'legs'],
-  ),
-  tool(
-    'body.status',
-    'Your current body intent, the pure activity stage and its start, the last stop reason with the facts on the ground, and the next time the chain can act.',
-    false,
-    {},
-    [],
-  ),
-  tool(
-    'body.cancel',
-    'Give up the remaining legs. You finish whatever you are already doing (a ride or walk ends at its stop); nothing else is stopped and your routines are untouched.',
-    true,
-    {},
-    [],
-  ),
-  tool(
     'body.stop',
     'Stop the thing you are doing now through its own existing command (stop rest, work or study; leave a production; cancel a waiting ride). A ride or walk in progress cannot stop between stops: you get off on arrival. Escrow already owed to a counterparty (a paid order) is never withdrawn. Routines stay untouched.',
     true,

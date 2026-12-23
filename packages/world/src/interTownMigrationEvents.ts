@@ -53,7 +53,6 @@ export const INTER_TOWN_MIGRATION_EVENT_TYPES = [
   'ResidentArrivedFromTown',
   'ResidentArrivalRefused',
 ] as const;
-export type InterTownMigrationEventType = (typeof INTER_TOWN_MIGRATION_EVENT_TYPES)[number];
 
 export type InterTownMigrationEventPayloadByType = {
   readonly TownGazettePublished: TownGazettePublishedPayload;
@@ -62,8 +61,3 @@ export type InterTownMigrationEventPayloadByType = {
   readonly ResidentArrivedFromTown: ResidentArrivedFromTownPayload;
   readonly ResidentArrivalRefused: ResidentArrivalRefusedPayload;
 };
-
-export type InterTownMigrationEventOf<TType extends InterTownMigrationEventType> = EventEnvelope<
-  TType,
-  InterTownMigrationEventPayloadByType[TType]
->;

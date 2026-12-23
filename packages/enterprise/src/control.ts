@@ -102,37 +102,6 @@ export function assertEnterpriseManagementAuthority(
   )
     throw Error('enterprise-management-authority-mismatch');
 }
-export function decideEnterpriseControl(input: {
-  enterprise: EnterpriseState;
-  actorId: string;
-  at: number;
-  command: ControlCommand;
-  authorize: ControlAuthorizationPort;
-  available: (controller: Controller) => boolean;
-}) {
-  const e = input.enterprise;
-  if (e.status === 'closed' || input.at < e.foundedAt)
-    return { accepted: false as const, reason: 'enterprise-control-unavailable' };
-  const d = decideResourceControl({
-    resource: enterpriseControlResource(e),
-    actorId: input.actorId,
-    at: input.at,
-    command: input.command,
-    policy: RESOURCE_CONTROL_POLICY,
-    authorize: input.authorize,
-    available: input.available,
-  });
-  if (!d.accepted) return d;
-  const event: EnterpriseControlEvent = {
-    type: 'EnterpriseControlChanged',
-    policyVersion: ENTERPRISE_CONTROL_VERSION,
-    enterpriseId: e.enterpriseId,
-    operation: input.command.type,
-    control: d.control,
-  };
-  applyEnterpriseControlEvent(e, event);
-  return { accepted: true as const, event };
-}
 export function applyEnterpriseControlEvent(
   e: EnterpriseState,
   event: EnterpriseControlEvent,

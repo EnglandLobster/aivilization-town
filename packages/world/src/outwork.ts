@@ -47,7 +47,6 @@ export function writeOutworkByAgent(
  * -> `agent`).
  */
 export const OUTWORK_VERSION = 'outwork-v2' as const;
-export const OUTWORK_VERSIONS = [OUTWORK_VERSION] as const;
 export type OutworkVersion = typeof OUTWORK_VERSION;
 
 const DAY_MS = 86_400_000;

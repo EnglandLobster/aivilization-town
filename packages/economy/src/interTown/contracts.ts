@@ -10,12 +10,6 @@
 export const CIV_CONSERVATION_INVARIANTS = ['CV1', 'CV2', 'CV3', 'CV4', 'CV5'] as const;
 export type CivConservationInvariant = (typeof CIV_CONSERVATION_INVARIANTS)[number];
 
-export const CIV_CUSTODY_PREFIXES = {
-  escrow: 'civ:escrow:',
-  travel: 'civ:travel:',
-  transit: 'civ:transit:',
-} as const;
-
 /** One town's side of CV1 at a checkpoint, in integer cents. */
 export type CivTownMoneyReading = {
   readonly townId: string;

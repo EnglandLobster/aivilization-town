@@ -12,7 +12,6 @@
  */
 
 export const CONSTITUTION_GRAMMAR_VERSION = 'constitution-grammar-v1' as const;
-export type ConstitutionGrammarVersion = typeof CONSTITUTION_GRAMMAR_VERSION;
 
 /** The seven closed component kinds a constitution may be composed from. */
 export const CONSTITUTION_COMPONENT_KINDS = [
@@ -96,19 +95,6 @@ export type ConstitutionAmendment = {
   readonly promulgationAt?: number;
 };
 
-export type ConstitutionTerms = {
-  readonly version: typeof CONSTITUTION_GRAMMAR_VERSION;
-  readonly minimumNoticeDays: number;
-  readonly amendmentSupermajorityBps: number;
-  /** The opening constitution's component ids, so a town that never amends stays byte-identical. */
-  readonly openingComponentIds: readonly string[];
-  /**
-   * Block Ⅰ (additive): the opening components themselves (the four offices and the amendment
-   * procedure) as definition data; absent: the opening ids name vacant offices with no acts.
-   */
-  readonly openingComponents?: readonly ConstitutionComponent[];
-};
-
 /** The seven higher-law rules. */
 export const HIGHER_LAW_RULE_IDS = ['HL1', 'HL2', 'HL3', 'HL4', 'HL5', 'HL6', 'HL7'] as const;
 export type HigherLawRuleId = (typeof HIGHER_LAW_RULE_IDS)[number];
@@ -141,151 +127,10 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
 const isBps = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
 
 const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
-
-function assertComponent(component: ConstitutionComponent): void {
-  if (!isRecord(component)) throw new Error('invalid-constitution-component:shape');
-  if (!isName(component.componentId) || !isName(component.kind))
-    throw new Error('invalid-constitution-component:identity');
-  if (!(CONSTITUTION_COMPONENT_KINDS as readonly string[]).includes(component.kind))
-    throw new Error('invalid-constitution-component:kind');
-  if (component.scope !== undefined && component.kind !== 'institution')
-    throw new Error('invalid-constitution-component:scope-requires-institution');
-  switch (component.kind) {
-    case 'office':
-      if (!isArrayOf<string>(component.publicActs) || component.publicActs.length === 0)
-        throw new Error('invalid-constitution-component:office:acts');
-      if (
-        component.selection !== undefined &&
-        !(OFFICE_SELECTION_METHODS as readonly string[]).includes(component.selection)
-      )
-        throw new Error('invalid-constitution-component:office:selection');
-      if (
-        component.termMs !== undefined &&
-        (!Number.isSafeInteger(component.termMs) || component.termMs <= 0)
-      )
-        throw new Error('invalid-constitution-component:office:term');
-      if (component.holderId !== undefined) {
-        if (!isName(component.holderId))
-          throw new Error('invalid-constitution-component:office:holder');
-        if (component.selection !== 'appointment')
-          throw new Error('invalid-constitution-component:office:holder-requires-appointment');
-      }
-      break;
-    case 'collegial-body':
-      if (!Number.isSafeInteger(component.seats) || component.seats! <= 0)
-        throw new Error('invalid-constitution-component:body:seats');
-      if (!['majority', 'supermajority', 'unanimous'].includes(component.voteRule ?? ''))
-        throw new Error('invalid-constitution-component:body:vote-rule');
-      break;
-    case 'procedure':
-      if (!Number.isSafeInteger(component.publicNoticeDays) || component.publicNoticeDays! < 0)
-        throw new Error('invalid-constitution-component:procedure:notice');
-      if (
-        component.amendmentSupermajorityBps !== undefined &&
-        !isBps(component.amendmentSupermajorityBps)
-      )
-        throw new Error('invalid-constitution-component:procedure:supermajority');
-      break;
-    case 'tax-base':
-      if (!(TAX_BASE_KINDS as readonly string[]).includes(component.taxBase ?? ''))
-        throw new Error('invalid-constitution-component:tax-base:base');
-      if (
-        !isArrayOf<{ readonly from: number; readonly rateBps: number }>(component.rateTable) ||
-        component.rateTable.length === 0
-      )
-        throw new Error('invalid-constitution-component:tax-base:rates');
-      for (const line of component.rateTable) {
-        if (!isTime(line.from) || !isBps(line.rateBps))
-          throw new Error('invalid-constitution-component:tax-base:line');
-      }
-      break;
-    case 'public-plan':
-      if (!isName(component.conditionSource))
-        throw new Error('invalid-constitution-component:plan:source');
-      if (!['transfer', 'service'].includes(component.provisionKind ?? ''))
-        throw new Error('invalid-constitution-component:plan:kind');
-      break;
-    case 'institution':
-      if (
-        component.scope !== undefined &&
-        (!isRecord(component.scope) || !isName(component.scope.districtId))
-      )
-        throw new Error('invalid-constitution-component:institution:scope');
-      if (!Number.isFinite(component.budget) || component.budget! < 0)
-        throw new Error('invalid-constitution-component:institution:budget');
-      if (!Number.isSafeInteger(component.establishment) || component.establishment! < 0)
-        throw new Error('invalid-constitution-component:institution:establishment');
-      break;
-    case 'delegation':
-      if (!isName(component.delegateTo))
-        throw new Error('invalid-constitution-component:delegation:delegate');
-      if (!Number.isSafeInteger(component.maximumTermMs) || component.maximumTermMs! <= 0)
-        throw new Error('invalid-constitution-component:delegation:term');
-      if (component.recallable !== true)
-        throw new Error('invalid-constitution-component:delegation:recall');
-      break;
-  }
-}
-
-/** Throws `invalid-constitution-terms:<detail>`. */
-export function assertConstitutionTerms(terms: ConstitutionTerms): void {
-  if (!isRecord(terms)) throw new Error('invalid-constitution-terms:shape');
-  if (terms.version !== CONSTITUTION_GRAMMAR_VERSION)
-    throw new Error('invalid-constitution-terms:version');
-  if (!Number.isSafeInteger(terms.minimumNoticeDays) || terms.minimumNoticeDays < 0)
-    throw new Error('invalid-constitution-terms:notice');
-  if (!isBps(terms.amendmentSupermajorityBps) || terms.amendmentSupermajorityBps <= 5_000)
-    throw new Error('invalid-constitution-terms:supermajority');
-  if (!isArrayOf<string>(terms.openingComponentIds) || terms.openingComponentIds.length === 0)
-    throw new Error('invalid-constitution-terms:opening');
-  if (terms.openingComponents !== undefined) {
-    if (!isArrayOf<ConstitutionComponent>(terms.openingComponents))
-      throw new Error('invalid-constitution-terms:opening-components');
-    for (const component of terms.openingComponents) assertComponent(component);
-    const ids = new Set(terms.openingComponents.map((component) => component.componentId));
-    if (!terms.openingComponentIds.every((id) => ids.has(id)))
-      throw new Error('invalid-constitution-terms:opening-components-cover');
-  }
-}
-
-/** Throws `invalid-constitution-amendment:<detail>`. */
-export function assertConstitutionAmendment(
-  amendment: ConstitutionAmendment,
-  terms?: ConstitutionTerms,
-): void {
-  if (!isRecord(amendment)) throw new Error('invalid-constitution-amendment:shape');
-  if (amendment.version !== CONSTITUTION_GRAMMAR_VERSION)
-    throw new Error('invalid-constitution-amendment:version');
-  if (!isName(amendment.amendmentId) || !isName(amendment.proposerId))
-    throw new Error('invalid-constitution-amendment:identity');
-  if (!isArrayOf<ConstitutionComponent>(amendment.components) || amendment.components.length === 0)
-    throw new Error('invalid-constitution-amendment:components');
-  for (const component of amendment.components) assertComponent(component);
-  if (!Number.isSafeInteger(amendment.publicNoticeDays) || amendment.publicNoticeDays < 0)
-    throw new Error('invalid-constitution-amendment:notice');
-  if (!isBps(amendment.supermajorityBps) || amendment.supermajorityBps <= 5_000)
-    throw new Error('invalid-constitution-amendment:supermajority');
-  if (!isTime(amendment.proposedAt)) throw new Error('invalid-constitution-amendment:proposed-at');
-  if (amendment.promulgationAt !== undefined) {
-    if (!isTime(amendment.promulgationAt))
-      throw new Error('invalid-constitution-amendment:promulgation');
-    if (amendment.promulgationAt < amendment.proposedAt + amendment.publicNoticeDays * 86_400_000)
-      throw new Error('invalid-constitution-amendment:notice-not-elapsed');
-  }
-  if (terms !== undefined) {
-    if (amendment.publicNoticeDays < terms.minimumNoticeDays)
-      throw new Error('invalid-constitution-amendment:notice-below-floor');
-    if (amendment.supermajorityBps < terms.amendmentSupermajorityBps)
-      throw new Error('invalid-constitution-amendment:supermajority-below-floor');
-  }
-}
 
 /** Throws `invalid-higher-law-terms:<detail>`; all seven rules are required. */
 export function assertHigherLawTerms(terms: HigherLawTerms): void {

@@ -171,7 +171,7 @@ describe('reading arguments', () => {
     ['market_buy', { item_or_offer_id: '大米', price: 5 }, 'unknown-argument', 'max_price_yuan'],
     ['market_buy', {}, 'missing-argument', 'item_or_offer_id'],
     ['market_buy', { item_or_offer_id: '大米', max_price_yuan: 1.234 }, 'invalid-argument', '1.23'],
-    ['sleep_or_rest', { action: 'eat' }, 'invalid-argument', 'join_gathering'],
+    ['sleep_or_rest', { action: 'eat' }, 'invalid-argument', 'play'],
     ['sleep_or_rest', { action: 'sleep', hours: 14 }, 'invalid-argument', '12'],
     ['cook_or_craft', { action: 'make' }, 'missing-argument', 'recipe_id'],
     ['transfer_pay', { to_account: 'a', amount_yuan: -1 }, 'invalid-argument', '0'],

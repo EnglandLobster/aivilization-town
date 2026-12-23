@@ -18,6 +18,5 @@ export {
   buildCaseJudgeDossier,
   buildPartialJudgmentSweepEffects,
   buildPostRulingEnforcementEffects,
-  executeCourtMortgageForeclosure,
   type EnforcementReport,
 } from './enforcement';

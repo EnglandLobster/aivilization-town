@@ -24,23 +24,12 @@ import './w2bTransferApplier';
 import './w2bCommonsApplier';
 // Commercial freedom (custom venues, bundles and prepaid cards); returns undefined for any other fact.
 import './w2bCommerceApplier';
-// W3.2 seam: three empty block modules. A W3 block fills only its own module; no legacy replay
-// changes because every one of these returns `undefined` until then, and `projection.ts` never moves.
-import './w3InstitutionApplier';
 import './w3PropertyApplier';
 import './w3CityApplier';
-// W4 Wave 0 seam: two empty block modules (block Ⅰ banking, block Ⅱ metro; block Ⅲ registers none).
-// Each block fills only its own module and returns `undefined` for every type outside its family.
-import './w4BankingApplier';
-import './w4MetroApplier';
-// W4.F: the per-transaction tax observer folds other families' tax facts into the fiscal ledger.
-import './w4TaxObservation';
 // W5 Wave 0 seam: two empty block modules (block Ⅰ trade, block Ⅱ migration; block Ⅲ registers
 // none). Each returns `undefined` for every type outside its own family (Z2).
 import './interTownTradeApplier';
 import './interTownMigrationApplier';
-// gen2 (agreements-v1, clinic-care, standing-crops-v1, outwork-v1, gatherings):
-import './leisureApplier';
 import './agreementSettlement';
 import './clinicCareApplier';
 import './gen2DomainApplier';
@@ -48,14 +37,11 @@ import './gen2DomainApplier';
 import './industryApplier';
 // Industry S5: unified service orders, use rights, shipments and class occupancy.
 import './serviceApplier';
-// Industry S4: demand calls and offers.
-import './demandCallApplier';
 // Industry S3: factory batches on adopted production lines.
 import './industryFactoryApplier';
 
 export {
   applyRegisteredWorldEvent,
   registerWorldEventApplier,
-  registeredWorldEventAppliers,
   type WorldEventApplier,
 } from './applierRegistry';

@@ -69,13 +69,7 @@ export type W2bProjection = WorldProjection & W2bProjectionSlice;
 /** The sanctioned widening: an applier that owns a slice reads it from the shared projection. */
 export const asW2b = (projection: WorldProjection): W2bProjection => projection;
 
-export const emptyResearchState = (): ResearchProjectionState => ({ trials: {} });
-
 export const emptyTransferState = (): TransferProjectionState => ({ copies: {}, licenses: {} });
-
-export function researchStateOf(projection: WorldProjection): ResearchProjectionState | undefined {
-  return asW2b(projection).w2bResearch;
-}
 
 export function registryStateOf(projection: WorldProjection): RegistryProjectionState | undefined {
   return asW2b(projection).w2bRegistry;
@@ -83,8 +77,4 @@ export function registryStateOf(projection: WorldProjection): RegistryProjection
 
 export function transferStateOf(projection: WorldProjection): TransferProjectionState | undefined {
   return asW2b(projection).w2bTransfer;
-}
-
-export function masteryStateOf(projection: WorldProjection): MasteryProjectionState | undefined {
-  return asW2b(projection).w2bMastery;
 }

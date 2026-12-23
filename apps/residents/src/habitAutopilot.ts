@@ -20,8 +20,6 @@ import { randomUUID } from 'node:crypto';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import type { OpenSocietyManifest, OpenSocietyState, TownToolName } from '@aivilization/worker';
 
-export const CALM_HABIT_AUTOPILOT_ENV = 'AIVILIZATION_CALM_HABIT_AUTOPILOT';
-
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -547,21 +545,6 @@ type RestockAlertLike = {
   readonly cashReserveCents?: number;
 };
 
-type W4BankLoanLike = {
-  readonly borrowerId: string;
-  readonly outstandingCents: number;
-  readonly maturesAt: number;
-};
-
-type W4BankingLike = {
-  readonly banks?: Readonly<
-    Record<
-      string,
-      { readonly ledger?: { readonly loans?: Readonly<Record<string, W4BankLoanLike>> } }
-    >
-  >;
-};
-
 const readRestockAlerts = (
   world: OpenSocietyState['world'],
 ): Readonly<Record<string, RestockAlertLike>> => {
@@ -570,9 +553,6 @@ const readRestockAlerts = (
   ).enterpriseRestockAlerts;
   return alerts ?? {};
 };
-
-const readW4Banks = (world: OpenSocietyState['world']): W4BankingLike | undefined =>
-  (world as { readonly w4Banking?: W4BankingLike }).w4Banking;
 
 type CounterOffer = NonNullable<OpenSocietyState['world']['residentCommerce']>['offers'][string];
 
@@ -871,21 +851,7 @@ export function evaluateCalmHabitAutopilot(
           if (ob.status === 'defaulted') return true;
           return ob.status === 'open' && ob.dueAt - now <= config.upcomingBillWindowMs;
         });
-  const w4Banks = readW4Banks(state.world)?.banks ?? {};
-  const hasDueCommercialLoan = Object.values(w4Banks).some((bank) =>
-    Object.values(bank.ledger?.loans ?? {}).some(
-      (loan) =>
-        loan.borrowerId === actorId &&
-        loan.outstandingCents > 0 &&
-        loan.maturesAt - now <= config.upcomingBillWindowMs,
-    ),
-  );
-  if (hasDueObligation || hasDueCommercialLoan) {
-    add(
-      'upcoming-bill',
-      `obligation=${String(hasDueObligation)} commercialLoan=${String(hasDueCommercialLoan)}`,
-    );
-  }
+  if (hasDueObligation) add('upcoming-bill', 'obligation');
 
   const openBallotIds = openBallotIdsFor(state, actorId, now);
   const openBallotSet = new Set(openBallotIds);

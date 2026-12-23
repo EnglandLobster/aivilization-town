@@ -30,7 +30,6 @@ import {
 } from './sectors';
 import { parseSocietyW2aLayer, type SocietyW2aLayer } from './societyW2a';
 import type { SocietyMarketDay } from './marketDay';
-import { parseSocietyW4Layer, type SocietyW4Layer } from './societyW4';
 import {
   checked,
   expectArray,
@@ -390,7 +389,6 @@ export type SocietyObservationDocument = {
    * The W4 metropolitan panels (money, fiscal, brain cost; RFC W4 §5). Absent on every town without
    * a W4 key, so earlier documents keep their bytes; each panel is itself optional.
    */
-  readonly w4?: SocietyW4Layer;
   /** Periodic Town Statistics Bulletin layer (gen2); absent on towns without it. */
   readonly townStats?: SocietyTownStatsLayer;
   /** market-calendar-v1: lunar date, market-day crowd and festival demand facts; absent when off. */
@@ -944,7 +942,6 @@ export function parseSocietyObservationDocument(value: unknown): SocietyObservat
   const residents = expectArray(record, 'residents', 'society-observation', card);
   if (record.w1 !== undefined) w1Layer(record.w1);
   if (record.w2a !== undefined) parseSocietyW2aLayer(record.w2a);
-  if (record.w4 !== undefined) parseSocietyW4Layer(record.w4);
   const seen = new Set<string>();
   for (const [index, resident] of residents.entries()) {
     if (seen.has(resident.residentId))

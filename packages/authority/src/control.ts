@@ -57,10 +57,6 @@ export function effectiveController(r: ControlledResource): ResourcePrincipal {
 export const controlVersion = (r: ControlledResource) => r.control?.version ?? 1;
 export const personallyControls = (r: ControlledResource, actor: string) =>
   sameController(effectiveController(r), { kind: 'resident', id: actor });
-export const personalControlAuthorization =
-  (actorId: string): ControlAuthorizationPort =>
-  (c) =>
-    c.kind === 'resident' && c.id === actorId ? { actorId } : undefined;
 export function resourceAdministration(
   r: ControlledResource,
   actorId: string,

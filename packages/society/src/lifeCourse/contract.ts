@@ -32,14 +32,6 @@ export type BirthProcedure = {
   readonly registersNewResident: true;
 };
 
-/** Statutory guardianship: the source is `statutory` in the charter kernel. */
-export type Guardianship = {
-  readonly guardianId: string;
-  readonly wardId: string;
-  readonly source: 'statutory';
-  readonly from: number;
-};
-
 /** The age at which a child gains a light brain; deterministic, from the definition. */
 export type BrainThreshold = {
   readonly ageDays: number;
@@ -123,14 +115,4 @@ export function assertLifeCourseTerms(terms: LifeCourseTerms): void {
     throw new Error('invalid-life-course:retirement:schedule');
   if (terms.retirement.retirementAgeDays <= terms.brainThreshold.ageDays)
     throw new Error('invalid-life-course:retirement-before-brain');
-}
-
-/** Throws `invalid-guardianship:<detail>`. */
-export function assertGuardianship(guardianship: Guardianship): void {
-  if (!isRecord(guardianship)) throw new Error('invalid-guardianship:shape');
-  if (!isName(guardianship.guardianId) || !isName(guardianship.wardId))
-    throw new Error('invalid-guardianship:party');
-  if (guardianship.guardianId === guardianship.wardId) throw new Error('invalid-guardianship:self');
-  if (guardianship.source !== 'statutory') throw new Error('invalid-guardianship:source');
-  if (!isDay(guardianship.from)) throw new Error('invalid-guardianship:from');
 }

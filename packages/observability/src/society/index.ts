@@ -25,7 +25,6 @@ export * from './townStats';
 export * from './bopReport';
 export * from './vitalityReport';
 export * from './societyW2a';
-export * from './societyW4';
 
 export * from './countyAtlas';
 export * from './residentName';

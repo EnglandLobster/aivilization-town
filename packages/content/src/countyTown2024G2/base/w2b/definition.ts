@@ -37,8 +37,6 @@ import { SOCIETY_REPORT_CLAUSE } from './clauses/societyReport';
 import { SCOPED_VISIBILITY_CLAUSE } from './clauses/visibility';
 import { COUNTY_V2B_W2B } from './w2b';
 
-export const COUNTY_V2B_DEFINITION_ID = 'county-town-2024-v2b';
-
 /** The public woodlot the regenerating stock is bound to (an added parcel, owned by the public). */
 export const COUNTY_V2B_WOODLOT_PARCEL = 'parcel-commons-woodlot';
 
@@ -73,11 +71,6 @@ export const COUNTY_V2B_BUNDLE_TERMS = deepFreeze({
   maxCardUses: 30,
   maxCardValidityMs: 180 * 86_400_000,
 });
-
-export type CountyV2bOptions = {
-  /** Off: the control arm without the contact book and introductions. Default on. */
-  readonly contactBook?: boolean;
-};
 
 /** A small deterministic string hash (FNV-1a, 32 bit) for the cohort draw. */
 function fnv1a(text: string): number {
@@ -212,18 +205,6 @@ function w2bPart(
   };
 }
 
-/** The full v2b definition for one opening. */
-export function countyTownV2bDefinitionFor(
-  n: CountyV2Size,
-  seed: string = COUNTY_DEFAULT_SEED,
-  options: CountyV2bOptions = {},
-): TownDefinition {
-  const contactBook = options.contactBook !== false;
-  const isBase = n === 150 && seed === COUNTY_DEFAULT_SEED;
-  const id = `${COUNTY_V2B_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}${contactBook ? '' : ':no-contact-book'}`;
-  return countyTownV2bDefinitionOf(countyTownV2Opening(n, seed), seed, id, contactBook);
-}
-
 /** The v2b definition on any opening transcript (see `countyTownV2DefinitionOf`). */
 export function countyTownV2bDefinitionOf(
   opening: CountyOpening,
@@ -261,9 +242,3 @@ export function countyTownV2bDefinitionOf(
     w2b: w2bPart(opening, seed, contactBook, new Set(goods.map((good) => good.name))),
   });
 }
-
-/** The canonical slice: N=150, default seed, contact book on. */
-export const COUNTY_TOWN_2024_V2B_DEFINITION: TownDefinition = countyTownV2bDefinitionFor(
-  150,
-  COUNTY_DEFAULT_SEED,
-);

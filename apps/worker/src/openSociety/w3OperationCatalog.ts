@@ -8,168 +8,28 @@
  */
 import type { FeatureOperation } from './featureCommandTool';
 
-/**
- * Every operation this block knows, with the feature key that enables it. The ledger is a W2a base
- * debt with no key of its own: its operations ride on `insolvency-procedure-v2` (the procedure
- * reads its inventory from the ledger) and also need the definition's `w3.enterpriseLedger` clause.
- */
-export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
-  'custody.read': 'court-custody-v1',
-  'custody.release': 'court-custody-v1',
-  'auction.buy': 'court-custody-v1',
-  'insolvency.file': 'insolvency-procedure-v2',
-  'insolvency.accept': 'insolvency-procedure-v2',
-  'insolvency.dismiss': 'insolvency-procedure-v2',
-  'insolvency.claim': 'insolvency-procedure-v2',
-  'insolvency.review': 'insolvency-procedure-v2',
-  'insolvency.rule': 'insolvency-procedure-v2',
-  'insolvency.plan': 'insolvency-procedure-v2',
-  'insolvency.vote': 'insolvency-procedure-v2',
-  'insolvency.tally': 'insolvency-procedure-v2',
-  'insolvency.liquidate': 'insolvency-procedure-v2',
-  'insolvency.distribute': 'insolvency-procedure-v2',
-  'insolvency.read': 'insolvency-procedure-v2',
-  'claim.assign': 'transferable-claims-v1',
-  'claim.read': 'transferable-claims-v1',
-  'ledger.post': 'insolvency-procedure-v2',
-  'ledger.statement': 'insolvency-procedure-v2',
-} as const satisfies Readonly<Record<string, string>>;
-
 /** Every operation this block knows, with the W3 key that enables it. */
 export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
-  'composite.register': 'composite-invention-v1',
-  'composite.produce': 'composite-invention-v1',
-  'composite.read': 'composite-invention-v1',
-  'patent.file': 'patents-v1',
-  'patent.license': 'patents-v1',
-  'patent.read': 'patents-v1',
-  'format.register': 'franchise-v1',
-  'franchise.agree': 'franchise-v1',
-  'franchise.sign': 'franchise-v1',
-  'franchise.royalty': 'franchise-v1',
   'permit.apply': 'development-permit-v1',
   'permit.decide': 'development-permit-v1',
   'building.start': 'development-permit-v1',
   'building.contract': 'development-permit-v1',
   'land.grant': 'development-permit-v1',
-  'land.read': 'development-permit-v1',
   'property.sell': 'property-transfer-v1',
   'property.lien': 'property-transfer-v1',
   'property.release': 'property-transfer-v1',
-  'property.read': 'property-transfer-v1',
 } as const satisfies Readonly<Record<string, string>>;
 
 /** Every operation this block knows, with the feature key that enables it. */
 export const W3_CITY_FEATURE_OPERATION_KEYS = {
-  'district.map': 'functional-districts-v1',
-  'utility.ration': 'functional-districts-v1',
-  'utility.expand': 'functional-districts-v1',
-  'transit-line.list': 'cross-district-transit-v1',
   'transit-line.board': 'cross-district-transit-v1',
-  'transit-line.set': 'cross-district-transit-v1',
-  'diffusion.read': 'field-diffusion-v1',
   'town.leave': 'outside-candidates-v1',
-  'subscription.open': 'subscriptions-v1',
-  'subscription.post': 'subscriptions-v1',
-  'subscription.read': 'subscriptions-v1',
-  'subscription.end': 'subscriptions-v1',
 } as const satisfies Readonly<Record<string, string>>;
-
-/** One line per block Ⅰ operation: what it does, then its payload as a resident writes it. */
-const W3_INSTITUTION_OPERATION_HELP: Readonly<
-  Record<keyof typeof W3_INSTITUTION_FEATURE_OPERATION_KEYS, readonly [string, string]>
-> = {
-  'custody.read': [
-    'Read the custody accounts and judicial auctions, or one account.',
-    '{"custodyId"?: text}',
-  ],
-  'custody.release': [
-    'As a named releaser (or the sitting judge of a public deposit), divide a custody balance.',
-    '{"custodyId": text, "allocation": [{"partyId": text, "amount": number}], "close"?: true}',
-  ],
-  'auction.buy': [
-    'Buy a judicial auction lot (goods or a property) at its current ask; the price goes into custody.',
-    '{"auctionId": text, "bid": number}',
-  ],
-  'insolvency.file': [
-    'As a creditor with a committed default fact, or as the debtor, file for insolvency.',
-    '{"debtorId": text, "factRefs": [text]}',
-  ],
-  'insolvency.accept': [
-    'As the sitting judge, accept a filing and appoint the administrator: recovery is stayed, grants suspended, cash moves into custody.',
-    '{"caseId": text, "administratorId": text}',
-  ],
-  'insolvency.dismiss': ['As the sitting judge, dismiss a filing.', '{"caseId": text}'],
-  'insolvency.claim': [
-    'Lodge a claim in an accepted case with its facts.',
-    '{"caseId": text, "tier": "secured"|"wages"|"tax"|"ordinary"|"subordinated", "amount": integer, "factRefs": [text], "collateralLotIds"?: [text]}',
-  ],
-  'insolvency.review': [
-    'As the administrator, admit or dispute a lodged claim.',
-    '{"caseId": text, "claimId": text, "verdict": "admit"|"dispute", "admittedAmount"?: integer}',
-  ],
-  'insolvency.rule': [
-    'As the sitting judge, rule on a disputed claim.',
-    '{"caseId": text, "claimId": text, "admittedAmount": integer}',
-  ],
-  'insolvency.plan': [
-    'As the administrator, put a liquidation or reorganization plan to the vote.',
-    '{"caseId": text, "kind": "liquidation"|"reorganization", "reorganizationLines"?: [{"creditorId": text, "treatment": "reduce"|"extend"|"equity", "amount": integer}]}',
-  ],
-  'insolvency.vote': [
-    'As an admitted creditor, vote on the plan.',
-    '{"caseId": text, "approve": boolean}',
-  ],
-  'insolvency.tally': [
-    'Close the vote once its window ended: every class must approve, else liquidation.',
-    '{"caseId": text}',
-  ],
-  'insolvency.liquidate': [
-    'As the administrator, list the debtor’s goods or lien-free properties on the judicial auction ladder.',
-    '{"caseId": text, "lots": [{"commodity": text, "quantity": number, "startingPrice": number, "floorPrice": number} | {"propertyId": text, "startingPrice": number, "floorPrice": number}]}',
-  ],
-  'insolvency.distribute': [
-    'As the administrator, distribute the estate in priority order and close the case.',
-    '{"caseId": text, "fee"?: number}',
-  ],
-  'insolvency.read': ['Read one case, or the cases you are part of.', '{"caseId"?: text}'],
-  'claim.assign': [
-    'Assign a claim you hold, or take one (both sides call with the same terms); payments then go to the registered holder.',
-    '{"claimId": text, "price": number, "assigneeId"?: text, "assignorId"?: text}',
-  ],
-  'claim.read': ['Read one registered claim, or the claims you hold or owe.', '{"claimId"?: text}'],
-  'ledger.post': [
-    'As the owner or the administrator, post a double-entry journal entry citing committed facts.',
-    '{"enterpriseId": text, "factRefs": [text], "lines": [{"accountId": text, "side": "debit"|"credit", "amount": number}]}',
-  ],
-  'ledger.statement': [
-    'Read an enterprise’s statement folded from its journal.',
-    '{"enterpriseId": text, "from"?: number, "to"?: number}',
-  ],
-};
 
 /** One line per operation for the resident's `town feature` help (payload as a resident writes it). */
 const W3_PROPERTY_OPERATION_HELP: Readonly<
   Record<keyof typeof W3_PROPERTY_FEATURE_OPERATION_KEYS, string>
 > = {
-  'composite.register':
-    'Register a new product combining registered artifacts you hold from at least two different product families; its attributes come only from the combination law. {"parents": [{"artifactId": text, "quantity"?: number}], "outputCommodity": text, "label"?: text}',
-  'composite.produce':
-    'Make a registered composite from real inputs in your inventory; a licensed run pays its royalty. {"specificationId": text, "batches"?: integer}',
-  'composite.read': 'Read the composites you hold and every patented one. {}',
-  'patent.file':
-    'Patent an artifact you registered: it becomes public and expires. {"artifactId": text, "termDays"?: number}',
-  'patent.license':
-    'Agree a patent licence (both sides call with the same terms). {"patentId": text, "counterpartyId": text, "termDays": number, "feeKind"?: "per-unit"|"fixed", "fee"?: number, "exclusive"?: boolean, "districtIds"?: [text]}',
-  'patent.read': 'Read every patent, its specification and the live licences. {}',
-  'format.register':
-    'Register a business format of your own design. {"name": text, "venueFormat": text, "priceTable": [{"itemId": text, "price": number}], "bundleIds"?: [text]}',
-  'franchise.agree':
-    'Agree a franchise (both sides call with the same terms). {"templateId": text, "counterpartyId": text, "termDays": number, "franchiseFee"?: number, "royaltyBps"?: integer}',
-  'franchise.sign':
-    'As the franchisee, put the franchise name up on your own venue. {"agreementId": text, "outletId": text}',
-  'franchise.royalty':
-    'Pay the royalty on the outlet takings not yet covered. {"agreementId": text}',
   'permit.apply':
     'Apply for a development permit on a parcel whose use right you hold. {"parcelId": text, "floorAreaSqm": number, "heightM": number, "use"?: text, "workKind"?: text}',
   'permit.decide':
@@ -180,51 +40,28 @@ const W3_PROPERTY_OPERATION_HELP: Readonly<
     'Offer another firm the building of it for a price, part of it in advance. {"parcelId": text, "specId"?: text, "floorAreaSqm"?: number, "enterpriseId": text, "price": number, "amount"?: number, "due": time}',
   'land.grant':
     'Take a public parcel by its published method (auction ask, listed floor, or a negotiated price agreed with the office). {"parcelId": text, "offer": number, "granteeId"?: text}',
-  'land.read': 'Read the public parcels on offer, the current auction asks and the land fund. {}',
   'property.sell':
     'Sell or buy a property (both sides call with the same terms); money and title move together. A property held in shares: a co-owner sells the whole (every co-owner must first have consented: their own call with "coOwnerConsent": true and the same buyer and price; the price is split by shares) or with "share": true only their own share (to a co-owner buying them out, or to someone new). {"propertyId": text, "counterpartyId": text, "price": number, "share"?: boolean, "sellerId"?: text, "vacateBy"?: number, "coOwnerConsent"?: boolean}',
   'property.lien':
     'Register a pledge on a property (holder and lien holder call with the same terms). {"propertyId": text, "counterpartyId": text, "amount": number}',
   'property.release': 'As the lien holder, release a lien. {"propertyId": text, "lienId": text}',
-  'property.read': 'Read a property, or the properties you hold. {"propertyId"?: text}',
 };
 
 /** The payload each operation reads, as a resident writes it (for `list` and the Skill page). */
 const W3_CITY_OPERATION_PAYLOADS: Readonly<
   Record<keyof typeof W3_CITY_FEATURE_OPERATION_KEYS, string>
 > = {
-  'district.map': '{"placeId"?: text}',
-  'utility.ration': '{"districtId": text, "carrier": text}',
-  'utility.expand': '{"districtId": text, "carrier": text, "contractorId": text}',
-  'transit-line.list': '{}',
   'transit-line.board': '{"lineId": text}',
-  'transit-line.set': '{"lineId": text, "headwayMs"?: number, "farePerSegment"?: number}',
-  'diffusion.read': '{}',
   'town.leave': '{}',
-  'subscription.open':
-    '{"publisherId": text, "subscriberId": text, "feePerPeriod": number, "periodMs": number, "periods": number}',
-  'subscription.post': '{"body": text}',
-  'subscription.read': '{"publisherId": text}',
-  'subscription.end': '{"subscriptionId": text}',
 };
 
 /** One line per block Ⅲ operation: what it does (its payload is `W3_CITY_OPERATION_PAYLOADS`). */
 const W3_CITY_OPERATION_DESCRIPTIONS: Readonly<
   Record<keyof typeof W3_CITY_FEATURE_OPERATION_KEYS, string>
 > = {
-  'district.map': 'Read the districts, their gateways and distances, or the district of a place.',
-  'utility.ration': 'Read the public rationing of a district network for a carrier.',
-  'utility.expand': 'As the office, commission a network expansion from a consenting contractor.',
-  'transit-line.list': 'Read the cross-district lines, their headways, seats and fares.',
   'transit-line.board':
     'Book a seat on the next departure of a cross-district line; the fare goes to the treasury.',
-  'transit-line.set': 'As the governing office, set a line’s headway or fare.',
-  'diffusion.read': 'Read the diffused environmental field readings.',
   'town.leave': 'Leave the town for good, with the money and goods that are left to you.',
-  'subscription.open': 'Open a subscription (publisher and subscriber call with the same terms).',
-  'subscription.post': 'As a publisher, post to your subscribers only.',
-  'subscription.read': 'Read a publisher’s subscriber posts while your subscription is live.',
-  'subscription.end': 'End a subscription.',
 };
 
 /** Splits a block Ⅱ help line into its description and its trailing JSON payload. */
@@ -239,11 +76,6 @@ function splitHelp(line: string): readonly [string, string] {
  * older town lists none of them.
  */
 export const W3_FEATURE_OPERATIONS: readonly FeatureOperation[] = [
-  ...Object.entries(W3_INSTITUTION_FEATURE_OPERATION_KEYS).map(([name, feature]) => {
-    const [description, payload] =
-      W3_INSTITUTION_OPERATION_HELP[name as keyof typeof W3_INSTITUTION_OPERATION_HELP];
-    return { name, feature, description, payload };
-  }),
   ...Object.entries(W3_PROPERTY_FEATURE_OPERATION_KEYS).map(([name, feature]) => {
     const [description, payload] = splitHelp(
       W3_PROPERTY_OPERATION_HELP[name as keyof typeof W3_PROPERTY_OPERATION_HELP],

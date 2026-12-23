@@ -29,13 +29,6 @@ import {
   type BuiltStockSpec,
 } from './law';
 
-export type BuiltStockProcessKind =
-  | 'new-build'
-  | 'renovate'
-  | 'add-floor'
-  | 'change-use'
-  | 'demolish';
-
 export type BuiltStockProcessPlan =
   | {
       readonly kind: 'new-build';
@@ -75,56 +68,10 @@ export type BuiltStockRefusal = { readonly accepted: false; readonly reason: str
 
 export type BuiltStockDecision = BuiltStockAcceptance | BuiltStockRefusal;
 
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
 const isTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 const refuse = (reason: string): BuiltStockRefusal => ({ accepted: false, reason });
-
-/** Opens a process; the caller has already decided that the work is allowed to begin. */
-export function openBuiltStockProcess(input: {
-  readonly processId: string;
-  readonly buildingId: string;
-  readonly parcelId: string;
-  readonly openedAt: number;
-  readonly requiredWorkMs: number;
-  readonly plan: BuiltStockProcessPlan;
-}): BuiltStockProcess {
-  if (!isName(input.processId) || !isName(input.buildingId) || !isName(input.parcelId))
-    throw new Error('invalid-built-stock-process:id');
-  if (!isTime(input.openedAt)) throw new Error('invalid-built-stock-process:opened-at');
-  if (!Number.isSafeInteger(input.requiredWorkMs) || input.requiredWorkMs <= 0)
-    throw new Error('invalid-built-stock-process:work');
-  return {
-    processId: input.processId,
-    buildingId: input.buildingId,
-    parcelId: input.parcelId,
-    openedAt: input.openedAt,
-    requiredWorkMs: input.requiredWorkMs,
-    workedMs: 0,
-    status: 'open',
-    plan: input.plan,
-  };
-}
-
-/** Records work toward completion; a cancelled or over-worked session is refused. */
-export function recordBuiltStockWork(
-  process: BuiltStockProcess,
-  workMs: number,
-): BuiltStockProcess {
-  if (process.status !== 'open') throw new Error('invalid-built-stock-process:not-open');
-  if (!Number.isSafeInteger(workMs) || workMs <= 0)
-    throw new Error('invalid-built-stock-process:work-step');
-  return { ...process, workedMs: process.workedMs + workMs };
-}
-
-/** Cancels a process; nothing in the ledger was touched and nothing will be. */
-export function cancelBuiltStockProcess(process: BuiltStockProcess): BuiltStockProcess {
-  if (process.status !== 'open') throw new Error('invalid-built-stock-process:not-open');
-  return { ...process, status: 'cancelled' };
-}
 
 function validFloors(floors: readonly BuiltFloor[]): boolean {
   const levels = new Set<number>();

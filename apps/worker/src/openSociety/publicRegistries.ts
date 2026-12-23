@@ -397,24 +397,6 @@ export function commerceLineById(r: PublicRegistriesState, id: string): Commerce
     (n - 1) % r.policy.linesPerPage
   ];
 }
-/** The line recording that `buyerId` completed `orderId`; O(that resident's own lines). */
-export function completedOrderLine(r: PublicRegistriesState, buyerId: string, orderId: string) {
-  const own = r.commerce.byResident[buyerId] ?? [];
-  for (let i = own.length - 1; i >= 0; i--) {
-    const line = commerceLineById(r, `commerce-${own[i]!}`);
-    if (line?.kind === 'order-completed' && line.orderId === orderId && line.buyerId === buyerId)
-      return line;
-  }
-  return undefined;
-}
-/** A resident's own lines (as buyer, seller or borrower), newest first. O(limit). */
-export function residentCommerceLines(r: PublicRegistriesState, residentId: string, limit: number) {
-  const own = r.commerce.byResident[residentId] ?? [];
-  const items: CommerceFact[] = [];
-  for (let i = own.length - 1; i >= 0 && items.length < limit; i--)
-    items.push(commerceLineById(r, `commerce-${own[i]!}`)!);
-  return { items, total: own.length };
-}
 
 function commerceLines(r: PublicRegistriesState, numbers: readonly number[] | undefined) {
   const line = (n: number) =>

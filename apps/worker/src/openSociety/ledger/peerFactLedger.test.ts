@@ -484,74 +484,6 @@ function baseState(): Record<string, unknown> {
       },
       cursors: {},
     },
-    activity: {
-      version: 'activity-v1',
-      activities: {
-        act1: {
-          id: 'act1',
-          hostId: 'alice',
-          kind: 'wedding',
-          title: '我们的喜宴',
-          startAt: 200,
-          endAt: 220,
-          visibility: 'invited',
-          createdAt: 185,
-          status: 'held',
-          heldAt: 200,
-        },
-        act2: {
-          id: 'act2',
-          hostId: 'bob',
-          kind: 'market-day',
-          title: '集市',
-          startAt: 230,
-          endAt: 240,
-          visibility: 'public',
-          createdAt: 210,
-          status: 'held',
-          heldAt: 230,
-        },
-        act3: {
-          id: 'act3',
-          hostId: 'bob',
-          kind: 'birthday',
-          startAt: 205,
-          visibility: 'invited',
-          createdAt: 190,
-          status: 'cancelled',
-          cancelledAt: 205,
-        },
-        act4: {
-          id: 'act4',
-          hostId: 'carol',
-          kind: 'school',
-          visibility: 'public',
-          startAt: 300,
-          createdAt: 250,
-          status: 'planned',
-        },
-      },
-      invitations: {
-        inv1: {
-          id: 'inv1',
-          activityId: 'act1',
-          hostId: 'alice',
-          guestId: 'bob',
-          status: 'attending',
-          invitedAt: 190,
-          respondedAt: 192,
-        },
-        inv3: {
-          id: 'inv3',
-          activityId: 'act3',
-          hostId: 'bob',
-          guestId: 'carol',
-          status: 'pending',
-          invitedAt: 195,
-        },
-      },
-      occasions: {},
-    },
   };
 }
 
@@ -589,7 +521,6 @@ describe('buildPeerFactLedger', () => {
       'encounterRecall',
       'household',
       'contact-book',
-      'activity-v1',
     ] as const)
       expect(channels).toContain(channel);
     for (const channel of channels) expect(PEER_FACT_CHANNELS).toContain(channel);
@@ -710,30 +641,8 @@ describe('buildPeerFactLedger', () => {
     });
     expect(contact.summary).toContain('你将鲍勃加入通讯录');
 
-    const invitation = bob.facts.find(
-      (fact) => fact.channel === 'activity-v1' && fact.sourceId === 'inv1',
-    )!;
-    expect(invitation).toMatchObject({
-      occurredAt: 190,
-      learnedAt: 190,
-      invalidatedAt: 220,
-    });
-    expect(invitation.summary).toContain('你邀请鲍勃参加结婚「我们的喜宴」');
-    expect(invitation.summary).toContain('活动已举办');
-
-    const publicActivity = bob.facts.find(
-      (fact) => fact.channel === 'activity-v1' && fact.sourceId === 'act2',
-    )!;
-    expect(publicActivity).toMatchObject({
-      occurredAt: 230,
-      learnedAt: 210,
-      invalidatedAt: 240,
-    });
-    expect(publicActivity.summary).toContain('鲍勃的公开集市活动');
-
     const carol = summaryFor(ledger, 'carol');
     expect(carol.relationTags).toEqual(['亲戚', '员工']);
-    expect(carol.facts.some((fact) => fact.sourceId === 'act4')).toBe(true);
 
     const dave = summaryFor(ledger, 'dave');
     const endedEmployment = dave.facts.find((fact) => fact.channel === 'employment')!;
@@ -749,17 +658,16 @@ describe('buildPeerFactLedger', () => {
     expect(dave.relationTags).not.toContain('员工');
   });
 
-  test('same person can be employee, debtor, order counterparty and wedding guest without scores or netting', () => {
+  test('same person can be employee, debtor, and order counterparty without scores or netting', () => {
     const state = makeState();
     const before = JSON.stringify(state);
     const aliceLedger = buildPeerFactLedger(state, manifest, 'alice');
     const bob = summaryFor(aliceLedger, 'bob');
     const channels = new Set(bob.facts.map((fact) => fact.channel));
-    // Bob works for Alice, owes her money, sells her goods and invited her to a wedding.
+    // Bob works for Alice, owes her money, and sells her goods.
     expect(channels).toContain('employment');
     expect(channels).toContain('credit');
     expect(channels).toContain('order');
-    expect(channels).toContain('activity-v1');
     expect(channels).toContain('agreement');
     expect(bob).not.toHaveProperty('score');
     expect(bob).not.toHaveProperty('balance');
@@ -793,7 +701,6 @@ describe('buildPeerFactLedger', () => {
       'p1',
       'p2',
       'k1',
-      'inv1',
       'attested-review-1',
       'market-review-1',
       'm1',
@@ -806,19 +713,8 @@ describe('buildPeerFactLedger', () => {
       'encounter:alice:bob',
       'employment:old-shop:alice:dave',
     ]);
-    for (const peer of erin.peers) {
-      for (const fact of peer.facts) {
-        expect(privateSourceIds.has(fact.sourceId)).toBe(false);
-        expect(fact.channel).toBe('activity-v1');
-        expect(fact.summary).not.toMatch(/借你的钱月底还|好的，记得带伞|其实我有点怕|只给鲍勃/u);
-      }
-    }
-    // Only the two public activities hosted by Bob and Carol remain visible to Erin.
-    expect(erin.peers.map((peer) => peer.peerId)).toEqual(['bob', 'carol']);
-    expect(erin.peers.flatMap((peer) => peer.facts.map((fact) => fact.sourceId)).sort()).toEqual([
-      'act2',
-      'act4',
-    ]);
+    expect(erin.peers).toEqual([]);
+    expect(privateSourceIds.size).toBeGreaterThan(0);
 
     // Whisper bystander knows it was said, never the words; the unrelated resident knows nothing.
     const carolLedger = buildPeerFactLedger(state, manifest, 'carol');
@@ -846,7 +742,6 @@ describe('buildPeerFactLedger', () => {
       'case-1',
       'ha1',
       'p1',
-      'inv1',
       'attested-review-1',
       'market-review-1',
       'm1',
@@ -872,26 +767,12 @@ describe('buildPeerFactLedger', () => {
     expect(bobMessage.summary).toContain('爱丽丝向你发送私信：借你的钱月底还');
   });
 
-  test('cancelled activity, weaker-side updates, and judge visibility carry invalidation times', () => {
+  test('weaker-side updates and judge visibility', () => {
     const state = makeState();
     const bobLedger = buildPeerFactLedger(state, manifest, 'bob');
-    const carolByBob = summaryFor(bobLedger, 'carol');
-    const cancelled = carolByBob.facts.find(
-      (fact) => fact.channel === 'activity-v1' && fact.sourceId === 'inv3',
-    )!;
-    expect(cancelled.invalidatedAt).toBe(205);
-    expect(cancelled.summary).toContain('活动已取消');
-
-    // Bob is the speaker of the whisper and the host of the public market day.
     const aliceByBob = summaryFor(bobLedger, 'alice');
     const whisper = aliceByBob.facts.find((fact) => fact.sourceId === 's2')!;
     expect(whisper.summary).toBe('你当面对爱丽丝低声说：其实我有点怕');
-    const publicActivity = carolByBob.facts.find(
-      (fact) => fact.channel === 'activity-v1' && fact.sourceId === 'act4',
-    );
-    expect(publicActivity).toMatchObject({ occurredAt: 250, learnedAt: 250 });
-    expect(publicActivity?.invalidatedAt).toBeUndefined();
-
     // The judge sees the case with both parties, but no private messages between them.
     const carolLedger = buildPeerFactLedger(state, manifest, 'carol');
     const aliceByCarol = summaryFor(carolLedger, 'alice');

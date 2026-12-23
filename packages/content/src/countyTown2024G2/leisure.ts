@@ -11,31 +11,6 @@ import type { VenueTablesTerms } from '@aivilization/world';
 import type { GatheringTerms } from '@aivilization/society';
 import { deepFreeze } from '../deepFreeze';
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
-
-export const COUNTY_G2_ACTIVITIES_TERMS: GatheringTerms = deepFreeze({
-  version: 'gathering-v1' as const,
-  defaultDurationMs: 2 * HOUR_MS,
-  minDurationMs: 30 * MINUTE_MS,
-  maxDurationMs: 6 * HOUR_MS,
-  earlyJoinWindowMs: 30 * MINUTE_MS,
-  maxParticipants: 20,
-  maxInvitees: 10,
-  game: {
-    version: 'cards-chance-skill-v1' as const,
-    minPlayers: 2,
-    maxPlayers: 4,
-    skillEdge: 0.15,
-    practiceHoursPerGame: 1,
-    initialRules: {
-      version: 'leisure-rules-v1' as const,
-      mode: 'capped' as const,
-      maxStakeCents: 500,
-    },
-  },
-});
-
 export const COUNTY_G2_VENUE_TABLES_TERMS: VenueTablesTerms = deepFreeze({
   version: 'venue-tables-v1' as const,
   areaPerTable: 120,

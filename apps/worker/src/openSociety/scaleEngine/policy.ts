@@ -3,18 +3,8 @@
  * carrier. Every optimisation changes how often tables are copied and scanned, never what is
  * committed.
  */
-import type { ScaleEngineTerms, TownDefinition } from '@aivilization/world';
+import type { TownDefinition } from '@aivilization/world';
 import { SCALE_ENGINE_V3_POLICY_VERSION, type OpenAgentPolicy } from '@aivilization/agent-runtime';
-
-export type ScaleEnginePolicy = ScaleEngineTerms;
-
-type ScaleEnginePolicyInput = {
-  readonly definition?: Pick<TownDefinition, 'w4'>;
-};
-
-export function scaleEnginePolicyOf(input: ScaleEnginePolicyInput): ScaleEnginePolicy | undefined {
-  return input.definition?.w4?.brain?.scaleEngine;
-}
 
 /**
  * `scale-engine-v3` (RFC W5 §7.1): four switches, each A/B-able on its own, none changing a

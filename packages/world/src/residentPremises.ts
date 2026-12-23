@@ -17,7 +17,6 @@ import {
   finalizeConstruction,
   recordConstructionSettlementBlock,
   managePremises,
-  agePremises,
   applyPremisesEvent,
   applyPremisesCommit,
   initialPublicSiteGrant,
@@ -318,9 +317,6 @@ function settle(input: Context, id: string, mode: 'tick' | 'leave' | 'cancel') {
     ? wrap(input, { ...d, events: [...d.events, ...blocked.events] })
     : blocked;
 }
-export function settleResidentConstructionEvent(input: Context & { readonly projectId: string }) {
-  return settle(input, input.projectId, 'tick');
-}
 export function residentPremisesEvent(
   input: Context & {
     readonly id: string;
@@ -342,55 +338,6 @@ export function residentPremisesEvent(
       principalPremisesPorts(input),
     ),
   );
-}
-export function ageResidentPremisesEvent(input: Context) {
-  const s = input.projection.premises;
-  return s ? wrap(input, agePremises(s, input.projection.clock.now)) : no('premises-not-enabled');
-}
-export function enableResidentPremisesEvent(
-  input: Omit<Context, 'actorId' | 'authorization'> & {
-    readonly policy: PremisesPolicy;
-    readonly landUsePolicy: PublicLandUsePolicy;
-    readonly sites: readonly ConstructionSite[];
-    readonly facilityUsePolicy?: PremisesFacilityUsePolicy;
-  },
-) {
-  const w = input.projection;
-  if (w.premises) return no('premises-already-enabled');
-  if (!w.materials) return no('materials-not-enabled');
-  if (
-    input.sites.length > input.policy.maxSites ||
-    input.sites.some((s) => !w.locations[s.parentLocationId]?.connections)
-  )
-    return no('construction-site-graph-required');
-  const payload: ResidentPremisesPayload = {
-    policyVersion: 'resident-premises-v2',
-    efforts: [],
-    events: [
-      { type: 'PremisesEnabled', policy: input.policy, landUsePolicy: input.landUsePolicy },
-      ...(input.facilityUsePolicy
-        ? [{ type: 'PremisesFacilityUseEnabled' as const, policy: input.facilityUsePolicy }]
-        : []),
-      ...input.sites.map((site) => ({ type: 'ConstructionSiteRegistered' as const, site })),
-    ],
-    materialEvents: w.materials.reservations
-      ? []
-      : [{ type: 'MaterialReservationsEnabled', policy: MATERIAL_RESERVATIONS_POLICY }],
-  };
-  applyPremisesCommit(undefined, payload.events);
-  return {
-    accepted: true as const,
-    events: [
-      createEventEnvelope({
-        id: `${input.requestId}:premises-enabled`,
-        simulationId: input.simulationId,
-        type: 'ResidentPremisesCommitted',
-        sequence: input.nextSequence,
-        occurredAt: w.clock.now,
-        payload,
-      }),
-    ],
-  };
 }
 /** Explicit operator migration of finite geometry. This is not a resident capability or a land-use grant. */
 export function registerConstructionSiteEvent(

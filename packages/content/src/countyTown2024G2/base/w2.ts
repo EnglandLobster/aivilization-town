@@ -16,7 +16,7 @@ import {
   COUNTY_UTILITY,
   COUNTY_WASTE,
 } from './premises';
-import { COUNTY_DAILY_WAGE_ANCHORS, COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX } from './society';
+import { COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX } from './society';
 import type { CountyOpening } from './types';
 
 function firstAdult(opening: CountyOpening, predicate?: (id: string) => boolean): string {
@@ -206,4 +206,4 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
   });
 }
 
-export { COUNTY_DAILY_WAGE_ANCHORS, COUNTY_OCCUPATIONS };
+export { COUNTY_OCCUPATIONS };

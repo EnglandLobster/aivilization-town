@@ -271,25 +271,6 @@ export type MaterialCommand =
       readonly expectedRevision: number;
     }
   | { readonly type: 'cancel-production'; readonly id: string; readonly expectedRevision: number };
-export function isProductionCommand(c: MaterialCommand): c is Extract<
-  MaterialCommand,
-  {
-    type:
-      | 'create-production'
-      | 'create-extraction'
-      | 'start-production'
-      | 'leave-production'
-      | 'cancel-production';
-  }
-> {
-  return (
-    c.type === 'create-production' ||
-    c.type === 'create-extraction' ||
-    c.type === 'start-production' ||
-    c.type === 'leave-production' ||
-    c.type === 'cancel-production'
-  );
-}
 export type MaterialPorts = {
   readonly principalAvailable?: (principal: ResourcePrincipal) => boolean;
   readonly authorizePrincipal?: PrincipalAuthorizationPort<PrincipalOperationRequest>;

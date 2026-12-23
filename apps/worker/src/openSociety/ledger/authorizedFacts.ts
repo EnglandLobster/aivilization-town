@@ -1304,63 +1304,6 @@ export function buildAuthorizedFactProjection(
 }
 
 /**
- * Presentation truncation only: applies `maxPeers`/`factsPerPeer` to an already-complete
- * projection. Input facts keep their full summary and original reference; the result reports the
- * omitted counts so callers can surface an explicit overflow instead of silent loss.
- */
-export function applyAuthorizedFactsPresentation(
-  projection: AuthorizedFactProjection,
-  limits: AuthorizedFactsPresentationLimits,
-): AuthorizedFactsPresentation {
-  if (!Number.isSafeInteger(limits.maxPeers) || limits.maxPeers < 0)
-    throw new Error('invalid-presentation-max-peers');
-  if (!Number.isSafeInteger(limits.factsPerPeer) || limits.factsPerPeer < 0)
-    throw new Error('invalid-presentation-facts-per-peer');
-  const groups = new Map<string, AuthorizedFact[]>();
-  for (const fact of projection.facts) {
-    const key = fact.peerId ?? '~self';
-    const list = groups.get(key);
-    if (list === undefined) groups.set(key, [fact]);
-    else list.push(fact);
-  }
-  for (const list of groups.values())
-    list.sort(
-      (a, b) =>
-        a.occurredAt - b.occurredAt ||
-        a.originalRef.localeCompare(b.originalRef, 'en') ||
-        a.factId.localeCompare(b.factId, 'en'),
-    );
-  const orderedGroups = [...groups.entries()].sort((a, b) => {
-    const latestA = a[1].at(-1)?.occurredAt ?? 0;
-    const latestB = b[1].at(-1)?.occurredAt ?? 0;
-    return latestB - latestA || a[0].localeCompare(b[0], 'en');
-  });
-  const keptGroups = orderedGroups.slice(0, limits.maxPeers);
-  const keptFacts: AuthorizedFact[] = [];
-  for (const [, list] of keptGroups) {
-    const kept =
-      limits.factsPerPeer === 0 ? [] : list.slice(Math.max(0, list.length - limits.factsPerPeer));
-    keptFacts.push(...kept);
-  }
-  keptFacts.sort(
-    (a, b) =>
-      a.occurredAt - b.occurredAt ||
-      a.originalRef.localeCompare(b.originalRef, 'en') ||
-      (a.peerId ?? '').localeCompare(b.peerId ?? '', 'en') ||
-      a.factId.localeCompare(b.factId, 'en'),
-  );
-  return {
-    presentation: {
-      ...projection,
-      facts: keptFacts,
-    },
-    totalFacts: projection.facts.length,
-    omittedPeers: orderedGroups.length - keptGroups.length,
-    omittedFacts: projection.facts.length - keptFacts.length,
-  };
-}
-
-/**
  * Details entry: returns the authorised fact and whether its live record can still be expanded.
  * After revocation the already-learned fact remains (`learned-only`), never unseen or today data.
  */

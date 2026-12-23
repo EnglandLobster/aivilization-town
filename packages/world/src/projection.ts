@@ -41,7 +41,6 @@ import {
 import { applyOpenLaborProjection } from './openLabor';
 import type { OpenLaborPolicy, PhysicalHousingRestPolicy } from '@aivilization/society';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
-import type { LeisureWorldState } from './leisure';
 import type { TownRulesState } from './townRules';
 import {
   applyHousingOccupancyProjection,
@@ -92,8 +91,7 @@ import {
   householdCareAccountingTransaction,
   residentialUpkeepAccountingTransaction,
 } from './accountingFacts';
-import type { CommerceState, DemandCallState } from '@aivilization/commerce';
-import type { DemandCallNotice } from './demandCallEvents';
+import type { CommerceState } from '@aivilization/commerce';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import {
   addInventory,
@@ -599,8 +597,6 @@ export type WorldProjection = {
   readonly streetFootfall?: StreetFootfallState;
   /** market-calendar-v1: active temporary stall passes and market/festival crowd records. */
   readonly marketDay?: MarketDayState;
-  /** gathering-v1: scheduled social activities, small-stake game hours and linked records. */
-  readonly leisure?: LeisureWorldState;
   /** town-rules-v1: current values of the definition's generic town rule entries. */
   readonly townRules?: TownRulesState;
   /** town-courts-v1: cases, rulings and the court's terms; absent: no court. */
@@ -636,10 +632,6 @@ export type WorldProjection = {
   readonly premises?: PremisesState;
   readonly commonAccounts?: CommonAccountsState;
   readonly residentCommerce?: CommerceState;
-  /** demand-calls-v1 (Industry S4): structured demand calls, offers and publication notices. */
-  readonly demandCalls?: DemandCallState & {
-    readonly notices: Readonly<Record<string, DemandCallNotice>>;
-  };
   /** Goods held by the town public account (`public`), beside the treasury; absent until used. */
   readonly publicInventory?: Readonly<Record<string, number>>;
   readonly clock: SimulationClock;

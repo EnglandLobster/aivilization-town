@@ -46,15 +46,6 @@ type WorldProjectionWithEnterpriseOrg = WorldProjection & {
   readonly enterprisePieceBonusSettled?: readonly string[];
 };
 
-export function readEnterpriseDelegatedAudit(
-  projection: WorldProjection,
-  enterpriseId?: string,
-): Readonly<Record<string, readonly DelegatedManagerActionEntry[]>> {
-  const all = (projection as WorldProjectionWithEnterpriseOrg).enterpriseDelegatedAudit ?? {};
-  if (enterpriseId === undefined) return all;
-  return all[enterpriseId] === undefined ? {} : { [enterpriseId]: all[enterpriseId] };
-}
-
 export function readEnterpriseDelegatedAuditFor(
   projection: WorldProjection,
   enterpriseId: string,

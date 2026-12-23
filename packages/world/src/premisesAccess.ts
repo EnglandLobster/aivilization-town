@@ -14,20 +14,6 @@ import type { WorldProjection } from './projection';
 export function premisesAtLocation(w: WorldProjection, locationId: string) {
   return Object.values(w.premises?.buildings ?? {}).find((b) => b.locationId === locationId);
 }
-/** Receiving new cargo requires control of, or an operation grant in, the actual building. */
-export function premisesStorageControllerAllowed(
-  w: WorldProjection,
-  controller: Controller,
-  locationId: string,
-) {
-  const b = premisesAtLocation(w, locationId);
-  if (!b) return true;
-  if (b.status !== 'operational' || b.condition <= 0) return false;
-  return (
-    sameController(effectiveController(b), controller) ||
-    (controller.kind === 'resident' && mayOperatePremises(b, controller.id))
-  );
-}
 export function mayEnterWorldPremises(w: WorldProjection, actorId: string, locationId: string) {
   const b = premisesAtLocation(w, locationId);
   if (!b) return true;

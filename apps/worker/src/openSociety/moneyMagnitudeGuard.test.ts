@@ -31,10 +31,8 @@ import {
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
 import { RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE } from '@aivilization/world';
-import { WARD_CARE_COST_CENTS } from './household/lifeCourseGuardianship';
 import { forEachCommittedRecord } from './journal';
 import { pensionScheduleForTerms } from './lifeCourseRuntime';
-import { createPensionSchedulePort } from './lifeCourse/pensionPort';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';
@@ -148,22 +146,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       expectRealisticYuan(`${cohort.cohortId}@85yo`, atAge85, 50, 5_000);
     }
 
-    // Track P trigger port matches the same cents scale.
-    const triggerPort = createPensionSchedulePort();
-    const due = triggerPort.dueTransfers(
-      {
-        version: 'retirement-v1',
-        residentId: 'r-check',
-        retiredAt: 0,
-        ageDays: 60 * 365,
-        pensionScheduleId: 'pension-v2',
-        status: 'retired',
-      },
-      0,
-    );
-    expect(due).toHaveLength(1);
-    expectRealisticYuan('lifeCourseV2.pensionPort.default', due[0]!.amount, 50, 5_000);
-
     // Track V definition pension port returns realistic cents from DEFAULT_PENSION_SCHEDULE.
     const defPort = createDefinitionPensionPort();
     const defDue = defPort.dueTransfers(
@@ -234,9 +216,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       0.5,
       40,
     );
-    for (const [kind, cost] of Object.entries(WARD_CARE_COST_CENTS)) {
-      expectRealisticYuan(`WARD_CARE_COST_CENTS.${kind}`, cost, 0.2, 15);
-    }
     expectRealisticYuan(
       'RESIDENT_DRIVEN_PROVISION_POLICY.maxAmount',
       RESIDENT_DRIVEN_PROVISION_POLICY.maxAmount,

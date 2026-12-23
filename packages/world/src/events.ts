@@ -133,14 +133,11 @@ import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
 import type { W2BCommerceEventPayloadByType } from './w2bCommerceEvents';
-import type { LeisureEventPayloadByType } from './leisureEvents';
 import type { W3EventPayloadByType } from './w3Events';
 import type { IndustryEventPayloadByType } from './industryEvents';
 import type { ServiceEventPayloadByType } from './serviceEvents';
-import type { DemandCallEventPayloadByType } from './demandCallEvents';
 import type { FactoryEventPayloadByType } from './industryFactoryEvents';
 import type { OnlineTradeEventPayloadByType } from './onlineTrade';
-import type { W4EventPayloadByType } from './w4Events';
 import type { InterTownEventPayloadByType } from './interTownEvents';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
@@ -2293,13 +2290,10 @@ export type WorldEventPayloadByType = {
   W2AEventPayloadByType &
   W2BEventPayloadByType &
   W2BCommerceEventPayloadByType &
-  LeisureEventPayloadByType &
   W3EventPayloadByType &
-  W4EventPayloadByType &
   InterTownEventPayloadByType &
   IndustryEventPayloadByType &
   ServiceEventPayloadByType &
-  DemandCallEventPayloadByType &
   FactoryEventPayloadByType &
   OnlineTradeEventPayloadByType;
 
@@ -2313,8 +2307,6 @@ export type WorldEventOf<TType extends WorldEventType> = EventEnvelope<
 export type WorldEvent = {
   readonly [TType in WorldEventType]: WorldEventOf<TType>;
 }[WorldEventType];
-
-export type AgentInventorySnapshot = Inventory;
 import type {
   PUBLIC_GOVERNANCE_POLICY,
   PublicJurisdictionGrant,

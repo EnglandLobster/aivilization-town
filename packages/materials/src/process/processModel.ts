@@ -244,18 +244,6 @@ export function assertProcessPolicy(policy: ProcessPolicy): void {
     throw new Error('invalid-process-v2-policy:spoilage-checkpoint');
 }
 
-/** The lowest tier a worker must hold for a recipe: the first requirement in ascending order. */
-export function minimumSkillTier(recipe: ProcessRecipe): ProcessSkillTier {
-  const first = recipe.skillRequirements[0]?.tier ?? 'general';
-  return recipe.skillRequirements.reduce<ProcessSkillTier>(
-    (lowest, requirement) =>
-      PROCESS_SKILL_TIERS.indexOf(requirement.tier) < PROCESS_SKILL_TIERS.indexOf(lowest)
-        ? requirement.tier
-        : lowest,
-    first,
-  );
-}
-
 /**
  * The work time a worker actually spends. A higher tier may cover a lower tier's work and uses
  * its own (shorter) requirement; a lower tier may never cover a higher one (RFC §4 D2).
@@ -301,9 +289,6 @@ export const lanesOverlap = (
 
 export const activeSessions = (state: ProcessState): readonly ProcessSessionRecord[] =>
   Object.values(state.sessions).filter((session) => session.status === 'active');
-
-export const validTier = (tier: unknown): tier is ProcessSkillTier =>
-  (PROCESS_SKILL_TIERS as readonly unknown[]).includes(tier);
 
 export const safeTime = isTime;
 export const positiveAmount = isAmount;

@@ -14,28 +14,3 @@ export function controllerVisibleTo(s: OpenSocietyState, c: Controller, actor: s
   const charter = s.collectives?.charters[c.id];
   return charter?.status === 'active' && charter.members.includes(actor);
 }
-
-/** Principal visibility is metadata access, never authority to spend, work or change a resource. */
-export function principalVisibleTo(
-  s: OpenSocietyState,
-  p: ResourcePrincipal,
-  actor: string,
-): boolean {
-  if (p.kind === 'resident' || p.kind === 'collective')
-    return controllerVisibleTo(s, { kind: p.kind, id: p.id }, actor);
-  if (p.kind === 'enterprise') {
-    const enterprise = s.world.enterprises[p.id];
-    return !!enterprise && controllerVisibleTo(s, enterpriseController(enterprise), actor);
-  }
-  const grant = s.world.publicGovernance?.authority.grant;
-  return grant?.id === p.id && grant.residents.includes(actor);
-}
-
-/** Shared by project queries and quotation creation; a financial offer grants no new source visibility. */
-export function constructionVisibleTo(
-  s: OpenSocietyState,
-  p: ConstructionProject,
-  actorId: string,
-): boolean {
-  return p.workers.includes(actorId) || principalVisibleTo(s, p.controller, actorId);
-}

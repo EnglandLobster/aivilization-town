@@ -9,13 +9,8 @@
  * helpers below do that fold, so a command after a reopen sees exactly what replay sees.
  */
 import {
-  amendCharter,
-  appointCharterRole,
   decideCharterOperation,
   issueCharterGrant,
-  registerSubjectHolding,
-  suspendCharterGrant,
-  type CharterAmendmentProposal,
   type CharterKernel,
   type CharterOperationId,
 } from '@aivilization/authority';
@@ -34,7 +29,6 @@ export const CHARTER_OPERATIONS = {
   appoint: 'appoint-role',
   registerHolding: 'register-holding',
 } as const;
-export type CharterOperation = (typeof CHARTER_OPERATIONS)[keyof typeof CHARTER_OPERATIONS];
 
 export type GCommand<TPayload> = {
   readonly id: string;
@@ -166,166 +160,6 @@ export function handleCharterIssueGrantCommand(input: {
         revision: grant.revision,
         at: input.command.issuedAt,
         grant,
-      }),
-    ],
-  };
-}
-
-export type CharterSuspendGrantPayload = {
-  readonly requesterRoleId: string;
-  readonly grantId: string;
-  readonly reason?: string;
-};
-
-export function handleCharterSuspendGrantCommand(input: {
-  readonly command: GCommand<CharterSuspendGrantPayload>;
-  readonly kernel: CharterKernel;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-}): GHandlerResult {
-  const kernel = charterKernelWithCommitted(input.kernel, input.projection);
-  const denied = requireCharterAuthority(
-    kernel,
-    input.command,
-    input.command.payload.requesterRoleId,
-    CHARTER_OPERATIONS.suspendGrant,
-  );
-  if (denied !== undefined) return denied;
-  if (!isName(input.command.payload.grantId)) return rejected('invalid-charter-grant-command');
-  const result = suspendCharterGrant(kernel, input.command.payload.grantId, input.command.issuedAt);
-  if (!result.accepted) return rejected(result.reason);
-  const grant = result.grant!;
-  return {
-    status: 'accepted',
-    events: [
-      gEvent(input.command, input.nextSequence, 'CharterGrantSuspended', {
-        grantId: grant.grantId,
-        revision: grant.revision,
-        at: input.command.issuedAt,
-        grant,
-        ...(input.command.payload.reason === undefined
-          ? {}
-          : { reason: input.command.payload.reason }),
-      }),
-    ],
-  };
-}
-
-export type CharterRegisterHoldingPayload = {
-  readonly requesterRoleId: string;
-  readonly amendmentId: string;
-  readonly holding: SubjectHolding;
-};
-
-export function handleCharterRegisterHoldingCommand(input: {
-  readonly command: GCommand<CharterRegisterHoldingPayload>;
-  readonly kernel: CharterKernel;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-}): GHandlerResult {
-  const kernel = charterKernelWithCommitted(input.kernel, input.projection);
-  const denied = requireCharterAuthority(
-    kernel,
-    input.command,
-    input.command.payload.requesterRoleId,
-    CHARTER_OPERATIONS.registerHolding,
-  );
-  if (denied !== undefined) return denied;
-  const result = registerSubjectHolding(kernel, input.command.payload.holding);
-  if (!result.accepted) return rejected(result.reason);
-  const revision = kernel.revision + 1;
-  return {
-    status: 'accepted',
-    events: [
-      gEvent(input.command, input.nextSequence, 'CharterAmended', {
-        grantId: input.command.payload.amendmentId,
-        revision,
-        at: input.command.issuedAt,
-        holdings: result.kernel.holdings,
-        reason: 'subject-holding-registered',
-      }),
-    ],
-  };
-}
-
-export type CharterAmendPayload = {
-  readonly proposalId: string;
-  readonly subjectKind: 'private' | 'public';
-  readonly revision: number;
-  readonly consentActorIds: readonly string[];
-  readonly memberActorIds: readonly string[];
-};
-
-export function handleCharterAmendCommand(input: {
-  readonly command: GCommand<CharterAmendPayload>;
-  readonly kernel: CharterKernel;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-}): GHandlerResult {
-  const kernel = charterKernelWithCommitted(input.kernel, input.projection);
-  const proposal: CharterAmendmentProposal = {
-    proposalId: input.command.payload.proposalId,
-    subjectKind: input.command.payload.subjectKind,
-    revision: input.command.payload.revision,
-    proposerActorId: requireActor(input.command),
-    consentActorIds: input.command.payload.consentActorIds,
-    memberActorIds: input.command.payload.memberActorIds,
-    at: input.command.issuedAt,
-  };
-  const result = amendCharter(kernel, proposal);
-  if (!result.accepted) return rejected(result.reason);
-  return {
-    status: 'accepted',
-    events: [
-      gEvent(input.command, input.nextSequence, 'CharterAmended', {
-        grantId: proposal.proposalId,
-        revision: result.kernel.revision,
-        at: input.command.issuedAt,
-        holdings: result.kernel.holdings,
-        reason: 'charter-amended',
-      }),
-    ],
-  };
-}
-
-export type CharterAppointPayload = {
-  readonly requesterRoleId: string;
-  readonly appointmentId: string;
-  readonly roleId: string;
-  readonly holderId: string;
-  readonly from: number;
-  readonly until?: number;
-};
-
-export function handleCharterAppointCommand(input: {
-  readonly command: GCommand<CharterAppointPayload>;
-  readonly kernel: CharterKernel;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-}): GHandlerResult {
-  const kernel = charterKernelWithCommitted(input.kernel, input.projection);
-  const result = appointCharterRole(kernel, requireActor(input.command), {
-    appointmentId: input.command.payload.appointmentId,
-    roleId: input.command.payload.roleId,
-    requesterRoleId: input.command.payload.requesterRoleId,
-    operationId: CHARTER_OPERATIONS.appoint,
-    holderId: input.command.payload.holderId,
-    from: input.command.payload.from,
-    ...(input.command.payload.until === undefined ? {} : { until: input.command.payload.until }),
-    at: input.command.issuedAt,
-  });
-  if (!result.accepted) return rejected(result.reason);
-  // W2a freezes no appointment event: roles and appointments are definition data folded onto the
-  // committed grants. The kernel change is recorded as a charter amendment fact so replay sees the
-  // same revision, while the appointment itself stays in the definition handed to the handler.
-  return {
-    status: 'accepted',
-    events: [
-      gEvent(input.command, input.nextSequence, 'CharterAmended', {
-        grantId: input.command.payload.appointmentId,
-        revision: result.kernel.revision + 1,
-        at: input.command.issuedAt,
-        reason: 'role-appointed',
       }),
     ],
   };

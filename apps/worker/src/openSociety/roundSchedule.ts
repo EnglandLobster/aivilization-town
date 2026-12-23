@@ -53,21 +53,6 @@ const DAY_MS = 86_400_000;
 export const MIN_CALM_FREE_ACTIVITY_MS = 90 * 60_000;
 const NONE: ReadonlySet<string> = new Set();
 
-type W4BankLoanLike = {
-  readonly borrowerId: string;
-  readonly outstandingCents: number;
-  readonly maturesAt: number;
-};
-
-type W4BankingLike = {
-  readonly banks?: Readonly<
-    Record<
-      string,
-      { readonly ledger?: { readonly loans?: Readonly<Record<string, W4BankLoanLike>> } }
-    >
-  >;
-};
-
 const isAdultForElection = (state: OpenSocietyState, actorId: string): boolean => {
   const stage = state.world.agents[actorId]?.lifeStage;
   if (stage === undefined) return true;
@@ -163,19 +148,12 @@ export function hasUrgentOutworkInflection(
       }));
   if (hasCourtCase) return true;
   const hasUrgentDebt =
-    (agreements !== undefined &&
-      agreements.openObligations.some((id) => {
-        const ob = agreements.obligations[id];
-        if (ob === undefined || ob.debtorId !== actorId) return false;
-        return ob.status === 'defaulted' || (ob.status === 'open' && ob.dueAt <= now);
-      })) ||
-    Object.values(
-      (state.world as { readonly w4Banking?: W4BankingLike }).w4Banking?.banks ?? {},
-    ).some((bank) =>
-      Object.values(bank.ledger?.loans ?? {}).some(
-        (loan) => loan.borrowerId === actorId && loan.outstandingCents > 0 && loan.maturesAt <= now,
-      ),
-    );
+    agreements !== undefined &&
+    agreements.openObligations.some((id) => {
+      const ob = agreements.obligations[id];
+      if (ob === undefined || ob.debtorId !== actorId) return false;
+      return ob.status === 'defaulted' || (ob.status === 'open' && ob.dueAt <= now);
+    });
   if (hasUrgentDebt) return true;
   if (isAdultForElection(state, actorId)) {
     const authority = state.world.publicGovernance?.authority;
@@ -339,23 +317,3 @@ export function postRoundAdvanceMs(policy: OpenAgentPolicy): number | undefined 
 
 // The scheduling context's runner side: how the gateway ranks a wake and the window's horizon.
 export { wakeClassOf, windowHorizon } from './scheduling/wakeWindow';
-
-// heterogeneous-brain-v1: the runner's side of the tiers (RFC W4 §4 AC3). The resident runner
-// reaches `brainTier/` only through these re-exports: it routes a wake's model and reads the
-// operator ledger. Nothing here is visible to a resident.
-export {
-  brainRoutingId,
-  modelForAssignment,
-  parseBrainTierRouting,
-  uniformBrainTierRouting,
-} from './brainTier/routing';
-export { readBrainLedger, parseBrainLedger } from './brainTier/ledger';
-export { auditBrainLedger, type BrainLedgerAudit } from './brainTier/recompute';
-export {
-  BRAIN_TIER_LEDGER_FILE,
-  BRAIN_TIER_LEDGER_VERSION,
-  type BrainLedgerLine,
-  type BrainTier,
-  type BrainTierAssignment,
-  type BrainTierRouting,
-} from './brainTier/contracts';

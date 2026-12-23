@@ -5,7 +5,7 @@
  * Only verifiable event-backed fact counts and exact monetary balances (cents & Yuan).
  */
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
-import { parseEnterprisePartyId, readW4BankingState } from '@aivilization/world';
+import { parseEnterprisePartyId } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { aiErr, centsToYuan, residentNameOf, type AiToolErr } from '../aiNative/selfHeal';
 
@@ -20,7 +20,7 @@ export type ActorCreditFacts = {
   readonly unpaidJudgmentCaseIds: readonly string[];
   readonly openObligationDebtCents: number;
   readonly openObligationDebtYuan: number;
-  readonly bankLoanDebtCents: number;
+  readonly townLoanDebtCents: number;
   readonly bankLoanDebtYuan: number;
   readonly totalOutstandingDebtCents: number;
   readonly totalOutstandingDebtYuan: number;
@@ -81,19 +81,6 @@ export function computeActorCreditFacts(
     0,
   );
 
-  let commercialLoanDebtCents = 0;
-  const w4 = readW4BankingState(state.world);
-  if (w4 !== undefined) {
-    for (const commBank of Object.values(w4.banks)) {
-      for (const loan of Object.values(commBank.ledger.loans)) {
-        if (loan.borrowerId === actorId && loan.outstandingCents > 0) {
-          commercialLoanDebtCents += loan.outstandingCents;
-        }
-      }
-    }
-  }
-  const bankLoanDebtCents = townLoanDebtCents + commercialLoanDebtCents;
-
   let agreementOnTimeCount = 0;
   let agreementDefaultedCount = 0;
   let openObligationDebtCents = 0;
@@ -147,7 +134,7 @@ export function computeActorCreditFacts(
     }
   }
 
-  const totalOutstandingDebtCents = openObligationDebtCents + bankLoanDebtCents;
+  const totalOutstandingDebtCents = openObligationDebtCents + townLoanDebtCents;
   return {
     actorId,
     onTimeFulfilledCount: bankRepaidCount + agreementOnTimeCount,
@@ -159,8 +146,8 @@ export function computeActorCreditFacts(
     unpaidJudgmentCaseIds: [...unpaidJudgmentCaseIdSet].sort((a, b) => a.localeCompare(b, 'en')),
     openObligationDebtCents,
     openObligationDebtYuan: centsToYuan(openObligationDebtCents),
-    bankLoanDebtCents,
-    bankLoanDebtYuan: centsToYuan(bankLoanDebtCents),
+    townLoanDebtCents,
+    bankLoanDebtYuan: centsToYuan(townLoanDebtCents),
     totalOutstandingDebtCents,
     totalOutstandingDebtYuan: centsToYuan(totalOutstandingDebtCents),
     hasDishonestRecord: unpaidJudgmentDebtCents > 0,

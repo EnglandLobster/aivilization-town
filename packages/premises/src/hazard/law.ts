@@ -98,14 +98,3 @@ export function hazardHit(ratePpm: number, hitPpm: number): boolean {
     throw new Error('invalid-hazard-law:rate');
   return hitPpm < ratePpm;
 }
-
-/** A convenience wrapper: the rate for one `kind` from a two-law definition. */
-export function hazardRateFor(
-  spec: HazardRateSpec,
-  kind: HazardKind,
-  input: HazardLawInput,
-): number {
-  if (spec.kind !== kind) throw new Error(`invalid-hazard-law:kind:${spec.kind}/${kind}`);
-  if (spec.version !== HAZARD_PHYSICS_VERSION) throw new Error('invalid-hazard-law:version');
-  return hazardRatePpm(spec, input);
-}

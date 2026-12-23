@@ -91,7 +91,6 @@ export const W2B_COMMERCE_EVENT_TYPES = [
   'PrepaidCardRefunded',
   'PrepaidCardExpired',
 ] as const;
-export type W2bCommerceEventType = (typeof W2B_COMMERCE_EVENT_TYPES)[number];
 
 export type W2BCommerceEventPayloadByType = {
   readonly CustomVenueOpened: CustomVenueOpenedPayload;

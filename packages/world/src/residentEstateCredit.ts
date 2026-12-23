@@ -180,17 +180,6 @@ function wrap(
   applyResidentEstateCreditProjection(input.projection, e);
   return e;
 }
-/** Composition/operator API only; no resident CLI or legacy manifest activation. */
-export function enableResidentEstateCreditEvent(
-  input: Context & { readonly creditPolicy: CreditPolicy },
-) {
-  assertActivation(input.projection);
-  return wrap(input, {
-    type: 'EstateCreditEnabled',
-    policy: POLICY,
-    creditPolicy: input.creditPolicy,
-  });
-}
 export const nextResidentEstateCreditDueAt = (w: WorldProjection) => {
   const dates = Object.values(w.estateCredit?.customers ?? {}).map((c) => c.nextCadenceAt);
   return dates.length ? Math.min(...dates) : undefined;

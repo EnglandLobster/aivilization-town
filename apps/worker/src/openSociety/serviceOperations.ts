@@ -618,12 +618,6 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   if (!partyExists(world, providerId)) return refuse('service:unknown-provider');
   if (effect.kind === 'catering') {
     if (effect.from < now) return refuse('service:catering-window-past');
-    if (context.state.activity !== undefined) {
-      const activity = context.state.activity.activities[effect.activityId];
-      if (activity === undefined) return refuse('service:unknown-activity');
-      if (activity.hostId !== customerId) return refuse('service:activity-not-customers');
-      if (activity.status !== 'planned') return refuse('service:activity-already-over');
-    }
   }
   const settlementValue = p['settlement'];
   const settlement: ServicePaymentTerms['settlement'] =
@@ -1426,14 +1420,10 @@ function serviceReadOperation(context: FeatureOperationContext): FeatureOperatio
 const OPERATIONS: Readonly<
   Record<ServiceFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'service.offer': serviceOfferOperation,
   'service.order': serviceOrderOperation,
   'service.start': serviceStartOperation,
   'service.complete': serviceCompleteOperation,
-  'service.confirm': serviceConfirmOperation,
   'service.dispute': serviceDisputeOperation,
-  'service.use': serviceUseOperation,
-  'service.read': serviceReadOperation,
 };
 
 export function runServiceFeatureOperation(

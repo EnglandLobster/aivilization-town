@@ -51,15 +51,6 @@ const RETAIL_GOODS = new Set([
   '五金件',
 ]);
 
-/** The five intermediate inputs D16 puts into every firm's process cost. */
-export const COUNTY_INTERMEDIATE_INPUTS = deepFreeze([
-  '电',
-  '柴油',
-  '包装耗材',
-  '店铺租金',
-  '运输服务',
-] as const);
-
 const NEW_SPECS: readonly CountyV2GoodSpec[] = [
   // Energy, packaging, freight and shop rent: the five D16 intermediate categories.
   {
@@ -477,27 +468,7 @@ export const COUNTY_WHOLESALE_PRICES: Readonly<Record<string, number>> = deepFre
   Object.fromEntries(COUNTY_CATALOG_GOOD_SPECS.map((spec) => [spec.name, spec.referencePrice])),
 );
 
-/** Retail price by good: a 20% gross margin on the counter goods, the producer price elsewhere. */
-export const COUNTY_RETAIL_PRICES: Readonly<Record<string, number>> = deepFreeze(
-  Object.fromEntries(
-    COUNTY_CATALOG_GOOD_SPECS.map((spec) => [
-      spec.name,
-      RETAIL_GOODS.has(spec.name) ? Math.round(spec.referencePrice * 1.2) : spec.referencePrice,
-    ]),
-  ),
-);
-
 /** Which goods are sold over a shop counter (retail margin applies). */
 export const COUNTY_RETAIL_GOODS: ReadonlySet<string> = new Set(RETAIL_GOODS);
-
-export function countyV2GoodSpec(name: string): CountyV2GoodSpec {
-  const spec = COUNTY_CATALOG_GOOD_SPECS.find((candidate) => candidate.name === name);
-  if (spec === undefined) throw new Error(`unknown-county-v2-good:${name}`);
-  return spec;
-}
-
-export function countyV2ChainOf(name: string): CountyV2Chain {
-  return countyV2GoodSpec(name).chain;
-}
 
 export type { CommodityTier, CommodityPriceCategory, GoodConsumption };

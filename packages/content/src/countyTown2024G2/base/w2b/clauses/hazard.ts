@@ -46,4 +46,3 @@ export const COUNTY_V2B_HAZARD = deepFreeze({
   },
   externalShocks: [],
 } satisfies NonNullable<W2bTerms['hazard']>);
-export const HAZARD_PHYSICS_CLAUSE = { feature: 'hazard-physics-v1' } as const;

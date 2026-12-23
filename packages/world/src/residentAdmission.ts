@@ -40,28 +40,6 @@ export function residentIdentityAdmissionRejection(w: WorldProjection, id: strin
   const decision = decideResidentAdmission(w.residentAdmissionPolicy, facts(w));
   return decision.accepted ? undefined : decision.reason;
 }
-/** Operator/composition activation only. No retroactive allocation or truncation of bodies/assets. */
-export function enableResidentAdmissionEvent(input: {
-  readonly projection: WorldProjection;
-  readonly requestId: string;
-  readonly simulationId: string;
-  readonly nextSequence: number;
-}): Extract<WorldEvent, { type: 'ResidentAdmissionEnabled' }> {
-  const event = createEventEnvelope({
-    id: `${input.requestId}:resident-admission`,
-    simulationId: input.simulationId,
-    sequence: input.nextSequence,
-    occurredAt: input.projection.clock.now,
-    type: 'ResidentAdmissionEnabled' as const,
-    payload: {
-      actorId: 'system' as const,
-      policy: POLICY,
-      reservation: residentAdmissionReservation(facts(input.projection)),
-    },
-  });
-  applyResidentAdmissionProjection(input.projection, event);
-  return event;
-}
 export function applyResidentAdmissionProjection(
   w: WorldProjection,
   e: WorldEvent,

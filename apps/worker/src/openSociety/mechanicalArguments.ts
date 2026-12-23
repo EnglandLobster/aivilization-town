@@ -52,10 +52,6 @@ const mine = (controller: ResourcePrincipal | undefined, actorId: string) =>
   controller?.kind === 'resident' && controller.id === actorId;
 const when = (yes: boolean | undefined, revision: number | undefined) =>
   revision === undefined ? undefined : yes ? revision : false;
-const stockIsMine = (s: OpenSocietyState, id: string, actorId: string) => {
-  const stock = has(s.world.materials?.stocks, id);
-  return !!stock && personallyControls(stock, actorId);
-};
 
 const ownStock: Lookup = (s, id, actorId) => {
   const stock = has(s.world.materials?.stocks, id);
@@ -70,19 +66,6 @@ const source: Lookup = (s, id) => {
   const found = has(s.world.materials?.extraction?.sources, id);
   if (!found) throw new ToolRefusal('material-source-not-found');
   return found.revision;
-};
-/** A batch's terms are fixed when it is made; its revision only tracks progress and who works. */
-const listedWork: Lookup = (s, id, actorId) => {
-  const job = has(s.world.materials?.productions, id);
-  return job ? when(job.workers.includes(actorId), job.revision) : 0;
-};
-const ownBatch: Lookup = (s, id, actorId) => {
-  const job = has(s.world.materials?.productions, id);
-  return job ? when(stockIsMine(s, job.stockId, actorId), job.revision) : 0;
-};
-const ownReservation: Lookup = (s, id, actorId) => {
-  const r = has(s.world.materials?.reservations?.records, id);
-  return r ? when(stockIsMine(s, r.stockId, actorId), r.revision) : 0;
 };
 const project = (s: OpenSocietyState, id: string) => has(s.world.premises?.projects, id);
 const listedConstruction: Lookup = (s, id, actorId) => {
@@ -101,10 +84,6 @@ const ownBuilding: Lookup = (s, id, actorId) => {
 const ownBuildingControl: Lookup = (s, id, actorId) => {
   const b = building(s, id);
   return when(mine(b?.control.controller, actorId), b?.control.version);
-};
-const ownRegister: Lookup = (s, id, actorId) => {
-  const r = has(s.sharedRecords?.registers, id);
-  return r && when(personallyControls(r, actorId), r.revision);
 };
 /** resources offer/cancel/manage: a space, register, group or enterprise you control in person. */
 const controlled = (s: OpenSocietyState, kind: unknown, id: string, actorId: string) => {
@@ -128,23 +107,6 @@ const controlled = (s: OpenSocietyState, kind: unknown, id: string, actorId: str
     ? { revision: r.revision, controlVersion: controlVersion(r) }
     : false;
 };
-const ownResource: Lookup = (s, id, actorId, args) => {
-  const c = controlled(s, args.kind, id, actorId);
-  return c ? c.revision : c;
-};
-const ownResourceControl: Lookup = (s, id, actorId, args) => {
-  const c = controlled(s, args.kind, id, actorId);
-  return c ? c.controlVersion : c;
-};
-const charter = (s: OpenSocietyState, id: string) => has(s.collectives?.charters, id);
-const foundedCharter: Lookup = (s, id, actorId) => {
-  const c = charter(s, id);
-  return when(c?.founderId === actorId, c?.revision);
-};
-const memberCharter: Lookup = (s, id, actorId) => {
-  const c = charter(s, id);
-  return when(c?.members.includes(actorId), c?.revision);
-};
 const ownDocument: Lookup = (s, path, actorId, args) => {
   const d = has(s.information.documents, documentKey(str(args.spaceId), path));
   return when(d?.authorId === actorId, d?.revision);
@@ -158,22 +120,6 @@ const memberGroup: Lookup = (s, id, actorId) => {
   const g = group(s, id);
   return when(g?.members.includes(actorId), g?.revision);
 };
-/** Withdrawing your own request, or an invitation of a group you control: the group's revision. */
-const ownInvitation =
-  (kind: 'invite' | 'request'): Lookup =>
-  (s, id, actorId) => {
-    const i = has(s.communication?.invitations, id);
-    const g = i && group(s, i.groupId);
-    const yours =
-      kind === 'request'
-        ? i?.kind === 'request' && i.residentId === actorId
-        : i?.kind === 'invite' && !!g && personallyControls(g, actorId);
-    return when(yours, g?.revision);
-  };
-const ownProposal: Lookup = (s, id, actorId) => {
-  const p = has(s.collaboration?.proposals, id);
-  return when(p?.authorId === actorId, p?.revision);
-};
 const ownOffer: Lookup = (s, id, actorId) => {
   const o = has(s.world.residentCommerce?.offers, id);
   return when(o?.sellerId === actorId, o?.revision);
@@ -181,10 +127,6 @@ const ownOffer: Lookup = (s, id, actorId) => {
 const ownPaymentRequest: Lookup = (s, id, actorId) => {
   const r = has(s.world.residentCommerce?.requests, id);
   return when(r?.requesterId === actorId, r?.revision);
-};
-const ownPublicProposal: Lookup = (s, id, actorId) => {
-  const p = has(s.world.publicGovernance?.authority.proposals, id);
-  return when(p?.authorId === actorId, p?.revision);
 };
 const ownSession = <T extends { readonly actorId: string; readonly revision: number }>(
   sessions: Readonly<Record<string, T>> | undefined,
@@ -225,10 +167,6 @@ const buildingHandover = {
   expectedRevision: entry('id', 'building', ownBuilding),
   expectedControlVersion: entry('id', 'building', ownBuildingControl),
 };
-const resource = {
-  expectedRevision: entry('id', 'resource', ownResource),
-  expectedControlVersion: entry('id', 'resource', ownResourceControl),
-};
 const revision = (by: string, own: string, lookup: Lookup) => ({
   expectedRevision: entry(by, own, lookup),
 });
@@ -238,11 +176,6 @@ const revision = (by: string, own: string, lookup: Lookup) => ({
  * stale read; left out, it is the current one. Every revision not listed here stays required.
  */
 const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, CurrentRevision>>>> = {
-  'housing.lower': {
-    expectedRevision: entry(undefined, 'housing standard', (s, _id, actorId) =>
-      s.world.housingChoice ? housingChoiceRevision(s.world.housingChoice, actorId) : undefined,
-    ),
-  },
   'housing.leave': {
     expectedRevision: entry(undefined, 'registered residence', (s, _id, actorId) =>
       s.world.housingOccupancy
@@ -250,25 +183,9 @@ const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, Current
         : undefined,
     ),
   },
-  'production.gather': {
-    expectedRevision: stock('stockId'),
-    sourceRevision: entry('sourceId', 'source', source),
-  },
-  'production.create': { expectedRevision: stock('stockId') },
-  'production.start': revision('id', 'work on a batch you are listed on', listedWork),
-  'production.leave': revision('id', 'work on a batch you are listed on', listedWork),
-  'production.cancel': revision('id', 'stock', ownBatch),
-  'stocks.deposit': { expectedRevision: stock('id') },
-  'stocks.configure': { expectedRevision: stock('id') },
   'stocks.settle': { expectedRevision: stock('id') },
   'stocks.close': { expectedRevision: stock('id') },
-  'stocks.offer': stockHandover,
   'stocks.cancel-offer': stockHandover,
-  'construction.start': revision(
-    'id',
-    'work on construction you are listed on',
-    listedConstruction,
-  ),
   'construction.leave': revision(
     'id',
     'work on construction you are listed on',
@@ -276,33 +193,16 @@ const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, Current
   ),
   'construction.cancel': revision('id', 'construction', ownConstruction),
   'construction.finish': revision('id', 'construction', ownConstruction),
-  'premises.configure': revision('id', 'building', ownBuilding),
   'premises.close': revision('id', 'building', ownBuilding),
   'premises.reopen': revision('id', 'building', ownBuilding),
-  'premises.offer': buildingHandover,
   'premises.cancel-offer': buildingHandover,
-  'materials.reserve': { expectedStockRevision: stock('stockId') },
-  'materials.withdraw': revision('id', 'stock', ownReservation),
-  'registers.configure': revision('id', 'register', ownRegister),
-  'registers.nominate': revision('id', 'register', ownRegister),
-  'resources.offer': resource,
-  'resources.cancel': resource,
-  'resources.manage': resource,
-  'collectives.withdraw': revision('id', 'pending charter', foundedCharter),
-  'collectives.leave': revision('id', 'membership', memberCharter),
   'files.update': revision('path', 'document', ownDocument),
   'files.delete': revision('path', 'document', ownDocument),
-  'groups.withdraw-request': revision('id', 'request', ownInvitation('request')),
-  'groups.withdraw-invitation': revision('id', 'group', ownInvitation('invite')),
-  'groups.transfer': revision('groupId', 'group', ownGroup),
   'groups.close': revision('groupId', 'group', ownGroup),
   'groups.leave': revision('groupId', 'membership', memberGroup),
-  'proposals.revise': revision('id', 'proposal', ownProposal),
-  'proposals.withdraw': revision('id', 'proposal', ownProposal),
   'offers.withdraw': revision('id', 'offer', ownOffer),
   'offers.reprice': revision('id', 'offer', ownOffer),
   'payments.cancel': revision('id', 'payment request', ownPaymentRequest),
-  'governance.withdraw': revision('id', 'proposal', ownPublicProposal),
   'world.stop_rest': revision('id', 'rest', ownRest),
   'world.stop_study': revision('id', 'study session', ownStudy),
   'world.stop_work': revision('id', 'work session', ownLabor),
@@ -337,12 +237,7 @@ export function withOptionalRevisions<T extends OpenToolDefinition>(tools: reado
 
 /** Capabilities that make a new record, and the prefix of the ID made when the caller leaves it out. */
 const FRESH_IDS: Readonly<Record<string, string>> = {
-  'production.gather': 'gather',
-  'production.create': 'batch',
-  'stocks.create': 'stock',
   'offers.publish': 'offer',
-  'orders.create': 'order',
-  'payments.request': 'payment',
   'deposits.lock': 'deposit',
   'schedule.remind': 'reminder',
 };

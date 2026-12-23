@@ -173,24 +173,3 @@ export function assertCombinationLaw(law: CombinationLaw): void {
   )
     throw new Error('invalid-combination-law:technique-bounds');
 }
-
-/** Throws `invalid-quantified-batch-key:<detail>`. */
-export function assertQuantifiedAttributeBatchKey(key: QuantifiedAttributeBatchKey): void {
-  if (!isRecord(key)) throw new Error('invalid-quantified-batch-key:shape');
-  if (!isName(key.commodity)) throw new Error('invalid-quantified-batch-key:commodity');
-  if (!isRecord(key.attributes)) throw new Error('invalid-quantified-batch-key:attributes');
-  if (Object.keys(key.attributes).length === 0)
-    throw new Error('invalid-quantified-batch-key:empty');
-  for (const [attributeId, value] of Object.entries(key.attributes)) {
-    if (!isName(attributeId)) throw new Error('invalid-quantified-batch-key:attribute');
-    if (!isFinite(value)) throw new Error(`invalid-quantified-batch-key:value:${attributeId}`);
-  }
-  if (key.qualityTier !== undefined && !isFinite(key.qualityTier))
-    throw new Error('invalid-quantified-batch-key:quality-tier');
-  if (
-    key.revealedAt !== undefined &&
-    key.revealedAt !== 'on-use' &&
-    key.revealedAt !== 'on-inspection'
-  )
-    throw new Error('invalid-quantified-batch-key:reveal-timing');
-}

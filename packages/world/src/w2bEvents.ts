@@ -331,7 +331,3 @@ export type W2BEventOf<TType extends W2bEventType> = EventEnvelope<
   TType,
   W2BEventPayloadByType[TType]
 >;
-
-export type W2BEvent = {
-  readonly [TType in W2bEventType]: W2BEventOf<TType>;
-}[W2bEventType];

@@ -10,7 +10,6 @@
  */
 
 export const METERED_ACCESS_VERSION = 'metered-access-v1' as const;
-export type MeteredAccessVersion = typeof METERED_ACCESS_VERSION;
 
 export type MeteredAccessLicense = {
   readonly version: typeof METERED_ACCESS_VERSION;
@@ -60,64 +59,8 @@ export type MeteredAccessTerms = {
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !isArrayOf(value);
 
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-/** Throws `invalid-metered-access-license:<detail>`. */
-export function assertMeteredAccessLicense(license: MeteredAccessLicense): void {
-  if (!isRecord(license)) throw new Error('invalid-metered-access-license:shape');
-  if (license.version !== METERED_ACCESS_VERSION)
-    throw new Error('invalid-metered-access-license:version');
-  for (const [field, value] of [
-    ['license', license.licenseId],
-    ['parcel', license.parcelId],
-    ['holder', license.holderId],
-    ['adjudication-terms', license.adjudicationTermsId],
-  ] as const)
-    if (!isName(value)) throw new Error(`invalid-metered-access-license:${field}`);
-  if (!isAmount(license.quota) || license.quota <= 0)
-    throw new Error('invalid-metered-access-license:quota');
-  if (!isAmount(license.fee)) throw new Error('invalid-metered-access-license:fee');
-  if (!isAmount(license.deposit)) throw new Error('invalid-metered-access-license:deposit');
-  if (!isTime(license.from)) throw new Error('invalid-metered-access-license:from');
-  if (!isTime(license.to) || license.to <= license.from)
-    throw new Error('invalid-metered-access-license:to');
-}
-
-/** Throws `invalid-metered-access-measurement:<detail>`. */
-export function assertMeteredAccessMeasurement(measurement: MeteredAccessMeasurement): void {
-  if (!isRecord(measurement)) throw new Error('invalid-metered-access-measurement:shape');
-  if (measurement.version !== METERED_ACCESS_VERSION)
-    throw new Error('invalid-metered-access-measurement:version');
-  if (!isName(measurement.licenseId)) throw new Error('invalid-metered-access-measurement:license');
-  if (!isAmount(measurement.measuredQuantity) || measurement.measuredQuantity < 0)
-    throw new Error('invalid-metered-access-measurement:quantity');
-  if (!isTime(measurement.at)) throw new Error('invalid-metered-access-measurement:at');
-}
-
-/** Throws `invalid-commons-access-rule:<detail>`. */
-export function assertCommonsAccessRule(rule: CommonsAccessRule): void {
-  if (!isRecord(rule)) throw new Error('invalid-commons-access-rule:shape');
-  if (rule.version !== METERED_ACCESS_VERSION)
-    throw new Error('invalid-commons-access-rule:version');
-  if (!isName(rule.parcelId)) throw new Error('invalid-commons-access-rule:parcel');
-  if (rule.mode !== 'open' && rule.mode !== 'metered')
-    throw new Error('invalid-commons-access-rule:mode');
-  if (!isAmount(rule.quota) || rule.quota <= 0)
-    throw new Error('invalid-commons-access-rule:quota');
-  if (!isAmount(rule.fee)) throw new Error('invalid-commons-access-rule:fee');
-  if (!isAmount(rule.deposit)) throw new Error('invalid-commons-access-rule:deposit');
-  if (!Number.isSafeInteger(rule.periodDays) || rule.periodDays <= 0)
-    throw new Error('invalid-commons-access-rule:period');
-  if (!isName(rule.setBy)) throw new Error('invalid-commons-access-rule:set-by');
-  if (!isTime(rule.setAt)) throw new Error('invalid-commons-access-rule:set-at');
-}
 
 /** Throws `invalid-metered-access-terms:<detail>`. */
 export function assertMeteredAccessTerms(terms: MeteredAccessTerms): void {

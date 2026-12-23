@@ -5,18 +5,11 @@ import {
   decideTownBankMortgageBorrow,
 } from './mortgage';
 import {
-  brainPlannedWakeAt,
-  brainPromotions,
-  brainRoutingAssignment,
-  brainSignificantHits,
-  brainSuppressesActivityWake,
   isAttentionWake,
   isEventWake,
   messageWakeAt,
-  openBrainAttention,
   residentBusyUntil,
   withAddressedWakes,
-  type BrainAttention,
 } from './attention';
 import { executeBodyTool } from './body/bodyTools';
 import {
@@ -25,20 +18,9 @@ import {
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
-import {
-  dueGatheringSettlements,
-  isLeisureFeatureOperation,
-  nextGatheringSettlementBoundary,
-  runLeisureFeatureOperation,
-} from './leisureFeatureOperations';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
-import {
-  isDemandCallFeatureOperation,
-  runDemandCallFeatureOperation,
-} from './demandCallOperations';
 import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
-import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import {
   healthDeclinePerDay,
   type OutsideCandidate,
@@ -65,7 +47,6 @@ import { HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { referCase } from '@aivilization/agreements';
-import { demandCallExpiryEvents, nextDemandCallBoundary } from '@aivilization/world';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
 import { onlineSalesEffects } from './onlineTradeCadence';
@@ -121,9 +102,7 @@ import { InterruptDueIndexes } from './interrupts/dueIndexes';
 import { ResidentDueIndex } from './scaleEngine/residentDue';
 import { withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
 import type { InterruptClock } from './interrupts/interruptTypes';
-import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
-import { executeHousingChoiceTool } from './housingChoiceTools';
 import { nextConstructionBoundary, nextPremisesWearBoundary } from '@aivilization/premises';
 import {
   applyWorldEvent,
@@ -138,27 +117,12 @@ import {
   residentCommerceEvent,
   planPensionTransfer,
 } from '@aivilization/world';
-import {
-  executePremisesTool,
-  advanceOpenPremises,
-  nextOpenPremisesBoundary,
-} from './premisesTools';
 import { nextMaterialBoundary } from '@aivilization/materials';
-import { executeMaterialTool, advanceOpenMaterials } from './materialTools';
-import { executeResourceControlTool } from './resourceControlTools';
-import { executeCommonAccountTool } from './commonAccountTools';
-import { nextCollectiveBoundary, advanceCollectives } from '@aivilization/collaboration';
+import { advanceCollectives } from '@aivilization/collaboration';
 import { decideInformationCommand } from '@aivilization/information';
-import { executeCollectiveTool } from './collectiveTools';
-import { executeSharedRecordTool } from './sharedRecordTools';
 import { mergeEffects, mergeEffectsInOrder } from './mergeEffects';
-import { executeRulebookTool } from './rulebook';
-import {
-  isPartnershipFeatureOperation,
-  runPartnershipFeatureOperation,
-} from './partnershipOperations';
 import { assertCapabilityEffects, validateCapabilityBoundaries } from './capabilityBoundaries';
-import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingExperiences';
+import { experiencePeople } from './experiencePeople';
 import type {
   TownDefinition,
   WorldCommandPolicies,
@@ -188,12 +152,10 @@ import {
   reasonOfError,
 } from '@aivilization/sim-core';
 import type { OpenSocietyW1State } from './types';
-import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
 import { executeReviewTool, REVIEW_TOOLS_BY_NAME_V1 } from './reviews/reviewTools';
 import { executeLogisticsTool } from './logisticsTools';
 import { expireProposals } from '@aivilization/collaboration';
-import { executeCollaborationTool } from './collaborationTools';
 import {
   validateOpenToolArguments,
   type OpenToolRequest,
@@ -229,7 +191,6 @@ import {
   type LifeSpineSourceEvent,
 } from './lifeSpine';
 import { readFiscalObservation } from './fiscalObservation';
-import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
 import {
   digest,
@@ -252,7 +213,6 @@ import {
 } from './household/householdSettlement';
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
-import { advanceW4Cadences } from './w4Cadences';
 import {
   advanceDomainCadences,
   advanceEnterpriseRestockCadences,
@@ -338,7 +298,6 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.placeReads?.length ||
     effects.inPersonStatements?.length ||
     effects.householdEvents?.length ||
-    effects.activityEvents?.length ||
     effects.cityChannels !== undefined ||
     effects.townStatsBulletin !== undefined ||
     effects.effectOrder !== undefined,
@@ -455,13 +414,6 @@ export class OpenSocietyRuntime {
   /** The latest day the children's keep was settled (the journal guards a restart). */
   private wardSupportDay = -1;
   private recoveringBody = false;
-  /**
-   * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
-   * carries `brainTiers`; undefined for every other town, whose commits are then exactly as before.
-   */
-  private readonly brain: BrainAttention | undefined;
-  /** Set while a promotion commit is being written, so it never promotes again. */
-  private promoting = false;
   /** scale-engine-v3 E6: the interrupt due indexes of this town, when the switch is on. */
   private readonly dueIndexes: InterruptDueIndexes | undefined;
   /** scale-engine-v3 E6: the residents with an active body intent or plan. */
@@ -1430,12 +1382,6 @@ export class OpenSocietyRuntime {
         !['resident-cognition-v1', 'resident-cognition-v2'].includes(this.manifest.cognitionVersion)
       )
         throw new Error('unsupported-cognition-version');
-      this.brain = openBrainAttention({
-        rootDir,
-        manifest: this.manifest,
-        journalRevision: this.journal.commitCount,
-        townStartAt: this.manifest.initialWorld.clock.now,
-      });
       if (this.manifest.provenance.cityChannels !== undefined) {
         if (this.manifest.provenance.cityChannels !== CITY_CHANNELS_VERSION)
           throw new Error('unsupported-city-apps-version');
@@ -1659,77 +1605,15 @@ export class OpenSocietyRuntime {
     return [...turns.values()];
   }
   close() {
-    this.brain?.ledger.close(this.journal.commitCount);
     this.journal.close();
   }
-  /**
-   * heterogeneous-brain-v1: the tier one wake of `actorId` runs on (model routing, the cap
-   * applied), recorded in the operator ledger. Undefined in a town without brain tiers. The
-   * resident never sees it (AC2): it only chooses the runner's model.
-   */
-  brainTierAssignment(actorId: string) {
-    return brainRoutingAssignment(this.brain, this.state, actorId);
-  }
-  /** Records a wake the runner started on a routed model (AC7: the cost layer reads these). */
-  recordBrainWake(input: {
-    readonly residentId: string;
-    readonly tier: 'A' | 'B' | 'C';
-    readonly model: string;
-    readonly routingId: string;
-    readonly calls?: number;
-    readonly promptTokens?: number;
-    readonly completionTokens?: number;
-    readonly reason?: string;
-  }): void {
-    this.brain?.ledger.recordWake({
-      ...input,
-      at: this.state.world.clock.now,
-      revision: this.state.revision,
-    });
-  }
-  /**
-   * Every journal write goes through here. In a town with brain tiers the commit's significant
-   * events are read on the state before it, recorded once it is journalled, and a tier-C resident
-   * they concern has their next wake brought forward in one follow-up commit (AC5). Without brain
-   * tiers this is exactly `journal.commit`.
-   */
+  /** Every journal write goes through here: the due indexes follow every committed resident change. */
   private commitToJournal(input: Parameters<OpenSocietyJournal['commit']>[0]): OpenToolResult {
     const revision = this.state.revision;
-    const committed = this.commitToJournalOnce(input);
-    // scale-engine-v3 E6: the due indexes follow every committed resident change.
+    const committed = this.journal.commit(input);
     if (this.state.revision > revision) {
       this.dueIndexes?.touch(input.effects);
       this.residentDue?.touch(input.effects);
-    }
-    return committed;
-  }
-  private commitToJournalOnce(input: Parameters<OpenSocietyJournal['commit']>[0]): OpenToolResult {
-    const brain = this.brain;
-    if (brain === undefined) return this.journal.commit(input);
-    const revision = this.state.revision;
-    const hits = this.promoting ? [] : brainSignificantHits(brain, this.state, input.effects);
-    const committed = this.journal.commit(input);
-    if (this.promoting || this.state.revision !== revision + 1) return committed;
-    const promoted = brainPromotions(
-      brain,
-      this.state,
-      hits,
-      { revision: revision + 1, afterAdvance: input.capability === 'system.advance-time' },
-      this.manifest.policy.wakeGrid?.quantumMs,
-    );
-    if (promoted.length > 0) {
-      this.promoting = true;
-      try {
-        this.systemCommit(
-          'system',
-          `event-wake-${revision + 1}`,
-          'system.event-wake',
-          { residents: promoted },
-          { promoted: promoted.map((resident) => resident.actorId) },
-        );
-      } finally {
-        this.promoting = false;
-      }
     }
     return committed;
   }
@@ -1979,20 +1863,13 @@ export class OpenSocietyRuntime {
     const plannedWakeAt =
       turn.status === 'waiting'
         ? turn.nextWakeAt
-        : // heterogeneous-brain-v1: a tier-C resident's own wake waits for the daily check.
-          brainPlannedWakeAt(
-            this.brain,
-            this.state,
-            actorId,
-            Math.max(
-              this.state.world.clock.now + effectiveFreeActivityMs,
-              // With attention pacing, nobody is polled in the middle of their own sleep, work or
-              // journey; its completion wakes them anyway.
-              this.manifest.policy.messageWake?.deferDuringActivity
-                ? residentBusyUntil(this.state, actorId)
-                : 0,
-            ),
-            turn.startedAt,
+        : Math.max(
+            this.state.world.clock.now + effectiveFreeActivityMs,
+            // With attention pacing, nobody is polled in the middle of their own sleep, work or
+            // journey; its completion wakes them anyway.
+            this.manifest.policy.messageWake?.deferDuringActivity
+              ? residentBusyUntil(this.state, actorId)
+              : 0,
           );
     // A message (or, with addressed wakes, a request) that arrived during this opportunity wakes
     // the resident again: immediately in historical manifests, or paced (never later than their
@@ -2412,14 +2289,6 @@ export class OpenSocietyRuntime {
           requestId: request.requestId,
           ports: this.agreementPorts(),
         });
-      else if (request.name.startsWith('rules.'))
-        execution = executeRulebookTool(
-          this.state,
-          this.manifest,
-          OPEN_SOCIETY_TOOLS,
-          request.name,
-          args,
-        );
       else if (request.name.startsWith('body.'))
         execution = executeBodyTool(
           this.state,
@@ -2447,16 +2316,7 @@ export class OpenSocietyRuntime {
             : args,
           request.requestId,
         );
-      else if (request.name.startsWith('principals.'))
-        execution = executeResourcePrincipalTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (['housing.occupancy', 'housing.leave'].includes(request.name))
+      else if (request.name === 'housing.leave')
         execution = executeHousingOccupancyTool(
           this.state,
           this.manifest,
@@ -2474,94 +2334,11 @@ export class OpenSocietyRuntime {
           args,
           request.requestId,
         );
-      else if (['housing.standard', 'housing.lower'].includes(request.name))
-        execution = executeHousingChoiceTool(
-          this.state,
-          this.manifest,
-          this.policies(),
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (request.name.startsWith('courts.'))
-        execution = executeCourtsTool(
-          this.state,
-          this.manifest,
-          this.policies(),
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (request.name === 'history.list')
-        execution = executeHistoryTool(this.state, actorId, args);
       else if (request.name.startsWith('governance.'))
         execution = executePublicGovernanceTool(
           this.state,
           this.manifest,
           this.policies(),
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (
-        ['sites.', 'construction.', 'premises.', 'materials.'].some((prefix) =>
-          request.name.startsWith(prefix),
-        )
-      )
-        execution = executePremisesTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (
-        request.name.startsWith('stocks.') ||
-        request.name.startsWith('production.') ||
-        request.name.startsWith('sources.')
-      )
-        execution = executeMaterialTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (request.name.startsWith('resources.'))
-        execution = executeResourceControlTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (request.name.startsWith('funds.'))
-        execution = executeCommonAccountTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (request.name.startsWith('collectives.'))
-        execution = executeCollectiveTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (request.name.startsWith('registers.') || request.name.startsWith('records.'))
-        execution = executeSharedRecordTool(
-          this.state,
           actorId,
           request.name,
           args,
@@ -2633,19 +2410,7 @@ export class OpenSocietyRuntime {
               worldEvents: [...mealEvents, ...fed.effects.worldEvents],
             },
           };
-      } else if (request.name.startsWith('memory.') || request.name.startsWith('cognition.'))
-        execution = executeCognitionTool(
-          this.state,
-          this.history,
-          actorId,
-          request.name,
-          args,
-          this.manifest.cognitionVersion,
-          this.manifest.policy.memory,
-        );
-      else if (request.name === 'housing.list')
-        execution = executeLifeTool(this.state, actorId, request.name, args);
-      else if (request.name.startsWith('parcels.'))
+      } else if (request.name.startsWith('parcels.'))
         execution = executeLogisticsTool(
           this.state,
           this.manifest,
@@ -2655,7 +2420,6 @@ export class OpenSocietyRuntime {
           request.requestId,
         );
       else if (
-        request.name === 'market.compare' ||
         ['offers.', 'orders.', 'payments.', 'deposits.'].some((p) => request.name.startsWith(p))
       )
         execution = executeCommerceTool(
@@ -2667,20 +2431,7 @@ export class OpenSocietyRuntime {
           request.requestId,
           this.policies(),
         );
-      else if (request.name.startsWith('proposals.') || request.name.startsWith('commitments.'))
-        execution = executeCollaborationTool(
-          this.state,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
-      else if (
-        request.name.startsWith('groups.') ||
-        request.name.startsWith('blocks.') ||
-        request.name === 'notifications.configure' ||
-        request.name === 'notifications.settings'
-      )
+      else if (request.name.startsWith('groups.'))
         execution = executeCommunicationTool(
           this.state,
           actorId,
@@ -2750,17 +2501,6 @@ export class OpenSocietyRuntime {
       error = caught.refused;
       // Advice on a refusal (what would work instead) reaches the resident with the error.
       if (caught.data !== undefined) execution = { data: caught.data, effects: {} };
-    }
-    // A hidden/truncated original must not be marked read or enter personal memory.
-    if (
-      ORIGINAL_READS.has(request.name) &&
-      JSON.stringify(execution.data).length > this.manifest.policy.maxResultChars
-    ) {
-      execution = {
-        data: { instruction: 'Reduce --limit; no originals were marked read.' },
-        effects: {},
-      };
-      error = 'read-result-too-large';
     }
     const changedTurn =
       turn === undefined
@@ -3129,7 +2869,6 @@ export class OpenSocietyRuntime {
     this.settleOnlineSales();
     this.settleAgreements();
     this.settleServices();
-    this.settleDemandCalls();
     this.settleOrderConfirmations();
     this.settleVotingStandings();
     this.settleOutsideMarket();
@@ -3173,8 +2912,6 @@ export class OpenSocietyRuntime {
       nextAgreementBoundary(working) ?? requested,
       // service-orders-v1: a use right reaches its end or an order passes its deadline.
       nextServiceBoundary(working) ?? requested,
-      // demand-calls-v1: open calls expire at their own deadline.
-      nextDemandCallBoundary(working.world) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
       // People on a building site are done with it, or with its material.
@@ -3201,8 +2938,6 @@ export class OpenSocietyRuntime {
         undefined,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ) ?? requested,
-      // gathering-v1: a card table settles at its end instant.
-      nextGatheringSettlementBoundary(working.world) ?? requested,
     );
     // An advance is recorded in the order it happened, across every family of events.
     const initialEffects: OpenSocietyEffects = {
@@ -3215,24 +2950,6 @@ export class OpenSocietyRuntime {
       for (const event of batch.worldEvents ?? []) events.push(event);
       working = apply(working, batch);
     };
-    const settleDueGatherings = () => {
-      if (!manifestEnabledFeatures(this.manifest).includes('gathering-v1')) return;
-      if (this.townDefinition.gen2?.activities === undefined) return;
-      for (const due of dueGatheringSettlements(working.world)) {
-        const outcome = runLeisureFeatureOperation('activity.play', {
-          state: working,
-          manifest: this.manifest,
-          definition: this.townDefinition,
-          actorId: due.actorId,
-          requestId: `leisure-settle-${due.gatheringId}-${working.world.clock.now}`,
-          payload: { gatheringId: due.gatheringId },
-        });
-        // A table with too few present players stays scheduled for a later manual settlement;
-        // the advance itself must still reach its requested instant.
-        if (outcome.kind === 'commit') appendEffects(outcome.effects);
-      }
-    };
-    settleDueGatherings();
     while (working.world.clock.now < target) {
       // The instant this iteration's cadences have already settled; W1 checkpoints enumerate the
       // boundaries in `(stepFrom, now]` so a step that jumps over one still runs it, once.
@@ -3258,8 +2975,6 @@ export class OpenSocietyRuntime {
         (working.world.premises
           ? nextPremisesWearBoundary(working.world.premises, working.world.clock.now)
           : undefined) ?? target,
-        nextOpenPremisesBoundary(working) ?? target,
-        nextCollectiveBoundary(working.collectives) ?? target,
         // resident-interrupts-v1: a threshold or reflection point can fall inside a step too
         // (for example when a session starts part-way), so re-read it at every boundary.
         nextBodyBoundary(
@@ -3267,8 +2982,6 @@ export class OpenSocietyRuntime {
           undefined,
           this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
         ) ?? target,
-        // gathering-v1: a card table settles exactly when its window ends.
-        nextGatheringSettlementBoundary(working.world) ?? target,
       );
       if (until > working.world.clock.now) {
         const before = working;
@@ -3329,18 +3042,6 @@ export class OpenSocietyRuntime {
         }
         appendEffects({ worldEvents: stepped.step }, () => stepped.after);
       }
-      const materialEvents = advanceOpenMaterials(
-        working,
-        this.manifest,
-        `${requestId}-materials-${events.length}`,
-      );
-      appendEffects({ worldEvents: materialEvents });
-      const premisesEvents = advanceOpenPremises(
-        working,
-        this.manifest,
-        `${requestId}-premises-${events.length}`,
-      );
-      appendEffects({ worldEvents: premisesEvents });
       // W1 cadences, each built on the state the previous one committed: process completion and
       // spoilage first, then the standing-order checkpoints, then the definition transfers.
       appendEffects(this.w1ProcessEffects(working, requestId, events.length));
@@ -3355,17 +3056,6 @@ export class OpenSocietyRuntime {
         now: working.world.clock.now,
       });
       if (w3CadenceEffects !== undefined) appendEffects(w3CadenceEffects);
-      // W4 cadences: the one call point, right after W3 on the state W3's facts produced (RFC W4
-      // §6 S9). Each block's facts are applied before the next block computes; nothing runs unless
-      // live-cadences-v1 and the entry's own key are both on.
-      const w4CadenceEffects = advanceW4Cadences({
-        state: working,
-        manifest: this.manifest,
-        requestId,
-        from: stepFrom,
-        now: working.world.clock.now,
-      });
-      if (w4CadenceEffects !== undefined) appendEffects(w4CadenceEffects);
       // W5 (Wave 0 seam, RFC W5 §6 S10): the domain cadence registry, right after W4 (W3 → W4 →
       // registry). Nothing runs unless live cadences and the entry's own key are both on.
       const domainCadenceEffects = advanceDomainCadences({
@@ -3409,7 +3099,6 @@ export class OpenSocietyRuntime {
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];
       appendEffects({ collectiveEvents: dueCollectives });
-      settleDueGatherings();
       if (until <= this.state.world.clock.now) throw new Error('advance-clock-stalled');
     }
     const advanceEffects = mergeEffectsInOrder(initialEffects, batches);
@@ -3427,9 +3116,7 @@ export class OpenSocietyRuntime {
       if (
         oldActivity !== undefined &&
         oldActivity.availableAt > this.state.world.clock.now &&
-        oldActivity.availableAt <= next.world.clock.now &&
-        // heterogeneous-brain-v1: a tier-C resident's inertia carries on without a wake.
-        !brainSuppressesActivityWake(this.brain, this.state, actorId, oldActivity.availableAt)
+        oldActivity.availableAt <= next.world.clock.now
       ) {
         const resident = next.residents[actorId]!;
         // The exact end, not the end of whichever advance crossed it.
@@ -4786,31 +4473,6 @@ export class OpenSocietyRuntime {
       | undefined;
     return calendar?.dayLengthMs ?? 86_400_000;
   }
-  /** demand-calls-v1: open demand calls past their deadline expire once, as a system commit. */
-  private settleDemandCalls(): void {
-    const now = this.state.world.clock.now;
-    const boundary = nextDemandCallBoundary(this.state.world);
-    if (boundary === undefined || now < boundary) return;
-    const requestId = `demand-calls-${now}-${this.state.revision}`;
-    const events = demandCallExpiryEvents({
-      projection: this.state.world,
-      simulationId: this.manifest.simulationId,
-      requestId,
-      at: now,
-      nextSequence: this.state.worldSequence + 1,
-    });
-    if (events.length === 0) return;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.demand-calls',
-      { worldEvents: events },
-      {
-        at: now,
-        expired: events.length,
-      },
-    );
-  }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;
     const requestId = `agreements-${this.state.world.clock.now}-${this.state.revision}`;
@@ -5206,24 +4868,6 @@ export class OpenSocietyRuntime {
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents(result.events, 'feature.charter-grant', { grant: payload['grantId'] });
     }
-    if (isPartnershipFeatureOperation(operation)) {
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runPartnershipFeatureOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }) ?? { kind: 'refused', reason: `unknown-feature-operation:${operation}` },
-        fingerprint,
-      );
-    }
-    if (operation === 'durable.repair' || operation === 'attributes.inspect')
-      return this.failure(refusal('feature-not-enabled'));
     if (isBatch4FeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       const enabled = manifestEnabledFeatures(this.manifest);
@@ -5246,25 +4890,6 @@ export class OpenSocietyRuntime {
         request.requestId,
         () =>
           runW2bFeatureOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }),
-        fingerprint,
-      );
-    }
-    if (isLeisureFeatureOperation(operation)) {
-      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
-      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure(refusal('feature-not-enabled'));
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runLeisureFeatureOperation(operation, {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,
@@ -5315,48 +4940,11 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
-    if (isDemandCallFeatureOperation(operation)) {
-      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
-      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure(refusal('feature-not-enabled'));
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runDemandCallFeatureOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }),
-        fingerprint,
-      );
-    }
     if (isW3FeatureOperation(operation))
       return this.featureOutcome(
         actorId,
         request.requestId,
         () => this.runW3Operation(operation, actorId, request.requestId, payload),
-        fingerprint,
-      );
-    // W4 (Wave 0 seam, RFC W4 §6 S10): the one W4 branch. The dispatch refuses a key the town did
-    // not enable by name before reading state; the commit carries the entry's fingerprint and
-    // retry semantics through `featureOutcome`, like every branch above.
-    if (isW4FeatureOperation(operation))
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runW4FeatureOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
         fingerprint,
       );
     // W5 (Wave 0 seam, RFC W5 §6 S9): the one domain-registry branch. The registry refuses a key the
@@ -5466,10 +5054,6 @@ export class OpenSocietyRuntime {
     execution: ToolExecution,
     error?: RefusalReason,
   ) {
-    if (ORIGINAL_READS.has(request.name))
-      return error === undefined
-        ? readingExperiences(this.state, this.history, actorId, request.name, execution.data)
-        : [];
     const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name);
     if (
       request.name.startsWith('world.') ||
@@ -5632,8 +5216,6 @@ import {
   publicCourtsSettledEvent,
   residentOrdersAutoConfirmedEvent,
 } from '@aivilization/world';
-import { executeCourtsTool } from './courtsTools';
-import { executeHistoryTool } from './townArchive';
 import {
   nextOnlineSaleBoundary,
   nextOutsideMarketBoundary,

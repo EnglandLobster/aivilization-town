@@ -11,7 +11,6 @@
 
 import { refusal } from '@aivilization/sim-core';
 export const CROSS_DISTRICT_TRANSIT_VERSION = 'cross-district-transit-v1' as const;
-export type CrossDistrictTransitVersion = typeof CROSS_DISTRICT_TRANSIT_VERSION;
 
 export type CrossDistrictLine = {
   readonly version: typeof CROSS_DISTRICT_TRANSIT_VERSION;
@@ -102,17 +101,6 @@ export function nextDepartureAt(line: PublishedCrossDistrictLine, at: number): n
   return line.publishedAt + k * line.headwayMs;
 }
 
-/** Every departure boundary in `(from, to]`, in order. */
-export function departuresBetween(
-  line: PublishedCrossDistrictLine,
-  from: number,
-  to: number,
-): readonly number[] {
-  const out: number[] = [];
-  for (let at = nextDepartureAt(line, from + 1); at <= to; at += line.headwayMs) out.push(at);
-  return out;
-}
-
 /** The end of a line the rider boards at and the end they ride to. */
 export type RideDirection = { readonly fromAreaId: string; readonly toAreaId: string };
 
@@ -159,26 +147,4 @@ export function decideCrossDistrictRide(input: {
   if (input.riderBalance + 1e-9 < line.farePerSegment)
     return { accepted: false, reason: refusal('transit:fare-unaffordable') };
   return { accepted: true, departureAt, fare: line.farePerSegment, direction };
-}
-
-/** A published parameter change: the headway and fare are public parameters of the line. */
-export function changeCrossDistrictLine(
-  line: PublishedCrossDistrictLine,
-  change: { readonly headwayMs?: number; readonly farePerSegment?: number },
-  at: number,
-): PublishedCrossDistrictLine {
-  const next: PublishedCrossDistrictLine = {
-    ...line,
-    ...(change.headwayMs === undefined ? {} : { headwayMs: change.headwayMs }),
-    ...(change.farePerSegment === undefined ? {} : { farePerSegment: change.farePerSegment }),
-    publishedAt: at,
-  };
-  const { publishedAt, ...plain } = next;
-  void publishedAt;
-  assertCrossDistrictTransitTerms({
-    version: CROSS_DISTRICT_TRANSIT_VERSION,
-    lines: [plain],
-    operatingBudget: 0,
-  });
-  return next;
 }

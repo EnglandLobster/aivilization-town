@@ -49,19 +49,27 @@ export function cutToolResult(content: string, maxChars: number): string {
   return `${shown}\n还有 ${missing} 行，用 filter、scope 或 place_id 缩小范围再查${CUT_SHORT_SUFFIX}`;
 }
 
-export function messageTokens(message: ChatMessage): number {
-  return (
-    MESSAGE_OVERHEAD +
-    estimateTokens(message.content ?? '') +
-    (message.role === 'assistant' && message.toolCalls !== undefined
-      ? estimateTokens(JSON.stringify(message.toolCalls))
-      : 0)
+/** A message is never changed once written, and a conversation is measured at every request. */
+const measured = new WeakMap<object, number>();
+const measuredOnce = (value: object, measure: () => number): number => {
+  const known = measured.get(value) ?? measure();
+  measured.set(value, known);
+  return known;
+};
+export const messageTokens = (message: ChatMessage): number =>
+  measuredOnce(
+    message,
+    () =>
+      MESSAGE_OVERHEAD +
+      estimateTokens(message.content ?? '') +
+      (message.role === 'assistant' && message.toolCalls !== undefined
+        ? estimateTokens(JSON.stringify(message.toolCalls))
+        : 0),
   );
-}
 
 /** Estimated prompt tokens of these messages with the given static tool definitions. */
-export function estimateRequestTokens(messages: readonly ChatMessage[], tools: unknown): number {
-  const toolsTokens = estimateTokens(JSON.stringify(tools));
+export function estimateRequestTokens(messages: readonly ChatMessage[], tools: object): number {
+  const toolsTokens = measuredOnce(tools, () => estimateTokens(JSON.stringify(tools)));
   return toolsTokens + messages.reduce((sum, message) => sum + messageTokens(message), 0);
 }
 

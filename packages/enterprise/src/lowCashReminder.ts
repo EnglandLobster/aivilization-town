@@ -12,6 +12,8 @@
 import type { EnterpriseState } from './model';
 import { assertLowCashReminderPolicy, type LowCashReminderPolicy } from './lifecycleReminder';
 
+const DAY_MS = 86_400_000;
+
 /** One private reminder fact; only the owner may see it. */
 export type LowCashReminder = {
   readonly enterpriseId: string;
@@ -23,8 +25,7 @@ export type LowCashReminder = {
 
 /**
  * Evaluate one enterprise at one instant. It never changes status, balance or any other state:
- * below the threshold it returns a reminder, otherwise `undefined`. A reminder already written at
- * or after `at` is not written again, so a repeated scan at the same instant is idempotent.
+ * below the threshold it returns a reminder, once a day while that lasts, otherwise `undefined`.
  */
 export function evaluateLowCashReminder(input: {
   readonly enterprise: EnterpriseState;
@@ -38,7 +39,8 @@ export function evaluateLowCashReminder(input: {
   if (input.enterprise.status === 'bankrupt' || input.enterprise.status === 'closed')
     return undefined;
   if (input.enterprise.balance >= input.policy.threshold) return undefined;
-  if (input.lastRemindedAt !== undefined && input.at <= input.lastRemindedAt) return undefined;
+  if (input.lastRemindedAt !== undefined && input.at < input.lastRemindedAt + DAY_MS)
+    return undefined;
   return {
     enterpriseId: input.enterprise.enterpriseId,
     ownerAgentId: input.enterprise.ownerAgentId,

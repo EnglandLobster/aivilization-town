@@ -2,7 +2,11 @@
 // Lives some days in the town of a real run without a model, and checks what residents are told.
 //
 //   pnpm --filter @aivilization/residents verify:rehearsal [--seeds a,b] [--hours 48] [--residents 40]
-//        [--watch g2-r05]
+//        [--watch g2-r05] [--living] [--month]
+//
+// --living: everybody minds their living instead of trying things at random. --month: they do so for
+// a day, the town goes on by itself to the 28th, and they live over the month's end and the first
+// rents after it.
 //
 // Every finding names the seed, the resident, the instant and the call; the same flags repeat the
 // run call for call, and --watch prints all that one resident read and did.
@@ -17,6 +21,8 @@ const { values } = parseArgs({
     hours: { type: 'string', default: '48' },
     residents: { type: 'string', default: '40' },
     watch: { type: 'string' },
+    living: { type: 'boolean', default: false },
+    month: { type: 'boolean', default: false },
     progress: { type: 'boolean', default: false },
   },
 });
@@ -46,7 +52,9 @@ if (seeds.length > 1) {
   const seed = seeds[0];
   const report = await rehearse({
     seed,
-    hours: Number(values.hours),
+    hours: values.month ? 32 * 24 : Number(values.hours),
+    living: values.living || values.month,
+    ...(values.month ? { asleep: [24, 28 * 24] } : {}),
     residents: Number(values.residents),
     ...(values.progress
       ? { onHour: (hour, wakes) => process.stderr.write(`hour ${hour}, ${wakes} wakes\n`) }

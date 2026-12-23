@@ -475,30 +475,19 @@ export class OpenSocietyRuntime {
       this.engineScope = outer;
     }
   }
-  private lifeSpineCache:
-    | {
-        readonly count: number;
-        readonly nextSeq: number;
-        readonly events: readonly LifeSpineSourceEvent[];
-      }
-    | undefined;
+  /** What lives are told from, read from the journal once, as it grows. */
+  private readonly lifeSpine = { commits: 0, nextSeq: 1, events: [] as LifeSpineSourceEvent[] };
   private lifeSpineSources(): readonly LifeSpineSourceEvent[] {
+    const read = this.lifeSpine;
     const count = this.journal.commitCount;
-    const cache = this.lifeSpineCache;
-    if (cache !== undefined && cache.count === count) return cache.events;
-    const from = cache !== undefined && cache.count < count ? cache.count + 1 : 1;
-    const events: LifeSpineSourceEvent[] =
-      cache !== undefined && cache.count < count ? [...cache.events] : [];
-    let seq = cache !== undefined && cache.count < count ? cache.nextSeq : 1;
-    for (let start = from; start <= count; start += 512)
+    for (let start = read.commits + 1; start <= count; start += 512)
       for (const commit of this.journal.readCommits(start, 512)) {
-        const added = lifeSpineSourceEventsOfCommit(commit, seq);
-        events.push(...added);
-        seq += added.length;
+        const { events, nextSeq } = lifeSpineSourceEventsOfCommit(commit, read.nextSeq);
+        read.events.push(...events);
+        read.nextSeq = nextSeq;
       }
-    const next = { count, nextSeq: seq, events };
-    this.lifeSpineCache = next;
-    return next.events;
+    read.commits = count;
+    return read.events;
   }
   private lifeSpineFor(actorId: string): readonly LifeSpineMilestone[] | undefined {
     return projectLifeSpine({

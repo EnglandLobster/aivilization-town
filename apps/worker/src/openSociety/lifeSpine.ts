@@ -159,10 +159,6 @@ function closePeerSet(
       }
       if (child === actorId) for (const id of parents) if (id !== actorId) peers.add(id);
     }
-    for (const key of ['peerIds', 'relatives']) {
-      const listed = strs(payload[key]);
-      if (listed.includes(actorId)) addRelated(listed);
-    }
   }
   return peers;
 }
@@ -704,6 +700,48 @@ function householdMembersOf(events: readonly LifeSpineSourceEvent[]): {
   return { partnershipMembers, kinMembers };
 }
 
+/** What a life is told from: every kind read above, and nothing else a town commits. */
+export const LIFE_EVENTS: ReadonlySet<string> = new Set([
+  'ResidentPublicGovernanceCommitted',
+  'CourtCaseFiled',
+  'EnterpriseMemberJoined',
+  'JobAssigned',
+  'ResidentRetired',
+  'EnterpriseEmployeeLeft',
+  'EnterpriseEmployeeLaidOff',
+  'PublicJobLeft',
+  'EnterpriseFounded',
+  'EnterpriseClosed',
+  'EnterpriseBankruptcyDeclared',
+  'AgentResidenceChanged',
+  'LeaseSigned',
+  'LeaseTransferred',
+  'LeaseBreached',
+  'HousingCapacityExpanded',
+  'ResidentHousingVacated',
+  'HousingPurchased',
+  'ResidencePurchased',
+  'HomeBuilt',
+  'HousingBuilt',
+  'HouseholdPartnershipAccepted',
+  'HouseholdPartnershipEnded',
+  'HouseholdKinAccepted',
+  'HouseholdKinEnded',
+  'ResidentBorn',
+  'PregnancyStarted',
+  'ResidentIllnessChanged',
+  'LoanDefaulted',
+  'ObligationChanged',
+  'ResidentCourtCommitted',
+  'CourtCaseRuled',
+  'PublicOfficeAppointed',
+  'PublicOfficerRemoved',
+  'PublicOfficeRemoved',
+  'ResidentOfficeRemoved',
+  'PublicOfficeDismissed',
+  'AgentDied',
+]);
+
 function keysMatch(openKey: string, closeKey: string): boolean {
   if (closeKey.endsWith(':')) return openKey.startsWith(closeKey);
   return openKey === closeKey;
@@ -718,15 +756,19 @@ function keysMatch(openKey: string, closeKey: string): boolean {
 
 /**
  * The neutral source events one committed record contributes to the life spine, numbered from
- * `firstSeq`. Shared by the runtime projection and read-only offline recomputation so both read
+ * `firstSeq` among all its events, and the number the next record starts from. Shared by the runtime projection and read-only offline recomputation so both read
  * the same committed facts with the same ids/times.
  */
 export function lifeSpineSourceEventsOfCommit(
   commit: OpenSocietyCommit,
   firstSeq: number,
-): readonly LifeSpineSourceEvent[] {
+): { readonly events: readonly LifeSpineSourceEvent[]; readonly nextSeq: number } {
   const events: LifeSpineSourceEvent[] = [];
   let seq = firstSeq;
+  const add = (event: Omit<LifeSpineSourceEvent, 'seq'>) => {
+    if (LIFE_EVENTS.has(event.type)) events.push({ ...event, seq });
+    seq += 1;
+  };
   const num = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -734,9 +776,8 @@ export function lifeSpineSourceEventsOfCommit(
       ? (value as Record<string, unknown>)
       : undefined;
   for (const event of commit.worldEvents ?? []) {
-    events.push({
+    add({
       eventId: String(event.id),
-      seq: seq++,
       occurredAt: event.occurredAt ?? commit.at,
       type: event.type,
       payload: record(event.payload) ?? {},
@@ -744,9 +785,8 @@ export function lifeSpineSourceEventsOfCommit(
   }
   for (const [index, event] of (commit.householdEvents ?? []).entries()) {
     const payload = record(event) ?? {};
-    events.push({
+    add({
       eventId: `household:${commit.sequence}:${index}`,
-      seq: seq++,
       occurredAt: num(payload.at) ?? commit.at,
       type: event.type,
       payload,
@@ -769,9 +809,8 @@ export function lifeSpineSourceEventsOfCommit(
       num(agreement?.decidedAt) ??
       num(agreement?.proposedAt) ??
       commit.at;
-    events.push({
+    add({
       eventId: `agreement:${commit.sequence}:${index}`,
-      seq: seq++,
       occurredAt,
       type: event.type,
       payload,
@@ -779,9 +818,8 @@ export function lifeSpineSourceEventsOfCommit(
   }
   for (const [index, event] of (commit.collectiveEvents ?? []).entries()) {
     const payload = record(event) ?? {};
-    events.push({
+    add({
       eventId: `collective:${commit.sequence}:${index}`,
-      seq: seq++,
       occurredAt: commit.at,
       type: event.type,
       payload,
@@ -791,15 +829,14 @@ export function lifeSpineSourceEventsOfCommit(
     const payload = record(event) ?? {};
     const message = record(payload.message);
     const doc = record(payload.document);
-    events.push({
+    add({
       eventId: `information:${commit.sequence}:${index}`,
-      seq: seq++,
       occurredAt: num(message?.createdAt) ?? num(doc?.createdAt) ?? commit.at,
       type: event.type,
       payload,
     });
   }
-  return events;
+  return { events, nextSeq: seq };
 }
 
 export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {

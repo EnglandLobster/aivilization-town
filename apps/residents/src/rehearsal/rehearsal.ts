@@ -35,6 +35,7 @@ import {
   type FollowerState,
   type Move,
 } from './follower';
+import { Livelihood } from './livelihood';
 import { ROSTER } from './roster';
 import {
   busyUntil,
@@ -56,11 +57,17 @@ export type RehearsalOptions = {
   readonly hours: number;
   readonly residents?: number;
   readonly concurrency?: number;
+  /** Everybody minds their living (`livelihood.ts`): no deals to see through, nothing at random. */
+  readonly living?: boolean;
+  /** Hours, from and to, in which nobody wakes: a month of the town's own business in a minute. */
+  readonly asleep?: readonly [number, number];
   /** Prints everything this resident reads and does. */
   readonly watch?: string;
   readonly print?: (line: string) => void;
   /** Called when the town's clock enters another hour. */
-  readonly onHour?: (hour: number, wakes: number) => void;
+  readonly onHour?: (hour: number, wakes: number, runtime: OpenSocietyRuntime) => void;
+  /** Every call to the town and what it answered. */
+  readonly onCall?: (actorId: string, call: OpenToolRequest, answer: OpenToolResult) => void;
 };
 export type RehearsalReport = {
   readonly seed: string;
@@ -134,9 +141,11 @@ const instant = (text: string): number | undefined => {
 export async function rehearse(options: RehearsalOptions): Promise<RehearsalReport> {
   const started = Date.now();
   const root = mkdtempSync(join(tmpdir(), 'rehearsal-'));
-  const manifest = withBuildings(
-    foundingManifest({ count: String(options.residents ?? 40), seed: options.seed }),
-  );
+  const founded = foundingManifest({
+    count: String(options.residents ?? 40),
+    seed: options.seed,
+  });
+  const manifest = options.living === true ? founded : withBuildings(founded);
   const runtime = new OpenSocietyRuntime(join(root, 'town'), manifest);
   try {
     return await play(runtime, root, options, started);
@@ -170,7 +179,8 @@ async function play(
   const residents = new Map<string, Resident>();
   const vocabulary = townWords(runtime);
   const words = new UnreadWords();
-  const dealers = new Dealers(runtime);
+  const dealers = options.living === true ? undefined : new Dealers(runtime);
+  const livelihood = options.living === true ? new Livelihood(runtime) : undefined;
   const asked = new Map<BrainAct, number>();
   const thinking = brainRng(`${seed}|thinking`);
   let requests = 0;
@@ -288,6 +298,7 @@ async function play(
     const before = holdingsOf(runtime.state, actorId);
     const at = now();
     const answer = runtime.invoke(actorId, request);
+    options.onCall?.(actorId, request, answer);
     const after = holdingsOf(runtime.state, actorId);
     one.ownCommits += after.revision - before.revision;
     const { name: tool, arguments: args } = request;
@@ -458,7 +469,10 @@ async function play(
       state: one.follower,
       asked,
       dealing: (brief) =>
-        dealers.has(actorId) ? { move: dealers.next(actorId, brief) } : undefined,
+        dealers?.has(actorId) === true ? { move: dealers.next(actorId, brief) } : undefined,
+      ...(livelihood === undefined
+        ? {}
+        : { living: (brief: string) => livelihood.next(actorId, brief) }),
       onMove: (move) => {
         one.move = move;
         one.steps += 1;
@@ -470,6 +484,8 @@ async function play(
       },
       onRead: (role, text) => {
         watch?.(role === 'system' ? '（系统提示）' : text);
+        // Who died in the middle of it reads nothing any more.
+        if (runtime.state.residents[actorId]?.gone !== undefined) return;
         one.readAt = known(one);
         one.adviceAt.set(text, one.readAt);
         for (const wrong of unreadable(
@@ -663,66 +679,87 @@ async function play(
     }
   }
 
-  const outcome = await runResidentOpportunities({
-    runtime,
-    endpoint: 'in-process://town',
-    token: (actorId) => actorId,
-    directory: (actorId) => join(root, 'agent', actorId),
-    createDriver,
-    concurrency: options.concurrency ?? 6,
-    untilMs: options.hours * 3_600_000,
-    timeoutMs: 600_000,
-    failure: { kind: 'stop' },
-    ...(locality.mode === 'mru' ? { wakeLocality: locality } : {}),
-    calmHabitAutopilot: resolveCalmHabitAutopilotConfig({ runMode: 'free' }),
-    onTimePassed: async () => {
-      await askOutsiders({
-        runtime,
-        populationLimit: populationLimitOf(runtime),
-        ask: (question, brief, id) => {
-          if (options.watch === id) options.print?.(`${question}\n${brief}`);
-          for (const wrong of unreadable(brief, townRecords(), vocabulary))
-            report('words', id, wrong.key, brief, wrong.fact);
-          return Promise.resolve('搬');
-        },
-      });
-    },
-    onEvent: (event) => {
-      if (
-        (event.kind === 'started' || event.kind === 'finished') &&
-        options.watch === event.actorId
-      )
-        options.print?.(
-          `— ${townTime(now())} ${event.kind} ${runtime.state.turns[event.turnId]?.reason ?? ''}${'autopilot' in event ? '（习惯代办，没有问居民）' : ''}`,
-        );
-      if (event.kind === 'started') {
-        wakes += 1;
-        if (Math.floor(now() / 3_600_000) > hour) {
-          hour = Math.floor(now() / 3_600_000);
-          options.onHour?.(hour, wakes);
+  const liveUntil = (hours: number) =>
+    runResidentOpportunities({
+      runtime,
+      endpoint: 'in-process://town',
+      token: (actorId) => actorId,
+      directory: (actorId) => join(root, 'agent', actorId),
+      createDriver,
+      concurrency: options.concurrency ?? 6,
+      untilMs: hours * 3_600_000,
+      timeoutMs: 600_000,
+      failure: { kind: 'stop' },
+      ...(locality.mode === 'mru' ? { wakeLocality: locality } : {}),
+      calmHabitAutopilot: resolveCalmHabitAutopilotConfig({ runMode: 'free' }),
+      onTimePassed: async () => {
+        await askOutsiders({
+          runtime,
+          populationLimit: populationLimitOf(runtime),
+          ask: (question, brief, id) => {
+            if (options.watch === id) options.print?.(`${question}\n${brief}`);
+            for (const wrong of unreadable(brief, townRecords(), vocabulary))
+              report('words', id, wrong.key, brief, wrong.fact);
+            return Promise.resolve('搬');
+          },
+        });
+      },
+      onEvent: (event) => {
+        if (
+          (event.kind === 'started' || event.kind === 'finished') &&
+          options.watch === event.actorId
+        )
+          options.print?.(
+            `— ${townTime(now())} ${event.kind} ${runtime.state.turns[event.turnId]?.reason ?? ''}${'autopilot' in event ? '（习惯代办，没有问居民）' : ''}`,
+          );
+        if (event.kind === 'started') {
+          wakes += 1;
+          if (Math.floor(now() / 3_600_000) > hour) {
+            hour = Math.floor(now() / 3_600_000);
+            options.onHour?.(hour, wakes, runtime);
+          }
+          const one = resident(event.actorId);
+          one.steps = 0;
+          onWake(event.actorId, event.turnId);
+          one.wokeAt = now();
+          one.waitTold = undefined;
+          one.freeFrom = undefined;
+          promisesKept();
+        } else if (event.kind === 'finished') {
+          const one = resident(event.actorId);
+          // They set off now, not when they were told how long it takes.
+          if (one.trip !== undefined)
+            one.trip = { ...one.trip, at: one.trip.at + now() - one.trip.toldAt };
+          if (one.steps >= 3) {
+            longWakes += 1;
+            if (now() > one.wokeAt) clockMovedWakes += 1;
+          }
+          if (event.status !== 'completed') throw new Error(`${event.actorId}: ${event.summary}`);
         }
-        const one = resident(event.actorId);
-        one.steps = 0;
-        onWake(event.actorId, event.turnId);
-        one.wokeAt = now();
-        one.waitTold = undefined;
-        one.freeFrom = undefined;
-        promisesKept();
-      } else if (event.kind === 'finished') {
-        const one = resident(event.actorId);
-        // They set off now, not when they were told how long it takes.
-        if (one.trip !== undefined)
-          one.trip = { ...one.trip, at: one.trip.at + now() - one.trip.toldAt };
-        if (one.steps >= 3) {
-          longWakes += 1;
-          if (now() > one.wokeAt) clockMovedWakes += 1;
-        }
-        if (event.status !== 'completed') throw new Error(`${event.actorId}: ${event.summary}`);
-      }
-    },
-  });
-  if (outcome.status !== 'until-reached')
-    throw new Error(`the rehearsal ended as ${outcome.status}`);
+      },
+    });
+  const live = async (hours: number) => {
+    const { status } = await liveUntil(hours);
+    if (status !== 'until-reached') throw new Error(`the rehearsal ended as ${status}`);
+  };
+  if (options.asleep !== undefined) {
+    const [from, to] = options.asleep;
+    await live(from);
+    for (let step = 1; now() < to * 3_600_000; step += 1) {
+      const slept = runtime.advanceTime(
+        Math.min(6 * 3_600_000, to * 3_600_000 - now()),
+        `rehearsal-asleep-${step}`,
+      );
+      if (!slept.ok) throw new Error(`time stopped at ${townTime(now())}: ${slept.error}`);
+    }
+    // Whoever was to be woken meanwhile was not, and that is this rehearsal's doing.
+    for (const one of residents.values()) {
+      one.waitTold = undefined;
+      one.freeFrom = undefined;
+      one.trip = undefined;
+    }
+  }
+  await live(options.hours);
   if (longWakes > 0 && clockMovedWakes * 10 < longWakes)
     report(
       'clock',
@@ -733,7 +770,7 @@ async function play(
     );
   for (const fault of auditTown(runtime, join(root, 'town')))
     report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
-  for (const { deal, who, missing } of dealers.unfinished(options.hours))
+  for (const { deal, who, missing } of dealers?.unfinished(options.hours) ?? [])
     report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
   return {
     seed,

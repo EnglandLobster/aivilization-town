@@ -77,6 +77,8 @@ declare module '@aivilization/sim-core' {
     'property:seller-not-a-co-owner': null;
     'property:unknown-buyer': null;
     'public-labor-enterprise-owner': null;
+    /** Too little energy or health left for a public post's shift. */
+    'public-worker-physically-unavailable': null;
     'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here': null;
     /** Away from town: at work there, or on the way until the given instant. */
     'outwork-away': {

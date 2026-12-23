@@ -1045,8 +1045,14 @@ export const COUNTY_TOWN_2024_G2_DEFINITION: TownDefinition = countyTownG2Defini
   COUNTY_DEFAULT_SEED,
 );
 
+const openings = new WeakMap<TownDefinition, CountyOpening | undefined>();
 /** The opening a g2 definition was founded on (any other definition: undefined). */
 export function countyG2OpeningOfDefinition(definition: TownDefinition): CountyOpening | undefined {
+  // Every brief asks for it several times; it follows from the definition alone.
+  if (!openings.has(definition)) openings.set(definition, openingOf(definition));
+  return openings.get(definition);
+}
+function openingOf(definition: TownDefinition): CountyOpening | undefined {
   const opening = definition.gen2?.opening;
   if (definition.id !== COUNTY_G2_DEFINITION_ID || opening === undefined) return undefined;
   const population = definition.founding.population;

@@ -84,6 +84,8 @@ export type FollowerOptions = {
   readonly asked: Map<BrainAct, number>;
   /** Somebody with a deal to see through does that, and otherwise waits for its next turn. */
   readonly dealing?: (brief: string) => { readonly move: Move | undefined } | undefined;
+  /** Somebody who minds their living (`livelihood.ts`) does that instead of anything at random. */
+  readonly living?: (brief: string) => Move | undefined;
   /** Tells the rehearsal which move the next town call is. */
   readonly onMove: (move: Move) => void;
   /** What the resident is sent, once each. */
@@ -272,10 +274,12 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       state.planned = rng.int(2, 9);
       state.last = undefined;
       // What was left waits first: the errand the resident travelled for.
-      state.agenda = [...state.agenda.slice(0, 4), ...told(last.content, undefined, rng)].slice(
-        0,
-        6,
-      );
+      state.agenda =
+        options.living === undefined
+          ? [...state.agenda.slice(0, 4), ...told(last.content, undefined, rng)].slice(0, 6)
+          : [];
+      // Life goes on: what they were told last week they may be told again.
+      if (options.living !== undefined) state.followed.clear();
     } else if (last.role === 'tool' && state.last !== undefined) {
       const move = state.last;
       const answer = last.content;
@@ -330,6 +334,10 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
         args: { summary: '等对方', until_time: `${rng.int(2, 4) * 10} 分钟后` },
       };
     }
+    if (options.living !== undefined) {
+      const errand = state.busy ? undefined : (state.agenda.shift() ?? options.living(state.brief));
+      return errand ?? rest(messages, rng);
+    }
     // Many begin by looking something up; it is also how they come to know IDs.
     if (state.acts === 1 && rng.chance(0.4))
       return { name: 'query_table', args: { topic: rng.pick(QUERY_TOPICS) } };
@@ -358,8 +366,9 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       // The night's memory consolidation asks through the same client; there is nothing to add.
       if (request.admission?.priority === 'background') return text('');
       const opening = String(messages[1]?.content ?? '').slice(0, 256);
-      // A folded conversation starts anew; what was read before is not read again.
-      if (state.seen > messages.length || state.opening !== opening) state.seen = 0;
+      // A folded conversation starts anew: what it kept was read when it was new.
+      if (state.seen > messages.length || state.opening !== opening)
+        state.seen = state.opening === '' ? 0 : messages.length - 1;
       state.opening = opening;
       for (const message of messages.slice(state.seen)) {
         if (message.role === 'tool') harvest(state.pools, message.content);

@@ -294,7 +294,7 @@ export function laborEffortBudgetRefusal(input: {
       actor.physiology.energy <= c.body.critical.energy ||
       actor.physiology.health <= c.body.critical.health
     )
-      return 'public-worker-physically-unavailable';
+      return refusal('public-worker-physically-unavailable');
     return undefined;
   }
   const state = input.projection.residentLabor;

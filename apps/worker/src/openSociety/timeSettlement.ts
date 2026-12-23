@@ -82,8 +82,9 @@ type Input = {
  * per-cadence computation is unchanged. Normally one ResidentTimeSettled event at the end replaces
  * them all; a remaining event that can only be replayed on the state of its own moment (a formal
  * promotion checks the score earned so far) gets the settlement up to that moment just before it.
- * The record is used only when replaying it reproduces exactly the state the per-cadence events
- * produced (`settled`); otherwise the advance keeps them. Recorded events are numbered contiguously
+ * The record is used only when replaying it reproduces exactly the world the per-cadence events
+ * produced (`settled`); otherwise the advance keeps them. The ledgers beside the world are folded
+ * from whatever is recorded, and a settlement carries the same money as the events it replaces. Recorded events are numbered contiguously
  * and the record states the sequence number the computation reached (`worldSequenceThrough`).
  */
 export function compactPassiveTime(input: Input): OpenSocietyEffects {
@@ -100,13 +101,24 @@ export function compactPassiveTime(input: Input): OpenSocietyEffects {
         ...withWorldEvents(input.effects, recorded),
         worldSequenceThrough: input.settled.worldSequence,
       };
-      if (same(applyOpenSocietyEffects(input.state, compacted), input.settled)) return compacted;
+      const { world } = applyOpenSocietyEffects(input.state, compacted);
+      if (same(world, input.settled.world) && !movesMoneyOverMidnight(input, recorded))
+        return compacted;
     } catch {
       // Not replayable without per-cadence state; try the next form or keep the events.
     }
   }
   return input.effects;
 }
+
+const DAY_MS = 86_400_000;
+/** One settlement would put the money of two days on the later one's page. */
+const movesMoneyOverMidnight = (input: Input, recorded: readonly Recorded[]) =>
+  Math.floor(input.state.world.clock.now / DAY_MS) !==
+    Math.floor((input.settled.world.clock.now - 1) / DAY_MS) &&
+  recorded.some(
+    ({ event }) => event.type === 'ResidentTimeSettled' && event.payload.transactions.length > 0,
+  );
 
 function settlement(
   input: Input,

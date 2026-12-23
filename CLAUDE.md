@@ -27,7 +27,7 @@ pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by
 
 # The two below run the compiled code: pnpm build first.
 pnpm verify:loops                                           # --loop ID, --show prints every call
-pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT
+pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end
 ```
 
 ## Pushing

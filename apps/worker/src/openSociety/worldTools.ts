@@ -15,6 +15,7 @@ import {
   resolveAgentRegion,
   type WorldCommandPolicies,
   type WorldEvent,
+  isPassiveResidentTimeEvent,
 } from '@aivilization/world';
 import { CANONICAL_EDUCATION_RATE_PER_SECOND } from '../educationOpportunityCost';
 import { OPEN_WORLD_TOOLS } from './catalog';
@@ -296,7 +297,7 @@ export function worldExperiences(
       (event.type === 'ResidentialUpkeepCharged' ||
         event.type === 'ResidentialUpkeepArrearsUpdated' ||
         event.type === 'SubsidyPaid' ||
-        (event.type === 'PhysiologyChanged' && event.payload.reason === 'elapsed-physiology'))
+        (event.type === 'PhysiologyChanged' && isPassiveResidentTimeEvent(event)))
     )
       continue;
     // Body/session progress is an own bounded action query, not a per-minute memory broadcast.

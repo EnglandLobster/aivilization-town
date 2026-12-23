@@ -21,6 +21,7 @@ import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
 import type { OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
 import {
+  AGREEMENT_LABELS,
   buildAuthorizedFactProjection,
   dayLengthOfManifest,
   displayNameOf,
@@ -39,15 +40,6 @@ import {
 } from './authorizedFactTypes';
 
 const DECISION_CATEGORIES = NECESSARY_DECISION_CATEGORIES;
-
-const AGREEMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
-  open: '待答复',
-  accepted: '已达成',
-  declined: '已拒绝',
-  countered: '已被新的一份代替',
-  withdrawn: '已撤回',
-  expired: '已过期',
-};
 
 function ownerOfEnterprise(state: OpenSocietyState, partyId: string): string | undefined {
   const key = partyId.startsWith('enterprise:') ? partyId.slice('enterprise:'.length) : partyId;
@@ -334,7 +326,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
       if (agreement.status === 'accepted') {
         add({
           category: 'contract',
-          line: `有效约定 [${agreement.id}]（${AGREEMENT_STATUS_LABELS[agreement.status]}）：${agreement.text}`,
+          line: `有效约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}`,
           fact,
           originalRef: fact.originalRef,
           participantIds,
@@ -371,7 +363,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
           const overdue = agreement.expiresAt < now;
           add({
             category: overdue ? 'overdue' : 'due-soon',
-            line: `${overdue ? '已逾期' : '一日内到期'}约定 [${agreement.id}]（${AGREEMENT_STATUS_LABELS[agreement.status]}）：${agreement.text}（到期 ${timeText(agreement.expiresAt, dayLength)}）`,
+            line: `${overdue ? '已逾期' : '一日内到期'}约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}（到期 ${timeText(agreement.expiresAt, dayLength)}）`,
             fact,
             originalRef: fact.originalRef,
             participantIds,
@@ -389,7 +381,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
               : '';
         add({
           category: 'change-or-cancel',
-          line: `约定变更/取消 [${agreement.id}]（${AGREEMENT_STATUS_LABELS[agreement.status]}）${change}：${agreement.text}`,
+          line: `约定变更/取消 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）${change}：${agreement.text}`,
           fact,
           originalRef: fact.originalRef,
           participantIds,

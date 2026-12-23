@@ -464,7 +464,7 @@ export function handlePublicLabor(input: {
         a.physiology.energy <= c.body.critical.energy ||
         a.physiology.health <= c.body.critical.health
       )
-        throw Error('public-worker-physically-unavailable');
+        throw Error(refusal('public-worker-physically-unavailable'));
       if (
         worldPremisesUseUntil(w, a.agentId, a.locationId, 'entry') <
         w.clock.now + p.laborSeconds * 1000

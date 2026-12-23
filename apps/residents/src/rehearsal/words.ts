@@ -35,9 +35,9 @@ export function unreadable(
     found.push({ key: `${what}：${piece.replace(/\d+/gu, '#')}`, fact: `「${piece}」` });
   for (const [, id] of text.matchAll(/^- ([^:\n]+?)(?::|$)/gmu)) handles.add(id!);
   const known = (word: string) =>
-    records.byId.has(word) ||
     vocabulary.has(word) ||
-    [...handles].some((one) => one.includes(word));
+    [...handles].some((one) => one.includes(word)) ||
+    records.byId.has(word);
   for (const [column, value] of cells)
     if (TIME_FIELD.test(column) && MILLISECONDS.test(value)) add('毫秒数', `${column} ${value}`);
   for (const [piece] of text.matchAll(/第 \d+ 天\s+\d+ 天|第 \d+ 天 {2,}\d/gu))

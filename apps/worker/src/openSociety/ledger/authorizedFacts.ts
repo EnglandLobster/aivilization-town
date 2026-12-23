@@ -305,7 +305,7 @@ function materialize(
   return fact;
 }
 
-const AGREEMENT_LABELS: Readonly<Record<Agreement['status'], string>> = {
+export const AGREEMENT_LABELS: Readonly<Record<Agreement['status'], string>> = {
   open: '待答复',
   accepted: '已达成',
   declined: '已拒绝',
@@ -477,15 +477,6 @@ function caseRemedySummaryFull(
     .join('；');
 }
 
-const AGREEMENT_CHANGE_LABELS: Readonly<Record<string, string>> = {
-  signed: '有人签了，还没签齐',
-  accepted: '已达成',
-  declined: '已拒绝',
-  countered: '已被新的一份代替',
-  withdrawn: '已撤回',
-  expired: '已过期',
-};
-
 const OBLIGATION_CHANGE_LABELS: Readonly<Record<string, string>> = {
   defaulted: '已违约',
   fulfilled: '已履行/已结清',
@@ -515,7 +506,7 @@ function addHistoryFacts(
     const otherPartyId = viewerProposed ? entry.counterpartyIds[0]! : entry.proposerId;
     const peerId = residentPeerOf(state, manifest, viewerId, otherPartyId);
     const otherName = peerId === undefined ? otherPartyId : displayNameOf(state, manifest, peerId);
-    const label = AGREEMENT_CHANGE_LABELS[entry.change] ?? entry.change;
+    const label = entry.change === 'signed' ? '有人签了，还没签齐' : AGREEMENT_LABELS[entry.change];
     const who = (id: string) =>
       partyIsViewer(state, viewerId, id) ? '你' : displayNameOf(state, manifest, id);
     add({

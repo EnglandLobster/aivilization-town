@@ -45,7 +45,9 @@ export type ResidentTimeSettledPayload = {
 export function isPassiveResidentTimeEvent(e: WorldEvent): boolean {
   switch (e.type) {
     case 'PhysiologyChanged':
-      return e.payload.reason === 'elapsed-physiology';
+      // An illness wears the body down cadence by cadence too; falling ill and getting well are
+      // events of their own.
+      return e.payload.reason === 'elapsed-physiology' || e.payload.reason === 'illness';
     case 'ResidentRestSessionChanged':
       return !e.payload.departure;
     case 'ResidentStudyCommitted':

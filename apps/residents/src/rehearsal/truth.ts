@@ -27,8 +27,12 @@ export function townTime(at: number): string {
 
 /** Every record of the town that carries its own ID, by that ID. */
 export class TownRecords {
-  readonly byId = new Map<string, Fields[]>();
-  constructor(state: State) {
+  private found: Map<string, Fields[]> | undefined;
+  constructor(private readonly state: State) {}
+  /** Read when first asked for: most of what residents are told holds no word to look up. */
+  get byId(): ReadonlyMap<string, Fields[]> {
+    if (this.found !== undefined) return this.found;
+    const byId = (this.found = new Map<string, Fields[]>());
     const seen = new Set<object>();
     const walk = (value: unknown, depth: number): void => {
       if (value === null || typeof value !== 'object' || depth > 7 || seen.has(value)) return;
@@ -37,8 +41,8 @@ export class TownRecords {
         if (isRecord(entry))
           for (const [name, id] of Object.entries(entry))
             if (id === key && /(?:^id|Id)$/u.test(name)) {
-              const known = this.byId.get(key);
-              if (known === undefined) this.byId.set(key, [entry]);
+              const known = byId.get(key);
+              if (known === undefined) byId.set(key, [entry]);
               else if (!known.includes(entry)) known.push(entry);
               break;
             }
@@ -46,10 +50,11 @@ export class TownRecords {
       }
     };
     // Turns and experiences are the run's own log, not things a resident can be shown.
-    const { world, agreements, information, communication, households, w1, w3, reviews } =
-      state as unknown as Record<string, unknown>;
+    const { world, agreements, information, communication, households, w1, w3, reviews } = this
+      .state as unknown as Record<string, unknown>;
     for (const part of [world, agreements, information, communication, households, w1, w3, reviews])
       walk(part, 0);
+    return byId;
   }
 }
 
@@ -80,6 +85,8 @@ export function rowsAgainstRecords(data: unknown, records: TownRecords): Mismatc
       if (!isScalar(held) || !isScalar(shown)) continue;
       const so = money && typeof held === 'number' ? yuan(held) : held;
       if (typeof so !== typeof shown || so === shown) continue;
+      // A code of the record said in words.
+      if (/^[a-z-]+$/u.test(String(so)) && /[\u4e00-\u9fff]/u.test(String(shown))) continue;
       // `seller_id` of a firm's offer is the firm, which the record keeps as its account.
       const account = record[`${name.replace(/Id$/u, '')}Account`];
       if (isRecord(account) && String(shown).endsWith(`:${String(account.id)}`)) continue;

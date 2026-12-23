@@ -82,49 +82,56 @@ export function earnedPayrollArrears(s: EarnedPayrollState): number {
   return unpaid;
 }
 
+/** Claims found sound before: a claim is replaced when it changes, never altered. */
+const soundClaims = new WeakSet<EarnedWageClaim>();
+const isSound = (c: EarnedWageClaim): boolean =>
+  key(c.id) &&
+  key(c.actorId) &&
+  key(c.laborId) &&
+  integer(c.revision) &&
+  c.revision >= 1 &&
+  integer(c.startedAt) &&
+  integer(c.settledAt) &&
+  integer(c.plannedMs) &&
+  c.plannedMs >= 1 &&
+  c.plannedMs <= EARNED_PAYROLL_POLICY.maxDurationMs &&
+  integer(c.totalWageCents) &&
+  integer(c.elapsedMs) &&
+  c.elapsedMs <= c.plannedMs &&
+  c.settledAt >= c.startedAt &&
+  c.elapsedMs <= c.settledAt - c.startedAt &&
+  integer(c.earnedCents) &&
+  integer(c.paidCents) &&
+  c.paidCents <= c.earnedCents &&
+  (c.writtenOffCents === undefined ||
+    (integer(c.writtenOffCents) &&
+      c.writtenOffCents >= 1 &&
+      c.status === 'ended' &&
+      c.paidCents + c.writtenOffCents <= c.earnedCents)) &&
+  c.earnedCents === earnedAt(c, c.elapsedMs) &&
+  ['active', 'ended'].includes(c.status) &&
+  !(c.status === 'active' && c.elapsedMs === c.plannedMs);
+
 export function assertEarnedPayrollState(s: EarnedPayrollState): void {
+  const claims = Object.entries(s.claims);
   if (
     s.policyVersion !== EARNED_PAYROLL_POLICY.version ||
     !integer(s.revision) ||
     s.revision < 1 ||
-    Object.keys(s.claims).length > EARNED_PAYROLL_POLICY.maxClaims
+    claims.length > EARNED_PAYROLL_POLICY.maxClaims
   )
     throw Error('invalid-earned-payroll-state');
   const laborIds = new Set<string>(),
     activeActors = new Set<string>();
-  for (const [id, c] of Object.entries(s.claims)) {
+  for (const [id, c] of claims) {
     if (
       id !== c.id ||
-      !key(id) ||
-      !key(c.actorId) ||
-      !key(c.laborId) ||
-      !integer(c.revision) ||
-      c.revision < 1 ||
-      !integer(c.startedAt) ||
-      !integer(c.settledAt) ||
-      !integer(c.plannedMs) ||
-      c.plannedMs < 1 ||
-      c.plannedMs > EARNED_PAYROLL_POLICY.maxDurationMs ||
-      !integer(c.totalWageCents) ||
-      !integer(c.elapsedMs) ||
-      c.elapsedMs > c.plannedMs ||
-      c.settledAt < c.startedAt ||
-      c.elapsedMs > c.settledAt - c.startedAt ||
-      !integer(c.earnedCents) ||
-      !integer(c.paidCents) ||
-      c.paidCents > c.earnedCents ||
-      (c.writtenOffCents !== undefined &&
-        (!integer(c.writtenOffCents) ||
-          c.writtenOffCents < 1 ||
-          c.status !== 'ended' ||
-          c.paidCents + c.writtenOffCents > c.earnedCents)) ||
-      c.earnedCents !== earnedAt(c, c.elapsedMs) ||
-      !['active', 'ended'].includes(c.status) ||
-      (c.status === 'active' && c.elapsedMs === c.plannedMs) ||
+      !(soundClaims.has(c) || isSound(c)) ||
       laborIds.has(c.laborId) ||
       (c.status === 'active' && activeActors.has(c.actorId))
     )
       throw Error('invalid-earned-wage-claim');
+    soundClaims.add(c);
     laborIds.add(c.laborId);
     if (c.status === 'active') activeActors.add(c.actorId);
   }

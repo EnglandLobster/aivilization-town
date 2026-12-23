@@ -157,11 +157,9 @@ export function compareMemoryBriefs(options: MemoryBriefCompareOptions): MemoryB
       snapshotBytes: Number.MAX_SAFE_INTEGER,
       onReplayCommit: (replay) => {
         const commit = replay.commit;
-        const added = lifeSpineSourceEventsOfCommit(commit, nextLifeSeq);
-        if (added.length > 0) {
-          lifeSpineEvents.push(...added);
-          nextLifeSeq += added.length;
-        }
+        const { events, nextSeq } = lifeSpineSourceEventsOfCommit(commit, nextLifeSeq);
+        lifeSpineEvents.push(...events);
+        nextLifeSeq = nextSeq;
         if (commit.capability !== 'turn.started') return;
         for (const turn of commit.turns ?? []) {
           if (turn.status !== 'running') continue;

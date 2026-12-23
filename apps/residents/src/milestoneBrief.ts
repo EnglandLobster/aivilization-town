@@ -8,6 +8,7 @@ import {
   forEachCommittedRecord,
   initialOpenSocietyState,
   normalizeOpenSocietyState,
+  LIFE_EVENTS,
   projectLifeSpine,
   type LifeSpineSourceEvent,
   type OpenSocietyCommit,
@@ -487,47 +488,6 @@ const FUNNELS: readonly Funnel[] = [
       '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交 GatheringOpened/GatheringJoined/GatheringPlayed 与 AgentActivityTimeCommitted(activity=participation) 事件及快照 leisure.gameHours；免费休闲活动（发起/参加）与带彩牌局结算（gatheringsPlayed/leisureGameHoursEntries）在明细中分列；未观测到则明确记 0',
   },
 ];
-
-const LIFE_SPINE_EVENT_TYPES = new Set([
-  'AgentDied',
-  'AgentResidenceChanged',
-  'CourtCaseRuled',
-  'EnterpriseBankruptcyDeclared',
-  'EnterpriseClosed',
-  'EnterpriseEmployeeLaidOff',
-  'EnterpriseEmployeeLeft',
-  'EnterpriseFounded',
-  'EnterpriseMemberJoined',
-  'HomeBuilt',
-  'HouseholdKinAccepted',
-  'HouseholdKinEnded',
-  'HouseholdPartnershipAccepted',
-  'HouseholdPartnershipEnded',
-  'HousingBuilt',
-  'HousingCapacityExpanded',
-  'HousingPurchased',
-  'JobAssigned',
-  'LeaseBreached',
-  'LeaseSigned',
-  'LeaseTransferred',
-  'LoanDefaulted',
-  'ObligationChanged',
-  'PregnancyStarted',
-  'PublicJobLeft',
-  'PublicOfficeAppointed',
-  'PublicOfficeDismissed',
-  'PublicOfficeRemoved',
-  'PublicOfficerRemoved',
-  'ResidencePurchased',
-  'ResidentBorn',
-  'ResidentCourtCommitted',
-  'ResidentHousingVacated',
-  'ResidentIllnessChanged',
-  'ResidentOfficeRemoved',
-  'ResidentRetired',
-  'ResidentAgreementCommitted',
-  'ResidentPublicGovernanceCommitted',
-]);
 
 type TimelineResult = {
   readonly participants: readonly string[];
@@ -1096,7 +1056,7 @@ function scanJournal(
       const at = eventAtOf(event, commitAt);
       const sequence = commit.sequence;
       const order = timelineOrder++;
-      if (LIFE_SPINE_EVENT_TYPES.has(type)) {
+      if (LIFE_EVENTS.has(type)) {
         lifeSpineSeq += 1;
         scan.lifeSpineEvents.push({
           eventId: `${commit.sequence}:${index}:${textOf(isObject(event) ? event.id : '')}`,

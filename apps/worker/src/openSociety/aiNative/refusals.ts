@@ -794,6 +794,10 @@ const WORDS: Dictionary = {
     next: '想应聘就 job_employment(action="apply", public_post="<岗位>")；空着的见 query_table(topic="jobs")。',
   },
   'public-labor-enterprise-owner': { message: '名下有在营企业的人不能领公职工资。' },
+  'public-worker-physically-unavailable': {
+    message: '你现在精力或健康太低，上不了公职的班。',
+    next: '先吃饭、睡觉；健康低就去看病：go_to(destination="卫生院")。',
+  },
   'contacts:unknown-person': { message: '镇上没有这个人。', next: PEOPLE },
   'contacts:self': { message: '不能和自己交换联系方式。' },
   'notice:no-contact-on-it': { message: '这张告示没有留联系方式。' },

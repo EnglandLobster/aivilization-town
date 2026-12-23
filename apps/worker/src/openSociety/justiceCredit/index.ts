@@ -16,7 +16,7 @@ export {
 } from './plainCaseFile';
 export {
   buildCaseJudgeDossier,
-  buildPartialJudgmentSweepEffects,
   buildPostRulingEnforcementEffects,
+  sweepForJudgments,
   type EnforcementReport,
 } from './enforcement';

@@ -26,7 +26,7 @@ import {
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { isTownDebt, townDebtInstallment } from './townDebt';
-import { buildPartialJudgmentSweepEffects } from '../justiceCredit/enforcement';
+import { sweepForJudgments } from '../justiceCredit/enforcement';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { mergeStepEffects, performObligation, withSecurityReleases } from './settlement';
@@ -83,7 +83,11 @@ export function settleAgreementsNow(input: {
   const { due, lapsed } = obligationsToSettle(running.agreements ?? s, at);
   if (openingEvents.length === 0 && due.length === 0) return undefined;
   const lapsedIds = new Set(lapsed.map((o) => o.id));
-  for (const o of due) {
+  const sweptDebtors = new Set<string>();
+  for (const { id } of due) {
+    // What an earlier one of these brought about may have settled this one.
+    const o = running.agreements!.obligations[id]!;
+    if (o.status !== 'open') continue;
     if (o.content.kind === 'wages') {
       const step = wagesPayday({
         state: running,
@@ -115,6 +119,30 @@ export function settleAgreementsNow(input: {
       running = applyOpenSocietyEffects(running, step);
       continue;
     }
+    if (o.source.kind === 'case' && o.content.kind === 'money') {
+      // A judged debt is paid beside the debtor's others, not before them.
+      const swept = sweptDebtors.has(o.debtorId)
+        ? undefined
+        : sweepForJudgments({
+            state: running,
+            manifest: input.manifest,
+            policies: input.policies,
+            debtorId: o.debtorId,
+            requestId: `${input.requestId}:${o.id}`,
+          });
+      sweptDebtors.add(o.debtorId);
+      if (swept !== undefined) {
+        effects = mergeStepEffects(effects, swept);
+        running = applyOpenSocietyEffects(running, swept);
+      }
+      const now = running.agreements?.obligations[o.id];
+      if (lapsedIds.has(o.id) && now?.status === 'open') {
+        const lapse = { agreementEvents: [obligationDefaulted(now, at)] };
+        effects = mergeStepEffects(effects, lapse);
+        running = applyOpenSocietyEffects(running, lapse);
+      }
+      continue;
+    }
     let step: OpenSocietyEffects | undefined;
     try {
       step = performObligation({
@@ -133,43 +161,16 @@ export function settleAgreementsNow(input: {
       }).effects;
     } catch (error) {
       if (!(error instanceof ToolRefusal)) throw error;
-      const partialSweep =
-        o.source.kind === 'case' && o.content.kind === 'money'
-          ? buildPartialJudgmentSweepEffects({
-              state: running,
-              manifest: input.manifest,
-              obligation: o,
-              requestId: `${input.requestId}:${o.id}`,
-            })
-          : undefined;
-      if (partialSweep !== undefined) {
-        step = lapsedIds.has(o.id)
-          ? {
-              ...partialSweep,
-              agreementEvents: (partialSweep.agreementEvents ?? []).map((ev) =>
-                ev.type === 'ObligationChanged' &&
-                ev.change === 'created' &&
-                ev.obligation.status === 'open'
-                  ? {
-                      ...ev,
-                      obligation: { ...ev.obligation, status: 'defaulted', defaultedAt: at },
-                    }
-                  : ev,
-              ),
-            }
-          : partialSweep;
-      } else {
-        // The seller had the goods and the buyer not the money: no default of the seller's.
-        step = !lapsedIds.has(o.id)
-          ? undefined
-          : {
-              agreementEvents: [
-                error.reason === 'buyer-short-of-money' && sellerCould(running, o)
-                  ? deliveryUnpaid(o, at)
-                  : obligationDefaulted(o, at),
-              ],
-            };
-      }
+      // The seller had the goods and the buyer not the money: no default of the seller's.
+      step = !lapsedIds.has(o.id)
+        ? undefined
+        : {
+            agreementEvents: [
+              error.reason === 'buyer-short-of-money' && sellerCould(running, o)
+                ? deliveryUnpaid(o, at)
+                : obligationDefaulted(o, at),
+            ],
+          };
     }
     if (step === undefined) continue;
     effects = mergeStepEffects(effects, step);

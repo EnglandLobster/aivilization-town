@@ -71,6 +71,7 @@ const OBLIGATION_CHANGES: Record<string, string> = {
   forgiven: '被免了',
   extended: '宽限',
   assigned: '债转给别人',
+  reduced: '还了一部分',
   discharged: '了结',
 };
 const CASE_CHANGES: Record<string, string> = {

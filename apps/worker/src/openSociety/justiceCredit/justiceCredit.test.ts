@@ -25,9 +25,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { TOWN_BANK_ACCOUNT_OWNER_ID } from '@aivilization/credit';
-import { heldBySeveral } from '@aivilization/enterprise';
+import type { AgreementsState, Obligation } from '@aivilization/agreements';
+import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
 import { newPropertyRecord } from '@aivilization/premises';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import {
   propertyRegistryOf,
   w3PropertyStateOf,
@@ -38,7 +39,8 @@ import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { buildPartialJudgmentSweepEffects, computeActorCreditFacts } from './index';
+import { applyOpenSocietyEffects } from '../state';
+import { computeActorCreditFacts, sweepForJudgments } from './index';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
 
 const tempDirs: string[] = [];
@@ -89,6 +91,16 @@ function seedAgentCash(runtime: OpenSocietyRuntime, agentId: string, balanceCent
       ...w.agents,
       [agentId]: { ...agent, balance: balanceCents },
     },
+  };
+}
+
+function seedFirmCash(runtime: OpenSocietyRuntime, firmId: string, balance: number): void {
+  const w = runtime.state.world;
+  const firm = w.enterprises[firmId]!;
+  (runtime.state as { world: WorldProjection }).world = {
+    ...w,
+    moneySupply: w.moneySupply + balance - firm.balance,
+    enterprises: { ...w.enterprises, [firmId]: { ...firm, balance } },
   };
 }
 
@@ -439,10 +451,11 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       const ob = runtime.state.agreements!.obligations[facts.unpaidJudgmentObligationIds[0]!]!;
       if (ob.content.kind === 'money' && ob.content.amountCents > 100) {
         seedAgentCash(runtime, defendant, 100);
-        const sweep = buildPartialJudgmentSweepEffects({
+        const sweep = sweepForJudgments({
           state: runtime.state,
           manifest: runtime.manifest,
-          obligation: ob,
+          policies: runtime['policies'](),
+          debtorId: defendant,
           requestId: 'b3-partial-sweep',
         });
         expect(sweep).toBeDefined();
@@ -451,33 +464,116 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     }
   });
 
+  const owe = (
+    runtime: OpenSocietyRuntime,
+    debtorId: string,
+    debts: readonly (readonly [id: string, to: string, cents: number, judged: boolean])[],
+  ) => {
+    const book = runtime.state.agreements!;
+    const obligations = Object.fromEntries(
+      debts.map(([id, creditorId, amountCents, judged]): [string, Obligation] => [
+        id,
+        {
+          id,
+          source: judged ? { kind: 'case', id: 'C1' } : { kind: 'opening', id: 'opening' },
+          debtorId,
+          creditorId,
+          content: { kind: 'money', amountCents },
+          dueAt: 0,
+          graceUntil: 0,
+          status: 'defaulted',
+          createdAt: 0,
+        },
+      ]),
+    );
+    (runtime.state as { agreements: AgreementsState }).agreements = {
+      ...book,
+      obligations: { ...book.obligations, ...obligations },
+    };
+  };
+  const sweep = (runtime: OpenSocietyRuntime, debtorId: string) =>
+    sweepForJudgments({
+      state: runtime.state,
+      manifest: runtime.manifest,
+      policies: runtime['policies'](),
+      debtorId,
+      requestId: `sweep-${debtorId}`,
+    });
+
   test('what one partner owes is not taken from the shop another holds a share of', () => {
     const { runtime } = freshCountyG2(40);
     const firms = Object.values(runtime.state.world.enterprises);
     const shared = firms.find((firm) => heldBySeveral(firm))!;
     const alone = firms.find((firm) => !heldBySeveral(firm) && firm.balance > 0)!;
-    const sweep = (debtorId: string) => {
-      seedAgentCash(runtime, debtorId, 0);
-      return buildPartialJudgmentSweepEffects({
-        state: runtime.state,
-        manifest: runtime.manifest,
-        obligation: {
-          id: 'C1.1',
-          source: { kind: 'case', id: 'C1' },
-          debtorId,
-          creditorId: adultResidents(runtime).find((id) => id !== debtorId)!,
-          content: { kind: 'money', amountCents: 100 },
-          dueAt: 0,
-          graceUntil: 0,
-          status: 'open',
-          createdAt: 0,
-        },
-        requestId: `sweep-${debtorId}`,
-      });
-    };
     expect(shared.balance).toBeGreaterThan(0);
-    expect(sweep(shared.ownerAgentId)).toBeUndefined();
-    expect(sweep(alone.ownerAgentId)).toBeDefined();
+    for (const { ownerAgentId } of [shared, alone]) {
+      seedAgentCash(runtime, ownerAgentId, 0);
+      const other = adultResidents(runtime).find((id) => id !== ownerAgentId)!;
+      owe(runtime, ownerAgentId, [[`C1.${ownerAgentId}`, other, 100, true]]);
+    }
+    expect(sweep(runtime, shared.ownerAgentId)).toBeUndefined();
+    expect(sweep(runtime, alone.ownerAgentId)).toBeDefined();
+  });
+
+  test('wages come first, then everybody whose debt is due by its size, whoever was heard first', () => {
+    const { runtime } = freshCountyG2(40);
+    const unpaid = (one: { readonly earnedPayroll?: { readonly claims: object } }) =>
+      Object.values(one.earnedPayroll?.claims ?? {}).reduce(
+        (sum: number, claim) => sum + unpaidEarnedCents(claim),
+        0,
+      );
+    const { enterpriseId, placeId, employeeAgentIds } = Object.values(
+      runtime.state.world.enterprises,
+    ).find(
+      (one) =>
+        one.status === 'active' &&
+        !heldBySeveral(one) &&
+        one.placeId !== undefined &&
+        one.employeeAgentIds.some((id) => String(id) !== one.ownerAgentId),
+    )!;
+    const worker = String(employeeAgentIds[0]);
+    // A day at work for a firm with nothing in the till: earned, and not paid.
+    const { world: opening } = runtime.state;
+    (runtime.state as { world: WorldProjection }).world = {
+      ...opening,
+      agents: {
+        ...opening.agents,
+        [worker]: { ...opening.agents[worker]!, locationId: asLocationId(placeId!) },
+      },
+    };
+    const shift = invokeAi(runtime, worker, 'work_shift', { action: 'start', hours: 8 }, 'day');
+    expect(shift.ok, JSON.stringify(shift)).toBe(true);
+    seedFirmCash(runtime, enterpriseId, 0);
+    for (let hour = 0; hour < 9; hour++)
+      expect(runtime.advanceTime(3_600_000, `work-${hour}`).ok).toBe(true);
+    const firm = runtime.state.world.enterprises[enterpriseId]!;
+    expect(unpaid(firm)).toBeGreaterThan(0);
+    const owner = firm.ownerAgentId;
+    const [heard, waiting] = adultResidents(runtime).filter(
+      (id) => id !== owner && !firm.employeeAgentIds.map(String).includes(id),
+    ) as [string, string];
+    seedAgentCash(runtime, owner, 0);
+    seedFirmCash(runtime, enterpriseId, unpaid(firm) + 6_000);
+    owe(runtime, owner, [
+      ['C1.1', heard, 9_000, true],
+      ['old', waiting, 3_000, false],
+    ]);
+    const cash = (id: string) => runtime.state.world.agents[id]!.balance;
+    const [heardHad, waitingHad] = [cash(heard), cash(waiting)];
+    const supply = runtime.state.world.moneySupply;
+    const after = applyOpenSocietyEffects(runtime.state, sweep(runtime, owner)!);
+    const { world, agreements } = after;
+    expect(unpaid(world.enterprises[firm.enterpriseId]!)).toBe(0);
+    expect(world.enterprises[firm.enterpriseId]!.balance).toBe(0);
+    expect(world.agents[heard]!.balance - heardHad).toBe(4_500);
+    expect(world.agents[waiting]!.balance - waitingHad).toBe(1_500);
+    expect(world.moneySupply).toBe(supply);
+    // The debt keeps its number and is for what is left.
+    expect(agreements!.obligations['C1.1']).toMatchObject({
+      status: 'defaulted',
+      content: { amountCents: 4_500 },
+    });
+    expect(agreements!.obligations['old']).toMatchObject({ content: { amountCents: 1_500 } });
   });
 
   test('enterprise cash sweep & non-essential inventory seizure conserve money and spare 1 meal', () => {

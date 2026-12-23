@@ -306,6 +306,8 @@ export type ObligationChange =
   | 'forgiven'
   | 'extended'
   | 'assigned'
+  /** Paid in part: the same debt, for what is left. */
+  | 'reduced'
   | 'discharged';
 export type CaseChange = 'filed' | 'referred' | 'answered' | 'ruled' | 'withdrawn';
 export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';

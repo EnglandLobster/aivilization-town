@@ -436,6 +436,7 @@ const OBLIGATION_CHANGE_LABELS: Readonly<Record<string, string>> = {
   discharged: '已解除',
   extended: '已展期',
   assigned: '已转让',
+  reduced: '已还一部分，还剩这些',
 };
 
 function addHistoryFacts(

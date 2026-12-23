@@ -6,8 +6,8 @@
  * - Elected resident judges decide from the closed remedy list; NO LLM judge is ever invoked.
  * - Every cash transfer, inventory seizure, and mortgage foreclosure is balanced
  *   (`ResidentAgreementSettled` or `evaluateMortgageForeclosure`, `moneySupplyDelta === 0`).
- * - Shortfalls after immediate execution remain recorded as `judgment-obligation` debts and are
- *   automatically swept when future income arrives.
+ * - Wages come first, then everybody whose debt is due, by its size (`takeForDebts`). What is not
+ *   covered stays owed under the same number and is taken from what comes in later.
  */
 import { type RefusalReason } from '@aivilization/sim-core';
 import type { Case, Obligation, AgreementEvent } from '@aivilization/agreements';
@@ -41,16 +41,6 @@ const citedEnterpriseIdsOf = (kase: Case): ReadonlySet<string> => {
     for (const ref of kase.subject.refs) {
       const entId = parseEnterprisePartyId(ref);
       if (entId !== undefined) out.add(entId);
-    }
-  }
-  return out;
-};
-
-const citedWageClaimIdsOf = (kase: Case): ReadonlySet<string> => {
-  const out = new Set<string>();
-  if (kase.subject.kind === 'wrong') {
-    for (const ref of kase.subject.refs) {
-      if (ref.startsWith('wage:')) out.add(ref.slice('wage:'.length));
     }
   }
   return out;
@@ -195,56 +185,6 @@ export function buildCaseJudgeDossier(input: {
   };
 }
 
-/** What is left of a debt is numbered from the debt itself: C5.1r1, C5.1r2, however often it is cut. */
-function nextResidualObligationId(state: OpenSocietyState, id: string): string {
-  const obligations = state.agreements?.obligations ?? {};
-  const debt = id.replace(/r\d+$/u, '');
-  let n = 1;
-  while (obligations[`${debt}r${n}`] !== undefined) n += 1;
-  return `${debt}r${n}`;
-}
-
-function obligationSettlementEvents(
-  running: OpenSocietyState,
-  o: Obligation,
-  recoveredCents: number,
-  remainingCents: number,
-  at: number,
-): AgreementEvent[] {
-  if (recoveredCents <= 0) return [];
-  if (remainingCents <= 0) {
-    return [
-      {
-        type: 'ObligationChanged',
-        change: 'fulfilled',
-        obligation: { ...o, status: 'fulfilled', closedAt: at },
-        by: 'auto',
-      },
-    ];
-  }
-  const residualId = nextResidualObligationId(running, o.id);
-  const residual: Obligation = {
-    ...o,
-    id: residualId,
-    content: { kind: 'money', amountCents: remainingCents },
-    status: o.defaultedAt !== undefined ? 'defaulted' : 'open',
-    createdAt: at,
-  };
-  return [
-    {
-      type: 'ObligationChanged',
-      change: 'discharged',
-      obligation: { ...o, status: 'discharged', closedAt: at },
-      by: 'judge',
-    },
-    {
-      type: 'ObligationChanged',
-      change: 'created',
-      obligation: residual,
-    },
-  ];
-}
-
 function referenceUnitPriceCents(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -272,361 +212,330 @@ export type EnforcementReport = {
   readonly dishonestRegistered: boolean;
 };
 
+const settled = (o: Obligation, paidCents: number, at: number): AgreementEvent => {
+  const leftCents = (o.content.kind === 'money' ? o.content.amountCents : 0) - paidCents;
+  return leftCents <= 0
+    ? {
+        type: 'ObligationChanged',
+        change: 'fulfilled',
+        obligation: { ...o, status: 'fulfilled', closedAt: at },
+        by: 'auto',
+      }
+    : {
+        type: 'ObligationChanged',
+        change: 'reduced',
+        obligation: { ...o, content: { kind: 'money', amountCents: leftCents } },
+      };
+};
+
+type Account = { readonly kind: 'firm' | 'person'; readonly id: string };
+/** One debt that has fallen due, and what it has got so far. */
+type Claim = {
+  readonly debt: Obligation;
+  /** The firms its judgment names. */
+  readonly named: ReadonlySet<string>;
+  left: number;
+  wages: number;
+  firmCash: number;
+  ownCash: number;
+  goodsValue: number;
+  readonly cash: { from: string; to: string; amount: number }[];
+  readonly goods: AgreementSettlementGoods[];
+};
+
+const partyOf = ({ kind, id }: Account): string => (kind === 'firm' ? enterprisePartyId(id) : id);
+
 /**
- * Execute money-conserving forced enforcement on any unpaid judgment obligations spawned by a
- * freshly ruled court case:
- * 1. Settle cited / matching unpaid `earnedPayroll` claims at debtor's enterprises.
- * 2. Sweep available cash from debtor's owned active enterprises.
- * 3. Seize non-essential sellable commercial/personal inventory by title at reference price
- *    (always preserving at least 1 edible food item on a resident's personal inventory).
- * 4. Record any uncovered shortfall as an open/defaulted residual `judgment-obligation`.
+ * Whether a debt can be taken from an account: a person's own, their firms', and a firm's for its
+ * own debts. A firm others hold too answers for what its judgment names it for, not for what one of
+ * them owes.
  */
+function reaches(world: OpenSocietyState['world'], claim: Claim, account: Account): boolean {
+  const { debtorId } = claim.debt;
+  if (debtorId === partyOf(account)) return true;
+  if (account.kind === 'person') return false;
+  const firm = world.enterprises[account.id];
+  return (
+    firm !== undefined &&
+    firm.ownerAgentId === debtorId &&
+    (!heldBySeveral(firm) || claim.named.has(account.id))
+  );
+}
+
+/** Every debt in money that is due and secured by nothing: a pledge answers for its own debt. */
+function dueClaims(state: OpenSocietyState): Claim[] {
+  const { agreements: book, world } = state;
+  const secured = new Set(
+    (book?.openSecurities ?? []).flatMap((id) => book?.securities?.[id]?.secures ?? []),
+  );
+  return Object.values(book?.obligations ?? {})
+    .filter(
+      (o) =>
+        (o.status === 'open' || o.status === 'defaulted') &&
+        o.content.kind === 'money' &&
+        o.content.amountCents > 0 &&
+        o.dueAt <= world.clock.now &&
+        !secured.has(o.id),
+    )
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'))
+    .map((debt) => {
+      const kase = debt.source.kind === 'case' ? book?.cases[debt.source.id] : undefined;
+      return {
+        debt,
+        named: kase === undefined ? new Set<string>() : citedEnterpriseIdsOf(kase),
+        left: debt.content.kind === 'money' ? debt.content.amountCents : 0,
+        wages: 0,
+        firmCash: 0,
+        ownCash: 0,
+        goodsValue: 0,
+        cash: [],
+        goods: [],
+      };
+    });
+}
+
+/** `amount` among debts by their size, to the cent; nobody gets more than they are owed. */
+function sharesOf(claims: readonly Claim[], amount: number): readonly number[] {
+  const total = claims.reduce((sum, one) => sum + one.left, 0);
+  if (amount >= total) return claims.map((one) => one.left);
+  const shares = claims.map((one) => Math.floor((amount * one.left) / total));
+  let over = Math.floor(amount) - shares.reduce((sum, one) => sum + one, 0);
+  return shares.map((share, at) =>
+    over > 0 && share < claims[at]!.left ? (over--, share + 1) : share,
+  );
+}
+
+/**
+ * Takes what these debtors have for what they owe. A firm's people are paid first; what is left goes
+ * to everybody whose debt is due, in proportion to it, whoever sued and whoever was heard first.
+ * Goods, when they are taken too, go only to those a court has ruled for.
+ */
+function takeForDebts(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly requestId: string;
+  readonly debtorIds: ReadonlySet<string>;
+  readonly withGoods: boolean;
+}): { readonly effects: OpenSocietyEffects; readonly claims: readonly Claim[] } {
+  const { manifest, policies, requestId } = input;
+  const at = input.state.world.clock.now;
+  let running = input.state;
+  let effects: OpenSocietyEffects = {};
+  const step = (next: OpenSocietyEffects) => {
+    effects = mergeStepEffects(effects, next);
+    running = applyOpenSocietyEffects(running, next);
+  };
+  const claims = dueClaims(running);
+  const { world } = running;
+  const ours = claims.filter((one) => input.debtorIds.has(one.debt.debtorId));
+  const accounts: Account[] = [
+    ...Object.keys(world.enterprises)
+      .sort((a, b) => a.localeCompare(b, 'en'))
+      .map((id): Account => ({ kind: 'firm', id }))
+      .filter(
+        (account) =>
+          world.enterprises[account.id]!.status !== 'closed' &&
+          ours.some((one) => reaches(world, one, account)),
+      ),
+    ...[...input.debtorIds]
+      .filter((id) => world.agents[id] !== undefined)
+      .sort((a, b) => a.localeCompare(b, 'en'))
+      .map((id): Account => ({ kind: 'person', id })),
+  ];
+  const owedFrom = (account: Account) =>
+    claims.filter((one) => one.left > 0 && reaches(world, one, account));
+
+  for (const { kind, id: firmId } of accounts) {
+    if (kind !== 'firm') continue;
+    const wages = Object.values(world.enterprises[firmId]!.earnedPayroll?.claims ?? {})
+      .filter((wage) => unpaidEarnedCents(wage) > 0)
+      .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id, 'en'));
+    for (const wage of wages) {
+      if (!(running.world.enterprises[firmId]!.balance >= 1)) break;
+      const events = dispatchOpenWorldCommand({
+        state: running,
+        manifest,
+        policies,
+        actorId: String(wage.actorId),
+        requestId: `${requestId}:wage-${wage.id}`,
+        commandType: 'AgentClaimWage',
+        payload: { id: wage.id, expectedRevision: wage.revision },
+      });
+      if (events.some((event) => event.type === 'ActionRejected')) continue;
+      step({ worldEvents: events });
+      const after = running.world.enterprises[firmId]!.earnedPayroll!.claims[wage.id];
+      let paid = unpaidEarnedCents(wage) - (after === undefined ? 0 : unpaidEarnedCents(after));
+      // Who sued for these wages has them now, and is not owed them twice.
+      for (const one of claims) {
+        if (one.debt.creditorId !== wage.actorId || !one.named.has(firmId)) continue;
+        const met = Math.min(paid, one.left);
+        one.left -= met;
+        one.wages += met;
+        paid -= met;
+      }
+    }
+  }
+
+  for (const account of accounts) {
+    const held =
+      account.kind === 'firm'
+        ? running.world.enterprises[account.id]!.balance
+        : running.world.agents[account.id]!.balance;
+    const owed = owedFrom(account);
+    const shares = sharesOf(owed, Math.max(0, Math.floor(held)));
+    for (const [index, one] of owed.entries()) {
+      const amount = shares[index]!;
+      if (amount <= 0) continue;
+      one.cash.push({ from: partyOf(account), to: one.debt.creditorId, amount });
+      one.left -= amount;
+      if (account.kind === 'firm') one.firmCash += amount;
+      else one.ownCash += amount;
+    }
+  }
+
+  if (input.withGoods)
+    for (const account of accounts) {
+      const owed = owedFrom(account);
+      const stock = seizable(running, manifest, policies, account);
+      const worth = stock.reduce((sum, { quantity, price }) => sum + quantity * price, 0);
+      const shares = sharesOf(owed, worth);
+      const open = owed.flatMap((claim, index) =>
+        claim.debt.source.kind === 'case' ? [{ claim, need: shares[index]! }] : [],
+      );
+      for (const { commodity, quantity, price } of stock) {
+        let units = quantity;
+        while (units > 0) {
+          const next = open.reduce<(typeof open)[number] | undefined>(
+            (most, one) => (one.need > (most?.need ?? 0) ? one : most),
+            undefined,
+          );
+          if (next === undefined) break;
+          const take = Math.min(units, Math.max(1, Math.floor(next.need / price)));
+          const value = Math.min(next.claim.left, take * price);
+          next.claim.goods.push({
+            from: partyOf(account),
+            to: next.claim.debt.creditorId,
+            commodity,
+            quantity: take,
+          });
+          next.claim.left -= value;
+          next.claim.goodsValue += value;
+          next.need -= value;
+          units -= take;
+        }
+      }
+    }
+
+  for (const one of claims) {
+    const { debt, cash, goods } = one;
+    const owedCents = debt.content.kind === 'money' ? debt.content.amountCents : 0;
+    if (one.left === owedCents) continue;
+    if (cash.length > 0 || goods.length > 0) {
+      const decided = agreementSettlementEvent({
+        projection: running.world,
+        ref: debt.id,
+        reason: 'case',
+        transfers: cash,
+        ...(goods.length === 0 ? {} : { goods }),
+        requestId: `${requestId}:taken-${debt.id}`,
+        simulationId: manifest.simulationId,
+        nextSequence: running.worldSequence + 1,
+      });
+      if (!decided.accepted) {
+        // Whoever cannot be paid now is owed as before; the money stays where it is.
+        one.left += one.firmCash + one.ownCash + one.goodsValue;
+        one.firmCash = one.ownCash = one.goodsValue = 0;
+        goods.length = 0;
+        if (one.left === owedCents) continue;
+      } else step({ worldEvents: [decided.event] });
+    }
+    step({ agreementEvents: [settled(debt, owedCents - one.left, at)] });
+  }
+  return { effects, claims };
+}
+
+/** What can be taken in kind from an account; a person keeps one unit of something to eat. */
+function seizable(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: WorldCommandPolicies,
+  account: Account,
+): readonly { readonly commodity: string; readonly quantity: number; readonly price: number }[] {
+  const firm = account.kind === 'firm' ? state.world.enterprises[account.id] : undefined;
+  const holderId = firm === undefined ? account.id : String(firm.ownerAgentId);
+  const inventory = firm?.inventory ?? state.world.agents[account.id]?.inventory ?? {};
+  let mealKept = firm !== undefined;
+  return Object.entries(inventory)
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .flatMap(([commodity, held]) => {
+      const isFood =
+        (commoditySatietyRecovery(
+          state.world,
+          policies.satietyRecoveryByCommodity,
+          commodity,
+          policies.useSpace,
+        ) ?? 0) > 0;
+      const kept = isFood && !mealKept ? 1 : 0;
+      if (kept > 0) mealKept = true;
+      const quantity = Math.floor(held - kept);
+      const price = referenceUnitPriceCents(state, manifest, policies, holderId, commodity);
+      return quantity > 0 && price !== undefined && price > 0
+        ? [{ commodity, quantity, price }]
+        : [];
+    });
+}
+
+/** Carries out a ruling at once, on what whoever owes under it has; the rest stays owed. */
 export function buildPostRulingEnforcementEffects(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly policies: WorldCommandPolicies;
   readonly caseId: string;
   readonly requestId: string;
-  readonly seizeInventory?: boolean;
 }): { readonly effects: OpenSocietyEffects; readonly report: EnforcementReport } | undefined {
-  const { state, manifest, policies, caseId, requestId } = input;
-  const ag = state.agreements;
-  const kase = ag?.cases[caseId];
-  if (ag === undefined || kase === undefined || kase.status !== 'ruled') return undefined;
-
-  const judgmentObligations = Object.values(ag.obligations)
-    .filter(
-      (o) =>
-        o.source.kind === 'case' &&
-        o.source.id === caseId &&
-        (o.status === 'open' || o.status === 'defaulted') &&
-        o.content.kind === 'money' &&
-        o.content.amountCents > 0 &&
-        o.dueAt <= state.world.clock.now,
-    )
-    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
-
-  if (judgmentObligations.length === 0) return undefined;
-
-  const citedEntIds = citedEnterpriseIdsOf(kase);
-  const citedWageIds = citedWageClaimIdsOf(kase);
-  const at = state.world.clock.now;
-
-  let running = state;
-  let effects: OpenSocietyEffects = {};
-  let wageClaimedCents = 0;
-  let enterpriseCashSeizedCents = 0;
-  let personalCashSeizedCents = 0;
-  let inventoryValueSeizedCents = 0;
-  const seizedGoods: AgreementSettlementGoods[] = [];
-  let totalRemaining = 0;
-
-  for (const o of judgmentObligations) {
-    if (o.content.kind !== 'money') continue;
-    let remaining = o.content.amountCents;
-    let recovered = 0;
-
-    // Step 1: Settle matching unpaid `earnedPayroll` claims if enterprise has cash.
-    // A firm others hold too answers for its own debts, not for what one of them owes.
-    const debtorEntIds = Object.values(running.world.enterprises)
-      .filter(
-        (e) =>
-          e.ownerAgentId === o.debtorId &&
-          e.status !== 'closed' &&
-          (!heldBySeveral(e) || citedEntIds.has(e.enterpriseId)),
-      )
-      .map((e) => e.enterpriseId)
-      .sort((a, b) => {
-        const aCited = citedEntIds.has(a) ? 0 : 1;
-        const bCited = citedEntIds.has(b) ? 0 : 1;
-        return aCited - bCited || a.localeCompare(b, 'en');
-      });
-
-    for (const entId of debtorEntIds) {
-      if (remaining <= 0) break;
-      const ent = running.world.enterprises[entId];
-      if (ent?.earnedPayroll === undefined || ent.balance <= 0) continue;
-      for (const claim of Object.values(ent.earnedPayroll.claims).sort((a, b) =>
-        a.id.localeCompare(b.id, 'en'),
-      )) {
-        if (remaining <= 0) break;
-        if (claim.actorId !== o.creditorId) continue;
-        if (citedWageIds.size > 0 && !citedWageIds.has(claim.id)) continue;
-        const beforeClaimed = unpaidEarnedCents(claim);
-        if (beforeClaimed <= 0) continue;
-        const events = dispatchOpenWorldCommand({
-          state: running,
-          manifest,
-          policies,
-          actorId: o.creditorId,
-          requestId: `${requestId}:wage-${claim.id}`,
-          commandType: 'AgentClaimWage',
-          payload: { id: claim.id, expectedRevision: claim.revision },
-        });
-        if (events.some((e) => e.type === 'ActionRejected')) continue;
-        const step: OpenSocietyEffects = { worldEvents: events };
-        const nextState = applyOpenSocietyEffects(running, step);
-        const afterClaim = nextState.world.enterprises[entId]?.earnedPayroll?.claims[claim.id];
-        const paidNow = Math.max(
-          0,
-          beforeClaimed - (afterClaim ? unpaidEarnedCents(afterClaim) : 0),
-        );
-        if (paidNow <= 0) continue;
-        effects = mergeStepEffects(effects, step);
-        running = nextState;
-        const applied = Math.min(remaining, paidNow);
-        remaining -= applied;
-        recovered += applied;
-        wageClaimedCents += paidNow;
-      }
-    }
-
-    // Step 2: Sweep available cash from debtor's owned active enterprises.
-    const cashTransfers: { from: string; to: string; amount: number }[] = [];
-    for (const entId of debtorEntIds) {
-      if (remaining <= 0) break;
-      const ent = running.world.enterprises[entId];
-      if (ent === undefined || ent.balance <= 0) continue;
-      const take = Math.min(remaining, Math.floor(ent.balance));
-      if (take <= 0) continue;
-      cashTransfers.push({ from: enterprisePartyId(entId), to: o.creditorId, amount: take });
-      remaining -= take;
-      recovered += take;
-      enterpriseCashSeizedCents += take;
-    }
-
-    // Step 3: Sweep any remaining personal cash on debtor (e.g., if cash wasn't swept yet).
-    if (remaining > 0) {
-      const debtorCash = Math.floor(running.world.agents[o.debtorId]?.balance ?? 0);
-      const take = Math.min(remaining, debtorCash);
-      if (take > 0) {
-        cashTransfers.push({ from: o.debtorId, to: o.creditorId, amount: take });
-        remaining -= take;
-        recovered += take;
-        personalCashSeizedCents += take;
-      }
-    }
-
-    if (cashTransfers.length > 0) {
-      const cashDecided = agreementSettlementEvent({
-        projection: running.world,
-        ref: o.id,
-        reason: 'case',
-        transfers: cashTransfers,
-        requestId: `${requestId}:enforce-cash-${o.id}`,
-        simulationId: manifest.simulationId,
-        nextSequence: running.worldSequence + 1,
-      });
-      if (cashDecided.accepted) {
-        const step: OpenSocietyEffects = { worldEvents: [cashDecided.event] };
-        effects = mergeStepEffects(effects, step);
-        running = applyOpenSocietyEffects(running, step);
-      } else {
-        // Roll back counters if rejected.
-        for (const t of cashTransfers) {
-          remaining += t.amount;
-          recovered -= t.amount;
-          if (parseEnterprisePartyId(t.from) !== undefined) enterpriseCashSeizedCents -= t.amount;
-          else personalCashSeizedCents -= t.amount;
-        }
-      }
-    }
-
-    // Step 4: Seize non-essential sellable commercial / personal inventory by title.
-    if (remaining > 0 && input.seizeInventory !== false) {
-      const goodsBatch: AgreementSettlementGoods[] = [];
-      let goodsValue = 0;
-
-      // 4a. Owned enterprises' inventory (cited enterprises first).
-      for (const entId of debtorEntIds) {
-        if (remaining <= 0) break;
-        const ent = running.world.enterprises[entId];
-        if (ent === undefined) continue;
-        const entries = Object.entries(ent.inventory)
-          .filter(([, qty]) => qty > 0)
-          .sort(([a], [b]) => a.localeCompare(b, 'en'));
-        for (const [commodity, qty] of entries) {
-          if (remaining <= 0) break;
-          const unitPrice = referenceUnitPriceCents(
-            running,
-            manifest,
-            policies,
-            o.debtorId,
-            commodity,
-          );
-          if (unitPrice === undefined || unitPrice <= 0) continue;
-          const unitsNeeded = Math.ceil(remaining / unitPrice);
-          const takeQty = Math.min(Math.floor(qty), unitsNeeded);
-          if (takeQty <= 0) continue;
-          const value = Math.min(remaining, takeQty * unitPrice);
-          goodsBatch.push({
-            from: enterprisePartyId(entId),
-            to: o.creditorId,
-            commodity,
-            quantity: takeQty,
-          });
-          remaining -= value;
-          recovered += value;
-          goodsValue += value;
-        }
-      }
-
-      // 4b. Personal inventory (preserve at least 1 unit of edible food so debtor never starves).
-      if (remaining > 0) {
-        const agentInv = running.world.agents[o.debtorId]?.inventory ?? {};
-        const entries = Object.entries(agentInv)
-          .filter(([, qty]) => qty > 0)
-          .sort(([a], [b]) => a.localeCompare(b, 'en'));
-        let sparedOneMeal = false;
-        for (const [commodity, qty] of entries) {
-          if (remaining <= 0) break;
-          const isFood =
-            (commoditySatietyRecovery(
-              running.world,
-              policies.satietyRecoveryByCommodity,
-              commodity,
-              policies.useSpace,
-            ) ?? 0) > 0;
-          const reserve = isFood && !sparedOneMeal ? 1 : 0;
-          if (isFood && !sparedOneMeal) sparedOneMeal = true;
-          const seizable = Math.floor(qty - reserve);
-          if (seizable <= 0) continue;
-          const unitPrice = referenceUnitPriceCents(
-            running,
-            manifest,
-            policies,
-            o.debtorId,
-            commodity,
-          );
-          if (unitPrice === undefined || unitPrice <= 0) continue;
-          const unitsNeeded = Math.ceil(remaining / unitPrice);
-          const takeQty = Math.min(seizable, unitsNeeded);
-          if (takeQty <= 0) continue;
-          const value = Math.min(remaining, takeQty * unitPrice);
-          goodsBatch.push({
-            from: o.debtorId,
-            to: o.creditorId,
-            commodity,
-            quantity: takeQty,
-          });
-          remaining -= value;
-          recovered += value;
-          goodsValue += value;
-        }
-      }
-
-      if (goodsBatch.length > 0) {
-        const goodsDecided = agreementSettlementEvent({
-          projection: running.world,
-          ref: o.id,
-          reason: 'case',
-          transfers: [],
-          goods: goodsBatch,
-          requestId: `${requestId}:enforce-goods-${o.id}`,
-          simulationId: manifest.simulationId,
-          nextSequence: running.worldSequence + 1,
-        });
-        if (goodsDecided.accepted) {
-          const step: OpenSocietyEffects = { worldEvents: [goodsDecided.event] };
-          effects = mergeStepEffects(effects, step);
-          running = applyOpenSocietyEffects(running, step);
-          inventoryValueSeizedCents += goodsValue;
-          seizedGoods.push(...goodsBatch);
-        } else {
-          remaining += goodsValue;
-          recovered -= goodsValue;
-        }
-      }
-    }
-
-    const agEvents = obligationSettlementEvents(running, o, recovered, remaining, at);
-    if (agEvents.length > 0) {
-      const step: OpenSocietyEffects = { agreementEvents: agEvents };
-      effects = mergeStepEffects(effects, step);
-      running = applyOpenSocietyEffects(running, step);
-    }
-    totalRemaining += remaining;
-  }
-
-  const totalRecoveredCents =
-    wageClaimedCents +
-    enterpriseCashSeizedCents +
-    personalCashSeizedCents +
-    inventoryValueSeizedCents;
+  const { state, caseId } = input;
+  if (state.agreements?.cases[caseId]?.status !== 'ruled') return undefined;
+  const ofCase = (one: Claim) => one.debt.source.kind === 'case' && one.debt.source.id === caseId;
+  const debtorIds = new Set(
+    dueClaims(state)
+      .filter(ofCase)
+      .map((one) => one.debt.debtorId),
+  );
+  if (debtorIds.size === 0) return undefined;
+  const { effects, claims } = takeForDebts({ ...input, debtorIds, withGoods: true });
   if (Object.keys(effects).length === 0) return undefined;
+  const mine = claims.filter(ofCase);
+  const sum = (of: (one: Claim) => number) => mine.reduce((all, one) => all + of(one), 0);
+  const left = sum((one) => one.left);
   return {
     effects,
     report: {
       caseId,
-      wageClaimedCents,
-      enterpriseCashSeizedCents,
-      personalCashSeizedCents,
-      inventoryValueSeizedCents,
-      seizedGoods,
-      totalRecoveredCents,
-      remainingJudgmentDebtCents: totalRemaining,
-      dishonestRegistered: totalRemaining > 0,
+      wageClaimedCents: sum((one) => one.wages),
+      enterpriseCashSeizedCents: sum((one) => one.firmCash),
+      personalCashSeizedCents: sum((one) => one.ownCash),
+      inventoryValueSeizedCents: sum((one) => one.goodsValue),
+      seizedGoods: mine.flatMap((one) => one.goods),
+      totalRecoveredCents: sum((one) => one.wages + one.firmCash + one.ownCash + one.goodsValue),
+      remainingJudgmentDebtCents: left,
+      dishonestRegistered: left > 0,
     },
   };
 }
 
-/**
- * Cadence partial sweep for overdue `judgment-obligation` debts when debtor earns new cash
- * (personal or owned enterprise) that is positive but less than the full debt.
- */
-export function buildPartialJudgmentSweepEffects(input: {
+/** What a debtor a court has ruled against earns later goes the same way, in money only. */
+export function sweepForJudgments(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
-  readonly obligation: Obligation;
+  readonly policies: WorldCommandPolicies;
+  readonly debtorId: string;
   readonly requestId: string;
 }): OpenSocietyEffects | undefined {
-  const { state, manifest, obligation: o, requestId } = input;
-  if (o.source.kind !== 'case' || o.content.kind !== 'money') return undefined;
-  if (o.status !== 'open' && o.status !== 'defaulted') return undefined;
-  const remaining = o.content.amountCents;
-  if (remaining <= 0) return undefined;
-
-  const transfers: { from: string; to: string; amount: number }[] = [];
-  let left = remaining;
-  const debtorCash = Math.floor(state.world.agents[o.debtorId]?.balance ?? 0);
-  if (debtorCash > 0) {
-    const take = Math.min(left, debtorCash);
-    transfers.push({ from: o.debtorId, to: o.creditorId, amount: take });
-    left -= take;
-  }
-  if (left > 0) {
-    const ownedEnts = Object.values(state.world.enterprises)
-      .filter(
-        (e) =>
-          e.ownerAgentId === o.debtorId &&
-          e.status !== 'closed' &&
-          e.balance > 0 &&
-          !heldBySeveral(e),
-      )
-      .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
-    for (const ent of ownedEnts) {
-      if (left <= 0) break;
-      const take = Math.min(left, Math.floor(ent.balance));
-      if (take <= 0) continue;
-      transfers.push({ from: enterprisePartyId(ent.enterpriseId), to: o.creditorId, amount: take });
-      left -= take;
-    }
-  }
-  if (transfers.length === 0) return undefined;
-  const decided = agreementSettlementEvent({
-    projection: state.world,
-    ref: o.id,
-    reason: 'case',
-    transfers,
-    requestId: `${requestId}:partial-sweep`,
-    simulationId: manifest.simulationId,
-    nextSequence: state.worldSequence + 1,
+  const { effects } = takeForDebts({
+    ...input,
+    debtorIds: new Set([input.debtorId]),
+    withGoods: false,
   });
-  if (!decided.accepted) return undefined;
-  const recovered = remaining - left;
-  const agEvents = obligationSettlementEvents(state, o, recovered, left, state.world.clock.now);
-  return {
-    worldEvents: [decided.event],
-    agreementEvents: agEvents,
-  };
+  return Object.keys(effects).length === 0 ? undefined : effects;
 }

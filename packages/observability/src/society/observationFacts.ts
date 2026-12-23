@@ -498,13 +498,14 @@ export type ObservationDirectiveFact = ObservationFactBase & {
   readonly reason?: string;
 };
 
+/** Who holds shares of a firm changed: it was opened together, somebody came in, went, or died. */
 export type ObservationPartnershipFact = ObservationFactBase & {
   readonly kind: 'partnership';
   readonly enterpriseId: string;
-  readonly partnershipId: string;
-  readonly change: 'formed' | 'contributed' | 'distributed' | 'dissolved';
-  readonly memberIds?: readonly string[];
-  readonly amount?: number;
+  /** Everybody whose share, money or place in it changed or stayed: holders before and after. */
+  readonly memberIds: readonly string[];
+  readonly paidIn?: number;
+  readonly takenOut?: number;
 };
 
 export type ObservationGuaranteeFact = ObservationFactBase & {
@@ -1144,15 +1145,9 @@ export function parseObservationFact(value: unknown, path = 'observation-fact'):
       break;
     case 'partnership':
       expectString(record, 'enterpriseId', path, { nonEmpty: true });
-      expectString(record, 'partnershipId', path, { nonEmpty: true });
-      expectEnum(record, 'change', path, [
-        'formed',
-        'contributed',
-        'distributed',
-        'dissolved',
-      ] as const);
-      optionalStringArray(record, 'memberIds', path);
-      optionalNumber(record, 'amount', path, { minimum: 0 });
+      expectStringArray(record, 'memberIds', path);
+      optionalNumber(record, 'paidIn', path, { minimum: 0 });
+      optionalNumber(record, 'takenOut', path, { minimum: 0 });
       break;
     case 'guarantee':
       expectString(record, 'guaranteeId', path, { nonEmpty: true });

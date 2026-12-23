@@ -223,6 +223,7 @@ export {
 export {
   applyEnterprisePolicyEvent,
   closeEnterpriseRefusal,
+  enterprisePartnersEvent,
   enterpriseRestockAlertKey,
   fundEnterpriseRefusal,
   handleSetEnterpriseOperatingPolicyCommand,

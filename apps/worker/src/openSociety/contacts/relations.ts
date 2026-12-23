@@ -18,6 +18,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { insidersOf } from '@aivilization/enterprise';
 import { familyOf } from '../household/family';
 import type { HouseholdEvent } from '../household/householdTypes';
 import type { OpenSocietyState } from '../types';
@@ -49,6 +50,23 @@ function worldTies(state: OpenSocietyState, event: WorldEvent): readonly Tie[] {
     case 'EnterpriseMemberJoined': {
       const { enterpriseId, agentId } = event.payload;
       return staffTies(world, enterpriseId).filter(({ between }) => between[1] === agentId);
+    }
+    // Partners can reach each other, and whoever runs the firm now its staff.
+    case 'EnterprisePartnersChanged': {
+      const { enterpriseId } = event.payload;
+      const holders = insidersOf(world.enterprises[enterpriseId]!);
+      return [
+        ...holders.flatMap((id, index) =>
+          holders.slice(index + 1).map(
+            (other): Tie => ({
+              between: [id, other],
+              source: 'employment',
+              factId: `partners:${enterpriseId}`,
+            }),
+          ),
+        ),
+        ...staffTies(world, enterpriseId),
+      ];
     }
     // The town may have put somebody else in charge of a firm of its own.
     case 'ResidentPublicGovernanceCommitted':

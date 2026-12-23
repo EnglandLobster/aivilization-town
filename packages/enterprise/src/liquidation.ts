@@ -5,41 +5,42 @@ import {
   normalizeEnterpriseState,
   type EnterpriseState,
 } from './model';
+import { dividedBy, largestOf, sharesOf } from './partners';
+
 export type EnterpriseCapitalDistribution = {
   readonly agentId: AgentId;
   readonly balance: number;
   readonly inventory: Inventory;
 };
-/** Residual allocation preserves the actual account/stock totals; management has no claim on them. */
+
+/**
+ * What each holder gets of what a firm leaves, by their share: whole cents and whole goods, together
+ * exactly what there is. The odd part of a good that is not whole goes to whoever holds most.
+ */
 export function enterpriseCapitalDistributions(
   state: EnterpriseState,
 ): readonly EnterpriseCapitalDistribution[] {
-  const rawShares = Object.values(state.ownershipShares ?? { [state.ownerAgentId]: 1 });
-  const total = rawShares.reduce((sum, share) => sum + share, 0);
-  if (
-    rawShares.some((share) => !Number.isFinite(share) || share < 0) ||
-    !Number.isFinite(total) ||
-    total <= 0
-  )
-    throw Error('enterprise-capital-shares-not-distributable');
   assertValidEnterpriseState(state);
-  const e = normalizeEnterpriseState(state),
-    shares = Object.entries(e.ownershipShares!);
-  let remainingBalance = e.balance,
-    remainingShare = shares.reduce((sum, [, s]) => sum + s, 0);
-  const remainingInventory = { ...e.inventory };
-  return shares.map(([agentId, share], i) => {
-    const last = i === shares.length - 1,
-      ratio = last ? 1 : Math.min(1, share / remainingShare);
-    const balance = last ? remainingBalance : remainingBalance * ratio,
-      inventory: Record<string, number> = {};
-    remainingBalance -= balance;
-    remainingShare -= share;
-    for (const [name, quantity] of Object.entries(remainingInventory)) {
-      const amount = last ? quantity : quantity * ratio;
-      if (amount > 0) inventory[name] = amount;
-      remainingInventory[name] = quantity - amount;
-    }
-    return { agentId: asAgentId(agentId), balance, inventory };
-  });
+  const e = normalizeEnterpriseState(state);
+  const holders = sharesOf(e);
+  const most = largestOf(holders).id;
+  const amounts = (total: number): Readonly<Record<string, number>> => {
+    const whole = Math.floor(total + 1e-9);
+    const rest = total - whole;
+    return Object.fromEntries(
+      dividedBy(whole, holders).map(({ id, amount }) => [
+        id,
+        id === most && Math.abs(rest) > 1e-9 ? amount + rest : amount,
+      ]),
+    );
+  };
+  const cash = amounts(e.balance);
+  const goods = Object.entries(e.inventory).map(([good, units]) => [good, amounts(units)] as const);
+  return holders.map(({ id }) => ({
+    agentId: asAgentId(id),
+    balance: cash[id]!,
+    inventory: Object.fromEntries(
+      goods.flatMap(([good, by]) => (by[id]! > 0 ? [[good, by[id]!] as const] : [])),
+    ),
+  }));
 }

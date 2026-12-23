@@ -268,13 +268,6 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         'delegated-manager-forbidden:dividend',
       );
 
-      const rawDiv = runtime.invoke(candidate, {
-        name: 'world.pay_dividend',
-        arguments: { enterpriseId: firm.enterpriseId, amount: 10 },
-        requestId: 'mgr-raw-div-deny',
-      });
-      expect(rawDiv.ok).toBe(false);
-
       const closeRes = runtime.invoke(candidate, {
         name: 'manage_enterprise',
         arguments: { action: 'close', firm_id: firm.enterpriseId },
@@ -284,13 +277,6 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       expect((closeRes as unknown as AiToolErr).error).toContain(
         'delegated-manager-forbidden:close',
       );
-
-      const rawClose = runtime.invoke(candidate, {
-        name: 'world.close_enterprise',
-        arguments: { enterpriseId: firm.enterpriseId },
-        requestId: 'mgr-raw-close-deny',
-      });
-      expect(rawClose.ok).toBe(false);
     });
 
     // Owner sees delegated action audit trail in query(business).

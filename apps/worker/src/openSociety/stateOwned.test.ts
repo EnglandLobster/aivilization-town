@@ -186,17 +186,19 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         // Manager tries to close power-station or draw private dividend -> rejected.
         const mgr = power!.ownerAgentId;
         t.turn(mgr, () => {
-          const closeRes = t.invoke(mgr, 'world.close_enterprise', {
-            enterpriseId: 'power-station',
+          const closeRes = t.invoke(mgr, 'manage_enterprise', {
+            action: 'close',
+            firm_id: 'power-station',
           });
           expect(closeRes.ok).toBe(false);
           expect(String(closeRes.error ?? JSON.stringify(closeRes.data))).toContain(
             'state-owned-enterprise-cannot-close',
           );
 
-          const divRes = t.invoke(mgr, 'world.pay_dividend', {
-            enterpriseId: 'power-station',
-            amount: 100,
+          const divRes = t.invoke(mgr, 'manage_enterprise', {
+            action: 'dividend',
+            firm_id: 'power-station',
+            amount_yuan: 100,
           });
           expect(divRes.ok).toBe(false);
           expect(String(divRes.error ?? JSON.stringify(divRes.data))).toContain(
@@ -239,8 +241,9 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           expect(String(blocked.error ?? JSON.stringify(blocked.data))).toContain(
             'state-owned-utility-reserve-protected',
           );
-          const closedByMgr = t.invoke(mgr, 'world.close_enterprise', {
-            enterpriseId: 'power-station',
+          const closedByMgr = t.invoke(mgr, 'manage_enterprise', {
+            action: 'close',
+            firm_id: 'power-station',
           });
           expect(closedByMgr.ok).toBe(false);
           const withdrawByMgr = t.invoke(mgr, 'world.withdraw_enterprise', {
@@ -253,7 +256,10 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         // Private firm (barber) can still close normally as before.
         const barberOwner = barber!.ownerAgentId;
         t.turn(barberOwner, () => {
-          const closed = t.ok(barberOwner, 'world.close_enterprise', { enterpriseId: 'barber' });
+          const closed = t.ok(barberOwner, 'manage_enterprise', {
+            action: 'close',
+            firm_id: 'barber',
+          });
           expect(closed.ok).toBe(true);
         });
         expect(t.runtime.state.world.enterprises['barber']?.status).toBe('closed');
@@ -286,8 +292,9 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         for (let day = 1; day <= 2; day += 1) {
           // Manager tries to close while losing money -> always refused.
           t.turn(powerMgr, () => {
-            const refused = t.invoke(powerMgr, 'world.close_enterprise', {
-              enterpriseId: 'power-station',
+            const refused = t.invoke(powerMgr, 'manage_enterprise', {
+              action: 'close',
+              firm_id: 'power-station',
             });
             expect(refused.ok).toBe(false);
             expect(String(refused.error ?? JSON.stringify(refused.data))).toContain(

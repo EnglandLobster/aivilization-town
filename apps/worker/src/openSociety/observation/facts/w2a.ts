@@ -270,39 +270,6 @@ function charter(input: W2aTranslateInput, change: 'granted' | 'suspended' | 'am
   };
 }
 
-function partnership(
-  input: W2aTranslateInput,
-  change: 'formed' | 'contributed' | 'distributed' | 'dissolved',
-): W2aTranslateResult {
-  const { payload } = input;
-  const enterpriseId = str(payload.enterpriseId);
-  const partnershipId = str(payload.partnershipId);
-  if (enterpriseId === undefined || partnershipId === undefined) return missing(true);
-  const members: unknown[] = Array.isArray(payload.members) ? payload.members : [];
-  const memberIds = members
-    .map((member) => str(record(member)?.memberId))
-    .filter((id): id is string => id !== undefined);
-  const shares: unknown[] = Array.isArray(payload.shares) ? payload.shares : [];
-  const distributed = shares.reduce<number>(
-    (sum, share) => sum + (num(record(share)?.amount) ?? 0),
-    0,
-  );
-  const amount = num(payload.total) ?? (distributed > 0 ? distributed : undefined);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'partnership',
-        enterpriseId,
-        partnershipId,
-        change,
-        ...(memberIds.length === 0 ? {} : { memberIds }),
-        ...(amount === undefined ? {} : { amount }),
-      },
-    ],
-  };
-}
-
 function skillTier(
   input: W2aTranslateInput,
   change: 'apprenticeship-agreed' | 'practice' | 'certificate' | 'training',
@@ -746,14 +713,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return charter(input, 'suspended');
     case 'CharterAmended':
       return charter(input, 'amended');
-    case 'PartnershipFormed':
-      return partnership(input, 'formed');
-    case 'PartnershipContributionTransferred':
-      return partnership(input, 'contributed');
-    case 'PartnershipProfitDistributed':
-      return partnership(input, 'distributed');
-    case 'PartnershipDissolved':
-      return partnership(input, 'dissolved');
     case 'ApprenticeshipAgreed':
       return skillTier(input, 'apprenticeship-agreed');
     case 'VocationalTrainingCompleted':

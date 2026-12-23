@@ -23,7 +23,7 @@ import {
   resolveResident,
 } from '../selfHeal';
 import { offerAndTell, proposeTemplate } from './agreements';
-import { actingFirm, type Firm, notYours, ownedBy, ownerOnly, runBy } from './enterprise';
+import { actingFirm, type Firm, heldBy, notYours, ownerOnly, runBy } from './enterprise';
 import {
   type AiNativeCallFn,
   availableRecipesForFirm,
@@ -100,10 +100,10 @@ export function execJobEmployment(
     case 'layoff': {
       // A manager may advertise; who is taken on and who goes is the owner's to say.
       const daily = action === 'post_job';
-      const target = actingFirm(input, firmRef, (daily ? runBy : ownedBy)(input.actorId));
+      const target = actingFirm(input, firmRef, (daily ? runBy : heldBy)(input.actorId));
       if (!target.ok) return target.err;
       const { firm } = target;
-      if (!runBy(input.actorId)(firm)) return notYours(input);
+      if (!runBy(input.actorId)(firm)) return notYours(input, firm);
       if (!daily && isDelegatedManager(firm, input.actorId)) return ownerOnly(action);
       if (daily) return postJob(input, call, firm);
       const person = resolveResident(input.state, input.args.employee_id!, {

@@ -15,6 +15,7 @@ import { deepFreeze } from '../deepFreeze';
 import {
   COUNTY_ENTERPRISE_TEMPLATES,
   COUNTY_PUBLIC_TEMPLATES,
+  openingPartners,
   COUNTY_RESIDENCE_LOCATIONS,
   countyV2BlockOf,
   countyV2InventoryValue,
@@ -354,7 +355,9 @@ function firmData(firm: FirmBlueprint) {
   return {
     chain: custom?.chain ?? template!.chain,
     industryTag: custom?.industryTag ?? template!.industryTag,
-    form: custom?.form ?? template!.form,
+    ...(template?.partnerSharePercent === undefined
+      ? {}
+      : { partnerSharePercent: template.partnerSharePercent }),
     placeId: custom?.placeId ?? template!.placeId,
     ownerJob: custom?.ownerJob ?? template!.ownerJob,
     workerJobs: custom?.workerJobs ?? template!.workerJobs,
@@ -472,9 +475,8 @@ export function civG2TownOpening(
       name: blueprintFirm.name,
       chain: data.chain,
       industryTag: data.industryTag,
-      form: data.form,
       ownerId: owner.id,
-      partnerIds: data.form === 'partnership' ? [owner.id, ...employeeIds.slice(0, 1)] : [],
+      ...openingPartners(data, employeeIds),
       placeId: data.placeId,
       employeeIds,
       cash,

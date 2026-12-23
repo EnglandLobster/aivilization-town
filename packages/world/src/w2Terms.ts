@@ -39,7 +39,6 @@ import {
   type LifeCourseTerms,
   type VisitorIdentity,
 } from '@aivilization/society';
-import { assertPartnershipTerms, type PartnershipTerms } from '@aivilization/enterprise';
 import { assertLowCashReminderPolicy, type LowCashReminderPolicy } from '@aivilization/enterprise';
 
 /** Every W2a clause a definition may carry. */
@@ -50,7 +49,6 @@ export type W2Terms = {
   readonly charter: CharterKernel;
   readonly builtStock: BuiltStockTerms;
   readonly lifeCourse: LifeCourseTerms;
-  readonly partnership: PartnershipTerms;
   readonly visitors: readonly VisitorIdentity[];
   readonly utilityNetwork: UtilityNetworkTerms;
   readonly environmentField: EnvironmentFieldTerms;
@@ -67,7 +65,6 @@ const W2_KEYS = [
   'charter',
   'builtStock',
   'lifeCourse',
-  'partnership',
   'visitors',
   'utilityNetwork',
   'environmentField',
@@ -126,7 +123,6 @@ export function assertW2Terms(terms: W2Terms): void {
   part('charter', () => assertCharterKernel(terms.charter));
   part('builtStock', () => assertBuiltStockTerms(terms.builtStock));
   part('lifeCourse', () => assertLifeCourseTerms(terms.lifeCourse));
-  part('partnership', () => assertPartnershipTerms(terms.partnership));
   part('visitors', () => {
     if (!isArrayOf(terms.visitors)) throw new Error('visitors');
     const ids = new Set<string>();

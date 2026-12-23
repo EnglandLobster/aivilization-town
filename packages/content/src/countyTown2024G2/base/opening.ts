@@ -144,7 +144,8 @@ export type CountyV2EnterpriseTemplate = {
   readonly name: string;
   readonly chain: CountyV2Enterprise['chain'];
   readonly industryTag: string;
-  readonly form: CountyV2Enterprise['form'];
+  /** The percent of it its first hand holds; absent: the owner alone holds it. */
+  readonly partnerSharePercent?: number;
   readonly placeId: string;
   readonly ownerJob: string;
   readonly workerJobs: readonly string[];
@@ -161,6 +162,15 @@ export type CountyV2EnterpriseTemplate = {
   readonly line?: string;
 };
 
+/** Its first hand holds the share the template gives a partner. */
+export const openingPartners = (
+  template: { readonly partnerSharePercent?: number },
+  hands: readonly string[],
+): Pick<CountyV2Enterprise, 'partners'> =>
+  template.partnerSharePercent === undefined || hands[0] === undefined
+    ? {}
+    : { partners: [{ id: hands[0], sharePercent: template.partnerSharePercent }] };
+
 /** The opening firms' templates (a later generation's opening picks from them). */
 export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] = [
   {
@@ -168,7 +178,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '丰收种植合作社',
     chain: 'agri-food',
     industryTag: 'agriculture',
-    form: 'cooperative',
     placeId: 'farm-fields',
     ownerJob: '农民',
     workerJobs: ['农民'],
@@ -199,7 +208,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '老周磨坊',
     chain: 'agri-food',
     industryTag: 'food-processing',
-    form: 'sole',
     placeId: 'county-mill',
     ownerJob: '磨坊工',
     workerJobs: ['磨坊工', '榨油工'],
@@ -228,7 +236,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '陈记面馆',
     chain: 'agri-food',
     industryTag: 'catering',
-    form: 'partnership',
+    partnerSharePercent: 40,
     placeId: 'county-noodle-shop',
     ownerJob: '面馆厨师',
     workerJobs: ['面馆厨师', '茶馆店员'],
@@ -258,7 +266,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '镇食堂',
     chain: 'agri-food',
     industryTag: 'catering',
-    form: 'sole',
     placeId: 'county-restaurant',
     ownerJob: '面馆厨师',
     workerJobs: ['面馆厨师', '超市店员'],
@@ -288,7 +295,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '镇口小卖部',
     chain: 'services',
     industryTag: 'retail',
-    form: 'sole',
     placeId: 'county-grocery',
     ownerJob: '店主',
     workerJobs: ['超市店员'],
@@ -304,7 +310,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '惠民超市',
     chain: 'services',
     industryTag: 'retail',
-    form: 'sole',
     placeId: 'county-supermarket',
     ownerJob: '店主',
     workerJobs: ['超市店员'],
@@ -332,7 +337,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '南窑砖瓦作坊',
     chain: 'building',
     industryTag: 'building-materials',
-    form: 'sole',
     placeId: 'county-brickworks',
     ownerJob: '砖瓦工',
     workerJobs: ['砖瓦工'],
@@ -349,7 +353,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '水泥作坊',
     chain: 'building',
     industryTag: 'building-materials',
-    form: 'sole',
     placeId: 'county-cement',
     ownerJob: '水泥工',
     workerJobs: ['水泥工'],
@@ -375,7 +378,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '张木匠家具铺',
     chain: 'light-industry',
     industryTag: 'carpentry',
-    form: 'sole',
     placeId: 'county-carpentry',
     ownerJob: '木工',
     workerJobs: ['木工'],
@@ -401,7 +403,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '豆香豆腐坊',
     chain: 'agri-food',
     industryTag: 'food-processing',
-    form: 'sole',
     placeId: 'county-tofu',
     ownerJob: '豆腐工',
     workerJobs: ['豆腐工'],
@@ -418,7 +419,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '镇生猪屠宰点',
     chain: 'agri-food',
     industryTag: 'food-processing',
-    form: 'sole',
     placeId: 'county-slaughter',
     ownerJob: '屠宰工',
     workerJobs: ['屠宰工'],
@@ -435,7 +435,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '老油坊',
     chain: 'agri-food',
     industryTag: 'food-processing',
-    form: 'sole',
     placeId: 'county-oil-press',
     ownerJob: '榨油工',
     workerJobs: ['榨油工'],
@@ -452,7 +451,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '镇运输队',
     chain: 'services',
     industryTag: 'logistics',
-    form: 'cooperative',
     placeId: 'county-transport',
     ownerJob: '司机',
     workerJobs: ['司机'],
@@ -469,7 +467,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '纺织作坊',
     chain: 'light-industry',
     industryTag: 'textiles',
-    form: 'sole',
     placeId: 'county-textile',
     ownerJob: '纺织工',
     workerJobs: ['纺织工'],
@@ -486,7 +483,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '成衣作坊',
     chain: 'light-industry',
     industryTag: 'textiles',
-    form: 'sole',
     placeId: 'county-garment',
     ownerJob: '成衣工',
     workerJobs: ['成衣工'],
@@ -503,7 +499,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '五金作坊',
     chain: 'energy-machinery',
     industryTag: 'machinery',
-    form: 'sole',
     placeId: 'county-hardware',
     ownerJob: '五金工',
     workerJobs: ['五金工'],
@@ -520,7 +515,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '家电修理铺',
     chain: 'energy-machinery',
     industryTag: 'repair',
-    form: 'sole',
     placeId: 'county-repair',
     ownerJob: '家电维修工',
     workerJobs: ['家电维修工', '五金工'],
@@ -537,7 +531,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '河沿茶馆',
     chain: 'services',
     industryTag: 'services',
-    form: 'sole',
     placeId: 'county-teahouse',
     ownerJob: '店主',
     workerJobs: ['茶馆店员'],
@@ -554,7 +547,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '小酒馆',
     chain: 'services',
     industryTag: 'services',
-    form: 'sole',
     placeId: 'county-tavern',
     ownerJob: '店主',
     workerJobs: ['茶馆店员'],
@@ -571,7 +563,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '县城旅馆',
     chain: 'services',
     industryTag: 'services',
-    form: 'sole',
     placeId: 'county-inn',
     ownerJob: '店主',
     workerJobs: ['旅馆服务员'],
@@ -588,7 +579,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '县球馆',
     chain: 'services',
     industryTag: 'services',
-    form: 'sole',
     placeId: 'county-gym',
     ownerJob: '球馆管理员',
     workerJobs: ['球馆管理员'],
@@ -605,7 +595,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '东街理发店',
     chain: 'services',
     industryTag: 'personal-service',
-    form: 'sole',
     placeId: 'county-barber',
     ownerJob: '理发师',
     workerJobs: ['理发师'],
@@ -622,7 +611,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '职教中心',
     chain: 'services',
     industryTag: 'education',
-    form: 'sole',
     placeId: 'county-vocational',
     ownerJob: '职教教师',
     workerJobs: ['职教教师'],
@@ -639,7 +627,6 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     name: '镇变电所',
     chain: 'energy-machinery',
     industryTag: 'energy',
-    form: 'cooperative',
     placeId: 'county-power',
     ownerJob: '五金工',
     workerJobs: ['五金工'],
@@ -1115,7 +1102,7 @@ export function countyTownV2Opening(
     const slots =
       staffing === 'owners-only'
         ? // A partnership is founded with its partner working in it (the opening's own fact).
-          template.form === 'partnership'
+          template.partnerSharePercent !== undefined
           ? 1
           : 0
         : Math.max(1, Math.round(template.employees * 0.05 * scale));
@@ -1293,12 +1280,8 @@ export function countyTownV2Opening(
       name: template.name,
       chain: template.chain,
       industryTag: template.industryTag,
-      form: template.form,
       ownerId,
-      partnerIds:
-        template.form === 'partnership'
-          ? [ownerId, ...employeesByTemplate.get(template.id)!.slice(0, 1)]
-          : [],
+      ...openingPartners(template, employeesByTemplate.get(template.id)!),
       placeId: template.placeId,
       employeeIds: employeesByTemplate.get(template.id)!,
       cash: template.cash,

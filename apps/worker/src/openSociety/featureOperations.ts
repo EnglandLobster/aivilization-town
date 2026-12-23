@@ -12,7 +12,6 @@
  * counterparty sees it in their brief and accepts it, and the acceptance performs the act through
  * the same handler. Neither party can consent for the other.
  */
-import type { PartnershipTerms } from '@aivilization/enterprise';
 import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
@@ -33,15 +32,19 @@ import {
   utilityNetworkLedgerOf,
   wasteStockLedgerOf,
   type TownDefinition,
+  type WorldCommandPolicies,
   type WorldEvent,
 } from '@aivilization/world';
 import { countyOpeningOfDefinition } from './countyG2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { landGrant } from './property/land';
+import { FIRM_DECISION } from './enterprise/firmDecision';
+import { firmDecide } from './enterprise/firmDecisions';
 import type { HouseholdRegistryState } from './household/householdTypes';
 import { interruptPreferencesOf } from './interrupts/interruptFilter';
 import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
 import { startPregnancy } from './lifeCourse/service';
+import { stableJson } from './jsonCommitments';
 import { yuanText } from './units/humanUnits';
 import type {
   FeatureConsent,
@@ -51,7 +54,7 @@ import type {
 } from './types';
 
 /** The operations this module performs; the runtime dispatches the other fourteen itself. */
-export const BATCH4_FEATURE_OPERATIONS = ['birth.agree', 'utility.connect'] as const;
+export const BATCH4_FEATURE_OPERATIONS = ['birth.agree', 'utility.connect', FIRM_DECISION] as const;
 export type Batch4FeatureOperation = (typeof BATCH4_FEATURE_OPERATIONS)[number];
 
 export function isBatch4FeatureOperation(name: string): name is Batch4FeatureOperation {
@@ -62,6 +65,7 @@ export type FeatureOperationContext = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly definition: TownDefinition;
+  readonly policies: WorldCommandPolicies;
   readonly actorId: string;
   readonly requestId: string;
   readonly payload: Readonly<Record<string, unknown>>;
@@ -183,6 +187,7 @@ export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: ()
 /** A short human line for an act leg: the operation and its arguments as the proposer wrote them. */
 function actSummary(operation: string, payload: Readonly<Record<string, unknown>>): string {
   // The acts a menu starts read as words in the other side's waiting line, not as JSON.
+  if (operation === FIRM_DECISION) return String(payload['summary']);
   if (operation === 'birth.agree' && typeof payload['carryingPartnerId'] === 'string')
     return `要个孩子（${String(payload['carryingPartnerId'])} 怀孕）`;
   if (operation === 'subscription.open')
@@ -213,16 +218,6 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
     return `买卖房产 ${String(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
   if (operation === 'property.lien')
     return `抵押房产 ${String(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
-  if (operation === 'partnership.form') {
-    const { form, members } = payload['terms'] as PartnershipTerms;
-    const shares = members.map(
-      (one) =>
-        `${one.memberId} 出资 ${yuanText(one.contribution)}、分 ${one.profitShareBps / 100}% 的利`,
-    );
-    return `合伙经营 ${String(payload['enterpriseId'])}（${form === 'general' ? '每个人都对合伙的债负全责' : '有限合伙'}）：${shares.join('；')}`;
-  }
-  if (operation === 'partnership.dissolve')
-    return `散伙 ${String(payload['partnershipId'])}：店里剩下的现金按约好的份额分掉`;
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }
@@ -274,6 +269,24 @@ export function consentGate(
     return { ready: false, outcome: refuse(`${operation}:needs-agreements`) };
   if (counterpartyIds.includes(context.actorId))
     return { ready: false, outcome: refuse(refusal('with-yourself')) };
+  // The same act still waiting for the same people is that offer; a second copy asks them twice.
+  const waiting = agreements.openAgreements
+    .map((id) => agreements.agreements[id]!)
+    .find(
+      ({ proposerId, legs }) =>
+        proposerId === context.actorId &&
+        legs.some(
+          (leg) =>
+            leg.kind === 'act' &&
+            leg.operation === operation &&
+            stableJson(leg.payload) === stableJson(context.payload),
+        ),
+    );
+  if (waiting !== undefined)
+    return {
+      ready: false,
+      outcome: read({ agreement: waiting.id, already: 'same-offer-waiting', counterpartyIds }),
+    };
   // Try the act as if accepted now: what could not be carried out is refused, not offered.
   const trial = agreedActRunner?.({ context, operation, counterpartyIds });
   if (trial?.kind === 'refused') return { ready: false, outcome: trial };
@@ -465,6 +478,7 @@ const OPERATIONS: Readonly<
 > = {
   'birth.agree': birthAgree,
   'utility.connect': utilityConnect,
+  [FIRM_DECISION]: firmDecide,
 };
 
 /** Runs one batch-4 operation; the caller has already checked that its mechanism is enabled. */

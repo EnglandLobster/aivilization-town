@@ -16,7 +16,6 @@ import type { BuiltFloor, BuiltFloorUse } from '@aivilization/premises';
 import type { EnvironmentFieldKind, NetworkConnectionMode } from '@aivilization/premises';
 import type { LifeStage } from '@aivilization/society';
 import type { EmergencyCategory } from '@aivilization/society';
-import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
 type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
 type PresenceSlotKind = string;
 
@@ -134,50 +133,6 @@ export type GuardianshipCustodyEventPayload = {
   readonly amount: number;
   readonly sourceEventId: string;
   readonly source: 'statutory';
-};
-
-/** A partnership formed from a charter and member contributions. */
-export type PartnershipFormedEventPayload = {
-  readonly enterpriseId: string;
-  readonly partnershipId: string;
-  readonly at: number;
-  readonly members: readonly PartnershipMember[];
-  /**
-   * Track H addition (optional so a Wave 0 fact stays valid): the full charter clauses the
-   * formation agreed to. A formation without it still records the member list.
-   */
-  readonly terms?: PartnershipTerms;
-};
-
-/** A partnership's committed contributions moved real balances into the firm (money conserved). */
-export type PartnershipContributionTransferredPayload = {
-  readonly enterpriseId: string;
-  readonly partnershipId: string;
-  readonly at: number;
-  /** A balanced domestic transaction: every entry is a real account and the sum is zero. */
-  readonly transaction: AccountingTransaction;
-};
-
-/** A partnership distributed surplus by its charter shares (money conserved). */
-export type PartnershipProfitDistributedPayload = {
-  readonly enterpriseId: string;
-  readonly partnershipId: string;
-  readonly at: number;
-  readonly total: number;
-  readonly shares: readonly { readonly memberId: string; readonly amount: number }[];
-  /** A balanced domestic transaction from the firm's account to each member. */
-  readonly transaction: AccountingTransaction;
-};
-
-/** A partnership dissolved by partner consent and settled remaining funds by charter shares. */
-export type PartnershipDissolvedPayload = {
-  readonly enterpriseId: string;
-  readonly partnershipId: string;
-  readonly at: number;
-  readonly total: number;
-  readonly shares: readonly { readonly memberId: string; readonly amount: number }[];
-  /** Absent when the firm held zero balance at dissolution. */
-  readonly transaction?: AccountingTransaction;
 };
 
 /** An apprenticeship agreement was formed: a job agreement carrying a training obligation. */
@@ -484,10 +439,6 @@ export const W2A_EVENT_TYPES = [
   'GuardianshipCustodyRecorded',
   'PregnancyStarted',
   'ResidentLaborCapacityChanged',
-  'PartnershipFormed',
-  'PartnershipContributionTransferred',
-  'PartnershipProfitDistributed',
-  'PartnershipDissolved',
   'ApprenticeshipAgreed',
   'VocationalTrainingCompleted',
   'PresenceServiceReserved',
@@ -538,10 +489,6 @@ export type W2AEventPayloadByType = {
   readonly GuardianshipCustodyRecorded: GuardianshipCustodyEventPayload;
   readonly PregnancyStarted: PregnancyStartedEventPayload;
   readonly ResidentLaborCapacityChanged: ResidentLaborCapacityChangedPayload;
-  readonly PartnershipFormed: PartnershipFormedEventPayload;
-  readonly PartnershipContributionTransferred: PartnershipContributionTransferredPayload;
-  readonly PartnershipProfitDistributed: PartnershipProfitDistributedPayload;
-  readonly PartnershipDissolved: PartnershipDissolvedPayload;
   readonly ApprenticeshipAgreed: ApprenticeshipAgreedEventPayload;
   readonly VocationalTrainingCompleted: VocationalTrainingCompletedPayload;
   readonly PresenceServiceReserved: PresenceServiceEventPayload;

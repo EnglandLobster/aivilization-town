@@ -14,7 +14,6 @@ export type FirmBlueprint = {
   readonly custom?: {
     readonly chain: 'agri-food' | 'building' | 'light-industry' | 'energy-machinery' | 'services';
     readonly industryTag: string;
-    readonly form: 'sole' | 'partnership' | 'cooperative';
     readonly placeId: string;
     readonly ownerJob: string;
     readonly workerJobs: readonly string[];
@@ -65,7 +64,6 @@ const sanitation = (workers: number): PublicPostBlueprint => ({
 const sandPit: NonNullable<FirmBlueprint['custom']> = {
   chain: 'building',
   industryTag: 'building-materials',
-  form: 'sole',
   placeId: 'county-brickworks',
   ownerJob: '砖瓦工',
   workerJobs: ['砖瓦工', '司机'],
@@ -80,7 +78,6 @@ const sandPit: NonNullable<FirmBlueprint['custom']> = {
 const timberYard: NonNullable<FirmBlueprint['custom']> = {
   chain: 'building',
   industryTag: 'timber',
-  form: 'sole',
   placeId: 'county-carpentry',
   ownerJob: '木工',
   workerJobs: ['木工', '司机'],
@@ -95,7 +92,6 @@ const timberYard: NonNullable<FirmBlueprint['custom']> = {
 const sawmill: NonNullable<FirmBlueprint['custom']> = {
   chain: 'building',
   industryTag: 'timber',
-  form: 'sole',
   placeId: 'county-carpentry',
   ownerJob: '木工',
   workerJobs: ['木工'],
@@ -110,7 +106,6 @@ const sawmill: NonNullable<FirmBlueprint['custom']> = {
 const shoeWorks: NonNullable<FirmBlueprint['custom']> = {
   chain: 'light-industry',
   industryTag: 'textiles',
-  form: 'sole',
   placeId: 'county-garment',
   ownerJob: '成衣工',
   workerJobs: ['成衣工'],

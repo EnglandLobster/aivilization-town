@@ -5,10 +5,14 @@ import {
   activeDelegatedManagerIds,
   activePayrollReserveCents,
   earnedPayrollArrears,
+  heldBySeveral,
+  insidersOf,
   isDelegatedManager,
-  isEnterpriseOwnerOrManager,
   maxDividendCashCents,
   netOpenJobSlots,
+  nobodyActsAlone,
+  percentOf,
+  sharesOf,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
 import {
@@ -48,7 +52,8 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
     .filter((e) => {
       if (
         args.scope === 'mine' &&
-        !isEnterpriseOwnerOrManager(e, actorId) &&
+        !insidersOf(e).includes(actorId) &&
+        !isDelegatedManager(e, actorId) &&
         !(e.employeeAgentIds as readonly string[]).includes(actorId)
       )
         return false;
@@ -151,13 +156,15 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       const firmOrders = openOrderRowsFor(input, { enterpriseId: firm.enterpriseId });
       const activeManagerIds = activeDelegatedManagerIds(firm);
       const myRole =
-        firm.ownerAgentId === actorId
+        firm.ownerAgentId === actorId && !nobodyActsAlone(firm)
           ? 'owner'
-          : isDelegatedManager(firm, actorId)
-            ? 'manager'
-            : (firm.employeeAgentIds as readonly string[]).includes(actorId)
-              ? 'employee'
-              : 'visitor';
+          : insidersOf(firm).includes(actorId)
+            ? 'partner'
+            : isDelegatedManager(firm, actorId)
+              ? 'manager'
+              : (firm.employeeAgentIds as readonly string[]).includes(actorId)
+                ? 'employee'
+                : 'visitor';
       const delegatedAudit = readEnterpriseDelegatedAuditFor(w, firm.enterpriseId).map((entry) => ({
         at: formatTownTime(entry.at, dayMs),
         actorId: entry.actorId,
@@ -172,6 +179,18 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         myRole,
         ownerId: firm.ownerAgentId,
         ownerName: residentNameOf(state, firm.ownerAgentId, input.manifest),
+        ...(heldBySeveral(firm)
+          ? {
+              partners: sharesOf(firm).map(({ id, share }) => ({
+                id,
+                name: residentNameOf(state, id, input.manifest),
+                sharePercent: percentOf(share),
+              })),
+              decides: nobodyActsAlone(firm)
+                ? '一起管的钱：每次动钱都要全员签'
+                : `日常由 ${residentNameOf(state, firm.ownerAgentId, input.manifest)} 管${firm.soloLimit === undefined ? '' : `，一次最多付 ${centsToYuan(firm.soloLimit)} 元，再多要全员签`}；换人、改份额、散伙要全员签`,
+            }
+          : {}),
         ...(activeManagerIds.length === 0
           ? {}
           : {
@@ -214,7 +233,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         maxDividendYuan,
         ...(unpaidEarnedWorkers.length === 0 ? {} : { unpaidEarnedWorkers }),
         inventory: firm.inventory,
-        ...(myRole === 'owner' || myRole === 'manager' ? { books: shopBooks(input, firm) } : {}),
+        ...(myRole !== 'employee' && myRole !== 'visitor' ? { books: shopBooks(input, firm) } : {}),
         shelves,
         ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),
         productionMode,

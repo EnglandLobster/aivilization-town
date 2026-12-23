@@ -14,9 +14,11 @@ export {
   hiredAs,
   decideSetProductionLine,
   evaluateEnterpriseLifecycle,
+  holdersOf,
   isEnterpriseOperational,
   normalizeEnterpriseState,
   ownershipPayments,
+  sharesOf,
 } from '@aivilization/enterprise';
 export type {
   EnterpriseDecision,

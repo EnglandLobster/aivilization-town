@@ -42,16 +42,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     key: 'enterprise',
-    plain: '企业组织：账簿与报表、合伙、分支机构、特许经营、章程授权、经理指令',
-    members: [
-      'ledger.*',
-      'report.*',
-      'partnership.*',
-      'branch.*',
-      'format.*',
-      'franchise.*',
-      'charter.*',
-    ],
+    plain: '企业组织：账簿与报表、分支机构、特许经营、章程授权、经理指令',
+    members: ['ledger.*', 'report.*', 'branch.*', 'format.*', 'franchise.*', 'charter.*'],
   },
   {
     key: 'civic',

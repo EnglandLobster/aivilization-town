@@ -13,7 +13,7 @@ import {
   type Controller,
   type ControlAuthorizationPort,
 } from '@aivilization/authority';
-import type { EnterpriseState } from './model';
+import { nobodyActsAlone, type EnterpriseState } from './model';
 import { DELEGATED_MANAGER_OPERATIONS, isDelegatedManager } from './organization';
 
 export const ENTERPRISE_CONTROL_VERSION = 'resident-enterprise-control-v1';
@@ -70,6 +70,7 @@ export function enterpriseManagementAuthority(
   operation: EnterpriseManagementOperation,
   authorize?: ControlAuthorizationPort,
 ): EnterpriseManagementAuthority | undefined {
+  if (nobodyActsAlone(e)) return undefined;
   const grant = resourceAdministration(enterpriseControlResource(e), actorId, authorize);
   if (!grant) return undefined;
   return {
@@ -178,6 +179,7 @@ export function enterpriseMayOperate(
   operation: EnterpriseManagementOperation,
   authorize?: ControlAuthorizationPort,
 ): boolean {
+  if (nobodyActsAlone(e)) return false;
   if (enterpriseDelegatedAuthority(e, actorId, operation)) return true;
   // Delegated managers strictly never gain non-delegated authority (close, layoff, control, capital).
   if (isDelegatedManager(e, actorId) && !DELEGATED_MANAGER_OPERATIONS.has(operation)) return false;

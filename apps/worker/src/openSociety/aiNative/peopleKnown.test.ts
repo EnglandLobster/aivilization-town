@@ -150,7 +150,7 @@ describe('people', () => {
       },
     };
     expect(enterpriseRoleLabel(firmWithManagerAndShare, ownerId, '店主')).toBe('店主');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, shareholderId, '超市店员')).toBe('股东');
+    expect(enterpriseRoleLabel(firmWithManagerAndShare, shareholderId, '超市店员')).toBe('合伙人');
     expect(enterpriseRoleLabel(firmWithManagerAndShare, managerId, '超市店员')).toBe('店长');
     expect(enterpriseRoleLabel(firmWithManagerAndShare, clerkId, '超市店员')).toBe('超市店员');
 

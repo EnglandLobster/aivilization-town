@@ -433,7 +433,7 @@ describe('firms', () => {
         actorId: owner,
         amount: 100_000,
       }),
-    ).toBe('pay-earned-wages-first');
+    ).toMatchObject({ code: 'pay-earned-wages-first' });
 
     const moneyBeforeAuto = totalMoneyCents(runtime.state);
     const workerBeforeAuto = runtime.state.world.agents[worker]!.balance;
@@ -444,7 +444,7 @@ describe('firms', () => {
       amount_yuan: 1000,
     }) as AiToolOk;
     expect(autoDiv.ok, JSON.stringify(autoDiv)).toBe(true);
-    expect((autoDiv.effects ?? []).join(' ')).toContain('已自动先结清员工当期已赚工资');
+    expect((autoDiv.effects ?? []).join(' ')).toContain('先结清了欠的工钱');
     expect(runtime.state.world.agents[worker]!.balance).toBeGreaterThan(workerBeforeAuto);
     expect(runtime.state.world.agents[owner]!.balance).toBe(ownerBeforeAuto + 100_000);
     expect(totalMoneyCents(runtime.state)).toBe(moneyBeforeAuto);

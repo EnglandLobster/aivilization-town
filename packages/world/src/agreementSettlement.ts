@@ -58,7 +58,9 @@ export type AgreementSettlementPayload = {
     | 'case'
     | 'filing-fee'
     | 'security'
-    | 'ward-care';
+    | 'ward-care'
+    /** Money a firm's holders, or whoever runs it, pay out of it. */
+    | 'firm-payment';
   readonly transfers: readonly AgreementSettlementTransfer[];
   /** Pledged goods taken by title when a security right is enforced. */
   readonly goods?: readonly AgreementSettlementGoods[];

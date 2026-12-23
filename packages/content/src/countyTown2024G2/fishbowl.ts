@@ -23,6 +23,7 @@ import { g2HomeCapacity } from './opening';
 import {
   COUNTY_ENTERPRISE_TEMPLATES,
   COUNTY_PUBLIC_TEMPLATES,
+  openingPartners,
   countyV2BlockOf,
   countyV2InventoryValue,
   countyV2OccupationWage,
@@ -471,9 +472,8 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       name: base.name,
       chain: base.chain,
       industryTag: base.industryTag,
-      form: base.form,
       ownerId: staff.owner,
-      partnerIds: base.form === 'partnership' ? [staff.owner, ...staff.hands.slice(0, 1)] : [],
+      ...openingPartners(base, staff.hands),
       placeId: base.placeId,
       employeeIds: staff.hands,
       cash: Math.round((base.cash * CASH_SHARE) / 10_000) * 10_000,

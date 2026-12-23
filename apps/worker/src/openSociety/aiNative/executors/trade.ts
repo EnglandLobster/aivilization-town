@@ -40,6 +40,8 @@ import {
   resolveResident,
   yuanToCents,
 } from '../selfHeal';
+import { actingFirm, heldBy } from './enterprise';
+import { payFromFirm } from './firmHolders';
 import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
 import type { TownToolName } from '../toolContract';
 import {
@@ -163,6 +165,25 @@ export function execTransferPay(
       '没有说给多少钱，或给什么东西。',
       '给钱填 amount_yuan；给东西填 commodity 和 quantity。',
     );
+  if (input.args.as_enterprise_id !== undefined) {
+    if (commodity !== undefined)
+      return aiErr(
+        'firm-gives-money-only',
+        '以店的名义只能付钱，不能白送店里的货。',
+        '卖货用 market_sell；去掉 commodity 和 quantity 再付钱。',
+      );
+    const target = actingFirm(input, input.args.as_enterprise_id, heldBy(input.actorId));
+    if (!target.ok) return target.err;
+    const account = payee.kind === 'enterprise' ? `enterprise:${payee.id}` : payee.id;
+    return payFromFirm(
+      input,
+      call,
+      target.firm,
+      { account, name: payee.name },
+      cents,
+      input.args.purpose,
+    );
+  }
   if (payee.id === input.actorId)
     return aiErr('transfer-to-self', '收的人就是你自己，不用给。', '换成要给的人。');
   // Goods and money go together or not at all: the money is counted before the goods are handed over.

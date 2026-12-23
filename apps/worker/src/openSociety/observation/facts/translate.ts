@@ -1169,6 +1169,27 @@ function translateWorldEvent(
         origin,
       });
       break;
+    case 'EnterprisePartnersChanged': {
+      const enterpriseId = str(payload.enterpriseId) ?? 'unknown';
+      const moves = Array.isArray(payload.moves)
+        ? payload.moves.map((move) => record(move) ?? {})
+        : [];
+      const sum = (key: 'paidIn' | 'takenOut') =>
+        moves.reduce((all, move) => all + (num(move[key]) ?? 0), 0);
+      writer.emit({
+        kind: 'partnership',
+        enterpriseId,
+        memberIds: [
+          ...new Set([
+            ...Object.keys(record(payload.shares) ?? {}),
+            ...moves.map((move) => str(move.agentId) ?? ''),
+          ]),
+        ].filter((id) => id !== ''),
+        ...(sum('paidIn') === 0 ? {} : { paidIn: sum('paidIn') }),
+        ...(sum('takenOut') === 0 ? {} : { takenOut: sum('takenOut') }),
+      });
+      break;
+    }
     case 'EnterpriseMemberJoined': {
       const enterpriseId = str(payload.enterpriseId) ?? 'unknown';
       writer.emit({

@@ -16,7 +16,7 @@ import type { StateOwnedSubsidySettledPayload } from './stateOwned';
 import type { PublicInfraUpgradedPayload } from './publicInfra';
 import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalendar';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
-import type { EnterpriseOwnership } from '@aivilization/enterprise';
+import type { EnterpriseOwnership, EnterprisePartnersChanged } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
@@ -751,6 +751,13 @@ export type EnterpriseBankruptcyDeclaredPayload = {
   readonly balance: number;
   readonly insolvencyStartedAt: number;
   readonly policyVersion: string;
+};
+
+/** Who holds a firm changed, with the money and goods that went in and out of it for that. */
+export type EnterprisePartnersChangedPayload = Omit<EnterprisePartnersChanged, 'type'> & {
+  readonly enterpriseId: string;
+  /** Everybody who signed it; absent: a holder died or left the town. */
+  readonly signedBy?: readonly string[];
 };
 
 export type EnterpriseDividendPaidPayload = {
@@ -2208,6 +2215,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseFounded: EnterpriseFoundedPayload;
   readonly EnterpriseMemberJoined: EnterpriseMemberJoinedPayload;
   readonly EnterpriseFunded: EnterpriseFundedPayload;
+  readonly EnterprisePartnersChanged: EnterprisePartnersChangedPayload;
   readonly EnterpriseInsolvencyStarted: EnterpriseInsolvencyStartedPayload;
   readonly EnterpriseSolvencyRestored: EnterpriseSolvencyRestoredPayload;
   readonly EnterpriseBankruptcyDeclared: EnterpriseBankruptcyDeclaredPayload;

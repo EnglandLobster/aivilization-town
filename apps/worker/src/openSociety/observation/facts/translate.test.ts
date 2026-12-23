@@ -82,7 +82,20 @@ function town() {
     expect(result.ok, `${name}: ${result.error}`).toBe(true);
     return result;
   };
-  return { root, runtime, ids, call, ok, request };
+  const found = (actor: string, enterpriseId: string, name: string) =>
+    ok(actor, 'feature.invoke', {
+      operation: 'firm.decide',
+      payload: JSON.stringify({
+        act: 'found',
+        enterpriseId,
+        name,
+        occupationName: '农民',
+        rows: [{ id: actor, share: 1, paysInCents: 10_000_000, takesCents: 0 }],
+        managerId: actor,
+        summary: name,
+      }),
+    });
+  return { root, runtime, ids, call, ok, found, request };
 }
 
 describe('observation facts ACL', () => {
@@ -220,12 +233,7 @@ describe('observation facts ACL', () => {
     const t = town();
     const owner = t.ids[0]!;
     const enterpriseId = 'resident-audit-enterprise';
-    t.ok(owner, 'world.found_enterprise', {
-      enterpriseId,
-      name: 'Audit trading firm',
-      occupationName: '农民',
-      initialCapital: 100_000,
-    });
+    t.found(owner, enterpriseId, 'Audit trading firm');
     const commodity = Object.values(t.runtime.state.world.marketPools)[0]?.commodity;
     if (commodity === undefined) {
       t.runtime.close();
@@ -287,12 +295,7 @@ describe('observation facts ACL', () => {
     const t = town();
     const [owner, worker, patient] = t.ids;
     const commodity = Object.values(t.runtime.state.world.marketPools)[0]?.commodity;
-    t.ok(owner!, 'world.found_enterprise', {
-      enterpriseId: 'audit-firm',
-      name: 'Audit firm',
-      occupationName: '农民',
-      initialCapital: 100_000,
-    });
+    t.found(owner!, 'audit-firm', 'Audit firm');
     t.ok(owner!, 'world.post_job', { enterpriseId: 'audit-firm', wageOffer: 5, openSlots: 1 });
     t.ok(worker!, 'world.join_enterprise', { enterpriseId: 'audit-firm' });
     t.ok(owner!, 'world.layoff_employee', {

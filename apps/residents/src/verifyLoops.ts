@@ -20,11 +20,13 @@ import {
   builtPlaces,
   CONSTRUCTION_TRADE,
   factoryStateOf,
+  holdersOf,
   industryStateOf,
   isMarketDayIndex,
   marketCalendarScheduleOf,
   practiceHoursOf,
   propertyRegistryOf,
+  sharesOf,
   siteOnParcel,
 } from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
@@ -798,6 +800,333 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         firm_id: firm.enterpriseId,
         amount_yuan: 1,
       });
+    },
+  },
+  {
+    id: 'firm-of-several',
+    domain: 'employment-business',
+    description:
+      'Two open a shop with their money, share out a profit, take in a third and let one go; what one may pay alone is limited; at the end its wages are made up by the shares; each step signed by all or not done',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const world = () => runtime.state.world;
+      const book = () => runtime.state.agreements!;
+      const last = () => Object.values(book().agreements).at(-1)!;
+      const answer = (by: string, ref_id: string, yes = true) =>
+        ctx.mustOk(by, 'respond_agreement', { ref_id, answer: yes ? 'accept' : 'decline' });
+      const manage = (by: string, args: object) => ctx.mustOk(by, 'manage_enterprise', { ...args });
+      const held = (id: string) =>
+        sharesOf(world().enterprises[id]!)
+          .map((one) => `${one.id}:${Math.round(one.share * 10_000)}`)
+          .join(' ');
+      const shares = (...of: readonly (readonly [string, number])[]) =>
+        [...of]
+          .sort(([x], [y]) => (x < y ? -1 : 1))
+          .map(([id, bps]) => `${id}:${bps}`)
+          .join(' ');
+
+      // The town opens with one such shop.
+      const chens = world().enterprises['noodle-shop']!;
+      const [partner] = holdersOf(chens).filter((id) => id !== String(chens.ownerAgentId));
+      need(
+        held('noodle-shop') === shares([String(chens.ownerAgentId), 6_000], [partner!, 4_000]),
+        `the noodle shop is not held 60 to 40: ${held('noodle-shop')}`,
+      );
+      const theirs = await ctx.mustOk(partner!, 'query_table', {
+        topic: 'business',
+        scope: 'mine',
+      });
+      need(theirs.content.includes(chens.name), 'a partner cannot read their own shop');
+
+      const [a, b, c, d] = buildersIn(runtime.manifest) as [string, string, string, string];
+      const all = [a, b, c, d];
+      for (const id of all) {
+        await ctx.fundFromRichest(id, 6_000);
+        await ctx.goToAndArrive(id, 'county-gate');
+      }
+      const cash = () => Object.fromEntries(all.map((id) => [id, ctx.balanceOf(id)]));
+      const moved = (
+        before: Readonly<Record<string, number>>,
+        by: Readonly<Record<string, number>>,
+      ) => {
+        const now = cash();
+        for (const id of all)
+          need(
+            now[id]! - before[id]! === (by[id] ?? 0),
+            `${id} moved ${now[id]! - before[id]!} cents, not ${by[id] ?? 0}`,
+          );
+      };
+
+      // Two put money together. One signature founds nothing and moves nothing.
+      let before = cash();
+      await manage(a, {
+        action: 'found',
+        firm_name: '两人杂货',
+        industry_tag: 'retail',
+        amount_yuan: 3_000,
+        partners: [{ person: b, amount_yuan: 2_000 }],
+      });
+      const founding = last();
+      const mine = () => Object.values(world().enterprises).find((one) => one.name === '两人杂货');
+      need(mine() === undefined, 'founded on one signature');
+      moved(before, {});
+      const brief = ctx.brief(b);
+      need(
+        ['占 60%', '占 40%', '出 2000 元', `ref_id="${founding.id}"`].every((one) =>
+          brief.includes(one),
+        ),
+        `b does not read what they sign: ${brief}`,
+      );
+      await answer(b, founding.id);
+      const firmId = mine()!.enterpriseId;
+      const firm = () => world().enterprises[firmId]!;
+      moved(before, { [a]: -300_000, [b]: -200_000 });
+      need(
+        firm().balance === 500_000 && held(firmId) === shares([a, 6_000], [b, 4_000]),
+        held(firmId),
+      );
+
+      // Whoever runs it takes a shop for it, buys and sells without asking; the profit is shared by the shares.
+      const taken = new Set(Object.values(world().enterprises).map((one) => one.placeId));
+      const empty = runtime.manifest.townDefinition!.w1!.land.shopfronts!.find(
+        ({ placeId }) => !taken.has(placeId),
+      )!;
+      await manage(a, { action: 'move', firm_id: firmId, place_id: empty.placeId });
+      await ctx.mustOk(a, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '大米',
+        quantity: 10,
+        as_enterprise_id: firmId,
+      });
+      const outsider = await ctx.call(b, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '大米',
+        quantity: 1,
+        as_enterprise_id: firmId,
+      });
+      need(!outsider.ok, 'a partner who does not run it trades for it');
+      before = cash();
+      await manage(a, { action: 'dividend', firm_id: firmId, amount_yuan: 100.01 });
+      moved(before, { [a]: 6_001, [b]: 4_000 });
+      need(ctx.brief(b).includes('分红，你收到 40 元'), 'b is not told of the dividend');
+
+      // A third comes in with money for a fifth of it; the two keep their proportion.
+      before = cash();
+      await manage(b, {
+        action: 'partners',
+        firm_id: firmId,
+        partners: [{ person: c, amount_yuan: 1_000, share_percent: 20 }],
+        solo_limit_yuan: 500,
+      });
+      const joining = last().id;
+      await manage(b, {
+        action: 'partners',
+        firm_id: firmId,
+        partners: [{ person: c, amount_yuan: 1_000, share_percent: 20 }],
+        solo_limit_yuan: 500,
+      });
+      need(last().id === joining, 'the same offer was made twice');
+      await answer(c, joining);
+      moved(before, {});
+      need(held(firmId) === shares([a, 6_000], [b, 4_000]), 'shares changed before all signed');
+      await answer(a, joining);
+      moved(before, { [c]: -100_000 });
+      need(held(firmId) === shares([a, 4_800], [b, 3_200], [c, 2_000]), held(firmId));
+
+      // Up to the limit whoever runs it pays alone; above it, by any tool, nobody does.
+      const pay = (by: string, amount_yuan: number) =>
+        ctx.mustOk(by, 'transfer_pay', {
+          as_enterprise_id: firmId,
+          to_account: d,
+          amount_yuan,
+          purpose: '修柜台',
+        });
+      before = cash();
+      await pay(a, 300);
+      moved(before, { [d]: 30_000 });
+      const wholesale = await ctx.call(a, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '大米',
+        quantity: 200,
+        as_enterprise_id: firmId,
+      });
+      need(
+        !wholesale.ok && wholesale.content.includes('above-solo-limit'),
+        `the limit does not hold: ${wholesale.content}`,
+      );
+      before = cash();
+      await pay(a, 800);
+      await answer(b, last().id);
+      moved(before, {});
+      await answer(c, last().id, false);
+      moved(before, {});
+      need(firm().status === 'active', 'a no closed the shop');
+      await pay(c, 800);
+      await answer(a, last().id);
+      await answer(b, last().id);
+      moved(before, { [d]: 80_000 });
+
+      // One goes, with what they agreed on; the others keep the proportion they had.
+      before = cash();
+      await manage(b, {
+        action: 'partners',
+        firm_id: firmId,
+        partners: [{ person: b, share_percent: 0, takes_yuan: 1_200 }],
+      });
+      const leaving = last().id;
+      await answer(a, leaving);
+      moved(before, {});
+      await answer(c, leaving);
+      moved(before, { [b]: 120_000 });
+      need(held(firmId) === shares([a, 7_059], [c, 2_941]), held(firmId));
+      const gone = await ctx.call(b, 'manage_enterprise', { action: 'close', firm_id: firmId });
+      need(!gone.ok, 'who has left still decides');
+
+      // Its last hand has worked for wages its cash does not cover any more: at the end the holders
+      // make them up by their shares, and what is left is shared the same way.
+      await manage(a, { action: 'dividend', firm_id: firmId, amount_yuan: 400 });
+      await ctx.mustOk(a, 'job_employment', {
+        action: 'hire',
+        firm_id: firmId,
+        employee_id: d,
+        daily_wage_yuan: 400,
+      });
+      await answer(d, last().id);
+      await ctx.goToAndArrive(d, empty.placeId);
+      await ctx.mustOk(d, 'work_shift', { action: 'start', firm_id: firmId, hours: 4 });
+      while (firm().balance > 50_000) await pay(a, 500);
+      if (firm().balance > 1_000) await pay(a, Math.floor(firm().balance / 100) - 10);
+      ctx.advance(5 * HOUR_MS);
+      const owed = firm().wageArrears ?? 0;
+      need(owed > 0 && owed > firm().balance, `no wages are owed: ${owed} of ${firm().balance}`);
+      const short = Math.ceil(owed - firm().balance);
+      const goods = firm().inventory['大米'] ?? 0;
+      const rice = (id: string) => world().agents[id]!.inventory['大米'] ?? 0;
+      const riceBefore = rice(a) + rice(c);
+      before = cash();
+      await manage(c, { action: 'close', firm_id: firmId });
+      need(firm().status === 'active', 'closed on one signature');
+      await answer(a, last().id);
+      need(firm().status === 'closed', 'all signed, and it is not closed');
+      const paid = { a: before[a]! - ctx.balanceOf(a), c: before[c]! - ctx.balanceOf(c) };
+      need(
+        paid.a + paid.c === short && Math.abs(paid.a - short * 0.7059) <= 1,
+        `what was missing is not shared: ${JSON.stringify({ short, ...paid })}`,
+      );
+      need(firm().wageArrears === 0 && ctx.balanceOf(d) > before[d]!, 'the hand was not paid');
+      need(rice(a) + rice(c) - riceBefore === goods && goods > 0, 'goods were lost at the end');
+    },
+  },
+  {
+    id: 'purse-of-several',
+    domain: 'employment-business',
+    description:
+      'Three keep money together that none of them can touch alone; all sign and it is paid; one leaves town with their part, and the other two go on',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const world = () => runtime.state.world;
+      const last = () => Object.values(runtime.state.agreements!.agreements).at(-1)!;
+      const answer = (by: string, yes = true) =>
+        ctx.mustOk(by, 'respond_agreement', {
+          ref_id: last().id,
+          answer: yes ? 'accept' : 'decline',
+        });
+      const free = buildersIn(runtime.manifest).filter(
+        (id) =>
+          !Object.values(propertyRegistryOf(world()).records).some(
+            (one) =>
+              one.holderId === id || one.shares?.some((share) => share.holderId === id) === true,
+          ),
+      );
+      const [a, b, c, payee] = free as [string, string, string, string];
+      for (const id of [a, b, c, payee]) {
+        await ctx.fundFromRichest(id, 1_000);
+        await ctx.goToAndArrive(id, 'county-gate');
+      }
+      await ctx.mustOk(a, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '三家办事钱',
+        amount_yuan: 200,
+        partners: [
+          { person: b, amount_yuan: 200 },
+          { person: c, amount_yuan: 200 },
+        ],
+        solo_limit_yuan: 0,
+      });
+      await answer(b);
+      need(
+        Object.values(world().enterprises).every((one) => one.name !== '三家办事钱'),
+        'opened with one signature missing',
+      );
+      await answer(c);
+      const purseId = Object.values(world().enterprises).find(
+        (one) => one.name === '三家办事钱',
+      )!.enterpriseId;
+      const held = () => world().enterprises[purseId]!.balance;
+      need(held() === 60_000, `the purse holds ${held()}`);
+
+      // Whatever way one of them tries it alone, nothing moves.
+      for (const [tool, args] of [
+        [
+          'port_or_intertown_trade',
+          { action: 'import', commodity: '大米', quantity: 1, as_enterprise_id: purseId },
+        ],
+        [
+          'set_shop_policy',
+          { firm_id: purseId, auto_restock: true, skus: [{ commodity: '大米', target_stock: 5 }] },
+        ],
+        [
+          'job_employment',
+          { action: 'post_job', firm_id: purseId, open_slots: 1, daily_wage_yuan: 500 },
+        ],
+        [
+          'job_employment',
+          { action: 'hire', firm_id: purseId, employee_id: payee, daily_wage_yuan: 500 },
+        ],
+        ['manage_enterprise', { action: 'move', firm_id: purseId, place_id: 'county-gate' }],
+      ] as const) {
+        const tried = await ctx.call(a, tool, args);
+        need(!tried.ok, `${a} did ${tool} for the purse alone: ${tried.content}`);
+      }
+      need(held() === 60_000, 'money left the purse without its people');
+
+      const pay = (by: string) =>
+        ctx.mustOk(by, 'transfer_pay', {
+          as_enterprise_id: purseId,
+          to_account: payee,
+          amount_yuan: 150,
+          purpose: '请人写挽联',
+        });
+      const before = ctx.balanceOf(payee);
+      await pay(b);
+      await answer(a);
+      need(held() === 60_000, 'paid with one signature missing');
+      await answer(c, false);
+      need(held() === 60_000 && ctx.balanceOf(payee) === before, 'paid against a no');
+      await pay(a);
+      await answer(c);
+      await answer(b);
+      need(held() === 45_000 && ctx.balanceOf(payee) === before + 15_000, 'signed by all, unpaid');
+
+      // Who leaves the town for good takes their part along; it is the others' purse then.
+      const moneyBefore = ctx.totalDomesticMoneyCents();
+      const cBefore = ctx.balanceOf(c);
+      await ctx.mustOk(c, 'leave_town', { action: 'leave_for_good' });
+      need(world().agents[c] === undefined, 'c is still here');
+      need(held() === 30_000, `the purse holds ${held()} after one of three left`);
+      need(
+        moneyBefore - ctx.totalDomesticMoneyCents() === cBefore + 15_000,
+        `c took ${moneyBefore - ctx.totalDomesticMoneyCents()} along, not ${cBefore + 15_000}`,
+      );
+      await ctx.mustOk(a, 'manage_enterprise', { action: 'close', firm_id: purseId });
+      await answer(b);
+      need(world().enterprises[purseId]!.status === 'closed', 'the two cannot divide it');
     },
   },
   {

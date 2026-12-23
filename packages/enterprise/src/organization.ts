@@ -1,6 +1,6 @@
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
 import type { EnterpriseManagementOperation } from './control';
-import type { EnterpriseState } from './model';
+import { nobodyActsAlone, type EnterpriseState } from './model';
 
 /**
  * Daily enterprise management operations delegated to appointed store managers (`delegated-managers-v1`).
@@ -20,14 +20,18 @@ export type DelegatedManagerActionEntry = {
   readonly detail: string;
 };
 
+type Managed = Pick<
+  EnterpriseState,
+  'ownerAgentId' | 'employeeAgentIds' | 'operatingPolicy' | 'ownershipShares' | 'soloLimit'
+>;
+
 /**
  * Active delegated managers configured on an enterprise's operating policy.
  * Always intersected with current `employeeAgentIds` and excludes the owner so a laid-off
  * or departed employee loses delegated authority immediately with zero dangling privileges.
  */
-export function activeDelegatedManagerIds(
-  enterprise: Pick<EnterpriseState, 'ownerAgentId' | 'employeeAgentIds' | 'operatingPolicy'>,
-): readonly AgentId[] {
+export function activeDelegatedManagerIds(enterprise: Managed): readonly AgentId[] {
+  if (nobodyActsAlone(enterprise)) return [];
   const configured = enterprise.operatingPolicy?.managerIds;
   if (configured === undefined || configured.length === 0) return [];
   const activeEmployees = new Set<string>(enterprise.employeeAgentIds);
@@ -39,24 +43,21 @@ export function activeDelegatedManagerIds(
 }
 
 /** True when `actorId` is an active employee currently holding delegated manager authority. */
-export function isDelegatedManager(
-  enterprise: Pick<EnterpriseState, 'ownerAgentId' | 'employeeAgentIds' | 'operatingPolicy'>,
-  actorId: string,
-): boolean {
+export function isDelegatedManager(enterprise: Managed, actorId: string): boolean {
   if (actorId === String(enterprise.ownerAgentId)) return false;
   return activeDelegatedManagerIds(enterprise).some((id) => String(id) === actorId);
 }
 
-/** True when `actorId` is the enterprise owner or an active delegated manager. */
-export function isEnterpriseOwnerOrManager(
-  enterprise: Pick<EnterpriseState, 'ownerAgentId' | 'employeeAgentIds' | 'operatingPolicy'>,
-  actorId: string,
-): boolean {
-  return actorId === String(enterprise.ownerAgentId) || isDelegatedManager(enterprise, actorId);
+/** True when `actorId` runs the firm day by day: whoever the holders put in charge, or a manager. */
+export function isEnterpriseOwnerOrManager(enterprise: Managed, actorId: string): boolean {
+  return (
+    (actorId === String(enterprise.ownerAgentId) && !nobodyActsAlone(enterprise)) ||
+    isDelegatedManager(enterprise, actorId)
+  );
 }
 
 /**
- * What somebody is at a firm: its owner; in a shop, a partner or its manager; else the job they were
+ * What somebody is at a firm: who runs it, a partner, in a shop its manager; else the job they were
  * hired for (`job`, as they hold it).
  */
 export function enterpriseRoleLabel(
@@ -66,6 +67,7 @@ export function enterpriseRoleLabel(
     | 'employeeAgentIds'
     | 'operatingPolicy'
     | 'ownershipShares'
+    | 'soloLimit'
     | 'occupationName'
     | 'jobPosting'
   >,
@@ -73,10 +75,9 @@ export function enterpriseRoleLabel(
   job: string | null | undefined,
 ): string {
   if (String(enterprise.ownerAgentId) === actorId) return enterprise.occupationName;
-  if (enterprise.occupationName === SHOPKEEPER) {
-    if ((enterprise.ownershipShares?.[actorId] ?? 0) > 0) return '股东';
-    if (isDelegatedManager(enterprise, actorId)) return '店长';
-  }
+  if ((enterprise.ownershipShares?.[actorId] ?? 0) > 0) return '合伙人';
+  if (enterprise.occupationName === SHOPKEEPER && isDelegatedManager(enterprise, actorId))
+    return '店长';
   return job ?? hiredAs(enterprise);
 }
 

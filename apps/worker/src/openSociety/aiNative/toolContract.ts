@@ -116,6 +116,24 @@ const GOODS_ITEM = {
   additionalProperties: false,
 } as const;
 
+/** One holder of a firm, from now on. */
+const PARTNER_ITEM = {
+  type: 'object',
+  properties: {
+    person: PERSON,
+    amount_yuan: { ...YUAN, minimum: 0, description: 'Puts in now' },
+    takes_yuan: { ...YUAN, minimum: 0, description: 'Takes out now' },
+    share_percent: {
+      type: 'number',
+      minimum: 0,
+      maximum: 100,
+      description: 'Share of profit and loss (default: by money put in); 0 = leaves',
+    },
+  },
+  required: ['person'],
+  additionalProperties: false,
+} as const;
+
 const PAYMENT_ITEM = {
   type: 'object',
   properties: {
@@ -476,6 +494,7 @@ export const TOWN_TOOLS = [
         amount_yuan: { type: 'number', minimum: 0, description: 'Money' },
         commodity: { type: 'string', description: 'Goods to hand over' },
         quantity: { ...UNITS, description: 'How many of them' },
+        as_enterprise_id: { ...AS_FIRM, description: 'Pay money from this firm or purse' },
         purpose: { type: 'string', maxLength: 160 },
       },
       required: ['to_account'],
@@ -628,13 +647,14 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_enterprise',
     description:
-      'Found or close a firm, move it, choose what it produces, put money in or take profit out. Prices and restocking are in set_shop_policy, staff in job_employment.',
+      'Found a firm or a common purse, alone or with partners; change its partners, close it, move it, set what it makes, put money in, take profit out. What takes every partner is offered to them to sign.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['found', 'close', 'move', 'set_line', 'fund', 'dividend'],
+          enum: ['found', 'partners', 'close', 'move', 'set_line', 'fund', 'dividend'],
+          description: 'partners: who holds it, runs it, up to what alone',
         },
         firm_id: { ...FIRM, description: 'Your firm (default: the only one you own)' },
         firm_name: { type: 'string', description: 'Name of the new firm (found)' },
@@ -651,7 +671,21 @@ export const TOWN_TOOLS = [
         recipe_id: { type: 'string', description: 'Recipe of the trade, or your own (set_line)' },
         amount_yuan: {
           ...YUAN,
-          description: 'Capital (found), money put in (fund) or taken out (dividend)',
+          description: 'Your capital (found), money put in (fund) or shared out (dividend)',
+        },
+        partners: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 8,
+          items: PARTNER_ITEM,
+          description: 'Who comes in with you (found), or whose share or money changes (partners)',
+        },
+        run_by: { ...PERSON, description: 'Partner in charge day to day (default: you)' },
+        solo_limit_yuan: {
+          ...YUAN,
+          minimum: 0,
+          description:
+            'Most they pay out at a time without all signing; 0 = nobody alone, a purse kept together (default: no limit)',
         },
       },
       required: ['action'],
@@ -1234,8 +1268,16 @@ export const TOOL_ACTIONS: ActionTable = {
     actions: {
       found: {
         required: ['firm_name', 'amount_yuan'],
-        optional: ['industry_tag', 'occupation_name', 'place_id'],
+        optional: [
+          'industry_tag',
+          'occupation_name',
+          'place_id',
+          'partners',
+          'run_by',
+          'solo_limit_yuan',
+        ],
       },
+      partners: { optional: ['firm_id', 'partners', 'run_by', 'solo_limit_yuan'] },
       close: { optional: ['firm_id'] },
       move: { required: ['place_id'], optional: ['firm_id'] },
       set_line: { required: ['recipe_id'], optional: ['firm_id'] },

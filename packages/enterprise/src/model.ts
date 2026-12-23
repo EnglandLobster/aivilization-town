@@ -104,8 +104,13 @@ export type EnterpriseState = {
   readonly cumulativeSales: number;
   readonly cumulativePurchases: number;
   readonly cumulativeWages: number;
-  /** Optional on legacy snapshots; the aggregate normalizes it to owner=1. */
+  /** Who holds it, as fractions of 1 (`partners.ts`); absent: whoever runs it, alone. */
   readonly ownershipShares?: Readonly<Record<string, number>>;
+  /**
+   * Held by several: the most whoever runs it pays out at a time without everybody's signature, in
+   * cents. Absent: no limit. 0: nobody acts alone (a purse kept together).
+   */
+  readonly soloLimit?: number;
   readonly cumulativeDividends?: number;
   readonly retainedEarnings?: number;
   /** equipment-depreciation-v1: the firm's equipment as one value (cents), its wear so far, and
@@ -158,6 +163,15 @@ export type EnterpriseState = {
 export function isStateOwnedEnterprise(state: Pick<EnterpriseState, 'ownership'>): boolean {
   return state.ownership === 'state-owned';
 }
+
+/** Held by more than one person. */
+export const heldBySeveral = (e: Pick<EnterpriseState, 'ownershipShares'>): boolean =>
+  Object.values(e.ownershipShares ?? {}).filter((share) => share > 0).length > 1;
+
+/** Several keep it together and none of them acts for it alone: everything takes all signatures. */
+export const nobodyActsAlone = (
+  e: Pick<EnterpriseState, 'ownershipShares' | 'soloLimit'>,
+): boolean => e.soloLimit === 0 && heldBySeveral(e);
 
 export function isEnterpriseOperational(state: EnterpriseState): boolean {
   return state.status === 'active' || state.status === 'insolvent';
@@ -336,6 +350,11 @@ export function assertValidEnterpriseState(state: EnterpriseState): void {
   ) {
     throw new Error('enterprise ownership must be private or state-owned');
   }
+  if (
+    state.soloLimit !== undefined &&
+    !(Number.isSafeInteger(state.soloLimit) && state.soloLimit >= 0)
+  )
+    throw new Error('enterprise soloLimit must be whole cents');
   if (state.operatingPolicy !== undefined) {
     assertValidEnterpriseOperatingPolicy(state.operatingPolicy);
   }
@@ -357,6 +376,8 @@ function normalizeOwnershipShares(
     }
   }
   const total = entries.reduce((sum, [, share]) => sum + share, 0);
+  // Shares that make a whole already are kept to the last bit, however often they are read.
+  if (Math.abs(total - 1) < 1e-9) return Object.fromEntries(entries);
   return Object.fromEntries(entries.map(([agentId, share]) => [agentId, share / total]));
 }
 

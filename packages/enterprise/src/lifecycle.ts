@@ -5,7 +5,12 @@ import {
 } from './aggregate';
 import type { AgentId } from '@aivilization/sim-core';
 import { earnedPayrollArrears, hasProtectedEarnedLabor } from './earnedPayroll';
-import { isStateOwnedEnterprise, normalizeEnterpriseState, type EnterpriseState } from './model';
+import {
+  isStateOwnedEnterprise,
+  nobodyActsAlone,
+  normalizeEnterpriseState,
+  type EnterpriseState,
+} from './model';
 import { assertValidEnterprisePolicy, type EnterprisePolicy } from './policy';
 
 export type EnterpriseLifecycleDecision = {
@@ -70,6 +75,7 @@ export function evaluateEnterpriseLifecycle(input: {
   if (
     dividend !== undefined &&
     enterprise.status === 'active' &&
+    !nobodyActsAlone(enterprise) &&
     !hasProtectedEarnedLabor(enterprise) &&
     isCadenceDue(
       enterprise.lastDividendPaidAt ?? enterprise.foundedAt,
@@ -79,7 +85,9 @@ export function evaluateEnterpriseLifecycle(input: {
   ) {
     const distributableProfit = Math.max(0, enterprise.retainedEarnings ?? 0);
     const availableCash = Math.max(0, enterprise.balance - dividend.minimumCashReserve);
-    const totalAmount = Math.min(distributableProfit * dividend.payoutRatio, availableCash);
+    const totalAmount = Math.floor(
+      Math.min(distributableProfit * dividend.payoutRatio, availableCash),
+    );
     if (totalAmount > 0) {
       events.push({ type: 'EnterpriseDividendPaid', totalAmount, paidAt: input.evaluatedAt });
       return { events, dividendPayments: ownershipPayments({ enterprise, totalAmount }) };

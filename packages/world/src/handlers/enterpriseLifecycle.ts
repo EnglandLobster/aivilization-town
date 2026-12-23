@@ -4,6 +4,7 @@ import { enterpriseCapitalDistributions } from '@aivilization/enterprise';
 import {
   applyEnterpriseDomainEvent,
   evaluateEnterpriseLifecycle,
+  heldBySeveral,
   normalizeEnterpriseState,
   hasProtectedEarnedLabor,
   type EnterprisePolicy,
@@ -149,7 +150,7 @@ export function appendEnterpriseLifecycleEvents(input: {
         enterprise.status === 'bankrupt' &&
         !hasEnterprisePrincipalAssets(input.projection, enterpriseId) &&
         !firmHasWorkUnderWay(input.projection, enterpriseId) &&
-        (!enterprise.control ||
+        ((!enterprise.control && !heldBySeveral(enterprise)) ||
           enterpriseCapitalDistributions(enterprise).every(
             (d) => !!input.projection.agents[d.agentId],
           )) &&
@@ -157,7 +158,7 @@ export function appendEnterpriseLifecycleEvents(input: {
       ) {
         input.events.push(
           makeEvent(input, input.events.length, 'EnterpriseClosed', {
-            ...(enterprise.control
+            ...(enterprise.control || heldBySeveral(enterprise)
               ? { capitalDistributions: enterpriseCapitalDistributions(enterprise) }
               : {}),
             enterpriseId,

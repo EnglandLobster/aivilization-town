@@ -1,4 +1,5 @@
 import { asAgentId, asLocationId, type AgentId, type LocationId } from '@aivilization/sim-core';
+import type { decideChangePartners } from '@aivilization/enterprise';
 import type { IncomeTaxBracket, PublicBudgetAllocation } from '@aivilization/society';
 
 export type RegisterAgentPayload = {
@@ -111,7 +112,12 @@ export type AgentFoundEnterprisePayload = {
   readonly placeId?: string;
   /** The trade it is in (an `industryTag` of the town's production table). */
   readonly industryTag?: string;
+  /** Opened by several: what they signed (the town writes it from their agreement). */
+  readonly partners?: FoundingPartners;
 };
+
+/** Who holds what of a firm opened together, who runs it, up to what alone, and who signed. */
+export type FoundingPartners = Omit<Parameters<typeof decideChangePartners>[0], 'enterprise'>;
 
 export type AgentJoinEnterprisePayload = {
   readonly enterpriseId: string;
@@ -907,6 +913,7 @@ export function assertAgentFoundEnterprisePayload(payload: unknown): AgentFoundE
   assertNonNegativeFinite(initialCapital, 'AgentFoundEnterprise initialCapital');
   const placeId = payload['placeId'];
   const industryTag = payload['industryTag'];
+  const partners = payload['partners'];
   if (placeId !== undefined)
     assertBoundedNonEmptyString(placeId, 'AgentFoundEnterprise placeId', 96);
   if (industryTag !== undefined)
@@ -918,6 +925,7 @@ export function assertAgentFoundEnterprisePayload(payload: unknown): AgentFoundE
     initialCapital,
     ...(typeof placeId === 'string' ? { placeId: placeId.trim() } : {}),
     ...(typeof industryTag === 'string' ? { industryTag: industryTag.trim() } : {}),
+    ...(isRecord(partners) ? { partners: partners as FoundingPartners } : {}),
   };
 }
 

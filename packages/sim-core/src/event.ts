@@ -113,6 +113,7 @@ export type CoreEventType =
   | 'EnterpriseFounded'
   | 'EnterpriseMemberJoined'
   | 'EnterpriseFunded'
+  | 'EnterprisePartnersChanged'
   | 'EnterpriseInsolvencyStarted'
   | 'EnterpriseSolvencyRestored'
   | 'EnterpriseBankruptcyDeclared'

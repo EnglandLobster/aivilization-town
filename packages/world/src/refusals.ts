@@ -126,6 +126,9 @@ declare module '@aivilization/sim-core' {
     'firm-at-work': null;
     'land-grant:unknown-grantee': null;
     'dividend-above-cash': { readonly cashCents: number };
+    'state-owned-enterprise-no-private-dividend': null;
+    'pay-earned-wages-first': { readonly owedCents: number; readonly cashCents: number };
+    'partner-short-of-money': { readonly personId: string };
     'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };
     'not-a-home': null;
     /** Nobody sleeps in the beds that are left, but others have rented them. */

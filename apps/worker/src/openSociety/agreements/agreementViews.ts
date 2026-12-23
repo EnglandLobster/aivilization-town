@@ -499,7 +499,7 @@ export function agreementAcceptBlockedReason(input: {
       requestId: `preview:${agreement.id}`,
       ports: {
         policies,
-        performAct: (act) => performAgreedAct({ ...act, manifest, definition }),
+        performAct: (act) => performAgreedAct({ ...act, manifest, definition, policies }),
       },
       before: { agreementEvents: decision.events },
       agreementLegs: agreement.legs,

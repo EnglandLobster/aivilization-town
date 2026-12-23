@@ -20,6 +20,13 @@ import {
   hasProtectedEarnedLabor,
   type EarnedPayrollEvent,
 } from './earnedPayroll';
+import {
+  applyPartnersChanged,
+  decisionProblem,
+  dividedBy,
+  sharesOf,
+  type EnterprisePartnersChanged,
+} from './partners';
 import { assertValidEnterprisePolicy, type EnterprisePolicy } from './policy';
 import {
   assertValidEnterpriseOperatingPolicy,
@@ -34,6 +41,7 @@ import {
 } from './model';
 
 export type EnterpriseDomainEvent =
+  | EnterprisePartnersChanged
   | EnterpriseControlEvent
   | ProductionEmploymentEvent
   | EarnedPayrollEvent
@@ -140,6 +148,10 @@ export function decideFoundEnterprise(input: {
   readonly ownerAgentId: AgentId;
   readonly occupationName: string;
   readonly initialCapital: number;
+  /** What the others who open it put in, beside `initialCapital`. */
+  readonly partnersCapital?: number;
+  /** A purse kept together does no business, and needs no capital to start one. */
+  readonly purse?: boolean;
   readonly occurredAt: number;
   readonly policy: EnterprisePolicy;
   readonly placeId?: string;
@@ -151,9 +163,10 @@ export function decideFoundEnterprise(input: {
   if (input.existing !== undefined) {
     return rejected(`enterprise ${input.enterpriseId} already exists`);
   }
+  const together = input.initialCapital + (input.partnersCapital ?? 0);
   if (
-    input.initialCapital < input.policy.minimumInitialCapital ||
-    input.initialCapital > input.policy.maximumInitialCapital
+    (input.purse !== true && together < input.policy.minimumInitialCapital) ||
+    together > input.policy.maximumInitialCapital
   ) {
     return rejected(
       `initial capital must be between ${input.policy.minimumInitialCapital} and ${input.policy.maximumInitialCapital}`,
@@ -470,6 +483,8 @@ export function decideCloseEnterprise(input: {
   readonly enterprise: EnterpriseState;
   readonly actorAgentId: AgentId;
   readonly authorize?: ControlAuthorizationPort;
+  /** Whoever of its holders signed that it ends; `actorAgentId` does by asking. */
+  readonly signedBy?: readonly string[];
   readonly closedAt: number;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
@@ -485,18 +500,21 @@ export function decideCloseEnterprise(input: {
     'close',
     input.authorize,
   );
-  if (!authority) {
-    return rejected(
-      enterpriseRequiresManagement(enterprise)
-        ? 'enterprise-management-authority-required'
-        : refusal('enterprise-owner-only'),
-    );
-  }
+  const problem = enterpriseRequiresManagement(enterprise)
+    ? authority
+      ? undefined
+      : 'enterprise-management-authority-required'
+    : decisionProblem({
+        enterprise,
+        actorId: input.actorAgentId,
+        ...(input.signedBy === undefined ? {} : { signedBy: input.signedBy }),
+      });
+  if (problem !== undefined) return rejected(problem);
   if (hasProtectedEarnedLabor(enterprise))
     return rejected(refusal('enterprise-earned-obligations-require-settlement'));
   return accepted({
     type: 'EnterpriseClosed',
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
+    ...(enterpriseRequiresManagement(enterprise) && authority ? { authority } : {}),
     closedAt: input.closedAt,
   });
 }
@@ -577,6 +595,8 @@ export function applyEnterpriseDomainEvent(
       assertEnterpriseManagementAuthority(current, event.authority, 'close');
   }
   switch (event.type) {
+    case 'EnterprisePartnersChanged':
+      return applyPartnersChanged(current, event);
     case 'EnterpriseControlChanged':
       return applyEnterpriseControlEvent(current, event);
     case 'EnterpriseManagerChanged':
@@ -771,15 +791,9 @@ export function ownershipPayments(input: {
   readonly enterprise: EnterpriseState;
   readonly totalAmount: number;
 }): readonly { readonly agentId: AgentId; readonly amount: number }[] {
-  const shares = normalizeEnterpriseState(input.enterprise).ownershipShares ?? {};
-  const entries = Object.entries(shares).sort(([left], [right]) => left.localeCompare(right));
-  let allocated = 0;
-  return entries.map(([agentId, share], index) => {
-    const amount =
-      index === entries.length - 1 ? input.totalAmount - allocated : input.totalAmount * share;
-    allocated += amount;
-    return { agentId: asAgentId(agentId), amount };
-  });
+  return dividedBy(input.totalAmount, sharesOf(input.enterprise))
+    .filter(({ amount }) => amount > 0)
+    .map(({ id, amount }) => ({ agentId: asAgentId(id), amount }));
 }
 
 /**

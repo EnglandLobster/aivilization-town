@@ -3,12 +3,12 @@
  */
 import { getSpotPrice } from '@aivilization/economy';
 import {
-  activePayrollReserveCents,
   DEFAULT_KEPT_UNITS,
-  earnedPayrollArrears,
+  heldBySeveral,
+  insidersOf,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
-  unpaidEarnedCents,
+  nobodyActsAlone,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
 import { sitesOfFirm } from '@aivilization/world';
@@ -25,12 +25,18 @@ import {
   enrichRefusal,
   explained,
   placeNameOf,
-  refusedFor,
   residentNameOf,
   resolveEnterprise,
   resolvePlace,
   yuanToCents,
 } from '../selfHeal';
+import {
+  changePartners,
+  closingTerms,
+  decideOrOffer,
+  dividendTerms,
+  foundWithPartners,
+} from './firmHolders';
 import {
   type AiNativeCallFn,
   availableRecipesForFirm,
@@ -86,17 +92,23 @@ export function actingFirm(
   };
 }
 
-export const ownedBy = (actorId: string) => (firm: Firm) => firm.ownerAgentId === actorId;
+/** Theirs, alone or with others. */
+export const heldBy = (actorId: string) => (firm: Firm) => insidersOf(firm).includes(actorId);
 
 export const runBy = (actorId: string) => (firm: Firm) => isEnterpriseOwnerOrManager(firm, actorId);
 
-export const notYours = (input: ToolContext): AiToolErr =>
-  explained(refusal('enterprise-owner-only'), dayLengthOfState(input.state));
+export const notYours = (input: ToolContext, firm: Firm): AiToolErr =>
+  explained(
+    nobodyActsAlone(firm) && heldBy(input.actorId)(firm)
+      ? refusal('above-solo-limit', { limitCents: 0, outCents: 0 })
+      : refusal('enterprise-owner-only'),
+    dayLengthOfState(input.state),
+  );
 
 export const ownerOnly = (action: string): AiToolErr =>
   aiErr(
     `delegated-manager-forbidden:${action}`,
-    '店长只管日常经营（调价、补货、排产线、招工、企业买卖），这件事只有企业主本人能办。',
+    '店长只管日常经营（调价、补货、排产线、招工、企业买卖），这件事只有老板或合伙人能办。',
     '如确有需要，请联系企业主。',
   );
 
@@ -105,7 +117,7 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
   const target = actingFirm(input, args.firm_id, runBy(input.actorId));
   if (!target.ok) return target.err;
   // Whether it is theirs to run comes before how to ask.
-  if (!runBy(input.actorId)(target.firm)) return notYours(input);
+  if (!runBy(input.actorId)(target.firm)) return notYours(input, target.firm);
   if ((args.service_name === undefined) !== (args.service_price_yuan === undefined))
     return aiErr(
       'missing-argument',
@@ -158,18 +170,26 @@ export function execManageEnterprise(
   const { action, firm_id: firmRef } = input.args;
   if (action === 'found') return foundFirm(input, call);
   const daily = action === 'set_line';
-  const target = actingFirm(input, firmRef, (daily ? runBy : ownedBy)(input.actorId));
+  const target = actingFirm(input, firmRef, (daily ? runBy : heldBy)(input.actorId));
   if (!target.ok) return target.err;
   const { firm } = target;
-  // Anybody may put money in; the rest is for whoever runs it.
-  if (action !== 'fund' && !runBy(input.actorId)(firm)) return notYours(input);
-  if (!daily && isDelegatedManager(firm, input.actorId)) return ownerOnly(action);
+  // Anybody may put money in; its daily business is for whoever runs it, the rest for its holders.
+  const holds = heldBy(input.actorId)(firm);
+  if (!daily && !holds && isDelegatedManager(firm, input.actorId)) return ownerOnly(action);
+  if (action !== 'fund' && !(daily || action === 'move' ? runBy(input.actorId)(firm) : holds))
+    return notYours(input, firm);
   switch (action) {
     case 'close':
-      return wrapResult(
-        call('world.close_enterprise', { enterpriseId: firm.enterpriseId }),
-        `关闭企业「${firm.name}」`,
+      return decideOrOffer(
+        input,
+        call,
+        { act: 'close', enterpriseId: firm.enterpriseId },
+        closingTerms(input, firm),
+        ({ wagesPaidFirstCents, paidInByHoldersCents }) =>
+          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}${typeof paidInByHoldersCents === 'number' ? `，其中你补了 ${centsToYuan(paidInByHoldersCents)} 元` : ''}`,
       );
+    case 'partners':
+      return changePartners(input, call, input.args, firm);
     case 'move': {
       const place = resolvePlace(input.state, input.args.place_id!);
       if (!place.ok) return place.err;
@@ -188,7 +208,7 @@ export function execManageEnterprise(
           enterpriseId: firm.enterpriseId,
           amount: input.args.amount_yuan,
         }),
-        `向「${firm.name}」注资 ${input.args.amount_yuan} 元`,
+        `向「${firm.name}」注资 ${input.args.amount_yuan} 元${heldBySeveral(firm) ? '；各人的份额不变，要按出钱多少改份额用 action="partners"' : ''}`,
       );
     case 'dividend':
       return payDividend(input, call, firm);
@@ -223,15 +243,19 @@ const knownIndustryTags = (input: ToolContext): readonly string[] =>
 function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
   const name = args.firm_name!;
-  const capital = args.amount_yuan!;
   const minimumYuan = centsToYuan(input.policies.enterprise?.minimumInitialCapital ?? 10_000);
-  if (capital < minimumYuan)
+  const together = (args.partners ?? []).reduce(
+    (sum, row) => sum + (row.amount_yuan ?? 0),
+    args.amount_yuan!,
+  );
+  const purse = args.solo_limit_yuan === 0 && args.partners !== undefined;
+  if (!purse && together < minimumYuan)
     return aiErr(
       'initial-capital-too-low',
-      `注册资金 ${capital} 元不够，本镇开办企业至少要 ${minimumYuan} 元。`,
+      `注册资金 ${together} 元不够，本镇开办企业至少要 ${minimumYuan} 元。`,
       (input.state.world.agents[input.actorId]?.balance ?? 0) >= minimumYuan * 100
         ? `例如 manage_enterprise(action="found", firm_name="${name}", amount_yuan=${Math.ceil(minimumYuan)})。`
-        : '你手上的钱还不够，攒够了再来。',
+        : '你手上的钱还不够：攒够了再来，或请人合伙，用 partners 写明各出多少。',
     );
   const tag = industryTagOf(input, args.industry_tag ?? name);
   if (args.industry_tag !== undefined && tag === undefined)
@@ -244,20 +268,21 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
   if (place !== undefined && !place.ok) return place.err;
   const placeId = place?.id;
   const rent = input.policies.shopfronts?.find((one) => one.placeId === placeId)?.rentPerPeriod;
-  const result = call('world.found_enterprise', {
-    enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
-    name,
-    occupationName: args.occupation_name ?? `${name}经营`,
-    initialCapital: capital,
-    ...(placeId === undefined ? {} : { placeId }),
-    ...(tag === undefined ? {} : { industryTag: tag }),
-  });
-  return wrapResult(
-    result,
-    `已创办「${name}」：注册资金 ${capital} 元，行业 ${tag ?? '待定（用 set_line 选配方来定）'}，${
+  return foundWithPartners(
+    input,
+    call,
+    args,
+    {
+      enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
+      name,
+      occupationName: args.occupation_name ?? `${name}经营`,
+      ...(placeId === undefined ? {} : { placeId }),
+      ...(tag === undefined ? {} : { industryTag: tag }),
+    },
+    `行业 ${tag ?? '待定（用 set_line 选配方来定）'}，${
       placeId === undefined
         ? '没有铺面（在集市卖货、在家做工；想要铺面用 manage_enterprise(action="move", place_id="<地点ID>")）'
-        : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，已付第一个月`}`
+        : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，先付第一个月`}`
     }`,
   );
 }
@@ -370,70 +395,21 @@ function shelveFirstOutput(input: ToolContext, firm: Firm, good: string): string
     : '';
 }
 
+const settledFirst = (wagesCents: unknown): string =>
+  typeof wagesCents === 'number' ? `，先结清了欠的工钱 ${centsToYuan(wagesCents)} 元` : '';
+
 function payDividend(
   input: ToolInput<'manage_enterprise'>,
   call: AiNativeCallFn,
   firm: Firm,
 ): AiToolResult {
-  const amountYuan = input.args.amount_yuan!;
-  const requestedDividendCents = yuanToCents(amountYuan) ?? Math.round(amountYuan * 100);
-  let settledWagesNote = '';
-  if (firm.earnedPayroll !== undefined) {
-    const arrearsCents = earnedPayrollArrears(firm.earnedPayroll);
-    const reserveCents = activePayrollReserveCents(firm);
-    if (arrearsCents > 0) {
-      const unpaidClaims = Object.values(firm.earnedPayroll.claims)
-        .filter((c) => unpaidEarnedCents(c) > 0)
-        .sort((a, b) => a.actorId.localeCompare(b.actorId, 'en') || a.id.localeCompare(b.id, 'en'));
-      const detailParts = unpaidClaims.map(
-        (c) =>
-          `${residentNameOf(input.state, c.actorId, input.manifest)}（${c.actorId}）${centsToYuan(unpaidEarnedCents(c))}元`,
-      );
-      const detailText =
-        detailParts.length > 0 ? detailParts.join('、') : `${centsToYuan(arrearsCents)}元`;
-      const canAutoSettle =
-        firm.ownerAgentId === input.actorId &&
-        firm.balance >= arrearsCents + reserveCents + requestedDividendCents;
-      if (canAutoSettle) {
-        const settled = input.hooks.onSettleEarnedWagesForDividend({
-          actorId: input.actorId,
-          enterpriseId: firm.enterpriseId,
-          requestedDividendCents,
-          requestId: input.requestId,
-        });
-        if (settled.ok && settled.settledCents > 0) {
-          settledWagesNote = `已自动先结清员工当期已赚工资 ${centsToYuan(settled.settledCents)} 元（${settled.paidCount} 笔），再`;
-        } else if (!settled.ok) {
-          return aiErr(
-            'pay-earned-wages-first',
-            `分红前需先结清员工已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}），自动结薪没有办成。`,
-            `请核对企业现金（${centsToYuan(firm.balance)} 元）与欠薪明细（query_table(topic="business", scope="mine")）后重试。`,
-          );
-        }
-      } else {
-        const maxAfterPay = Math.max(0, firm.balance - arrearsCents - reserveCents);
-        return aiErr(
-          'pay-earned-wages-first',
-          `企业当前有未结清已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}）${reserveCents > 0 ? `，另有在岗班次预留工资 ${centsToYuan(reserveCents)} 元` : ''}；当前现金 ${centsToYuan(firm.balance)} 元，结清后最大可分红约 ${centsToYuan(maxAfterPay)} 元。`,
-          maxAfterPay > 0
-            ? `请将分红金额调整为不超过 ${centsToYuan(maxAfterPay)} 元后重试。`
-            : '企业现金不足以同时结清员工工资并分红，请先通过经营回款或注资补充现金。',
-        );
-      }
-    }
-  }
-  const divRes = call('world.pay_dividend', {
-    enterpriseId: firm.enterpriseId,
-    amount: amountYuan,
-  });
-  const cut = refusedFor(divRes, 'dividend-cuts-payroll');
-  if (cut !== undefined) {
-    const { reserveCents, cashCents } = cut;
-    const maxDivYuan = centsToYuan(Math.max(0, cashCents - reserveCents));
-    return enrichRefusal(divRes, {
-      message: `分红金额（${amountYuan} 元）需保留在岗员工当前班次预留工资 ${centsToYuan(reserveCents)} 元；企业账上现金 ${centsToYuan(cashCents)} 元，当前最大可分红 ${maxDivYuan} 元。`,
-      nextHint: `把 amount_yuan 降到 ${maxDivYuan} 元以内再试： manage_enterprise(action="dividend", firm_id="${firm.enterpriseId}", amount_yuan=${Math.floor(maxDivYuan)})`,
-    });
-  }
-  return wrapResult(divRes, `${settledWagesNote}分红 ${amountYuan} 元`);
+  const cents = yuanToCents(input.args.amount_yuan!)!;
+  const terms = dividendTerms(input, firm, cents);
+  return decideOrOffer(
+    input,
+    call,
+    { act: 'dividend', enterpriseId: firm.enterpriseId, cents },
+    terms,
+    ({ wagesPaidFirstCents }) => `${terms}${settledFirst(wagesPaidFirstCents)}`,
+  );
 }

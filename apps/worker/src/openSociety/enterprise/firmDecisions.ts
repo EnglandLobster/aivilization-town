@@ -1,0 +1,308 @@
+/**
+ * What a firm's holders decide: opening it, who holds it and who runs it, a payment out of it, a
+ * dividend, its end. One entry for a firm of one and a firm of several: whoever may decide alone has
+ * it done at once; otherwise the same act is offered to everybody else who has to sign, and the last
+ * signature does it (`consentGate`). Whose signatures are needed is the enterprise's own rule
+ * (`decisionProblem`), asked here and again by the act itself.
+ */
+import { agreementsWithoutFirm } from '@aivilization/agreements';
+import {
+  decisionProblem,
+  dividedBy,
+  holdersOf,
+  sharesOf,
+  unpaidEarnedCents,
+} from '@aivilization/enterprise';
+import {
+  createEventEnvelope,
+  refusal,
+  refusalCodeOf,
+  type CoreCommandType,
+  type RefusalReason,
+} from '@aivilization/sim-core';
+import {
+  agreementSettlementEvent,
+  enterprisePartnersEvent,
+  enterprisePartyId,
+  type WorldEvent,
+} from '@aivilization/world';
+import { ToolRefusal } from '../arguments';
+import {
+  consentGate,
+  type FeatureOperationContext,
+  type FeatureOperationOutcome,
+} from '../featureOperations';
+import { agreementRulesOf } from '../agreements/agreementPolicy';
+import { FIRM_DECISION, type FirmDecision } from './firmDecision';
+import { mergeStepEffects, performObligation } from '../agreements/settlement';
+import { stableJson } from '../jsonCommitments';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { applyOpenSocietyEffects } from '../state';
+import type { OpenSocietyEffects, OpenSocietyState } from '../types';
+import { dispatchOpenWorldCommand, worldExperiences } from '../worldTools';
+
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
+
+/** Who else has to sign this before it is done; a refusal when it is not this person's to decide. */
+export function signersFor(
+  state: OpenSocietyState,
+  actorId: string,
+  decision: FirmDecision,
+): readonly string[] | { readonly refused: RefusalReason } {
+  const named = 'rows' in decision ? decision.rows.map(({ id }) => id) : [];
+  const others = (ids: readonly string[]) => [...new Set(ids)].filter((id) => id !== actorId);
+  if (decision.act === 'found') return others(named);
+  const enterprise = state.world.enterprises[decision.enterpriseId];
+  if (enterprise === undefined) return { refused: refusal('enterprise-closed') };
+  const problem = decisionProblem({
+    enterprise,
+    actorId,
+    ...('cents' in decision ? { outCents: decision.cents } : {}),
+  });
+  if (problem !== undefined && refusalCodeOf(problem) !== 'firm-needs-everybody')
+    return { refused: problem };
+  if (decision.act === 'partners') return others([...holdersOf(enterprise), ...named]);
+  return problem === undefined ? [] : others(holdersOf(enterprise));
+}
+
+export function firmDecide(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { state, actorId } = context;
+  const decision = context.payload as FirmDecision;
+  const others = signersFor(state, actorId, decision);
+  if ('refused' in others) return refuse(others.refused);
+  if (
+    decision.act === 'partners' &&
+    stableJson(decision.before) !==
+      stableJson(sharesOf(state.world.enterprises[decision.enterpriseId]!))
+  )
+    return refuse(refusal('firm-changed-since'));
+  if (others.length > 0) {
+    const child = others.find((id) => legalCapacityOf(state, id) !== 'full');
+    if (child !== undefined)
+      return refuse(refusal('agreement:counterparty-cannot-sign', { personId: child }));
+    const gate = consentGate(context, FIRM_DECISION, others, decision);
+    // An agreement signed by people who are not the ones it takes now does nothing any more.
+    if (!gate.ready)
+      return context.agreementId === undefined
+        ? gate.outcome
+        : refuse(refusal('firm-changed-since'));
+  }
+  try {
+    const steps = new Steps(context);
+    const data = ACTS[decision.act](steps, decision as never, [actorId, ...others]);
+    return {
+      kind: 'commit',
+      capability: `firm.${decision.act}`,
+      effects: {
+        ...steps.effects,
+        experiences: worldExperiences(state, steps.effects.worldEvents ?? [], actorId),
+      },
+      data: { enterpriseId: decision.enterpriseId, ...data },
+    };
+  } catch (error) {
+    if (error instanceof ToolRefusal) return refuse(error.refused);
+    throw error;
+  }
+}
+
+/** The commands and facts of one decision, each on the town the ones before it left. */
+class Steps {
+  state: OpenSocietyState;
+  effects: OpenSocietyEffects = {};
+  private count = 0;
+  constructor(readonly context: FeatureOperationContext) {
+    this.state = context.state;
+  }
+  id = () => `${this.context.requestId}:firm-${++this.count}`;
+  firm(enterpriseId: string) {
+    return this.state.world.enterprises[enterpriseId]!;
+  }
+  add(step: OpenSocietyEffects): void {
+    this.effects = mergeStepEffects(this.effects, step);
+    this.state = applyOpenSocietyEffects(this.state, step);
+  }
+  run(actorId: string, commandType: CoreCommandType, payload: unknown): void {
+    const { manifest, policies } = this.context;
+    const events = dispatchOpenWorldCommand({
+      state: this.state,
+      manifest,
+      policies,
+      actorId,
+      requestId: this.id(),
+      commandType,
+      payload,
+    });
+    const refused = events.find((event) => event.type === 'ActionRejected');
+    if (refused !== undefined)
+      throw new ToolRefusal(refused.payload.refusal ?? refused.payload.reason);
+    this.add({ worldEvents: events });
+  }
+}
+
+type ActOf<A extends FirmDecision['act']> = Extract<FirmDecision, { readonly act: A }>;
+type Acts = {
+  readonly [A in FirmDecision['act']]: (
+    steps: Steps,
+    decision: ActOf<A>,
+    signedBy: readonly string[],
+  ) => Readonly<Record<string, unknown>>;
+};
+
+const ACTS: Acts = {
+  found(steps, decision, signedBy) {
+    const { enterpriseId, name, occupationName, placeId, industryTag } = decision;
+    const { rows, managerId, soloLimit } = decision;
+    const founder = steps.context.actorId;
+    steps.run(founder, 'AgentFoundEnterprise', {
+      enterpriseId,
+      name,
+      occupationName,
+      initialCapital: rows.find(({ id }) => id === founder)?.paysInCents ?? 0,
+      ...(placeId === undefined ? {} : { placeId }),
+      ...(industryTag === undefined ? {} : { industryTag }),
+      ...(rows.length === 1
+        ? {}
+        : {
+            partners: {
+              rows,
+              managerId,
+              signedBy,
+              ...(soloLimit === undefined ? {} : { soloLimit }),
+            },
+          }),
+    });
+    return {};
+  },
+
+  partners(steps, decision, signedBy) {
+    const { enterpriseId, rows, managerId, soloLimit } = decision;
+    const decided = enterprisePartnersEvent({
+      projection: steps.state.world,
+      enterpriseId,
+      rows,
+      managerId,
+      ...(soloLimit === undefined ? {} : { soloLimit }),
+      signedBy,
+      eventAt: (payload) =>
+        createEventEnvelope({
+          id: steps.id(),
+          simulationId: steps.context.manifest.simulationId,
+          type: 'EnterprisePartnersChanged' as const,
+          sequence: steps.state.worldSequence + 1,
+          occurredAt: steps.state.world.clock.now,
+          payload,
+        }) as WorldEvent,
+    });
+    if (!decided.accepted) throw new ToolRefusal(decided.reason);
+    steps.add({ worldEvents: [decided.event] });
+    return {};
+  },
+
+  pay(steps, { enterpriseId, to, cents }) {
+    const firm = steps.firm(enterpriseId);
+    // The firm's profit reaches its holders by its shares, and is taxed as that.
+    if (holdersOf(firm).includes(to) && (firm.retainedEarnings ?? 0) > 0)
+      throw new ToolRefusal(refusal('firm-profit-goes-by-dividend'));
+    if (cents > firm.balance)
+      throw new ToolRefusal(refusal('dividend-above-cash', { cashCents: firm.balance }));
+    const decided = agreementSettlementEvent({
+      projection: steps.state.world,
+      ref: enterpriseId,
+      reason: 'firm-payment',
+      transfers: [
+        {
+          from: enterprisePartyId(enterpriseId),
+          ...(to === 'public' ? {} : { to }),
+          amount: cents,
+        },
+      ],
+      requestId: steps.id(),
+      simulationId: steps.context.manifest.simulationId,
+      nextSequence: steps.state.worldSequence + 1,
+    });
+    if (!decided.accepted) throw new ToolRefusal(decided.reason);
+    steps.add({ worldEvents: [decided.event] });
+    return {};
+  },
+
+  dividend(steps, { enterpriseId, cents }, signedBy) {
+    const wagesCents = payWagesOwed(steps, enterpriseId);
+    steps.run(steps.context.actorId, 'AgentPayDividend', { enterpriseId, amount: cents, signedBy });
+    return wagesCents === 0 ? {} : { wagesPaidFirstCents: wagesCents };
+  },
+
+  /** What it owes first, from its cash; what is missing, by shares; what is left, by shares. */
+  close(steps, { enterpriseId }, signedBy) {
+    const { context } = steps;
+    const owed = wagesOwed(steps, enterpriseId).reduce(
+      (sum, one) => sum + unpaidEarnedCents(one),
+      0,
+    );
+    const short = Math.ceil(owed - steps.firm(enterpriseId).balance);
+    const by = (cents: number) => dividedBy(cents, sharesOf(steps.firm(enterpriseId)));
+    if (short > 0)
+      for (const { id, amount } of by(short)) {
+        if (amount === 0) continue;
+        if ((steps.state.world.agents[id]?.balance ?? 0) < amount)
+          throw new ToolRefusal(refusal('partner-short-of-money', { personId: id }));
+        steps.run(id, 'AgentFundEnterprise', { enterpriseId, amount });
+      }
+    const wagesCents = payWagesOwed(steps, enterpriseId);
+    const partyId = enterprisePartyId(enterpriseId);
+    const { graceMs } = agreementRulesOf(context.definition, context.policies);
+    for (const id of steps.state.agreements?.openObligations ?? []) {
+      const obligation = steps.state.agreements!.obligations[id]!;
+      if (obligation.debtorId !== partyId || obligation.content.kind !== 'money') continue;
+      if (obligation.content.amountCents > steps.firm(enterpriseId).balance) continue;
+      steps.add(
+        performObligation({
+          state: steps.state,
+          manifest: context.manifest,
+          obligation,
+          by: 'debtor',
+          graceMs,
+          requestId: steps.id(),
+          ports: {
+            policies: context.policies,
+            performAct: () => {
+              throw new ToolRefusal('no-act-in-an-obligation');
+            },
+          },
+        }).effects,
+      );
+    }
+    const headId = String(steps.firm(enterpriseId).ownerAgentId);
+    const { agreements } = steps.state;
+    const passed =
+      agreements === undefined
+        ? []
+        : agreementsWithoutFirm(agreements, {
+            partyId,
+            headId,
+            divide: by,
+            at: steps.state.world.clock.now,
+          });
+    if (passed.length > 0) steps.add({ agreementEvents: passed });
+    steps.run(context.actorId, 'AgentCloseEnterprise', { enterpriseId, signedBy });
+    return {
+      ...(wagesCents === 0 ? {} : { wagesPaidFirstCents: wagesCents }),
+      ...(short > 0 ? { paidInByHoldersCents: short } : {}),
+    };
+  },
+};
+
+const wagesOwed = (steps: Steps, enterpriseId: string) =>
+  Object.values(steps.firm(enterpriseId).earnedPayroll?.claims ?? {})
+    .filter((claim) => unpaidEarnedCents(claim) > 0)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+
+/** Pays the work already done at the firm, as each worker's own claim would, while there is cash. */
+function payWagesOwed(steps: Steps, enterpriseId: string): number {
+  const before = steps.firm(enterpriseId).balance;
+  for (const { id, actorId } of wagesOwed(steps, enterpriseId)) {
+    const claim = steps.firm(enterpriseId).earnedPayroll!.claims[id]!;
+    if (steps.firm(enterpriseId).balance < unpaidEarnedCents(claim)) break;
+    steps.run(actorId, 'AgentClaimWage', { id, expectedRevision: claim.revision });
+  }
+  return before - steps.firm(enterpriseId).balance;
+}

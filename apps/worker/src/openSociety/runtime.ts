@@ -232,7 +232,8 @@ import {
   nextSiteDone,
   planEnterpriseMove,
 } from '@aivilization/world';
-import { aiErr, aiOk, centsToYuan, explained, residentNameOf } from './aiNative';
+import { aiErr, aiOk, type AiToolResult, centsToYuan, explained, residentNameOf } from './aiNative';
+import { soloSpendingProblem } from './enterprise/soloLimit';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -1158,82 +1159,6 @@ export class OpenSocietyRuntime {
         );
         return enforced.report;
       },
-      onSettleEarnedWagesForDividend: ({
-        actorId,
-        enterpriseId,
-        requestedDividendCents,
-        requestId,
-      }) => {
-        const startState = this.state;
-        const ent = startState.world.enterprises[enterpriseId];
-        if (ent === undefined || ent.earnedPayroll === undefined) {
-          return { ok: false, reason: 'enterprise-or-payroll-missing' };
-        }
-        if (ent.ownerAgentId !== actorId) {
-          return { ok: false, reason: 'only-owner-may-settle-for-dividend' };
-        }
-        const arrearsCents = earnedPayrollArrears(ent.earnedPayroll);
-        const reserveCents = activePayrollReserveCents(ent);
-        if (arrearsCents <= 0) return { ok: true, settledCents: 0, paidCount: 0 };
-        if (ent.balance < arrearsCents + reserveCents + requestedDividendCents) {
-          return { ok: false, reason: refusal('insufficient-cash-for-wages-and-dividend') };
-        }
-        const claims = Object.values(ent.earnedPayroll.claims)
-          .filter((c) => unpaidEarnedCents(c) > 0)
-          .sort(
-            (a, b) => a.actorId.localeCompare(b.actorId, 'en') || a.id.localeCompare(b.id, 'en'),
-          );
-        const policies = this.policies();
-        let running = startState;
-        const allEvents: WorldEvent[] = [];
-        let settledCents = 0;
-        let paidCount = 0;
-        for (const claim of claims) {
-          const currentClaim =
-            running.world.enterprises[enterpriseId]?.earnedPayroll?.claims[claim.id];
-          if (currentClaim === undefined) continue;
-          const owed = unpaidEarnedCents(currentClaim);
-          if (owed <= 0) continue;
-          const events = dispatchOpenWorldCommand({
-            state: running,
-            manifest: this.manifest,
-            policies,
-            actorId: currentClaim.actorId,
-            requestId: `${requestId}:settle-wage-${currentClaim.id}`,
-            commandType: 'AgentClaimWage',
-            payload: { id: currentClaim.id, expectedRevision: currentClaim.revision },
-          });
-          const rejected = events.find((e) => e.type === 'ActionRejected');
-          if (rejected !== undefined) {
-            return {
-              ok: false,
-              reason:
-                rejected.type === 'ActionRejected'
-                  ? rejected.payload.reason
-                  : 'wage-settlement-rejected',
-            };
-          }
-          allEvents.push(...events);
-          running = applyOpenSocietyEffects(running, { worldEvents: events });
-          const afterClaim =
-            running.world.enterprises[enterpriseId]?.earnedPayroll?.claims[claim.id];
-          const paidNow = Math.max(0, owed - (afterClaim ? unpaidEarnedCents(afterClaim) : 0));
-          if (paidNow > 0) {
-            settledCents += paidNow;
-            paidCount += 1;
-          }
-        }
-        if (allEvents.length > 0) {
-          this.systemCommit(
-            actorId,
-            `${requestId}:settle-wages`,
-            'business.settle_wages_for_dividend',
-            { worldEvents: allEvents },
-            { enterpriseId, settledCents, paidCount },
-          );
-        }
-        return { ok: true, settledCents, paidCount };
-      },
       onPublicInfraUpgrade: ({ actorId, target, maxBudgetCents, note, requestId }) => {
         const state = this.state;
         const handled = planPublicInfraUpgrade({
@@ -1604,9 +1529,28 @@ export class OpenSocietyRuntime {
   close() {
     this.journal.close();
   }
+  /** Whose own call is being carried out: what it takes out of a firm held with others is checked. */
+  private spender: string | undefined;
+  private spendingAs(actorId: string, run: () => AiToolResult): AiToolResult {
+    const before = this.spender;
+    this.spender = actorId;
+    try {
+      return run();
+    } catch (error) {
+      if (!(error instanceof ToolRefusal)) throw error;
+      return explained(error.refused, this.dayLengthMs());
+    } finally {
+      this.spender = before;
+    }
+  }
   /** Every journal write goes through here: the due indexes follow every committed resident change. */
   private commitToJournal(input: Parameters<OpenSocietyJournal['commit']>[0]): OpenToolResult {
     const revision = this.state.revision;
+    const over =
+      this.spender === undefined
+        ? undefined
+        : soloSpendingProblem(this.state, input.effects, this.spender, input.capability);
+    if (over !== undefined) throw new ToolRefusal(over);
     const committed = this.journal.commit(input);
     if (this.state.revision > revision) {
       this.dueIndexes?.touch(input.effects);
@@ -2160,12 +2104,15 @@ export class OpenSocietyRuntime {
       const turnId = this.state.residents[actorId]!.activeTurnId;
       if (!options.body && (turnId === undefined || this.state.turns[turnId]?.status !== 'running'))
         return this.failure('no-active-turn');
-      const answer = runTownTool(
-        this.toolContext(actorId, request.requestId, this.aiNativeHooks()),
-        request.name,
-        request.arguments,
-        (child) => this.invoke(actorId, child, options),
-        () => this.state,
+      const { name, arguments: args } = request;
+      const answer = this.spendingAs(actorId, () =>
+        runTownTool(
+          this.toolContext(actorId, request.requestId, this.aiNativeHooks()),
+          name,
+          args,
+          (child) => this.invoke(actorId, child, options),
+          () => this.state,
+        ),
       );
       return {
         ...answer,
@@ -4601,7 +4548,12 @@ export class OpenSocietyRuntime {
     return {
       policies: this.policies(),
       performAct: (input) =>
-        performAgreedAct({ ...input, manifest: this.manifest, definition: this.townDefinition }),
+        performAgreedAct({
+          ...input,
+          manifest: this.manifest,
+          definition: this.townDefinition,
+          policies: this.policies(),
+        }),
     };
   }
   /**
@@ -4892,6 +4844,7 @@ export class OpenSocietyRuntime {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,
+            policies: this.policies(),
             actorId,
             requestId: request.requestId,
             payload,
@@ -4913,6 +4866,7 @@ export class OpenSocietyRuntime {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,
+            policies: this.policies(),
             actorId,
             requestId: request.requestId,
             payload,
@@ -4932,6 +4886,7 @@ export class OpenSocietyRuntime {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,
+            policies: this.policies(),
             actorId,
             requestId: request.requestId,
             payload,
@@ -4957,6 +4912,7 @@ export class OpenSocietyRuntime {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,
+            policies: this.policies(),
             actorId,
             requestId: request.requestId,
             payload,
@@ -4976,6 +4932,7 @@ export class OpenSocietyRuntime {
         state: this.state,
         manifest: this.manifest,
         definition: this.townDefinition,
+        policies: this.policies(),
         actorId,
         requestId,
         payload,
@@ -5002,6 +4959,7 @@ export class OpenSocietyRuntime {
           state: this.state,
           manifest: this.manifest,
           definition: this.townDefinition,
+          policies: this.policies(),
           actorId,
           requestId,
           payload,

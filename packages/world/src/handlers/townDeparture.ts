@@ -12,6 +12,7 @@ import {
   RefusedError,
   type RefusalReason,
 } from '@aivilization/sim-core';
+import { heldBySeveral } from '@aivilization/enterprise';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
@@ -32,8 +33,9 @@ export function leavingTownBlocker(input: {
   const { projection: w, residentId: id } = input;
   if (input.wardIds.length > 0) return refusal('leave-town:ward', { wardId: input.wardIds[0]! });
   if (officesHeldBy(w, id).length > 0) return refusal('leave-town:office-held');
+  // A firm held with others goes on with them (`sharesTakenOut`).
   const firm = Object.values(w.enterprises).find(
-    (one) => one.status !== 'closed' && String(one.ownerAgentId) === id,
+    (one) => one.status !== 'closed' && String(one.ownerAgentId) === id && !heldBySeveral(one),
   );
   if (firm !== undefined)
     return refusal('leave-town:owns-firm', { enterpriseId: firm.enterpriseId });

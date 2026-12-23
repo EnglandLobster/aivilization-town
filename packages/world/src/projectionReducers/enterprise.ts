@@ -167,6 +167,36 @@ export function applyEnterpriseProjectionEvent(
         event.payload.funderAgentId,
         (agent) => ({ ...agent, balance: event.payload.funderNextBalance }),
       );
+    case 'EnterprisePartnersChanged': {
+      const { enterpriseId, signedBy: _signed, ...change } = event.payload;
+      void _signed;
+      let next = updateEnterprise(projection, enterpriseId, (enterprise) =>
+        applyEnterpriseDomainEvent(enterprise, { type: 'EnterprisePartnersChanged', ...change }),
+      );
+      for (const { agentId, paidIn, takenOut, goodsOut } of change.moves) {
+        const transfer = (amount: number, inward: boolean) =>
+          assertDomesticTransfer({
+            transactionId: `${event.id}:${agentId}:${inward ? 'in' : 'out'}`,
+            reason: 'enterprise-partners',
+            fromSector: inward ? 'agent' : 'enterprise',
+            fromId: inward ? agentId : enterpriseId,
+            toSector: inward ? 'enterprise' : 'agent',
+            toId: inward ? enterpriseId : agentId,
+            amount,
+          });
+        if (paidIn > 0) transfer(paidIn, true);
+        if (takenOut > 0) transfer(takenOut, false);
+        next = updateAgent(next, agentId, (agent) => {
+          if (agent.balance < paidIn) throw new Error(`partner-cannot-pay-in:${agentId}`);
+          return {
+            ...agent,
+            balance: agent.balance - paidIn + takenOut,
+            inventory: addInventoryBatch(agent.inventory, goodsOut),
+          };
+        });
+      }
+      return next;
+    }
     case 'EnterpriseInsolvencyStarted':
       return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
         applyEnterpriseDomainEvent(enterprise, {
@@ -230,8 +260,8 @@ export function applyEnterpriseProjectionEvent(
     case 'EnterpriseClosed': {
       if (hasEnterprisePrincipalAssets(projection, event.payload.enterpriseId))
         throw Error('enterprise-resource-estate-unsettled');
-      if (projection.enterprises[event.payload.enterpriseId]?.control)
-        return applyControlledEnterpriseClosure(projection, event);
+      if (event.payload.capitalDistributions !== undefined)
+        return applyClosureByShares(projection, event);
       if (event.payload.reason === 'owner-departed') {
         // The owner permanently left the town: nothing returns to them. The
         // firm's cash burns out of the town economy (the departure carried
@@ -349,8 +379,8 @@ function updateEnterprise(
   };
 }
 
-/** The manager executes closure; capital rights determine recipients and the aggregate protects creditors. */
-function applyControlledEnterpriseClosure(
+/** What a firm leaves goes to its holders by their shares; the aggregate protects its workers. */
+function applyClosureByShares(
   w: WorldProjection,
   event: Extract<WorldEvent, { type: 'EnterpriseClosed' }>,
 ): WorldProjection {

@@ -12,6 +12,7 @@ import {
   type ResidentDeathCause,
   type ResidentVitalityPolicy,
 } from '@aivilization/society';
+import { partnerGone } from '@aivilization/enterprise';
 import { commerceEscrowBalance, type CommerceCommand } from '@aivilization/commerce';
 import { estateCashBalance } from '@aivilization/economy';
 import type { WorldEvent } from './events';
@@ -185,7 +186,10 @@ export function prepareResidentGoing(
     ...workPutDownEvents({ ...input, at: input.projection.clock.now }, input.agentId),
   ];
   const handsFree = events.reduce(applyWorldEvent, input.projection);
-  let w = handsFree;
+  const started = events.length;
+  // What they held of a firm with others comes to them first, and goes the way of all they have.
+  events.push(...sharesTakenOut(handsFree, input, events.length));
+  let w = events.slice(started).reduce(applyWorldEvent, handsFree);
   for (const command of commerceEndedByGoing(w, input.agentId)) {
     const d = residentCommerceEvent({
       projection: w,
@@ -208,6 +212,29 @@ export function prepareResidentGoing(
   if (!left.accepted) return left;
   assertGoingConserves(handsFree, left.events.reduce(applyWorldEvent, w));
   return { accepted: true, events: [...events, ...left.events] };
+}
+
+function sharesTakenOut(
+  w: WorldProjection,
+  input: Context & { readonly agentId: string },
+  offset: number,
+): readonly WorldEvent[] {
+  return Object.values(w.enterprises)
+    .sort((a, b) => (a.enterpriseId < b.enterpriseId ? -1 : 1))
+    .flatMap((firm) => {
+      const change = partnerGone(firm, input.agentId);
+      return change === undefined ? [] : [{ enterpriseId: firm.enterpriseId, ...change }];
+    })
+    .map(({ type, ...payload }, index) =>
+      createEventEnvelope({
+        id: `${input.requestId}:partner:${payload.enterpriseId}`,
+        simulationId: input.simulationId,
+        sequence: input.nextSequence + offset + index,
+        occurredAt: w.clock.now,
+        type,
+        payload,
+      }),
+    );
 }
 
 /**

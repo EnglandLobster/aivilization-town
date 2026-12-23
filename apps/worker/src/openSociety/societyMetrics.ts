@@ -24,7 +24,7 @@ type Bag = Record<string, number>;
 type Pair = { interactions: number; days: Set<number>; channels: Bag; directions: Set<string> };
 
 const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
-  organizations: ['world.found_enterprise', 'world.join_enterprise'],
+  organizations: ['firm.found', 'world.join_enterprise'],
   agreements: [
     'capital.propose',
     'households.propose',
@@ -52,7 +52,7 @@ const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
  * simplified where evidence says it matters instead of by guesswork.
  */
 const FUNNELS: Readonly<Record<string, readonly string[]>> = {
-  hiring: ['world.found_enterprise', 'world.post_job', 'world.apply_job', 'world.join_enterprise'],
+  hiring: ['firm.found', 'world.post_job', 'world.apply_job', 'world.join_enterprise'],
   collectives: [],
   construction: ['construction.finish'],
   residentTrade: [

@@ -11,6 +11,7 @@
  */
 import {
   applyEnterpriseDomainEvent,
+  decideChangePartners,
   decideFoundEnterprise,
   type EnterpriseDomainEvent,
   type EnterprisePolicy,
@@ -27,6 +28,7 @@ export type CountyV2FoundingFirm = {
   readonly enterpriseId: string;
   readonly name: string;
   readonly ownerId: string;
+  readonly partners: NonNullable<CountyOpening['enterprises'][number]['partners']>;
   readonly occupationName: string;
   readonly initialCapital: number;
   readonly fundedAmount: number;
@@ -73,6 +75,7 @@ export function countyV2FoundingTranscript(opening: CountyOpening): CountyV2Foun
       enterpriseId: enterprise.id,
       name: enterprise.name,
       ownerId: enterprise.ownerId,
+      partners: enterprise.partners ?? [],
       occupationName,
       initialCapital,
       fundedAmount: Math.round(needed),
@@ -95,7 +98,12 @@ export function countyV2FoundingTranscript(opening: CountyOpening): CountyV2Foun
       (contract) => contract.employerKind === 'public',
     ),
     eventCount: firms.reduce(
-      (sum, firm) => sum + 3 + Object.keys(firm.inventory).length + firm.employeeIds.length,
+      (sum, firm) =>
+        sum +
+        3 +
+        (firm.partners.length > 0 ? 1 : 0) +
+        Object.keys(firm.inventory).length +
+        firm.employeeIds.length,
       0,
     ),
   });
@@ -146,6 +154,28 @@ export function applyCountyFounding(opening: CountyOpening): CountyV2FoundingRes
       const event = { type: 'EnterpriseFunded' as const, amount: firm.fundedAmount };
       state = applyEnterpriseDomainEvent(state, event);
       events.push(event);
+    }
+    if (firm.partners.length > 0) {
+      // Their money is in the firm already: the opening says who holds what of it.
+      const theirs = firm.partners.map(({ id, sharePercent }) => ({
+        id,
+        share: sharePercent / 100,
+      }));
+      const rest = 1 - theirs.reduce((sum, { share }) => sum + share, 0);
+      const shared = decideChangePartners({
+        enterprise: state,
+        rows: [{ id: firm.ownerId, share: rest }, ...theirs].map((row) => ({
+          ...row,
+          paysInCents: 0,
+          takesCents: 0,
+        })),
+        managerId: firm.ownerId,
+        signedBy: [firm.ownerId, ...theirs.map(({ id }) => id)],
+      });
+      if (shared.status === 'rejected')
+        throw new Error(`county-v2-founding-refused:${refusalLine(shared.reason)}`);
+      state = applyEnterpriseDomainEvent(state, shared.event);
+      events.push(shared.event);
     }
     for (const [commodityName, quantity] of Object.entries(firm.inventory)) {
       if (quantity <= 0) continue;

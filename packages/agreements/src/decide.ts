@@ -106,7 +106,7 @@ export function legProblem(
     const at_ = `agreement:leg-${index + 1}`;
     if (leg.kind === 'act') {
       if (leg.by !== proposerId) return `${at_}:act-by-proposer-only`;
-      if (!isText(leg.operation, 96) || !isText(leg.summary, 400)) return `${at_}:act-shape`;
+      if (!isText(leg.operation, 96) || !isText(leg.summary, 800)) return `${at_}:act-shape`;
       continue;
     }
     if (leg.kind === 'deliver') {
@@ -498,6 +498,76 @@ export function agreementsWithoutParty(
     return one.debtorId === partyId && one.status === 'open' ? [obligationDefaulted(one, at)] : [];
   });
   return [...ended, ...owed];
+}
+
+/**
+ * A firm ends, and what it still owed or was owed is its holders': money by their shares (`divide`),
+ * goods and deeds in the person who ran it. Nothing new falls due under its agreements.
+ */
+export function agreementsWithoutFirm(
+  state: AgreementsState,
+  input: {
+    /** Its account as a party. */
+    readonly partyId: string;
+    readonly headId: string;
+    readonly divide: (cents: number) => readonly { readonly id: string; readonly amount: number }[];
+    readonly at: number;
+  },
+): AgreementEvent[] {
+  const { partyId, headId, divide, at } = input;
+  const names = (leg: AgreementLeg) =>
+    'from' in leg && 'to' in leg && (leg.from === partyId || leg.to === partyId);
+  const ended = Object.values(state.agreements)
+    .filter((one) => (one.status === 'open' || one.status === 'accepted') && one.legs.some(names))
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'))
+    .map((one): AgreementEvent => {
+      const status = one.status === 'open' ? 'expired' : 'ended';
+      return {
+        type: 'AgreementChanged',
+        change: status,
+        agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
+      };
+    });
+  const passed = state.openObligations.flatMap((id): AgreementEvent[] => {
+    const one = state.obligations[id]!;
+    const owes = one.debtorId === partyId;
+    if (!owes && one.creditorId !== partyId) return [];
+    const { content } = one;
+    const theirs =
+      content.kind === 'money'
+        ? divide(content.amountCents).map(({ id: holder, amount }) => ({
+            holder,
+            content: { ...content, amountCents: amount },
+          }))
+        : [{ holder: headId, content }];
+    return [
+      {
+        type: 'ObligationChanged',
+        change: 'discharged',
+        obligation: { ...one, status: 'discharged', closedAt: at },
+        by: 'party-gone',
+      },
+      ...theirs.flatMap(({ holder, content: part }, index): AgreementEvent[] => {
+        // What a holder and the firm owed each other ends with it, for their own part.
+        if (holder === (owes ? one.creditorId : one.debtorId)) return [];
+        if (part.kind === 'money' && part.amountCents <= 0) return [];
+        return [
+          {
+            type: 'ObligationChanged',
+            change: 'created',
+            obligation: {
+              ...one,
+              id: `${one.id}.s${index + 1}`,
+              ...(owes ? { debtorId: holder } : { creditorId: holder }),
+              content: part,
+              createdAt: at,
+            },
+          },
+        ];
+      }),
+    ];
+  });
+  return [...ended, ...passed];
 }
 
 /** One period's obligation id: `<agreementId>.<legIndex + 1>.<period + 1>`. */

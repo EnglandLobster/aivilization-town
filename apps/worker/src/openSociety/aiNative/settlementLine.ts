@@ -1,8 +1,9 @@
 /**
  * What a call moved, as the town's accounts have it: the caller's cash and goods and those of the
- * firms they own. Read from the state before and after the call, so every receipt accounts for
+ * firms they hold a share of. Read from the state before and after the call, so every receipt accounts for
  * every sum and good whatever the tool that moved them says about itself.
  */
+import { insidersOf } from '@aivilization/enterprise';
 import type { OpenSocietyState } from '../types';
 import { centsToYuan, type AiToolOk } from './selfHeal';
 
@@ -28,7 +29,7 @@ export function accountsOf(state: OpenSocietyState, actorId: string): readonly A
           } satisfies Account,
         ]),
     ...Object.values(enterprises)
-      .filter((firm) => firm.ownerAgentId === actorId)
+      .filter((firm) => insidersOf(firm).includes(actorId))
       .map((firm) => ({
         id: `enterprise:${firm.enterpriseId}`,
         name: `「${firm.name}」`,

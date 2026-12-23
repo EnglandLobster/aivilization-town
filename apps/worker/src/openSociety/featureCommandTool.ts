@@ -1,3 +1,4 @@
+import { FIRM_DECISION } from './enterprise/firmDecision';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { INDUSTRY_FEATURE_OPERATIONS } from './industryOperationCatalog';
 import { SERVICE_FEATURE_OPERATIONS } from './serviceOperationCatalog';
@@ -34,6 +35,11 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     name: 'utility.connect',
     feature: 'utility-network-v1',
     description: 'Open or read a utility network connection.',
+  },
+  {
+    name: FIRM_DECISION,
+    feature: 'shared-firms-v1',
+    description: 'What the holders of a firm decide together, or its one holder alone.',
   },
   w2bOperation(
     'market.stall',
@@ -88,7 +94,8 @@ type FeatureKeySource = {
 /** Feature keys derived directly from a town's structured definition (no stored flag arrays). */
 export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly string[] {
   const def = manifest.townDefinition;
-  const keys: string[] = [];
+  // Every town has firms, and whoever holds them decides for them.
+  const keys: string[] = ['shared-firms-v1'];
   if (def?.w1 !== undefined) {
     keys.push(
       'production-process',
@@ -105,7 +112,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
       'charter-kernel-v1',
       'built-stock-v1',
       'life-course-v2',
-      'partnership-v1',
       'visitors-v1',
       'utility-network-v1',
       'waste-stock-v1',

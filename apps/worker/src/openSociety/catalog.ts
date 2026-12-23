@@ -270,20 +270,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     ['commodityName', 'quantity', 'targetAgentId'],
   ),
   world(
-    'found_enterprise',
-    'AgentFoundEnterprise',
-    'Found an enterprise using your own funds. This is a request, not permission to create money or employees.',
-    {
-      ...enterprise,
-      name: text('Enterprise name', 120),
-      occupationName: text('Occupation', 100),
-      initialCapital: number('Capital', 0.01),
-      placeId: text('Its place of business: a free workplace you stand at', 96),
-      industryTag: text('Its trade (a production table industry tag): what it may make', 64),
-    },
-    ['enterpriseId', 'name', 'occupationName', 'initialCapital'],
-  ),
-  world(
     'join_enterprise',
     'AgentJoinEnterprise',
     'Apply to join an enterprise under hiring rules.',
@@ -305,12 +291,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'fund_enterprise',
     'AgentFundEnterprise',
     'Transfer your money into an enterprise under ownership rules.',
-    { ...enterprise, amount: number('Amount', 0.01) },
-  ),
-  world(
-    'pay_dividend',
-    'AgentPayDividend',
-    "Owner: take money out of your firm now as a dividend split by ownership shares (from its cash, not while it owes earned wages; dividend tax as the town's).",
     { ...enterprise, amount: number('Amount', 0.01) },
   ),
   world(
@@ -370,12 +350,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'AgentLayoffEnterpriseEmployee',
     'Current employer ends one employment. Actual work and personal earned wages remain; future associated labor stops.',
     { ...enterprise, employeeAgentId: text('Exact current employee ID', 96) },
-  ),
-  world(
-    'close_enterprise',
-    'AgentCloseEnterprise',
-    'Request closure of an enterprise you control.',
-    enterprise,
   ),
   world(
     'post_job',

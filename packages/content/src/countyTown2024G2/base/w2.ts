@@ -1,6 +1,6 @@
 /**
  * The `w2` part of `county-town-2024-v2`: every W2a clause the track's data must carry, assembled
- * from the opening so the charter, partnership and interrupt filter
+ * from the opening so the charter and the interrupt filter
  * name real residents and real firms rather than placeholders.
  */
 import type { W2Terms } from '@aivilization/world';
@@ -34,7 +34,6 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
   const manager = opening.enterprises.find((enterprise) => enterprise.id === 'noodle-shop');
   if (manager === undefined) throw new Error('county-v2-opening-lacks-noodle-shop');
   const managerId = manager.ownerId;
-  const partnerId = manager.partnerIds[1] ?? manager.employeeIds[0] ?? managerId;
   const ownerIds = opening.enterprises.map((enterprise) => enterprise.ownerId);
   const clerkId = firstAdult(opening, (id) => !ownerIds.includes(id));
   const filteredResidentId = firstAdult(opening);
@@ -53,9 +52,8 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
   ];
 
   // The noodle shop's own charter. Operation ids are the ones the owning contexts publish: the
-  // charter context (`issue-grant` …), a manager's shifts (`propose-shift`, proposed to an employee as an agreement) and the
-  // partnership (`form-partnership`, `distribute-partnership-profit`). The kernel never grows a
-  // role by a grant, so a role that does not bundle an operation can never be granted it.
+  // charter context (`issue-grant` …), a manager's shifts (`propose-shift`, proposed to an
+  // employee as an agreement). The kernel never grows a role by a grant, so a role that does not bundle an operation can never be granted it.
   const subjectId = manager.id;
   const ownerOperations = [
     'issue-grant',
@@ -64,8 +62,6 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
     'register-holding',
     'amend-charter',
     'propose-shift',
-    'form-partnership',
-    'distribute-partnership-profit',
   ];
   const charter = {
     version: 'charter-kernel-v1' as const,
@@ -138,16 +134,6 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
     retirement: { retirementAgeDays: 60 * 365, pensionScheduleId: 'pension-county-v2' },
   };
 
-  const partnership = {
-    version: 'partnership-v1' as const,
-    form: 'general' as const,
-    members: [
-      { memberId: managerId, contribution: 3_000_000, profitShareBps: 6_000 },
-      { memberId: partnerId, contribution: 2_000_000, profitShareBps: 4_000 },
-    ],
-    jointLiability: true,
-  };
-
   const visitors = opening.visitors.map((visitor) => ({
     version: 'visitors-v1' as const,
     visitorId: visitor.visitorId,
@@ -183,7 +169,6 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
     charter,
     builtStock: COUNTY_BUILT_STOCK,
     lifeCourse,
-    partnership,
     visitors,
     utilityNetwork,
     environmentField: COUNTY_ENVIRONMENT_FIELD,

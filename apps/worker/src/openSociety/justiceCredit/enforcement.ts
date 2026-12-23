@@ -12,7 +12,7 @@
 import { type RefusalReason } from '@aivilization/sim-core';
 import type { Case, Obligation, AgreementEvent } from '@aivilization/agreements';
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
-import { unpaidEarnedCents } from '@aivilization/enterprise';
+import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
 import {
   agreementSettlementEvent,
   commoditySatietyRecovery,
@@ -327,8 +327,14 @@ export function buildPostRulingEnforcementEffects(input: {
     let recovered = 0;
 
     // Step 1: Settle matching unpaid `earnedPayroll` claims if enterprise has cash.
+    // A firm others hold too answers for its own debts, not for what one of them owes.
     const debtorEntIds = Object.values(running.world.enterprises)
-      .filter((e) => e.ownerAgentId === o.debtorId && e.status !== 'closed')
+      .filter(
+        (e) =>
+          e.ownerAgentId === o.debtorId &&
+          e.status !== 'closed' &&
+          (!heldBySeveral(e) || citedEntIds.has(e.enterpriseId)),
+      )
       .map((e) => e.enterpriseId)
       .sort((a, b) => {
         const aCited = citedEntIds.has(a) ? 0 : 1;
@@ -590,7 +596,13 @@ export function buildPartialJudgmentSweepEffects(input: {
   }
   if (left > 0) {
     const ownedEnts = Object.values(state.world.enterprises)
-      .filter((e) => e.ownerAgentId === o.debtorId && e.status !== 'closed' && e.balance > 0)
+      .filter(
+        (e) =>
+          e.ownerAgentId === o.debtorId &&
+          e.status !== 'closed' &&
+          e.balance > 0 &&
+          !heldBySeveral(e),
+      )
       .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
     for (const ent of ownedEnts) {
       if (left <= 0) break;

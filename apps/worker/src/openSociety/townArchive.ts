@@ -41,6 +41,7 @@ export const HISTORY_KINDS = [
   'death',
   'departure',
   'enterprise-founded',
+  'enterprise-partners',
   'enterprise-closed',
   'organization-listed',
   'shop-opened',
@@ -218,6 +219,17 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
           kind: 'enterprise-founded',
           fact: `${e.payload.ownerAgentId} founded ${e.payload.enterpriseId} (${e.payload.name}, ${e.payload.occupationName})`,
           people: [e.payload.ownerAgentId],
+          record: { id: e.payload.enterpriseId },
+        },
+      ];
+    case 'EnterprisePartnersChanged':
+      return [
+        {
+          kind: 'enterprise-partners',
+          fact: `${e.payload.enterpriseId} is held by ${Object.entries(e.payload.shares)
+            .map(([id, share]) => `${id} (${Math.round(share * 100)}%)`)
+            .join(', ')}, run by ${e.payload.managerAgentId}`,
+          people: Object.keys(e.payload.shares),
           record: { id: e.payload.enterpriseId },
         },
       ];

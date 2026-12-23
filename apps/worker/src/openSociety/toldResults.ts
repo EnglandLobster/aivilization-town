@@ -35,6 +35,14 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly agreementId: string;
       readonly transfers: readonly Pick<AgreementSettlementTransfer, 'from' | 'to' | 'amount'>[];
     }
+  /** Money or goods out of a firm that came to them, by whoever's hand. */
+  | {
+      readonly kind: 'from-firm';
+      readonly firmName: string;
+      readonly why: 'dividend' | 'closed' | 'payment' | 'partners';
+      readonly cents: number;
+      readonly goods?: Readonly<Record<string, number>>;
+    }
 );
 export type ResultsToTell = Readonly<Record<string, readonly ToldResult[]>>;
 
@@ -51,6 +59,19 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
   const events = commit.worldEvents ?? [];
   return events.flatMap((event): readonly Told[] => {
     const of = { id: event.id, at: state.world.clock.now };
+    const fromFirm = (
+      enterpriseId: string,
+      why: Extract<ToldResult, { kind: 'from-firm' }>['why'],
+      cents: number,
+      goods: Readonly<Record<string, number>> = {},
+    ): ToldResult => ({
+      ...of,
+      kind: 'from-firm',
+      firmName: state.world.enterprises[enterpriseId]?.name ?? enterpriseId,
+      why,
+      cents,
+      ...(Object.keys(goods).length === 0 ? {} : { goods }),
+    });
     switch (event.type) {
       case 'RecipeMakingEnded':
         return [
@@ -96,8 +117,32 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           },
         ];
       }
+      case 'EnterpriseDividendPaid':
+        return event.payload.payments.map(({ agentId, amount }) => ({
+          residentId: agentId,
+          result: fromFirm(event.payload.enterpriseId, 'dividend', amount),
+        }));
+      case 'EnterpriseClosed':
+        return (event.payload.capitalDistributions ?? []).map(
+          ({ agentId, balance, inventory }) => ({
+            residentId: agentId,
+            result: fromFirm(event.payload.enterpriseId, 'closed', balance, inventory),
+          }),
+        );
+      case 'EnterprisePartnersChanged':
+        return event.payload.moves
+          .filter(({ takenOut }) => takenOut > 0)
+          .map(({ agentId, takenOut, goodsOut }) => ({
+            residentId: agentId,
+            result: fromFirm(event.payload.enterpriseId, 'partners', takenOut, goodsOut),
+          }));
       case 'ResidentAgreementSettled': {
         const { ref: agreementId, reason, transfers } = event.payload;
+        if (reason === 'firm-payment')
+          return transfers.map(({ to, amount }) => ({
+            residentId: personOf(state, to),
+            result: fromFirm(agreementId, 'payment', amount),
+          }));
         if (reason !== 'agreement-leg' || transfers.length === 0) return [];
         const people = new Set(
           transfers.flatMap((one) => [personOf(state, one.from), personOf(state, one.to)]),
@@ -194,6 +239,19 @@ export function resultText(
             ? '没录上：放榜时你已经有工作了，一个人只能有一份'
             : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}`
       }`;
+    case 'from-firm': {
+      const got = [
+        ...(result.cents > 0 ? [`${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`] : []),
+        ...Object.entries(result.goods ?? {}).map(([good, units]) => `${good} ×${units}`),
+      ].join('、');
+      const why = {
+        dividend: '分红',
+        closed: '散伙关门',
+        payment: '付款',
+        partners: '退股或改份额',
+      };
+      return `${when} 「${result.firmName}」${why[result.why]}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
+    }
     case 'paid-at-signing':
       return `${when} 约定 ${result.agreementId} 签成，钱当场就付了：${result.transfers
         .map(

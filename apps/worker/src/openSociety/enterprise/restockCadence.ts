@@ -19,6 +19,7 @@
  */
 import { nextOfferWithRevision } from '@aivilization/commerce';
 import type { OutsidePort } from '@aivilization/economy';
+import { heldBySeveral } from '@aivilization/enterprise';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
@@ -218,7 +219,10 @@ export function runEnterpriseAutoRestock(
       const totalHave = warehouseBefore + shelfBefore;
       const deficit = Math.max(0, targetStock - totalHave);
       if (deficit > 0) {
-        const availableCash = Math.floor(Math.max(0, firm.balance - policy.cashReserveCents));
+        const availableCash = Math.min(
+          Math.floor(Math.max(0, firm.balance - policy.cashReserveCents)),
+          heldBySeveral(firm) ? (firm.soloLimit ?? Infinity) : Infinity,
+        );
         if (availableCash <= 0) {
           emitAlert(
             {

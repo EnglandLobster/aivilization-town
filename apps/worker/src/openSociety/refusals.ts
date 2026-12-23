@@ -56,7 +56,11 @@ declare module '@aivilization/sim-core' {
     'household-kin-revision-conflict': null;
     'household-partnership-revision-conflict': null;
     'household-proposal-revision-conflict': null;
-    'insufficient-cash-for-wages-and-dividend': null;
+    /** One payment out of a firm held by several, above what whoever runs it may pay alone. */
+    'above-solo-limit': { readonly limitCents: number; readonly outCents: number };
+    /** What was signed was for other holders, or another firm, than there are now. */
+    'firm-changed-since': null;
+    'firm-profit-goes-by-dividend': null;
     'insufficient-down-payment': null;
     'insufficient-funds': null;
     'invalid-routine-id': null;

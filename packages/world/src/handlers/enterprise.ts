@@ -5,12 +5,16 @@ import { firmHasWorkUnderWay } from '../making';
 import {
   activePayrollReserveCents,
   assertValidEnterpriseOperatingPolicy,
+  decideChangePartners,
+  decisionProblem,
   decideSetEnterpriseOperatingPolicy,
   earnedPayrollArrears,
   enterpriseRequiresManagement,
+  heldBySeveral,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
   normalizeEnterpriseState,
+  ownershipPayments,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
   type EnterpriseState,
@@ -74,9 +78,9 @@ import {
   isEnterpriseOperational,
   type EnterprisePolicy,
 } from '../enterprise';
-import type { WorldEvent } from '../events';
+import type { EnterprisePartnersChangedPayload, WorldEvent } from '../events';
 import { industryStateOf, mayMakeRecipe } from '../industryProjection';
-import type { WorldProjection } from '../projection';
+import { applyWorldEvent, type WorldProjection } from '../projection';
 import { sortedPopulationEducationScores } from '../policyReadViews';
 import {
   makeEvent,
@@ -179,11 +183,13 @@ export function payDividendRefusal(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly amount?: number;
+  readonly signedBy?: readonly string[];
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || !isEnterpriseOperational(enterprise))
     return refusal('enterprise-closed');
-  if (isStateOwnedEnterprise(enterprise)) return 'state-owned-enterprise-no-private-dividend';
+  if (isStateOwnedEnterprise(enterprise))
+    return refusal('state-owned-enterprise-no-private-dividend');
   if (
     charterSuspendsActor({
       projection: input.projection,
@@ -193,11 +199,19 @@ export function payDividendRefusal(input: {
     })
   )
     return 'charter-grant-suspended';
-  if (enterprise.ownerAgentId !== input.actorId || enterpriseRequiresManagement(enterprise))
-    return refusal('enterprise-owner-only');
-  if (enterprise.earnedPayroll !== undefined && earnedPayrollArrears(enterprise.earnedPayroll) > 0)
-    return 'pay-earned-wages-first';
+  if (enterpriseRequiresManagement(enterprise)) return refusal('enterprise-owner-only');
   const total = input.amount === undefined ? 1 : Math.round(input.amount);
+  const problem = decisionProblem({
+    enterprise,
+    actorId: input.actorId,
+    ...(input.signedBy === undefined ? {} : { signedBy: input.signedBy }),
+    outCents: total,
+  });
+  if (problem !== undefined) return problem;
+  const owedCents =
+    enterprise.earnedPayroll === undefined ? 0 : earnedPayrollArrears(enterprise.earnedPayroll);
+  if (owedCents > 0)
+    return refusal('pay-earned-wages-first', { owedCents, cashCents: enterprise.balance });
   if (!(total > 0) || total > enterprise.balance)
     return refusal('dividend-above-cash', { cashCents: enterprise.balance });
   const reserve = activePayrollReserveCents(enterprise);
@@ -215,6 +229,7 @@ export function closeEnterpriseRefusal(input: {
   readonly projection: WorldProjection;
   readonly enterpriseId: string;
   readonly actorId: string;
+  readonly signedBy?: readonly string[];
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
@@ -257,10 +272,49 @@ export function closeEnterpriseRefusal(input: {
   const decision = decideCloseEnterprise({
     enterprise,
     actorAgentId: asAgentId(input.actorId),
+    ...(input.signedBy === undefined ? {} : { signedBy: input.signedBy }),
     ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
     closedAt: input.projection.clock.now,
   });
   return decision.status === 'rejected' ? decision.reason : undefined;
+}
+
+/** Whose signatures a command carries: written by the town from a signed agreement, never by anybody. */
+const signaturesIn = (payload: unknown): { readonly signedBy?: readonly string[] } => {
+  const signedBy = (payload as { readonly signedBy?: unknown } | null)?.signedBy;
+  return Array.isArray(signedBy)
+    ? { signedBy: signedBy.filter((id): id is string => typeof id === 'string') }
+    : {};
+};
+
+/** A change of who holds a firm, decided on what its people have now: all of it, or a refusal. */
+export function enterprisePartnersEvent<E>(
+  input: Omit<Parameters<typeof decideChangePartners>[0], 'enterprise'> & {
+    readonly projection: WorldProjection;
+    readonly enterpriseId: string;
+    readonly eventAt: (payload: EnterprisePartnersChangedPayload) => E;
+  },
+):
+  | { readonly accepted: true; readonly event: E }
+  | { readonly accepted: false; readonly reason: RefusalReason } {
+  const { projection, enterpriseId, eventAt, ...change } = input;
+  const enterprise = projection.enterprises[enterpriseId];
+  if (enterprise === undefined) return { accepted: false, reason: 'enterprise is missing' };
+  const short = change.rows.find(
+    ({ id, paysInCents }) => (projection.agents[id]?.balance ?? 0) < paysInCents,
+  );
+  if (short !== undefined)
+    return { accepted: false, reason: refusal('partner-short-of-money', { personId: short.id }) };
+  const gone = change.rows.find(({ id }) => projection.agents[id] === undefined);
+  if (gone !== undefined) return { accepted: false, reason: 'a-holder-is-not-in-town' };
+  const decision = decideChangePartners({ enterprise, ...change });
+  if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
+  const { type: _type, ...payload } = decision.event;
+  void _type;
+  return {
+    accepted: true,
+    event: eventAt({ enterpriseId, ...payload, signedBy: change.signedBy }),
+  };
 }
 
 export function handleAgentFoundEnterpriseCommand(input: {
@@ -278,7 +332,13 @@ export function handleAgentFoundEnterpriseCommand(input: {
     return rejectCommand(input, 'AgentFoundEnterprise', payloadResult.reason);
   }
   const payload = payloadResult.payload;
-  // A firm opens where its founder stands, in a place that is theirs to use or to let.
+  const { partners } = payload;
+  const partnersCapital = (partners?.rows ?? []).reduce(
+    (sum, row) => (row.id === String(owner.agentId) ? sum : sum + row.paysInCents),
+    0,
+  );
+  // A firm opens where its founder stands, in a place that is theirs to use or to let. Several
+  // who open one together have seen it when they sign, wherever they are then.
   let lease: Extract<PlacePlan, { readonly accepted: true }>['lease'];
   if (payload.placeId !== undefined) {
     const w = input.projection;
@@ -288,7 +348,7 @@ export function handleAgentFoundEnterpriseCommand(input: {
       firm: {
         enterpriseId: payload.enterpriseId,
         ownerAgentId: owner.agentId,
-        balance: payload.initialCapital,
+        balance: payload.initialCapital + partnersCapital,
         hands: 0,
       },
       placeId: payload.placeId,
@@ -296,7 +356,10 @@ export function handleAgentFoundEnterpriseCommand(input: {
     });
     if (!plan.accepted) return rejectCommand(input, 'AgentFoundEnterprise', plan.reason);
     lease = plan.lease;
-    if (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
+    if (
+      partners === undefined &&
+      (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
+    )
       return rejectCommand(
         input,
         'AgentFoundEnterprise',
@@ -321,6 +384,8 @@ export function handleAgentFoundEnterpriseCommand(input: {
       ownerAgentId: owner.agentId,
       occupationName: payload.occupationName,
       initialCapital: payload.initialCapital,
+      partnersCapital,
+      purse: partners?.soloLimit === 0,
       occurredAt: input.projection.clock.now,
       policy: input.policy,
       ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
@@ -333,26 +398,46 @@ export function handleAgentFoundEnterpriseCommand(input: {
   if (decisionResult.payload.status === 'rejected') {
     return rejectCommand(input, 'AgentFoundEnterprise', decisionResult.payload.reason);
   }
+  const founded = makeEvent(input, 0, 'EnterpriseFounded', {
+    enterpriseId: payload.enterpriseId,
+    name: payload.name,
+    ownerAgentId: owner.agentId,
+    occupationName: payload.occupationName,
+    initialCapital: payload.initialCapital,
+    ownerPreviousBalance: owner.balance,
+    ownerNextBalance: owner.balance - payload.initialCapital,
+    policyVersion: input.policy.policyVersion,
+    ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
+    ...(payload.industryTag === undefined ? {} : { industryTag: payload.industryTag }),
+  });
+  const joined =
+    partners === undefined
+      ? undefined
+      : enterprisePartnersEvent({
+          projection: applyWorldEvent(input.projection, founded),
+          enterpriseId: payload.enterpriseId,
+          ...partners,
+          // What the founder puts in is the capital it is founded with.
+          rows: partners.rows.map((row) =>
+            row.id === String(owner.agentId) ? { ...row, paysInCents: 0 } : row,
+          ),
+          eventAt: (event) => makeEvent(input, 1, 'EnterprisePartnersChanged', event),
+        });
+  if (joined !== undefined && !joined.accepted)
+    return rejectCommand(input, 'AgentFoundEnterprise', joined.reason);
+  const offset = joined === undefined ? 1 : 2;
   return [
-    makeEvent(input, 0, 'EnterpriseFounded', {
-      enterpriseId: payload.enterpriseId,
-      name: payload.name,
-      ownerAgentId: owner.agentId,
-      occupationName: payload.occupationName,
-      initialCapital: payload.initialCapital,
-      ownerPreviousBalance: owner.balance,
-      ownerNextBalance: owner.balance - payload.initialCapital,
-      policyVersion: input.policy.policyVersion,
-      ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
-      ...(payload.industryTag === undefined ? {} : { industryTag: payload.industryTag }),
-    }),
-    makeMemoryEvent(input, 1, {
+    founded,
+    ...(joined === undefined ? [] : [joined.event]),
+    makeMemoryEvent(input, offset, {
       summary: `Founded ${payload.name} with ${formatYuan(payload.initialCapital)} capital.`,
       status: 'succeeded',
       tags: ['enterprise', 'founded', payload.enterpriseId, payload.occupationName],
       sourceEventOffsets: [0],
     }),
-    ...(lease ?? []).map((fact, index) => makeEvent(input, 2 + index, fact.type, fact.payload)),
+    ...(lease ?? []).map((fact, index) =>
+      makeEvent(input, offset + 1 + index, fact.type, fact.payload),
+    ),
   ];
 }
 
@@ -831,26 +916,18 @@ export function handleAgentPayDividendCommand(input: {
     enterpriseId,
     actorId: actor.agentId,
     amount,
+    ...signaturesIn(input.command.payload),
   });
   if (refusal !== undefined) return reject(refusal);
   const enterprise = input.projection.enterprises[enterpriseId]!;
   const total = Math.round(amount);
-  const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {}).sort(
-    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
-  );
-  const payments = holders.map(([agentId, share]) => ({
-    agentId: asAgentId(agentId),
-    amount: Math.floor(total * share),
-  }));
-  const rest = total - payments.reduce((sum, p) => sum + p.amount, 0);
-  const ownerPayment = payments.find((p) => p.agentId === enterprise.ownerAgentId) ?? payments[0]!;
-  (ownerPayment as { amount: number }).amount += rest;
+  const payments = ownershipPayments({ enterprise, totalAmount: total });
   const now = input.projection.clock.now;
   const events: WorldEvent[] = [
     makeEvent(input, 0, 'EnterpriseDividendPaid', {
       enterpriseId,
       totalAmount: total,
-      payments: payments.filter((p) => p.amount > 0),
+      payments,
       previousBalance: enterprise.balance,
       nextBalance: enterprise.balance - total,
       previousRetainedEarnings: enterprise.retainedEarnings ?? 0,
@@ -902,6 +979,7 @@ export function handleAgentCloseEnterpriseCommand(input: {
     projection: input.projection,
     enterpriseId: payloadResult.payload.enterpriseId,
     actorId: owner.agentId,
+    ...signaturesIn(input.command.payload),
     ...(input.enterpriseAuthorization
       ? { enterpriseAuthorization: input.enterpriseAuthorization }
       : {}),
@@ -937,9 +1015,10 @@ export function handleAgentCloseEnterpriseCommand(input: {
       : undefined;
   const taxEvents = closureTax ? enterpriseClosureTaxEvents(closureTax) : [];
   const closing = taxEvents.reduce(applyEnterpriseDomainEvent, enterprise);
-  const capitalDistributions = closing.control
-    ? enterpriseCapitalDistributions(closing)
-    : undefined;
+  const capitalDistributions =
+    closing.control !== undefined || heldBySeveral(closing)
+      ? enterpriseCapitalDistributions(closing)
+      : undefined;
   if (capitalDistributions?.some((d) => !input.projection.agents[d.agentId]))
     return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise-capital-successor-required');
   const taxed = closureTax !== undefined && closureTax.tax > 0 && input.tax !== undefined;

@@ -28,5 +28,12 @@ declare module '@aivilization/sim-core' {
     'state-owned-enterprise-cannot-close': null;
     'unknown-recipe': null;
     'enterprise-owner-only': null;
+    /** Held by several: these have not signed what takes all of them. */
+    'firm-needs-everybody': { readonly waitingFor: readonly string[] };
+    'partners:named-twice': null;
+    'partners:shares-do-not-add-up': { readonly percent: number };
+    'partners:too-many': { readonly max: number };
+    'partners:whoever-runs-it-holds-a-share': { readonly personId: string };
+    'partners:takes-above-cash': { readonly cashCents: number };
   }
 }

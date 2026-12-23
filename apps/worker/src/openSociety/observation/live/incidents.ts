@@ -116,6 +116,13 @@ export class IncidentIndex {
         case 'EnterpriseFounded':
           add('人生', '开业 · ' + e.payload.name, [e.payload.ownerAgentId], e.payload.placeId);
           break;
+        case 'EnterprisePartnersChanged':
+          add(
+            '人生',
+            `合伙变动 · ${w.enterprises[e.payload.enterpriseId]?.name ?? e.payload.enterpriseId}`,
+            [...Object.keys(e.payload.shares), ...e.payload.moves.map((move) => move.agentId)],
+          );
+          break;
         case 'EnterpriseClosed':
           add(
             '人生',

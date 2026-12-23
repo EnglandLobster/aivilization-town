@@ -108,9 +108,9 @@ export type CountyV2Enterprise = {
   readonly name: string;
   readonly chain: CountyV2Chain;
   readonly industryTag: string;
-  readonly form: 'sole' | 'partnership' | 'cooperative';
   readonly ownerId: string;
-  readonly partnerIds: readonly string[];
+  /** Who else holds a share of it, in percent; the owner, who runs it, holds the rest. */
+  readonly partners?: readonly { readonly id: string; readonly sharePercent: number }[];
   readonly placeId: string;
   readonly employeeIds: readonly string[];
   readonly cash: number;

@@ -16,12 +16,13 @@ import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '
 import { isW2bFeatureOperation, runW2bFeatureOperation } from '../w2bFeatureOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from '../serviceOperations';
 import { runW3FeatureOperation } from '../w3FeatureOperations';
-import type { TownDefinition } from '@aivilization/world';
+import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 
 type AgreedAct = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly definition: TownDefinition;
+  readonly policies: WorldCommandPolicies;
   readonly proposerId: string;
   readonly counterpartyIds: readonly string[];
   readonly agreementId: string;
@@ -36,6 +37,7 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
     state: input.state,
     manifest: input.manifest,
     definition: input.definition,
+    policies: input.policies,
     actorId: input.proposerId,
     requestId: input.requestId,
     payload: input.payload,
@@ -84,6 +86,7 @@ registerAgreedActRunner(({ context, operation, counterpartyIds }) =>
     state: context.state,
     manifest: context.manifest,
     definition: context.definition,
+    policies: context.policies,
     proposerId: context.actorId,
     counterpartyIds,
     agreementId: 'trial',

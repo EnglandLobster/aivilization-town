@@ -140,7 +140,6 @@ const WORDS: Dictionary = {
       'filing-fee',
       'insufficient-funds',
       'insufficient-balance',
-      'insufficient-cash-for-wages-and-dividend',
       'service:insufficient-funds',
       'custody:payer-insufficient-funds',
       'insufficient-personal-balance',
@@ -1049,6 +1048,53 @@ const WORDS: Dictionary = {
   'hire-refused': ({ cause }, say) =>
     HIRE_REFUSED[refusalCodeOf(cause)] ?? wordsFor(cause, say) ?? UNSAID,
   'enterprise-owner-only': { message: '这件事只有老板能办。' },
+  'state-owned-enterprise-no-private-dividend': {
+    message: '国营企业赚的钱是镇上的，不能分红。',
+  },
+  'firm-needs-everybody': ({ waitingFor }) => ({
+    message: `这件事要全体合伙人签字，还差 ${waitingFor.join('、')}。`,
+    next: '用 manage_enterprise 提出来，镇上会请其他人签。',
+  }),
+  'above-solo-limit': ({ limitCents, outCents }, { yuan }) =>
+    limitCents === 0
+      ? {
+          message: '这是大家一起管的钱，谁都不能单独动。',
+          next: '付钱：transfer_pay(as_enterprise_id="<编号>", to_account="<收款人>", amount_yuan=<元>)，会请每个人签；要让一个人能经手，用 manage_enterprise(action="partners", run_by="<谁>", solo_limit_yuan=<一次最多>)，也要全员签。',
+        }
+      : {
+          message: `这一笔要从店里付 ${yuan(outCents)}，超过管事的人一次能付的 ${yuan(limitCents)}，没有办。`,
+          next: '大额付款用 transfer_pay(as_enterprise_id="<店>", …)，会请全体合伙人签；要改上限用 manage_enterprise(action="partners", solo_limit_yuan=<元>)，也要全员签。',
+        },
+  'firm-changed-since': {
+    message: '合伙人或份额和写这份约定的时候不一样了，它不能再办。',
+    next: '照现在的情况重新提：query_table(topic="business", scope="mine") 看各人的份额。',
+  },
+  'firm-profit-goes-by-dividend': {
+    message: '店里赚的钱要按份额分给合伙人，不能直接付给其中一个。',
+    next: '用 manage_enterprise(action="dividend", amount_yuan=<元>)。',
+  },
+  'partner-short-of-money': ({ personId }) => ({
+    message: `${personId} 手上的钱不够出自己那一份，没有办成，谁的钱都没动。`,
+    next: '先跟对方商量，改个数再提。',
+  }),
+  'partners:named-twice': { message: '同一个人写了两行。', next: '一个人只写一行。' },
+  'partners:shares-do-not-add-up': ({ percent }) => ({
+    message: `份额加起来是 ${percent}%，不是 100%。`,
+    next: '把 share_percent 改到加起来正好 100。',
+  }),
+  'partners:too-many': ({ max }) => ({ message: `一家店最多 ${max} 个合伙人。` }),
+  'partners:whoever-runs-it-holds-a-share': ({ personId }) => ({
+    message: `管事的 ${personId} 自己没有份额。`,
+    next: '在 run_by 写一个占份额的人；请外人管店，先招他进来，再用 set_shop_policy 的 manager_ids。',
+  }),
+  'partners:takes-above-cash': ({ cashCents }, { yuan }) => ({
+    message: `除掉欠的工钱，店里能动的现金只有 ${yuan(cashCents)}，拿不出这么多。`,
+    next: '把 takes_yuan 改小，或让接手的人在同一次里用 amount_yuan 补进来。',
+  }),
+  'pay-earned-wages-first': ({ owedCents, cashCents }, { yuan }) => ({
+    message: `店里还欠工钱 ${yuan(owedCents)}，现金只有 ${yuan(cashCents)}，要先发清才能分红。`,
+    next: '等店里回款，或用 manage_enterprise(action="fund", amount_yuan=<元>) 先补上。',
+  }),
   'place-held-by': ({ firmName }) => ({
     message: `这个地方已经是「${firmName}」的铺面了。`,
     next: `换一个空着的：${SHOPS}。`,

@@ -1,4 +1,12 @@
 import { yuanForDisplay } from '@aivilization/economy';
+import {
+  heldBySeveral,
+  insidersOf,
+  nobodyActsAlone,
+  percentOf,
+  shareOf,
+  sharesOf,
+} from '@aivilization/enterprise';
 import { formatTownClock } from '@aivilization/society';
 import {
   firmRecipeUnitsInStock,
@@ -120,6 +128,7 @@ type Relation =
   | 'i-owe'
   | 'order'
   | 'deposit'
+  | 'partner'
   | 'employer'
   | 'employee'
   | 'firm-stock'
@@ -249,7 +258,19 @@ export function residentStakes(
         text: `你受雇于 ${enterprise.name}，东家 ${name(enterprise.ownerAgentId)}`,
       });
     }
-    if (enterprise.ownerAgentId === actorId) {
+    if (heldBySeveral(enterprise) && insidersOf(enterprise).includes(actorId)) {
+      const others = sharesOf(enterprise).filter(({ id }) => id !== actorId);
+      for (const { id } of others) party(id);
+      lines.push({
+        relation: 'partner',
+        text: `你和 ${others.map(({ id, share }) => `${name(id)}（占 ${percentOf(share)}%）`).join('、')} ${
+          nobodyActsAlone(enterprise)
+            ? `一起管着「${enterprise.name}」这笔钱，每次动都要全员签`
+            : `合伙「${enterprise.name}」，日常由${enterprise.ownerAgentId === actorId ? '你' : ` ${name(enterprise.ownerAgentId)} `}管`
+        }；你占 ${percentOf(shareOf(enterprise, actorId))}%，账上现金 ${amount(enterprise.balance)} 元`,
+      });
+    }
+    if (enterprise.ownerAgentId === actorId && !nobodyActsAlone(enterprise)) {
       // Surface objective raw-material stockouts / low stock and sold-out counters BEFORE the
       // employee list and same-good rivals so dossier trimming never hides them (live-run-12:
       // 96.1% of boss stakes blocks were truncated behind agreements & rival lists).

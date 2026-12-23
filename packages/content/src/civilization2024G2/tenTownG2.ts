@@ -38,6 +38,7 @@ import { withG2ValueLevelOpening } from '../countyTown2024G2/valueLevel';
 import {
   COUNTY_ENTERPRISE_TEMPLATES,
   COUNTY_PUBLIC_TEMPLATES,
+  openingPartners,
   COUNTY_RESIDENCE_LOCATIONS,
   countyV2BlockOf,
   countyV2InventoryValue,
@@ -130,7 +131,6 @@ const sanitation = (workers: number): PublicPostBlueprint => ({
 const sandPit: NonNullable<FirmBlueprint['custom']> = {
   chain: 'building',
   industryTag: 'building-materials',
-  form: 'sole',
   placeId: 'county-brickworks',
   ownerJob: '砖瓦工',
   workerJobs: ['砖瓦工', '司机'],
@@ -145,7 +145,6 @@ const sandPit: NonNullable<FirmBlueprint['custom']> = {
 const timberYard: NonNullable<FirmBlueprint['custom']> = {
   chain: 'building',
   industryTag: 'timber',
-  form: 'sole',
   placeId: 'county-carpentry',
   ownerJob: '木工',
   workerJobs: ['木工', '司机'],
@@ -160,7 +159,6 @@ const timberYard: NonNullable<FirmBlueprint['custom']> = {
 const sawmill: NonNullable<FirmBlueprint['custom']> = {
   chain: 'building',
   industryTag: 'timber',
-  form: 'sole',
   placeId: 'county-carpentry',
   ownerJob: '木工',
   workerJobs: ['木工'],
@@ -175,7 +173,6 @@ const sawmill: NonNullable<FirmBlueprint['custom']> = {
 const shoeWorks: NonNullable<FirmBlueprint['custom']> = {
   chain: 'light-industry',
   industryTag: 'textiles',
-  form: 'sole',
   placeId: 'county-garment',
   ownerJob: '成衣工',
   workerJobs: ['成衣工'],
@@ -914,7 +911,9 @@ function firmData(firm: FirmBlueprint) {
   return {
     chain: custom?.chain ?? template!.chain,
     industryTag: custom?.industryTag ?? template!.industryTag,
-    form: custom?.form ?? template!.form,
+    ...(template?.partnerSharePercent === undefined
+      ? {}
+      : { partnerSharePercent: template.partnerSharePercent }),
     placeId: custom?.placeId ?? template!.placeId,
     ownerJob: custom?.ownerJob ?? template!.ownerJob,
     workerJobs: custom?.workerJobs ?? template!.workerJobs,
@@ -1214,9 +1213,8 @@ export function buildArchetypeTownOpening(
       name: rebindName(bp.name, spec.name, node.name),
       chain: data.chain,
       industryTag: data.industryTag,
-      form: data.form,
       ownerId: owner.id,
-      partnerIds: data.form === 'partnership' ? [owner.id, ...employeeIds.slice(0, 1)] : [],
+      ...openingPartners(data, employeeIds),
       placeId: data.placeId,
       employeeIds,
       cash,

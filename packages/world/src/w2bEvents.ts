@@ -12,7 +12,7 @@
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
-import type { InsurancePolicy, StatisticsPublication } from '@aivilization/economy';
+import type { StatisticsPublication } from '@aivilization/economy';
 
 export type InsuranceBopFlow = {
   readonly version: 'balance-of-payments-v3';
@@ -56,19 +56,6 @@ export type LossRecordedPayload = {
   readonly loss: LossFact;
   /** True when paired `PhysiologyChanged` events apply `loss.injuries` health deltas (new commits); absent in legacy events. */
   readonly physiologyEventEmitted?: true;
-};
-
-/** A direct or stop-loss policy was issued; premiums enter through the boundary. */
-export type InsurancePolicyIssuedPayload = {
-  readonly policyId: string;
-  readonly quoteId: string;
-  readonly subjectId: string;
-  readonly kind: 'direct' | 'stop-loss';
-  readonly premium: number;
-  readonly bopFlow: InsuranceBopFlow;
-  readonly at: number;
-  /** The issued policy's terms, so a claim can be decided from committed facts (additive). */
-  readonly policy?: InsurancePolicy;
 };
 
 /** A claim was paid from the port, with the boundary flow that moved the money. */
@@ -268,28 +255,12 @@ export const W2B_EVENT_TYPES = [
   'StatisticsPublished',
   'HazardSettled',
   'LossRecorded',
-  'InsurancePolicyIssued',
-  'InsuranceClaimSettled',
-  'InsuranceClaimRefused',
-  'AttestationIssued',
-  'AttestationRevoked',
-  'AttestationReplied',
-  'ResearchTrialStarted',
-  'ResearchTrialCompleted',
   'InventionRegistered',
-  'InventionRegistrationRefused',
-  'MasterySettled',
-  'MasteryTierAdvanced',
   'KnowledgeTransferred',
   'KnowledgeLicenseGranted',
   'NaturalStockSettled',
-  'NaturalStockSurveyed',
   'MeteredAccessLicensed',
-  'MeteredAccessMeasured',
   'ContactAdded',
-  'ContactRemoved',
-  'IntroductionProposed',
-  'IntroductionAccepted',
   'PlaceNoticePosted',
   'PlaceNoticeWithdrawn',
   'EncounterRecorded',
@@ -300,28 +271,12 @@ export type W2BEventPayloadByType = {
   readonly StatisticsPublished: StatisticsPublishedPayload;
   readonly HazardSettled: HazardSettledPayload;
   readonly LossRecorded: LossRecordedPayload;
-  readonly InsurancePolicyIssued: InsurancePolicyIssuedPayload;
-  readonly InsuranceClaimSettled: InsuranceClaimSettledPayload;
-  readonly InsuranceClaimRefused: InsuranceClaimRefusedPayload;
-  readonly AttestationIssued: AttestationFactPayload;
-  readonly AttestationRevoked: AttestationRevokedPayload;
-  readonly AttestationReplied: AttestationReplyPayload;
-  readonly ResearchTrialStarted: ResearchTrialStartedPayload;
-  readonly ResearchTrialCompleted: ResearchTrialCompletedPayload;
   readonly InventionRegistered: InventionRegisteredPayload;
-  readonly InventionRegistrationRefused: InventionRegistrationRefusedPayload;
-  readonly MasterySettled: MasterySettledPayload;
-  readonly MasteryTierAdvanced: MasteryTierAdvancedPayload;
   readonly KnowledgeTransferred: KnowledgeTransferredPayload;
   readonly KnowledgeLicenseGranted: KnowledgeLicenseGrantedPayload;
   readonly NaturalStockSettled: NaturalStockSettledPayload;
-  readonly NaturalStockSurveyed: NaturalStockSurveyedPayload;
   readonly MeteredAccessLicensed: MeteredAccessLicensedPayload;
-  readonly MeteredAccessMeasured: MeteredAccessMeasuredPayload;
   readonly ContactAdded: ContactAddedPayload;
-  readonly ContactRemoved: ContactRemovedPayload;
-  readonly IntroductionProposed: IntroductionProposedPayload;
-  readonly IntroductionAccepted: IntroductionAcceptedPayload;
   readonly PlaceNoticePosted: PlaceNoticePostedPayload;
   readonly PlaceNoticeWithdrawn: PlaceNoticeWithdrawnPayload;
   readonly EncounterRecorded: EncounterRecordedPayload;

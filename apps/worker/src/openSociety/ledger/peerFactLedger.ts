@@ -863,12 +863,6 @@ function addEmploymentChannel(
   }
 }
 
-const HOUSEHOLD_AGREEMENT_LABELS: Readonly<Record<string, string>> = {
-  'cost-share': '分摊开销',
-  care: '照护',
-  'payment-limit': '支付限额',
-};
-
 function addHouseholdChannel(
   state: OpenSocietyState,
   viewerId: string,

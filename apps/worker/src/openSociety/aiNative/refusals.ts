@@ -1162,9 +1162,16 @@ const WORDS: Dictionary = {
   'dividend-above-cash': ({ cashCents }, { yuan }) => ({
     message: `店里只有 ${yuan(cashCents)}，分不出这么多。`,
   }),
-  'enterprise-has-open-commerce': ({ offers, orders }) => ({
-    message: `店里还有 ${offers} 笔在卖的货、${orders} 张没办完的单，不能关门。`,
-    next: '先把货撤下（market_sell(action="withdraw", offer_id="<挂单ID>")），把单办完；都在 query_table(topic="market", scope="mine")。',
+  'enterprise-has-open-commerce': ({ offers, orders, goTo }) => ({
+    message: `店里还有${[
+      ...(offers.length === 0 ? [] : [`在卖的货 ${offers.join('、')}`]),
+      ...(orders.length === 0 ? [] : [`没办完的单 ${orders.join('、')}`]),
+    ].join('，')}，不能关门。`,
+    next: [
+      ...(goTo === undefined ? [] : [`先到店里：go_to(destination="${goTo}")`]),
+      ...offers.map((id) => `market_sell(action="withdraw", offer_id="${id}")`),
+      ...(orders.length === 0 ? [] : ['把单办完：query_table(topic="market", scope="mine")']),
+    ].join('；'),
   }),
   'residence-beds-let': {
     message: '这里空着的床已经租给别人了，只是人还没搬进来。',

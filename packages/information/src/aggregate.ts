@@ -190,13 +190,6 @@ export function applyInformationEvent(
   event: InformationEvent,
 ): InformationState {
   switch (event.type) {
-    case 'SpaceChanged':
-      if (
-        !state.spaces[event.space.id] ||
-        event.space.revision !== state.spaces[event.space.id]!.revision + 1
-      )
-        throw new Error('space-revision-gap');
-      return { ...state, spaces: { ...state.spaces, [event.space.id]: event.space } };
     case 'SpaceCreated':
       return { ...state, spaces: { ...state.spaces, [event.space.id]: event.space } };
     case 'DocumentCreated':

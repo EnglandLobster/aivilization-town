@@ -420,7 +420,6 @@ export function queryMemoryGraph(
 /** A live world-authority scope that can be lost after a fact was already learned. */
 export type FactPermissionScope =
   | { readonly kind: 'information-space'; readonly id: string }
-  | { readonly kind: 'scoped-item'; readonly id: string; readonly subjectId?: string }
   | { readonly kind: 'enterprise'; readonly id: string }
   | { readonly kind: 'collective'; readonly id: string }
   | { readonly kind: 'office'; readonly id: string };

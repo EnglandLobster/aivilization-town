@@ -28,6 +28,7 @@ pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by
 # The two below run the compiled code: pnpm build first.
 pnpm verify:loops                                           # --loop ID, --show prints every call
 pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end
+pnpm --filter @aivilization/residents verify:orphans        # after those two: what no offline town ever did (never-offline.mjs says why)
 ```
 
 The development machine is shared and has 28 GB: run one heavy command at a time (build, check, tests,
@@ -79,7 +80,7 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 
 - `packages/sim-core`: event stores, snapshots, deterministic random numbers, replay, refusals.
 - Domain packages (pure decisions and appliers): `authority`, `economy`, `enterprise`, `credit`,
-  `agreements`, `society`, `commerce`, `collaboration`, `information`, `governance`, `industry`,
+  `agreements`, `society`, `commerce`, `information`, `governance`, `industry`,
   `services`, `materials`, `premises`, `knowledge`.
 - `packages/world`: commands → events → projection; orchestration in `handlers/`.
 - `packages/content`: town definitions, data only. The current town is `countyTown2024G2`.

@@ -1,6 +1,5 @@
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
-  householdCareAccountingTransaction,
   residentialUpkeepAccountingTransaction,
   type WorldEvent,
   type WorldProjection,
@@ -63,12 +62,6 @@ function fixtureEvents(): WorldEvent[] {
     eventId: 'upkeep-1',
     agentId: 'alice',
     amount: 3_000,
-  })!;
-  const careTx = householdCareAccountingTransaction({
-    eventId: 'care-1',
-    payerId: 'alice',
-    beneficiaryId: 'bob',
-    amount: 4_000,
   })!;
   const receipt = (
     id: string,
@@ -182,22 +175,6 @@ function fixtureEvents(): WorldEvent[] {
       },
       200,
     ),
-    evt(
-      'care-1',
-      'HouseholdCareTransferred',
-      {
-        payerId: 'alice',
-        beneficiaryId: 'bob',
-        amount: 4_000,
-        payerPreviousBalance: 47_000,
-        payerNextBalance: 43_000,
-        beneficiaryPreviousBalance: 20_000,
-        beneficiaryNextBalance: 24_000,
-        reason: 'household-care-payment',
-        transactions: [careTx],
-      },
-      300,
-    ),
   ];
 }
 
@@ -215,7 +192,7 @@ describe('generic ledger-v2 fold and views', () => {
     const money = Object.fromEntries(ledgerMoneyEntries(ledger).map((entry) => [entry.id, entry]));
     const goods = Object.fromEntries(ledgerGoodsEntries(ledger).map((entry) => [entry.id, entry]));
     expect(Object.keys(money).sort()).toEqual(
-      ['tx-gift', 'tx-goods', 'tx-wages', 'tx-agreement', 'tx-debt', 'upkeep-1', 'care-1'].sort(),
+      ['tx-gift', 'tx-goods', 'tx-wages', 'tx-agreement', 'tx-debt', 'upkeep-1'].sort(),
     );
     expect(money['tx-gift']).toMatchObject({
       reason: 'payments.transfer',
@@ -239,10 +216,6 @@ describe('generic ledger-v2 fold and views', () => {
           amount: 3_000,
         },
       ],
-    });
-    expect(money['care-1']).toMatchObject({
-      eventType: 'HouseholdCareTransferred',
-      purpose: 'family',
     });
     expect(money['tx-agreement']).toMatchObject({
       eventType: 'ResidentAgreementSettled',
@@ -288,22 +261,7 @@ describe('generic ledger-v2 fold and views', () => {
       },
       10,
     );
-    const legacyCare = evt(
-      'legacy-care',
-      'HouseholdCareTransferred',
-      {
-        payerId: 'alice',
-        beneficiaryId: 'bob',
-        amount: 3_000,
-        payerPreviousBalance: 47_000,
-        payerNextBalance: 44_000,
-        beneficiaryPreviousBalance: 20_000,
-        beneficiaryNextBalance: 23_000,
-        reason: 'household-care-payment',
-      },
-      11,
-    );
-    const ledger = foldLedgerWorldEvents(emptyLedgerState(), [legacy, legacyCare]);
+    const ledger = foldLedgerWorldEvents(emptyLedgerState(), [legacy]);
     expect(ledger).toEqual(emptyLedgerState());
   });
 
@@ -353,18 +311,10 @@ describe('generic ledger-v2 fold and views', () => {
           purpose: 'rent',
           purposeLabel: '房租',
         }),
-        expect.objectContaining({
-          id: 'care-1:agent:alice',
-          direction: 'out',
-          amountCents: 4_000,
-          counterparty: { kind: 'resident', id: 'bob' },
-          purpose: 'family',
-          purposeLabel: '家用',
-        }),
       ]),
     );
     expect(all.some((entry) => entry.id === 'tx-agreement:bob')).toBe(false);
-    expect(ledgerMoneyViewsFor(state, 'alice', { withPartyId: 'bob' })).toHaveLength(4);
+    expect(ledgerMoneyViewsFor(state, 'alice', { withPartyId: 'bob' })).toHaveLength(3);
     expect(ledgerMoneyViewsFor(state, 'alice', { withPartyId: 'enterprise:shop' })).toEqual([
       expect.objectContaining({
         id: 'tx-goods:agent:alice',
@@ -376,11 +326,6 @@ describe('generic ledger-v2 fold and views', () => {
     expect(
       ledgerMoneyViewsFor(state, 'alice', { purpose: 'gift' }).map((entry) => entry.id),
     ).toEqual(['tx-gift:agent:alice']);
-    expect(
-      ledgerMoneyViewsFor(state, 'alice', { withPartyId: 'bob', purpose: 'family' }).map(
-        (entry) => entry.id,
-      ),
-    ).toEqual(['care-1:agent:alice']);
   });
 
   test('a resident reads goods movements in both directions, including in-person and agreement transfers', () => {

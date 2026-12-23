@@ -36,11 +36,6 @@ export const isPositive = (value: unknown): value is number =>
 export const names = (value: unknown): readonly string[] | undefined =>
   value === undefined ? [] : Array.isArray(value) && value.every(isName) ? value : undefined;
 
-/** The W3 clauses of the town's definition. */
-export function w3Of(context: FeatureOperationContext): W3Terms | undefined {
-  return context.definition.w3;
-}
-
 /** The command base a block Ⅰ handler takes, numbered after the committed sequence. */
 export function w3Command(context: FeatureOperationContext): W3Command {
   return {

@@ -253,6 +253,12 @@ export type ScenarioEducationSystemPolicyConfig = {
   readonly enabled: boolean;
   /** Score thresholds to advance into levels 1..5 (strictly increasing). */
   readonly levelScoreThresholds: readonly [number, number, number, number, number];
+  /**
+   * Points one hour of class is worth in a town where studying takes its time. It belongs with the
+   * thresholds: together they say how long each school takes. Absent in the paper-era town, whose
+   * study command carries its own rate.
+   */
+  readonly scorePerStudyHour?: number;
   /** Levels financed by the treasury (nine-year compulsory education). */
   readonly compulsoryLevels: readonly number[];
   /** Tuition per study hour indexed by level; compulsory levels are reimbursed at this rate. */

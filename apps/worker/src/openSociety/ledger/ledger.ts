@@ -217,7 +217,6 @@ function extractEventFacts(payload: unknown): ExtractedFacts {
 
 function purposeOfReason(reason: string, eventType: string): PaymentPurpose {
   if (eventType === 'ResidentialUpkeepCharged') return 'rent';
-  if (eventType === 'HouseholdCareTransferred') return 'family';
   const r = reason.toLowerCase();
   if (r.includes('payments.transfer')) return 'other';
   if (r.includes('care') || r.includes('family')) return 'family';

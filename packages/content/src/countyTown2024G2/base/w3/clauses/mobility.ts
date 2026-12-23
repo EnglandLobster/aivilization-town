@@ -10,8 +10,6 @@ import { deepFreeze } from '../../../../deepFreeze';
 import { GIVEN_NAMES, SURNAMES } from '../../opening';
 import type { W3Terms } from '@aivilization/world';
 
-const DAY = 86_400_000;
-
 export const COUNTY_TRANSIT = deepFreeze({
   version: 'cross-district-transit-v1',
   operatingBudget: 2_000_000,
@@ -80,9 +78,3 @@ export const COUNTY_VOTING_QUALIFICATION = deepFreeze({
   requiresHome: true,
   maximumArrearsDays: 30,
 } satisfies NonNullable<W3Terms['votingQualification']>);
-
-export const COUNTY_SUBSCRIPTIONS = deepFreeze({
-  version: 'subscriptions-v1',
-  maximumPeriodMs: 365 * DAY,
-  minimumPeriodMs: DAY,
-} satisfies NonNullable<W3Terms['subscriptions']>);

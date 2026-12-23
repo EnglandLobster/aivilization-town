@@ -49,24 +49,6 @@ export function validatedEffectOrder(effects: OrderableEffects): SocietyEffectOr
     throw Error('incomplete-effect-order');
   return order;
 }
-/** Used when an already ordered transaction gains another step or reaction; references are rebased, not flattened by family. */
-export function concatenateEffectOrder(
-  a: OrderableEffects,
-  b: OrderableEffects,
-): SocietyEffectOrder {
-  const left = validatedEffectOrder(a),
-    right = validatedEffectOrder(b);
-  return {
-    version: 'ordered-society-effects-v1',
-    entries: [
-      ...left.entries,
-      ...right.entries.map((e) => ({
-        family: e.family,
-        index: e.index + (a[e.family]?.length ?? 0),
-      })),
-    ],
-  };
-}
 
 /** Applies the ordered families one event at a time, in the order they were recorded. */
 export function applyInOrder(

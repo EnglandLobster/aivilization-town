@@ -5,6 +5,7 @@ import { isAgentOnOutwork } from '@aivilization/world';
 import { resolveReviewFact } from '../../facts/factResolvers';
 import { freshId } from '../../mechanicalArguments';
 import { presentAtPlace } from '../../nearby/nearbyIndex';
+import { noticesReadableAt } from '../../placeNotices/placeNoticesState';
 import {
   aiErr,
   aiOk,
@@ -93,7 +94,22 @@ export function peopleNamed(
 }
 
 function writeTo(input: Words, call: AiNativeCallFn, person: Person): AiToolResult {
-  const sent = call('messages.send', { recipientId: person.id, content: input.args.text });
+  const write = () => call('messages.send', { recipientId: person.id, content: input.args.text });
+  let sent = write();
+  if (refusedFor(sent, 'no-contact') !== undefined) {
+    // Whoever stands before a notice takes down the contact it gives.
+    const here = input.state.world.agents[input.actorId]?.locationId ?? null;
+    const notice = noticesReadableAt(input.state.w2b?.families['placeNotices'] ?? {}, {
+      placeId: here ?? '',
+      readerPlaceId: here,
+      at: input.state.world.clock.now,
+    }).find((one) => one.contactId === person.id);
+    if (
+      notice !== undefined &&
+      featureCall(call, 'contacts.exchange', { noticeId: notice.noticeId }).ok
+    )
+      sent = write();
+  }
   // The way to somebody without a contact is to their face: not from out of town.
   const away =
     refusedFor(sent, 'no-contact') !== undefined &&

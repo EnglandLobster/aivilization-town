@@ -171,8 +171,7 @@ const REMEDY_ITEM = {
 export const TOWN_TOOLS = [
   {
     name: 'query_table',
-    description:
-      'Read one complete town table (TSV). Use it when you do not know a price, an ID or who is available.',
+    description: 'Read one complete town table (TSV): prices, IDs, who is available.',
     parameters: {
       type: 'object',
       properties: {
@@ -436,14 +435,14 @@ export const TOWN_TOOLS = [
         },
         group_id: {
           type: 'string',
-          description: 'Say it to everybody in this group chat; to_person joins it',
+          description: 'Say it in this group chat; to_person joins it',
         },
         new_group: {
           type: 'string',
           maxLength: 120,
-          description: 'Name of a group chat to open with to_person',
+          description: 'Name of a group chat to open with them',
         },
-        leave_group: { type: 'boolean', description: 'Leave group_id after saying this' },
+        leave_group: { type: 'boolean', description: 'Then leave group_id' },
         swap_contacts: {
           type: 'boolean',
           description: 'Also swap contacts with to_person, who must be here',
@@ -456,7 +455,7 @@ export const TOWN_TOOLS = [
   {
     name: 'post_public',
     description:
-      'Write for everybody to read: a post on a board, a notice where you stand, or a review. To speak to people use talk.',
+      'Write for everybody to read: a post on a board, a notice where you stand, or a review. To speak to people: talk.',
     parameters: {
       type: 'object',
       properties: {
@@ -484,7 +483,7 @@ export const TOWN_TOOLS = [
   {
     name: 'transfer_pay',
     description:
-      'Give money, goods or both to someone, one way. Paying the exact sum you owe settles that debt. To buy use market_buy.',
+      'Give money, goods or both to someone, one way. Paying the exact sum you owe settles that debt. To buy: market_buy.',
     parameters: {
       type: 'object',
       properties: {
@@ -766,7 +765,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: you rent their place. promise: you do something unpaid. joint: who pays whom among several people. marriage/divorce: become a couple, or part. child: the two of you have one',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: you rent their place. promise: you do something unpaid. joint: who pays whom among several. marriage, child, divorce: you two marry, have a child, part',
         },
         to_person: {
           type: 'string',

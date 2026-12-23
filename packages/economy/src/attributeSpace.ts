@@ -43,27 +43,6 @@ export type AttributeSpaceTerms = {
   readonly points: readonly NamedPoint[];
 };
 
-/** `hedonic-pricing-v1`: the closed, concave value map from coordinates to money. */
-export const HEDONIC_PRICING_VERSION = 'hedonic-pricing-v1' as const;
-export type HedonicPricingVersion = typeof HEDONIC_PRICING_VERSION;
-
-/** One affine term of the value map; weights are bounded by the definition. */
-export type HedonicPricingTerm = {
-  readonly dimensionId: string;
-  readonly weight: number;
-};
-
-/**
- * The value map: a base plus bounded affine terms, concave by construction. `saturation` caps the
- * marginal value of any dimension so a point cannot be improved for free.
- */
-export type HedonicPricing = {
-  readonly version: HedonicPricingVersion;
-  readonly base: number;
-  readonly terms: readonly HedonicPricingTerm[];
-  readonly saturation: number;
-};
-
 /** When a hidden attribute (a quality tier) becomes known to a person. */
 export const ATTRIBUTE_REVEAL_TIMINGS = ['on-use', 'on-inspection'] as const;
 export type AttributeRevealTiming = (typeof ATTRIBUTE_REVEAL_TIMINGS)[number];
@@ -132,25 +111,6 @@ export function assertAttributeSpaceTerms(terms: AttributeSpaceTerms): void {
     if (seen.size === 0) throw new Error(`invalid-attribute-space:point:empty:${point.commodity}`);
     if (point.qualityTier !== undefined && !isFiniteNumber(point.qualityTier))
       throw new Error(`invalid-attribute-space:point:quality:${point.commodity}`);
-  }
-}
-
-/** Throws `invalid-hedonic-pricing:<detail>`. */
-export function assertHedonicPricing(pricing: HedonicPricing): void {
-  if (!isRecord(pricing)) throw new Error('invalid-hedonic-pricing:shape');
-  if (pricing.version !== HEDONIC_PRICING_VERSION)
-    throw new Error(`invalid-hedonic-pricing:version:${String(pricing.version)}`);
-  if (!isFiniteNumber(pricing.base)) throw new Error('invalid-hedonic-pricing:base');
-  if (!isFiniteNumber(pricing.saturation) || pricing.saturation <= 0)
-    throw new Error('invalid-hedonic-pricing:saturation');
-  if (!isArrayOf(pricing.terms) || pricing.terms.length === 0)
-    throw new Error('invalid-hedonic-pricing:terms');
-  for (const term of pricing.terms) {
-    if (!isRecord(term)) throw new Error('invalid-hedonic-pricing:term');
-    if (!isName(term.dimensionId)) throw new Error('invalid-hedonic-pricing:dimension');
-    // money-cents-v1: a weight is cents per coordinate unit and the saturation a coordinate, so
-    // the two are not compared (the former `|weight| ≤ saturation` bound mixed the units).
-    if (!isFiniteNumber(term.weight)) throw new Error('invalid-hedonic-pricing:weight');
   }
 }
 

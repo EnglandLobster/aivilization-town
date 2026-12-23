@@ -1,5 +1,7 @@
 /**
- * `waste-stock-v1` + `environment-field-v1` byproduct emission for generation-2 towns.
+ * What living and work leave behind (`waste-stock-v1`, `environment-field-v1`), and who takes it
+ * away: each hour a street cleaner works clears the largest piles first, and with nobody at that
+ * work the town's rubbish stays where it is.
  *
  * Real consumption (`AgentEat`) and firm production (the unified generation-2 factory batch engine,
  * with legacy `ResidentLaborCommitted.made` still serving standing-crop harvests and old towns)
@@ -14,25 +16,33 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { wasteStockEntries } from '@aivilization/premises';
+import type { WasteStockTerms } from '@aivilization/materials';
 
 const WASTE_COMMODITY = '垃圾';
 
-/**
- * Appends `WasteGenerated` and `EnvironmentFieldSourceRecorded` facts for consumption and firm
- * production events produced in one world command step.
- */
+/** Appends what one world command step adds to the piles, and what the cleaners took from them. */
 export function appendEnvironmentalByproducts(input: {
   readonly world: WorldProjection;
+  readonly collection: WasteStockTerms['collection'];
   readonly events: readonly WorldEvent[];
   readonly simulationId: string;
   readonly commandId: string;
   readonly nextSequence: number;
 }): readonly WorldEvent[] {
-  if (wasteStockLedgerOf(input.world) === undefined) return input.events;
+  const ledger = wasteStockLedgerOf(input.world);
+  if (ledger === undefined) return input.events;
+  const piles = new Map(
+    wasteStockEntries(ledger).map((entry) => [
+      `${entry.locationId}\u0000${entry.commodity}`,
+      entry,
+    ]),
+  );
+  const workedMs = new Map<string, number>();
   const hasFields = environmentFieldLedgerOf(input.world) !== undefined;
   const extra: WorldEvent[] = [];
   const push = (
-    type: 'WasteGenerated' | 'EnvironmentFieldSourceRecorded',
+    type: 'WasteGenerated' | 'WasteCollected' | 'EnvironmentFieldSourceRecorded',
     payload: unknown,
     at: number,
   ) => {
@@ -50,7 +60,52 @@ export function appendEnvironmentalByproducts(input: {
     );
   };
 
+  const leave = (
+    payload: { readonly locationId: string; readonly quantity: number } & (
+      | { readonly source: 'consumption' }
+      | { readonly source: 'process'; readonly processId: string }
+    ),
+    at: number,
+  ) => {
+    push('WasteGenerated', { ...payload, at, change: 'generated', commodity: WASTE_COMMODITY }, at);
+    const key = `${payload.locationId}\u0000${WASTE_COMMODITY}`;
+    const pile = piles.get(key);
+    piles.set(key, {
+      locationId: payload.locationId,
+      commodity: WASTE_COMMODITY,
+      since: pile?.since ?? at,
+      quantity: (pile?.quantity ?? 0) + payload.quantity,
+    });
+  };
+  const collect = (upTo: number, at: number) => {
+    let left = upTo;
+    for (const [key, pile] of [...piles].sort(
+      ([a, one], [b, other]) => other.quantity - one.quantity || (a < b ? -1 : 1),
+    )) {
+      const quantity = Math.min(left, pile.quantity);
+      if (!(quantity > 0)) return;
+      left -= quantity;
+      piles.set(key, { ...pile, quantity: pile.quantity - quantity });
+      const { locationId, commodity } = pile;
+      push('WasteCollected', { locationId, at, change: 'collected', commodity, quantity }, at);
+    }
+  };
+
   for (const event of input.events) {
+    if (event.type === 'PublicLaborCommitted') {
+      for (const { session } of event.payload.events) {
+        if (session.terms.occupation !== input.collection.occupationName) continue;
+        const before =
+          workedMs.get(session.id) ??
+          input.world.publicLabor?.process.sessions[session.id]?.elapsedMs ??
+          0;
+        workedMs.set(session.id, session.elapsedMs);
+        const hours = (session.elapsedMs - before) / 3_600_000;
+        if (hours > 0) collect(hours * input.collection.perHour, event.occurredAt);
+      }
+      continue;
+    }
+
     if (
       event.type === 'InventoryChanged' &&
       event.payload.reason === 'eat' &&
@@ -60,18 +115,7 @@ export function appendEnvironmentalByproducts(input: {
       const locationId = agent?.locationId ?? null;
       if (locationId === null) continue;
       const quantity = Math.max(0.5, Math.round(Math.abs(event.payload.delta) * 0.5 * 100) / 100);
-      push(
-        'WasteGenerated',
-        {
-          locationId,
-          at: event.occurredAt,
-          change: 'generated',
-          commodity: WASTE_COMMODITY,
-          quantity,
-          source: 'consumption',
-        },
-        event.occurredAt,
-      );
+      leave({ locationId, quantity, source: 'consumption' }, event.occurredAt);
       continue;
     }
 
@@ -85,17 +129,8 @@ export function appendEnvironmentalByproducts(input: {
       const locationId = enterprise?.placeId ?? actor?.locationId ?? null;
       if (locationId === null) continue;
       const units = event.payload.made.units;
-      push(
-        'WasteGenerated',
-        {
-          locationId,
-          at: event.occurredAt,
-          change: 'generated',
-          commodity: WASTE_COMMODITY,
-          quantity: units,
-          source: 'process',
-          processId: event.payload.made.recipeId,
-        },
+      leave(
+        { locationId, quantity: units, source: 'process', processId: event.payload.made.recipeId },
         event.occurredAt,
       );
       if (hasFields) {
@@ -129,19 +164,7 @@ export function appendEnvironmentalByproducts(input: {
       if (locationId === null) continue;
       const processId =
         session.source.kind === 'recipe' ? session.source.recipeId : session.source.definitionId;
-      push(
-        'WasteGenerated',
-        {
-          locationId,
-          at: event.occurredAt,
-          change: 'generated',
-          commodity: WASTE_COMMODITY,
-          quantity: units,
-          source: 'process',
-          processId,
-        },
-        event.occurredAt,
-      );
+      leave({ locationId, quantity: units, source: 'process', processId }, event.occurredAt);
       if (hasFields) {
         const magnitude = Math.min(25, Math.max(1, units * 2));
         push(

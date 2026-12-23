@@ -78,48 +78,6 @@ export function emptyMarketStreet(policy: MarketStreetPolicy): MarketStreetState
     sellerOffers: {},
   };
 }
-const NO_REVIEWS: SellerReviews = { reviews: [], stars: [0, 0, 0, 0, 0], withoutStars: 0 };
-export const reviewId = (n: number) => `review-${n}`;
-
-export function applyMarketReviewPosted(
-  m: MarketStreetState,
-  review: MarketReview,
-): MarketStreetState {
-  if (
-    review.n !== m.totalReviews + 1 ||
-    review.id !== reviewId(review.n) ||
-    Object.hasOwn(m.reviewByOrder, review.orderId) ||
-    review.reply !== undefined
-  )
-    throw new Error('invalid-market-review');
-  const seller = m.bySeller[review.sellerId] ?? NO_REVIEWS;
-  const stars = [...seller.stars] as [number, number, number, number, number];
-  if (review.stars !== undefined) stars[review.stars - 1]! += 1;
-  return {
-    ...m,
-    reviews: { ...m.reviews, [review.id]: review },
-    totalReviews: review.n,
-    reviewByOrder: { ...m.reviewByOrder, [review.orderId]: review.id },
-    bySeller: {
-      ...m.bySeller,
-      [review.sellerId]: {
-        reviews: [...seller.reviews, review.n],
-        stars,
-        withoutStars: seller.withoutStars + (review.stars === undefined ? 1 : 0),
-      },
-    },
-  };
-}
-export function applyMarketReviewReplied(
-  m: MarketStreetState,
-  review: MarketReview,
-): MarketStreetState {
-  const old = m.reviews[review.id];
-  const { reply, ...rest } = review;
-  if (!old || old.reply !== undefined || !reply || !tradeFactsEqual(old, rest))
-    throw new Error('invalid-market-review-reply');
-  return { ...m, reviews: { ...m.reviews, [review.id]: review } };
-}
 /** Keeps the active-offer indexes in step with one offer change. */
 export function indexMarketOffer(
   m: MarketStreetState,

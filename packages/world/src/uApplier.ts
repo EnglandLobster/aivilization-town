@@ -33,7 +33,6 @@ const U_EVENT_TYPES = new Set<string>([
   'MeterReadingRecorded',
   'WasteGenerated',
   'WasteCollected',
-  'WasteProcessed',
   'EnvironmentFieldSourceRecorded',
   'EnvironmentFieldSettled',
   'EnvironmentExposureRecorded',
@@ -204,8 +203,7 @@ export function applyUtilityProjectionEvent(
       );
     }
     case 'WasteGenerated':
-    case 'WasteCollected':
-    case 'WasteProcessed': {
+    case 'WasteCollected': {
       if (premises.wasteStock === undefined)
         throw new Error(`waste-stock-not-enabled:${event.type}`);
       const ledger = applyWasteFact(premises.wasteStock, wasteFactOf(event));
@@ -325,7 +323,7 @@ function wasteFactOf(event: WorldEvent): WasteFact {
       source: event.payload.source,
       ...(event.payload.processId === undefined ? {} : { processId: event.payload.processId }),
     };
-  if (event.type === 'WasteCollected' || event.type === 'WasteProcessed')
+  if (event.type === 'WasteCollected')
     return {
       type: event.type,
       locationId: event.payload.locationId,

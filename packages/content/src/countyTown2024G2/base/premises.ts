@@ -271,6 +271,9 @@ export const COUNTY_UTILITY: CountyV2UtilityTerms = deepFreeze({
 
 export const COUNTY_WASTE: CountyV2WasteTerms = deepFreeze({
   version: 'waste-stock-v1',
+  // Counted in kilograms. A county's collection runs at some 0.5 t a worker's day, sweeping and
+  // loading included: 60 kg an hour. One person throws out about a kilogram a day.
+  collection: { occupationName: '环卫工', perHour: 60 },
   stocks: [
     {
       version: 'waste-stock-v1',

@@ -142,32 +142,6 @@ export function applyLifeCourseWorldEvent(
         },
       });
     }
-    case 'GuardianshipCustodyRecorded':
-      return applyLifeCourseFact(state, {
-        type: 'guardianship',
-        fact: {
-          type: 'custody-recorded',
-          wardId: event.payload.wardId,
-          amount: event.payload.amount,
-          at: event.payload.at,
-          sourceEventId: event.payload.sourceEventId,
-        },
-      });
-    case 'HouseholdCareTransferred': {
-      const payload = event.payload;
-      if (payload.wardId === undefined || payload.careKind === undefined) return state;
-      return applyLifeCourseFact(state, {
-        type: 'ward-care',
-        experience: {
-          id: event.id,
-          wardId: payload.wardId,
-          guardianId: payload.payerId,
-          kind: payload.careKind,
-          at: event.occurredAt,
-          amount: payload.amount,
-        },
-      });
-    }
     case 'ResidentMovedIn': {
       const { residentId, ageDays, at } = event.payload;
       return applyLifeCourseFact(state, {

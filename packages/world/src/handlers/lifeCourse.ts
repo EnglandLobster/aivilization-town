@@ -177,17 +177,6 @@ export function applyLifeCourseProjectionEvent(
       requireAgent(projection, wardId);
       return projection;
     }
-    case 'GuardianshipCustodyRecorded': {
-      const payload = event.payload;
-      if (payload.at !== event.occurredAt) throw Error('life-course-custody-instant');
-      if (!Number.isFinite(payload.amount) || payload.amount < 0)
-        throw Error('life-course-custody-amount');
-      if (!isName(payload.sourceEventId)) throw Error('life-course-custody-source');
-      if (payload.source !== 'statutory') throw Error('life-course-custody-source-kind');
-      requireAgent(projection, payload.guardianId);
-      requireAgent(projection, payload.wardId);
-      return projection;
-    }
     case 'ResidentLaborCapacityChanged': {
       const payload = event.payload;
       if (payload.at !== event.occurredAt) throw Error('life-course-labor-capacity-instant');

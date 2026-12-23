@@ -46,28 +46,6 @@ export function applyW2bRegistryEvent(
       ? next
       : applyW2bTransfer(next, event.payload.transaction, 'InventionRegistered');
   }
-  if (event.type === 'InventionRegistrationRefused') {
-    const payload = event.payload;
-    const current = registryStateOf(projection) ?? {
-      registry: emptyInventionRegistry(),
-      refusals: {},
-    };
-    const refused: W2bProjection = {
-      ...projection,
-      w2bRegistry: {
-        registry: current.registry,
-        refusals: {
-          ...current.refusals,
-          [`${payload.registrantId}/${payload.contentHash}/${payload.at}`]: {
-            registrantId: payload.registrantId,
-            reason: payload.reason,
-            at: payload.at,
-          },
-        },
-      },
-    };
-    return refused;
-  }
   return undefined;
 }
 

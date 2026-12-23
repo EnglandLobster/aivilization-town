@@ -5,20 +5,11 @@
 import type { W3EventType } from '../w3Events';
 
 export const W3_CITY_EVENT_TYPES = [
-  'DistrictPlanAdopted',
   'DistrictSeriesPublished',
-  'TransitLineOpened',
   'TransitRideBooked',
   'TransitDeparted',
   'FieldDiffused',
-  'UtilityNetworkExpanded',
-  'CarrierQuotePosted',
-  'CarriageAgreed',
-  'CarriageDelivered',
   'OutsiderAnswered',
   'ResidentMovedIn',
   'VotingStandingsCounted',
-  'SubscriptionOpened',
-  'SubscriptionEnded',
-  'SubscriberPostPublished',
 ] as const satisfies readonly W3EventType[];

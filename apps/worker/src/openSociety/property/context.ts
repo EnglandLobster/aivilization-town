@@ -39,12 +39,6 @@ export function w3KeyEnabled(context: FeatureOperationContext, key: string): boo
   const w3 = context.manifest.townDefinition?.w3;
   if (w3 === undefined) return false;
   switch (key) {
-    case 'court-custody-v1':
-      return w3.custody !== undefined;
-    case 'insolvency-procedure-v2':
-      return w3.insolvency !== undefined;
-    case 'transferable-claims-v1':
-      return w3.claims !== undefined;
     case 'development-permit-v1':
       return w3.permits !== undefined;
     case 'property-transfer-v1':

@@ -107,7 +107,7 @@ export type InformationCommand =
     }
   | { readonly type: 'message.read'; readonly id: string };
 export type InformationEvent =
-  | { readonly type: 'SpaceCreated' | 'SpaceChanged'; readonly space: InformationSpace }
+  | { readonly type: 'SpaceCreated'; readonly space: InformationSpace }
   | {
       readonly type: 'DocumentCreated' | 'DocumentUpdated' | 'DocumentDeleted';
       readonly document: InformationDocument;

@@ -10,11 +10,7 @@
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction, DistrictSeriesPublication } from '@aivilization/economy';
-import type {
-  CourtCustodyAccount,
-  JudicialAuctionReading,
-  JudicialAuctionTerms,
-} from '@aivilization/authority';
+import type { JudicialAuctionReading, JudicialAuctionTerms } from '@aivilization/authority';
 import type {
   ClaimAssignment,
   InsolvencyClaim,
@@ -52,12 +48,6 @@ import type {
 
 /** The subscription clause is information data; `world` never imports `information` (RFC W3 §3). */
 export type W3SubscriptionTerms = Readonly<Record<string, unknown>>;
-
-/** Custody and its only liquidation path (D4). */
-export type CustodyOpenedPayload = {
-  readonly account: CourtCustodyAccount;
-  readonly transaction?: AccountingTransaction;
-};
 export type CustodyMovedPayload = {
   readonly custodyId: string;
   readonly fromId: string;
@@ -383,40 +373,6 @@ export type SubscriberPostPublishedPayload = {
 };
 
 export const W3_EVENT_TYPES = [
-  'CustodyOpened',
-  'CustodyDeposited',
-  'CustodyWithdrawn',
-  'JudicialAuctionListed',
-  'JudicialAuctionLowered',
-  'JudicialAuctionSold',
-  'InsolvencyFiled',
-  'InsolvencyAccepted',
-  'InsolvencyClaimFiled',
-  'InsolvencyPlanFiled',
-  'InsolvencyVoted',
-  'InsolvencyDistributionRecorded',
-  'InsolvencyClosed',
-  'ClaimAssigned',
-  'ConstitutionAmended',
-  'ConstitutionAmendmentRefused',
-  'PublicDebtIssued',
-  'PublicDebtSubscribed',
-  'PublicDebtPaymentMade',
-  'PublicDebtDefaulted',
-  'PublicDebtTighteningStarted',
-  'PublicDebtReceivershipStarted',
-  'PublicDebtRecovered',
-  'PublicSpendingRecorded',
-  'LedgerEntryCommitted',
-  'CompositeInventionRegistered',
-  'CompositeInventionRefused',
-  'PatentGranted',
-  'PatentExpired',
-  'PatentLicensed',
-  'FormatTemplateRegistered',
-  'FranchiseAgreed',
-  'FranchiseSignPosted',
-  'FranchiseSignWithdrawn',
   'DevelopmentPermitApplied',
   'DevelopmentPermitDecided',
   'LandGranted',
@@ -424,60 +380,17 @@ export const W3_EVENT_TYPES = [
   'PropertyTransferred',
   'PropertyLienRegistered',
   'PropertyLienReleased',
-  'DistrictPlanAdopted',
   'DistrictSeriesPublished',
-  'TransitLineOpened',
   'TransitDeparted',
   'FieldDiffused',
-  'CarrierQuotePosted',
-  'CarriageAgreed',
   'OutsiderAnswered',
   'ResidentMovedIn',
   'VotingStandingsCounted',
-  'SubscriptionOpened',
-  'SubscriptionEnded',
   'TransitRideBooked',
-  'CarriageDelivered',
-  'UtilityNetworkExpanded',
-  'SubscriberPostPublished',
 ] as const;
 export type W3EventType = (typeof W3_EVENT_TYPES)[number];
 
 export type W3EventPayloadByType = {
-  readonly CustodyOpened: CustodyOpenedPayload;
-  readonly CustodyDeposited: CustodyMovedPayload;
-  readonly CustodyWithdrawn: CustodyMovedPayload;
-  readonly JudicialAuctionListed: JudicialAuctionListedPayload;
-  readonly JudicialAuctionLowered: JudicialAuctionListedPayload;
-  readonly JudicialAuctionSold: JudicialAuctionSettledPayload;
-  readonly InsolvencyFiled: InsolvencyFiledPayload;
-  readonly InsolvencyAccepted: InsolvencyAcceptedPayload;
-  readonly InsolvencyClaimFiled: InsolvencyClaimFiledPayload;
-  readonly InsolvencyPlanFiled: InsolvencyPlanFiledPayload;
-  readonly InsolvencyVoted: InsolvencyVotedPayload;
-  readonly InsolvencyDistributionRecorded: InsolvencyDistributionRecordedPayload;
-  readonly InsolvencyClosed: InsolvencyClosedPayload;
-  readonly ClaimAssigned: ClaimAssignedPayload;
-  readonly ConstitutionAmended: ConstitutionAmendedPayload;
-  readonly ConstitutionAmendmentRefused: ConstitutionAmendmentRefusedPayload;
-  readonly PublicDebtIssued: PublicDebtIssuedPayload;
-  readonly PublicDebtSubscribed: PublicDebtSubscribedPayload;
-  readonly PublicDebtPaymentMade: PublicDebtPaymentMadePayload;
-  readonly PublicDebtDefaulted: PublicDebtDefaultedPayload;
-  readonly PublicDebtTighteningStarted: PublicDebtTighteningPayload;
-  readonly PublicDebtReceivershipStarted: PublicDebtTighteningPayload;
-  readonly PublicDebtRecovered: PublicDebtTighteningPayload;
-  readonly PublicSpendingRecorded: PublicSpendingRecordedPayload;
-  readonly LedgerEntryCommitted: LedgerEntryCommittedPayload;
-  readonly CompositeInventionRegistered: CompositeInventionRegisteredPayload;
-  readonly CompositeInventionRefused: CompositeInventionRefusedPayload;
-  readonly PatentGranted: PatentGrantedPayload;
-  readonly PatentExpired: PatentExpiredPayload;
-  readonly PatentLicensed: PatentLicensedPayload;
-  readonly FormatTemplateRegistered: FormatTemplateRegisteredPayload;
-  readonly FranchiseAgreed: FranchiseAgreedPayload;
-  readonly FranchiseSignPosted: FranchiseSignPostedPayload;
-  readonly FranchiseSignWithdrawn: FranchiseSignWithdrawnPayload;
   readonly DevelopmentPermitApplied: DevelopmentPermitAppliedPayload;
   readonly DevelopmentPermitDecided: DevelopmentPermitDecidedPayload;
   readonly LandGranted: LandGrantedPayload;
@@ -485,20 +398,11 @@ export type W3EventPayloadByType = {
   readonly PropertyTransferred: PropertyTransferredPayload;
   readonly PropertyLienRegistered: PropertyLienPayload;
   readonly PropertyLienReleased: PropertyLienPayload;
-  readonly DistrictPlanAdopted: DistrictPlanAdoptedPayload;
   readonly DistrictSeriesPublished: DistrictSeriesPublishedPayload;
-  readonly TransitLineOpened: TransitLineOpenedPayload;
   readonly TransitDeparted: TransitDepartedPayload;
   readonly FieldDiffused: FieldDiffusedPayload;
-  readonly CarrierQuotePosted: CarrierQuotePostedPayload;
-  readonly CarriageAgreed: CarriageAgreedPayload;
   readonly OutsiderAnswered: OutsiderAnsweredPayload;
   readonly ResidentMovedIn: ResidentMovedInPayload;
   readonly VotingStandingsCounted: VotingStandingsCountedPayload;
-  readonly SubscriptionOpened: SubscriptionOpenedPayload;
-  readonly SubscriptionEnded: SubscriptionEndedPayload;
   readonly TransitRideBooked: TransitRideBookedPayload;
-  readonly CarriageDelivered: CarriageDeliveredPayload;
-  readonly UtilityNetworkExpanded: UtilityNetworkExpandedPayload;
-  readonly SubscriberPostPublished: SubscriberPostPublishedPayload;
 };

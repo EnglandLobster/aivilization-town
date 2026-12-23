@@ -122,7 +122,8 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           who: stays,
           brings: '他提出租房',
           reached: (state) => lease(state) !== undefined,
-          written: () => /template="rent"/u,
+          // The one he met before may have walked on: then he goes to them again.
+          written: () => /template="rent"|^go_to\(destination="[^"]+"\)$/u,
         },
         {
           who: '房主',

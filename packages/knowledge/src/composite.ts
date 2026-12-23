@@ -30,39 +30,3 @@ export type CompositeInventionSpec = {
   readonly processId: string;
   readonly registeredAt?: number;
 };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
-
-/** Throws `invalid-composite-invention:<detail>`; parents must span at least two families. */
-export function assertCompositeInventionSpec(spec: CompositeInventionSpec): void {
-  if (!isRecord(spec)) throw new Error('invalid-composite-invention:shape');
-  if (spec.version !== COMPOSITE_INVENTION_VERSION)
-    throw new Error('invalid-composite-invention:version');
-  if (!isName(spec.specificationId)) throw new Error('invalid-composite-invention:id');
-  if (!isArrayOf<CompositeParent>(spec.parents) || spec.parents.length < 2)
-    throw new Error('invalid-composite-invention:parents');
-  const familyByArtifact = new Map<string, string>();
-  for (const parent of spec.parents) {
-    if (!isRecord(parent) || !isName(parent.artifactId) || !isName(parent.productFamily))
-      throw new Error('invalid-composite-invention:parent');
-    const known = familyByArtifact.get(parent.artifactId);
-    if (known !== undefined && known !== parent.productFamily)
-      throw new Error('invalid-composite-invention:parent-family-conflict');
-    familyByArtifact.set(parent.artifactId, parent.productFamily);
-  }
-  if (new Set(familyByArtifact.values()).size < 2)
-    throw new Error('invalid-composite-invention:family-count');
-  if (!isName(spec.outputCommodity) || !isName(spec.lawId) || !isName(spec.processId))
-    throw new Error('invalid-composite-invention:output');
-  if (spec.registeredAt !== undefined && !isTime(spec.registeredAt))
-    throw new Error('invalid-composite-invention:registered-at');
-}

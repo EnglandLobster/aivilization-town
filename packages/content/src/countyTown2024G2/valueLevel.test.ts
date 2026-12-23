@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_G2_DEFINITION, countyG2Opening } from './definition';
 import { g2ValueLevelPrice } from './valueLevel';
-import { COUNTY_TIER_WAGES_PER_HOUR } from './base';
+
+/** Cents an hour, by the founding wages. */
+const WAGES_PER_HOUR = { general: 1500, skilled: 2100, professional: 2700 } as const;
 
 describe('county-g2 value-level content', () => {
   const definition = COUNTY_TOWN_2024_G2_DEFINITION;
@@ -32,7 +34,7 @@ describe('county-g2 value-level content', () => {
       if (recipe === undefined) continue;
       const tier = recipe.skillRequirements[0]?.tier ?? 'general';
       const workMs = recipe.skillRequirements[0]?.workMs ?? 0;
-      const labor = (workMs / 3_600_000) * COUNTY_TIER_WAGES_PER_HOUR[tier];
+      const labor = (workMs / 3_600_000) * WAGES_PER_HOUR[tier];
       const inputCost = Object.entries(recipe.inputs).reduce(
         (sum, [good, quantity]) => sum + quantity * g2ValueLevelPrice(good),
         0,

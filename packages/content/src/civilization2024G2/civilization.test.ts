@@ -36,9 +36,6 @@ describe('civilization-2024-g2 opening and definitions', () => {
       expect(town.gen2?.activities).toBeUndefined();
       expect(town.w2b?.commerce?.customVenue).toBeUndefined();
       expect(town.w2b?.commerce?.bundles).toBeUndefined();
-      expect(town.w3?.constitution).toBeUndefined();
-      expect(town.w3?.publicDebt).toBeUndefined();
-      expect(town.w3?.patents).toBeUndefined();
       expect(town.gen2?.tenure?.tenancies.length).toBeGreaterThan(0);
       for (const tenancy of town.gen2?.tenure?.tenancies ?? []) {
         expect(tenancy.landlordId).not.toBe(tenancy.tenantId);

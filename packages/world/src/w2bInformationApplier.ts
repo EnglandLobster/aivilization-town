@@ -12,13 +12,7 @@ import type { WorldProjection } from './projection';
 import { applyW2bInformationFactEvent } from './w2bInformationFacts';
 
 const INFORMATION_EVENT_TYPES: ReadonlySet<string> = new Set([
-  'AttestationIssued',
-  'AttestationRevoked',
-  'AttestationReplied',
   'ContactAdded',
-  'ContactRemoved',
-  'IntroductionProposed',
-  'IntroductionAccepted',
   'PlaceNoticePosted',
   'PlaceNoticeWithdrawn',
   'EncounterRecorded',

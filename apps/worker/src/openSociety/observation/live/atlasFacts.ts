@@ -350,33 +350,6 @@ export function atlasFacts(
           change: 'relabeled',
         });
         break;
-      case 'ServiceOfferPublished': {
-        const offer = event.payload.offer;
-        const effect = offer.effect;
-        const asset =
-          effect.kind === 'use-right'
-            ? effect.asset
-            : effect.kind === 'transform-state'
-              ? effect.target
-              : undefined;
-        facts.push({
-          kind: 'service',
-          id: offer.offerId,
-          change: 'offer-published',
-          providerId: offer.providerId,
-          status: effect.kind,
-          ...(effect.kind === 'transform-state' ? { effect: effect.change.kind } : {}),
-          amountCents: offer.priceCents,
-          ...(asset === undefined ? {} : { assetKind: asset.kind, assetId: asset.id }),
-          ...(effect.kind === 'use-right' &&
-          (effect.asset.kind === 'room' ||
-            effect.asset.kind === 'space' ||
-            effect.asset.kind === 'building')
-            ? { locationId: effect.asset.id, from: effect.from, to: effect.to }
-            : {}),
-        });
-        break;
-      }
       case 'ServiceOrderChanged': {
         const { order, change } = event.payload;
         const effect = order.effect;
@@ -442,20 +415,6 @@ export function atlasFacts(
                 assetId: grant.asset.id,
                 ...(grant.locationId === undefined ? {} : { locationId: grant.locationId }),
               }),
-        });
-        break;
-      }
-      case 'ServiceUseRecorded': {
-        const use = event.payload.use;
-        facts.push({
-          kind: 'service',
-          id: use.useId,
-          change: 'used',
-          orderId: use.orderId,
-          actorId: use.actorId,
-          assetKind: use.asset.kind,
-          assetId: use.asset.id,
-          status: 'used',
         });
         break;
       }

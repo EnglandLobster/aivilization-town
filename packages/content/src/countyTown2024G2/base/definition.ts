@@ -8,6 +8,7 @@
  * only adults. Any change to the data is a new definition id; v0 and `county-town-2024-v1` are
  * untouched.
  */
+import { COUNTY_SCHOOLING } from './schooling';
 import type { FeatureTerms, InstitutionTerms, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_BASE_DEFAULTS } from './countyDefaults';
@@ -137,7 +138,11 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
         investment: { ...v0.society.education.investment, currencyCostPerHour: 200 },
         // A public high school in a county takes about 800 yuan a term, some 880 hours of class:
         // 0.9 yuan an hour from its pupils. Grown people pay the course in full.
-        system: { ...v0.society.education.system, pupilFeePerHour: { 3: 90 } },
+        system: {
+          ...v0.society.education.system,
+          ...COUNTY_SCHOOLING,
+          pupilFeePerHour: { 3: 90 },
+        },
       },
       survival: {
         ...v0.society.survival,

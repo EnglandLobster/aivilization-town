@@ -5,7 +5,8 @@
 //
 // --show prints every call and the receipt the resident read.
 import assert from 'node:assert/strict';
-import { runVerifyLoops, VERIFY_LOOP_DEFINITIONS } from '../dist/index.js';
+import { runVerifyLoops, seenJson, VERIFY_LOOP_DEFINITIONS } from '../dist/index.js';
+import { leaveSeen } from './seen.mjs';
 
 const argv = process.argv.slice(2);
 const readFlag = (prefix) => {
@@ -50,6 +51,8 @@ const report = await runVerifyLoops({
     : {}),
 });
 
+if (loopId === undefined)
+  leaveSeen(shardRaw === undefined ? 'loops' : `loops-${loopIds[0]}`, seenJson(report.seen));
 for (const result of report.results) {
   const mark = result.ok ? 'PASS' : 'FAIL';
   process.stdout.write(

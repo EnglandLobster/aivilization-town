@@ -19,13 +19,6 @@ import type {
 
 const PROCESS_RECIPE_VERSION = 'production-process' as const;
 
-/** Wages the recipes are costed at, in cents per hour (the founding occupation anchors / 8 h). */
-export const COUNTY_TIER_WAGES_PER_HOUR = deepFreeze({
-  general: 1500,
-  skilled: 2100,
-  professional: 2700,
-} as const satisfies Readonly<Record<CountyV2ProcessSkillTier, number>>);
-
 /**
  * The audit-costing wage basis. `definition-audit-v2` falls back to the lowest occupation's daily
  * anchor read as an hourly wage (12,000 cents) when no `laborPay` policy is supplied, so a recipe must cover
@@ -720,37 +713,6 @@ export const COUNTY_PROCESS_RECIPES: CountyV2ProcessCatalog = deepFreeze({
   version: PROCESS_RECIPE_VERSION,
   recipes: solveRecipes(),
 });
-
-/** The solved local cost of one unit of a good (the cheapest recipe session cost per unit). */
-export function countyV2LocalUnitCost(output: string): number | undefined {
-  let best: number | undefined;
-  for (const recipe of COUNTY_PROCESS_RECIPES.recipes) {
-    const quantity = recipe.outputs[output];
-    if (quantity === undefined || quantity <= 0) continue;
-    const inputCost = sumCost(
-      recipe.inputs,
-      (name) => countyV2LocalUnitCost(name) ?? importPrice(name),
-    );
-    const toolCost = sumCost(
-      Object.fromEntries(recipe.tools.map((tool) => [tool.commodity, tool.wearPerSession])),
-      (name) => countyV2LocalUnitCost(name) ?? importPrice(name),
-    );
-    const labour =
-      (Math.min(...recipe.skillRequirements.map((requirement) => requirement.workMs)) / 3_600_000) *
-      SOLVE_WAGES_PER_HOUR[recipe.skillRequirements[0]!.tier];
-    const cost = (inputCost + labour + toolCost) / quantity;
-    if (best === undefined || cost < best) best = cost;
-  }
-  return best;
-}
-
-export function countyV2ImportPrice(commodity: string): number {
-  return importPrice(commodity);
-}
-
-export function countyV2ExportPrice(commodity: string): number {
-  return exportPrice(commodity);
-}
 
 /** The legacy goods recipes, mirrored from the v2 process catalog for the old materials policy. */
 export const COUNTY_LEGACY_RECIPES = deepFreeze(

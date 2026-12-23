@@ -368,26 +368,11 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  * its real labour time (`labour.ts`), and an outside market that trades only what can be carried.
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
-  return withoutDeferredByRoi(
-    withG2WaterRecipe(
-      withG2ValueLevel(
-        withTransportableTrade(withLabourTimes(withoutRentInRecipes(withG2EbikeGoods(definition)))),
-      ),
+  return withG2WaterRecipe(
+    withG2ValueLevel(
+      withTransportableTrade(withLabourTimes(withoutRentInRecipes(withG2EbikeGoods(definition)))),
     ),
   );
-}
-
-/**
- * The owner's ROI rule (2026-12-13): mechanisms that change no meaningful decision of a resident
- * are off in a generation-2 town, not left on unreached. Paid columns (`w3.subscriptions`) are
- * off; appointments and following are left out of the g2 founding (`runProfile.ts`). Registered
- * as deferred in the wiring gate.
- */
-function withoutDeferredByRoi(definition: TownDefinition): TownDefinition {
-  if (definition.w3?.subscriptions === undefined) return definition;
-  const { subscriptions: _subscriptions, ...w3 } = definition.w3;
-  void _subscriptions;
-  return { ...definition, w3 };
 }
 
 /**
@@ -552,7 +537,6 @@ function withVariant(definition: TownDefinition, variant: CountyG2Variant): Town
   if (variant === 'no-contact-book') {
     const information = { ...definition.w2b?.information };
     delete information['contact-book-v1'];
-    delete information['introductions-v1'];
     return { ...definition, w2b: { ...definition.w2b!, information } };
   }
   if (variant === 'traits') {
@@ -630,43 +614,7 @@ function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
     rest.commerce === undefined
       ? undefined
       : { ...commerceRest, venueTables: COUNTY_G2_VENUE_TABLES_TERMS };
-  const merged = commerce === undefined ? rest : { ...rest, commerce };
-  if (w2b.information === undefined) return merged;
-  if (
-    !Object.hasOwn(w2b.information, 'condition-sources-v2') &&
-    !Object.hasOwn(w2b.information, 'invention-registry-v1')
-  )
-    return merged;
-  const information = { ...w2b.information };
-  delete information['condition-sources-v2'];
-  delete information['invention-registry-v1'];
-  return { ...merged, information };
-}
-
-/** Generation 2 replaces cross-family composite invention with product definitions (S2). */
-function g2W3(w3: TownDefinition['w3']): TownDefinition['w3'] {
-  if (w3 === undefined) return w3;
-  // Franchise signs and royalties read custom-venue outlets/bookings, which county-g2 no longer
-  // opens (custom-venue-v1 is off; hourly venue service is composed from service-orders-v1).
-  // By ROI (2026-12-19): public-debt-v1, constitution-grammar-v1, and patents-v1 are also off by
-  // default in county-g2 and civilization-2024-g2-v2 (town-voice-v1 handles local elections/recall
-  // and product-registry-v1 covers product definitions). Historical V3 definitions keep them.
-  const {
-    composite: _composite,
-    subscriptions: _subscriptions,
-    franchise: _franchise,
-    constitution: _constitution,
-    publicDebt: _publicDebt,
-    patents: _patents,
-    ...rest
-  } = w3;
-  void _composite;
-  void _subscriptions;
-  void _franchise;
-  void _constitution;
-  void _publicDebt;
-  void _patents;
-  return rest;
+  return commerce === undefined ? rest : { ...rest, commerce };
 }
 
 /**
@@ -779,7 +727,7 @@ export function countyTownG2DefinitionFor(
     );
     const band = countyBandPublicEmployment(v3, opening);
     const spatial = g2Spatial(v3.spatial, n, opening);
-    const w3 = v3.w3 === undefined ? undefined : g2W3(v3.w3)!;
+    const { w3 } = v3;
     const withUseSpace = withG2UseSpace(
       withG2Commons({
         ...g2SectorTax(g2Economy(v3)),
@@ -856,7 +804,7 @@ export function countyTownG2DefinitionFor(
     ]),
   );
   const spatial = g2Spatial(base.spatial, n, opening);
-  const w3 = base.w3 === undefined ? undefined : g2W3(base.w3)!;
+  const { w3 } = base;
   const withUseSpace = withG2UseSpace(
     withG2Commons({
       ...base,
@@ -975,7 +923,7 @@ export function countyTownG2DefinitionForOpening(
   };
   const base = g2SectorTax(g2Economy(v3));
   const spatial = g2Spatial(base.spatial, n, opening);
-  const w3 = base.w3 === undefined ? undefined : g2W3(base.w3)!;
+  const { w3 } = base;
   const withUseSpace = withG2UseSpace(
     withG2Commons({
       ...base,

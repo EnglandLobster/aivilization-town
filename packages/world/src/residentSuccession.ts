@@ -4,9 +4,7 @@ import {
   assertSuccessionControlExecutionsState,
   assertSuccessionControlOfferSource,
   applySuccessionEvent,
-  decideSuccessionArrangement,
   type SuccessionEvent,
-  type SuccessionCommand,
   type SuccessionControlExecutionEvent,
 } from '@aivilization/society';
 import {
@@ -55,12 +53,6 @@ export type ResidentSuccessionPayload =
       >;
       readonly change: PrincipalControlChanged;
     };
-type Context = {
-  readonly projection: WorldProjection;
-  readonly requestId: string;
-  readonly simulationId: string;
-  readonly nextSequence: number;
-};
 function enabled(w: WorldProjection) {
   if (!w.residentExits || !w.successionControlExecutions)
     throw Error('succession-control-executions-not-enabled');
@@ -98,81 +90,9 @@ export function assertResidentSuccessionSnapshot(w: WorldProjection) {
       throw Error('succession-execution-actual-arrangement-and-population-required');
   }
 }
-function wrap(input: Context, payload: ResidentSuccessionPayload) {
-  const e = createEventEnvelope({
-    id: `${input.requestId}:succession`,
-    simulationId: input.simulationId,
-    sequence: input.nextSequence,
-    occurredAt: input.projection.clock.now,
-    type: 'ResidentSuccessionCommitted' as const,
-    payload,
-  });
-  applyResidentSuccessionProjection(input.projection, e);
-  return e;
-}
-export function enableResidentSuccessionEvent(
-  input: Context & { readonly personalCash?: boolean; readonly compatibleWithExits?: boolean },
-) {
-  return wrap(input, {
-    policyVersion: POLICY.version,
-    kind: 'enable',
-    actorId: 'system',
-    event: {
-      type: 'SuccessionControlExecutionsEnabled',
-      policy: POLICY,
-      ...(input.personalCash === true ? { personalCash: true } : {}),
-    },
-    ...(input.compatibleWithExits === true ? { compatibleWithExits: true as const } : {}),
-  });
-}
-export function enableResidentSuccessionPersonalCashEvent(input: Context) {
-  return wrap(input, {
-    policyVersion: POLICY.version,
-    kind: 'enable',
-    actorId: 'system',
-    event: { type: 'SuccessionPersonalCashEnabled' },
-  });
-}
 /** The persisted enablement, not a caller's ad-hoc flag, decides whether cash instructions exist. */
 function personalCashEnabled(w: WorldProjection) {
   return w.successionControlExecutions?.personalCash === true;
-}
-export function residentSuccessionArrangementEvent(
-  input: Context & {
-    readonly actorId: string;
-    readonly command: SuccessionCommand;
-    /** The worker enables this only when household succession is part of the recorded policy. */
-    readonly personalCash?: boolean;
-  },
-) {
-  try {
-    const state = enabled(input.projection);
-    const d = decideSuccessionArrangement(
-      state.arrangements,
-      input.actorId,
-      input.projection.clock.now,
-      input.command,
-      residentSuccessionPorts(input.projection, undefined, personalCashEnabled(input.projection)),
-    );
-    if (!d.accepted) return d;
-    if (d.events.length !== 1) throw Error('succession-single-arrangement-event-required');
-    return {
-      accepted: true as const,
-      events: [
-        wrap(input, {
-          policyVersion: POLICY.version,
-          kind: 'arrangement',
-          actorId: input.actorId,
-          event: d.events[0]!,
-        }),
-      ],
-    };
-  } catch (error) {
-    return {
-      accepted: false as const,
-      reason: reasonOfError(error),
-    };
-  }
 }
 function proofFor(
   w: WorldProjection,

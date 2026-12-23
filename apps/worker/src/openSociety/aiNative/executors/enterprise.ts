@@ -208,7 +208,7 @@ export function execManageEnterprise(
           enterpriseId: firm.enterpriseId,
           amount: input.args.amount_yuan,
         }),
-        `向「${firm.name}」注资 ${input.args.amount_yuan} 元${heldBySeveral(firm) ? '；各人的份额不变，要按出钱多少改份额用 action="partners"' : ''}`,
+        `向「${firm.name}」注资 ${input.args.amount_yuan} 元${heldBySeveral(firm) ? '；各人的份额不变，改份额要合伙人另外一起签' : ''}`,
       );
     case 'dividend':
       return payDividend(input, call, firm);

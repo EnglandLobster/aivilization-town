@@ -33,6 +33,7 @@ import { layoutResidentBrief } from './brainInput/residentBrief';
 import { foundingManifest } from './operator/founding';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
+import { noteTown, nothingSeen, type Seen } from './offlineSeen';
 import { executeResidentAgentTool, type ResidentAgentToolOutcome } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
 
@@ -74,6 +75,7 @@ export type VerifyLoopReport = {
   readonly failed: number;
   readonly moneyConservationOk: boolean;
   readonly results: readonly VerifyLoopResult[];
+  readonly seen: Seen;
 };
 
 type CallResult = ResidentAgentToolOutcome & { readonly raw: unknown };
@@ -1190,13 +1192,17 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       for (let day = 1; day <= 5; day++) {
         until(day, 7.5);
         await ctx.goToAndArrive(pupil, school);
-        const { balance, educationScore } = world().agents[pupil]!;
+        const { educationScore } = world().agents[pupil]!;
         const class_ = await ctx.mustOk(pupil, 'health_or_study', { action: 'study', hours: 3 });
         if (/现金 −/u.test(class_.content)) throw new Error(`a pupil paid: ${class_.content}`);
         until(day, 12);
         const now = world().agents[pupil]!;
         if (now.educationScore <= educationScore) throw new Error(`day ${day}: learnt nothing`);
-        if (now.balance < balance) throw new Error(`day ${day}: school took a pupil's money`);
+        const lesson = Object.values(world().residentStudy!.process.sessions)
+          .filter((one) => one.actorId === pupil)
+          .sort((a, b) => b.startedAt - a.startedAt)[0]!;
+        if (lesson.applied.residentCents > 0)
+          throw new Error(`day ${day}: a pupil paid for school`);
         await ctx.goToAndArrive(pupil, now.residenceLocationId!);
       }
 
@@ -1542,6 +1548,64 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'public-words',
+    domain: 'online-logistics',
+    description:
+      'A post is answered, changed and taken away; a notice hangs and comes down; who bought something reviews it',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const [a, b] = [ctx.adult(4), ctx.adult(5)];
+      const posts = () => Object.values(runtime.state.information.documents);
+      const post = (by: string, args: Readonly<Record<string, unknown>>) =>
+        ctx.mustOk(by, 'post_public', args);
+      await post(a, { action: 'post', title: '找伴', text: '周末去河边，谁一起？' });
+      const first = posts().find((one) => one.authorId === a)!;
+      await post(b, { action: 'reply', post_id: first.id, text: '算我一个。' });
+      need(
+        posts().some((one) => one.authorId === b && one.relatedTo === first.id),
+        'the answer is not under the post',
+      );
+      await post(a, { action: 'edit', post_id: first.id, text: '改到周日去河边，谁一起？' });
+      need(
+        posts().some((one) => one.content.includes('改到周日')),
+        'the post was not changed',
+      );
+      await post(a, { action: 'delete', post_id: first.id });
+      need(posts().find((one) => one.id === first.id)!.deleted, 'the post is still there');
+
+      for (const id of [a, b]) await ctx.goToAndArrive(id, 'county-market');
+      const hung = await post(a, { action: 'notice', text: '丢了一把伞，捡到的找我。' });
+      const notice = /notice_id=([^\s,]+)/u.exec(hung.content)?.[1];
+      const shown = ctx.brief(b);
+      need(
+        shown.includes('丢了一把伞') && shown.includes(`talk(to_person="${a}", text=`),
+        `who stands before the notice does not read it: ${shown}`,
+      );
+      await ctx.goToAndArrive(a, 'county-gate');
+      await ctx.mustOk(b, 'talk', { to_person: a, text: '伞在我这里，回头还你。' });
+      need(ctx.brief(a).includes('伞在我这里'), 'the finder could not write to them');
+      await post(a, { action: 'take_down_notice', notice_id: notice });
+
+      const counter = Object.values(runtime.state.world.residentCommerce!.offers).find(
+        (offer) =>
+          offer.active && offer.counter === true && (offer.shelf ?? 0) > 1 && offer.sellerId !== b,
+      )!;
+      await ctx.goToAndArrive(b, counter.placeId!);
+      await ctx.mustOk(b, 'market_buy', { item_or_offer_id: counter.id, quantity: 1 });
+      const order = Object.values(runtime.state.world.residentCommerce!.orders).find(
+        (one) => one.buyerId === b && one.offerId === counter.id,
+      )!;
+      await post(b, { action: 'review', record_id: order.id, text: '东西实在，下回还来。' });
+      need(
+        Object.values(runtime.state.reviews!.reviews).some((one) => one.authorId === b),
+        'the review is nowhere',
+      );
+    },
+  },
+  {
     id: 'group-chat',
     domain: 'online-logistics',
     description: 'Somebody opens a group; everybody in it is told, answers in it, and may leave it',
@@ -1568,7 +1632,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         need(
           brief.includes('进货搭伙') &&
             brief.includes('明早一起去进货') &&
-            brief.includes(`talk(group_id="${group}")`),
+            brief.includes(`talk(group_id="${group}", text=`),
           `${id} does not read what was said in the group: ${brief}`,
         );
       }
@@ -2393,6 +2457,7 @@ export async function runVerifyLoops(
 
   const results: VerifyLoopResult[] = [];
   let moneyConservationOk = true;
+  const seen = nothingSeen();
 
   for (const loop of selected) {
     const started = Date.now();
@@ -2433,6 +2498,7 @@ export async function runVerifyLoops(
         error: message,
       });
     } finally {
+      noteTown(seen, runtime);
       runtime.close();
       rmSync(root, { recursive: true, force: true });
     }
@@ -2445,5 +2511,6 @@ export async function runVerifyLoops(
     failed: results.length - passed,
     moneyConservationOk,
     results,
+    seen,
   };
 }

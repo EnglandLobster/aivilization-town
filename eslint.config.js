@@ -31,7 +31,6 @@ const WORKSPACE_LAYERS = {
   'packages/industry': ['sim-core'],
   'packages/services': ['industry'],
   'packages/commerce': ['sim-core', 'authority', 'economy', 'industry', 'services'],
-  'packages/collaboration': ['sim-core', 'authority'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a leaf above the foundation.
   'packages/agreements': ['sim-core'],
   'packages/information': ['authority', 'sim-core'],
@@ -85,7 +84,6 @@ const WORKSPACE_LAYERS = {
     'society',
     'enterprise',
     'commerce',
-    'collaboration',
     'information',
     'materials',
     'premises',
@@ -180,7 +178,6 @@ const PURE_LAYER = [
   'packages/society',
   'packages/enterprise',
   'packages/commerce',
-  'packages/collaboration',
   'packages/information',
   'packages/materials',
   'packages/premises',

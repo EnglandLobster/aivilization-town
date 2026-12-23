@@ -13,6 +13,7 @@
  * Nothing here describes a personality, a want or a plan. The opening circumstances that come with
  * it (debts, bills, rivals, an old quarrel: `circumstances.ts`) are facts about situations.
  */
+import { openingEducationScore } from './base/schooling';
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
@@ -582,10 +583,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
               ? 'county-school'
               : homeOf(person.household),
         residenceLocationId: homeOf(person.household),
-        educationScore: Math.min(
-          500,
-          Math.round(person.ageDays / 365) * 7 + Math.floor(rng.nextFloat() * 80),
-        ),
+        educationScore: openingEducationScore(person.ageDays, rng.nextFloat()),
         balance: cashFor(person),
         residentialTier: 1,
         job: contract?.occupationName ?? null,

@@ -311,8 +311,7 @@ describe('services S5 decisions and use-right calendar', () => {
   });
 
   test('use rights are exclusive per asset and cover only their window', async () => {
-    const { activeUseRightFor, conflictingUseRight, useRightCoversInstant } =
-      await import('./decision');
+    const { conflictingUseRight, useRightCoversInstant } = await import('./decision');
     const grant = {
       grantId: 'g1',
       orderId: 'so-1',
@@ -338,9 +337,6 @@ describe('services S5 decisions and use-right calendar', () => {
         to: 300,
       }),
     ).toBeUndefined();
-    expect(activeUseRightFor([grant], { actorId: 'jia', at: 150 })?.grantId).toBe('g1');
-    expect(activeUseRightFor([grant], { actorId: 'jia', at: 200 })).toBeUndefined();
-    expect(activeUseRightFor([grant], { actorId: 'bing', at: 150 })).toBeUndefined();
     const recurring = {
       ...grant,
       grantId: 'g2',

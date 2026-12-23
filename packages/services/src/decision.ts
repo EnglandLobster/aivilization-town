@@ -9,9 +9,6 @@
 import type {
   ServiceAssetRef,
   ServiceEffect,
-  ServiceEffectCheck,
-  ServiceEffectCheckContext,
-  ServiceEffectEvaluator,
   ServiceOrder,
   ServiceOrderDecider,
   ServiceOrderStatus,
@@ -198,24 +195,6 @@ export function useRightCoversInstant(
   return minute >= recurrence.startMinuteOfDay && minute < recurrence.endMinuteOfDay;
 }
 
-export function activeUseRightFor(
-  grants: readonly ServiceUseRightGrant[],
-  input: {
-    readonly actorId: string;
-    readonly asset?: ServiceAssetRef;
-    readonly at: number;
-    readonly dayLengthMs?: number;
-  },
-): ServiceUseRightGrant | undefined {
-  return grants.find(
-    (grant) =>
-      grant.status === 'active' &&
-      grant.customerId === input.actorId &&
-      (input.asset === undefined || sameServiceAsset(grant.asset, input.asset)) &&
-      useRightCoversInstant(grant, input.at, input.dayLengthMs),
-  );
-}
-
 /** Throws `invalid-service-use-right:<detail>`. */
 export function assertServiceUseRightGrant(grant: ServiceUseRightGrant): void {
   if (
@@ -330,19 +309,3 @@ export function decideServiceOrderTransition(
 ): ServiceOrderTransitionResult {
   return serviceOrderDecider.decide(input);
 }
-
-/** Pure default evaluator for each closed effect kind (ownership checks arrive through ports). */
-export const serviceEffectEvaluator: ServiceEffectEvaluator = {
-  kind: 'transform-state',
-  check(effect: ServiceEffect, context: ServiceEffectCheckContext): ServiceEffectCheck {
-    try {
-      assertServiceEffect(effect);
-    } catch (error) {
-      return { ok: false, reason: error instanceof Error ? error.message : String(error) };
-    }
-    if (!isName(context.actorId) || !isName(context.customerId) || !isName(context.providerId))
-      return { ok: false, reason: 'service:party-invalid' };
-    if (context.at < 0) return { ok: false, reason: 'service:invalid-time' };
-    return { ok: true };
-  },
-};

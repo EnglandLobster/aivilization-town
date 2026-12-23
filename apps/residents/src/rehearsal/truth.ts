@@ -25,6 +25,9 @@ export function townTime(at: number): string {
   return `第 ${Math.floor(at / DAY_MS) + 1} 天 ${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
 }
 
+/** The minute something is over: the first whole one after it, as residents are told it. */
+const overBy = (at: number): string => townTime(Math.ceil(at / 60_000) * 60_000);
+
 /** Every record of the town that carries its own ID, by that ID. */
 export class TownRecords {
   private found: Map<string, Fields[]> | undefined;
@@ -208,7 +211,7 @@ export function receiptAgainstChange(input: {
         fact: `${good}${change < 0 ? '少' : '多'}了 ${Math.abs(change)}`,
       });
   if (after.busyUntil > now && after.busyUntil !== before.busyUntil) {
-    const until = townTime(after.busyUntil);
+    const until = overBy(after.busyUntil);
     if (!text.includes(until))
       wrong.push({
         key: `${tool} 的回执没写忙到几点`,
@@ -324,7 +327,7 @@ export function needlessWake(input: {
   )
     wrong.push({
       key: `手上的事没完就叫醒：${reason.replace(/:.*/u, '')}`,
-      fact: `要忙到 ${townTime(busy)}`,
+      fact: `要忙到 ${overBy(busy)}`,
     });
   const axis = (['satiety', 'energy', 'health'] as const).find((one) =>
     reason.includes(`body-threshold:${one}`),

@@ -1,11 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
   CONTACT_BOOK_VERSION,
-  SCOPED_VISIBILITY_VERSION,
   applyReviewEvent,
   assertContactEntry,
   bandCounts,
-  canReadScopedItem,
   contactsOf,
   decideAttachReview,
   decideDirectMessage,

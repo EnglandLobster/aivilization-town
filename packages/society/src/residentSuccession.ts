@@ -4,7 +4,6 @@ import {
   type SuccessionArrangementsState,
   type SuccessionAvailability,
   type SuccessionBinding,
-  type SuccessionCommand,
   type SuccessionDecision,
   type SuccessionEvent,
   type SuccessionPorts,
@@ -378,111 +377,6 @@ function accepted(s: SuccessionArrangementsState, e: SuccessionEvent): Successio
     return { accepted: true, events: [structuredClone(e)] };
   } catch (error) {
     return no(error instanceof Error ? error.message : 'invalid-succession-event');
-  }
-}
-function ownership(t: SuccessionTerms, p: SuccessionPorts): readonly SuccessionResourceFact[] {
-  const facts = t.bindings.map((b) => p.resource(b));
-  require(facts.every((f) => !!f), 'succession-owning-sources-required');
-  const result = facts.map((f) => {
-    if (!f) throw Error('succession-owning-sources-required');
-    return structuredClone(f);
-  });
-  assertOwnership(t, result);
-  return result;
-}
-export function decideSuccessionArrangement(
-  s: SuccessionArrangementsState,
-  actorId: string,
-  at: number,
-  command: SuccessionCommand,
-  p: SuccessionPorts,
-): SuccessionDecision {
-  try {
-    require(validId(actorId) &&
-      time(at) &&
-      p.residentAvailable(actorId), 'succession-current-personal-actor-required');
-    require(command.type === 'create'
-      ? exact(command, ['type', 'terms'])
-      : command.type === 'revise'
-        ? exact(command, ['type', 'terms', 'expectedRevision'])
-        : command.type === 'withdraw'
-          ? exact(command, ['type', 'id', 'expectedRevision'])
-          : command.type === 'respond' &&
-            exact(command, [
-              'type',
-              'id',
-              'expectedRevision',
-              'termsRevision',
-              'role',
-              'accept',
-            ]), 'invalid-succession-command');
-    if (command.type === 'create' || command.type === 'revise') {
-      const t = command.terms;
-      assertSuccessionTerms(t, at);
-      require(actorId === t.ownerId, 'succession-personal-owner-consent-required');
-      require(p.residentAvailable(t.executorId) &&
-        p.residentAvailable(t.beneficiaryId), 'succession-independent-current-parties-required');
-      const facts = ownership(t, p);
-      return command.type === 'create'
-        ? accepted(s, {
-            type: 'SuccessionArrangementCreated',
-            arrangement: {
-              ...structuredClone(t),
-              revision: 1,
-              termsRevision: 1,
-              createdAt: at,
-              termsAt: at,
-              at,
-              status: 'offered',
-              ownershipAtConsent: facts,
-              consents: {},
-            },
-          })
-        : accepted(s, {
-            type: 'SuccessionArrangementRevised',
-            id: t.id,
-            previousRevision: command.expectedRevision,
-            actorId,
-            at,
-            terms: structuredClone(t),
-            ownership: facts,
-          });
-    }
-    const old = s.arrangements[command.id];
-    require(!!old, 'succession-arrangement-not-found');
-    if (!old) throw Error('succession-arrangement-not-found');
-    require(p.residentAvailable(
-      old.ownerId,
-    ), 'succession-owner-unavailable-use-population-trigger');
-    if (command.type === 'withdraw')
-      return accepted(s, {
-        type: 'SuccessionArrangementWithdrawn',
-        id: old.id,
-        previousRevision: command.expectedRevision,
-        actorId,
-        at,
-      });
-    require(exact(command, ['type', 'id', 'expectedRevision', 'termsRevision', 'role', 'accept']) &&
-      command.termsRevision === old.termsRevision &&
-      typeof command.accept === 'boolean', 'succession-exact-terms-version-required');
-    require(actorId ===
-      (command.role === 'executor'
-        ? old.executorId
-        : old.beneficiaryId), 'succession-independent-role-consent-required');
-    return accepted(s, {
-      type: 'SuccessionConsentRecorded',
-      id: old.id,
-      previousRevision: command.expectedRevision,
-      consent: {
-        actorId,
-        role: command.role,
-        termsRevision: command.termsRevision,
-        accepted: command.accept,
-        at,
-      },
-    });
-  } catch (error) {
-    return no(error instanceof Error ? error.message : 'invalid-succession-command');
   }
 }
 export function expireSuccessionArrangement(

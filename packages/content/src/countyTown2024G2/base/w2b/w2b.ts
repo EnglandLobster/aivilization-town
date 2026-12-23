@@ -9,7 +9,6 @@
 import type { W2bTerms } from '@aivilization/world';
 import { deepFreeze } from '../../../deepFreeze';
 import { COUNTY_V2B_HAZARD } from './clauses/hazard';
-import { COUNTY_V2B_INSURANCE } from './clauses/insurance';
 import { COUNTY_V2B_LOSS } from './clauses/loss';
 import { COUNTY_V2B_STATISTICS } from './clauses/statistics';
 
@@ -18,7 +17,6 @@ export function countyV2bW2bTerms(): W2bTerms {
     statistics: COUNTY_V2B_STATISTICS,
     hazard: COUNTY_V2B_HAZARD,
     loss: COUNTY_V2B_LOSS,
-    insurance: COUNTY_V2B_INSURANCE,
   });
 }
 

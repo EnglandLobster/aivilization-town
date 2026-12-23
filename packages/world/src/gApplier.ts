@@ -73,21 +73,6 @@ function assertGrant(value: CharterGrant, where: string): void {
     throw new Error(`g-event-field-invalid:${where}:revision`);
 }
 
-function assertHoldings(value: readonly SubjectHolding[]): void {
-  for (const [index, holding] of value.entries()) {
-    requireName(holding.holderSubjectId, `holding:${index}:holder`);
-    requireName(holding.heldSubjectId, `holding:${index}:held`);
-    if (holding.holderSubjectId === holding.heldSubjectId)
-      throw new Error(`g-event-field-invalid:holding:${index}:self`);
-    if (
-      holding.shareBps !== undefined &&
-      (!Number.isSafeInteger(holding.shareBps) || holding.shareBps < 0 || holding.shareBps > 10_000)
-    )
-      throw new Error(`g-event-field-invalid:holding:${index}:share`);
-  }
-  assertNoHoldingCycle(value);
-}
-
 /** The committed charter slice, or `undefined` while the feature has produced no fact. */
 export function charterProjectionOf(
   projection: WorldProjection,
@@ -120,44 +105,6 @@ export function applyGProjectionEvent(
         revision: Math.max(current.revision, payload.revision),
         grants: { ...current.grants, [payload.grantId]: payload.grant },
         holdings: current.holdings,
-      };
-      return { ...projection, w2aCharter: next } as GProjection;
-    }
-    case 'CharterGrantSuspended': {
-      const payload = event.payload;
-      requireName(payload.grantId, 'charter-grant-id');
-      requireTime(payload.at, 'charter-at');
-      const current = charterProjectionOf(projection);
-      if (current === undefined) throw new Error('g-event-charter-not-established');
-      const existing = current.grants[payload.grantId];
-      if (existing === undefined) throw new Error(`g-event-grant-missing:${payload.grantId}`);
-      const suspended: CharterGrant =
-        payload.grant === undefined
-          ? { ...existing, status: 'suspended' }
-          : { ...existing, ...payload.grant, status: 'suspended' };
-      assertGrant(suspended, 'charter-grant-suspended');
-      const next: CharterProjectionState = {
-        revision: Math.max(current.revision, payload.revision),
-        grants: { ...current.grants, [payload.grantId]: suspended },
-        holdings: current.holdings,
-      };
-      return { ...projection, w2aCharter: next } as GProjection;
-    }
-    case 'CharterAmended': {
-      const payload = event.payload;
-      requireName(payload.grantId, 'charter-amendment-id');
-      requireTime(payload.at, 'charter-at');
-      const current = charterProjectionOf(projection) ?? {
-        revision: payload.revision,
-        grants: {},
-        holdings: [],
-      };
-      const holdings = payload.holdings ?? current.holdings;
-      assertHoldings(holdings);
-      const next: CharterProjectionState = {
-        revision: Math.max(current.revision, payload.revision),
-        grants: current.grants,
-        holdings,
       };
       return { ...projection, w2aCharter: next } as GProjection;
     }

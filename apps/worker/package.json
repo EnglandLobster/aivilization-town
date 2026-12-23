@@ -37,7 +37,6 @@
     "@aivilization/sim-core": "workspace:*",
     "@aivilization/society": "workspace:*",
     "@aivilization/world": "workspace:*",
-    "@aivilization/collaboration": "workspace:*",
     "@aivilization/commerce": "workspace:*",
     "@aivilization/enterprise": "workspace:*",
     "@aivilization/authority": "workspace:*",

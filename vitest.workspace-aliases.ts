@@ -23,9 +23,6 @@ export const workspaceAliases = {
     new URL('packages/authority/src/index.ts', workspaceRoot),
   ),
   '@aivilization/commerce': fileURLToPath(new URL('packages/commerce/src/index.ts', workspaceRoot)),
-  '@aivilization/collaboration': fileURLToPath(
-    new URL('packages/collaboration/src/index.ts', workspaceRoot),
-  ),
   '@aivilization/information': fileURLToPath(
     new URL('packages/information/src/index.ts', workspaceRoot),
   ),

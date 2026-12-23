@@ -3,12 +3,10 @@ import { asAgentId, createEventEnvelope, replayEvents } from '@aivilization/sim-
 import { emptyCommerceState } from '@aivilization/commerce';
 import { describe, expect, test } from 'vitest';
 import {
-  HOUSEHOLD_CARE_ACCOUNTING_REASON,
   RESIDENTIAL_UPKEEP_ACCOUNTING_REASON,
   applyWorldEvent,
   assertCarriedAccountingTransactions,
   createWorldProjection,
-  householdCareAccountingTransaction,
   residentialUpkeepAccountingTransaction,
   type WorldEvent,
   type WorldProjection,
@@ -51,32 +49,6 @@ function upkeepEvent(input: {
   });
 }
 
-function careEvent(input: {
-  readonly id: string;
-  readonly header: boolean;
-  readonly transactions?: readonly ReturnType<typeof createMoneyTransfer>[];
-}): WorldEvent {
-  const payload = {
-    payerId: 'agent-1',
-    beneficiaryId: 'agent-2',
-    amount: 100,
-    payerPreviousBalance: 970,
-    payerNextBalance: 870,
-    beneficiaryPreviousBalance: 500,
-    beneficiaryNextBalance: 600,
-    reason: 'household-care-payment' as const,
-    ...(input.transactions === undefined ? {} : { transactions: input.transactions }),
-  };
-  return createEventEnvelope({
-    id: input.id,
-    simulationId: 'sim-1',
-    type: 'HouseholdCareTransferred',
-    payload,
-    occurredAt: 1,
-    sequence: input.header ? 1 : 2,
-  });
-}
-
 describe('accounting facts carried by legacy money events', () => {
   test('residential upkeep carries one balanced agent -> housing-maintenance transfer', () => {
     const tx = residentialUpkeepAccountingTransaction({
@@ -101,31 +73,6 @@ describe('accounting facts carried by legacy money events', () => {
         eventId: 'upkeep-0',
         agentId: 'agent-1',
         amount: 0,
-      }),
-    ).toBeUndefined();
-  });
-
-  test('household care carries one balanced payer -> beneficiary transfer', () => {
-    const tx = householdCareAccountingTransaction({
-      eventId: 'care-1',
-      payerId: 'agent-1',
-      beneficiaryId: 'agent-2',
-      amount: 100,
-    });
-    expect(tx).toMatchObject({
-      transactionId: 'care-1',
-      reason: HOUSEHOLD_CARE_ACCOUNTING_REASON,
-      entries: [
-        { account: { sector: 'agent', accountId: 'agent:agent-1' }, amount: -100 },
-        { account: { sector: 'agent', accountId: 'agent:agent-2' }, amount: 100 },
-      ],
-    });
-    expect(
-      householdCareAccountingTransaction({
-        eventId: 'care-0',
-        payerId: 'agent-1',
-        beneficiaryId: 'agent-2',
-        amount: -1,
       }),
     ).toBeUndefined();
   });
@@ -200,45 +147,6 @@ describe('accounting facts carried by legacy money events', () => {
         upkeepEvent({ id: 'upkeep-1', header: true, transactions: [badTx] }),
       ),
     ).toThrow('invalid-residential-upkeep-transfer');
-
-    const careTx = householdCareAccountingTransaction({
-      eventId: 'care-1',
-      payerId: 'agent-1',
-      beneficiaryId: 'agent-2',
-      amount: 100,
-    })!;
-    const careInitial = createWorldProjection({
-      agents: [agent('agent-1', 970), agent('agent-2', 500)],
-      moneySupply: 1_970,
-    });
-    const cared = replayEvents(
-      careInitial,
-      [careEvent({ id: 'care-1', header: true, transactions: [careTx] })],
-      applyWorldEvent,
-    );
-    expect(cared.agents['agent-1']?.balance).toBe(870);
-    expect(cared.agents['agent-2']?.balance).toBe(600);
-    expect(cared.moneySupply).toBe(1_970);
-    const legacyCare = replayEvents(
-      careInitial,
-      [careEvent({ id: 'care-legacy', header: true })],
-      applyWorldEvent,
-    );
-    expect(legacyCare.agents['agent-2']?.balance).toBe(600);
-    expect(legacyCare.moneySupply).toBe(1_970);
-    const badCare = createMoneyTransfer({
-      transactionId: 'care-1',
-      reason: HOUSEHOLD_CARE_ACCOUNTING_REASON,
-      from: economicAccount('agent', 'agent-1'),
-      to: economicAccount('agent', 'agent-2'),
-      amount: 99,
-    });
-    expect(() =>
-      applyWorldEvent(
-        careInitial,
-        careEvent({ id: 'care-1', header: true, transactions: [badCare] }),
-      ),
-    ).toThrow('invalid-household-care-transfer');
   });
 
   test('a payment into a town with no treasury slice creates the public balance instead of rejecting', () => {

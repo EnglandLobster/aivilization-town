@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
+import { noteTown, nothingSeen, type Seen } from '../offlineSeen';
 import { auditTown, OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
 import { publicPostVacancies, w3PropertyStateOf } from '@aivilization/world';
 import type { BrainAct } from '../brains/actionSpace';
@@ -89,6 +90,7 @@ export type RehearsalReport = {
   readonly support: readonly string[];
   readonly simulatedMs: number;
   readonly elapsedMs: number;
+  readonly seen: Seen;
 };
 
 type Known = {
@@ -778,6 +780,8 @@ async function play(
       `${longWakes} 次多步的醒来`,
       `只有 ${clockMovedWakes} 次钟走了`,
     );
+  const seen = nothingSeen();
+  noteTown(seen, runtime);
   for (const fault of auditTown(runtime, join(root, 'town')))
     report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
   for (const { deal, who, missing } of dealers?.unfinished(options.hours) ?? [])
@@ -794,6 +798,7 @@ async function play(
     support: supportMoves(runtime),
     simulatedMs: now(),
     elapsedMs: Date.now() - started,
+    seen,
   };
 }
 

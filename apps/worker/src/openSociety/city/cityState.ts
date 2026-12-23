@@ -58,39 +58,6 @@ export function applySubscriptionsStateEvent(
   event: WorldEvent,
 ): W3FamilyState | undefined {
   const family = readSubscriptionsFamily(state);
-  if (event.type === 'SubscriptionOpened') {
-    const terms = event.payload.terms as unknown as SubscriptionTerms;
-    return {
-      ...family,
-      subscriptions: { ...family.subscriptions, [terms.subscriptionId]: { terms } },
-    };
-  }
-  if (event.type === 'SubscriptionEnded') {
-    const record = family.subscriptions[event.payload.subscriptionId];
-    if (record === undefined) return undefined;
-    return {
-      ...family,
-      subscriptions: {
-        ...family.subscriptions,
-        [event.payload.subscriptionId]: { ...record, endedAt: event.payload.at },
-      },
-    };
-  }
-  if (event.type === 'SubscriberPostPublished') {
-    const payload = event.payload;
-    return {
-      ...family,
-      posts: {
-        ...family.posts,
-        [payload.postId]: {
-          postId: payload.postId,
-          authorId: payload.authorId,
-          body: payload.body,
-          at: payload.at,
-        },
-      },
-    };
-  }
   return undefined;
 }
 
@@ -296,9 +263,7 @@ export function applyCityLedgerStateEvent(
   };
   let enterpriseSalesDay: Record<string, number> | undefined;
   const isSaleEvent =
-    event.type === 'ResidentCommerceCommitted' ||
-    event.type === 'PortTradeSettled' ||
-    event.type === 'VisitorSpent';
+    event.type === 'ResidentCommerceCommitted' || event.type === 'PortTradeSettled';
   let index = 0;
   for (const transaction of transactions) {
     const isSaleTx =

@@ -178,122 +178,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'InsurancePolicyIssued': {
-      const subjectId = str(payload.subjectId);
-      const kind = str(payload.kind);
-      if (subjectId === undefined || kind === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'insurance',
-          subjectId,
-          change: 'policy-issued',
-          status: kind,
-          ...optionalNumber('amount', payload.premium),
-        }),
-      );
-    }
-    case 'InsuranceClaimSettled': {
-      const claimantId = str(payload.claimantId);
-      const policyId = str(payload.policyId);
-      if (claimantId === undefined || policyId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'insurance',
-          subjectId: claimantId,
-          change: 'claim-settled',
-          status: policyId,
-          ...optionalNumber('amount', payload.amount),
-          quantity: array(payload.lossFactIds).length,
-        }),
-      );
-    }
-    case 'InsuranceClaimRefused': {
-      const policyId = str(payload.policyId);
-      const reason = str(payload.reason);
-      if (policyId === undefined || reason === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'insurance',
-          subjectId: policyId,
-          change: 'claim-refused',
-          status: reason,
-        }),
-      );
-    }
-    case 'AttestationIssued': {
-      const subjectId = str(payload.subjectId);
-      const issuerId = str(payload.issuerId);
-      const polarity = str(payload.polarity);
-      if (subjectId === undefined || issuerId === undefined || polarity === undefined)
-        return missing(true);
-      return one(
-        emit({
-          kind: 'attestation',
-          subjectId,
-          residentId: issuerId,
-          change: 'issued',
-          status: polarity,
-          quantity: array(payload.factRefs).length + array(payload.caseIds).length,
-        }),
-      );
-    }
-    case 'AttestationRevoked': {
-      const attestationId = str(payload.attestationId);
-      const by = str(payload.by);
-      if (attestationId === undefined || by === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'attestation',
-          subjectId: attestationId,
-          residentId: by,
-          change: 'revoked',
-        }),
-      );
-    }
-    case 'AttestationReplied': {
-      const attestationId = str(payload.attestationId);
-      const authorId = str(payload.authorId);
-      if (attestationId === undefined || authorId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'attestation',
-          subjectId: attestationId,
-          residentId: authorId,
-          change: 'replied',
-        }),
-      );
-    }
-    case 'ResearchTrialStarted': {
-      const setting = record(payload.setting);
-      const trialId = str(setting?.trialId);
-      const researcherId = str(setting?.researcherId);
-      if (trialId === undefined || researcherId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'research-trial',
-          subjectId: trialId,
-          residentId: researcherId,
-          change: 'started',
-          ...optionalField('artifactId', setting?.parentArtifactId),
-        }),
-      );
-    }
-    case 'ResearchTrialCompleted': {
-      const trialId = str(payload.trialId);
-      const researcherId = str(payload.researcherId);
-      if (trialId === undefined || researcherId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'research-trial',
-          subjectId: trialId,
-          residentId: researcherId,
-          change: 'completed',
-          ...optionalNumber('quantity', payload.quantity),
-          ...optionalField('artifactId', payload.parentArtifactId),
-          ...optionalField('status', payload.outputCommodity),
-        }),
-      );
-    }
     case 'InventionRegistered': {
       const invention = record(payload.record);
       const artifactId = str(invention?.artifactId);
@@ -306,66 +190,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           ...optionalField('residentId', invention?.registrantId),
           change: 'registered',
           ...optionalField('status', invention?.secrecy),
-        }),
-      );
-    }
-    case 'InventionRegistrationRefused': {
-      const contentHash = str(payload.contentHash);
-      const registrantId = str(payload.registrantId);
-      const reason = str(payload.reason);
-      if (contentHash === undefined || registrantId === undefined || reason === undefined)
-        return missing(true);
-      return one(
-        emit({
-          kind: 'invention',
-          subjectId: contentHash,
-          residentId: registrantId,
-          change: 'registration-refused',
-          status: reason,
-        }),
-      );
-    }
-    case 'MasterySettled': {
-      const readings = array(payload.readings);
-      const period = str(payload.period);
-      const facts: W2bFactInput[] = readings.flatMap((raw) => {
-        const reading = record(raw);
-        const residentId = str(reading?.residentId);
-        if (reading === undefined || residentId === undefined) return [];
-        return [
-          emit({
-            kind: 'mastery',
-            residentId,
-            ...optionalField('subjectId', reading.occupation),
-            change: 'settled',
-            ...optionalNumber('amount', reading.mastery),
-            ...optionalField('status', reading.tier),
-            ...(period === undefined ? {} : { period }),
-          }),
-        ];
-      });
-      if (facts.length === 0)
-        return one(
-          emit({
-            kind: 'mastery',
-            change: 'settled',
-            quantity: 0,
-            ...(period === undefined ? {} : { period }),
-          }),
-        );
-      return { recognized: true, facts };
-    }
-    case 'MasteryTierAdvanced': {
-      const residentId = str(payload.residentId);
-      if (residentId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'mastery',
-          residentId,
-          change: 'tier-advanced',
-          ...optionalNumber('amount', payload.mastery),
-          ...optionalField('status', payload.toTier),
-          ...optionalField('subjectId', payload.occupation),
         }),
       );
     }
@@ -455,27 +279,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    // S6: unified service-order events (`service-orders-v1`) become one neutral fact family.
-    case 'ServiceOfferPublished': {
-      const offer = record(payload.offer);
-      const offerId = str(offer?.offerId);
-      if (offer === undefined || offerId === undefined) return missing(true);
-      const effect = record(offer.effect);
-      const assetFields = serviceAssetFields(effect);
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: offerId,
-          change: 'offer-published',
-          ...optionalField('entityId', offer.providerId),
-          ...optionalField('status', effect?.kind),
-          ...optionalNumber('amount', offer.priceCents),
-          ...(assetFields.assetKind === undefined ? {} : { assetKind: assetFields.assetKind }),
-          ...(assetFields.assetId === undefined ? {} : { assetId: assetFields.assetId }),
-          ...(assetFields.placeId === undefined ? {} : { placeId: assetFields.placeId }),
-        }),
-      );
-    }
     case 'ServiceOrderChanged': {
       const order = record(payload.order);
       const orderId = str(order?.orderId);
@@ -528,24 +331,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           subjectId: grantId,
           change: 'use-right-expired',
           status: 'expired',
-        }),
-      );
-    }
-    case 'ServiceUseRecorded': {
-      const use = record(payload.use);
-      const useId = str(use?.useId);
-      if (use === undefined || useId === undefined) return missing(true);
-      const asset = record(use.asset);
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: useId,
-          ...optionalField('orderId', use.orderId),
-          change: 'used',
-          ...optionalField('residentId', use.actorId),
-          ...optionalField('assetKind', asset?.kind),
-          ...optionalField('assetId', asset?.id),
-          status: 'used',
         }),
       );
     }
@@ -625,21 +410,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'NaturalStockSurveyed': {
-      const survey = record(payload.survey);
-      const parcelId = str(survey?.parcelId);
-      if (parcelId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'natural-stock',
-          parcelId,
-          change: 'surveyed',
-          ...optionalNumber('quantity', survey?.stock),
-          ...optionalField('status', survey?.commodity),
-          ...optionalField('residentId', survey?.surveyedBy),
-        }),
-      );
-    }
     case 'MeteredAccessLicensed': {
       const license = record(payload.license);
       const parcelId = str(license?.parcelId);
@@ -656,20 +426,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'MeteredAccessMeasured': {
-      const measurement = record(payload.measurement);
-      const licenseId = str(measurement?.licenseId);
-      if (licenseId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'metered-access',
-          subjectId: licenseId,
-          change: 'measured',
-          ...optionalNumber('quantity', measurement?.measuredQuantity),
-          status: payload.overQuota === true ? 'over-quota' : 'within-quota',
-        }),
-      );
-    }
     case 'ContactAdded': {
       const ownerId = str(payload.ownerId);
       const contactId = str(payload.contactId);
@@ -683,38 +439,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           ...optionalField('status', payload.source),
         }),
       );
-    }
-    case 'ContactRemoved': {
-      const ownerId = str(payload.ownerId);
-      const contactId = str(payload.contactId);
-      if (ownerId === undefined || contactId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'contact',
-          residentId: ownerId,
-          subjectId: contactId,
-          change: 'removed',
-        }),
-      );
-    }
-    case 'IntroductionProposed': {
-      const introductionId = str(payload.introductionId);
-      const introducerId = str(payload.introducerId);
-      if (introductionId === undefined || introducerId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'introduction',
-          subjectId: introductionId,
-          residentId: introducerId,
-          change: 'proposed',
-          quantity: array(payload.factRefs).length,
-        }),
-      );
-    }
-    case 'IntroductionAccepted': {
-      const introductionId = str(payload.introductionId);
-      if (introductionId === undefined) return missing(true);
-      return one(emit({ kind: 'introduction', subjectId: introductionId, change: 'accepted' }));
     }
     case 'PlaceNoticePosted': {
       const noticeId = str(payload.noticeId);

@@ -51,8 +51,6 @@ export * from './pensionSchedules';
 export * from './statistics/publicStatistics';
 export * from './statistics/accumulator';
 export * from './statistics/publication';
-export * from './insurance/outsideInsurance';
-export * from './insurance/pricing';
 export * from './regeneratingStock';
 export * from './districtSeries';
 

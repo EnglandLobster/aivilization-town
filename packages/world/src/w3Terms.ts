@@ -1,11 +1,5 @@
-import {
-  assertInsolvencyProcedureTerms,
-  type InsolvencyProcedureTerms,
-  type PublicBondTerms,
-} from '@aivilization/credit';
-import { assertHigherLawTerms, type HigherLawTerms } from '@aivilization/governance';
+import { type PublicBondTerms } from '@aivilization/credit';
 import { type JournalEntry } from '@aivilization/enterprise';
-import { assertCompositeInventionSpec } from '@aivilization/knowledge';
 import { assertConstructionLedger } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
@@ -30,41 +24,6 @@ import {
   assertDistrictUtilityLawTerms,
   type DistrictUtilityLawTerms,
 } from '@aivilization/premises';
-
-/** The custody clause's auction defaults. */
-export type CourtCustodyTerms = {
-  readonly version: 'court-custody-v1';
-  readonly auctionStepBps: number;
-  readonly minimumListingWindowMs: number;
-  readonly custodyFeeBps?: number;
-};
-
-/** Assignable claims are registered only; the clause carries no other knob. */
-export type TransferableClaimsTerms = {
-  readonly version: 'transferable-claims-v1';
-  readonly registerAssignments: true;
-};
-
-export type CompositeTerms = {
-  readonly version: 'composite-invention-v1';
-  readonly maximumRecursiveDepth: number;
-  readonly depthReturnFactor: number;
-  readonly registrationFee: number;
-};
-
-export type PatentsTerms = {
-  readonly version: 'patents-v1';
-  readonly maximumTermMs: number;
-  readonly filingFee: number;
-  /** Block Ⅱ (additive): the public offices whose holder rules an infringement suit. */
-  readonly courtOfficeIds?: readonly string[];
-};
-
-export type FranchiseTerms = {
-  readonly version: 'franchise-v1';
-  readonly maximumRoyaltyBps: number;
-  readonly maximumTermMs: number;
-};
 
 export type LandGrantTerms = {
   readonly version: 'land-grant-v1';
@@ -111,12 +70,6 @@ export type PrivateCarriageTerms = {
   readonly maximumTripDistanceM: number;
   /** Block Ⅲ additive: the opening fleet (absent: no vehicle at founding). */
   readonly fleet?: CarriageFleetTerms;
-};
-
-export type SubscriptionsTerms = {
-  readonly version: 'subscriptions-v1';
-  readonly maximumPeriodMs: number;
-  readonly minimumPeriodMs: number;
 };
 
 /**
@@ -168,18 +121,6 @@ export type FunctionalDistrictsTerms = {
 
 /** The whole W3 part. Every clause is optional; absence is the feature-off state. */
 export type W3Terms = {
-  readonly custody?: CourtCustodyTerms;
-  readonly insolvency?: InsolvencyProcedureTerms;
-  readonly claims?: TransferableClaimsTerms;
-  readonly constitution?: Readonly<Record<string, unknown>> & {
-    readonly openingComponents?: readonly Readonly<Record<string, unknown>>[];
-  };
-  readonly publicDebt?: Readonly<Record<string, unknown>>;
-  readonly higherLaw?: HigherLawTerms;
-  readonly enterpriseLedger?: { readonly version: 'enterprise-ledger-v1' };
-  readonly composite?: CompositeTerms;
-  readonly patents?: PatentsTerms;
-  readonly franchise?: FranchiseTerms;
   readonly permits?: DevelopmentPermitTerms;
   readonly landGrant?: LandGrantTerms;
   readonly property?: PropertyTerms;
@@ -191,21 +132,10 @@ export type W3Terms = {
   readonly outsideCandidates?: OutsideCandidatesTerms;
   /** When somebody who moved here gets the vote; absent: at once. */
   readonly votingQualification?: VotingQualificationTerms;
-  readonly subscriptions?: SubscriptionsTerms;
   readonly constructionLedger?: ConstructionLedgerTerms;
 };
 
 const W3_KEYS = [
-  'custody',
-  'insolvency',
-  'claims',
-  'constitution',
-  'publicDebt',
-  'higherLaw',
-  'enterpriseLedger',
-  'composite',
-  'patents',
-  'franchise',
   'permits',
   'landGrant',
   'property',
@@ -215,7 +145,6 @@ const W3_KEYS = [
   'carriage',
   'outsideCandidates',
   'votingQualification',
-  'subscriptions',
   'constructionLedger',
 ] as const satisfies readonly (keyof W3Terms)[];
 
@@ -226,62 +155,6 @@ const isBps = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
 
 const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
-
-function assertCustodyTerms(terms: CourtCustodyTerms): void {
-  if (!isRecord(terms) || terms.version !== 'court-custody-v1') throw new Error('version');
-  if (
-    !Number.isSafeInteger(terms.auctionStepBps) ||
-    terms.auctionStepBps <= 0 ||
-    terms.auctionStepBps >= 10_000
-  )
-    throw new Error('auction-step');
-  if (!Number.isSafeInteger(terms.minimumListingWindowMs) || terms.minimumListingWindowMs <= 0)
-    throw new Error('listing-window');
-  if (terms.custodyFeeBps !== undefined && !isBps(terms.custodyFeeBps)) throw new Error('fee');
-}
-
-function assertClaimsTerms(terms: TransferableClaimsTerms): void {
-  if (!isRecord(terms) || terms.version !== 'transferable-claims-v1') throw new Error('version');
-  if (terms.registerAssignments !== true) throw new Error('register');
-}
-
-function assertCompositeTerms(terms: CompositeTerms): void {
-  if (!isRecord(terms) || terms.version !== 'composite-invention-v1') throw new Error('version');
-  if (!Number.isSafeInteger(terms.maximumRecursiveDepth) || terms.maximumRecursiveDepth < 1)
-    throw new Error('depth');
-  if (
-    typeof terms.depthReturnFactor !== 'number' ||
-    !Number.isFinite(terms.depthReturnFactor) ||
-    terms.depthReturnFactor <= 0 ||
-    terms.depthReturnFactor > 1
-  )
-    throw new Error('return-factor');
-  if (
-    typeof terms.registrationFee !== 'number' ||
-    !Number.isFinite(terms.registrationFee) ||
-    terms.registrationFee < 0
-  )
-    throw new Error('fee');
-}
-
-function assertPatentsTerms(terms: PatentsTerms): void {
-  if (!isRecord(terms) || terms.version !== 'patents-v1') throw new Error('version');
-  if (!Number.isSafeInteger(terms.maximumTermMs) || terms.maximumTermMs <= 0)
-    throw new Error('term');
-  if (
-    typeof terms.filingFee !== 'number' ||
-    !Number.isFinite(terms.filingFee) ||
-    terms.filingFee < 0
-  )
-    throw new Error('fee');
-}
-
-function assertFranchiseTerms(terms: FranchiseTerms): void {
-  if (!isRecord(terms) || terms.version !== 'franchise-v1') throw new Error('version');
-  if (!isBps(terms.maximumRoyaltyBps)) throw new Error('royalty');
-  if (!Number.isSafeInteger(terms.maximumTermMs) || terms.maximumTermMs <= 0)
-    throw new Error('term');
-}
 
 function assertLandGrantTerms(terms: LandGrantTerms): void {
   if (!isRecord(terms) || terms.version !== 'land-grant-v1') throw new Error('version');
@@ -428,15 +301,6 @@ function assertCarriageTerms(terms: PrivateCarriageTerms): void {
   }
 }
 
-function assertSubscriptionsTerms(terms: SubscriptionsTerms): void {
-  if (!isRecord(terms) || terms.version !== 'subscriptions-v1') throw new Error('version');
-  if (!Number.isSafeInteger(terms.maximumPeriodMs) || terms.maximumPeriodMs <= 0)
-    throw new Error('max-period');
-  if (!Number.isSafeInteger(terms.minimumPeriodMs) || terms.minimumPeriodMs <= 0)
-    throw new Error('min-period');
-  if (terms.minimumPeriodMs > terms.maximumPeriodMs) throw new Error('period-order');
-}
-
 /** Throws `invalid-w3-terms:<detail>`. */
 export function assertW3Terms(terms: W3Terms): void {
   if (!isRecord(terms)) throw new Error('invalid-w3-terms:shape');
@@ -452,24 +316,6 @@ export function assertW3Terms(terms: W3Terms): void {
       );
     }
   };
-  if (terms.custody !== undefined) part('custody', () => assertCustodyTerms(terms.custody!));
-  if (terms.insolvency !== undefined)
-    part('insolvency', () => assertInsolvencyProcedureTerms(terms.insolvency!));
-  if (terms.claims !== undefined) part('claims', () => assertClaimsTerms(terms.claims!));
-  if (terms.higherLaw !== undefined)
-    part('higherLaw', () => assertHigherLawTerms(terms.higherLaw!));
-  if (terms.enterpriseLedger !== undefined) {
-    const clause = terms.enterpriseLedger;
-    if (!isRecord(clause) || clause.version !== 'enterprise-ledger-v1')
-      part('enterpriseLedger', () => {
-        throw new Error('version');
-      });
-  }
-  if (terms.composite !== undefined)
-    part('composite', () => assertCompositeTerms(terms.composite!));
-  if (terms.patents !== undefined) part('patents', () => assertPatentsTerms(terms.patents!));
-  if (terms.franchise !== undefined)
-    part('franchise', () => assertFranchiseTerms(terms.franchise!));
   if (terms.permits !== undefined)
     part('permits', () => {
       if (!isRecord(terms.permits) || terms.permits.version !== 'development-permit-v1')
@@ -492,8 +338,6 @@ export function assertW3Terms(terms: W3Terms): void {
     part('outsideCandidates', () => assertOutsideCandidatesTerms(terms.outsideCandidates!));
   if (terms.votingQualification !== undefined)
     part('votingQualification', () => assertVotingQualificationTerms(terms.votingQualification!));
-  if (terms.subscriptions !== undefined)
-    part('subscriptions', () => assertSubscriptionsTerms(terms.subscriptions!));
   if (terms.constructionLedger !== undefined)
     part('constructionLedger', () => assertConstructionLedgerTerms(terms.constructionLedger!));
 }

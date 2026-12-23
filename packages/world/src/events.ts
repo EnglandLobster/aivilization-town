@@ -53,7 +53,7 @@ import type { OpenLaborPolicy } from '@aivilization/society';
 import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aivilization/authority';
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
-import type { HousingChoiceState, HousingStandardChoice } from '@aivilization/society';
+import type { HousingChoiceState } from '@aivilization/society';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import type { ResidentEstateSettledPayload } from './residentEstate';
 import type {
@@ -2066,7 +2066,6 @@ export type AgentResidenceChangedPayload = {
 
 export type WorldEventPayloadByType = {
   readonly ResidentHousingChoiceEnabled: HousingChoiceState;
-  readonly ResidentHousingStandardChosen: HousingStandardChoice;
   readonly ResidentPhysicalHousingRestEnabled: { readonly policy: PhysicalHousingRestPolicy };
   readonly ResidentRestEnabled: { readonly policy: ResidentRestPolicy };
   readonly ResidentHousingOccupancyEnabled: HousingOccupancyState;
@@ -2188,7 +2187,6 @@ export type WorldEventPayloadByType = {
   readonly RegionalServiceQualityUpdated: RegionalServiceQualityUpdatedPayload;
   readonly AgentTimeEffectsSettled: AgentTimeEffectsSettledPayload;
   readonly MedicalTreatmentCharged: MedicalTreatmentChargedPayload;
-  readonly HouseholdCareTransferred: HouseholdCareTransferredPayload;
   readonly SocialInteractionCompleted: SocialInteractionCompletedPayload;
   readonly AgentTravelStarted: AgentTravelStartedPayload;
   readonly AgentLocationChanged: AgentLocationChangedPayload;
@@ -2211,7 +2209,6 @@ export type WorldEventPayloadByType = {
   readonly EducationExamCycleCompleted: EducationExamCycleCompletedPayload;
   readonly AgentActivityTimeCommitted: AgentActivityTimeCommittedPayload;
   readonly WagePaid: WagePaidPayload;
-  readonly ResidentParticipationEnded: ResidentParticipationEndedPayload;
   readonly EnterpriseFounded: EnterpriseFoundedPayload;
   readonly EnterpriseMemberJoined: EnterpriseMemberJoinedPayload;
   readonly EnterpriseFunded: EnterpriseFundedPayload;

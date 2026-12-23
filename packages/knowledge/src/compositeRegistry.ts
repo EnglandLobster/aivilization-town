@@ -14,7 +14,6 @@
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   COMPOSITE_INVENTION_VERSION,
-  assertCompositeInventionSpec,
   type CompositeInventionSpec,
   type CompositeParent,
 } from './composite';
@@ -58,56 +57,3 @@ export type CompositeRegistryState = {
     >
   >;
 };
-
-export const emptyCompositeRegistry = (): CompositeRegistryState => ({
-  records: {},
-  byContent: {},
-  holdings: {},
-  refusals: {},
-});
-
-export const compositeHoldingKey = (holderId: string, specificationId: string): string =>
-  `${holderId}/${specificationId}`;
-
-/** Applies a committed registration: the record, its content index and the registrant's holding. */
-export function withRegisteredComposite(
-  state: CompositeRegistryState,
-  record: CompositeRecord,
-): CompositeRegistryState {
-  assertCompositeInventionSpec(record.spec);
-  const id = record.spec.specificationId;
-  if (state.records[id] !== undefined) throw new Error(`composite-duplicate:${id}`);
-  if (state.byContent[record.contentHash] !== undefined)
-    throw new Error(`composite-duplicate-content:${record.contentHash}`);
-  return {
-    ...state,
-    records: { ...state.records, [id]: record },
-    byContent: { ...state.byContent, [record.contentHash]: id },
-    holdings: { ...state.holdings, [compositeHoldingKey(record.registrantId, id)]: id },
-  };
-}
-
-/** Applies a committed refusal; refusals are facts too and move nothing. */
-export function withCompositeRefusal(
-  state: CompositeRegistryState,
-  refusal: {
-    readonly specificationId: string;
-    readonly registrantId: string;
-    readonly ruleId: CompositeAuditRuleRef;
-    readonly reason: string;
-    readonly at: number;
-  },
-): CompositeRegistryState {
-  return {
-    ...state,
-    refusals: {
-      ...state.refusals,
-      [`${refusal.specificationId}/${refusal.at}`]: {
-        registrantId: refusal.registrantId,
-        ruleId: refusal.ruleId,
-        reason: refusal.reason,
-        at: refusal.at,
-      },
-    },
-  };
-}

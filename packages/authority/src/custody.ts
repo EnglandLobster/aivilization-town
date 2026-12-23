@@ -13,27 +13,9 @@
 
 export const COURT_CUSTODY_VERSION = 'court-custody-v1' as const;
 
-/** What a custody account is opened for. */
-export const CUSTODY_SUBJECT_KINDS = ['case', 'procedure'] as const;
-export type CustodySubjectKind = (typeof CUSTODY_SUBJECT_KINDS)[number];
-
 /** The states a judicial auction listing moves through. */
 export const JUDICIAL_AUCTION_STATUSES = ['listed', 'lowered', 'sold', 'withdrawn'] as const;
 export type JudicialAuctionStatus = (typeof JUDICIAL_AUCTION_STATUSES)[number];
-
-/**
- * A custody account. `inCirculation` is fixed to `true`: the account is part of the domestic money
- * supply, never an off-ledger pocket. The balance is a projection of committed transfers.
- */
-export type CourtCustodyAccount = {
-  readonly version: typeof COURT_CUSTODY_VERSION;
-  readonly custodyId: string;
-  readonly subjectKind: CustodySubjectKind;
-  readonly subjectId: string;
-  readonly currencyUnit?: string;
-  readonly inCirculation: true;
-  readonly openedAt: number;
-};
 
 /** One price step of a judicial auction; a lower step is a new public listing. */
 export type JudicialAuctionTerms = {

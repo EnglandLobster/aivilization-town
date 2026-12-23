@@ -13,6 +13,7 @@
  * capacities) and real highway distances (freight fees and transit times).
  */
 import { createSeededRandom } from '@aivilization/sim-core';
+import { openingEducationScore } from '../countyTown2024G2/base/schooling';
 import type { PortGoodTerms } from '@aivilization/economy';
 import {
   CIVILIZATION_DEFINITION_VERSION,
@@ -1314,10 +1315,7 @@ export function buildArchetypeTownOpening(
               ? 'county-school'
               : home,
         residenceLocationId: home,
-        educationScore: Math.min(
-          500,
-          Math.round(p.ageDays / 365) * 7 + Math.floor(rng.nextFloat() * 80),
-        ),
+        educationScore: openingEducationScore(p.ageDays, rng.nextFloat()),
         balance: adult ? 2_500_000 : 50_000,
         residentialTier: 1,
         job: c?.occupationName ?? null,

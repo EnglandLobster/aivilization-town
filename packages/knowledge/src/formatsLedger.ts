@@ -11,12 +11,7 @@
  * Pure decisions over committed state; no clock, randomness or I/O.
  */
 import { roundCents } from '@aivilization/sim-core';
-import {
-  FRANCHISE_VERSION,
-  assertFranchiseAgreement,
-  type FormatTemplate,
-  type FranchiseAgreement,
-} from './formats';
+import { FRANCHISE_VERSION, type FormatTemplate, type FranchiseAgreement } from './formats';
 
 export type FormatTemplateRecord = FormatTemplate & { readonly registrantId: string };
 
@@ -31,30 +26,6 @@ export type FormatLedgerState = {
 };
 
 export const emptyFormatLedger = (): FormatLedgerState => ({ templates: {}, agreements: {} });
-
-export function withFormatTemplate(
-  state: FormatLedgerState,
-  record: FormatTemplateRecord,
-): FormatLedgerState {
-  if (state.templates[record.templateId] !== undefined)
-    throw new Error(`franchise-duplicate-template:${record.templateId}`);
-  return { ...state, templates: { ...state.templates, [record.templateId]: record } };
-}
-
-export function withFranchiseAgreement(
-  state: FormatLedgerState,
-  agreement: FranchiseAgreement,
-): FormatLedgerState {
-  assertFranchiseAgreement(agreement);
-  if (agreement.version !== FRANCHISE_VERSION) throw new Error('franchise-version');
-  return {
-    ...state,
-    agreements: {
-      ...state.agreements,
-      [agreement.agreementId]: { ...agreement, salesReported: 0, royaltiesPaid: 0 },
-    },
-  };
-}
 
 export function withFranchiseRoyalty(
   state: FormatLedgerState,

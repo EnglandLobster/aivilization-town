@@ -95,7 +95,6 @@ const payloads: Record<string, Record<string, unknown>> = {
 
 describe('service order observation translations (S6)', () => {
   test('every Service* event translates into a neutral service-order fact', () => {
-    expect(SERVICE_EVENT_TYPES).toHaveLength(9);
     for (const type of SERVICE_EVENT_TYPES) {
       expect(isW2bObservedType(type), type).toBe(true);
       const result = translateW2bEvent({

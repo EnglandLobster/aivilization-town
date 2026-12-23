@@ -52,84 +52,10 @@ export type GatheringTerms = {
   readonly game: GatheringGameTerms;
 };
 
-export type GatheringGameSpec = {
-  readonly version: typeof CARDS_GAME_VERSION;
-  /** What each loser pays the winner. */
-  readonly stakeCents: number;
-  readonly minPlayers: number;
-  readonly maxPlayers: number;
-  readonly skillEdge: number;
-  readonly practiceHoursPerGame: number;
-};
-
-export type GatheringAttendee = {
-  readonly residentId: string;
-  readonly joinedAt: number;
-  readonly leftAt?: number;
-};
-
-export type GatheringGamePlayerResult = {
-  readonly residentId: string;
-  readonly score: number;
-  readonly skillHoursBefore: number;
-  readonly deltaCents: number;
-};
-
-export type GatheringGameResult = {
-  readonly version: typeof CARDS_GAME_VERSION;
-  readonly playedAt: number;
-  readonly winnerId: string;
-  readonly stakeCents: number;
-  readonly players: readonly GatheringGamePlayerResult[];
-};
-
-export type GatheringLinkKind = 'agreement' | 'service-order' | 'transfer' | 'other';
-
-/** A record of what paid for the gathering (agreement, service order, transfer or other). */
-export type GatheringLinkedRecord = {
-  readonly kind: GatheringLinkKind;
-  readonly recordId: string;
-  readonly linkedBy: string;
-  readonly at: number;
-};
-
-export type Gathering = {
-  readonly version: typeof GATHERING_VERSION;
-  readonly gatheringId: string;
-  readonly hostId: string;
-  readonly title: string;
-  readonly placeId: string;
-  readonly startsAt: number;
-  readonly endsAt: number;
-  readonly visibility: 'public' | 'invited';
-  readonly inviteeIds?: readonly string[];
-  readonly maxParticipants: number;
-  readonly attendees: readonly GatheringAttendee[];
-  readonly status: 'scheduled' | 'cancelled' | 'settled';
-  /** When the host opened the record (optional for archived pre-link gatherings). */
-  readonly openedAt?: number;
-  /** Records linked by the host as having paid for the gathering; never money itself. */
-  readonly linkedRecords?: Readonly<Record<string, GatheringLinkedRecord>>;
-  readonly game?: GatheringGameSpec;
-  readonly result?: GatheringGameResult;
-  readonly cancelledAt?: number;
-  readonly cancelledBy?: string;
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 120;
-const isText = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.trim() === value &&
-  value.length > 0 &&
-  value.length <= 120 &&
-  !/[\n\r]/u.test(value);
 const isWhole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value);
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isCents = (value: unknown): value is number => isWhole(value) && value >= 0;
 
 export function assertLeisureRuleTerms(terms: LeisureRuleTerms): void {
@@ -185,62 +111,4 @@ export function assertGatheringTerms(terms: GatheringTerms): void {
   if (typeof game.practiceHoursPerGame !== 'number' || !(game.practiceHoursPerGame > 0))
     throw new Error('gathering:game-practice');
   assertLeisureRuleTerms(game.initialRules);
-}
-
-/** Whether a plain record is a structurally valid gathering (used at replay boundaries). */
-export function assertGathering(gathering: Gathering): void {
-  if (!isRecord(gathering) || gathering.version !== GATHERING_VERSION)
-    throw new Error('gathering:record-version');
-  if (
-    !isName(gathering.gatheringId) ||
-    !isName(gathering.hostId) ||
-    !isText(gathering.title) ||
-    !isName(gathering.placeId)
-  )
-    throw new Error('gathering:record-identity');
-  if (
-    !isTime(gathering.startsAt) ||
-    !isTime(gathering.endsAt) ||
-    gathering.endsAt <= gathering.startsAt
-  )
-    throw new Error('gathering:record-window');
-  if (gathering.visibility !== 'public' && gathering.visibility !== 'invited')
-    throw new Error('gathering:record-visibility');
-  if (
-    !isWhole(gathering.maxParticipants) ||
-    gathering.maxParticipants < 1 ||
-    !Array.isArray(gathering.attendees) ||
-    !['scheduled', 'cancelled', 'settled'].includes(gathering.status)
-  )
-    throw new Error('gathering:record-state');
-  if (gathering.openedAt !== undefined && !isTime(gathering.openedAt))
-    throw new Error('gathering:record-opened-at');
-  if (gathering.linkedRecords !== undefined) {
-    if (!isRecord(gathering.linkedRecords)) throw new Error('gathering:record-links');
-    for (const [recordId, raw] of Object.entries(gathering.linkedRecords)) {
-      if (!isName(recordId) || !isRecord(raw) || !isName(raw.recordId) || raw.recordId !== recordId)
-        throw new Error('gathering:record-link');
-      if (
-        raw.kind !== 'agreement' &&
-        raw.kind !== 'service-order' &&
-        raw.kind !== 'transfer' &&
-        raw.kind !== 'other'
-      )
-        throw new Error('gathering:record-link-kind');
-      if (!isName(raw.linkedBy) || !isTime(raw.at)) throw new Error('gathering:record-link');
-    }
-  }
-  if (gathering.game !== undefined) {
-    const game = gathering.game;
-    if (
-      !isRecord(game) ||
-      game.version !== CARDS_GAME_VERSION ||
-      !isCents(game.stakeCents) ||
-      !isWhole(game.minPlayers) ||
-      game.minPlayers < 2 ||
-      !isWhole(game.maxPlayers) ||
-      game.maxPlayers < game.minPlayers
-    )
-      throw new Error('gathering:record-game');
-  }
 }

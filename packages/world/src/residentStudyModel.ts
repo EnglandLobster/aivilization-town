@@ -10,7 +10,6 @@ import type {
 export const RESIDENT_STUDY_SOURCE = {
   version: 'scenario-education-course-v1',
   sourceId: 'scenario-education-system',
-  educationRatePerSecond: 1 / 60,
   formalPromotionCadenceMs: 60_000,
   funding: 'initial-compulsory-education-grant',
   provider: 'scenario-or-external-not-a-resident-teacher',

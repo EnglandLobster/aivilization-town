@@ -47,7 +47,6 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
-import { readInsuranceFamily } from './insurance/state';
 import { presentAtPlace } from './nearby/nearbyIndex';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import type { OpenSocietyEffects } from './types';

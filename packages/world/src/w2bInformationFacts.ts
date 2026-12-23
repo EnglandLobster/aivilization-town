@@ -38,29 +38,6 @@ export function applyW2bInformationFactEvent(
       if (!isTime(payload.addedAt)) throw new Error('w2b-contact-added:at');
       return projection;
     }
-    case 'ContactRemoved': {
-      const payload = event.payload;
-      if (!isName(payload.ownerId) || !isName(payload.contactId) || !isTime(payload.at))
-        throw new Error('w2b-contact-removed:shape');
-      return projection;
-    }
-    case 'IntroductionProposed': {
-      const payload = event.payload;
-      if (!isName(payload.introductionId) || !isName(payload.introducerId))
-        throw new Error('w2b-introduction-proposed:identity');
-      if (payload.partyIds.length !== 2 || !payload.partyIds.every(isName))
-        throw new Error('w2b-introduction-proposed:parties');
-      if (payload.partyIds.includes(payload.introducerId))
-        throw new Error('w2b-introduction-proposed:introducer-is-party');
-      if (payload.factRefs.length === 0) throw new Error('w2b-introduction-proposed:facts');
-      if (!isTime(payload.proposedAt)) throw new Error('w2b-introduction-proposed:at');
-      return projection;
-    }
-    case 'IntroductionAccepted': {
-      if (!isName(event.payload.introductionId) || !isTime(event.payload.at))
-        throw new Error('w2b-introduction-accepted:shape');
-      return projection;
-    }
     case 'PlaceNoticePosted': {
       const payload = event.payload;
       if (!isName(payload.noticeId) || !isName(payload.placeId) || !isName(payload.authorId))

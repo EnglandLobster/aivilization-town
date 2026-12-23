@@ -66,6 +66,7 @@ export function assertResidentStudyConfiguration(
   if (
     !w.residentRest ||
     !c.education.enabled ||
+    c.education.scorePerStudyHour === undefined ||
     !c.locationIds.length ||
     new Set(c.locationIds).size !== c.locationIds.length ||
     c.locationIds.some(
@@ -155,7 +156,7 @@ export function quoteResidentStudy(
   if (cost.status === 'rejected') return { accepted: false, reason: cost.detail };
   const rate =
     applyStudyEfficiency({
-      educationRatePerSecond: state.configuration.source.educationRatePerSecond,
+      educationRatePerSecond: policy.scorePerStudyHour! / 3600,
       employed: a.job !== null,
       policy,
     }) * moodStudyMultiplier(w, actorId, mood);
@@ -199,7 +200,7 @@ function courseTerms(
     policy = state.configuration.education;
   const rate =
     applyStudyEfficiency({
-      educationRatePerSecond: state.configuration.source.educationRatePerSecond,
+      educationRatePerSecond: policy.scorePerStudyHour! / 3600,
       employed: a.job !== null,
       policy,
     }) * moodStudyMultiplier(w, actorId, mood);

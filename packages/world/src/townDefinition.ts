@@ -116,9 +116,8 @@ export type TownDefinition = {
    */
   readonly w1?: W1Terms;
   /**
-   * The W2a clauses (Wave 0): the attribute space and hedonic pricing, the combination laws, the
-   * charter kernel, built stock, life course, five skill tiers, partnership,
-   * guarantee, presence services, visitors, utility network, environment fields, sector tax v2,
+   * The W2a clauses (Wave 0): the attribute space, the combination laws, the charter kernel,
+   * built stock, life course, five skill tiers, guarantee, presence services, visitors, utility network, environment fields, sector tax v2,
    * the interrupt filter and the low-cash reminder. Optional and absent from every earlier
    * definition; a town that carries it records each mechanism's version in its manifest.
    */
@@ -132,10 +131,8 @@ export type TownDefinition = {
    */
   readonly w2b?: W2bTerms;
   /**
-   * The W3 clauses (Wave 0): custody, insolvency, assignable claims, the constitution and
-   * higher law, bounded public debt, the ledger, composite artifacts, patents, formats, permits,
-   * land grants, property, functional districts, transit, diffusion, carriage, who
-   * moves here and subscriptions. Optional and absent from every earlier definition;
+   * The W3 clauses (Wave 0): permits, land grants, property, construction, functional districts,
+   * transit, diffusion, carriage, who moves here and who votes. Optional and absent from every earlier definition;
    * each sub-clause is optional too, and `w2`/`w2b` are untouched.
    */
   readonly w3?: W3Terms;
@@ -261,16 +258,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
   if (definition.w3 !== undefined) {
     const w3 = definition.w3;
     part('w3', () => assertW3Terms(w3));
-    // Any governance-side W3 mechanism must carry the external higher law the town cannot amend.
-    if (
-      w3.higherLaw === undefined &&
-      (w3.constitution !== undefined ||
-        w3.publicDebt !== undefined ||
-        w3.insolvency !== undefined ||
-        w3.claims !== undefined ||
-        w3.custody !== undefined)
-    )
-      fail('w3:higher-law-required');
   }
   if (definition.civ !== undefined) {
     const civ = definition.civ;

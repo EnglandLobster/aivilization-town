@@ -15,6 +15,7 @@ import {
   type AiToolResult,
   centsToYuan,
   enrichRefusal,
+  formatTownTime,
   placeNameOf,
   refusedFor,
   resolvePlace,
@@ -427,7 +428,16 @@ export function execHealthOrStudy(
       const level =
         input.args.exam_level ??
         Math.min(5, (input.state.world.agents[input.actorId]?.educationLevel ?? 0) + 1);
-      return wrapResult(call('world.apply_exam', { targetLevel: level }), `报考 ${level} 级考试`);
+      const year = input.policies.educationSystem?.examCycleDurationMs;
+      const { now } = input.state.world.clock;
+      const told =
+        year === undefined
+          ? ''
+          : `，${formatTownTime((Math.floor(now / year) + 1) * year, dayLengthOf(input))} 放榜，照样上课就是`;
+      return wrapResult(
+        call('world.apply_exam', { targetLevel: level }),
+        `报考 ${level} 级考试${told}`,
+      );
     }
   }
 }

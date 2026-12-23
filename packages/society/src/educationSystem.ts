@@ -30,6 +30,12 @@ export type EducationSystemPolicy = {
    */
   readonly levelScoreThresholds: readonly [number, number, number, number, number];
   /**
+   * Points one hour of class is worth in a town where studying takes its time. It belongs with the
+   * thresholds: together they say how long each school takes. Absent in the paper-era town, whose
+   * study command carries its own rate.
+   */
+  readonly scorePerStudyHour?: number;
+  /**
    * Levels financed by the town treasury (nine-year compulsory education).
    * The treasury covers tuition for studying at these levels.
    */
@@ -120,6 +126,8 @@ export function validateEducationSystemPolicy(policy: EducationSystemPolicy): vo
     }
     previousThreshold = threshold;
   });
+  if (policy.scorePerStudyHour !== undefined && !(policy.scorePerStudyHour > 0))
+    throw new Error('education system scorePerStudyHour must be positive');
   const seenCompulsoryLevels = new Set<number>();
   for (const level of policy.compulsoryLevels) {
     if (!Number.isInteger(level) || level < 0 || level > EDUCATION_SYSTEM_MAX_LEVEL) {

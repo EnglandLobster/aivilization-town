@@ -128,7 +128,12 @@ declare module '@aivilization/sim-core' {
     'state-owned-enterprise-no-private-dividend': null;
     'pay-earned-wages-first': { readonly owedCents: number; readonly cashCents: number };
     'partner-short-of-money': { readonly personId: string };
-    'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };
+    'enterprise-has-open-commerce': {
+      readonly offers: readonly string[];
+      readonly orders: readonly string[];
+      /** Where to be to take goods off the counter, for somebody who is elsewhere. */
+      readonly goTo?: string;
+    };
     'not-a-home': null;
     /** Nobody sleeps in the beds that are left, but others have rented them. */
     'residence-beds-let': null;

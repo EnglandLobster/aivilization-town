@@ -439,80 +439,6 @@ function transitionOrder(
   });
 }
 
-function serviceOfferOperation(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const world = context.state.world;
-  const now = nowOf(context);
-  if (!isRecord(p['effect'])) return refuse('service:effect-required');
-  let effect: ServiceEffect;
-  try {
-    effect = p['effect'] as unknown as ServiceEffect;
-    assertServiceEffect(effect);
-  } catch (error) {
-    return refuse(reasonOfError(error));
-  }
-  const rawProviderId = isName(p['providerId']) ? p['providerId'] : context.actorId;
-  if (!partyExists(world, rawProviderId)) return refuse('service:unknown-provider');
-  if (!actsFor(world, context.actorId, rawProviderId)) return refuse('service:not-provider');
-  const providerFirmId = enterpriseIdOfParty(world, rawProviderId);
-  const providerId =
-    providerFirmId === undefined ? rawProviderId : enterprisePartyId(providerFirmId);
-  const providerAccount =
-    providerFirmId === undefined ? undefined : { kind: 'enterprise' as const, id: providerFirmId };
-  let standingConsent: StandingServiceConsent | undefined;
-  if (p['standingConsent'] !== undefined) {
-    if (!isRecord(p['standingConsent'])) return refuse('service:standing-consent');
-    try {
-      assertStandingServiceConsent(
-        p['standingConsent'] as unknown as StandingServiceConsent,
-        effect,
-      );
-    } catch (error) {
-      return refuse(reasonOfError(error));
-    }
-    standingConsent = p['standingConsent'] as unknown as StandingServiceConsent;
-  }
-  const priceCents =
-    priceCentsOf(p['price'] ?? p['priceCents'] ?? standingConsent?.unitPriceCents) ?? 0;
-  if (effect.kind === 'use-right') {
-    if (effect.to <= now) return refuse(refusal('service:use-right-window-past'));
-    const authorized = authorizeAsset(context, providerId, effect.asset);
-    if (!authorized.ok) return refuse(authorized.reason);
-  }
-  const offerId = isName(p['offerId']) ? p['offerId'] : `offer:${context.requestId}`;
-  if (serviceStateOf(world).offers[offerId] !== undefined) return refuse('service:offer-exists');
-  const offer: ServiceOffer = {
-    version: 'service-orders-v1',
-    offerId,
-    providerId,
-    ...(providerAccount === undefined ? {} : { providerAccount }),
-    effect,
-    priceCents,
-    active: true,
-    createdAt: now,
-    ...(typeof p['maxOrders'] === 'number' &&
-    Number.isSafeInteger(p['maxOrders']) &&
-    p['maxOrders'] > 0
-      ? { maxOrders: p['maxOrders'] }
-      : {}),
-    ...(standingConsent === undefined ? {} : { standingConsent }),
-    ...(typeof p['notes'] === 'string' ? { notes: p['notes'] } : {}),
-  };
-  try {
-    assertServiceOffer(offer);
-  } catch (error) {
-    return refuse(reasonOfError(error));
-  }
-  return {
-    kind: 'commit',
-    capability: 'feature.service-offer',
-    effects: {
-      worldEvents: envelopes(context, [{ type: 'ServiceOfferPublished', payload: { offer } }]),
-    },
-    data: { offerId, offer },
-  };
-}
-
 function serviceOrderOperation(context: FeatureOperationContext): FeatureOperationOutcome {
   const p = context.payload;
   const world = context.state.world;
@@ -1287,26 +1213,6 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
   return refuse('service:complete-unsupported-effect');
 }
 
-function serviceConfirmOperation(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  if (!isName(p['orderId'])) return refuse('service:order-id');
-  const order = serviceStateOf(context.state.world).orders[p['orderId']];
-  if (order === undefined) return refuse(refusal('service:unknown-order'));
-  if (!actsFor(context.state.world, context.actorId, order.customerId))
-    return refuse('service:customer-only');
-  const at = nowOf(context);
-  const next = transitionOrder(order, 'confirm', context.actorId, at);
-  if (!next.ok) return refuse(next.reason);
-  return {
-    kind: 'commit',
-    capability: 'feature.service-confirm',
-    effects: {
-      worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'confirmed')]),
-    },
-    data: { orderId: order.orderId, status: next.order.status },
-  };
-}
-
 function serviceDisputeOperation(context: FeatureOperationContext): FeatureOperationOutcome {
   const p = context.payload;
   if (!isName(p['orderId'])) return refuse('service:order-id');
@@ -1330,91 +1236,6 @@ function serviceDisputeOperation(context: FeatureOperationContext): FeatureOpera
       status: next.order.status,
     },
   };
-}
-
-function serviceUseOperation(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const world = context.state.world;
-  const now = nowOf(context);
-  const grants = Object.values(serviceStateOf(world).useRights ?? {});
-  let asset: ServiceAssetRef | undefined;
-  if (isRecord(p['asset']) && isName(p['asset']['kind']) && isName(p['asset']['id']))
-    asset = { kind: p['asset']['kind'] as ServiceAssetRef['kind'], id: p['asset']['id'] };
-  const grantId = isName(p['grantId']) ? p['grantId'] : undefined;
-  const mine = grants.filter((grant) => actsFor(world, context.actorId, grant.customerId));
-  const matching = mine.filter(
-    (grant) =>
-      (grantId === undefined || grant.grantId === grantId) &&
-      (asset === undefined || sameServiceAsset(grant.asset, asset)),
-  );
-  const active = mine.find(
-    (grant) =>
-      useRightIsLive(grant, now) && (asset === undefined || sameServiceAsset(grant.asset, asset)),
-  );
-  const grant =
-    active ??
-    (grantId !== undefined
-      ? matching.find((entry) => entry.grantId === grantId)
-      : matching.sort((left, right) => right.grantedAt - left.grantedAt)[0]);
-  if (grant === undefined) return refuse('service:use-right-not-held');
-  if (!useRightIsLive(grant, now)) return refuse('service:use-right-expired');
-  const useId = `${context.requestId}:use`;
-  const use = {
-    useId,
-    grantId: grant.grantId,
-    orderId: grant.orderId,
-    actorId: context.actorId,
-    asset: grant.asset,
-    at: now,
-  };
-  return {
-    kind: 'commit',
-    capability: 'feature.service-use',
-    effects: {
-      worldEvents: envelopes(context, [{ type: 'ServiceUseRecorded', payload: { use } }]),
-    },
-    data: { useId, grant },
-  };
-}
-
-function serviceReadOperation(context: FeatureOperationContext): FeatureOperationOutcome {
-  const world = context.state.world;
-  const services = serviceStateOf(world);
-  const actor = context.actorId;
-  const involvedOrder = (order: ServiceOrder) =>
-    actsFor(world, actor, order.customerId) || actsFor(world, actor, order.providerId);
-  const orders = Object.values(services?.orders ?? {})
-    .filter(
-      (order) =>
-        involvedOrder(order) &&
-        (typeof context.payload['orderId'] !== 'string' ||
-          order.orderId === context.payload['orderId']),
-    )
-    .sort((left, right) => left.orderId.localeCompare(right.orderId, 'en'));
-  const orderIds = new Set(orders.map((order) => order.orderId));
-  return read({
-    offers: Object.values(services?.offers ?? {})
-      .filter((offer) => offer.active && offer.providerId !== actor)
-      .sort((left, right) => left.offerId.localeCompare(right.offerId, 'en')),
-    orders,
-    useRights: Object.values(services.useRights)
-      .filter(
-        (grant) =>
-          orderIds.has(grant.orderId) ||
-          grant.customerId === actor ||
-          actsFor(world, actor, grant.providerId),
-      )
-      .sort((left, right) => left.grantId.localeCompare(right.grantId, 'en')),
-    shipments: Object.values(services?.shipments ?? {})
-      .filter((shipment) => orderIds.has(shipment.orderId))
-      .sort((left, right) => left.shipmentId.localeCompare(right.shipmentId, 'en')),
-    occupancies: Object.values(services?.occupancies ?? {})
-      .filter((occupancy) => orderIds.has(occupancy.orderId))
-      .sort((left, right) => left.occupancyId.localeCompare(right.occupancyId, 'en')),
-    uses: Object.values(services?.uses ?? {})
-      .filter((use) => use.actorId === actor)
-      .sort((left, right) => left.useId.localeCompare(right.useId, 'en')),
-  });
 }
 
 const OPERATIONS: Readonly<

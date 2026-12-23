@@ -1903,7 +1903,7 @@ export function inboxLines(
     const name = nameOf(txt(message.senderId));
     return group === undefined
       ? `${name} 写来`
-      : `${name} 在群「${txt(group.title)}」里说，回话用 talk(group_id="${txt(group.id)}")`;
+      : `${name} 在群「${txt(group.title)}」里说，回话用 talk(group_id="${txt(group.id)}", text="<要说的话>")`;
   };
   const lines = inbox.map(
     (message) =>

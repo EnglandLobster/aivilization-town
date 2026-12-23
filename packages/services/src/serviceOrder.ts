@@ -11,7 +11,6 @@
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 
 export const SERVICE_ORDERS_VERSION = 'service-orders-v1' as const;
-export type ServiceOrdersVersion = typeof SERVICE_ORDERS_VERSION;
 
 export const SERVICE_EFFECT_KINDS = [
   'transform-state',
@@ -20,7 +19,6 @@ export const SERVICE_EFFECT_KINDS = [
   'knowledge-access',
   'catering',
 ] as const;
-export type ServiceEffectKind = (typeof SERVICE_EFFECT_KINDS)[number];
 
 export const SERVICE_ORDER_STATUSES = [
   'open',
@@ -67,7 +65,6 @@ export const TRANSFORM_STATE_CHANGES = [
   'change-use',
   'demolish',
 ] as const;
-export type TransformStateChangeKind = (typeof TRANSFORM_STATE_CHANGES)[number];
 
 export type TransformStateChange =
   | { readonly kind: 'restore-durability'; readonly amount: number }
@@ -224,32 +221,6 @@ export type ServiceOrder = {
   readonly revision: number;
 };
 
-export type ServiceOrderState = {
-  readonly offers: Readonly<Record<string, ServiceOffer>>;
-  readonly orders: Readonly<Record<string, ServiceOrder>>;
-};
-
-export type ServiceEffectCheckContext = {
-  readonly actorId: string;
-  readonly customerId: string;
-  readonly providerId: string;
-  readonly at: number;
-};
-
-export type ServiceEffectCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
-
-/**
- * Pure evaluator port for one effect kind. The services implementation validates the effect
- * against the caller and the owning context's preconditions through its ports; S0 defines only
- * the shape.
- */
-export interface ServiceEffectEvaluator {
-  readonly kind: ServiceEffectKind;
-  check(effect: ServiceEffect, context: ServiceEffectCheckContext): ServiceEffectCheck;
-}
-
 export type ServiceOrderTransition =
   | 'accept'
   | 'start'
@@ -275,28 +246,6 @@ export type ServiceOrderTransitionResult =
 /** Pure state-transition port; the services step implements the closed state machine. */
 export interface ServiceOrderDecider {
   decide(input: ServiceOrderTransitionInput): ServiceOrderTransitionResult;
-}
-
-export type ServiceEffectCompletionInput = {
-  readonly order: ServiceOrder;
-  readonly actorId: string;
-  readonly at: number;
-  readonly requestId: string;
-};
-
-export type ServiceEffectEvidence = {
-  readonly factId: string;
-  readonly kind: string;
-};
-
-export type ServiceEffectCompletion =
-  | { readonly accepted: true; readonly evidence: ServiceEffectEvidence }
-  | { readonly accepted: false; readonly reason: string };
-
-/** Port implemented by the owning context that really changes the state/moves/grants/teaches. */
-export interface ServiceEffectPort {
-  readonly kind: ServiceEffectKind;
-  complete(input: ServiceEffectCompletionInput): ServiceEffectCompletion;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

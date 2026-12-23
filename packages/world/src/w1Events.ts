@@ -1,32 +1,6 @@
 import type { AccountingTransaction, GoodSupport } from '@aivilization/economy';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
-/** A served meal consumed on the spot (dining is a process with a customer present). */
-export type DiningServiceServedPayload = {
-  readonly orderId: string;
-  readonly sellerId: string;
-  readonly customerId: string;
-  readonly chefId: string;
-  readonly processId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly unitPrice: number;
-  readonly total: number;
-  readonly at: number;
-  /** The reserved interval; absent on an old fact whose occupancy cannot be reconstructed. */
-  readonly from?: number;
-  readonly to?: number;
-  readonly seatStationId: string;
-  readonly seatSlot: number;
-  readonly kitchenStationId: string;
-  readonly kitchenSlot: number;
-  readonly experience: {
-    readonly hot: boolean;
-    readonly freshlyMade: boolean;
-    readonly seated: boolean;
-  };
-};
-
 /** A lease signed, transferred, subleased, charged rent or breached (land-tenure-v1). */
 export type LeaseEventPayload = {
   readonly leaseId: string;
@@ -148,8 +122,6 @@ export type W1EventPayloadByType = {
   readonly PortTradeSettled: PortTradeSettledPayload;
   readonly OutsideSupportReviewed: OutsideSupportReviewedPayload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
-  readonly DiningServiceServed: DiningServiceServedPayload;
-  readonly ReportPeriodClosed: ReportPeriodClosedPayload;
   readonly LeaseSigned: LeaseEventPayload;
   readonly LeaseTransferred: LeaseEventPayload;
   readonly LeaseRentDue: LeaseEventPayload;

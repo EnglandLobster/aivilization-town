@@ -47,10 +47,7 @@ export function initialW2bState(manifest: OpenSocietyManifest): OpenSocietyW2bSt
   if (w2b === undefined) return undefined;
   const info = w2b.information;
   const hasState =
-    w2b.insurance !== undefined ||
-    info?.['scoped-visibility-v1'] !== undefined ||
     info?.['contact-book-v1'] !== undefined ||
-    info?.['introductions-v1'] !== undefined ||
     info?.['place-notices-v1'] !== undefined ||
     info?.['encounter-recall-v1'] !== undefined;
   if (!hasState) return undefined;

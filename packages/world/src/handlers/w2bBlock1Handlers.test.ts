@@ -17,7 +17,6 @@ import type { InsuranceBopFlow } from '../w2bEvents';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { applyW2bLossEvent } from '../w2bLossApplier';
-import { applyW2bInsuranceEvent } from '../w2bInsuranceApplier';
 import { applyW2bStatisticsEvent } from '../w2bStatisticsApplier';
 import {
   fireLossFact,

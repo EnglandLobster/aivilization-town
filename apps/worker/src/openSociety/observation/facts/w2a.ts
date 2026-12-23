@@ -518,10 +518,7 @@ function waste(input: W2aTranslateInput): W2aTranslateResult {
   const { payload } = input;
   const locationId = str(payload.locationId);
   const change = payload.change;
-  if (
-    locationId === undefined ||
-    (change !== 'collected' && change !== 'processed' && change !== 'generated')
-  )
+  if (locationId === undefined || (change !== 'collected' && change !== 'generated'))
     return missing(true);
   return {
     recognized: true,
@@ -689,10 +686,6 @@ function interrupt(input: W2aTranslateInput, change: 'batched' | 'woken'): W2aTr
 
 function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResult {
   switch (type) {
-    case 'AttributeBatchProduced':
-      return attributeBatch(input);
-    case 'AttributeRevealed':
-      return attributeReveal(input);
     case 'BuiltStockCompleted':
     case 'BuiltStockRenovated':
     case 'BuiltStockDemolished':
@@ -703,42 +696,16 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
     case 'ResidentRetired':
     case 'GuardianshipEstablished':
       return lifeCourse(input);
-    case 'GuardianshipCustodyRecorded':
-      return guardianshipCustody(input);
     case 'PregnancyStarted':
       return pregnancyStarted(input);
     case 'CharterGrantIssued':
       return charter(input, 'granted');
-    case 'CharterGrantSuspended':
-      return charter(input, 'suspended');
-    case 'CharterAmended':
-      return charter(input, 'amended');
-    case 'ApprenticeshipAgreed':
-      return skillTier(input, 'apprenticeship-agreed');
-    case 'VocationalTrainingCompleted':
-      return skillTier(input, 'training');
-    case 'HouseholdDurableAcquired':
-      return householdDurable(input, 'acquired');
-    case 'HouseholdDurableWorn':
-      return householdDurable(input, 'worn');
     case 'HouseholdDurableRepaired':
       return householdDurable(input, 'repaired');
-    case 'HouseholdDurableReplacementNeeded':
-      return householdDurable(input, 'replacement-needed');
-    case 'VisitorSpent':
-      return visitorSpent(input);
     case 'TransferSchedulePosted':
       return transferSchedule(input);
     case 'SectorSubsidyRefused':
       return subsidyRefused(input);
-    case 'PresenceServiceReserved':
-      return presenceService(input, 'reserved');
-    case 'PresenceServiceReleased':
-      return presenceService(input, 'released');
-    case 'VisitorArrived':
-      return visitor(input, 'arrived');
-    case 'VisitorDeparted':
-      return visitor(input, 'departed');
     case 'NetworkConnectionOpened':
       return network(input, 'connection-opened');
     case 'NetworkUsageBilled':
@@ -757,8 +724,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return waste(input);
     case 'WasteGenerated':
       return waste(input);
-    case 'WasteProcessed':
-      return waste(input);
     case 'EnvironmentFieldSettled':
       return environmentField(input);
     case 'EnvironmentFieldSourceRecorded':
@@ -769,10 +734,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return subsidy(input);
     case 'LowCashReminded':
       return lowCash(input);
-    case 'InterruptBatchDelivered':
-      return interrupt(input, 'batched');
-    case 'InterruptExceptionWoken':
-      return interrupt(input, 'woken');
     default:
       return empty(false);
   }

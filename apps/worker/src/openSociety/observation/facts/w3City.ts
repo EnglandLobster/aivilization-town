@@ -6,25 +6,16 @@
  * reported without its body (the read side never widens a visibility). Read side only: nothing
  * here flows back into a resident's context, a tool, a condition or a notice.
  */
-import type { W3FactInput, W3TranslateInput, W3TranslateResult } from './w3Institution';
+import type { W3FactInput, W3TranslateInput, W3TranslateResult } from './w3Types';
 
 const W3_CITY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
-  'DistrictPlanAdopted',
   'DistrictSeriesPublished',
-  'TransitLineOpened',
   'TransitRideBooked',
   'TransitDeparted',
   'FieldDiffused',
-  'UtilityNetworkExpanded',
-  'CarrierQuotePosted',
-  'CarriageAgreed',
-  'CarriageDelivered',
   'OutsiderAnswered',
   'ResidentMovedIn',
   'VotingStandingsCounted',
-  'SubscriptionOpened',
-  'SubscriptionEnded',
-  'SubscriberPostPublished',
 ]);
 
 export function isW3CityObservedType(type: string): boolean {
@@ -56,15 +47,6 @@ export function translateW3CityFact(input: W3TranslateInput): W3TranslateResult 
   const p = input.payload;
   const facts: W3FactInput[] = [];
   switch (input.type) {
-    case 'DistrictPlanAdopted':
-      facts.push(
-        fact(input, {
-          kind: 'district',
-          change: 'plan-adopted',
-          quantity: num((p['districtIds'] as unknown[] | undefined)?.length),
-        }),
-      );
-      break;
     case 'DistrictSeriesPublished': {
       const publication = rec(p['publication']);
       const frames = publication['frames'];
@@ -82,20 +64,6 @@ export function translateW3CityFact(input: W3TranslateInput): W3TranslateResult 
           }),
         );
       }
-      break;
-    }
-    case 'TransitLineOpened': {
-      const line = rec(p['line']);
-      facts.push(
-        fact(input, {
-          kind: 'cross-district-transit',
-          change: p['publishedBy'] === undefined ? 'line-opened' : 'line-parameters-published',
-          entityId: str(line['lineId']),
-          residentId: str(p['publishedBy']),
-          amount: num(line['farePerSegment']),
-          quantity: num(line['headwayMs']),
-        }),
-      );
       break;
     }
     case 'TransitRideBooked':
@@ -129,64 +97,6 @@ export function translateW3CityFact(input: W3TranslateInput): W3TranslateResult 
         }),
       );
       break;
-    case 'UtilityNetworkExpanded':
-      facts.push(
-        fact(input, {
-          kind: 'district',
-          change: 'network-expanded',
-          districtId: str(p['districtId']),
-          entityId: str(p['carrier']),
-          residentId: str(p['contractorId']),
-          quantity: num(p['capacityAfter']),
-          amount: num(
-            listOf(rec(p['transaction'])['entries'])
-              .map(rec)
-              .find((entry) => typeof entry['amount'] === 'number' && entry['amount'] > 0)?.[
-              'amount'
-            ],
-          ),
-        }),
-      );
-      break;
-    case 'CarrierQuotePosted': {
-      const quote = rec(p['quote']);
-      facts.push(
-        fact(input, {
-          kind: 'private-carriage',
-          change: 'quote-posted',
-          entityId: str(quote['quoteId']),
-          residentId: str(quote['carrierId']),
-          amount: num(quote['pricePerTrip']),
-          quantity: num(quote['capacityKg']),
-        }),
-      );
-      break;
-    }
-    case 'CarriageAgreed': {
-      const agreement = rec(p['agreement']);
-      facts.push(
-        fact(input, {
-          kind: 'private-carriage',
-          change: 'consignment-agreed',
-          entityId: str(agreement['quoteId']),
-          residentId: str(agreement['shipperId']),
-          amount: num(agreement['price']),
-          quantity: num(agreement['weightKg']),
-        }),
-      );
-      break;
-    }
-    case 'CarriageDelivered':
-      facts.push(
-        fact(input, {
-          kind: 'private-carriage',
-          change: 'delivered',
-          entityId: str(p['quoteId']),
-          residentId: str(p['carrierId']),
-          quantity: num((p['deliveries'] as unknown[] | undefined)?.length),
-        }),
-      );
-      break;
     case 'OutsiderAnswered':
       facts.push(
         fact(input, {
@@ -216,41 +126,6 @@ export function translateW3CityFact(input: W3TranslateInput): W3TranslateResult 
               residentId: str(rec(standing)['residentId']),
             }),
           );
-      break;
-    case 'SubscriptionOpened': {
-      const terms = rec(p['terms']);
-      facts.push(
-        fact(input, {
-          kind: 'subscription',
-          change: 'opened',
-          entityId: str(terms['subscriptionId']),
-          subjectId: str(terms['publisherId']),
-          residentId: str(terms['subscriberId']),
-          amount: num(terms['feePerPeriod']),
-        }),
-      );
-      break;
-    }
-    case 'SubscriptionEnded':
-      facts.push(
-        fact(input, {
-          kind: 'subscription',
-          change: 'ended',
-          entityId: str(p['subscriptionId']),
-          residentId: str(p['endedBy']),
-        }),
-      );
-      break;
-    case 'SubscriberPostPublished':
-      facts.push(
-        fact(input, {
-          kind: 'subscription',
-          change: 'subscriber-item-published',
-          entityId: str(p['postId']),
-          subjectId: str(p['authorId']),
-          status: 'agreed-counterparty',
-        }),
-      );
       break;
     default:
       return { recognized: false, facts: [] };

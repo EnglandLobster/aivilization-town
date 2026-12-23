@@ -22,77 +22,6 @@ import type { ConstitutionComponentKind } from '@aivilization/governance';
 import type { CompositeInventionSpec } from '@aivilization/knowledge';
 import type { PropertyRecord } from '@aivilization/premises';
 
-export type CustodyReadRequest = { readonly custodyId: string };
-
-export type CustodyPort = {
-  exists(custodyId: string): boolean;
-  balanceOf(request: CustodyReadRequest): number;
-  /** True while the account is part of the domestic money supply (always in v1). */
-  inMoneySupply(custodyId: string): boolean;
-};
-
-export type JudicialAuctionPort = {
-  readingFor(auctionId: string): JudicialAuctionReading | undefined;
-};
-
-export type InsolvencyStateRequest = {
-  readonly caseId: string;
-};
-
-export type InsolvencyPort = {
-  recordFor(request: InsolvencyStateRequest): InsolvencyProcedureRecord | undefined;
-  statusOf(caseId: string): InsolvencyStatus | undefined;
-  /** True while every individual recovery against the debtor is suspended. */
-  isIndividualRecoverySuspended(caseId: string): boolean;
-};
-
-export type RightsHolderPort = {
-  holderOf(claimId: string): string | undefined;
-};
-
-export type ConstitutionRuleRequest = {
-  readonly componentKind: ConstitutionComponentKind;
-};
-
-export type ConstitutionPort = {
-  currentComponentIds(): readonly string[];
-  isComponentKindAllowed(request: ConstitutionRuleRequest): boolean;
-};
-
-export type HigherLawCheck = {
-  readonly ruleId: string;
-  readonly stage: 'promulgation' | 'execution';
-};
-
-export type HigherLawCheckRequest = {
-  /** The change as a plain object; the port checks it, it does not execute it. */
-  readonly change: Readonly<Record<string, unknown>>;
-  readonly stage: 'promulgation' | 'execution';
-};
-
-export type HigherLawPort = {
-  /** The first failing rule, or undefined when the change passes every rule. */
-  firstViolation(request: HigherLawCheckRequest): HigherLawCheck | undefined;
-};
-
-export type LandFundPort = {
-  accountId(): string;
-  balanceOf(): number;
-  /** True when the account may only be spent on the definition's listed purposes. */
-  isDedicated(): boolean;
-};
-
-export type PropertyReadRequest = {
-  readonly propertyId: string;
-};
-
-export type PropertyPort = {
-  recordFor(request: PropertyReadRequest): PropertyRecord | undefined;
-  /** A property with any lien cannot be transferred; the holder is the recorded holder. */
-  isTransferable(propertyId: string): boolean;
-  holderOf(propertyId: string): string | undefined;
-};
-
 export type DistrictOfPlaceRequest = {
   readonly placeId: string;
 };
@@ -106,31 +35,4 @@ export type DistrictMapPort = {
   districtOfPlace(request: DistrictOfPlaceRequest): string | undefined;
   /** The committed distance in metres, or undefined when no route is known. */
   distanceM(request: DistrictDistanceRequest): number | undefined;
-};
-
-export type CompositeExecutabilityRequest = {
-  readonly specification: CompositeInventionSpec;
-};
-
-export type CompositeExecutability = {
-  readonly executable: boolean;
-  /** A stable rule id when it is not executable. */
-  readonly ruleId?: 'T1' | 'T2' | 'T11' | 'T12';
-};
-
-export type CompositeExecutabilityPort = {
-  check(request: CompositeExecutabilityRequest): CompositeExecutability;
-};
-
-export type W3Ports = {
-  readonly custody: CustodyPort;
-  readonly auction: JudicialAuctionPort;
-  readonly insolvency: InsolvencyPort;
-  readonly rightsHolder: RightsHolderPort;
-  readonly constitution: ConstitutionPort;
-  readonly higherLaw: HigherLawPort;
-  readonly landFund: LandFundPort;
-  readonly property: PropertyPort;
-  readonly districts: DistrictMapPort;
-  readonly composite: CompositeExecutabilityPort;
 };

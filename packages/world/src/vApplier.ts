@@ -1,10 +1,5 @@
 /**
- * The Track V world-event appliers (`visitors-v1`, pension transfer schedule, `sector-tax-v2`).
- *
- * Three boundary facts own projection state:
- * - a visitor's boundary wallet, which never enters domestic circulation until a purchase;
- * - an in-town purchase, which is an export: the seller is credited and the supply rises by exactly
- *   the export amount, while the wallet at departure keeps its leftover outside;
+ * What the town pays people by a schedule (a pension) and industries by its tax law:
  * - a scheduled pension transfer, paid from the outside pension fund and raising the supply by
  *   exactly the transfer; and a classified subsidy, a domestic transfer that must never overdraft
  *   its named budget account and never moves the supply.
@@ -17,20 +12,6 @@ import { assertMoneySupplyDelta, calculateCirculatingMoneyDelta } from '@aiviliz
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { registerWorldEventApplier } from './applierRegistry';
-
-/** One committed visitor and its boundary wallet. */
-export type VisitorProjectionRecord = {
-  readonly visitorId: string;
-  readonly walletId: string;
-  readonly balance: number;
-  readonly arrivedAt: number;
-  readonly leftAt?: number;
-  readonly spent: number;
-};
-
-export type VisitorProjectionState = {
-  readonly visitors: Readonly<Record<string, VisitorProjectionRecord>>;
-};
 
 /** One committed scheduled transfer (a pension benefit). */
 export type TransferScheduleProjectionRecord = {
@@ -54,7 +35,6 @@ export type SectorSubsidyProjectionState = {
 
 /** The optional Track V slices; absence is the feature-off state. */
 export type VProjectionSlice = {
-  readonly w2aVisitors?: VisitorProjectionState;
   readonly w2aTransferSchedule?: TransferScheduleProjectionState;
   readonly w2aSectorSubsidies?: SectorSubsidyProjectionState;
 };
@@ -72,31 +52,6 @@ const isPositive = (value: unknown): value is number =>
 function requireName(value: unknown, where: string): string {
   if (!isName(value)) throw new Error(`v-event-field-missing:${where}`);
   return value;
-}
-
-function visitorsOf(projection: WorldProjection): VisitorProjectionState {
-  return asV(projection).w2aVisitors ?? { visitors: {} };
-}
-
-function withVisitors(projection: WorldProjection, state: VisitorProjectionState): WorldProjection {
-  return { ...projection, w2aVisitors: state } as VProjection;
-}
-
-function withRecord(
-  projection: WorldProjection,
-  visitorId: string,
-  record: VisitorProjectionRecord,
-): WorldProjection {
-  const state = visitorsOf(projection);
-  return withVisitors(projection, {
-    visitors: { ...state.visitors, [visitorId]: record },
-  });
-}
-
-function requireVisitor(projection: WorldProjection, visitorId: string): VisitorProjectionRecord {
-  const record = visitorsOf(projection).visitors[visitorId];
-  if (record === undefined) throw new Error(`v-unknown-visitor:${visitorId}`);
-  return record;
 }
 
 function creditDomestic(
@@ -137,71 +92,6 @@ function creditDomestic(
     };
   }
   throw new Error(`v-unsupported-account-sector:${sector}`);
-}
-
-function applyVisitorArrived(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'VisitorArrived' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (payload.change !== 'arrived') throw new Error('v-visitor-arrival-change');
-  if (payload.at !== event.occurredAt) throw new Error('v-visitor-arrival-instant');
-  const visitorId = requireName(payload.visitorId, 'visitor');
-  const walletId = requireName(payload.walletId, 'wallet');
-  if (visitorsOf(projection).visitors[visitorId] !== undefined)
-    throw new Error(`v-visitor-exists:${visitorId}`);
-  const initialBalance = payload.initialBalance ?? 0;
-  if (!Number.isFinite(initialBalance) || initialBalance < 0)
-    throw new Error('v-visitor-initial-balance');
-  return withRecord(projection, visitorId, {
-    visitorId,
-    walletId,
-    balance: initialBalance,
-    arrivedAt: payload.at,
-    spent: 0,
-  });
-}
-
-function applyVisitorSpent(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'VisitorSpent' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (payload.at !== event.occurredAt) throw new Error('v-visitor-spend-instant');
-  const visitorId = requireName(payload.visitorId, 'visitor');
-  const sellerId = requireName(payload.sellerId, 'seller');
-  if (!isName(payload.period)) throw new Error('v-visitor-spend-period');
-  if (!isPositive(payload.amount)) throw new Error('v-visitor-spend-amount');
-  const record = requireVisitor(projection, visitorId);
-  if (record.leftAt !== undefined) throw new Error(`v-visitor-already-left:${visitorId}`);
-  if (payload.amount > record.balance)
-    throw new Error(`v-visitor-wallet-insufficient:${visitorId}`);
-  if (payload.transaction === undefined) throw new Error('v-visitor-spend-missing-transaction');
-  assertMoneySupplyDelta({ transaction: payload.transaction, moneySupplyDelta: payload.amount });
-  const sellerKind =
-    payload.sellerKind ?? (projection.enterprises[sellerId] !== undefined ? 'enterprise' : 'agent');
-  const credited = creditDomestic(projection, sellerId, payload.amount, sellerKind);
-  const next = withRecord(credited, visitorId, {
-    ...record,
-    balance: record.balance - payload.amount,
-    spent: record.spent + payload.amount,
-  });
-  return { ...next, moneySupply: projection.moneySupply + payload.amount };
-}
-
-function applyVisitorDeparted(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'VisitorDeparted' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (payload.change !== 'departed') throw new Error('v-visitor-departure-change');
-  if (payload.at !== event.occurredAt) throw new Error('v-visitor-departure-instant');
-  const visitorId = requireName(payload.visitorId, 'visitor');
-  const record = requireVisitor(projection, visitorId);
-  if (record.leftAt !== undefined) throw new Error(`v-visitor-already-left:${visitorId}`);
-  const leftover = payload.leftover ?? record.balance;
-  if (leftover !== record.balance) throw new Error(`v-visitor-leftover-mismatch:${visitorId}`);
-  return withRecord(projection, visitorId, { ...record, leftAt: payload.at });
 }
 
 function applyTransferSchedulePosted(
@@ -323,12 +213,6 @@ export function applyVisitorProjectionEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   switch (event.type) {
-    case 'VisitorArrived':
-      return applyVisitorArrived(projection, event);
-    case 'VisitorSpent':
-      return applyVisitorSpent(projection, event);
-    case 'VisitorDeparted':
-      return applyVisitorDeparted(projection, event);
     case 'TransferSchedulePosted':
       return applyTransferSchedulePosted(projection, event);
     case 'SectorSubsidyPaid':

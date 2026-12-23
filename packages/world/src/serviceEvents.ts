@@ -12,12 +12,6 @@ import type {
   ServiceOffer,
 } from '@aivilization/services';
 
-export const SERVICE_EVENT_VERSION = 'service-orders-v1' as const;
-
-export type ServiceOfferPublishedPayload = {
-  readonly offer: ServiceOffer;
-};
-
 export type ServiceOrderChangedPayload = {
   readonly order: ServiceOrder;
   readonly change: ServiceOrderChange;
@@ -77,24 +71,19 @@ export type ServiceEquipmentRestoredPayload = {
 };
 
 export const SERVICE_EVENT_TYPES = [
-  'ServiceOfferPublished',
   'ServiceOrderChanged',
   'ServiceUseRightGranted',
   'ServiceUseRightExpired',
-  'ServiceUseRecorded',
   'ServiceOccupancyRecorded',
   'ServiceShipmentStarted',
   'ServiceShipmentDelivered',
   'ServiceEquipmentRestored',
 ] as const;
-export type ServiceEventType = (typeof SERVICE_EVENT_TYPES)[number];
 
 export type ServiceEventPayloadByType = {
-  readonly ServiceOfferPublished: ServiceOfferPublishedPayload;
   readonly ServiceOrderChanged: ServiceOrderChangedPayload;
   readonly ServiceUseRightGranted: ServiceUseRightGrantedPayload;
   readonly ServiceUseRightExpired: ServiceUseRightExpiredPayload;
-  readonly ServiceUseRecorded: ServiceUseRecordedPayload;
   readonly ServiceOccupancyRecorded: ServiceOccupancyRecordedPayload;
   readonly ServiceShipmentStarted: ServiceShipmentStartedPayload;
   readonly ServiceShipmentDelivered: ServiceShipmentDeliveredPayload;

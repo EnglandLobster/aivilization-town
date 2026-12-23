@@ -8,7 +8,6 @@
  */
 import {
   applyMeteredAccessLicensed,
-  applyMeteredAccessMeasured,
   applyNaturalStockSettled,
   EMPTY_METERED_ACCESS_LEDGER,
   type NaturalStockLedger,
@@ -33,12 +32,7 @@ export function applyW2bCommonsEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {
-  if (
-    event.type !== 'NaturalStockSettled' &&
-    event.type !== 'NaturalStockSurveyed' &&
-    event.type !== 'MeteredAccessLicensed' &&
-    event.type !== 'MeteredAccessMeasured'
-  )
+  if (event.type !== 'NaturalStockSettled' && event.type !== 'MeteredAccessLicensed')
     return undefined;
   const sidecar = readW2bProjection(projection) ?? {};
   const commons = sidecar.commons ?? emptyCommons();
@@ -71,21 +65,10 @@ export function applyW2bCommonsEvent(
       };
       break;
     }
-    case 'NaturalStockSurveyed': {
-      const survey: NaturalStockSurvey = event.payload.survey;
-      next = { ...commons, surveys: { ...commons.surveys, [survey.surveyId]: survey } };
-      break;
-    }
     case 'MeteredAccessLicensed':
       next = {
         ...commons,
         access: applyMeteredAccessLicensed(commons.access, event.payload.license),
-      };
-      break;
-    case 'MeteredAccessMeasured':
-      next = {
-        ...commons,
-        access: applyMeteredAccessMeasured(commons.access, event.payload.measurement),
       };
       break;
     default:

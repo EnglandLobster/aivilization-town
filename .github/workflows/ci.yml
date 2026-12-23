@@ -67,12 +67,41 @@ jobs:
       - name: Run ${{ matrix.task }}
         run: ${{ matrix.run }}
 
-  # The one status the branch rule on main requires: it passes only if every task passed.
-  check:
-    if: always()
+      # What the offline towns did, for the job below.
+      - if: contains(matrix.run, 'verify:')
+        uses: actions/upload-artifact@v4
+        with:
+          name: seen-${{ strategy.job-index }}
+          path: .local/seen
+          include-hidden-files: true
+          retention-days: 3
+
+  # A mechanism nobody can reach, or that nothing sets going any more, happens in none of them.
+  orphans:
     needs: [task]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: seen-*
+          path: .local/seen
+          merge-multiple: true
+      - run: pnpm --filter @aivilization/residents verify:orphans
+
+  # The one status the branch rule on main requires: it passes only if every task passed.
+  check:
+    if: always()
+    needs: [task, orphans]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
       - name: Every task passed
-        run: test "${{ needs.task.result }}" = success
+        run: test "${{ needs.task.result }} ${{ needs.orphans.result }}" = 'success success'

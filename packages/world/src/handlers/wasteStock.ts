@@ -2,10 +2,8 @@
  * `waste-stock-v1` world handlers (Track U).
  *
  * Waste is generated only by a committed consumption or process fact and leaves only through a
- * collection or processing service fact. This module exposes the enable/write helpers, the two
- * fact builders (validated against a ledger snapshot before they are returned) and the place pile
- * magnitudes the field handler reads. It owns no formula; the conservation identity is the
- * materials pure function.
+ * collection. This module exposes the enable/write helpers and the place pile magnitudes the field
+ * handler reads.
  */
 import {
   applyWasteFact,

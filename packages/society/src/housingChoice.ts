@@ -9,15 +9,6 @@ export type HousingChoiceState = {
   readonly availableTiers: readonly number[];
   readonly revisions: Readonly<Record<string, number>>;
 };
-export type HousingStandardChoice = {
-  readonly policyVersion: typeof HOUSING_CHOICE_POLICY.version;
-  readonly actorId: string;
-  readonly at: number;
-  readonly previousRevision: number;
-  readonly revision: number;
-  readonly previousTier: number;
-  readonly nextTier: number;
-};
 const validActor = (id: string) =>
   /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(id) &&
   !Object.hasOwn(Object.prototype, id) &&
@@ -51,26 +42,4 @@ export function recordHousingStandardChange(
   const revision = housingChoiceRevision(s, actor) + 1;
   if (!Number.isSafeInteger(revision)) throw Error('housing-choice-revision-exhausted');
   return { ...s, revisions: { ...s.revisions, [actor]: revision } };
-}
-export function applyHousingStandardChoice(
-  s: HousingChoiceState,
-  currentTier: number,
-  e: HousingStandardChoice,
-) {
-  assertHousingChoiceState(s);
-  if (
-    !validActor(e.actorId) ||
-    !Number.isSafeInteger(e.at) ||
-    e.at < 0 ||
-    ![e.previousTier, e.nextTier].every(validTier) ||
-    e.nextTier >= e.previousTier ||
-    e.previousRevision !== housingChoiceRevision(s, e.actorId) ||
-    !Number.isSafeInteger(e.revision) ||
-    e.policyVersion !== s.policy.version ||
-    !s.availableTiers.includes(e.nextTier) ||
-    e.previousTier !== currentTier ||
-    e.revision !== e.previousRevision + 1
-  )
-    throw Error('housing-standard-choice-source-mismatch');
-  return { state: recordHousingStandardChange(s, e.actorId), tier: e.nextTier };
 }

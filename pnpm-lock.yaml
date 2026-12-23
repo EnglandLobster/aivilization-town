@@ -154,9 +154,6 @@ importers:
       '@aivilization/authority':
         specifier: workspace:*
         version: link:../../packages/authority
-      '@aivilization/collaboration':
-        specifier: workspace:*
-        version: link:../../packages/collaboration
       '@aivilization/commerce':
         specifier: workspace:*
         version: link:../../packages/commerce
@@ -232,15 +229,6 @@ importers:
 
   packages/authority:
     dependencies:
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../sim-core
-
-  packages/collaboration:
-    dependencies:
-      '@aivilization/authority':
-        specifier: workspace:*
-        version: link:../authority
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core

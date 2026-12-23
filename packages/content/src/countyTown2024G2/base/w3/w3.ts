@@ -9,7 +9,6 @@ import type { W3Terms } from '@aivilization/world';
 import {
   COUNTY_CARRIAGE,
   COUNTY_OUTSIDE_CANDIDATES,
-  COUNTY_SUBSCRIPTIONS,
   COUNTY_TRANSIT,
   COUNTY_VOTING_QUALIFICATION,
 } from './clauses/mobility';
@@ -20,28 +19,8 @@ import {
   COUNTY_PERMITS,
   COUNTY_PROPERTY,
 } from './clauses/land';
-import { COUNTY_COMPOSITE, COUNTY_FRANCHISE, COUNTY_PATENTS } from './clauses/invention';
-import {
-  COUNTY_CLAIMS,
-  COUNTY_CONSTITUTION,
-  COUNTY_CUSTODY,
-  COUNTY_ENTERPRISE_LEDGER,
-  COUNTY_HIGHER_LAW,
-  COUNTY_INSOLVENCY,
-  COUNTY_PUBLIC_DEBT,
-} from './clauses/institutions';
 
 export const COUNTY_W3 = deepFreeze({
-  custody: COUNTY_CUSTODY,
-  insolvency: COUNTY_INSOLVENCY,
-  claims: COUNTY_CLAIMS,
-  constitution: COUNTY_CONSTITUTION,
-  publicDebt: COUNTY_PUBLIC_DEBT,
-  higherLaw: COUNTY_HIGHER_LAW,
-  enterpriseLedger: COUNTY_ENTERPRISE_LEDGER,
-  composite: COUNTY_COMPOSITE,
-  patents: COUNTY_PATENTS,
-  franchise: COUNTY_FRANCHISE,
   permits: COUNTY_PERMITS,
   landGrant: COUNTY_LAND_GRANT,
   property: COUNTY_PROPERTY,
@@ -52,5 +31,4 @@ export const COUNTY_W3 = deepFreeze({
   carriage: COUNTY_CARRIAGE,
   outsideCandidates: COUNTY_OUTSIDE_CANDIDATES,
   votingQualification: COUNTY_VOTING_QUALIFICATION,
-  subscriptions: COUNTY_SUBSCRIPTIONS,
 } satisfies W3Terms);

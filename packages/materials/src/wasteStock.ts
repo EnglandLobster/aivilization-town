@@ -1,13 +1,8 @@
 /**
  * `waste-stock-v1` contract (W2a.1): waste is a bad-thing stock, not a deleted quantity.
  *
- * A household or process produces waste; collection and processing are service processes. Waste
- * that nobody collects stays where it is and becomes a place-level field source (RFC §4 D12). The
- * stock is counted in the same conservation identity as goods: produced plus imported equals
- * consumed plus exported plus processed plus what remains.
- *
- * Shape only. The collection route, the field settlement and the conservation checks arrive with
- * Track U.
+ * A household or process produces waste, and whoever has the job of collecting it takes it away by
+ * the hour. What nobody collects stays where it is and harms those who are there (RFC §4 D12).
  */
 export const WASTE_STOCK_KIND = 'bad-thing' as const;
 
@@ -29,6 +24,8 @@ export type WasteStock = {
 export type WasteStockTerms = {
   readonly version: WasteStockVersion;
   readonly stocks: readonly WasteStock[];
+  /** Who takes it away, and how much one of them does in an hour's work. */
+  readonly collection: { readonly occupationName: string; readonly perHour: number };
 };
 
 const isRecord = <T>(value: T): value is T =>
@@ -67,6 +64,12 @@ export function assertWasteStockTerms(terms: WasteStockTerms): void {
   if (terms.version !== WASTE_STOCK_VERSION)
     throw new Error(`invalid-waste-stock-terms:version:${String(terms.version)}`);
   if (!isArrayOf(terms.stocks)) throw new Error('invalid-waste-stock-terms:stocks');
+  if (
+    !isRecord(terms.collection) ||
+    !isName(terms.collection.occupationName) ||
+    !isQuantity(terms.collection.perHour)
+  )
+    throw new Error('invalid-waste-stock-terms:collection');
   const seen = new Set<string>();
   for (const stock of terms.stocks) {
     assertWasteStock(stock);

@@ -10,7 +10,6 @@ export type WasteStockEntry = {
 export type WasteTotals = {
   readonly generated: number;
   readonly collected: number;
-  readonly processed: number;
 };
 
 export type WasteStockLedger = {
@@ -30,7 +29,7 @@ export type WasteFact =
       readonly processId?: string;
     }
   | {
-      readonly type: 'WasteCollected' | 'WasteProcessed';
+      readonly type: 'WasteCollected';
       readonly locationId: string;
       readonly at: number;
       readonly commodity?: string;
@@ -51,7 +50,7 @@ export function emptyWasteStockLedger(): WasteStockLedger {
 }
 
 function totalsOf(ledger: WasteStockLedger, locationId: string, commodity: string): WasteTotals {
-  return ledger.totals[locationId]?.[commodity] ?? { generated: 0, collected: 0, processed: 0 };
+  return ledger.totals[locationId]?.[commodity] ?? { generated: 0, collected: 0 };
 }
 
 function withTotals(
@@ -123,8 +122,7 @@ export function applyWasteFact(ledger: WasteStockLedger, fact: WasteFact): Waste
   const totals = totalsOf(ledger, fact.locationId, fact.commodity);
   return withTotals(next, fact.locationId, fact.commodity, {
     generated: totals.generated,
-    collected: totals.collected + (fact.type === 'WasteCollected' ? fact.quantity : 0),
-    processed: totals.processed + (fact.type === 'WasteProcessed' ? fact.quantity : 0),
+    collected: totals.collected + fact.quantity,
   });
 }
 

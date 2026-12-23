@@ -49,13 +49,7 @@ export type CommonsCommandBase = {
   readonly nextSequence: number;
 };
 
-function event<
-  TType extends
-    | 'NaturalStockSettled'
-    | 'NaturalStockSurveyed'
-    | 'MeteredAccessLicensed'
-    | 'MeteredAccessMeasured',
->(
+function event<TType extends 'NaturalStockSettled' | 'MeteredAccessLicensed'>(
   command: CommonsCommandBase,
   type: TType,
   payload: W2BEventOf<TType>['payload'],

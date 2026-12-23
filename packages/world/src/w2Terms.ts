@@ -7,11 +7,9 @@
  * policy version, supplied by a later track.
  */
 import {
-  assertHedonicPricing,
   attributeSpaceNamedGoods,
   assertAttributeSpaceTerms,
   type AttributeSpaceTerms,
-  type HedonicPricing,
 } from '@aivilization/economy';
 import { assertSectorTaxSchedule, type SectorTaxSchedule } from '@aivilization/economy';
 import { assertCharterKernel, type CharterKernel } from '@aivilization/authority';
@@ -44,7 +42,6 @@ import { assertLowCashReminderPolicy, type LowCashReminderPolicy } from '@aivili
 /** Every W2a clause a definition may carry. */
 export type W2Terms = {
   readonly attributeSpace: AttributeSpaceTerms;
-  readonly hedonicPricing: HedonicPricing;
   readonly combinationLaws: readonly CombinationLaw[];
   readonly charter: CharterKernel;
   readonly builtStock: BuiltStockTerms;
@@ -60,7 +57,6 @@ export type W2Terms = {
 
 const W2_KEYS = [
   'attributeSpace',
-  'hedonicPricing',
   'combinationLaws',
   'charter',
   'builtStock',
@@ -100,13 +96,6 @@ export function assertW2Terms(terms: W2Terms): void {
   };
 
   part('attributeSpace', () => assertAttributeSpaceTerms(terms.attributeSpace));
-  part('hedonicPricing', () => {
-    assertHedonicPricing(terms.hedonicPricing);
-    const dimensionIds = new Set(terms.attributeSpace.dimensions.map((dimension) => dimension.id));
-    for (const term of terms.hedonicPricing.terms)
-      if (!dimensionIds.has(term.dimensionId))
-        throw new Error(`unknown-dimension:${term.dimensionId}`);
-  });
   part('combinationLaws', () => {
     if (!isArrayOf(terms.combinationLaws) || terms.combinationLaws.length === 0)
       throw new Error('laws');

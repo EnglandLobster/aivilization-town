@@ -9,6 +9,7 @@
  * with the town's prefix before the definition is built, so actor ids are unique across the
  * civilization.
  */
+import { openingEducationScore } from '../countyTown2024G2/base/schooling';
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
@@ -589,10 +590,7 @@ export function civG2TownOpening(
               ? 'county-school'
               : home,
         residenceLocationId: home,
-        educationScore: Math.min(
-          500,
-          Math.round(person.ageDays / 365) * 7 + Math.floor(rng.nextFloat() * 80),
-        ),
+        educationScore: openingEducationScore(person.ageDays, rng.nextFloat()),
         balance: householdCashOf(person),
         residentialTier: 1,
         job: contract?.occupationName ?? null,

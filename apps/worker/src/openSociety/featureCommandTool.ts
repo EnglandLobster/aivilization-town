@@ -122,7 +122,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
     if (w2b.statistics !== undefined) keys.push('public-statistics-v1');
     if (w2b.hazard !== undefined) keys.push('hazard-physics-v1');
     if (w2b.loss !== undefined) keys.push('loss-facts-v1');
-    if (w2b.insurance !== undefined) keys.push('outside-insurance-v1');
     if (w2b.regeneratingStock !== undefined && w2b.naturalStock !== undefined)
       keys.push('regenerating-stock-v1');
     if (w2b.meteredAccess !== undefined) keys.push('metered-access-v1');
@@ -133,9 +132,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
   }
   const w3 = def?.w3;
   if (w3 !== undefined) {
-    if (w3.custody !== undefined) keys.push('court-custody-v1');
-    if (w3.insolvency !== undefined) keys.push('insolvency-procedure-v2');
-    if (w3.claims !== undefined) keys.push('transferable-claims-v1');
     if (w3.permits !== undefined) keys.push('development-permit-v1');
     if (w3.property !== undefined) keys.push('property-transfer-v1');
     if (w3.districts !== undefined) keys.push('functional-districts-v1');

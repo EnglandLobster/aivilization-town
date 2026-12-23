@@ -1,7 +1,7 @@
 /**
  * The W2b information-side state registry (W2b.2 seam, RFC W2b §4 D2).
  *
- * The information-side families (attestations, member scope, contacts, introductions and place
+ * The information-side families (contacts and place
  * notices) are folds of the same committed world events the projection applies. They live in the
  * worker, not in `projection.ts`: the world payload is ordinary data, `information` owns the
  * aggregate and its invariants, and this registry is the anti-corruption seam between them.
@@ -11,29 +11,17 @@
  * carries a W2b state, so a legacy town's snapshot bytes are unchanged.
  */
 import type { WorldEvent } from '@aivilization/world';
-import { applyScopedVisibilityFamilyEvent } from './scopedVisibility/state';
 import { applyContactsStateEvent } from './contacts/contactsState';
-import { applyIntroductionsStateEvent } from './contacts/introductionsState';
 import { applyPlaceNoticesStateEvent } from './placeNotices/placeNoticesState';
 import { applyEncounterRecallStateEvent } from './nearby/encounterRecall';
-import { applyInsuranceFamilyEvent } from './insurance/state';
 
 /** The information-side families the worker folds. */
-export const W2B_STATE_FAMILIES = [
-  'attestations',
-  'scopedVisibility',
-  'contacts',
-  'introductions',
-  'placeNotices',
-  'encounters',
-  'insurance',
-] as const;
+export const W2B_STATE_FAMILIES = ['contacts', 'placeNotices', 'encounters'] as const;
 export type W2bStateFamily = (typeof W2B_STATE_FAMILIES)[number];
 
 /** The W2b block-3 information families, registered by this module (D2 blocks register their own). */
 function registerW2bBlock3StateAppliers(): void {
   registerW2bStateApplier('contacts', applyContactsStateEvent);
-  registerW2bStateApplier('introductions', applyIntroductionsStateEvent);
   registerW2bStateApplier('placeNotices', applyPlaceNoticesStateEvent);
   registerW2bStateApplier('encounters', applyEncounterRecallStateEvent);
 }
@@ -77,11 +65,5 @@ export function applyW2bStateEvent(
   return next;
 }
 
-// A1's two information-side rows. They fold only when the town carries a W2b state, so a legacy
-// town's snapshot bytes are untouched.
-registerW2bStateApplier('scopedVisibility', applyScopedVisibilityFamilyEvent);
-
 // The block-3 families register once when state.ts imports this registry; no other call point.
 registerW2bBlock3StateAppliers();
-// The insurance book: committed policies, claims and loss facts for `insurance.claim`.
-registerW2bStateApplier('insurance', applyInsuranceFamilyEvent);

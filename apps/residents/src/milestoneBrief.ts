@@ -642,11 +642,6 @@ const timelineOfEvent = (
         participants: participants(payload.sourceAgentId, payload.targetAgentId),
         summary: `社交互动：${nameOf(str('sourceAgentId'))} → ${nameOf(str('targetAgentId'))}${str('summary') ? `：${truncate(str('summary'), 80)}` : ''}`,
       };
-    case 'HouseholdCareTransferred':
-      return {
-        participants: participants(payload.payerId, payload.beneficiaryId),
-        summary: `家庭照护转账 ${yuan(intOf(payload.amount))}：${nameOf(str('payerId'))} → ${nameOf(str('beneficiaryId'))}${str('reason') ? `（${str('reason')}）` : ''}`,
-      };
     case 'ResidentBorn':
       return {
         participants: participants(
@@ -1222,12 +1217,6 @@ function scanJournal(
           scan.socialInteractions += 1;
           for (const id of [participant('sourceAgentId'), participant('targetAgentId')])
             if (id !== '') factsOf(scan, id).socialInteractions += 1;
-          break;
-        }
-        case 'HouseholdCareTransferred': {
-          scan.householdCareTransfers += 1;
-          for (const id of [participant('payerId'), participant('beneficiaryId')])
-            if (id !== '') factsOf(scan, id).careTransfers += 1;
           break;
         }
         case 'AgentActivityTimeCommitted': {

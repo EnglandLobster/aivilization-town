@@ -2,7 +2,6 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   HOUSING_CHOICE_POLICY,
   assertHousingChoiceState,
-  applyHousingStandardChoice,
   recordHousingStandardChange,
 } from '@aivilization/society';
 import type { WorldCommandPolicies } from './agentActions';
@@ -46,25 +45,7 @@ export function applyHousingChoiceProjection(
       throw Error('invalid-housing-choice-activation');
     return { ...w, housingChoice: structuredClone(e.payload) };
   }
-  if (e.type !== 'ResidentHousingStandardChosen') return undefined;
-  const p = e.payload,
-    actor = w.agents[p.actorId];
-  if (
-    !w.housingChoice ||
-    !actor ||
-    p.at !== w.clock.now ||
-    e.occurredAt !== p.at ||
-    (w.activityTimeByAgent[p.actorId]?.availableAt ?? 0) > p.at ||
-    w.transitByAgent?.[p.actorId]
-  )
-    throw Error('invalid-housing-choice-world-source');
-  const applied = applyHousingStandardChoice(w.housingChoice, actor.residentialTier, p);
-  // No cash, inventory, debt, body, job, lease, building, location or household changes.
-  return {
-    ...w,
-    housingChoice: applied.state,
-    agents: { ...w.agents, [p.actorId]: { ...actor, residentialTier: applied.tier } },
-  };
+  return undefined;
 }
 /** Old upgrade/forced-downgrade events keep their semantics while invalidating new stale previews. */
 export function advanceHousingChoiceRevision(w: WorldProjection, actor: string): WorldProjection {

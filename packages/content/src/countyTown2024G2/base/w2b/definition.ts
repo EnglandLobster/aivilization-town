@@ -24,17 +24,11 @@ import {
   type CountyV2Size,
   type CountyOpening,
 } from '..';
-import { ATTESTATIONS_CLAUSE } from './clauses/attestations';
-import { CONDITION_SOURCES_CLAUSE } from './clauses/conditionSources';
 import { CONTACT_BOOK_CLAUSE } from './clauses/contactBook';
 import { ENCOUNTER_RECALL_CLAUSE } from './clauses/encounterRecall';
-import { INTRODUCTIONS_CLAUSE } from './clauses/introductions';
-import { INVENTION_REGISTRY_CLAUSE } from './clauses/inventionRegistry';
 import { KNOWLEDGE_TRANSFER_CLAUSE } from './clauses/knowledgeTransfer';
 import { METERED_ACCESS_CLAUSE } from './clauses/meteredAccess';
 import { PLACE_NOTICES_CLAUSE } from './clauses/placeNotices';
-import { SOCIETY_REPORT_CLAUSE } from './clauses/societyReport';
-import { SCOPED_VISIBILITY_CLAUSE } from './clauses/visibility';
 import { COUNTY_V2B_W2B } from './w2b';
 
 /** The public woodlot the regenerating stock is bound to (an added parcel, owned by the public). */
@@ -138,11 +132,6 @@ function w2bPart(
         openingRelations.push({ a: settled[i]!, b: settled[j]!, employerId });
   }
   const information: NonNullable<W2bTerms['information']> = {
-    'society-report-v1': SOCIETY_REPORT_CLAUSE,
-    'attestations-v1': ATTESTATIONS_CLAUSE,
-    'condition-sources-v2': CONDITION_SOURCES_CLAUSE,
-    'scoped-visibility-v1': SCOPED_VISIBILITY_CLAUSE,
-    'invention-registry-v1': INVENTION_REGISTRY_CLAUSE,
     ...(contactBook
       ? {
           'contact-book-v1': {
@@ -151,7 +140,6 @@ function w2bPart(
             newcomerResidentIds: [...newcomers].sort((a, b) => a.localeCompare(b, 'en')),
             openingRelations,
           },
-          'introductions-v1': INTRODUCTIONS_CLAUSE,
         }
       : {}),
     'place-notices-v1': PLACE_NOTICES_CLAUSE,

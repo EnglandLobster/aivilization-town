@@ -31,24 +31,3 @@ export function applyMeteredAccessLicensed(
   if (ledger.licenses[license.licenseId] !== undefined) return ledger;
   return { ...ledger, licenses: { ...ledger.licenses, [license.licenseId]: license } };
 }
-
-export function applyMeteredAccessMeasured(
-  ledger: MeteredAccessLedger,
-  measurement: MeteredAccessMeasurement,
-): MeteredAccessLedger {
-  const previous = ledger.measurements[measurement.licenseId] ?? [];
-  if (
-    previous.some(
-      (entry) =>
-        entry.at === measurement.at && entry.measuredQuantity === measurement.measuredQuantity,
-    )
-  )
-    return ledger;
-  return {
-    ...ledger,
-    measurements: {
-      ...ledger.measurements,
-      [measurement.licenseId]: [...previous, measurement],
-    },
-  };
-}

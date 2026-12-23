@@ -347,7 +347,7 @@ function identityLines(context: Readonly<Record<string, unknown>>): BriefLine[] 
         ? '我没有公职、银行席位、章程授权，名下也没有企业。'
         : `我现在的职权：${standing.roles.map((role) => role.title).join('；')}${standing.rolesTotal > standing.roles.length ? `，另有 ${standing.rolesTotal - standing.roles.length} 项` : ''}。`,
     ),
-    push(`教育分 ${Math.round(standing.educationScore)}${level}。`),
+    push(`教育分 ${standing.educationScore}${level}。`),
     ...(temperament === undefined
       ? []
       : [

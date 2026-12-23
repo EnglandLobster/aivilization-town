@@ -25,20 +25,13 @@ import type { WorldEvent } from '@aivilization/world';
 
 type ContactsFamilyState = {
   readonly entries: Readonly<Record<string, ContactEntry>>;
-  /** Proposed introductions this family saw, kept only to apply their acceptance. */
-  readonly introductions?: Readonly<Record<string, readonly [string, string]>>;
 };
 
 function bookOf(state: Readonly<Record<string, unknown>>): ContactBookState {
   return { entries: (state['entries'] as Readonly<Record<string, ContactEntry>>) ?? {} };
 }
 
-const introductionsOf = (
-  state: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, readonly [string, string]>> =>
-  (state['introductions'] as Readonly<Record<string, readonly [string, string]>>) ?? {};
-
-/** Fold contact facts and the introduction edges they imply. */
+/** Fold contact facts. */
 export function applyContactsStateEvent(
   state: Readonly<Record<string, unknown>>,
   event: WorldEvent,
@@ -53,37 +46,6 @@ export function applyContactsStateEvent(
       sourceFactId: payload.sourceFactId,
       addedAt: payload.addedAt,
     });
-    return { ...state, entries: book.entries };
-  }
-  if (event.type === 'ContactRemoved') {
-    const book = withoutContact(bookOf(state), event.payload.ownerId, event.payload.contactId);
-    return { ...state, entries: book.entries };
-  }
-  if (event.type === 'IntroductionProposed') {
-    return {
-      ...state,
-      introductions: {
-        ...introductionsOf(state),
-        [event.payload.introductionId]: [...event.payload.partyIds] as [string, string],
-      },
-    };
-  }
-  if (event.type === 'IntroductionAccepted') {
-    const parties = introductionsOf(state)[event.payload.introductionId];
-    if (parties === undefined) return undefined;
-    let book = bookOf(state);
-    for (const [ownerId, contactId] of [
-      [parties[0], parties[1]],
-      [parties[1], parties[0]],
-    ] as const)
-      book = withContact(book, {
-        version: CONTACT_BOOK_VERSION,
-        ownerId,
-        contactId,
-        source: 'introduction',
-        sourceFactId: event.payload.introductionId,
-        addedAt: event.payload.at,
-      });
     return { ...state, entries: book.entries };
   }
   return undefined;

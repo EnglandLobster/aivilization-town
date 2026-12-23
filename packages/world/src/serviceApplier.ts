@@ -59,15 +59,6 @@ export function applyServiceEvent(
   const type = event.type as string;
   const payload = event.payload as unknown;
   switch (type) {
-    case 'ServiceOfferPublished': {
-      const p = payload as Extract<WorldEvent, { type: 'ServiceOfferPublished' }>['payload'];
-      assertServiceOffer(p.offer);
-      return update(projection, (state) => {
-        if (state.offers[p.offer.offerId] !== undefined)
-          throw new Error(`service-offer-duplicate:${p.offer.offerId}`);
-        return { ...state, offers: { ...state.offers, [p.offer.offerId]: p.offer } };
-      });
-    }
     case 'ServiceOrderChanged': {
       const p = payload as Extract<WorldEvent, { type: 'ServiceOrderChanged' }>['payload'];
       assertServiceOrder(p.order);
@@ -108,14 +99,6 @@ export function applyServiceEvent(
             [p.grantId]: { ...grant, status: 'expired' },
           },
         };
-      });
-    }
-    case 'ServiceUseRecorded': {
-      const p = payload as Extract<WorldEvent, { type: 'ServiceUseRecorded' }>['payload'];
-      return update(projection, (state) => {
-        if (state.uses[p.use.useId] !== undefined)
-          throw new Error(`service-use-duplicate:${p.use.useId}`);
-        return { ...state, uses: { ...state.uses, [p.use.useId]: p.use } };
       });
     }
     case 'ServiceOccupancyRecorded': {

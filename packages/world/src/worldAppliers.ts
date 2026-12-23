@@ -6,7 +6,6 @@
  * projection core. W1 is the first family (RFC §8).
  */
 import './w1Applier';
-import './kApplier';
 import './gApplier';
 import './bApplier';
 import './handlers/lifeCourse';
@@ -17,7 +16,6 @@ import './vApplier';
 import './w2bStatisticsApplier';
 import './w2bHazardApplier';
 import './w2bLossApplier';
-import './w2bInsuranceApplier';
 import './w2bInformationApplier';
 import './w2bRegistryApplier';
 import './w2bTransferApplier';

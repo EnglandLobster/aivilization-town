@@ -11,15 +11,7 @@
  */
 import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { PropertySharesChangedPayload } from './w3PropertyEvents';
-import {
-  emptyCompositeRegistry,
-  emptyFormatLedger,
-  withCompositeRefusal,
-  withFormatTemplate,
-  withFranchiseAgreement,
-  withFranchiseRoyalty,
-  withRegisteredComposite,
-} from '@aivilization/knowledge';
+import { emptyFormatLedger, withFranchiseRoyalty } from '@aivilization/knowledge';
 import { constructionLedgerConserves } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
@@ -53,10 +45,7 @@ import type {
   ConstructionStartedPayload,
   ConstructionTakenOverPayload,
   FranchiseRoyaltyPaidPayload,
-  W3CompositeRefusedPayload,
-  W3CompositeRegisteredPayload,
   W3DevelopmentPermitDecidedPayload,
-  W3FormatTemplateRegisteredPayload,
   W3LandGrantedPayload,
   W3PropertyRegisteredPayload,
   W3PropertyTransferredPayload,
@@ -199,36 +188,6 @@ export function applyW3PropertyEvent(
   const type = event.type as string;
   const payload = event.payload as unknown;
   switch (type) {
-    // --- composite invention ---------------------------------------------------------------
-    case 'CompositeInventionRegistered': {
-      const p = payload as W3CompositeRegisteredPayload;
-      const next = update(projection, (state) => ({
-        ...state,
-        composites: withRegisteredComposite(state.composites ?? emptyCompositeRegistry(), {
-          version: 'composite-invention-v1',
-          spec: p.specification,
-          contentHash: p.specification.specificationId.slice('composite:'.length),
-          registrantId: p.registrantId,
-          quantities: p.quantities,
-          reading: p.reading,
-          ...(p.label === undefined ? {} : { label: p.label }),
-        }),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
-    case 'CompositeInventionRefused': {
-      const p = payload as W3CompositeRefusedPayload;
-      return update(projection, (state) => ({
-        ...state,
-        composites: withCompositeRefusal(state.composites ?? emptyCompositeRegistry(), {
-          specificationId: p.specificationId,
-          registrantId: p.registrantId ?? '',
-          ruleId: p.ruleId,
-          reason: p.reason,
-          at: p.at,
-        }),
-      }));
-    }
     case 'CompositeProduced': {
       const p = payload as CompositeProducedPayload;
       let next = adjustAgentInventory(projection, p.producerId, sumGoods(p.inputs, -1), type);
@@ -239,31 +198,8 @@ export function applyW3PropertyEvent(
         return { ...state, production: { runs: { ...runs, [p.runId]: p } } };
       });
     }
-    case 'PatentGranted':
-    case 'PatentExpired':
-    case 'PatentLicensed':
     case 'PatentRoyaltyPaid':
       return projection;
-    // --- formats and franchise -----------------------------------------------------------------
-    case 'FormatTemplateRegistered': {
-      const p = payload as W3FormatTemplateRegisteredPayload;
-      const next = update(projection, (state) => ({
-        ...state,
-        formats: withFormatTemplate(state.formats ?? emptyFormatLedger(), {
-          ...p.template,
-          registrantId: p.registrantId,
-        }),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
-    case 'FranchiseAgreed': {
-      const p = payload as W3EventPayloadByType['FranchiseAgreed'];
-      const next = update(projection, (state) => ({
-        ...state,
-        formats: withFranchiseAgreement(state.formats ?? emptyFormatLedger(), p.agreement),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
     case 'FranchiseRoyaltyPaid': {
       const p = payload as FranchiseRoyaltyPaidPayload;
       const next = update(projection, (state) => ({
@@ -277,9 +213,6 @@ export function applyW3PropertyEvent(
       }));
       return withTransaction(next, p.transaction, type);
     }
-    case 'FranchiseSignPosted':
-    case 'FranchiseSignWithdrawn':
-      return projection;
     // --- permits and construction ----------------------------------------------------------------
     case 'DevelopmentPermitApplied':
     case 'DevelopmentPermitDecided': {

@@ -120,7 +120,7 @@ import {
 } from '@aivilization/world';
 import { nextMaterialBoundary } from '@aivilization/materials';
 import { decideInformationCommand } from '@aivilization/information';
-import { mergeEffects, mergeEffectsInOrder } from './mergeEffects';
+import { mergeEffectsInOrder } from './mergeEffects';
 import { assertCapabilityEffects, validateCapabilityBoundaries } from './capabilityBoundaries';
 import { experiencePeople } from './experiencePeople';
 import type {

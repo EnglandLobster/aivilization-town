@@ -13,7 +13,8 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { findingText, rehearse } from '../dist/index.js';
+import { findingText, rehearse, seenJson } from '../dist/index.js';
+import { leaveSeen } from './seen.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -64,6 +65,7 @@ if (seeds.length > 1) {
       : {}),
     ...(values.watch === undefined ? {} : { watch: values.watch, print }),
   });
+  leaveSeen(values.month ? 'month' : `rehearsal-${seed}`, seenJson(report.seen));
   for (const finding of report.findings) print(`${findingText(finding)}\n`);
   if (report.support.length > 0) print(`outside help: ${report.support.join(', ')}`);
   const { followed, worked, overtaken } = report.advice;

@@ -262,8 +262,13 @@ export function closeEnterpriseRefusal(input: {
     .sort();
   if (openOffers.length || openOrders.length)
     return refusal('enterprise-has-open-commerce', {
-      offers: openOffers.length,
-      orders: openOrders.length,
+      offers: openOffers,
+      orders: openOrders,
+      ...(openOffers.length > 0 &&
+      enterprise.placeId !== undefined &&
+      input.projection.agents[input.actorId]?.locationId !== enterprise.placeId
+        ? { goTo: enterprise.placeId }
+        : {}),
     });
   if (firmHasWorkUnderWay(input.projection, enterprise.enterpriseId))
     return refusal('enterprise-work-under-way');

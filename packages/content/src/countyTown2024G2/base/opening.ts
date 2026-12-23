@@ -10,6 +10,7 @@
  * ordinary enterprise aggregate (`founding.ts`), so a founded town has a non-zero private sector
  * instead of a public-only labour market.
  */
+import { openingEducationScore } from './schooling';
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
@@ -1250,10 +1251,7 @@ export function countyTownV2Opening(
               ? 'county-school'
               : homeOf.get(household.householdId)!,
       residenceLocationId: homeOf.get(household.householdId)!,
-      educationScore: Math.min(
-        500,
-        Math.round(ageDays / 365) * 8 + Math.floor(rng.nextFloat() * 60),
-      ),
+      educationScore: openingEducationScore(ageDays, rng.nextFloat()),
       balance: base + Math.floor(rng.nextFloat() * (ageDays >= 18 * 365 ? 2_600_000 : 400_000)),
       residentialTier: 1,
       job: retired ? null : job,

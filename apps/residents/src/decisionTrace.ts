@@ -260,7 +260,7 @@ export function exportDecisionTrace(options: DecisionTraceOptions): DecisionTrac
     }
     // Information spaces, documents and private messages filtered by read permission.
     for (const event of commit.informationEvents ?? []) {
-      if (event.type === 'SpaceCreated' || event.type === 'SpaceChanged') {
+      if (event.type === 'SpaceCreated') {
         const space = event.space;
         spaces.set(space.id, {
           ownerId: space.ownerId,

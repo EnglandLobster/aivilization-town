@@ -15,7 +15,7 @@ import {
 } from '@aivilization/agreements';
 import { enterpriseController, enterpriseRoleLabel, hiredAs } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
-import { canReadScopedItem, canReadSpace, type ScopedVisibility } from '@aivilization/information';
+import { canReadSpace } from '@aivilization/information';
 import { publicLaborQuotedWage } from '@aivilization/world';
 import { residentIdentity } from '../residentIdentity';
 import { holdsOffice } from '../property/context';
@@ -151,29 +151,6 @@ function resolveLearnedAt(
   return raw.defaultLearnedAt;
 }
 
-function scopedVisibilityOf(state: OpenSocietyState, itemId: string): ScopedVisibility | undefined {
-  const family = state.w2b?.families['scopedVisibility'];
-  if (family === undefined || !isRecord(family)) return undefined;
-  const scopes = family['scopes'];
-  if (!isRecord(scopes)) return undefined;
-  const visibility = scopes[itemId];
-  return isRecord(visibility) ? (visibility as unknown as ScopedVisibility) : undefined;
-}
-
-function isMemberVisitor(
-  state: OpenSocietyState,
-  subjectId: string,
-  viewerId: string,
-  at: number,
-): boolean {
-  const firm = state.world.enterprises[subjectId];
-  return (
-    firm !== undefined &&
-    (String(firm.ownerAgentId) === viewerId ||
-      firm.employeeAgentIds.some((id) => String(id) === viewerId))
-  );
-}
-
 /** Reuse the world's own live permission checks for a fact's authority scope. */
 export function isPermissionScopeAllowed(
   state: OpenSocietyState,
@@ -192,17 +169,6 @@ export function isPermissionScopeAllowed(
     case 'information-space': {
       const space = state.information?.spaces[scope.id];
       return space !== undefined && canReadSpace(space, viewerId);
-    }
-    case 'scoped-item': {
-      const visibility = scopedVisibilityOf(state, scope.id);
-      if (visibility === undefined) return false;
-      const subjectId = visibility.memberSubjectId ?? scope.subjectId ?? scope.id;
-      return canReadScopedItem(visibility, {
-        viewerId,
-        subjectId,
-        at: now,
-        isMember: (subject, viewer, at) => isMemberVisitor(state, subject, viewer, at),
-      });
     }
     default:
       return false;
@@ -876,45 +842,6 @@ function addSupplementalFacts(
       summary: `你可读信息空间「${space.title}」（${space.id}）`,
       permissionScope: { kind: 'information-space', id: space.id },
     });
-  }
-  const scopesFamily = state.w2b?.families['scopedVisibility'];
-  if (isRecord(scopesFamily) && isRecord(scopesFamily['scopes'])) {
-    for (const [itemId, rawVisibility] of Object.entries(scopesFamily['scopes'])) {
-      if (!isRecord(rawVisibility)) continue;
-      const visibility = rawVisibility as unknown as ScopedVisibility;
-      if (visibility.scope === 'public') continue;
-      if (visibility.scope === 'member-scope') {
-        const subject = visibility.memberSubjectId;
-        if (
-          subject === undefined ||
-          !isMemberVisitor(state, subject, viewerId, state.world.clock.now)
-        )
-          continue;
-      } else if (visibility.scope === 'subject-only') {
-        // No subject id is stored on the scope family; subject-only items need their own record.
-        continue;
-      }
-      add({
-        role: 'member',
-        participantIds: [viewerId],
-        source: {
-          channel: 'authority',
-          recordKind: 'scoped-item',
-          recordId: itemId,
-          originalRef: `authority:scoped-item:${itemId}`,
-        },
-        occurredAt: 0,
-        defaultLearnedAt: 0,
-        summary: `你可读受限条目 ${itemId}`,
-        permissionScope: {
-          kind: 'scoped-item',
-          id: itemId,
-          ...(visibility.memberSubjectId === undefined
-            ? {}
-            : { subjectId: visibility.memberSubjectId }),
-        },
-      });
-    }
   }
 
   // Employment wage terms from accepted or open employ legs involving the viewer.

@@ -5,18 +5,11 @@
  * keep their bytes. The definition snapshot is published only at the W2b-1 and W2b-2 closings.
  */
 export * from './clauses/statistics';
-export * from './clauses/societyReport';
 export * from './clauses/hazard';
 export * from './clauses/loss';
-export * from './clauses/insurance';
-export * from './clauses/attestations';
-export * from './clauses/conditionSources';
-export * from './clauses/visibility';
-export * from './clauses/inventionRegistry';
 export * from './clauses/knowledgeTransfer';
 export * from './clauses/meteredAccess';
 export * from './clauses/contactBook';
-export * from './clauses/introductions';
 export * from './clauses/placeNotices';
 export * from './clauses/encounterRecall';
 export * from './w2b';

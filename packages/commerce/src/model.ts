@@ -2,8 +2,6 @@ import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import type { AccountingTransaction, EconomicAccount } from '@aivilization/economy';
 import { economicAccount } from '@aivilization/economy';
 import {
-  applyMarketReviewPosted,
-  applyMarketReviewReplied,
   emptyMarketStreet,
   indexMarketOffer,
   type MarketReview,
@@ -349,9 +347,7 @@ export type CommerceEvent =
   | { type: 'OrderChanged'; order: Order }
   | { type: 'PaymentRequestChanged'; request: PaymentRequest }
   | { type: 'PaymentReceiptRecorded'; receipt: PaymentReceipt }
-  | { type: 'DepositChanged'; deposit: Deposit }
-  | { type: 'MarketReviewPosted'; review: MarketReview }
-  | { type: 'MarketReviewReplied'; review: MarketReview };
+  | { type: 'DepositChanged'; deposit: Deposit };
 export type StockTransfer = {
   from: string;
   to: string;
@@ -904,12 +900,6 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
     case 'DepositChanged':
       check(s.deposits[e.deposit.id]?.revision, e.deposit.revision);
       return { ...s, deposits: { ...s.deposits, [e.deposit.id]: e.deposit } };
-    case 'MarketReviewPosted':
-      if (!s.market) throw new Error('market-street-not-enabled');
-      return { ...s, market: applyMarketReviewPosted(s.market, e.review) };
-    case 'MarketReviewReplied':
-      if (!s.market) throw new Error('market-street-not-enabled');
-      return { ...s, market: applyMarketReviewReplied(s.market, e.review) };
   }
 }
 

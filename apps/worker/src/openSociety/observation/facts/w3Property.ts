@@ -7,18 +7,9 @@
  * resident's context and never counts toward a gate (invariant 15). Every recognized event yields
  * at least one fact, so nothing block Ⅱ commits is left untranslated.
  */
-import type { W3FactInput, W3TranslateInput, W3TranslateResult } from './w3Institution';
+import type { W3FactInput, W3TranslateInput, W3TranslateResult } from './w3Types';
 
 const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
-  'CompositeInventionRegistered',
-  'CompositeInventionRefused',
-  'PatentGranted',
-  'PatentExpired',
-  'PatentLicensed',
-  'FormatTemplateRegistered',
-  'FranchiseAgreed',
-  'FranchiseSignPosted',
-  'FranchiseSignWithdrawn',
   'DevelopmentPermitApplied',
   'DevelopmentPermitDecided',
   'LandGranted',
@@ -58,31 +49,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
   const p = input.payload;
   const origin = { eventIndex: input.eventIndex, eventType: input.type };
   switch (input.type) {
-    case 'CompositeInventionRegistered': {
-      const spec = rec(p['specification']);
-      return [
-        fact({
-          kind: 'composite-invention',
-          origin,
-          residentId: str(p['registrantId']),
-          artifactId: str(spec['specificationId']),
-          change: 'registered',
-          quantity: num(rec(p['reading'])['outputQuantity']),
-          status: str(spec['outputCommodity']),
-        }),
-      ];
-    }
-    case 'CompositeInventionRefused':
-      return [
-        fact({
-          kind: 'composite-invention',
-          origin,
-          residentId: str(p['registrantId']),
-          artifactId: str(p['specificationId']),
-          change: 'refused',
-          status: str(p['ruleId']),
-        }),
-      ];
     case 'CompositeProduced':
       return [
         fact({
@@ -95,39 +61,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           amount: num(p['outputValue']),
         }),
       ];
-    case 'PatentGranted': {
-      const grant = rec(p['grant']);
-      return [
-        fact({
-          kind: 'patent',
-          origin,
-          residentId: str(grant['holderId']),
-          entityId: str(grant['patentId']),
-          artifactId: str(grant['artifactId']),
-          change: 'granted',
-          amount: num(grant['fee']),
-        }),
-      ];
-    }
-    case 'PatentExpired':
-      return [
-        fact({ kind: 'patent', origin, entityId: str(p['patentId']), change: 'public-domain' }),
-      ];
-    case 'PatentLicensed': {
-      const license = rec(p['license']);
-      return [
-        fact({
-          kind: 'patent',
-          origin,
-          residentId: str(license['licenseeId']),
-          subjectId: str(license['licensorId']),
-          entityId: str(license['patentId']),
-          change: 'licensed',
-          status: str(license['feeKind']),
-          amount: num(license['fee']),
-        }),
-      ];
-    }
     case 'PatentRoyaltyPaid':
       return [
         fact({
@@ -139,30 +72,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           amount: num(p['amount']),
         }),
       ];
-    case 'FormatTemplateRegistered':
-      return [
-        fact({
-          kind: 'franchise',
-          origin,
-          residentId: str(p['registrantId']),
-          entityId: str(rec(p['template'])['templateId']),
-          change: 'format-registered',
-        }),
-      ];
-    case 'FranchiseAgreed': {
-      const agreement = rec(p['agreement']);
-      return [
-        fact({
-          kind: 'franchise',
-          origin,
-          residentId: str(agreement['franchiseeId']),
-          subjectId: str(agreement['franchisorId']),
-          entityId: str(agreement['agreementId']),
-          change: 'agreed',
-          amount: num(agreement['franchiseFee']),
-        }),
-      ];
-    }
     case 'FranchiseRoyaltyPaid':
       return [
         fact({
@@ -172,23 +81,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           change: 'royalty-paid',
           amount: num(p['royalty']),
         }),
-      ];
-    case 'FranchiseSignPosted': {
-      const sign = rec(p['sign']);
-      return [
-        fact({
-          kind: 'franchise',
-          origin,
-          residentId: str(sign['franchiseeId']),
-          placeId: str(sign['outletId']),
-          entityId: str(sign['agreementId']),
-          change: 'sign-posted',
-        }),
-      ];
-    }
-    case 'FranchiseSignWithdrawn':
-      return [
-        fact({ kind: 'franchise', origin, entityId: str(p['signId']), change: 'sign-withdrawn' }),
       ];
     case 'DevelopmentPermitApplied':
     case 'DevelopmentPermitDecided': {

@@ -6,9 +6,4 @@
  * legacy identity when the definition declares no attribute space) and evaluating the closed,
  * concave hedonic value map. Neither reads a clock or randomness (AGENTS.md §4).
  */
-import type {
-  AttributeDimension,
-  AttributeSpaceTerms,
-  HedonicPricing,
-  NamedPoint,
-} from '../attributeSpace';
+import type { AttributeDimension, AttributeSpaceTerms, NamedPoint } from '../attributeSpace';

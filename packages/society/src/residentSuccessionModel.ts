@@ -96,18 +96,6 @@ export type SuccessionArrangementsState = {
   readonly policy: typeof RESIDENT_SUCCESSION_POLICY;
   readonly arrangements: Readonly<Record<string, SuccessionArrangement>>;
 };
-export type SuccessionCommand =
-  | { readonly type: 'create'; readonly terms: SuccessionTerms }
-  | { readonly type: 'revise'; readonly terms: SuccessionTerms; readonly expectedRevision: number }
-  | {
-      readonly type: 'respond';
-      readonly id: string;
-      readonly expectedRevision: number;
-      readonly termsRevision: number;
-      readonly role: 'executor' | 'beneficiary';
-      readonly accept: boolean;
-    }
-  | { readonly type: 'withdraw'; readonly id: string; readonly expectedRevision: number };
 export type SuccessionEvent =
   | {
       readonly type: 'SuccessionArrangementsEnabled';

@@ -1,3 +1,4 @@
+import { noticesReadableAt } from '../placeNotices/placeNoticesState';
 import {
   goodsOnSaleHere,
   isResidentPresent,
@@ -360,9 +361,17 @@ function statementsIn(
   return grouped;
 }
 
-/** Public posts attached to a place, newest first; the same pure fact `nearbyAt` caps and shows. */
+/** The notices hung at a place and the public posts attached to it, newest first. */
 export function publicPostsAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
-  const posts: NearbyItem[] = [];
+  const posts: NearbyItem[] = noticesReadableAt(state.w2b?.families['placeNotices'] ?? {}, {
+    placeId: locationId,
+    readerPlaceId: locationId,
+    at: state.world.clock.now,
+  }).map((notice) => ({
+    id: notice.noticeId,
+    at: notice.postedAt,
+    summary: `${notice.authorId} 的告示${notice.contactId === undefined ? '' : `（能照上面的联系方式找到人：talk(to_person="${notice.contactId}", text="<要说的话>")）`}：「${notice.body}」`,
+  }));
   for (const document of postsIn(state.information.documents).get(locationId) ?? []) {
     if (document.deleted) continue;
     const space = state.information.spaces[document.spaceId];

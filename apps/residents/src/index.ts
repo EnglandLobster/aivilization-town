@@ -22,6 +22,7 @@ export * from './scaleCapacityBudget';
 export * from './residentAgentTools';
 export * from './residentDriver';
 export * from './verifyLoops';
+export { nothingSeen, noteTown, seenJson, type Seen } from './offlineSeen';
 export * from './rehearsal/rehearsal';
 export { findingText } from './rehearsal/findings';
 export * from './decisionTrace';

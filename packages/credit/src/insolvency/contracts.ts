@@ -49,26 +49,6 @@ export const INSOLVENCY_DEBTOR_KINDS = [
 ] as const;
 export type InsolvencyDebtorKind = (typeof INSOLVENCY_DEBTOR_KINDS)[number];
 
-/** A definition's procedural parameters. */
-export type InsolvencyProcedureTerms = {
-  readonly version: typeof INSOLVENCY_PROCEDURE_VERSION;
-  readonly claimFilingDays: number;
-  readonly votingDays: number;
-  /** Below this combined property-and-claim threshold the small-estate path skips the vote. */
-  readonly smallEstateThreshold: number;
-  /** The wage tier is capped at this amount per employee. */
-  readonly wagePriorityCap: number;
-  readonly countMajority: true;
-  readonly amountMajorityBps: number;
-  /** v1 has no cramdown: one rejecting group sends the case to liquidation. */
-  readonly allowCramdown: false;
-  readonly administratorFeeCapBps: number;
-  /** Block Ⅰ (additive): an unpaid debt must be this many days past due before a case is accepted. */
-  readonly acceptanceGraceDays?: number;
-  /** Block Ⅰ (additive): a filing no judge accepts within this many days lapses (court limit). */
-  readonly acceptanceWindowDays?: number;
-};
-
 /** One creditor's filed claim. */
 export type InsolvencyClaim = {
   readonly version: typeof INSOLVENCY_PROCEDURE_VERSION;
@@ -123,34 +103,3 @@ export type InsolvencyProcedureRecord = {
   readonly acceptedAt?: number;
   readonly closedAt?: number;
 };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-const isBps = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
-
-/** Throws `invalid-insolvency-terms:<detail>`. */
-export function assertInsolvencyProcedureTerms(terms: InsolvencyProcedureTerms): void {
-  if (!isRecord(terms)) throw new Error('invalid-insolvency-terms:shape');
-  if (terms.version !== INSOLVENCY_PROCEDURE_VERSION)
-    throw new Error('invalid-insolvency-terms:version');
-  for (const field of ['claimFilingDays', 'votingDays'] as const)
-    if (!Number.isSafeInteger(terms[field]) || terms[field] <= 0)
-      throw new Error(`invalid-insolvency-terms:${field}`);
-  if (!isAmount(terms.smallEstateThreshold))
-    throw new Error('invalid-insolvency-terms:small-estate-threshold');
-  if (!isAmount(terms.wagePriorityCap)) throw new Error('invalid-insolvency-terms:wage-cap');
-  if (terms.countMajority !== true) throw new Error('invalid-insolvency-terms:count-majority');
-  if (!isBps(terms.amountMajorityBps) || terms.amountMajorityBps <= 5_000)
-    throw new Error('invalid-insolvency-terms:amount-majority');
-  if (terms.allowCramdown !== false) throw new Error('invalid-insolvency-terms:cramdown');
-  if (!isBps(terms.administratorFeeCapBps))
-    throw new Error('invalid-insolvency-terms:administrator-fee');
-  for (const field of ['acceptanceGraceDays', 'acceptanceWindowDays'] as const)
-    if (terms[field] !== undefined && (!Number.isSafeInteger(terms[field]) || terms[field] < 0))
-      throw new Error(`invalid-insolvency-terms:${field}`);
-}

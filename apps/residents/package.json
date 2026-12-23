@@ -21,6 +21,7 @@
     "verify:scale:full": "node scripts/scale-bench.mjs --profile full",
     "bop:report": "node scripts/balance-of-payments.mjs",
     "verify:loops": "node --max-old-space-size=4096 scripts/verify-loops.mjs",
+    "verify:orphans": "node scripts/verify-orphans.mjs",
     "verify:rehearsal": "node --max-old-space-size=4096 scripts/rehearse.mjs",
     "verify:town-definition": "node scripts/verify-town-definition.mjs",
     "verify:model-replay": "node scripts/verify-model-replay.mjs",

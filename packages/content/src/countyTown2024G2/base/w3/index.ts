@@ -4,8 +4,6 @@
  * One file per block so a later block edits only its own clauses; v0, county v1, county v2 and
  * county v2b keep their bytes. The definition snapshot is published only at the final W3 merge.
  */
-export * from './clauses/institutions';
-export * from './clauses/invention';
 export * from './clauses/land';
 export * from './clauses/districts';
 export * from './clauses/mobility';

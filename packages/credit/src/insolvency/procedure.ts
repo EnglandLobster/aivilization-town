@@ -20,7 +20,6 @@ import {
   type InsolvencyPlan,
   type InsolvencyPriorityTier,
   type InsolvencyProcedureRecord,
-  type InsolvencyProcedureTerms,
   INSOLVENCY_PROCEDURE_VERSION,
 } from './contracts';
 import type { AdjudicatedGrant } from '@aivilization/authority';

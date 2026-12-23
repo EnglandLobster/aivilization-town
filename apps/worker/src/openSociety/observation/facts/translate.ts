@@ -282,7 +282,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentRestSessionChanged',
   'ResidentStudyEnabled',
   'ResidentHousingChoiceEnabled',
-  'ResidentHousingStandardChosen',
   'ResidentHousingOccupancyEnabled',
   'ResidentHousingVacated',
   'ResidentPhysicalHousingRestEnabled',
@@ -330,7 +329,6 @@ const IGNORED_WORLD_EVENTS = new Set([
 
 const IGNORED_INFORMATION_EVENTS = new Set([
   'SpaceCreated',
-  'SpaceChanged',
   'DocumentCreated',
   'DocumentUpdated',
   'DocumentDeleted',
@@ -998,8 +996,6 @@ function translatedWorldType(type: string): boolean {
     case 'JobAssigned':
     case 'ResidentPublicGovernanceCommitted':
     case 'ResidentCommerceCommitted':
-    case 'MarketReviewPosted':
-    case 'MarketReviewReplied':
     case 'FactoryBatchStarted':
     case 'FactoryBatchesDone':
     case 'FactoryBatchCompleted':
@@ -1293,10 +1289,6 @@ function translateWorldEvent(
     case 'ResidentCommerceCommitted':
       translateCommerce(context, payload, index);
       break;
-    case 'MarketReviewPosted':
-    case 'MarketReviewReplied':
-      translateMarketReview(context, payload, origin);
-      break;
     default:
       break;
   }
@@ -1536,11 +1528,6 @@ function translateCommerce(
           ? {}
           : { locationId: str(order.pickupPointId)! }),
         origin: { eventIndex: baseIndex, eventType: type },
-      });
-    } else if (type === 'MarketReviewPosted' || type === 'MarketReviewReplied') {
-      translateMarketReview(context, event, {
-        eventIndex: baseIndex,
-        eventType: type,
       });
     }
   }

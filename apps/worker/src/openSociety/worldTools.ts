@@ -77,9 +77,11 @@ export function dispatchOpenWorldCommand(input: {
       issuedAt: input.state.world.clock.now,
     }),
   });
-  if (input.manifest.townDefinition?.gen2 === undefined) return events;
+  const { gen2, w2 } = input.manifest.townDefinition ?? {};
+  if (gen2 === undefined || w2 === undefined) return events;
   return appendEnvironmentalByproducts({
     world: input.state.world,
+    collection: w2.wasteStock.collection,
     events,
     simulationId: input.manifest.simulationId,
     commandId,
@@ -343,14 +345,7 @@ export function worldExperiences(
                 )
                 .filter((id) => Object.hasOwn(state.residents, id))
             : event.type === 'ResidentCommerceCommitted'
-              ? // market-street-v1: a review is another person's words, not an experience of the
-                // seller's; it is pointed to when they wake and read on demand.
-                experiencePeople(
-                  state,
-                  event.payload.events.filter(
-                    (e) => e.type !== 'MarketReviewPosted' && e.type !== 'MarketReviewReplied',
-                  ),
-                )
+              ? experiencePeople(state, event.payload.events)
               : event.type === 'ResidentEstateSettled'
                 ? estatePeople(state, event.payload)
                 : fundsRanOut && event.type === 'PublicLaborCommitted'

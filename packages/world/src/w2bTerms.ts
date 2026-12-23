@@ -13,10 +13,8 @@
  * their committed facts.
  */
 import {
-  assertOutsideInsuranceTerms,
   assertPublicStatisticsTerms,
   assertRegeneratingStockTerms,
-  type OutsideInsuranceTerms,
   type PublicStatisticsTerms,
   type RegeneratingStockTerms,
 } from '@aivilization/economy';
@@ -38,13 +36,7 @@ import { assertCommerceFreedomTerms, type CommerceFreedomTerms } from './w2bComm
  * its own key, and the worker validates the content with the owning package.
  */
 export const W2B_INFORMATION_CLAUSE_KEYS = [
-  'society-report-v1',
-  'attestations-v1',
-  'condition-sources-v2',
-  'scoped-visibility-v1',
-  'invention-registry-v1',
   'contact-book-v1',
-  'introductions-v1',
   'place-notices-v1',
   'encounter-recall-v1',
 ] as const;
@@ -53,15 +45,11 @@ export type W2bInformationClauses = Readonly<
   Partial<Record<W2bInformationClauseKey, Readonly<Record<string, unknown>>>>
 >;
 
-/**
- * The W2b definition clauses. `society-report-v1` has no clause: it is a read-side publication
- * contract over facts, not town data.
- */
+/** The W2b definition clauses. */
 export type W2bTerms = {
   readonly statistics?: PublicStatisticsTerms;
   readonly hazard?: HazardPhysicsTerms;
   readonly loss?: LossFactsTerms;
-  readonly insurance?: OutsideInsuranceTerms;
   readonly knowledgeTransfer?: KnowledgeTransferTerms;
   readonly regeneratingStock?: RegeneratingStockTerms;
   readonly naturalStock?: NaturalStockTerms;
@@ -76,7 +64,6 @@ const W2B_KEYS = [
   'statistics',
   'hazard',
   'loss',
-  'insurance',
   'knowledgeTransfer',
   'regeneratingStock',
   'naturalStock',
@@ -107,8 +94,6 @@ export function assertW2bTerms(terms: W2bTerms): void {
     part('statistics', () => assertPublicStatisticsTerms(terms.statistics!));
   if (terms.hazard !== undefined) part('hazard', () => assertHazardPhysicsTerms(terms.hazard!));
   if (terms.loss !== undefined) part('loss', () => assertLossFactsTerms(terms.loss!));
-  if (terms.insurance !== undefined)
-    part('insurance', () => assertOutsideInsuranceTerms(terms.insurance!));
   if (terms.knowledgeTransfer !== undefined)
     part('knowledgeTransfer', () => assertKnowledgeTransferTerms(terms.knowledgeTransfer!));
   if (terms.regeneratingStock !== undefined)

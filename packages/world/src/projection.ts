@@ -1,4 +1,3 @@
-import { validateHouseholdCareTransfer } from './householdCareTransfer';
 import { applyResidentVitalityProjection } from './residentVitality';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import { applyResidentEstateProjection } from './residentEstate';
@@ -82,13 +81,11 @@ import type { MaterialsState } from '@aivilization/materials';
 import { applyMaterialsProjection } from './projectionReducers/materials';
 import type { CommonAccountsState } from '@aivilization/economy';
 import { applyCommonAccountsProjection } from './projectionReducers/commonAccounts';
-import { applyResidentParticipationEnded } from './projectionReducers/residentParticipation';
 import type { ResidentRestState } from '@aivilization/society';
 import { applyResidentRestProjection } from './projectionReducers/residentRest';
 import { applyResidentTimeSettlement } from './residentTimeSettlement';
 import {
   assertCarriedAccountingTransactions,
-  householdCareAccountingTransaction,
   residentialUpkeepAccountingTransaction,
 } from './accountingFacts';
 import type { CommerceState } from '@aivilization/commerce';
@@ -2309,44 +2306,6 @@ function applyWorldEventUnobserved(
         }),
       );
     }
-    case 'HouseholdCareTransferred': {
-      const p = event.payload;
-      const payer = projection.agents[p.payerId];
-      const beneficiary = projection.agents[p.beneficiaryId];
-      if (!payer || !beneficiary || p.payerId === p.beneficiaryId)
-        throw new Error('household-care-agent-missing');
-      const checked = validateHouseholdCareTransfer(
-        p.payerPreviousBalance,
-        p.beneficiaryPreviousBalance,
-        p.amount,
-      );
-      if (
-        !checked.ok ||
-        ![p.payerNextBalance, p.beneficiaryNextBalance].every(
-          (n) => Number.isFinite(n) && n >= 0,
-        ) ||
-        payer.balance !== p.payerPreviousBalance ||
-        beneficiary.balance !== p.beneficiaryPreviousBalance ||
-        p.payerNextBalance !== checked.payerAfter ||
-        p.beneficiaryNextBalance !== checked.beneficiaryAfter
-      )
-        throw new Error('invalid-household-care-transfer');
-      const expected = householdCareAccountingTransaction({
-        eventId: event.id,
-        payerId: p.payerId,
-        beneficiaryId: p.beneficiaryId,
-        amount: p.amount,
-      });
-      assertCarriedAccountingTransactions(
-        p.transactions,
-        expected === undefined ? [] : [expected],
-        'invalid-household-care-transfer',
-      );
-      const agents = cowRecord('agents', projection.agents);
-      agents[p.payerId] = { ...payer, balance: p.payerNextBalance };
-      agents[p.beneficiaryId] = { ...beneficiary, balance: p.beneficiaryNextBalance };
-      return { ...projection, agents };
-    }
     case 'MedicalTreatmentCharged':
       return updateAgent(
         applyMoneyTransferToSupply(projection, {
@@ -2564,8 +2523,6 @@ function applyWorldEventUnobserved(
         }),
       );
     }
-    case 'ResidentParticipationEnded':
-      return applyResidentParticipationEnded(projection, event);
     case 'AgentActivityTimeCommitted':
       return applyAgentActivityTimeCommitment(projection, event);
     case 'WagePaid': {

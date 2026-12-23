@@ -5,11 +5,7 @@
  */
 import type { W2Terms } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
-import {
-  COUNTY_ATTRIBUTE_SPACE,
-  COUNTY_COMBINATION_LAWS,
-  COUNTY_HEDONIC_PRICING,
-} from './attributes';
+import { COUNTY_ATTRIBUTE_SPACE, COUNTY_COMBINATION_LAWS } from './attributes';
 import {
   COUNTY_BUILT_STOCK,
   COUNTY_ENVIRONMENT_FIELD,
@@ -164,7 +160,6 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
 
   return deepFreeze({
     attributeSpace: COUNTY_ATTRIBUTE_SPACE,
-    hedonicPricing: COUNTY_HEDONIC_PRICING,
     combinationLaws: COUNTY_COMBINATION_LAWS,
     charter,
     builtStock: COUNTY_BUILT_STOCK,

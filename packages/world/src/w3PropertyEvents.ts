@@ -38,18 +38,6 @@ export type W3DevelopmentPermitDecidedPayload = DevelopmentPermitDecidedPayload 
   readonly transaction?: AccountingTransaction;
 };
 
-/** The frozen registration plus the registrant, the parent quantities and the law's reading. */
-export type W3CompositeRegisteredPayload = CompositeInventionRegisteredPayload & {
-  readonly registrantId: string;
-  readonly quantities: Readonly<Record<string, number>>;
-  readonly reading: CompositeReading;
-  readonly label?: string;
-};
-
-export type W3CompositeRefusedPayload = CompositeInventionRefusedPayload & {
-  readonly registrantId?: string;
-};
-
 /**
  * One composite production run: real goods out of the producer's inventory, the composite's output
  * commodity in. `licenseId` names the licence it ran under, if any; a run without licence or
@@ -66,11 +54,6 @@ export type CompositeProducedPayload = {
   readonly outputValue: number;
   readonly licenseId?: string;
   readonly at: number;
-};
-
-export type W3FormatTemplateRegisteredPayload = FormatTemplateRegisteredPayload & {
-  readonly template: FormatTemplate;
-  readonly registrantId: string;
 };
 
 export type FranchiseRoyaltyPaidPayload = {

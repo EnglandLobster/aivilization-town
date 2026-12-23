@@ -395,25 +395,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         10,
         1_000,
       );
-      // Generation 2 replaces composite invention (w3.composite) with product definitions.
-      if (def.w3!.composite !== undefined) {
-        expectRealisticYuan(
-          `${tag}.composite.registrationFee`,
-          def.w3!.composite.registrationFee,
-          10,
-          1_000,
-        );
-      }
-      if (def.w3?.patents !== undefined) {
-        expectRealisticYuan(`${tag}.patents.filingFee`, def.w3.patents.filingFee, 20, 2_000);
-      }
-      expectRealisticYuan(`${tag}.insurance.fixedFee`, def.w2b!.insurance!.fixedFee, 10, 1_000);
-      expectRealisticYuan(
-        `${tag}.insurance.defaultDeductible`,
-        def.w2b!.insurance!.defaultDeductible,
-        20,
-        2_000,
-      );
       expectRealisticYuan(
         `${tag}.meteredAccess.defaultDeposit`,
         def.w2b!.meteredAccess!.defaultDeposit,

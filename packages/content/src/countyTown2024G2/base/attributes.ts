@@ -11,7 +11,7 @@
  *
  * Data only. The evaluation, pricing and proofs live in the domain packages and `world`.
  */
-import type { AttributeSpaceTerms, HedonicPricing } from '@aivilization/economy';
+import type { AttributeSpaceTerms } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_CATALOG_GOOD_SPECS } from './catalog';
 
@@ -120,24 +120,6 @@ export const COUNTY_ATTRIBUTE_SPACE: AttributeSpaceTerms = deepFreeze({
       qualityTier: 3,
     };
   }),
-});
-
-export const COUNTY_HEDONIC_PRICING: HedonicPricing = deepFreeze({
-  version: 'hedonic-pricing-v1',
-  base: 10,
-  terms: [
-    { dimensionId: 'mass', weight: 5 },
-    { dimensionId: 'nutrition', weight: 110 },
-    { dimensionId: 'freshness', weight: 90 },
-    { dimensionId: 'flavour', weight: 130 },
-    { dimensionId: 'quality', weight: 100 },
-    { dimensionId: 'strength', weight: 100 },
-    { dimensionId: 'purity', weight: 80 },
-    { dimensionId: 'durability', weight: 110 },
-    { dimensionId: 'comfort', weight: 90 },
-    { dimensionId: 'duration', weight: 70 },
-  ],
-  saturation: 2,
 });
 
 type LawSpec = {

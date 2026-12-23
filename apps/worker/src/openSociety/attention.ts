@@ -143,15 +143,6 @@ type AddressedRequest = {
   readonly notBefore?: number;
 };
 const SETTLED_ORDER = new Set(['completed', 'cancelled', 'refunded', 'settled']);
-const residentTarget = (value: unknown): string | undefined => {
-  const target = value as { kind?: unknown; id?: unknown } | null;
-  return target !== null &&
-    typeof target === 'object' &&
-    target.kind === 'resident' &&
-    typeof target.id === 'string'
-    ? target.id
-    : undefined;
-};
 
 /**
  * Everything in a commit that asks specific residents for their own response, with whom it asks.

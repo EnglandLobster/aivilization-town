@@ -1,6 +1,5 @@
 import type { AgreementEvent } from '@aivilization/agreements';
 import {
-  concatenateEffectOrder,
   ORDERED_EFFECT_FAMILIES,
   validatedEffectOrder,
   type OrderedEffectFamily,
@@ -14,31 +13,6 @@ import type {
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
-
-/** Concatenate already validated batches, preserving every domain family and explicit cross-family order. */
-export function mergeEffects(a: OpenSocietyEffects, b: OpenSocietyEffects): OpenSocietyEffects {
-  if (a.cityChannels || b.cityChannels) throw Error('cannot-merge-domain-enablement');
-  const families: OpenSocietyEffects = {};
-  for (const family of ORDERED_EFFECT_FAMILIES)
-    if (a[family] !== undefined || b[family] !== undefined)
-      Object.assign(families, { [family]: [...(a[family] ?? []), ...(b[family] ?? [])] });
-  return {
-    ...families,
-    ...(a.effectOrder || b.effectOrder ? { effectOrder: concatenateEffectOrder(a, b) } : {}),
-    experiences: [...(a.experiences ?? []), ...(b.experiences ?? [])],
-    residents: [...(a.residents ?? []), ...(b.residents ?? [])],
-    ...(a.reminders || b.reminders
-      ? { reminders: [...(a.reminders ?? []), ...(b.reminders ?? [])] }
-      : {}),
-    ...(a.turns || b.turns ? { turns: [...(a.turns ?? []), ...(b.turns ?? [])] } : {}),
-    ...(a.agreementEvents || b.agreementEvents
-      ? { agreementEvents: [...(a.agreementEvents ?? []), ...(b.agreementEvents ?? [])] }
-      : {}),
-    ...(a.householdEvents || b.householdEvents
-      ? { householdEvents: [...(a.householdEvents ?? []), ...(b.householdEvents ?? [])] }
-      : {}),
-  };
-}
 /**
  * `rest.reduce(mergeEffects, first)` in one pass. A time advance merges a batch after every
  * boundary it crosses; merging pairwise copied (and re-validated the order of) everything merged

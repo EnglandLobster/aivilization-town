@@ -276,7 +276,7 @@ export type NetworkEventPayload = {
 export type WasteEventPayload = {
   readonly locationId: string;
   readonly at: number;
-  readonly change: 'collected' | 'processed';
+  readonly change: 'collected';
   readonly commodity?: string;
   readonly quantity?: number;
 };
@@ -426,8 +426,6 @@ export type AttributeEventPayload = {
 
 export const W2A_EVENT_TYPES = [
   'CharterGrantIssued',
-  'CharterGrantSuspended',
-  'CharterAmended',
   'BuiltStockCompleted',
   'BuiltStockRenovated',
   'BuiltStockDemolished',
@@ -436,20 +434,9 @@ export const W2A_EVENT_TYPES = [
   'ResidentLifeStageChanged',
   'ResidentRetired',
   'GuardianshipEstablished',
-  'GuardianshipCustodyRecorded',
   'PregnancyStarted',
   'ResidentLaborCapacityChanged',
-  'ApprenticeshipAgreed',
-  'VocationalTrainingCompleted',
-  'PresenceServiceReserved',
-  'PresenceServiceReleased',
-  'HouseholdDurableAcquired',
-  'HouseholdDurableWorn',
   'HouseholdDurableRepaired',
-  'HouseholdDurableReplacementNeeded',
-  'VisitorArrived',
-  'VisitorDeparted',
-  'VisitorSpent',
   'TransferSchedulePosted',
   'NetworkConnectionOpened',
   'NetworkUsageBilled',
@@ -460,24 +447,17 @@ export const W2A_EVENT_TYPES = [
   'MeterReadingRecorded',
   'WasteGenerated',
   'WasteCollected',
-  'WasteProcessed',
   'EnvironmentFieldSourceRecorded',
   'EnvironmentFieldSettled',
   'EnvironmentExposureRecorded',
   'SectorSubsidyPaid',
   'SectorSubsidyRefused',
-  'InterruptBatchDelivered',
-  'InterruptExceptionWoken',
   'LowCashReminded',
-  'AttributeBatchProduced',
-  'AttributeRevealed',
 ] as const;
 export type W2aEventType = (typeof W2A_EVENT_TYPES)[number];
 
 export type W2AEventPayloadByType = {
   readonly CharterGrantIssued: CharterEventPayload;
-  readonly CharterGrantSuspended: CharterEventPayload;
-  readonly CharterAmended: CharterEventPayload;
   readonly BuiltStockCompleted: BuiltStockEventPayload;
   readonly BuiltStockRenovated: BuiltStockEventPayload;
   readonly BuiltStockDemolished: BuiltStockEventPayload;
@@ -486,20 +466,9 @@ export type W2AEventPayloadByType = {
   readonly ResidentLifeStageChanged: LifeCourseEventPayload;
   readonly ResidentRetired: LifeCourseEventPayload;
   readonly GuardianshipEstablished: LifeCourseEventPayload;
-  readonly GuardianshipCustodyRecorded: GuardianshipCustodyEventPayload;
   readonly PregnancyStarted: PregnancyStartedEventPayload;
   readonly ResidentLaborCapacityChanged: ResidentLaborCapacityChangedPayload;
-  readonly ApprenticeshipAgreed: ApprenticeshipAgreedEventPayload;
-  readonly VocationalTrainingCompleted: VocationalTrainingCompletedPayload;
-  readonly PresenceServiceReserved: PresenceServiceEventPayload;
-  readonly PresenceServiceReleased: PresenceServiceEventPayload;
-  readonly HouseholdDurableAcquired: HouseholdDurableEventPayload;
-  readonly HouseholdDurableWorn: HouseholdDurableEventPayload;
   readonly HouseholdDurableRepaired: HouseholdDurableEventPayload;
-  readonly HouseholdDurableReplacementNeeded: HouseholdDurableEventPayload;
-  readonly VisitorArrived: VisitorEventPayload;
-  readonly VisitorDeparted: VisitorEventPayload;
-  readonly VisitorSpent: VisitorSpentEventPayload;
   readonly TransferSchedulePosted: TransferSchedulePostedEventPayload;
   readonly NetworkConnectionOpened: NetworkEventPayload;
   readonly NetworkUsageBilled: NetworkEventPayload;
@@ -510,17 +479,12 @@ export type W2AEventPayloadByType = {
   readonly MeterReadingRecorded: MeterReadingRecordedPayload;
   readonly WasteGenerated: WasteGeneratedPayload;
   readonly WasteCollected: WasteEventPayload;
-  readonly WasteProcessed: WasteEventPayload;
   readonly EnvironmentFieldSourceRecorded: EnvironmentFieldSourcePayload;
   readonly EnvironmentFieldSettled: EnvironmentFieldEventPayload;
   readonly EnvironmentExposureRecorded: EnvironmentExposurePayload;
   readonly SectorSubsidyPaid: SectorSubsidyPaidPayload;
   readonly SectorSubsidyRefused: SectorSubsidyRefusedEventPayload;
-  readonly InterruptBatchDelivered: InterruptFilterEventPayload;
-  readonly InterruptExceptionWoken: InterruptFilterEventPayload;
   readonly LowCashReminded: LowCashReminderEventPayload;
-  readonly AttributeBatchProduced: AttributeEventPayload;
-  readonly AttributeRevealed: AttributeEventPayload;
 };
 
 export type W2AEventOf<TType extends W2aEventType> = EventEnvelope<

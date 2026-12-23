@@ -33,36 +33,3 @@ export type FranchiseAgreement = {
   readonly startsAt: number;
   readonly endsAt: number;
 };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const isName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
-const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-const isBps = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
-
-/** Throws `invalid-franchise-agreement:<detail>`. */
-export function assertFranchiseAgreement(agreement: FranchiseAgreement): void {
-  if (!isRecord(agreement)) throw new Error('invalid-franchise-agreement:shape');
-  if (agreement.version !== FRANCHISE_VERSION)
-    throw new Error('invalid-franchise-agreement:version');
-  if (!isName(agreement.agreementId) || !isName(agreement.templateId))
-    throw new Error('invalid-franchise-agreement:identity');
-  if (!isName(agreement.franchisorId) || !isName(agreement.franchiseeId))
-    throw new Error('invalid-franchise-agreement:parties');
-  if (agreement.franchisorId === agreement.franchiseeId)
-    throw new Error('invalid-franchise-agreement:self');
-  if (!isAmount(agreement.franchiseFee)) throw new Error('invalid-franchise-agreement:fee');
-  if (!isBps(agreement.royaltyBps)) throw new Error('invalid-franchise-agreement:royalty');
-  if (!isTime(agreement.startsAt) || !isTime(agreement.endsAt))
-    throw new Error('invalid-franchise-agreement:time');
-  if (agreement.endsAt <= agreement.startsAt) throw new Error('invalid-franchise-agreement:window');
-}

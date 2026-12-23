@@ -11,7 +11,7 @@ import type { Offer } from '@aivilization/commerce';
 import { portDayOf, portReferencePriceAt, roundCents } from '@aivilization/economy';
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
-import type { WorldEvent } from '@aivilization/world';
+import { goodsLeftOnSale, type WorldEvent } from '@aivilization/world';
 import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import type { OutsideDemandWavesSnapshot } from './demandWaves';
@@ -192,10 +192,10 @@ export function planOutsideNodeTouristEvent(input: {
     return 10_000;
   };
 
+  const { left, takeOne } = goodsLeftOnSale(state.world);
   const candidates = Object.values(commerce.offers)
-    .filter((offer): offer is Offer & { readonly shelf: number } => {
-      if (!offer.active || offer.counter !== true) return false;
-      if ((offer.shelf ?? 0) < 1) return false;
+    .filter((offer) => {
+      if (left(offer) < 1) return false;
       if (TOURIST_EXCLUDED_COMMODITIES.has(offer.commodity)) return false;
       return offer.unitPrice <= capFor(offer.commodity);
     })
@@ -204,14 +204,16 @@ export function planOutsideNodeTouristEvent(input: {
   if (candidates.length === 0) return undefined;
 
   const rng = createSeededRandom(`${seed}:outside-world-node-tourists:${at}`);
-  const remainingShelf = new Map<string, number>();
   const bought = new Map<string, number>();
-  // Reserve at least half of each open counter's shelf (when >= 2) so tourists never wipe out
+  // Reserve at least half of what each counter or stall has (when >= 2) so tourists never wipe out
   // local residents' daily goods.
-  const reservedOf = (offer: Offer & { readonly shelf: number }) =>
-    offer.shelf >= 2 ? Math.ceil(offer.shelf / 2) : 0;
-  const leftOf = (offer: Offer & { readonly shelf: number }) =>
-    Math.max(0, (remainingShelf.get(offer.id) ?? offer.shelf) - reservedOf(offer));
+  const reserved = new Map(
+    candidates.map((offer) => {
+      const open = left(offer);
+      return [offer.id, open >= 2 ? Math.ceil(open / 2) : 0];
+    }),
+  );
+  const leftOf = (offer: Offer) => Math.max(0, left(offer) - reserved.get(offer.id)!);
 
   for (let buyer = 0; buyer < valve.touristBuyerQuota; buyer += 1) {
     const open = candidates.filter((o) => leftOf(o) >= 1);
@@ -225,7 +227,7 @@ export function planOutsideNodeTouristEvent(input: {
               : best,
           )
         : open[Math.floor(rng.nextFloat() * open.length)]!;
-    remainingShelf.set(chosen.id, leftOf(chosen) - 1);
+    takeOne(chosen);
     bought.set(chosen.id, (bought.get(chosen.id) ?? 0) + 1);
   }
 

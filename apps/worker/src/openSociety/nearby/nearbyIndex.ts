@@ -1,4 +1,9 @@
-import { isResidentPresent, registerTableIndex, type WorldProjection } from '@aivilization/world';
+import {
+  goodsOnSaleHere,
+  isResidentPresent,
+  registerTableIndex,
+  type WorldProjection,
+} from '@aivilization/world';
 import { residentActivityStage, STAGE_OF } from '../body/activityStage';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
 import {
@@ -371,13 +376,14 @@ export function publicPostsAt(state: OpenSocietyState, locationId: string): Near
   return posts.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
 }
 
-/** Active public cash counters at a place, newest first; public goods, price and seller only. */
+/** Counters and stalls at a place, newest first; public goods, price and seller only. */
 export function countersAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
   const counters: NearbyItem[] = [];
   const offers = state.world.residentCommerce?.offers;
   if (offers === undefined) return counters;
   for (const offer of countersIn(offers).get(locationId) ?? []) {
-    if (!offer.active || offer.counter !== true || offer.placeId !== locationId) continue;
+    if (!offer.active) continue;
+    if (offer.counter !== true && goodsOnSaleHere(state.world, offer) < 1) continue;
     counters.push({
       id: offer.id,
       at: offer.at,

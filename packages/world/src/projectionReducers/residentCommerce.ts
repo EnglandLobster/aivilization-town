@@ -24,6 +24,7 @@ import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { recordTownPrices } from '../outsideTrader';
 import { recordMarketCrowd } from '../marketCalendar';
+import { goodsOnSaleHere } from '../goodsOnSale';
 export function applyResidentCommerceProjection(
   w: WorldProjection,
   e: WorldEvent,
@@ -402,8 +403,8 @@ export function applyResidentCommerceProjection(
 }
 
 /**
- * passers-by-v1: each serving takes its portions off a counter shelf at the counter's price; the
- * money comes from outside into the seller's account (a firm's, as its sales, or the resident's),
+ * passers-by-v1: each serving takes its portions off a counter's shelf, or off a stall out of the
+ * seller's stock, at the price asked; the money comes from outside into the seller's account (a firm's, as its sales, or the resident's),
  * so the money supply grows by what they paid.
  */
 function applyPassersByServed(
@@ -429,25 +430,38 @@ function applyPassersByServed(
     if (
       offer === undefined ||
       !offer.active ||
-      offer.counter !== true ||
       offer.revision !== s.offerRevision ||
       offer.commodity !== s.commodity ||
       offer.unitPrice !== s.unitPrice ||
       !Number.isSafeInteger(s.quantity) ||
       s.quantity < 1 ||
-      (offer.shelf ?? 0) < s.quantity ||
+      goodsOnSaleHere({ ...w, agents, enterprises }, offer) < s.quantity ||
       s.amount !== roundCents(offer.unitPrice * s.quantity)
     )
       throw new Error('passers-by-serving-mismatch');
-    offers[s.offerId] = { ...offer, shelf: (offer.shelf ?? 0) - s.quantity };
+    const fromStall = offer.counter !== true;
+    const remaining = offer.maxQuantity - s.quantity;
+    // The revision names the terms, and the terms stay: the next visit finds the same offer.
+    offers[s.offerId] = fromStall
+      ? { ...offer, maxQuantity: remaining, active: remaining > 0 }
+      : { ...offer, shelf: (offer.shelf ?? 0) - s.quantity };
     if (offer.sellerAccount?.kind === 'enterprise') {
       const firm = enterprises[offer.sellerAccount.id];
       if (!firm) throw new Error('passers-by-unknown-seller');
-      enterprises[offer.sellerAccount.id] = applyEnterpriseCommerceCash(firm, s.amount, 'sale');
+      const paid = applyEnterpriseCommerceCash(firm, s.amount, 'sale');
+      enterprises[offer.sellerAccount.id] = fromStall
+        ? { ...paid, inventory: removeInventory(paid.inventory, s.commodity, s.quantity) }
+        : paid;
     } else {
       const agent = agents[offer.sellerId];
       if (!agent) throw new Error('passers-by-unknown-seller');
-      agents[offer.sellerId] = { ...agent, balance: agent.balance + s.amount };
+      agents[offer.sellerId] = {
+        ...agent,
+        balance: agent.balance + s.amount,
+        ...(fromStall
+          ? { inventory: removeInventory(agent.inventory, s.commodity, s.quantity) }
+          : {}),
+      };
     }
     total += s.amount;
   }

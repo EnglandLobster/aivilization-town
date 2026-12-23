@@ -21,6 +21,8 @@ import {
   CONSTRUCTION_TRADE,
   factoryStateOf,
   industryStateOf,
+  isMarketDayIndex,
+  marketCalendarScheduleOf,
   practiceHoursOf,
   propertyRegistryOf,
   siteOnParcel,
@@ -40,6 +42,7 @@ export type VerifyLoopResult = {
   readonly domain:
     | 'daily-life'
     | 'employment-business'
+    | 'commerce'
     | 'online-logistics'
     | 'household-property-bank'
     | 'outwork'
@@ -817,6 +820,55 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(buyer, 'fulfill_order', { action: 'collect_parcel', order_id: order.id });
       const after = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
       if (after <= before) throw new Error('collected parcel did not reach the inventory');
+    },
+  },
+  {
+    id: 'market-day',
+    domain: 'commerce',
+    description: 'Take a stall on market day, lay goods out, sell them to people from outside',
+    town: (manifest) => {
+      const [seller] = buildersIn(manifest);
+      const { [seller!]: before } = manifest.initialWorld.agents;
+      return {
+        ...manifest,
+        initialWorld: {
+          ...manifest.initialWorld,
+          agents: {
+            ...manifest.initialWorld.agents,
+            [seller!]: { ...before!, inventory: { ...before!.inventory, 蔬菜: 20 } },
+          },
+        },
+      };
+    },
+    async run(ctx) {
+      const [seller] = buildersIn(ctx.runtime.manifest) as [string];
+      const { world } = ctx.runtime.state;
+      const schedule = marketCalendarScheduleOf(ctx.runtime.manifest.townDefinition, world)!;
+      const day = Math.floor(world.clock.now / DAY_MS);
+      const away = Array.from({ length: 10 }, (_, i) => i + 1).find((i) =>
+        isMarketDayIndex(schedule, day + i),
+      )!;
+      ctx.advance((day + away) * DAY_MS + 6 * HOUR_MS - world.clock.now);
+      await ctx.goToAndArrive(seller, 'county-market');
+      await ctx.mustOk(seller, 'market_sell', { action: 'stall', place_id: 'county-market' });
+      const held = () => ctx.runtime.state.world.agents[seller]!.inventory['蔬菜'] ?? 0;
+      const goods = held();
+      await ctx.mustOk(seller, 'market_sell', {
+        action: 'list',
+        commodity: '蔬菜',
+        quantity: Math.floor(goods),
+        unit_price_yuan: 1,
+      });
+      const money = ctx.balanceOf(seller);
+      ctx.advance(12 * HOUR_MS);
+      const sales = (ctx.runtime.state.world.residentCommerce?.passersByRecent ?? []).filter(
+        (sale) =>
+          ctx.runtime.state.world.residentCommerce?.offers[sale.offerId]?.sellerId === seller,
+      );
+      const sold = sales.reduce((sum, sale) => sum + sale.quantity, 0);
+      if (sold < 1) throw new Error('a market-day crowd bought nothing from the stall');
+      if (held() > goods - sold) throw new Error('goods sold at the stall are still in hand');
+      if (ctx.balanceOf(seller) <= money) throw new Error('the stall sold and was not paid');
     },
   },
   {

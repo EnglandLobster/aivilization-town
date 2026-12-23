@@ -38,6 +38,7 @@ export type WorldModuleStatus = {
 
 export * from './accountingFacts';
 export * from './residentCommerce';
+export * from './goodsOnSale';
 export * from './residentParticipation';
 export * from './residentRestTime';
 export * from './residentRest';

@@ -2,16 +2,17 @@
  * passers-by-v1 (`gen2.passersBy`) and `market-calendar-v1` (`gen2.marketCalendar`) application
  * cadence: outside visits come from the one generic `outsiderFlowVisits` schedule (road meal
  * passers-by, seasonal visitors, market-day crowd and festival-window shoppers are its presets).
- * Each visit's buyers shop at the town's open counters under the same rule: half pick the cheapest
- * qualifying counter, half take the first counter their road passes; a counter that is empty,
- * overpriced or not open gets none of them. Outside money enters the seller's account and the
- * goods leave the shelf; the world's time advance stops at every visit instant, so replay serves
+ * Each visit's buyers take what is on sale where they come by, from a counter or a stall alike
+ * (`goodsOnSaleHere`): half pick the cheapest, half take the first their road passes; one that is
+ * empty, overpriced or not open gets none of them. Outside money enters the seller's account and
+ * the goods leave the shelf or the seller's stock; the world's time advance stops at every visit instant, so replay serves
  * the same buyers from the same counters.
  */
 import type { Offer } from '@aivilization/commerce';
 import { roundCents } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
+  goodsLeftOnSale,
   marketCalendarScheduleOf,
   outsiderFlowVisits,
   type MarketCalendarGood,
@@ -56,7 +57,7 @@ export function nextPassersByBoundary(
 }
 
 type CounterCandidate = {
-  readonly offer: Offer & { readonly shelf: number };
+  readonly offer: Offer;
   readonly cap: number;
 };
 
@@ -68,12 +69,10 @@ function offerCounters(
   const caps = new Map(goods.map((good) => [good.commodity, good.maxUnitPriceCents]));
   return Object.values(commerce.offers)
     .filter(
-      (offer): offer is Offer & { readonly shelf: number } =>
+      (offer) =>
         offer.active &&
-        offer.counter === true &&
         caps.has(offer.commodity) &&
         offer.unitPrice <= caps.get(offer.commodity)! &&
-        (offer.shelf ?? 0) >= 1 &&
         (places === undefined || (offer.placeId !== undefined && places.includes(offer.placeId))),
     )
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -99,7 +98,7 @@ export function passersByEffects(input: {
   const from = commerce.passersByServedAt ?? -1;
   const visits = visitsIn(input.definition, input.state, Math.max(from, now - dayMs), now, dayMs);
   if (visits.length === 0) return {};
-  const shelf = new Map<string, number>();
+  const { left, takeOne } = goodsLeftOnSale(input.state.world);
   const worldEvents: WorldEvent[] = [];
   for (const visit of visits) {
     const dayIndex = visit.dayIndex;
@@ -109,10 +108,8 @@ export function passersByEffects(input: {
       buyerOffset: number,
     ): Map<string, number> => {
       const bought = new Map<string, number>();
-      const left = (candidate: CounterCandidate) =>
-        shelf.get(candidate.offer.id) ?? candidate.offer.shelf;
       for (let buyer = 0; buyer < buyers; buyer += 1) {
-        const open = candidates.filter((candidate) => left(candidate) >= 1);
+        const open = candidates.filter((candidate) => left(candidate.offer) >= 1);
         if (open.length === 0) break;
         const chosen =
           buyer % 2 === 0
@@ -122,7 +119,7 @@ export function passersByEffects(input: {
                   : best,
               )
             : open[(buyerOffset + buyer) % open.length]!;
-        shelf.set(chosen.offer.id, left(chosen) - 1);
+        takeOne(chosen.offer);
         bought.set(chosen.offer.id, (bought.get(chosen.offer.id) ?? 0) + 1);
       }
       return bought;

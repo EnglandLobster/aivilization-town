@@ -594,6 +594,8 @@ export async function runResidentOpportunities(
       } else if (requeued && outcome.requestRejected !== undefined) {
         // A refusal of what one resident sent is not an outage: their retry opens a new
         // conversation at once, and nobody else waits.
+      } else if (requeued && options.placeOf?.(actorId).name !== thinksAt.get(actorId)) {
+        // Their place stopped and they have another: they are woken there at once.
       } else if (
         requeued &&
         failures.answersOthers(actorId, { at: runtime.state.world.clock.now })

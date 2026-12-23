@@ -3,50 +3,29 @@
  * opening transcript, small enough to watch every life and rich enough in situation to give people
  * reasons to deal with each other.
  *
- * The STRUCTURE is data written once (who lives with whom, who runs which shop, who works where):
- * sixteen households, ten private firms that compete in pairs, four public posts paid below the
- * private trades of the same tier, three working-age adults without work. A SEED varies only the
- * draws inside it: names, ages within each role's band, cash, and which id and which house each
- * person gets. Ids are assigned by a seeded permutation, so neither the id order nor the scheduler's
- * id tie-break carries the opening endowment (the audit's id/endowment confound).
+ * Its people and homes are those of any town of forty (`households.ts`); what is written here is who
+ * runs which shop and who works where: ten private firms that compete in pairs, four public posts
+ * paid below the private trades of the same tier, three working-age adults without work.
  *
  * Nothing here describes a personality, a want or a plan. The opening circumstances that come with
  * it (debts, bills, rivals, an old quarrel: `circumstances.ts`) are facts about situations.
  */
-import { openingEducationScore } from './base/schooling';
 import { createSeededRandom } from '@aivilization/sim-core';
-import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
-import { withoutFakeServiceOpening } from './fakeServices';
-import { withG2ValueLevelOpening } from './valueLevel';
-import { withG2EbikeOpening } from './ebike';
-import { g2HomeCapacity } from './opening';
 import {
   COUNTY_ENTERPRISE_TEMPLATES,
   COUNTY_PUBLIC_TEMPLATES,
-  openingPartners,
-  countyV2BlockOf,
-  countyV2InventoryValue,
   countyV2OccupationWage,
-  countyV2ResidenceFor,
-  type CountyV2Enterprise,
-  type CountyV2EmploymentContract,
-  type CountyV2FoundingFact,
-  type CountyV2Household,
-  type CountyV2LandParcel,
-  type CountyV2LeaseTerms,
   type CountyOpening,
-  type CountyV2PublicEmployer,
-  type CountyV2Relationship,
-  type CountyV2Resident,
-  type CountyV2StandingCrop,
-  type CountyV2UtilityConnection,
-  type CountyV2Visitor,
 } from './base';
+import { withG2EbikeOpening } from './ebike';
+import { withoutFakeServiceOpening } from './fakeServices';
+import { g2Population, SINGLE_TOWN_ID_PREFIX, type TownPerson } from './households';
+import { writeOpening } from './townOpening';
+import { withG2ValueLevelOpening } from './valueLevel';
 
 export const FISHBOWL_SIZE = 40;
 const DAY_MS = 86_400_000;
-const YEAR_MS = 365 * DAY_MS;
 const RETIREMENT_AGE_DAYS = 60 * 365;
 
 /** Public posts pay this share of the same tier's private anchor (no public wage premium). */
@@ -60,16 +39,6 @@ type Work =
   | { readonly kind: 'public'; readonly employer: string; readonly occupation: string }
   | { readonly kind: 'none' };
 
-type Member = {
-  /** A stable role key inside the household (`h01.father`); circumstances name roles by it. */
-  readonly role: string;
-  readonly gender: 'female' | 'male';
-  readonly age: readonly [number, number];
-  readonly work: Work;
-  /** Their parents in town, in this household or another (role keys). */
-  readonly parents?: readonly string[];
-};
-
 const owner = (firm: string): Work => ({ kind: 'owner', firm });
 const hand = (firm: string): Work => ({ kind: 'hand', firm });
 const post = (employer: string, occupation: string): Work => ({
@@ -78,75 +47,31 @@ const post = (employer: string, occupation: string): Work => ({
   occupation,
 });
 const none: Work = { kind: 'none' };
-const m = (
-  role: string,
-  gender: 'female' | 'male',
-  age: readonly [number, number],
-  work: Work = none,
-  parents?: readonly string[],
-): Member => ({ role, gender, age, work, ...(parents === undefined ? {} : { parents }) });
 
-/** The households, by role. Sixteen households, forty people. */
-export const FISHBOWL_HOUSEHOLDS: readonly (readonly Member[])[] = [
-  [
-    m('h01.grandfather', 'male', [68, 78]),
-    m('h01.father', 'male', [38, 48], owner('mill'), ['h01.grandfather']),
-    m('h01.mother', 'female', [36, 46], hand('farm-coop')),
-    m('h01.daughter', 'female', [16, 17], none, ['h01.father', 'h01.mother']),
-    m('h01.son', 'male', [9, 12], none, ['h01.father', 'h01.mother']),
-  ],
-  [
-    m('h02.father', 'male', [32, 42], owner('carpentry')),
-    m('h02.mother', 'female', [30, 40], hand('carpentry')),
-    m('h02.child1', 'male', [6, 10], none, ['h02.father', 'h02.mother']),
-    m('h02.child2', 'female', [3, 5], none, ['h02.father', 'h02.mother']),
-  ],
-  [
-    m('h03.father', 'male', [35, 45], owner('supermarket')),
-    m('h03.mother', 'female', [33, 43], post('public-school', '教师')),
-    m('h03.child', 'female', [12, 15], none, ['h03.father', 'h03.mother']),
-  ],
-  [
-    m('h04.father', 'male', [45, 55], owner('tofu'), ['h04.grandmother']),
-    m('h04.mother', 'female', [44, 54], hand('supermarket')),
-    m('h04.grandmother', 'female', [75, 85]),
-  ],
-  [
-    m('h05.husband', 'male', [28, 36], post('public-clinic', '医生')),
-    m('h05.wife', 'female', [27, 35], hand('mill')),
-    m('h05.baby', 'male', [1, 2], none, ['h05.husband', 'h05.wife']),
-  ],
-  [
-    m('h06.husband', 'male', [50, 58], owner('farm-coop')),
-    m('h06.wife', 'female', [48, 57], hand('farm-coop')),
-  ],
-  [m('h07.husband', 'male', [24, 30], hand('restaurant')), m('h07.wife', 'female', [23, 29])],
-  [m('h08.man', 'male', [25, 35], owner('repair-shop'))],
-  [
-    m('h09.mother', 'female', [40, 50], owner('grocery')),
-    m('h09.son', 'male', [14, 17], none, ['h09.mother']),
-  ],
-  [m('h10.husband', 'male', [62, 70]), m('h10.wife', 'female', [60, 68])],
-  [
-    m('h11.father', 'male', [36, 44], post('public-office', '公务员')),
-    m('h11.mother', 'female', [34, 42], owner('restaurant')),
-    m('h11.child1', 'male', [8, 12], none, ['h11.father', 'h11.mother']),
-    m('h11.child2', 'female', [5, 8], none, ['h11.father', 'h11.mother']),
-  ],
-  [m('h12.single', 'female', [19, 23])],
-  [
-    m('h13.father', 'male', [40, 50], owner('noodle-shop'), ['h13.grandmother']),
-    m('h13.mother', 'female', [38, 48], post('public-sanitation', '环卫工')),
-    m('h13.child', 'male', [10, 14], none, ['h13.father', 'h13.mother']),
-    m('h13.grandmother', 'female', [70, 80]),
-  ],
-  [m('h14.widow', 'female', [80, 88])],
-  [
-    m('h15.elder', 'male', [30, 38], hand('noodle-shop'), ['h10.husband', 'h10.wife']),
-    m('h15.younger', 'male', [26, 34], none, ['h10.husband', 'h10.wife']),
-  ],
-  [m('h16.man', 'male', [55, 59], owner('vocational'))],
-];
+/** Who works where on the street, by role (`households.ts`); three of working age do not. */
+const WORK: Readonly<Record<string, Work>> = {
+  'h01.father': owner('mill'),
+  'h01.mother': hand('farm-coop'),
+  'h02.father': owner('carpentry'),
+  'h02.mother': hand('carpentry'),
+  'h03.father': owner('supermarket'),
+  'h03.mother': post('public-school', '教师'),
+  'h04.father': owner('tofu'),
+  'h04.mother': hand('supermarket'),
+  'h05.husband': post('public-clinic', '医生'),
+  'h05.wife': hand('mill'),
+  'h06.husband': owner('farm-coop'),
+  'h06.wife': hand('farm-coop'),
+  'h07.husband': hand('restaurant'),
+  'h08.man': owner('repair-shop'),
+  'h09.mother': owner('grocery'),
+  'h11.father': post('public-office', '公务员'),
+  'h11.mother': owner('restaurant'),
+  'h13.father': owner('noodle-shop'),
+  'h13.mother': post('public-sanitation', '环卫工'),
+  'h15.elder': hand('noodle-shop'),
+  'h16.man': owner('vocational'),
+};
 
 /** The ten firms, in founding order; the noodle shop is a partnership with its first hand. */
 const FIRMS = [
@@ -171,122 +96,6 @@ const PUBLIC_EMPLOYERS = [
 /** A small county street's firm holds a fifth of the county template's stock and a third of its cash. */
 const STOCK_SHARE = 0.2;
 const CASH_SHARE = 0.3;
-
-const SURNAMES = [
-  '王',
-  '李',
-  '张',
-  '刘',
-  '陈',
-  '杨',
-  '赵',
-  '黄',
-  '周',
-  '吴',
-  '徐',
-  '孙',
-  '胡',
-  '朱',
-  '高',
-  '林',
-  '何',
-  '郭',
-  '马',
-  '罗',
-  '梁',
-  '宋',
-  '郑',
-  '谢',
-  '韩',
-  '唐',
-  '冯',
-  '于',
-  '董',
-  '萧',
-];
-const MALE_NAMES = [
-  '建国',
-  '志强',
-  '国庆',
-  '德福',
-  '永强',
-  '明辉',
-  '大勇',
-  '志刚',
-  '振华',
-  '海涛',
-  '卫东',
-  '建军',
-  '春生',
-  '保平',
-  '新民',
-  '俊杰',
-  '浩然',
-  '子轩',
-  '宇航',
-  '博文',
-  '金宝',
-  '树林',
-  '长江',
-  '红兵',
-  '立新',
-];
-const FEMALE_NAMES = [
-  '秀兰',
-  '桂英',
-  '海燕',
-  '玉梅',
-  '春霞',
-  '秀英',
-  '丽娟',
-  '淑珍',
-  '红梅',
-  '雪梅',
-  '月兰',
-  '慧芳',
-  '美玲',
-  '晓燕',
-  '翠花',
-  '凤琴',
-  '欣怡',
-  '雨涵',
-  '梓萱',
-  '思琪',
-  '佳慧',
-  '素芬',
-  '巧云',
-  '爱华',
-  '冬梅',
-];
-
-const pad = (value: number, width: number) => String(value).padStart(width, '0');
-
-type Person = {
-  readonly role: string;
-  readonly household: number;
-  readonly gender: 'female' | 'male';
-  readonly ageDays: number;
-  readonly work: Work;
-  readonly parents: readonly string[];
-};
-
-/** Fisher–Yates with the seeded generator. */
-function shuffled<T>(items: readonly T[], rng: { nextFloat(): number }): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng.nextFloat() * (i + 1));
-    [out[i], out[j]] = [out[j]!, out[i]!];
-  }
-  return out;
-}
-
-function lifeStageOf(ageDays: number): CountyV2Resident['lifeStage'] {
-  if (ageDays < 3 * 365) return 'infant';
-  if (ageDays < 12 * 365) return 'child';
-  if (ageDays < 18 * 365) return 'adolescent';
-  if (ageDays < RETIREMENT_AGE_DAYS) return 'adult';
-  return 'elder';
-}
 
 const template = (id: string) => {
   const found = COUNTY_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
@@ -372,556 +181,109 @@ export type FishbowlOpening = {
 };
 
 /**
- * The fishbowl opening for a seed. The same seed always gives the same bytes; a different seed
+ * The street's opening for a seed. The same seed always gives the same bytes; a different seed
  * changes names, ages, cash and the id/house assignment, never the roles.
  */
 export function countyFishbowlOpening(seed: string): FishbowlOpening {
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('fishbowl-seed-required');
   const rng = createSeededRandom(`county-town-2024-g2-n40:${seed}`);
-  const people: Person[] = [];
-  FISHBOWL_HOUSEHOLDS.forEach((members, household) => {
-    for (const member of members) {
-      const years =
-        member.age[0] + Math.floor(rng.nextFloat() * (member.age[1] - member.age[0] + 1));
-      people.push({
-        role: member.role,
-        household,
-        gender: member.gender,
-        ageDays: years * 365 + Math.floor(rng.nextFloat() * 365),
-        work: member.work,
-        parents: member.parents ?? [],
-      });
-    }
-  });
-  if (people.length !== FISHBOWL_SIZE) throw new Error('fishbowl-size');
+  const population = g2Population(FISHBOWL_SIZE, { idPrefix: SINGLE_TOWN_ID_PREFIX, rng });
+  const workOf = ({ role }: { readonly role: string }): Work => WORK[role] ?? none;
+  const staffOf = (at: (work: Work) => boolean) =>
+    population.people.filter((person) => at(workOf(person)));
 
-  // Ids and houses by seeded permutation: the order of ids says nothing about who anyone is.
-  const ids = shuffled(
-    people.map((_, index) => index),
-    rng,
-  );
-  const idOfRole: Record<string, string> = {};
-  people.forEach((person, index) => (idOfRole[person.role] = `g2-r${pad(ids[index]! + 1, 2)}`));
-  const houseOrder = shuffled(
-    FISHBOWL_HOUSEHOLDS.map((_, index) => index),
-    rng,
-  );
-  const householdId = (household: number) => `g2-h${pad(houseOrder[household]! + 1, 2)}`;
-  // Homes are packed near capacity (6 beds each, 48 for 40 residents) leaving a spare bed per
-  // home: a lodger fits, a new household looks for land. Seeded home order breaks ties.
-  const homeOrder = [...new Set(houseOrder.map((index) => index % 8))].map((index) =>
-    countyV2ResidenceFor(index),
-  );
-  const homeCapacity = g2HomeCapacity(FISHBOWL_SIZE);
-  const occupied = new Map<string, number>();
-  const homeByHousehold = new Map<number, string>();
-  const bySize = FISHBOWL_HOUSEHOLDS.map((members, household) => ({
-    household,
-    size: members.length,
-  })).sort((left, right) => right.size - left.size || left.household - right.household);
-  for (const { household, size } of bySize) {
-    let best: string | undefined;
-    let bestRoom = -1;
-    for (const home of homeOrder) {
-      const room = homeCapacity - (occupied.get(home) ?? 0);
-      if (room < size) continue;
-      if (room > bestRoom) {
-        bestRoom = room;
-        best = home;
-      }
-    }
-    if (best === undefined) throw new Error(`fishbowl-homes-full:${household}`);
-    occupied.set(best, (occupied.get(best) ?? 0) + size);
-    homeByHousehold.set(household, best);
-  }
-  const homeOf = (household: number) => homeByHousehold.get(household)!;
-
-  // Names: one surname per household (a wife keeps her own; grown sons carry their father's into
-  // a home of their own), given names drawn without repeat.
-  const surnames = shuffled(SURNAMES, rng);
-  const male = shuffled(MALE_NAMES, rng);
-  const female = shuffled(FEMALE_NAMES, rng);
-  let spare = FISHBOWL_HOUSEHOLDS.length;
-  const nameOf = new Map<string, string>();
-  for (const person of people) {
-    const spouse = /\.(mother|wife|grandmother)$/u.test(person.role);
-    const family = people.find((other) => person.parents.includes(other.role)) ?? person;
-    const surname = spouse ? surnames[spare++ % surnames.length]! : surnames[family.household]!;
-    const given = (person.gender === 'male' ? male : female).shift()!;
-    nameOf.set(person.role, `${surname}${given}`);
-  }
-
-  const roleOf = new Map(people.map((person) => [idOfRole[person.role]!, person]));
-  const employers = new Map<string, { owner?: string; hands: string[] }>();
-  for (const firm of FIRMS) employers.set(firm, { hands: [] });
-  const publicStaff = new Map<string, { id: string; occupation: string }[]>();
-  for (const employer of PUBLIC_EMPLOYERS) publicStaff.set(employer, []);
-  for (const person of people) {
-    const id = idOfRole[person.role]!;
-    if (person.work.kind === 'owner') employers.get(person.work.firm)!.owner = id;
-    if (person.work.kind === 'hand') employers.get(person.work.firm)!.hands.push(id);
-    if (person.work.kind === 'public')
-      publicStaff.get(person.work.employer)!.push({ id, occupation: person.work.occupation });
-  }
-
-  const enterprises: CountyV2Enterprise[] = FIRMS.map((firm) => {
+  const firms = FIRMS.map((firm) => {
     const base = template(firm);
-    const staff = employers.get(firm)!;
-    if (staff.owner === undefined) throw new Error(`fishbowl-firm-without-owner:${firm}`);
+    const [boss] = staffOf((work) => work.kind === 'owner' && work.firm === firm);
+    if (boss === undefined) throw new Error(`fishbowl-firm-without-owner:${firm}`);
     return {
-      id: base.id,
-      name: base.name,
-      chain: base.chain,
-      industryTag: base.industryTag,
-      ownerId: staff.owner,
-      ...openingPartners(base, staff.hands),
-      placeId: base.placeId,
-      employeeIds: staff.hands,
-      cash: Math.round((base.cash * CASH_SHARE) / 10_000) * 10_000,
-      fixedCapitalValue: Math.round(base.fixedCapitalValue * STOCK_SHARE),
-      monthlyRent: Math.round(base.monthlyRent * 0.5),
-      inventory: scaledStock(base.inventory),
-      buildings: base.buildings,
-      ...(base.line === undefined ? {} : { productionRecipeId: base.line }),
-      note: base.name,
+      template: {
+        ...base,
+        cash: Math.round((base.cash * CASH_SHARE) / 10_000) * 10_000,
+        fixedCapitalValue: Math.round(base.fixedCapitalValue * STOCK_SHARE),
+        monthlyRent: Math.round(base.monthlyRent * 0.5),
+        inventory: scaledStock(base.inventory),
+      },
+      ownerId: boss.id,
+      handIds: staffOf((work) => work.kind === 'hand' && work.firm === firm).map(({ id }) => id),
     };
   });
-  const publicEmployers: CountyV2PublicEmployer[] = PUBLIC_EMPLOYERS.map((id) => {
-    const base = publicTemplate(id);
-    return {
-      id: base.id,
-      name: base.name,
-      industryTag: base.industryTag,
-      placeId: base.placeId,
-      employeeIds: publicStaff.get(id)!.map((entry) => entry.id),
-      budgetAccount: base.budgetAccount,
-    };
-  });
-
-  const contracts: CountyV2EmploymentContract[] = [];
-  for (const enterprise of enterprises) {
-    const base = template(enterprise.id);
-    const add = (employeeId: string, occupationName: string) =>
-      contracts.push({
-        contractId: `g2-c-${enterprise.id}-${employeeId}`,
-        employeeId,
-        employerId: enterprise.id,
-        employerKind: 'private',
-        occupationName,
-        industryTag: enterprise.industryTag,
-        workplaceId: enterprise.placeId,
-        dailyWage: fishbowlDailyWage(occupationName, 'private'),
-        weeklyHours: 40,
-        shift: enterprise.id === 'noodle-shop' ? 'split' : 'day',
-        termMs: 2 * YEAR_MS,
-      });
-    add(enterprise.ownerId, base.ownerJob);
-    enterprise.employeeIds.forEach((employeeId, index) =>
-      add(employeeId, base.workerJobs[index % base.workerJobs.length]!),
-    );
-  }
-  for (const employer of publicEmployers)
-    for (const { id, occupation } of publicStaff.get(employer.id)!)
-      contracts.push({
-        contractId: `g2-c-${employer.id}-${id}`,
-        employeeId: id,
-        employerId: employer.id,
-        employerKind: 'public',
-        occupationName: occupation,
-        industryTag: employer.industryTag,
-        workplaceId: employer.placeId,
-        dailyWage: fishbowlDailyWage(occupation, 'public'),
-        weeklyHours: 40,
-        shift: 'day',
-        termMs: 3 * YEAR_MS,
-      });
-  const contractOf = new Map(contracts.map((contract) => [contract.employeeId, contract]));
+  const employers = PUBLIC_EMPLOYERS.map((id) => ({
+    id,
+    staff: population.people.flatMap((person) => {
+      const work = workOf(person);
+      return work.kind === 'public' && work.employer === id
+        ? [{ id: person.id, occupation: work.occupation }]
+        : [];
+    }),
+  }));
 
   // Cash by situation, never by id: a firm owner's own purse is thin (the firm holds the till),
   // a wage earner's a few weeks of pay, a person without work little, an elder their savings.
-  const cashFor = (person: Person): number => {
+  const cashOf = (person: TownPerson): number => {
     const draw = (low: number, high: number) =>
       Math.round((low + rng.nextFloat() * (high - low)) / 1_000) * 1_000;
     if (person.ageDays < 18 * 365) return draw(0, 20_000);
     if (person.ageDays >= RETIREMENT_AGE_DAYS) return draw(300_000, 1_600_000);
-    if (person.work.kind === 'owner') return draw(150_000, 600_000);
-    if (person.work.kind === 'none') return draw(20_000, 120_000);
+    const { kind } = workOf(person);
+    if (kind === 'owner') return draw(150_000, 600_000);
+    if (kind === 'none') return draw(20_000, 120_000);
     return draw(120_000, 450_000);
   };
 
-  const residents: CountyV2Resident[] = people
-    .map((person): CountyV2Resident => {
-      const id = idOfRole[person.role]!;
-      const contract = contractOf.get(id);
-      const retired = person.ageDays >= RETIREMENT_AGE_DAYS;
-      const adult = person.ageDays >= 18 * 365;
-      const employerKind: CountyV2Resident['employerKind'] =
-        contract === undefined ? (adult && !retired ? 'self' : 'none') : contract.employerKind;
-      const members = people.filter((other) => other.household === person.household);
-      return {
-        id,
-        displayName: nameOf.get(person.role)!,
-        householdId: householdId(person.household),
-        ageDays: person.ageDays,
-        lifeStage: lifeStageOf(person.ageDays),
-        gender: person.gender,
-        // What the opening record says about where they stand, in the v2 vocabulary.
-        background:
-          employerKind === 'public'
-            ? '在公家单位上班'
-            : employerKind === 'private'
-              ? '受雇于人或自己做买卖'
-              : !adult
-                ? '由家里照料'
-                : retired
-                  ? '已经退休'
-                  : '操持家务，也做点自己的营生',
-        locationId:
-          contract !== undefined
-            ? contract.workplaceId
-            : !adult && person.ageDays >= 6 * 365
-              ? 'county-school'
-              : homeOf(person.household),
-        residenceLocationId: homeOf(person.household),
-        educationScore: openingEducationScore(person.ageDays, rng.nextFloat()),
-        balance: cashFor(person),
-        residentialTier: 1,
-        job: contract?.occupationName ?? null,
-        employerId: contract?.employerId ?? null,
-        employerKind,
-        retired,
-        pregnant: false,
-        inventory: adult && rng.nextFloat() < 0.5 ? { 大米: 3, 蔬菜: 2, 食用油: 0.5 } : {},
-        relatedIds: [
-          ...members.filter((other) => other !== person).map((other) => idOfRole[other.role]!),
-          ...people
-            .filter(
-              (other) =>
-                other.household !== person.household &&
-                (person.parents.includes(other.role) || other.parents.includes(person.role)),
-            )
-            .map((other) => idOfRole[other.role]!),
-        ],
-      };
-    })
-    .sort((a, b) => a.id.localeCompare(b.id));
-
-  // Family edges: everyone in a household with its head (the first adult); and who is whose parent.
-  const relationships: CountyV2Relationship[] = [];
-  const households: CountyV2Household[] = FISHBOWL_HOUSEHOLDS.map((members, index) => {
-    const memberIds = members.map((member) => idOfRole[member.role]!);
-    const adults = members.filter(
-      (member) =>
-        people.find((person) => person.role === member.role)!.ageDays >= 18 * 365 &&
-        /\.(father|mother|husband|wife|man|single|elder|younger|widow)$/u.test(member.role),
-    );
-    const head = idOfRole[(adults[0] ?? members[0]!).role]!;
-    const own: CountyV2Relationship[] = memberIds
-      .filter((id) => id !== head)
-      .map((id) => ({ fromId: head, toId: id, kind: 'family' }));
-    for (const relation of own) relationships.push(relation);
-    const couple = members.filter((member) => /\.(father|mother|husband|wife)$/u.test(member.role));
-    const partnerIds =
-      couple.length === 2
-        ? ([idOfRole[couple[0]!.role]!, idOfRole[couple[1]!.role]!] as const)
-        : undefined;
-    return {
-      householdId: householdId(index),
-      displayName: `${nameOf.get(members[0]!.role)!.slice(0, 1)}家`,
-      residenceLocationId: homeOf(index),
-      memberIds,
-      relationships: own,
-      ...(partnerIds === undefined ? {} : { partnerIds }),
-      monthlyRemittance: 0,
-      monthlyRent: 50_000 + (houseOrder[index]! % 4) * 10_000,
-    };
-  }).sort((a, b) => a.householdId.localeCompare(b.householdId));
-  for (const person of people)
-    for (const role of person.parents)
-      relationships.push({
-        fromId: idOfRole[role]!,
-        toId: idOfRole[person.role]!,
-        kind: 'parent',
-      });
-  for (const enterprise of enterprises) {
-    const staff = [enterprise.ownerId, ...enterprise.employeeIds];
-    for (const a of staff)
-      for (const b of staff)
-        if (a < b) relationships.push({ fromId: a, toId: b, kind: 'colleague' });
-  }
-  const byBlock = new Map<string, string[]>();
-  for (const household of households) {
-    const block = countyV2BlockOf(household.residenceLocationId);
-    byBlock.set(block, [...(byBlock.get(block) ?? []), ...household.memberIds]);
-  }
-  for (const members of byBlock.values())
-    for (let a = 0; a < members.length; a += 1)
-      for (let b = a + 1; b < members.length; b += 1)
-        if (roleOf.get(members[a]!)!.household !== roleOf.get(members[b]!)!.household)
-          relationships.push({ fromId: members[a]!, toId: members[b]!, kind: 'neighbour' });
-
-  // Land: one production parcel per firm, one residence parcel per household, all public leases.
-  const parcels: CountyV2LandParcel[] = [];
-  const leases: CountyV2LeaseTerms[] = [];
-  const lease = (
-    parcelId: string,
-    lesseeId: string,
-    rent: number,
-    use: 'production' | 'residence',
-  ) =>
-    leases.push({
-      version: 'land-tenure-v1',
-      leaseId: `lease-${use === 'production' ? 'e' : 'h'}-${lesseeId}`,
-      parcelId,
-      lessorId: 'public',
-      lesseeId,
-      use,
-      from: 0,
-      to: 10 * YEAR_MS,
-      rentPerPeriod: rent,
-      due: {
-        version: 'due-schedule-v1',
-        cadence: 'monthly',
-        firstDueAt: 30 * DAY_MS,
-        graceMs: 3 * DAY_MS,
-      },
-      transferable: true,
-      subleaseAllowed: use === 'production',
-    });
-  for (const enterprise of enterprises) {
-    const parcelId = `parcel-e-${enterprise.id}`;
-    parcels.push({
-      version: 'land-tenure-v1',
-      parcelId,
-      owner: 'public',
-      areaSqm: 600,
-      use: 'production',
-    });
-    lease(parcelId, enterprise.id, enterprise.monthlyRent, 'production');
-  }
-  for (const household of households) {
-    const parcelId = `parcel-h-${household.householdId}`;
-    parcels.push({
-      version: 'land-tenure-v1',
-      parcelId,
-      owner: 'public',
-      areaSqm: 120,
-      use: 'residence',
-    });
-    lease(parcelId, household.householdId, household.monthlyRent, 'residence');
-  }
-
-  const standingCrops: CountyV2StandingCrop[] = [
-    {
-      // Mid-season opening: a standing vegetable plot is two days from harvest (spoils after 7 days
-      // if left unharvested), while paddy is still months away.
-      parcelId: 'parcel-e-farm-coop',
-      crop: '蔬菜',
-      areaSqm: 3_000,
-      plantedOnDay: 0,
-      expectedHarvestDay: 2,
-      expectedQuantity: 2_600,
-    },
-    {
-      parcelId: 'parcel-e-farm-coop',
-      crop: '稻谷',
-      areaSqm: 9_000,
-      plantedOnDay: 0,
-      expectedHarvestDay: 150,
-      expectedQuantity: 8_000,
-    },
-  ];
-  const utilityConnections: CountyV2UtilityConnection[] = [
-    ...enterprises.flatMap((enterprise) => [
+  const opening = writeOpening({
+    n: FISHBOWL_SIZE,
+    seed,
+    population,
+    rng,
+    firms,
+    employers,
+    publicWage: (occupation) => fishbowlDailyWage(occupation, 'public'),
+    cashOf,
+    monthlyRemittance: () => 0,
+    firmParcelSqm: 600,
+    standingCrops: [
       {
-        connectionId: `conn-g2-electric-${enterprise.id}`,
-        accountId: enterprise.id,
-        carrier: '电',
-        mode: 'metered' as const,
-        meterId: `meter-g2-electric-${enterprise.id}`,
+        // Mid-season opening: a standing vegetable plot is two days from harvest (spoils after 7
+        // days if left unharvested), while paddy is still months away.
+        parcelId: 'parcel-e-farm-coop',
+        crop: '蔬菜',
+        areaSqm: 3_000,
+        plantedOnDay: 0,
+        expectedHarvestDay: 2,
+        expectedQuantity: 2_600,
       },
       {
-        connectionId: `conn-g2-water-${enterprise.id}`,
-        accountId: enterprise.id,
-        carrier: '水',
-        mode: 'metered' as const,
-        meterId: `meter-g2-water-${enterprise.id}`,
-      },
-    ]),
-    ...households.flatMap((household) => [
-      {
-        connectionId: `conn-g2-electric-${household.householdId}`,
-        accountId: household.householdId,
-        carrier: '电',
-        mode: 'metered' as const,
-        meterId: `meter-g2-electric-${household.householdId}`,
-      },
-      {
-        connectionId: `conn-g2-water-${household.householdId}`,
-        accountId: household.householdId,
-        carrier: '水',
-        mode: 'metered' as const,
-        meterId: `meter-g2-water-${household.householdId}`,
-      },
-    ]),
-  ];
-  const visitors: CountyV2Visitor[] = [5, 12].map((day, index) => ({
-    visitorId: `g2-v${pad(index + 1, 2)}`,
-    reason: 'passerby',
-    walletId: `wallet-outside-g2-${index + 1}`,
-    arrivesAt: day * DAY_MS,
-    leavesAt: (day + 2) * DAY_MS,
-    scheduleId: index === 0 ? 'spring-fair' : 'summer-market',
-  }));
-  const wasteStops = [
-    'county-market',
-    'county-noodle-shop',
-    'county-restaurant',
-    'county-supermarket',
-    'county-grocery',
-  ];
-
-  const foundingFacts: CountyV2FoundingFact[] = [
-    ...residents.map((resident) => ({
-      id: `g2-fact-resident-${resident.id}`,
-      kind: 'resident-founded',
-      at: 0,
-      subject: resident.id,
-      detail: {
-        displayName: resident.displayName,
-        householdId: resident.householdId,
-        ageDays: resident.ageDays,
-        lifeStage: resident.lifeStage,
-        job: resident.job,
-        employerId: resident.employerId,
-        balance: resident.balance,
-      },
-    })),
-    ...households.map((household) => ({
-      id: `g2-fact-household-${household.householdId}`,
-      kind: 'household-registered',
-      at: 0,
-      subject: household.householdId,
-      detail: {
-        memberIds: household.memberIds,
-        residenceLocationId: household.residenceLocationId,
-      },
-    })),
-    ...enterprises.map((enterprise) => ({
-      id: `g2-fact-enterprise-${enterprise.id}`,
-      kind: 'enterprise-founded',
-      at: 0,
-      subject: enterprise.id,
-      detail: {
-        name: enterprise.name,
-        chain: enterprise.chain,
-        ownerId: enterprise.ownerId,
-        employeeIds: enterprise.employeeIds,
-        cash: enterprise.cash,
-        inventoryValue: countyV2InventoryValue(enterprise.inventory),
-        placeId: enterprise.placeId,
-      },
-    })),
-    ...contracts.map((contract) => ({
-      id: `g2-fact-contract-${contract.contractId}`,
-      kind: 'employment-started',
-      at: 0,
-      subject: contract.employeeId,
-      detail: {
-        employerId: contract.employerId,
-        employerKind: contract.employerKind,
-        occupationName: contract.occupationName,
-        dailyWage: contract.dailyWage,
-      },
-    })),
-    ...leases.map((entry) => ({
-      id: `g2-fact-lease-${entry.leaseId}`,
-      kind: 'lease-signed',
-      at: 0,
-      subject: entry.lesseeId,
-      detail: { parcelId: entry.parcelId, rentPerPeriod: entry.rentPerPeriod },
-    })),
-  ];
-
-  const householdCash = residents.reduce((sum, resident) => sum + resident.balance, 0);
-  const enterpriseCash = enterprises.reduce((sum, enterprise) => sum + enterprise.cash, 0);
-  const openingBalanceSheet: OpeningBalanceSheet = {
-    version: 'opening-balance-sheet-v1',
-    currency: 'CNY',
-    accounts: [
-      {
-        sector: 'household',
-        cash: householdCash,
-        deposits: 0,
-        loansReceivable: 0,
-        loansPayable: 0,
-        inventoryValue: 0,
-        fixedCapitalValue: 0,
-      },
-      {
-        sector: 'enterprise',
-        cash: enterpriseCash,
-        deposits: 0,
-        loansReceivable: 0,
-        loansPayable: 0,
-        inventoryValue: enterprises.reduce(
-          (sum, enterprise) => sum + countyV2InventoryValue(enterprise.inventory),
-          0,
-        ),
-        fixedCapitalValue: enterprises.reduce(
-          (sum, enterprise) => sum + enterprise.fixedCapitalValue,
-          0,
-        ),
-      },
-      {
-        sector: 'treasury',
-        cash: FISHBOWL_TREASURY,
-        deposits: 0,
-        loansReceivable: 0,
-        loansPayable: 0,
-        inventoryValue: 0,
-        fixedCapitalValue: 0,
-      },
-      {
-        sector: 'bank',
-        cash: FISHBOWL_BANK_RESERVES,
-        deposits: 0,
-        loansReceivable: 0,
-        loansPayable: 0,
-        inventoryValue: 0,
-        fixedCapitalValue: 0,
+        parcelId: 'parcel-e-farm-coop',
+        crop: '稻谷',
+        areaSqm: 9_000,
+        plantedOnDay: 0,
+        expectedHarvestDay: 150,
+        expectedQuantity: 8_000,
       },
     ],
-  };
-
+    pregnancies: [],
+    visitors: [5, 12].map((day, index) => ({
+      visitorId: `g2-v${String(index + 1).padStart(2, '0')}`,
+      reason: 'passerby',
+      walletId: `wallet-outside-g2-${index + 1}`,
+      arrivesAt: day * DAY_MS,
+      leavesAt: (day + 2) * DAY_MS,
+      scheduleId: index === 0 ? 'spring-fair' : 'summer-market',
+    })),
+    wasteStops: [
+      'county-market',
+      'county-noodle-shop',
+      'county-restaurant',
+      'county-supermarket',
+      'county-grocery',
+    ],
+    treasury: FISHBOWL_TREASURY,
+    bankReserves: FISHBOWL_BANK_RESERVES,
+  });
   return deepFreeze({
-    opening: withG2ValueLevelOpening(
-      withoutFakeServiceOpening(
-        withG2EbikeOpening(
-          {
-            n: FISHBOWL_SIZE,
-            seed,
-            households,
-            residents,
-            enterprises,
-            publicEmployers,
-            employmentContracts: contracts,
-            parcels,
-            leases,
-            standingCrops,
-            pregnancies: [],
-            relationships,
-            visitors,
-            utilityConnections,
-            wasteStops,
-            foundingFacts,
-            openingBalanceSheet,
-          },
-          seed,
-        ),
-      ),
-    ),
-    idOfRole,
+    opening: withG2ValueLevelOpening(withoutFakeServiceOpening(withG2EbikeOpening(opening, seed))),
+    idOfRole: Object.fromEntries(population.people.map(({ role, id }) => [role, id])),
   });
 }
 

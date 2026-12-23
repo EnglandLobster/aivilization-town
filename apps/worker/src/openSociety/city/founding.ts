@@ -9,7 +9,7 @@
  * firms' opening fleet. A definition without these clauses opens nothing, so every earlier town
  * stays byte-identical.
  */
-import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { diffusionStepMs, type NetworkCustomerKind } from '@aivilization/premises';
 import {
   foundW3CityWorld,
@@ -23,7 +23,7 @@ export const CITY_DAY_MS = 86_400_000;
 
 /** The customer kind of each written connection: a household account or a firm's. */
 function customerKinds(definition: TownDefinition): Record<string, NetworkCustomerKind> {
-  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   const households = new Set(opening?.households.map((household) => household.householdId) ?? []);
   const kinds: Record<string, NetworkCustomerKind> = {};
   for (const connection of definition.w2?.utilityNetwork.connections ?? [])
@@ -38,7 +38,7 @@ function customerKinds(definition: TownDefinition): Record<string, NetworkCustom
 function openingFleet(definition: TownDefinition): readonly CarriageVehicleState[] {
   const fleet = definition.w3?.carriage?.fleet;
   if (fleet === undefined) return [];
-  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   return (opening?.enterprises ?? [])
     .filter((enterprise) => enterprise.industryTag === fleet.industryTag)
     .flatMap((enterprise) =>
@@ -70,7 +70,7 @@ export function w3CityFoundingInput(
     if (w3.districts.utilityLaw !== undefined && definition.w2?.utilityNetwork !== undefined) {
       const kinds = customerKinds(definition);
       const opening =
-        definition.gen2 === undefined ? undefined : countyV3FamilyOpeningOfDefinition(definition);
+        definition.gen2 === undefined ? undefined : countyOpeningOfDefinition(definition);
       const openIds =
         definition.gen2 === undefined
           ? undefined

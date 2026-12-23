@@ -8,7 +8,7 @@ import {
   firmAt,
   publicPostVacancies,
 } from '@aivilization/world';
-import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { habitText } from '../agreements/agreementViews';
 import { residentIdentity } from '../residentIdentity';
@@ -117,7 +117,7 @@ export function stakesFor(
       name: residentIdentity(state, manifest, id)?.displayName ?? id,
     };
   };
-  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   const myHousehold = opening?.households.find((h) => h.memberIds.includes(actorId));
   const utilityLedger = utilityNetworkLedgerOf(state.world);
   const circumstances = definition.gen2.circumstances;

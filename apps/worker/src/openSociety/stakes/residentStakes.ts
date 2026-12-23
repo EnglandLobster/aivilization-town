@@ -18,7 +18,7 @@ import {
 } from '@aivilization/world';
 import { publicPostDecision } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
-import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 type PublicSpeechItem = {
   readonly kind: 'post' | 'review' | 'reply';
   readonly id: string;
@@ -551,7 +551,7 @@ export function residentStakes(
   const opening =
     manifest.townDefinition === undefined
       ? undefined
-      : countyV3FamilyOpeningOfDefinition(manifest.townDefinition);
+      : countyOpeningOfDefinition(manifest.townDefinition);
   const myHousehold = opening?.households.find((h) => h.memberIds.includes(actorId));
   const partyLabel = (id: string) => {
     const entId = parseEnterprisePartyId(id);

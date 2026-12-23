@@ -38,7 +38,7 @@ test('civ member towns pass the override through founding; invalid or unsupporte
   const definition = foundingManifest(
     values({ profile: 'county-g2', count: '40' }),
   ).townDefinition!;
-  const member = civMemberManifest('civilization-2024-g2-v2', 'lingkou', definition, {
+  const member = civMemberManifest('civilization-2024-g2', 'lingkou', definition, {
     root: ['.'],
     seed: 's1',
     'wake-lookahead-minutes': '120',

@@ -11,11 +11,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import {
-  countyG2Opening,
-  countyTownG2DefinitionFor,
-  type CountyG2Size,
-} from '@aivilization/content/countyTown2024G2';
+import { countyG2Opening, countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 import {
   COMMON_ACCOUNTS_POLICY,
   DEFAULT_PENSION_SCHEDULE,
@@ -66,7 +62,7 @@ function expectRealisticYuan(label: string, cents: number, minYuan: number, maxY
   ).toBeGreaterThan(maxCents);
 }
 
-const G2_BANDS: readonly CountyG2Size[] = [40, 150, 300];
+const G2_BANDS: readonly number[] = [40, 150, 300];
 
 const UTILITY_AND_WASTE_GOODS = new Set(['电', '水', '运输服务', '垃圾']);
 const STAPLE_FOOD_GOODS = new Set([

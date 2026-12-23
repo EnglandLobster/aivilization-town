@@ -14,7 +14,7 @@
  * A cadence only enumerates boundaries and calls the owning decision through a `world` handler; it
  * never carries a formula. It touches only due entities and catches up boundary by boundary.
  */
-import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import {
   economicAccount,
   planDistrictSeriesPublication,
@@ -213,7 +213,7 @@ function districtSeries(
   const basePeriod = definition.w2b?.statistics?.priceBasket.basePeriod ?? '2024-01';
   const k = terms.seriesSuppressionK ?? definition.w2b?.statistics?.suppression.thresholdK ?? 3;
   const ledger = readCityLedgerFamily(input.state.w3?.families.cityLedger);
-  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   // Where a receiving account sits: a person's home, a household's home, a firm's place.
   const homeOf = (accountId: string): string | undefined => {
     const id = accountId.slice(accountId.indexOf(':') + 1);

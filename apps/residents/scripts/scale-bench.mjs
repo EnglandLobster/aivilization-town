@@ -622,7 +622,7 @@ async function runTokensChild() {
       '--root',
       root,
       '--preset',
-      'civilization-2024-g2-v2',
+      'civilization-2024-g2',
       '--seed',
       'civ-g2-default',
     ]);
@@ -739,7 +739,7 @@ async function runTokensChild() {
     return {
       kind: 'tokens',
       evidence: 'script',
-      preset: 'civilization-2024-g2-v2',
+      preset: 'civilization-2024-g2',
       townId,
       residents: ids.length,
       initMs: round(initMs),
@@ -1219,7 +1219,7 @@ async function main() {
       'Runs use scripted residents through the real runtime/journal with no model or network; they measure engine and storage capacity, not society dynamics or model quality.',
       'Token counts are estimates from estimateTokens/estimateRequestTokens on slim gen2 opening/wake prompts built from real contexts; C0/C1 prefix caching behavior is not measured here.',
       'Capacity extrapolations cite model rates and KV size from town-throughput.mjs (measured elsewhere) and are explicitly extrapolated.',
-      'Single-town ladder uses county-g2 (with capacity override); token probe uses a real civilization-2024-g2-v2 member.',
+      'Single-town ladder uses county-g2 (with capacity override); token probe uses a real civilization-2024-g2 member.',
     ],
     outputs: {},
   };

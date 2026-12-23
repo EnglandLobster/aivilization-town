@@ -8,12 +8,7 @@
  */
 import type { TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../../deepFreeze';
-import {
-  COUNTY_DEFAULT_SEED,
-  countyTownV2Opening,
-  type CountyOpening,
-  type CountyV2Size,
-} from '..';
+import { type CountyOpening } from '..';
 import { COUNTY_W3 } from './w3';
 
 /**

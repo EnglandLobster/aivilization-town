@@ -1,20 +1,14 @@
 /**
- * `civ init --root CIV_DIR --preset civilization-2024-v5 [--count 150|300] [--seed S] [--wake-lookahead-minutes N]` (W5.F, RFC
- * W5 §3 建镇入口, §4 文明目录).
+ * `civ init --root CIV_DIR --preset civilization-2024-g2 [--residents-per-town 40..300] [--seed S]
+ * [--wake-lookahead-minutes N]`, or `--town-count N` for N towns in rings (RFC W5 §3 建镇入口, §4 文明目录).
  *
  * Founds every member town of the preset under `towns/<townId>/`, each the ordinary way (`init`'s
  * own founding path, the member definition and default life/vitality/reply-wake/social-need
- * terms), plus the W5 founding-time policies the preset opens (`scale-engine-v3` and bank dividend
- * guard when enabled). Then it writes `civilization.json`. The ledger file is created by the first
+ * terms), plus `scale-engine-v3`. Then it writes `civilization.json`. The ledger file is created by the first
  * epoch. A preset that fails CF1–CF6, or a directory that already holds a civilization, is refused.
  */
 import {
   assertCivilizationRootFree,
-  CIVILIZATION_10TOWN_G2_ID,
-  CIVILIZATION_2024_G2_V2_ID,
-  CIVILIZATION_2024_G2_X10_ID,
-  CIVILIZATION_NTOWN_G2_ID,
-  CIVILIZATION_NTOWN_G2_PREFIX,
   COUNTY_G2_PUBLIC_OFFICES,
   civilizationManifestFor,
   civilizationPaths,
@@ -47,26 +41,15 @@ export function civMemberManifest(
   void _townCount;
   void _residentsPerTown;
   void _profile;
-  const g2 = definition.gen2 !== undefined;
   return foundingManifest(
     {
       ...rest,
       // The member's county seed is the preset's; the town's own seed names the member.
       seed: `${civilizationId}/${townId}:${values.seed ?? 'default'}`,
-      ...(g2 ? {} : { 'bank-distribution-guard': true }),
       engine: 'scale-engine-v3',
     },
     definition,
-    // The original `civilization-2024-g2` wiring passed this bundle as ignored values; the
-    // versioned presets now hand it to the manifest builder as real founding inputs (all 8
-    // Social Foundation Pillars identical to `county-g2`).
-    g2 &&
-      (civilizationId === CIVILIZATION_2024_G2_V2_ID ||
-        civilizationId === CIVILIZATION_2024_G2_X10_ID ||
-        civilizationId === CIVILIZATION_10TOWN_G2_ID ||
-        civilizationId.startsWith(CIVILIZATION_NTOWN_G2_PREFIX))
-      ? COUNTY_G2_PUBLIC_OFFICES
-      : undefined,
+    COUNTY_G2_PUBLIC_OFFICES,
   );
 }
 
@@ -90,7 +73,7 @@ export const civInit: CivSubcommand = ({ root, values }) => {
   const presetName =
     values.preset ??
     values.profile ??
-    (rawTownCount !== undefined ? CIVILIZATION_NTOWN_G2_ID : undefined);
+    (rawTownCount !== undefined ? 'civilization-ntown-g2' : undefined);
   if (presetName === undefined) throw new Error('civ-init-needs-preset');
   if (values.definition !== undefined) throw new Error('civ-member-definition-is-the-preset');
   if (values.preset !== undefined && values.profile !== undefined)

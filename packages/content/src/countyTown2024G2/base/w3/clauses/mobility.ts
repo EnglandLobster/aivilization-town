@@ -7,7 +7,6 @@
  * opening fleet is the logistics firms' trucks. Whoever moves here arrives at the county gate.
  */
 import { deepFreeze } from '../../../../deepFreeze';
-import { GIVEN_NAMES, SURNAMES } from '../../opening';
 import type { W3Terms } from '@aivilization/world';
 
 export const COUNTY_TRANSIT = deepFreeze({
@@ -56,8 +55,11 @@ export const COUNTY_OUTSIDE_CANDIDATES = deepFreeze({
   version: 'outside-candidates-v1',
   idPrefix: 'county-newcomer',
   seed: 'county-2024-outside-candidates-1',
-  surnames: SURNAMES,
-  givenNames: GIVEN_NAMES,
+  surnames: '王 李 张 刘 陈 杨 赵 黄 周 吴 徐 孙 胡 朱 高 林 何 郭 马 罗'.split(' '),
+  givenNames:
+    '建国 秀兰 桂英 志强 海燕 小军 玉梅 国庆 春霞 德福 秀英 文华 丽娟 永强 淑珍 明辉 红梅 大勇 雪梅 志刚 月兰 金宝 慧芳 振华'.split(
+      ' ',
+    ),
   occupations: [
     { name: '厨师', trade: 'catering' },
     { name: '泥瓦匠', trade: 'construction' },

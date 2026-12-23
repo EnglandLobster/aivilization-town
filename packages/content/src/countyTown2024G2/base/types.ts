@@ -82,8 +82,6 @@ export type CountyV2Resident = {
   readonly retired: boolean;
   readonly pregnant: boolean;
   readonly inventory: Readonly<Record<string, number>>;
-  /** Past relationships this resident is an endpoint of (family first). */
-  readonly relatedIds: readonly string[];
 };
 
 export type CountyV2Household = {

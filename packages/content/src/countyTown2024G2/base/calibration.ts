@@ -18,7 +18,6 @@ import { COUNTY_PORT, countyV2PortGood } from './port';
 import { COUNTY_PROCESS_RECIPES } from './recipes';
 import { COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX, COUNTY_SUPERIOR_GRANT } from './society';
 import { COUNTY_RETAIL_GOODS, COUNTY_WHOLESALE_PRICES } from './catalog';
-import { countyTownV2Opening, type CountyV2Size } from './opening';
 import type { CountyV2Chain, CountyOpening } from './types';
 
 const YEAR_DAYS = 365;

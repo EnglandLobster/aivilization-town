@@ -9,7 +9,7 @@
  * Defaults mirror the upcoming live runs:
  *   single: 1×150 county-g2, seed open-residents-v1, concurrency 26, hot cohort 36,
  *           32k/32k/16k/42k/5k compaction.
- *   triple: civilization-2024-g2-v2, seed civ-g2-default, 3×100, concurrency 12/town,
+ *   triple: civilization-2024-g2, seed civ-g2-default, 3×100, concurrency 12/town,
  *           shared pool 38, hot cohort 14, 32k/24k/12k/42k/8k compaction.
  *
  * This is a scripted-resident preflight, not evidence of mature model-driven society behavior.
@@ -59,7 +59,7 @@ const PRESETS = {
     timeoutMs: 300000,
   },
   triple: {
-    preset: 'civilization-2024-g2-v2',
+    preset: 'civilization-2024-g2',
     defaultSeed: 'civ-g2-default',
     concurrency: 12,
     pool: 38,

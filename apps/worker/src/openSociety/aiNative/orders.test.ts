@@ -1,5 +1,5 @@
 /** Buying, selling and handing over. */
-import { civilization2024G2V2 } from '@aivilization/content/civilization2024G2';
+import { CIVILIZATION_2024_G2_ID, civilizationOf } from '@aivilization/content/civilization2024G2';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { readInterTownTradeState, type WorldProjection } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -536,9 +536,9 @@ describe('orders', () => {
     single.runtime.finishTurn(singleActor, { summary: 'single-done' });
 
     // Part B: dual-town end-to-end trade using purely AI-Native tools
-    const civ = civilization2024G2V2();
-    const townA = bootTown({ definition: civ.towns.lingkou });
-    const townB = bootTown({ definition: civ.towns.hewan });
+    const civ = civilizationOf(CIVILIZATION_2024_G2_ID, { residentsPerTown: 40 });
+    const townA = bootTown({ definition: civ.towns.lingkou! });
+    const townB = bootTown({ definition: civ.towns.hewan! });
     const seller = adultsOf(townA.runtime)[0]!;
     const buyer = adultsOf(townB.runtime)[0]!;
 

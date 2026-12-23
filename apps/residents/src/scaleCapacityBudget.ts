@@ -31,7 +31,7 @@ export const SCALE_BENCH_PROFILES: Readonly<
       {
         towns: 3,
         perTown: 100,
-        preset: 'civilization-2024-g2-v2',
+        preset: 'civilization-2024-g2',
         epochs: 25,
       },
     ],
@@ -47,13 +47,13 @@ export const SCALE_BENCH_PROFILES: Readonly<
       {
         towns: 3,
         perTown: 100,
-        preset: 'civilization-2024-g2-v2',
+        preset: 'civilization-2024-g2',
         epochs: 25,
       },
       {
         towns: 10,
         perTown: 100,
-        preset: 'civilization-2024-g2-x10',
+        preset: 'civilization-10town-g2',
         epochs: 25,
       },
     ],

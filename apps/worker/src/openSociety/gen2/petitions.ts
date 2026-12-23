@@ -5,7 +5,7 @@
  * `【信访答复·<类别>】` (办了 or 不办 with the reason). Petitions about the same matter (the same
  * category, to the same official) are merged into one line counted in households.
  */
-import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /** A resident's household (the opening's), else the resident alone. */
@@ -13,7 +13,7 @@ export function householdResolver(manifest: OpenSocietyManifest): (residentId: s
   const opening =
     manifest.townDefinition === undefined
       ? undefined
-      : countyV3FamilyOpeningOfDefinition(manifest.townDefinition);
+      : countyOpeningOfDefinition(manifest.townDefinition);
   return (id) => opening?.households.find((h) => h.memberIds.includes(id))?.householdId ?? id;
 }
 const PETITION = '【信访·';

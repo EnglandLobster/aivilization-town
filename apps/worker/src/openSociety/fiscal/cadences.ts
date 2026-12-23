@@ -61,7 +61,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
-import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { outsidePortOf } from '../outside';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -78,7 +78,7 @@ function householdPayerOf(
   definition: TownDefinition,
   householdId: string,
 ): string | undefined {
-  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   const household = opening?.households.find((entry) => entry.householdId === householdId);
   if (household === undefined) return undefined;
   const candidates = [...household.memberIds]
@@ -115,7 +115,7 @@ function householdUtilityProfileOf(
       readonly activeEbikes: number;
     }
   | undefined {
-  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   const household = opening?.households.find((entry) => entry.householdId === householdId);
   if (household === undefined) return undefined;
   const members = new Set<string>();

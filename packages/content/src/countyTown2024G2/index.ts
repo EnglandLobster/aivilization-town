@@ -18,7 +18,8 @@ export * from './industry';
 export * from './valueLevel';
 export * from './map';
 export * from './transfers';
-export * from './timber';
+export * from './households';
+export * from './endowments';
 export * from './marketCalendar';
 export * from './townRules';
 export * from './leisure';
@@ -30,9 +31,4 @@ export {
   COUNTY_RESIDENTIAL_UPGRADE_TERMS,
   COUNTY_RESIDENTIAL_UPKEEP_COSTS,
 } from './base/housing';
-export {
-  applyCountyFounding,
-  COUNTY_DEFAULT_SEED,
-  type CountyOpening,
-  type CountyV2Size,
-} from './base';
+export { applyCountyFounding, COUNTY_DEFAULT_SEED, type CountyOpening } from './base';

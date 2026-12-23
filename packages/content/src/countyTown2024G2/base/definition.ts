@@ -20,13 +20,7 @@ import { COUNTY_PORT } from './port';
 import { COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX, COUNTY_SUPERIOR_GRANT } from './society';
 import { COUNTY_SPATIAL } from './spatial';
 import { countyV2W2Terms } from './w2';
-import {
-  COUNTY_DEFAULT_SEED,
-  COUNTY_BASE_DEFINITION_ID,
-  countyTownV2Opening,
-  countyV2RemittanceRules,
-  type CountyV2Size,
-} from './opening';
+import { countyV2RemittanceRules } from './opening';
 import type { CountyOpening } from './types';
 
 const source = 'county-town-2024-v2 (2024 central-China county slice, province-weighted)';

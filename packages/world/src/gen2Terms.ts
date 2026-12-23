@@ -564,16 +564,14 @@ export type EbikeTerms = {
 };
 
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
-export const COUNTY_OPENING_GENERATORS = [
-  'county-v2',
-  'county-fishbowl-v1',
-  'civ-g2-towns-v1',
-] as const;
 export type CountyOpeningTerms = {
   readonly version: typeof COUNTY_OPENING_VERSION;
-  readonly generator: (typeof COUNTY_OPENING_GENERATORS)[number];
   readonly size: number;
   readonly seed: string;
+  /** What the town lives on, by its name in the content (its firms, posts and port). */
+  readonly endowment: string;
+  /** What the ids of its people and homes begin with. */
+  readonly idPrefix: string;
 };
 
 export const CHILDHOOD_VERSION = 'childhood-v1';
@@ -993,9 +991,8 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   const o = terms.opening;
   if (o !== undefined) {
     if (!isRecord(o) || o.version !== COUNTY_OPENING_VERSION) throw new Error('opening:version');
-    if (!(COUNTY_OPENING_GENERATORS as readonly string[]).includes(o.generator))
-      throw new Error('opening:generator');
     if (!positiveInteger(o.size) || !name(o.seed)) throw new Error('opening:size-or-seed');
+    if (!name(o.endowment) || !name(o.idPrefix)) throw new Error('opening:endowment-or-prefix');
   }
   if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');

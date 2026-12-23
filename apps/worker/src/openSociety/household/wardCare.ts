@@ -15,7 +15,7 @@
  * The record is written at the first care it is needed for.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { countyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { guardianOf } from '@aivilization/society';
 import {
   agreementSettlementEvent,

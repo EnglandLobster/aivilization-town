@@ -39,7 +39,7 @@ describe('county-g2 opening tune', () => {
           expect(contract?.employerKind).toBe('private');
           expect(resident.job).toBe(contract?.occupationName);
           expect(resident.employerId).toBe(enterprise.id);
-          expect(resident.locationId).toBe(resident.residenceLocationId);
+          expect([enterprise.placeId, resident.residenceLocationId]).toContain(resident.locationId);
         }
         expect(enterprise.cash).toBeGreaterThan(0);
         // Opening cash covers the first month's rent and a week of its opening payroll.

@@ -53,12 +53,6 @@ export const G2_LIVING_NEEDS: LivingNeedsTerms = {
   ],
 };
 
-/** The fishbowl shares the generation-2 living needs (the fake service goods are gone in S5). */
-export const FISHBOWL_LIVING_NEEDS: LivingNeedsTerms = {
-  ...G2_LIVING_NEEDS,
-  categories: G2_LIVING_NEEDS.categories,
-};
-
 /** FNV-1a: a stable fraction in (0, 1] from text (no runtime randomness). */
 function fraction(text: string): number {
   let value = 0x811c9dc5;

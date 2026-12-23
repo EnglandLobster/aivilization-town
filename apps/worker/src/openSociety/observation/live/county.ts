@@ -7,10 +7,7 @@ import {
   type TownStatsBulletin,
 } from '@aivilization/observability';
 import { isResidentPresent, type WorldEvent } from '@aivilization/world';
-import {
-  CIVILIZATION_2024_G2_ID,
-  CIVILIZATION_2024_G2_V2_ID,
-} from '@aivilization/content/civilization2024G2';
+import { CIVILIZATION_2024_G2_ID } from '@aivilization/content/civilization2024G2';
 import { forEachCommittedRecord } from '../../journal';
 import { readObserverManifest } from './source';
 
@@ -111,11 +108,7 @@ export function createCountyReader(root: string) {
     const path = join(root, 'towns', id);
     const manifest = readObserverManifest(path);
     const federation = manifest.townDefinition?.civ?.trade?.federation;
-    if (
-      federation?.townId !== id ||
-      (federation.civilizationId !== CIVILIZATION_2024_G2_ID &&
-        federation.civilizationId !== CIVILIZATION_2024_G2_V2_ID)
-    )
+    if (federation?.townId !== id || federation.civilizationId !== CIVILIZATION_2024_G2_ID)
       throw new Error('county-member-mismatch');
     for (const r of federation.routes) {
       const [from, to] = r.towns;

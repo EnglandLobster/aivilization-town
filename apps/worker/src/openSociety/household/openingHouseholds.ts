@@ -7,7 +7,7 @@
  * in the residents' backgrounds, so care and succession found no family. A generation-1 definition keeps the empty registry.
  */
 import type { TownDefinition } from '@aivilization/world';
-import { countyOpeningOfDefinition } from '../countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import {
   emptyHouseholdRegistry,
   type HouseholdKin,

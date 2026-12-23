@@ -9,20 +9,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  civilization10TownG2,
-  civilization2024G2,
-  civilization2024G2V2,
-  civilization2024G2X10,
-  civilizationNTownG2,
-  CIVILIZATION_10TOWN_G2_ID,
-  CIVILIZATION_2024_G2_ID,
-  CIVILIZATION_2024_G2_V2_ID,
-  CIVILIZATION_2024_G2_X10_ID,
-  CIVILIZATION_NTOWN_G2_ID,
-  CIVILIZATION_NTOWN_G2_PREFIX,
-  CIV_G2_DEFAULT_SEED,
-  CIV_G2_TOWN_SIZE,
-  DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN,
+  CIVILIZATION_PRESETS,
+  civilizationOf,
+  type CivilizationPresetId,
 } from '@aivilization/content/civilization2024G2';
 import {
   civilizationDefinitionDigest,
@@ -37,29 +26,13 @@ import {
   type CivilizationManifest,
 } from './civManifest';
 
-export {
-  CIVILIZATION_10TOWN_G2_ID,
-  CIVILIZATION_2024_G2_V2_ID,
-  CIVILIZATION_2024_G2_X10_ID,
-  CIVILIZATION_NTOWN_G2_ID,
-  CIVILIZATION_NTOWN_G2_PREFIX,
-};
-
-export const CIV_PRESETS = [
-  CIVILIZATION_2024_G2_ID,
-  CIVILIZATION_2024_G2_V2_ID,
-  CIVILIZATION_2024_G2_X10_ID,
-  CIVILIZATION_10TOWN_G2_ID,
-  CIVILIZATION_NTOWN_G2_ID,
-] as const;
-
 export type CivilizationPreset = {
   readonly definition: CivilizationDefinition;
   readonly digest: string;
   readonly towns: Readonly<Record<string, TownDefinition>>;
 };
 
-/** A preset by name, for `count` people per town and a county seed; refuses CF1–CF6 failures. */
+/** A preset by name, for `count` people per town and a seed; refuses CF1–CF6 failures. */
 export function civilizationPreset(
   name: string,
   options: {
@@ -68,67 +41,17 @@ export function civilizationPreset(
     readonly townCount?: number;
   } = {},
 ): CivilizationPreset {
-  if (name === CIVILIZATION_10TOWN_G2_ID) {
-    const residentsPerTown = options.count ?? DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN;
-    if (options.townCount !== undefined && options.townCount !== 10) {
-      const built = civilizationNTownG2(options.townCount, {
-        residentsPerTown,
-        ...(options.seed === undefined ? {} : { seed: options.seed }),
-      });
-      const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
-      if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
-      return {
-        definition: built.definition,
-        digest: civilizationDefinitionDigest(built.definition),
-        towns: built.towns,
-      };
-    }
-    const built = civilization10TownG2({
-      residentsPerTown,
-      ...(options.seed === undefined ? {} : { seed: options.seed }),
-    });
-    const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
-    if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
-    return {
-      definition: built.definition,
-      digest: civilizationDefinitionDigest(built.definition),
-      towns: built.towns,
-    };
-  }
-  if (name === CIVILIZATION_NTOWN_G2_ID) {
-    const townCount = options.townCount ?? 10;
-    const residentsPerTown = options.count ?? DEFAULT_TEN_TOWN_RESIDENTS_PER_TOWN;
-    const built = civilizationNTownG2(townCount, {
-      residentsPerTown,
-      ...(options.seed === undefined ? {} : { seed: options.seed }),
-    });
-    const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
-    if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
-    return {
-      definition: built.definition,
-      digest: civilizationDefinitionDigest(built.definition),
-      towns: built.towns,
-    };
-  }
-  if (
-    name === CIVILIZATION_2024_G2_ID ||
-    name === CIVILIZATION_2024_G2_V2_ID ||
-    name === CIVILIZATION_2024_G2_X10_ID
-  ) {
-    const count = options.count ?? CIV_G2_TOWN_SIZE;
-    if (count !== CIV_G2_TOWN_SIZE) throw new Error(`civ-g2-unsupported-size:${count}`);
-    const seed = options.seed ?? CIV_G2_DEFAULT_SEED;
-    const { definition, towns } =
-      name === CIVILIZATION_2024_G2_X10_ID
-        ? civilization2024G2X10(seed)
-        : name === CIVILIZATION_2024_G2_V2_ID
-          ? civilization2024G2V2(seed)
-          : civilization2024G2(seed);
-    const failures = civilizationFoundingFailures(definition, Object.values(towns));
-    if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
-    return { definition, digest: civilizationDefinitionDigest(definition), towns };
-  }
-  throw new Error(`unknown-civ-preset:${name}`);
+  if (!(CIVILIZATION_PRESETS as readonly string[]).includes(name))
+    throw new Error(`unknown-civ-preset:${name}`);
+  const { count, seed, townCount } = options;
+  const { definition, towns } = civilizationOf(name as CivilizationPresetId, {
+    ...(count === undefined ? {} : { residentsPerTown: count }),
+    ...(seed === undefined ? {} : { seed }),
+    ...(townCount === undefined ? {} : { townCount }),
+  });
+  const failures = civilizationFoundingFailures(definition, Object.values(towns));
+  if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
+  return { definition, digest: civilizationDefinitionDigest(definition), towns };
 }
 
 /** The manifest of a civilization whose member towns are founded under `root`. */

@@ -3,7 +3,6 @@ import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './town
 import {
   COUNTY_G2_VARIANTS,
   countyTownG2DefinitionFor,
-  isCountyG2Size,
   type CountyG2Variant,
 } from '@aivilization/content/countyTown2024G2';
 
@@ -25,7 +24,6 @@ function countyG2Definition(
   seed: string | undefined,
   variant: readonly CountyG2Variant[] | undefined,
 ) {
-  if (!isCountyG2Size(count)) throw Error(`county-g2-unsupported-size:${count}`);
   if (variant !== undefined) return countyTownG2DefinitionFor(count, seed ?? 's0', variant);
   return seed === undefined
     ? countyTownG2DefinitionFor(count)

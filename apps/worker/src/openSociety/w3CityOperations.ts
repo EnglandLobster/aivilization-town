@@ -14,7 +14,7 @@
  */
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
-import { countyV3FamilyOpeningOfDefinition } from './countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { FIELD_DIFFUSION_SCALE } from '@aivilization/premises';
 import {
   leavingTownBlocker,

@@ -26,7 +26,7 @@ test('civ run --mode free --brain uses the offline brain and each member town me
     roots: [root],
     positionals: ['civ', 'init'],
     values: {
-      preset: 'civilization-2024-g2-v2',
+      preset: 'civilization-2024-g2',
       seed: 'civ-run-brain-test',
       'wake-lookahead-minutes': '120',
     } as unknown as OperatorValues,

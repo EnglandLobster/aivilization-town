@@ -17,13 +17,7 @@
 import type { CommodityConfig } from '@aivilization/economy';
 import type { TownDefinition, W2bTerms } from '@aivilization/world';
 import { deepFreeze } from '../../../deepFreeze';
-import {
-  COUNTY_DEFAULT_SEED,
-  countyTownV2DefinitionOf,
-  countyTownV2Opening,
-  type CountyV2Size,
-  type CountyOpening,
-} from '..';
+import { countyTownV2DefinitionOf, type CountyOpening } from '..';
 import { CONTACT_BOOK_CLAUSE } from './clauses/contactBook';
 import { ENCOUNTER_RECALL_CLAUSE } from './clauses/encounterRecall';
 import { KNOWLEDGE_TRANSFER_CLAUSE } from './clauses/knowledgeTransfer';

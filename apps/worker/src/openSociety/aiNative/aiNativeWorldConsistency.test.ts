@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { civilization2024G2V2 } from '@aivilization/content/civilization2024G2';
+import { CIVILIZATION_2024_G2_ID, civilizationOf } from '@aivilization/content/civilization2024G2';
 import { readStateOwnedState, type WorldProjection } from '@aivilization/world';
 import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
@@ -165,9 +165,9 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     }
   });
 
-  test('civilization2024G2V2 towns default to ai-native + experience-graph with multi-town query/enums', () => {
-    const civ = civilization2024G2V2();
-    const firstDef = civ.towns.lingkou;
+  test('towns of a civilization default to ai-native + experience-graph with multi-town query/enums', () => {
+    const civ = civilizationOf(CIVILIZATION_2024_G2_ID, { residentsPerTown: 40 });
+    const firstDef = civ.towns.lingkou!;
     const root = mkdtempSync(join(tmpdir(), 'ainative-civ-e2e-'));
     roots.push(root);
     const manifest = createTownManifest({ definition: firstDef });

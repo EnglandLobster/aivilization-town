@@ -6,29 +6,26 @@
  * clauses (loan due settlement, the stakes ledger, mood v3). Generation 1 (v0 … v5) is frozen at
  * git tag `society-gen1`; its towns replay and continue there.
  *
- * Size and seed are founding parameters: the id stays `county-town-2024-g2` and the content digest
- * in the town's `<id>@<digest>` reference tells the bands apart; the `gen2.opening` clause names
- * the opening transcript, its size and seed, so a reader finds the opening without guessing.
+ * Size, seed and endowment are founding parameters. The `gen2.opening` clause says all four things an
+ * opening follows from (headcount, seed, endowment, id prefix), so any reader draws the same opening
+ * from the definition alone, whether the town stands alone or is one of several.
  *
- * - 150 (canonical) and 300: the county-v3 opening.
- * - 40: the fishbowl (`fishbowl.ts`): sixteen households with their opening circumstances
- *   (`circumstances.ts`), public posts paid below the private trades of the same tier, one public
- *   opening, and a public purse that can run out.
+ * - an endowed town (`townOpening.ts`): from 40 to 300 people in the trades of its endowment. A
+ *   town alone has the county's; a member of a civilization has its own.
+ * - `county-street`, 40 people (`fishbowl.ts`): the same families with their jobs and opening
+ *   circumstances written by hand (`circumstances.ts`), public posts paid below the private trades
+ *   of the same tier, one public opening, and a public purse that can run out.
  */
-import type {
-  EquipmentTerms,
-  Gen2Terms,
-  OpeningTenancy,
-  TownDefinition,
+import type { PortGoodTerms } from '@aivilization/economy';
+import {
+  COUNTY_OPENING_VERSION,
+  type CountyOpeningTerms,
+  type EquipmentTerms,
+  type Gen2Terms,
+  type TownDefinition,
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
-import {
-  COUNTY_DEFAULT_SEED,
-  countyTownV2Opening,
-  type CountyV2AgeTable,
-  type CountyOpening,
-  type CountyV2Size,
-} from './base';
+import { COUNTY_DEFAULT_SEED, type CountyOpening } from './base';
 import { countyTownV2bDefinitionOf } from './base/w2b';
 import { countyTownV3DefinitionOf } from './base/w3';
 import { fishbowlCircumstances, fishbowlTenancies } from './circumstances';
@@ -47,7 +44,10 @@ import {
   FISHBOWL_TREASURY,
   openingPublicPosts,
 } from './fishbowl';
-import { FISHBOWL_LIVING_NEEDS, G2_LIVING_NEEDS, withDurablesInUse } from './living';
+import { G2_LIVING_NEEDS, withDurablesInUse } from './living';
+import { COUNTY_ENDOWMENT_ID, townEndowment, type PortAdvantage } from './endowments';
+import { g2HomeBeds, isG2TownSize, SINGLE_TOWN_ID_PREFIX } from './households';
+import { endowedTownOpening } from './townOpening';
 import { assertCountyG2UseSpaceAudit, withG2UseSpace } from './useSpace';
 import {
   G2_LABOUR_MINUTES,
@@ -57,7 +57,7 @@ import {
 } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { G2_INDUSTRY_TERMS } from './industry';
-import { withoutFakeServiceGoods, withoutFakeServiceOpening } from './fakeServices';
+import { withoutFakeServiceGoods } from './fakeServices';
 import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
@@ -66,32 +66,35 @@ import { COUNTY_G2_MARKET_CALENDAR } from './marketCalendar';
 import { COUNTY_G2_TOWN_RULES } from './townRules';
 import { withG2StandingCrops } from './standingCrops';
 import {
+  COUNTY_G2_POWER_ENTERPRISE_ID,
   COUNTY_G2_WATER_ENTERPRISE_ID,
   withG2StateOwned,
-  withG2StateOwnedOpening,
   withG2WaterRecipe,
 } from './stateOwned';
-import { busRideSeconds, countyG2RoadNetworkSpatial, withStreetRentDefaults } from './map';
-import { applyG2OpeningTierCash, g2HomeCapacity, withG2OpeningTune } from './opening';
-import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
+import { busRideSeconds, countyG2RoadNetworkSpatial } from './map';
+import { withG2ValueLevel } from './valueLevel';
 import { withG2Transfers } from './transfers';
-import { withG2TimberOpening } from './timber';
-import { withG2EbikeGoods, withG2EbikeOpening, COUNTY_G2_EBIKE_TERMS } from './ebike';
+import { withG2EbikeGoods, COUNTY_G2_EBIKE_TERMS } from './ebike';
 import { COUNTY_G2_VENUE_TABLES_TERMS } from './leisure';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
+/** The forty-person street, whose jobs and circumstances are written by hand. */
+export const COUNTY_STREET_ENDOWMENT_ID = 'county-street';
+
 export const COUNTY_G2_CANONICAL_SIZE = 150;
-export const COUNTY_G2_SIZES = [FISHBOWL_SIZE, 150, 300] as const;
-
-export type CountyG2Size = typeof FISHBOWL_SIZE | CountyV2Size;
-
-export const isCountyG2Size = (value: unknown): value is CountyG2Size =>
-  (COUNTY_G2_SIZES as readonly unknown[]).includes(value);
-
-/** The fishbowl's default seed; the 150/300 bands keep the county default. */
+/** The street's default seed; a larger town alone keeps the county default. */
 export const COUNTY_G2_FISHBOWL_DEFAULT_SEED = 's0';
-const defaultSeed = (n: CountyG2Size) =>
+const defaultSeed = (n: number) =>
   n === FISHBOWL_SIZE ? COUNTY_G2_FISHBOWL_DEFAULT_SEED : COUNTY_DEFAULT_SEED;
+
+/** The opening of a town that stands alone: at forty the street, else the county's trades. */
+const aloneOpening = (size: number, seed: string): CountyOpeningTerms => ({
+  version: COUNTY_OPENING_VERSION,
+  size,
+  seed,
+  endowment: size === FISHBOWL_SIZE ? COUNTY_STREET_ENDOWMENT_ID : COUNTY_ENDOWMENT_ID,
+  idPrefix: SINGLE_TOWN_ID_PREFIX,
+});
 
 /** The track ④ clauses every g2 town carries beside `GEN2_CLAUSES`. */
 const SUBSTRATE_CLAUSES = {
@@ -190,13 +193,12 @@ function g2Institutions(base: TownDefinition['institutions']): TownDefinition['i
 }
 
 /**
- * The g2 homes' beds per house: near full at opening (`opening.ts`, housing check 2026-12-14).
+ * The g2 homes, with the beds the town's own families take (`households.ts`).
  * The g2 town uses the road-network county map (`map.ts`); generation-1 explicit layouts keep
  * their old places untouched.
  */
 function g2Spatial(
   base: TownDefinition['spatial'],
-  n: number,
   opening: CountyOpening,
 ): TownDefinition['spatial'] {
   if (base.layout !== 'explicit-areas') return base;
@@ -205,7 +207,7 @@ function g2Spatial(
   );
   return countyG2RoadNetworkSpatial({
     opening,
-    homeCapacity: g2HomeCapacity(n),
+    homeCapacity: g2HomeBeds(opening.residents),
     includeWater,
   });
 }
@@ -291,40 +293,29 @@ function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
 }
 
 /**
- * The 150 and 300 bands' public employment: the opening's public posts (each employer's
- * occupations at its place, and its establishment: the people the opening employs in it), and a
- * recruitment that opens only those posts (live run 4: every occupation was a public one anywhere,
- * so a firm's owner drew public pay and recruitment opened posts no public money paid). A post
- * admits into a seat its holder leaves (retirement, death, a public job given up).
+ * The public employment of a town by its size: each public employer's occupations at its place and
+ * the seats it has there (编制, its template's at this size), and a recruitment that opens only
+ * those posts (live run 4: every occupation was a public one anywhere, so a firm's owner drew public
+ * pay). A post admits into a vacant seat; who fills it, and how fast, is the town's recruitment.
  */
-function countyBandPublicEmployment(
-  v3: TownDefinition,
-  opening: CountyOpening,
-): Pick<TownDefinition, 'society' | 'institutions'> {
-  // The establishment (编制) is the public employers' own: their template posts at this size. Who
-  // fills a vacant seat, and how fast, is the town's recruitment (its terms, the mayor's to set).
+function publicEmploymentAtSize(base: TownDefinition, opening: CountyOpening) {
   const posts = openingPublicPosts(opening, {}, opening.n / 150);
-  const publicOccupations = new Set(posts.map((post) => post.occupation));
-  const recruitment = v3.society.jobApplication.recruitmentCycle;
-  const occupationCapacityOverrides = Object.fromEntries(
-    v3.society.occupations.occupations
-      .filter((occupation) => !publicOccupations.has(occupation.name))
-      .map((occupation) => [occupation.name, 0] as const),
-  );
+  const occupations = new Set(posts.map(({ occupation }) => occupation));
+  const application = base.society.jobApplication;
   return {
+    posts,
     society: {
-      ...v3.society,
+      ...base.society,
       jobApplication: {
-        ...v3.society.jobApplication,
-        recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
-      },
-    },
-    institutions: {
-      ...v3.institutions,
-      publicEmployment: {
-        recruitmentCapacity:
-          v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-        posts,
+        ...application,
+        recruitmentCycle: {
+          ...application.recruitmentCycle,
+          occupationCapacityOverrides: Object.fromEntries(
+            base.society.occupations.occupations
+              .filter(({ name }) => !occupations.has(name))
+              .map(({ name }) => [name, 0] as const),
+          ),
+        },
       },
     },
   };
@@ -467,43 +458,16 @@ function withTransportableTrade(definition: TownDefinition): TownDefinition {
   };
 }
 
-/**
- * The opening a size and seed found with. `ageTable` selects the 85+ age bucket: new g2
- * definitions (`g2-adjusted`) use the county current-share table; definitions founded before
- * `gen2.aging` existed (`original`) recompute the exact ages their archives recorded.
- */
-export function countyG2Opening(
-  n: CountyG2Size,
-  seed: string,
-  ageTable: CountyV2AgeTable = 'g2-adjusted',
-): CountyOpening {
-  // The 150/300 bands open as a working small town: each private firm opens with the few hands its
-  // trade needs, working capital for their first weeks, and households with purses that match
-  // their station (`opening.ts`, owner request 2026-12-14). The 40 fishbowl is assembled by hand.
-  if (n === FISHBOWL_SIZE)
-    return withG2ValueLevelOpening(withoutFakeServiceOpening(countyFishbowlOpening(seed).opening));
-  const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity', ageTable);
-  // Preschool children (under 6, without a simulated mind) start at home with their household
-  // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
-  // in live-run-12 remained at `county-school` and `guardian-household-routine-v1` saw every
-  // guardian as away until the children starved.
-  const stateOwned = withG2StateOwnedOpening({
-    ...opening,
-    residents: opening.residents.map((resident) =>
-      resident.ageDays < 6 * 365 && resident.locationId === 'county-school'
-        ? { ...resident, locationId: resident.residenceLocationId }
-        : resident,
-    ),
-  });
-  const withTimber = withG2TimberOpening(stateOwned);
-  return withG2ValueLevelOpening(
-    withoutFakeServiceOpening(
-      withStreetRentDefaults(
-        applyG2OpeningTierCash(withG2EbikeOpening(withG2OpeningTune(withTimber, seed), seed), seed),
-      ),
-    ),
-  );
+/** The opening its terms describe: the same terms always give the same bytes. */
+function openingOf(terms: CountyOpeningTerms): CountyOpening {
+  return terms.endowment === COUNTY_STREET_ENDOWMENT_ID
+    ? countyFishbowlOpening(terms.seed).opening
+    : endowedTownOpening(terms);
 }
+
+/** The opening of a town that stands alone. */
+export const countyG2Opening = (n: number, seed: string): CountyOpening =>
+  openingOf(aloneOpening(n, seed));
 
 /**
  * Experiment variants of the fishbowl (the registration's arms; each a different content digest
@@ -703,316 +667,208 @@ function g2Equipment(opening: CountyOpening): EquipmentTerms {
 /** A town opens at seven in the morning, when people are up and its shops are ready. */
 const G2_OPENS_AT_MS = 7 * 3_600_000;
 
-/** The g2 definition for one opening: v3 plus the generation-2 part. */
-export function countyTownG2DefinitionFor(
-  n: CountyG2Size,
-  seed: string = defaultSeed(n),
-  variant?: CountyG2Variant | readonly CountyG2Variant[],
+/**
+ * The town's port as its endowment makes it: what it has in plenty is cheaper there and leaves in
+ * larger lots, what it lacks is dearer and comes in larger ones. A price's band moves with its
+ * reference and the port keeps its own margins, so no good clears a profit in one port.
+ */
+function withPortAdvantage(
+  definition: TownDefinition,
+  advantage: PortAdvantage | undefined,
 ): TownDefinition {
-  if (!isCountyG2Size(n)) throw new Error(`county-g2-unsupported-size:${String(n)}`);
-  if (variant !== undefined) {
-    const variants: readonly CountyG2Variant[] = typeof variant === 'string' ? [variant] : variant;
-    if (n !== FISHBOWL_SIZE || !variants.every((entry) => COUNTY_G2_VARIANTS.includes(entry)))
-      throw new Error(`county-g2-variant-unsupported:${variants.join(',')}`);
-    return deepFreeze(variants.reduce(withVariant, countyTownG2DefinitionFor(n, seed)));
-  }
-  if (n !== FISHBOWL_SIZE) {
-    const opening = countyG2Opening(n, seed);
-    const id = COUNTY_G2_DEFINITION_ID;
-    const v3 = withG2Transfers(
-      withoutFakeServiceGoods(
-        countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
-      ),
-      opening,
-    );
-    const band = countyBandPublicEmployment(v3, opening);
-    const spatial = g2Spatial(v3.spatial, n, opening);
-    const { w3 } = v3;
-    const withUseSpace = withG2UseSpace(
+  const w1 = definition.w1;
+  if (w1 === undefined || advantage === undefined) return definition;
+  const cents = (value: number) => Math.max(1, Math.round(value * 100) / 100);
+  const goods = w1.port.goods.map((good): PortGoodTerms => {
+    const abundant = advantage.abundant.includes(good.commodity);
+    if (!abundant && !advantage.scarce.includes(good.commodity)) return good;
+    const price = abundant ? advantage.abundantPrice : advantage.scarcePrice;
+    const referencePrice = cents(good.path.referencePrice * price);
+    return {
+      ...good,
+      path: {
+        ...good.path,
+        referencePrice,
+        min: Math.min(referencePrice, cents(good.path.min * price)),
+        max: Math.max(referencePrice, cents(good.path.max * price)),
+      },
+      ...(abundant
+        ? {
+            dailyExportDepth: Math.max(
+              1,
+              Math.round(good.dailyExportDepth * advantage.exportDepth),
+            ),
+          }
+        : {
+            dailyImportDepth: Math.max(
+              1,
+              Math.round(good.dailyImportDepth * advantage.importDepth),
+            ),
+          }),
+    };
+  });
+  return { ...definition, w1: { ...w1, port: { ...w1.port, goods } } };
+}
+
+/** Whoever moves in from outside is this town's own newcomer, with an id no other town gives. */
+function withOwnNewcomers(definition: TownDefinition, idPrefix: string): TownDefinition {
+  const candidates = definition.w3?.outsideCandidates;
+  if (candidates === undefined || idPrefix === SINGLE_TOWN_ID_PREFIX) return definition;
+  return {
+    ...definition,
+    w3: {
+      ...definition.w3!,
+      outsideCandidates: {
+        ...candidates,
+        idPrefix: `${idPrefix}${candidates.idPrefix}`,
+        seed: `${idPrefix}${candidates.seed}`,
+      },
+    },
+  };
+}
+
+/** What only the street has: its circumstances, its one tenancy, its road and its thin purse. */
+function streetOf(seed: string) {
+  const { opening, idOfRole } = countyFishbowlOpening(seed);
+  const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
+  return {
+    opening,
+    tenancies: fishbowlTenancies(opening, idOfRole, circumstances),
+    employment: (base: TownDefinition) => ({
+      society: fishbowlSociety(base),
+      posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
+    }),
+    passersBy: FISHBOWL_PASSERS_BY,
+    purse: { treasury: FISHBOWL_TREASURY, bankReserves: FISHBOWL_BANK_RESERVES },
+    gen2: { circumstances },
+  };
+}
+
+/** What a town of any other size or endowment has in their place. */
+function endowedOf(terms: CountyOpeningTerms) {
+  const opening = endowedTownOpening(terms);
+  return {
+    opening,
+    tenancies: buildG2OpeningTenancies(opening, `${terms.idPrefix}${terms.seed}`),
+    employment: (base: TownDefinition) => publicEmploymentAtSize(base, opening),
+    // The season's visitors eat and sleep in town; no road brings others.
+    passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
+    purse: {},
+    gen2: { scheduling: GEN2_SCALE_SCHEDULING },
+  };
+}
+
+/** The g2 definition of a town: v3 plus the generation-2 part, on the opening its terms describe. */
+export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDefinition {
+  const street = terms.endowment === COUNTY_STREET_ENDOWMENT_ID;
+  const { opening, tenancies, employment, passersBy, purse, gen2 } = street
+    ? streetOf(terms.seed)
+    : endowedOf(terms);
+  const v3 = withG2Transfers(
+    withoutFakeServiceGoods(
+      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, terms.seed, id), opening, id),
+    ),
+    opening,
+  );
+  const base = withOwnNewcomers(
+    withPortAdvantage(
+      g2SectorTax(g2Economy(v3)),
+      street ? undefined : townEndowment(terms.endowment).trade,
+    ),
+    terms.idPrefix,
+  );
+  // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
+  // at most (`rentCalibration.ts`), the opening cash only a buffer.
+  const landRents = new Map(
+    fishbowlFirmMonths(base, opening, passersBy).map((month) => [
+      month.firmId,
+      calibratedLandRent(month),
+    ]),
+  );
+  const { society, posts } = employment(v3);
+  const spatial = g2Spatial(base.spatial, opening);
+  const { w3 } = base;
+  const w2b = g2W2b(base.w2b);
+  const clean = withoutFakeServiceGoods(
+    withG2UseSpace(
       withG2Commons({
-        ...g2SectorTax(g2Economy(v3)),
+        ...base,
         ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
-        ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
+        ...(w2b === undefined ? {} : { w2b }),
         spatial,
         industry: G2_INDUSTRY_TERMS,
-        society: g2Society(band.society),
-        institutions: g2Institutions(band.institutions),
+        society: g2Society(society),
+        institutions: {
+          ...g2Institutions(v3.institutions),
+          publicEmployment: {
+            recruitmentCapacity:
+              v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+            posts,
+          },
+        },
         scale: g2Scale(v3.scale),
-        founding: { ...v3.founding, opensAt: G2_OPENS_AT_MS },
-        id: COUNTY_G2_DEFINITION_ID,
+        founding: {
+          ...base.founding,
+          opensAt: G2_OPENS_AT_MS,
+          endowment: { ...base.founding.endowment, ...purse },
+        },
         gen2: {
           ...GEN2_CLAUSES,
           ebikes: COUNTY_G2_EBIKE_TERMS,
-          scheduling: GEN2_SCALE_SCHEDULING,
-          opening: {
-            version: 'county-opening-v1',
-            generator: 'county-v2',
-            size: n,
-            seed,
-          },
-          // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
-          passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
+          opening: terms,
+          passersBy,
           marketCalendar: COUNTY_G2_MARKET_CALENDAR,
           townRules: COUNTY_G2_TOWN_RULES,
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,
           onlineTrade: COUNTY_G2_ONLINE_TRADE,
+          ...gen2,
           ...SUBSTRATE_CLAUSES,
         },
       }),
-    );
-    const clean = withoutFakeServiceGoods(withUseSpace);
-    assertCountyG2UseSpaceAudit(clean);
-    return deepFreeze(
-      withG2StateOwned(
-        withG2GrowthClock(
-          withG2StandingCrops(
-            withShopfronts(
-              withOpeningTenure(
-                withDurablesInUse(clean, opening),
-                opening,
-                buildG2OpeningTenancies(opening, seed),
-              ),
-              opening,
-            ),
-            opening,
-          ),
-        ),
-        opening,
-      ),
-    );
-  }
-  const rawFishbowl = countyFishbowlOpening(seed);
-  const opening = withG2ValueLevelOpening(withoutFakeServiceOpening(rawFishbowl.opening));
-  const idOfRole = rawFishbowl.idOfRole;
-  const id = COUNTY_G2_DEFINITION_ID;
-  const v3 = withG2Transfers(
-    withoutFakeServiceGoods(
-      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
-    ),
-    opening,
-  );
-  const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
-  const base = g2SectorTax(g2Economy(v3));
-  // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
-  // at most (`rentCalibration.ts`), the opening cash only a buffer.
-  const landRents = new Map(
-    fishbowlFirmMonths(base, opening, FISHBOWL_PASSERS_BY).map((month) => [
-      month.firmId,
-      calibratedLandRent(month),
-    ]),
-  );
-  const spatial = g2Spatial(base.spatial, n, opening);
-  const { w3 } = base;
-  const withUseSpace = withG2UseSpace(
-    withG2Commons({
-      ...base,
-      ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
-      ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
-      spatial,
-      industry: G2_INDUSTRY_TERMS,
-      society: g2Society(fishbowlSociety(v3)),
-      scale: g2Scale(v3.scale),
-      institutions: {
-        ...g2Institutions(v3.institutions),
-        publicEmployment: {
-          recruitmentCapacity:
-            v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-          posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
-        },
-      },
-      founding: {
-        ...base.founding,
-        opensAt: G2_OPENS_AT_MS,
-        endowment: {
-          ...base.founding.endowment,
-          treasury: FISHBOWL_TREASURY,
-          bankReserves: FISHBOWL_BANK_RESERVES,
-        },
-      },
-      gen2: {
-        ...GEN2_CLAUSES,
-        ebikes: COUNTY_G2_EBIKE_TERMS,
-        opening: {
-          version: 'county-opening-v1',
-          generator: 'county-fishbowl-v1',
-          size: n,
-          seed,
-        },
-        passersBy: FISHBOWL_PASSERS_BY,
-        marketCalendar: COUNTY_G2_MARKET_CALENDAR,
-        townRules: COUNTY_G2_TOWN_RULES,
-        needs: FISHBOWL_LIVING_NEEDS,
-        equipment: g2Equipment(opening),
-        outwork: COUNTY_G2_OUTWORK,
-        onlineTrade: COUNTY_G2_ONLINE_TRADE,
-        circumstances,
-        ...SUBSTRATE_CLAUSES,
-      },
-    }),
-  );
-  const clean = withoutFakeServiceGoods(withUseSpace);
-  assertCountyG2UseSpaceAudit(clean);
-  return deepFreeze(
-    withG2GrowthClock(
-      withG2StandingCrops(
-        withShopfronts(
-          withOpeningTenure(
-            withDurablesInUse(clean, opening),
-            opening,
-            fishbowlTenancies(opening, idOfRole, circumstances),
-            landRents,
-          ),
-          opening,
-        ),
-        opening,
-      ),
     ),
   );
-}
-
-/**
- * A generation-2 definition built on an arbitrary opening transcript (a free-standing member
- * town, not one of the single-town bands). It runs the same g2 wiring as the 150/300 branch,
- * with the public establishment read from the opening's own contracts, without adding opening
- * circumstances or calibrated fishbowl rents. Existing single-town definitions are untouched.
- */
-export function countyTownG2DefinitionForOpening(
-  opening: CountyOpening,
-  options: {
-    readonly id: string;
-    readonly seed: string;
-    readonly generator: NonNullable<Gen2Terms['opening']>['generator'];
-    readonly publicOpenings?: Readonly<Record<string, number>>;
-    readonly passersBy?: ReturnType<typeof g2PassersBy>;
-    readonly treasury?: number;
-    readonly bankReserves?: number;
-    readonly tenancies?: readonly OpeningTenancy[];
-    readonly landRents?: ReadonlyMap<string, number>;
-  },
-): TownDefinition {
-  const n = opening.n;
-  const seed = options.seed;
-  const id = options.id;
-  const v3 = withoutFakeServiceGoods(
-    countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
-  );
-  const posts = openingPublicPosts(opening, options.publicOpenings ?? {});
-  const publicOccupations = new Set(posts.map((post) => post.occupation));
-  const recruitment = v3.society.jobApplication.recruitmentCycle;
-  const occupationCapacityOverrides = Object.fromEntries(
-    v3.society.occupations.occupations
-      .filter((occupation) => !publicOccupations.has(occupation.name))
-      .map((occupation) => [occupation.name, 0] as const),
-  );
-  const social = {
-    ...v3.society,
-    jobApplication: {
-      ...v3.society.jobApplication,
-      recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
-    },
-  };
-  const institutions = {
-    ...g2Institutions(v3.institutions),
-    publicEmployment: {
-      recruitmentCapacity:
-        v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-      posts,
-    },
-  };
-  const base = g2SectorTax(g2Economy(v3));
-  const spatial = g2Spatial(base.spatial, n, opening);
-  const { w3 } = base;
-  const withUseSpace = withG2UseSpace(
-    withG2Commons({
-      ...base,
-      ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
-      ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
-      spatial,
-      industry: G2_INDUSTRY_TERMS,
-      society: g2Society(social),
-      institutions,
-      scale: g2Scale(base.scale),
-      founding: {
-        ...base.founding,
-        opensAt: G2_OPENS_AT_MS,
-        endowment: {
-          ...base.founding.endowment,
-          ...(options.treasury === undefined ? {} : { treasury: options.treasury }),
-          ...(options.bankReserves === undefined ? {} : { bankReserves: options.bankReserves }),
-        },
-      },
-      gen2: {
-        ...GEN2_CLAUSES,
-        ebikes: COUNTY_G2_EBIKE_TERMS,
-        scheduling: GEN2_SCALE_SCHEDULING,
-        opening: {
-          version: 'county-opening-v1',
-          generator: options.generator,
-          size: n,
-          seed,
-        },
-        passersBy: options.passersBy ?? g2PassersBy({ noon: 0, dusk: 0 }),
-        marketCalendar: COUNTY_G2_MARKET_CALENDAR,
-        townRules: COUNTY_G2_TOWN_RULES,
-        needs: G2_LIVING_NEEDS,
-        equipment: g2Equipment(opening),
-        outwork: COUNTY_G2_OUTWORK,
-        onlineTrade: COUNTY_G2_ONLINE_TRADE,
-        ...SUBSTRATE_CLAUSES,
-      },
-    }),
-  );
-  const clean = withoutFakeServiceGoods(withUseSpace);
   assertCountyG2UseSpaceAudit(clean);
-  return deepFreeze(
-    withG2StateOwned(
-      withG2GrowthClock(
-        withG2StandingCrops(
-          withShopfronts(
-            withOpeningTenure(
-              withDurablesInUse(clean, opening),
-              opening,
-              options.tenancies ?? [],
-              options.landRents ?? new Map(),
-            ),
-            opening,
-          ),
-          opening,
-        ),
+  const town = withG2GrowthClock(
+    withG2StandingCrops(
+      withShopfronts(
+        withOpeningTenure(withDurablesInUse(clean, opening), opening, tenancies, landRents),
+        opening,
       ),
       opening,
     ),
   );
+  const hasUtilities = opening.enterprises.some(({ id }) => id === COUNTY_G2_POWER_ENTERPRISE_ID);
+  return deepFreeze(hasUtilities ? withG2StateOwned(town, opening) : town);
+}
+
+/** The g2 definition of a town that stands alone. */
+export function countyTownG2DefinitionFor(
+  n: number,
+  seed: string = defaultSeed(n),
+  variant?: CountyG2Variant | readonly CountyG2Variant[],
+): TownDefinition {
+  if (!isG2TownSize(n)) throw new Error(`county-g2-unsupported-size:${String(n)}`);
+  const definition = g2TownDefinition(COUNTY_G2_DEFINITION_ID, aloneOpening(n, seed));
+  if (variant === undefined) return definition;
+  const variants: readonly CountyG2Variant[] = typeof variant === 'string' ? [variant] : variant;
+  if (n !== FISHBOWL_SIZE || !variants.every((entry) => COUNTY_G2_VARIANTS.includes(entry)))
+    throw new Error(`county-g2-variant-unsupported:${variants.join(',')}`);
+  return deepFreeze(variants.reduce(withVariant, definition));
 }
 
 /** The canonical slice: N=150, default seed. */
-export const COUNTY_TOWN_2024_G2_DEFINITION: TownDefinition = countyTownG2DefinitionFor(
-  COUNTY_G2_CANONICAL_SIZE,
-  COUNTY_DEFAULT_SEED,
-);
+export const COUNTY_TOWN_2024_G2_DEFINITION: TownDefinition =
+  countyTownG2DefinitionFor(COUNTY_G2_CANONICAL_SIZE);
 
 const openings = new WeakMap<TownDefinition, CountyOpening | undefined>();
 /** The opening a g2 definition was founded on (any other definition: undefined). */
-export function countyG2OpeningOfDefinition(definition: TownDefinition): CountyOpening | undefined {
+export function countyOpeningOfDefinition(definition: TownDefinition): CountyOpening | undefined {
   // Every brief asks for it several times; it follows from the definition alone.
-  if (!openings.has(definition)) openings.set(definition, openingOf(definition));
+  if (!openings.has(definition)) {
+    const terms = definition.gen2?.opening;
+    openings.set(definition, terms === undefined ? undefined : openingOf(terms));
+  }
   return openings.get(definition);
-}
-function openingOf(definition: TownDefinition): CountyOpening | undefined {
-  const opening = definition.gen2?.opening;
-  if (definition.id !== COUNTY_G2_DEFINITION_ID || opening === undefined) return undefined;
-  const population = definition.founding.population;
-  if (
-    !isCountyG2Size(opening.size) ||
-    population.kind !== 'explicit' ||
-    population.residents.length !== opening.size
-  )
-    throw new Error(`county-g2-definition-mismatch:${definition.id}`);
-  return countyG2Opening(
-    opening.size,
-    opening.seed,
-    definition.gen2?.aging === undefined ? 'original' : 'g2-adjusted',
-  );
 }

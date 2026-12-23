@@ -3,13 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
-  civilization2024G2,
-  civilization2024G2V2,
-  civilization2024G2X10,
-  civG2EndowmentOf,
-  CIV_G2_X10_TOWN_IDS,
-} from '@aivilization/content/civilization2024G2';
-import {
   createMoneyTransfer,
   economicAccount,
   portQuote,
@@ -266,67 +259,5 @@ describe('the outside', () => {
       expect(withRescue!.lifetime.rescueSpendInflowCents).toBe(25_000);
       expect(tradeDrainOn(withRescue, 0)).toBe(tradeDrainOn(fold, 0));
     });
-  });
-
-  test('civilization-2024-g2-v2 and x10 have differentiated endowments and real inter-town spreads', () => {
-    const legacy = civilization2024G2('endow-test');
-    const v2 = civilization2024G2V2('endow-test');
-    const x10 = civilization2024G2X10('endow-test');
-
-    // Legacy v1 remains untouched (identical ref price across all 3 towns).
-    const portPrice = (
-      def: ReturnType<typeof civilization2024G2V2>['towns']['lingkou'],
-      commodity: string,
-      direction: 'import' | 'export',
-    ) => {
-      const port = def.w1!.port;
-      const good = port.goods.find((g) => g.commodity === commodity)!;
-      const ref = portReferencePriceAt(good, def.id, 0);
-      return portUnitPrice(port, good, direction, ref);
-    };
-    const legacyDieselLk = legacy.towns.lingkou.w1!.port.goods.find((g) => g.commodity === '柴油')!;
-    const legacyDieselCg = legacy.towns.chengguan.w1!.port.goods.find(
-      (g) => g.commodity === '柴油',
-    )!;
-    expect(legacyDieselLk.path.referencePrice).toBe(legacyDieselCg.path.referencePrice);
-
-    // v2 differentiates all 3 towns with genuine comparative advantage & zero self-arbitrage.
-    expect(civG2EndowmentOf('lingkou', 'civilization-2024-g2-v2').kind).toBe('resource-energy');
-    expect(civG2EndowmentOf('hewan', 'civilization-2024-g2-v2').kind).toBe('light-manufacturing');
-    expect(civG2EndowmentOf('chengguan', 'civilization-2024-g2-v2').kind).toBe('commerce-hub');
-
-    expect(portPrice(v2.towns.lingkou, '柴油', 'export')).toBeLessThan(
-      portPrice(v2.towns.chengguan, '柴油', 'import'),
-    );
-    expect(portPrice(v2.towns.lingkou, '砖', 'export')).toBeLessThan(
-      portPrice(v2.towns.chengguan, '砖', 'import'),
-    );
-    expect(portPrice(v2.towns.hewan, '成衣', 'export')).toBeLessThan(
-      portPrice(v2.towns.lingkou, '成衣', 'import'),
-    );
-    expect(portPrice(v2.towns.chengguan, '日用品', 'export')).toBeLessThan(
-      portPrice(v2.towns.lingkou, '日用品', 'import'),
-    );
-
-    // No single town can arbitrage its own port on any good.
-    for (const town of Object.values(v2.towns)) {
-      const port = town.w1!.port;
-      for (const good of port.goods) {
-        const ref = portReferencePriceAt(good, town.id, 0);
-        expect(portUnitPrice(port, good, 'export', ref)).toBeLessThanOrEqual(
-          portUnitPrice(port, good, 'import', ref),
-        );
-      }
-    }
-
-    // x10 assigns valid endowments across all 10 member towns.
-    const dieselRefs = new Set<number>();
-    for (const townId of CIV_G2_X10_TOWN_IDS) {
-      expect(civG2EndowmentOf(townId, 'civilization-2024-g2-x10')).toBeDefined();
-      const town = x10.towns[townId];
-      const diesel = town.w1!.port.goods.find((g) => g.commodity === '柴油')!;
-      dieselRefs.add(diesel.path.referencePrice);
-    }
-    expect(dieselRefs.size).toBeGreaterThanOrEqual(3);
   });
 });

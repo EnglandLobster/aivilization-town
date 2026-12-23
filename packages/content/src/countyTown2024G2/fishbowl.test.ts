@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest';
 import { assertTownDefinition, townDefinitionDigest } from '@aivilization/world';
 import { countyFishbowlOpening, FISHBOWL_SIZE, fishbowlDailyWage } from './fishbowl';
-import { countyG2OpeningOfDefinition, countyTownG2DefinitionFor } from './definition';
+import { countyOpeningOfDefinition, countyTownG2DefinitionFor } from './definition';
 
 describe('county-town-2024-g2, the 40-resident fishbowl', () => {
   test('valid, deterministic per seed, a different town per seed under the same id', () => {
@@ -20,7 +20,7 @@ describe('county-town-2024-g2, the 40-resident fishbowl', () => {
     );
     const population = a.founding.population;
     expect(population.kind === 'explicit' && population.residents.length).toBe(FISHBOWL_SIZE);
-    expect(countyG2OpeningOfDefinition(a)).toEqual(countyFishbowlOpening('s1').opening);
+    expect(countyOpeningOfDefinition(a)).toEqual(countyFishbowlOpening('s1').opening);
   });
 
   test('ids are a seeded permutation: neither the id order nor its tie-break carries the endowment', () => {

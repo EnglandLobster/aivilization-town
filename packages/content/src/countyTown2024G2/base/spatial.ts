@@ -216,10 +216,6 @@ export const COUNTY_SPATIAL: SpatialTerms = deepFreeze({
   links: links(),
 });
 
-export function countyV2ResidenceFor(index: number): string {
-  return COUNTY_RESIDENCE_LOCATIONS[index % COUNTY_RESIDENCE_LOCATIONS.length]!;
-}
-
 export function countyV2BlockOf(locationId: string): string {
   return COUNTY_PLACES.find((place) => place.locationId === locationId)?.block ?? '车站街';
 }

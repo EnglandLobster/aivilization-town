@@ -35,7 +35,7 @@ function makeRuntime(count: 40 | 150 = 150): { runtime: OpenSocietyRuntime; dir:
       profile: 'county-g2',
       count,
       seed: count === 40 ? 's0' : 'county-town-2024-v2',
-      ...townLifeFeatures(1),
+      ...townLifeFeatures(),
     }),
   );
   runtimes.push(runtime);

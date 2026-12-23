@@ -1,4 +1,5 @@
-import type { AgentRuntimeModuleStatus } from '@aivilization/agent-runtime';
+import { type AgentRuntimeModuleStatus } from '@aivilization/agent-runtime';
+
 import type { CommodityConfig } from '@aivilization/economy';
 export { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 
@@ -123,7 +124,6 @@ export type {
 export {
   AUTHORIZED_FACT_PROJECTION_VERSION,
   NECESSARY_FACTS_VERSION,
-  authorizedFactRef,
   permissionScopeKey,
 } from './openSociety/ledger/authorizedFactTypes';
 export type {
@@ -134,8 +134,6 @@ export type {
   AuthorizedFactProjectionOptions,
   AuthorizedFactRole,
   AuthorizedFactSource,
-  AuthorizedFactsPresentation,
-  AuthorizedFactsPresentationLimits,
   FactPermissionScope,
   NecessaryDecisionType,
   NecessaryFactCategory,

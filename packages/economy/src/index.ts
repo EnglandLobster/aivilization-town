@@ -3,7 +3,6 @@ export * from './accounting';
 // money-cents-v1 lives in sim-core so every package can read it; the economy re-exports it.
 export {
   MONEY_UNIT,
-  allocateCents,
   assertCents,
   ceilCents,
   floorCents,
@@ -26,8 +25,6 @@ export * from './productionChain';
 export * from './renewableResources';
 export * from './valuation';
 export * from './twap';
-export * from './commonAccountModel';
-export * from './commonAccounts';
 export * from './definitionTransfers';
 
 export * from './cumulativeAllocation';
@@ -35,15 +32,12 @@ export * from './definitionAudit';
 
 export * from './estateCashModel';
 export * from './estateCash';
-export * from './outsideTrader';
-export * from './outsideFees';
 export * from './outsidePort';
 export * from './outsideSupport';
 export * from './definitionTransfersExecution';
 export * from './sectorTax';
 export * from './townTerms';
 export * from './attributeSpace';
-export * from './attributes';
 export * from './balanceOfPayments';
 export * from './pensionSchedules';
 

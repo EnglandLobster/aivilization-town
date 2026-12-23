@@ -27,7 +27,7 @@ import {
   type AccountingTransaction,
   type EconomicAccountSector,
 } from '@aivilization/economy';
-import type { WorldProjection, W1DiningReservation } from './projection';
+import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';
 import { applyPortTradeSettled } from './handlers/outsidePort';
@@ -91,28 +91,6 @@ function creditAccount(
         ...enterprise,
         balance: enterprise.balance + amount,
       }),
-    };
-  }
-  if (sector === 'collective') {
-    const accounts = projection.commonAccounts;
-    const account = accounts?.accounts[ownerId];
-    if (accounts === undefined || account === undefined)
-      throw new Error(`w1-unknown-collective:${eventType}:${ownerId}`);
-    if (account.balance + amount < -1e-9)
-      throw new Error(`w1-collective-overdrawn:${eventType}:${ownerId}`);
-    return {
-      ...projection,
-      commonAccounts: {
-        ...accounts,
-        accounts: {
-          ...accounts.accounts,
-          [ownerId]: {
-            ...account,
-            balance: account.balance + amount,
-            revision: account.revision + 1,
-          },
-        },
-      },
     };
   }
   throw new Error(`w1-transaction-sector-unsupported:${eventType}:${sector}`);

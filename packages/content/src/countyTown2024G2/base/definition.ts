@@ -66,8 +66,6 @@ export const COUNTY_PUBLIC_OCCUPATIONS: readonly string[] = [
 export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): TownDefinition {
   const n = opening.n;
   const v0 = COUNTY_BASE_DEFAULTS;
-  const { outsideTrader: _v0OutsideTrader, ...v0Economy } = v0.economy;
-  void _v0OutsideTrader;
   const remittanceRules = countyV2RemittanceRules(opening);
 
   return deepFreeze({
@@ -76,7 +74,7 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
     id,
     currencyUnit: '元',
     economy: {
-      ...v0Economy,
+      ...v0.economy,
       goods: { ...COUNTY_CATALOG_GOODS, recipes: COUNTY_LEGACY_RECIPES },
     },
     enterprise: {

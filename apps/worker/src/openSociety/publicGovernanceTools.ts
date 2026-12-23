@@ -88,24 +88,6 @@ export function executePublicGovernanceTool(
         ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
         // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
         ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),
-        // town-transit-v1: the transit terms in force and their source (rides are not listed).
-        ...(s.world.publicTransit
-          ? {
-              transit: {
-                current: s.world.publicTransit.current,
-                statistics: s.world.publicTransit.stats,
-              },
-            }
-          : {}),
-        // public-services-v1: public wages and the hospital's terms in force, and their source.
-        ...(s.world.publicServices
-          ? {
-              services: {
-                policy: s.world.publicServices.policy,
-                current: s.world.publicServices.current,
-              },
-            }
-          : {}),
         // town-logistics-v1: the parcel network's terms in force and their source.
         ...(s.world.residentLogistics
           ? {

@@ -426,7 +426,6 @@ export function advanceFiscalCadences(input: {
       if (extPolicy === undefined || pool === undefined) return;
       const spotPrice = getSpotPrice(pool);
       const balanceBefore = world.externalTrade?.balancesByCommodity[commodity] ?? 0;
-      const outside = world.outsideTrader?.policy;
       const anchors =
         extPolicy.referenceAnchor !== undefined
           ? townExternalTradeAnchors(world, commodity, boundary)
@@ -438,7 +437,6 @@ export function advanceFiscalCadences(input: {
           spotPrice,
           quantity: qty,
           netExportBalance: balanceBefore,
-          ...(outside ? { spreadRatio: outside.halfSpread } : {}),
           ...anchors,
         });
       const availableCash = Math.floor(Math.max(0, enterprise.balance));

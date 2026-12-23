@@ -16,7 +16,6 @@ import {
 } from './useSpace';
 
 export const TRANSFORMATION_LAW_VERSION = 'transformation-law-v1' as const;
-export type TransformationLawVersion = typeof TRANSFORMATION_LAW_VERSION;
 
 /** The closed method families. A new family is a new contract version, never a new string. */
 export const METHOD_FAMILIES = [

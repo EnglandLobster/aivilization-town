@@ -75,27 +75,5 @@ function creditW2bAccount(
       }),
     };
   }
-  if (sector === 'collective') {
-    const accounts = projection.commonAccounts;
-    const account = accounts?.accounts[ownerId];
-    if (accounts === undefined || account === undefined)
-      throw new Error(`w2b-unknown-collective:${eventType}:${ownerId}`);
-    if (account.balance + amount < -1e-9)
-      throw new Error(`w2b-collective-overdrawn:${eventType}:${ownerId}`);
-    return {
-      ...projection,
-      commonAccounts: {
-        ...accounts,
-        accounts: {
-          ...accounts.accounts,
-          [ownerId]: {
-            ...account,
-            balance: account.balance + amount,
-            revision: account.revision + 1,
-          },
-        },
-      },
-    };
-  }
   throw new Error(`w2b-transfer-unsupported-sector:${eventType}:${sector}`);
 }

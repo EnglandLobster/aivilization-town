@@ -1,6 +1,5 @@
 import {
   getSpotPrice,
-  outsideQuote,
   portQuote as portQuoteOf,
   quoteExternalTrade,
   type AmmPool,
@@ -29,11 +28,9 @@ export function portQuote(
 ): { readonly unitPrice: number; readonly total: number } | undefined {
   const spotPrice = getSpotPrice(pool);
   if (!(spotPrice > 0)) return undefined;
-  const trader = c.state.world.outsideTrader;
   const policy = c.state.world.townSafeguards?.policy.externalTrade ?? c.policies.externalTrade;
   if (policy === undefined) {
-    const q =
-      trader === undefined ? { ask: spotPrice, bid: spotPrice } : outsideQuote(pool, trader.policy);
+    const q = { ask: spotPrice, bid: spotPrice };
     const unit = direction === 'import' ? q.ask : q.bid;
     return { unitPrice: unit, total: Math.round(unit * quantity) };
   }
@@ -49,7 +46,6 @@ export function portQuote(
       spotPrice,
       quantity,
       netExportBalance: balanceBefore,
-      ...(trader === undefined ? {} : { spreadRatio: trader.policy.halfSpread }),
       ...anchors,
     });
     return { unitPrice: quote.unitPrice, total: quote.total };

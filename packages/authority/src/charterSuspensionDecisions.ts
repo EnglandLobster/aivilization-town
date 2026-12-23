@@ -8,7 +8,6 @@
  * and only for the scope the ruling named.
  */
 import type { CharterGrant } from './charterKernel';
-import { ADJUDICATED_GRANT_VERSION, type AdjudicatedGrant } from './charterSuspension';
 import type { CustodyDecision } from './custodyLedger';
 
 const ok = <T>(value: T): CustodyDecision<T> => ({ accepted: true, value });

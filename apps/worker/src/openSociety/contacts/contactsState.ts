@@ -14,7 +14,6 @@ import {
   emptyContactBook,
   openingContactEntry,
   withContact,
-  withoutContact,
   type ContactBookState,
   type ContactEntry,
   type ContactSource,

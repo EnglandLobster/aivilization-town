@@ -6,13 +6,7 @@ import {
   TOWN_ROAD_NETWORK_VERSION,
   WORLD_REJECTED_ACTION_RING_VERSION,
 } from '@aivilization/world';
-import {
-  createPublicTransitState,
-  OPEN_LABOR_VERSION,
-  PHYSICAL_HOUSING_REST_POLICY,
-  PUBLIC_TRANSIT_RIDE_CANCEL_VERSION,
-  publicTransitPolicy,
-} from '@aivilization/society';
+import { OPEN_LABOR_VERSION, PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
 import { enableHousingOccupancyEvent } from '@aivilization/world';
@@ -81,13 +75,7 @@ import { TOWN_TOOL_CONTRACT_SHA256 } from './aiNative/toolContract';
 import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './boundary/policy';
 import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
-import {
-  COMMON_ACCOUNTS_POLICY,
-  emptyCommonAccountsState,
-  INVENTORY_REQUEST_PRECISION,
-  MONEY_UNIT,
-  roundCents,
-} from '@aivilization/economy';
+import { INVENTORY_REQUEST_PRECISION, MONEY_UNIT, roundCents } from '@aivilization/economy';
 import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization/society';
 import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
 import {
@@ -176,11 +164,6 @@ import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 import { TOWN_SOCIAL_NEED, TOWN_TIERED_HISTORY, TOWN_LIFE_TERMS } from './townLifeTerms';
-import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
-import {
-  OUTSIDE_DIRECTIONAL_FEE_VERSION,
-  type OutsideDirectionalFeePolicy,
-} from '@aivilization/economy';
 import { LIVE_ELECTORATE_VERSION, PUBLIC_OFFICES_NOTICE_VERSION } from '@aivilization/governance';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
@@ -250,20 +233,7 @@ export function openWorldPolicies(
   // A town that records its liquidity ratio on the directional fee (new phase B towns) still needs
   // those floors, and the ratio is the fee's single source of truth. An older fee without that key
   // keeps the historical shape: no externalMarket, so old manifests reopen byte-for-byte.
-  if (!world.outsideTrader) return composed;
-  const ratio = world.outsideTrader.fee?.maxLiquidityAdjustmentRatioPerCadence;
-  if (world.outsideTrader.fee?.liquidity === 'price-preserving' && ratio !== undefined) {
-    const externalMarket = composed.externalMarket;
-    return externalMarket === undefined
-      ? composed
-      : {
-          ...composed,
-          externalMarket: { ...externalMarket, maxAdjustmentRatioPerCadence: ratio },
-        };
-  }
-  const { externalMarket: _floors, ...withoutFloors } = composed;
-  void _floors;
-  return withoutFloors;
+  return composed;
 }
 export function serializableWorldPolicy(
   seed: string,
@@ -327,7 +297,6 @@ export function createOpenSocietyManifest(input: {
   journalGroupCommit?: boolean;
   continuity?: boolean;
   societyKernel?: boolean;
-  commonAccounts?: boolean;
   elapsedRest?: boolean;
   elapsedStudy?: boolean;
   elapsedLabor?: boolean;
@@ -454,11 +423,6 @@ export function createOpenSocietyManifest(input: {
    */
   bankDistributionGuard?: boolean;
   engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
-  /**
-   * A waiting rider may cancel before departure and get the fare back, freeing the seat
-   * (town-transit-ride-cancel-v1). Requires transit; absent: no cancellation command.
-   */
-  transitRideCancel?: boolean | typeof PUBLIC_TRANSIT_RIDE_CANCEL_VERSION;
   /** Notebook context and bounded archive search (resident-memory-v1); absent keeps previews. */
   residentMemory?: boolean;
   /** Economy shape for interdependence experiments; omitted keeps the historical defaults. */
@@ -485,13 +449,6 @@ export function createOpenSocietyManifest(input: {
    * as seeded places do (town-facilities-v1). Requires premises with facility use.
    */
   townFacilities?: boolean;
-  /**
-   * The outside is a costly trader that moves on its own (outside-market-trader-v1): it buys below
-   * and sells above spot, its pools revert daily toward reference reserves that price processed
-   * goods above their inputs, seeded shocks shift one good's price for a few days, and completed
-   * resident orders enter a public price record. Absent: the historical outside market.
-   */
-  outsideTrader?: boolean;
   /**
    * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
@@ -522,36 +479,6 @@ export function createOpenSocietyManifest(input: {
    * seeded hourly budget runs as before.
    */
   residentSpending?: boolean;
-  /**
-   * A transit network (town-transit-v1): one stop at each district's town square; on every
-   * headway a departure with a number of seats leaves each stop for any other, faster than
-   * walking; fares to the treasury, operating costs from the infrastructure budget account then
-   * the treasury, unpaid departures cancelled. Its terms are a public setting (`set-transit`, the
-   * mayor's too when offices are on). Requires publicGovernance and two or more districts; absent:
-   * walking only.
-   */
-  transit?: boolean;
-  /**
-   * Public services wired to public money (public-services-v1): budget accounts pay the services
-   * named for them (education: tuition, healthcare: care) before the treasury; public wages are
-   * paid as work happens instead of prefunded; a course falls back to self-pay for what public
-   * money cannot cover; public wages and the hospital's terms are bounded settings residents enact
-   * (`set-services`, the mayor's too with offices). Requires publicGovernance; absent: as before.
-   */
-  publicServices?: boolean;
-  /**
-   * public-service-provision-v1: public posts staff education and healthcare, fees go to the
-   * service accounts, and public labor v4 pays only service posts from those accounts. Requires
-   * publicServices and publicLabor; absent: as before.
-   */
-  publicServiceProvision?: boolean;
-  /**
-   * outside-directional-fee-v1: the outside charges more on trades that push its price away from
-   * the reference and less on trades that bring it back, within the static band; its pools are
-   * topped up by a factor that leaves the spot unchanged (external-market-liquidity-v2). Requires
-   * outsideTrader; absent: the static spread.
-   */
-  outsideDirectionalFee?: boolean;
   /** commerce-enterprise-sellers-v1: an enterprise's current management may publish offers. */
   enterpriseSellers?: boolean;
   /** commerce-counter-v1: an offer may hold goods on a shelf and a buyer take them in one step. */
@@ -582,21 +509,15 @@ export function createOpenSocietyManifest(input: {
    * - liquidAssets (liquid-asset-assessment-v1): the safety net counts withdrawable deposits.
    * - orderSettlement (order-settlement-v2, needs commerce): delivered orders confirm themselves
    *   after their window; goods default to parcel delivery where the network runs.
-   * - transitDemand (town-transit-v3, needs transit): departures nobody booked do not run.
    */
   ammExecution?: boolean;
   priceIndexWinsor?: boolean;
   enterpriseClosureTax?: boolean;
   liquidAssets?: boolean;
   orderSettlement?: boolean;
-  transitDemand?: boolean;
 }): OpenSocietyManifest {
   if (input.orderSettlement && input.life === false)
     throw Error('order-settlement-requires-commerce');
-  if (input.transitDemand && !input.transit) throw Error('transit-demand-requires-transit');
-  if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
-  if (input.transitRideCancel && !input.transit)
-    throw Error('transit-ride-cancel-requires-transit');
   if (input.body && !input.interrupts) throw Error('body-requires-interrupts');
   if (input.interrupts && (!input.messagePacing || !input.wakeGrid))
     throw Error('interrupts-requires-message-pacing-and-wake-grid');
@@ -615,12 +536,6 @@ export function createOpenSocietyManifest(input: {
     throw Error('resident-provision-requires-public-governance');
   if (input.residentSpending && !input.publicGovernance)
     throw Error('resident-spending-requires-public-governance');
-  if (input.publicServices && !input.publicGovernance)
-    throw Error('public-services-require-public-governance');
-  if (input.publicServiceProvision && (!input.publicServices || !input.publicLabor))
-    throw Error('public-service-provision-requires-public-services-and-public-labor');
-  if (input.outsideDirectionalFee && !input.outsideTrader)
-    throw Error('outside-directional-fee-requires-outside-trader');
   if (input.enterpriseSellers && input.life === false)
     throw Error('enterprise-sellers-requires-commerce');
   if (input.counterSales && (input.life === false || !input.marketStreet))
@@ -640,9 +555,6 @@ export function createOpenSocietyManifest(input: {
   if (input.marketStreet && (!input.publicRegistries || input.life === false))
     throw Error('market-street-requires-public-registries-and-commerce');
   const definition: TownDefinition = input.definition ?? COUNTY_TOWN_2024_G2_DEFINITION;
-  const phaseBProvision = input.publicServiceProvision
-    ? (definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision)
-    : undefined;
   const recordsDefinition = true;
   assertTownDefinition(definition);
   assertDefinitionCovers(definition, input);
@@ -680,7 +592,6 @@ export function createOpenSocietyManifest(input: {
       districts > neededDistricts(maxResidents)
     )
       throw new Error('invalid-town-district-count');
-    if (input.transit && districts < 2) throw Error('transit-requires-two-districts');
     const residenceCapacity = input.residenceCapacity;
     if (
       residenceCapacity !== undefined &&
@@ -700,7 +611,6 @@ export function createOpenSocietyManifest(input: {
   // Founding units: a replicated layout's districts, or an explicit layout's settled areas. The
   // definition's per-settlement institution terms (parcel and care capacity, hiring) scale with them.
   const settlements = layout.settlements.length;
-  if (input.transit && settlements < 2) throw Error('transit-requires-two-districts');
   const seed = input.seed ?? 'open-residents-v1';
   const continuity = input.continuity === true;
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
@@ -725,7 +635,7 @@ export function createOpenSocietyManifest(input: {
     definition.economy.goods,
     layout.settlements,
   );
-  const pools = input.outsideTrader ? valueAddedPools(seededPools, definition) : seededPools;
+  const pools = seededPools;
   const processed = processedGoods(definition.economy.goods);
   const countyV2 = countyG2FoundingSeed(definition);
   const lifeStageByResident =
@@ -779,7 +689,6 @@ export function createOpenSocietyManifest(input: {
               : undefined,
           ),
         };
-  const commonAccountsEnabled = input.societyKernel !== false && input.commonAccounts !== false;
   const materialsEnabled = input.societyKernel !== false && input.materials !== false;
   const premisesEnabled = materialsEnabled && input.premises !== false;
   if (input.openResidence && !premisesEnabled) throw Error('open-residence-requires-premises');
@@ -789,9 +698,6 @@ export function createOpenSocietyManifest(input: {
   const materialsWorld = {
     ...(materialsEnabled ? { materials: emptyMaterialsState(materialsPolicy) } : {}),
     ...lifeWorld,
-    ...(commonAccountsEnabled
-      ? { commonAccounts: emptyCommonAccountsState(COMMON_ACCOUNTS_POLICY) }
-      : {}),
   };
   const premisesWorld = {
     ...materialsWorld,
@@ -820,8 +726,6 @@ export function createOpenSocietyManifest(input: {
               payments: input.publicPayments === true,
               offices: input.publicOffices === true,
               relief: input.residentProvision === true,
-              transit: input.transit === true,
-              services: input.publicServices === true,
               logistics: input.logistics === true,
               ...(input.publicOffices ? { officeChecks: townOfficeChecks(definition) } : {}),
               ...(input.officeNotice
@@ -845,33 +749,6 @@ export function createOpenSocietyManifest(input: {
               ...(definition.gen2?.townRules !== undefined ? { townRules: true } : {}),
             },
             definition,
-          ),
-        }
-      : {}),
-    ...(input.transit
-      ? {
-          publicTransit: createPublicTransitState({
-            at: premisesWorld.clock.now,
-            stops: layout.settlements.map((settlement) => settlement.gatewayLocationId),
-            terms: requireInstitutionTerms(definition, 'transit'),
-            ...(definition.scale?.transit ? { scale: definition.scale.transit } : {}),
-            ...(input.transitDemand ? { version: PUBLIC_TRANSIT_DEMAND_VERSION } : {}),
-            ...(input.transitRideCancel
-              ? { rideCancellation: PUBLIC_TRANSIT_RIDE_CANCEL_VERSION }
-              : {}),
-          }),
-        }
-      : {}),
-    // public-services-v1: before public labor is enabled, so it records the paid-as-earned policy.
-    ...(input.publicServices
-      ? {
-          publicServices: foundingPublicServices(
-            policiesOf(premisesWorld),
-            premisesWorld.clock.now,
-            settlements,
-            requireInstitutionTerms(definition, 'publicServices'),
-            definition.scale?.publicServices,
-            phaseBProvision,
           ),
         }
       : {}),
@@ -1347,22 +1224,6 @@ export function createOpenSocietyManifest(input: {
       }),
     );
   if (input.elapsedRest) assertResidentRestTimeCompatibility(policiesOf(world));
-  if (input.outsideTrader)
-    world = applyWorldEvent(
-      world,
-      enableOutsideTraderEvent({
-        projection: world,
-        policy: {
-          ...requireOutsideTraderTerms(definition),
-          version: OUTSIDE_MARKET_TRADER_V2_VERSION,
-        },
-        seed,
-        ...(input.outsideDirectionalFee ? { fee: townOutsideDirectionalFee(definition) } : {}),
-        requestId: 'seed-outside-trader-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
   if (world.bank) {
     world = applyWorldEvent(
       world,
@@ -1617,13 +1478,9 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.publicLabor
         ? {
-            publicLabor: input.publicServices
-              ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY.version
-              : PUBLIC_LABOR_POLICY.version,
+            publicLabor: PUBLIC_LABOR_POLICY.version,
             publicLaborBody: 'resident-public-labor-body-v1',
-            publicLaborFunding: input.publicServices
-              ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY.funding
-              : 'treasury-prefunded-gross-wage',
+            publicLaborFunding: 'treasury-prefunded-gross-wage',
           }
         : {}),
       inventoryRequestPrecision: INVENTORY_REQUEST_PRECISION.version,
@@ -1712,17 +1569,6 @@ export function createOpenSocietyManifest(input: {
         : {}),
       enterpriseControl: ENTERPRISE_CONTROL_VERSION,
       rulebook: SOCIETY_RULEBOOK_VERSION,
-      ...(input.outsideTrader
-        ? {
-            outsideTrader: OUTSIDE_MARKET_TRADER_V2_VERSION,
-            ...(input.outsideDirectionalFee
-              ? {
-                  outsideDirectionalFee: OUTSIDE_DIRECTIONAL_FEE_VERSION,
-                  externalMarketLiquidity: 'external-market-liquidity-v2',
-                }
-              : {}),
-          }
-        : {}),
       ...(world.bank ? { credit: CREDIT_RISK_POLICY.version } : {}),
       ...(safeguards
         ? {
@@ -1759,26 +1605,6 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.residentSpending
         ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
-        : {}),
-      ...(input.transit
-        ? {
-            transit: publicTransitPolicy(
-              definition.scale?.transit,
-              input.transitDemand ? PUBLIC_TRANSIT_DEMAND_VERSION : undefined,
-            ).version,
-          }
-        : {}),
-      ...(input.transitRideCancel ? { transitRideCancel: PUBLIC_TRANSIT_RIDE_CANCEL_VERSION } : {}),
-      ...(input.publicServices
-        ? {
-            publicServices: publicServicesPolicy(definition.scale?.publicServices).version,
-            ...(input.publicServiceProvision
-              ? {
-                  publicServiceProvision: PUBLIC_SERVICE_PROVISION_VERSION,
-                  publicLaborProvision: 'resident-public-labor-v4',
-                }
-              : {}),
-          }
         : {}),
       ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
       ...layout.provenance,
@@ -1818,66 +1644,12 @@ export function createOpenSocietyManifest(input: {
             ? RESIDENT_INITIALIZATION_VERSION
             : 'explicit-template-v1-not-lived-memory',
       toolContract: TOWN_TOOL_CONTRACT_SHA256,
-      ...(commonAccountsEnabled ? { commonAccounts: COMMON_ACCOUNTS_POLICY.version } : {}),
       capabilityBoundaries: 'resident-capability-boundaries-v1',
       ...(input.cityChannels === false ? {} : { cityChannels: CITY_CHANNELS_VERSION }),
       documentIndex: 'document-index-v1',
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
     },
   };
-}
-/**
- * outside-market-trader-v1 founding prices: every seeded good keeps its seeded reserve of goods,
- * and its currency reserve is set so its spot price is its value-added reference price, derived
- * from the seeded recipes (`deriveValueAddedReferencePrices`): a recipe output is worth at least
- * its inputs plus the policy premium. Goods no recipe makes keep their seeded price.
- */
-export function valueAddedPools<
-  T extends { commodity: string; commodityReserve: number; currencyReserve: number },
->(pools: readonly T[], definition: Pick<TownDefinition, 'economy' | 'materials'>): T[] {
-  const prices = deriveValueAddedReferencePrices({
-    basePrices: Object.fromEntries(
-      pools.map((pool) => [pool.commodity, pool.currencyReserve / pool.commodityReserve]),
-    ),
-    recipes: materialsPolicyOf(definition).recipes,
-    premium: requireOutsideTraderTerms(definition).valueAddedPremium,
-  });
-  return pools.map((pool) => ({
-    ...pool,
-    currencyReserve: roundCents(prices[pool.commodity]! * pool.commodityReserve),
-  }));
-}
-/**
- * public-services-v1 founding terms (`foundingPublicServicesTerms`): public wages from the town's
- * occupations per labor reference period, the care fee from its treatment cost, and the public
- * share and per-settlement admissions from its definition's institutions.
- */
-function foundingPublicServices(
-  policies: WorldCommandPolicies,
-  at: number,
-  settlements: number,
-  founding: PublicServicesFoundingTerms,
-  /** The definition's public services scale; absent: public-services-v1. */
-  scale?: PublicServicesScale,
-  /** public-service-provision-v1: the town's posts; absent: services as before. */
-  provision?: PublicServiceProvisionTerms,
-) {
-  const occupations = requireOccupationCatalog(policies);
-  return createPublicServicesState({
-    at,
-    occupations,
-    ...(scale ? { scale } : {}),
-    ...(provision ? { provision } : {}),
-    terms: foundingPublicServicesTerms({
-      founding,
-      occupations,
-      wagePerReferencePeriod: (name) => policies.wageCalculator(name),
-      referenceSeconds:
-        policies.laborPay?.referenceSeconds ?? RESIDENT_RHYTHM_POLICY.wagePeriodSeconds,
-      treatmentCostPerSecond: policies.seeDoctor?.treatmentCost?.currencyCostPerSecond ?? 0,
-      settlements,
-    }),
-  });
 }
 /** Public recruitment opens the recruitment cycle's places as the town's definition says. */
 function foundingPublicHiring(
@@ -1909,12 +1681,9 @@ function assertDefinitionCovers(
   input: Parameters<typeof createOpenSocietyManifest>[0],
 ) {
   if (input.publicOffices) requireInstitutionTerms(definition, 'offices');
-  if (input.transit) requireInstitutionTerms(definition, 'transit');
   if (input.logistics) requireInstitutionTerms(definition, 'logistics');
-  if (input.publicServices) requireInstitutionTerms(definition, 'publicServices');
   if (input.publicEmployment) requireInstitutionTerms(definition, 'publicEmployment');
   if (input.openLabor) requireOpenLaborTerms(definition);
-  if (input.outsideTrader) requireOutsideTraderTerms(definition);
   for (const key of openTownFeatures({
     publicGovernance: input.publicGovernance === true,
     residentCommerce: input.life !== false,
@@ -1947,9 +1716,7 @@ import {
   writeTownRulesState,
   type TownRuleValue,
 } from '@aivilization/world';
-import { enableOutsideTraderEvent } from '@aivilization/world';
 import { OUTSIDE_PORT_COMMANDS_PROVENANCE } from '@aivilization/world';
-import { deriveValueAddedReferencePrices } from '@aivilization/economy';
 import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
 import {
   emptyResidentExitState,
@@ -1958,43 +1725,17 @@ import {
 } from '@aivilization/world';
 import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';
 import {
-  createPublicServicesState,
-  foundingPublicServicesTerms,
   foundingRecruitmentCycle,
-  PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
-  publicServicesPolicy,
   type PublicEmploymentFoundingTerms,
-  type PublicServiceProvisionTerms,
-  type PublicServicesScale,
-  type PublicServicesFoundingTerms,
 } from '@aivilization/society';
 import {
   createTownLogisticsState,
   logisticsTermsForSettlements,
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
-import {
-  requireInstitutionTerms,
-  requireOpenLaborTerms,
-  requireOutsideTraderTerms,
-} from '../townDefinitionTerms';
+import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../experimentalFeatures';
 import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';
-
-/**
- * outside-directional-fee-v1: the definition's terms (else the phase B baseline), with the
- * definition's real liquidity ratio recorded so replay can check the v2 λ bound.
- */
-export function townOutsideDirectionalFee(
-  definition: Pick<TownDefinition, 'economy'>,
-): OutsideDirectionalFeePolicy {
-  return {
-    ...(definition.economy.outsideDirectionalFee ?? TOWN_PHASE_B_TERMS.outsideDirectionalFee),
-    maxLiquidityAdjustmentRatioPerCadence:
-      definition.economy.outsideDirectionalFee?.maxLiquidityAdjustmentRatioPerCadence ??
-      definition.economy.externalMarket.maxAdjustmentRatioPerCadence,
-  };
-}
 
 /** public-offices-v3 checks: the definition's (`scale.officeChecks`), else the baseline. */
 export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): OfficeChecks {
@@ -2036,7 +1777,7 @@ export function townSafeguardsPolicy(
     ...(input.liquidAssets ? { liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY } } : {}),
   };
 }
-import { AMM_EXECUTION_VERSION, OUTSIDE_MARKET_TRADER_V2_VERSION } from '@aivilization/economy';
+import { AMM_EXECUTION_VERSION } from '@aivilization/economy';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
 import {
@@ -2047,7 +1788,6 @@ import {
 } from '@aivilization/world';
 import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
 import { type OfficeChecks } from '@aivilization/governance';
-import { PUBLIC_TRANSIT_DEMAND_VERSION } from '@aivilization/society';
 import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 
 /**

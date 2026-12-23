@@ -1,7 +1,6 @@
 export * from './physicalHousingRest';
 export * from './openLabor';
 export * from './housingOccupancy';
-export * from './outsideTrader';
 export * from './townSafeguards';
 export * from './residentVitality';
 export * from './residentEstate';
@@ -33,7 +32,6 @@ export * from './weather';
 export * from './accountingFacts';
 export * from './residentCommerce';
 export * from './goodsOnSale';
-export * from './residentParticipation';
 export * from './residentRestTime';
 export * from './residentRest';
 export * from './residentTimeSettlement';
@@ -46,7 +44,6 @@ export * from './useSpace';
 export * from './ports';
 export * from './processSessionPort';
 export * from './handlers/productionProcess';
-export * from './projectionReducers/registry';
 export * from './projectionDraft';
 export * from './handlers/landTenure';
 export * from './handlers/sectorTax';
@@ -62,13 +59,10 @@ export * from './residentLaborModel';
 export * from './workPractice';
 export * from './making';
 
-export * from './residentCommonAccounts';
-
 export * from './residentMaterials';
 
 export * from './residentPremises';
 export * from './premisesAccess';
-export * from './residentFacilityUse';
 export * from './townFacilities';
 export * from './handlers/builtStock';
 export * from './handlers/utilityNetwork';
@@ -112,11 +106,7 @@ export { hasEnterprisePrincipalAssets } from './principalResourceObligations';
 export * from './residentExitPreservation';
 
 export * from './residentExitCapture';
-
-export * from './residentEstateCredit';
 export * from './residentHouseholdSuccession';
-
-export * from './residentAdmission';
 
 export * from './laborCompensationSource';
 
@@ -124,7 +114,6 @@ export * from './residentEmploymentDeparture';
 export * from './publicPayment';
 export * from './publicOffices';
 export * from './publicRelief';
-export * from './publicTransit';
 export * from './publicServices';
 export * from './residentLogistics';
 export * from './agreementSettlement';

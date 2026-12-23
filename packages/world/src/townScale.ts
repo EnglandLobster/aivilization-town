@@ -7,7 +7,7 @@
  * Every entry is optional and the part itself is optional. An institution whose entry is absent
  * runs its v1 policy with the bounds in code (every existing town, v0 included, records no scale
  * and is unchanged); one whose entry is present runs the scaled version of the same mechanism
- * (town-courts-v2, public-offices-v2, town-transit-v2, public-services-v2), which records the
+ * (public-offices-v2), which records the
  * bound in the world and checks every decision against it. The material caps keep the
  * resident-materials-v2 mechanism, whose caps were always recorded in the world: the scale only
  * says what founding records instead of the v0 numbers. Premises caps were already part of the
@@ -21,12 +21,6 @@ import {
   type OfficeNotice,
   type OfficeScale,
 } from '@aivilization/governance';
-import {
-  assertPublicServicesScale,
-  assertPublicTransitScale,
-  type PublicServicesScale,
-  type PublicTransitScale,
-} from '@aivilization/society';
 import { assertMaterialsScale, type MaterialsScale } from '@aivilization/materials';
 
 /** How many residents a district and the whole town may hold (D15). */
@@ -41,10 +35,6 @@ export const DEFAULT_TOWN_MAX_RESIDENTS = 2_000;
 export type ScaleTerms = {
   /** The highest daily salary of an elected office (public-offices-v2). */
   readonly offices?: OfficeScale;
-  /** The highest transit fare (town-transit-v2). */
-  readonly transit?: PublicTransitScale;
-  /** The highest public hourly wage and care fee per hour (public-services-v2). */
-  readonly publicServices?: PublicServicesScale;
   /** How many material stocks and open production jobs the town holds at once. */
   readonly materials?: MaterialsScale;
   /**
@@ -68,8 +58,6 @@ export type ScaleTerms = {
 
 export const SCALE_ENTRIES = [
   'offices',
-  'transit',
-  'publicServices',
   'materials',
   'officeChecks',
   'officeNotice',
@@ -90,8 +78,6 @@ export function assertScaleTerms(terms: ScaleTerms): void {
     }
   };
   entry('offices', terms.offices, assertOfficeScale);
-  entry('transit', terms.transit, assertPublicTransitScale);
-  entry('publicServices', terms.publicServices, assertPublicServicesScale);
   entry('materials', terms.materials, assertMaterialsScale);
   entry('officeChecks', terms.officeChecks, assertOfficeChecks);
   entry('officeNotice', terms.officeNotice, assertOfficeNotice);

@@ -14,9 +14,4 @@ export * from './closureTax';
 export * from './partners';
 export * from './lifecycleReminder';
 export * from './lowCashReminder';
-
-// W3 Wave 0 contract: the double-entry ledger reports fold from (RFC W3 §6, W2a base debt).
-export * from './ledger/contracts';
-// W3 block Ⅰ: the ledger fold (balance sheet, income statement, insolvency inventory).
-export * from './ledger/ledger';
 export type * from './refusals';

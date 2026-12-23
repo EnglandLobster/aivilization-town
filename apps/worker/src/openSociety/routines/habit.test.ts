@@ -28,7 +28,7 @@ function makeTown(seed = 'habit-v3-test') {
     profile: 'county-g2',
     count: 40,
     seed,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

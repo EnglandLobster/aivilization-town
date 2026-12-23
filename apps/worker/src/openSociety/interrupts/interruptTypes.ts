@@ -14,7 +14,7 @@ import type { InterruptDueIndexes } from './dueIndexes';
 export type InterruptUrgency = 'immediate' | 'next-checkpoint';
 
 export type InterruptSignal = {
-  /** `body-threshold`, `food-out`, `wage-unpaid`, `wage-voided`, `self-condition`, `addressed`, `daily-reflection`... */
+  /** `body-threshold`, `food-out`, `wage-unpaid`, `self-condition`, `addressed`, `daily-reflection`... */
   readonly type: string;
   /** Deduplication key, for example `satiety`, `claim:<id>`, `message:<id>` or `day-4`. */
   readonly key: string;

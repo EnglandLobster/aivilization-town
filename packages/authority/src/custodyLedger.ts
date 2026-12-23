@@ -11,7 +11,6 @@
  * adjudicator, an insolvency administrator) may divide the balance, and never beyond it.
  */
 import { refusal } from '@aivilization/sim-core';
-import { COURT_CUSTODY_VERSION } from './custody';
 
 export type CustodyDecision<T> =
   | { readonly accepted: true; readonly value: T }

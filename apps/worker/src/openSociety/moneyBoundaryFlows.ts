@@ -164,20 +164,6 @@ function residualFlow(input: {
   }
 }
 
-/** What was bought in the order a payment to or from a neighbour town belongs to. */
-function interTownCommodity(event: BoundaryEvent, after: WorldProjection): string | undefined {
-  const { contract, contractId } = event.payload as {
-    readonly contract?: { readonly commodity?: string };
-    readonly contractId?: string;
-  };
-  return (
-    contract?.commodity ??
-    (contractId === undefined
-      ? undefined
-      : readInterTownTradeState(after)?.contracts[contractId]?.commodity)
-  );
-}
-
 /**
  * The flows of one committed world event. The accounting transactions the event carries are the
  * primary source; anything the projection changed in the money supply but did not record as a

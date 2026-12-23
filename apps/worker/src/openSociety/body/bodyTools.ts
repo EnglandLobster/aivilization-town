@@ -46,35 +46,6 @@ const bodyInput = (args: Readonly<Record<string, unknown>>): BodyIntentInput => 
   };
 };
 
-const bodyClock = (manifest: OpenSocietyManifest) => ({
-  ...(manifest.policy.wakeGrid === undefined
-    ? {}
-    : { wakeGridQuantumMs: manifest.policy.wakeGrid.quantumMs }),
-  ...(manifest.rhythm === undefined ? {} : { dayLengthMs: manifest.rhythm.dayLengthMs }),
-});
-
-/**
- * `body.preview` / `body.status` in a readable-time town: `Day N · HH:MM` siblings and T2's next
- * checkpoint, so a hand-back time is not a bare millisecond. Non-readable towns get the same
- * object as before, byte for byte.
- */
-function readableBodyTimes(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-  data: unknown,
-): unknown {
-  if (state.readableTime === undefined || data === null || typeof data !== 'object') return data;
-  const next = nextCheckpointAt(state, actorId, state.world.clock.now, bodyClock(manifest));
-  const withNext =
-    next === undefined || Array.isArray(data) ? data : { ...data, nextCheckpointAt: next };
-  return withTimeLabels(
-    withNext,
-    ['nextCheckpointAt', 'nextAt', 'intent.validUntil', 'intent.stop.at'],
-    manifest.rhythm?.dayLengthMs,
-  );
-}
-
 const ownRest = (state: OpenSocietyState, actorId: string) => {
   const id = state.world.residentRest?.activeByActor[actorId];
   const session = id === undefined ? undefined : state.world.residentRest?.sessions[id];
@@ -165,7 +136,6 @@ function bodyStop(
       effects: { residents: [{ ...resident, body: bodyStateWithIntent(resident.body, next) }] },
     };
   };
-  const ride = state.world.publicTransit?.rides[actorId];
   const journey = state.world.transitByAgent?.[actorId];
   const restId = state.world.residentRest?.activeByActor[actorId];
   const restSession = restId === undefined ? undefined : state.world.residentRest?.sessions[restId];
@@ -188,7 +158,6 @@ function bodyStop(
   });
   if (started === undefined) {
     const running =
-      ride !== undefined ||
       journey !== undefined ||
       restSession !== undefined ||
       studySession !== undefined ||
@@ -201,28 +170,15 @@ function bodyStop(
     const cityRide = bookedCityRide(state.world, actorId);
     if (cityRide !== undefined && cityRide.id === started.bookingId)
       return afterArrival('waiting-transit');
-    if (ride === undefined) {
-      if (
-        journey !== undefined &&
-        (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON) &&
-        journey.fromLocationId === started.fromStopId &&
-        journey.toLocationId === started.toStopId &&
-        (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON)
-      )
-        return afterArrival('riding');
-      return stopped('idle');
-    }
-    if (ride.id !== started.bookingId) return other();
-    if (state.world.publicTransit?.policy.rideCancellation === undefined)
-      return afterArrival('waiting-transit');
-    const result = invokeStop(invoke, actorId, 'transit.cancel', {}, requestId, 'transit-cancel');
-    if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'transit-cancel'}`);
-    return stopped('waiting-transit');
+    return journey?.reason === CITY_RIDE_REASON &&
+      journey.fromLocationId === started.fromStopId &&
+      journey.toLocationId === started.toStopId
+      ? afterArrival('riding')
+      : stopped('idle');
   }
   if (started.kind === 'move') {
     if (journey === undefined) return stopped('idle');
     if (
-      journey.reason === 'public-transit' ||
       journey.reason === CITY_RIDE_REASON ||
       journey.departedAt !== started.startedAt ||
       journey.arrivesAt !== started.until ||

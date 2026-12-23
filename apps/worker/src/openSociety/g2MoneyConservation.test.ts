@@ -40,7 +40,7 @@ describe('county-g2 money conservation', () => {
           profile: 'county-g2',
           count: 150,
           seed: 'money-conservation-7d',
-          ...townLifeFeatures(1),
+          ...townLifeFeatures(),
         });
         runtime = new OpenSocietyRuntime(dir, manifest);
         expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
@@ -89,7 +89,7 @@ describe('county-g2 money conservation', () => {
         profile: 'county-g2',
         count: 40,
         seed: 'passers-bop',
-        ...townLifeFeatures(1),
+        ...townLifeFeatures(),
       });
       const runtime = new OpenSocietyRuntime(dir, manifest);
       try {

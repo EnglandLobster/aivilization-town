@@ -14,7 +14,6 @@ export {
 } from '@aivilization/credit';
 export type {
   BankState as WorldBankState,
-  CreditAccrualDecision,
   CreditDecision,
   CreditDomainEvent,
   CreditHistory,

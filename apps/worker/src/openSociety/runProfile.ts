@@ -35,7 +35,6 @@ export const TOWN_FEATURES = {
   life: true,
   continuity: true,
   societyKernel: true,
-  commonAccounts: true,
   elapsedRest: true,
   elapsedStudy: true,
   elapsedLabor: true,
@@ -106,22 +105,10 @@ export const TOWN_BODY_FEATURES = {
   interrupts: true,
   readableTime: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
-/** The body bundle for a town of `districts` districts; transit cancellation joins at two. */
-export function townBodyFeatures(districts = 1): {
-  readonly body: true;
-  readonly routines: true;
-  readonly interrupts: true;
-  readonly readableTime: true;
-  readonly transitRideCancel?: true;
-} {
-  return districts >= 2
-    ? { ...TOWN_BODY_FEATURES, transitRideCancel: true as const }
-    : TOWN_BODY_FEATURES;
-}
-/** The body and life layers together; transit cancellation joins at two districts. */
-export function townLifeFeatures(districts = 1) {
+/** The body and life layers together. */
+export function townLifeFeatures() {
   return {
-    ...townBodyFeatures(districts),
+    ...TOWN_BODY_FEATURES,
     nearby: true as const,
     mood: true as const,
     cityLedgers: true as const,
@@ -171,12 +158,6 @@ export function createTownManifest(
     readonly residentProvision?: boolean;
     /** Off unless given (resident-public-spending-v1); no profile enables it. */
     readonly residentSpending?: boolean;
-    /** Off unless given (town-transit-v1, needs two or more districts); no profile enables it. */
-    readonly transit?: boolean;
-    /** Off unless given (public-services-v1); no profile enables it. */
-    readonly publicServices?: boolean;
-    /** Off unless given (outside-market-trader-v1); no profile enables it. */
-    readonly outsideTrader?: boolean;
     /** Off unless given (public-registries-v1); no profile enables it. */
     readonly publicRegistries?: boolean;
     /** Off unless given (market-street-v1, needs publicRegistries); no profile enables it. */
@@ -196,13 +177,6 @@ export function createTownManifest(
     readonly enterpriseClosureTax?: boolean;
     readonly liquidAssets?: boolean;
     readonly orderSettlement?: boolean;
-    readonly transitDemand?: boolean;
-    /**
-     * Phase B, each off unless given (the town-v2 profile gives them all): see the manifest input
-     * of the same names.
-     */
-    readonly publicServiceProvision?: boolean;
-    readonly outsideDirectionalFee?: boolean;
     readonly enterpriseSellers?: boolean;
     readonly counterSales?: boolean;
     readonly liveElectorate?: boolean;
@@ -224,10 +198,6 @@ export function createTownManifest(
     >;
     readonly readableTime?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['readableTime']
-    >;
-    /** Waiting-ride cancellation; requires transit (two or more districts). */
-    readonly transitRideCancel?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['transitRideCancel']
     >;
     /**
      * Life layer flags; all off unless given (see `townLifeFeatures`).

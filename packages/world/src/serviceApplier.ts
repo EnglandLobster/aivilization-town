@@ -5,7 +5,6 @@
  */
 import { normalizeInventoryQuantity } from '@aivilization/economy';
 import {
-  assertServiceOffer,
   assertServiceOrder,
   assertServiceUseRightGrant,
   conflictingUseRight,

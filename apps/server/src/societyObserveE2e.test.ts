@@ -63,7 +63,7 @@ function goldenTown() {
     seed: 'society-observe-e2e-v1',
     simulationId: 'society-observe-e2e-v1',
     continuity: true,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,

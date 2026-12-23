@@ -11,8 +11,8 @@
  * - **Units.** Every good that appears in one recipe must either declare a display unit or none
  *   of them may: a recipe that mixes dimensioned and dimensionless goods has no consistent unit.
  * - **No arbitrage.** Producing a recipe must not be profitable against the outside's *defined*
- *   reference prices. Importing an input pays the outside's ask (`spot × (1 + halfSpread)`),
- *   exporting an output receives its bid (`spot × (1 − halfSpread)`), and production also costs
+ *   reference prices. Importing an input pays the reference price,
+ *   exporting an output receives it, and production also costs
  *   the recipe's time at a reference wage and the premises' maintenance. A profitable single
  *   recipe and a profitable recipe cycle are both findings; each carries a reproducible witness
  *   (the sequence of goods and the arithmetic). When the effective terms declare no reference
@@ -46,7 +46,6 @@ export type EconomyAuditInput = {
   /** External reference (spot) price per good from the founding market pools; absent = untraded. */
   readonly referencePrices: Readonly<Record<string, number>>;
   /** The outside trader's half spread: buys at spot × (1 − s), sells at spot × (1 + s). */
-  readonly halfSpread: number;
   /** Reference wage per hour from the effective terms; `null` means recipe time is not costed. */
   readonly referenceWagePerHour: number | null;
   /** Premises maintenance per second of work time, from the definition's premises calibration. */
@@ -75,9 +74,6 @@ export function auditEconomyTerms(input: EconomyAuditInput): DefinitionAuditFind
     input.goods.goods.filter((good) => good.marketed !== false).map((good) => good.name),
   );
 
-  const halfSpread = Number.isFinite(input.halfSpread)
-    ? Math.min(Math.max(input.halfSpread, 0), 1)
-    : 0;
   const referenceWagePerSecond =
     input.referenceWagePerHour !== null && Number.isFinite(input.referenceWagePerHour)
       ? Math.max(0, input.referenceWagePerHour) / 3600
@@ -102,11 +98,11 @@ export function auditEconomyTerms(input: EconomyAuditInput): DefinitionAuditFind
   };
   const importPrice = (good: string): number | undefined => {
     const spot = referencePrice(good);
-    return spot === undefined ? undefined : spot * (1 + halfSpread);
+    return spot;
   };
   const exportPrice = (good: string): number | undefined => {
     const spot = referencePrice(good);
-    return spot === undefined ? undefined : spot * (1 - halfSpread);
+    return spot;
   };
   const laborCost = (recipe: ProductionRecipe): number =>
     workSeconds(recipe) * referenceWagePerSecond;

@@ -23,7 +23,6 @@ import {
 } from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
-import { recordTownPrices } from '../outsideTrader';
 import { recordMarketCrowd } from '../marketCalendar';
 import { goodsOnSaleHere } from '../goodsOnSale';
 export function applyResidentCommerceProjection(
@@ -388,17 +387,6 @@ export function applyResidentCommerceProjection(
     ...(enterprisesChanged ? { enterprises } : {}),
     ...(treasuryChanged ? { treasury } : {}),
     residentCommerce: state,
-    // outside-market-trader-v1: completed orders enter the public price record.
-    ...(w.outsideTrader
-      ? {
-          outsideTrader: recordTownPrices(
-            w.outsideTrader,
-            w.residentCommerce,
-            e.payload.events,
-            e.occurredAt,
-          ),
-        }
-      : {}),
   };
   return projected;
 }

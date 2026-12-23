@@ -26,7 +26,7 @@ const manifest = createTownManifest({
   profile: 'county-g2',
   count: 40,
   vitality: true,
-  ...townLifeFeatures(1),
+  ...townLifeFeatures(),
 });
 const { simulationId } = manifest;
 const definition = manifest.townDefinition!;

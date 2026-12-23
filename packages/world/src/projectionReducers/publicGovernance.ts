@@ -31,8 +31,6 @@ import { applyReliefAction } from '../publicRelief';
 import { readW2bProjection, writeW2bProjection } from '../w2bSidecar';
 import { applyStateOwnedGovernanceTerms } from '../stateOwned';
 import { writeTownRule } from '../townRules';
-import { applyTransitAction } from '../publicTransit';
-import { applyServicesAction } from '../publicServices';
 import { applyLogisticsAction } from '../residentLogistics';
 
 export function applyResidentPublicGovernanceProjection(
@@ -86,8 +84,6 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.publicPayment ||
       e.payload.bankChange ||
       e.payload.reliefChange ||
-      e.payload.transitChange ||
-      e.payload.servicesChange ||
       e.payload.logisticsChange)
   )
     throw Error('unapproved-public-effects');
@@ -236,10 +232,6 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-bank-effect');
     if (!!e.payload.reliefChange !== (p?.action.kind === 'set-relief'))
       throw Error('unapproved-public-relief-effect');
-    if (!!e.payload.transitChange !== (p?.action.kind === 'set-transit'))
-      throw Error('unapproved-public-transit-effect');
-    if (!!e.payload.servicesChange !== (p?.action.kind === 'set-services'))
-      throw Error('unapproved-public-services-effect');
     if (!!e.payload.logisticsChange !== (p?.action.kind === 'set-logistics'))
       throw Error('unapproved-public-logistics-effect');
     const effectIds =
@@ -364,14 +356,6 @@ export function applyResidentPublicGovernanceProjection(
       if (effectSecond || e.payload.policyChange || !e.payload.reliefChange)
         throw Error('public-relief-effect-mismatch');
       next = applyReliefAction(w, p, actorId, e.payload.reliefChange);
-    } else if (p.action.kind === 'set-transit') {
-      if (effectSecond || e.payload.policyChange || !e.payload.transitChange)
-        throw Error('public-transit-effect-mismatch');
-      next = applyTransitAction(w, p, actorId, e.payload.transitChange);
-    } else if (p.action.kind === 'set-services') {
-      if (effectSecond || e.payload.policyChange || !e.payload.servicesChange)
-        throw Error('public-services-effect-mismatch');
-      next = applyServicesAction(w, p, actorId, e.payload.servicesChange);
     } else if (p.action.kind === 'set-logistics') {
       if (effectSecond || e.payload.policyChange || !e.payload.logisticsChange)
         throw Error('public-logistics-effect-mismatch');

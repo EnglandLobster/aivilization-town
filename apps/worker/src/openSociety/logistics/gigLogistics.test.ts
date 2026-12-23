@@ -1,3 +1,4 @@
+import { logisticsBountyEscrowBalance } from '@aivilization/society';
 /**
  * End-to-end verification suite for Batch A2 / Item 127:
  *   1. Remote local order auto-dispatches into crowdsourced gig delivery (no colocated deadlock),
@@ -14,7 +15,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
-import { logisticsBountyEscrowBalance } from '@aivilization/society';
 import { readOnlineTrade, type WorldProjection } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import type { AiToolOk } from '../aiNative';
@@ -55,7 +55,6 @@ const domesticMoney = (state: OpenSocietyState): number => {
     composition.enterprises +
     composition.treasury +
     composition.bank +
-    (composition.collectives ?? 0) +
     (composition.estates ?? 0) +
     (composition.publicServices ?? 0)
   );

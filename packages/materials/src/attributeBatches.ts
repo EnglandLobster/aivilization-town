@@ -12,7 +12,6 @@
  * (see `@aivilization/society` for the co-location decision).
  */
 import type { AttributeRevealTiming } from '@aivilization/economy';
-import type { QuantifiedAttributeBatchKey } from './combinationLaws';
 
 export const ATTRIBUTE_BATCH_LEDGER_VERSION = 'attribute-batches-v1' as const;
 export type AttributeBatchLedgerVersion = typeof ATTRIBUTE_BATCH_LEDGER_VERSION;

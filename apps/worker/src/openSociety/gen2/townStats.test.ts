@@ -33,7 +33,7 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
         const manifest = createTownManifest({
           profile: 'county-g2',
           count: 40,
-          ...townLifeFeatures(1),
+          ...townLifeFeatures(),
         });
         const runtime = new OpenSocietyRuntime(dir, manifest);
         try {

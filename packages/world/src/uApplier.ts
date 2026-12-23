@@ -77,27 +77,7 @@ function payDomestic(
         }),
       };
     } else {
-      const collective = next.commonAccounts?.accounts[accountId];
-      if (collective !== undefined && next.commonAccounts !== undefined) {
-        if (collective.balance + 1e-9 < amount)
-          throw new Error(`utility-collective-overdrawn:${accountId}`);
-        next = {
-          ...next,
-          commonAccounts: {
-            ...next.commonAccounts,
-            accounts: {
-              ...next.commonAccounts.accounts,
-              [accountId]: {
-                ...collective,
-                balance: collective.balance - amount,
-                revision: collective.revision + 1,
-              },
-            },
-          },
-        };
-      } else {
-        throw new Error(`utility-unknown-payer:${accountId}`);
-      }
+      throw new Error(`utility-unknown-payer:${accountId}`);
     }
   }
 

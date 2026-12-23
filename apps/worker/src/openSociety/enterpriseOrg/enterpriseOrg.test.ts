@@ -34,7 +34,7 @@ const freshTown = (withLifeRoutines = false) => {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...(withLifeRoutines ? townLifeFeatures(1) : {}),
+    ...(withLifeRoutines ? townLifeFeatures() : {}),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

@@ -13,8 +13,6 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
 
-const EPSILON = 1e-9;
-
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 

@@ -8,7 +8,7 @@ test('a town with no work and no room says so', () => {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   const state = initialOpenSocietyState(manifest);
   const { world } = state;

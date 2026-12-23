@@ -462,7 +462,6 @@ export function residentStakes(
               : action.kind === 'set-tax'
                 ? '涉及全镇税率'
                 : action.kind === 'set-budget' ||
-                    action.kind === 'set-services' ||
                     action.kind === 'set-relief' ||
                     action.kind === 'set-subsidy'
                   ? '涉及镇财政支出与公共服务'

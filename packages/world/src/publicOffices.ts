@@ -183,24 +183,6 @@ export function standingSetting(
         }
       );
     }
-    case 'set-transit': {
-      const c = w.publicTransit?.current;
-      return (
-        c && {
-          revision: c.revision,
-          action: { kind, expectedRevision: c.revision, terms: { ...c.terms } },
-        }
-      );
-    }
-    case 'set-services': {
-      const c = w.publicServices?.current;
-      return (
-        c && {
-          revision: c.revision,
-          action: { kind, expectedRevision: c.revision, terms: structuredClone(c.terms) },
-        }
-      );
-    }
     case 'set-logistics': {
       const c = w.residentLogistics?.current;
       return (

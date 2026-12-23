@@ -238,8 +238,6 @@ export const OFFICE_ACTION_KINDS = [
   'pay',
   'set-bank',
   'set-relief',
-  'set-transit',
-  'set-services',
   'set-logistics',
   'set-sector-tax',
   'set-land-tenure',
@@ -472,8 +470,6 @@ export function assertPublicOffices(
 export type OfficeLevers = {
   readonly payments: boolean;
   readonly relief: boolean;
-  readonly transit: boolean;
-  readonly services: boolean;
   readonly logistics: boolean;
   readonly townRules?: boolean;
   /** agreements-v1 (gen2): the town's cases, which an elected judge rules (`rule-case`). */
@@ -483,8 +479,6 @@ export type OfficeLevers = {
 const LEVER_MECHANISM: Partial<Record<(typeof OFFICE_ACTION_KINDS)[number], keyof OfficeLevers>> = {
   pay: 'payments',
   'set-relief': 'relief',
-  'set-transit': 'transit',
-  'set-services': 'services',
   'set-logistics': 'logistics',
   'rule-case': 'cases',
   'set-town-rule': 'townRules',
@@ -494,8 +488,6 @@ export function officeLeversOf(s: PublicGovernanceState): OfficeLevers {
   return {
     payments: !!s.grant.payments,
     relief: !!s.grant.relief,
-    transit: !!s.grant.transit,
-    services: !!s.grant.services,
     logistics: !!s.grant.logistics,
     townRules: s.grant.actions.includes('set-town-rule'),
   };
@@ -550,10 +542,6 @@ export function enablePublicOfficesAuthority(
   if (held.has('pay') && !s.grant.payments) throw Error('public-offices-require-public-payments');
   if (held.has('set-relief') && !s.grant.relief)
     throw Error('public-offices-relief-lever-requires-public-relief');
-  if (held.has('set-transit') && !s.grant.transit)
-    throw Error('public-offices-transit-lever-requires-public-transit');
-  if (held.has('set-services') && !s.grant.services)
-    throw Error('public-offices-services-lever-requires-public-services');
   if (held.has('set-logistics') && !s.grant.logistics)
     throw Error('public-offices-logistics-lever-requires-logistics');
   if (held.has('rule-case') && input.cases !== true)
@@ -674,40 +662,32 @@ export function decidePublicOfficeCommand(
 
 /**
  * public-offices-v3: what the world knows about the holder and the town when an office pays, read
- * only. The enterprises and collectives tie a holder to money they would benefit from; the
+ * only. The enterprises tie a holder to money they would benefit from; the
  * treasury is the base of the daily pay cap.
  */
 export type PublicOfficeActContext = {
   /** Enterprises the holder controls, owns any share of, or is a member of. */
   readonly holderEnterprises: readonly string[];
-  /** Common accounts of the collectives the holder is a member of. */
-  readonly holderCommonAccounts: readonly string[];
   /** The treasury balance now. */
   readonly treasury: number;
 };
 const contextValid = (c: PublicOfficeActContext | undefined): c is PublicOfficeActContext =>
-  !!c &&
-  typeof c === 'object' &&
+  c !== undefined &&
   isList(c.holderEnterprises) &&
   c.holderEnterprises.every((id) => typeof id === 'string') &&
-  isList(c.holderCommonAccounts) &&
-  c.holderCommonAccounts.every((id) => typeof id === 'string') &&
   typeof c.treasury === 'number' &&
   Number.isFinite(c.treasury);
 /**
  * Would this payment credit the holder, directly or through money they benefit from: their own
- * account always; under v3 also an enterprise they control, own or belong to, and the common
- * account of a collective they belong to.
+ * account always; under v3 also an enterprise they control, own or belong to.
  */
 export function officePaymentBenefitsHolder(
   holderId: string,
   recipient: Extract<PublicAction, { kind: 'pay' }>['recipient'],
-  context?: Pick<PublicOfficeActContext, 'holderEnterprises' | 'holderCommonAccounts'>,
+  context?: Pick<PublicOfficeActContext, 'holderEnterprises'>,
 ): boolean {
   if (recipient.kind === 'resident') return recipient.id === holderId;
   if (recipient.kind === 'enterprise') return !!context?.holderEnterprises.includes(recipient.id);
-  if (recipient.kind === 'common-account')
-    return !!context?.holderCommonAccounts.includes(recipient.id);
   return false;
 }
 /**

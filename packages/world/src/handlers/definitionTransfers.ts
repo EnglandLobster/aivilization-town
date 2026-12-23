@@ -124,7 +124,6 @@ export function definitionTransferAccountOpen(
   if (sector === 'treasury') return true;
   if (sector === 'agent') return projection.agents[id] !== undefined;
   if (sector === 'enterprise') return projection.enterprises[id] !== undefined;
-  if (sector === 'collective') return projection.commonAccounts?.accounts[id] !== undefined;
   return false;
 }
 
@@ -155,26 +154,6 @@ function credit(
         ...enterprise,
         balance: enterprise.balance + payload.amount,
       }),
-    };
-  }
-  if (sector === 'collective') {
-    const commonAccounts = projection.commonAccounts;
-    const account = commonAccounts?.accounts[id];
-    if (commonAccounts === undefined || account === undefined)
-      throw new Error('definition-transfer-unknown-account');
-    return {
-      ...projection,
-      commonAccounts: {
-        ...commonAccounts,
-        accounts: {
-          ...commonAccounts.accounts,
-          [id]: {
-            ...account,
-            balance: account.balance + payload.amount,
-            revision: account.revision + 1,
-          },
-        },
-      },
     };
   }
   throw new Error('definition-transfer-unknown-account');

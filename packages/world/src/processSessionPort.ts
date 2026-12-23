@@ -36,21 +36,6 @@ export function processSessionRequests(state: ProcessState): readonly ProcessSes
     );
 }
 
-/** The seat and kitchen lanes a committed served meal holds for its interval. */
-export function diningReservationRequests(
-  projection: WorldProjection,
-): readonly ProcessSessionRequest[] {
-  return Object.values(projection.w1Dining?.reservations ?? {}).map((reservation) => ({
-    sessionId: reservation.sessionId,
-    processId: reservation.processId,
-    stationId: reservation.stationId,
-    actorId: reservation.actorId,
-    slot: reservation.slot,
-    from: reservation.from,
-    to: reservation.to,
-  }));
-}
-
 /** Active factory batch sessions, one request per occupied lane on the shared calendar. */
 export function factorySessionRequests(
   projection: WorldProjection,
@@ -122,13 +107,12 @@ export function processSessionPortForState(state: ProcessState): ProcessSessionP
   return createProjectedProcessSessionPort(processSessionRequests(state));
 }
 
-/** Both kinds of committed occupancy: process sessions and served-meal reservations. */
+/** Both kinds of committed occupancy: process sessions and factory batches. */
 export function processSessionPortForWorld(world: WorldProjection): ProcessSessionPort {
   return createProjectedProcessSessionPort([
     ...(world.materials?.process === undefined
       ? []
       : processSessionRequests(world.materials.process)),
     ...factorySessionRequests(world),
-    ...diningReservationRequests(world),
   ]);
 }

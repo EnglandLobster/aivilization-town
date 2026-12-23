@@ -2,7 +2,6 @@ import { HOUSING_OCCUPANCY_TOOLS } from './housingOccupancyCatalog';
 import { PUBLIC_GOVERNANCE_TOOLS } from './publicGovernanceCatalog';
 import { COMMERCE_TOOLS } from './commerceCatalog';
 import { LOGISTICS_TOOLS } from './logisticsCatalog';
-import { TRANSIT_TOOLS } from './transitCatalog';
 import { BODY_TOOLS } from './body/bodyCatalog';
 import { ROUTINE_TOOLS } from './routines/routineCatalog';
 import { NEARBY_CAPABILITY_TOOLS } from './nearby/nearbyCatalog';
@@ -416,7 +415,6 @@ export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRev
   ...COMMUNICATION_TOOLS,
   ...COMMERCE_TOOLS,
   ...LOGISTICS_TOOLS,
-  ...TRANSIT_TOOLS,
   ...OPEN_WORLD_TOOLS,
 ]);
 /** Each tool by name (the first with a name, as `find` would return); built once at load. */

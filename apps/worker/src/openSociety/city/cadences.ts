@@ -22,7 +22,6 @@ import {
   type StatisticsPricePoint,
 } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
-import { PUBLIC_TRANSIT_POLICY } from '@aivilization/society';
 import {
   dueCrossDistrictDepartures,
   movePublicServiceBalance,

@@ -70,19 +70,12 @@ import {
   type StandingPolicies,
 } from './publicOffices';
 import { decideReliefAction } from './publicRelief';
-import type {
-  LogisticsTermsChanged,
-  PublicReliefChanged,
-  PublicServicesChanged,
-  PublicTransitChanged,
-} from '@aivilization/society';
-import { decideTransitAction } from './publicTransit';
+import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
 import { decideLandTenureAction } from './handlers/landTenure';
 import { decideCommonsRuleAction } from './handlers/commons';
 import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideTownRuleAction, type TownRulesTerms } from './townRules';
-import { decideServicesAction } from './publicServices';
 import { decideLogisticsAction } from './residentLogistics';
 
 type Context = {
@@ -141,11 +134,7 @@ export function publicOfficeActContext(
     )
     .map((e) => e.enterpriseId)
     .sort();
-  const holderCommonAccounts = Object.values(w.commonAccounts?.accounts ?? {})
-    .filter((account) => collectives.has(account.collectiveId))
-    .map((account) => account.id)
-    .sort();
-  return { holderEnterprises, holderCommonAccounts, treasury: w.treasury ?? 0 };
+  return { holderEnterprises, treasury: w.treasury ?? 0 };
 }
 /** Decision time only: an action's terms name the town's occupations and goods. */
 function checkActionForTown(
@@ -174,8 +163,6 @@ type PublicEffects = {
   publicPayment?: PublicPaymentCommit;
   bankChange?: PublicBankChanged;
   reliefChange?: PublicReliefChanged;
-  transitChange?: PublicTransitChanged;
-  servicesChange?: PublicServicesChanged;
   logisticsChange?: LogisticsTermsChanged;
 };
 function decidePublicEffects(
@@ -270,21 +257,6 @@ function decidePublicEffects(
     if (!d.accepted) return d;
     effects.reliefChange = d.change;
   }
-  if (action.kind === 'set-transit') {
-    const d = decideTransitAction(input.projection, proposal, input.actorId);
-    if (!d.accepted) return d;
-    effects.transitChange = d.change;
-  }
-  if (action.kind === 'set-services') {
-    const d = decideServicesAction(
-      input.projection,
-      proposal,
-      input.actorId,
-      catalogs!.occupations,
-    );
-    if (!d.accepted) return d;
-    effects.servicesChange = d.change;
-  }
   if (action.kind === 'set-logistics') {
     const d = decideLogisticsAction(input.projection, proposal, input.actorId);
     if (!d.accepted) return d;
@@ -335,8 +307,6 @@ function effectsPayload(effects: PublicEffects) {
     ...(effects.publicPayment ? { publicPayment: effects.publicPayment } : {}),
     ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
     ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
-    ...(effects.transitChange ? { transitChange: effects.transitChange } : {}),
-    ...(effects.servicesChange ? { servicesChange: effects.servicesChange } : {}),
     ...(effects.logisticsChange ? { logisticsChange: effects.logisticsChange } : {}),
   };
 }

@@ -554,10 +554,7 @@ export function validateBodyIntent(
   // Friendly input is an explicit opt-in recorded by the town: a plain stage 1 town accepts
   // exactly the strict shapes it always did.
   const shorthand = policy.acceptShorthandLegs === true;
-  const defaultWalk =
-    policy.defaultWalkInSoleSettlement === true &&
-    town?.soleSettlement === true &&
-    state.world.publicTransit === undefined;
+  const defaultWalk = policy.defaultWalkInSoleSettlement === true && town?.soleSettlement === true;
   const shaped = normalizeBodyLegs(input.legs, policy);
   const legsInput = shaped.legs.map((raw) =>
     withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
@@ -693,7 +690,7 @@ export function validateBodyIntent(
             },
           },
         };
-      const transit = state.world.publicTransit ?? (hasCityLines(state.world) || undefined);
+      const transit = hasCityLines(state.world);
       const ridesEbike = leg.travel.mode === 'auto' && hasActiveEbike(state, actorId);
       if (leg.travel.mode !== 'walk' && leg.travel.mode !== 'ebike' && !transit && !ridesEbike) {
         const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
@@ -768,8 +765,7 @@ export function validateBodyIntent(
       } else if (
         transit &&
         // On the town's bus lines an auto leg that walks needs no stop pair.
-        (state.world.publicTransit !== undefined ||
-          travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId) === 'transit')
+        travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId) === 'transit'
       ) {
         const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
         if ('ok' in pair)

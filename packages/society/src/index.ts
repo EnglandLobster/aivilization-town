@@ -46,17 +46,11 @@ export * from './publicLabor';
 export * from './publicLaborBody';
 
 export * from './publicEmployment';
-
-export * from './residentAdmission';
 export * from './residentVitality';
 
 export * from './openLabor';
 
 export * from './publicRelief';
-
-export * from './publicTransit';
-export * from './publicServices';
-export * from './publicServiceProvision';
 export * from './townLogistics';
 export * from './townTerms';
 export * from './lifeCourse';

@@ -49,7 +49,6 @@ import { sortedPopulationEducationScores } from '../policyReadViews';
 import { resolveAgentRegion, resolveMarketPool, resolveMarketPoolKey } from '../regionalMarkets';
 import type { SocialMattersPolicy } from '../matters';
 import { appendMatterFulfillmentEvents } from './matters';
-import { outsideSpreadCharge, type OutsideSpreadCharge } from '../outsideTrader';
 import {
   makeAgentActivityTimeCommittedEvent,
   makeEvent,
@@ -266,26 +265,6 @@ export function handleAgentTradeCommand(input: {
       `missing AMM pool for ${payload.commodityName}${regionHint}`,
     );
   }
-
-  // outside-market-trader-v1: the outside keeps a spread on top of a buy or out of a sale.
-  // outside-directional-fee-v1 reads the pool before and after the trade to price the path.
-  const feeEnabled = input.projection.outsideTrader?.fee !== undefined;
-  const poolKey = resolveMarketPoolKey({
-    regionId: requestedRegionId,
-    commodity: payload.commodityName,
-  });
-  const spread = (poolAmount: number, trade: AmmTradeResult) =>
-    outsideSpreadCharge(input.projection, {
-      eventId: `${input.command.id}:event:0`,
-      payer:
-        enterprise === undefined
-          ? economicAccount('agent', agent.agentId)
-          : economicAccount('enterprise', enterprise.enterpriseId),
-      poolAmount,
-      side: payload.side,
-      poolKey,
-      poolAfter: trade.poolAfter,
-    });
   // amm-execution-v1 (town safeguards): rounding against the trader, slippage limits, budget buys.
   const execution = input.projection.townSafeguards?.policy.ammExecution;
   if (
@@ -326,7 +305,7 @@ export function handleAgentTradeCommand(input: {
         payload.currencyBudget !== undefined
           ? buyWithCurrency(pool, payload.currencyBudget, { minCommodityOut: payload.quantity })
           : executeAmmBuy(pool, payload.quantity, {
-              ...(payload.maxCurrencyIn === undefined || feeEnabled
+              ...(payload.maxCurrencyIn === undefined
                 ? {}
                 : { maxCurrencyIn: payload.maxCurrencyIn }),
             }),
@@ -342,25 +321,7 @@ export function handleAgentTradeCommand(input: {
       trade = tradeResult.payload;
     }
     const currencyRequired = trade.currencyDelta;
-    const outsideSpread = spread(currencyRequired, trade);
-    const outsideFee = outsideSpread?.amount ?? 0;
-    const required = currencyRequired + outsideFee;
-    if (
-      feeEnabled &&
-      payload.currencyBudget === undefined &&
-      payload.maxCurrencyIn !== undefined &&
-      required > payload.maxCurrencyIn
-    ) {
-      return rejectCommand(
-        input,
-        'AgentTrade',
-        refusal('price-limit-missed', {
-          side: 'buy',
-          limitCents: payload.maxCurrencyIn,
-          quotedCents: required,
-        }),
-      );
-    }
+    const required = currencyRequired;
     const availableBalance = enterprise?.balance ?? agent.balance;
     if (availableBalance < required) {
       return rejectCommand(
@@ -384,7 +345,6 @@ export function handleAgentTradeCommand(input: {
       input.tax,
       payload.enterpriseId,
       undefined,
-      outsideSpread,
     );
   }
 
@@ -409,9 +369,7 @@ export function handleAgentTradeCommand(input: {
   if (execution) {
     const outcome = executed(() =>
       executeAmmSell(pool, resolved.quantity, {
-        ...(payload.minCurrencyOut === undefined || feeEnabled
-          ? {}
-          : { minCurrencyOut: payload.minCurrencyOut }),
+        ...(payload.minCurrencyOut === undefined ? {} : { minCurrencyOut: payload.minCurrencyOut }),
       }),
     );
     if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
@@ -426,26 +384,8 @@ export function handleAgentTradeCommand(input: {
   }
 
   const poolProceeds = -trade.currencyDelta;
-  const outsideSpread = spread(poolProceeds, trade);
-  // The outside's fee is rounded up to a whole cent; on a tiny sale it can reach the whole pool
-  // proceeds. That is a clean refusal, never a negative sale for the tax rule to throw on.
-  if (poolProceeds - (outsideSpread?.amount ?? 0) <= 0)
+  if (poolProceeds <= 0)
     return rejectCommand(input, 'AgentTrade', 'trade-net-proceeds-non-positive');
-  if (
-    feeEnabled &&
-    payload.minCurrencyOut !== undefined &&
-    poolProceeds - (outsideSpread?.amount ?? 0) < payload.minCurrencyOut
-  ) {
-    return rejectCommand(
-      input,
-      'AgentTrade',
-      refusal('price-limit-missed', {
-        side: 'sell',
-        limitCents: payload.minCurrencyOut,
-        quotedCents: poolProceeds - (outsideSpread?.amount ?? 0),
-      }),
-    );
-  }
   return createTradeEvents(
     input,
     payload.side,
@@ -458,7 +398,6 @@ export function handleAgentTradeCommand(input: {
     input.tax,
     payload.enterpriseId,
     resolved.quantityResolution,
-    outsideSpread,
   );
 }
 
@@ -503,15 +442,14 @@ function createTradeEvents(
   tax: TaxPolicy | undefined,
   enterpriseId: string | undefined,
   quantityResolution?: InventoryQuantityResolution,
-  outsideSpread?: OutsideSpreadCharge,
 ): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
   const enterprise =
     enterpriseId === undefined ? undefined : input.projection.enterprises[enterpriseId];
-  // What the seller actually received: the market value less what the outside kept.
-  const saleProceeds = outsideSpread ? currencyQuantity - outsideSpread.amount : currencyQuantity;
   const tradeTax =
-    side === 'sell' && tax !== undefined ? evaluateTradeTax({ saleProceeds, policy: tax }) : 0;
+    side === 'sell' && tax !== undefined
+      ? evaluateTradeTax({ saleProceeds: currencyQuantity, policy: tax })
+      : 0;
 
   const events: WorldEvent[] = [
     makeEvent(input, 0, 'TradeExecuted', {
@@ -541,7 +479,6 @@ function createTradeEvents(
       invariantAfter: tradeResult.invariantAfter,
       ...(regionId === undefined ? {} : { regionId }),
       ...(enterpriseId === undefined ? {} : { enterpriseId }),
-      ...(outsideSpread ? { outsideSpread } : {}),
     }),
   ];
   if (activityDurationSeconds !== undefined) {
@@ -559,10 +496,10 @@ function createTradeEvents(
       makeEvent(input, events.length, 'TradeTaxCharged', {
         agentId: agent.agentId,
         commodityName,
-        saleProceeds,
+        saleProceeds: currencyQuantity,
         amount: tradeTax,
-        previousBalance: (enterprise?.balance ?? agent.balance) + saleProceeds,
-        nextBalance: (enterprise?.balance ?? agent.balance) + saleProceeds - tradeTax,
+        previousBalance: (enterprise?.balance ?? agent.balance) + currencyQuantity,
+        nextBalance: (enterprise?.balance ?? agent.balance) + currencyQuantity - tradeTax,
         ...(enterpriseId === undefined ? {} : { enterpriseId }),
       }),
     );

@@ -1,11 +1,5 @@
 import {
   PUBLIC_LABOR_POLICY,
-  PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
-  PUBLIC_LABOR_SERVICE_POSTS_POLICY,
-  paidAsEarned,
-  servicePosts,
-  postForOccupation,
-  spendableCents,
   assertPublicLaborPolicy,
   initialOccupationNames,
   quoteEarnedLaborCompensation,
@@ -29,7 +23,7 @@ import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
 import { requireOccupationCatalog } from './townCatalogs';
-import type { PublicLaborConfiguration, PublicLaborServicePost } from './publicLaborModel';
+import type { PublicLaborConfiguration } from './publicLaborModel';
 import { publicLaborTransactions } from './publicLaborAccounting';
 import { publicLaborQuotedWage, publicServiceBalance } from './publicServices';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
@@ -53,49 +47,12 @@ type Context = {
  */
 export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLaborConfiguration) {
   assertPublicLaborPolicy(c.policy);
-  // public-services-v1 pays public wages as earned; every other town keeps the prefunded policy.
-  if (paidAsEarned(c.policy) !== !!w.publicServices)
-    throw Error('invalid-public-labor-configuration');
   calculateLaborPay(1, 1, c.pay);
-  const posts = servicePosts(c.policy),
-    provision = w.publicServices?.provision;
-  if (posts) {
-    if (!provision || !c.posts || c.posts.length !== provision.policy.posts.length)
-      throw Error('invalid-public-labor-configuration');
-    for (const [i, post] of c.posts.entries()) {
-      const expected = provision.policy.posts[i]!;
-      if (
-        post.service !== expected.service ||
-        post.occupations.length !== expected.occupations.length ||
-        post.occupations.some((o, j) => o !== expected.occupations[j])
-      )
-        throw Error('invalid-public-labor-configuration');
-      const expectedLocations = Object.values(w.locations)
-        .filter(
-          (l) => l.kind === expected.placeKind && !premisesAtLocation(w, String(l.locationId)),
-        )
-        .map((l) => String(l.locationId))
-        .sort();
-      if (
-        !post.locationIds.length ||
-        new Set(post.locationIds).size !== post.locationIds.length ||
-        post.locationIds.length !== expectedLocations.length ||
-        post.locationIds.some((id, j) => id !== expectedLocations[j])
-      )
-        throw Error('invalid-public-labor-configuration');
-    }
-    const union = [...new Set(c.posts.flatMap((post) => post.locationIds))].sort();
-    if (union.length !== c.locationIds.length || union.some((id, i) => id !== c.locationIds[i]))
-      throw Error('invalid-public-labor-configuration');
-  } else if (c.posts !== undefined) {
-    throw Error('invalid-public-labor-configuration');
-  }
   if (c.occupationPlaces !== undefined) {
     const places = c.occupationPlaces;
     const occupations = Object.keys(places).sort();
     const union = [...new Set(Object.values(places).flat())].sort();
     if (
-      posts ||
       occupations.length === 0 ||
       occupations.join('\n') !== Object.keys(c.occupationWages).sort().join('\n') ||
       Object.values(places).some(
@@ -126,10 +83,9 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
     c.sourceId !== 'initial-public-employment-v1' ||
     !c.locationIds.length ||
     new Set(c.locationIds).size !== c.locationIds.length ||
-    (!posts &&
-      c.locationIds.some(
-        (id) => !w.locations[id]?.activityAffinities.includes('work') || premisesAtLocation(w, id),
-      )) ||
+    c.locationIds.some(
+      (id) => !w.locations[id]?.activityAffinities.includes('work') || premisesAtLocation(w, id),
+    ) ||
     !c.occupationWages ||
     typeof c.occupationWages !== 'object' ||
     Array.isArray(c.occupationWages) ||
@@ -195,15 +151,6 @@ export function enablePublicLaborEvent(
   )
     throw Error('public-labor-requires-period-pay-and-no-prepaid-activity');
   const occupations = requireOccupationCatalog(p);
-  const provision = w.publicServices?.provision;
-  const posts: PublicLaborServicePost[] | undefined = provision?.policy.posts.map((post) => {
-    const locationIds = Object.values(w.locations)
-      .filter((l) => l.kind === post.placeKind && !premisesAtLocation(w, String(l.locationId)))
-      .map((l) => String(l.locationId))
-      .sort();
-    if (!locationIds.length) throw Error(`public-service-post-without-place:${post.service}`);
-    return { service: post.service, occupations: [...post.occupations], locationIds };
-  });
   const occupationPlaces = input.posts
     ? Object.fromEntries(
         [...input.posts]
@@ -211,7 +158,6 @@ export function enablePublicLaborEvent(
           .map((post) => [post.occupation, [...post.placeIds].sort()] as const),
       )
     : undefined;
-  if (posts && occupationPlaces) throw Error('public-posts-and-service-posts-are-exclusive');
   const seated = (input.posts ?? []).filter((post) => post.seats !== undefined);
   const occupationSeats =
     seated.length === 0
@@ -223,22 +169,16 @@ export function enablePublicLaborEvent(
             )
             .map((post) => [post.occupation, post.seats!] as const),
         );
-  const locationIds = posts
-    ? [...new Set(posts.flatMap((post) => post.locationIds))].sort()
-    : occupationPlaces
-      ? [...new Set(Object.values(occupationPlaces).flat())].sort()
-      : Object.values(w.locations)
-          .filter(
-            (l) => l.activityAffinities.includes('work') && !premisesAtLocation(w, l.locationId),
-          )
-          .map((l) => String(l.locationId))
-          .sort();
+  const locationIds = occupationPlaces
+    ? [...new Set(Object.values(occupationPlaces).flat())].sort()
+    : Object.values(w.locations)
+        .filter(
+          (l) => l.activityAffinities.includes('work') && !premisesAtLocation(w, l.locationId),
+        )
+        .map((l) => String(l.locationId))
+        .sort();
   const configuration: PublicLaborConfiguration = {
-    policy: provision
-      ? PUBLIC_LABOR_SERVICE_POSTS_POLICY
-      : w.publicServices
-        ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY
-        : PUBLIC_LABOR_POLICY,
+    policy: PUBLIC_LABOR_POLICY,
     sourceId: 'initial-public-employment-v1',
     pay: { ...p.laborPay },
     effort: { ...p.laborCost },
@@ -253,7 +193,6 @@ export function enablePublicLaborEvent(
         (name) => [name, p.wageCalculator(name)],
       ),
     ),
-    ...(posts ? { posts } : {}),
     ...(occupationPlaces ? { occupationPlaces } : {}),
     ...(occupationSeats ? { occupationSeats } : {}),
     ...(input.excludeEnterpriseOwners === true || occupationPlaces
@@ -412,26 +351,7 @@ export function handlePublicLabor(input: {
     let events: readonly PublicLaborEvent[];
     if (input.command.type === 'AgentWork') {
       const p = assertAgentWorkPayload(input.command.payload),
-        c = state.configuration,
-        usesPosts = servicePosts(state.process.policy),
-        post = usesPosts
-          ? postForOccupation(w.publicServices!.provision!.policy, p.occupationName)
-          : undefined,
-        servicePost =
-          post === undefined
-            ? undefined
-            : c.posts?.find((candidate) => candidate.service === post.service);
-      // v4: only a post that supplies a real service can do public work; the refusal names the
-      // posts and places so the resident can move to one.
-      if (usesPosts && !post)
-        throw Error(
-          `public-labor-requires-service-post:${(c.posts ?? [])
-            .map(
-              (candidate) =>
-                `${candidate.service}: ${candidate.occupations.join(', ')} at ${candidate.locationIds.join(', ')}`,
-            )
-            .join('; ')}`,
-        );
+        c = state.configuration;
       if (p.recipeId !== undefined) throw Error('public-work-makes-no-firm-goods');
       if (
         p.enterpriseId !== undefined ||
@@ -442,9 +362,7 @@ export function handlePublicLabor(input: {
         throw Error(refusal('current-public-employment-required'));
       if (ownsActiveEnterpriseOffPayroll(w, a.agentId))
         throw Error(refusal('public-labor-enterprise-owner'));
-      const workplaceIds = servicePost
-        ? servicePost.locationIds
-        : (c.occupationPlaces?.[p.occupationName] ?? c.locationIds);
+      const workplaceIds = c.occupationPlaces?.[p.occupationName] ?? c.locationIds;
       if (
         !a.locationId ||
         !workplaceIds.includes(a.locationId) ||
@@ -452,11 +370,9 @@ export function handlePublicLabor(input: {
         !mayEnterWorldPremises(w, a.agentId, a.locationId)
       )
         throw Error(
-          servicePost
-            ? `actual-public-workplace-required:${servicePost.locationIds.join(',')}`
-            : c.occupationPlaces
-              ? `actual-public-workplace-required:${workplaceIds.join(',')}`
-              : 'actual-public-workplace-required',
+          c.occupationPlaces
+            ? `actual-public-workplace-required:${workplaceIds.join(',')}`
+            : 'actual-public-workplace-required',
         );
       if ((w.activityTimeByAgent[a.agentId]?.availableAt ?? 0) > w.clock.now)
         throw Error('public-worker-busy');
@@ -478,12 +394,7 @@ export function handlePublicLabor(input: {
         locationId: a.locationId,
         at: w.clock.now,
         durationMs: p.laborSeconds * 1000,
-        // v4 never refuses for lack of money: the service account pays as the work happens.
-        availableTreasuryCents: usesPosts
-          ? 0
-          : paidAsEarned(state.process.policy)
-            ? spendableCents(w.treasury)
-            : Math.floor(w.treasury ?? 0),
+        availableTreasuryCents: Math.floor(w.treasury ?? 0),
         terms: {
           ...quoteEarnedLaborCompensation({
             quotedWage,
@@ -497,7 +408,6 @@ export function handlePublicLabor(input: {
           quotedWage,
           referenceSeconds: c.pay.referenceSeconds,
           ...c.effort,
-          ...(post ? { service: post.service } : {}),
         },
       });
       if (!d.accepted) throw Error(d.reason);
@@ -532,24 +442,13 @@ export function handlePublicLabor(input: {
     });
   });
   if (parsed.status === 'invalid') return reject(parsed.reason);
-  const committedService =
-    parsed.payload.type === 'PublicLaborCommitted'
-      ? parsed.payload.payload.events.at(-1)?.session.terms.service
-      : undefined;
   return [
     parsed.payload,
     makeMemoryEvent(input, 1, {
-      summary: servicePosts(state.process.policy)
-        ? input.command.type === 'AgentWork'
-          ? `Started public work at the ${committedService ?? 'public service'}. The service account pays the wage as the work happens; when it is empty the unpaid time lapses (never owed) and you may keep working or stop.`
-          : 'Stopped public work; what was paid is mine.'
-        : paidAsEarned(state.process.policy)
-          ? input.command.type === 'AgentWork'
-            ? 'Started public work. The treasury pays the wage as the work happens; if public money runs out the work ends there and the unpaid part lapses.'
-            : 'Stopped public work; what was paid is mine.'
-          : input.command.type === 'AgentWork'
-            ? 'Started actual initial public labor. The treasury reserved the promised wage; payment follows actual time, without manufactured products or service.'
-            : 'Stopped future public labor; earned pay remains mine and unearned funding returned to the treasury.',
+      summary:
+        input.command.type === 'AgentWork'
+          ? 'Started actual initial public labor. The treasury reserved the promised wage; payment follows actual time, without manufactured products or service.'
+          : 'Stopped future public labor; earned pay remains mine and unearned funding returned to the treasury.',
       status: 'succeeded',
       tags: ['actual-public-labor'],
     }),
@@ -576,21 +475,7 @@ export function settlePublicLaborInterval(
     });
   let process = state.process;
   const events: PublicLaborEvent[] = [];
-  // v4: the service account pays first, the treasury only if the provision terms allow a backstop;
-  // v3: what the treasury can pay; v2 paid from the reserve.
-  const usesPosts = servicePosts(process.policy),
-    provision = w.publicServices?.provision,
-    available = usesPosts
-      ? {
-          accountCents: spendableCents(publicServiceBalance(w, s.terms.service ?? '')),
-          treasuryCents: provision?.policy.treasuryBackstop ? spendableCents(w.treasury) : 0,
-        }
-      : paidAsEarned(process.policy)
-        ? spendableCents(w.treasury)
-        : undefined;
-  if (usesPosts && (!provision || !s.terms.service))
-    throw Error('public-service-provision-required');
-  const d = progressPublicLabor(process, s.id, input.from + body.workedMs, available);
+  const d = progressPublicLabor(process, s.id, input.from + body.workedMs);
   if (!d.accepted) throw Error(d.reason);
   for (const event of d.events) {
     process = applyPublicLaborEvent(process, event);
@@ -609,9 +494,7 @@ export function settlePublicLaborInterval(
     if (!end.accepted) throw Error(end.reason);
     events.push(...end.events);
   }
-  // v4 progress is never silent: a lapsed interval is still progress.
   if (!events.length) {
-    if (usesPosts) return [];
     throw Error('public-labor-interval-produced-no-progress');
   }
   const emitsHealth = body.after.health !== body.before.health;
@@ -698,16 +581,10 @@ export function publicPostVacancies(w: WorldProjection, occupation: string): num
   return Math.max(0, seats - holders);
 }
 
-/** Where a public occupation is worked: its posts, its own places, or any public workplace. */
+/** Where a public occupation is worked: its own places, or any public workplace. */
 export function publicPostPlaces(
   labor: NonNullable<WorldProjection['publicLabor']>['configuration'],
   occupation: string,
 ): readonly string[] {
-  return (
-    labor.posts
-      ?.filter((post) => post.occupations.includes(occupation))
-      .flatMap((post) => post.locationIds) ??
-    labor.occupationPlaces?.[occupation] ??
-    labor.locationIds
-  );
+  return labor.occupationPlaces?.[occupation] ?? labor.locationIds;
 }

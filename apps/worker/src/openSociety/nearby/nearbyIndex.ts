@@ -108,7 +108,7 @@ export function staysEnded(
   readonly to: number;
 }[] {
   if (before.nearby === undefined) return [];
-  const { transitByAgent, publicTransit } = before.world;
+  const { transitByAgent } = before.world;
   const setOff = new Map<string, number>();
   const ended = new Map<string, { locationId: string; from: number; to: number }>();
   for (const event of effects.worldEvents ?? []) {
@@ -118,11 +118,7 @@ export function staysEnded(
     const id = event.payload.agentId;
     const stay = before.residents[id]?.presence;
     if (stay === undefined || ended.has(id)) continue;
-    const to =
-      setOff.get(id) ??
-      transitByAgent?.[id]?.departedAt ??
-      publicTransit?.rides[id]?.departureAt ??
-      event.occurredAt;
+    const to = setOff.get(id) ?? transitByAgent?.[id]?.departedAt ?? event.occurredAt;
     if (to > stay.arrivedAt)
       ended.set(id, { locationId: stay.locationId, from: stay.arrivedAt, to });
   }
@@ -285,13 +281,10 @@ export function onTheWay(
   residentId: string,
 ): { readonly to: string; readonly arrivesAt: number } | undefined {
   // A journey keeps the origin in `locationId` until the arrival event; its owner is not there.
-  const { transitByAgent, publicTransit, clock } = state.world;
+  const { transitByAgent, clock } = state.world;
   const trip = transitByAgent?.[residentId];
   if (trip !== undefined) return { to: trip.toLocationId, arrivesAt: trip.arrivesAt };
-  const ride = publicTransit?.rides[residentId];
-  return ride !== undefined && ride.departureAt <= clock.now
-    ? { to: ride.toStopId, arrivesAt: ride.arrivesAt }
-    : undefined;
+  return undefined;
 }
 
 /** Whether the resident is physically standing at the place now (not walking, riding or gone). */
@@ -516,8 +509,6 @@ export function nearbyAt(
 export function nearbyContext(state: OpenSocietyState, actorId: string): NearbyView | undefined {
   if (state.nearby === undefined) return undefined;
   if (state.world.transitByAgent?.[actorId] !== undefined) return undefined;
-  const ride = state.world.publicTransit?.rides[actorId];
-  if (ride !== undefined && ride.departureAt <= state.world.clock.now) return undefined;
   const presence = state.residents[actorId]?.presence;
   if (presence === undefined) return undefined;
   return nearbyAt(state, presence.locationId, actorId);

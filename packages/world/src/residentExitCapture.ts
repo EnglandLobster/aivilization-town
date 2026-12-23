@@ -1,10 +1,5 @@
 import { reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
-  prepareEstateCreditDeparture,
-  assertResidentEstateCreditSnapshot,
-} from './residentEstateCredit';
-import type { EstateCreditEvent } from '@aivilization/credit';
-import {
   applyEstateCashEvent,
   captureEstateCash,
   assertMoneySupplyDelta,
@@ -37,14 +32,12 @@ export type ResidentExitCapture = {
   readonly materialEvents: readonly EstateMaterialEvent[];
   readonly transactions: readonly AccountingTransaction[];
   readonly materialFlows: readonly EstateMaterialFlow[];
-  readonly creditEvents?: readonly EstateCreditEvent[];
 };
 function source(w: WorldProjection, e: ResidentPopulationDeparture) {
   const state = w.residentExits,
     a = w.agents[e.payload.agentId];
   if (!state) throw Error('resident-exit-preservation-not-enabled');
   assertResidentExitSnapshot(w);
-  assertResidentEstateCreditSnapshot(w);
   if (!a || state.records[a.agentId]) throw Error('resident-exit-actual-body-unavailable');
   const at = e.type === 'AgentDied' ? e.payload.diedAt : e.payload.emigratedAt;
   if (
@@ -121,7 +114,6 @@ export function prepareResidentExitCapture(
         materialEvents: materials.events,
         transactions: cash.transactions,
         materialFlows: materials.flows,
-        ...(w.estateCredit ? { creditEvents: prepareEstateCreditDeparture(w, e)! } : {}),
       },
     };
   } catch (error) {
@@ -148,7 +140,6 @@ export function applyResidentExitCapture(
         'materialEvents',
         'transactions',
         'materialFlows',
-        ...(w.estateCredit ? ['creditEvents'] : []),
       ].sort(),
     ) ||
     p.policyVersion !== state.policy.version ||

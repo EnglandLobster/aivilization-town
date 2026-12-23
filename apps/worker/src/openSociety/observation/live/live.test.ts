@@ -270,7 +270,7 @@ describe('read-only observation of a committed town', () => {
 
 test('county atlas records trade metadata and keeps the bank separate from physical locations', () => {
   const state = initialOpenSocietyState(
-    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures() }),
   );
   const addresses = new AtlasAddresses();
   addresses.record(state);
@@ -353,7 +353,7 @@ test('the observer exports this town’s road map and reads the day pair at the 
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());

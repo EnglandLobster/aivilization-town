@@ -5,7 +5,6 @@ import {
   TOWN_WALKING_SPEED_M_PER_SECOND,
   type WorldProjection,
 } from '@aivilization/world';
-import { upcomingPublicTransitDepartures } from '@aivilization/society';
 import type {
   ActivityStage,
   BodyLeg,
@@ -114,8 +113,7 @@ export function chooseTransitPair(
   fromLocationId?: string,
 ): TransitChoice | RouteFailure {
   const world = state.world;
-  const transit = world.publicTransit;
-  if (!transit && hasCityLines(world)) {
+  if (hasCityLines(world)) {
     // The town's bus lines: walk to this district's stop, ride to the destination's, walk on.
     const here = fromLocationId ?? world.agents[actorId]?.locationId ?? undefined;
     const route = cityLineFor(world, here, destination, (a, b) => walkMsBetween(world, a, b));
@@ -134,66 +132,11 @@ export function chooseTransitPair(
       fare: route.line.farePerSegment,
     };
   }
-  if (!transit) {
-    return {
-      ok: false,
-      reason: refusal('route-unavailable'),
-      facts: { transit: 'not-in-this-town' },
-    };
-  }
-  const here: string = fromLocationId ?? world.agents[actorId]?.locationId ?? '';
-  if (!world.locations[destination]) {
-    return { ok: false, reason: refusal('route-unavailable'), facts: { to: destination } };
-  }
-  const speed = transit.current.terms.speedFactor;
-  let best: (TransitChoice & { readonly key: string; readonly totalMs: number }) | undefined;
-  for (const fromStopId of transit.stops) {
-    const walkToStopMs = walkMsBetween(world, here, fromStopId);
-    if (walkToStopMs === undefined) continue;
-    const waitMs = Math.max(
-      0,
-      (upcomingPublicTransitDepartures(transit, fromStopId, now)[0]?.at ?? now) - now,
-    );
-    for (const toStopId of transit.stops) {
-      if (toStopId === fromStopId) continue;
-      const rideWalkSeconds = transitWalkSeconds(world, fromStopId, toStopId);
-      const walkFromStopMs = walkMsBetween(world, toStopId, destination);
-      if (rideWalkSeconds === undefined || walkFromStopMs === undefined) continue;
-      const rideMs = Math.ceil(rideWalkSeconds / speed) * 1000;
-      const totalMs = walkToStopMs + waitMs + rideMs + walkFromStopMs;
-      const key = `${fromStopId}|${toStopId}`;
-      if (
-        best === undefined ||
-        totalMs < best.totalMs ||
-        (totalMs === best.totalMs && key < best.key)
-      )
-        best = {
-          fromStopId,
-          toStopId,
-          walkToStopMs,
-          rideMs,
-          walkFromStopMs,
-          fare: transit.current.terms.fare,
-          key,
-          totalMs,
-        };
-    }
-  }
-  if (!best)
-    return { ok: false, reason: refusal('route-unavailable'), facts: { to: destination, here } };
   return {
-    fromStopId: best.fromStopId,
-    toStopId: best.toStopId,
-    walkToStopMs: best.walkToStopMs,
-    rideMs: best.rideMs,
-    walkFromStopMs: best.walkFromStopMs,
-    fare: best.fare,
+    ok: false,
+    reason: refusal('route-unavailable'),
+    facts: { transit: 'not-in-this-town' },
   };
-}
-
-function transitWalkSeconds(world: WorldProjection, fromStopId: string, toStopId: string) {
-  if (!world.locations[fromStopId] || !world.locations[toStopId]) return undefined;
-  return travelSecondsFrom(world.locations, locationId(fromStopId)).get(locationId(toStopId));
 }
 
 /** Whether a travel rule walks or rides here and now, by the rule the resident wrote. */
@@ -336,8 +279,8 @@ export function compileGo(
   const toStopId = boundStop(bound, 'toStopId');
   if (fromStopId === undefined || toStopId === undefined)
     return { ok: false, reason: refusal('route-unavailable'), facts: { missing: 'bound-stops' } };
-  const cityLine = world.publicTransit ? undefined : cityLineBetween(world, fromStopId, toStopId);
-  if (!world.publicTransit && cityLine === undefined)
+  const cityLine = cityLineBetween(world, fromStopId, toStopId);
+  if (cityLine === undefined)
     return {
       ok: false,
       reason: refusal('route-unavailable'),
@@ -430,27 +373,17 @@ export function compileGo(
   if (step === 1)
     return {
       ok: true,
-      plan:
-        cityLine === undefined
-          ? {
-              leg: legIndex,
-              step: 1,
-              name: 'transit.ride',
-              arguments: { toStopId },
-              completesLeg: false,
-              stage: 'waiting-transit',
-            }
-          : {
-              leg: legIndex,
-              step: 1,
-              name: 'feature.invoke',
-              arguments: {
-                operation: 'transit-line.board',
-                payload: JSON.stringify({ lineId: cityLine.lineId }),
-              },
-              completesLeg: false,
-              stage: 'waiting-transit',
-            },
+      plan: {
+        leg: legIndex,
+        step: 1,
+        name: 'feature.invoke',
+        arguments: {
+          operation: 'transit-line.board',
+          payload: JSON.stringify({ lineId: cityLine.lineId }),
+        },
+        completesLeg: false,
+        stage: 'waiting-transit',
+      },
     };
   if (step === 2) {
     if (here === leg.to) return { ok: true, done: true };
@@ -501,44 +434,19 @@ function transitUnavailable(
   leg: Extract<BodyLeg, { kind: 'go' }>,
   toStopId?: string,
 ): RouteFailure | undefined {
-  const transit = state.world.publicTransit;
-  if (!transit) {
-    // The town's bus lines: the fare within the resident's bound; seats are checked at booking.
-    const line =
-      toStopId === undefined ? undefined : cityLineBetween(state.world, fromStopId, toStopId);
-    if (line === undefined)
-      return { ok: false, reason: refusal('route-unavailable'), facts: { fromStopId, toStopId } };
-    if (
-      (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') &&
-      line.farePerSegment > leg.travel.maxFare
-    )
-      return {
-        ok: false,
-        reason: 'price-out-of-bounds',
-        facts: { fare: line.farePerSegment, maxFare: leg.travel.maxFare },
-      };
-    return undefined;
-  }
-  const terms = transit.current.terms;
-  if (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') {
-    if (terms.fare > leg.travel.maxFare)
-      return {
-        ok: false,
-        reason: 'price-out-of-bounds',
-        facts: { fare: terms.fare, maxFare: leg.travel.maxFare },
-      };
-  }
-  if (terms.headwayMinutes === 0)
-    return { ok: false, reason: 'service-suspended', facts: { terms } };
-  const departures = upcomingPublicTransitDepartures(transit, fromStopId, state.world.clock.now);
-  if (!departures.some((departure) => departure.seatsFree > 0))
+  // The town's bus lines: the fare within the resident's bound; seats are checked at booking.
+  const line =
+    toStopId === undefined ? undefined : cityLineBetween(state.world, fromStopId, toStopId);
+  if (line === undefined)
+    return { ok: false, reason: refusal('route-unavailable'), facts: { fromStopId, toStopId } };
+  if (
+    (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') &&
+    line.farePerSegment > leg.travel.maxFare
+  )
     return {
       ok: false,
-      reason: 'seats-full',
-      facts: {
-        departures: departures.map((departure) => ({ ...departure })),
-        seats: terms.seats,
-      },
+      reason: 'price-out-of-bounds',
+      facts: { fare: line.farePerSegment, maxFare: leg.travel.maxFare },
     };
   return undefined;
 }

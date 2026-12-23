@@ -1,3 +1,5 @@
+import { type TransformationEvaluator } from './transformation';
+
 /**
  * The closed seven-family transformation evaluator (`transformation-law-v1`).
  *
@@ -26,7 +28,6 @@ import {
   type MethodEvaluationToolWear,
   type MethodEvaluationOutcome,
   type MethodSpec,
-  type TransformationEvaluator,
 } from './transformation';
 
 const EPSILON = 1e-9;
@@ -523,9 +524,5 @@ export function evaluateTransformation(input: MethodEvaluationInput): MethodEval
 export const transformationEvaluator: TransformationEvaluator = {
   evaluate: evaluateTransformation,
 };
-
-export function createTransformationEvaluator(): TransformationEvaluator {
-  return transformationEvaluator;
-}
 
 export type { BatchProfile, MethodEvaluationBatch };

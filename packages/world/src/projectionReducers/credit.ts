@@ -1,5 +1,4 @@
 import { tradeFactsEqual as equal } from '@aivilization/commerce';
-import { assertResidentEstateCreditSnapshot } from '../residentEstateCredit';
 import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
@@ -34,27 +33,13 @@ function applyCreditProjectionEventUnchecked(
     (event.type === 'LoanRepaid' ||
       event.type === 'LoanDefaulted' ||
       event.type === 'DepositInterestPaid') &&
-    event.payload.collectionPolicyVersion !== undefined &&
-    (event.payload.collectionPolicyVersion !== CREDIT_SHARED_CASH_BUDGET_POLICY.version ||
-      projection.estateCredit?.policy.collectionPolicyVersion !==
-        event.payload.collectionPolicyVersion ||
-      projection.estateCredit.creditPolicy.policyVersion !== event.payload.policyVersion)
+    event.payload.collectionPolicyVersion !== undefined
   )
     throw Error('credit-explicit-shared-budget-source-required');
   switch (event.type) {
     case 'TownBankSnapshotRecorded': {
       const bank = normalizeBankState(event.payload.bank);
       assertValidBankState(bank);
-      if (projection.estateCredit) {
-        assertResidentEstateCreditSnapshot({ ...projection, bank });
-        if (
-          !equal(bank, projection.bank) ||
-          event.payload.recordedAt !== event.occurredAt ||
-          event.occurredAt !== projection.clock.now ||
-          event.payload.policyVersion !== projection.estateCredit.creditPolicy.policyVersion
-        )
-          throw Error('estate-credit-bank-snapshot-import-not-supported');
-      }
       return { ...projection, bank };
     }
     case 'BankInterestCredited': {
@@ -188,7 +173,6 @@ function applyCreditProjectionEventUnchecked(
     // credit-v2: the time-weighted bank (`@aivilization/credit` creditV2).
     case 'TimeWeightedDepositAccrualStarted':
       assertRiskPolicy(event.payload.policyVersion);
-      if (projection.estateCredit) throw Error('credit-v2-requires-no-estate-credit');
       return applyBankEvent(projection, {
         type: 'TimeWeightedDepositAccrualStarted',
         startedAt: event.payload.startedAt,
@@ -376,6 +360,5 @@ export function applyCreditProjectionEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   const next = applyCreditProjectionEventUnchecked(projection, event);
-  if (next) assertResidentEstateCreditSnapshot(next);
   return next;
 }

@@ -4,9 +4,6 @@ import {
   applyElapsedStudyEvent,
   emptyElapsedStudyState,
   elapsedStudyEffects,
-  recordProvisionService,
-  recordPublicSpending,
-  PUBLIC_SERVICES_POLICY,
 } from '@aivilization/society';
 import { calculateCirculatingMoneyDelta } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
@@ -14,11 +11,7 @@ import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { assertResidentStudyConfiguration, residentStudyPlace } from '../residentStudy';
 import { studyAccountingTransactions } from '../residentStudyAccounting';
-import {
-  movePublicServiceBalance,
-  publicServiceBalance,
-  servicePostLocations,
-} from '../publicServices';
+import { movePublicServiceBalance, publicServiceBalance } from '../publicServices';
 
 /** All final monetary/education effects are in the event; verify their process proof before applying. */
 export function applyResidentStudyProjection(
@@ -70,13 +63,7 @@ export function applyResidentStudyProjection(
   }
   const previous = state.process.sessions[s.id],
     fx = elapsedStudyEffects(state.process, p.event),
-    r = w.activityTimeByAgent[s.actorId],
-    staffed = s.terms.provider === 'public-staffed';
-  if (
-    staffed &&
-    (!w.publicServices?.provision || !servicePostLocations(w, 'education').includes(s.locationId))
-  )
-    throw Error('study-staffed-provider-mismatch');
+    r = w.activityTimeByAgent[s.actorId];
   if (Object.keys(s.terms.allocation.inventoryNanoUnits).length)
     throw Error('material-study-course-not-integrated');
   if (!previous) {
@@ -90,24 +77,15 @@ export function applyResidentStudyProjection(
       (r?.availableAt ?? 0) > w.clock.now
     )
       throw Error('study-start-world-facts-mismatch');
-    // The write decision already fixed the quote. Replay verifies its source and escrow proof,
-    // never reprices historical study from a current level, balance, employment or policy callback.
-    const funded = s.terms.allocation.budgetCents !== undefined;
-    const publicFunding =
-      staffed || s.terms.allocation.treasuryCents + (s.terms.allocation.budgetCents ?? 0) > 0;
+    const publicFunding = s.terms.allocation.treasuryCents > 0;
     if (
-      funded !== !!w.publicServices ||
       s.terms.modelVersion !== state.configuration.education.policyVersion ||
       s.terms.sourceId !== state.configuration.source.sourceId ||
       s.terms.sourceKind !== (publicFunding ? 'scenario-public-course' : 'external-course') ||
       s.terms.fundingAuthorityId !==
-        (staffed
-          ? 'public-service-provision-v1:education'
-          : !publicFunding
-            ? `personal-study:${s.actorId}`
-            : funded
-              ? `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`
-              : `initial-study-grant:${state.configuration.education.policyVersion}`)
+        (!publicFunding
+          ? `personal-study:${s.actorId}`
+          : `initial-study-grant:${state.configuration.education.policyVersion}`)
     )
       throw Error('study-initial-funding-quote-mismatch');
   } else {
@@ -169,12 +147,8 @@ export function applyResidentStudyProjection(
     (w.treasury === undefined && (fx.reserve.treasuryCents || fx.refund.treasuryCents))
   )
     throw Error('study-insufficient-original-funding');
-  const funded = s.terms.allocation.budgetCents !== undefined;
-  // Before public-services-v1 the treasury's earned share landed in the education account.
-  const paidPublic = funded ? 0 : fx.applied.treasuryCents;
-  const budgetDelta = (fx.refund.budgetCents ?? 0) - (fx.reserve.budgetCents ?? 0);
-  if (budgetDelta < 0 && publicServiceBalance(w, 'education') + budgetDelta < -1e-9)
-    throw Error('study-insufficient-original-funding');
+  // The treasury's earned share lands in the education account.
+  const paidPublic = fx.applied.treasuryCents;
   // Every check above reads the session tables as they were before this event; the transition is
   // applied only now, because inside a commit draft it writes those tables in place.
   const process = applyElapsedStudyEvent(state.process, p.event);
@@ -197,47 +171,8 @@ export function applyResidentStudyProjection(
       availableAt: s.settledAt,
       durationSeconds: s.elapsedMs / 1000,
     };
-  // public-service-provision-v1: the town's staffed course earns its tuition into the education
-  // account (the escrow transfer above) and counts one served course at its start.
-  const serviceDelta = budgetDelta + (staffed ? fx.applied.residentCents : 0);
-  const funds = funded ? movePublicServiceBalance(w, 'education', serviceDelta) : w;
-  const recordedServices =
-    funded && w.publicServices
-      ? recordPublicSpending(w.publicServices, [
-          { payer: 'education', use: 'tuition', amount: fx.applied.budgetCents ?? 0 },
-          { payer: 'treasury', use: 'tuition', amount: fx.applied.treasuryCents },
-        ])
-      : undefined;
-  const services =
-    recordedServices && staffed
-      ? {
-          ...recordedServices,
-          provision: {
-            ...recordedServices.provision!,
-            revenue: {
-              ...recordedServices.provision!.revenue,
-              education: recordedServices.provision!.revenue.education + fx.applied.residentCents,
-            },
-            served: {
-              ...recordedServices.provision!.served,
-              education: {
-                ...recordedServices.provision!.served.education,
-                staffed: recordedServices.provision!.served.education.staffed + (previous ? 0 : 1),
-              },
-            },
-          },
-        }
-      : recordedServices?.provision && !staffed && !previous
-        ? {
-            ...recordedServices,
-            provision: recordProvisionService(recordedServices.provision, 'education', {
-              kind: 'external',
-            }),
-          }
-        : recordedServices;
   return {
-    ...funds,
-    ...(services ? { publicServices: services } : {}),
+    ...w,
     residentStudy: { ...state, process },
     activityTimeByAgent,
     agents: cowSet('agents', w.agents, s.actorId, {

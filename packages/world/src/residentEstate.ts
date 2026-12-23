@@ -1286,7 +1286,6 @@ export function assertEstateConserves(
     Object.values(w.enterprises).reduce((n, e) => n + e.balance, 0) +
     (w.treasury ?? 0) +
     (w.bank?.balance ?? 0) +
-    Object.values(w.commonAccounts?.accounts ?? {}).reduce((n, a) => n + a.balance, 0) +
     (w.residentCommerce ? commerceEscrowBalance(w.residentCommerce) : 0) +
     estateCashBalance(w.residentExits?.cash);
   const goods = (w: WorldProjection) => {

@@ -128,8 +128,6 @@ function isResidentInTransitNow(state: OpenSocietyState, residentId: string): bo
   const now = state.world.clock.now;
   const journey = state.world.transitByAgent?.[residentId];
   if (journey !== undefined && journey.arrivesAt > now) return true;
-  const ride = state.world.publicTransit?.rides[residentId];
-  if (ride !== undefined && ride.departureAt <= now) return true;
   const intent = state.residents[residentId]?.body?.intent;
   if (
     intent !== undefined &&

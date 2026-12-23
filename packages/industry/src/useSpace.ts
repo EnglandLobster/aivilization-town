@@ -10,7 +10,6 @@
  * data; runtime models and residents cannot add dimensions.
  */
 export const ATTRIBUTE_SPACE_V2_VERSION = 'attribute-space-v2' as const;
-export type AttributeSpaceV2Version = typeof ATTRIBUTE_SPACE_V2_VERSION;
 
 export const USE_DIMENSION_KINDS = ['extensive', 'intensive'] as const;
 export type UseDimensionKind = (typeof USE_DIMENSION_KINDS)[number];
@@ -236,19 +235,4 @@ export function coordinatesMeetRequirement(
 /** True when a batch's actual profile satisfies every constraint of the requirement. */
 export function matchesRequirement(requirement: Requirement, batch: BatchProfile): boolean {
   return unmetRequirementReasons(requirement, batch).length === 0;
-}
-
-/** A stable alias for callers that prefer a verb about the requirement. */
-export function requirementMeets(requirement: Requirement, batch: BatchProfile): boolean {
-  return matchesRequirement(requirement, batch);
-}
-
-export type RequirementCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reasons: readonly string[] };
-
-/** Pure check used by adapters before they select or consume a batch. */
-export function checkRequirement(requirement: Requirement, batch: BatchProfile): RequirementCheck {
-  const reasons = unmetRequirementReasons(requirement, batch);
-  return reasons.length === 0 ? { ok: true } : { ok: false, reasons };
 }

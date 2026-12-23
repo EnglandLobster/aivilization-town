@@ -1,5 +1,4 @@
 import { refusalLine } from '@aivilization/sim-core';
-import { residentIdentityAdmissionRejection } from '../residentAdmission';
 import { recognizeInitialQualification } from '@aivilization/society';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import {
@@ -77,8 +76,7 @@ export function handleRegisterAgentCommand(input: {
       }),
     ];
   }
-  const admissionRejection = residentIdentityAdmissionRejection(input.projection, payload.agentId);
-  if (admissionRejection) {
+  if (input.projection.residentExits?.records[payload.agentId]) {
     return [
       makeEvent(input, 0, 'AgentRegistrationRejected', {
         registrationId: input.command.id,
@@ -87,7 +85,7 @@ export function handleRegisterAgentCommand(input: {
         source: input.command.source,
         displayName: payload.displayName,
         agentId: payload.agentId,
-        reason: admissionRejection,
+        reason: 'agent-id-permanently-reserved',
         ...copyHumanAttribution(input.command),
       }),
     ];

@@ -11,13 +11,10 @@
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { CharterGrant, SubjectHolding } from '@aivilization/authority';
-import type { QuantifiedAttributeBatchKey } from '@aivilization/materials';
 import type { BuiltFloor, BuiltFloorUse } from '@aivilization/premises';
 import type { EnvironmentFieldKind, NetworkConnectionMode } from '@aivilization/premises';
 import type { LifeStage } from '@aivilization/society';
 import type { EmergencyCategory } from '@aivilization/society';
-type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
-type PresenceSlotKind = string;
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
 export type CharterEventPayload = {
@@ -125,62 +122,6 @@ export type ResidentLaborCapacityChangedPayload = {
   readonly at: number;
 };
 
-/** A ward's inherited amount passed into statutory guardianship custody. */
-export type GuardianshipCustodyEventPayload = {
-  readonly wardId: string;
-  readonly guardianId: string;
-  readonly at: number;
-  readonly amount: number;
-  readonly sourceEventId: string;
-  readonly source: 'statutory';
-};
-
-/** An apprenticeship agreement was formed: a job agreement carrying a training obligation. */
-export type ApprenticeshipAgreedEventPayload = {
-  readonly apprenticeshipId: string;
-  readonly terms: ApprenticeshipTerms;
-  readonly at: number;
-};
-
-/** A vocational-training process consumed classroom capacity, work hours and a fee. */
-export type VocationalTrainingCompletedPayload = {
-  readonly sessionId: string;
-  readonly classroomId: string;
-  readonly traineeId: string;
-  readonly industryTag: string;
-  readonly tier: string;
-  readonly hours: number;
-  readonly fee: number;
-  readonly at: number;
-  /** The balanced fee transfer from the trainee to the classroom's account, when one is charged. */
-  readonly transaction?: AccountingTransaction;
-  /** Present when the process also awarded the target certificate. */
-  readonly qualification?: Readonly<Record<string, unknown>>;
-};
-
-/** A presence service slot reserved or released; a failed step releases atomically. */
-export type PresenceServiceEventPayload = {
-  readonly reservationId: string;
-  readonly serviceId: string;
-  readonly slotKind: PresenceSlotKind;
-  readonly customerId: string;
-  readonly at: number;
-  readonly change: 'reserved' | 'released';
-  readonly slotIndex?: number;
-  readonly releasedBecause?: string;
-  /**
-   * Track C's replay hints (optional, so a Wave 0 fact stays valid): the exact interval, the
-   * service capacity, the process and price, and the companion sessions freed with the slot.
-   * Without them an old fact still replays as one opaque reservation.
-   */
-  readonly processId?: string;
-  readonly capacity?: number;
-  readonly from?: number;
-  readonly to?: number;
-  readonly price?: number;
-  readonly companionSessionIds?: readonly string[];
-};
-
 /** A household durable was acquired, wore by real use, was repaired, or needs replacing. */
 export type HouseholdDurableEventPayload = {
   readonly durableId: string;
@@ -196,37 +137,6 @@ export type HouseholdDurableEventPayload = {
   readonly remainingDurability?: number;
   readonly repaired?: number;
   readonly threshold?: number;
-};
-
-/** A visitor arrived in town or left; the boundary wallet stays outside domestic circulation. */
-export type VisitorEventPayload = {
-  readonly visitorId: string;
-  readonly at: number;
-  readonly change: 'arrived' | 'departed';
-  readonly walletId?: string;
-  readonly leftover?: number;
-  /**
-   * Track V's non-breaking additions: the boundary balance a visitor arrives with and the balance
-   * left after a purchase. They let a replay check the wallet without a second ledger; a Wave 0
-   * fact without them still validates (the wallet then starts at zero).
-   */
-  readonly initialBalance?: number;
-  readonly walletBalanceAfter?: number;
-};
-
-/** A visitor bought a service or a good inside town: a boundary export paid from the wallet. */
-export type VisitorSpentEventPayload = {
-  readonly visitorId: string;
-  readonly at: number;
-  /** Positive magnitude credited to the seller and added to circulating money. */
-  readonly amount: number;
-  readonly sellerId: string;
-  readonly sellerKind?: 'agent' | 'enterprise';
-  readonly period: string;
-  /** The boundary balance after the purchase; absent on an event that predates the field. */
-  readonly walletBalanceAfter?: number;
-  /** The balanced outside-wallet -> seller transaction; required by the Track V applier. */
-  readonly transaction?: AccountingTransaction;
 };
 
 /** A scheduled external transfer (a pension benefit) paid to a town account. */
@@ -386,42 +296,12 @@ export type SectorSubsidyPaidPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/** A sleep window batched non-exception messages, or an exception/emergency woke the sleeper. */
-export type InterruptFilterEventPayload = {
-  readonly residentId: string;
-  readonly at: number;
-  readonly change: 'batched' | 'woken';
-  readonly messageIds?: readonly string[];
-  readonly category?: EmergencyCategory;
-  readonly senderId?: string;
-};
-
 /** A low-cash reminder was written for the owner only; nothing follows from it. */
 export type LowCashReminderEventPayload = {
   readonly enterpriseId: string;
   readonly at: number;
   readonly balance: number;
   readonly threshold: number;
-};
-
-/** A combination law produced a quantified attribute batch, or a hidden value was revealed. */
-export type AttributeEventPayload = {
-  readonly batchId: string;
-  readonly commodity: string;
-  readonly at: number;
-  readonly key?: QuantifiedAttributeBatchKey;
-  readonly processId?: string;
-  /**
-   * Who owns the batch and how much it holds. Optional so the Wave 0 envelope stays readable; the
-   * `attribute-space-v1` producer always records both, and the applier requires them for a produced
-   * fact (the ledger is keyed by owner + commodity + quantized key).
-   */
-  readonly ownerId?: string;
-  readonly quantity?: number;
-  /** Where the batch sits; an on-site inspection needs it to prove presence. */
-  readonly placeId?: string;
-  readonly revealedTiming?: 'on-use' | 'on-inspection';
-  readonly revealedToId?: string;
 };
 
 export const W2A_EVENT_TYPES = [

@@ -23,7 +23,6 @@ export function residentReport(runtime: OpenSocietyRuntime) {
     cityChannels: state.cityChannels ?? null,
     groups: state.groups,
     commerce: state.world.residentCommerce ?? null,
-    commonAccounts: state.world.commonAccounts ?? null,
     provenance: runtime.manifest.provenance,
     moneySupply: state.world.moneySupply,
     // Everyone in town now: the initial residents and any who arrived later.

@@ -476,11 +476,6 @@ function injectCondition(input: {
       pool.currencyReserve <= 0
     )
       throw new Error('ablation-price-pool-reserves-invalid');
-    if (runtime.state.world.outsideTrader?.fee?.liquidity === 'price-preserving') {
-      throw new Error(
-        'ablation-price-condition-unsupported-in-price-preserving-town: external-market-liquidity-v2 forbids changing the spot price through ExternalMarketRebalanced; this bench does not alter core simulation rules',
-      );
-    }
     const after: MarketPool = {
       ...pool,
       commodityReserve: pool.commodityReserve / ratio,

@@ -23,7 +23,7 @@ function makeRuntime(count: 40 | 150 = 40): OpenSocietyRuntime {
   roots.push(root);
   const runtime = new OpenSocietyRuntime(
     root,
-    createTownManifest({ profile: 'county-g2', count, seed: 's0', ...townLifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count, seed: 's0', ...townLifeFeatures() }),
   );
   runtimes.push(runtime);
   return runtime;

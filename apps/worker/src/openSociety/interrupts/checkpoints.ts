@@ -228,9 +228,6 @@ export function nextCheckpointAt(
   if (policy === undefined) return;
   const quantum = clock?.wakeGridQuantumMs;
   const align = (at: number) => alignTo(at, quantum);
-  // A booked ride that has not departed yet: its holder may cancel, so any instant is safe.
-  const ride = state.world.publicTransit?.rides[actorId];
-  if (ride !== undefined && ride.departureAt > now) return align(now);
   // A journey in progress cannot be interrupted: the next safe point is arrival.
   const journey = state.world.transitByAgent?.[actorId];
   if (journey !== undefined && journey.arrivesAt > now) return align(journey.arrivesAt);

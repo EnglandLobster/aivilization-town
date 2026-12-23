@@ -236,7 +236,7 @@ export function withInterruptSignals(
           interruptPreferencesOf(
             policy.interrupts,
             signal.residentId,
-            state.interruptPreferences,
+            undefined,
           )?.exceptionIds.includes(speakerId) === true,
       });
       const persisted: InterruptSignal = {
@@ -280,11 +280,7 @@ export function withInterruptSignals(
       const sleepEnd = sleepEndAt(after ?? state, signal.residentId, base);
       if (sleepEnd !== undefined) {
         sleepFilter = decideSleepFilter({
-          preferences: interruptPreferencesOf(
-            policy.interrupts,
-            signal.residentId,
-            state.interruptPreferences,
-          ),
+          preferences: interruptPreferencesOf(policy.interrupts, signal.residentId, undefined),
           senderId: interruptSenderOf(state, signal, effects),
           category: interruptCategoryOf(policy.interrupts, signal),
           asleep: true,

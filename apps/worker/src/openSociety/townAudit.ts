@@ -14,7 +14,6 @@ export function domesticMoney(state: OpenSocietyState): number {
     composition.enterprises +
     composition.treasury +
     composition.bank +
-    (composition.collectives ?? 0) +
     (composition.estates ?? 0) +
     (composition.publicServices ?? 0)
   );

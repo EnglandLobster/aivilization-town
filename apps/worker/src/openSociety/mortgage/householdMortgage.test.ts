@@ -46,7 +46,7 @@ function freshCountyG2(count: 40 | 150 = 40, seed?: string) {
     profile: 'county-g2',
     count,
     ...(seed === undefined ? {} : { seed }),
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);
@@ -63,7 +63,6 @@ function domesticCirculatingMoney(runtime: OpenSocietyRuntime): number {
     composition.enterprises +
     composition.treasury +
     composition.bank +
-    (composition.collectives ?? 0) +
     (composition.estates ?? 0) +
     (composition.publicServices ?? 0)
   );

@@ -113,8 +113,7 @@ export function hasUrgentOutworkInflection(
     wr.includes('household-care') ||
     wr.includes('court') ||
     wr.includes('illness') ||
-    wr.includes('wage-unpaid') ||
-    wr.includes('wage-voided')
+    wr.includes('wage-unpaid')
   ) {
     return true;
   }
@@ -126,8 +125,7 @@ export function hasUrgentOutworkInflection(
         sig.budgetSuppressed !== true &&
         ((sig.type === 'household-care' && sig.urgency === 'immediate') ||
           sig.type === 'illness' ||
-          sig.type === 'wage-unpaid' ||
-          sig.type === 'wage-voided'),
+          sig.type === 'wage-unpaid'),
     )
   ) {
     return true;

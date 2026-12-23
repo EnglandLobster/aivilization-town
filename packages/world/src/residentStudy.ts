@@ -12,10 +12,6 @@ import {
   applyStudyEfficiency,
   evaluateAutomaticPromotion,
   quoteStudyTuition,
-  publicFundsSplit,
-  spendableCents,
-  PUBLIC_SERVICES_POLICY,
-  postForService,
   type ElapsedStudyEvent,
   type ElapsedStudySession,
   type StudyTerms,
@@ -49,7 +45,7 @@ import {
 import { studyAccountingTransactions } from './residentStudyAccounting';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from './townFacilities';
 import { premisesServiceFacilityCapacity } from '@aivilization/premises';
-import { publicServiceBalance, onDutyStaff, servicePostLocations } from './publicServices';
+import { publicServiceBalance } from './publicServices';
 
 /** Where a course can be followed: the seeded school, or under town-facilities-v1 any teaching station. */
 export function residentStudyPlace(w: WorldProjection, locationId: string) {
@@ -143,7 +139,6 @@ export function quoteResidentStudy(
   if (!state || !a) return { accepted: false, reason: 'resident-study-not-enabled' };
   const policy = state.configuration.education,
     level = a.educationLevel ?? deriveEducationLevel(a.educationScore, policy);
-  if (w.publicServices) return quoteFundedStudy(w, actorId, durationSeconds, level, mood);
   const cost = evaluateStudyCost({
     level,
     pupil: isPupil(a),
@@ -183,139 +178,6 @@ export function quoteResidentStudy(
         educationNanoPoints: Math.round(rate * durationSeconds * 1e9),
       },
     },
-  };
-}
-/** The public course and the source a quote records, from its rounded allocation. */
-function courseTerms(
-  w: WorldProjection,
-  actorId: string,
-  durationSeconds: number,
-  allocation: StudyTerms['allocation'],
-  funder: string,
-  provider?: 'public-staffed',
-  mood?: ResidentMoodPolicy,
-): StudyTerms {
-  const state = w.residentStudy!,
-    a = w.agents[actorId]!,
-    policy = state.configuration.education;
-  const rate =
-    applyStudyEfficiency({
-      educationRatePerSecond: policy.scorePerStudyHour! / 3600,
-      employed: a.job !== null,
-      policy,
-    }) * moodStudyMultiplier(w, actorId, mood);
-  const publicFunding =
-    provider !== undefined || allocation.treasuryCents + (allocation.budgetCents ?? 0) > 0;
-  return {
-    modelVersion: policy.policyVersion,
-    sourceKind: publicFunding ? 'scenario-public-course' : 'external-course',
-    sourceId: state.configuration.source.sourceId,
-    fundingAuthorityId: publicFunding ? funder : `personal-study:${actorId}`,
-    ...(provider ? { provider } : {}),
-    allocation: { ...allocation, educationNanoPoints: Math.round(rate * durationSeconds * 1e9) },
-  };
-}
-type StudySessionRecord = ElapsedStudySession;
-const isStaffed = (session: StudySessionRecord): boolean =>
-  session.status === 'active' && session.terms.provider === 'public-staffed';
-/** Active town-run (staffed) courses per place, kept current by difference (W5.F). */
-const staffedByPlace = differenceIndex<StudySessionRecord, Map<string, number>>({
-  create: () => new Map(),
-  add: (index, _id, session) => {
-    if (isStaffed(session) && session.locationId)
-      index.set(session.locationId, (index.get(session.locationId) ?? 0) + 1);
-  },
-  remove: (index, _id, session) => {
-    if (!isStaffed(session) || !session.locationId) return;
-    const next = (index.get(session.locationId) ?? 0) - 1;
-    if (next === 0) index.delete(session.locationId);
-    else index.set(session.locationId, next);
-  },
-});
-const staffedSessionsByPlace = (
-  sessions: Readonly<Record<string, StudySessionRecord>>,
-): ReadonlyMap<string, number> => staffedByPlace(sessions, 'study-staffed');
-
-/**
- * public-services-v1: the public share of a compulsory course is what public money can pay now,
- * the education budget account first, then the treasury; the resident pays the rest. Refused only
- * when the resident cannot pay their share. With public-service-provision-v1 and on-duty staff at
- * the student's education place, the town runs the course itself: compulsory is free and the rest
- * pays full tuition straight to the education account; capacity is perStaff times on-duty teachers.
- */
-function quoteFundedStudy(
-  w: WorldProjection,
-  actorId: string,
-  durationSeconds: number,
-  level: ReturnType<typeof deriveEducationLevel>,
-  mood?: ResidentMoodPolicy,
-): { accepted: true; terms: StudyTerms } | { accepted: false; reason: RefusalReason } {
-  const policy = w.residentStudy!.configuration.education,
-    a = w.agents[actorId]!,
-    provision = w.publicServices?.provision;
-  const quote = quoteStudyTuition({
-    level,
-    pupil: isPupil(a),
-    durationSeconds,
-    treasuryBalance: null,
-    policy,
-  });
-  if (!quote) return { accepted: false, reason: 'study-tuition-undefined' };
-  const tuitionCents = roundCents(quote.tuition);
-  if (provision && a.locationId && servicePostLocations(w, 'education').includes(a.locationId)) {
-    const active = staffedSessionsByPlace(w.residentStudy!.process.sessions).get(a.locationId) ?? 0;
-    const cap =
-      postForService(provision.policy, 'education').perStaff *
-      onDutyStaff(w, 'education', a.locationId, w.clock.now);
-    if (active < cap) {
-      const residentCents = tuitionCents - quote.publicShare;
-      if (residentCents > spendableCents(a.balance))
-        return { accepted: false, reason: 'study-resident-share-unaffordable' };
-      return {
-        accepted: true,
-        terms: courseTerms(
-          w,
-          actorId,
-          durationSeconds,
-          {
-            residentCents,
-            treasuryCents: 0,
-            budgetCents: 0,
-            inventoryNanoUnits: {},
-            educationNanoPoints: 0,
-          },
-          'public-service-provision-v1:education',
-          'public-staffed',
-          mood,
-        ),
-      };
-    }
-  }
-  const split = publicFundsSplit({
-    amountCents: quote.publicShare,
-    accountCents: spendableCents(publicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.tuition)),
-    treasuryCents: spendableCents(w.treasury),
-  });
-  const residentCents = tuitionCents - split.accountCents - split.treasuryCents;
-  if (residentCents > spendableCents(a.balance))
-    return { accepted: false, reason: 'study-resident-share-unaffordable' };
-  return {
-    accepted: true,
-    terms: courseTerms(
-      w,
-      actorId,
-      durationSeconds,
-      {
-        residentCents,
-        treasuryCents: split.treasuryCents,
-        budgetCents: split.accountCents,
-        inventoryNanoUnits: {},
-        educationNanoPoints: 0,
-      },
-      `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`,
-      undefined,
-      mood,
-    ),
   };
 }
 type Context = {

@@ -157,17 +157,6 @@ export function guardianOf(register: GuardianshipRegister, wardId: string): stri
   return register.records[wardId]?.guardianId;
 }
 
-export function guardianshipOf(
-  register: GuardianshipRegister,
-  wardId: string,
-): GuardianshipRecord | undefined {
-  return register.records[wardId];
-}
-
-export function isWard(register: GuardianshipRegister, residentId: string): boolean {
-  return register.records[residentId] !== undefined;
-}
-
 /** True only when this guardian's statutory record covers this operation for this ward. */
 export function guardianAuthorizes(
   register: GuardianshipRegister,

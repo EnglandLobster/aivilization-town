@@ -62,9 +62,6 @@ function standingAt(state: OpenSocietyState, actorId: string): string {
   if (agent === undefined || agent.locationId === null) throw new ToolRefusal('not-at-a-place');
   if (state.world.transitByAgent?.[actorId] !== undefined)
     throw new ToolRefusal(refusal('in-transit'));
-  const ride = state.world.publicTransit?.rides[actorId];
-  if (ride !== undefined && ride.departureAt <= state.world.clock.now)
-    throw new ToolRefusal(refusal('in-transit'));
   return agent.locationId;
 }
 
@@ -180,9 +177,6 @@ export function executeNearbyTool(
       throw new ToolRefusal(refusal('recipient-not-here'));
     if (state.world.transitByAgent?.[recipientId] !== undefined)
       throw new ToolRefusal(refusal('recipient-in-transit'));
-    const ride = state.world.publicTransit?.rides[recipientId];
-    if (ride !== undefined && ride.departureAt <= state.world.clock.now)
-      throw new ToolRefusal(refusal('recipient-in-transit'));
   }
   const at = state.world.clock.now;
   const whisper = args.whisper === true;
@@ -284,11 +278,9 @@ function whenHeard(state: OpenSocietyState, statement: InPersonStatement, reply:
       quantumMs: reply.quantumMs,
       duty: holdsAnyRole(state, id),
       exception:
-        interruptPreferencesOf(
-          reply.interrupts,
-          id,
-          state.interruptPreferences,
-        )?.exceptionIds.includes(statement.speakerId) === true,
+        interruptPreferencesOf(reply.interrupts, id, undefined)?.exceptionIds.includes(
+          statement.speakerId,
+        ) === true,
     });
     return decision.action === 'wake'
       ? { id, hears: 'now' as const, canAnswerFrom: decision.deliverAt }

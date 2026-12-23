@@ -311,15 +311,9 @@ export function worldExperiences(
     // cadence; they are current state in the owner's `self`, never a memory broadcast.
     if (event.type === 'MoodChanged' || event.type === 'ResidentMealRecorded') continue;
     if (event.type === 'ResidentStudyCommitted' && event.payload.actorId === 'system') continue;
-    // resident-public-labor-v3: work that public money could no longer pay is addressed to the
-    // worker (it ended, part of it lapsed); other system progress stays an own query.
-    const fundsRanOut =
-      event.type === 'PublicLaborCommitted' &&
-      event.payload.events.at(-1)?.session.endReason === 'public-funds-exhausted';
     if (
       (event.type === 'ResidentLaborCommitted' || event.type === 'PublicLaborCommitted') &&
-      event.payload.actorId === 'system' &&
-      !fundsRanOut
+      event.payload.actorId === 'system'
     )
       continue;
     const payload: unknown = event.payload;
@@ -336,25 +330,13 @@ export function worldExperiences(
                   : [],
               )
               .filter((id) => Object.hasOwn(state.residents, id))
-          : event.type === 'ResidentCommonAccountsCommitted'
-            ? event.payload.transactions
-                .flatMap((t) =>
-                  t.entries
-                    .filter((e) => e.account.sector === 'agent')
-                    .map((e) => e.account.accountId.slice('agent:'.length)),
-                )
-                .filter((id) => Object.hasOwn(state.residents, id))
-            : event.type === 'ResidentCommerceCommitted'
-              ? experiencePeople(state, event.payload.events)
-              : event.type === 'ResidentEstateSettled'
-                ? estatePeople(state, event.payload)
-                : fundsRanOut && event.type === 'PublicLaborCommitted'
-                  ? [event.payload.events.at(-1)!.session.actorId].filter((id) =>
-                      Object.hasOwn(state.residents, id),
-                    )
-                  : event.type === 'ResidentLogisticsCommitted'
-                    ? logisticsPeople(state, event.payload)
-                    : [],
+          : event.type === 'ResidentCommerceCommitted'
+            ? experiencePeople(state, event.payload.events)
+            : event.type === 'ResidentEstateSettled'
+              ? estatePeople(state, event.payload)
+              : event.type === 'ResidentLogisticsCommitted'
+                ? logisticsPeople(state, event.payload)
+                : [],
     );
     if (actorId !== undefined && state.residents[actorId] !== undefined) participants.add(actorId);
     if (payload !== null && typeof payload === 'object') {
@@ -478,13 +460,6 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           source: session.terms.sourceKind,
           earned: session.earnedCents,
           paidGross: session.paidCents,
-          ...(session.endReason === 'public-funds-exhausted'
-            ? {
-                endReason: session.endReason,
-                lapsed: session.lapsedCents ?? 0,
-                rule: 'public money could not pay the elapsed wage: the work ended here; the unpaid part lapsed and is not owed',
-              }
-            : {}),
           lookup: `town city observe --view labor --section ${session.id}`,
         }
       : {};
@@ -537,16 +512,6 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           : [],
       ),
     };
-  if (event.type === 'ResidentCommonAccountsCommitted')
-    return {
-      receipts: event.payload.events.flatMap((e) =>
-        e.type === 'CommonAccountReceiptRecorded' &&
-        (e.receipt.actorId === ownerId ||
-          e.receipt.transaction?.entries.some((v) => v.account.accountId === `agent:${ownerId}`))
-          ? [e.receipt]
-          : [],
-      ),
-    };
   if (event.type === 'ResidentCommerceCommitted')
     return {
       events: event.payload.events.filter((e) => {
@@ -590,12 +555,6 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           'laborSeconds',
         ]
       : [];
-  // outside-market-trader-v1: the trader sees what the outside kept on their trade.
-  if (event.type === 'TradeExecuted' && event.payload.outsideSpread && record.agentId === ownerId)
-    return {
-      ...visibleFields(record, personalKeys),
-      outsideKept: event.payload.outsideSpread.amount,
-    };
   return visibleFields(record, personalKeys);
 }
 function visibleFields(record: Record<string, unknown>, personalKeys: readonly string[]) {

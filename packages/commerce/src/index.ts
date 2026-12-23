@@ -5,7 +5,6 @@ export * from './estate';
 export * from './marketStreet';
 export * from './shipping';
 export * from './diningService';
-export * from './courtDivision';
 export * from './orderSettlement';
 export * from './counter';
 
@@ -22,5 +21,4 @@ export * from './interTown/contracts';
 
 // Industry S0 contract: structured, non-addressed demand calls and offers (not wired yet).
 export * from './demandCall';
-export * from './demandCallDecision';
 export type * from './refusals';

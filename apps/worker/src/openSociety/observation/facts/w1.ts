@@ -67,8 +67,6 @@ export const W1_WRAPPER_EVENT_TYPES = new Set([
   'ResidentMaterialsCommitted',
   'ResidentPremisesCommitted',
   'ResidentCommerceCommitted',
-  'ResidentEstateCreditCommitted',
-  'ResidentCommonAccountsCommitted',
 ]);
 
 /** Lease event name -> the neutral `lease.change` value. */
@@ -106,12 +104,6 @@ function quantityMap(value: unknown): Record<string, number> {
     )
       result[commodity] = quantity;
   return result;
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string' && entry !== '')
-    : [];
 }
 
 const empty = (recognized: boolean): W1TranslateResult => ({ recognized, facts: [] });
@@ -153,29 +145,6 @@ function batchSpoiled(input: W1TranslateInput): W1TranslateResult {
     quantity: quantity > 0 ? quantity : 0,
     ...(batchId === undefined ? {} : { batchId }),
     ...(processId === undefined ? {} : { processId }),
-  };
-  return { recognized: true, facts: [fact] };
-}
-
-/** A served meal is a domestic sale consumed on the spot; it is one `trade` fact. */
-function diningService(input: W1TranslateInput): W1TranslateResult {
-  const sellerId = str(input.payload.sellerId);
-  const customerId = str(input.payload.customerId);
-  const commodity = str(input.payload.commodity);
-  if (sellerId === undefined || customerId === undefined || commodity === undefined)
-    return missing(true);
-  const locationId = str(input.payload.seatStationId);
-  const fact: W1FactInput = {
-    kind: 'trade',
-    buyer: partyOf(input.state, customerId),
-    seller: partyOf(input.state, sellerId),
-    commodity,
-    quantity: num(input.payload.quantity),
-    total: num(input.payload.total),
-    currency: input.currency,
-    insideTown: true,
-    venue: 'other',
-    ...(locationId === undefined ? {} : { locationId }),
   };
   return { recognized: true, facts: [fact] };
 }
@@ -253,22 +222,6 @@ function transferPosting(input: W1TranslateInput): W1TranslateResult {
     amount: num(input.payload.amount),
     accountId,
     ...(householdId === undefined ? {} : { householdId }),
-  };
-  return { recognized: true, facts: [fact] };
-}
-
-function reportPeriod(input: W1TranslateInput): W1TranslateResult {
-  const period = str(input.payload.period);
-  if (period === undefined) return missing(true);
-  const enterpriseIds = stringList(input.payload.enterpriseIds);
-  const householdIds = stringList(input.payload.householdIds);
-  const fact: W1FactInput = {
-    kind: 'report-period',
-    period,
-    from: num(input.payload.from),
-    to: num(input.payload.to),
-    ...(enterpriseIds.length === 0 ? {} : { enterpriseIds }),
-    ...(householdIds.length === 0 ? {} : { householdIds }),
   };
   return { recognized: true, facts: [fact] };
 }

@@ -34,11 +34,7 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
   const legIndex = intent?.status === 'active' ? intent.leg : undefined;
   const journey = world.transitByAgent?.[actorId];
   if (journey !== undefined) {
-    if (
-      journey.reason === 'public-transit' ||
-      journey.reason === CITY_RIDE_REASON ||
-      journey.reason === 'ebike'
-    )
+    if (journey.reason === CITY_RIDE_REASON || journey.reason === 'ebike')
       return {
         stage: 'riding',
         since: journey.departedAt,
@@ -59,14 +55,6 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
       since: cityRide.bookedAt,
       ...(legIndex === undefined ? {} : { legIndex }),
       detail: rideText(state, cityRide),
-    };
-  const ride = world.publicTransit?.rides[actorId];
-  if (ride !== undefined)
-    return {
-      stage: 'waiting-transit',
-      since: ride.bookedAt,
-      ...(legIndex === undefined ? {} : { legIndex }),
-      detail: rideText(state, ride),
     };
   const restId = world.residentRest?.activeByActor[actorId];
   if (restId !== undefined) {

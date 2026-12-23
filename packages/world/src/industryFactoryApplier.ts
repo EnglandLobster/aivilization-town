@@ -293,20 +293,6 @@ function validateCalendar(projection: WorldProjection, session: FactorySessionRe
         )
           invalid('tool-busy');
       }
-  for (const reservation of Object.values(projection.w1Dining?.reservations ?? {}))
-    if (
-      factoryIntervalOverlaps(
-        { from: reservation.from, to: reservation.to },
-        { from: session.startedAt, to: session.endsAt },
-      )
-    ) {
-      if (reservation.actorId === session.workerId) invalid('actor-busy');
-      if (
-        reservation.stationId === session.stationId &&
-        factoryLanesOverlap(reservation.slot, 1, session.siteSlot, session.slots)
-      )
-        invalid('station-slot-taken');
-    }
 }
 
 function addInventoryTable(

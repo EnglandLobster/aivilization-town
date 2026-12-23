@@ -14,7 +14,6 @@ import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 export {
   AUTHORIZED_FACT_PROJECTION_VERSION,
   NECESSARY_FACTS_VERSION,
-  authorizedFactRef,
   permissionScopeKey,
 } from '@aivilization/memory';
 export type {
@@ -24,8 +23,6 @@ export type {
   AuthorizedFactProjection,
   AuthorizedFactRole,
   AuthorizedFactSource,
-  AuthorizedFactsPresentation,
-  AuthorizedFactsPresentationLimits,
   FactPermissionScope,
   NecessaryDecisionType,
   NecessaryFactCategory,

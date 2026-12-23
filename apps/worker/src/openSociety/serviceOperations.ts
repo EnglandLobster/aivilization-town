@@ -11,8 +11,6 @@
 import { refusal, reasonOfError, type RefusalReason } from '@aivilization/sim-core';
 import {
   assertServiceEffect,
-  assertServiceOffer,
-  assertStandingServiceConsent,
   conflictingUseRight,
   decideServiceOrderTransition,
   nextUseRightCapacitySlot,

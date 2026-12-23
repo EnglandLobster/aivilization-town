@@ -107,10 +107,8 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   TimeWeightedDepositInterestPaid: 'authorised',
   PublicOfficesSettled: 'authorised',
   PublicReliefSettled: 'authorised',
-  PublicTransitRideCancelled: 'resident',
   ExternalMarketRebalanced: 'outside',
   ExternalTradeBalancesDecayed: 'outside',
-  OutsideMarketSettled: 'outside',
   OutsiderAnswered: 'outside',
   ResidentMovedIn: 'outside',
   VotingStandingsCounted: 'authorised',
@@ -167,38 +165,17 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
   const attributedTo: Record<string, Record<string, number>> = {};
   // The public budget in force was set by this decision or act; undefined: seeded (no decision).
   let budgetSource: string | undefined;
-  // public-services-v1: the public wages in force were set by this decision or act; undefined: founding.
-  let servicesSource: string | undefined;
   const bump = (driver: Driver, type: string, n = 1) => {
     counts[driver] += n;
     byType[driver][type] = (byType[driver][type] ?? 0) + n;
   };
-  const classify = (
-    commit: OpenSocietyCommit,
-    raw: unknown,
-    employmentRules: boolean,
-    transitSource: string | null | undefined,
-  ) => {
+  const classify = (commit: OpenSocietyCommit, raw: unknown, employmentRules: boolean) => {
     const event = record(raw) ?? {};
     const type = typeof event.type === 'string' ? event.type : 'unknown';
     committed++;
     const budget = budgetChange(type, record(event.payload));
     if (budget) budgetSource = budget.source;
-    const services = record(record(record(event.payload)?.servicesChange)?.next)?.source;
-    if (type === 'ResidentPublicGovernanceCommitted' && services !== undefined) {
-      const s = record(services);
-      servicesSource =
-        s?.kind === 'public-decision' && typeof s.proposalId === 'string'
-          ? s.proposalId
-          : undefined;
-    }
     if (isResident(commit.actorId)) return bump('resident', type);
-    if (commit.capability === 'system.transit') {
-      if (!transitSource) return bump('physics', type);
-      const by = (attributedTo[type] ??= {});
-      by[transitSource] = (by[transitSource] ?? 0) + 1;
-      return bump('authorised', type);
-    }
     const fixed = BY_CAPABILITY[commit.capability];
     if (fixed) return bump(fixed, type);
     if (commit.capability !== 'system.advance-time') return bump('code', type);
@@ -209,11 +186,6 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
       return bump('authorised', type);
     }
     if (RECRUITMENT.has(type)) return bump(employmentRules ? 'authorised' : 'code', type);
-    if (type === 'PublicLaborCommitted' && servicesSource !== undefined) {
-      const by = (attributedTo[type] ??= {});
-      by[servicesSource] = (by[servicesSource] ?? 0) + 1;
-      return bump('authorised', type);
-    }
     const replaced = record(record(event.payload)?.replaced);
     if (type === 'ResidentTimeSettled' && replaced && Object.keys(replaced).length) {
       for (const [inner, n] of Object.entries(replaced))
@@ -231,14 +203,7 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
           e.type === 'RecruitmentCycleCompleted' &&
           e.payload.publicEmploymentRevision !== undefined,
       );
-      // town-transit-v1: the decision or act whose terms the departures ran under; null: founding.
-      const settled = events.find((e) => e.type === 'PublicTransitDeparturesSettled');
-      const source =
-        settled?.type === 'PublicTransitDeparturesSettled'
-          ? settled.payload.settlement.source
-          : undefined;
-      const transitSource = source && (source.kind === 'founding' ? null : source.proposalId);
-      for (const event of events) classify(commit, event, employmentRules, transitSource);
+      for (const event of events) classify(commit, event, employmentRules);
     },
     result() {
       const total = DRIVERS.reduce((a, d) => a + counts[d], 0);
@@ -261,7 +226,7 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
             .sort(([a], [b]) => a.localeCompare(b, 'en'))
             .map(([type, by]) => [type, sorted(by)]),
         ),
-        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget (or public wages, or transit terms) each authorised payment, transit departure settlement or boarding ran under.',
+        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget each authorised payment ran under.',
       };
     },
   };

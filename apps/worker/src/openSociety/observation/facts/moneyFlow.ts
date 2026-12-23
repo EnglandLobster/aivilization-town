@@ -235,7 +235,6 @@ export function compositionOf(payload: {
     readonly treasury: number;
     readonly bank: number;
     readonly publicServices?: number;
-    readonly collectives?: number;
     readonly estates?: number;
     readonly ammPoolCurrency: number;
   };
@@ -246,7 +245,7 @@ export function compositionOf(payload: {
     treasury: payload.composition.treasury,
     bank: payload.composition.bank,
     publicService: payload.composition.publicServices ?? 0,
-    collective: payload.composition.collectives ?? 0,
+    collective: 0,
     estate: payload.composition.estates ?? 0,
     outside: payload.composition.ammPoolCurrency,
   };

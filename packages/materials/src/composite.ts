@@ -1,28 +1,4 @@
-/**
- * The composite process and construction ledger contracts (RFC W3 §3, §6).
- *
- * A cross-family combination is a process-v2 session whose inputs are registered artifacts from at
- * least two families; the output attributes come only from the definition's law. Construction is
- * also a process-v2 session: materials, labour and duration are booked line by
- * line, and on completion the area and specification enter built stock while leftovers and waste
- * enter the ledgers. When the permit feature is on, a construction process without a permit is
- * refused.
- *
- * Wave 0 freezes the process and ledger shapes and the conservation validator only.
- */
-
-export const COMPOSITE_PROCESS_VERSION = 'composite-invention-v1' as const;
 export const CONSTRUCTION_LEDGER_VERSION = 'built-stock-process-v1' as const;
-
-export type CompositeProcessSpec = {
-  readonly version: typeof COMPOSITE_PROCESS_VERSION;
-  readonly processId: string;
-  readonly inputArtifactIds: readonly string[];
-  readonly inputProductFamilies: readonly string[];
-  readonly outputCommodity: string;
-  readonly outputQuantity: number;
-  readonly lawId: string;
-};
 
 /** One booked construction line: a material, people's work or the time it took. */
 export type ConstructionLedgerLine = {

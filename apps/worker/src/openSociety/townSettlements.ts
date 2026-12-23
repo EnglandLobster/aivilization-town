@@ -18,15 +18,3 @@ export function townSettlementCount(manifest: OpenSocietyManifest): number {
     if (location.areaId !== undefined) areas.add(location.areaId);
   return areas.size > 0 ? areas.size : 1;
 }
-
-/**
- * The only town where walking needs no choice: exactly one settlement and no public transport.
- * A two-settlement town without transit still has two ways to live there, so its residents must
- * name how they travel.
- */
-export function soleSettlementWithoutTransit(
-  manifest: OpenSocietyManifest,
-  world: Pick<WorldProjection, 'publicTransit'>,
-): boolean {
-  return townSettlementCount(manifest) === 1 && world.publicTransit === undefined;
-}

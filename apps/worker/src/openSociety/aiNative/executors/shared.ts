@@ -425,7 +425,7 @@ export function buildBodyTravelRule(
   how: string,
   maxFareYuan: number | undefined,
 ): Readonly<Record<string, unknown>> {
-  const hasTransit = state.world.publicTransit !== undefined || hasCityLines(state.world);
+  const hasTransit = hasCityLines(state.world);
   const hasEbike = hasActiveEbike(state, actorId);
   const fare = maxFareYuan ?? 20;
   if (how === 'walk') return { mode: 'walk' };

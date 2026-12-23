@@ -417,7 +417,7 @@ test('every agreement template can be proposed as its schema says', async () => 
       profile: 'county-g2',
       count: 40,
       seed: 'templates',
-      ...townLifeFeatures(1),
+      ...townLifeFeatures(),
     }),
   );
   try {

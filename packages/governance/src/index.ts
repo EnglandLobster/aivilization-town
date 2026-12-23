@@ -13,9 +13,6 @@ export * from './employment';
 export * from './payment';
 export * from './offices';
 
-// W3 Wave 0 contract: tax base kinds retained for fiscal ledger.
-export * from './constitution/contracts';
-
 // W5 Wave 0 contract (block Ⅱ): the town gazette's closed field set.
 export * from './gazette/contracts';
 export type * from './refusals';

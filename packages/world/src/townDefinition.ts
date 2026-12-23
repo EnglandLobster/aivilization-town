@@ -48,11 +48,7 @@ import {
   type MoneyUnit,
 } from '@aivilization/economy';
 import { assertEnterpriseTerms, type EnterpriseTerms } from '@aivilization/enterprise';
-import {
-  assertPublicServiceProvisionForTown,
-  assertSocietyTerms,
-  type SocietyTerms,
-} from '@aivilization/society';
+import { assertSocietyTerms, type SocietyTerms } from '@aivilization/society';
 import { assertMaterialsTerms, type MaterialsTerms } from '@aivilization/materials';
 import {
   assertPremisesTerms,
@@ -421,14 +417,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
     for (const tag of w3IndustryTags(definition.w3))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w3:${tag}`);
   }
-
-  if (definition.institutions.publicServiceProvision !== undefined)
-    part('institutions:publicServiceProvision', () =>
-      assertPublicServiceProvisionForTown(
-        definition.institutions.publicServiceProvision!,
-        society.occupations,
-      ),
-    );
   const occupations = new Set(society.occupations.occupations.map((occupation) => occupation.name));
   for (const name of Object.keys(
     society.jobApplication.recruitmentCycle.occupationCapacityOverrides,

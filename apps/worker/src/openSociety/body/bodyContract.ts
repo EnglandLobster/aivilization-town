@@ -140,17 +140,6 @@ export function startedFrom(
       toStopId: cityRide.toStopId,
       bookingId: cityRide.id,
     };
-  const ride = state.world.publicTransit?.rides[actorId];
-  if (ride !== undefined && ride.departureAt > now && pending.request.name === 'transit.ride')
-    return {
-      kind: 'ride',
-      command: pending.request.name,
-      startedAt: ride.departureAt,
-      until: ride.arrivesAt,
-      fromStopId: ride.fromStopId,
-      toStopId: ride.toStopId,
-      bookingId: ride.id,
-    };
   const journey = state.world.transitByAgent?.[actorId];
   if (journey !== undefined && journey.arrivesAt > now && pending.request.name === 'world.move')
     return {
@@ -238,13 +227,11 @@ function startedStillLive(
 ): boolean {
   if (started.kind === 'ride') {
     if (started.bookingId === undefined) return false;
-    const ride = state.world.publicTransit?.rides[actorId];
-    if (ride !== undefined && ride.id === started.bookingId) return true;
     if (bookedCityRide(state.world, actorId)?.id === started.bookingId) return true;
     const journey = state.world.transitByAgent?.[actorId];
     return (
       journey !== undefined &&
-      (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON) &&
+      journey.reason === CITY_RIDE_REASON &&
       // A bus line's ride leaves when its departure settles, so its arrival may be later.
       (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON) &&
       journey.fromLocationId === started.fromStopId &&
@@ -255,7 +242,6 @@ function startedStillLive(
     const journey = state.world.transitByAgent?.[actorId];
     return (
       journey !== undefined &&
-      journey.reason !== 'public-transit' &&
       journey.reason !== CITY_RIDE_REASON &&
       journey.departedAt === started.startedAt &&
       journey.arrivesAt === started.until &&
@@ -307,10 +293,9 @@ export function reconcileStartedEffects(
     if (
       started.kind === 'ride' &&
       started.boarded !== true &&
-      after.world.publicTransit?.rides[resident.actorId] === undefined &&
       bookedCityRide(after.world, resident.actorId) === undefined &&
       journey !== undefined &&
-      (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON) &&
+      journey.reason === CITY_RIDE_REASON &&
       journey.fromLocationId === started.fromStopId &&
       journey.toLocationId === started.toStopId &&
       (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON)

@@ -76,10 +76,7 @@ export function resolveTownTime(
 }
 
 const transitUsesFare = (travel: TravelRule) => travel.mode === 'transit' || travel.mode === 'auto';
-
-const stockOf = (state: OpenSocietyState, id: string) => state.world.materials?.stocks[id];
 const offerOf = (state: OpenSocietyState, id: string) => state.world.residentCommerce?.offers[id];
-const orderOf = (state: OpenSocietyState, id: string) => state.world.residentCommerce?.orders[id];
 /**
  * The counter choice for a tolerant buy-counter leg, naming every failed condition instead of
  * collapsing into "price out of bounds". A buy habit naming a supplier only ever looks at that
@@ -194,10 +191,6 @@ function tolerance(
     return { ok: false, reason: 'price-out-of-bounds', facts: { maxUnitPrice: 'required' } };
   return 'tolerant';
 }
-const productionOf = (state: OpenSocietyState, id: string) =>
-  state.world.materials?.productions[id];
-const sourceOf = (state: OpenSocietyState, id: string) =>
-  state.world.materials?.extraction?.sources[id];
 
 /** Quote study and its teaching station at a planned place (a shallow agent projection). */
 function studyAt(
@@ -507,10 +500,9 @@ export function checkLegTerms(
           });
         return { ok: true, fill: {} };
       }
-      const transit = world.publicTransit;
       const fromStopId = typeof exact?.fromStopId === 'string' ? exact.fromStopId : undefined;
       const toStopId = typeof exact?.toStopId === 'string' ? exact.toStopId : undefined;
-      if (!transit && hasCityLines(world)) {
+      if (hasCityLines(world)) {
         // The town's bus lines: the bound stops still joined by a line, its fare within bound.
         const line =
           fromStopId === undefined || toStopId === undefined
@@ -527,27 +519,7 @@ export function checkLegTerms(
           return fail('price-out-of-bounds', { fare: line.farePerSegment, maxFare });
         return { ok: true, fill: {} };
       }
-      if (!transit) return fail(refusal('route-unavailable'), { transit: 'not-in-this-town' });
-      if (
-        fromStopId === undefined ||
-        toStopId === undefined ||
-        !transit.stops.includes(fromStopId) ||
-        !transit.stops.includes(toStopId) ||
-        fromStopId === toStopId
-      )
-        return fail('state-drifted', { fromStopId, toStopId, stops: [...transit.stops] });
-      const maxFare =
-        typeof bound?.bounds.maxFare === 'number'
-          ? bound.bounds.maxFare
-          : leg.travel.mode === 'transit' || leg.travel.mode === 'auto'
-            ? leg.travel.maxFare
-            : undefined;
-      if (maxFare !== undefined && transit.current.terms.fare > maxFare)
-        return fail('price-out-of-bounds', {
-          fare: transit.current.terms.fare,
-          maxFare,
-        });
-      return { ok: true, fill: {} };
+      return fail(refusal('route-unavailable'), { transit: 'not-in-this-town' });
     }
     case 'buy-counter': {
       const mode = tolerance(state, leg);

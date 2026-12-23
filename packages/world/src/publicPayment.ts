@@ -1,12 +1,9 @@
 import { refusal } from '@aivilization/sim-core';
 import {
-  applyCommonAccountEvent,
   assertMoneySupplyDelta,
   createMoneyTransfer,
-  decideCommonAccountIncoming,
   economicAccount,
   type AccountingTransaction,
-  type CommonAccountEvent,
   type EconomicAccount,
 } from '@aivilization/economy';
 import {
@@ -29,7 +26,6 @@ export type PublicPaymentCommit = {
   readonly policyVersion: typeof PUBLIC_PAYMENTS_GRANT.version;
   readonly transaction: AccountingTransaction;
   readonly enterpriseFunding?: Extract<EnterpriseDomainEvent, { type: 'EnterpriseFunded' }>;
-  readonly commonAccountEvents?: readonly CommonAccountEvent[];
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
 
@@ -43,8 +39,6 @@ function account(r: PublicPaymentRecipient): EconomicAccount {
       return economicAccount('agent', r.id);
     case 'enterprise':
       return economicAccount('enterprise', r.id);
-    case 'common-account':
-      return economicAccount('collective', r.id);
   }
 }
 /** Current balance of a public money account; a budget account exists once money was allocated to it. */
@@ -99,29 +93,12 @@ export function decidePublicPayment(input: {
     to: account(r),
     amount: a.amount,
   });
-  let commonAccountEvents: readonly CommonAccountEvent[] | undefined;
-  if (r.kind === 'common-account') {
-    if (!w.commonAccounts) return no(refusal('public-payment-recipient-not-available'));
-    const d = decideCommonAccountIncoming({
-      state: w.commonAccounts,
-      accountId: r.id,
-      actorId: input.actorId,
-      at: w.clock.now,
-      // Receipt ids are plain identifiers; the transaction keeps the exact event id.
-      requestId: input.transactionId.replace(/[^A-Za-z0-9_-]/g, '-'),
-      note: `Public decision ${input.proposal.id}`,
-      transaction,
-    });
-    if (!d.accepted) return no(d.reason);
-    commonAccountEvents = d.events;
-  }
   return {
     accepted: true,
     commit: {
       policyVersion: PUBLIC_PAYMENTS_GRANT.version,
       transaction,
       ...(enterpriseFunding ? { enterpriseFunding } : {}),
-      ...(commonAccountEvents ? { commonAccountEvents } : {}),
     },
   };
 }
@@ -157,7 +134,6 @@ function moveTo(w: WorldProjection, r: PublicPaymentRecipient, amount: number): 
       };
     }
     case 'enterprise':
-    case 'common-account':
       // Applied through their owning domain events below.
       return w;
   }
@@ -193,13 +169,6 @@ export function applyPublicPayment(
         [a.recipient.id]: applyEnterpriseDomainEvent(enterprise, recorded.enterpriseFunding),
       },
     };
-  }
-  if (a.recipient.kind === 'common-account') {
-    let state = next.commonAccounts;
-    for (const event of recorded.commonAccountEvents ?? [])
-      state = applyCommonAccountEvent(state, event);
-    if (!state) throw Error('public-payment-proof-mismatch');
-    next = { ...next, commonAccounts: state };
   }
   return next;
 }

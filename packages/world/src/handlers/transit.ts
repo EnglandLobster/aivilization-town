@@ -19,11 +19,7 @@ import {
   refusal,
 } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
-import type {
-  TransitDepartedPayload,
-  TransitLineOpenedPayload,
-  TransitRideBookedPayload,
-} from '../w3Events';
+import type { TransitDepartedPayload, TransitRideBookedPayload } from '../w3Events';
 import { readW3CityProjection, type CityRide } from './districts';
 
 export type TransitPlan<T> =

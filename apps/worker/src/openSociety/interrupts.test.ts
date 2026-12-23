@@ -32,12 +32,11 @@ afterEach(() => {
 type World = OpenSocietyState['world'];
 type MutableWorld = Omit<
   { -readonly [K in keyof World]: World[K] },
-  'clock' | 'agents' | 'activityTimeByAgent' | 'publicTransit' | 'transitByAgent' | 'publicLabor'
+  'clock' | 'agents' | 'activityTimeByAgent' | 'transitByAgent' | 'publicLabor'
 > & {
   clock: { -readonly [K in keyof World['clock']]: World['clock'][K] };
   agents: Record<string, World['agents'][string]>;
   activityTimeByAgent: Record<string, World['activityTimeByAgent'][string]>;
-  publicTransit?: NonNullable<World['publicTransit']>;
   transitByAgent?: NonNullable<World['transitByAgent']>;
   publicLabor?: NonNullable<World['publicLabor']>;
 };
@@ -210,12 +209,6 @@ describe('checkpoint rule', () => {
     expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now + 2 * HOUR);
 
     clearActivity(state, t.a);
-    state.world.publicTransit = {
-      rides: { [t.a]: { departureAt: now + 30 * MINUTE } },
-    } as unknown as NonNullable<OpenSocietyState['world']['publicTransit']>;
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now);
-
-    delete state.world.publicTransit;
     state.world.transitByAgent = {
       [t.a]: { arrivesAt: now + 42 * MINUTE },
     } as unknown as NonNullable<OpenSocietyState['world']['transitByAgent']>;
@@ -238,14 +231,6 @@ describe('checkpoint rule', () => {
               now + 8 * HOUR,
             ),
           }),
-      },
-      {
-        name: 'waiting',
-        setup: (state) => {
-          state.world.publicTransit = {
-            rides: { [t.a]: { departureAt: now + 30 * MINUTE } },
-          } as unknown as NonNullable<OpenSocietyState['world']['publicTransit']>;
-        },
       },
       {
         name: 'riding',
@@ -324,7 +309,7 @@ describe('signal delivery', () => {
     expect(t.wake(t.b).wakeReason).not.toMatch(/^interrupt:/);
   });
 
-  test('wage arrears and lapsed public pay become checkpoint signals', () => {
+  test('wage arrears become checkpoint signals', () => {
     const t = town();
     const now = t.now();
     const state = mutable(t.runtime.state);
@@ -347,81 +332,6 @@ describe('signal delivery', () => {
       'wage-unpaid',
       'wage-unpaid',
     ]);
-
-    const lapsed = mutable(state);
-    lapsed.world.publicLabor = {
-      process: { sessions: {}, activeByActor: {} },
-    } as unknown as NonNullable<OpenSocietyState['world']['publicLabor']>;
-    const session = {
-      id: 'session-1',
-      actorId: t.a,
-      locationId: 'town-square',
-      revision: 1,
-      startedAt: now - HOUR,
-      until: now + HOUR,
-      settledAt: now,
-      elapsedMs: HOUR,
-      earnedCents: 10,
-      paidCents: 5,
-      withheldCents: 1,
-      refundedCents: 0,
-      lapsedCents: 4,
-      status: 'active' as const,
-      terms: { energyCostPerHour: 5, satietyCostPerHour: 3 },
-    };
-    const publicPay = {
-      type: 'PublicLaborCommitted',
-      payload: {
-        actorId: 'system',
-        policyVersion: 'resident-public-labor-v2',
-        events: [{ type: 'PublicLaborSessionChanged', previousRevision: 0, session }],
-        transactions: [],
-      },
-    } as unknown as WorldEvent;
-    const voided = withInterruptSignals(
-      lapsed,
-      t.manifest.policy,
-      { worldEvents: [publicPay] },
-      'system',
-      now,
-      undefined,
-      t.clock(),
-    );
-    const after = voided.residents!.find((entry) => entry.actorId === t.a)!;
-    const notice = after.attention!.pending.find((entry) => entry.type === 'wage-voided');
-    expect(notice?.key).toBe('session:session-1');
-    expect(notice?.summary).toContain('4 in total');
-
-    // A later, larger lapse of the same session is the same signal, not a new key.
-    const applied = mutable(lapsed);
-    for (const resident of voided.residents ?? []) setResident(applied, resident.actorId, resident);
-    const larger = {
-      ...publicPay,
-      payload: {
-        ...publicPay.payload,
-        events: [
-          {
-            type: 'PublicLaborSessionChanged',
-            previousRevision: 1,
-            session: { ...session, revision: 2, lapsedCents: 9 },
-          },
-        ],
-      },
-    } as unknown as WorldEvent;
-    const again = withInterruptSignals(
-      applied,
-      t.manifest.policy,
-      { worldEvents: [larger] },
-      'system',
-      now,
-      undefined,
-      t.clock(),
-    );
-    const againResident =
-      again.residents?.find((entry) => entry.actorId === t.a) ?? applied.residents[t.a]!;
-    expect(
-      againResident.attention!.pending.filter((entry) => entry.type === 'wage-voided'),
-    ).toHaveLength(1);
   });
 
   test('a full notice queue still accepts an immediate signal and stops the body', () => {
@@ -915,63 +825,6 @@ describe('nextBodyBoundary', () => {
     expect(crossing).toBeLessThanOrEqual(now + 10 * MINUTE);
     expect(crossing).toBeLessThan(20 * HOUR);
   });
-});
-
-test('one batch keeps the latest cumulative wage summary for the same session', () => {
-  const t = town();
-  const now = t.now();
-  const state = mutable(t.runtime.state);
-  state.world.clock.now = now;
-  setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
-  state.world.publicLabor = {
-    process: { sessions: {}, activeByActor: {} },
-  } as unknown as NonNullable<OpenSocietyState['world']['publicLabor']>;
-  const session = {
-    id: 'session-batch',
-    actorId: t.a,
-    locationId: 'town-square',
-    revision: 1,
-    startedAt: now - HOUR,
-    until: now + HOUR,
-    settledAt: now,
-    elapsedMs: HOUR,
-    earnedCents: 20,
-    paidCents: 5,
-    withheldCents: 1,
-    refundedCents: 0,
-    lapsedCents: 4,
-    status: 'active' as const,
-    terms: { energyCostPerHour: 5, satietyCostPerHour: 3 },
-  };
-  const event = (lapsedCents: number, revision: number) =>
-    ({
-      type: 'PublicLaborCommitted',
-      payload: {
-        actorId: 'system',
-        policyVersion: 'resident-public-labor-v2',
-        events: [
-          {
-            type: 'PublicLaborSessionChanged',
-            previousRevision: revision - 1,
-            session: { ...session, revision, lapsedCents },
-          },
-        ],
-        transactions: [],
-      },
-    }) as unknown as WorldEvent;
-  const out = withInterruptSignals(
-    state,
-    t.manifest.policy,
-    { worldEvents: [event(4, 1), event(9, 2)] },
-    'system',
-    now,
-    undefined,
-    t.clock(),
-  );
-  const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
-  const notices = resident.attention!.pending.filter((entry) => entry.type === 'wage-voided');
-  expect(notices).toHaveLength(1);
-  expect(notices[0]!.summary).toContain('9 in total');
 });
 
 test('a next-day notice does not reset the current day budget before it is consumed', () => {

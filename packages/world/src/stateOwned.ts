@@ -697,14 +697,6 @@ export function withOpeningEnterpriseOperatingPolicies(
       knownPrices.set(pool.commodity, spot);
     }
   }
-  for (const reference of Object.values(projection.outsideTrader?.references ?? {})) {
-    if (reference.commodityReserve > 0 && reference.currencyReserve > 0) {
-      const refPrice = Math.round(reference.currencyReserve / reference.commodityReserve);
-      if (refPrice > 0 && !knownPrices.has(reference.commodity)) {
-        knownPrices.set(reference.commodity, refPrice);
-      }
-    }
-  }
   for (const record of Object.values(readStateOwnedState(projection)?.enterprises ?? {})) {
     if (record.defaultPrice > 0 && !knownPrices.has(record.commodity)) {
       knownPrices.set(record.commodity, Math.round(record.defaultPrice));

@@ -334,8 +334,8 @@ function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boole
   const leg = intent.legs[intent.leg];
   if (leg === undefined) return true;
   if (leg.kind !== 'go') return true;
-  // A bus booking (town transit, or the town's bus lines through feature.invoke) is waited for.
-  if (name === 'transit.ride' || name === 'feature.invoke') return false;
+  // A bus booking (feature.invoke) is waited for.
+  if (name === 'feature.invoke') return false;
   if (name === 'world.move') {
     // A normal walk/ride leg stays open until the arrival is reached, so `body.stop` can still
     // take effect on the way. The `ifUnavailable: 'walk'` fallback is the exception: it replaces

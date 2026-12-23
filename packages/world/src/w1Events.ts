@@ -104,15 +104,6 @@ export type DefinitionTransferPostedPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/** A reporting period closed: the enterprise PnL and household ledger are facts from here. */
-export type ReportPeriodClosedPayload = {
-  readonly period: string;
-  readonly from: number;
-  readonly to: number;
-  readonly enterpriseIds?: readonly string[];
-  readonly householdIds?: readonly string[];
-};
-
 /**
  * The payload map for the W1 events a track has actually implemented. They stay outside the
  * `WorldEvent` union until the track's applier is dispatched (RFC §7: the projection core belongs

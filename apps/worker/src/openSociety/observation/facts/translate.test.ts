@@ -27,7 +27,7 @@ function town() {
     seed: 'observation-facts-test',
     simulationId: 'observation-facts-test',
     continuity: true,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,

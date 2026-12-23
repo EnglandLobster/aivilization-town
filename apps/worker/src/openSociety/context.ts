@@ -1,7 +1,6 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourse/legalCapacity';
-import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
 import { physicalProductionContext } from './physicalProductionContext';
@@ -40,7 +39,6 @@ import { personCards, wakeCausePerson } from './standing/personCards';
 import { lastFinishedTurn, unreadSince } from './residentTurns';
 import { resultsToTell, resultText } from './toldResults';
 import { residentVitalityContext } from './vitalityContext';
-import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { residentParcels } from './logisticsTools';
 import { agentsAt, pendingRemindersOf } from './contextIndexes';
 import { bodyContext } from './body/bodyContract';
@@ -572,8 +570,6 @@ export function buildOpenResidentContext(
     action: {
       activity: state.world.activityTimeByAgent[actorId] ?? null,
       travel: state.world.transitByAgent?.[actorId] ?? null,
-      // town-transit-v1: my ride while I wait for it or ride it.
-      ...(state.world.publicTransit ? { ride: ownPublicTransitRide(state.world, actorId) } : {}),
       ...(state.world.residentRest ? { rest: ownRestContext(state.world, actorId) } : {}),
       ...(state.world.residentStudy ? { study: ownStudyContext(state.world, actorId) } : {}),
       ...(state.world.residentLabor || state.world.publicLabor
@@ -705,31 +701,16 @@ export function buildOpenResidentContext(
       : {
           previousWakeNote: `上次醒来因为连续 ${lastTurn.loopStopped.attempts} 次用完全相同的参数调用「${lastTurn.loopStopped.tool}」都失败，被护栏停下；那不是正常收工。`,
         }),
-    ...(state.cityChannels === undefined || state.publicRegistries
-      ? {}
-      : {
-          publicServices: {
-            version: state.cityChannels.version,
-            index: state.cityChannels.index,
-            apps: state.cityChannels.apps.slice(0, 6),
-            total: state.cityChannels.apps.length,
-            readWith: 'files.read',
-            browsePostsWith: 'files.index',
-            note: 'Entries point to original documents. No automatic summaries, ratings or consensus. Use is optional.',
-          },
-        }),
+    ...(state.cityChannels === undefined || state.publicRegistries ? {} : {}),
     ...(state.world.materials?.extraction
       ? { physicalProduction: physicalProductionContext(state.world) }
       : {}),
-    // outside-market-trader-v1: a signpost only; prices and records are read on demand.
-    ...(state.world.outsideTrader ? { outsideMarket: OUTSIDE_MARKET_SIGNPOST } : {}),
     capabilities: [
       ...(state.world.materials?.extraction ? ['sources'] : []),
       ...(state.world.publicGovernance ? ['governance'] : []),
       'rules',
       ...(state.world.materials ? ['stocks', 'production'] : []),
       ...(state.world.premises ? ['sites', 'construction', 'premises', 'materials'] : []),
-      ...(state.world.commonAccounts ? ['funds'] : []),
       'world',
       'memory',
       'cognition',
@@ -863,7 +844,6 @@ export function observeResidentWorld(
       return {
         activity: state.world.activityTimeByAgent[actorId] ?? null,
         travel: state.world.transitByAgent?.[actorId] ?? null,
-        ...(state.world.publicTransit ? { ride: ownPublicTransitRide(state.world, actorId) } : {}),
         ...(state.world.residentRest ? { rest: ownRestContext(state.world, actorId) } : {}),
         ...(state.world.residentStudy ? { study: ownStudyContext(state.world, actorId) } : {}),
         ...(state.world.residentLabor || state.world.publicLabor
@@ -899,9 +879,7 @@ export function observeResidentWorld(
     }
     case 'market': {
       const market = residentWorldContext(state, actorId, policies).market;
-      return state.world.outsideTrader
-        ? { ...market, ...outsideMarketView(state.world, stringArg(args, 'section')) }
-        : market;
+      return market;
     }
     case 'enterprises':
       return pageItems(

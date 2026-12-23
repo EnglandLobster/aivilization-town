@@ -24,10 +24,7 @@ import type {
 } from '@aivilization/premises';
 import type { ProcurementShort } from './procurement';
 import type {
-  CompositeInventionRefusedPayload,
-  CompositeInventionRegisteredPayload,
   DevelopmentPermitDecidedPayload,
-  FormatTemplateRegisteredPayload,
   LandGrantedPayload,
   PropertyRegisteredPayload,
   PropertyTransferredPayload,

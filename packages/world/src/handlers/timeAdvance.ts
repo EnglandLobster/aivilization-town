@@ -1,6 +1,5 @@
 import { assertPhysicalHousingTimeInterval } from '../physicalHousingRest';
 import { residentialUpkeepAccountingTransaction } from '../accountingFacts';
-import { advanceEstateCreditTime } from './estateCreditTime';
 import { publicHousingSource } from '../publicHousing';
 import { publicEmploymentAtCycle, publicRecruitmentPolicy } from '@aivilization/society';
 import {
@@ -35,9 +34,7 @@ import {
 import {
   calculateNetWorth,
   decayExternalTradeBalance,
-  EXTERNAL_MARKET_LIQUIDITY_V2_VERSION,
   rebalanceMarketPoolLiquidity,
-  rebalanceMarketPoolLiquidityPricePreserving,
   validateExternalTradePolicy,
   type ExternalMarketLiquidityPolicy,
   type ExternalTradePolicy,
@@ -283,9 +280,7 @@ export type AdvanceSimulationTimeInput = {
 export function handleAdvanceSimulationTimeCommand(
   input: AdvanceSimulationTimeInput,
 ): WorldEvent[] {
-  return input.projection.estateCredit
-    ? advanceEstateCreditTime(input, handleAdvanceSimulationTimeInterval)
-    : handleAdvanceSimulationTimeInterval(input);
+  return handleAdvanceSimulationTimeInterval(input);
 }
 /**
  * `events.reduce(applyWorldEvent, projection)` in a copy-on-write draft of its own: the folded
@@ -1313,9 +1308,6 @@ function handleAdvanceSimulationTimeInterval(
         nextSequence: input.nextSequence,
         events,
         policy: input.credit,
-        ...(input.projection.estateCredit
-          ? { collectionPolicy: CREDIT_SHARED_CASH_BUDGET_POLICY }
-          : {}),
         bank: creditBank,
         agents,
         balanceOf: (agentId) => {
@@ -1611,30 +1603,13 @@ function appendExternalMarketRebalanceEvents(input: {
     for (const [poolKey, pool] of [...pools.entries()].sort(([left], [right]) =>
       left.localeCompare(right),
     )) {
-      const feeRatio =
-        input.input.projection.outsideTrader?.fee?.maxLiquidityAdjustmentRatioPerCadence;
-      const pricePreserving =
-        input.input.projection.outsideTrader?.fee?.liquidity === 'price-preserving';
-      const decision = pricePreserving
-        ? rebalanceMarketPoolLiquidityPricePreserving({
-            pool,
-            // The fee's recorded ratio is the single source of truth; old towns fall back to
-            // the market policy's own ratio.
-            policy:
-              feeRatio === undefined
-                ? policy
-                : { ...policy, maxAdjustmentRatioPerCadence: feeRatio },
-          })
-        : rebalanceMarketPoolLiquidity({ pool, policy });
+      const decision = rebalanceMarketPoolLiquidity({ pool, policy });
       if (decision.commodityReserveDelta === 0 && decision.currencyReserveDelta === 0) {
         continue;
       }
       input.events.push(
         makeEvent(input.input, input.events.length, 'ExternalMarketRebalanced', {
-          policyVersion:
-            input.input.projection.outsideTrader?.fee?.liquidity === 'price-preserving'
-              ? EXTERNAL_MARKET_LIQUIDITY_V2_VERSION
-              : policy.policyVersion,
+          policyVersion: policy.policyVersion,
           commodityName: pool.commodity,
           ...(pool.regionId === undefined ? {} : { regionId: pool.regionId }),
           poolAfter: decision.poolAfter,

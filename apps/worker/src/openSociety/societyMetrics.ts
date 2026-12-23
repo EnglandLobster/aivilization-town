@@ -52,7 +52,6 @@ const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
  */
 const FUNNELS: Readonly<Record<string, readonly string[]>> = {
   hiring: ['firm.found', 'world.post_job', 'world.apply_job', 'world.join_enterprise'],
-  collectives: [],
   construction: ['construction.finish'],
   residentTrade: [
     'offers.publish',
@@ -148,32 +147,9 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   const unclassifiedWorldEvents: Bag = {};
   // Who or what started each committed world event (SOCIETY_ARCHITECTURE §1.1).
   const drivers = createSocietyDrivers((id) => residents.has(id));
-  // outside-market-trader-v1: what the outside kept and what it moved on its own.
-  // town-transit-v1: rides and departures; faresHeld is the fare escrow still in custody.
-  const transit = {
-    ridesBooked: 0,
-    departuresRun: 0,
-    departuresCancelled: 0,
-    ridersCarried: 0,
-    ridersRefunded: 0,
-    faresToTreasury: 0,
-    operatingCostPaid: 0,
-    faresHeld: 0,
-  };
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-  const outside = {
-    spreadKept: 0,
-    days: 0,
-    currencyIn: 0,
-    currencyOut: 0,
-    goodsIn: 0,
-    goodsOut: 0,
-    shocks: [] as { commodity: string; factor: number; since: number; until: number }[],
-  };
   // Phase B counts read from committed facts (facts, not model claims).
   const phaseB = {
-    correctiveFees: 0,
-    awayFees: 0,
     enterpriseOffers: 0,
     counterSales: 0,
     counterRevenue: 0,
@@ -264,12 +240,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         money(inflow, str(p.agentId), `subsidy:${str(p.reason) ?? 'unspecified'}`, num(p.amount));
         return;
       case 'TradeExecuted': {
-        // The outside's spread is an accounting transaction (traced above as an outflow).
-        const spread = record(p.outsideSpread);
-        outside.spreadKept += num(spread?.amount);
-        const directional = record(spread?.directional);
-        phaseB.correctiveFees += num(directional?.correctiveFee);
-        phaseB.awayFees += num(directional?.awayFee);
         if (p.side === 'sell')
           money(inflow, str(p.agentId), 'marketSales', num(p.currencyQuantity));
         else money(outflow, str(p.agentId), 'marketPurchases', num(p.currencyQuantity));
@@ -306,28 +276,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'OutsiderAnswered':
         asked++;
         return;
-      case 'OutsideMarketSettled': {
-        // Outside supply and demand moves market reserves only; no resident's money moves.
-        outside.days++;
-        for (const move of Array.isArray(p.moves) ? p.moves : []) {
-          const m = record(move) ?? {};
-          const currency = num(m.currencyDelta),
-            goods = num(m.commodityDelta);
-          if (currency > 0) outside.currencyIn += currency;
-          else outside.currencyOut -= currency;
-          if (goods > 0) outside.goodsIn += goods;
-          else outside.goodsOut -= goods;
-        }
-        const started = record(p.shockStarted);
-        if (started)
-          outside.shocks.push({
-            commodity: str(started.commodity) ?? 'unknown',
-            factor: num(started.factor),
-            since: num(started.since),
-            until: num(started.until),
-          });
-        return;
-      }
       case 'PublicOfficesSettled':
         // public-offices-v1: its only money is the salary transfers traced above.
         return;
@@ -341,32 +289,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         return;
       case 'PublicReliefSettled':
         // resident-driven-provision-v1: its only money is the relief transfers traced above.
-        return;
-      case 'PublicTransitRideBooked':
-        // town-transit-v1: the fare into escrow (traced above); it is held until the departure.
-        transit.ridesBooked++;
-        transit.faresHeld += num(record(p.ride)?.fare);
-        return;
-      case 'PublicTransitRideCancelled':
-        // town-transit-ride-cancel-v1: the fare comes back out of escrow to its rider (traced).
-        transit.ridersRefunded++;
-        transit.faresHeld -= num(record(p.ride)?.fare);
-        return;
-      case 'PublicTransitDeparturesSettled':
-        // Fares to the treasury or back to riders, operating costs to the outside (all traced).
-        for (const raw of list(record(p.settlement)?.departures)) {
-          const d = record(raw) ?? {};
-          if (d.status === 'ran') transit.departuresRun++;
-          else transit.departuresCancelled++;
-          transit.faresToTreasury += num(d.faresToTreasury);
-          transit.operatingCostPaid += num(d.cost);
-          for (const rider of list(d.riders)) {
-            const r = record(rider) ?? {};
-            transit.faresHeld -= num(r.fare);
-            if (r.outcome === 'boarded') transit.ridersCarried++;
-            if (r.outcome === 'refunded') transit.ridersRefunded++;
-          }
-        }
         return;
       case 'AgentDied':
         // Its cash and goods move into estate custody (traced above as accounting transactions).
@@ -683,55 +605,12 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
               },
             }
           : {}),
-        ...(manifest.provenance.outsideTrader
-          ? {
-              outsideMarket: {
-                policyVersion: manifest.provenance.outsideTrader,
-                // Paid by traders to the outside account; each resident's share is their outflow
-                // external:outside-market-spread.
-                spreadKept: round(outside.spreadKept),
-                days: outside.days,
-                currencyIn: round(outside.currencyIn),
-                currencyOut: round(outside.currencyOut),
-                goodsIn: round(outside.goodsIn),
-                goodsOut: round(outside.goodsOut),
-                shocks: outside.shocks.map((x) => ({ ...x })),
-              },
-            }
-          : {}),
-        ...(manifest.provenance.publicServiceProvision ||
-        manifest.provenance.outsideDirectionalFee ||
-        manifest.provenance.enterpriseSellers ||
+        ...(manifest.provenance.enterpriseSellers ||
         manifest.provenance.counter ||
         manifest.provenance.liveElectorate ||
         manifest.provenance.officeNotice
           ? {
               phaseB: {
-                ...(manifest.provenance.publicServiceProvision &&
-                state?.world.publicServices?.provision
-                  ? {
-                      publicServiceProvision: {
-                        policyVersion: manifest.provenance.publicServiceProvision,
-                        revenue: roundBag({
-                          ...state.world.publicServices.provision.revenue,
-                        }),
-                        served: Object.fromEntries(
-                          Object.entries(state.world.publicServices.provision.served).map(
-                            ([service, counts]) => [service, { ...counts }],
-                          ),
-                        ),
-                      },
-                    }
-                  : {}),
-                ...(manifest.provenance.outsideDirectionalFee
-                  ? {
-                      outsideDirectionalFee: {
-                        policyVersion: manifest.provenance.outsideDirectionalFee,
-                        correctiveFees: round(phaseB.correctiveFees),
-                        awayFees: round(phaseB.awayFees),
-                      },
-                    }
-                  : {}),
                 ...(manifest.provenance.enterpriseSellers
                   ? { enterpriseSellers: { policyVersion: manifest.provenance.enterpriseSellers } }
                   : {}),
@@ -756,17 +635,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
                 ...(manifest.provenance.liveElectorate
                   ? { liveElectorate: manifest.provenance.liveElectorate }
                   : {}),
-              },
-            }
-          : {}),
-        ...(manifest.provenance.transit
-          ? {
-              transit: {
-                policyVersion: manifest.provenance.transit,
-                ...transit,
-                faresToTreasury: round(transit.faresToTreasury),
-                operatingCostPaid: round(transit.operatingCostPaid),
-                faresHeld: round(transit.faresHeld),
               },
             }
           : {}),

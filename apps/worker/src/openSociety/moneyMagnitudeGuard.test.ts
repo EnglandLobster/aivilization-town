@@ -1,3 +1,4 @@
+import { countyG2Opening } from '@aivilization/content/countyTown2024G2';
 /**
  * CI realistic-magnitude guard for `money-cents-v1` (integer cents).
  *
@@ -11,18 +12,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { countyG2Opening, countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
-import {
-  COMMON_ACCOUNTS_POLICY,
-  DEFAULT_PENSION_SCHEDULE,
-  MONEY_UNIT,
-  pensionBenefitAmount,
-} from '@aivilization/economy';
+import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
+import { DEFAULT_PENSION_SCHEDULE, MONEY_UNIT, pensionBenefitAmount } from '@aivilization/economy';
 import { PUBLIC_OFFICES_POLICY } from '@aivilization/governance';
 import {
   DEFAULT_BIRTH_POLICY,
-  PUBLIC_SERVICES_POLICY,
-  PUBLIC_TRANSIT_POLICY,
   RESIDENT_DRIVEN_PROVISION_POLICY,
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
@@ -173,7 +167,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         profile: 'county-g2',
         count: 40,
         seed: 'magnitude-guard',
-        ...townLifeFeatures(1),
+        ...townLifeFeatures(),
       });
       const runtime = new OpenSocietyRuntime(dir, manifest);
       try {
@@ -219,25 +213,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       2_000,
     );
     expectRealisticYuan(
-      'PUBLIC_SERVICES_POLICY.maxWagePerHour',
-      PUBLIC_SERVICES_POLICY.maxWagePerHour,
-      50,
-      20_000,
-    );
-    expectRealisticYuan(
-      'PUBLIC_SERVICES_POLICY.maxCareFeePerHour',
-      PUBLIC_SERVICES_POLICY.maxCareFeePerHour,
-      20,
-      10_000,
-    );
-    expectRealisticYuan('PUBLIC_TRANSIT_POLICY.maxFare', PUBLIC_TRANSIT_POLICY.maxFare, 10, 5_000);
-    expectRealisticYuan(
-      'PUBLIC_TRANSIT_POLICY.costPerSeatSpeed',
-      PUBLIC_TRANSIT_POLICY.costPerSeatSpeed,
-      0.1,
-      20,
-    );
-    expectRealisticYuan(
       'PUBLIC_OFFICES_POLICY.maxSalaryPerDay',
       PUBLIC_OFFICES_POLICY.maxSalaryPerDay,
       100,
@@ -248,18 +223,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       TOWN_LOGISTICS_POLICY.bounds.baseFee.max,
       10,
       5_000,
-    );
-    expectRealisticYuan(
-      'COMMON_ACCOUNTS_POLICY.maxTransfer',
-      COMMON_ACCOUNTS_POLICY.maxTransfer,
-      100_000,
-      50_000_000,
-    );
-    expectRealisticYuan(
-      'COMMON_ACCOUNTS_POLICY.maxBalance',
-      COMMON_ACCOUNTS_POLICY.maxBalance,
-      100_000_000,
-      50_000_000_000,
     );
   });
 

@@ -4,8 +4,6 @@ import {
   enablePublicOfficesAuthority,
   enablePublicPaymentsAuthority,
   enablePublicReliefAuthority,
-  enablePublicTransitAuthority,
-  enablePublicServicesAuthority,
   enablePublicLogisticsAuthority,
   foundingPublicOffices,
   officeLeversOf,
@@ -25,8 +23,6 @@ export function seedPublicGovernance(
     payments?: boolean;
     offices?: boolean;
     relief?: boolean;
-    transit?: boolean;
-    services?: boolean;
     logistics?: boolean;
     /** public-offices-v3: the checks the offices are held to; absent: v1/v2. */
     officeChecks?: OfficeChecks;
@@ -84,12 +80,8 @@ export function seedPublicGovernance(
   const relieving = options.relief ? enablePublicReliefAuthority(paid) : paid;
   // Scaled institutions (the definition's scale part) run their v2 grants and bounds.
   const scale = definition.scale ?? {};
-  const riding = options.transit
-    ? enablePublicTransitAuthority(relieving, scale.transit)
-    : relieving;
-  const serving = options.services
-    ? enablePublicServicesAuthority(riding, scale.publicServices)
-    : riding;
+  const riding = relieving;
+  const serving = riding;
   const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
   return {
     authority: options.offices

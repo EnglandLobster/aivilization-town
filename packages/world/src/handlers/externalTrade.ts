@@ -216,8 +216,6 @@ function settleExternalTrade(
     );
   }
   const spotPrice = getSpotPrice(pool);
-  // outside-market-trader-v1: the outside quotes its bid to an exporter and its ask to an importer.
-  const outside = input.projection.outsideTrader?.policy;
   // external-trade-v2 (town safeguards, or a definition that names it): the base price is an
   // anchor a resident cannot move by trading, the same for the whole town at this instant.
   const policy = input.projection.townSafeguards?.policy.externalTrade ?? input.policy;
@@ -270,7 +268,6 @@ function settleExternalTrade(
       spotPrice,
       quantity,
       netExportBalance: balanceBefore,
-      ...(outside ? { spreadRatio: outside.halfSpread } : {}),
       ...anchors,
     }),
   );
@@ -330,15 +327,6 @@ function settleExternalTrade(
       policyVersion: policy.policyVersion,
       ...(policy.referenceAnchor !== undefined
         ? { referencePrice: quote.referencePrice, referenceAnchor: policy.referenceAnchor }
-        : {}),
-      ...(outside
-        ? {
-            outsideQuote: {
-              policyVersion: outside.version,
-              halfSpread: outside.halfSpread,
-              quotedPrice,
-            },
-          }
         : {}),
     }),
     makeMemoryEvent(input, 1, {

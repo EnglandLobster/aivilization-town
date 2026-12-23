@@ -2300,7 +2300,6 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
     enterprises: composition.enterprises,
     treasury: composition.treasury,
     bank: composition.bank,
-    collectives: composition.collectives ?? 0,
     estates: composition.estates ?? 0,
     publicServices: composition.publicServices ?? 0,
   };
@@ -2662,9 +2661,9 @@ function renderSectionAMarkdown(
     (b) =>
       `${moneyYuan(b.sectionA.moneyClosure.moneySupplyCents)} vs ${moneyYuan(b.sectionA.moneyClosure.sectorSumCents)}；残差 ${b.sectionA.moneyClosure.residualCents} 分（${b.sectionA.moneyClosure.balanced ? '平' : '不平'}）`,
   );
-  row('部门余额（居民 / 企业 / 国库 / 银行 / 集体 / 遗产 / 公共服务）', (b) => {
+  row('部门余额（居民 / 企业 / 国库 / 银行 / 遗产 / 公共账户）', (b) => {
     const s = b.sectionA.moneyClosure.sectors;
-    return `${moneyYuan(s.agents)} / ${moneyYuan(s.enterprises)} / ${moneyYuan(s.treasury)} / ${moneyYuan(s.bank)} / ${moneyYuan(s.collectives)} / ${moneyYuan(s.estates)} / ${moneyYuan(s.publicServices)}`;
+    return `${moneyYuan(s.agents)} / ${moneyYuan(s.enterprises)} / ${moneyYuan(s.treasury)} / ${moneyYuan(s.bank)} / ${moneyYuan(s.estates)} / ${moneyYuan(s.publicServices)}`;
   });
   row('国库 / 银行存款 / 未偿贷款 / AMM 池（币/商品值）/ 镇外净流入', (b) => {
     const m = b.sectionA.moneyClosure;

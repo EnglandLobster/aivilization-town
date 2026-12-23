@@ -38,19 +38,6 @@ export type CarriageAgreement = {
   readonly agreedAt: number;
 };
 
-export const FRANCHISE_SIGN_VERSION = 'franchise-v1' as const;
-
-export type FranchiseSign = {
-  readonly version: typeof FRANCHISE_SIGN_VERSION;
-  readonly signId: string;
-  readonly outletId: string;
-  readonly franchiseeId: string;
-  readonly templateId: string;
-  readonly agreementId: string;
-  readonly validFrom: number;
-  readonly validTo: number;
-};
-
 /** A vehicle: a durable batch with a load capacity, a speed and a fuel input per kilometre. */
 export type CarriageVehicle = {
   readonly vehicleId: string;

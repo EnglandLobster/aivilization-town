@@ -4,7 +4,7 @@ import { isTownProfile } from '@aivilization/worker';
 import { OPERATOR_HELP } from './operator/help';
 import { OPERATOR_OPTIONS, type OperatorValues } from './operator/options';
 import { operatorCommand } from './operator/registry';
-import { PHASE_B_FLAGS, SAFEGUARD_FLAGS } from './operator/founding';
+import { SAFEGUARD_FLAGS } from './operator/founding';
 import { parseWakeLocalityHotCohortSize } from './wakeLocality';
 
 /**
@@ -41,15 +41,11 @@ const INIT_ONLY_OPTIONS = [
   'g2-variant',
   'wake-lookahead-minutes',
   'town-facilities',
-  'outside-trader',
   'skilled-work',
-  'transit',
-  'public-services',
   'balance-of-payments',
   'bank-distribution-guard',
   'engine',
   ...SAFEGUARD_FLAGS.map(([flag]) => flag),
-  ...PHASE_B_FLAGS.map(([flag]) => flag),
 ] as const;
 
 /** Commands that write their result to `--out` (or, for `fork`/`fork-at`, create it). */

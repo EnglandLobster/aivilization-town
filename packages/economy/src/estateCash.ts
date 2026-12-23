@@ -1,5 +1,4 @@
 import { createMoneyTransfer, economicAccount, assertMoneySupplyDelta } from './accounting';
-import { commonAccountNextBalance } from './commonAccounts';
 import {
   ESTATE_CASH_POLICY as POLICY,
   ESTATE_CASH_BANK_POLICY as BANK_POLICY,
@@ -14,6 +13,16 @@ import {
   type EstateCashEvent,
   type EstateResponsibilityRead,
 } from './estateCashModel';
+/** Reject unrepresentable deltas rather than silently rounding one side away. */
+const nextBalance = (balance: number, delta: number): number | undefined => {
+  const next = balance + delta;
+  return Number.isFinite(next) &&
+    next >= 0 &&
+    (delta === 0 || next !== balance) &&
+    Math.abs(next - balance - delta) <= 1e-8
+    ? next
+    : undefined;
+};
 const validId = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$/.test(v) &&
@@ -252,7 +261,7 @@ export function applyEstateCashEvent(
       const key = sourceKey(e.source),
         prev = old.settledSources[key];
       check(!prev || e.source.revision > prev.revision, 'estate-owning-source-already-settled');
-      const balance = commonAccountNextBalance(old.balance, own[0]!.amount, Number.MAX_VALUE);
+      const balance = nextBalance(old.balance, own[0]!.amount);
       check(balance !== undefined, 'estate-cash-overdraft-or-money-range');
       if (balance === undefined) throw Error('estate-cash-overdraft-or-money-range');
       a = {

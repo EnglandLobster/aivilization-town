@@ -12,7 +12,6 @@ export const CITY_RIDE_REASON = 'cross-district-transit';
 
 /** Whether the town has bus lines the body can ride (and no town-transit network). */
 export function hasCityLines(world: WorldProjection): boolean {
-  if (world.publicTransit) return false;
   const city = readW3CityProjection(world);
   return city?.districts !== undefined && Object.keys(city.transit?.lines ?? {}).length > 0;
 }

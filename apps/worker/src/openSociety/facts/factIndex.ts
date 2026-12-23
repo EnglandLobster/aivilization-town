@@ -70,15 +70,7 @@ export function medicalReviewFact(
   );
   if (treated !== undefined)
     return { kind: 'medical', sourceId: treated.id, attachWith: 'reviews.attach' };
-  // The index records a public care charge only when no treatment charge exists in the commit.
-  if (events.some((event) => event.type === 'MedicalTreatmentCharged')) return undefined;
-  const publicCare = events.find(
-    (event): event is Extract<WorldEvent, { type: 'PublicCareCharged' }> =>
-      event.type === 'PublicCareCharged' && event.payload.agentId === patientId,
-  );
-  return publicCare === undefined
-    ? undefined
-    : { kind: 'medical', sourceId: publicCare.id, attachWith: 'reviews.attach' };
+  return undefined;
 }
 
 function add(records: Map<string, ReviewFactRecord>, record: ReviewFactRecord): void {
@@ -245,22 +237,6 @@ function factsOfCommit(
         // describes the same visit; only fall back when there is none.
         if (event.payload.reason === 'household-care-payment') break;
         if (careCharges.length === 0)
-          add(
-            records,
-            medicalFact(
-              event.id,
-              event.payload.agentId,
-              'public-service:healthcare',
-              'public',
-              event.occurredAt,
-            ),
-          );
-        break;
-      case 'PublicCareCharged':
-        if (
-          careCharges.length === 0 &&
-          !(commit.worldEvents ?? []).some((e) => e.type === 'MedicalTreatmentCharged')
-        )
           add(
             records,
             medicalFact(

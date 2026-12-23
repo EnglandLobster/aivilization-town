@@ -7,11 +7,7 @@ import type {
   PublicEmploymentTerms,
   PublicHousingTerms,
   PublicReliefTerms,
-  PublicTransitTerms,
-  PublicServicesTerms,
   LogisticsTerms,
-  PublicTransitScale,
-  PublicServicesScale,
 } from '@aivilization/society';
 import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
@@ -62,8 +58,7 @@ export type PublicMoneyAccount =
 export type PublicPaymentRecipient =
   | PublicMoneyAccount
   | { readonly kind: 'resident'; readonly id: string }
-  | { readonly kind: 'enterprise'; readonly id: string }
-  | { readonly kind: 'common-account'; readonly id: string };
+  | { readonly kind: 'enterprise'; readonly id: string };
 export type PublicAction =
   | {
       /** public-offices-v1: the bank governor's lever (deposit and loan rates, reserve ratio). */
@@ -79,25 +74,6 @@ export type PublicAction =
       readonly kind: 'set-relief';
       readonly expectedRevision: number;
       readonly terms: PublicReliefTerms;
-    }
-  | {
-      /**
-       * town-transit-v1: the transit network's fare, headway (0 suspends), seats, speed and
-       * operating cost per departure, within bounds in code. From the next departure; booked rides
-       * keep theirs.
-       */
-      readonly kind: 'set-transit';
-      readonly expectedRevision: number;
-      readonly terms: PublicTransitTerms;
-    }
-  | {
-      /**
-       * public-services-v1: every public occupation's hourly wage and the hospital's terms (care
-       * fee, public share, admissions per hour), complete and within code-enforced bounds.
-       */
-      readonly kind: 'set-services';
-      readonly expectedRevision: number;
-      readonly terms: PublicServicesTerms;
     }
   | {
       /**
@@ -231,8 +207,6 @@ export type PublicJurisdictionGrant = {
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
   readonly offices?: PublicOfficesGrant;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
-  readonly transit?: PublicTransitGrant;
-  readonly services?: PublicServicesGrant;
   readonly logistics?: typeof PUBLIC_LOGISTICS_GRANT;
 };
 /**
@@ -257,43 +231,6 @@ export type PublicOfficesGrant =
       readonly checks: OfficeChecks;
       readonly notice: OfficeNotice;
     });
-export type PublicTransitGrant = ScaledGrant<
-  typeof PUBLIC_TRANSIT_GRANT,
-  'town-transit-v2',
-  PublicTransitScale
->;
-export type PublicServicesGrant = ScaledGrant<
-  typeof PUBLIC_SERVICES_GRANT,
-  'public-services-v2',
-  PublicServicesScale
->;
-/** The scale a grant records (undefined for a v1 grant). */
-export function grantScale<G extends { readonly version: string }, V extends string, S>(
-  grant: ScaledGrant<G, V, S>,
-): S | undefined {
-  return 'scale' in grant ? grant.scale : undefined;
-}
-/**
- * town-transit-v1: the transit network is provided and kept running by the code; its terms are a
- * public setting residents change. Fares go to the treasury; operating costs are paid from the
- * infrastructure budget account, then the treasury, or the departure is cancelled.
- */
-export const PUBLIC_TRANSIT_GRANT = {
-  version: 'town-transit-v1',
-  source: 'explicit-scenario-extension',
-  scope: 'public-transit-terms',
-  effect: 'from-the-next-departure',
-} as const;
-/**
- * public-services-v1: the electorate (and the office that lists it) may set public wages and the
- * hospital's terms (`set-services`); budget accounts pay the services they are named for.
- */
-export const PUBLIC_SERVICES_GRANT = {
-  version: 'public-services-v1',
-  source: 'explicit-scenario-extension',
-  scope: 'public-wages-and-care-terms',
-  effect: 'from-execution-time',
-} as const;
 /**
  * town-logistics-v1: the parcel network is infrastructure the code runs; its terms are a public
  * setting residents enact (`set-logistics`), applying to parcels sent from then on.

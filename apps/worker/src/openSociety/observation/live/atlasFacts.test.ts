@@ -14,7 +14,7 @@ function town() {
   const manifest = createTownManifest({
     profile: 'county-g2',
     count: 40,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   return { state: initialOpenSocietyState(manifest), id: manifest.residents[0]!.id };
 }

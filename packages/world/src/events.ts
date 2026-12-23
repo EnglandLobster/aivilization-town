@@ -21,24 +21,11 @@ import type { PublicBankChanged } from '@aivilization/credit';
 import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
-import type {
-  LogisticsTermsChanged,
-  PublicReliefChanged,
-  PublicServicesChanged,
-  PublicTransitChanged,
-} from '@aivilization/society';
-import type {
-  PublicTransitRideBookedPayload,
-  PublicTransitRideCancelledPayload,
-  PublicTransitSettledPayload,
-} from './publicTransit';
-import type { PublicCareChargedPayload } from './publicServices';
+import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
 import type { ResidentLogisticsPayload } from './residentLogistics';
 import type { AgreementSettlementPayload } from './agreementSettlement';
 import type { ClinicFeeChargedPayload } from './clinicCare';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
-import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
-import type { ResidentEstateCreditPayload } from './residentEstateCredit';
 import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
 import type { ResidentMoodState } from '@aivilization/society';
@@ -49,11 +36,6 @@ import type { PublicHousingState, PublicHousingChanged } from '@aivilization/soc
 import type { HousingChoiceState } from '@aivilization/society';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import type { ResidentEstateSettledPayload } from './residentEstate';
-import type {
-  OutsideMarketSettledPayload,
-  OutsideSpreadCharge,
-  OutsideTraderEnabledPayload,
-} from './outsideTrader';
 import type { TownSafeguardsEnabledPayload } from './townSafeguards';
 import type { ResidentOrdersAutoConfirmedPayload } from './residentCommerce';
 import type {
@@ -77,7 +59,6 @@ import type { ResidentRestEvent, ResidentRestPolicy } from '@aivilization/societ
 import type { ResidentPremisesPayload } from './residentPremises';
 import type { PremisesFacilityUsePaidPayload } from './townFacilities';
 import type { ResidentMaterialsPayload } from './residentMaterials';
-import type { ResidentCommonAccountsPayload } from './residentCommonAccounts';
 import type { LaborPayPolicy } from '@aivilization/society';
 import type { ResidentCommercePayload } from './residentCommerce';
 import type {
@@ -548,15 +529,6 @@ export type AgentActivityTimeCommittedPayload = {
   readonly startedAt: number;
   readonly durationSeconds: number;
   readonly availableAt: number;
-};
-
-export type ResidentParticipationEndedPayload = {
-  readonly policyVersion: 'resident-participation-end-v1';
-  readonly agentId: AgentId;
-  readonly startedAt: number;
-  readonly previousAvailableAt: number;
-  readonly endedAt: number;
-  readonly durationSeconds: number;
 };
 
 export type WagePaidPayload = {
@@ -1146,11 +1118,6 @@ export type TradeExecutedPayload = {
    */
   readonly regionId?: string;
   readonly enterpriseId?: string;
-  /**
-   * outside-market-trader-v1: what the outside kept, paid by the trader on top of a buy or out of
-   * a sale. `currencyQuantity` stays the plain market value the pool moved by.
-   */
-  readonly outsideSpread?: OutsideSpreadCharge;
 };
 
 export type ResourceTransferredPayload = {
@@ -1208,13 +1175,7 @@ export type EconomicCompositionRecordedPayload = {
     readonly enterprises: number;
     readonly treasury: number;
     readonly bank: number;
-    /**
-     * Cash accumulated in education, healthcare, infrastructure, and other
-     * public-service accounts. Optional for replay compatibility with v1
-     * observations that omitted this circulating sector.
-     */
     readonly publicServices?: number;
-    readonly collectives?: number;
     /** Actual preserved personal cash; absent on legacy observations. */
     readonly estates?: number;
     readonly ammPoolCurrency: number;
@@ -1295,12 +1256,6 @@ export type ExternalTradeExecutedPayload = {
   readonly referencePrice?: number;
   /** external-trade-v2: which anchor set it. */
   readonly referenceAnchor?: string;
-  /** outside-market-trader-v1: the price was quoted off the outside's bid (export) or ask (import). */
-  readonly outsideQuote?: {
-    readonly policyVersion: string;
-    readonly halfSpread: number;
-    readonly quotedPrice: number;
-  };
 };
 
 /**
@@ -1456,22 +1411,6 @@ export type AgentTimeEffectsSettledPayload = {
   readonly agentId: AgentId;
   readonly previousSettledAt: number;
   readonly nextSettledAt: number;
-};
-
-export type HouseholdCareTransferredPayload = {
-  readonly payerId: string;
-  readonly beneficiaryId: string;
-  readonly amount: number;
-  readonly payerPreviousBalance: number;
-  readonly payerNextBalance: number;
-  readonly beneficiaryPreviousBalance: number;
-  readonly beneficiaryNextBalance: number;
-  readonly reason: 'household-care-payment';
-  /** life-course-v2: the ward this payment cared for, when a guardian paid it. */
-  readonly wardId?: string;
-  readonly careKind?: 'eat' | 'wear' | 'care' | 'schooling';
-  /** Balanced payer -> beneficiary transfer; absent on old archives. */
-  readonly transactions?: readonly AccountingTransaction[];
 };
 
 export type MedicalTreatmentChargedPayload = {
@@ -2063,8 +2002,6 @@ export type WorldEventPayloadByType = {
   readonly ResidentRestEnabled: { readonly policy: ResidentRestPolicy };
   readonly ResidentHousingOccupancyEnabled: HousingOccupancyState;
   readonly ResidentHousingVacated: HousingVacated;
-  readonly OutsideTraderEnabled: OutsideTraderEnabledPayload;
-  readonly OutsideMarketSettled: OutsideMarketSettledPayload;
   readonly TownSafeguardsEnabled: TownSafeguardsEnabledPayload;
   readonly ResidentOrdersAutoConfirmed: ResidentOrdersAutoConfirmedPayload;
   readonly ResidentVitalityEnabled: { readonly policy: ResidentVitalityPolicy };
@@ -2100,20 +2037,12 @@ export type WorldEventPayloadByType = {
     readonly bankChange?: PublicBankChanged;
     /** resident-driven-provision-v1: `set-relief`, or invalidating an act that set it. */
     readonly reliefChange?: PublicReliefChanged;
-    /** town-transit-v1: `set-transit`, or invalidating an act that set it. */
-    readonly transitChange?: PublicTransitChanged;
-    /** public-services-v1: `set-services`, or invalidating an act that set it. */
-    readonly servicesChange?: PublicServicesChanged;
     /** town-logistics-v1: `set-logistics`, or invalidating an act that set it. */
     readonly logisticsChange?: LogisticsTermsChanged;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicOfficeAppointed: PublicOfficeAppointedPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
-  readonly PublicTransitRideBooked: PublicTransitRideBookedPayload;
-  readonly PublicTransitRideCancelled: PublicTransitRideCancelledPayload;
-  readonly PublicTransitDeparturesSettled: PublicTransitSettledPayload;
-  readonly PublicCareCharged: PublicCareChargedPayload;
   /** agreements-v1 (gen2): the money one agreement, obligation or ruling step moves. */
   readonly ResidentAgreementSettled: AgreementSettlementPayload;
   /** town-clinic-v1 (gen2): a consultation's fee into the treasury. */
@@ -2139,9 +2068,6 @@ export type WorldEventPayloadByType = {
   readonly ResidentMaterialsCommitted: ResidentMaterialsPayload;
   readonly ResidentPremisesCommitted: ResidentPremisesPayload;
   readonly PremisesFacilityUsePaid: PremisesFacilityUsePaidPayload;
-  readonly ResidentEstateCreditCommitted: ResidentEstateCreditPayload;
-  readonly ResidentAdmissionEnabled: ResidentAdmissionEnabledPayload;
-  readonly ResidentCommonAccountsCommitted: ResidentCommonAccountsPayload;
   readonly ResidentCommerceCommitted: ResidentCommercePayload;
   /** town-logistics-v1: a parcel sent or collected. */
   readonly ResidentLogisticsCommitted: ResidentLogisticsPayload;

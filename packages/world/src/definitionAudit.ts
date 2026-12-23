@@ -45,7 +45,6 @@ export type DefinitionAuditReport = {
   readonly effectiveTerms: {
     readonly referenceWagePerHour: number | null;
     readonly referenceWageSource: string;
-    readonly outsideHalfSpread: number;
     readonly referencePrices: Readonly<Record<string, number>>;
     readonly premisesMaintenanceCostPerSecond: number;
   };
@@ -86,11 +85,10 @@ export function auditTownDefinition(input: DefinitionAuditInput): DefinitionAudi
   }
 
   const referencePrices = referencePricesOf(definition);
-  const outsideHalfSpread = outsideHalfSpreadOf(definition);
   const wagesPerHour = wage.perHour;
   const importPrice = (good: string): number | undefined => {
     const spot = referencePrices[good];
-    return spot === undefined ? undefined : spot * (1 + outsideHalfSpread);
+    return spot;
   };
   const premisesCostPerSecond = premisesMaintenanceCostPerSecond({
     premises: definition.premises,
@@ -111,7 +109,6 @@ export function auditTownDefinition(input: DefinitionAuditInput): DefinitionAudi
     ...auditEconomyTerms({
       goods: definition.economy.goods,
       referencePrices,
-      halfSpread: outsideHalfSpread,
       referenceWagePerHour: wagesPerHour,
       premisesCostPerSecond,
       workSecondsPerRecipeSecond: definition.materials.recipeTiming.workMsPerRecipeSecond / 1000,
@@ -153,7 +150,6 @@ export function auditTownDefinition(input: DefinitionAuditInput): DefinitionAudi
     effectiveTerms: {
       referenceWagePerHour: wage.perHour,
       referenceWageSource: wage.source,
-      outsideHalfSpread,
       referencePrices,
       premisesMaintenanceCostPerSecond: premisesCostPerSecond,
     },
@@ -174,7 +170,6 @@ export function formatDefinitionAuditReport(report: DefinitionAuditReport): stri
         : `${formatNumber(report.effectiveTerms.referenceWagePerHour)} per hour (${report.effectiveTerms.referenceWageSource})`
     }`,
   );
-  lines.push(`outside half spread: ${formatNumber(report.effectiveTerms.outsideHalfSpread)}`);
   lines.push(
     `premises maintenance: ${formatNumber(report.effectiveTerms.premisesMaintenanceCostPerSecond)} per second`,
   );
@@ -256,13 +251,6 @@ function auditSettlements(definition: TownDefinition): readonly { readonly areaI
   return spatial.areas
     .filter((area) => area.gatewayLocationId !== undefined)
     .map((area) => ({ areaId: area.areaId as AreaId }));
-}
-
-function outsideHalfSpreadOf(definition: TownDefinition): number {
-  const halfSpread = definition.economy.outsideTrader?.halfSpread;
-  return typeof halfSpread === 'number' && Number.isFinite(halfSpread)
-    ? Math.min(Math.max(halfSpread, 0), 1)
-    : 0;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

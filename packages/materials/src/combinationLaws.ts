@@ -76,15 +76,6 @@ export type CombinationLaw = {
   readonly masterySlot: 'tier-nominal-v1';
 };
 
-/** A batch's identity: the commodity plus its bounded quantified attributes. */
-export type QuantifiedAttributeBatchKey = {
-  readonly commodity: string;
-  readonly attributes: Readonly<Record<string, number>>;
-  readonly qualityTier?: number;
-  /** Known only to a person once revealed; a batch starts unrevealed. */
-  readonly revealedAt?: AttributeRevealTiming;
-};
-
 const isRecord = <T>(value: T): value is T =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 

@@ -13,6 +13,11 @@
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { StatisticsPublication } from '@aivilization/economy';
+import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
+import type { NaturalStockSurvey } from '@aivilization/economy';
+import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilization/premises';
+import type { LossFact } from '@aivilization/materials';
+import type { InventionRecord, KnowledgeCopy } from '@aivilization/knowledge';
 
 export type InsuranceBopFlow = {
   readonly version: 'balance-of-payments-v3';
@@ -24,14 +29,6 @@ export type InsuranceBopFlow = {
   readonly claimId?: string;
   readonly at: number;
 };
-import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
-import type { NaturalStockSurvey } from '@aivilization/economy';
-import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilization/premises';
-import type { LossFact } from '@aivilization/materials';
-import type { InventionRecord, KnowledgeCopy } from '@aivilization/knowledge';
-type ResearchSubstitution = Readonly<Record<string, unknown>>;
-type ResearchTrialSetting = Readonly<Record<string, unknown>>;
-type MasteryReading = Readonly<Record<string, unknown>>;
 
 /** One publication of a method's monthly statistics. */
 export type StatisticsPublishedPayload = {
@@ -58,70 +55,6 @@ export type LossRecordedPayload = {
   readonly physiologyEventEmitted?: true;
 };
 
-/** A claim was paid from the port, with the boundary flow that moved the money. */
-export type InsuranceClaimSettledPayload = {
-  readonly claimId: string;
-  readonly policyId: string;
-  readonly claimantId: string;
-  readonly lossFactIds: readonly string[];
-  readonly amount: number;
-  readonly bopFlow: InsuranceBopFlow;
-  readonly at: number;
-};
-
-/** A claim was refused; the reason is a stable code, never a text judgement. */
-export type InsuranceClaimRefusedPayload = {
-  readonly claimId: string;
-  readonly policyId: string;
-  readonly reason: string;
-  readonly at: number;
-};
-
-/** The information-side attestation fact, as ordinary data. */
-export type AttestationFactPayload = {
-  readonly attestationId: string;
-  readonly issuerId: string;
-  readonly subjectId: string;
-  readonly polarity: 'positive' | 'negative' | 'neutral';
-  readonly factRefs: readonly string[];
-  readonly caseIds: readonly string[];
-  readonly issuedAt: number;
-  readonly text?: string;
-};
-
-export type AttestationRevokedPayload = {
-  readonly attestationId: string;
-  readonly revokedAt: number;
-  readonly by: string;
-};
-
-export type AttestationReplyPayload = {
-  readonly replyId: string;
-  readonly attestationId: string;
-  readonly authorId: string;
-  readonly text: string;
-  readonly repliedAt: number;
-};
-
-/** A trial's committed setting and its completed specification. */
-export type ResearchTrialStartedPayload = {
-  readonly setting: ResearchTrialSetting;
-  readonly at: number;
-};
-
-export type ResearchTrialCompletedPayload = {
-  readonly trialId: string;
-  readonly researcherId: string;
-  readonly parentArtifactId: string;
-  readonly lawId: string;
-  readonly technique: Readonly<Record<string, number>>;
-  readonly substitutions: readonly ResearchSubstitution[];
-  readonly outputCommodity: string;
-  readonly quantity: number;
-  readonly revealedToIds?: readonly string[];
-  readonly at: number;
-};
-
 /** An artifact registration, or its refusal with a stable reason. */
 export type InventionRegisteredPayload = {
   readonly record: InventionRecord;
@@ -130,31 +63,6 @@ export type InventionRegisteredPayload = {
    * treasury. Absent means no fee was charged (a refused review never reaches this payload).
    */
   readonly transaction?: AccountingTransaction;
-};
-
-export type InventionRegistrationRefusedPayload = {
-  readonly contentHash: string;
-  readonly registrantId: string;
-  readonly reason: string;
-  readonly at: number;
-};
-
-/** A monthly mastery settlement and a tier advance (the tier itself never falls). */
-export type MasterySettledPayload = {
-  readonly period: string;
-  readonly readings: readonly MasteryReading[];
-  readonly at: number;
-};
-
-export type MasteryTierAdvancedPayload = {
-  readonly residentId: string;
-  readonly occupation: string;
-  readonly fromTier: string;
-  readonly toTier: string;
-  readonly mastery: number;
-  /** W2b-2 additive field: the new tier's floor, so replay needs no definition lookup. */
-  readonly floor?: number;
-  readonly at: number;
 };
 
 /** A copy fixed by a transfer; its technique values are the committed facts replay reads. */
@@ -182,20 +90,11 @@ export type NaturalStockSettledPayload = {
   readonly at: number;
 };
 
-export type NaturalStockSurveyedPayload = {
-  readonly survey: NaturalStockSurvey;
-};
-
 /** A metered-access licence, and one measurement that may exceed the quota (never a sanction). */
 export type MeteredAccessLicensedPayload = {
   readonly license: MeteredAccessLicense;
   /** Optional balanced fee transfer from the licence holder to the treasury. */
   readonly transaction?: AccountingTransaction;
-};
-
-export type MeteredAccessMeasuredPayload = {
-  readonly measurement: MeteredAccessMeasurement;
-  readonly overQuota: boolean;
 };
 
 /** The information-side contact facts, as ordinary data. */
@@ -205,25 +104,6 @@ export type ContactAddedPayload = {
   readonly source: string;
   readonly sourceFactId: string;
   readonly addedAt: number;
-};
-
-export type ContactRemovedPayload = {
-  readonly ownerId: string;
-  readonly contactId: string;
-  readonly at: number;
-};
-
-export type IntroductionProposedPayload = {
-  readonly introductionId: string;
-  readonly introducerId: string;
-  readonly partyIds: readonly [string, string];
-  readonly factRefs: readonly string[];
-  readonly proposedAt: number;
-};
-
-export type IntroductionAcceptedPayload = {
-  readonly introductionId: string;
-  readonly at: number;
 };
 
 /** A place notice, and its withdrawal (which leaves the original fact in place). */

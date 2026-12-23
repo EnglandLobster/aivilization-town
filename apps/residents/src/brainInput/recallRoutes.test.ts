@@ -27,7 +27,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'recall-routes-'));
   runtime = new OpenSocietyRuntime(
     join(root, 'town'),
-    createTownManifest({ profile: 'county-g2', count: 40, seed: 'routes', ...townLifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 40, seed: 'routes', ...townLifeFeatures() }),
   );
 });
 afterAll(() => {

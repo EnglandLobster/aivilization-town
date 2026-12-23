@@ -1,5 +1,5 @@
+import { createPaperMatureMarketDatasetArtifact } from '@aivilization/observability';
 import {
-  createPaperMatureMarketDatasetArtifact,
   preparePaperMatureMarketDatasetStreaming,
   savePreparedPaperMatureMarketDataset,
   type FilePaperMatureMarketDatasetRepository,

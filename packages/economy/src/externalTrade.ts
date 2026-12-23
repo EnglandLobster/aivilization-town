@@ -217,11 +217,10 @@ export function quoteExternalTrade(input: {
   readonly spotPrice: number;
   readonly quantity: number;
   readonly netExportBalance: number;
-  readonly spreadRatio?: number;
   readonly twapPrice?: number;
   readonly outsideReferencePrice?: number;
 }): ExternalTradeResolvedQuote {
-  const spread = input.spreadRatio ?? 0;
+  const spread = 0;
   if (!Number.isFinite(spread) || spread < 0 || spread >= 1) {
     throw new Error('spreadRatio must be in [0, 1)');
   }

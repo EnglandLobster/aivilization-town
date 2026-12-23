@@ -33,7 +33,7 @@ function withTempTown(
       profile: 'county-g2',
       count: 40,
       seed: 'outside-node-seed',
-      ...townLifeFeatures(1),
+      ...townLifeFeatures(),
       ...options,
     });
     runtime = new OpenSocietyRuntime(dir, manifest);

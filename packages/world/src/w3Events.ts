@@ -10,27 +10,11 @@
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction, DistrictSeriesPublication } from '@aivilization/economy';
-import type { JudicialAuctionReading, JudicialAuctionTerms } from '@aivilization/authority';
-import type {
-  ClaimAssignment,
-  InsolvencyClaim,
-  InsolvencyDistribution,
-  InsolvencyPlan,
-  InsolvencyProcedureRecord,
-  PublicBondTerms,
-} from '@aivilization/credit';
-import type { ConstitutionAmendment } from '@aivilization/governance';
-type PublicDebtIssuance = Readonly<Record<string, unknown>>;
-type PublicDebtReading = Readonly<Record<string, unknown>>;
-import type { JournalEntry } from '@aivilization/enterprise';
 import type {
   CompositeInventionSpec,
   FormatTemplate,
   FranchiseAgreement,
 } from '@aivilization/knowledge';
-type PatentGrant = Readonly<Record<string, unknown>>;
-type PatentLicense = Readonly<Record<string, unknown>>;
-import type { CompositeProcessSpec } from '@aivilization/materials';
 import type {
   DevelopmentPermit,
   FieldDiffusionTerms,
@@ -38,187 +22,13 @@ import type {
   PropertyRecord,
   PropertyTransfer,
 } from '@aivilization/premises';
-import type { CarrierQuote, CarriageAgreement, FranchiseSign } from '@aivilization/commerce';
+import type { CarrierQuote, CarriageAgreement } from '@aivilization/commerce';
 import type { CrossDistrictLine } from '@aivilization/society';
 import type {
   OutsiderAnsweredPayload,
   ResidentMovedInPayload,
   VotingStandingsCountedPayload,
 } from './handlers/townArrival';
-
-/** The subscription clause is information data; `world` never imports `information` (RFC W3 §3). */
-export type W3SubscriptionTerms = Readonly<Record<string, unknown>>;
-export type CustodyMovedPayload = {
-  readonly custodyId: string;
-  readonly fromId: string;
-  readonly amount: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-export type JudicialAuctionListedPayload = {
-  readonly terms: JudicialAuctionTerms;
-  readonly at: number;
-};
-export type JudicialAuctionSettledPayload = {
-  readonly auctionId: string;
-  readonly reading: JudicialAuctionReading;
-  readonly buyerId?: string;
-  readonly transaction?: AccountingTransaction;
-  readonly at: number;
-};
-
-/** The insolvency procedure (D5). */
-export type InsolvencyFiledPayload = {
-  readonly caseId: string;
-  readonly debtorId: string;
-  readonly debtorKind: InsolvencyProcedureRecord['debtorKind'];
-  readonly applicantId: string;
-  readonly factRefs: readonly string[];
-  readonly at: number;
-};
-export type InsolvencyAcceptedPayload = {
-  readonly record: InsolvencyProcedureRecord;
-  readonly administratorId: string;
-  readonly suspendedGrantIds: readonly string[];
-  readonly at: number;
-};
-export type InsolvencyClaimFiledPayload = {
-  readonly claim: InsolvencyClaim;
-};
-export type InsolvencyPlanFiledPayload = {
-  readonly plan: InsolvencyPlan;
-};
-export type InsolvencyVotedPayload = {
-  readonly caseId: string;
-  readonly votes: readonly {
-    readonly tier: string;
-    readonly inFavorCount: number;
-    readonly againstCount: number;
-    readonly inFavorAmount: number;
-    readonly againstAmount: number;
-    readonly passed: boolean;
-  }[];
-  readonly at: number;
-};
-export type InsolvencyDistributionRecordedPayload = {
-  readonly distribution: InsolvencyDistribution;
-  readonly transactions?: readonly AccountingTransaction[];
-};
-export type InsolvencyClosedPayload = {
-  readonly caseId: string;
-  readonly outcome: 'liquidated' | 'reorganized' | 'dismissed';
-  readonly at: number;
-};
-
-/** Assignable claims (D8). */
-export type ClaimAssignedPayload = {
-  readonly assignment: ClaimAssignment;
-};
-
-/** Constitution and higher law (D6). */
-export type ConstitutionAmendedPayload = {
-  readonly amendment: ConstitutionAmendment;
-  readonly at: number;
-};
-export type ConstitutionAmendmentRefusedPayload = {
-  readonly amendmentId: string;
-  readonly ruleId: string;
-  readonly reason: string;
-  readonly at: number;
-};
-
-/** Public debt (D7). */
-export type PublicDebtIssuedPayload = {
-  readonly issuance: PublicDebtIssuance;
-  readonly bond: PublicBondTerms;
-  readonly reading: PublicDebtReading;
-};
-export type PublicDebtSubscribedPayload = {
-  readonly issuanceId: string;
-  readonly subscriberId: string;
-  readonly amount: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-export type PublicDebtPaymentMadePayload = {
-  readonly bondId: string;
-  readonly holderId: string;
-  readonly coupon: number;
-  readonly principal: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-export type PublicDebtDefaultedPayload = {
-  readonly issuanceId: string;
-  readonly reading: PublicDebtReading;
-  readonly at: number;
-};
-export type PublicDebtTighteningPayload = {
-  readonly issuanceId: string;
-  readonly status: 'defaulted' | 'receivership' | 'recovered';
-  readonly essentialServices: readonly string[];
-  readonly at: number;
-};
-
-/**
- * A discretionary or essential public spending act under the constitution (block Ⅰ, additive):
- * the treasury pays a payee for a named service; statutory tightening refuses non-essential ones.
- */
-export type PublicSpendingRecordedPayload = {
-  readonly spendingId: string;
-  readonly institutionId?: string;
-  readonly service: string;
-  readonly payeeId: string;
-  readonly actorId: string;
-  readonly amount: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
-};
-
-/** Ledger entries (W2a base debt). */
-export type LedgerEntryCommittedPayload = {
-  readonly entry: JournalEntry;
-};
-
-/** Composite invention, patents and formats (D9). */
-export type CompositeInventionRegisteredPayload = {
-  readonly specification: CompositeInventionSpec;
-  readonly process: CompositeProcessSpec;
-  readonly transaction?: AccountingTransaction;
-};
-export type CompositeInventionRefusedPayload = {
-  readonly specificationId: string;
-  readonly ruleId: 'T1' | 'T2' | 'T11' | 'T12';
-  readonly reason: string;
-  readonly at: number;
-};
-export type PatentGrantedPayload = {
-  readonly grant: PatentGrant;
-  readonly transaction?: AccountingTransaction;
-};
-export type PatentExpiredPayload = {
-  readonly patentId: string;
-  readonly at: number;
-};
-export type PatentLicensedPayload = {
-  readonly license: PatentLicense;
-  readonly transaction?: AccountingTransaction;
-};
-export type FormatTemplateRegisteredPayload = {
-  readonly template: FormatTemplate;
-  readonly transaction?: AccountingTransaction;
-};
-export type FranchiseAgreedPayload = {
-  readonly agreement: FranchiseAgreement;
-  readonly transaction?: AccountingTransaction;
-};
-export type FranchiseSignPostedPayload = {
-  readonly sign: FranchiseSign;
-};
-export type FranchiseSignWithdrawnPayload = {
-  readonly signId: string;
-  readonly at: number;
-};
 
 /** Permits, land grants and property (D10). */
 export type DevelopmentPermitAppliedPayload = {
@@ -250,19 +60,8 @@ export type PropertyLienPayload = {
   readonly shareOf?: string;
   readonly at: number;
 };
-/** Districts, transit, diffusion and carriage (D11–D12). */
-export type DistrictPlanAdoptedPayload = {
-  readonly districtIds: readonly string[];
-  readonly at: number;
-};
 export type DistrictSeriesPublishedPayload = {
   readonly publication: DistrictSeriesPublication;
-};
-export type TransitLineOpenedPayload = {
-  readonly line: CrossDistrictLine;
-  readonly at: number;
-  /** Block Ⅲ additive: the public official who published a changed headway or fare. */
-  readonly publishedBy?: string;
 };
 export type TransitDepartedPayload = {
   readonly lineId: string;
@@ -310,66 +109,6 @@ export type FieldDiffusedPayload = {
   readonly daySources?: Readonly<Record<string, number>>;
   readonly settledThrough?: number;
   readonly steps?: number;
-};
-export type CarrierQuotePostedPayload = {
-  readonly quote: CarrierQuote;
-  /** Block Ⅲ additive: the vehicle that runs the trip and its departure instant. */
-  readonly vehicleId?: string;
-  readonly departAt?: number;
-  readonly distanceM?: number;
-};
-export type CarriageAgreedPayload = {
-  readonly agreement: CarriageAgreement;
-  readonly transaction: AccountingTransaction;
-  /** Block Ⅲ additive: the goods that leave the shipper's stock for the vehicle. */
-  readonly cargo?: readonly { readonly commodity: string; readonly quantity: number }[];
-  readonly consigneeId?: string;
-};
-/** Block Ⅲ additive: a trip arrived; its goods change holder and the fuel it burned is consumed. */
-export type CarriageDeliveredPayload = {
-  readonly quoteId: string;
-  readonly carrierId: string;
-  readonly vehicleId: string;
-  readonly deliveries: readonly {
-    readonly agreementId: string;
-    readonly consigneeId: string;
-    readonly cargo: readonly { readonly commodity: string; readonly quantity: number }[];
-  }[];
-  readonly fuel: { readonly commodity: string; readonly quantity: number };
-  readonly distanceKm: number;
-  readonly at: number;
-};
-/** Block Ⅲ additive: a district network grew by one expansion process. */
-export type UtilityNetworkExpandedPayload = {
-  readonly districtId: string;
-  readonly carrier: string;
-  readonly capacityBefore: number;
-  readonly capacityAfter: number;
-  readonly contractorId: string;
-  readonly commissionedBy: string;
-  readonly materials: readonly { readonly commodity: string; readonly quantity: number }[];
-  readonly transaction?: AccountingTransaction;
-  readonly at: number;
-};
-
-/** Subscriptions (D14). */
-export type SubscriptionOpenedPayload = {
-  readonly terms: W3SubscriptionTerms;
-  readonly transaction?: AccountingTransaction;
-};
-export type SubscriptionEndedPayload = {
-  readonly subscriptionId: string;
-  readonly at: number;
-  /** Block Ⅲ additive: the party who ended it early. */
-  readonly endedBy?: string;
-};
-/** Block Ⅲ additive: an item readable only by its author's valid subscription counterparties. */
-export type SubscriberPostPublishedPayload = {
-  readonly postId: string;
-  readonly authorId: string;
-  readonly body: string;
-  readonly visibility: 'agreed-counterparty';
-  readonly at: number;
 };
 
 export const W3_EVENT_TYPES = [

@@ -1,13 +1,11 @@
+import { w3PropertyHeldMoney } from '@aivilization/world';
+import { residentStudyEscrowBalance } from '@aivilization/world';
+import { logisticsBountyEscrowBalance } from '@aivilization/society';
 import { V0_GOODS } from '@aivilization/content';
 import { publicLaborEscrowBalance } from '@aivilization/society';
-import {
-  publicTransitEscrowBalance,
-  residentStudyEscrowBalance,
-  townExternalTradeAnchors,
-} from '@aivilization/world';
-import { commonAccountsBalance, estateCashBalance } from '@aivilization/economy';
+import { townExternalTradeAnchors } from '@aivilization/world';
+import { estateCashBalance } from '@aivilization/economy';
 import { commerceEscrowBalance } from '@aivilization/commerce';
-import { logisticsBountyEscrowBalance } from '@aivilization/society';
 import {
   calculateGiniCoefficient,
   calculateNetWorth,
@@ -28,7 +26,6 @@ import {
   type EconomicCompositionRecordedPayload,
   type WorldAgentState,
   type WorldEvent,
-  w3PropertyHeldMoney,
   type WorldProjection,
 } from '@aivilization/world';
 import {
@@ -145,9 +142,6 @@ export function createEconomicCompositionPayload(input: {
       enterprises: enterprises.reduce((total, enterprise) => total + enterprise.balance, 0),
       treasury: projection.treasury ?? 0,
       bank: bank?.balance ?? 0,
-      ...(projection.commonAccounts
-        ? { collectives: commonAccountsBalance(projection.commonAccounts) }
-        : {}),
       ...(projection.residentExits
         ? { estates: estateCashBalance(projection.residentExits.cash) }
         : {}),
@@ -157,7 +151,6 @@ export function createEconomicCompositionPayload(input: {
           logisticsBountyEscrowBalance(projection.residentLogistics) +
           residentStudyEscrowBalance(projection.residentStudy) +
           publicLaborEscrowBalance(projection.publicLabor?.process) +
-          publicTransitEscrowBalance(projection) +
           w3PropertyHeldMoney(projection),
       ),
       ammPoolCurrency: pools.reduce((total, pool) => total + pool.currencyReserve, 0),

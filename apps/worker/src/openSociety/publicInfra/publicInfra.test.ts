@@ -36,7 +36,7 @@ function freshTown(treasuryCents = 20_000_000, count = 40) {
     profile: 'county-g2',
     count,
     seed: 'public-infra-seed',
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);

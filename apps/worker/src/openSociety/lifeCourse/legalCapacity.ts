@@ -184,8 +184,6 @@ const EVERYDAY = new Set([
   'world.give',
   'body.plan',
   'body.stop',
-  'transit.ride',
-  'transit.cancel',
   'nearby.speak',
   'messages.send',
   'follow.follow',
@@ -231,9 +229,10 @@ function isOwnParcelPickup(name: string, args: Readonly<Record<string, unknown>>
   return false;
 }
 
-/** Children swap contacts with whoever they meet, as they talk to them. */
-const isSwappingContacts = (name: string, args: Readonly<Record<string, unknown>>): boolean =>
-  name === 'feature.invoke' && args.operation === 'contacts.exchange';
+/** Children swap contacts with whoever they meet, and take the bus. */
+const isEverydayFeature = (name: string, args: Readonly<Record<string, unknown>>): boolean =>
+  name === 'feature.invoke' &&
+  (args.operation === 'contacts.exchange' || args.operation === 'transit-line.board');
 
 /** Local errand delivery gigs are light work allowed for working-stage minors (16–17), not <16. */
 function isLightDeliveryGig(name: string, args: Readonly<Record<string, unknown>>): boolean {
@@ -306,7 +305,7 @@ export function capacityRefusal(
       : !mutates ||
         EVERYDAY.has(name) ||
         isOwnParcelPickup(name, args) ||
-        isSwappingContacts(name, args) ||
+        isEverydayFeature(name, args) ||
         (capacity === 'everyday-and-work' && (WORK.has(name) || isLightDeliveryGig(name, args)));
   if (allowed) return undefined;
   return {

@@ -19,17 +19,8 @@ import { readTownDefinitionFile } from '../townDefinitionFile';
 import { assertDefinitionAuditGate } from '../definitionAuditGate';
 import { resolve } from 'node:path';
 
-/** Phase B flags and the town-founding input each one sets (every one off unless given). */
-export const PHASE_B_FLAGS = [
-  ['public-service-provision', 'publicServiceProvision'],
-  ['outside-directional-fee', 'outsideDirectionalFee'],
-] as const;
-
 /** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */
-export const SAFEGUARD_FLAGS = [
-  ['price-index-winsor', 'priceIndexWinsor'],
-  ['transit-demand', 'transitDemand'],
-] as const;
+export const SAFEGUARD_FLAGS = [['price-index-winsor', 'priceIndexWinsor']] as const;
 
 /**
  * The manifest `init` founds, from the flags and (optionally) a definition file.
@@ -59,10 +50,7 @@ export function foundingManifest(
       : undefined);
   // Only a definition that declares `w1.auditGate` is gated.
   if (definition !== undefined) assertDefinitionAuditGate(definition);
-  // A second district only matters here for giving up a booked ride, which needs a bus.
-  const life = townLifeFeatures(
-    values.districts === undefined || !values.transit ? 1 : integer(values.districts, 1, 50),
-  );
+  const life = townLifeFeatures();
   return createTownManifest({
     ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
     ...(definition === undefined
@@ -107,19 +95,12 @@ export function foundingManifest(
     residentMemory: true,
     ...(values['addressed-wake'] ? { addressedWake: true } : {}),
     ...(values['town-facilities'] ? { townFacilities: true } : {}),
-    ...(values['outside-trader'] ? { outsideTrader: true } : {}),
     ...(values['skilled-work'] ? { skilledWork: true } : {}),
-    ...(values.transit ? { transit: true } : {}),
-    ...(values['public-services'] ? { publicServices: true } : {}),
     ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
     // Phase A safeguards: each its own versioned opt-in.
     ...(Object.fromEntries(
       SAFEGUARD_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
     ) as Partial<Record<(typeof SAFEGUARD_FLAGS)[number][1], true>>),
-    // Phase B: each its own versioned opt-in.
-    ...(Object.fromEntries(
-      PHASE_B_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
-    ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),
     ...(memberFeatures ?? {}),
   });
 }

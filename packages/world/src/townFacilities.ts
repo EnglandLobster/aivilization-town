@@ -32,7 +32,6 @@ import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
 import { premisesAtLocation, mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
-import { residentCommonAccountEvent } from './residentCommonAccounts';
 import { travelSecondsFrom } from './spatial';
 import { readTownRule } from './townRules';
 
@@ -42,12 +41,6 @@ import { readTownRule } from './townRules';
  * `@aivilization/premises`; this module counts the stations the world holds and moves the money.
  */
 export const townFacilitiesOn = (w: WorldProjection) => !!w.premises?.townFacilities;
-
-const STATION_NAMES: Readonly<Record<FacilityStation, string>> = {
-  careStations: 'care station',
-  teachingStations: 'teaching station',
-  workstations: 'workstation',
-};
 
 /** Stations of a kind held at each place now: one pass over the people or sessions that hold them. */
 export function stationOccupancy(w: WorldProjection, kind: FacilityStation): Map<string, number> {
@@ -205,12 +198,8 @@ function payeeAccount(
       return w.enterprises[payee.id]?.status === 'active'
         ? { payee, accountId: payee.id }
         : undefined;
-    case 'collective': {
-      const account = w.commonAccounts?.accounts[b.access.usePriceAccountId ?? ''];
-      return account?.collectiveId === payee.id && account.status === 'open'
-        ? { payee, accountId: account.id }
-        : undefined;
-    }
+    case 'collective':
+      return undefined;
     case 'public':
       return w.treasury === undefined ? undefined : { payee, accountId: 'public-treasury' };
   }
@@ -246,30 +235,6 @@ export function facilityChargeEvent(
   if (!to) return { accepted: false, reason: `facility-price-payee-unavailable:${b.id}` };
   if ((w.agents[charge.userId]?.balance ?? 0) < charge.amount)
     return { accepted: false, reason: `facility-price-unaffordable:${charge.amount}` };
-  if (to.payee.kind === 'collective') {
-    const account = w.commonAccounts!.accounts[to.accountId]!;
-    const d = residentCommonAccountEvent({
-      projection: w,
-      actorId: charge.userId,
-      command: {
-        type: 'contribute',
-        id: account.id,
-        expectedRevision: account.revision,
-        amount: charge.amount,
-        note: `${TOWN_FACILITIES_POLICY.version}: ${STATION_NAMES[charge.kind]} use at ${b.id} for ${charge.durationSeconds} s`,
-      },
-      authorization: {
-        isActiveMember: () => false,
-        authorize: () => ({ accepted: false, reason: 'not-used' }),
-        unresolvedObligations: () => false,
-      },
-      requestId: `${input.command.id}:facility`,
-      receiptId: `${input.command.id}-facility`,
-      simulationId: input.command.simulationId,
-      nextSequence: input.nextSequence + offset,
-    });
-    return d.accepted ? { accepted: true, event: d.events[0]! } : d;
-  }
   let enterprise: EnterpriseDomainEvent | undefined;
   if (to.payee.kind === 'enterprise') {
     const d = decideEnterpriseServiceSale({

@@ -39,11 +39,9 @@ export function residentStudyEscrowBalance(state: ResidentStudyState | undefined
       sum +
       (s.status === 'active'
         ? s.terms.allocation.residentCents +
-          s.terms.allocation.treasuryCents +
-          (s.terms.allocation.budgetCents ?? 0) -
+          s.terms.allocation.treasuryCents -
           s.applied.residentCents -
-          s.applied.treasuryCents -
-          (s.applied.budgetCents ?? 0)
+          s.applied.treasuryCents
         : 0),
     0,
   );

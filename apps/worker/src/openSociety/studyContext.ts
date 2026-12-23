@@ -18,16 +18,6 @@ export function ownStudyContext(world: WorldProjection, actorId: string) {
           elapsedMs: s.elapsedMs,
           ownTuitionHeld: s.terms.allocation.residentCents - s.applied.residentCents,
           initialPublicTuitionHeld: s.terms.allocation.treasuryCents - s.applied.treasuryCents,
-          // public-services-v1: the whole course's split among the payers, as quoted at the start.
-          ...(s.terms.allocation.budgetCents === undefined
-            ? {}
-            : {
-                tuitionSplit: {
-                  educationAccount: s.terms.allocation.budgetCents,
-                  treasury: s.terms.allocation.treasuryCents,
-                  you: s.terms.allocation.residentCents,
-                },
-              }),
           actualLearning: s.applied.educationNanoPoints / 1e9,
         }
       : null,

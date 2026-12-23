@@ -812,12 +812,11 @@ export function evaluateCalmHabitAutopilot(
   if (
     pendingInterrupts.some(
       (sig) =>
-        (sig.type === 'wage-unpaid' || sig.type === 'wage-voided') &&
+        sig.type === 'wage-unpaid' &&
         sig.deliverAt <= now &&
         now - (sig.detectedAt ?? sig.deliverAt) <= config.staleOperationalSignalMs,
     ) ||
-    (wakeReason !== undefined &&
-      (wakeReason.includes('wage-unpaid') || wakeReason.includes('wage-voided')))
+    (wakeReason !== undefined && wakeReason.includes('wage-unpaid'))
   ) {
     add('unemployment-or-wage', 'unpaid or voided wage signal');
   }

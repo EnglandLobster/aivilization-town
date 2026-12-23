@@ -9,7 +9,6 @@ import {
 } from '@aivilization/enterprise';
 import {
   handleSetEnterpriseOperatingPolicyCommand,
-  quoteOutsideTrade,
   residentCommerceEvent,
   type WorldCommandPolicies,
   type WorldEvent,

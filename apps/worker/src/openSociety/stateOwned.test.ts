@@ -41,7 +41,6 @@ function domesticCirculatingMoney(state: OpenSocietyState): number {
     composition.enterprises +
     composition.treasury +
     composition.bank +
-    (composition.collectives ?? 0) +
     (composition.estates ?? 0) +
     (composition.publicServices ?? 0)
   );
@@ -54,7 +53,7 @@ function g2CountyTown(seed: string) {
     profile: 'county-g2',
     count: 150,
     seed,
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   let seq = 0;

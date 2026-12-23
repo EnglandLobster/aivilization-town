@@ -354,9 +354,7 @@ function publicSpend(input: ToolInput<'civic_governance'>, call: AiNativeCallFn)
     );
   const office = officeHeldFor(input, 'pay') ?? payOffices[0]!.id;
   let recipient: PublicPaymentRecipient;
-  if (input.state.world.commonAccounts?.accounts[target] !== undefined) {
-    recipient = { kind: 'common-account', id: target };
-  } else if (
+  if (
     input.state.world.publicBudget?.serviceBalances !== undefined &&
     Object.hasOwn(input.state.world.publicBudget.serviceBalances, target)
   ) {

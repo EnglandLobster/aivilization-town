@@ -41,7 +41,7 @@ function scriptedTown() {
     profile: 'county-g2',
     count: 40,
     initialization: 'settled',
-    ...townLifeFeatures(1),
+    ...townLifeFeatures(),
     publicRegistries: true,
     marketStreet: true,
   });

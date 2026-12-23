@@ -17,7 +17,6 @@ import {
   materialSourceWorkAvailable,
   decideMaterialProduction,
   settleMaterialProduction,
-  offerMaterialReservation,
   offerPrincipalMaterialReservation,
   type PrincipalMaterialReservationCommand,
   returnUnboundMaterialReservation,

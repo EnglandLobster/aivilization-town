@@ -24,7 +24,7 @@ function town(): { runtime: OpenSocietyRuntime; a: string; b: string; c: string 
   roots.push(root);
   const runtime = new OpenSocietyRuntime(
     root,
-    createTownManifest({ profile: 'county-g2', count: 150, ...townLifeFeatures(1) }),
+    createTownManifest({ profile: 'county-g2', count: 150, ...townLifeFeatures() }),
   );
   runtimes.push(runtime);
   const adults = Object.keys(runtime.state.residents)

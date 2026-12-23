@@ -1,31 +1,8 @@
 import { applyResidentVitalityProjection } from './residentVitality';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import { applyResidentEstateProjection } from './residentEstate';
-import {
-  applyOutsideTraderProjection,
-  assertOutsideSpreadCharge,
-  outsideSpreadCharge,
-  type OutsideTraderState,
-} from './outsideTrader';
-import {
-  applyResidentAdmissionProjection,
-  assertResidentAdmissionSnapshot,
-  residentIdentityAdmissionRejection,
-} from './residentAdmission';
-import type { RESIDENT_ADMISSION_POLICY } from '@aivilization/society';
-import {
-  applyResidentEstateCreditProjection,
-  assertResidentEstateCreditSnapshot,
-  applyEstateCreditDeparture,
-  nextResidentEstateCreditDueAt,
-} from './residentEstateCredit';
-import type { EstateCreditState, PublicBankState } from '@aivilization/credit';
-import type {
-  PublicReliefState,
-  PublicServicesState,
-  PublicTransitState,
-  TownLogisticsState,
-} from '@aivilization/society';
+import type { PublicBankState } from '@aivilization/credit';
+import type { PublicReliefState, TownLogisticsState } from '@aivilization/society';
 import { applyResidentExitCapture } from './residentExitCapture';
 import { assertResidentExitSnapshot, type ResidentExitState } from './residentExitPreservation';
 import {
@@ -74,8 +51,6 @@ import { applyPremisesProjection } from './projectionReducers/premises';
 import { applyTownFacilitiesProjection } from './projectionReducers/townFacilities';
 import type { MaterialsState } from '@aivilization/materials';
 import { applyMaterialsProjection } from './projectionReducers/materials';
-import type { CommonAccountsState } from '@aivilization/economy';
-import { applyCommonAccountsProjection } from './projectionReducers/commonAccounts';
 import type { ResidentRestState } from '@aivilization/society';
 import { applyResidentRestProjection } from './projectionReducers/residentRest';
 import { applyResidentTimeSettlement } from './residentTimeSettlement';
@@ -94,7 +69,6 @@ import {
   economicAccount,
   executeAmmBuy,
   executeAmmSell,
-  EXTERNAL_MARKET_LIQUIDITY_V2_VERSION,
   removeInventory,
   type AmmPool,
   type EconomicAccountSector,
@@ -155,8 +129,6 @@ import { applyEnterpriseProjectionEvent } from './projectionReducers/enterprise'
 import { applyCreditProjectionEvent } from './projectionReducers/credit';
 import { applyPublicOfficesSettledProjection } from './publicOffices';
 import { applyPublicReliefSettledProjection } from './publicRelief';
-import { applyPublicTransitProjection } from './publicTransit';
-import { applyPublicCareChargedProjection } from './publicServices';
 import { applyResidentLogisticsProjection } from './residentLogistics';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
@@ -400,7 +372,6 @@ export type WorldEconomicCompositionState = {
     readonly treasury: number;
     readonly bank: number;
     readonly publicServices?: number;
-    readonly collectives?: number;
     /** Actual preserved personal cash; absent on legacy observations. */
     readonly estates?: number;
     readonly ammPoolCurrency: number;
@@ -530,33 +501,13 @@ export type WorldResourceFlowMetricsState = {
   readonly scarcityRejectionsByCommodity: Readonly<Record<string, number>>;
 };
 
-/**
- * One reservation a served meal keeps on the shared process calendar. Dining is a process with a
- * customer present, so the seat and the kitchen lane must survive a port rebuild exactly like a
- * committed process session does (RFC W1 D6). The fact is part of the projection, not of a
- * handler-local map.
- */
-export type W1DiningReservation = {
-  readonly sessionId: string;
-  readonly processId: string;
-  readonly stationId: string;
-  readonly actorId: string;
-  readonly slot: number;
-  readonly from: number;
-  readonly to: number;
-};
-
 export type WorldProjection = {
   readonly residentExits?: ResidentExitState;
-  readonly residentAdmissionPolicy?: typeof RESIDENT_ADMISSION_POLICY;
-  readonly estateCredit?: EstateCreditState;
   readonly publicHousing?: PublicHousingState;
   readonly physicalHousingRest?: PhysicalHousingRestPolicy;
   /** open-labor-v1: no job or home is gated by housing tier, education or rank; absent: the old gates. */
   readonly openLabor?: OpenLaborPolicy;
   readonly housingOccupancy?: HousingOccupancyState;
-  /** The outside as a costly trader that moves on its own (outside-market-trader-v1); absent: off. */
-  readonly outsideTrader?: OutsideTraderState;
   /** Phase A safeguards (`./townSafeguards`); absent: every mechanism settles as before. */
   readonly townSafeguards?: TownSafeguardsState;
   /** public-bank-rates-v1 (with public-offices-v1): publicly set bank rates; absent: as founded. */
@@ -566,16 +517,6 @@ export type WorldProjection = {
    * at daily boundaries; absent: off, and the free-food safety net is whatever the policies say.
    */
   readonly publicRelief?: PublicReliefState;
-  /**
-   * town-transit-v1: the transit network (stops, terms residents set, booked rides and fares held,
-   * service statistics); absent: walking only.
-   */
-  readonly publicTransit?: PublicTransitState;
-  /**
-   * public-services-v1: public wages and the hospital's terms residents set (`set-services`), and
-   * what each budget account spent on the service it is named for; absent: as before.
-   */
-  readonly publicServices?: PublicServicesState;
   /**
    * town-logistics-v1: the parcel network (pickup points at every place, parcels in custody, the
    * terms residents set with `set-logistics`); absent: no shipping.
@@ -609,16 +550,7 @@ export type WorldProjection = {
     readonly institutionPolicy: TownGovernancePolicy;
   };
   readonly materials?: MaterialsState;
-  /**
-   * W1 dining occupancy on the shared process calendar (seat, kitchen lane and chef). Absent on
-   * every pre-W1 town, so its bytes are unchanged; kept beside `materials.process` so a port
-   * rebuilt from committed facts sees both kinds of reservation.
-   */
-  readonly w1Dining?: {
-    readonly reservations: Readonly<Record<string, W1DiningReservation>>;
-  };
   readonly premises?: PremisesState;
-  readonly commonAccounts?: CommonAccountsState;
   readonly residentCommerce?: CommerceState;
   /** Goods held by the town public account (`public`), beside the treasury; absent until used. */
   readonly publicInventory?: Readonly<Record<string, number>>;
@@ -853,8 +785,6 @@ export function normalizeLegacyWorldProjectionSnapshot(
   validateSpatialLocations(projection.locations);
   assertWorldAreas(projection.areas, projection.locations);
   assertResidentExitSnapshot(projection);
-  assertResidentAdmissionSnapshot(projection);
-  assertResidentEstateCreditSnapshot(projection);
   assertAgentLocationReferencesValid(projection.agents, projection.locations);
   assertPhysicalLocationCapacityNotExceeded(projection.agents, projection.locations);
   assertResidentialCapacityNotExceeded(projection.agents, projection.locations);
@@ -1264,8 +1194,6 @@ function applyWorldEventUnobserved(
 ): WorldProjection {
   const timeSettled = applyResidentTimeSettlement(sourceProjection, event);
   if (timeSettled) return timeSettled;
-  const estateCredit = applyResidentEstateCreditProjection(sourceProjection, event);
-  if (estateCredit) return estateCredit;
   const physicalHousing = applyPhysicalHousingRestProjection(sourceProjection, event);
   if (physicalHousing) return physicalHousing;
   const moodProjection = applyMoodProjection(sourceProjection, event);
@@ -1275,16 +1203,10 @@ function applyWorldEventUnobserved(
   assertPhysicalHousingRestEvidence(sourceProjection, event);
   const occupancy = applyHousingOccupancyProjection(sourceProjection, event);
   if (occupancy) return occupancy;
-  const outside = applyOutsideTraderProjection(sourceProjection, event);
-  if (outside) return outside;
   const offices = applyPublicOfficesSettledProjection(sourceProjection, event);
   if (offices) return offices;
   const relief = applyPublicReliefSettledProjection(sourceProjection, event);
   if (relief) return relief;
-  const transit = applyPublicTransitProjection(sourceProjection, event);
-  if (transit) return transit;
-  const care = applyPublicCareChargedProjection(sourceProjection, event);
-  if (care) return care;
   const vitality = applyResidentVitalityProjection(sourceProjection, event);
   if (vitality) return vitality;
   const estate = applyResidentEstateProjection(sourceProjection, event);
@@ -1333,8 +1255,6 @@ function applyWorldEventUnobserved(
   if (facilityProjection) return facilityProjection;
   const materialsProjection = applyMaterialsProjection(projection, event, undefined, collective);
   if (materialsProjection !== undefined) return materialsProjection;
-  const commonAccountsProjection = applyCommonAccountsProjection(projection, event);
-  if (commonAccountsProjection !== undefined) return commonAccountsProjection;
   const commerceProjection = applyResidentCommerceProjection(projection, event);
   if (commerceProjection !== undefined) return commerceProjection;
   const logisticsProjection = applyResidentLogisticsProjection(projection, event);
@@ -1360,14 +1280,9 @@ function applyWorldEventUnobserved(
     return governanceProjection;
   }
   switch (event.type) {
-    case 'ResidentAdmissionEnabled':
-      return applyResidentAdmissionProjection(projection, event)!;
     case 'AgentRegistered': {
-      const admissionRejection = residentIdentityAdmissionRejection(
-        projection,
-        event.payload.agentId,
-      );
-      if (admissionRejection) throw Error(admissionRejection);
+      if (projection.residentExits?.records[event.payload.agentId])
+        throw Error('agent-id-permanently-reserved');
       if (projection.agents[event.payload.agentId] !== undefined) {
         throw new Error(`cannot replay duplicate agent registration ${event.payload.agentId}`);
       }
@@ -1540,8 +1455,7 @@ function applyWorldEventUnobserved(
         afterPool?.commodityReserve,
         afterPool?.currencyReserve,
       ];
-      const strictPoolProof =
-        projection.outsideTrader?.fee !== undefined || event.payload.outsideSpread !== undefined;
+      const strictPoolProof = false;
       if (strictPoolProof && (!beforePool || quantities.some((n) => !Number.isFinite(n))))
         throw Error('invalid-trade-event');
       const near = (a: number, b: number) =>
@@ -1589,45 +1503,7 @@ function applyWorldEventUnobserved(
           valid = sized.status === 'filled' && matches(sized.trade);
         }
         if (!valid) throw Error('invalid-trade-amm-execution');
-      } else if (
-        beforePool !== undefined &&
-        (projection.outsideTrader !== undefined || event.payload.outsideSpread !== undefined)
-      ) {
-        // Market towns: the plain constant-product path never loses invariant. Synthetic legacy
-        // validation fixtures without the outside trader keep their historical shape.
-        const kBefore = beforePool.commodityReserve * beforePool.currencyReserve;
-        const kAfter = afterPool.commodityReserve * afterPool.currencyReserve;
-        if (kAfter < kBefore * (1 - 1e-9)) throw Error('invalid-trade-invariant');
       }
-      // The pool after a trade is a real execution, never the same reserves or a free inventory.
-      // Legacy v1 towns without the outside trader keep their historical replay shape.
-      if (
-        (projection.outsideTrader?.fee !== undefined ||
-          event.payload.outsideSpread !== undefined) &&
-        (() => {
-          const before = beforePool!;
-          return (
-            (buy
-              ? !(
-                  afterPool.commodityReserve < before.commodityReserve &&
-                  afterPool.currencyReserve > before.currencyReserve
-                )
-              : !(
-                  afterPool.commodityReserve > before.commodityReserve &&
-                  afterPool.currencyReserve < before.currencyReserve
-                )) ||
-            !near(
-              Math.abs(afterPool.commodityReserve - before.commodityReserve),
-              event.payload.commodityQuantity,
-            ) ||
-            !near(
-              Math.abs(afterPool.currencyReserve - before.currencyReserve),
-              event.payload.currencyQuantity,
-            )
-          );
-        })()
-      )
-        throw Error('invalid-trade-event');
       const marketAccount = economicAccount('market', tradePoolKey);
       const transaction = createMoneyTransfer({
         transactionId: event.id,
@@ -1645,44 +1521,6 @@ function applyWorldEventUnobserved(
           moneySupplyDelta: event.payload.moneySupplyDelta,
         });
       }
-      // outside-market-trader-v1: what the outside kept, out of a sale or on top of a buy.
-      const outsideSpread = event.payload.outsideSpread;
-      // outside-directional-fee-v1 replay proof: the trade's side, pool and pool after the trade
-      // are the facts the integral needs, so a tampered side or pool key cannot pass.
-      const spreadInput = {
-        eventId: event.id,
-        payer: economicAccount(actorSector, actorId),
-        poolAmount: event.payload.currencyQuantity,
-        side: event.payload.side,
-        poolKey: resolveMarketPoolKey({
-          regionId: event.payload.regionId,
-          commodity: event.payload.commodityName,
-        }),
-        poolAfter: event.payload.poolAfter,
-      } as const;
-      // A real charge cannot be dropped from the event: recompute it on the state before the trade.
-      const expectedSpread = outsideSpreadCharge(projection, spreadInput);
-      if (expectedSpread !== undefined && outsideSpread === undefined)
-        throw Error('invalid-outside-spread');
-      const spreadSupplyDelta =
-        outsideSpread === undefined
-          ? 0
-          : assertOutsideSpreadCharge(projection, outsideSpread, spreadInput);
-      // With the outside trader on, the main trade's moneySupply delta is a recorded fact, not an
-      // optional hint: validate it even when a tampered event says zero.
-      if (projection.outsideTrader !== undefined)
-        assertMoneySupplyDelta({
-          transaction,
-          moneySupplyDelta: event.payload.moneySupplyDelta,
-        });
-      const spread = outsideSpread?.amount ?? 0;
-      if (
-        projection.outsideTrader?.fee !== undefined &&
-        event.payload.side === 'sell' &&
-        spread > 0 &&
-        event.payload.currencyQuantity - spread <= 0
-      )
-        throw Error('trade-net-proceeds-non-positive');
       const marketProjection = {
         ...projection,
         marketPools: {
@@ -1692,7 +1530,7 @@ function applyWorldEventUnobserved(
             commodity: event.payload.commodityName,
           })]: event.payload.poolAfter,
         },
-        moneySupply: projection.moneySupply + event.payload.moneySupplyDelta + spreadSupplyDelta,
+        moneySupply: projection.moneySupply + event.payload.moneySupplyDelta,
       };
       if (event.payload.enterpriseId !== undefined) {
         return updateEnterprise(marketProjection, event.payload.enterpriseId, (enterprise) =>
@@ -1701,13 +1539,13 @@ function applyWorldEventUnobserved(
             event.payload.side === 'sell'
               ? {
                   type: 'EnterpriseSaleRecorded',
-                  amount: event.payload.currencyQuantity - spread,
+                  amount: event.payload.currencyQuantity,
                   commodityName: event.payload.commodityName,
                   quantity: event.payload.commodityQuantity,
                 }
               : {
                   type: 'EnterprisePurchaseRecorded',
-                  amount: event.payload.currencyQuantity + spread,
+                  amount: event.payload.currencyQuantity,
                   commodityName: event.payload.commodityName,
                   quantity: event.payload.commodityQuantity,
                 },
@@ -1718,8 +1556,8 @@ function applyWorldEventUnobserved(
         ...agent,
         balance:
           event.payload.side === 'buy'
-            ? agent.balance - event.payload.currencyQuantity - spread
-            : agent.balance + event.payload.currencyQuantity - spread,
+            ? agent.balance - event.payload.currencyQuantity
+            : agent.balance + event.payload.currencyQuantity,
         inventory:
           event.payload.side === 'buy'
             ? addInventory(
@@ -1746,64 +1584,6 @@ function applyWorldEventUnobserved(
           event.payload.poolAfter.regionId !== beforeRebalance.regionId)
       )
         throw Error('invalid-external-market-pool-identity');
-      const pricePreserving = projection.outsideTrader?.fee?.liquidity === 'price-preserving';
-      const v2 = event.payload.policyVersion === EXTERNAL_MARKET_LIQUIDITY_V2_VERSION;
-      // The policy in force decides which rebalance a town may record: a price-preserving town
-      // cannot relabel a v2 event as v1 to skip the proof, and a v1 town cannot invent v2.
-      if (v2 !== pricePreserving) throw Error('invalid-external-market-rebalance');
-      if (v2) {
-        const rebalanceFinite = [
-          event.payload.commodityReserveDelta,
-          event.payload.currencyReserveDelta,
-          event.payload.poolAfter.commodityReserve,
-          event.payload.poolAfter.currencyReserve,
-        ];
-        if (!beforeRebalance || rebalanceFinite.some((n) => !Number.isFinite(n)))
-          throw Error('invalid-external-market-rebalance');
-        const rebalancedNear = (a: number, b: number) =>
-          Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-        if (
-          !rebalancedNear(
-            event.payload.poolAfter.commodityReserve,
-            beforeRebalance.commodityReserve + event.payload.commodityReserveDelta,
-          ) ||
-          !rebalancedNear(
-            event.payload.poolAfter.currencyReserve,
-            beforeRebalance.currencyReserve + event.payload.currencyReserveDelta,
-          )
-        )
-          throw Error('invalid-external-market-rebalance');
-        // external-market-liquidity-v2 replay proof: both reserves scale by one λ, so the spot
-        // price is unchanged (relative error < 1e-12), and λ stays in [1/(1+r), 1+r] for the
-        // town's recorded maxAdjustmentRatioPerCadence (absent: the widest valid r = 1).
-        const before = projection.marketPools[poolKey];
-        const after = event.payload.poolAfter;
-        if (before === undefined) throw Error('invalid-external-market-rebalance');
-        const commodityScale = after.commodityReserve / before.commodityReserve;
-        const currencyScale = after.currencyReserve / before.currencyReserve;
-        const spotBefore = before.currencyReserve / before.commodityReserve;
-        const spotAfter = after.currencyReserve / after.commodityReserve;
-        const ratio = projection.outsideTrader?.fee?.maxLiquidityAdjustmentRatioPerCadence ?? 1;
-        if (
-          !Number.isFinite(commodityScale) ||
-          !Number.isFinite(currencyScale) ||
-          !(commodityScale > 0) ||
-          !(currencyScale > 0) ||
-          Math.abs((spotAfter - spotBefore) / spotBefore) >= 1e-12 ||
-          Math.abs(Math.log(commodityScale) - Math.log(currencyScale)) > 1e-12 ||
-          Math.abs(Math.log(commodityScale)) > Math.log1p(ratio) + 1e-12 ||
-          Math.abs(
-            event.payload.commodityReserveDelta -
-              (after.commodityReserve - before.commodityReserve),
-          ) >
-            1e-9 * Math.max(1, Math.abs(after.commodityReserve)) ||
-          Math.abs(
-            event.payload.currencyReserveDelta - (after.currencyReserve - before.currencyReserve),
-          ) >
-            1e-9 * Math.max(1, Math.abs(after.currencyReserve))
-        )
-          throw Error('invalid-external-market-rebalance');
-      }
       return {
         ...projection,
         marketPools: { ...projection.marketPools, [poolKey]: event.payload.poolAfter },
@@ -2734,11 +2514,6 @@ function applyWorldEventUnobserved(
         ],
       };
     case 'SimulationTimeAdvanced':
-      {
-        const estateCreditDueAt = nextResidentEstateCreditDueAt(projection);
-        if (estateCreditDueAt !== undefined && event.payload.next.now > estateCreditDueAt)
-          throw new Error('estate-credit-cadence-must-be-settled-before-time-advance');
-      }
       if (
         event.payload.socialRelationDecayPolicyVersion !== undefined &&
         event.payload.socialRelationDecayPolicyVersion !== 'social-relation-decay-v1'
@@ -2852,15 +2627,6 @@ function applyWorldEventUnobserved(
       const preserved = event.payload.exitPreservation
         ? {
             ...projection,
-            ...(projection.estateCredit
-              ? {
-                  estateCredit: applyEstateCreditDeparture(
-                    projection,
-                    event,
-                    event.payload.exitPreservation.creditEvents,
-                  )!,
-                }
-              : {}),
             residentExits: applyResidentExitCapture(
               projection,
               event,
@@ -2885,8 +2651,6 @@ function applyWorldEventUnobserved(
         event.id,
       );
       assertResidentExitSnapshot(departed);
-      assertResidentAdmissionSnapshot(departed);
-      assertResidentEstateCreditSnapshot(departed);
       return departed;
     }
     case 'AgentEmigrated': {
@@ -2895,15 +2659,6 @@ function applyWorldEventUnobserved(
       const preserved = event.payload.exitPreservation
         ? {
             ...projection,
-            ...(projection.estateCredit
-              ? {
-                  estateCredit: applyEstateCreditDeparture(
-                    projection,
-                    event,
-                    event.payload.exitPreservation.creditEvents,
-                  )!,
-                }
-              : {}),
             residentExits: applyResidentExitCapture(
               projection,
               event,
@@ -2924,8 +2679,6 @@ function applyWorldEventUnobserved(
         event.id,
       );
       assertResidentExitSnapshot(departed);
-      assertResidentAdmissionSnapshot(departed);
-      assertResidentEstateCreditSnapshot(departed);
       return departed;
     }
     case 'BulletinScheduled': {
@@ -3200,8 +2953,6 @@ function applyWorldEventUnobserved(
         ],
       };
     case 'AgentOwnershipDeparted': {
-      if (projection.residentAdmissionPolicy || projection.estateCredit)
-        throw Error('resident-exit-partition-reservation-transfer-not-supported');
       const agent = projection.agents[event.payload.agentId];
       if (agent === undefined) {
         throw new Error(
@@ -3252,13 +3003,8 @@ function applyWorldEventUnobserved(
       };
     }
     case 'AgentOwnershipArrived': {
-      const admissionRejection = residentIdentityAdmissionRejection(
-        projection,
-        event.payload.agentId,
-      );
-      if (admissionRejection) throw Error(admissionRejection);
-      if (projection.residentAdmissionPolicy || projection.estateCredit)
-        throw Error('resident-exit-partition-reservation-transfer-not-supported');
+      if (projection.residentExits?.records[event.payload.agentId])
+        throw Error('agent-id-permanently-reserved');
       if (projection.educationAuthority)
         throw Error('education-authority-partition-migration-not-supported');
       if (projection.agents[event.payload.agentId] !== undefined) {

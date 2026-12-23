@@ -387,7 +387,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
             : resolveMarketPool(projection, { regionId: undefined, commodity });
         if (policy !== undefined && pool !== undefined) {
           const spotPrice = getSpotPrice(pool);
-          const outside = projection.outsideTrader?.policy;
           const anchors =
             policy.referenceAnchor !== undefined
               ? townExternalTradeAnchors(projection, commodity, at)
@@ -399,7 +398,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
             spotPrice,
             quantity: remaining,
             netExportBalance: balanceBefore,
-            ...(outside === undefined ? {} : { spreadRatio: outside.halfSpread }),
             ...anchors,
           });
           const totalCents = roundCents(quote.total);

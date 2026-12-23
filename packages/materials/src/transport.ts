@@ -1,14 +1,3 @@
-/**
- * The transport process of `private-carriage-v1` (RFC W3 §4 D12).
- *
- * A trip is a process: its real duration follows the segment distance and the vehicle's speed, and
- * it burns the vehicle's fuel input per kilometre. The fuel is consumed from the carrier's own stock
- * (it is not created) and the goods on board are neither consumed nor created: they only change
- * holder at delivery. Pure arithmetic; the caller passes every committed number.
- */
-
-export const TRANSPORT_PROCESS_VERSION = 'transport-process-v1' as const;
-
 export type TransportTripPlan =
   | {
       readonly accepted: true;

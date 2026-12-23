@@ -73,71 +73,6 @@ function missing(recognized: boolean): W2aTranslateResult {
 
 const empty = (recognized: boolean): W2aTranslateResult => ({ recognized, facts: [] });
 
-function stableKey(value: Record<string, unknown>): string {
-  const sort = (input: unknown): unknown => {
-    if (Array.isArray(input)) return input.map(sort);
-    if (input === null || typeof input !== 'object') return input;
-    const entries = Object.entries(input as Record<string, unknown>)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([left], [right]) => left.localeCompare(right));
-    return Object.fromEntries(entries.map(([key, entry]) => [key, sort(entry)]));
-  };
-  return JSON.stringify(sort(value));
-}
-
-function attributeBatch(input: W2aTranslateInput): W2aTranslateResult {
-  const { payload } = input;
-  const batchId = str(payload.batchId);
-  const commodity = str(payload.commodity);
-  if (batchId === undefined || commodity === undefined) return missing(true);
-  const key = record(payload.key);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'attribute-batch',
-        batchId,
-        commodity,
-        ...(str(payload.processId) === undefined ? {} : { processId: str(payload.processId)! }),
-        ...(str(payload.ownerId) === undefined ? {} : { ownerId: str(payload.ownerId)! }),
-        ...(str(payload.placeId) === undefined ? {} : { placeId: str(payload.placeId)! }),
-        ...(num(payload.quantity) === undefined ? {} : { quantity: num(payload.quantity)! }),
-        ...(key === undefined ? {} : { quantizedKey: stableKey(key) }),
-      },
-    ],
-  };
-}
-
-function attributeReveal(input: W2aTranslateInput): W2aTranslateResult {
-  const { payload } = input;
-  const batchId = str(payload.batchId);
-  const commodity = str(payload.commodity);
-  const timing = payload.revealedTiming;
-  const revealedToId = str(payload.revealedToId);
-  if (
-    batchId === undefined ||
-    commodity === undefined ||
-    revealedToId === undefined ||
-    (timing !== 'on-use' && timing !== 'on-inspection')
-  )
-    return missing(true);
-  const key = record(payload.key);
-  const qualityTier = num(key?.qualityTier);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'attribute-reveal',
-        commodity,
-        batchId,
-        timing,
-        revealedToId,
-        ...(qualityTier === undefined ? {} : { qualityTier }),
-      },
-    ],
-  };
-}
-
 function builtStock(input: W2aTranslateInput): W2aTranslateResult {
   const { payload } = input;
   const buildingId = str(payload.buildingId);
@@ -207,26 +142,6 @@ function lifeCourse(input: W2aTranslateInput): W2aTranslateResult {
   };
 }
 
-function guardianshipCustody(input: W2aTranslateInput): W2aTranslateResult {
-  const { payload } = input;
-  const wardId = str(payload.wardId);
-  const guardianId = str(payload.guardianId);
-  if (wardId === undefined || guardianId === undefined) return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'life-course',
-        residentId: wardId,
-        change: 'guardianship-custody',
-        guardianId,
-        wardId,
-        ...(num(payload.amount) === undefined ? {} : { amount: num(payload.amount)! }),
-      },
-    ],
-  };
-}
-
 function pregnancyStarted(input: W2aTranslateInput): W2aTranslateResult {
   const { payload } = input;
   const pregnancyId = str(payload.pregnancyId);
@@ -270,50 +185,6 @@ function charter(input: W2aTranslateInput, change: 'granted' | 'suspended' | 'am
   };
 }
 
-function skillTier(
-  input: W2aTranslateInput,
-  change: 'apprenticeship-agreed' | 'practice' | 'certificate' | 'training',
-): W2aTranslateResult {
-  const { payload } = input;
-  const qualification = record(payload.qualification);
-  const terms = record(payload.terms);
-  const residentId =
-    str(payload.residentId) ??
-    str(qualification?.residentId) ??
-    str(payload.traineeId) ??
-    str(terms?.apprenticeId);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'skill-tier',
-        change,
-        ...(str(payload.apprenticeshipId) === undefined
-          ? {}
-          : { apprenticeshipId: str(payload.apprenticeshipId)! }),
-        ...(residentId === undefined ? {} : { residentId }),
-        ...(str(payload.traineeId) === undefined ? {} : { traineeId: str(payload.traineeId)! }),
-        ...(str(payload.industryTag) === undefined
-          ? {}
-          : { industryTag: str(payload.industryTag)! }),
-        ...(str(qualification?.industryTag) === undefined
-          ? {}
-          : { industryTag: str(qualification!.industryTag)! }),
-        ...(str(payload.tier) === undefined && str(qualification?.tier) === undefined
-          ? {}
-          : { tier: str(payload.tier) ?? str(qualification?.tier)! }),
-        ...(num(payload.hours) === undefined ? {} : { hours: num(payload.hours)! }),
-        ...(num(payload.accumulatedHours) === undefined
-          ? {}
-          : { accumulatedHours: num(payload.accumulatedHours)! }),
-        ...(str(payload.classroomId) === undefined
-          ? {}
-          : { classroomId: str(payload.classroomId)! }),
-      },
-    ],
-  };
-}
-
 function householdDurable(
   input: W2aTranslateInput,
   change: 'acquired' | 'worn' | 'repaired' | 'replacement-needed',
@@ -336,25 +207,6 @@ function householdDurable(
           ? {}
           : { remainingDurability: num(payload.remainingDurability)! }),
         ...(num(payload.threshold) === undefined ? {} : { threshold: num(payload.threshold)! }),
-      },
-    ],
-  };
-}
-
-function visitorSpent(input: W2aTranslateInput): W2aTranslateResult {
-  const { payload } = input;
-  const visitorId = str(payload.visitorId);
-  const amount = num(payload.amount);
-  if (visitorId === undefined || amount === undefined) return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'visitor',
-        visitorId,
-        change: 'spent',
-        amount,
-        ...(str(payload.sellerId) === undefined ? {} : { sellerId: str(payload.sellerId)! }),
       },
     ],
   };
@@ -413,41 +265,6 @@ function subsidyRefused(input: W2aTranslateInput): W2aTranslateResult {
         budgetAccountId,
         recipientId,
         change: 'refused',
-      },
-    ],
-  };
-}
-
-function presenceService(
-  input: W2aTranslateInput,
-  change: 'reserved' | 'released',
-): W2aTranslateResult {
-  const { payload } = input;
-  const reservationId = str(payload.reservationId);
-  const serviceId = str(payload.serviceId);
-  const slotKind = str(payload.slotKind);
-  const customerId = str(payload.customerId);
-  if (
-    reservationId === undefined ||
-    serviceId === undefined ||
-    slotKind === undefined ||
-    customerId === undefined
-  )
-    return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'presence-service',
-        reservationId,
-        serviceId,
-        slotKind,
-        customerId,
-        change,
-        ...(num(payload.slotIndex) === undefined ? {} : { slotIndex: num(payload.slotIndex)! }),
-        ...(str(payload.releasedBecause) === undefined
-          ? {}
-          : { releasedBecause: str(payload.releasedBecause)! }),
       },
     ],
   };

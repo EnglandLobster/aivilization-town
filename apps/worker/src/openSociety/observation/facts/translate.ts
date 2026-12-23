@@ -208,7 +208,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   // Outside-buyer counter sales are already external boundary flows (`passers-by-purchase`) and
   // shelf inventory leaves with the buyer; the channel/day fields don't add a money/goods fact.
   'PassersByServed',
-  'OutsideMarketSettled',
   'PersonalCognitionUpdated',
   'PetitionExpired',
   'PetitionRaised',
@@ -217,15 +216,11 @@ const IGNORED_WORLD_EVENTS = new Set([
   'PhysiologicalDistressChanged',
   'PhysiologyChanged',
   'PublicBudgetSpent',
-  'PublicCareCharged',
   'PublicOfficesSettled',
   'PublicOfficeAppointed',
   'PublicReliefSettled',
   'StateOwnedSubsidySettled',
   'PublicInfraUpgraded',
-  'PublicTransitDeparturesSettled',
-  'PublicTransitRideBooked',
-  'PublicTransitRideCancelled',
   'RecruitmentCycleCompleted',
   'RegionalLandValueUpdated',
   'RegionalServiceQualityUpdated',
@@ -292,9 +287,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentResourcePrincipalsEnabled',
   'ResidentResourcePrincipalControlCommitted',
   'ResidentEnterpriseControlCommitted',
-  'ResidentEstateCreditCommitted',
-  'ResidentAdmissionEnabled',
-  'ResidentCommonAccountsCommitted',
   'ResidentExtractionEnabled',
   'ResidentVitalityEnabled',
   'ResidentRestEnabled',
@@ -1528,44 +1520,6 @@ function translateCommerce(
       });
     }
   }
-}
-
-function translateMarketReview(
-  context: TranslateContext,
-  eventOrPayload: Record<string, unknown>,
-  origin: { eventIndex: number; eventType: string },
-): void {
-  const review = record(eventOrPayload.review) ?? record(eventOrPayload);
-  if (review === undefined) return;
-  const reviewId = str(review.id);
-  if (reviewId === undefined) return;
-  const reply = record(review.reply);
-  const known = context.reviewById.get(reviewId);
-  const authorId = str(review.reviewerId) ?? str(review.authorId) ?? known?.authorId;
-  const factKind = known?.factKind ?? 'order';
-  const sourceId = str(review.orderId) ?? known?.sourceId;
-  const subjectId = str(review.sellerId) ?? known?.subjectId;
-  const stars = num(review.stars) || known?.stars;
-  if (authorId === undefined || sourceId === undefined) return;
-  if (known === undefined)
-    context.reviewById.set(reviewId, {
-      authorId,
-      factKind,
-      sourceId,
-      ...(subjectId === undefined ? {} : { subjectId }),
-      ...(stars === undefined ? {} : { stars }),
-    });
-  context.writer.emit({
-    kind: 'attested-review',
-    reviewId,
-    authorId,
-    factKind: factKind as ObservationReviewedFactKind,
-    sourceId,
-    ...(subjectId === undefined ? {} : { subjectId }),
-    ...(stars === undefined ? {} : { stars }),
-    hasReply: reply !== undefined,
-    origin,
-  });
 }
 
 function translateMessage(writer: FactWriter, event: Record<string, unknown>, index: number): void {

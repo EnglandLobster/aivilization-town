@@ -213,17 +213,6 @@ function calendarEntries(projection: WorldProjection): readonly ActiveCalendarEn
           to: session.endsAt,
           toolBatchIds: session.toolBatchIds,
         });
-  for (const reservation of Object.values(projection.w1Dining?.reservations ?? {}))
-    entries.push({
-      sessionId: `dining:${reservation.sessionId}`,
-      actorId: reservation.actorId,
-      stationId: reservation.stationId,
-      siteSlot: reservation.slot,
-      slots: 1,
-      from: reservation.from,
-      to: reservation.to,
-      toolBatchIds: [],
-    });
   return entries;
 }
 

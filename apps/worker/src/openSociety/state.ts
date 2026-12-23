@@ -651,18 +651,6 @@ function applyUnorderedSocietyEffects(
   if (agreements !== undefined)
     for (const { residentId, locationId, ...stay } of stays)
       agreements = withStay(agreements, residentId, locationId, stay);
-  // interrupt-filter-v1: a resident's edit replaces their whole list with a newer revision.
-  let interruptPreferences = state.interruptPreferences;
-  if (effects.interruptPreferences?.length) {
-    const next: Record<string, InterruptFilterPreferences> = { ...interruptPreferences };
-    for (const preferences of effects.interruptPreferences) {
-      const previous = next[preferences.residentId];
-      if (previous !== undefined && preferences.revision <= previous.revision)
-        throw Error('interrupt-preferences-revision-stale');
-      next[preferences.residentId] = preferences;
-    }
-    interruptPreferences = next;
-  }
   // resident-nearby-v1: face-to-face statements are durable facts; their text stays in this table.
   let inPerson = state.inPerson;
   if (effects.inPersonStatements?.length) {
@@ -724,7 +712,6 @@ function applyUnorderedSocietyEffects(
       ? {}
       : { agreementEventHistory }),
     ...(ledger === undefined || ledger === state.ledger ? {} : { ledger }),
-    ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, viewResidents, effects, lineage),
   };

@@ -36,7 +36,7 @@ export function bootTown(
           profile: 'county-g2',
           count: options.count ?? 150,
           ...(options.seed === undefined ? {} : { seed: options.seed }),
-          ...(options.withLife === true ? townLifeFeatures(1) : {}),
+          ...(options.withLife === true ? townLifeFeatures() : {}),
         }
       : { definition: options.definition },
   );

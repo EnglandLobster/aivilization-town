@@ -52,7 +52,6 @@ import { clinicFeePayload } from '../clinicCare';
 import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
-import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServices';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
 import { agentMoodEfficiency } from '../mood';
@@ -666,18 +665,8 @@ export function handleAgentSeeDoctorCommand(input: {
   const stationCharge = station.charge && facilityChargeEvent(input, 0, station.charge);
   if (stationCharge && !stationCharge.accepted)
     return rejectCommand(input, 'AgentSeeDoctor', stationCharge.reason);
-  // public-services-v1: the hospital's terms are the residents' setting; the healthcare account,
-  // then the treasury, pay the public share; admissions per hour are finite.
-  const care = input.projection.publicServices
-    ? decideWorldPublicCare(
-        stationCharge ? applyWorldEvent(input.projection, stationCharge.event) : input.projection,
-        agent.agentId,
-        payloadResult.payload.durationSeconds,
-      )
-    : undefined;
-  if (care && !care.accepted) return rejectCommand(input, 'AgentSeeDoctor', care.reason);
   const treatmentCost =
-    input.treatmentCost === undefined || care
+    input.treatmentCost === undefined
       ? { status: 'uncharged' as const, reason: 'zero-cost' as const }
       : evaluateMedicalTreatmentCost({
           balance: agent.balance - (station.charge?.amount ?? 0),
@@ -704,17 +693,6 @@ export function handleAgentSeeDoctorCommand(input: {
   }
 
   const events: WorldEvent[] = stationCharge ? [stationCharge.event] : [];
-  if (care?.accepted) {
-    const id = `${input.command.id}:event:${events.length}`;
-    events.push(
-      makeEvent(
-        input,
-        events.length,
-        'PublicCareCharged',
-        publicCareChargedPayload(id, agent.agentId, care.quote),
-      ),
-    );
-  }
   if (treatmentCost.status === 'charged' && input.clinic !== undefined) {
     // town-clinic-v1: the fee is the public clinic's income, into the treasury.
     const here = agent.locationId!;

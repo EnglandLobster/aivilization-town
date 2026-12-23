@@ -5,7 +5,7 @@
  */
 import { asLocationId } from '@aivilization/sim-core';
 import { countAgentsAtLocation, countTransitReservations } from '@aivilization/world';
-import { upcomingPublicTransitDepartures, nextDepartureAt } from '@aivilization/society';
+import { nextDepartureAt } from '@aivilization/society';
 import { cityLineFor, hasCityLines } from '../body/cityLines';
 import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from '../body/bodyRoute';
 import type { QueryContext } from './queryContext';
@@ -31,12 +31,7 @@ function transitMs(c: QueryContext, here: string, destination: string): number |
     const departsAt = nextDepartureAt(route.line, atStopAt(c, now + walkTo));
     return departsAt - now + (route.line.rideSeconds ?? 0) * 1000 + walkFrom;
   }
-  if (w.publicTransit === undefined) return undefined;
-  const pair = chooseTransitPair(c.state, c.actorId, destination, now, here);
-  if ('ok' in pair) return undefined;
-  const atStop = atStopAt(c, now + pair.walkToStopMs);
-  const next = upcomingPublicTransitDepartures(w.publicTransit, pair.fromStopId, atStop)[0];
-  return Math.max(atStop, next?.at ?? atStop) - now + pair.rideMs + pair.walkFromStopMs;
+  return undefined;
 }
 
 export function travelMinutesFrom(

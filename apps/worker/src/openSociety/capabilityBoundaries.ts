@@ -4,7 +4,6 @@ import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
-import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
 import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
 import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
 
@@ -31,7 +30,6 @@ type Feature =
   | 'premises'
   | 'public-registries'
   | 'market-street'
-  | 'public-transit'
   | 'logistics'
   | 'town-archive'
   | 'resident-body'
@@ -133,13 +131,6 @@ const declarations: readonly Declaration[] = [
     neverImplies:
       'No step is carried out by the body itself, no counterparty, price, route or quantity is replaced, and stopping never withdraws escrow owed to another party.',
   }),
-  declare('transit.cancel', {
-    ...physical('society/world/economy', 'public-transit', ['worldEvents']),
-    changes:
-      'While still waiting, your own booked ride: the seat is released, the fare returns from escrow and your reserved time ends now.',
-    neverImplies:
-      'No cancellation after departure, no withdrawal of another party’s escrow, no new money and no change to the terms in force.',
-  }),
   declare('nearby.speak', {
     domain: 'nearby/information',
     feature: 'resident-nearby',
@@ -198,12 +189,7 @@ const declarations: readonly Declaration[] = [
   ),
   declare('messages.send', claim('information', 'base', ['informationEvents', 'residents'])),
   declare('feature.invoke', {
-    ...authority('world', 'base', [
-      'worldEvents',
-      'agreementEvents',
-      'householdEvents',
-      'interruptPreferences',
-    ]),
+    ...authority('world', 'base', ['worldEvents', 'agreementEvents', 'householdEvents']),
     changes:
       "The enabled mechanism performs its own ordinary command (a lease, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. An act that needs others' consent proposes an agreement to them and runs only when all accept it.",
     neverImplies:
@@ -261,11 +247,6 @@ const declarations: readonly Declaration[] = [
       'Present and idle at a pickup point: your goods (or a shipped order’s, or a stock’s you may withdraw from) into custody in a parcel for a named recipient, with the fee you pay to the treasury under the terms in force; or a parcel that waits for you, there, into your hands (a shipped order is then delivered).',
     neverImplies:
       'Sending is not the recipient accepting anything or an order being confirmed; a note has no effect; nobody carries goods anywhere else; uncollected goods go back to their sender, never to the treasury or the code.',
-  }),
-  declare('transit.ride', {
-    ...physical('society/world/economy', 'public-transit', ['worldEvents']),
-    changes:
-      'At a stop: the fare into escrow and the rider time reserved through the wait and the ride on the first departure with a free seat; boarding, arrival, or cancellation with refund happen at the departure under the terms then in force.',
   }),
   declare(
     'world.move world.eat world.consume world.sleep world.stop_rest world.stop_study world.stop_work world.doctor world.study world.work world.give world.choose_residence',
@@ -328,7 +309,6 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
   // shared catalog; validation still covers them here so a missing declaration fails at startup.
   for (const extra of [
     ...BODY_TOOLS_V1,
-    ...TRANSIT_CANCEL_TOOLS_V1,
     ...NEARBY_CAPABILITY_TOOLS_V1,
     ...REVIEW_TOOLS_V1,
     ...AGREEMENT_TOOLS,

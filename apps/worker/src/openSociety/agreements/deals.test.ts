@@ -24,7 +24,7 @@ beforeEach(() => {
       profile: 'county-g2',
       count: 40,
       seed: 'deals',
-      ...townLifeFeatures(1),
+      ...townLifeFeatures(),
     }),
   );
 });

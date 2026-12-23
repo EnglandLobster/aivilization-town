@@ -19,7 +19,6 @@ import {
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { withPractice } from '../workPractice';
-import { residentIdentityAdmissionRejection } from '../residentAdmission';
 import { applyCityTransaction, readW3CityProjection, writeW3CityProjection } from './districts';
 
 const HOUR_MS = 3_600_000;
@@ -82,7 +81,7 @@ export function outsidersToAsk(
     return (
       !(asked?.day === day && asked.candidateIds.includes(id)) &&
       projection.agents[id] === undefined &&
-      residentIdentityAdmissionRejection(projection, id) === undefined
+      projection.residentExits?.records[id] === undefined
     );
   });
   if (open.length === 0) return [];
@@ -154,7 +153,7 @@ export function applyResidentMovedIn(
   const { residentId, placeId, qualificationOrigin: origin, transaction, at } = payload;
   if (
     projection.agents[residentId] !== undefined ||
-    residentIdentityAdmissionRejection(projection, residentId) !== undefined ||
+    projection.residentExits?.records[residentId] !== undefined ||
     projection.locations[placeId] === undefined ||
     at !== projection.clock.now
   )

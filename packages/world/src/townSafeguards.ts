@@ -5,7 +5,6 @@ import {
   createTwapAccumulator,
   getSpotPrice,
   observeTwapPool,
-  outsideReferencePrice,
   queryTwap,
   validateExternalTradePolicy,
   validatePriceIndexWinsorPolicy,
@@ -262,18 +261,9 @@ export function townExternalTradeAnchors(
     const price = marketPoolTwap(w, key, at);
     return price === undefined ? [] : [price];
   });
-  const outside = w.outsideTrader;
-  const references = outside
-    ? keys.flatMap((key) => {
-        const reference = outside.references[key];
-        return reference ? [outsideReferencePrice(reference, outside.shock)] : [];
-      })
-    : [];
   const twapPrice = geometricMean(twaps);
-  const outsideReference = geometricMean(references);
   return {
     ...(twapPrice === undefined ? {} : { twapPrice }),
-    ...(outsideReference === undefined ? {} : { outsideReferencePrice: outsideReference }),
   };
 }
 
@@ -290,7 +280,6 @@ export function startTimeWeightedDepositAccrualEvent(input: Context): WorldEvent
   });
   if (decision.status === 'rejected')
     throw new Error(`credit-v2-start-refused:${refusalLine(decision.reason)}`);
-  if (input.projection.estateCredit) throw new Error('credit-v2-requires-no-estate-credit');
   return createEventEnvelope({
     id: input.requestId,
     simulationId: input.simulationId,

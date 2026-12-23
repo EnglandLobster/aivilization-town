@@ -1,8 +1,7 @@
 /**
  * The institutions part of a town definition: the founding terms of the public institutions a town
  * may found. Each entry's type and validator belong to the context that owns the institution
- * (offices and the court to governance; transit, the parcel network, public services and public
- * employment to society); this file composes them.
+ * (offices to governance; the parcel network and public employment to society); this file composes them.
  *
  * Every entry is optional. A definition without an institution's terms cannot found it: founding
  * that institution refuses with `town-definition-lacks-terms:institutions.<entry>`. What an
@@ -22,15 +21,8 @@ import {
 import {
   assertLogisticsFoundingTerms,
   assertPublicEmploymentFoundingTerms,
-  assertPublicServiceProvisionTerms,
-  assertPublicServicesFoundingTerms,
-  assertPublicTransitTerms,
-  publicTransitPolicy,
   type LogisticsFoundingTerms,
   type PublicEmploymentFoundingTerms,
-  type PublicServiceProvisionTerms,
-  type PublicServicesFoundingTerms,
-  type PublicTransitTerms,
 } from '@aivilization/society';
 
 /**
@@ -55,30 +47,18 @@ export type InstitutionTerms = {
    * those whose mechanism the town has and leaves out an office left with none.
    */
   readonly offices?: readonly PublicOffice[];
-  /** The transit network's founding fare, headway, seats, speed and cost (town-transit-v1). */
-  readonly transit?: PublicTransitTerms;
   /** The parcel network's founding fees, speeds, per-settlement capacity and holding period. */
   readonly logistics?: LogisticsFoundingTerms;
-  /** The public share of care and the admissions each settlement adds (public-services-v1). */
-  readonly publicServices?: PublicServicesFoundingTerms;
   /** Whether public recruitment opens its places per settlement or once for the town. */
   readonly publicEmployment?: PublicEmploymentFoundingTerms;
-  /**
-   * public-service-provision-v1: which occupations staff which service at which place kind, and
-   * whether the treasury backstops a service account. Absent: services are provided as before.
-   */
-  readonly publicServiceProvision?: PublicServiceProvisionTerms;
   /** public-electorate-live-v1: votes count residents still in town. Absent: the founding roster. */
   readonly publicGovernance?: PublicGovernanceTerms;
 };
 
 export const INSTITUTION_ENTRIES = [
   'offices',
-  'transit',
   'logistics',
-  'publicServices',
   'publicEmployment',
-  'publicServiceProvision',
   'publicGovernance',
 ] as const satisfies readonly (keyof InstitutionTerms)[];
 
@@ -101,12 +81,7 @@ export function assertInstitutionTerms(terms: InstitutionTerms, scale: ScaleTerm
   entry('offices', terms.offices, (offices) =>
     assertPublicOffices(offices, publicOfficesPolicy(scale.offices)),
   );
-  entry('transit', terms.transit, (transit) =>
-    assertPublicTransitTerms(transit, publicTransitPolicy(scale.transit)),
-  );
   entry('logistics', terms.logistics, assertLogisticsFoundingTerms);
-  entry('publicServices', terms.publicServices, assertPublicServicesFoundingTerms);
   entry('publicEmployment', terms.publicEmployment, assertPublicEmploymentFoundingTerms);
-  entry('publicServiceProvision', terms.publicServiceProvision, assertPublicServiceProvisionTerms);
   entry('publicGovernance', terms.publicGovernance, assertPublicGovernanceTerms);
 }

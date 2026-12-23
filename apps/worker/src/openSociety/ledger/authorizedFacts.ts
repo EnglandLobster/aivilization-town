@@ -34,8 +34,6 @@ import {
   type AuthorizedFactProjectionOptions,
   type AuthorizedFactRole,
   type AuthorizedFactSource,
-  type AuthorizedFactsPresentation,
-  type AuthorizedFactsPresentationLimits,
   type FactPermissionScope,
 } from './authorizedFactTypes';
 import { AUTHORIZED_FACT_PROJECTION_VERSION, permissionScopeKey } from './authorizedFactTypes';

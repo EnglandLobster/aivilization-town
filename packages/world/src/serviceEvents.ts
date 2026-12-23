@@ -28,10 +28,6 @@ export type ServiceUseRightExpiredPayload = {
   readonly at: number;
 };
 
-export type ServiceUseRecordedPayload = {
-  readonly use: ServiceUseRecord;
-};
-
 export type ServiceOccupancyRecordedPayload = {
   readonly occupancy: ServiceOccupancyRecord;
 };

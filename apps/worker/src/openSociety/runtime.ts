@@ -247,7 +247,7 @@ import { outboxOfCommits, type OutboxEntry } from './federation/outbox';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
-import { publicMoneyView, publicServicesView } from './publicMoney';
+import { publicMoneyView } from './publicMoney';
 import { settleMoodAfterAdvance } from './mood/moodHook';
 import type {
   OpenSocietyCommit,
@@ -2159,7 +2159,6 @@ export class OpenSocietyRuntime {
         // resolvable for their own query/review dispatch (an act was already rewritten above).
         BODY_TOOLS_BY_NAME.get(request.name) ??
         NEARBY_TOOLS_BY_NAME.get(request.name) ??
-        TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name) ??
         // [STAGE2-T3-ANCHOR] attested-reviews-v1 tools are invokable before Wave 2 adds them to
         // the shared catalog, exactly as the stage 1 body tools were.
         REVIEW_TOOLS_BY_NAME_V1.get(request.name) ??
@@ -2258,15 +2257,6 @@ export class OpenSocietyRuntime {
           args,
           request.requestId,
         );
-      else if (request.name.startsWith('transit.'))
-        execution = executeTransitTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
       else if (request.name.startsWith('governance.'))
         execution = executePublicGovernanceTool(
           this.state,
@@ -2297,7 +2287,6 @@ export class OpenSocietyRuntime {
                   },
                   ...(args.cursor === undefined ? {} : { cursor: stringArg(args, 'cursor') }),
                   publicMoney: publicMoneyView(this.state.world),
-                  publicServices: publicServicesView(this.state.world),
                 })
               : observeResidentWorld(this.state, this.manifest, actorId, this.policies(), args),
           effects: {},
@@ -2773,7 +2762,7 @@ export class OpenSocietyRuntime {
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
       // town-transit-v1: departures are decided on the world at the instant they are due.
-      nextPublicTransitBoundary(working.world) ?? requested,
+      requested,
       // order-settlement-v2: a delivered order confirms itself on the world at its due instant.
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
@@ -2801,7 +2790,7 @@ export class OpenSocietyRuntime {
             this.dayLengthMs(),
           )) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
-      nextOutsideMarketBoundary(working.world) ?? requested,
+      requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
       nextBodyBoundary(
         working,
@@ -4107,74 +4096,7 @@ export class OpenSocietyRuntime {
    */
   private settleTransit(): void {
     const world = this.state.world;
-    const boundary = nextPublicTransitBoundary(world);
-    if (boundary === undefined || world.clock.now < boundary) return;
-    if (world.clock.now > boundary) throw new Error('public-transit-boundary-passed');
-    const requestId = `transit-${boundary}`;
-    const events = publicTransitSettledEvents({
-      projection: world,
-      simulationId: this.manifest.simulationId,
-      requestId,
-      nextSequence: this.state.worldSequence + 1,
-    });
-    const settled = events?.[0];
-    if (settled?.type !== 'PublicTransitDeparturesSettled') throw new Error('unexpected-event');
-    const x = settled.payload.settlement;
-    const at = world.clock.now;
-    const refunded = x.departures.flatMap((d) =>
-      d.riders.filter((r) => r.outcome === 'refunded').map((r) => ({ ...r, stopId: d.stopId })),
-    );
-    const name = (id: string) => world.locations[id]?.name ?? id;
-    const residents = refunded.flatMap((r) => {
-      const resident = this.state.residents[r.riderId];
-      return !resident || resident.wakeReason === 'turn-active'
-        ? []
-        : [
-            {
-              ...resident,
-              nextWakeAt: Math.min(resident.nextWakeAt, at),
-              wakeReason: `transit-cancelled:${r.rideId}`,
-            },
-          ];
-    });
-    const transitEffects: OpenSocietyEffects = {
-      worldEvents: [...events!],
-      ...(refunded.length
-        ? {
-            experiences: refunded.map((r) => ({
-              id: `experience-${requestId}-${r.riderId}`,
-              ownerId: r.riderId,
-              at,
-              kind: 'observation' as const,
-              summary: `Your transit departure from ${name(r.stopId)} (${r.stopId}) to ${name(r.toStopId)} (${r.toStopId}) due at ${at} was cancelled: the town could not pay its operating cost. Your fare of ${r.fare} was refunded and you are free at ${r.stopId}.`,
-              sourceIds: [requestId],
-              people: [],
-              locationIds: [r.stopId],
-              provenance: 'firsthand' as const,
-            })),
-            residents,
-          }
-        : {}),
-    };
-    const transitAfter =
-      this.state.body === undefined
-        ? undefined
-        : applyOpenSocietyEffects(this.state, transitEffects);
-    const reconciledTransit =
-      this.state.body === undefined || transitAfter === undefined
-        ? transitEffects
-        : this.reconcileStarted(transitEffects, transitAfter);
-    this.systemCommit('system', requestId, 'system.transit', reconciledTransit, {
-      at,
-      policyVersion: x.policyVersion,
-      revision: x.revision,
-      source: x.source,
-      ran: x.departures.filter((d) => d.status === 'ran').length,
-      cancelled: x.departures.filter((d) => d.status === 'cancelled').length,
-      boarded: events!.length - 1,
-      refunded: refunded.length,
-      operatingCost: x.departures.reduce((a, d) => a + d.cost, 0),
-    });
+    return;
   }
   /**
    * agreements-v1 (gen2): at an instant something falls due, one system commit: offers lapse, due
@@ -4550,32 +4472,7 @@ export class OpenSocietyRuntime {
    */
   private settleOutsideMarket(): void {
     const world = this.state.world;
-    const boundary = nextOutsideMarketBoundary(world);
-    if (boundary === undefined || world.clock.now < boundary) return;
-    if (world.clock.now > boundary) throw new Error('outside-market-boundary-passed');
-    const requestId = `outside-market-${boundary}`;
-    const event = outsideMarketSettledEvent({
-      projection: world,
-      simulationId: this.manifest.simulationId,
-      requestId,
-      nextSequence: this.state.worldSequence + 1,
-    });
-    if (event.type !== 'OutsideMarketSettled') throw new Error('unexpected-event');
-    const p = event.payload;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.outside-market',
-      { worldEvents: [event] },
-      {
-        policyVersion: p.policyVersion,
-        at: p.at,
-        day: p.day,
-        poolsMoved: p.moves.length,
-        shockStarted: p.shockStarted ?? null,
-        shockEnded: p.shockEnded ?? null,
-      },
-    );
+    return;
   }
   /**
    * The shared resident entry for enabled W1/W2a mechanisms (`feature.invoke`). It dispatches only
@@ -5036,17 +4933,10 @@ import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilizatio
 import { publicOfficeAppointedEvent } from '@aivilization/world';
 import { pickAppointee, recalledFrom } from './gen2/townVoice';
 import { residentIdentity } from './residentIdentity';
-import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
-import { executeTransitTool } from './transitTools';
-import { TRANSIT_CANCEL_TOOLS_BY_NAME } from './transitCatalog';
 import {
   nextOrderConfirmationBoundary,
   residentOrdersAutoConfirmedEvent,
 } from '@aivilization/world';
-import {
-  nextOnlineSaleBoundary,
-  nextOutsideMarketBoundary,
-  outsideMarketSettledEvent,
-} from '@aivilization/world';
+import { nextOnlineSaleBoundary } from '@aivilization/world';
 import { moodSocialByAgent } from './gen2/moodSocial';
 import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';

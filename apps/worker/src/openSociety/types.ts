@@ -293,11 +293,6 @@ export type OpenSocietyState = {
   /** ledger-v2 (gen2): generic read-side fold of committed money and goods movements. */
   readonly ledger?: LedgerState;
   /**
-   * interrupt-filter-v1: each resident's own edited sleep exception list. Absent for a resident
-   * who has not edited theirs (the town's seeded list applies).
-   */
-  readonly interruptPreferences?: Readonly<Record<string, InterruptFilterPreferences>>;
-  /**
    * resident-interrupts-v1: the authoritative calendar, wake grid and physiology facts both the
    * round planner and `advanceTime` read. Present exactly when the interrupt policy is enabled.
    */
@@ -394,8 +389,6 @@ export type OpenSocietyEffects = {
   /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
   /** agreements-v1 (gen2): agreement, obligation and case changes, each with its whole record. */
   readonly agreementEvents?: readonly AgreementEvent[];
-  /** interrupt-filter-v1: a resident's own edited exception list, as a whole new revision. */
-  readonly interruptPreferences?: readonly InterruptFilterPreferences[];
   /** town-stats-bulletin-v1 (gen2): one immutable 2-day bulletin published at a period boundary. */
   readonly townStatsBulletin?: TownStatsBulletin;
 };

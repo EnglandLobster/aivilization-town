@@ -151,39 +151,6 @@ const wageUnpaidSource: InterruptSource = {
 };
 
 /**
- * `wage-voided`: public labour time that public funds could not pay lapsed and is never owed. Read
- * from the session's own `lapsedCents` growth, not from a re-computation of the wage rule.
- */
-const wageVoidedSource: InterruptSource = {
-  type: 'wage-voided',
-  urgency: 'next-checkpoint',
-  detect: (input: InterruptDetection) => {
-    const out = [];
-    for (const event of input.effects.worldEvents ?? []) {
-      if (event.type !== 'PublicLaborCommitted') continue;
-      for (const change of event.payload.events) {
-        if (change.type !== 'PublicLaborSessionChanged') continue;
-        const session = change.session;
-        const before =
-          input.state.world.publicLabor?.process.sessions[session.id]?.lapsedCents ?? 0;
-        const after = session.lapsedCents ?? 0;
-        if (!(after > before)) continue;
-        out.push(
-          detected(
-            session.actorId,
-            input.at,
-            `session:${session.id}`,
-            `Public labour pay for session ${session.id} has lapsed to ${after} in total; that part is never owed.`,
-            [session.id],
-          ),
-        );
-      }
-    }
-    return out;
-  },
-};
-
-/**
  * `addressed`: an existing request that personally asks the resident for a response, under the
  * same `maxAddressees` and direct-message preference rules as the historical addressed wake. With
  * addressed wakes off, direct messages keep their own wake path in `informationTools`, so this
@@ -639,7 +606,6 @@ const leaseEndedSource: InterruptSource = {
 const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   bodyThresholdSource,
   wageUnpaidSource,
-  wageVoidedSource,
   addressedSource,
   dailyReflectionSource,
   foodOutInterruptSource,

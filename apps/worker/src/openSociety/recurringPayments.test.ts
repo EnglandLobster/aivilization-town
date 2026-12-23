@@ -9,12 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { fileCase, type AgreementLeg } from '@aivilization/agreements';
-import {
-  readW3CityProjection,
-  townDefinitionReference,
-  type TownDefinition,
-} from '@aivilization/world';
+import { townDefinitionReference, type TownDefinition } from '@aivilization/world';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';

@@ -29,12 +29,10 @@ import {
   planCrossDistrictRide,
   readW3CityProjection,
   townDepartureEvents,
-  serviceStateOf,
   utilityNetworkLedgerOf,
   type W3CityProjectionState,
 } from '@aivilization/world';
-import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
-import { conflictingUseRight } from '@aivilization/services';
+import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
   consentGate,
   envelopes,
@@ -44,7 +42,6 @@ import {
 import { readSubscriptionsFamily } from './city/cityState';
 import { effectsOfGoing } from './gone';
 import type { OpenSocietyEffects } from './types';
-import type { AgreementLeg } from '@aivilization/agreements';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
@@ -62,8 +59,6 @@ const commit = (
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
-const isPositive = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0;
 /** A price or amount of money: whole cents (`money-cents-v1`), zero allowed. */
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;

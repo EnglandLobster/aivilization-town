@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import type { AgreementsState, Obligation } from '@aivilization/agreements';
-import { readW3CityProjection } from '@aivilization/world';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { settledMoneyLines } from './gen2/stakes';
 import { createTownManifest } from './runProfile';
@@ -31,17 +30,6 @@ function fresh(profile: 'county-g2' = 'county-g2', count = 150) {
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   return { runtime, manifest };
-}
-
-function advanceTo(runtime: OpenSocietyRuntime, target: number): void {
-  let step = 0;
-  while (runtime.state.world.clock.now < target) {
-    const before = runtime.state.world.clock.now;
-    const delta = Math.min(DAY_MS, target - before);
-    const advanced = runtime.advanceTime(delta, `advance-${target}-${step++}`);
-    expect(advanced.ok, advanced.error).toBe(true);
-    expect(runtime.state.world.clock.now).toBeGreaterThan(before);
-  }
 }
 
 function adults(runtime: OpenSocietyRuntime): string[] {

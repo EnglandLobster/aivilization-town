@@ -5,7 +5,6 @@
  * brief of somebody without a job or a home wrote out.
  */
 import type { OpenSocietyRuntime } from '@aivilization/worker';
-import { outsideCandidateId } from '@aivilization/society';
 import { serviceStateOf } from '@aivilization/world';
 import { isAt, type Deal, type Step } from './dealers';
 import { shopkeepers } from './builders';
@@ -23,10 +22,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const boss = shopkeepers(world)[3];
   const firm = Object.values(world.enterprises).find((one) => String(one.ownerAgentId) === boss);
   if (terms === undefined || boss === undefined || firm?.placeId === undefined) return [];
-  const [stays, leaves] = [1, 2].map((serial) => outsideCandidateId(terms, serial)) as [
-    string,
-    string,
-  ];
+  const [stays, leaves] = [`${terms.idPrefix}-0001`, `${terms.idPrefix}-0002`] as const;
   const gate = terms.arrivalPlaceId;
   const offered = (state: State, template: string, by: string) =>
     Object.values(state.agreements?.agreements ?? {}).find(

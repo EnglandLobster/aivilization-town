@@ -156,25 +156,8 @@ import { nextMaterialBoundary } from '@aivilization/materials';
 import { executeMaterialTool, advanceOpenMaterials } from './materialTools';
 import { executeResourceControlTool } from './resourceControlTools';
 import { executeCommonAccountTool } from './commonAccountTools';
-import {
-  nextCollectiveBoundary,
-  advanceCollectives,
-  collectivesWithoutDeceased,
-  coordinationWithoutDeceased,
-  proposalsWithoutDeceased,
-  applyCollectiveEvent,
-  applyCoordinationEvent,
-  applyCollaborationEvent,
-  type CollectiveEvent,
-  type CoordinationEvent,
-  type CollaborationEvent,
-} from '@aivilization/collaboration';
-import {
-  applyCommunicationEvent,
-  decideInformationCommand,
-  groupsWithoutDeceased,
-  type CommunicationEvent,
-} from '@aivilization/information';
+import { nextCollectiveBoundary, advanceCollectives } from '@aivilization/collaboration';
+import { decideInformationCommand } from '@aivilization/information';
 import { executeCollectiveTool } from './collectiveTools';
 import { nextProgramBoundary, programRunsDueAt } from '@aivilization/collaboration';
 import { executeCoordinationTool } from './coordinationTools';

@@ -10,7 +10,6 @@ import {
   deliveryUnpaid,
   expireAgreements,
   obligationDefaulted,
-  obligationFulfilled,
   obligationsToSettle,
   recurringNextBoundary,
   recurringObligationsToCreate,

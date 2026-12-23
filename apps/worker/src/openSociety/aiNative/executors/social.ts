@@ -161,10 +161,7 @@ function talk(input: Talk, call: AiNativeCallFn): AiToolResult {
 }
 
 /** Whether someone is at the same place as the speaker, neither of them on the way. */
-export function isHere(
-  input: Pick<ToolContext, 'state' | 'actorId'>,
-  otherId: string,
-): boolean {
+export function isHere(input: Pick<ToolContext, 'state' | 'actorId'>, otherId: string): boolean {
   const { world } = input.state;
   const placeOf = (id: string) => {
     const ride = world.publicTransit?.rides[id];

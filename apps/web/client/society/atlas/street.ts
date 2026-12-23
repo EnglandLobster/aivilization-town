@@ -8,7 +8,7 @@ import type {
 } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
 import { nameOf } from './county/model';
-import { firmName, nameless } from './labels';
+import { firmName } from './labels';
 
 export type StreetLayer = AtlasStreet['layer'];
 export const streetLayers = ['homes', 'shops', 'money'] as const;

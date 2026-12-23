@@ -20,7 +20,6 @@ import {
   ruleCase,
   withdrawAgreement,
   withdrawCase,
-  obligationFulfilled,
   type AgreementEvent,
   type AgreementLeg,
   type AgreementsState,

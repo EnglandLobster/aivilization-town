@@ -60,6 +60,7 @@ import {
 } from './featureOperations';
 import { aggregateLossFor, priorClaimsFor } from './insurance/book';
 import { readInsuranceFamily } from './insurance/state';
+import { presentAtPlace } from './nearby/nearbyIndex';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
 import type { OpenSocietyEffects } from './types';
@@ -145,8 +146,8 @@ function informationClause<T>(context: FeatureOperationContext, key: string): T 
   return clauses?.[key] as T | undefined;
 }
 
-function hereOf(context: FeatureOperationContext, actorId = context.actorId): string | null {
-  return context.state.world.agents[actorId]?.locationId ?? null;
+function hereOf(context: FeatureOperationContext): string | null {
+  return context.state.world.agents[context.actorId]?.locationId ?? null;
 }
 
 /** A price per unit from the outside market's pool, for the registry's T1 review. */
@@ -602,7 +603,7 @@ function contactsExchange(context: FeatureOperationContext): FeatureOperationOut
     return refuse(refusal('contacts:unknown-person'));
   if (otherId === context.actorId) return refuse(refusal('contacts:self'));
   const here = hereOf(context);
-  if (here === null || here !== hereOf(context, otherId))
+  if (here === null || !presentAtPlace(context.state, otherId, here))
     return refuse(refusal('contacts:not-face-to-face', { residentId: otherId }));
   return commit(
     'feature.contacts-exchange',

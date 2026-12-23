@@ -104,6 +104,7 @@ import {
   portQuote,
 } from './sourcing';
 import { travelMinutesFrom } from './travelFacts';
+import { onTheWay, presentAtPlace } from '../nearby/nearbyIndex';
 import { homesWithRoom } from '../newcomers/townOpenings';
 import { votingFactsOf } from '../newcomers/votingStandings';
 import type { QueryContext } from './queryContext';
@@ -2039,9 +2040,13 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
   const c = input;
   const w = state.world;
   const me = w.agents[actorId];
+  const hereWithMe = (id: string) =>
+    typeof me?.locationId === 'string' && presentAtPlace(state, id, me.locationId);
+  // Somebody on the way is listed where they are going, with the time they get there.
+  const placeOf = (id: string) => onTheWay(state, id)?.to ?? w.agents[id]?.locationId ?? undefined;
   const people = Object.values(w.agents)
     .filter((a) => {
-      if (args.scope === 'mine' && a.locationId !== me?.locationId) return false;
+      if (args.scope === 'mine' && !hereWithMe(a.agentId)) return false;
       if (
         args.filter !== undefined &&
         a.agentId !== args.filter &&
@@ -2049,19 +2054,23 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
         !matchesText(a.job ?? undefined, args.filter)
       )
         return false;
-      if (!matchesPlace(state, a.locationId ?? undefined, args.place_id)) return false;
+      if (!matchesPlace(state, placeOf(a.agentId), args.place_id)) return false;
       return true;
     })
     .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))
     .map((a) => {
       const credit = computeActorCreditFacts(state, a.agentId);
+      const trip = onTheWay(state, a.agentId);
       return {
         id: a.agentId,
         name: residentNameOf(state, a.agentId, input.manifest),
-        placeId: a.locationId ?? null,
-        placeName: placeNameOf(state, a.locationId ?? undefined),
-        here: me?.locationId !== undefined && a.locationId === me.locationId,
-        walkMin: walkMinOf(c, a.locationId ?? undefined) ?? null,
+        placeId: placeOf(a.agentId) ?? null,
+        placeName: placeNameOf(state, placeOf(a.agentId)),
+        here: hereWithMe(a.agentId),
+        ...(trip === undefined
+          ? {}
+          : { onTheWayUntil: formatTownTime(trip.arrivesAt, dayMsOf(input.policies)) }),
+        walkMin: walkMinOf(c, placeOf(a.agentId)) ?? null,
         job: a.job ?? null,
         creditRecord: {
           onTimeFulfilledCount: credit.onTimeFulfilledCount,

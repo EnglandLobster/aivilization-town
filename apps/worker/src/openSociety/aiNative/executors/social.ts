@@ -6,6 +6,7 @@ import { freshId } from '../../mechanicalArguments';
 import { isAgentOnOutwork } from '@aivilization/world';
 import { ToolRefusal } from '../../arguments';
 import { assertDirectMessageReachable, canMessage } from '../../communicationTools';
+import { presentAtPlace } from '../../nearby/nearbyIndex';
 import { explainRefusal } from '../refusals';
 import { readTime } from '../../units/humanUnits';
 import {
@@ -162,16 +163,12 @@ function talk(input: Talk, call: AiNativeCallFn): AiToolResult {
 
 /** Whether someone is at the same place as the speaker, neither of them on the way. */
 export function isHere(input: Pick<ToolContext, 'state' | 'actorId'>, otherId: string): boolean {
-  const { world } = input.state;
-  const placeOf = (id: string) => {
-    const ride = world.publicTransit?.rides[id];
-    const travelling =
-      world.transitByAgent?.[id] !== undefined ||
-      (ride !== undefined && ride.departureAt <= world.clock.now);
-    return travelling ? undefined : (world.agents[id]?.locationId ?? undefined);
-  };
-  const here = placeOf(input.actorId);
-  return here !== undefined && here === placeOf(otherId);
+  const here = input.state.world.agents[input.actorId]?.locationId;
+  return (
+    typeof here === 'string' &&
+    presentAtPlace(input.state, input.actorId, here) &&
+    presentAtPlace(input.state, otherId, here)
+  );
 }
 
 function createGroup(input: ToolInput<'speak_or_post'>, call: AiNativeCallFn): AiToolResult {

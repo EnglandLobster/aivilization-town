@@ -578,6 +578,25 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const table = await ctx.mustOk(boss, 'query_table', { topic: 'people' });
       need(table.content.includes(displayName), `${displayName} is not in the table of people`);
       await ctx.goToAndArrive(boss, 'county-gate');
+      // Somebody who has set out is not here any more: they are met where they are going.
+      const inn = 'county-restaurant';
+      await ctx.mustOk(id, 'go_to', { destination: inn });
+      ctx.advance(60_000);
+      need(world().transitByAgent?.[id] !== undefined, 'they did not set out');
+      const row = (await ctx.mustOk(boss, 'query_table', { topic: 'people', filter: displayName }))
+        .content;
+      need(
+        row.includes(inn) && row.includes('on_the_way_until'),
+        `they are not on the way: ${row}`,
+      );
+      const card = { kind: 'contact_exchange', to_person: id };
+      need(
+        (await ctx.call(boss, 'speak_or_post', card)).content.startsWith('Error ['),
+        'a contact reached somebody gone',
+      );
+      await ctx.mustOk(boss, 'go_to', { destination: id });
+      ctx.advance(HOUR_MS);
+      need(world().agents[boss]!.locationId === inn, 'who follows them does not find them');
       await ctx.mustOk(boss, 'speak_or_post', { to_person: id, text: '师傅，来我这里干活吧。' });
       await ctx.mustOk(boss, 'manage_enterprise', {
         action: 'post_job',

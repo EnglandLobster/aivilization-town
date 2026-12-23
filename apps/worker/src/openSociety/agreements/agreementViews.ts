@@ -140,12 +140,11 @@ export function attendanceText(
   const stays = (state.agreements?.attendance?.[o.id] ?? []).map(
     ({ from, to }) => `${timeText(from, day)} 到 ${timeText(to, day)}`,
   );
-  const now = state.world.clock.now;
   const here = state.residents[o.debtorId]?.presence;
   if (here?.locationId === placeId) {
     const from = timeText(Math.max(here.arrivedAt, o.createdAt), day);
     const left = state.world.transitByAgent?.[o.debtorId]?.departedAt;
-    if (presentAtPlace(state, o.debtorId, placeId, now)) stays.push(`${from} 起一直在`);
+    if (presentAtPlace(state, o.debtorId, placeId)) stays.push(`${from} 起一直在`);
     else if (left !== undefined) stays.push(`${from} 到 ${timeText(left, day)}`);
   }
   const who = name(o.debtorId);

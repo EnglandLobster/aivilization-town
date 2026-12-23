@@ -273,20 +273,31 @@ export function derivePresenceAfter(input: {
   return { residents: next, presenceIndex: rebuilt };
 }
 
+/** Where somebody on the way is going, and when they get there; undefined when they are not. */
+export function onTheWay(
+  state: Pick<OpenSocietyState, 'world'>,
+  residentId: string,
+): { readonly to: string; readonly arrivesAt: number } | undefined {
+  // A journey keeps the origin in `locationId` until the arrival event; its owner is not there.
+  const { transitByAgent, publicTransit, clock } = state.world;
+  const trip = transitByAgent?.[residentId];
+  if (trip !== undefined) return { to: trip.toLocationId, arrivesAt: trip.arrivesAt };
+  const ride = publicTransit?.rides[residentId];
+  return ride !== undefined && ride.departureAt <= clock.now
+    ? { to: ride.toStopId, arrivesAt: ride.arrivesAt }
+    : undefined;
+}
+
 /** Whether the resident is physically standing at the place now (not walking, riding or gone). */
 export function presentAtPlace(
-  state: OpenSocietyState,
+  state: Pick<OpenSocietyState, 'world'>,
   residentId: string,
   locationId: string,
-  now: number,
 ): boolean {
-  const agent = state.world.agents[residentId];
-  if (agent === undefined || agent.locationId !== locationId) return false;
-  // A journey keeps the origin in `locationId` until the arrival event; its owner is not "here".
-  if (state.world.transitByAgent?.[residentId] !== undefined) return false;
-  const ride = state.world.publicTransit?.rides[residentId];
-  if (ride !== undefined && ride.departureAt <= now) return false;
-  return true;
+  return (
+    state.world.agents[residentId]?.locationId === locationId &&
+    onTheWay(state, residentId) === undefined
+  );
 }
 
 /** A public document at the place: author-written text in a public space, never a private one. */
@@ -410,7 +421,6 @@ export function presentResidentIdsAt(
   locationId: string,
   excludeResidentId?: string,
 ): readonly string[] {
-  const now = state.world.clock.now;
   const index = presenceIndexAfter(state);
   return (index.byLocation[locationId] ?? [])
     .filter(
@@ -418,7 +428,7 @@ export function presentResidentIdsAt(
         residentId !== excludeResidentId &&
         // W5 S5: someone away from or departed from this town is not here.
         isResidentPresent(state.world, residentId) &&
-        presentAtPlace(state, residentId, locationId, now),
+        presentAtPlace(state, residentId, locationId),
     )
     .flatMap((residentId) => {
       const presence = state.residents[residentId]?.presence;

@@ -20,6 +20,7 @@ import {
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
+import { onTheWay } from '../../nearby/nearbyIndex';
 import { outsideAskCents } from '../sourcing';
 import { travelMinutesFrom } from '../travelFacts';
 import {
@@ -79,7 +80,11 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
         manifest: input.manifest,
       });
       if (personMatch.ok) {
-        targetPlaceId = input.state.world.agents[personMatch.id]?.locationId ?? undefined;
+        // Whoever is on the way is met where they are going, not at the place they left.
+        targetPlaceId =
+          onTheWay(input.state, personMatch.id)?.to ??
+          input.state.world.agents[personMatch.id]?.locationId ??
+          undefined;
         if (targetPlaceId === undefined) {
           return aiErr(
             'person-location-unknown',

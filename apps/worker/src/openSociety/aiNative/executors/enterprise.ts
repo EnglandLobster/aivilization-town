@@ -279,9 +279,9 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
       ...(placeId === undefined ? {} : { placeId }),
       ...(tag === undefined ? {} : { industryTag: tag }),
     },
-    `行业 ${tag ?? '待定（用 set_line 选配方来定）'}，${
+    `行业 ${tag ?? (args.partners === undefined ? '待定（用 set_line 选配方来定）' : '待定')}，${
       placeId === undefined
-        ? '没有铺面（在集市卖货、在家做工；想要铺面用 manage_enterprise(action="move", place_id="<地点ID>")）'
+        ? `没有铺面${args.partners === undefined ? '（在集市卖货、在家做工；想要铺面用 manage_enterprise(action="move", place_id="<地点ID>")）' : ''}`
         : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，先付第一个月`}`
     }`,
   );

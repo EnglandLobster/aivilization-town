@@ -947,6 +947,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       before = cash();
       await pay(a, 300);
       moved(before, { [d]: 30_000 });
+      // A payment to one of the partners is all of theirs to sign, however small.
+      await ctx.mustOk(a, 'transfer_pay', {
+        as_enterprise_id: firmId,
+        to_account: b,
+        amount_yuan: 10,
+      });
+      need(last().status === 'open', 'whoever runs it paid a partner on their own word');
+      await answer(c, last().id, false);
       const wholesale = await ctx.call(a, 'port_or_intertown_trade', {
         action: 'import',
         commodity: '大米',

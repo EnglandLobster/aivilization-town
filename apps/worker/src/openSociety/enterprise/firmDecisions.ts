@@ -54,10 +54,12 @@ export function signersFor(
   if (decision.act === 'found') return others(named);
   const enterprise = state.world.enterprises[decision.enterpriseId];
   if (enterprise === undefined) return { refused: refusal('enterprise-closed') };
+  // Money to one of them is never one's own word: whoever runs it would pay themselves.
+  const toHolder = decision.act === 'pay' && holdersOf(enterprise).includes(decision.to);
   const problem = decisionProblem({
     enterprise,
     actorId,
-    ...('cents' in decision ? { outCents: decision.cents } : {}),
+    ...('cents' in decision && !toHolder ? { outCents: decision.cents } : {}),
   });
   if (problem !== undefined && refusalCodeOf(problem) !== 'firm-needs-everybody')
     return { refused: problem };

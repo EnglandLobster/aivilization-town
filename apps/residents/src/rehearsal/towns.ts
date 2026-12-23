@@ -25,6 +25,7 @@ import {
   isResidentPresent,
   readCivMigration,
   readInterTownTradeState,
+  settlingElsewhereBlocker,
   type InterTownTradeState,
 } from '@aivilization/world';
 import { civMemberManifest } from '../civilization/civInit';
@@ -132,6 +133,11 @@ export async function rehearseTowns(
   }
 }
 
+const wardsOf = (state: OpenSocietyRuntime['state'], id: string) =>
+  Object.values(state.lifeCourse?.guardianships.records ?? {}).flatMap((one) =>
+    one.guardianId === id ? [one.wardId] : [],
+  );
+
 /** Who moves: a partner for good, somebody without a firm for a day; and every guest goes home. */
 function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
   const { federation, townId } = readInterTownTradeState(runtime.state.world)!;
@@ -162,13 +168,19 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
   const holders = Object.values(world.enterprises).flatMap((firm) =>
     Object.keys(firm.ownershipShares ?? {}),
   );
-  const [partner] = holders.filter((id) => !owners.has(id)).sort();
+  // Whoever has a child, a house or a firm to see to first does not go in a day.
+  const free = (id: string) =>
+    !owners.has(id) &&
+    legalCapacityOf(runtime.state, id) === 'full' &&
+    settlingElsewhereBlocker({
+      projection: world,
+      residentId: id,
+      wardIds: wardsOf(runtime.state, id),
+    }) === undefined;
+  const [partner] = holders.filter(free).sort();
   const [visitor] = Object.keys(world.agents)
     .sort()
-    .filter(
-      (id) =>
-        !owners.has(id) && !holders.includes(id) && legalCapacityOf(runtime.state, id) === 'full',
-    );
+    .filter((id) => id !== partner && free(id));
   const hours = MOVING_FROM_HOUR + 30;
   return () => {
     const { state } = runtime;

@@ -307,12 +307,14 @@ export class Livelihood {
       );
       const wanted = Math.min(batches, 400) * days;
       const kept = THUMB.shelf * 3;
+      for (const good of Object.keys(recipe.outputs)) {
+        const offered = once(`offer:${id}:${good}`, () => this.offerToTowns(firm, good));
+        if (offered !== undefined) return offered;
+      }
       // Where the shelves are full, the rest goes to the port before more is made.
       for (const good of Object.keys(recipe.outputs)) {
         const spare = Math.floor((firm.inventory[good] ?? 0) - kept);
         if (spare < 1) continue;
-        const offered = once(`offer:${id}:${good}`, () => this.offerToTowns(id, good, spare));
-        if (offered !== undefined) return offered;
         const sold = once(`export:${id}:${good}`, () => trade('export', good, spare));
         if (sold !== undefined) return sold;
       }
@@ -358,10 +360,13 @@ export class Livelihood {
     }));
   }
 
-  /** Half of what is to spare goes on offer to the neighbour towns, a little under the port's price. */
-  private offerToTowns(firmId: string, good: string, spare: number): Call | undefined {
+  /** What a shelf does not need goes on offer to the neighbour towns, in a lot a small firm can use. */
+  private offerToTowns(
+    { enterpriseId: firmId, inventory }: EnterpriseState,
+    good: string,
+  ): Call | undefined {
     const trade = readInterTownTradeState(this.runtime.state.world);
-    const quantity = Math.floor(spare / 2);
+    const quantity = Math.min(THUMB.shelf, Math.floor((inventory[good] ?? 0) - THUMB.shelf));
     const open = Object.values(trade?.offers ?? {}).some(
       ({ offer, status }) =>
         status === 'open' && offer.sellerEnterpriseId === firmId && offer.commodity === good,

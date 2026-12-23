@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { noteTown, nothingSeen, type Seen } from '../offlineSeen';
 import { auditTown, OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
-import { publicPostVacancies, w3PropertyStateOf } from '@aivilization/world';
+import { isResidentPresent, publicPostVacancies, w3PropertyStateOf } from '@aivilization/world';
 import type { BrainAct } from '../brains/actionSpace';
 import { brainRng } from '../brains/random';
 import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
@@ -601,6 +601,7 @@ export function playerOf(
       if (
         mind === undefined ||
         mind.gone !== undefined ||
+        !isResidentPresent(runtime.state.world, actorId) ||
         busyUntil(runtime.state, actorId) > at ||
         mind.body?.intent?.status === 'active'
       ) {

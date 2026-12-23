@@ -16,6 +16,7 @@ const DAY_MS = 24 * HOUR_MS;
 
 export type TownNode = {
   readonly townId: string;
+  /** What its people's ids begin with. No colon: the town's records join their parts with one. */
   readonly namespacePrefix: string;
   readonly name: string;
   readonly endowment: TownEndowmentId;
@@ -33,16 +34,16 @@ type NamedTown = TownNode & { readonly townId: NamedTownId };
 
 export const NAMED_TOWNS: readonly NamedTown[] = (
   [
-    ['chengguan', 'cg:', '城关镇', 0, 0, 65],
-    ['qingxi', 'qx:', '清溪水电镇', -42, 36, 95],
-    ['pingchuan', 'pc:', '平川粮仓镇', 48, 28, 85],
-    ['liuhe', 'lh:', '柳河菜蔬农牧镇', 38, -32, 78],
-    ['hewan', 'hw:', '河湾林竹镇', -76, 12, 105],
-    ['lingkou', 'lk:', '岭口矿建材镇', -82, -34, 115],
-    ['jinxi', 'jx:', '锦溪纺纱镇', 24, 56, 72],
-    ['tieshan', 'ts:', '铁山五金镇', -48, -18, 100],
-    ['xinqiao', 'xq:', '新桥家电工业镇', 10, -44, 58],
-    ['nandu', 'nd:', '南渡口岸集散镇', 30, -84, 8],
+    ['chengguan', 'cg-', '城关镇', 0, 0, 65],
+    ['qingxi', 'qx-', '清溪水电镇', -42, 36, 95],
+    ['pingchuan', 'pc-', '平川粮仓镇', 48, 28, 85],
+    ['liuhe', 'lh-', '柳河菜蔬农牧镇', 38, -32, 78],
+    ['hewan', 'hw-', '河湾林竹镇', -76, 12, 105],
+    ['lingkou', 'lk-', '岭口矿建材镇', -82, -34, 115],
+    ['jinxi', 'jx-', '锦溪纺纱镇', 24, 56, 72],
+    ['tieshan', 'ts-', '铁山五金镇', -48, -18, 100],
+    ['xinqiao', 'xq-', '新桥家电工业镇', 10, -44, 58],
+    ['nandu', 'nd-', '南渡口岸集散镇', 30, -84, 8],
   ] as const
 ).map(([townId, namespacePrefix, name, xKm, yKm, borderDistanceKm]) => ({
   townId,
@@ -153,7 +154,7 @@ export function ringMap(townCount: number, seed: string): CivilizationMap {
   const nodes: TownNode[] = [
     {
       townId: 'chengguan',
-      namespacePrefix: 't00:',
+      namespacePrefix: 't00-',
       name: '城关总枢镇',
       endowment: 'chengguan',
       coordinatesKm: { xKm: 0, yKm: 0 },
@@ -190,7 +191,7 @@ export function ringMap(townCount: number, seed: string): CivilizationMap {
       const townId = `town-${String(idx).padStart(2, '0')}`;
       const node: TownNode = {
         townId,
-        namespacePrefix: `t${String(idx).padStart(2, '0')}:`,
+        namespacePrefix: `t${String(idx).padStart(2, '0')}-`,
         name: `${spec.name.replace(/镇$/u, '')}${String(idx).padStart(2, '0')}镇`,
         endowment: spec.townId,
         coordinatesKm: { xKm, yKm },

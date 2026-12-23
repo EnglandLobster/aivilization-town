@@ -534,7 +534,7 @@ function milestoneOfEvent(
       if (!parents.includes(actorId)) return [];
       const peers = [child, ...parents.filter((id) => id !== actorId)];
       return [
-        make('family', `孩子${child === '' ? '' : child}出生`, peers, {
+        make('family', '孩子出生', peers, {
           closesKey: `family:pregnancy:${str(payload.pregnancyId) ?? ''}`,
         }),
       ];

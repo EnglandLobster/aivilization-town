@@ -35,6 +35,7 @@ import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
+import { practiceText } from '../workPractice';
 import { agreementRulesOf, caseJudgeOf, dayLengthOf, partyIdsFor } from './agreementPolicy';
 import { settleLegs } from './settlement';
 import { performAgreedAct } from './actPort';
@@ -265,7 +266,14 @@ export function legTexts(
   viewer: string,
 ): readonly string[] {
   const name = namesOf(state, manifest, viewer);
-  return legs.map((leg) => legLine(leg, name, dayLengthOf(policies), placeNames(state)));
+  return legs.map((leg) => {
+    const line = legLine(leg, name, dayLengthOf(policies), placeNames(state));
+    const trade =
+      leg.kind === 'employ' ? state.world.enterprises[leg.enterpriseId]?.industryTag : undefined;
+    return leg.kind !== 'employ' || trade === undefined
+      ? line
+      : `${line}（${name(leg.to)}在 ${trade} 这一行干过 ${practiceText(state.world, manifest.townDefinition, leg.to, trade)}）`;
+  });
 }
 
 export const NO_JUDGE_YET = '眼下没有能审这件案子的人，县里指定以后就审';
@@ -559,7 +567,10 @@ export function pendingRequestLines(
       );
     else if (caseJudgeOf(state.world, c) === actorId) lines.push(judgeLine(state, c, name, day));
   }
-  lines.push(...permitLines(state, manifest, actorId, name), ...buildingLines(state, actorId, day));
+  lines.push(
+    ...permitLines(state, manifest, actorId, name),
+    ...buildingLines(state, actorId, day, manifest.townDefinition?.gen2?.proficiency),
+  );
   return lines;
 }
 

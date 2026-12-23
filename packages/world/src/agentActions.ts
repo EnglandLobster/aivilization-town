@@ -133,12 +133,7 @@ import { handleAgentOnlineTradeCommand, type OnlineTradeTerms } from './onlineTr
 import { rejectBusyAgentCommand, rejectCommand } from './handlers/shared';
 import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
 import { handleElapsedStudy } from './residentStudy';
-import {
-  handleResidentLabor,
-  usesResidentLabor,
-  withEndedEmploymentLabor,
-  withWorkPractice,
-} from './residentLabor';
+import { handleResidentLabor, usesResidentLabor, withEndedEmploymentLabor } from './residentLabor';
 
 // The command handlers live in ./handlers by domain. They are re-exported here
 // so the public @aivilization/world API is unchanged by the split.
@@ -470,12 +465,8 @@ export type DispatchWorldCommandInput = {
   readonly outsidePort?: OutsidePortExecution;
 };
 
-/** Every world command's events; work-proficiency-v1 appends the practice the labor in them did. */
+/** Every world command's events. */
 export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEvent[] {
-  return withWorkPractice(input, dispatchWorldCommandEvents(input));
-}
-
-function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEvent[] {
   input = {
     ...input,
     policies: publicHousingWorldPolicies(

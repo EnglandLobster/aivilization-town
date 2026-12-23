@@ -9,6 +9,7 @@ import { cowRecord, cowSet } from '../projectionDraft';
 import { applyEnterpriseDomainEvent } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
+import { withPractice } from '../workPractice';
 import type { ResidentLaborTerms } from '../residentLaborModel';
 import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import { applyEarnedCompensationProof } from '../earnedCompensation';
@@ -297,7 +298,7 @@ export function applyResidentLaborProjection(
     standingCropId !== undefined && made !== undefined
       ? applyStandingCropHarvest(currentStandingCrops, standingCropId, made.units)
       : currentStandingCrops;
-  const nextWorld: WorldProjection = {
+  const worked: WorldProjection = {
     ...w,
     enterprises,
     agents: a
@@ -317,6 +318,12 @@ export function applyResidentLaborProjection(
       ...(recipeBySession === undefined ? {} : { recipeBySession }),
     },
   };
+  const nextWorld = withPractice(
+    worked,
+    s.actorId,
+    recipe?.industryTag ?? initialEnterprise.industryTag,
+    s.elapsedMs - (old?.elapsedMs ?? 0),
+  );
   if (made !== undefined && siteOfRecipe(made.recipeId) !== undefined)
     return applySiteWork(nextWorld, made, s.settledAt);
   return nextStandingCrops !== undefined && nextStandingCrops !== currentStandingCrops

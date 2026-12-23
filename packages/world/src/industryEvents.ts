@@ -37,6 +37,8 @@ export type TransformationTrialCommittedPayload = {
   readonly depth: number;
   readonly lineage: { readonly parentDefinitionIds: readonly string[] };
   readonly workerProficiency: number;
+  /** The trade the maker's time counts as practice in; absent: none the town knows. */
+  readonly trade?: string;
   readonly batchesToMake: number;
   readonly inputBatches: readonly MethodEvaluationBatch[];
   readonly tools: readonly MethodEvaluationTool[];

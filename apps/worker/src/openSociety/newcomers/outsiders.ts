@@ -105,7 +105,13 @@ export function outsiderAnswerEffects(
     id: `${requestId}:moved-in`,
     type: 'ResidentMovedIn' as const,
     sequence: state.worldSequence + 2,
-    payload: movedInPayload(state.world, terms, candidate, requestId),
+    payload: movedInPayload(
+      state.world,
+      terms,
+      candidate,
+      requestId,
+      manifest.townDefinition?.gen2?.proficiency?.openingHours,
+    ),
   });
   return {
     worldEvents: [heard, movedIn],

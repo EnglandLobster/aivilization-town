@@ -15,32 +15,54 @@ import type { PortDepthUsage } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
+  CONSTRUCTION_TRADE,
   firmPurchaseEvents,
   goodsMissing,
   planMarketProcurement,
+  proficiencyOf,
   wagesOwedEvents,
   type ConstructionSite,
   type ConstructionStall,
   type ProcurementPlanResult,
   type WorldEvent,
   type WorldProjection,
+  type WorkProficiencyTerms,
 } from '@aivilization/world';
 import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
 import type { OpenSocietyManifest } from '../types';
 
 const DAY_MS = 86_400_000;
 
-/** What a firm's hands cost for so much work, at the wage it offers; nothing when it hires nobody. */
+/**
+ * What a firm's hands cost for so much work, at the wage it offers and the pace of those it has
+ * (a practised hand's while it has none); nothing when it hires nobody.
+ */
 export function siteWageCents(
   world: WorldProjection,
   enterpriseId: string,
   workMs: number,
+  proficiency: WorkProficiencyTerms | undefined,
 ): number {
   const firm = world.enterprises[enterpriseId];
   const { wageOffer = 0, openSlots = 0 } = firm?.jobPosting ?? {};
   const seconds = world.residentLabor?.configuration.pay.referenceSeconds;
   if (seconds === undefined || (openSlots === 0 && firm?.employeeAgentIds.length === 0)) return 0;
-  return Math.ceil((wageOffer * workMs) / 1000 / seconds);
+  const hands = firm?.employeeAgentIds ?? [];
+  const pace =
+    hands.length === 0
+      ? 1
+      : hands.reduce(
+          (sum, id) =>
+            sum +
+            (proficiencyOf(
+              world,
+              proficiency === undefined ? {} : { proficiency },
+              id,
+              CONSTRUCTION_TRADE,
+            )?.output ?? 1),
+          0,
+        ) / hands.length;
+  return Math.ceil((wageOffer * workMs) / pace / 1000 / seconds);
 }
 
 /** How far a building gets on the material its firm has, in percent of the whole. */
@@ -101,7 +123,9 @@ function orderFor(input: {
       at,
     });
     const goodsCents = (plan.ok ? plan : plan.available).totalSpendCents;
-    const cost = goodsCents + siteWageCents(world, firm.enterpriseId, work);
+    const cost =
+      goodsCents +
+      siteWageCents(world, firm.enterpriseId, work, manifest.townDefinition?.gen2?.proficiency);
     const moneyShort = work < workLeftMs(site);
     if (cost <= cash) return { plan, moneyShort };
     // Prices are nearly even over the building: the share the cash covers, a little under.

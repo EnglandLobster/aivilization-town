@@ -16,6 +16,7 @@ import {
 } from '@aivilization/industry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { withPractice } from './workPractice';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
   goodsMadeBy,
@@ -214,7 +215,12 @@ function applyTrialCommitted(
     goods: withMadeGoods(current.goods, made),
     toolDurability,
   };
-  return writeIndustryProjection(next, state);
+  return withPractice(
+    writeIndustryProjection(next, state),
+    payload.actorId,
+    payload.trade,
+    evaluation.durationMs,
+  );
 }
 
 function verifyDefinitionId(definition: ProductDefinition): void {

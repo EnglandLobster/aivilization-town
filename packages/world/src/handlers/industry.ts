@@ -152,6 +152,7 @@ export type RecipeMakingInput = {
   readonly space: UseSpaceTerms;
   readonly maxDepth: number;
   readonly seed: string;
+  readonly trade?: string;
   /** The maker's practice in this trade, in [0, 1]. */
   readonly proficiency: number;
   readonly nextSequence: number;
@@ -279,6 +280,7 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
         depth,
         lineage,
         workerProficiency: input.proficiency,
+        ...(input.trade === undefined ? {} : { trade: input.trade }),
         batchesToMake: payload.times,
         inputBatches: structuredClone(inputBatches),
         tools,

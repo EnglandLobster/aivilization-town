@@ -5256,7 +5256,6 @@ export class OpenSocietyRuntime {
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents(result.events, 'feature.charter-grant', { grant: payload['grantId'] });
     }
-    if (operation.startsWith('skill.')) return this.failure(refusal('feature-not-enabled'));
     if (isPartnershipFeatureOperation(operation)) {
       return this.featureOutcome(
         actorId,

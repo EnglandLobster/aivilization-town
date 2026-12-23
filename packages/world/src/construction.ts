@@ -21,6 +21,8 @@ import type { ConstructionSite } from './w3PropertyEvents';
 import { w3PropertyStateOf, writeW3PropertyProjection } from './w3PropertyApplierState';
 
 const RECIPE_PREFIX = 'construction:';
+/** The trade of whoever works on a site, whatever else their firm does. */
+export const CONSTRUCTION_TRADE = 'construction';
 
 export const constructionSites = (w: WorldProjection): readonly ConstructionSite[] =>
   Object.values(w3PropertyStateOf(w).construction?.open ?? {});
@@ -47,10 +49,12 @@ export const siteOwner = (w: WorldProjection, site: ConstructionSite): string =>
 
 /** Who is at work on a site now. */
 export const siteHands = (w: WorldProjection, site: ConstructionSite): readonly string[] =>
+  siteShifts(w, site).map((one) => one.actorId);
+
+const siteShifts = (w: WorldProjection, site: ConstructionSite) =>
   Object.values(w.residentLabor?.process.activeByActor ?? {})
     .map((id) => w.residentLabor!.process.sessions[id]!)
-    .filter((one) => one.locationId === site.place.locationId && one.status === 'active')
-    .map((one) => one.actorId);
+    .filter((one) => one.locationId === site.place.locationId && one.status === 'active');
 
 // --- a shift on a site ------------------------------------------------------------------------
 
@@ -65,7 +69,7 @@ export function siteRecipeAt(
     ? undefined
     : {
         id: `${RECIPE_PREFIX}${site.processId}`,
-        industryTag: 'construction',
+        industryTag: CONSTRUCTION_TRADE,
         inputs: {},
         outputs: {},
         workMs: CONSTRUCTION_STEP_MS,
@@ -149,10 +153,17 @@ export function applySiteWork(
  */
 export function nextSiteDone(w: WorldProjection): number | undefined {
   const done = constructionSites(w).flatMap((site) => {
-    const hands = siteHands(w, site).length;
-    if (hands === 0) return [];
+    // How many steps are done in the time a practised hand takes for one.
+    const pace = siteShifts(w, site).reduce(
+      (sum, { id }) =>
+        sum +
+        CONSTRUCTION_STEP_MS /
+          (w.residentLabor!.recipeBySession?.[id]?.workMs ?? CONSTRUCTION_STEP_MS),
+      0,
+    );
+    if (pace === 0) return [];
     const work = workStockAllows(site, w.enterprises[site.enterpriseId]?.inventory ?? {});
-    const steps = Math.ceil(work / CONSTRUCTION_STEP_MS / hands);
+    const steps = Math.ceil(work / CONSTRUCTION_STEP_MS / pace);
     return [w.clock.now + Math.max(1, steps) * CONSTRUCTION_STEP_MS];
   });
   return done.length === 0 ? undefined : Math.min(...done);

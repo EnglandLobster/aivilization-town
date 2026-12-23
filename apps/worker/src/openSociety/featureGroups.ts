@@ -83,9 +83,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     key: 'craft',
-    plain: '手艺研发：技能等级、学徒与培训、工艺试做与产品定义、专利、知识传授、品质揭示',
+    plain: '手艺研发：工艺试做与产品定义、专利、知识传授、品质揭示',
     members: [
-      'skill.*',
       'research.*',
       'invention.*',
       'composite.*',

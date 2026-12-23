@@ -4,8 +4,7 @@
  * when the manifest explicitly enabled a W1 feature, so a pre-W1 town has no such field and its
  * snapshot bytes are unchanged.
  *
- * The ledgers are rebuilt by the same appliers the handlers use (`applySkillTierEvent`,
- * `applyLandLeaseEvent`).
+ * The ledger is rebuilt by the same applier the handlers use (`applyLandLeaseEvent`).
  * Nothing here decides a rule; it only reads a committed fact back into the owner's ledger.
  */
 import { addPortDepthUsage, initialPortDayState, rollPortDayState } from '@aivilization/economy';

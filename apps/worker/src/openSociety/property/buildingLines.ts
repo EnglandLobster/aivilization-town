@@ -18,6 +18,7 @@ import {
   workRoomAt,
   type ConstructionSite,
   type ConstructionStall,
+  type WorkProficiencyTerms,
 } from '@aivilization/world';
 import { formatTownTime } from '../aiNative/selfHeal';
 import { yuanText } from '../units/humanUnits';
@@ -60,7 +61,13 @@ export function stallText(
 }
 
 /** How far a building is, who builds it, and what it waits for. */
-function siteLine(state: OpenSocietyState, site: ConstructionSite, actorId: string, dayMs: number) {
+function siteLine(
+  state: OpenSocietyState,
+  site: ConstructionSite,
+  actorId: string,
+  dayMs: number,
+  proficiency: WorkProficiencyTerms | undefined,
+) {
   const w = state.world;
   const owner = siteOwner(w, site) === actorId;
   const firm = w.enterprises[site.enterpriseId];
@@ -79,7 +86,7 @@ function siteLine(state: OpenSocietyState, site: ConstructionSite, actorId: stri
   }
   const { openSlots = 0, wageOffer = 0 } = firm.jobPosting ?? {};
   const reach = materialsReach(w, site);
-  const wages = siteWageCents(w, firm.enterpriseId, workLeftMs(site));
+  const wages = siteWageCents(w, firm.enterpriseId, workLeftMs(site), proficiency);
   const facts = [
     `现在 ${siteHands(w, site).length} 人在干`,
     `雇了 ${firm.employeeAgentIds.length} 人，招到 ${openSlots} 人为止，日工资 ${yuanText(wageOffer)}`,
@@ -95,11 +102,16 @@ function siteLine(state: OpenSocietyState, site: ConstructionSite, actorId: stri
   return `${head}。「${firm.name}」（${firm.enterpriseId}）：${facts}。${waits}`;
 }
 
-function siteLines(state: OpenSocietyState, actorId: string, dayMs: number): string[] {
+function siteLines(
+  state: OpenSocietyState,
+  actorId: string,
+  dayMs: number,
+  proficiency: WorkProficiencyTerms | undefined,
+): string[] {
   const w = state.world;
   return constructionSites(w).flatMap((site) => {
     const firm = w.enterprises[site.enterpriseId];
-    const line = siteLine(state, site, actorId, dayMs);
+    const line = siteLine(state, site, actorId, dayMs, proficiency);
     const works = firm?.employeeAgentIds.some((id) => id === actorId) === true;
     return [
       ...(line === undefined ? [] : [line]),
@@ -116,9 +128,14 @@ function siteLines(state: OpenSocietyState, actorId: string, dayMs: number): str
   });
 }
 
-export function buildingLines(state: OpenSocietyState, actorId: string, dayMs: number): string[] {
+export function buildingLines(
+  state: OpenSocietyState,
+  actorId: string,
+  dayMs: number,
+  proficiency: WorkProficiencyTerms | undefined,
+): string[] {
   const w = state.world;
-  const lines = siteLines(state, actorId, dayMs);
+  const lines = siteLines(state, actorId, dayMs, proficiency);
   const now = w.clock.now;
   for (const building of Object.values(w.premises?.builtStock?.buildings ?? {})) {
     const { buildingId, parcelId, floors } = building;

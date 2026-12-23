@@ -15,7 +15,8 @@ export type OutsideCandidatesTerms = {
   readonly seed: string;
   readonly surnames: readonly string[];
   readonly givenNames: readonly string[];
-  readonly occupations: readonly string[];
+  /** What they have worked as, and the trade that is practice in. */
+  readonly occupations: readonly { readonly name: string; readonly trade: string }[];
   /** Cents. */
   readonly savingsRange: { readonly minimum: number; readonly maximum: number };
   readonly ageRange: { readonly minimumDays: number; readonly maximumDays: number };
@@ -32,6 +33,7 @@ export type OutsideCandidate = {
   readonly id: string;
   readonly displayName: string;
   readonly occupation: string;
+  readonly trade: string;
   readonly savings: number;
   readonly ageDays: number;
   readonly educationScore: number;
@@ -52,8 +54,10 @@ export function assertOutsideCandidatesTerms(terms: OutsideCandidatesTerms): voi
   };
   require(terms.version === OUTSIDE_CANDIDATES_VERSION, 'version');
   require(isName(terms.idPrefix) && isName(terms.seed), 'identity');
-  for (const key of ['surnames', 'givenNames', 'occupations'] as const)
+  for (const key of ['surnames', 'givenNames'] as const)
     require(terms[key].length > 0 && terms[key].every(isName), key);
+  require(terms.occupations.length > 0 &&
+    terms.occupations.every((one) => isName(one.name) && isName(one.trade)), 'occupations');
   require(isRange(terms.savingsRange.minimum, terms.savingsRange.maximum), 'savings');
   require(isRange(terms.ageRange.minimumDays, terms.ageRange.maximumDays), 'ages');
   require(isRange(terms.educationRange.minimum, terms.educationRange.maximum), 'education');
@@ -88,7 +92,8 @@ export function outsideCandidate(
   return {
     id: outsideCandidateId(terms, serial),
     displayName,
-    occupation,
+    occupation: occupation.name,
+    trade: occupation.trade,
     savings,
     ageDays,
     educationScore,

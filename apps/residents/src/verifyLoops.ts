@@ -18,7 +18,10 @@ import {
 } from '@aivilization/worker';
 import {
   builtPlaces,
+  CONSTRUCTION_TRADE,
+  factoryStateOf,
   industryStateOf,
+  practiceHoursOf,
   propertyRegistryOf,
   siteOnParcel,
 } from '@aivilization/world';
@@ -549,6 +552,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         store(renamed) > 2 && near(store(renamed) * 0.6 + store(GRAIN), 4.8),
         `the shift does not add up: ${JSON.stringify(world().enterprises[firmId]!.inventory)}`,
       );
+      const [shift] = Object.values(factoryStateOf(world()).sessions).filter(
+        (one) => one.enterpriseId === firmId,
+      );
+      need(shift?.workerProficiency === 0.7, 'whoever is new at it works like an old hand');
+      need(
+        practiceHoursOf(world(), cook, 'catering') > 2,
+        'cooking at home and in the shop are not in one book',
+      );
       // Heat wants something to burn and something that heats; what is burnt is no part of the food.
       const cooked = { recipe_name: '丁', method: 'heat', materials };
       need(!(await tryOut(cooked)).ok, 'heated without fuel');
@@ -719,6 +730,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         hours: 1,
       });
       ctx.advance(HOUR_MS);
+      // The hour is in the book, and both of them read it.
+      const said = '1 小时（新手）';
+      const own = await ctx.mustOk(worker, 'query_table', { topic: 'jobs' });
+      if (!own.content.includes(said)) throw new Error(`no word of one's own practice: ${said}`);
+      const seen = await ctx.mustOk(founder, 'query_table', { topic: 'people', filter: worker });
+      if (!seen.content.includes(said)) throw new Error(`the owner cannot see it: ${seen.content}`);
       await ctx.mustOk(founder, 'manage_enterprise', {
         action: 'dividend',
         firm_id: firm.enterpriseId,
@@ -1065,6 +1082,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const boss = String(firm.ownerAgentId);
       const table = await ctx.mustOk(boss, 'query_table', { topic: 'people' });
       need(table.content.includes(displayName), `${displayName} is not in the table of people`);
+      need(
+        table.content.includes(`${asked!.trade} 300 小时（熟手）`),
+        'what they come from is not in the table',
+      );
       await ctx.goToAndArrive(boss, 'county-gate');
       // Somebody who has set out is not here any more: they are met where they are going.
       const inn = 'county-restaurant';
@@ -1274,7 +1295,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
             (world().clock.now % DAY_MS > 8 * HOUR_MS ? 32 : 8) * HOUR_MS -
             world().clock.now,
         );
-        for (const id of who) await ctx.goToAndArrive(id, site(parcelId)!.place.locationId);
+        for (const id of who) {
+          if (world().residentRest?.activeByActor[id] !== undefined)
+            await ctx.mustOk(id, 'sleep_or_rest', { action: 'wake' });
+          await ctx.goToAndArrive(id, site(parcelId)!.place.locationId);
+        }
         const answers = [];
         for (const id of who)
           answers.push(
@@ -1336,7 +1361,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       // The money is gone: nothing goes up, the owner is told, and with more of it they go on.
       const outOfMaterial = () => site(SHOP_LOT)?.stall?.commodities !== undefined;
-      for (let days = 0; days < 4 && !outOfMaterial(); days += 1) await workDay(SHOP_LOT, hands);
+      for (let days = 0; days < 7 && !outOfMaterial(); days += 1) await workDay(SHOP_LOT, hands);
       const idle = await workDay(SHOP_LOT, hands);
       need(
         idle.some((one) => one.content.includes('firm-lacks-inputs')),
@@ -1357,10 +1382,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         firm_id: crew,
         amount_yuan: 6_000,
       });
-      for (let days = 0; days < 5 && site(SHOP_LOT) !== undefined; days += 1)
+      for (let days = 0; days < 8 && site(SHOP_LOT) !== undefined; days += 1)
         await workDay(SHOP_LOT, hands);
       need(site(SHOP_LOT) === undefined, 'the building is not finished');
       need(world().enterprises[crew]!.status === 'closed', 'the crew is still there');
+      need(
+        hands.every((id) => practiceHoursOf(world(), id, CONSTRUCTION_TRADE) > 8),
+        'their days on the site are not in the book of practice',
+      );
       need(
         builtPlaces(world()).some((one) => one.locationId === place),
         'there is no building',
@@ -1386,7 +1415,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const job = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
       await ctx.mustOk(boss, 'respond_agreement', { ref_id: job, answer: 'accept' });
       need(site(HOUSE_LOT)!.enterpriseId === joiner.enterpriseId, 'the joiner does not build it');
-      // He knows the trade: he may work there himself, for no wage.
+      // He may work there himself, for no wage.
       for (let days = 0; days < 3 && site(HOUSE_LOT) !== undefined; days += 1)
         await workDay(HOUSE_LOT, [boss]);
       need(site(HOUSE_LOT) === undefined, 'the house is not finished');

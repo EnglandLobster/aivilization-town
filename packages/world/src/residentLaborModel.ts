@@ -1,6 +1,7 @@
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { Requirement } from '@aivilization/industry';
 import type { EarnedWageEstatePayment } from './earnedWageEstate';
+import type { WorkPractice } from './workPractice';
 import type { EarnedPayrollEvent } from '@aivilization/enterprise';
 import type {
   EarnedLaborCompensation,
@@ -51,6 +52,8 @@ export type ResidentLaborWorldState = {
   readonly withheldCentsBySession: Readonly<Record<string, number>>;
   /** firm-production-v1: the recipe each production session makes (absent: none ever started). */
   readonly recipeBySession?: Readonly<Record<string, FirmRecipe>>;
+  /** What everybody has worked at each trade; absent until anybody has. */
+  readonly practiceMs?: WorkPractice;
 };
 export type ResidentLaborEnabledPayload = {
   readonly configuration: ResidentLaborConfiguration;

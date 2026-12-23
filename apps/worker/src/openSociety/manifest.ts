@@ -72,6 +72,7 @@ import { foundOpeningTitles } from './housing/openingTenure';
 import { industryCatalogFreezeOf } from '@aivilization/world';
 import { foundW4WorldSlices } from './w4Founding';
 import { foundOpeningEquipment } from './equipment';
+import { foundOpeningPractice } from './workPractice';
 import { brainTierPolicyOf } from './brainTier/policy';
 import { scaleEnginePolicyOf } from './scaleEngine/policy';
 import { foundW2bWorldSlices } from './w2bFounding';
@@ -1483,6 +1484,7 @@ export function createOpenSocietyManifest(input: {
       world,
       initialStandingCropsState(definition.gen2.standingCrops, world.clock.now),
     );
+  world = foundOpeningPractice(world, definition);
   // equipment-depreciation-v1: the opening firms' equipment, valued as the town opens.
   world = foundOpeningEquipment(world, definition);
   // W4 founding call point.

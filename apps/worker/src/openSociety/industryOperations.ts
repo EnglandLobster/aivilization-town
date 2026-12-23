@@ -150,6 +150,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
       space: terms.useSpace,
       maxDepth: terms.policy.maxDepth,
       seed: context.manifest.seed,
+      ...(trade === undefined ? {} : { trade }),
       proficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
       nextSequence: context.state.worldSequence + 1,
     }),

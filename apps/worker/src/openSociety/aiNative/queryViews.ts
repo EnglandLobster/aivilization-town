@@ -10,6 +10,7 @@
 import { partyIdsFor } from '../agreements/agreementPolicy';
 import { agreementParties, isBetweenSeveral } from '@aivilization/agreements';
 import { attended, termsText, waitingForText } from '../agreements/agreementViews';
+import { practiceText, tradesText } from '../workPractice';
 import {
   activeDelegatedManagerIds,
   activePayrollReserveCents,
@@ -794,6 +795,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       enterpriseJobs.push({
         enterpriseId: firm.enterpriseId,
         enterpriseName: firm.name,
+        industryTag: firm.industryTag ?? null,
         ownerId: firm.ownerAgentId,
         placeId: firm.placeId ?? null,
         placeName: firm.placeId === undefined ? '没有铺面' : placeNameOf(state, firm.placeId),
@@ -895,6 +897,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     topic: 'jobs',
     asOf: formatTownTime(w.clock.now, dayMs),
     myJob: me?.job ?? null,
+    myPractice: tradesText(w, input.manifest.townDefinition, actorId),
     myEmployerId:
       Object.values(w.enterprises).find(
         (e) => e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(actorId),
@@ -1144,6 +1147,11 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           id,
           name: residentNameOf(state, id, input.manifest),
           wageYuan: centsToYuan(firm.employeeWageOffers?.[id] ?? firm.jobPosting?.wageOffer ?? 0),
+          ...(firm.industryTag === undefined
+            ? {}
+            : {
+                workedInTrade: practiceText(w, input.manifest.townDefinition, id, firm.industryTag),
+              }),
         })),
         openJobSlots: netOpenJobSlots(firm),
         wageOfferYuan: centsToYuan(firm.jobPosting?.wageOffer ?? 0),
@@ -2089,6 +2097,7 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
           : { onTheWayUntil: formatTownTime(trip.arrivesAt, dayMsOf(input.policies)) }),
         walkMin: walkMinOf(c, placeOf(a.agentId)) ?? null,
         job: a.job ?? null,
+        practised: tradesText(w, input.manifest.townDefinition, a.agentId),
         creditRecord: {
           onTimeFulfilledCount: credit.onTimeFulfilledCount,
           defaultedCount: credit.defaultedCount,

@@ -102,6 +102,10 @@ function jobText(standing: ResidentStanding): string {
   return `${job.occupation ?? '受雇'}${employer}`;
 }
 
+/** The hours they have really worked, by trade. */
+const practisedText = ({ practised }: ResidentStanding): string =>
+  practised === '' ? '' : `；干过的行当：${practised}`;
+
 const people = (
   list: readonly { readonly id: string; readonly name: string; readonly relation: string }[],
 ) => list.map((person) => `${person.name}（${person.relation}，${person.id}）`).join('、');
@@ -174,7 +178,7 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
     `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${moodText}；${accounts.join('，')}`,
     ...(owLine === undefined ? [] : [owLine]),
     ...(social === undefined ? [] : [social]),
-    `工作：${jobText(standing)}`,
+    `工作：${jobText(standing)}${practisedText(standing)}`,
     // What the town has for somebody without a home or without work.
     ...(Array.isArray(context.without)
       ? context.without.filter((line): line is string => typeof line === 'string')
@@ -299,7 +303,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
   return [
     `你叫${standing.name}${stage}。${since}，今天是第 ${standing.day} 天。${background}`,
     ...(capacity === undefined ? [] : [capacity]),
-    `住处：${standing.residence === null ? '暂无' : place(standing.residence)}。工作：${jobText(standing)}。`,
+    `住处：${standing.residence === null ? '暂无' : place(standing.residence)}。工作：${jobText(standing)}${practisedText(standing)}。`,
     roles,
     `教育分 ${one(standing.educationScore)}${level}。现金 ${money(standing.balance, unit)}${debt}。`,
     standing.householdTotal === 0

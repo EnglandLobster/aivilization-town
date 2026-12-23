@@ -18,6 +18,7 @@ import {
 } from '@aivilization/society';
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
+import { withPractice } from '../workPractice';
 import { residentIdentityAdmissionRejection } from '../residentAdmission';
 import { applyCityTransaction, readW3CityProjection, writeW3CityProjection } from './districts';
 
@@ -35,6 +36,8 @@ export type ResidentMovedInPayload = {
   readonly residentId: string;
   readonly displayName: string;
   readonly occupation: string;
+  /** What they have worked at before, in the town's one book of practice. */
+  readonly practice?: { readonly trade: string; readonly hours: number };
   readonly ageDays: number;
   readonly placeId: string;
   readonly educationScore: number;
@@ -93,6 +96,8 @@ export function movedInPayload(
   terms: OutsideCandidatesTerms,
   candidate: OutsideCandidate,
   requestId: string,
+  /** The hours somebody who lived off a trade has in it (the opening's own hands' too). */
+  practisedHours = 0,
 ): ResidentMovedInPayload {
   const at = projection.clock.now;
   const authority = projection.educationAuthority;
@@ -100,6 +105,7 @@ export function movedInPayload(
     residentId: candidate.id,
     displayName: candidate.displayName,
     occupation: candidate.occupation,
+    ...(practisedHours > 0 ? { practice: { trade: candidate.trade, hours: practisedHours } } : {}),
     ageDays: candidate.ageDays,
     placeId: terms.arrivalPlaceId,
     educationScore: candidate.educationScore,
@@ -175,8 +181,13 @@ export function applyResidentMovedIn(
     transaction === undefined
       ? housed
       : applyCityTransaction(housed, transaction, 'ResidentMovedIn');
-  const city = readW3CityProjection(paid) ?? {};
-  return writeW3CityProjection(paid, {
+  const { practice } = payload;
+  const practised =
+    practice === undefined
+      ? paid
+      : withPractice(paid, residentId, practice.trade, practice.hours * HOUR_MS);
+  const city = readW3CityProjection(practised) ?? {};
+  return writeW3CityProjection(practised, {
     ...city,
     newcomers: {
       ...city.newcomers,

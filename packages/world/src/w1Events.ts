@@ -1,8 +1,5 @@
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { EventEnvelope } from '@aivilization/sim-core';
-type QualificationRevocationFact = Readonly<Record<string, unknown>>;
-type SkillTierEvidence = Readonly<Record<string, unknown>>;
-type SkillTierQualificationFact = Readonly<Record<string, unknown>>;
 
 /**
  * The W1 event payloads, frozen in Wave 0 (RFC §3, §6 W1.1).
@@ -107,26 +104,6 @@ export type SectorTaxChargedPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/** Practice hours accumulated toward a qualification (skill-tiers-v1). */
-export type SkillTierPracticeRecordedPayload = {
-  readonly residentId: string;
-  readonly industryTag: string;
-  readonly hours: number;
-  readonly accumulatedHours: number;
-  readonly at: number;
-};
-
-/** An earned tier and the evidence it was earned on (skill-tiers-v1). */
-export type SkillTierQualificationGrantedPayload = {
-  readonly qualification: SkillTierQualificationFact;
-  readonly evidence: SkillTierEvidence;
-};
-
-/** An explicit revocation, the only way a tier goes down (skill-tiers-v1). */
-export type SkillTierQualificationRevokedPayload = {
-  readonly revocation: QualificationRevocationFact;
-};
-
 /**
  * One tracked batch a port export moved: a consumed tracked batch or a batch that spoiled at the
  * touch. The quantity a trade moves beyond these is untracked inventory. Absent on an old trade
@@ -202,9 +179,6 @@ export const W1_EVENT_TYPES = [
   'LeaseRentDue',
   'LeaseBreached',
   'SectorTaxCharged',
-  'SkillTierPracticeRecorded',
-  'SkillTierQualificationGranted',
-  'SkillTierQualificationRevoked',
   'PortTradeSettled',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
@@ -219,9 +193,6 @@ export type W1EventType = (typeof W1_EVENT_TYPES)[number];
 export type W1EventPayloadByType = {
   readonly PortTradeSettled: PortTradeSettledPayload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
-  readonly SkillTierPracticeRecorded: SkillTierPracticeRecordedPayload;
-  readonly SkillTierQualificationGranted: SkillTierQualificationGrantedPayload;
-  readonly SkillTierQualificationRevoked: SkillTierQualificationRevokedPayload;
   readonly DiningServiceServed: DiningServiceServedPayload;
   readonly ReportPeriodClosed: ReportPeriodClosedPayload;
   readonly LeaseSigned: LeaseEventPayload;

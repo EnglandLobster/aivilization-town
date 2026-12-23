@@ -45,21 +45,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     description: "Start a pregnancy with both partners' consent.",
   },
   {
-    name: 'skill.practice',
-    feature: 'skill-tiers-v2',
-    description: 'Record practice hours toward a five-tier certificate.',
-  },
-  {
-    name: 'skill.apprenticeship',
-    feature: 'skill-tiers-v2',
-    description: 'Agree an apprenticeship with a master.',
-  },
-  {
-    name: 'skill.training',
-    feature: 'skill-tiers-v2',
-    description: 'Complete a vocational classroom session.',
-  },
-  {
     name: 'partnership.form',
     feature: 'partnership-v1',
     description: 'Form a partnership under the charter, once every member agreed.',

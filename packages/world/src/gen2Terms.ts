@@ -491,10 +491,11 @@ export const WORK_PROFICIENCY_VERSION = 'work-proficiency-v1';
 
 /**
  * `work-proficiency-v1`: how practised a person is at a trade, from the hours they have worked in
- * it (skill-tiers-v2's practice record), and what that does: a newcomer makes less in an hour and,
+ * it (`workPractice.ts`), and what that does: a newcomer makes less in an hour and,
  * where no wage was agreed, is paid less; an old hand makes and earns more. The steps are town data
  * (owner decision 2026-12-13, by ROI: one level, no apprenticeship templates or exams). The opening's
- * owners and hands start with `openingHours` in their firm's trade.
+ * owners and hands start with `openingHours` in their firm's trade, and so does whoever moves here
+ * in the trade they come from.
  */
 export type WorkProficiencyTerms = {
   readonly version: typeof WORK_PROFICIENCY_VERSION;

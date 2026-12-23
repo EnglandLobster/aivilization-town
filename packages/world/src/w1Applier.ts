@@ -203,9 +203,6 @@ export function applyW1ProjectionEvent(
     }
     case 'LeaseTransferred':
     case 'LeaseBreached':
-    case 'SkillTierPracticeRecorded':
-    case 'SkillTierQualificationGranted':
-    case 'SkillTierQualificationRevoked':
       // Fact-only for the world projection; the owning aggregate applies it in its own context.
       return projection;
     case 'SectorTaxCharged': {

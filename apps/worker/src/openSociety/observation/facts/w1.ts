@@ -54,9 +54,6 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'LeaseTransferred',
   'LeaseRentDue',
   'LeaseBreached',
-  'SkillTierPracticeRecorded',
-  'SkillTierQualificationGranted',
-  'SkillTierQualificationRevoked',
   'PortTradeSettled',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
@@ -294,12 +291,6 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
     case 'LeaseRentDue':
     case 'LeaseBreached':
       return lease(input, type);
-    case 'SkillTierPracticeRecorded':
-    case 'SkillTierQualificationGranted':
-    case 'SkillTierQualificationRevoked':
-      // Qualifications have no neutral observation fact family yet. They are understood (and
-      // therefore not reported as an ACL gap).
-      return empty(true);
     case 'PortTradeSettled':
       return portTrade(input);
     case 'DefinitionTransferPosted':

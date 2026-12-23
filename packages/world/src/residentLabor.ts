@@ -62,7 +62,7 @@ import {
   standingCropHarvestRecipe,
   standingCropIdFromRecipe,
 } from './standingCrops';
-import { proficiencyStep, type WorkProficiencyTerms } from './gen2Terms';
+import { proficiencyOf } from './workPractice';
 import { decideStationUse, workStockAllows } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
@@ -547,9 +547,14 @@ export function handleResidentLabor(input: {
       });
       if (budgetRefusal !== undefined) throw new RefusedError(budgetRefusal);
       const offer = enterprise.employeeWageOffers?.[actor.agentId];
-      // work-proficiency-v1: practice in the firm's trade scales what an hour makes (the recipe's
-      // time per unit, recorded on the session) and a wage nobody agreed (the regime's).
-      const step = proficiencyOf(w, input.policies, actor.agentId, enterprise.industryTag);
+      // work-proficiency-v1: practice in the trade scales what an hour makes (the recipe's time per
+      // unit, recorded on the session) and a wage nobody agreed (the regime's).
+      const step = proficiencyOf(
+        w,
+        input.policies,
+        actor.agentId,
+        recipe?.industryTag ?? enterprise.industryTag,
+      );
       // Fixed-wage contract: the offer/wage regime is paid as agreed. `resident-mood-v1`
       // efficiency applies to production and study output, not retroactively to an accepted wage.
       const terms = quoteWorldLaborCompensation({
@@ -623,9 +628,8 @@ export function handleResidentLabor(input: {
         pay: false,
         ...(recipe
           ? {
-              // A building's work is counted in the hours of ordinary hands already.
               recipe:
-                step === undefined || step.output === 1 || recipe === building
+                step === undefined || step.output === 1
                   ? recipe
                   : { ...recipe, workMs: Math.max(1, Math.round(recipe.workMs / step.output)) },
             }
@@ -826,44 +830,4 @@ export function progressResidentLaborEvents(
         input.settledAt % state.configuration.policy.cadenceMs === 0,
     }),
   );
-}
-
-/** The hours of practice the town has recorded for a resident in a trade (0 without any). */
-export function practiceHoursOf(
-  _w: WorldProjection,
-  _residentId: string,
-  _industryTag: string,
-): number {
-  void _w;
-  void _residentId;
-  void _industryTag;
-  return 0;
-}
-
-/**
- * work-proficiency-v1: the step a resident is at in a trade, from the hours of practice the town
- * has recorded for them in it. Undefined without the terms or a trade.
- */
-export function proficiencyOf(
-  w: WorldProjection,
-  policies: Pick<WorldCommandPolicies, 'proficiency'>,
-  actorId: string,
-  industryTag: string | undefined,
-): WorkProficiencyTerms['steps'][number] | undefined {
-  if (policies.proficiency === undefined || industryTag === undefined) return undefined;
-  return proficiencyStep(policies.proficiency, practiceHoursOf(w, actorId, industryTag));
-}
-
-/**
- * work-proficiency-v1: no-op pass-through (skill-tiers-v2 practice event emission removed).
- */
-export function withWorkPractice(
-  _input: {
-    readonly projection: WorldProjection;
-    readonly policies: Pick<WorldCommandPolicies, 'proficiency'>;
-    readonly nextSequence: number;
-  },
-  events: readonly WorldEvent[],
-): WorldEvent[] {
-  return [...events];
 }

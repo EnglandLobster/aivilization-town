@@ -60,7 +60,11 @@ export const COUNTY_OUTSIDE_CANDIDATES = deepFreeze({
   seed: 'county-2024-outside-candidates-1',
   surnames: SURNAMES,
   givenNames: GIVEN_NAMES,
-  occupations: ['厨师', '泥瓦匠', '搬运工'],
+  occupations: [
+    { name: '厨师', trade: 'catering' },
+    { name: '泥瓦匠', trade: 'construction' },
+    { name: '搬运工', trade: 'logistics' },
+  ],
   savingsRange: { minimum: 10_000, maximum: 200_000 },
   ageRange: { minimumDays: 18 * 365, maximumDays: 45 * 365 },
   educationRange: { minimum: 130, maximum: 380 },

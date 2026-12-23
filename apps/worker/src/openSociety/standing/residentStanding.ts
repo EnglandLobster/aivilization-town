@@ -32,6 +32,7 @@ import { manifestEnabledFeatures, enabledFeatureOperations } from '../featureCom
 import { featureGateOf, featureGroupOf, type RoleKind } from '../featureGroups';
 import { activeKinOf, activePartnershipsOf } from '../household/householdRegistry';
 import { residentIdentity } from '../residentIdentity';
+import { tradesText } from '../workPractice';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 export const RESIDENT_STANDING_VERSION = 'resident-standing-v1';
@@ -324,6 +325,8 @@ export function residentStanding(
               ? {}
               : { employer: { id: employer.enterpriseId, name: employer.name } }),
           },
+    /** What they have worked at and for how long, in words; empty: nothing yet. */
+    practised: tradesText(w, manifest.townDefinition, actorId),
     roles: roles.slice(0, STANDING_HEADER_ROLES),
     rolesTotal: roles.length,
     household: household

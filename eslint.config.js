@@ -508,39 +508,46 @@ export default warnOnly(
     // A disable comment that no longer suppresses anything is dead text: warn so it can be cleaned up.
     { linterOptions: { reportUnusedDisableDirectives: 'warn' } },
     js.configs.recommended,
-    ...tseslint.configs.recommendedTypeChecked,
+    tseslint.configs.eslintRecommended,
     {
+      plugins: { '@typescript-eslint': tseslint.plugin },
+      languageOptions: { parser: tseslint.parser },
+      // Unused names break nothing, and the type check knows types better than any rule here.
+      rules: { 'no-unused-vars': 'off' },
+    },
+    {
+      // The only rules that need types, and only where anything is awaited: the pure layer does no
+      // I/O. A promise nobody waits for loses its error and its order. (Each process that lints with
+      // types holds the whole repository's program, so one process is cheaper than four.)
+      files: ['{packages,apps}/**/*.{ts,tsx}'],
+      ignores: PURE_LAYER.map((dir) => `${dir}/**`),
       languageOptions: {
         parserOptions: {
           project: ['./tsconfig.eslint.json'],
           tsconfigRootDir: import.meta.dirname,
         },
       },
-    },
-    {
-      files: ['**/*.ts'],
       rules: {
-        '@typescript-eslint/consistent-type-imports': 'error',
         '@typescript-eslint/no-floating-promises': 'error',
+        '@typescript-eslint/no-misused-promises': 'error',
+        '@typescript-eslint/await-thenable': 'error',
       },
     },
     ...workspaceLayerRules(),
     pureLayerRules(),
     {
       files: [
+        'eslint.config.js',
         'scripts/**/*.mjs',
         'apps/web/tools/**/*.mjs',
         'apps/residents/scripts/**/*.mjs',
         'apps/server/scripts/**/*.mjs',
         'apps/worker/scripts/**/*.mjs',
       ],
-      ...tseslint.configs.disableTypeChecked,
       languageOptions: {
-        parserOptions: {
-          project: false,
-        },
         globals: {
           structuredClone: 'readonly',
+          URL: 'readonly',
           Buffer: 'readonly',
           console: 'readonly',
           process: 'readonly',
@@ -548,21 +555,8 @@ export default warnOnly(
       },
     },
     {
-      files: ['apps/web/test/**/*.mjs'],
-      ...tseslint.configs.disableTypeChecked,
-      languageOptions: {
-        parserOptions: {
-          project: false,
-        },
-      },
-    },
-    {
       files: ['apps/web/public/**/*.js', 'apps/web/client/map/logic/**/*.js'],
-      ...tseslint.configs.disableTypeChecked,
       languageOptions: {
-        parserOptions: {
-          project: false,
-        },
         globals: {
           Array: 'readonly',
           Date: 'readonly',

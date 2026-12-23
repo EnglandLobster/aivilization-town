@@ -26,7 +26,7 @@ simulation's invariants instead of eroding them.
 ```bash
 corepack enable
 pnpm install --frozen-lockfile
-pnpm check   # lint + typecheck — must pass before every PR
+pnpm check   # lint, types and tests of what you changed — must pass before every PR
 pnpm build
 ```
 
@@ -39,9 +39,9 @@ started with `--llm-mode deterministic`.
 
 - Checks exist to stop changes that break the town; what to test and what not to is in `AGENTS.md` §8.
   If your change turns one red, either the check was wrong (say so and change it) or your change is.
-- The full suite runs in CI. Locally run `pnpm check` and the test files your change touches;
+- The full suite runs in CI. Locally run `pnpm check`, which covers what your change touches;
   `CLAUDE.md` says what else to run before a push.
-- Architecture, layering, determinism and accounting rules are enforced by `pnpm check` where they
+- Architecture, layering, determinism and accounting rules are enforced by lint where they
   can be; the judgment rules that checks cannot catch are in `AGENTS.md`. Read it before adding a
   domain concept.
 - Commit messages follow the repo's conventional style

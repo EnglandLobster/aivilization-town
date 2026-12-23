@@ -372,7 +372,7 @@ pnpm residents --help          # every operator command and flag
 ## Development
 
 ```sh
-pnpm check              # lint + typecheck, before every push (CI adds tests, the loop audit and the rehearsal)
+pnpm check              # lint, types and tests of what you changed, before every push (CI runs everything)
 pnpm verify:residents   # build the residents CLI and run the generation-2 loop audit
 pnpm build              # every package and app, topologically sorted
 pnpm fix                # prettier --write + eslint --fix

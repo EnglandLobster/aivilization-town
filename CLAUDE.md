@@ -19,7 +19,7 @@ simulation backend and its read-only viewer.
 Node.js 22+, pnpm 10.12.4 (`corepack enable`, then `pnpm install`).
 
 ```sh
-pnpm check        # whole-repo lint and type check: run before every push
+pnpm check        # what you changed: lint, type check, changed tests. Before every push
 pnpm build        # every package and app
 pnpm fix          # prettier --write and eslint --fix (the pre-commit hook does this for staged files)
 pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one test file; no build needed
@@ -30,16 +30,20 @@ pnpm verify:loops                                           # --loop ID, --show 
 pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end
 ```
 
+The development machine is shared and has 28 GB: run one heavy command at a time (build, check, tests,
+loops, rehearsal), look at `free -h` first and wait while less than 10 GB is available. Sessions have
+been killed for memory. CI runs everything, side by side; here you run what your change touches.
+
 ## Pushing
 
 1. Commit in small steps.
-2. `pnpm check`, plus the test files you touched. If you changed money, time, tools, or anything a
-   resident reads: `pnpm build`, `verify:loops` and `verify:rehearsal`. Do not run the whole test suite
-   on the shared development machine; CI does.
+2. `pnpm check`. Only if you changed money, time, tools, or anything a resident reads: `pnpm build`, the
+   loops it touches (`pnpm verify:loops --loop ID,ID`) and one rehearsal (`verify:rehearsal --seeds a`).
+   The whole lint, test suite, loops and rehearsals are CI's.
 3. `git fetch && git rebase origin/main`. Others push to main too: never force-push, never overwrite
    their changes.
 4. `git push origin HEAD:main HEAD:scale-foundation`, then `gh run watch` until CI is green. If it is
-   red, fix it.
+   red, fix it at once: a short red costs less than a full check here.
 
 Before a real-model run, rehearse longer on new seeds: `verify:rehearsal --seeds s,t --hours 72`.
 

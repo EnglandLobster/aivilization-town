@@ -296,7 +296,7 @@ pnpm residents --help          # 所有运维命令和参数
 ## 开发
 
 ```sh
-pnpm check              # 全仓 lint + 类型检查，推送前跑（CI 另跑测试、verify:loops 和 verify:rehearsal）
+pnpm check              # 只查改到的：lint、类型检查、改到的测试，推送前跑（全套由 CI 跑）
 pnpm verify:loops       # 跑二代 26 工具闭环审计（apps/residents/src/verifyLoops.ts）
 pnpm verify:residents   # 构建居民 CLI 并跑二代闭环审计
 pnpm build              # 按拓扑顺序构建所有包和应用

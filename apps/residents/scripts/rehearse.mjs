@@ -29,21 +29,24 @@ const { values } = parseArgs({
 const print = (line) => process.stdout.write(`${line}\n`);
 const seeds = values.seeds.split(',');
 if (seeds.length > 1) {
-  // A process each: the towns have nothing to do with each other.
+  // A process each: the towns have nothing to do with each other. Beside each other only on CI's own
+  // machines; the shared development machine has no room for several towns at once.
   const rest = process.argv
     .slice(2)
     .filter((arg, at, all) => !/^--seeds/.test(arg) && all[at - 1] !== '--seeds');
   const run = promisify(execFile);
-  const ends = await Promise.all(
-    seeds.map((seed) =>
-      run(process.execPath, [fileURLToPath(import.meta.url), '--seeds', seed, ...rest], {
-        maxBuffer: 1 << 28,
-      }).catch((error) => {
-        process.exitCode = 1;
-        return error;
-      }),
-    ),
-  );
+  const live = (seed) =>
+    run(
+      process.execPath,
+      [...process.execArgv, fileURLToPath(import.meta.url), '--seeds', seed, ...rest],
+      { maxBuffer: 1 << 28 },
+    ).catch((error) => {
+      process.exitCode = 1;
+      return error;
+    });
+  const ends = [];
+  if (process.env.CI) ends.push(...(await Promise.all(seeds.map(live))));
+  else for (const seed of seeds) ends.push(await live(seed));
   for (const { stdout, stderr } of ends) {
     process.stdout.write(stdout ?? '');
     process.stderr.write(stderr ?? '');

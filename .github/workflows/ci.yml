@@ -21,10 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - task: lint packages
-            run: pnpm lint packages
-          - task: lint apps
-            run: pnpm lint apps '*.js' '*.ts'
+          - task: lint
+            run: pnpm lint
           - task: typecheck
             run: pnpm typecheck
           # The slowest test runs beside the others instead of after them.

@@ -10,7 +10,7 @@
 
 ## Invariants
 
-- [ ] `pnpm check` passes locally (lint + typecheck), and the tests this touches
+- [ ] `pnpm check` passes locally (lint, types and tests of what this touches)
 - [ ] World state transitions are deterministic, replayable, and idempotent
 - [ ] LLM outputs (if any) are recorded proposals; authoritative adjudication stays deterministic
 - [ ] No new third-party dependencies (or discussed in a linked issue)

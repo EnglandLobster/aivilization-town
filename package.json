@@ -6,11 +6,11 @@
   "scripts": {
     "build": "pnpm -r --sort build",
     "build:dts": "pnpm -r --sort build:dts",
-    "check": "pnpm lint && pnpm typecheck",
+    "check": "node scripts/check.mjs",
     "fix": "prettier --write . && eslint --fix .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint --max-warnings=0 --concurrency=4",
+    "lint": "eslint --max-warnings=0",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "drill:runtime-recovery": "pnpm --filter @aivilization/server recovery-drill",
     "regrade:runtime-resource-envelope": "node --enable-source-maps apps/server/dist/localRuntimeTownResourceEnvelopeCliMain.js",

@@ -23,7 +23,8 @@ the repository.
    ```bash
    corepack enable
    pnpm install --frozen-lockfile
-   pnpm check
+   pnpm lint
+   pnpm typecheck
    pnpm build
    ```
 

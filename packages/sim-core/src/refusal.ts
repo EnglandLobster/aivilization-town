@@ -8,7 +8,6 @@
  */
 
 /** Code → its facts; `null` for a refusal that has nothing more to say. */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- each package adds its own
 export interface RefusalCatalog {}
 
 export type RefusalCode = keyof RefusalCatalog;

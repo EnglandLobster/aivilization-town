@@ -210,7 +210,7 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
         fact({
           kind: 'development-permit',
           origin,
-          residentId: str(p['builderId']),
+          residentId: str(p['principalId']),
           entityId: str(p['processId']),
           parcelId: str(p['parcelId']),
           change: 'construction-started',
@@ -226,7 +226,7 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
         fact({
           kind: 'development-permit',
           origin,
-          residentId: str(p['builderId']),
+          residentId: str(p['ownerId']),
           entityId: str(ledger['processId']),
           parcelId: str(ledger['parcelId']),
           change: 'construction-completed',

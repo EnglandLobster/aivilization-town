@@ -351,8 +351,8 @@ export function atlasFacts(
         facts.push({
           kind: 'construction',
           buildingId: event.payload.buildingId,
-          ...(event.payload.principalId ? { principal: event.payload.principalId } : {}),
-          id: event.payload.builderId,
+          principal: event.payload.principalId,
+          id: event.payload.principalId,
           parcel: event.payload.parcelId,
         });
         break;
@@ -586,16 +586,6 @@ export function atlasFacts(
           change: 'equipment-restored',
           status: 'restored',
           quantity: event.payload.restored,
-        });
-        break;
-      case 'ServiceEquipmentWorn':
-        facts.push({
-          kind: 'service',
-          id: event.payload.batchId,
-          change: 'equipment-worn',
-          status: 'worn',
-          quantity: event.payload.wear,
-          ...(event.payload.orderId === undefined ? {} : { orderId: event.payload.orderId }),
         });
         break;
       case 'NetworkUsageBilled': {

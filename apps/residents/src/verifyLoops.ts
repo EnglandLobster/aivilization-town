@@ -10,7 +10,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
-import { auditTown, OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  auditTown,
+  OpenSocietyRuntime,
+  withStandingBuildings,
+  type OpenSocietyManifest,
+} from '@aivilization/worker';
+import { builtPlaces, propertyRegistryOf, siteOnParcel } from '@aivilization/world';
 import { foundingManifest } from './operator/founding';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
@@ -29,6 +35,7 @@ export type VerifyLoopResult = {
     | 'household-property-bank'
     | 'outwork'
     | 'moving-in'
+    | 'building'
     | 'governance-court'
     | 'memory-habits';
   readonly ok: boolean;
@@ -42,6 +49,8 @@ export type VerifyLoopDefinition = {
   readonly id: string;
   readonly domain: VerifyLoopResult['domain'];
   readonly description: string;
+  /** What this town is like before anything happens in it, when the founded one will not do. */
+  readonly town?: (manifest: OpenSocietyManifest) => OpenSocietyManifest;
   readonly run: (ctx: LoopContext) => Promise<void>;
 };
 
@@ -229,6 +238,22 @@ function findWakeableAdults(runtime: OpenSocietyRuntime, minCount = 12): string[
   return out;
 }
 
+const SHOP_LOT = 'parcel-grant-centre-1';
+const HOUSE_LOT = 'parcel-grant-west-1';
+/** Grown people without a job or a firm, in one order: two who build, then those they may hire. */
+function buildersIn({ initialWorld }: OpenSocietyManifest): readonly string[] {
+  const firms = Object.values(initialWorld.enterprises);
+  return Object.values(initialWorld.agents)
+    .filter(
+      (one) =>
+        one.job === null &&
+        one.balance >= 100_000 &&
+        !firms.some((firm) => firm.ownerAgentId === one.agentId),
+    )
+    .map((one) => String(one.agentId))
+    .sort();
+}
+
 export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'daily-life-cycle',
@@ -359,7 +384,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(founder, 'set_shop_policy', {
         firm_id: firm.enterpriseId,
         auto_restock: false,
-        prefer_local: true,
+        buy_from: 'town-first',
         cash_reserve_yuan: 100,
         skus: [
           {
@@ -756,6 +781,172 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'building',
+    domain: 'building',
+    description:
+      'A crew builds with material from town and port, stops when the money is gone and goes on when more comes, a finished building opens as a shop; another firm finishes a house for a price',
+    town: (manifest) => {
+      const [shop, house] = buildersIn(manifest);
+      return withStandingBuildings(manifest, [
+        { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', areaSqm: 40, hoursLeft: 64 },
+        { ownerId: house!, parcelId: HOUSE_LOT, use: 'residential', areaSqm: 40, hoursLeft: 12 },
+      ]);
+    },
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const [owner, client, ...others] = buildersIn(runtime.manifest) as [string, string];
+      const hands = (others as string[]).slice(0, 3);
+      const site = (parcelId: string) => siteOnParcel(world(), parcelId);
+      const place = `built-bldg:${SHOP_LOT}`;
+      /** One day of a site: those who are hired come, work and go on living. */
+      const workDay = async (parcelId: string, who: readonly string[]) => {
+        const day = Math.floor(world().clock.now / DAY_MS);
+        ctx.advance(
+          day * DAY_MS +
+            (world().clock.now % DAY_MS > 8 * HOUR_MS ? 32 : 8) * HOUR_MS -
+            world().clock.now,
+        );
+        for (const id of who) await ctx.goToAndArrive(id, site(parcelId)!.place.locationId);
+        const answers = [];
+        for (const id of who)
+          answers.push(
+            await ctx.call(id, 'work_shift', {
+              action: 'start',
+              firm_id: site(parcelId)!.enterpriseId,
+              hours: 8,
+            }),
+          );
+        ctx.advance(9 * HOUR_MS);
+        return answers;
+      };
+
+      // The town shows both prices and what there is; the joiner has his repair goods on a counter.
+      const joiner = world().enterprises['carpentry']!;
+      const boss = String(joiner.ownerAgentId);
+      ctx.advance(8 * HOUR_MS);
+      await ctx.goToAndArrive(boss, joiner.placeId!);
+      await ctx.mustOk(boss, 'set_shop_policy', {
+        firm_id: joiner.enterpriseId,
+        skus: [{ commodity: '修缮耗材', retail_price_yuan: 150, target_shelf: 4 }],
+      });
+      const facts = (await ctx.mustOk(owner, 'query_table', { topic: 'property' })).content;
+      need(/^修缮耗材\t150\t4\t/mu.test(facts), `the counter is not in the table: ${facts}`);
+
+      // A crew with money for part of what is left: it buys here what is cheaper here.
+      const begin = { action: 'build', parcel_id: SHOP_LOT, daily_wage_yuan: 170, open_slots: 3 };
+      const [soldFor, moneyIn] = [
+        world().enterprises[joiner.enterpriseId]!.balance,
+        world().moneySupply,
+      ];
+      const started = await ctx.mustOk(owner, 'manage_property', {
+        ...begin,
+        budget_yuan: 2_500,
+        buy_from: 'cheapest',
+      });
+      need(
+        started.content.includes('只够盖到'),
+        `it does not say the money is short: ${started.content}`,
+      );
+      need(
+        world().enterprises[joiner.enterpriseId]!.balance > soldFor,
+        'nothing was bought in town',
+      );
+      need(world().moneySupply < moneyIn, 'nothing was bought at the port');
+      const crew = site(SHOP_LOT)!.enterpriseId;
+      const before = site(SHOP_LOT)!.workedMs;
+      ctx.advance(2 * HOUR_MS);
+      need(site(SHOP_LOT)!.workedMs === before, 'it was built with nobody there');
+      for (const id of hands)
+        await ctx.mustOk(id, 'job_employment', { action: 'apply', firm_id: crew });
+      const cash = hands.map((id) => ctx.balanceOf(id));
+      await workDay(SHOP_LOT, hands);
+      need(site(SHOP_LOT)!.workedMs > before, 'their work built nothing');
+      need(
+        hands.every((id, at) => ctx.balanceOf(id) > cash[at]!),
+        'their work was not paid',
+      );
+
+      // The money is gone: nothing goes up, the owner is told, and with more of it they go on.
+      const outOfMaterial = () => site(SHOP_LOT)?.stall?.commodities !== undefined;
+      for (let days = 0; days < 4 && !outOfMaterial(); days += 1) await workDay(SHOP_LOT, hands);
+      const idle = await workDay(SHOP_LOT, hands);
+      need(
+        idle.some((one) => one.content.includes('firm-lacks-inputs')),
+        'they worked with nothing',
+      );
+      need(site(SHOP_LOT)?.stall?.reason === 'money', 'nobody noticed the money is gone');
+      need(
+        runtime.state.residents[owner]?.attention?.pending
+          .concat()
+          .some((one) => one.type === 'building-stalled') === true ||
+          runtime.state.residents[owner]?.attention?.delivered.some((one) =>
+            one.startsWith('building-stalled:'),
+          ) === true,
+        'the owner was not told',
+      );
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'fund',
+        firm_id: crew,
+        amount_yuan: 6_000,
+      });
+      for (let days = 0; days < 5 && site(SHOP_LOT) !== undefined; days += 1)
+        await workDay(SHOP_LOT, hands);
+      need(site(SHOP_LOT) === undefined, 'the building is not finished');
+      need(world().enterprises[crew]!.status === 'closed', 'the crew is still there');
+      need(
+        builtPlaces(world()).some((one) => one.locationId === place),
+        'there is no building',
+      );
+      await ctx.goToAndArrive(owner, place);
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '新楼里的店',
+        amount_yuan: 2_000,
+        industry_tag: 'retail',
+        place_id: place,
+      });
+
+      // The house goes to the joiner for a price: part now, the rest when it stands.
+      await ctx.mustOk(client, 'manage_property', {
+        action: 'build_contract',
+        parcel_id: HOUSE_LOT,
+        firm_id: joiner.enterpriseId,
+        price_yuan: 3_000,
+        amount_yuan: 1_000,
+        due_time: '5 天后',
+      });
+      const job = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
+      await ctx.mustOk(boss, 'respond_agreement', { ref_id: job, answer: 'accept' });
+      need(site(HOUSE_LOT)!.enterpriseId === joiner.enterpriseId, 'the joiner does not build it');
+      // He knows the trade: he may work there himself, for no wage.
+      for (let days = 0; days < 3 && site(HOUSE_LOT) !== undefined; days += 1)
+        await workDay(HOUSE_LOT, [boss]);
+      need(site(HOUSE_LOT) === undefined, 'the house is not finished');
+      need(
+        Object.values(propertyRegistryOf(world()).records).some(
+          (one) =>
+            one.parcelId === HOUSE_LOT &&
+            one.rightKind === 'building-title' &&
+            one.holderId === client,
+        ),
+        'the house is not whose it should be',
+      );
+      const owed = Object.values(runtime.state.agreements!.obligations).find(
+        (one) => one.source.id === job && one.status === 'open',
+      );
+      const had = world().enterprises[joiner.enterpriseId]!.balance;
+      await ctx.mustOk(client, 'respond_agreement', { ref_id: owed!.id, answer: 'confirm' });
+      need(
+        world().enterprises[joiner.enterpriseId]!.balance === had + 200_000,
+        'the rest of the price was not paid',
+      );
+    },
+  },
+  {
     id: 'governance-and-court',
     domain: 'governance-court',
     description: 'Elect a mayor and a judge; a decree, a bill, a lawsuit and a ruling take effect',
@@ -894,10 +1085,11 @@ export async function runVerifyLoops(
     const started = Date.now();
     const root = mkdtempSync(join(tmpdir(), `verify-loop-${loop.id}-`));
     // The town `residents init` founds, with nothing left out.
-    const manifest = foundingManifest({
+    const founded = foundingManifest({
       count: '40',
       ...(options.seed === undefined ? {} : { seed: `${options.seed}:${loop.id}` }),
     });
+    const manifest = loop.town?.(founded) ?? founded;
     const runtime = new OpenSocietyRuntime(root, manifest);
     let moneyDeltaCents = 0;
     const ctx = new LoopContext(root, runtime, findWakeableAdults(runtime, 12), options.onCall);

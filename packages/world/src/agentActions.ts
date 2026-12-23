@@ -1047,13 +1047,9 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         nextSequence: input.nextSequence,
       });
     case 'AgentFundEnterprise':
-      if (input.policies.enterprise === undefined) {
-        return rejectCommand(input, 'AgentFundEnterprise', 'missing enterprise policy');
-      }
       return handleAgentFundEnterpriseCommand({
         command: input.command as CommandEnvelope<'AgentFundEnterprise', unknown>,
         projection: input.projection,
-        policy: input.policies.enterprise,
         nextSequence: input.nextSequence,
       });
     case 'AgentPayDividend':
@@ -1099,16 +1095,12 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         nextSequence: input.nextSequence,
       });
     case 'AgentCloseEnterprise':
-      if (input.policies.enterprise === undefined) {
-        return rejectCommand(input, 'AgentCloseEnterprise', 'missing enterprise policy');
-      }
       return handleAgentCloseEnterpriseCommand({
         ...(input.enterpriseAuthorization
           ? { enterpriseAuthorization: input.enterpriseAuthorization }
           : {}),
         command: input.command as CommandEnvelope<'AgentCloseEnterprise', unknown>,
         projection: input.projection,
-        policy: input.policies.enterprise,
         nextSequence: input.nextSequence,
         ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
       });

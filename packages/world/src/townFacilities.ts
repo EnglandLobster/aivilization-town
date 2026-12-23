@@ -27,6 +27,7 @@ import {
   refusal,
   type RefusalReason,
 } from '@aivilization/sim-core';
+import { isSiteCrew, sitesOfFirm } from './construction';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
@@ -400,18 +401,24 @@ export function workRoomAt(w: WorldProjection, placeId: string): number | undefi
     : workRoomOn(building.floors, w.premises!.policy.areaPerOccupant);
 }
 
-/** How many people a firm's workplace holds: its place of business, or its owner's home. */
+/** How many people a firm's workplaces hold: its place of business or its owner's home, and its building sites. */
 export function enterpriseWorkRoom(
   w: WorldProjection,
   enterprise: { readonly enterpriseId: string; readonly placeId?: string | undefined },
 ): number | undefined {
   const placeId = enterprise.placeId ?? unplacedStartupFallbackPlace(w, enterprise.enterpriseId);
-  return placeId === undefined ? undefined : workRoomAt(w, placeId);
+  const holds = placeId === undefined ? undefined : workRoomAt(w, placeId);
+  return holds === undefined
+    ? undefined
+    : sitesOfFirm(w, enterprise.enterpriseId)
+        .filter((site) => !isSiteCrew(enterprise, site))
+        .reduce((sum, site) => sum + site.place.capacity, holds);
 }
 
 /**
- * Enterprise time-work happens at the firm's place of business; a firm without one works at its
- * owner's home or at the market it trades at; and in the buildings it controls.
+ * Enterprise time-work happens at the firm's place of business and its building sites; a firm
+ * without a place works at its owner's home or at the market it trades at; and in the buildings it
+ * controls.
  */
 export function enterpriseWorkplace(
   w: WorldProjection,
@@ -435,11 +442,13 @@ export function enterpriseWorkplace(
 function openWorkplaces(w: WorldProjection, enterpriseId: string): readonly string[] {
   const enterprise = w.enterprises[enterpriseId];
   if (enterprise === undefined) return [];
+  const sites = sitesOfFirm(w, enterpriseId).map((site) => site.place.locationId);
   if (enterprise.placeId !== undefined)
     return w.locations[enterprise.placeId]?.activityAffinities.includes('work')
-      ? [enterprise.placeId]
-      : [];
+      ? [...new Set([enterprise.placeId, ...sites])]
+      : sites;
   return [
+    ...sites,
     unplacedStartupFallbackPlace(w, enterpriseId),
     resolveEnterpriseTradingPlaceId(w, enterprise),
   ].filter((id) => id !== undefined);

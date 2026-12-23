@@ -21,6 +21,7 @@ export * from './capacity/capacitySemantics';
 export * from './townTerms';
 export * from './builtStock';
 export * from './builtStock/index';
+export * from './construction';
 export * from './utilityNetwork';
 export * from './environmentField';
 

@@ -14,6 +14,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { BUY_FROM } from '@aivilization/enterprise';
 
 type StringSchema = {
   readonly type: 'string';
@@ -76,6 +77,13 @@ const AS_FIRM = {
   type: 'string',
   maxLength: 96,
   description: 'Act for this enterprise you run: its cash pays and its warehouse holds the goods',
+} as const;
+
+const BUY_FROM_ARG = {
+  type: 'string',
+  enum: BUY_FROM,
+  description:
+    'Whom it buys from: whoever is cheaper today; counters in town and the port for the rest; or the port alone',
 } as const;
 
 const SKU_ITEM = {
@@ -693,7 +701,7 @@ export const TOWN_TOOLS = [
           description: 'Goods to stop carrying',
         },
         auto_restock: { type: 'boolean', description: 'Restock every 6 hours by itself' },
-        prefer_local: { type: 'boolean', description: 'Buy from town before the outside port' },
+        buy_from: BUY_FROM_ARG,
         cash_reserve_yuan: { type: 'number', minimum: 0, description: 'Cash restocking leaves' },
         manager_ids: {
           type: 'array',
@@ -935,6 +943,7 @@ export const TOWN_TOOLS = [
             'permit_apply',
             'permit_decide',
             'build',
+            'build_contract',
             'sell',
             'pledge',
             'release_pledge',
@@ -943,12 +952,13 @@ export const TOWN_TOOLS = [
             'home_upgrade',
             'utility_connect',
           ],
-          description: 'What to do',
+          description:
+            'build: open a site with your own crew; the town buys and works on as you set here, and calls you when something is missing. build_contract: offer a firm the whole job at a price. Either also goes on with a building left standing',
         },
         parcel_id: {
           type: 'string',
           maxLength: 96,
-          description: 'Parcel ID (land_grant/permit_apply/build)',
+          description: 'Parcel ID (land_grant/permit_apply/build/build_contract)',
         },
         property_id: {
           type: 'string',
@@ -971,26 +981,41 @@ export const TOWN_TOOLS = [
         area_sqm: {
           type: 'number',
           minimum: 1,
-          description: 'Floor area in ㎡ (build: default as permitted)',
+          description: 'Floor area in ㎡ (build/build_contract: default as permitted)',
         },
         building_spec: {
           type: 'string',
           maxLength: 48,
-          description: 'e.g. old-brick, new-frame, workshop-shed (build)',
+          description: 'e.g. old-brick, new-frame, workshop-shed (build/build_contract)',
         },
         decision: { type: 'string', enum: ['grant', 'refuse'], description: 'permit_decide' },
         reason: { type: 'string', maxLength: 300, description: 'Why (permit_decide)' },
-        max_budget_yuan: {
+        budget_yuan: {
           type: 'number',
           minimum: 0.01,
-          description: 'Most the materials may cost; bought in town first, then the port (build)',
+          description: 'Cash the crew gets for material and wages; what is left comes back (build)',
+        },
+        daily_wage_yuan: { type: 'number', minimum: 0.01, description: 'Pay for a day (build)' },
+        open_slots: { type: 'integer', minimum: 0, description: 'How many to hire (build)' },
+        buy_from: BUY_FROM_ARG,
+        firm_id: { ...FIRM, description: 'The firm that is to build it (build_contract)' },
+        due_time: {
+          type: 'string',
+          maxLength: 40,
+          description: 'When it must be finished, e.g. 20 天后 (build_contract)',
         },
         price_yuan: {
           type: 'number',
           minimum: 0.01,
-          description: 'Sale price, or your bid for the land (default: the asking price)',
+          description:
+            'Sale price; the whole price of the job (build_contract); or your bid for the land (default: the asking price)',
         },
-        amount_yuan: { type: 'number', minimum: 0.01, description: 'Debt secured (pledge)' },
+        amount_yuan: {
+          type: 'number',
+          minimum: 0.01,
+          description:
+            'Debt secured (pledge), or paid in advance out of the price (build_contract)',
+        },
         to_person: { ...PERSON, description: 'Buyer (sell) or lender (pledge)' },
       },
       required: ['action'],
@@ -1432,8 +1457,12 @@ export const TOOL_ACTIONS: ActionTable = {
       permit_apply: { required: ['parcel_id'], optional: ['building_use', 'area_sqm'] },
       permit_decide: { required: ['permit_id', 'decision'], optional: ['reason'] },
       build: {
-        required: ['parcel_id', 'max_budget_yuan'],
+        required: ['parcel_id', 'budget_yuan', 'daily_wage_yuan', 'open_slots', 'buy_from'],
         optional: ['area_sqm', 'building_spec'],
+      },
+      build_contract: {
+        required: ['parcel_id', 'firm_id', 'price_yuan', 'due_time'],
+        optional: ['area_sqm', 'building_spec', 'amount_yuan'],
       },
       sell: { required: ['property_id', 'to_person', 'price_yuan'] },
       pledge: { required: ['property_id', 'to_person', 'amount_yuan'] },

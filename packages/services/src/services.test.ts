@@ -7,15 +7,10 @@ import {
   type ServiceOrder,
 } from './index';
 
-const BUILD_EFFECT = {
+const REPAIR_EFFECT = {
   kind: 'transform-state',
-  target: { kind: 'parcel', id: 'parcel-1' },
-  change: {
-    kind: 'build',
-    specId: 'brick-house',
-    floorAreaSqm: 80,
-    use: 'residential',
-  },
+  target: { kind: 'equipment', id: 'loom-1' },
+  change: { kind: 'restore-durability', amount: 0.5 },
   inputs: [
     {
       quantity: 10,
@@ -29,7 +24,7 @@ const ORDER: ServiceOrder = {
   orderId: 'so-1',
   customerId: 'jia',
   providerId: 'bing',
-  effect: BUILD_EFFECT,
+  effect: REPAIR_EFFECT,
   priceTerms: { priceCents: 100_000, settlement: 'on-completion' },
   deadline: 200,
   status: 'open',
@@ -39,7 +34,7 @@ const ORDER: ServiceOrder = {
 
 describe('services S0 contracts', () => {
   test('the five service effects share one envelope and validate structurally', () => {
-    expect(() => assertServiceEffect(BUILD_EFFECT)).not.toThrow();
+    expect(() => assertServiceEffect(REPAIR_EFFECT)).not.toThrow();
     expect(() =>
       assertServiceEffect({
         kind: 'relocate',
@@ -117,7 +112,7 @@ describe('services S0 contracts', () => {
         version: 'service-orders-v1',
         offerId: 'offer-1',
         providerId: 'bing',
-        effect: BUILD_EFFECT,
+        effect: REPAIR_EFFECT,
         priceCents: 100_000,
         active: true,
         createdAt: 5,
@@ -133,7 +128,7 @@ describe('services S0 contracts', () => {
     expect(() =>
       assertServiceOrder({
         ...ORDER,
-        effect: { ...BUILD_EFFECT, target: { kind: 'parcel', id: '' } } as never,
+        effect: { ...REPAIR_EFFECT, target: { kind: 'parcel', id: '' } } as never,
       }),
     ).toThrow(/invalid-service-effect/u);
   });

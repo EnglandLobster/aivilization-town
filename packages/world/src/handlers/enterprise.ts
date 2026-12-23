@@ -760,7 +760,6 @@ export function handleAgentLayoffEnterpriseEmployeeCommand(input: {
 export function handleAgentFundEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentFundEnterprise', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: EnterprisePolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const funder = resolveCommandAgent(input.projection, input.command);
@@ -869,7 +868,6 @@ export function handleAgentPayDividendCommand(input: {
 export function handleAgentCloseEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentCloseEnterprise', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: EnterprisePolicy;
   readonly nextSequence: number;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   /** The town's tax policy: its dividend rate taxes returned profit under the closure tax. */

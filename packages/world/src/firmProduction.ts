@@ -12,6 +12,7 @@
  */
 import { addInventory, removeInventory, type Inventory } from '@aivilization/economy';
 import { assertRequirement, type Requirement, type UseSpaceConfig } from '@aivilization/industry';
+import { siteOfRecipe } from './construction';
 import type { FirmProductionMade, FirmRecipe } from './residentLaborModel';
 import { allocateRequirementsFromInventory } from './useSpace';
 
@@ -163,7 +164,8 @@ export function assertFirmRecipe(recipe: FirmRecipe): void {
     !table(recipe.inputs) ||
     (recipe.inputRequirements !== undefined && !Array.isArray(recipe.inputRequirements)) ||
     !table(recipe.outputs) ||
-    Object.keys(recipe.outputs).length === 0 ||
+    // A building goes up where it stands; everything else ends in the firm's stock.
+    (Object.keys(recipe.outputs).length === 0 && siteOfRecipe(recipe.id) === undefined) ||
     !Number.isSafeInteger(recipe.workMs) ||
     recipe.workMs < 1
   )

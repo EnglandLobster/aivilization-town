@@ -58,6 +58,13 @@ export const ENTERPRISE_OPERATING_POLICY_VERSION = 'enterprise-policy-v1' as con
  * Declarative per-SKU operating targets for an enterprise (`enterprise-policy-v1`).
  * Monetary fields are integer cents; quantities are display units.
  */
+/**
+ * Whom a firm buys from, as its owner decided: whoever is cheaper today; the town's counters and
+ * the port for the rest; or the port alone.
+ */
+export const BUY_FROM = ['cheapest', 'town-first', 'port-only'] as const;
+export type BuyFrom = (typeof BUY_FROM)[number];
+
 export type EnterpriseSkuPolicy = {
   readonly commodity: string;
   /** Target retail unit price in cents (clamped to regulated band for state-owned firms). */
@@ -82,8 +89,7 @@ export type EnterpriseOperatingPolicy = {
   /** Minimum cash floor (cents) preserved when auto-restocking so payroll is protected. */
   readonly cashReserveCents: number;
   readonly autoRestock: boolean;
-  /** Prefer local active non-insider counters before falling back to outside port. */
-  readonly preferLocal: boolean;
+  readonly buyFrom: BuyFrom;
   readonly skus: Readonly<Record<string, EnterpriseSkuPolicy>>;
   /** Optional active delegated managers appointed by the owner (omitted when empty for legacy parity). */
   readonly managerIds?: readonly AgentId[];
@@ -239,7 +245,7 @@ export function normalizeEnterpriseOperatingPolicy(
     updatedBy: policy.updatedBy,
     cashReserveCents: policy.cashReserveCents,
     autoRestock: policy.autoRestock,
-    preferLocal: policy.preferLocal,
+    buyFrom: policy.buyFrom,
     skus,
     ...(managerIds === undefined || managerIds.length === 0
       ? {}
@@ -264,8 +270,8 @@ export function assertValidEnterpriseOperatingPolicy(policy: EnterpriseOperating
     throw new Error('invalid-enterprise-operating-policy:cash-reserve');
   if (typeof policy.autoRestock !== 'boolean')
     throw new Error('invalid-enterprise-operating-policy:auto-restock');
-  if (typeof policy.preferLocal !== 'boolean')
-    throw new Error('invalid-enterprise-operating-policy:prefer-local');
+  if (!(BUY_FROM as readonly unknown[]).includes(policy.buyFrom))
+    throw new Error('invalid-enterprise-operating-policy:buy-from');
   if (policy.skus === null || typeof policy.skus !== 'object' || Array.isArray(policy.skus))
     throw new Error('invalid-enterprise-operating-policy:skus');
   for (const [key, sku] of Object.entries(policy.skus)) {

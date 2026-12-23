@@ -24,7 +24,7 @@ import { createResidentDriver } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
 import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
-import { withSavingsToBuild } from './builders';
+import { withBuildings } from './builders';
 import { Dealers } from './dealers';
 import { Findings, type CountedFinding, type Rule } from './findings';
 import {
@@ -134,7 +134,7 @@ const instant = (text: string): number | undefined => {
 export async function rehearse(options: RehearsalOptions): Promise<RehearsalReport> {
   const started = Date.now();
   const root = mkdtempSync(join(tmpdir(), 'rehearsal-'));
-  const manifest = withSavingsToBuild(
+  const manifest = withBuildings(
     foundingManifest({ count: String(options.residents ?? 40), seed: options.seed }),
   );
   const runtime = new OpenSocietyRuntime(join(root, 'town'), manifest);
@@ -348,7 +348,7 @@ async function play(
         Object.values(reminders).some((one) => one.ownerId === actorId && !one.done) ||
         // A building under way tells its owner when it is finished.
         Object.values(w3PropertyStateOf(runtime.state.world).construction?.open ?? {}).some(
-          (work) => work.builderId === actorId,
+          (work) => work.principalId === actorId,
         );
       if (!pending)
         report(

@@ -19,6 +19,7 @@ import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { ownsFirmWithoutPayroll } from '../residentLabor';
 import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '../firmProduction';
 import { enterpriseUtilityLimit } from '../handlers/utilityNetwork';
+import { applySiteWork, siteOfRecipe, siteWorkMade } from '../construction';
 import {
   applyStandingCropHarvest,
   readStandingCrops,
@@ -190,7 +191,10 @@ export function applyResidentLaborProjection(
   if (p.recipe !== undefined) {
     if (old) throw Error('firm-recipe-immutable');
     assertFirmRecipe(p.recipe);
-    if (p.recipe.industryTag !== initialEnterprise.industryTag)
+    if (
+      siteOfRecipe(p.recipe.id) === undefined &&
+      p.recipe.industryTag !== initialEnterprise.industryTag
+    )
       throw Error('firm-recipe-trade-mismatch');
   }
   const recipe = p.recipe ?? state.recipeBySession?.[s.id];
@@ -198,22 +202,24 @@ export function applyResidentLaborProjection(
   const standingCropId = standingCropIdFromRecipe(recipe?.id);
   const made =
     recipe && p.labor
-      ? standingCropId !== undefined
-        ? standingCropHarvestMade(
-            readStandingCrops(w)?.[standingCropId],
-            recipe,
-            initialEnterprise.enterpriseId,
-            s.locationId,
-            old?.elapsedMs ?? 0,
-            s.elapsedMs,
-          )
-        : firmProductionMade(
-            recipe,
-            initialEnterprise.inventory,
-            old?.elapsedMs ?? 0,
-            s.elapsedMs,
-            utilityCap,
-          )
+      ? siteOfRecipe(recipe.id) !== undefined
+        ? siteWorkMade(w, recipe, initialEnterprise, old?.elapsedMs ?? 0, s.elapsedMs)
+        : standingCropId !== undefined
+          ? standingCropHarvestMade(
+              readStandingCrops(w)?.[standingCropId],
+              recipe,
+              initialEnterprise.enterpriseId,
+              s.locationId,
+              old?.elapsedMs ?? 0,
+              s.elapsedMs,
+            )
+          : firmProductionMade(
+              recipe,
+              initialEnterprise.inventory,
+              old?.elapsedMs ?? 0,
+              s.elapsedMs,
+              utilityCap,
+            )
       : undefined;
   if (canonicalJsonDigest(made ?? null) !== canonicalJsonDigest(p.made ?? null))
     throw Error('firm-production-mismatch');
@@ -311,6 +317,8 @@ export function applyResidentLaborProjection(
       ...(recipeBySession === undefined ? {} : { recipeBySession }),
     },
   };
+  if (made !== undefined && siteOfRecipe(made.recipeId) !== undefined)
+    return applySiteWork(nextWorld, made, s.settledAt);
   return nextStandingCrops !== undefined && nextStandingCrops !== currentStandingCrops
     ? writeStandingCrops(nextWorld, nextStandingCrops)
     : nextWorld;

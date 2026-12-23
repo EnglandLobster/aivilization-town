@@ -1,6 +1,6 @@
 /**
  * The founded towns end to end: every table reads whole, a private shop policy runs beside the
- * state-owned utilities, a turnkey building conserves money and materials, and an order travels
+ * state-owned utilities, and an order travels
  * from escrow to receipt.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -8,16 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { civilization2024G2V2 } from '@aivilization/content/civilization2024G2';
-import { asLocationId } from '@aivilization/sim-core';
-import { newPropertyRecord, propertyParcelKey } from '@aivilization/premises';
-import {
-  readStateOwnedState,
-  w3PropertyStateOf,
-  writeW3PropertyProjection,
-  type WorldProjection,
-  builtPlaces,
-  nextBuildingDone,
-} from '@aivilization/world';
+import { readStateOwnedState, type WorldProjection } from '@aivilization/world';
 import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
@@ -104,7 +95,10 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
           action: 'build',
           parcel_id: 'nonexistent-parcel',
           area_sqm: 60,
-          max_budget_yuan: 50000,
+          budget_yuan: 50_000,
+          daily_wage_yuan: 168,
+          open_slots: 4,
+          buy_from: 'cheapest',
         },
         requestId: 'e2e-err-parcel',
       }) as unknown as AiToolErr,
@@ -137,7 +131,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       arguments: {
         firm_id: privateFirm.enterpriseId,
         auto_restock: true,
-        prefer_local: true,
+        buy_from: 'town-first',
         cash_reserve_yuan: 50,
         skus: [
           {
@@ -169,119 +163,6 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     for (const soId of soIds) {
       expect(runtime.state.world.enterprises[soId]?.operatingPolicy?.autoRestock).toBe(true);
     }
-  });
-
-  test('Circuit B end-to-end: 60㎡ turnkey build succeeds on granted permit and conserves money', () => {
-    const { runtime } = freshDefaultCountyG2(150);
-    const builder = adultActor(runtime);
-    const agent = runtime.state.world.agents[builder]!;
-    const parcelId = 'parcel-grant-west-1';
-    const permitId = 'e2e-turnkey-permit-60';
-    const now = runtime.state.world.clock.now;
-    const supplyBefore = runtime.state.world.moneySupply;
-
-    // Ensure builder has ample cash, parcel use-right, and a granted 60㎡ residential permit.
-    const existingProp = w3PropertyStateOf(runtime.state.world);
-    const useRight = newPropertyRecord({
-      parcelId,
-      rightKind: 'use-right',
-      holderId: builder,
-      at: now,
-    });
-    const seededWorld: WorldProjection = writeW3PropertyProjection(
-      {
-        ...runtime.state.world,
-        agents: {
-          ...runtime.state.world.agents,
-          [builder]: {
-            ...agent,
-            balance: 20_000_000, // 200,000 元
-            locationId: asLocationId('county-square'),
-          },
-        },
-        moneySupply: supplyBefore + (20_000_000 - agent.balance),
-      },
-      {
-        ...existingProp,
-        property: {
-          records: { ...(existingProp.property?.records ?? {}), [useRight.propertyId]: useRight },
-          byParcel: {
-            ...(existingProp.property?.byParcel ?? {}),
-            [propertyParcelKey(parcelId, 'use-right')]: useRight.propertyId,
-          },
-          lastPrice: { ...(existingProp.property?.lastPrice ?? {}) },
-        },
-        permits: {
-          ...(existingProp.permits ?? {}),
-          [permitId]: {
-            version: 'development-permit-v1',
-            permitId,
-            parcelId,
-            applicantId: builder,
-            workKind: 'new-build',
-            use: 'residential',
-            floorAreaSqm: 60,
-            heightM: 8,
-            status: 'granted',
-            authorityId: builder,
-            decidedAt: now,
-          },
-        },
-      },
-    );
-    const specId = runtime.manifest.townDefinition!.w2!.builtStock.specs[0]!.specId;
-    (runtime.state as { world: WorldProjection }).world = seededWorld;
-    const supplySeeded = runtime.state.world.moneySupply;
-    const cashSeeded = runtime.state.world.agents[builder]!.balance;
-
-    runtime.beginTurn(builder);
-    const buildRes = runtime.invoke(builder, {
-      name: 'manage_property',
-      arguments: {
-        action: 'build',
-        parcel_id: parcelId,
-        area_sqm: 60,
-        building_spec: specId,
-        max_budget_yuan: 150_000,
-      },
-      requestId: 'e2e-turnkey-60-build',
-    });
-    expect(buildRes.ok, JSON.stringify(buildRes)).toBe(true);
-    const okData = buildRes.data as {
-      process_id: string;
-      building_id: string;
-      local_spend_yuan: number;
-      import_spend_yuan: number;
-      total_spend_yuan: number;
-    };
-    expect(okData.total_spend_yuan).toBeGreaterThan(0);
-    expect(okData.total_spend_yuan).toBeCloseTo(
-      okData.local_spend_yuan + okData.import_spend_yuan,
-      2,
-    );
-
-    // Money supply drops strictly by import spend (local spend stays inside circulation!).
-    const importCents = Math.round(okData.import_spend_yuan * 100);
-    const totalCents = Math.round(okData.total_spend_yuan * 100);
-    expect(runtime.state.world.agents[builder]!.balance).toBe(cashSeeded - totalCents);
-    expect(runtime.state.world.moneySupply).toBe(supplySeeded - importCents);
-    runtime.finishTurn(builder, { summary: 'e2e-turnkey-60-done' });
-
-    // Nobody asks for it: the town finishes the building at its instant.
-    const doneAt = nextBuildingDone(runtime.state.world)!;
-    const homes = () => builtPlaces(runtime.state.world);
-    let step = 0;
-    while (runtime.state.world.clock.now < doneAt) {
-      expect(homes()).toEqual([]);
-      runtime.advanceTime(doneAt - runtime.state.world.clock.now, `e2e-turnkey-wait-${step++}`);
-    }
-    expect(runtime.state.world.clock.now).toBe(doneAt);
-    const [home] = homes();
-    expect(runtime.state.world.locations[home!.locationId]).toMatchObject({
-      kind: 'residence',
-      capacity: 3,
-      activityAffinities: ['sleep', 'socialize'],
-    });
   });
 
   test('civilization2024G2V2 towns default to ai-native + experience-graph with multi-town query/enums', () => {
@@ -455,7 +336,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       arguments: {
         firm_id: privateFirm.enterpriseId,
         auto_restock: true,
-        prefer_local: true,
+        buy_from: 'town-first',
         cash_reserve_yuan: 0,
         skus: [{ commodity: commodity, retail_price_yuan: 9.5, target_shelf: 5, target_stock: 5 }],
       },

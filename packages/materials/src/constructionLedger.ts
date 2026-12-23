@@ -1,8 +1,7 @@
 /**
  * The construction ledger (W2a base debt `built-stock-process-not-committed`, RFC W3 §4 D10).
  *
- * Construction is a process: its materials, budgeted labour, equipment and duration are booked line
- * by line, and on completion every unit of material that went in is accounted for as built stock or
+ * Construction is a process: its materials, labour and duration are booked line by line, and on completion every unit of material that went in is accounted for as built stock or
  * waste. This module only books and checks; the building law (materials per square metre, floor and
  * area limits) is the `built-stock-v1` spec the caller passes in, and the waste share is the
  * definition's clause. Pure: no clock, randomness or I/O.
@@ -18,17 +17,13 @@ export type ConstructionPlanInput = {
   readonly processId: string;
   readonly parcelId: string;
   readonly buildingId: string;
-  /** Goods consumed per square metre (the structural spec's `materialCosts`). */
-  readonly materialCostsPerSqm: Readonly<Record<string, number>>;
-  /** Actual total materials committed at start (after requirement matching), when different. */
-  readonly materialIn?: Readonly<Record<string, number>>;
-  readonly floorAreaSqm: number;
+  /** The material that went in. */
+  readonly materialIn: Readonly<Record<string, number>>;
   /** The share of the booked material that ends as waste, in basis points. */
   readonly wasteBps: number;
-  readonly laborTier: string;
+  /** People's time spent on it, and the time from start to finish. */
   readonly laborMs: number;
   readonly durationMs: number;
-  readonly equipmentIds?: readonly string[];
 };
 
 const stable = (value: number): number => Math.round(value * 1e9) / 1e9;
@@ -64,17 +59,14 @@ export function bookConstructionLedger(input: ConstructionPlanInput): Constructi
     throw new Error('invalid-construction-plan:labor');
   if (!Number.isSafeInteger(input.durationMs) || input.durationMs <= 0)
     throw new Error('invalid-construction-plan:duration');
-  const need =
-    input.materialIn === undefined
-      ? constructionMaterialNeed(input.materialCostsPerSqm, input.floorAreaSqm)
-      : Object.fromEntries(
-          sortedEntries(input.materialIn)
-            .filter(([, quantity]) => quantity > 0)
-            .map(([commodity, quantity]) => [commodity, stable(quantity)]),
-        );
-  for (const [commodity, quantity] of Object.entries(input.materialIn ?? {}))
+  for (const [commodity, quantity] of Object.entries(input.materialIn))
     if (!Number.isFinite(quantity) || quantity < 0)
       throw new Error(`invalid-construction-plan:material:${commodity}`);
+  const need = Object.fromEntries(
+    sortedEntries(input.materialIn)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([commodity, quantity]) => [commodity, stable(quantity)]),
+  );
   const lines: ConstructionLedgerLine[] = [];
   const toBuilt: Record<string, number> = {};
   const waste: Record<string, number> = {};
@@ -85,9 +77,7 @@ export function bookConstructionLedger(input: ConstructionPlanInput): Constructi
     toBuilt[commodity] = built;
     waste[commodity] = stable(quantity - built);
   }
-  lines.push({ kind: 'labor', laborTier: input.laborTier, laborMs: input.laborMs });
-  for (const equipmentId of [...(input.equipmentIds ?? [])].sort())
-    lines.push({ kind: 'equipment', equipmentId });
+  lines.push({ kind: 'labor', laborMs: input.laborMs });
   lines.push({ kind: 'duration', durationMs: input.durationMs });
   const ledger: ConstructionLedger = {
     version: CONSTRUCTION_LEDGER_VERSION,

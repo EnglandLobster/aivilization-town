@@ -38,10 +38,8 @@ import {
   allocateRequirementsFromInventory,
   builtPlaces,
   createDistrictMapPort,
-  handleConstructionStart,
   industryStateOf,
   industryUseSpaceConfigOf,
-  permitsOf,
   propertyRegistryOf,
   registryStateOf,
   serviceStateOf,
@@ -49,18 +47,10 @@ import {
   parseEnterprisePartyId,
   partyInventoryOf,
   readW3CityProjection,
-  w3PropertyStateOf,
   type WorldProjection,
 } from '@aivilization/world';
-import {
-  buildingFloors,
-  parcelRightHolder,
-  permitCovers,
-  propertyParcelKey,
-} from '@aivilization/premises';
 import { planTransportTrip } from '@aivilization/materials';
 import { townRepresentativeOf } from './agreements/agreementPolicy';
-import { toolTimeSavingBps, toolTimeSavingFactor, type MethodSpec } from '@aivilization/industry';
 import {
   consentGate,
   envelopes,
@@ -72,9 +62,7 @@ import {
   SERVICE_FEATURE_OPERATION_KEYS,
   type ServiceFeatureOperation,
 } from './serviceOperationCatalog';
-import { publishedParcel } from './property/land';
 import { nextAgreementId } from './agreements/agreementIds';
-import { percentText } from './units/humanUnits';
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -324,95 +312,6 @@ function makeGrantId(orderId: string): string {
 
 function shipmentIdOf(orderId: string): string {
   return `${orderId}:shipment`;
-}
-
-function buildProcessId(orderId: string): string {
-  return `service-build:${orderId}`;
-}
-
-function buildBuildingId(orderId: string): string {
-  return `service-building:${orderId}`;
-}
-type SelectedBuildTool = {
-  readonly batches: readonly { readonly batchId: string; readonly wear: number }[];
-  readonly factor: number;
-  readonly summaries: readonly string[];
-};
-
-function selectBuildTools(input: {
-  readonly context: FeatureOperationContext;
-  readonly providerAgentId: string;
-  readonly method: MethodSpec | undefined;
-}):
-  | { readonly ok: true; readonly tools: SelectedBuildTool }
-  | { readonly ok: false; readonly reason: RefusalReason } {
-  if (input.method === undefined || input.method.toolRules.length === 0)
-    return { ok: true, tools: { batches: [], factor: 1, summaries: [] } };
-  const world = input.context.state.world;
-  const industry = industryStateOf(world);
-  const owned = (ownerKind: 'agent' | 'enterprise', ownerId: string): boolean =>
-    ownerKind === 'agent'
-      ? ownerId === input.providerAgentId
-      : controlsHolding(world, ownerId, input.providerAgentId);
-  const candidates = Object.values(industry.batches)
-    .filter(
-      (batch) =>
-        batch.quantity > 0 && batch.ownerKind !== 'escrow' && owned(batch.ownerKind, batch.ownerId),
-    )
-    .map((batch) => {
-      const capabilities = Object.fromEntries(
-        Object.entries(batch.coordinates).filter(
-          ([dimensionId, value]) => dimensionId.startsWith('cap.') && value > 0,
-        ),
-      );
-      return {
-        batch,
-        capabilities,
-        durability: industry.toolDurability[batch.batchId] ?? batch.coordinates['durability'] ?? 1,
-      };
-    });
-  const wearByBatch = new Map<string, number>();
-  const capabilities: number[] = [];
-  const summaries: string[] = [];
-  for (const rule of input.method.toolRules) {
-    const eligible = candidates
-      .filter((candidate) => (candidate.capabilities[rule.dimensionId] ?? 0) >= rule.minCapability)
-      .sort((left, right) => {
-        const leftCap = left.capabilities[rule.dimensionId] ?? 0;
-        const rightCap = right.capabilities[rule.dimensionId] ?? 0;
-        return rightCap !== leftCap
-          ? rightCap - leftCap
-          : right.durability !== left.durability
-            ? right.durability - left.durability
-            : left.batch.batchId.localeCompare(right.batch.batchId, 'en');
-      });
-    if (eligible.length === 0) {
-      capabilities.push(0);
-      continue;
-    }
-    const capable = eligible.find((candidate) => candidate.durability >= rule.wearPerBatch - 1e-9);
-    if (capable === undefined)
-      return { ok: false, reason: `service:tool-exhausted:${rule.dimensionId}` };
-    const capability = Math.min(1, Math.max(0, capable.capabilities[rule.dimensionId] ?? 0));
-    capabilities.push(capability);
-    wearByBatch.set(
-      capable.batch.batchId,
-      (wearByBatch.get(capable.batch.batchId) ?? 0) + rule.wearPerBatch,
-    );
-    summaries.push(
-      `${capable.batch.batchId}（${rule.dimensionId} ${capability}，省工 ${percentText(toolTimeSavingBps(rule, capability))}）`,
-    );
-  }
-  return {
-    ok: true,
-    tools: {
-      batches: [...wearByBatch.entries()]
-        .sort(([left], [right]) => left.localeCompare(right, 'en'))
-        .map(([batchId, wear]) => ({ batchId, wear: Math.round(wear * 1e9) / 1e9 })),
-      factor: toolTimeSavingFactor(input.method.toolRules, capabilities),
-      summaries,
-    },
-  };
 }
 
 type RepairTarget =
@@ -947,15 +846,6 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     if (transformChange.kind === 'restore-durability') {
       const target = repairTargetOf(context, effect.target, customerId, transformChange.amount);
       if (!target.ok) return refuse(target.reason);
-    } else if (transformChange.kind === 'build') {
-      if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
-      const law = context.definition.w2?.builtStock;
-      const spec = law?.specs.find((entry) => entry.specId === transformChange.specId);
-      if (spec === undefined) return refuse(refusal('construction:unknown-spec'));
-      if (
-        parcelRightHolder(propertyRegistryOf(world), effect.target.id, 'use-right') !== customerId
-      )
-        return refuse(refusal('construction:parcel-not-held'));
     } else {
       return refuse('service:transform-change-unsupported');
     }
@@ -1022,136 +912,17 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
   const effect = order.effect;
 
   if (effect.kind === 'transform-state') {
-    if (effect.change.kind === 'restore-durability') {
-      const next = transitionOrder(order, 'start', providerAgentId, now);
-      if (!next.ok) return refuse(next.reason);
-      return {
-        kind: 'commit',
-        capability: 'feature.service-start',
-        effects: {
-          worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'started')]),
-        },
-        data: { orderId: order.orderId, status: next.order.status },
-      };
-    }
-    const buildChange = effect.change;
-    if (buildChange.kind !== 'build') return refuse('service:transform-change-unsupported');
-    const law = context.definition.w2?.builtStock;
-    const permitTerms = context.definition.w3?.permits;
-    if (law === undefined || context.definition.w3?.constructionLedger === undefined)
-      return refuse('feature-not-defined');
-    if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
-    const parcel = publishedParcel(context.definition, effect.target.id);
-    if (parcel === undefined) return refuse(refusal('construction:unknown-parcel'));
-    const spec = law.specs.find((entry) => entry.specId === buildChange.specId);
-    if (spec === undefined) return refuse(refusal('construction:unknown-spec'));
-    const floors = buildingFloors(buildChange.floorAreaSqm, buildChange.use, spec);
-    if (floors === undefined) return refuse(refusal('construction:floor-area-above-spec'));
-    const state = w3PropertyStateOf(world);
-    const used = state.construction?.usedPermits ?? {};
-    const permit = Object.values(permitsOf(world))
-      .filter(
-        (entry) =>
-          entry.parcelId === parcel.parcelId &&
-          entry.status === 'granted' &&
-          entry.applicantId === order.customerId &&
-          used[entry.permitId] === undefined &&
-          permitCovers(entry, {
-            parcelId: parcel.parcelId,
-            applicantId: order.customerId,
-            floorAreaSqm: buildChange.floorAreaSqm,
-            at: now,
-            ...(permitTerms?.permitValidityMs === undefined
-              ? {}
-              : { validityMs: permitTerms.permitValidityMs }),
-          }),
-      )
-      .sort((left, right) => left.permitId.localeCompare(right.permitId, 'en'))[0];
-    if (permit === undefined) return refuse(refusal('construction:permit-required'));
-    const baseDurationMs = Math.max(
-      60_000,
-      effect.estimatedWorkMs !== undefined && effect.estimatedWorkMs > 0
-        ? Math.round(effect.estimatedWorkMs)
-        : Math.round(
-            buildChange.floorAreaSqm *
-              (context.definition.premises.policy.workMsPerArea ?? 120_000),
-          ),
-    );
-    const assembleMethod = context.definition.industry?.methods.find(
-      (method) => method.family === 'assemble',
-    );
-    const selectedTools = selectBuildTools({
-      context,
-      providerAgentId,
-      method: assembleMethod,
-    });
-    if (!selectedTools.ok) return refuse(selectedTools.reason);
-    const durationMs = Math.max(60_000, Math.round(baseDurationMs * selectedTools.tools.factor));
-    const useSpace = industryUseSpaceConfigOf(context.definition.industry);
-    const handled = handleConstructionStart({
-      projection: world,
-      law,
-      ...(permitTerms === undefined ? {} : { permitTerms }),
-      permitId: permit.permitId,
-      processId: buildProcessId(order.orderId),
-      parcelId: parcel.parcelId,
-      buildingId: buildBuildingId(order.orderId),
-      builderId: providerAgentId,
-      principalId: order.customerId,
-      materialsOwnerId: order.customerId,
-      serviceOrderId: order.orderId,
-      specId: spec.specId,
-      ...(useSpace === undefined ? {} : { useSpace }),
-      ...(selectedTools.tools.batches.length === 0
-        ? {}
-        : { equipmentIds: selectedTools.tools.batches.map((tool) => tool.batchId) }),
-      floors,
-      floorAreaCeilingSqm: parcel.floorAreaCeilingSqm,
-      laborTier: 'general',
-      laborMs: durationMs,
-      durationMs,
-      at: now,
-    });
-    if (!handled.accepted) return refuse(handled.reason);
+    if (effect.change.kind !== 'restore-durability')
+      return refuse('service:transform-change-unsupported');
     const next = transitionOrder(order, 'start', providerAgentId, now);
     if (!next.ok) return refuse(next.reason);
-    const industry = industryStateOf(world);
-    const equipmentWearFacts = selectedTools.tools.batches.map((tool) => {
-      const batch = industry.batches[tool.batchId];
-      if (batch === undefined) throw new Error(`service-tool-unknown:${tool.batchId}`);
-      const before = industry.toolDurability[tool.batchId] ?? batch.coordinates['durability'] ?? 1;
-      return {
-        type: 'ServiceEquipmentWorn' as const,
-        payload: {
-          batchId: tool.batchId,
-          wear: tool.wear,
-          durability: Math.round((before - tool.wear) * 1e9) / 1e9,
-          orderId: order.orderId,
-          at: now,
-        },
-      };
-    });
     return {
       kind: 'commit',
       capability: 'feature.service-start',
       effects: {
-        worldEvents: sequenced(
-          context,
-          envelopes(context, [
-            ...handled.facts,
-            ...equipmentWearFacts,
-            orderChangedFact(context, next.order, 'started'),
-          ]),
-        ),
+        worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'started')]),
       },
-      data: {
-        orderId: order.orderId,
-        processId: buildProcessId(order.orderId),
-        status: next.order.status,
-        durationMs,
-        baseDurationMs,
-        tools: selectedTools.tools.summaries,
-      },
+      data: { orderId: order.orderId, status: next.order.status },
     };
   }
 
@@ -1420,31 +1191,7 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
         data: { orderId: order.orderId, restored: target.restore, status: next.order.status },
       };
     }
-    const completeChange = effect.change;
-    if (completeChange.kind !== 'build') return refuse('service:transform-change-unsupported');
-    if (order.status !== 'in-progress') return refuse('service:not-started');
-    // The town finishes the building when its time is up; the builder then hands it over.
-    const ledger = w3PropertyStateOf(world).construction?.completed[buildProcessId(order.orderId)];
-    if (ledger === undefined) return refuse(refusal('service:building-under-way'));
-    const propertyId =
-      propertyRegistryOf(world).byParcel[propertyParcelKey(ledger.parcelId, 'building-title')]!;
-    const next = transitionOrder(order, 'fulfill', providerAgentId, now, propertyId);
-    if (!next.ok) return refuse(next.reason);
-    return {
-      kind: 'commit',
-      capability: 'feature.service-complete',
-      effects: {
-        worldEvents: sequenced(
-          context,
-          envelopes(context, [orderChangedFact(context, next.order, 'fulfilled', propertyId)]),
-        ),
-      },
-      data: {
-        orderId: order.orderId,
-        propertyId,
-        status: next.order.status,
-      },
-    };
+    return refuse('service:transform-change-unsupported');
   }
 
   if (effect.kind === 'relocate') {

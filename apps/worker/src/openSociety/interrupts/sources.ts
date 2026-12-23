@@ -2,15 +2,19 @@ import { PROCUREMENT_SHORT } from '../enterprise/procurementWords';
 import {
   enterpriseRestockAlertKey,
   firmRecipeUnitsInStock,
+  isSiteCrew,
   overlayWrittenKeys,
   w3PropertyStateOf,
   type ConstructionCompletedPayload,
+  type ConstructionStalledPayload,
   type EnterpriseAutoRestockAlertedPayload,
   type EnterprisePlacedPayload,
   type FirmRecipe,
 } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
+import { stallText } from '../property/buildingLines';
+import { materialsReach } from '../property/siteSupply';
 import { residentActivityStage } from '../body/activityStage';
 import { GOVERNANCE_VOTE_WAKE_LEAD_MS, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
@@ -21,6 +25,7 @@ import { wardCareUrgentSource } from '../household/wardUrgentSignals';
 import { RESIDENT_MOOD_TERMS, moodSignalCrossings } from '@aivilization/society';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
+const DAY_MS = 86_400_000;
 const AXES = ['satiety', 'energy', 'health'] as const;
 
 /**
@@ -550,26 +555,65 @@ const enterpriseRestockAlertSource: InterruptSource = {
   },
 };
 
-/** `building-finished`: the town finished a building; its owner hears where it is and what it is for. */
+/** `building-finished`: whoever it belongs to hears of it, and so do the people who built it. */
 const buildingFinishedSource: InterruptSource = {
   type: 'building-finished',
   urgency: 'next-checkpoint',
-  detect: ({ state, effects, at }) =>
+  detect: ({ state, after, effects, at }) =>
     (effects.worldEvents ?? []).flatMap((event) => {
       if ((event as { readonly type: string }).type !== 'ConstructionCompleted') return [];
-      const { ledger, createdLocation } = event.payload as unknown as ConstructionCompletedPayload;
-      const work = w3PropertyStateOf(state.world).construction?.open[ledger.processId];
-      const ownerId = work?.principalId ?? work?.builderId;
-      if (ownerId === undefined || state.residents[ownerId] === undefined) return [];
+      const { ledger, ownerId, place } = event.payload as unknown as ConstructionCompletedPayload;
+      const { parcelId, processId } = ledger;
+      const site = w3PropertyStateOf(state.world).construction?.open[processId];
+      const firm = state.world.enterprises[site?.enterpriseId ?? ''];
+      const crew = firm !== undefined && site !== undefined && isSiteCrew(firm, site);
+      const tell = (id: string, text: string) =>
+        state.residents[id] === undefined ? [] : [detected(id, at, parcelId, text, [processId])];
       return [
-        detected(
+        ...tell(
           ownerId,
-          at,
-          ledger.parcelId,
-          `你的楼完工了：${createdLocation?.name ?? ledger.parcelId}。`,
-          [ledger.processId],
+          `你的楼完工了：${place.name}。${!crew ? '' : after?.world.enterprises[firm.enterpriseId]?.status === 'closed' ? '工钱结清了，工地班子散了，剩的钱和料都退给你了。' : '工地班子还欠着工钱，还没散：给它加钱，工人就能领。'}`,
         ),
+        ...(firm === undefined || firm.ownerAgentId === ownerId
+          ? []
+          : tell(
+              firm.ownerAgentId,
+              `「${firm.name}」包的楼盖好了（${parcelId}）：等房主确认，尾款就到账。`,
+            )),
+        ...(crew ? firm.employeeAgentIds : [])
+          .filter((id) => id !== ownerId)
+          .flatMap((id) =>
+            tell(
+              id,
+              `${parcelId} 的楼盖好了，「${firm!.name}」的活干完了。别的活见 query_table(topic="jobs")。`,
+            ),
+          ),
       ];
+    }),
+};
+
+/** `building-stalled`: a building stands still, or its money will not finish it. */
+const buildingStalledSource: InterruptSource = {
+  type: 'building-stalled',
+  urgency: 'next-checkpoint',
+  detect: ({ state, after, effects, at, actorId }) =>
+    (effects.worldEvents ?? []).flatMap((event) => {
+      if ((event as { readonly type: string }).type !== 'ConstructionStalled') return [];
+      const { processId, ...stall } = event.payload as unknown as ConstructionStalledPayload;
+      const { world } = after ?? state;
+      const site = w3PropertyStateOf(world).construction?.open[processId];
+      const builderId = world.enterprises[site?.enterpriseId ?? '']?.ownerAgentId;
+      if (site === undefined || builderId === undefined) return [];
+      const { enterpriseId, parcelId } = site;
+      const text = stallText(stall, { enterpriseId, reach: materialsReach(world, site) }, DAY_MS);
+      // Who has just begun it reads this in the answer to their call.
+      return state.residents[builderId] === undefined || builderId === actorId
+        ? []
+        : [
+            detected(builderId, at, `${processId}:${stall.at}`, `${parcelId} 的工地：${text}。`, [
+              processId,
+            ]),
+          ];
     }),
 };
 
@@ -609,6 +653,7 @@ const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   firmStockoutSource,
   enterpriseRestockAlertSource,
   buildingFinishedSource,
+  buildingStalledSource,
   leaseEndedSource,
 ];
 

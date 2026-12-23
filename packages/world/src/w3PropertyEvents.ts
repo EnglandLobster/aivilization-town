@@ -16,11 +16,13 @@ import type { AccountingTransaction } from '@aivilization/economy';
 import type { CompositeReading, FormatTemplate } from '@aivilization/knowledge';
 import type { ConstructionLedger } from '@aivilization/materials';
 import type {
-  BuiltFloor,
   BuiltStockLaw,
+  Construction,
+  ConstructionProgress,
   GrantableParcel,
   PropertyRecord,
 } from '@aivilization/premises';
+import type { ProcurementShort } from './procurement';
 import type {
   CompositeInventionRefusedPayload,
   CompositeInventionRegisteredPayload,
@@ -118,42 +120,56 @@ export type W3PropertyTransferredPayload = PropertyTransferredPayload & {
   };
 };
 
-/**
- * A construction process opened on a permitted parcel. The booked materials leave the builder's
- * inventory here and stay in the process until it completes.
- */
-export type ConstructionStartedPayload = {
-  readonly processId: string;
-  readonly permitId?: string;
-  readonly parcelId: string;
-  readonly buildingId: string;
-  /** The party who executes the work (same as principalId for a self-build). */
-  readonly builderId: string;
-  /** S5: the client whose parcel and materials are used and who receives the title. */
-  readonly principalId?: string;
-  /** S5: whose inventory the materials leave (absent: builderId). */
-  readonly materialsOwnerId?: string;
-  /** S5: the service order that commissioned this work, when it is a contract build. */
-  readonly serviceOrderId?: string;
-  readonly specId: string;
-  readonly floors: readonly BuiltFloor[];
-  readonly materials: Readonly<Record<string, number>>;
-  /** Tools/equipment batches used by this construction (e.g. a contract builder's tool). */
-  readonly equipmentIds?: readonly string[];
-  readonly laborTier: string;
-  readonly laborMs: number;
-  readonly durationMs: number;
-  readonly at: number;
-  /** `turnkey-construction-v1`: summary when materials were procured atomically at start. */
-  readonly turnkey?: TurnkeyConstructionSummary;
+/** A place on the map a building stands at, while it goes up and after. */
+export type BuildingPlace = {
+  readonly locationId: string;
+  readonly name: string;
+  readonly kind: 'residence' | 'production' | 'market' | 'social';
+  /** What people can do there: work on it, and then what the building's floors are for. */
+  readonly activityAffinities: readonly string[];
+  readonly capacity: number;
+  readonly parentLocationId: string;
+  readonly travelDurationSeconds: number;
 };
 
-export type TurnkeyConstructionSummary = {
-  readonly maxBudgetCents: number;
-  readonly localSpendCents: number;
-  readonly importSpendCents: number;
-  readonly ownUsedMaterials: Readonly<Record<string, number>>;
+/**
+ * Work on a building may begin: whose parcel, what goes up on it, the firm that builds it and the
+ * site people come to work at. Materials and wages are the firm's, bought and paid as anywhere.
+ */
+export type ConstructionStartedPayload = Construction & {
+  readonly permitId?: string;
+  /** Who had it built; the building goes to whoever holds the parcel when it is done. */
+  readonly principalId: string;
+  readonly enterpriseId: string;
+  /** When the firm promised it, under a contract; after that the holder may have another build on. */
+  readonly dueAt?: number;
+  readonly place: BuildingPlace;
+  readonly at: number;
 };
+
+/** Another firm goes on with a building that was left standing. */
+export type ConstructionTakenOverPayload = {
+  readonly processId: string;
+  readonly enterpriseId: string;
+  readonly dueAt?: number;
+  readonly at: number;
+};
+
+/** Why nothing gets built: what is missing, and for goods and money, what the purchase met. */
+export type ConstructionStall = {
+  readonly reason: 'materials' | 'money' | 'hands';
+  readonly commodities?: readonly string[];
+  readonly because?: ProcurementShort;
+  readonly at: number;
+};
+export type ConstructionStalledPayload = ConstructionStall & { readonly processId: string };
+
+/** A building going up, as far as it has come. */
+export type ConstructionSite = ConstructionStartedPayload &
+  ConstructionProgress & {
+    readonly lastWorkedAt?: number;
+    readonly stall?: ConstructionStall;
+  };
 
 /**
  * A completed construction: the booked ledger (every material to built stock or waste), the
@@ -163,21 +179,13 @@ export type TurnkeyConstructionSummary = {
  */
 export type ConstructionCompletedPayload = {
   readonly ledger: ConstructionLedger;
-  readonly builderId: string;
+  /** Who gets the building. */
+  readonly ownerId: string;
   /** The most floor the parcel may carry. */
   readonly floorAreaCeilingSqm: number;
   readonly openLedger?: { readonly law: BuiltStockLaw };
-  /** The reachable map location opened by this building, when its district has a gateway. */
-  readonly createdLocation?: {
-    readonly locationId: string;
-    readonly name: string;
-    readonly kind: 'residence' | 'production' | 'market' | 'social';
-    /** What people can do there: what the building's floors are for. */
-    readonly activityAffinities: readonly string[];
-    readonly capacity: number;
-    readonly parentLocationId: string;
-    readonly travelDurationSeconds: number;
-  };
+  /** The site, now the building. */
+  readonly place: BuildingPlace;
   readonly at: number;
 };
 
@@ -186,6 +194,8 @@ export const W3_PROPERTY_LOCAL_EVENT_TYPES = [
   'PatentRoyaltyPaid',
   'FranchiseRoyaltyPaid',
   'ConstructionStarted',
+  'ConstructionTakenOver',
+  'ConstructionStalled',
   'ConstructionCompleted',
   'PropertyInherited',
   'PropertySharesChanged',
@@ -197,6 +207,8 @@ export type W3PropertyLocalPayloadByType = {
   readonly PatentRoyaltyPaid: PatentRoyaltyPaidPayload;
   readonly FranchiseRoyaltyPaid: FranchiseRoyaltyPaidPayload;
   readonly ConstructionStarted: ConstructionStartedPayload;
+  readonly ConstructionTakenOver: ConstructionTakenOverPayload;
+  readonly ConstructionStalled: ConstructionStalledPayload;
   readonly ConstructionCompleted: ConstructionCompletedPayload;
   readonly PropertyInherited: PropertyInheritedPayload;
   readonly PropertySharesChanged: PropertySharesChangedPayload;

@@ -39,6 +39,14 @@ import type {
   ResidentLaborConfiguration,
   ResidentLaborTerms,
 } from './residentLaborModel';
+import {
+  goodsMissing,
+  nothingToBuild,
+  siteOfRecipe,
+  siteOnRecipe,
+  siteRecipeAt,
+  siteWorkMade,
+} from './construction';
 import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
 import type { IndustryFactoryPolicy } from './industryFactoryModel';
@@ -55,7 +63,7 @@ import {
   standingCropIdFromRecipe,
 } from './standingCrops';
 import { proficiencyStep, type WorkProficiencyTerms } from './gen2Terms';
-import { decideStationUse } from '@aivilization/premises';
+import { decideStationUse, workStockAllows } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
   nearestWorkplace,
@@ -159,23 +167,25 @@ export function residentLaborCommit(
   const standingCropId = standingCropIdFromRecipe(recipe?.id);
   const made =
     recipe && input.labor
-      ? standingCropId !== undefined
-        ? standingCropHarvestMade(
-            readStandingCrops(w)?.[standingCropId],
-            recipe,
-            enterprise.enterpriseId,
-            session.locationId,
-            fromMs,
-            session.elapsedMs,
-          )
-        : firmProductionMade(
-            recipe,
-            enterprise.inventory,
-            fromMs,
-            session.elapsedMs,
-            utilityCap,
-            input.useSpace,
-          )
+      ? siteOfRecipe(recipe.id) !== undefined
+        ? siteWorkMade(w, recipe, enterprise, fromMs, session.elapsedMs)
+        : standingCropId !== undefined
+          ? standingCropHarvestMade(
+              readStandingCrops(w)?.[standingCropId],
+              recipe,
+              enterprise.enterpriseId,
+              session.locationId,
+              fromMs,
+              session.elapsedMs,
+            )
+          : firmProductionMade(
+              recipe,
+              enterprise.inventory,
+              fromMs,
+              session.elapsedMs,
+              utilityCap,
+              input.useSpace,
+            )
       : undefined;
   const compensation = decideEarnedCompensation({
     enterprise,
@@ -430,7 +440,19 @@ export function handleResidentLabor(input: {
       const standingCropRecipe = explicitStandingCrop ?? defaultStandingCrop;
       let recipe: FirmRecipe | undefined;
       let factoryLine: ReturnType<typeof resolveFactoryLine>;
-      if (usingFactory) {
+      // On a building site people build.
+      const building = siteRecipeAt(w, enterprise.enterpriseId, actor.locationId);
+      if (building !== undefined) {
+        if (p.recipeId !== undefined) throw new RefusedError(refusal('unknown-recipe'));
+        const site = siteOnRecipe(w, building.id)!;
+        if (workStockAllows(site, enterprise.inventory) === 0)
+          throw new RefusedError(
+            refusal('firm-lacks-inputs', {
+              commodities: goodsMissing(site, enterprise.inventory),
+            }),
+          );
+        recipe = building;
+      } else if (usingFactory) {
         // Generation-2 firm work is production lines only; the simplified firm recipe path is gone.
         if (standingCropRecipe === undefined)
           factoryLine = resolveFactoryLine({
@@ -479,7 +501,7 @@ export function handleResidentLabor(input: {
           throw new RefusedError(refusal('owner-work-makes-a-recipe'));
       }
       // utility-network-v1: a firm under a committed zero-allocation utility outage cannot produce.
-      if (recipe !== undefined || factoryLine !== undefined) {
+      if (building === undefined && (recipe !== undefined || factoryLine !== undefined)) {
         const limit = enterpriseUtilityLimit(w, enterprise.enterpriseId, w.clock.now);
         if (limit?.blocked === true)
           throw new RefusedError(`utility-capacity-exhausted:${limit.carrier}`);
@@ -601,8 +623,9 @@ export function handleResidentLabor(input: {
         pay: false,
         ...(recipe
           ? {
+              // A building's work is counted in the hours of ordinary hands already.
               recipe:
-                step === undefined || step.output === 1
+                step === undefined || step.output === 1 || recipe === building
                   ? recipe
                   : { ...recipe, workMs: Math.max(1, Math.round(recipe.workMs / step.output)) },
             }
@@ -700,10 +723,12 @@ export function stopUnavailableResidentLabor(
         ? (actor.job ?? enterprise.occupationName) !== s.occupation
         : !enterprise.employeeAgentIds.some((id) => id === actorId) || actor.job !== s.occupation)
         ? ('employment-ended' as const)
-        : actor.physiology.energy <= state.configuration.critical.energy ||
-            actor.physiology.health <= state.configuration.critical.health
-          ? ('physical-unavailable' as const)
-          : undefined;
+        : nothingToBuild(w, state.recipeBySession?.[s.id]?.id, s.enterpriseId)
+          ? ('employment-ended' as const)
+          : actor.physiology.energy <= state.configuration.critical.energy ||
+              actor.physiology.health <= state.configuration.critical.health
+            ? ('physical-unavailable' as const)
+            : undefined;
     if (!reason) continue;
     const stopped = stopResidentLabor({
       state: state.process,

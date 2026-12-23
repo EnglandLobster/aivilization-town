@@ -82,6 +82,7 @@ const law: BuiltStockLaw = {
     {
       specId: 'brick',
       materialCosts: { brick: 2 },
+      workMsPerSqm: 3_600_000,
       maxFloors: 3,
       maxFloorAreaM2: 100,
       designLifeMs: 50 * 365 * DAY,

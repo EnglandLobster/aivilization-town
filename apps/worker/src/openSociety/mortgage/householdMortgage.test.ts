@@ -424,7 +424,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(afterBank.town_bank.loans[0]?.loan_id).toBe(loanInfo.loan_id);
     expect(afterBank.town_bank.loans[0]?.is_mortgage).toBe(true);
 
-    // 4. Apply permit, grant permit, and turnkey build 60㎡ house on mortgaged parcel.
+    // 4. Apply permit, grant permit, and build 60㎡ house on mortgaged parcel.
     const permitRes = runtime.invoke(buyer, {
       name: 'manage_property',
       arguments: { action: 'permit_apply', parcel_id: parcel!.parcel_id, area_sqm: 60 },
@@ -459,7 +459,10 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
         parcel_id: parcel!.parcel_id,
         area_sqm: 60,
         building_spec: propData.build_specs[0]!.spec_id,
-        max_budget_yuan: 200_000,
+        budget_yuan: 60_000,
+        daily_wage_yuan: 168,
+        open_slots: 4,
+        buy_from: 'cheapest',
       },
       requestId: 'a3-mtg-build',
     });

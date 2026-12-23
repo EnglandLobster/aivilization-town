@@ -21,13 +21,13 @@ test('only an explicit completion connects a parcel to later address events', ()
   const rows = [
     arrival,
     { type: 'LandGranted', payload: { grant: { granteeId: id, parcelId: 'p', price: 200 } } },
-    { type: 'ConstructionStarted', payload: { parcelId: 'p', buildingId: 'b', builderId: id } },
+    { type: 'ConstructionStarted', payload: { parcelId: 'p', buildingId: 'b', principalId: id } },
     {
       type: 'ConstructionCompleted',
       payload: {
         ledger: { parcelId: 'p', buildingId: 'b' },
-        builderId: id,
-        createdLocation: { locationId: 'building-gate' },
+        ownerId: id,
+        place: { locationId: 'building-gate' },
       },
     },
     arrival,

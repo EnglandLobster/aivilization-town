@@ -23,6 +23,7 @@ import {
   patentLicense,
   patentRead,
 } from './property/invention';
+import { buildingContract, buildingStart } from './property/building';
 import {
   landGrant,
   landRead,
@@ -55,6 +56,8 @@ const OPERATIONS: Readonly<
   'franchise.royalty': franchiseRoyalty,
   'permit.apply': permitApply,
   'permit.decide': permitDecide,
+  'building.start': buildingStart,
+  'building.contract': buildingContract,
   'land.grant': landGrant,
   'land.read': landRead,
   'property.sell': propertySell,

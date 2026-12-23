@@ -27,7 +27,7 @@ import {
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { presentAtPlace } from '../nearby/nearbyIndex';
-import { buildingLines } from '../property/buildingLines';
+import { buildCalls, buildingLines } from '../property/buildingLines';
 import { holdsOffice } from '../property/context';
 import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
@@ -609,7 +609,7 @@ function permitLines(
       used[permit.permitId] === undefined
     )
       lines.push(
-        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准：可以开工 manage_property(action="build", parcel_id="${permit.parcelId}", area_sqm=${permit.floorAreaSqm}, max_budget_yuan=<建材最多花多少元>)`,
+        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准（${permit.floorAreaSqm}㎡），可以开工。${buildCalls(permit.parcelId)}`,
       );
   }
   return lines;

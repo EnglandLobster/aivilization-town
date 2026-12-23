@@ -143,7 +143,6 @@ const WORDS: Dictionary = {
       'bundle:insufficient-funds',
       'prepaid-card:insufficient-funds',
       'prepaid-card:seller-insufficient-funds',
-      'construction:turnkey-insufficient-cash',
       'market:insufficient-funds',
       'insufficient funds for outwork fare',
       'insufficient funds for home leave fare',
@@ -342,7 +341,6 @@ const WORDS: Dictionary = {
       'permit:unknown-permit',
       'construction:unknown-parcel',
       'property:unknown-property',
-      'construction:unknown-materials-owner',
     ],
     { message: '没有这处地块、产业或许可。', next: '编号见 query_table(topic="property")。' },
   ),
@@ -648,10 +646,22 @@ const WORDS: Dictionary = {
     message: `这块地上最多能盖 ${ceilingSqm} ㎡。`,
     next: '把 area_sqm 降到这个数以内。',
   }),
-  'construction:materials-short': ({ port, commodities }) => ({
-    message: `材料没有凑齐（${commodities.join('、')}）${port ? '：口岸今天能进的已经用完了' : ''}。没有开工，也没有花钱。`,
-    next: port ? '明天再开工，或减小 area_sqm。' : '过些时候再开工，或自己先备好这些材料。',
+  'construction:crew-at-work': ({ firmName, enterpriseId }) => ({
+    message: `你自己的「${firmName}」正在盖这栋楼。`,
+    next: `改工钱或人数：manage_enterprise(action="post_job", firm_id="${enterpriseId}", …)；加钱：action="fund"；要换人盖，先把它关掉：action="close"。`,
   }),
+  'construction:under-contract': ({ firmName, dueAt }, { time }) => ({
+    message: `「${firmName}」答应 ${time(dueAt)} 前盖好，还没到期，不能换人。`,
+    next: '等到期，或跟对方商量。',
+  }),
+  'construction:own-firm': {
+    message: '那是你自己的店，不用跟自己签约。',
+    next: '用 manage_property(action="build", …) 直接开工。',
+  },
+  'construction:advance-below-price': {
+    message: '先付的钱要少于总价。',
+    next: '把 amount_yuan 改小；尾款等楼盖好、你确认了才付。',
+  },
   'permit:floor-area-above-ratio': ({ ceilingSqm }) => ({
     message: `这块地上最多能盖 ${ceilingSqm} ㎡。`,
     next: '把 area_sqm 降到这个数以内。',
@@ -670,10 +680,6 @@ const WORDS: Dictionary = {
     next: '再写上 reason="<为什么不批>"。',
   },
   'permit:self-decision': { message: '不能批自己的申请。' },
-  'construction:turnkey-over-budget': {
-    message: '材料总价超过你的 max_budget_yuan，没有开工，也没有花钱。',
-    next: '提高预算，或减小 area_sqm。',
-  },
   'see-doctor-not-at-a-clinic': {
     message: '看病要到卫生院。',
     next: '先调用 go_to(destination="卫生院")。',
@@ -849,7 +855,7 @@ const WORDS: Dictionary = {
     message:
       remaining > 0
         ? `口岸今天只剩 ${remaining} 份${commodity}的额度。`
-        : `口岸今天${commodity}的额度用完了，明天再试。`,
+        : `口岸今天${commodity}的额度用完了，每天 00:00 换新额度，那时再试。`,
   }),
   'withdrawal-exceeds-deposit': ({ requestedCents, availableCents }, { yuan }) => ({
     message: `要取 ${yuan(requestedCents)}，能取的存款只有 ${yuan(availableCents)}。`,

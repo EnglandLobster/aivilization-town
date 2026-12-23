@@ -1,6 +1,7 @@
 /**
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
+import type { BuyFrom } from '@aivilization/enterprise';
 import { type RefusalReason } from '@aivilization/sim-core';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
@@ -40,7 +41,7 @@ export type ShopPolicyChange = {
   }[];
   readonly removeSkus?: readonly string[];
   readonly autoRestock?: boolean | undefined;
-  readonly preferLocal?: boolean | undefined;
+  readonly buyFrom?: BuyFrom | undefined;
   readonly cashReserveCents?: number | undefined;
   /** The whole list of delegated managers; empty removes them all. */
   readonly managerIds?: readonly string[] | undefined;
@@ -65,17 +66,6 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly enterpriseId: string;
     readonly change: ShopPolicyChange;
-    readonly requestId: string;
-  }) => AiToolResult;
-  /** Circuit B: Victoria-3 turnkey construction start (`manage_property`, build). */
-  readonly onTurnkeyBuild: (input: {
-    readonly actorId: string;
-    readonly parcelId: string;
-    /** Absent: as much as the permit covers. */
-    readonly areaSqm?: number;
-    readonly estimateYuan: (areaSqm: number) => number | undefined;
-    readonly spec?: string;
-    readonly maxBudgetCents: number;
     readonly requestId: string;
   }) => AiToolResult;
   /** Batch A3: cooperative spouse mutual-aid transfer (`payments.transfer`, purpose `family`). */

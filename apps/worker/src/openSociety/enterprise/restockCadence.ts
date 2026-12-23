@@ -19,34 +19,25 @@
  */
 import { nextOfferWithRevision } from '@aivilization/commerce';
 import type { PortDepthUsage } from '@aivilization/economy';
-import {
-  asCommandId,
-  asCommandIdempotencyKey,
-  asSimulationId,
-  createEventEnvelope,
-} from '@aivilization/sim-core';
+import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   canonicalAutoCounterOfferId,
+  constructionSites,
   defaultStateOwnedOperatingPolicy,
   enterpriseRestockAlertKey,
-  handleAgentImportCommodityCommand,
-  handleAgentTradePortCommand,
+  firmPurchaseEvents,
   planMarketProcurement,
   readEnterpriseRestockAlerts,
   readStateOwnedState,
-  residentCommerceEvent,
   resolveEnterpriseTradingPlaceId,
   type EnterpriseAutoRestockAlertedPayload,
   type EnterpriseAutoRestockAlertReason,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import {
-  currentPortDepthUsage,
-  outsidePortSeedOf,
-  outsidePortTermsOf,
-} from '../outsidePortCommands';
+import { currentPortDepthUsage } from '../outsidePortCommands';
+import { supplySite } from '../property/siteSupply';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /** 6 simulated hours between auto-restock checks (4 boundaries per day). */
@@ -248,7 +239,7 @@ export function runEnterpriseAutoRestock(
             buyerKind: 'enterprise',
             actorAgentId: firm.ownerAgentId,
             needs: { [commodity]: deficit },
-            preferLocal: policy.preferLocal,
+            buyFrom: policy.buyFrom,
             ...(sku.maxBuyPriceCents === undefined
               ? {}
               : { maxUnitPriceByGood: { [commodity]: sku.maxBuyPriceCents } }),
@@ -281,79 +272,20 @@ export function runEnterpriseAutoRestock(
               `${slotIndex}:${firm.enterpriseId}:${commodity}:${alertReason}`,
             );
           } else {
-            for (let idx = 0; idx < plan.allocations.length; idx += 1) {
-              const alloc = plan.allocations[idx]!;
-              if (alloc.source === 'local-counter') {
-                const res = residentCommerceEvent({
-                  projection: working,
-                  actorId: firm.ownerAgentId,
-                  command: {
-                    type: 'orders.buy-now',
-                    id: `restock:${slotIndex}:${firm.enterpriseId}:${commodity}:local:${idx}`,
-                    offerId: alloc.offerId,
-                    offerRevision: alloc.offerRevision,
-                    quantity: alloc.quantity,
-                    asEnterpriseId: firm.enterpriseId,
-                  },
-                  requestId: `${requestId}:restock:${slotIndex}:${firm.enterpriseId}:${idx}`,
-                  simulationId: manifest.simulationId,
-                  nextSequence: seq,
-                  inTownCounterErrand: true,
-                });
-                if (res.accepted) {
-                  for (const ev of res.events) emit(ev);
-                }
-              } else if (alloc.mode === 'port-v3' && portTerms !== undefined) {
-                const portRes = handleAgentTradePortCommand({
-                  command: {
-                    id: `restock:${slotIndex}:${firm.enterpriseId}:${commodity}:port:${idx}`,
-                    simulationId: manifest.simulationId,
-                    issuedAt: boundary,
-                    actorId: firm.ownerAgentId,
-                    payload: {
-                      commodity: alloc.commodity,
-                      direction: 'import',
-                      quantity: alloc.quantity,
-                      asEnterpriseId: firm.enterpriseId,
-                    },
-                  },
-                  projection: working,
-                  nextSequence: seq,
-                  terms: portTerms,
-                  seed: portSeed,
-                  usage: portUsage,
-                });
-                if (portRes.status === 'accepted') {
-                  emit(portRes.event);
-                  portUsage = portRes.usage;
-                }
-              } else if (extPolicy !== undefined) {
-                const extEvents = handleAgentImportCommodityCommand({
-                  command: {
-                    id: asCommandId(
-                      `restock:${slotIndex}:${firm.enterpriseId}:${commodity}:ext:${idx}`,
-                    ),
-                    simulationId: asSimulationId(manifest.simulationId),
-                    type: 'AgentImportCommodity',
-                    idempotencyKey: asCommandIdempotencyKey(
-                      `restock:${slotIndex}:${firm.enterpriseId}:${commodity}:ext:${idx}`,
-                    ),
-                    issuedAt: boundary,
-                    source: 'system',
-                    actorId: firm.ownerAgentId,
-                    payload: {
-                      commodityName: alloc.commodity,
-                      quantity: alloc.quantity,
-                      asEnterpriseId: firm.enterpriseId,
-                    },
-                  },
-                  projection: working,
-                  nextSequence: seq,
-                  policy: extPolicy,
-                });
-                for (const ev of extEvents) emit(ev);
-              }
-            }
+            const bought = firmPurchaseEvents({
+              projection: working,
+              enterpriseId: firm.enterpriseId,
+              allocations: plan.allocations,
+              ...(portTerms === undefined ? {} : { portTerms, portSeed }),
+              portUsage,
+              ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
+              simulationId: manifest.simulationId,
+              requestId: `${requestId}:restock:${slotIndex}:${firm.enterpriseId}:${commodity}`,
+              nextSequence: seq,
+              at: boundary,
+            });
+            for (const event of bought.events) emit(event);
+            portUsage = bought.portUsage;
           }
         }
       }
@@ -376,6 +308,21 @@ export function runEnterpriseAutoRestock(
       });
       for (const ev of synced.events) emit(ev);
     }
+  }
+
+  // Building sites: what the work still needs is what its firm is short of.
+  for (const site of constructionSites(working)) {
+    const supplied = supplySite({
+      world: working,
+      manifest,
+      site,
+      portUsage,
+      requestId: `${requestId}:site:${slotIndex}:${site.processId}`,
+      nextSequence: seq,
+      at: boundary,
+    });
+    for (const event of supplied.events) emit(event);
+    portUsage = supplied.portUsage;
   }
 
   return { world: working, events, nextSequence: seq, portUsage };
@@ -613,14 +560,11 @@ export function advanceEnterpriseRestockCadences(input: {
   const hasOperatingPolicy = Object.values(input.state.world.enterprises).some(
     (firm) => firm.operatingPolicy !== undefined,
   );
-  if (!hasStateOwned && !hasOperatingPolicy) return undefined;
+  if (!hasStateOwned && !hasOperatingPolicy && constructionSites(input.state.world).length === 0)
+    return undefined;
 
   const boundaries = enumerateRestockBoundaries(input.from, input.now);
   if (boundaries.length === 0) return undefined;
-
-  const portTerms = outsidePortTermsOf(input.manifest);
-  void portTerms;
-  void outsidePortSeedOf;
 
   let working = input.state.world;
   let seq = input.state.worldSequence + 1;

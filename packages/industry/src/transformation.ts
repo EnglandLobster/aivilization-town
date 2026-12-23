@@ -122,17 +122,6 @@ export function toolTimeSavingBps(rule: MethodToolRule, capability: number): num
   return Math.round(rule.maxTimeSavingBps * bounded);
 }
 
-/** Combined work-time factor for the selected tools on the method's tool rules. */
-export function toolTimeSavingFactor(
-  rules: readonly MethodToolRule[],
-  capabilities: readonly number[],
-): number {
-  let factor = 1;
-  for (let index = 0; index < rules.length; index += 1)
-    factor *= 1 - toolTimeSavingBps(rules[index]!, capabilities[index] ?? 0) / 10_000;
-  return factor;
-}
-
 export const METHOD_CAPACITY_SEMANTICS = ['time-slot', 'area-season', 'storage'] as const;
 export type MethodCapacitySemantics = (typeof METHOD_CAPACITY_SEMANTICS)[number];
 

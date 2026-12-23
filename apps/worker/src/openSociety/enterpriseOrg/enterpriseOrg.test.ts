@@ -154,7 +154,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         arguments: {
           firm_id: firm.enterpriseId,
           auto_restock: true,
-          prefer_local: true,
+          buy_from: 'town-first',
           cash_reserve_yuan: 200,
           manager_ids: [candidate],
           piece_bonus_yuan: 5,

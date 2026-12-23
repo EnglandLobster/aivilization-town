@@ -184,7 +184,7 @@ function estimateProcurement(
     buyerKind: 'enterprise',
     actorAgentId: actorId,
     needs: materials,
-    preferLocal: true,
+    buyFrom: 'town-first',
     maxTotalCents: Number.MAX_SAFE_INTEGER,
     ...(portTerms === undefined
       ? {}
@@ -357,7 +357,7 @@ export function planPublicInfraUpgrade(input: {
     buyerKind: 'enterprise',
     actorAgentId: actorId,
     needs: materials,
-    preferLocal: true,
+    buyFrom: 'town-first',
     maxTotalCents: Math.max(0, budgetCap),
     ...(portTerms === undefined
       ? {}

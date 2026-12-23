@@ -37,8 +37,6 @@ import {
   handlePropertyLien,
   handlePropertyLienRelease,
   handlePropertySale,
-  industryUseSpaceConfigOf,
-  nominalConstructionMaterials,
   propertyRegistryOf,
   w3PropertyStateOf,
   writeW3PropertyProjection,
@@ -46,7 +44,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import { localLowestCounterPriceCents, outsideAskCents } from '../aiNative/sourcing';
+import { estimateBuildCents } from '../property/buildCost';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { explainRefusal } from '../aiNative/refusals';
 import { centsToYuan, dayLengthOfState } from '../aiNative/selfHeal';
@@ -99,51 +97,6 @@ export type MortgagePlan = {
   readonly callExample?: string;
 };
 
-/** Estimate construction materials cost for a square-meter target (pure read from market/port). */
-export function estimateBuildCostCents(input: {
-  readonly state: OpenSocietyState;
-  readonly manifest: OpenSocietyManifest;
-  readonly policies: WorldCommandPolicies;
-  readonly actorId: string;
-  readonly areaSqm: number;
-  readonly specId?: string;
-}): number | undefined {
-  const law = input.manifest.townDefinition?.w2?.builtStock;
-  if (law === undefined) return undefined;
-  const spec =
-    (input.specId === undefined ? undefined : law.specs.find((s) => s.specId === input.specId)) ??
-    law.specs[0];
-  if (spec === undefined) return undefined;
-  const useSpace = industryUseSpaceConfigOf(input.manifest.townDefinition?.industry);
-  const materials = nominalConstructionMaterials({
-    spec,
-    floorAreaSqm: input.areaSqm,
-    ...(useSpace === undefined ? {} : { useSpace }),
-  });
-  const ctx = {
-    state: input.state,
-    manifest: input.manifest,
-    policies: input.policies,
-    actorId: input.actorId,
-  };
-  let localCents = 0;
-  let outsideCents = 0;
-  let hasLocal = true;
-  let hasOutside = true;
-  for (const [good, qty] of Object.entries(materials)) {
-    if (qty <= 0) continue;
-    const local = localLowestCounterPriceCents(ctx, good);
-    if (local === undefined) hasLocal = false;
-    else localCents += qty * local;
-    const outside = outsideAskCents(ctx, good);
-    if (outside === undefined) hasOutside = false;
-    else outsideCents += qty * outside;
-  }
-  if (hasLocal) return Math.round(localCents);
-  if (hasOutside) return Math.round(outsideCents);
-  return undefined;
-}
-
 /** Find a property record held by `actorId` matching either `propertyId` or `parcelId`. */
 export function resolveHeldMortgageCollateral(
   world: WorldProjection,
@@ -178,14 +131,7 @@ export function estimateCollateralValueCents(input: {
   const floorPrice = landTerm?.floorPrice ?? 0;
   const landValue = Math.max(lastPrice, grantPrice, floorPrice);
   const areaSqm = input.areaSqm ?? landTerm?.areaSqm ?? 60;
-  const buildEstimate =
-    estimateBuildCostCents({
-      state: input.state,
-      manifest: input.manifest,
-      policies: input.policies,
-      actorId: input.actorId,
-      areaSqm: Math.min(Math.max(areaSqm, 40), 100),
-    }) ?? 0;
+  const buildEstimate = estimateBuildCents(input, Math.min(Math.max(areaSqm, 40), 100)) ?? 0;
   return Math.max(landValue + buildEstimate, 1);
 }
 
@@ -314,14 +260,7 @@ export function buildMortgagePlans(input: {
 
   // 2. Illustrative 60㎡ build+land plan when resident holds no unliened property yet.
   if (plans.length === 0) {
-    const sampleBuild =
-      estimateBuildCostCents({
-        state: input.state,
-        manifest: input.manifest,
-        policies: input.policies,
-        actorId: input.actorId,
-        areaSqm: 60,
-      }) ?? 3_000_000;
+    const sampleBuild = estimateBuildCents(input, 60) ?? 3_000_000;
     const sampleParcel = (input.manifest.townDefinition?.w3?.landGrant?.parcels ?? []).find(
       (entry) => p.landGrants?.[entry.parcelId] === undefined,
     );

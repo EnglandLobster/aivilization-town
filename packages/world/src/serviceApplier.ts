@@ -179,21 +179,6 @@ export function applyServiceEvent(
         toolDurability: { ...current.toolDurability, [p.batchId]: p.durability },
       });
     }
-    case 'ServiceEquipmentWorn': {
-      const p = payload as Extract<WorldEvent, { type: 'ServiceEquipmentWorn' }>['payload'];
-      const current = industryStateOf(projection);
-      const batch = current.batches[p.batchId];
-      if (batch === undefined) throw new Error(`service-tool-unknown:${p.batchId}`);
-      if (!(p.wear > 0) || p.durability < -1e-9)
-        throw new Error(`service-tool-wear-invalid:${p.batchId}`);
-      const before = current.toolDurability[p.batchId] ?? batch.coordinates['durability'] ?? 1;
-      if (Math.abs(before - p.wear - p.durability) > 1e-9)
-        throw new Error(`service-tool-wear-mismatch:${p.batchId}`);
-      return writeIndustryProjection(projection, {
-        ...current,
-        toolDurability: { ...current.toolDurability, [p.batchId]: p.durability },
-      });
-    }
     default:
       return undefined;
   }

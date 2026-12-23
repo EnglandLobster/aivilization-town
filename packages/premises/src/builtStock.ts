@@ -39,6 +39,8 @@ export type StructuralSpec = {
   readonly materialRequirements?: readonly Requirement[];
   readonly maxFloors: number;
   readonly maxFloorAreaM2: number;
+  /** One person's work on a square metre, in milliseconds. */
+  readonly workMsPerSqm: number;
   /** Design life in simulation milliseconds. */
   readonly designLifeMs: number;
 };
@@ -181,6 +183,8 @@ export function assertBuiltStockTerms(terms: BuiltStockTerms): void {
       throw new Error(`invalid-built-stock-terms:spec:max-floors:${spec.specId}`);
     if (!isPositive(spec.maxFloorAreaM2))
       throw new Error(`invalid-built-stock-terms:spec:max-area:${spec.specId}`);
+    if (!Number.isSafeInteger(spec.workMsPerSqm) || spec.workMsPerSqm <= 0)
+      throw new Error(`invalid-built-stock-terms:spec:work:${spec.specId}`);
     if (!isPositive(spec.designLifeMs))
       throw new Error(`invalid-built-stock-terms:spec:design-life:${spec.specId}`);
   }

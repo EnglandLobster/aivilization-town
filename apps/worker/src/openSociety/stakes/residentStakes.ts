@@ -2,8 +2,10 @@ import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
 import {
   firmRecipeUnitsInStock,
+  isSiteCrew,
   parseEnterprisePartyId,
   readDemandCallProjection,
+  sitesOfFirm,
   utilityNetworkLedgerOf,
   type WorldCommandPolicies,
 } from '@aivilization/world';
@@ -314,7 +316,15 @@ export function residentStakes(
           });
         // Retail / non-recipe firms: surface when nothing is on sale at all so a sold-out shop
         // owner knows whether to shelve backroom stock or procure from market/port.
-        if (recipe === undefined && !firmCounters.some((offer) => (offer.shelf ?? 0) > 0)) {
+        // A crew that is there to put up a building has nothing to sell.
+        const isCrew = sitesOfFirm(state.world, enterprise.enterpriseId).some((site) =>
+          isSiteCrew(enterprise, site),
+        );
+        if (
+          recipe === undefined &&
+          !isCrew &&
+          !firmCounters.some((offer) => (offer.shelf ?? 0) > 0)
+        ) {
           const onHand = Object.keys(enterprise.inventory)
             .filter((good) => enterprise.inventory[good]! >= 1)
             .sort((a, b) => a.localeCompare(b, 'zh'))

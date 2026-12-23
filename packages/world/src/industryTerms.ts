@@ -140,4 +140,4 @@ export function industryCatalogFreezeMatches(
   );
 }
 
-export { toolTimeSavingBps, toolTimeSavingFactor } from '@aivilization/industry';
+export { toolTimeSavingBps } from '@aivilization/industry';

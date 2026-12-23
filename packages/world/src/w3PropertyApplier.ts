@@ -33,7 +33,7 @@ import {
   withoutPropertyLien,
   type PropertyLienKind,
 } from '@aivilization/premises';
-import { normalizeInventoryQuantity, type AccountingTransaction } from '@aivilization/economy';
+import { type AccountingTransaction } from '@aivilization/economy';
 import { asLocationId } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -48,7 +48,10 @@ import {
 import type {
   CompositeProducedPayload,
   ConstructionCompletedPayload,
+  ConstructionSite,
+  ConstructionStalledPayload,
   ConstructionStartedPayload,
+  ConstructionTakenOverPayload,
   FranchiseRoyaltyPaidPayload,
   W3CompositeRefusedPayload,
   W3CompositeRegisteredPayload,
@@ -90,17 +93,10 @@ function applyConstructionCompleted(
     throw new Error(`construction-not-open:${payload.ledger.processId}`);
   if (!constructionLedgerConserves(payload.ledger))
     throw new Error(`construction-material-not-conserved:${payload.ledger.processId}`);
-  // Every unit that left the builder at the start is accounted for: built stock or waste.
-  for (const [commodity, quantity] of Object.entries(open.materials))
+  // Every unit that went into the building is accounted for: built stock or waste.
+  for (const [commodity, quantity] of Object.entries(open.used))
     if (Math.abs((payload.ledger.materialInByCommodity[commodity] ?? 0) - quantity) > 1e-9)
       throw new Error(`construction-ledger-mismatch:${commodity}`);
-  for (const equipmentId of open.equipmentIds ?? [])
-    if (
-      !payload.ledger.lines.some(
-        (line) => line.kind === 'equipment' && line.equipmentId === equipmentId,
-      )
-    )
-      throw new Error(`construction-equipment-mismatch:${equipmentId}`);
   const waste = { ...construction.waste };
   for (const [commodity, quantity] of Object.entries(payload.ledger.wasteByCommodity))
     waste[commodity] = Math.round(((waste[commodity] ?? 0) + quantity) * 1e9) / 1e9;
@@ -134,47 +130,67 @@ function applyConstructionCompleted(
       },
     };
   next = { ...next, premises: { ...premises, builtStock: ledger } };
-  const loc = payload.createdLocation;
-  if (loc !== undefined) {
-    const parent = next.locations[loc.parentLocationId];
-    if (parent?.connections !== undefined && next.locations[loc.locationId] === undefined) {
-      const locationId = asLocationId(loc.locationId);
-      next = {
-        ...next,
-        locations: {
-          ...next.locations,
-          [loc.locationId]: {
-            locationId,
-            name: loc.name,
-            kind: loc.kind,
-            capacity: loc.capacity,
-            activityAffinities: [...loc.activityAffinities],
-            source: `built-stock:${payload.ledger.parcelId}:${payload.ledger.buildingId}`,
-            connections: [
-              {
-                targetLocationId: parent.locationId,
-                travelDurationSeconds: loc.travelDurationSeconds,
-              },
-            ],
-            ...(parent.regionId === undefined ? {} : { regionId: parent.regionId }),
-            ...(parent.areaId === undefined ? {} : { areaId: parent.areaId }),
-          },
-          [parent.locationId]: {
-            ...parent,
-            connections: [
-              ...parent.connections,
-              {
-                targetLocationId: locationId,
-                travelDurationSeconds: loc.travelDurationSeconds,
-              },
-            ],
-          },
-        },
-      };
-    }
-  }
-  return next;
+  const site = next.locations[payload.place.locationId];
+  if (site === undefined) throw new Error(`construction-without-site:${payload.ledger.processId}`);
+  const { name, kind, capacity, activityAffinities } = payload.place;
+  return {
+    ...next,
+    locations: {
+      ...next.locations,
+      [payload.place.locationId]: {
+        ...site,
+        name,
+        kind,
+        capacity,
+        activityAffinities: [...activityAffinities],
+      },
+    },
+  };
 }
+
+/** Puts a building site on the map, a short way off the street it stands on. */
+function withSite(projection: WorldProjection, site: ConstructionStartedPayload): WorldProjection {
+  const { place } = site;
+  const street = projection.locations[place.parentLocationId];
+  if (street?.connections === undefined || projection.locations[place.locationId] !== undefined)
+    throw new Error(`construction-site-off-the-map:${site.processId}`);
+  const locationId = asLocationId(place.locationId);
+  const way = { travelDurationSeconds: place.travelDurationSeconds };
+  return {
+    ...projection,
+    locations: {
+      ...projection.locations,
+      [locationId]: {
+        locationId,
+        name: place.name,
+        kind: place.kind,
+        capacity: place.capacity,
+        activityAffinities: [...place.activityAffinities],
+        source: `built-stock:${site.parcelId}:${site.buildingId}`,
+        connections: [{ targetLocationId: street.locationId, ...way }],
+        ...(street.regionId === undefined ? {} : { regionId: street.regionId }),
+        ...(street.areaId === undefined ? {} : { areaId: street.areaId }),
+      },
+      [street.locationId]: {
+        ...street,
+        connections: [...street.connections, { targetLocationId: locationId, ...way }],
+      },
+    },
+  };
+}
+
+/** A site changed by what happened on it. */
+const updateSite = (
+  projection: WorldProjection,
+  processId: string,
+  change: (site: ConstructionSite) => ConstructionSite,
+): WorldProjection =>
+  update(projection, (state) => {
+    const site = state.construction?.open[processId];
+    if (site === undefined) throw new Error(`construction-not-open:${processId}`);
+    const open = { ...state.construction!.open, [processId]: change(site) };
+    return { ...state, construction: { ...state.construction!, open } };
+  });
 
 export function applyW3PropertyEvent(
   projection: WorldProjection,
@@ -284,32 +300,7 @@ export function applyW3PropertyEvent(
     }
     case 'ConstructionStarted': {
       const p = payload as ConstructionStartedPayload;
-      const materialsOwnerId = p.materialsOwnerId ?? p.builderId;
-      const next =
-        projection.enterprises[materialsOwnerId] === undefined
-          ? adjustAgentInventory(projection, materialsOwnerId, sumGoods(p.materials, -1), type)
-          : (() => {
-              const enterprise = projection.enterprises[materialsOwnerId];
-              const inventory = { ...enterprise.inventory };
-              for (const [commodity, change] of Object.entries(sumGoods(p.materials, -1))) {
-                const rawValue = (inventory[commodity] ?? 0) + change;
-                if (rawValue < -1e-9)
-                  throw new Error(
-                    `w3-property-inventory-overdrawn:${type}:${materialsOwnerId}:${commodity}`,
-                  );
-                const value = normalizeInventoryQuantity(rawValue);
-                if (value === 0) delete inventory[commodity];
-                else inventory[commodity] = value;
-              }
-              return {
-                ...projection,
-                enterprises: {
-                  ...projection.enterprises,
-                  [materialsOwnerId]: { ...enterprise, inventory },
-                },
-              };
-            })();
-      return update(next, (state) => {
+      return update(withSite(projection, p), (state) => {
         const construction = state.construction ?? { open: {}, completed: {}, waste: {} };
         if (construction.open[p.processId] !== undefined || construction.completed[p.processId])
           throw new Error(`construction-duplicate:${p.processId}`);
@@ -319,13 +310,26 @@ export function applyW3PropertyEvent(
           ...state,
           construction: {
             ...construction,
-            open: { ...construction.open, [p.processId]: p },
+            open: { ...construction.open, [p.processId]: { ...p, workedMs: 0, used: {} } },
             ...(p.permitId === undefined
               ? {}
               : { usedPermits: { ...construction.usedPermits, [p.permitId]: p.processId } }),
           },
         };
       });
+    }
+    case 'ConstructionTakenOver': {
+      const { processId, enterpriseId, dueAt } = payload as ConstructionTakenOverPayload;
+      return updateSite(projection, processId, (site) => {
+        const { dueAt: _due, stall: _stall, ...standing } = site;
+        void _due;
+        void _stall;
+        return { ...standing, enterpriseId, ...(dueAt === undefined ? {} : { dueAt }) };
+      });
+    }
+    case 'ConstructionStalled': {
+      const { processId, ...stall } = payload as ConstructionStalledPayload;
+      return updateSite(projection, processId, (site) => ({ ...site, stall }));
     }
     case 'ConstructionCompleted':
       return applyConstructionCompleted(projection, payload as ConstructionCompletedPayload);

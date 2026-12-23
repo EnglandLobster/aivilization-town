@@ -124,49 +124,8 @@ export function allocateRequirementsFromInventory(input: {
 }
 
 /**
- * Resolve the material need of a structural spec against an inventory by requirements when the
- * spec carries them and the use-space config is present; otherwise falls back to the calibrated
- * `materialCosts` table (legacy definitions and their unchanged tests).
- */
-export function resolveConstructionMaterials(input: {
-  readonly spec: Pick<StructuralSpec, 'materialCosts' | 'materialRequirements'>;
-  readonly floorAreaSqm: number;
-  readonly inventory: Inventory;
-  readonly useSpace?: UseSpaceConfig;
-}):
-  | { readonly ok: true; readonly materials: Readonly<Record<string, number>> }
-  | { readonly ok: false; readonly missing: readonly string[] } {
-  if (input.spec.materialRequirements !== undefined && input.useSpace !== undefined) {
-    const demands = input.spec.materialRequirements.map((requirement, index) => ({
-      demandId: requirement.preferredDefinitionId ?? `material-${index}`,
-      requirement,
-      multiplier: input.floorAreaSqm,
-    }));
-    const allocated = allocateRequirementsFromInventory({
-      demands,
-      inventory: input.inventory,
-      terms: input.useSpace.terms,
-    });
-    if (!allocated.ok) return allocated;
-    return {
-      ok: true,
-      materials: Object.fromEntries(
-        Object.entries(allocated.goods).map(([good, quantity]) => [good, stable(quantity)]),
-      ),
-    };
-  }
-  const need = constructionMaterialNeed(input.spec.materialCosts, input.floorAreaSqm);
-  const missing = Object.entries(need)
-    .filter(([good, quantity]) => (input.inventory[good] ?? 0) + 1e-9 < quantity)
-    .map(([good]) => good);
-  if (missing.length > 0) return { ok: false, missing: missing.sort() };
-  return { ok: true, materials: need };
-}
-
-/**
- * Nominal per-good materials used for menu text/shortfall display (before allocation). With
- * requirement lines this reads the pinned seed good or the requirement's first eligible kind;
- * otherwise it is the calibrated `materialCosts` table.
+ * What a building of this area takes, by good: the pinned good of each requirement line, or the
+ * calibrated `materialCosts` table.
  */
 export function nominalConstructionMaterials(input: {
   readonly spec: Pick<StructuralSpec, 'materialCosts' | 'materialRequirements'>;

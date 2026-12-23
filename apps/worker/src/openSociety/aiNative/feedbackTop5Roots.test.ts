@@ -167,7 +167,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     const policyRes = invokeAi(runtime, owner, 'set_shop_policy', {
       firm_id: shop.enterpriseId,
       auto_restock: true,
-      prefer_local: true,
+      buy_from: 'town-first',
       cash_reserve_yuan: 0,
       skus: [
         {

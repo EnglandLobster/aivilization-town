@@ -5,7 +5,7 @@
  * every cent crossing the town's external boundary (including `PassersByServed`, which has no
  * embedded `AccountingTransaction`) is accounted for exactly once with zero drift:
  *   - 4 Inflow buckets: export, visitorSpend, outworkRemittance, fiscalTransfer (+ otherInflow)
- *   - Outflow buckets: import (port incl. Circuit A auto-restock, online, housing Circuit B)
+ *   - Outflow buckets: import (port incl. Circuit A auto-restock, online, building material)
  *     (+ otherOutflow)
  *
  * Memory is O(1) bounded: one cumulative `lifetime` bucket plus up to 48 hourly rolling buckets

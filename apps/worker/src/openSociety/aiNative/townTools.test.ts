@@ -532,24 +532,11 @@ describe('business', () => {
     ]);
   });
 
-  test('building needs a budget, in cents once it is given', () => {
+  test('building needs to know the money, the wage, the hands and whom to buy from', () => {
     const missing = refused(run('manage_property', { action: 'build', parcel_id: 'parcel-1' }));
     expect(missing).toMatchObject({ error: 'missing-argument' });
-    expect(`${missing.message}${missing.next}`).toContain('max_budget_yuan');
-    const budgets: number[] = [];
-    run(
-      'manage_property',
-      { action: 'build', parcel_id: 'parcel-1', max_budget_yuan: 50_000 },
-      {
-        hooks: {
-          onTurnkeyBuild: ({ maxBudgetCents }) => {
-            budgets.push(maxBudgetCents);
-            return { ok: true, data: {} };
-          },
-        },
-      },
-    );
-    expect(budgets).toEqual([5_000_000]);
+    for (const name of ['budget_yuan', 'daily_wage_yuan', 'open_slots', 'buy_from'])
+      expect(`${missing.message}${missing.next}`).toContain(name);
   });
 });
 

@@ -133,7 +133,7 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
     })),
     removeSkus: args.remove_skus ?? [],
     autoRestock: args.auto_restock,
-    preferLocal: args.prefer_local,
+    buyFrom: args.buy_from,
     cashReserveCents: cents(args.cash_reserve_yuan),
     managerIds: args.manager_ids,
     pieceBonusPerBatchCents: cents(args.piece_bonus_yuan),

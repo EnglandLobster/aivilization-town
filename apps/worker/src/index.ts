@@ -69,6 +69,10 @@ export * from './openSociety/societyMetrics';
 export { createEconomicCompositionPayload } from './marketMetrics';
 export { auditTown } from './openSociety/townAudit';
 export {
+  withStandingBuildings,
+  type StandingBuilding,
+} from './openSociety/property/standingBuildings';
+export {
   OpenSocietyJournal,
   forEachCommittedRecord,
   recoverOpenSocietyJournal,

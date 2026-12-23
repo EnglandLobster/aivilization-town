@@ -128,9 +128,7 @@ export const G2_VALUE_LEVEL_RECIPES: Readonly<Record<string, Readonly<Record<str
  * Rural self-built brick-concrete house material baskets per square metre (goods only, valued at
  * the county reference prices above): rebar 35-42 kg, cement 0.28-0.32 t, sand/gravel 0.75-0.8 t,
  * 120-180 bricks, timber/formwork, and hardware/repair supplies for doors, windows and utilities.
- * The engine's self-build loop books these goods; construction labour is resident work (the
- * imputed value of about 350 yuan/m2 is `G2_BUILD_LABOR_PER_SQM_CENTS`, paid to a local contractor
- * through a service order only when the owner hires one). Material + labour = 1,033-1,111 yuan/m2.
+ * The work beside them is the spec's `workMsPerSqm`, done by residents at the wage they agree.
  */
 export const G2_VALUE_LEVEL_BUILT_STOCK: Readonly<
   Record<string, Readonly<Record<string, number>>>
@@ -163,9 +161,6 @@ export const G2_VALUE_LEVEL_BUILT_STOCK: Readonly<
     修缮耗材: 0.4,
   },
 });
-
-/** Imputed local construction labour per square metre, in cents (350 yuan/m2). */
-export const G2_BUILD_LABOR_PER_SQM_CENTS = 35_000;
 
 function roundQuantity(value: number): number {
   return Math.round(value * 1e6) / 1e6;

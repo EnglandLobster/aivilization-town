@@ -24,12 +24,11 @@ import { DEFAULT_INJURY_TERMS, INJURY_HEALTH_MAX, injuryConsequence } from '@aiv
 import {
   applyWorldEvent,
   commerceFreedomStateOf,
-  constructionDoneAt,
+  constructionFinishEvents,
+  constructionSites,
   fireLossFact,
-  handleConstructionComplete,
   handleNaturalStockSettleCommand,
   outworkCadenceFacts,
-  nextBuildingDone,
   prepaidCardExpiryFacts,
   readOutworkByAgent,
   readStandingCrops,
@@ -37,7 +36,7 @@ import {
   settleBuildingHazardWindow,
   settleWorkInjuryWindow,
   standingCropCadenceFacts,
-  w3PropertyStateOf,
+  stopUnavailableResidentLabor,
   workInjuryLossFact,
   type LossRecordedPayload,
   type TownDefinition,
@@ -45,6 +44,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { workLeftMs } from '@aivilization/premises';
 import { publishedParcel } from './land';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -271,43 +271,45 @@ function boundaryFacts(
   return facts;
 }
 
-/** Every building whose work is done by `to`, finished at that instant, the earliest first. */
+/** Every building whose work is all done, finished now; whoever has no material goes home. */
 function finishBuildings(
   world: () => WorldProjection,
   definition: TownDefinition,
-  to: number,
-  commitFact: (fact: Fact) => void,
+  at: number,
+  next: () => { readonly simulationId: string; readonly nextSequence: number },
+  commit: (events: readonly WorldEvent[]) => void,
 ): void {
   const law = definition.w2?.builtStock;
   const ledger = definition.w3?.constructionLedger;
   if (law === undefined || ledger === undefined) return;
-  const done = Object.values(w3PropertyStateOf(world()).construction?.open ?? {})
-    .filter((work) => constructionDoneAt(work) <= to)
-    .sort(
-      (a, b) =>
-        constructionDoneAt(a) - constructionDoneAt(b) || (a.processId < b.processId ? -1 : 1),
-    );
-  for (const work of done) {
-    const parcel = publishedParcel(definition, work.parcelId);
-    if (parcel === undefined) throw new Error(`construction-on-unknown-parcel:${work.parcelId}`);
-    const at = constructionDoneAt(work);
-    const handled = handleConstructionComplete({
+  for (const { processId, parcelId } of constructionSites(world()).filter(
+    (site) => workLeftMs(site) <= 0,
+  )) {
+    const parcel = publishedParcel(definition, parcelId);
+    if (parcel === undefined) throw new Error(`construction-on-unknown-parcel:${parcelId}`);
+    const finished = constructionFinishEvents({
       projection: world(),
       law,
       wasteBps: ledger.maximumWasteBps,
       floorAreaCeilingSqm: parcel.floorAreaCeilingSqm,
-      ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
-      processId: work.processId,
+      processId,
+      requestId: `cadence:construction-done:${processId}`,
+      ...next(),
       at,
     });
     // Whatever could stand in the way was refused before the work began.
-    if (!handled.accepted)
-      throw new Error(
-        `construction-cannot-finish:${work.processId}:${refusalLine(handled.reason)}`,
-      );
-    for (const fact of handled.facts)
-      commitFact({ ...fact, at, key: `construction-done:${work.processId}` });
+    if (!finished.accepted)
+      throw new Error(`construction-cannot-finish:${processId}:${refusalLine(finished.reason)}`);
+    commit(finished.events);
   }
+  if (constructionSites(world()).length > 0)
+    commit(
+      stopUnavailableResidentLabor({
+        projection: world(),
+        requestId: `cadence:site-idle:${at}`,
+        ...next(),
+      }),
+    );
 }
 
 type BlockIICadenceResult = {
@@ -337,7 +339,7 @@ export function advanceBlockIICadences(input: {
       on.regeneratingStock ||
       on.patents ||
       on.franchise ||
-      nextBuildingDone(input.state.world) !== undefined ||
+      constructionSites(input.state.world).length > 0 ||
       readStandingCrops(input.state.world) !== undefined ||
       readOutworkByAgent(input.state.world) !== undefined
     )
@@ -424,17 +426,32 @@ export function advanceBlockIICadences(input: {
     world = applyWorldEvent(world, event);
     events.push(event);
   };
+  const finish = (at: number) =>
+    finishBuildings(
+      () => world,
+      definition,
+      at,
+      () => ({
+        simulationId: input.manifest.simulationId,
+        nextSequence: input.state.worldSequence + 1 + events.length,
+      }),
+      (more) => {
+        for (const event of more) {
+          world = applyWorldEvent(world, event);
+          events.push(event);
+        }
+      },
+    );
   let cursor = input.from;
   const first = Math.floor(input.from / DAY_MS) * DAY_MS + DAY_MS;
   for (let boundary = first; boundary <= input.now; boundary += DAY_MS) {
     if (boundary <= input.from) continue;
     for (const fact of outworkCadenceFacts(world, cursor, boundary)) commitFact(fact);
-    finishBuildings(() => world, definition, boundary, commitFact);
     cursor = boundary;
     for (const fact of boundaryFacts(world, definition, input.manifest, boundary)) commitFact(fact);
   }
   if (cursor < input.now)
     for (const fact of outworkCadenceFacts(world, cursor, input.now)) commitFact(fact);
-  finishBuildings(() => world, definition, input.now, commitFact);
+  finish(input.now);
   return { events, world };
 }

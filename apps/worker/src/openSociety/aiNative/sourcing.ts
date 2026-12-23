@@ -5,7 +5,6 @@ import {
   type AmmPool,
 } from '@aivilization/economy';
 import { townExternalTradeAnchors } from '@aivilization/world';
-import { yuanText } from '../units/humanUnits';
 import {
   outsidePortDisplayQuote,
   outsidePortSeedOf,
@@ -130,43 +129,4 @@ export function localLowestCounterPriceCents(
   );
   if (offers.length === 0) return undefined;
   return Math.min(...offers.map((o) => o.unitPrice));
-}
-
-/**
- * A recipe/construction basket's material cost in two factual columns: the sum of local lowest
- * counter prices and the sum of outside landed import prices. Missing quotes are named, never
- * estimated; no supplier is recommended.
- */
-export function materialCostFacts(
-  c: QueryContext,
-  materials: Readonly<Record<string, number>>,
-  options: { readonly asEnterpriseId?: string; readonly compact?: boolean } = {},
-): string {
-  const entries = Object.entries(materials).filter(([, qty]) => qty > 0);
-  if (entries.length === 0) return '本地最低价 无 / 外地落地价 无';
-  let localTotal = 0;
-  let outsideTotal = 0;
-  const localMissing: string[] = [];
-  const outsideMissing: string[] = [];
-  for (const [good, qty] of entries) {
-    const local = localLowestCounterPriceCents(c, good, options);
-    if (local === undefined) localMissing.push(good);
-    else localTotal += qty * local;
-    const outside = outsideAskCents(c, good);
-    if (outside === undefined) outsideMissing.push(good);
-    else outsideTotal += qty * outside;
-  }
-  const column = (label: string, total: number, missing: readonly string[]) =>
-    missing.length === entries.length
-      ? options.compact
-        ? `${label} 缺 ${missing.length} 种`
-        : `${label} 无报价（缺 ${missing.join('、')}）`
-      : missing.length > 0
-        ? options.compact
-          ? `${label} 约 ${yuanText(Math.round(total))}（缺 ${missing.length} 种）`
-          : `${label} 约 ${yuanText(Math.round(total))}（缺 ${missing.join('、')} 报价）`
-        : `${label} 约 ${yuanText(Math.round(total))}`;
-  return options.compact
-    ? `${column('本地', localTotal, localMissing)} / ${column('外地', outsideTotal, outsideMissing)}`
-    : `${column('本地最低价', localTotal, localMissing)} / ${column('外地落地价', outsideTotal, outsideMissing)}`;
 }

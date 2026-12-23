@@ -115,16 +115,14 @@ test('a completed stock and its street address share one plot and one growth eve
     processId: 'work',
     parcelId: 'lot',
     buildingId: 'house',
-    floorAreaSqm: 80,
-    materialCostsPerSqm: { wood: 1 },
+    materialIn: { wood: 80 },
     wasteBps: 0,
-    laborTier: 'A',
     laborMs: 1,
     durationMs: 1,
   };
   const ledger = bookConstructionLedger(plan);
   const locationId = asLocationId('new-home');
-  const createdLocation = {
+  const place = {
     locationId,
     name: '新院子',
     kind: 'residence',
@@ -140,7 +138,7 @@ test('a completed stock and its street address share one plot and one growth eve
   });
   const completion = {
     type: 'ConstructionCompleted',
-    payload: { builderId: id, ledger, at: 0, floorAreaCeilingSqm: 100, createdLocation },
+    payload: { ownerId: id, ledger, at: 0, floorAreaCeilingSqm: 100, place },
   } as const;
   const house = {
     version: 'built-stock-v1',
@@ -179,9 +177,13 @@ test('a completed stock and its street address share one plot and one growth eve
     ...plan,
     floors,
     specId: 'home',
-    builderId: id,
     principalId: 'client',
+    enterpriseId: 'gone',
+    place,
     materials: { wood: 80 },
+    used: {},
+    workMs: 1,
+    workedMs: 0,
     at: 0,
   };
   const started = {
@@ -201,9 +203,10 @@ test('a completed stock and its street address share one plot and one growth eve
   const site = addresses.sites(started).find((s) => s.building?.id === 'house')!;
   expect(site).toMatchObject({
     kind: 'construction',
-    building: { principal: 'client', builder: id },
+    locationId,
+    building: { principal: 'client' },
   });
-  expect(site).not.toHaveProperty('locationId');
+  expect(addresses.sites(started).filter((s) => s.locationId === locationId)).toHaveLength(1);
   addresses.record(next, started);
   const sites = addresses.sites(next, [frame]);
   expect(sites.filter((s) => s.building?.id === 'house')).toMatchObject([

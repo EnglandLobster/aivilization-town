@@ -331,21 +331,21 @@ export class DayIndex {
         case 'ConstructionStarted':
           add(ref, {
             kind: 'build',
-            resident: e.payload.builderId,
+            resident: e.payload.principalId,
             parcel: e.payload.parcelId,
             building: e.payload.buildingId,
           });
           break;
         case 'ConstructionCompleted': {
-          const { ledger, createdLocation, builderId } = e.payload;
-          const location = createdLocation?.locationId;
-          if (location) this.parcels.set(location, ledger.parcelId);
+          const { ledger, place, ownerId } = e.payload;
+          const location = place.locationId;
+          this.parcels.set(location, ledger.parcelId);
           add(ref, {
             kind: 'complete',
-            resident: builderId,
+            resident: ownerId,
             parcel: ledger.parcelId,
             building: ledger.buildingId,
-            ...(location ? { location } : {}),
+            location,
           });
           break;
         }

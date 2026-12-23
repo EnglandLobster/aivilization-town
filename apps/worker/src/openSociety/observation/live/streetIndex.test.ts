@@ -167,8 +167,8 @@ test('a building keeps who moved out in its history, and an address keeps its mi
   const rows = [
     row('ConstructionCompleted', {
       ledger: { parcelId: 'p', buildingId: 'b' },
-      builderId: a,
-      createdLocation: { locationId: 'house' },
+      ownerId: a,
+      place: { locationId: 'house' },
     }),
     row('AgentResidenceChanged', { agentId: a, nextResidenceLocationId: 'house' }),
     row('AgentLocationChanged', { agentId: b, nextLocationId: 'house' }),

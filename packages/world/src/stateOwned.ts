@@ -27,6 +27,7 @@ import {
   ENTERPRISE_OPERATING_POLICY_VERSION,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
+  type BuyFrom,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
 } from '@aivilization/enterprise';
@@ -586,7 +587,7 @@ export function defaultStateOwnedOperatingPolicy(input: {
   readonly actorId: string;
   readonly at: number;
   readonly cashReserveCents?: number;
-  readonly preferLocal?: boolean;
+  readonly buyFrom?: BuyFrom;
   readonly maxBuyPriceCents?: number;
   readonly extraSkus?: Readonly<Record<string, EnterpriseSkuPolicy>>;
 }): EnterpriseOperatingPolicy {
@@ -605,7 +606,7 @@ export function defaultStateOwnedOperatingPolicy(input: {
     updatedBy: asAgentId(input.actorId),
     cashReserveCents: input.cashReserveCents ?? 0,
     autoRestock: true,
-    preferLocal: input.preferLocal ?? false,
+    buyFrom: input.buyFrom ?? 'port-only',
     skus: {
       ...(input.extraSkus ?? {}),
       [record.commodity]: primary,
@@ -798,7 +799,7 @@ export function withOpeningEnterpriseOperatingPolicies(
       updatedBy: existing?.updatedBy ?? enterprise.ownerAgentId,
       cashReserveCents: existing?.cashReserveCents ?? 0,
       autoRestock: existing?.autoRestock ?? true,
-      preferLocal: existing?.preferLocal ?? true,
+      buyFrom: existing?.buyFrom ?? 'town-first',
       ...(existing?.managerIds === undefined ? {} : { managerIds: existing.managerIds }),
       ...(existing?.pieceBonusPerBatchCents === undefined
         ? {}

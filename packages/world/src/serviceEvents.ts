@@ -76,14 +76,6 @@ export type ServiceEquipmentRestoredPayload = {
   readonly at: number;
 };
 
-export type ServiceEquipmentWornPayload = {
-  readonly batchId: string;
-  readonly wear: number;
-  readonly durability: number;
-  readonly orderId?: string;
-  readonly at: number;
-};
-
 export const SERVICE_EVENT_TYPES = [
   'ServiceOfferPublished',
   'ServiceOrderChanged',
@@ -94,7 +86,6 @@ export const SERVICE_EVENT_TYPES = [
   'ServiceShipmentStarted',
   'ServiceShipmentDelivered',
   'ServiceEquipmentRestored',
-  'ServiceEquipmentWorn',
 ] as const;
 export type ServiceEventType = (typeof SERVICE_EVENT_TYPES)[number];
 
@@ -108,5 +99,4 @@ export type ServiceEventPayloadByType = {
   readonly ServiceShipmentStarted: ServiceShipmentStartedPayload;
   readonly ServiceShipmentDelivered: ServiceShipmentDeliveredPayload;
   readonly ServiceEquipmentRestored: ServiceEquipmentRestoredPayload;
-  readonly ServiceEquipmentWorn: ServiceEquipmentWornPayload;
 };

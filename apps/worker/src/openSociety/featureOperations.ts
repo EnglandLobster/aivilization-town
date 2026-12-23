@@ -225,6 +225,8 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
       return `申请宅基地 ${parcelId}${offer === undefined ? '' : `，宅基地分配费 ${yuanText(offer)}`}`;
     return `申请批地 ${parcelId}${offer === undefined ? '' : `，报价 ${yuanText(offer)}`}`;
   }
+  if (operation === 'building.contract')
+    return `在 ${String(payload['parcelId'])} 包工包料盖楼，总价 ${yuanText(Number(payload['price']))}`;
   if (operation === 'property.sell')
     return `买卖房产 ${String(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
   if (operation === 'property.lien')

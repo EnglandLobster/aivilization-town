@@ -12,23 +12,23 @@ import {
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import {
   DEFAULT_MIN_FLOOR_AREA_SQM,
-  industryUseSpaceConfigOf,
   landAuctionSettings,
   listedParcels,
-  nominalConstructionMaterials,
   parsePublicInfraTarget,
+  permitsOf,
   propertyRegistryOf,
   readW4BankingState,
   w3PropertyStateOf,
 } from '@aivilization/world';
-import { localLowestCounterPriceCents, outsideAskCents } from '../sourcing';
 import { freshId } from '../../mechanicalArguments';
-import { readTime } from '../../units/humanUnits';
+import { readTime, yuanText } from '../../units/humanUnits';
 import {
   aiErr,
+  aiOk,
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
+  explained,
   refusedFor,
   formatTownTime,
   placeNameOf,
@@ -40,7 +40,10 @@ import {
   type AiCandidate,
   type AiToolErr,
   type AiToolResult,
+  type TownResult,
 } from '../selfHeal';
+import { stallText } from '../../property/buildingLines';
+import type { BuildingBegun } from '../../property/building';
 import { policyChange } from '../publicPolicies';
 import { buildCreditRefusalForUnsecuredLoan, executePlainCaseFile } from '../../justiceCredit';
 import {
@@ -54,40 +57,73 @@ import {
 /** Basis points of a yearly percentage. */
 const toBps = (percent: number): number => Math.round(percent * 100);
 
-function estimateBuildYuan(input: ToolContext, areaSqm: number, specId?: string) {
-  const law = input.manifest.townDefinition?.w2?.builtStock;
-  if (law === undefined) return undefined;
-  const spec =
-    (specId === undefined ? undefined : law.specs.find((s) => s.specId === specId)) ?? law.specs[0];
-  if (spec === undefined) return undefined;
-  const useSpace = industryUseSpaceConfigOf(input.manifest.townDefinition?.industry);
-  const materials = nominalConstructionMaterials({
-    spec,
-    floorAreaSqm: areaSqm,
-    ...(useSpace === undefined ? {} : { useSpace }),
-  });
-  const ctx = {
-    state: input.state,
-    manifest: input.manifest,
-    policies: input.policies,
-    actorId: input.actorId,
-  };
-  let localCents = 0;
-  let outsideCents = 0;
-  let hasLocal = true;
-  let hasOutside = true;
-  for (const [good, qty] of Object.entries(materials)) {
-    if (qty <= 0) continue;
-    const local = localLowestCounterPriceCents(ctx, good);
-    if (local === undefined) hasLocal = false;
-    else localCents += qty * local;
-    const outside = outsideAskCents(ctx, good);
-    if (outside === undefined) hasOutside = false;
-    else outsideCents += qty * outside;
-  }
-  const best = hasLocal ? localCents : hasOutside ? outsideCents : undefined;
-  return best === undefined ? undefined : Math.ceil(best / 100);
+/** Why a building cannot begin: what to apply for first. */
+function buildBlockedHint(
+  input: ToolInput<'manage_property'>,
+  res: TownResult,
+): string | undefined {
+  const parcelId = input.args.parcel_id!;
+  const permits = Object.values(permitsOf(input.state.world)).filter(
+    (one) => one.parcelId === parcelId,
+  );
+  if (
+    refusedFor(res, 'construction:parcel-not-held') !== undefined ||
+    refusedFor(res, 'construction:builder-not-holder') !== undefined
+  )
+    return `地块「${parcelId}」不在你名下，要先有使用权才能开工。你名下的地和能申请的公地见 query_table(topic="property")。`;
+  if (refusedFor(res, 'construction:permit-required') === undefined) return undefined;
+  return permits.some((one) => one.status === 'applied')
+    ? '许可已经申请了，在等镇长批；批下来会写在你的简报里，那时再开工。'
+    : `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="<用途>", area_sqm=<面积>) 申请开发许可，获批后再开工。`;
 }
+
+/** Has a building put up, by a crew of one's own or by another firm. */
+function build(input: ToolInput<'manage_property'>, call: AiNativeCallFn): AiToolResult {
+  const { args, state } = input;
+  const what = {
+    parcelId: args.parcel_id,
+    ...(args.area_sqm === undefined ? {} : { floorAreaSqm: args.area_sqm }),
+    ...(args.building_spec === undefined ? {} : { specId: args.building_spec }),
+  };
+  if (args.action === 'build') {
+    const res = featureCall(call, 'building.start', {
+      ...what,
+      budget: args.budget_yuan,
+      wagePerDay: args.daily_wage_yuan,
+      hands: args.open_slots,
+      buyFrom: args.buy_from,
+    });
+    if (!res.ok) return enrichRefusal(res, hintOf(buildBlockedHint(input, res)));
+    const { enterpriseId, placeId, hours, coveredPercent, townCents, portCents, stall } =
+      res.data as BuildingBegun;
+    const dayMs = dayLengthOfState(state);
+    return aiOk({ firmId: enterpriseId, placeId, workHours: Math.round(hours) }, [
+      `工地开了：${placeId}。班子 ${enterpriseId} 拿着你给的 ${args.budget_yuan} 元，在招 ${args.open_slots} 人，日工资 ${args.daily_wage_yuan} 元`,
+      `买料花了 ${yuanText(townCents + portCents)}（镇上 ${yuanText(townCents)}，口岸 ${yuanText(portCents)}），料够盖到 ${coveredPercent}%`,
+      `还要 ${Math.round(hours)} 个工时：有人来干才会盖起来，干完就完工，到时会叫醒你`,
+      ...(stall === undefined
+        ? []
+        : [stallText(stall, { enterpriseId, reach: coveredPercent }, dayMs)]),
+    ]);
+  }
+  const firm = resolveEnterprise(state, args.firm_id!);
+  if (!firm.ok) return firm.err;
+  const due = readTime(args.due_time!, state.world.clock.now, dayLengthOfState(state));
+  if (due === undefined) return explained(refusal('due-unreadable'), dayLengthOfState(state));
+  const res = featureCall(call, 'building.contract', {
+    ...what,
+    enterpriseId: firm.id,
+    price: args.price_yuan,
+    ...(args.amount_yuan === undefined ? {} : { amount: args.amount_yuan }),
+    due,
+  });
+  return res.ok
+    ? aiOk(res.data ?? null, [
+        `向「${firm.name}」提出：包工包料盖 ${args.parcel_id}，总价 ${args.price_yuan} 元${args.amount_yuan === undefined ? '' : `，先付 ${args.amount_yuan} 元`}，${args.due_time} 前盖好；对方答应了才开工，买料雇人都归他们`,
+      ])
+    : enrichRefusal(res, hintOf(buildBlockedHint(input, res)));
+}
+const hintOf = (nextHint: string | undefined) => (nextHint === undefined ? {} : { nextHint });
 
 function availableParcelCandidates(input: ToolContext, useFilter?: string): AiCandidate[] {
   const landTerms = input.manifest.townDefinition?.w3?.landGrant;
@@ -224,15 +260,8 @@ export function execManageProperty(
         `许可 ${args.permit_id}：${args.decision === 'grant' ? '批准' : '驳回'}`,
       );
     case 'build':
-      return input.hooks.onTurnkeyBuild({
-        actorId: input.actorId,
-        parcelId: args.parcel_id!,
-        ...(args.area_sqm === undefined ? {} : { areaSqm: args.area_sqm }),
-        ...(args.building_spec === undefined ? {} : { spec: args.building_spec }),
-        maxBudgetCents: yuanToCents(args.max_budget_yuan)!,
-        estimateYuan: (areaSqm) => estimateBuildYuan(input, areaSqm, args.building_spec),
-        requestId: input.requestId,
-      });
+    case 'build_contract':
+      return build(input, call);
     case 'sell':
     case 'pledge': {
       const other = resolveParty(input, args.to_person!);

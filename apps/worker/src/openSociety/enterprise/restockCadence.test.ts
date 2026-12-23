@@ -81,7 +81,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
             updatedBy: asAgentId(firm.ownerAgentId),
             cashReserveCents: 0,
             autoRestock: true,
-            preferLocal: true,
+            buyFrom: 'town-first',
             skus: {
               [record.commodity]: {
                 commodity: record.commodity,
@@ -164,7 +164,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
             updatedBy: asAgentId(privateFirm.ownerAgentId),
             cashReserveCents: 10_000,
             autoRestock: true,
-            preferLocal: true,
+            buyFrom: 'town-first',
             skus: {
               [commodity]: {
                 commodity,
@@ -217,7 +217,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
       arguments: {
         firm_id: soId,
         auto_restock: true,
-        prefer_local: true,
+        buy_from: 'town-first',
         cash_reserve_yuan: 50,
         skus: [
           {
@@ -243,7 +243,10 @@ describe('6-hour restock cadence (Circuit A)', () => {
         action: 'build',
         parcel_id: 'parcel-grant-west-1',
         area_sqm: 40,
-        max_budget_yuan: 50_000,
+        budget_yuan: 50_000,
+        daily_wage_yuan: 168,
+        open_slots: 4,
+        buy_from: 'cheapest',
       },
       requestId: 'ai-prop-build-unheld',
     });
@@ -277,7 +280,15 @@ describe('6-hour restock cadence (Circuit A)', () => {
 
     const noPermitBuild = runtime.invoke(actor, {
       name: 'manage_property',
-      arguments: { action: 'build', parcel_id: heldParcel, area_sqm: 40, max_budget_yuan: 50_000 },
+      arguments: {
+        action: 'build',
+        parcel_id: heldParcel,
+        area_sqm: 40,
+        budget_yuan: 50_000,
+        daily_wage_yuan: 168,
+        open_slots: 4,
+        buy_from: 'cheapest',
+      },
       requestId: 'ai-prop-build-no-permit',
     });
     expect(noPermitBuild.ok).toBe(false);
@@ -353,7 +364,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
             updatedBy: asAgentId(firmA.ownerAgentId),
             cashReserveCents: 0,
             autoRestock: true,
-            preferLocal: true,
+            buyFrom: 'town-first',
             skus: {
               酒水: {
                 commodity: '酒水',
@@ -373,7 +384,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
             updatedBy: asAgentId(firmB.ownerAgentId),
             cashReserveCents: 0,
             autoRestock: true,
-            preferLocal: true,
+            buyFrom: 'town-first',
             skus: {
               茶叶: {
                 commodity: '茶叶',

@@ -125,7 +125,8 @@ export function wakeReasonText(
     if (second === 'governance-vote')
       return '有与你利害相关的提案或选举即将截止投票（投不投由你定）';
     if (second === 'firm-stockout') return '你名下的店铺有原料或货架用完了（进不进货由你定）';
-    if (second === 'building-finished') return '你盖的楼完工了';
+    if (second === 'building-finished') return '楼盖好了';
+    if (second === 'building-stalled') return '工地缺东西，停着';
     if (second === 'lease-ended') return '你的店租的铺面到期了，店已经搬出来';
     if (second === 'habit-exception') return '你设的买入习惯遇到例外停下了（改不改由你定）';
     if (second === 'event') return '你身上发生了要紧的事';

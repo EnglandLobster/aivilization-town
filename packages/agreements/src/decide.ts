@@ -58,6 +58,11 @@ export function legProblem(
       // a delivery name the account the goods leave and the one they enter.
       if (leg.from === leg.to) return refusal('agreement:same-account');
       if (!isText(leg.from, 200) || !isText(leg.to, 200)) return `${at_}:parties`;
+    } else if (leg.kind === 'pay' || leg.kind === 'deed') {
+      // Money is promised by who signs; the work may be done, and its pay received, by a firm.
+      const [payer, other] = leg.kind === 'pay' ? [leg.from, leg.to] : [leg.to, leg.from];
+      if (!parties.has(payer) || payer === other || !isText(other, 200)) return `${at_}:parties`;
+      if (!parties.has(other) && !other.startsWith('enterprise:')) return `${at_}:parties`;
     } else if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
     if (leg.kind === 'habit') {

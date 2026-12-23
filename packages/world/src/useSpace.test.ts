@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import type { Requirement, UseSpaceConfig } from '@aivilization/industry';
 import {
   allocateRequirementsFromInventory,
-  resolveConstructionMaterials,
   useSpaceConsumptionRule,
   useSpaceRequirementMatches,
   useSpaceSatietyRecovery,
@@ -95,21 +94,7 @@ describe('use-space matching and derived effects', () => {
     expect(missing.ok).toBe(false);
   });
 
-  test('construction and firm recipes use requirement lines through the same matcher', () => {
-    const construction = resolveConstructionMaterials({
-      spec: {
-        materialCosts: { brick: 2 },
-        materialRequirements: [brickRequirement],
-      },
-      floorAreaSqm: 2,
-      inventory: { 'strong-brick': 4 },
-      useSpace: USE_SPACE,
-    });
-    expect(construction).toEqual({
-      ok: true,
-      materials: { 'strong-brick': 4 },
-    });
-
+  test('firm recipes use requirement lines through the same matcher', () => {
     const recipe: FirmRecipe = {
       id: 'make-block',
       industryTag: 'building-materials',

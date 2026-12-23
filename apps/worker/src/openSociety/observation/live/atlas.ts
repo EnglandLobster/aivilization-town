@@ -163,13 +163,15 @@ export class AtlasAddresses {
         slot: this.slots.get(id)!,
         name: onParcel(map, project.parcelId, '工地'),
         kind: 'construction',
+        locationId: project.place.locationId,
         firms: [],
         building: {
           id: project.buildingId,
           parcel: project.parcelId,
           status: 'under-construction',
-          builder: project.builderId,
-          ...(project.principalId ? { principal: project.principalId } : {}),
+          builder:
+            state.world.enterprises[project.enterpriseId]?.ownerAgentId ?? project.principalId,
+          principal: project.principalId,
           ...land(project.parcelId),
           area: project.floors.reduce((sum, f) => sum + f.areaM2, 0),
           floors: project.floors.length,
@@ -190,6 +192,9 @@ export class AtlasAddresses {
     const mapped = new Map<string, AtlasSite['building']>();
     for (const change of completed.values())
       if (change.locationId) mapped.set(change.locationId, undefined);
+    // A building site is a place people work at; it is drawn as the site.
+    for (const { place } of Object.values(property.construction?.open ?? {}))
+      mapped.set(place.locationId, undefined);
     for (const b of Object.values(state.world.premises?.builtStock?.buildings ?? {})) {
       const change = completed.get(b.buildingId);
       const building = {
@@ -272,6 +277,11 @@ export function journeyOf(state: OpenSocietyState, id: string): AtlasJourney | u
 
 // Keep lightweight playback boundaries alongside the sparse state snapshots. A complete
 // trip or opening can fall between two state snapshots, even at one simulation timestamp.
+const isSite = (world: OpenSocietyState['world'], placeId: string) =>
+  Object.values(w3PropertyStateOf(world).construction?.open ?? {}).some(
+    (site) => site.place.locationId === placeId,
+  );
+
 export function atlasMoment(
   previous: OpenSocietyState,
   state: OpenSocietyState,
@@ -291,7 +301,7 @@ export function atlasMoment(
     );
     const project = completion?.type === 'ConstructionCompleted' ? completion.payload : undefined;
     const open = project && w3PropertyStateOf(before).construction?.open[project.ledger.processId];
-    const location = project?.createdLocation;
+    const location = project?.place;
     const residential =
       location?.kind === 'residence' || !!floors?.some((f) => f.use === 'residential');
     changes.push({
@@ -304,13 +314,14 @@ export function atlasMoment(
       id: location ? 'place:' + location.locationId : 'stock:' + buildingId,
       name: location?.name ?? onParcel(map, parcelId, residential ? '新住宅' : '新建筑'),
       ...(location ? { locationId: location.locationId } : {}),
-      ...(project ? { owner: open?.builderId ?? project.builderId } : {}),
+      ...(project ? { owner: project.ownerId } : {}),
     });
   }
   if (before.locations !== world.locations) {
     for (const place of Object.values(world.locations)) {
       if (
         !before.locations[place.locationId] &&
+        !isSite(world, place.locationId) &&
         !changes.some((c) => c.locationId === place.locationId)
       )
         changes.push({

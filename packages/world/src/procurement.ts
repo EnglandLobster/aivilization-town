@@ -1,10 +1,8 @@
 /**
- * Shared pure market procurement planner (`procurement-v1`).
- *
- * Used by both Circuit A (declarative enterprise auto-restock) and Circuit B (Victoria-3 turnkey
- * construction) so local-counter scanning and outside-port fallback never duplicate logic.
- * Pure, deterministic, zero clock/random/I/O: local counters are sorted by
- * `(unitPrice ASC, offerId ASC)` and non-operational or insider counters are excluded.
+ * How a firm buys goods (`procurement-v1`): one plan over the town's counters and the outside
+ * port, and one way to carry it out. A shop's restocking, a building site and the town's own works
+ * read the same planner, so nobody scans counters or quotes the port a second way.
+ * Pure, deterministic, zero clock/random/I/O; non-operational and insider counters are left out.
  */
 import {
   addPortDepthUsage,
@@ -20,10 +18,15 @@ import {
   type OutsidePortTerms,
   type PortDepthUsage,
 } from '@aivilization/economy';
-import { enterpriseInsider, isEnterpriseOperational } from '@aivilization/enterprise';
+import { enterpriseInsider, isEnterpriseOperational, type BuyFrom } from '@aivilization/enterprise';
+import { asCommandId, asCommandIdempotencyKey, asSimulationId } from '@aivilization/sim-core';
 import type { Offer } from '@aivilization/commerce';
-import type { WorldProjection } from './projection';
+import type { WorldEvent } from './events';
+import { handleAgentImportCommodityCommand } from './handlers/externalTrade';
+import { handleAgentTradePortCommand } from './handlers/outsidePort';
+import { applyWorldEvent, type WorldProjection } from './projection';
 import { resolveMarketPool } from './regionalMarkets';
+import { residentCommerceEvent } from './residentCommerce';
 import { townExternalTradeAnchors } from './townSafeguards';
 
 const EPSILON = 1e-9;
@@ -48,25 +51,29 @@ export type ProcurementAllocation =
       readonly mode: 'port-v3' | 'external-v1v2';
     };
 
+type Purchases = {
+  readonly allocations: readonly ProcurementAllocation[];
+  readonly localSpendCents: number;
+  readonly importSpendCents: number;
+  readonly totalSpendCents: number;
+  readonly nextPortUsage: PortDepthUsage;
+};
+/** Why a purchase comes up short. */
+export type ProcurementShort =
+  | 'supplier-short'
+  | 'price-above-cap'
+  | 'port-quota-exhausted'
+  | 'budget-exceeded';
 export type ProcurementPlanResult =
-  | {
-      readonly ok: true;
-      readonly allocations: readonly ProcurementAllocation[];
-      readonly localSpendCents: number;
-      readonly importSpendCents: number;
-      readonly totalSpendCents: number;
-      readonly nextPortUsage: PortDepthUsage;
-    }
+  | ({ readonly ok: true } & Purchases)
   | {
       readonly ok: false;
-      readonly reason:
-        | 'supplier-short'
-        | 'price-above-cap'
-        | 'port-quota-exhausted'
-        | 'budget-exceeded';
+      readonly reason: ProcurementShort;
       readonly shortByCommodity: Readonly<Record<string, number>>;
       readonly observedUnitPriceCents?: number;
       readonly requiredCents?: number;
+      /** What can be had now all the same, for a buyer who takes part of it. */
+      readonly available: Purchases;
     };
 
 export type PlanMarketProcurementInput = {
@@ -78,8 +85,7 @@ export type PlanMarketProcurementInput = {
   /** Collectives the acting buyer belongs to, for enterprise insider checks. */
   readonly memberCollectives?: readonly string[];
   readonly needs: Readonly<Record<string, number>>;
-  /** When true, scans local active non-insider counters before falling back to outside port. */
-  readonly preferLocal: boolean;
+  readonly buyFrom: BuyFrom;
   /** Optional per-commodity unit price ceiling (cents). */
   readonly maxUnitPriceByGood?: Readonly<Record<string, number>>;
   /** Total cash budget cap across all planned allocations (cents). */
@@ -144,10 +150,10 @@ function canPortTrade(
 }
 
 /**
- * Pure planner: satisfies `needs` using active non-insider local counters (`unitPrice ASC`,
- * `offerId ASC`) first when `preferLocal` is true, then fills any remainder from the outside port
- * (`outside-port-v3` or legacy AMM external trade). Atomic: returns `ok: false` if any commodity
- * cannot be fully covered within caps, port quota, and `maxTotalCents`.
+ * Pure planner: satisfies `needs` from active non-insider local counters (`unitPrice ASC`,
+ * `offerId ASC`) and the outside port (`outside-port-v3` or legacy AMM external trade), in the
+ * order the buyer chose (`buyFrom`). `ok: false` if any commodity cannot be fully covered within
+ * caps, port quota and `maxTotalCents`; what can be had is in `available`.
  */
 export function planMarketProcurement(input: PlanMarketProcurementInput): ProcurementPlanResult {
   const {
@@ -156,7 +162,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     buyerKind,
     actorAgentId,
     memberCollectives = [],
-    preferLocal,
+    buyFrom,
     maxUnitPriceByGood,
     maxTotalCents,
     portTerms,
@@ -171,6 +177,13 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
   if (!Number.isFinite(maxTotalCents) || maxTotalCents < 0) {
     return {
       ok: false,
+      available: {
+        allocations: [],
+        localSpendCents: 0,
+        importSpendCents: 0,
+        totalSpendCents: 0,
+        nextPortUsage: input.portUsage ?? {},
+      },
       reason: 'budget-exceeded',
       shortByCommodity: Object.fromEntries(
         entries.map(([good, qty]) => [good, roundQuantity(qty)]),
@@ -191,6 +204,24 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
   let sawPriceOverCap = false;
   const shortByCommodity: Record<string, number> = {};
 
+  /** What a unit costs at the port for this much of it; a good it does not sell is dearest. */
+  const portUnitCents = (commodity: string, quantity: number): number => {
+    const good = portTerms === undefined ? undefined : portGoodOf(portTerms, commodity);
+    if (portTerms === undefined || good === undefined) return Number.POSITIVE_INFINITY;
+    const decision = decidePortTrade({
+      terms: portTerms,
+      commodity,
+      direction: 'import',
+      quantity,
+      referencePrice: portReferencePriceAt(good, portSeed, portDayOf(at)),
+      usage: {},
+      at,
+    });
+    return decision.accepted
+      ? decision.quote.total / Math.max(quantity, EPSILON)
+      : Number.POSITIVE_INFINITY;
+  };
+
   for (const [commodity, requestedQty] of entries) {
     let remaining = roundQuantity(requestedQty);
     const maxUnitPrice = maxUnitPriceByGood?.[commodity];
@@ -207,7 +238,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
       );
     })();
 
-    if (preferLocal && remaining > EPSILON) {
+    const fromCounters = (dearestCents = Number.POSITIVE_INFINITY) => {
       const counters = Object.values(projection.residentCommerce?.offers ?? {})
         .filter((offer) =>
           isEligibleCounter(
@@ -225,6 +256,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
       for (const offer of counters) {
         if (remaining <= EPSILON) break;
         const unitPriceCents = roundCents(offer.unitPrice);
+        if (unitPriceCents > dearestCents) break;
         if (maxUnitPrice !== undefined && unitPriceCents > maxUnitPrice) {
           sawPriceOverCap = true;
           observedOverCapPriceCents =
@@ -233,7 +265,12 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
               : Math.min(observedOverCapPriceCents, unitPriceCents);
           continue;
         }
-        const shelfInt = Math.floor((offer.shelf ?? 0) + EPSILON);
+        const taken = allocations.reduce(
+          (sum, one) =>
+            one.source === 'local-counter' && one.offerId === offer.id ? sum + one.quantity : sum,
+          0,
+        );
+        const shelfInt = Math.floor((offer.shelf ?? 0) - taken + EPSILON);
         if (shelfInt < 1) continue;
         // Local counters settle in whole integer units (`decideCounterBuyNow`).
         // Keep a fractional tail (< 1) for the port when the port has quota for this good so we
@@ -260,30 +297,31 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
         localSpendCents += totalCents;
         remaining = roundQuantity(Math.max(0, remaining - take));
       }
-    }
+    };
 
-    if (remaining > EPSILON) {
+    const fromPort = () => {
+      if (!(remaining > EPSILON)) return;
       if (portTerms !== undefined) {
         const good = portGoodOf(portTerms, commodity);
         if (good !== undefined) {
           const day = portDayOf(at);
           const referencePrice = portReferencePriceAt(good, portSeed, day);
           const quotaLeft = portDepthRemaining(good, 'import', workingUsage);
-          if (quotaLeft <= EPSILON) {
-            sawQuotaExhausted = true;
-          } else {
+          if (quotaLeft < remaining - EPSILON) sawQuotaExhausted = true;
+          const take = roundQuantity(Math.min(remaining, quotaLeft));
+          if (take > EPSILON) {
             const decision = decidePortTrade({
               terms: portTerms,
               commodity,
               direction: 'import',
-              quantity: remaining,
+              quantity: take,
               referencePrice,
               usage: workingUsage,
               at,
             });
             if (decision.accepted) {
               const totalCents = roundCents(decision.quote.total);
-              const unitPriceCents = portEffectiveUnitPriceCents(totalCents, remaining);
+              const unitPriceCents = portEffectiveUnitPriceCents(totalCents, take);
               if (maxUnitPrice !== undefined && unitPriceCents > maxUnitPrice) {
                 sawPriceOverCap = true;
                 observedOverCapPriceCents =
@@ -294,20 +332,15 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
                 allocations.push({
                   source: 'outside-port',
                   commodity,
-                  quantity: remaining,
+                  quantity: take,
                   unitPriceCents,
                   totalCents,
                   mode: 'port-v3',
                 });
                 importSpendCents += totalCents;
-                workingUsage = addPortDepthUsage(workingUsage, commodity, 'import', remaining);
-                remaining = 0;
+                workingUsage = addPortDepthUsage(workingUsage, commodity, 'import', take);
+                remaining = roundQuantity(remaining - take);
               }
-            } else if (
-              decision.reason === 'depth-exceeded' ||
-              decision.remaining < remaining - EPSILON
-            ) {
-              sawQuotaExhausted = true;
             }
           }
         }
@@ -357,6 +390,15 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
           }
         }
       }
+    };
+
+    if (buyFrom === 'cheapest') {
+      fromCounters(portUnitCents(commodity, remaining));
+      fromPort();
+      fromCounters();
+    } else {
+      if (buyFrom === 'town-first') fromCounters();
+      fromPort();
     }
 
     if (remaining > EPSILON) {
@@ -364,40 +406,131 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     }
   }
 
-  if (Object.keys(shortByCommodity).length > 0) {
-    const reason: Extract<ProcurementPlanResult, { ok: false }>['reason'] = sawPriceOverCap
-      ? 'price-above-cap'
-      : sawQuotaExhausted
-        ? 'port-quota-exhausted'
-        : 'supplier-short';
+  const purchases = {
+    allocations,
+    localSpendCents,
+    importSpendCents,
+    totalSpendCents: localSpendCents + importSpendCents,
+    nextPortUsage: workingUsage,
+  };
+  if (Object.keys(shortByCommodity).length > 0)
     return {
       ok: false,
-      reason,
+      reason: sawPriceOverCap
+        ? 'price-above-cap'
+        : sawQuotaExhausted
+          ? 'port-quota-exhausted'
+          : 'supplier-short',
       shortByCommodity,
       ...(observedOverCapPriceCents === undefined
         ? {}
         : { observedUnitPriceCents: observedOverCapPriceCents }),
+      available: purchases,
     };
-  }
-
-  const totalSpendCents = localSpendCents + importSpendCents;
-  if (totalSpendCents > maxTotalCents) {
+  if (purchases.totalSpendCents > maxTotalCents)
     return {
       ok: false,
       reason: 'budget-exceeded',
       shortByCommodity: Object.fromEntries(
         entries.map(([good, qty]) => [good, roundQuantity(qty)]),
       ),
-      requiredCents: totalSpendCents,
+      requiredCents: purchases.totalSpendCents,
+      available: purchases,
     };
-  }
+  return { ok: true, ...purchases };
+}
 
-  return {
-    ok: true,
-    allocations,
-    localSpendCents,
-    importSpendCents,
-    totalSpendCents,
-    nextPortUsage: workingUsage,
+/**
+ * Carries out what a firm planned to buy: each counter is paid as any customer pays it, each
+ * import settles at the port. A seller who changed in the meantime is passed over.
+ */
+export function firmPurchaseEvents(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly allocations: readonly ProcurementAllocation[];
+  readonly portTerms?: OutsidePortTerms;
+  readonly portSeed?: string;
+  readonly portUsage: PortDepthUsage;
+  readonly externalTradePolicy?: ExternalTradePolicy;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly at: number;
+}): {
+  readonly projection: WorldProjection;
+  readonly events: readonly WorldEvent[];
+  readonly portUsage: PortDepthUsage;
+} {
+  const { enterpriseId, simulationId, at } = input;
+  const actorId = input.projection.enterprises[enterpriseId]!.ownerAgentId;
+  let projection = input.projection;
+  let portUsage = input.portUsage;
+  const events: WorldEvent[] = [];
+  const emit = (event: WorldEvent) => {
+    projection = applyWorldEvent(projection, event);
+    events.push(event);
   };
+  input.allocations.forEach((one, index) => {
+    const id = `${input.requestId}:${index}`;
+    const nextSequence = input.nextSequence + events.length;
+    if (one.source === 'local-counter') {
+      const bought = residentCommerceEvent({
+        projection,
+        actorId,
+        command: {
+          type: 'orders.buy-now',
+          id,
+          offerId: one.offerId,
+          offerRevision: projection.residentCommerce!.offers[one.offerId]!.revision,
+          quantity: one.quantity,
+          asEnterpriseId: enterpriseId,
+        },
+        requestId: id,
+        simulationId,
+        nextSequence,
+        inTownCounterErrand: true,
+      });
+      if (bought.accepted) bought.events.forEach(emit);
+    } else if (one.mode === 'port-v3' && input.portTerms !== undefined) {
+      const { commodity, quantity } = one;
+      const landed = handleAgentTradePortCommand({
+        command: {
+          id,
+          simulationId,
+          issuedAt: at,
+          actorId,
+          payload: { commodity, direction: 'import', quantity, asEnterpriseId: enterpriseId },
+        },
+        projection,
+        nextSequence,
+        terms: input.portTerms,
+        seed: input.portSeed ?? '',
+        usage: portUsage,
+      });
+      if (landed.status === 'accepted') {
+        emit(landed.event);
+        portUsage = landed.usage;
+      }
+    } else if (input.externalTradePolicy !== undefined)
+      handleAgentImportCommodityCommand({
+        command: {
+          id: asCommandId(id),
+          simulationId: asSimulationId(simulationId),
+          type: 'AgentImportCommodity',
+          idempotencyKey: asCommandIdempotencyKey(id),
+          issuedAt: at,
+          source: 'system',
+          actorId,
+          payload: {
+            commodityName: one.commodity,
+            quantity: one.quantity,
+            asEnterpriseId: enterpriseId,
+          },
+        },
+        projection,
+        nextSequence,
+        policy: input.externalTradePolicy,
+      }).forEach(emit);
+  });
+  return { projection, events, portUsage };
 }

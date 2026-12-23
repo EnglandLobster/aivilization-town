@@ -22,16 +22,14 @@ import {
 } from '@aivilization/enterprise';
 import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { canReadSpace } from '@aivilization/information';
-import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
+import { landAuctionAsk, parcelRightHolder, workLeftMs } from '@aivilization/premises';
 import {
   mayVote,
   firmRecipeUnitsInStock,
-  industryUseSpaceConfigOf,
   interTownV2BoardView,
   interTownV2ContractsView,
   landAuctionSettings,
   maxAvailableLaborSeconds,
-  nominalConstructionMaterials,
   onlineOrderPhase,
   freeToHandOver,
   outworkFareShort,
@@ -53,7 +51,9 @@ import {
   readW4BankingState,
   resolveEnterpriseTradingPlaceId,
   builtPlaces,
-  constructionDoneAt,
+  hasActiveFormalEmployment,
+  siteHands,
+  siteOwner,
   enterpriseWorkRoom,
   firmAt,
   listedParcels,
@@ -95,14 +95,9 @@ import {
   outsidePortSeedOf,
   currentPortDepthUsage,
 } from '../outsidePortCommands';
+import { buildNeeds, goingDailyWageCents, materialOffers } from '../property/buildCost';
 import { officeHolder } from '../property/context';
-import {
-  localLowestCounterPriceCents,
-  materialCostFacts,
-  outsideAskCents,
-  outsidePoolForCommodity,
-  portQuote,
-} from './sourcing';
+import { outsidePoolForCommodity, portQuote } from './sourcing';
 import { travelMinutesFrom } from './travelFacts';
 import { onTheWay, presentAtPlace } from '../nearby/nearbyIndex';
 import { homesWithRoom } from '../newcomers/townOpenings';
@@ -1312,8 +1307,9 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
 
   const openConstructions = Object.entries(p.construction?.open ?? {})
     .filter(([id, proj]) => {
-      const ownerId = proj.principalId ?? proj.builderId;
-      if (args.scope === 'mine' && ownerId !== actorId) return false;
+      const builderId = w.enterprises[proj.enterpriseId]?.ownerAgentId;
+      if (args.scope === 'mine' && siteOwner(w, proj) !== actorId && builderId !== actorId)
+        return false;
       if (
         args.filter !== undefined &&
         !matchesText(id, args.filter) &&
@@ -1325,13 +1321,18 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     .map(([id, proj]) => ({
       processId: id,
       parcelId: proj.parcelId,
-      ownerId: proj.principalId ?? proj.builderId,
+      ownerId: siteOwner(w, proj),
       specId: proj.specId,
       floorAreaSqm: proj.floors.reduce((sum, f) => sum + f.areaM2, 0),
       status: 'under-construction',
       uses: [...new Set(proj.floors.map((f) => f.use))],
       startedAt: formatTownTime(proj.at, dayMs),
-      finishedAt: formatTownTime(constructionDoneAt(proj), dayMs),
+      placeId: proj.place.locationId,
+      builderFirmId: proj.enterpriseId,
+      builtPercent: Math.floor((proj.workedMs / proj.workMs) * 100),
+      workHoursLeft: Math.round(workLeftMs(proj) / 3_600_000),
+      handsNow: siteHands(w, proj).length,
+      ...(proj.dueAt === undefined ? {} : { dueAt: formatTownTime(proj.dueAt, dayMs) }),
     }));
 
   const recentSales = Object.entries(p.property?.lastPrice ?? {})
@@ -1433,51 +1434,35 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       };
     });
 
-  const builtLaw = input.manifest.townDefinition?.w2?.builtStock;
-  const useSpace = industryUseSpaceConfigOf(input.manifest.townDefinition?.industry);
-  const buildSpecs =
-    builtLaw === undefined
-      ? []
-      : builtLaw.specs.map((spec) => {
-          const areaPresets = [40, 60, 100].filter(
-            (sqm) => sqm >= minFloorAreaSqm - 1e-6 && sqm <= spec.maxFloorAreaM2 * spec.maxFloors,
-          );
-          const estimates = areaPresets.map((areaSqm) => {
-            const materials = nominalConstructionMaterials({
-              spec,
-              floorAreaSqm: areaSqm,
-              ...(useSpace === undefined ? {} : { useSpace }),
-            });
-            let localTotalCents = 0;
-            let outsideTotalCents = 0;
-            let missingLocal = false;
-            let missingOutside = false;
-            for (const [good, qty] of Object.entries(materials)) {
-              if (qty <= 0) continue;
-              const local = localLowestCounterPriceCents(c, good);
-              if (local === undefined) missingLocal = true;
-              else localTotalCents += qty * local;
-              const outside = outsideAskCents(c, good);
-              if (outside === undefined) missingOutside = true;
-              else outsideTotalCents += qty * outside;
-            }
-            return {
-              areaSqm,
-              materials,
-              estimatedLocalYuan: missingLocal ? null : centsToYuan(Math.round(localTotalCents)),
-              estimatedOutsideYuan: missingOutside
-                ? null
-                : centsToYuan(Math.round(outsideTotalCents)),
-              costSummary: materialCostFacts(c, materials, { compact: true }),
-            };
-          });
-          return {
-            specId: spec.specId,
-            maxFloors: spec.maxFloors,
-            maxFloorAreaM2: spec.maxFloorAreaM2,
-            estimates,
-          };
-        });
+  const specs = input.manifest.townDefinition?.w2?.builtStock?.specs ?? [];
+  const buildSpecs = specs.map((spec) => ({
+    specId: spec.specId,
+    maxFloors: spec.maxFloors,
+    maxFloorAreaM2: spec.maxFloorAreaM2,
+    estimates: [40, 60, 100]
+      .filter((sqm) => sqm >= minFloorAreaSqm - 1e-6 && sqm <= spec.maxFloorAreaM2 * spec.maxFloors)
+      .map((areaSqm) => ({ areaSqm, ...buildNeeds(c, spec, areaSqm) })),
+  }));
+  const cents = (value: number | undefined) => (value === undefined ? null : centsToYuan(value));
+  const buildMaterials = [...new Set(specs.flatMap((spec) => Object.keys(spec.materialCosts)))]
+    .sort((a, b) => a.localeCompare(b, 'zh'))
+    .map((good) => {
+      const { commodity, townCents, townStock, portCents, portLeftToday } = materialOffers(c, good);
+      return {
+        commodity,
+        townPriceYuan: cents(townCents),
+        townStock,
+        portPriceYuan: cents(portCents),
+        portLeftToday: portLeftToday ?? null,
+      };
+    });
+  /** Who could build it: people without a job here, and what those with one are paid. */
+  const buildHands = {
+    peopleWithoutJob: Object.keys(w.agents).filter(
+      (id) => legalCapacityOf(state, id) === 'full' && !hasActiveFormalEmployment(w, id),
+    ).length,
+    goingDailyWageYuan: cents(goingDailyWageCents(w)),
+  };
 
   const me = w.agents[actorId];
   const upgradePolicy = input.policies.residentialTierUpgrade;
@@ -1543,6 +1528,8 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     availableParcels,
     heldUnbuiltParcels,
     buildSpecs,
+    buildMaterials,
+    buildHands,
     grants,
     permits,
     properties,

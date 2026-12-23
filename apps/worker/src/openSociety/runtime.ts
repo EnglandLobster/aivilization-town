@@ -128,12 +128,7 @@ import type { InterruptClock } from './interrupts/interruptTypes';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import { executeHousingChoiceTool } from './housingChoiceTools';
-import {
-  buildingFloors,
-  nextConstructionBoundary,
-  nextPremisesWearBoundary,
-} from '@aivilization/premises';
-import { BUILDING_OF, publishedParcel } from './property/land';
+import { nextConstructionBoundary, nextPremisesWearBoundary } from '@aivilization/premises';
 import {
   applyWorldEvent,
   prepareResidentDeath,
@@ -284,22 +279,11 @@ import {
 } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import {
-  DEFAULT_MIN_FLOOR_AREA_SQM,
   handleSetEnterpriseOperatingPolicyCommand,
-  constructionDoneAt,
-  handleTurnkeyConstructionStart,
-  nextBuildingDone,
+  nextSiteDone,
   planEnterpriseMove,
-  industryUseSpaceConfigOf,
-  w3PropertyStateOf,
 } from '@aivilization/world';
-import {
-  currentPortDepthUsage,
-  outsidePortSeedOf,
-  outsidePortTermsOf,
-} from './outsidePortCommands';
 import { aiErr, aiOk, centsToYuan, explained } from './aiNative';
-import { formatTownTime } from './aiNative/selfHeal';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -461,15 +445,6 @@ export function effectiveManifestWithOverrides(
   return applySplitRecallOverrides(manifest, override);
 }
 
-/** Why a turnkey build stops short of the land: what to apply for first. */
-const PERMIT_NEEDED: ReadonlySet<string> = new Set([
-  refusal('construction:permit-required'),
-  refusal('construction:permit-already-used'),
-]);
-const PARCEL_NEEDED: ReadonlySet<string> = new Set([
-  refusal('construction:parcel-not-held'),
-  refusal('construction:builder-not-holder'),
-]);
 /** A refusal as a tool result says it. */
 const refusedResult = (
   refused: RefusalReason,
@@ -489,7 +464,6 @@ export class OpenSocietyRuntime {
   /** The latest day the children's keep was settled (the journal guards a restart). */
   private wardSupportDay = -1;
   private recoveringBody = false;
-
   /**
    * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
    * carries `brainTiers`; undefined for every other town, whose commits are then exactly as before.
@@ -694,7 +668,7 @@ export class OpenSocietyRuntime {
           updatedBy: asAgentId(actorId),
           cashReserveCents: change.cashReserveCents ?? current?.cashReserveCents ?? 0,
           autoRestock: change.autoRestock ?? current?.autoRestock ?? true,
-          preferLocal: change.preferLocal ?? current?.preferLocal ?? true,
+          buyFrom: change.buyFrom ?? current?.buyFrom ?? 'town-first',
           skus,
           ...(managerIds === undefined || managerIds.length === 0 ? {} : { managerIds }),
           ...(pieceBonusPerBatchCents === undefined || pieceBonusPerBatchCents === 0
@@ -858,7 +832,7 @@ export class OpenSocietyRuntime {
           {
             enterpriseId,
             autoRestock: handled.policy.autoRestock,
-            preferLocal: handled.policy.preferLocal,
+            buyFrom: handled.policy.buyFrom,
             cashReserveYuan: centsToYuan(handled.policy.cashReserveCents),
             ...(openedVenue === undefined ? {} : { venueId: openedVenue.venueId }),
           },
@@ -1069,135 +1043,6 @@ export class OpenSocietyRuntime {
           { cardId },
         );
         return aiOk({ cardId }, [`已退还预付次卡 ${cardId} 剩余未使用次数金额`]);
-      },
-      onTurnkeyBuild: ({
-        estimateYuan,
-        actorId,
-        parcelId,
-        areaSqm: askedSqm,
-        spec: wantedSpec,
-        maxBudgetCents,
-        requestId,
-      }) => {
-        const state = this.state;
-        const law = this.townDefinition.w2?.builtStock;
-        if (law === undefined) {
-          return aiErr(
-            'built-stock-not-enabled',
-            '本镇未启用建筑与建材法规则，无法包工包料建房。',
-            '调用 query_table(topic="property") 查看本镇可用不动产操作。',
-          );
-        }
-        const permitTerms = this.townDefinition.w3?.permits;
-        const minArea = DEFAULT_MIN_FLOOR_AREA_SQM;
-        const propState = w3PropertyStateOf(state.world);
-        const usedPermits = propState.construction?.usedPermits ?? {};
-        const permit = Object.values(propState.permits ?? {}).find(
-          (entry) =>
-            entry.parcelId === parcelId &&
-            entry.applicantId === actorId &&
-            entry.status === 'granted' &&
-            usedPermits[entry.permitId] === undefined,
-        );
-        const specId = wantedSpec ?? law.specs[0]?.specId;
-        const spec = law.specs.find((entry) => entry.specId === specId);
-        const parcel = publishedParcel(this.townDefinition, parcelId);
-        if (spec === undefined || parcel === undefined)
-          return explained(
-            spec === undefined
-              ? refusal('construction:unknown-spec')
-              : refusal('construction:unknown-parcel'),
-            this.dayLengthMs(),
-          );
-        // What is built, and how much of it, is what the permit says.
-        const areaSqm = askedSqm ?? permit?.floorAreaSqm ?? minArea;
-        const use = permit?.use ?? permitTerms?.defaultUse ?? 'residential';
-        const floors = buildingFloors(areaSqm, BUILDING_OF[use].use, spec);
-        if (floors === undefined)
-          return explained(refusal('construction:floor-area-above-spec'), this.dayLengthMs());
-        const processId = `turnkey:${requestId}`;
-        const buildingId = `bldg:${parcelId}:${state.worldSequence + 1}`;
-        const portTerms = outsidePortTermsOf(this.manifest);
-        const extPolicy =
-          state.world.townSafeguards?.policy.externalTrade ??
-          this.townDefinition.economy.externalTrade;
-        const handled = handleTurnkeyConstructionStart({
-          projection: state.world,
-          law,
-          ...(permitTerms === undefined ? {} : { permitTerms }),
-          ...(permit === undefined ? {} : { permitId: permit.permitId }),
-          processId,
-          parcelId,
-          buildingId,
-          builderId: actorId,
-          specId: spec.specId,
-          ...(industryUseSpaceConfigOf(this.townDefinition.industry) === undefined
-            ? {}
-            : { useSpace: industryUseSpaceConfigOf(this.townDefinition.industry)! }),
-          floors,
-          floorAreaCeilingSqm: parcel.floorAreaCeilingSqm,
-          minFloorAreaSqm: minArea,
-          maxBudgetCents,
-          preferLocal: true,
-          ...(portTerms === undefined
-            ? {}
-            : {
-                portTerms,
-                portSeed: outsidePortSeedOf(this.manifest),
-                portUsage: currentPortDepthUsage(state),
-              }),
-          ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
-          laborTier: 'ordinary',
-          laborMs: 3_600_000,
-          durationMs: 86_400_000,
-          at: state.world.clock.now,
-          nextSequence: state.worldSequence + 1,
-          simulationId: this.manifest.simulationId,
-          requestId,
-        });
-        if (!handled.accepted) {
-          const code = refusalCodeOf(handled.reason);
-          const asked = Object.values(propState.permits ?? {}).some(
-            (entry) => entry.parcelId === parcelId && entry.status === 'applied',
-          );
-          const nextHint = PERMIT_NEEDED.has(code)
-            ? asked
-              ? '许可已经申请了，在等镇长批；批下来会写在你的简报里，那时再开工。'
-              : `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${use}", area_sqm=${areaSqm}) 申请开发许可，获批后再开工。`
-            : PARCEL_NEEDED.has(code)
-              ? `地块「${parcelId}」不在你名下，要先有使用权才能开工。你名下的地和能申请的公地见 query_table(topic="property")。`
-              : code === refusal('construction:turnkey-over-budget')
-                ? `请提高 max_budget_yuan 或减小 area_sqm（最小 ${minArea}㎡）${((estimate) => (estimate === undefined ? '' : `；这么大面积的材料现价约 ${estimate} 元`))(estimateYuan(areaSqm))}。`
-                : undefined;
-          return explained(
-            handled.reason,
-            this.dayLengthMs(),
-            nextHint === undefined ? {} : { nextHint },
-            handled.detail,
-          );
-        }
-        this.systemCommit(
-          actorId,
-          requestId,
-          'property.turnkey_build',
-          { worldEvents: [...handled.events] },
-          handled.data,
-        );
-        const doneAt = constructionDoneAt(handled.constructionFact.payload);
-        return aiOk(
-          {
-            processId: handled.data.processId,
-            buildingId: handled.data.buildingId,
-            localSpendYuan: centsToYuan(handled.data.localSpendCents),
-            importSpendYuan: centsToYuan(handled.data.importSpendCents),
-            totalSpendYuan: centsToYuan(handled.data.totalSpendCents),
-            materials: handled.data.materials,
-            finishedAt: formatTownTime(doneAt, this.dayLengthMs()),
-          },
-          [
-            `包工包料开工 ${areaSqm}㎡ ${BUILDING_OF[use].name}，${formatTownTime(doneAt, this.dayLengthMs())} 完工，到时会叫醒你（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
-          ],
-        );
       },
       onHouseholdMutualAid: ({ actorId, shortfallCents, purposeNote, requestId }) => {
         const state = this.state;
@@ -1526,7 +1371,6 @@ export class OpenSocietyRuntime {
         const agreement = this.state.agreements?.agreements[agreementId];
         if (agreement === undefined) return effects;
         const now = this.state.world.clock.now;
-
         // Auto-grant delegated manager authority for accepted employ agreements designating 店长/管事/经理/manager.
         const employLeg = agreement.legs.find((leg) => leg.kind === 'employ');
         if (
@@ -1555,7 +1399,7 @@ export class OpenSocietyRuntime {
               updatedBy: asAgentId(employLeg.from),
               cashReserveCents: existingPolicy?.cashReserveCents ?? 0,
               autoRestock: existingPolicy?.autoRestock ?? false,
-              preferLocal: existingPolicy?.preferLocal ?? true,
+              buyFrom: existingPolicy?.buyFrom ?? 'town-first',
               skus: existingPolicy?.skus ?? {},
               managerIds: nextManagers,
               ...(existingPolicy?.pieceBonusPerBatchCents === undefined
@@ -3117,7 +2961,6 @@ export class OpenSocietyRuntime {
     // differences and source first, then the current menu here/app as it now stands.
     return committed;
   }
-
   /**
    * [STAGE2-T1-ANCHOR] Stage 2 post-commit hook, called after every resident command commit. T1
    * keeps it a strict no-op: the presence record and per-location index are derived by the state
@@ -3418,8 +3261,8 @@ export class OpenSocietyRuntime {
       nextDemandCallBoundary(working.world) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
-      // A building is finished at the instant its work is done.
-      nextBuildingDone(working.world) ?? requested,
+      // People on a building site are done with it, or with its material.
+      nextSiteDone(working.world) ?? requested,
       // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
       nextSpoilageBoundary(working, this.townDefinition?.gen2?.perishables) ?? requested,
       nextDepreciationBoundary(working, this.townDefinition?.gen2?.equipment) ?? requested,

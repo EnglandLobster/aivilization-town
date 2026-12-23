@@ -49,6 +49,8 @@ export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
   'franchise.royalty': 'franchise-v1',
   'permit.apply': 'development-permit-v1',
   'permit.decide': 'development-permit-v1',
+  'building.start': 'development-permit-v1',
+  'building.contract': 'development-permit-v1',
   'land.grant': 'development-permit-v1',
   'land.read': 'development-permit-v1',
   'property.sell': 'property-transfer-v1',
@@ -172,6 +174,10 @@ const W3_PROPERTY_OPERATION_HELP: Readonly<
     'Apply for a development permit on a parcel whose use right you hold. {"parcelId": text, "floorAreaSqm": number, "heightM": number, "use"?: text, "workKind"?: text}',
   'permit.decide':
     'As the competent office, grant or refuse (with a reason) an application. {"permitId": text, "decision": "grant"|"refuse", "reason"?: text}',
+  'building.start':
+    'Build on a parcel you hold and have a permit for, or go on with a building left standing, with a crew of your own: the budget is its cash. {"parcelId": text, "specId"?: text, "floorAreaSqm"?: number, "budget": number, "wagePerDay": number, "hands": integer, "buyFrom": "cheapest"|"town-first"|"port-only"}',
+  'building.contract':
+    'Offer another firm the building of it for a price, part of it in advance. {"parcelId": text, "specId"?: text, "floorAreaSqm"?: number, "enterpriseId": text, "price": number, "amount"?: number, "due": time}',
   'land.grant':
     'Take a public parcel by its published method (auction ask, listed floor, or a negotiated price agreed with the office). {"parcelId": text, "offer": number, "granteeId"?: text}',
   'land.read': 'Read the public parcels on offer, the current auction asks and the land fund. {}',

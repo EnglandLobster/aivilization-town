@@ -26,10 +26,10 @@ import type { ConstructionLedger } from '@aivilization/materials';
 import type { DevelopmentPermit, LandGrant, PropertyRegistryState } from '@aivilization/premises';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
-import type { CompositeProducedPayload, ConstructionStartedPayload } from './w3PropertyEvents';
+import type { CompositeProducedPayload, ConstructionSite } from './w3PropertyEvents';
 
 export type W3ConstructionState = {
-  readonly open: Readonly<Record<string, ConstructionStartedPayload>>;
+  readonly open: Readonly<Record<string, ConstructionSite>>;
   readonly completed: Readonly<Record<string, ConstructionLedger>>;
   /** Material that became waste on completion, by commodity: the "坏东西" ledger. */
   readonly waste: Readonly<Record<string, number>>;

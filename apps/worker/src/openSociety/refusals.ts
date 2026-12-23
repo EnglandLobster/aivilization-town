@@ -33,6 +33,8 @@ declare module '@aivilization/sim-core' {
     'case:unknown-respondent': null;
     'collateral-already-mortgaged': null;
     'collateral-not-held': null;
+    'construction:advance-below-price': null;
+    'construction:own-firm': null;
     'construction:unknown-parcel': null;
     'contacts:not-face-to-face': { readonly residentId: string };
     'contacts:self': null;

@@ -332,7 +332,7 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
         managerIds: [managerId],
         cashReserveCents: 0,
         autoRestock: false,
-        preferLocal: true,
+        buyFrom: 'town-first' as const,
         skus: {},
       },
     };

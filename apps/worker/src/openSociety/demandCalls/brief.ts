@@ -64,8 +64,7 @@ export function serviceEffectWords(effect: {
   readonly kind: string;
   readonly change?: { readonly kind?: string };
 }): string {
-  if (effect.kind === 'transform-state')
-    return effect.change?.kind === 'build' ? '请人盖房' : '请人修理';
+  if (effect.kind === 'transform-state') return '请人修理';
   if (effect.kind === 'use-right') return '租用';
   if (effect.kind === 'relocate') return '找人运货';
   if (effect.kind === 'knowledge-access') return '请人授课';

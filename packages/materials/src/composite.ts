@@ -3,7 +3,7 @@
  *
  * A cross-family combination is a process-v2 session whose inputs are registered artifacts from at
  * least two families; the output attributes come only from the definition's law. Construction is
- * also a process-v2 session: materials, budgeted labour, equipment and duration are booked line by
+ * also a process-v2 session: materials, labour and duration are booked line by
  * line, and on completion the area and specification enter built stock while leftovers and waste
  * enter the ledgers. When the permit feature is on, a construction process without a permit is
  * refused.
@@ -24,14 +24,12 @@ export type CompositeProcessSpec = {
   readonly lawId: string;
 };
 
-/** One booked construction line: a material, labour at a tier, equipment or the day's duration. */
+/** One booked construction line: a material, people's work or the time it took. */
 export type ConstructionLedgerLine = {
-  readonly kind: 'material' | 'labor' | 'equipment' | 'duration';
+  readonly kind: 'material' | 'labor' | 'duration';
   readonly commodity?: string;
   readonly quantity?: number;
-  readonly laborTier?: string;
   readonly laborMs?: number;
-  readonly equipmentId?: string;
   readonly durationMs?: number;
 };
 
@@ -91,14 +89,12 @@ export function assertConstructionLedger(ledger: ConstructionLedger): void {
   if (!isArrayOf<ConstructionLedgerLine>(ledger.lines) || ledger.lines.length === 0)
     throw new Error('invalid-construction-ledger:lines');
   for (const line of ledger.lines) {
-    if (!isRecord(line) || !['material', 'labor', 'equipment', 'duration'].includes(line.kind))
+    if (!isRecord(line) || !['material', 'labor', 'duration'].includes(line.kind))
       throw new Error('invalid-construction-ledger:line-kind');
     if (line.kind === 'material' && (!isName(line.commodity) || !isAmount(line.quantity)))
       throw new Error('invalid-construction-ledger:material-line');
-    if (line.kind === 'labor' && (!isName(line.laborTier) || !isAmount(line.laborMs)))
+    if (line.kind === 'labor' && !isAmount(line.laborMs))
       throw new Error('invalid-construction-ledger:labor-line');
-    if (line.kind === 'equipment' && !isName(line.equipmentId))
-      throw new Error('invalid-construction-ledger:equipment-line');
     if (line.kind === 'duration' && !isAmount(line.durationMs))
       throw new Error('invalid-construction-ledger:duration-line');
   }

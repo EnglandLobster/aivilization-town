@@ -197,6 +197,8 @@ export * from './w3PropertyEvents';
 export * from './handlers/property';
 export * from './handlers/landGrant';
 export * from './handlers/permits';
+export * from './handlers/construction';
+export * from './construction';
 export * from './handlers/composite';
 // W3.F: the judicial sale of real property across blocks Ⅰ and Ⅱ.
 export * from './handlers/judicialPropertySale';

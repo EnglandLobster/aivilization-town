@@ -1,32 +1,46 @@
 /**
- * Residents of the rehearsal who want the town to be bigger: one builds a shop that sells, one a
- * workshop that makes something, one a house with a tenant, each the whole way from a public
- * parcel; a fourth rents an empty shop of the town's. What a brief has to tell them (that something waits for the mayor, that they may build,
+ * Residents of the rehearsal who want the town to be bigger. One goes from a public parcel to a
+ * site where somebody they hired has been paid for the first day. A house takes ten people more
+ * than a week, so three others have a building left standing nearly done (`standing.ts`): they
+ * hire, finish it and make it a shop that sells, a workshop that makes something, a house with a
+ * tenant. A fifth rents an empty shop of the town's. What a brief has to tell them (that something waits for the mayor, that they may build,
  * what a finished building is good for) they do as their own brief wrote it (`dealers.ts`).
  */
 import {
   legalCapacityOf,
+  withStandingBuildings,
+  type StandingBuilding,
   type OpenSocietyManifest,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
-import { builtPlaces, permitsOf, propertyRegistryOf, w3PropertyStateOf } from '@aivilization/world';
+import { builtPlaces, permitsOf, propertyRegistryOf, siteOnParcel } from '@aivilization/world';
 import { holderOf, isAt, type Deal, type Step } from './dealers';
-import type { Call } from './follower';
 
 type State = OpenSocietyRuntime['state'];
 
 /** One more than will build: whoever becomes mayor may not grant land to themselves. */
-const CANDIDATES = 5;
+const CANDIDATES = 6;
 /** An empty shop of the town's. */
 const TO_LET = 'county-furniture';
 const SAVINGS_CENTS = 15_000_000;
 const AREA_SQM = 40;
-// One day to get the land and the permit, one for the work.
+const LOTS = {
+  shop: 'parcel-grant-centre-1',
+  works: 'parcel-grant-east-1',
+  house: 'parcel-grant-west-1',
+  land: 'parcel-grant-west-2',
+} as const;
 const BUILT = {
   hours: 48,
-  fills: { max_budget_yuan: 80_000, amount_yuan: 5_000, firm_name: '新开的店' },
+  fills: {
+    budget_yuan: 70_000,
+    daily_wage_yuan: 170,
+    open_slots: 2,
+    buy_from: 'cheapest',
+    amount_yuan: 5_000,
+    firm_name: '新开的店',
+  },
 };
-const wait: Call = { name: 'wait_until', args: { summary: '等着', until_time: '1 小时后' } };
 
 /** Shopkeepers with one shop, those with the fullest shelves first. */
 export function shopkeepers(world: State['world']): readonly string[] {
@@ -39,30 +53,73 @@ export function shopkeepers(world: State['world']): readonly string[] {
     .map((firm) => String(firm.ownerAgentId));
 }
 
-/** The town as founded, but those who may build have the savings for it. */
-export function withSavingsToBuild(manifest: OpenSocietyManifest): OpenSocietyManifest {
+/** Those who build, each with what they build; one more than do: a mayor cannot grant land to himself. */
+const candidatesIn = (world: State['world']) => shopkeepers(world).slice(-CANDIDATES);
+
+/** The town as founded, but those who may build have the savings, and three a building begun. */
+export function withBuildings(manifest: OpenSocietyManifest): OpenSocietyManifest {
   const world = manifest.initialWorld;
   if (world === undefined) return manifest;
-  const builders = shopkeepers(world).slice(-CANDIDATES);
+  const builders = candidatesIn(world);
   const agents = { ...world.agents };
   for (const id of builders)
     agents[id] = { ...agents[id]!, balance: agents[id]!.balance + SAVINGS_CENTS };
-  return {
-    ...manifest,
-    initialWorld: {
-      ...world,
-      agents,
-      moneySupply: world.moneySupply + SAVINGS_CENTS * builders.length,
+  const [shopkeeper, maker, landlord] = builders;
+  const begun = (ownerId: string | undefined, parcelId: string, use: StandingBuilding['use']) =>
+    ownerId === undefined ? [] : [{ ownerId, parcelId, use, areaSqm: AREA_SQM, hoursLeft: 6 }];
+  return withStandingBuildings(
+    {
+      ...manifest,
+      initialWorld: {
+        ...world,
+        agents,
+        moneySupply: world.moneySupply + SAVINGS_CENTS * builders.length,
+      },
     },
-  };
+    [
+      ...begun(shopkeeper, LOTS.shop, 'commercial'),
+      ...begun(maker, LOTS.works, 'industrial'),
+      ...begun(landlord, LOTS.house, 'residential'),
+    ],
+  );
 }
 
-/** From a public parcel to a finished building one stands in. */
-function building(
-  who: string,
-  parcelId: string,
-  use: string,
-): { readonly steps: readonly Step[]; readonly place: (state: State) => string | undefined } {
+/** Somebody hired for a site: they apply, come and work, as their brief says. */
+function hired(hand: string, parcelId: string): readonly Step[] {
+  const site = (state: State) => siteOnParcel(state.world, parcelId);
+  const crew = (state: State) => site(state)?.enterpriseId ?? '';
+  const over = (state: State) => builtPlaces(state.world).some((one) => one.parcelId === parcelId);
+  return [
+    {
+      who: hand,
+      brings: '工地招到人',
+      reached: (state) =>
+        over(state) ||
+        state.world.enterprises[crew(state)]?.employeeAgentIds.some((id) => id === hand) === true,
+      call: (state) => ({
+        name: 'job_employment',
+        args: { action: 'apply', firm_id: crew(state) },
+      }),
+    },
+    {
+      who: hand,
+      brings: '到了工地',
+      reached: (state) => over(state) || isAt(state, hand, site(state)?.place.locationId),
+      written: (state) =>
+        new RegExp(`go_to\\(destination="${site(state)?.place.locationId}"\\)`, 'u'),
+    },
+  ];
+}
+/** Their work on it, called as their brief writes it, until `reached`. */
+const works = (hand: string, brings: string, reached: (state: State) => boolean): Step => ({
+  who: hand,
+  brings,
+  reached,
+  written: () => /^work_shift\(action="start", firm_id="crew-/u,
+});
+
+/** From a public parcel to a site where the first day's work is done and paid. */
+function begins(who: string, hand: string, parcelId: string, use: string): readonly Step[] {
   const holds = (state: State) =>
     Object.values(propertyRegistryOf(state.world).records).some(
       (one) => one.parcelId === parcelId && one.rightKind === 'use-right' && one.holderId === who,
@@ -76,12 +133,71 @@ function building(
     );
   const permit = (state: State) =>
     Object.values(permitsOf(state.world)).find((one) => one.parcelId === parcelId);
-  const begun = (state: State) => {
-    const { open = {}, completed = {} } = w3PropertyStateOf(state.world).construction ?? {};
-    return [...Object.values(open), ...Object.values(completed)].some(
-      (work) => work.parcelId === parcelId,
-    );
-  };
+  const site = (state: State) => siteOnParcel(state.world, parcelId);
+  return [
+    {
+      who,
+      brings: `申请 ${parcelId}`,
+      reached: (state) => holds(state) || asked(state) !== undefined,
+      call: () => ({
+        name: 'manage_property',
+        args: { action: 'land_grant', parcel_id: parcelId },
+      }),
+    },
+    {
+      who: 'mayor',
+      brings: '镇长同意批地',
+      reached: holds,
+      written: (state) => new RegExp(`ref_id="${asked(state)?.id}", answer="accept"`, 'u'),
+    },
+    {
+      who,
+      brings: '申请许可',
+      reached: (state) => permit(state) !== undefined,
+      call: () => ({
+        name: 'manage_property',
+        args: {
+          action: 'permit_apply',
+          parcel_id: parcelId,
+          building_use: use,
+          area_sqm: AREA_SQM,
+        },
+      }),
+    },
+    {
+      who: 'mayor',
+      brings: '镇长批准许可',
+      reached: (state) => permit(state)?.status === 'granted',
+      written: (state) =>
+        new RegExp(`permit_id="${permit(state)?.permitId}", decision="grant"`, 'u'),
+    },
+    startsOn(who, parcelId),
+    ...hired(hand, parcelId),
+    works(hand, '第一个人的工钱到手，楼长高了', (state) => {
+      const { workedMs = 0, enterpriseId = '' } = site(state) ?? {};
+      const firm = state.world.enterprises[enterpriseId];
+      return workedMs > 0 && (firm?.cumulativeWages ?? 0) > 0;
+    }),
+  ];
+}
+
+/** The holder has it built, by the call their brief wrote. */
+const startsOn = (who: string, parcelId: string): Step => ({
+  who,
+  brings: '开工',
+  reached: (state) => {
+    const { enterpriseId = '' } = siteOnParcel(state.world, parcelId) ?? {};
+    return state.world.enterprises[enterpriseId] !== undefined;
+  },
+  written: () => new RegExp(`action="build", parcel_id="${parcelId}"`, 'u'),
+});
+
+/** From a building left standing to a finished one its owner stands in. */
+function building(
+  who: string,
+  hand: string,
+  parcelId: string,
+): { readonly steps: readonly Step[]; readonly place: (state: State) => string | undefined } {
   const place = (state: State) =>
     builtPlaces(state.world).find((one) => one.parcelId === parcelId)?.locationId;
   const told = (state: State) => {
@@ -95,54 +211,9 @@ function building(
   return {
     place,
     steps: [
-      {
-        who,
-        brings: `申请 ${parcelId}`,
-        reached: (state) => holds(state) || asked(state) !== undefined,
-        call: () => ({
-          name: 'manage_property',
-          args: { action: 'land_grant', parcel_id: parcelId },
-        }),
-      },
-      {
-        who: 'mayor',
-        brings: '镇长同意批地',
-        reached: holds,
-        written: (state) => new RegExp(`ref_id="${asked(state)?.id}", answer="accept"`, 'u'),
-      },
-      {
-        who,
-        brings: '申请许可',
-        reached: (state) => permit(state) !== undefined,
-        call: () => ({
-          name: 'manage_property',
-          args: {
-            action: 'permit_apply',
-            parcel_id: parcelId,
-            building_use: use,
-            area_sqm: AREA_SQM,
-          },
-        }),
-      },
-      {
-        who: 'mayor',
-        brings: '镇长批准许可',
-        reached: (state) => permit(state)?.status === 'granted',
-        written: (state) =>
-          new RegExp(`permit_id="${permit(state)?.permitId}", decision="grant"`, 'u'),
-      },
-      {
-        who,
-        brings: '开工',
-        reached: begun,
-        written: () => new RegExp(`action="build", parcel_id="${parcelId}"`, 'u'),
-      },
-      {
-        who,
-        brings: '到期镇上自己完工，叫醒房主',
-        reached: (state) => place(state) !== undefined && told(state),
-        call: () => wait,
-      },
+      startsOn(who, parcelId),
+      ...hired(hand, parcelId),
+      works(hand, '干完就完工，叫醒房主', (state) => place(state) !== undefined && told(state)),
       {
         who,
         brings: '到了新楼',
@@ -160,13 +231,22 @@ function dealsFor(
 ): readonly Deal[] {
   const { state } = runtime;
   const isAdult = (id: string) => legalCapacityOf(state, id) === 'full';
-  const [shopkeeper, maker, landlord, renter] = [...candidates].filter((id) => id !== mayor);
+  const [shopkeeper, maker, landlord, ...others] = candidates;
+  const [renter, settler] = others.filter((id) => id !== mayor);
   const owners = new Set(Object.values(state.world.enterprises).map((e) => String(e.ownerAgentId)));
   const [passerBy, customer, tenant] = Object.keys(state.world.agents)
     .sort()
     .filter((id) => isAdult(id) && !owners.has(id))
     .slice(-3);
-  if (renter === undefined || tenant === undefined) return [];
+  const hands = Object.keys(state.world.agents)
+    .sort()
+    .filter((id) => isAdult(id) && !owners.has(id) && state.world.agents[id]!.job === null)
+    .filter((id) => ![passerBy, customer, tenant].includes(id))
+    // The first of them is hired by a shopkeeper (`dealsOf`).
+    .slice(1, 5);
+  if (renter === undefined || settler === undefined || tenant === undefined || hands.length < 4)
+    return [];
+  const [atShop, atWorks, atHouse, atLand] = hands as [string, string, string, string];
   const firmAt = (now: State, place: string | undefined) =>
     Object.values(now.world.enterprises).find(
       (one) => place !== undefined && one.placeId === place && one.status !== 'closed',
@@ -195,7 +275,7 @@ function dealsFor(
       },
     }),
   });
-  const shop = building(shopkeeper!, 'parcel-grant-centre-1', 'commercial');
+  const shop = building(shopkeeper!, atShop, LOTS.shop);
   /** From an opened shop to its first sale. */
   const sells = (
     who: string,
@@ -241,8 +321,8 @@ function dealsFor(
       },
     ];
   };
-  const works = building(maker!, 'parcel-grant-east-1', 'industrial');
-  const house = building(landlord!, 'parcel-grant-west-1', 'residential');
+  const workshop = building(maker!, atWorks, LOTS.works);
+  const house = building(landlord!, atHouse, LOTS.house);
   const lease = (now: State) =>
     Object.values(now.agreements?.agreements ?? {}).find(
       (one) => one.proposerId === tenant && one.counterpartyId === landlord,
@@ -250,7 +330,12 @@ function dealsFor(
   return [
     {
       ...BUILT,
-      name: '盖商铺：从批地到卖出第一单',
+      name: '盖房：从批地到发出第一天工钱',
+      steps: begins(settler, atLand, LOTS.land, 'residential'),
+    },
+    {
+      ...BUILT,
+      name: '盖商铺：从接着盖到卖出第一单',
       steps: [
         ...shop.steps,
         opened(shopkeeper!, shop.place),
@@ -295,39 +380,41 @@ function dealsFor(
     },
     {
       ...BUILT,
-      name: '盖厂房：从批地到出第一批货',
+      name: '盖厂房：从接着盖到出第一批货',
       steps: [
-        ...works.steps,
-        opened(maker!, works.place),
+        ...workshop.steps,
+        opened(maker!, workshop.place),
         {
           who: maker!,
           brings: '定下产线',
-          reached: (now) => firmAt(now, works.place(now))?.productionRecipeId === 'make-tofu',
+          reached: (now) => firmAt(now, workshop.place(now))?.productionRecipeId === 'make-tofu',
           call: (now) => ({
             name: 'manage_enterprise',
             args: {
               action: 'set_line',
-              firm_id: firmAt(now, works.place(now))!.enterpriseId,
+              firm_id: firmAt(now, workshop.place(now))!.enterpriseId,
               recipe_id: 'make-tofu',
             },
           }),
         },
-        ...['大豆', '电', '包装耗材', '运输服务'].map((good) => buyIn(maker!, works.place, good)),
+        ...['大豆', '电', '包装耗材', '运输服务'].map((good) =>
+          buyIn(maker!, workshop.place, good),
+        ),
         {
           who: maker!,
           brings: '出第一批货',
           reached: (now) =>
-            (firmAt(now, works.place(now))?.inventory['豆腐'] ?? 0) > 0 ||
+            (firmAt(now, workshop.place(now))?.inventory['豆腐'] ?? 0) > 0 ||
             Object.values(now.world.residentCommerce?.offers ?? {}).some(
               (offer) =>
-                offer.sellerAccount?.id === firmAt(now, works.place(now))?.enterpriseId &&
+                offer.sellerAccount?.id === firmAt(now, workshop.place(now))?.enterpriseId &&
                 (offer.shelf ?? 0) > 0,
             ),
           call: (now) => ({
             name: 'work_shift',
             args: {
               action: 'start',
-              firm_id: firmAt(now, works.place(now))!.enterpriseId,
+              firm_id: firmAt(now, workshop.place(now))!.enterpriseId,
               hours: 1,
             },
           }),
@@ -336,7 +423,7 @@ function dealsFor(
     },
     {
       ...BUILT,
-      name: '盖住宅：从批地到租客搬进来',
+      name: '盖住宅：从接着盖到租客搬进来',
       steps: [
         ...house.steps,
         {

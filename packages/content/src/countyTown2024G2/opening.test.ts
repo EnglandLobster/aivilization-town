@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { applyCountyFounding } from './base';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
-import { G2_BUILD_LABOR_PER_SQM_CENTS } from './valueLevel';
 
 const DEFAULT_SEED = 'county-town-2024-v2';
 
@@ -163,15 +162,18 @@ describe('county-g2 opening tune', () => {
     const priceByGood = new Map(
       definition.w1!.port.goods.map((good) => [good.commodity, good.path.referencePrice] as const),
     );
+    /** An ordinary hand's day in the county. */
+    const ORDINARY_DAY_CENTS = 16_800;
     for (const spec of definition.w2!.builtStock.specs) {
       const perSqm =
         Object.entries(spec.materialCosts).reduce(
           (sum, [good, quantity]) => sum + quantity * (priceByGood.get(good) ?? 0),
           0,
-        ) + G2_BUILD_LABOR_PER_SQM_CENTS;
+        ) +
+        (spec.workMsPerSqm / (8 * 3_600_000)) * ORDINARY_DAY_CENTS;
       expect(spec.materialCosts['钢材'], spec.specId).toBeGreaterThan(0);
       expect(Object.keys(spec.materialCosts).length, spec.specId).toBeGreaterThanOrEqual(5);
-      expect(perSqm / 100, spec.specId).toBeGreaterThanOrEqual(1_000);
+      expect(perSqm / 100, spec.specId).toBeGreaterThanOrEqual(850);
       expect(perSqm / 100, spec.specId).toBeLessThanOrEqual(1_250);
     }
     const oldBrick = definition.w2!.builtStock.specs.find((spec) => spec.specId === 'old-brick')!;

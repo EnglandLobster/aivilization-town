@@ -18,17 +18,13 @@ declare module '@aivilization/sim-core' {
     'construction:builder-not-holder': null;
     'construction:building-exists': null;
     'construction:floor-area-above-spec': null;
-    /** The materials cannot all be bought now: `port` when the port's day is used up. */
-    'construction:materials-short': {
-      readonly port: boolean;
-      readonly commodities: readonly string[];
-    };
+    /** The holder's own crew is on it. */
+    'construction:crew-at-work': { readonly firmName: string; readonly enterpriseId: string };
+    /** A firm has promised it by a day that has not come. */
+    'construction:under-contract': { readonly firmName: string; readonly dueAt: number };
     'construction:parcel-not-held': null;
     'construction:permit-already-used': null;
     'construction:permit-required': null;
-    'construction:turnkey-insufficient-cash': null;
-    'construction:turnkey-over-budget': null;
-    'construction:unknown-materials-owner': null;
     'construction:unknown-spec': null;
     'current-public-employment-required': null;
     'custom-venue:insufficient-funds': null;

@@ -2,7 +2,7 @@
  * Verification suite for Item 122 (overnight deep-run 3 root fixes + in-person handover guidance):
  *   1. Dual-town AI-Native `inter-town-trade-v2` end-to-end loop (offer -> envelope -> market view
  *      -> buy by offerId & unambiguous commodity -> shipment -> settlement) + single-town refusal.
- *   2. Property full loop: `query(property)` -> `land_grant` -> `permit_apply` -> turnkey `build`
+ *   2. Property full loop: `query(property)` -> `land_grant` -> `permit_apply` -> `build`
  *      -> `upgrade_home` (auto-compute next tier + `already-max-residential-tier`).
  *   3. Governance unified ballot/vote routing: Chinese office aliases, neutral default stand
  *      statement, `vote`/`elect` entity-type routing in both `(target, value)` orders, single-office
@@ -268,7 +268,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(townA.runtime.state.world.agents[seller]!.balance).toBe(sellerCashBeforeSettle + 5000);
   });
 
-  test('Property full loop: query -> land_grant -> permit_apply -> turnkey build -> upgrade_home', () => {
+  test('Property full loop: query -> land_grant -> permit_apply -> build -> upgrade_home', () => {
     const { runtime } = freshTown({ profile: 'county-g2', count: 40 });
     const [resident, authority] = adultActors(runtime);
     const now = runtime.state.world.clock.now;
@@ -367,7 +367,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       )?.permitId;
       expect(permitId).toBeDefined();
 
-      // Grant permit directly in projection to test Circuit B build immediately (no office seat needed)
+      // Grant permit directly in projection to build at once (no office seat needed)
       const pState = w3PropertyStateOf(runtime.state.world);
       const currPerm = pState.permits![permitId!]!;
       (runtime.state as { world: WorldProjection }).world = {
@@ -386,7 +386,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
         },
       } as WorldProjection;
 
-      // Turnkey build using spec from query(property)
+      // Build using spec from query(property)
       const specId = propData.build_specs[0]!.spec_id;
       const buildRes = runtime.invoke(resident!, {
         name: 'manage_property',
@@ -395,7 +395,10 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
           parcel_id: selfServe.parcel_id,
           area_sqm: 40,
           building_spec: specId,
-          max_budget_yuan: 200_000,
+          budget_yuan: 200_000,
+          daily_wage_yuan: 168,
+          open_slots: 4,
+          buy_from: 'cheapest',
         },
         requestId: 'prop-turnkey-build',
       });

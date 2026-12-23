@@ -62,7 +62,6 @@ export type ServiceFloorUse = (typeof BUILT_FLOOR_USES)[number];
 
 export const TRANSFORM_STATE_CHANGES = [
   'restore-durability',
-  'build',
   'renovate',
   'add-floor',
   'change-use',
@@ -72,12 +71,6 @@ export type TransformStateChangeKind = (typeof TRANSFORM_STATE_CHANGES)[number];
 
 export type TransformStateChange =
   | { readonly kind: 'restore-durability'; readonly amount: number }
-  | {
-      readonly kind: 'build';
-      readonly specId: string;
-      readonly floorAreaSqm: number;
-      readonly use: ServiceFloorUse;
-    }
   | { readonly kind: 'renovate'; readonly targetCondition: number }
   | { readonly kind: 'add-floor'; readonly floorAreaSqm: number; readonly use: ServiceFloorUse }
   | { readonly kind: 'change-use'; readonly floorAreaSqm: number; readonly use: ServiceFloorUse }
@@ -342,11 +335,6 @@ function assertTransformChange(change: TransformStateChange, path: string): void
   switch (change.kind) {
     case 'restore-durability':
       if (!isPositive(change.amount) || change.amount > 1) throw new Error(`${path}:amount`);
-      return;
-    case 'build':
-      if (!isName(change.specId) || !isPositive(change.floorAreaSqm))
-        throw new Error(`${path}:build`);
-      assertFloorUse(change.use, `${path}:use`);
       return;
     case 'renovate':
       if (!isUnit(change.targetCondition) || change.targetCondition <= 0)

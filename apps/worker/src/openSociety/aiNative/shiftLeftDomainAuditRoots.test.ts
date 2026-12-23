@@ -366,7 +366,7 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     const policyRes = invokeAi(runtime, owner, 'set_shop_policy', {
       firm_id: firm.enterpriseId,
       auto_restock: true,
-      prefer_local: true,
+      buy_from: 'town-first',
       cash_reserve_yuan: 100,
       skus: [{ commodity: '挂面', retail_price_yuan: 8, target_shelf: 10, target_stock: 0 }],
     });

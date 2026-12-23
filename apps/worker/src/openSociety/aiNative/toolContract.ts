@@ -361,10 +361,7 @@ export const TOWN_TOOLS = [
           description: 'For good, for a while, or back where you came from (migrate)',
         },
         to_town_id: { type: 'string', description: 'Town to move to (migrate)' },
-        amount_yuan: {
-          ...YUAN,
-          description: 'Cash you take along (sojourn or return; who settles takes all they have)',
-        },
+        amount_yuan: { ...YUAN, description: 'Cash to take (sojourn, return)' },
       },
       required: ['action'],
       additionalProperties: false,

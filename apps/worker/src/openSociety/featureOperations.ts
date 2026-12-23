@@ -6,7 +6,7 @@
  * agreement whose one leg is the act, and the acceptance performs it through the same handler.
  * Neither can consent for the other.
  */
-import { countyOpeningOfDefinition } from './countyG2Founding';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';

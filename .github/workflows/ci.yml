@@ -39,6 +39,10 @@ jobs:
           # A town lived in without a model: what residents are told is so and works; same audit.
           - task: rehearsal
             run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal
+          # Three towns that trade and between which people move; each is audited, and the ledger
+          # between them.
+          - task: three towns
+            run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal --towns 3 --living --seeds b --hours 60
           # Over a month's end: taxes, rents, wages, elections, estates; same audit.
           - task: month's end
             run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal --seeds a --month

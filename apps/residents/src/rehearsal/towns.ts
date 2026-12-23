@@ -3,7 +3,7 @@
  * all under the coordinator of `civ run`. Beyond their own living their people have two things to
  * do with the neighbours: firms sell what they can spare and buy what lands cheaper than at the port
  * (`livelihood.ts`), and some people move: a partner of a firm for good, somebody without a firm for
- * a day and back. At the end every town is looked over by itself and the ledger between them whole.
+ * half a day and back. At the end every town is looked over by itself and the ledger between them whole.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,9 +40,9 @@ import {
 } from './rehearsal';
 
 const HOUR_MS = 3_600_000;
-/** Two days of trade and wages first: there is something to settle by then. */
-const MOVING_FROM_HOUR = 50;
-const STAY_HOURS = 24;
+/** A day of trade and wages first: there is something to settle by then. */
+const MOVING_FROM_HOUR = 26;
+const STAY_HOURS = 12;
 
 export type TownsReport = {
   readonly towns: Readonly<Record<string, RehearsalReport>>;
@@ -138,7 +138,7 @@ const wardsOf = (state: OpenSocietyRuntime['state'], id: string) =>
     one.guardianId === id ? [one.wardId] : [],
   );
 
-/** Who moves: a partner for good, somebody without a firm for a day; and every guest goes home. */
+/** Who moves: a partner for good, somebody without a firm for a while; and every guest goes home. */
 function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
   const { federation, townId } = readInterTownTradeState(runtime.state.world)!;
   const station = federation.passengerStationId;

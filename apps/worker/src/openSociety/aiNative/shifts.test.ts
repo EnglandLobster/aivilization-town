@@ -29,8 +29,8 @@ afterEach(closeTowns);
 describe('shifts', () => {
   test('a nurse works at the clinic, by its name or by none', () => {
     const { runtime } = bootTown({ withLife: true });
-    const nurseId = 'ctv2-r056';
-    expect(runtime.state.world.agents[nurseId]?.job).toBe('护士');
+    const nurse = Object.values(runtime.state.world.agents).find((a) => a.job === '护士')!;
+    const nurseId = String(nurse.agentId);
     expect(runtime.state.world.agents[nurseId]?.locationId).toBe('county-clinic');
 
     const workRes = callTool(runtime, nurseId, 'work_shift', {

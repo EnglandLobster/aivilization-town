@@ -170,7 +170,7 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
     return aiErr(
       'missing-argument',
       '没有说要去哪个镇。',
-      '补上 to_town_id；有路的邻镇见 query_table(topic="market") 的 routes。',
+      '补上 to_town_id；有路的邻镇见 query_table(topic="market")。',
     );
   if (kind === 'settle' && cash !== undefined)
     return aiErr(

@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { createOpenSocietyManifest } from '../../manifest';
 import { initialOpenSocietyState } from '../../state';
 import { asLocationId } from '@aivilization/sim-core';
+import type { MigrationJourney } from '@aivilization/society';
+import { interTownDeparture } from '@aivilization/world';
 import type { OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
 import { DayIndex } from './dayIndex';
@@ -50,6 +52,13 @@ test('money is summed per party pair up to the pinned commit; neighbour and outs
   const state = initialOpenSocietyState(manifest);
   const [a, b] = manifest.residents.map((r) => r.id);
   const index = new StreetIndex(manifest, state);
+  const journey = {
+    journeyId: 'j1',
+    actorId: a!,
+    toTown: 'hewan',
+    cashCents: 900,
+    fareCents: 40,
+  } as MigrationJourney;
   const pay = (n: number) =>
     row('ResidentCommerceCommitted', {
       events: [],
@@ -70,9 +79,7 @@ test('money is summed per party pair up to the pinned commit; neighbour and outs
             ['external:port', 'external', 30],
           ),
         }),
-        row('ResidentDepartedForTown', {
-          journey: { actorId: a, toTown: 'hewan', cashCents: 900, fareCents: 40 },
-        }),
+        row('ResidentDepartedForTown', { journey, transactions: interTownDeparture(journey) }),
       ],
     },
     state,

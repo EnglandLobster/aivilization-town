@@ -435,7 +435,7 @@ describe('body needs', () => {
 
   test('a habit once set runs, and read messages are read', () => {
     const { runtime } = bootTown({ withLife: true });
-    const actor = 'ctv2-r056';
+    const [actor] = adultsOf(runtime) as [string];
     const setRes = callTool(runtime, actor, 'manage_habit', {
       action: 'set',
       kind: 'eat',

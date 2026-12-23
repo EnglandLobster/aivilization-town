@@ -499,7 +499,7 @@ const WORDS: Dictionary = {
   'migration:not-away': { message: '你不是暂住在这里的人，没有要回的老家。' },
   'migration:no-route': {
     message: '本镇没有去那个镇的路线。',
-    next: '有路线的镇见 query_table(topic="market") 的 routes。',
+    next: '有路线的镇见 query_table(topic="market")。',
   },
   'migration:not-at-station': ({ placeId }) => ({
     message: '去别的镇要在客运站上车，你不在那里。',

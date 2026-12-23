@@ -301,7 +301,7 @@ export function buildFreightSupplyView(state: OpenSocietyState): FreightSupplyVi
     totalShelfStock += shelfStock;
     const hint =
       shelfStock > 0 && offer !== undefined
-        ? `柜台上有现货（${centsToYuan(offer.unitPrice)} 元/份），先 go_to(destination= "${firm.placeId ?? firm.enterpriseId}")，到了按 active_offer_id 买`
+        ? `柜台上有现货（${centsToYuan(offer.unitPrice)} 元/份），先 go_to(destination= "${firm.placeId ?? firm.enterpriseId}")，到了再买`
         : warehouseStock > 0
           ? `仓库已有 ${warehouseStock} 份「运输服务」但尚未上架；店主可用 set_shop_policy() 或 market_sell(action="list", commodity= "运输服务", as_enterprise_id= "${firm.enterpriseId}", ...) 上架`
           : `当前运力已售空；可应聘货运岗位或调用 work_shift(action="start") 生产「运输服务」（配方 haul-freight）`;

@@ -35,7 +35,7 @@ const BUYER = 'chengguan';
 const BRICKS = 4;
 const PRICE_CENTS = BRICKS * 1_000;
 const { definition, towns } = civilizationOf(CIVILIZATION_2024_G2_ID, {
-  seed: 'a',
+  seed: 'd',
   residentsPerTown: 40,
 });
 const clock = { startsAt: definition.startsAt, epochMs: definition.epochMs };

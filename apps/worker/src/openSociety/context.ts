@@ -38,7 +38,7 @@ import { residentIdentity } from './residentIdentity';
 import { residentStanding } from './standing/residentStanding';
 import { settledMoneyLines, stakesFor, stakesLines, stakesParties } from './gen2/stakes';
 import { personCards, wakeCausePerson } from './standing/personCards';
-import { lastFinishedTurn } from './residentTurns';
+import { lastFinishedTurn, unreadSince } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { residentParcels } from './logisticsTools';
@@ -374,8 +374,8 @@ export function buildOpenResidentContext(
     policy.socialNeed === undefined
       ? undefined
       : socialNeedView(state, actorId, policy.socialNeed, policies.calendar?.dayLengthMs);
-  // overhearing-v1 and stakes-feed-v1 read what happened since the resident's last wake began.
-  const sinceLastWake = lastTurn?.startedAt ?? 0;
+  // overhearing-v1 and stakes-feed-v1 read what happened since the last wake they read began.
+  const sinceLastWake = unreadSince(lastTurn);
   const nameOf = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
   const overheardView =
     policy.overhearing === undefined

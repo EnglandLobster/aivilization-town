@@ -187,6 +187,11 @@ export type ResidentTurn = {
   readonly sessionId?: string;
   /** The provider failed before any call and the opportunity was handed back for a retry. */
   readonly requeued?: true;
+  /**
+   * The resident read nothing in this turn (their habit ran for them, or the provider failed): what
+   * was said to them since this instant is still to be read.
+   */
+  readonly unreadSince?: number;
   /** reply-wake-v1: a reply opportunity to answer face-to-face speech (policy maxSteps is its daily reservation). */
   readonly replyWake?: { readonly speakerId: string; readonly maxSteps: number };
   /** The private messages this wake opened with: these are read once it has ended. */

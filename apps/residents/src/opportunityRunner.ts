@@ -104,13 +104,15 @@ export async function runResidentWake(input: {
  * The failure classification every runner shares. With `handBack`, a provider failure before the
  * resident made any call hands the turn back: the resident keeps their wake time and reason and
  * the same opportunity is retried (the runtime checks the call count). A failure after calls were
- * made, or any failure without `handBack`, finishes the turn as a provider error.
+ * made, or any failure without `handBack`, finishes the turn as a provider error. `notAsked`: their
+ * habit ran for them, so what was said to them meanwhile is still unread.
  */
 export function finishResidentWake(
   runtime: OpenSocietyRuntime,
   actorId: string,
   result: Pick<ResidentWakeResult, 'status' | 'summary' | 'sessionId' | 'loopStopped'>,
   handBack: boolean,
+  notAsked = false,
 ): ResidentTurn {
   return runtime.finishTurn(actorId, {
     status: result.status,
@@ -118,6 +120,7 @@ export function finishResidentWake(
     ...(result.sessionId === undefined ? {} : { sessionId: result.sessionId }),
     ...(result.loopStopped === undefined ? {} : { loopStopped: result.loopStopped }),
     ...(handBack && result.status === 'provider-error' ? { requeue: true as const } : {}),
+    ...(notAsked ? { notAsked: true as const } : {}),
   });
 }
 
@@ -505,6 +508,7 @@ export async function runResidentOpportunities(
         actorId,
         outcome,
         !ranAutopilot && outage !== undefined && isolated === undefined,
+        ranAutopilot,
       );
       const requeued = finished.requeued === true;
       finishedSinceDrain = true;

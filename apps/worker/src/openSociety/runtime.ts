@@ -307,7 +307,7 @@ import type {
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
-import { lastFinishedTurn } from './residentTurns';
+import { lastFinishedTurn, unreadSince } from './residentTurns';
 import { firstDeathInstant } from './deathInstant';
 import { RESIDENT_DEATH_HEALTH_TOLERANCE } from '@aivilization/society';
 
@@ -1981,6 +1981,8 @@ export class OpenSocietyRuntime {
        * that pass this must back off between retries themselves.
        */
       requeue?: true;
+      /** The town acted for them by their own habit; they were not asked and read nothing. */
+      notAsked?: true;
     },
   ): ResidentTurn {
     return this.journal.runInCommitGroup(() => this.finishTurnGrouped(actorId, input));
@@ -1993,6 +1995,7 @@ export class OpenSocietyRuntime {
       sessionId?: string;
       loopStopped?: ResidentTurn['loopStopped'];
       requeue?: true;
+      notAsked?: true;
     },
   ): ResidentTurn {
     const resident = this.state.residents[actorId];
@@ -2008,6 +2011,7 @@ export class OpenSocietyRuntime {
         summary: input.summary.slice(0, 4000),
         nextWakeAt: resident.nextWakeAt,
         requeued: true,
+        unreadSince: unreadSince(lastFinishedTurn(this.state, actorId)),
         ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
       };
       // beginTurn marked the resident `turn-active`; restore why they were woken, unless a
@@ -2113,6 +2117,9 @@ export class OpenSocietyRuntime {
         ? { providerSummary: input.summary.slice(0, 4000) }
         : {}),
       nextWakeAt,
+      ...(input.notAsked === true
+        ? { unreadSince: unreadSince(lastFinishedTurn(this.state, actorId)) }
+        : {}),
       ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
       ...(input.loopStopped === undefined ? {} : { loopStopped: input.loopStopped }),
     };

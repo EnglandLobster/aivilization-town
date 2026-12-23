@@ -17,6 +17,10 @@ export function lastFinishedTurn(
   return active !== undefined && active.status !== 'running' ? active : undefined;
 }
 
+/** Since when a resident has not read what was said to them, by their last finished turn. */
+export const unreadSince = (last: ResidentTurn | undefined): number =>
+  last?.unreadSince ?? last?.startedAt ?? 0;
+
 /** The driver session a resident's next wake resumes, read as `lastFinishedTurn` is. */
 export function residentSessionId(
   state: Pick<OpenSocietyState, 'residents' | 'turns'>,

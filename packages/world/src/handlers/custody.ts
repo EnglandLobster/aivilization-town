@@ -5,7 +5,7 @@ import {
   type AccountingTransaction,
   type EconomicAccount,
 } from '@aivilization/economy';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, type RefusalReason } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { mayVote } from './townArrival';
@@ -20,11 +20,11 @@ export type W3Command = {
 
 export type W3HandlerResult<TData = Readonly<Record<string, unknown>>> =
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[]; readonly data: TData }
-  | { readonly status: 'rejected'; readonly reason: string };
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 export const rejected = (
-  reason: string,
-): { readonly status: 'rejected'; readonly reason: string } => ({
+  reason: RefusalReason,
+): { readonly status: 'rejected'; readonly reason: RefusalReason } => ({
   status: 'rejected',
   reason,
 });

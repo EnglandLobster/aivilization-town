@@ -1,5 +1,5 @@
 /**
- * W5 block Ⅰ's world-event applier (RFC W5 §5 S4): the one applier of the 11 federation and trade
+ * W5 block Ⅰ's world-event applier (RFC W5 §5 S4): the one applier of the trade
  * types. `worldAppliers.ts` imports this module once; `projection.ts` never moves.
  *
  * It applies a fact only to a town that carries the `interTownTrade` sidecar (founded with
@@ -13,7 +13,11 @@
  * Every receipt advances the sender's watermark, so a repeated envelope throws (CA3), and every
  * contract move follows `INTER_TOWN_CONTRACT_TRANSITIONS`; a fact that breaks either is refused.
  */
-import { assertInterTownTransition, type InterTownContractStatus } from '@aivilization/commerce';
+import {
+  assertInterTownTransition,
+  type InterTownContractStatus,
+  type InterTownOffer,
+} from '@aivilization/commerce';
 import {
   createAccountingTransaction,
   normalizeInventoryQuantity,
@@ -132,6 +136,16 @@ function received(state: InterTownTradeState, envelopeId: string | undefined): I
   return { ...state, received: withInterTownReceipt(state.received, envelopeId!) };
 }
 
+/** An offer some of which has just been sold. */
+function taken<T extends { readonly left: number; readonly offer: InterTownOffer }>(
+  record: T,
+  quantity: number,
+): T {
+  const left = normalizeInventoryQuantity(record.left - quantity);
+  if (left < 0) fail(`offer-oversold:${record.offer.offerId}`);
+  return { ...record, left };
+}
+
 export function applyInterTownTradeEvent(
   projection: WorldProjection,
   event: WorldEvent,
@@ -142,38 +156,32 @@ export function applyInterTownTradeEvent(
   const type = event.type as InterTownTradeEventType;
   const raw = event.payload as unknown;
   switch (type) {
-    case 'FederationJoined': {
-      const p = raw as Payload<'FederationJoined'>;
-      if (p.townId !== state.townId || p.civilizationId !== state.civilizationId)
-        fail('federation-mismatch');
-      return writeInterTownTradeState(projection, { ...state, joinedAt: p.at });
-    }
     case 'InterTownOfferPosted': {
       const p = raw as Payload<'InterTownOfferPosted'>;
       if (state.offers[p.offer.offerId] !== undefined) fail(`duplicate-offer:${p.offer.offerId}`);
       return writeInterTownTradeState(projection, {
         ...state,
-        offers: { ...state.offers, [p.offer.offerId]: { offer: p.offer, status: 'open' } },
+        offers: {
+          ...state.offers,
+          [p.offer.offerId]: { offer: p.offer, left: p.offer.quantity },
+        },
       });
     }
-    case 'InterTownOfferWithdrawn': {
-      const p = raw as Payload<'InterTownOfferWithdrawn'>;
+    case 'InterTownOfferChanged': {
+      const p = raw as Payload<'InterTownOfferChanged'>;
+      const change = { left: p.left, ...(p.withdrawn === undefined ? {} : { withdrawn: true }) };
       if (p.envelopeId === undefined) {
         const record = state.offers[p.offerId] ?? fail(`unknown-offer:${p.offerId}`);
-        if (record.status !== 'open') fail(`offer-not-open:${p.offerId}`);
         return writeInterTownTradeState(projection, {
           ...state,
-          offers: { ...state.offers, [p.offerId]: { ...record, status: 'withdrawn' } },
+          offers: { ...state.offers, [p.offerId]: { ...record, ...change } },
         });
       }
       const next = received(state, p.envelopeId);
-      const entry = next.board[p.offerId];
-      // A withdrawal of an offer this town already took leaves the board entry as taken.
-      if (entry === undefined || entry.status !== 'open')
-        return writeInterTownTradeState(projection, next);
+      const entry = next.board[p.offerId] ?? fail(`unknown-board:${p.offerId}`);
       return writeInterTownTradeState(projection, {
         ...next,
-        board: { ...next.board, [p.offerId]: { ...entry, status: 'withdrawn' } },
+        board: { ...next.board, [p.offerId]: { ...entry, ...change } },
       });
     }
     case 'InterTownOfferReceived': {
@@ -186,7 +194,7 @@ export function applyInterTownTradeEvent(
           ...next.board,
           [p.offer.offerId]: {
             offer: p.offer,
-            status: 'open',
+            left: p.offer.quantity,
             receivedAt: p.at,
             envelopeId: p.envelopeId,
           },
@@ -201,11 +209,10 @@ export function applyInterTownTradeEvent(
       if (contract.status !== 'accepted') fail('contract-not-accepted');
       if (p.side === 'buyer') {
         const entry = state.board[contract.offerId] ?? fail(`unknown-board:${contract.offerId}`);
-        if (entry.status !== 'open') fail(`board-not-open:${contract.offerId}`);
         const next = withFlows(
           {
             ...state,
-            board: { ...state.board, [contract.offerId]: { ...entry, status: 'taken' } },
+            board: { ...state.board, [contract.offerId]: taken(entry, contract.quantity) },
             contracts: {
               ...state.contracts,
               [contract.contractId]: { ...contract, side: 'buyer' },
@@ -218,10 +225,9 @@ export function applyInterTownTradeEvent(
       }
       const next = received(state, p.envelopeId);
       const record = next.offers[contract.offerId] ?? fail(`unknown-offer:${contract.offerId}`);
-      if (record.status !== 'open') fail(`offer-not-open:${contract.offerId}`);
       return writeInterTownTradeState(projection, {
         ...next,
-        offers: { ...next.offers, [contract.offerId]: { ...record, status: 'taken' } },
+        offers: { ...next.offers, [contract.offerId]: taken(record, contract.quantity) },
         contracts: { ...next.contracts, [contract.contractId]: { ...contract, side: 'seller' } },
       });
     }
@@ -292,13 +298,6 @@ export function applyInterTownTradeEvent(
       }));
       return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
     }
-    case 'InterTownContractDefaulted': {
-      const p = raw as Payload<'InterTownContractDefaulted'>;
-      return writeInterTownTradeState(
-        projection,
-        withContractStatus(state, p.contractId, 'defaulted'),
-      );
-    }
     case 'InterTownEscrowRefunded': {
       const p = raw as Payload<'InterTownEscrowRefunded'>;
       let next = received(state, p.envelopeId);
@@ -309,6 +308,12 @@ export function applyInterTownTradeEvent(
         ...flows,
         refundsCents: flows.refundsCents + p.amountCents,
       }));
+      const entry = next.board[contract.offerId];
+      if (entry !== undefined)
+        next = {
+          ...next,
+          board: { ...next.board, [contract.offerId]: { ...entry, left: p.offerLeft } },
+        };
       return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
     }
     default:

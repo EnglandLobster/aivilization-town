@@ -1,6 +1,6 @@
 /**
- * W5 block Ⅰ's v7 translator (RFC W5 §5, §6 S14): the 11 federation and trade types become
- * `federation`, `inter-town-offer`, `inter-town-contract`, `inter-town-shipment` and
+ * W5 block Ⅰ's v7 translator (RFC W5 §5, §6 S14): the trade types become
+ * `inter-town-offer`, `inter-town-contract`, `inter-town-shipment` and
  * `inter-town-settlement` facts. Each fact is this town's own record and names the counterpart town
  * (D11); money is integer cents. A fact whose payload lacks what its kind needs is not guessed at:
  * it stays counted as untranslated, which the v7 gate (`untranslatedCount === 0`) reports.
@@ -61,8 +61,6 @@ function factsOf(input: InterTownTranslateInput): InterTownFactInput[] {
   const origin = { eventIndex: input.eventIndex, eventType: input.type };
   const base = { origin };
   switch (input.type) {
-    case 'FederationJoined':
-      return [{ ...base, kind: 'federation', change: 'joined', status: text(p, 'townId') }];
     case 'InterTownOfferPosted': {
       const offer = nested(p, 'offer');
       return envelopes(p).map((envelope) => ({
@@ -78,11 +76,12 @@ function factsOf(input: InterTownTranslateInput): InterTownFactInput[] {
         amountCents: whole(offer, 'unitPriceCents') * amount(offer, 'quantity'),
       }));
     }
-    case 'InterTownOfferWithdrawn': {
+    case 'InterTownOfferChanged': {
       const common = {
         ...base,
         kind: 'inter-town-offer' as const,
-        change: 'withdrawn',
+        change: p['withdrawn'] === true ? 'withdrawn' : 'left',
+        quantity: amount(p, 'left'),
         offerId: text(p, 'offerId'),
         residentId: text(p, 'sellerId'),
       };
@@ -195,19 +194,6 @@ function factsOf(input: InterTownTranslateInput): InterTownFactInput[] {
         },
       ];
     }
-    case 'InterTownContractDefaulted': {
-      const envelope = nested(p, 'envelope');
-      return [
-        {
-          ...base,
-          kind: 'inter-town-contract',
-          change: 'defaulted',
-          contractId: text(p, 'contractId'),
-          residentId: text(p, 'sellerId'),
-          counterpartTown: text(envelope, 'toTown'),
-        },
-      ];
-    }
     case 'InterTownEscrowRefunded': {
       const envelopeId = text(p, 'envelopeId');
       return [
@@ -215,7 +201,6 @@ function factsOf(input: InterTownTranslateInput): InterTownFactInput[] {
           ...base,
           kind: 'inter-town-settlement',
           change: 'refunded',
-          status: text(p, 'reason'),
           envelopeId,
           contractId: text(p, 'contractId'),
           residentId: text(p, 'buyerId'),

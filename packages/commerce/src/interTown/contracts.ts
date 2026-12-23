@@ -1,40 +1,12 @@
-/** posted → accepted → dispatched → arrived → settled, or defaulted / refunded. */
+/** The seller's town: accepted → dispatched → settled; the buyer's: accepted → arrived or refunded. */
 export const INTER_TOWN_CONTRACT_STATUSES = [
-  'posted',
   'accepted',
   'dispatched',
   'arrived',
   'settled',
-  'defaulted',
   'refunded',
 ] as const;
 export type InterTownContractStatus = (typeof INTER_TOWN_CONTRACT_STATUSES)[number];
-
-/** Named refusals (append-only). */
-export const INTER_TOWN_TRADE_REFUSAL_REASONS = [
-  'trade:offer-unknown',
-  'trade:offer-withdrawn',
-  'trade:not-the-seller',
-  'trade:not-the-buyer',
-  'trade:escrow-insufficient',
-  'trade:over-capacity',
-  'trade:already-dispatched',
-  'trade:not-at-freight-station',
-  'trade:stock-short',
-  'trade:deadline-passed',
-  'trade:route-unknown',
-  // Block Ⅰ (append-only).
-  'trade:offer-taken',
-  'trade:offer-expired',
-  'trade:commodity-unweighable',
-  'trade:freight-unaffordable',
-  'trade:payload',
-  // Trade v2 (append-only): the seller or buyer account is not an operating enterprise / resident.
-  'trade:not-authorized',
-  'trade:insufficient-stock',
-  'trade:partial-offer-unsupported',
-] as const;
-export type InterTownTradeRefusalReason = (typeof INTER_TOWN_TRADE_REFUSAL_REASONS)[number];
 
 export type InterTownOffer = {
   readonly offerId: string;
@@ -45,8 +17,6 @@ export type InterTownOffer = {
   readonly commodity: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
-  /** How long after acceptance the seller has to dispatch. */
-  readonly shipWithinMs: number;
   readonly postedAt: number;
   readonly expiresAt?: number;
   /** Trade v2: the enterprise whose stock/money this offer represents; absent: the seller's own. */
@@ -66,7 +36,6 @@ export type InterTownContract = {
   /** `quantity × unitPriceCents`, exactly the escrow. */
   readonly escrowCents: number;
   readonly acceptedAt: number;
-  readonly shipBy: number;
   readonly status: InterTownContractStatus;
   readonly shipmentId?: string;
   /** Trade v2: landed price (goods + freight) paid by the buyer, and the enterprise sides. */

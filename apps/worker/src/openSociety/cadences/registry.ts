@@ -1,7 +1,7 @@
 /**
  * The domain-grouped cadence registry (W5 Wave 0, RFC W5 §6 S10, §7.4 H1).
  *
- * One table per domain (`trade/cadenceEntries.ts`, `migration/cadenceEntries.ts`), concatenated in
+ * One table per domain (`migration/cadenceEntries.ts`), concatenated in
  * a fixed order. `runtime.ts` calls `advanceDomainCadences` once, right after the W4 call point
  * (order W3 → W4 → this registry). An entry runs only when `live-cadences-v1` and its own key are
  * both on and its domain has implemented it; each domain's facts are applied before the next domain
@@ -12,7 +12,6 @@ import type { WorldEvent } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { liveCadencesEnabled } from '../w3Cadences';
-import { advanceTradeCadences, TRADE_CADENCE_ENTRIES } from '../trade/cadenceEntries';
 import { advanceMigrationCadences, MIGRATION_CADENCE_ENTRIES } from '../migration/cadenceEntries';
 export {
   advanceEnterpriseRestockCadences,
@@ -21,7 +20,7 @@ export {
 
 export type DomainCadenceEntry = {
   readonly id: string;
-  readonly domain: 'trade' | 'migration';
+  readonly domain: 'migration';
   /** The registry key that owns the decision. */
   readonly feature: string;
   readonly period: 'day';
@@ -43,18 +42,12 @@ export type DomainCadenceInput = {
 /** One domain's advance: its facts for `(from, now]`, in its own entry order. */
 export type DomainCadenceAdvance = (input: DomainCadenceInput) => readonly WorldEvent[];
 
-export const DOMAIN_CADENCE_REGISTRY: readonly DomainCadenceEntry[] = [
-  ...TRADE_CADENCE_ENTRIES,
-  ...MIGRATION_CADENCE_ENTRIES,
-];
+export const DOMAIN_CADENCE_REGISTRY: readonly DomainCadenceEntry[] = MIGRATION_CADENCE_ENTRIES;
 
 const DOMAINS: readonly {
   readonly domain: DomainCadenceEntry['domain'];
   readonly advance: DomainCadenceAdvance;
-}[] = [
-  { domain: 'trade', advance: advanceTradeCadences },
-  { domain: 'migration', advance: advanceMigrationCadences },
-];
+}[] = [{ domain: 'migration', advance: advanceMigrationCadences }];
 
 /** The entries a manifest runs: implemented, with live cadences and the entry's key both on. */
 export function dueDomainCadences(manifest: OpenSocietyManifest): readonly DomainCadenceEntry[] {
@@ -62,9 +55,7 @@ export function dueDomainCadences(manifest: OpenSocietyManifest): readonly Domai
   const civ = manifest.townDefinition?.civ;
   return DOMAIN_CADENCE_REGISTRY.filter((entry) => {
     if (!entry.implemented) return false;
-    if (entry.domain === 'trade') return civ?.trade?.trade !== undefined;
-    if (entry.domain === 'migration') return civ?.migration?.migration !== undefined;
-    return true;
+    return civ?.migration?.migration !== undefined;
   });
 }
 

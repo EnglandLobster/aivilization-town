@@ -409,7 +409,7 @@ export function planPublicInfraUpgrade(input: {
         unitPriceCents: allocation.unitPriceCents,
         totalCents: allocation.totalCents,
       });
-    } else {
+    } else if (allocation.source === 'outside-port') {
       importPurchases.push({
         commodity: allocation.commodity,
         quantity: allocation.quantity,

@@ -141,8 +141,7 @@ export const OBSERVATION_FACT_KINDS = [
   'schooling',
   'branch',
   'district-office',
-  // Federation, inter-town trade, gazette, migration
-  'federation',
+  // Inter-town trade, gazette, migration
   'inter-town-offer',
   'inter-town-contract',
   'inter-town-shipment',
@@ -729,7 +728,6 @@ export type ObservationBankSheet = {
 
 export type ObservationInterTownFact = ObservationFactBase & {
   readonly kind:
-    | 'federation'
     | 'inter-town-offer'
     | 'inter-town-contract'
     | 'inter-town-shipment'
@@ -1321,7 +1319,6 @@ export function parseObservationFact(value: unknown, path = 'observation-fact'):
       )
         throw new Error(`invalid-contract:${path}.readSideReclassification:expected-true`);
       break;
-    case 'federation':
     case 'inter-town-offer':
     case 'inter-town-contract':
     case 'inter-town-shipment':

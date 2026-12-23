@@ -7,8 +7,8 @@
  * `defaultStateOwnedOperatingPolicy`):
  *   1. Clamps regulated retail prices into `[minPrice, maxPrice]` (emitting a deduplicated
  *      `price-band-clamped` alert if adjusted).
- *   2. Calls Line 1's shared `planMarketProcurement` (local active non-insider counters first,
- *      then outside port `outside-port-v3` or legacy AMM `externalTradePolicy`).
+ *   2. Calls the shared `planMarketProcurement` (the town's counters, the neighbour towns' offers and
+ *      the outside port, by what a unit costs delivered); what is on the lorry counts as kept.
  *   3. Commits local purchases via `ResidentCommerceCommitted` (`moneySupplyDelta === 0`) and
  *      outside imports via `PortTradeSettled` / `ExternalTradeExecuted` (balanced BoP goods).
  *   4. Auto-opens or refills active counters from enterprise warehouse stock -> escrow via
@@ -24,6 +24,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   canonicalAutoCounterOfferId,
+  comingFromTowns,
   constructionSites,
   defaultStateOwnedOperatingPolicy,
   enterpriseRestockAlertKey,
@@ -216,7 +217,10 @@ export function runEnterpriseAutoRestock(
       }
 
       // Step 2: Restock total inventory (warehouse + shelf) toward targetStock.
-      const totalHave = warehouseBefore + shelfBefore;
+      const totalHave =
+        warehouseBefore +
+        shelfBefore +
+        (comingFromTowns(working, firm.enterpriseId)[commodity] ?? 0);
       const deficit = Math.max(0, targetStock - totalHave);
       if (deficit > 0) {
         const availableCash = Math.min(
@@ -254,6 +258,14 @@ export function runEnterpriseAutoRestock(
             ...(port === undefined ? {} : { port }),
             ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
             at: boundary,
+            // Filled up at the last look, it is short of what went since.
+            stock: {
+              [commodity]: {
+                has: totalHave,
+                perHour: (deficit * 3_600_000) / RESTOCK_CADENCE_INTERVAL_MS,
+              },
+            },
+            definition,
           });
 
           if (!plan.ok) {
@@ -285,6 +297,7 @@ export function runEnterpriseAutoRestock(
               allocations: plan.allocations,
               port,
               ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
+              definition,
               simulationId: manifest.simulationId,
               requestId: `${requestId}:restock:${slotIndex}:${firm.enterpriseId}:${commodity}`,
               nextSequence: seq,

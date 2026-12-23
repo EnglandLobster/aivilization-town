@@ -5,8 +5,7 @@
 import {
   handleInterTownV2BuyCommand,
   handleInterTownV2OfferCommand,
-  interTownV2BoardView,
-  interTownV2ContractsView,
+  handleInterTownV2WithdrawCommand,
   readInterTownTradeState,
 } from '@aivilization/world';
 import {
@@ -16,7 +15,7 @@ import {
   type TradeV2OperationName,
 } from '../featureOperations/catalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
-import { isName, isPositive, outcomeOf, read, refuse, w3Command } from '../institutions/context';
+import { isName, isPositive, outcomeOf, refuse, w3Command } from '../institutions/context';
 
 function handlerInput(context: FeatureOperationContext) {
   return {
@@ -28,23 +27,6 @@ function handlerInput(context: FeatureOperationContext) {
 
 function stateOf(context: FeatureOperationContext) {
   return readInterTownTradeState(context.state.world);
-}
-
-function routes(context: FeatureOperationContext): FeatureOperationOutcome {
-  const state = stateOf(context);
-  if (state === undefined) return refuse('feature-operation-not-wired:trade.v2.routes');
-  return read({
-    townId: state.townId,
-    routes: state.federation.routes.map((route) => ({
-      routeId: route.routeId,
-      toTown: route.towns.find((town) => town !== state.townId),
-      distanceKm: route.distanceKm,
-      dailyCapacityKg: route.freight.dailyCapacityKg,
-      freightYuanPerKgKm: route.freight.feePerKgKm,
-      messageLatencyMs: route.messageLatencyMs,
-      scope: '落地价 = 货价 + 运费；每日运量按线路每方向合计，按送出货的镇实际扣减',
-    })),
-  });
 }
 
 function offer(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -104,14 +86,14 @@ function buy(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
-function orders(context: FeatureOperationContext): FeatureOperationOutcome {
-  const state = stateOf(context);
-  if (state === undefined) return refuse('feature-operation-not-wired:trade.v2.orders');
-  const status = context.payload['status'];
-  if (status !== undefined && !isName(status)) return refuse('trade:payload');
-  return read({
-    orders: interTownV2ContractsView(context.state.world, context.actorId, status),
-  });
+function withdraw(context: FeatureOperationContext): FeatureOperationOutcome {
+  const offerId = context.payload['offerId'];
+  if (!isName(offerId)) return refuse('trade:payload');
+  return outcomeOf(
+    context,
+    'trade.v2.withdraw',
+    handleInterTownV2WithdrawCommand({ ...handlerInput(context), offerId }),
+  );
 }
 
 const RUNNERS: Readonly<
@@ -119,6 +101,7 @@ const RUNNERS: Readonly<
 > = {
   'trade.v2.offer': offer,
   'trade.v2.buy': buy,
+  'trade.v2.withdraw': withdraw,
 };
 
 function wired(name: TradeV2OperationName): RegisteredFeatureOperation['run'] {

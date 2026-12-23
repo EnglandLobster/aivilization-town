@@ -577,7 +577,7 @@ export const TOWN_TOOLS = [
           ...YUAN,
           description: 'Most you pay or least you take for one (default: as quoted)',
         },
-        offer_id: { type: 'string', description: 'Offer to buy whole (intertown_buy)' },
+        offer_id: { type: 'string', description: 'Offer to buy from (intertown_buy)' },
         as_enterprise_id: AS_FIRM,
       },
       required: ['action'],
@@ -1232,7 +1232,7 @@ export const TOOL_ACTIONS: ActionTable = {
         optional: ['unit_price_yuan', 'as_enterprise_id'],
       },
       intertown_buy: {
-        optional: ['offer_id', 'commodity', 'unit_price_yuan', 'as_enterprise_id'],
+        optional: ['offer_id', 'commodity', 'quantity', 'unit_price_yuan', 'as_enterprise_id'],
       },
       intertown_sell: {
         required: ['commodity', 'quantity', 'unit_price_yuan'],

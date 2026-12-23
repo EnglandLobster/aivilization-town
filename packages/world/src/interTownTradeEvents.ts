@@ -1,7 +1,7 @@
 /**
- * W5 block Ⅰ's event vocabulary: federation membership and inter-town trade (W5 Wave 0, RFC W5 §5).
+ * W5 block Ⅰ's event vocabulary: inter-town trade (RFC W5 §5).
  *
- * 11 types, frozen in Wave 0; block Ⅰ may only append optional fields. The one applier is
+ * The one applier is
  * `interTownTradeApplier.ts`. An outbound fact carries its whole envelope(s), committed with the act
  * itself (D4: the outbox is the town's journal); an inbound fact names the envelope it received and
  * carries every fact a replay needs, so a town replays without any other town's files (D5).
@@ -14,24 +14,21 @@ import type { InterTownContract, InterTownOffer } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { InterTownParty } from './interTownAccounting';
 
-export type FederationJoinedPayload = {
-  readonly civilizationId: string;
-  readonly civilizationDigest: string;
-  readonly townId: string;
-  readonly epochMs: number;
-  readonly at: number;
-};
 export type InterTownOfferPostedPayload = {
   readonly offer: InterTownOffer;
   readonly envelopes: readonly CivEnvelope[];
   readonly at: number;
 };
-export type InterTownOfferWithdrawnPayload = {
+/** Fewer are left of an offer, or none: some were sold, or the seller took it back. */
+export type InterTownOfferChangedPayload = {
   readonly offerId: string;
   readonly sellerId: string;
-  /** Seller side: one `trade.offer-withdrawn` per town the offer went to; receiver side: none. */
+  readonly left: number;
+  /** The seller took it back. */
+  readonly withdrawn?: true;
+  /** Seller side: one `trade.offer-changed` per town that has not heard yet; receiver side: none. */
   readonly envelopes: readonly CivEnvelope[];
-  /** Receiver side: the envelope that brought the withdrawal. */
+  /** Receiver side: the envelope that brought the news. */
   readonly envelopeId?: string;
   readonly at: number;
 };
@@ -101,21 +98,15 @@ export type InterTownSettlementReceivedPayload = {
   readonly counterpartyTown?: string;
   readonly at: number;
 };
-export type InterTownContractDefaultedPayload = {
-  readonly contractId: string;
-  readonly sellerId: string;
-  readonly shipBy: number;
-  readonly envelope: CivEnvelope;
-  readonly at: number;
-};
 export type InterTownEscrowRefundedPayload = {
   readonly envelopeId: string;
   readonly contractId: string;
   readonly buyerId: string;
   readonly amountCents: number;
-  readonly reason: 'refused' | 'default';
   /** Why the seller's town would not send it (a refusal code). */
   readonly why?: string;
+  /** How many are left of the offer, by the seller's town. */
+  readonly offerLeft: number;
   readonly transactions: readonly AccountingTransaction[];
   /** Block Ⅰ (optional): the seller's town the refund came from (BoP v5 counterparty). */
   readonly counterpartyTown?: string;
@@ -123,30 +114,26 @@ export type InterTownEscrowRefundedPayload = {
 };
 
 export const INTER_TOWN_TRADE_EVENT_TYPES = [
-  'FederationJoined',
   'InterTownOfferPosted',
-  'InterTownOfferWithdrawn',
+  'InterTownOfferChanged',
   'InterTownOfferReceived',
   'InterTownContractAccepted',
   'InterTownContractRefused',
   'InterTownShipmentDispatched',
   'InterTownShipmentArrived',
   'InterTownSettlementReceived',
-  'InterTownContractDefaulted',
   'InterTownEscrowRefunded',
 ] as const;
 export type InterTownTradeEventType = (typeof INTER_TOWN_TRADE_EVENT_TYPES)[number];
 
 export type InterTownTradeEventPayloadByType = {
-  readonly FederationJoined: FederationJoinedPayload;
   readonly InterTownOfferPosted: InterTownOfferPostedPayload;
-  readonly InterTownOfferWithdrawn: InterTownOfferWithdrawnPayload;
+  readonly InterTownOfferChanged: InterTownOfferChangedPayload;
   readonly InterTownOfferReceived: InterTownOfferReceivedPayload;
   readonly InterTownContractAccepted: InterTownContractAcceptedPayload;
   readonly InterTownContractRefused: InterTownContractRefusedPayload;
   readonly InterTownShipmentDispatched: InterTownShipmentDispatchedPayload;
   readonly InterTownShipmentArrived: InterTownShipmentArrivedPayload;
   readonly InterTownSettlementReceived: InterTownSettlementReceivedPayload;
-  readonly InterTownContractDefaulted: InterTownContractDefaultedPayload;
   readonly InterTownEscrowRefunded: InterTownEscrowRefundedPayload;
 };

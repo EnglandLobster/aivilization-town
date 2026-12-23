@@ -660,6 +660,18 @@ export function execMarketSell(
     case 'reprice':
     case 'withdraw': {
       const offer = offers[args.offer_id!];
+      const toTowns = readInterTownTradeState(input.state.world)?.offers[args.offer_id!]?.offer;
+      if (toTowns !== undefined && args.action === 'withdraw')
+        return tellTrade(
+          featureCall(call, 'trade.v2.withdraw', { offerId: toTowns.offerId }),
+          `撤下向邻镇挂的 ${toTowns.commodity}（${toTowns.offerId}）`,
+        );
+      if (toTowns !== undefined)
+        return aiErr(
+          'intertown-offer-keeps-its-price',
+          '向邻镇挂的单改不了价。',
+          `先撤下再按新价挂：market_sell(action="withdraw", offer_id="${toTowns.offerId}")，然后 port_or_intertown_trade(action="intertown_sell", commodity="${toTowns.commodity}", quantity=<数量>, unit_price_yuan=<新价>)。`,
+        );
       if (offer === undefined)
         return aiErr(
           'offer-not-found',
@@ -994,19 +1006,20 @@ function buyFromTown(
         ? `邻镇有 ${matches.length} 笔挂单，请选一笔。`
         : `没有找到${offerId === undefined ? `「${commodity ?? ''}」的` : `「${offerId}」这笔`}跨镇挂单（挂单要过一段路程时间才传到本镇）。`,
       shown.length > 0
-        ? '从下方 candidates 选一个 ID 作为 offer_id 重试（整笔买下）。'
+        ? '从下方 candidates 选一个 ID 作为 offer_id 重试；quantity 写要几份，不写就全买。'
         : `可以先从口岸进货：port_or_intertown_trade(action="import", commodity="${commodity ?? '大米'}", quantity=10)。`,
       {
-        candidates: shown.slice(0, 8).map(({ offer, quote }) => ({
+        candidates: shown.slice(0, 8).map(({ offer, left, quote }) => ({
           id: offer.offerId,
-          name: `${offer.commodity} ×${offer.quantity}（来自 ${offer.sellerTown}）`,
+          name: `${offer.commodity} ×${left}（来自 ${offer.sellerTown}）`,
           kind: 'intertown-offer',
-          detail: `${centsToYuan(offer.unitPriceCents)} 元/份${quote === undefined ? '' : ` · 含运费共 ${centsToYuan(quote.totalCents)} 元`}`,
+          detail: `${centsToYuan(offer.unitPriceCents)} 元/份${quote === undefined ? '' : ` · 含运费每份 ${centsToYuan(quote.landedUnitPriceCents)} 元`}`,
         })),
       },
     );
   }
-  const { offer, quote } = entry;
+  const { offer, left } = entry;
+  const { quantity = left } = input.args;
   if (limitYuan !== undefined && offer.unitPriceCents > yuanToCents(limitYuan)!)
     return aiErr(
       'price-above-cap',
@@ -1015,12 +1028,16 @@ function buyFromTown(
     );
   const bought = featureCall(call, 'trade.v2.buy', {
     offerId: offer.offerId,
+    quantity,
     ...asFirm(asEnterpriseId),
   });
-  const { goodsArriveAt } = (bought.data ?? {}) as { readonly goodsArriveAt?: number };
+  const { goodsArriveAt, totalCents } = (bought.data ?? {}) as {
+    readonly goodsArriveAt?: number;
+    readonly totalCents?: number;
+  };
   return tellTrade(
     bought,
-    `跨镇买入 ${offer.commodity} ×${offer.quantity}（来自 ${offer.sellerTown}${quote === undefined ? '' : `，含运费共 ${centsToYuan(quote.totalCents)} 元`}）${
+    `跨镇买入 ${offer.commodity} ×${quantity}（来自 ${offer.sellerTown}${totalCents === undefined ? '' : `，含运费共 ${centsToYuan(totalCents)} 元`}）${
       goodsArriveAt === undefined
         ? ''
         : `，对方有货的话 ${formatTownTime(goodsArriveAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}，没货就退款`

@@ -1,7 +1,7 @@
 /**
  * Several towns of a civilization rehearsed side by side: each played as `rehearsal.ts` plays one,
  * all under the coordinator of `civ run`. Beyond their own living their people have two things to
- * do with the neighbours: firms sell what they can spare and buy what lands cheaper than at the port
+ * do with the neighbours: firms offer what they can spare and restock where it lands cheapest
  * (`livelihood.ts`), and some people move: a partner of a firm for good, somebody without a firm for
  * half a day and back. At the end every town is looked over by itself and the ledger between them whole.
  */

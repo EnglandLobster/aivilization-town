@@ -9,7 +9,6 @@
 import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
 import {
   enterpriseWorkRoom,
-  interTownV2BoardView,
   isAgentOnOutwork,
   listedParcels,
   permitsOf,
@@ -280,6 +279,10 @@ export class Livelihood {
             commodity,
             retail_price_yuan: Math.max(1, Math.round(this.priceOf(commodity) * 1.25)) / 100,
             target_shelf: THUMB.shelf,
+            // Who makes nothing keeps as much as there was.
+            ...(recipe === undefined
+              ? { target_stock: Math.ceil(firm.inventory[commodity]!) }
+              : {}),
           })),
         },
       }));
@@ -307,25 +310,39 @@ export class Livelihood {
       );
       const wanted = Math.min(batches, 400) * days;
       const kept = THUMB.shelf * 3;
-      for (const good of Object.keys(recipe.outputs)) {
-        const offered = once(`offer:${id}:${good}`, () => this.offerToTowns(firm, good));
+      // What a neighbour town may still want is offered there first. Where the shelves are full all
+      // the same, the rest goes to the port before more is made.
+      const idle = Object.keys(firm.inventory).filter(
+        (good) =>
+          this.priceOf(good) > 0 &&
+          recipe.inputs[good] === undefined &&
+          recipe.outputs[good] === undefined,
+      );
+      for (const good of [...Object.keys(recipe.outputs), ...idle]) {
+        const offered = once(`offer:${id}:${good}`, () =>
+          this.offerToTowns(firm, good, idle.includes(good) ? 0 : THUMB.shelf),
+        );
         if (offered !== undefined) return offered;
-      }
-      // Where the shelves are full, the rest goes to the port before more is made.
-      for (const good of Object.keys(recipe.outputs)) {
-        const spare = Math.floor((firm.inventory[good] ?? 0) - kept);
+        if (idle.includes(good)) continue;
+        const spare = Math.floor((firm.inventory[good] ?? 0) - kept - this.offered(id, good));
         if (spare < 1) continue;
         const sold = once(`export:${id}:${good}`, () => trade('export', good, spare));
         if (sold !== undefined) return sold;
       }
-      for (const [good, each] of Object.entries(recipe.inputs)) {
-        const short = Math.ceil(each * wanted - (firm.inventory[good] ?? 0));
-        if (short < 1 || (firm.inventory[good] ?? 0) >= each * wanted * 0.4) continue;
-        const nearby = once(`nearby:${id}:${good}`, () => this.buyFromTowns(firm, good, short));
-        if (nearby !== undefined) return nearby;
-        const bought = once(`input:${id}:${good}`, () => trade('import', good, short));
-        if (bought !== undefined) return bought;
-      }
+      const inputs = once(`inputs:${id}`, () => ({
+        name: 'set_shop_policy',
+        args: {
+          firm_id: id,
+          auto_restock: true,
+          buy_from: 'cheapest',
+          skus: Object.entries(recipe.inputs).map(([commodity, each]) => ({
+            commodity,
+            target_shelf: 0,
+            target_stock: Math.ceil(each * wanted),
+          })),
+        },
+      }));
+      if (inputs !== undefined) return inputs;
     }
     const holds = enterpriseWorkRoom(world, firm) ?? 0;
     const target = firm.jobPosting?.openSlots ?? 0;
@@ -360,18 +377,22 @@ export class Livelihood {
     }));
   }
 
-  /** What a shelf does not need goes on offer to the neighbour towns, in a lot a small firm can use. */
+  /** What a firm has on offer to the neighbour towns. */
+  private offered(firmId: string, good: string): number {
+    return Object.values(readInterTownTradeState(this.runtime.state.world)?.offers ?? {})
+      .filter(({ offer }) => offer.sellerEnterpriseId === firmId && offer.commodity === good)
+      .reduce((sum, { left }) => sum + left, 0);
+  }
+
+  /** What a shelf does not need goes on offer to the neighbour towns. */
   private offerToTowns(
     { enterpriseId: firmId, inventory }: EnterpriseState,
     good: string,
+    keeps: number,
   ): Call | undefined {
     const trade = readInterTownTradeState(this.runtime.state.world);
-    const quantity = Math.min(THUMB.shelf, Math.floor((inventory[good] ?? 0) - THUMB.shelf));
-    const open = Object.values(trade?.offers ?? {}).some(
-      ({ offer, status }) =>
-        status === 'open' && offer.sellerEnterpriseId === firmId && offer.commodity === good,
-    );
-    if (trade === undefined || open || quantity < 1) return undefined;
+    const quantity = Math.floor((inventory[good] ?? 0) - keeps);
+    if (trade === undefined || this.offered(firmId, good) > 0 || quantity < 1) return undefined;
     return {
       name: 'port_or_intertown_trade',
       args: {
@@ -382,37 +403,6 @@ export class Livelihood {
         as_enterprise_id: firmId,
       },
     };
-  }
-
-  /** A neighbour's offer of what the firm is short of, when it lands cheaper than the port's. */
-  private buyFromTowns(firm: EnterpriseState, good: string, short: number): Call | undefined {
-    const { world } = this.runtime.state;
-    const trade = readInterTownTradeState(world);
-    if (trade === undefined) return undefined;
-    const [best] = interTownV2BoardView({
-      projection: world,
-      definition: this.runtime.townDefinition,
-      townId: trade.townId,
-    })
-      .filter(
-        ({ offer, quote }) =>
-          offer.commodity === good &&
-          quote !== undefined &&
-          offer.quantity <= short * 3 &&
-          quote.totalCents <= firm.balance / 2 &&
-          quote.landedUnitPriceCents <= this.priceOf(good) * 1.15,
-      )
-      .sort((a, b) => a.quote!.landedUnitPriceCents - b.quote!.landedUnitPriceCents);
-    return best === undefined
-      ? undefined
-      : {
-          name: 'port_or_intertown_trade',
-          args: {
-            action: 'intertown_buy',
-            offer_id: best.offer.offerId,
-            as_enterprise_id: firm.enterpriseId,
-          },
-        };
   }
 
   /** With savings: a shop of their own in an empty shop of the town's, or a building. */

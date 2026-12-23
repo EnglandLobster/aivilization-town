@@ -226,7 +226,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           offerId: offer.offerId,
           fromTown: offer.sellerTown,
           commodity: offer.commodity,
-          quantity: offer.quantity,
+          quantity: entry.left,
           sellerId: offer.sellerId,
           side: 'sell',
           unitPriceYuan: centsToYuan(offer.unitPriceCents),
@@ -278,9 +278,10 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       .sort((a, b) => b.offer.postedAt - a.offer.postedAt)
       .map((rec) => ({
         offerId: rec.offer.offerId,
-        status: rec.status,
+        status: rec.withdrawn === true ? 'withdrawn' : rec.left > 0 ? 'open' : 'sold',
         commodity: rec.offer.commodity,
         quantity: rec.offer.quantity,
+        left: rec.left,
         unitPriceYuan: centsToYuan(rec.offer.unitPriceCents),
         toTowns: rec.offer.toTowns,
         postedAt: formatTownTime(rec.offer.postedAt, dayMs),

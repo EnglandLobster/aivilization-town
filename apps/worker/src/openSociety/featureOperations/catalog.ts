@@ -17,6 +17,7 @@ export type TradeOperationName = keyof typeof TRADE_OPERATION_KEYS;
 export const TRADE_V2_OPERATION_KEYS = {
   'trade.v2.offer': 'inter-town-trade-v2',
   'trade.v2.buy': 'inter-town-trade-v2',
+  'trade.v2.withdraw': 'inter-town-trade-v2',
 } as const satisfies Readonly<Record<string, string>>;
 export type TradeV2OperationName = keyof typeof TRADE_V2_OPERATION_KEYS;
 
@@ -39,9 +40,10 @@ const HELP: Readonly<Record<InterTownOperationName, readonly [string, string]>> 
     '{"commodity": text, "quantity": number, "unitPrice": number, "asEnterpriseId"?: text, "expiresInHours"?: number, "toTowns"?: [text]}',
   ],
   'trade.v2.buy': [
-    'Take a whole neighbour offer at its landed price (goods to escrow, freight to the carrier); personal or enterprise.',
-    '{"offerId": text, "asEnterpriseId"?: text}',
+    'Buy from a neighbour’s offer at its landed price (goods to escrow, freight to the carrier); all that is left unless a quantity is given; personal or enterprise.',
+    '{"offerId": text, "quantity"?: number, "asEnterpriseId"?: text}',
   ],
+  'trade.v2.withdraw': ['Take back what is left of an offer to other towns.', '{"offerId": text}'],
   'migrate.depart': [
     'Leave from this town’s passenger station with the cash you name; property, deposits and debts stay here.',
     '{"toTown": text, "mode": "settle"|"sojourn", "cashCents": integer}',

@@ -3,7 +3,7 @@
  *
  * Custody belongs to no town (CA1). An acceptance moves the price out of the buyer's town into
  * escrow the moment it is sent; the escrow leaves custody only when a settlement (to the seller) or
- * a refusal or default (back to the buyer) is delivered. Goods enter transit when the shipment is
+ * a refusal (back to the buyer) is delivered. Goods enter transit when the shipment is
  * sent and leave it when it is delivered. "Sent" and "delivered" are read against `asOf`: the
  * ledger's records are sent by construction, and an envelope counts as delivered once
  * `deliverAt <= asOf`.
@@ -64,7 +64,6 @@ export function foldInterTownCustody(
         if (delivered) addEscrow(forward, -cents(payload, 'amountCents'));
         break;
       case 'trade.refused':
-      case 'trade.default':
         if (delivered) addEscrow(backward, -cents(payload, 'amountCents'));
         break;
       case 'trade.shipment':

@@ -1,6 +1,6 @@
 /**
- * How a firm buys goods (`procurement-v1`): one plan over the town's counters and the outside
- * port, and one way to carry it out. A shop's restocking, a building site and the town's own works
+ * How a firm buys goods (`procurement-v1`): one plan over the town's counters, what the neighbour
+ * towns offer and the outside port, each at what a unit costs delivered, and one way to carry it out. A shop's restocking, a building site and the town's own works
  * read the same planner, so nobody scans counters or quotes the port a second way.
  * Pure, deterministic, zero clock/random/I/O; non-operational and insider counters are left out.
  */
@@ -20,13 +20,22 @@ import { asCommandId, asCommandIdempotencyKey, asSimulationId } from '@aivilizat
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import { handleAgentImportCommodityCommand } from './handlers/externalTrade';
+import { interTownFreightTimes, interTownRouteTo } from './handlers/federation';
+import {
+  handleInterTownV2BuyCommand,
+  interTownV2BoardView,
+  readInterTownTradeState,
+  type InterTownV2BoardEntry,
+} from './handlers/interTownTrade';
 import { handleAgentTradePortCommand } from './handlers/outsidePort';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import { resolveMarketPool } from './regionalMarkets';
 import { residentCommerceEvent } from './residentCommerce';
+import type { TownDefinition } from './townDefinition';
 import { townExternalTradeAnchors } from './townSafeguards';
 
 const EPSILON = 1e-9;
+const HOUR_MS = 3_600_000;
 
 export type ProcurementAllocation =
   | {
@@ -40,6 +49,16 @@ export type ProcurementAllocation =
       readonly totalCents: number;
     }
   | {
+      readonly source: 'neighbour-town';
+      readonly offerId: string;
+      readonly commodity: string;
+      readonly quantity: number;
+      /** Landed: the goods and their freight. */
+      readonly unitPriceCents: number;
+      readonly totalCents: number;
+      readonly arrivesAt: number;
+    }
+  | {
       readonly source: 'outside-port';
       readonly commodity: string;
       readonly quantity: number;
@@ -51,6 +70,7 @@ export type ProcurementAllocation =
 type Purchases = {
   readonly allocations: readonly ProcurementAllocation[];
   readonly localSpendCents: number;
+  /** To neighbour towns and the outside port. */
   readonly importSpendCents: number;
   readonly totalSpendCents: number;
 };
@@ -90,7 +110,56 @@ export type PlanMarketProcurementInput = {
   /** The AMM external trade of a town without a port. */
   readonly externalTradePolicy?: ExternalTradePolicy;
   readonly at: number;
+  /**
+   * What the buyer has of each good and uses in an hour. Goods from a neighbour town come by lorry,
+   * so only a buyer who says how long theirs lasts buys there: what they run out of before it is
+   * here they buy where it is at hand.
+   */
+  readonly stock?: Readonly<Record<string, { readonly has: number; readonly perHour: number }>>;
+  readonly definition?: TownDefinition | undefined;
 };
+
+type NeighbourSupply = {
+  readonly entry: InterTownV2BoardEntry;
+  readonly left: number;
+  readonly unitCents: number;
+  readonly arrivesAt: number;
+};
+
+/** What the neighbour towns offer of a good, cheapest landed first. */
+function neighbourSupplies(
+  { projection, definition, at }: PlanMarketProcurementInput,
+  commodity: string,
+): NeighbourSupply[] {
+  const trade = readInterTownTradeState(projection);
+  if (trade === undefined || definition === undefined) return [];
+  return interTownV2BoardView({
+    projection,
+    definition,
+    townId: trade.townId,
+    limit: Number.POSITIVE_INFINITY,
+  })
+    .flatMap((entry) => {
+      const route = interTownRouteTo(trade.federation, entry.offer.sellerTown);
+      if (entry.offer.commodity !== commodity || !entry.quote || !route) return [];
+      const { totalCents, quantity, dailyCapacityKg, unitWeightKg } = entry.quote;
+      return [
+        {
+          entry,
+          left: Math.floor(Math.min(entry.left, dailyCapacityKg / unitWeightKg) + EPSILON),
+          unitCents: Math.ceil(totalCents / quantity),
+          arrivesAt: interTownFreightTimes(trade.federation, route, at + route.messageLatencyMs)
+            .arrivesAt,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        a.unitCents - b.unitCents ||
+        a.arrivesAt - b.arrivesAt ||
+        (a.entry.offer.offerId < b.entry.offer.offerId ? -1 : 1),
+    );
+}
 
 function isEligibleCounter(
   offer: Offer,
@@ -145,8 +214,8 @@ function canPortTrade(
 
 /**
  * Pure planner: satisfies `needs` from active non-insider local counters (`unitPrice ASC`,
- * `offerId ASC`) and the outside port (`outside-port-v3` or legacy AMM external trade), in the
- * order the buyer chose (`buyFrom`). `ok: false` if any commodity cannot be fully covered within
+ * `offerId ASC`), the neighbour towns' offers and the outside port (`outside-port-v3` or legacy AMM
+ * external trade), in the order the buyer chose (`buyFrom`). `ok: false` if any commodity cannot be fully covered within
  * caps, port quota and `maxTotalCents`; what can be had is in `available`.
  */
 export function planMarketProcurement(input: PlanMarketProcurementInput): ProcurementPlanResult {
@@ -358,14 +427,64 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
       }
     };
 
-    if (buyFrom === 'cheapest') {
-      fromCounters(portUnitCents(commodity));
-      fromPort();
-      fromCounters();
-    } else {
-      if (buyFrom === 'town-first') fromCounters();
-      fromPort();
+    const stock = input.stock?.[commodity];
+    const supplies =
+      stock === undefined || buyFrom === 'port-only' ? [] : neighbourSupplies(input, commodity);
+    const ordered = new Map<string, number>();
+    const fromNeighbour = (supply: NeighbourSupply, most: number) => {
+      const { offer, quote } = supply.entry;
+      const take = Math.min(supply.left - (ordered.get(offer.offerId) ?? 0), Math.floor(most));
+      if (take < 1 || quote === undefined) return;
+      if (maxUnitPrice !== undefined && supply.unitCents > maxUnitPrice) {
+        sawPriceOverCap = true;
+        observedOverCapPriceCents = Math.min(
+          observedOverCapPriceCents ?? supply.unitCents,
+          supply.unitCents,
+        );
+        return;
+      }
+      const totalCents =
+        Math.round(offer.unitPriceCents * take) +
+        roundCents(quote.unitWeightKg * take * quote.distanceKm * quote.freightPerKgKm);
+      allocations.push({
+        source: 'neighbour-town',
+        offerId: offer.offerId,
+        commodity,
+        quantity: take,
+        unitPriceCents: supply.unitCents,
+        totalCents,
+        arrivesAt: supply.arrivesAt,
+      });
+      importSpendCents += totalCents;
+      ordered.set(offer.offerId, (ordered.get(offer.offerId) ?? 0) + take);
+      remaining = roundQuantity(remaining - take);
+    };
+    /** What they run out of before a lorry is here. */
+    const neededBefore = (arrivesAt: number) =>
+      stock === undefined
+        ? remaining
+        : Math.max(0, (stock.perHour * (arrivesAt - at)) / HOUR_MS - stock.has);
+
+    if (buyFrom === 'town-first') fromCounters();
+    const portCents = buyFrom === 'port-only' ? 0 : portUnitCents(commodity);
+    let atHand = 0;
+    for (const supply of supplies) {
+      if (supply.unitCents >= portCents) break;
+      if (buyFrom === 'cheapest') {
+        const before = remaining;
+        fromCounters(supply.unitCents);
+        atHand += before - remaining;
+      }
+      fromNeighbour(
+        supply,
+        remaining - Math.max(0, Math.ceil(neededBefore(supply.arrivesAt) - atHand - EPSILON)),
+      );
     }
+    if (buyFrom === 'cheapest') fromCounters(portCents);
+    fromPort();
+    if (buyFrom === 'cheapest') fromCounters();
+    // Late is better than never.
+    for (const supply of supplies) fromNeighbour(supply, remaining + EPSILON);
 
     if (remaining > EPSILON) {
       shortByCommodity[commodity] = remaining;
@@ -415,6 +534,7 @@ export function firmPurchaseEvents(input: {
   readonly allocations: readonly ProcurementAllocation[];
   readonly port?: OutsidePort | undefined;
   readonly externalTradePolicy?: ExternalTradePolicy;
+  readonly definition?: TownDefinition | undefined;
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
@@ -454,6 +574,19 @@ export function firmPurchaseEvents(input: {
         inTownCounterErrand: true,
       });
       if (bought.accepted) bought.events.forEach(emit);
+    } else if (one.source === 'neighbour-town') {
+      const ordered =
+        input.definition === undefined
+          ? undefined
+          : handleInterTownV2BuyCommand({
+              command: { id, simulationId, issuedAt: at, actorId, nextSequence },
+              projection,
+              definition: input.definition,
+              offerId: one.offerId,
+              quantity: one.quantity,
+              asEnterpriseId: enterpriseId,
+            });
+      if (ordered?.status === 'accepted') ordered.events.forEach(emit);
     } else if (one.mode === 'port-v3' && port !== undefined) {
       const { commodity, quantity } = one;
       const landed = handleAgentTradePortCommand({

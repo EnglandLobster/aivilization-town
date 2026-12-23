@@ -127,7 +127,7 @@ const boss = (runtime: OpenSocietyRuntime, firm: string) =>
   String(runtime.state.world.enterprises[firm]!.ownerAgentId);
 
 /** The brickworks offers bricks; a day's first hours later the grocer over there buys them. */
-async function ordered(): Promise<{ county: County; contractId: string }> {
+async function ordered(quantity?: number): Promise<{ county: County; contractId: string }> {
   const county = new County();
   await county.until(9);
   const offered = county.call(
@@ -151,6 +151,7 @@ async function ordered(): Promise<{ county: County; contractId: string }> {
     {
       action: 'intertown_buy',
       commodity: '砖',
+      ...(quantity === undefined ? {} : { quantity }),
       as_enterprise_id: 'grocery',
     },
   );
@@ -225,6 +226,72 @@ describe('an order between two towns', () => {
       dispatched: { 砖: BRICKS },
       settlementsCents: PRICE_CENTS,
     });
+    expect(audits(county)).toEqual([]);
+  }, 60_000);
+});
+
+describe('an offer to other towns', () => {
+  const THIRD = Object.keys(towns).find((id) => id !== SELLER && id !== BUYER)!;
+  const trade = (county: County, town: string, firm: string, args: Record<string, unknown>) =>
+    county.call(town, boss(county.town(town), firm), 'port_or_intertown_trade', args);
+
+  test('is sold by the piece, and every town hears what is left', async () => {
+    const { county, contractId } = await ordered(1);
+    const [offerId] = Object.keys(county.trade(SELLER).offers);
+    const left = (town: string) => county.trade(town).board[offerId!]!.left;
+    expect(left(BUYER)).toBe(BRICKS - 1);
+    expect(left(THIRD)).toBe(BRICKS);
+    // The third town wants all of them before the news is there: what is not left comes back.
+    const greedy = trade(county, THIRD, 'grocery', { action: 'intertown_buy', commodity: '砖' });
+    expect(greedy, JSON.stringify(greedy)).toMatchObject({ ok: true });
+    await county.until(county.state.epoch + 4);
+    expect(county.trade(SELLER).contracts[contractId]!.status).toBe('dispatched');
+    expect(Object.values(county.trade(THIRD).contracts)).toMatchObject([{ status: 'refunded' }]);
+    expect(left(THIRD)).toBe(BRICKS - 1);
+    // Taken back, there is nothing left anywhere.
+    const back = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'market_sell', {
+      action: 'withdraw',
+      offer_id: offerId,
+    });
+    expect(back, JSON.stringify(back)).toMatchObject({ ok: true });
+    await county.until(county.state.epoch + 2);
+    expect([left(BUYER), left(THIRD)]).toEqual([0, 0]);
+    expect(audits(county)).toEqual([]);
+  }, 60_000);
+
+  test('a shop fills up there by itself when it lands cheaper than at the port', async () => {
+    const county = new County();
+    await county.until(9);
+    const offered = trade(county, SELLER, 'brickworks', {
+      action: 'intertown_sell',
+      commodity: '砖',
+      quantity: BRICKS,
+      unit_price_yuan: 10,
+      as_enterprise_id: 'brickworks',
+    });
+    expect(offered, JSON.stringify(offered)).toMatchObject({ ok: true });
+    await county.until(11);
+    const HAS = 8;
+    const keep = (units: number) =>
+      county.call(BUYER, boss(county.town(BUYER), 'grocery'), 'set_shop_policy', {
+        firm_id: 'grocery',
+        auto_restock: true,
+        buy_from: 'cheapest',
+        skus: [{ commodity: '砖', retail_price_yuan: 900, target_shelf: 0, target_stock: units }],
+      });
+    const stock = () => county.town(BUYER).state.world.enterprises['grocery']!.inventory['砖'] ?? 0;
+    const orders = () => Object.values(county.trade(BUYER).contracts);
+    // An empty shelf is filled where goods are at hand, but for what it sells after the lorry came.
+    expect(keep(HAS)).toMatchObject({ ok: true });
+    await county.until(13);
+    expect([stock(), orders().map((one) => one.quantity)]).toEqual([HAS - 1, [1]]);
+    // What it is short of later can wait for the lorry; once ordered it is not ordered again.
+    expect(keep(HAS + BRICKS - 1)).toMatchObject({ ok: true });
+    await county.until(36);
+    expect([stock(), orders().map((one) => one.quantity)]).toEqual([
+      HAS + BRICKS - 1,
+      [1, BRICKS - 1],
+    ]);
     expect(audits(county)).toEqual([]);
   }, 60_000);
 });

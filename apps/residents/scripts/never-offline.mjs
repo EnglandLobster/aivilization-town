@@ -225,10 +225,6 @@ export const NEVER_OFFLINE = [
     ],
   },
   {
-    why: '眼下没有路走到：居民撤不了跨镇挂单，订单一到货就上车所以不会逾期，入盟记录没有人写',
-    what: ['FederationJoined', 'InterTownContractDefaulted', 'InterTownOfferWithdrawn'],
-  },
-  {
     why: '三座镇的排练里不一定碰上：卖家没货退款、带着笔记搬家、没有空床位',
     sometimes: true,
     what: [

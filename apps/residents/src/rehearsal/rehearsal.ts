@@ -130,8 +130,11 @@ type Resident = {
     | undefined;
 };
 
-/** Leaving some minutes later can cost one bus (30 min), and each leg waits for the town's grid. */
-const ROAD_MARGIN_MS = 45 * 60_000;
+/**
+ * Leaving some minutes later, or a crowded road, can cost one bus (30 min); each leg waits for the
+ * town's grid, and a long walk among others takes some minutes more.
+ */
+const ROAD_MARGIN_MS = 60 * 60_000;
 const PROMISES_TO_TELL = /会(?:通知|告诉|提醒|叫醒)你/u;
 const EMPTY = /^\(没有记录\)|^没有想起相关的事|\bempty=/u;
 const TIME = /第 (\d+) 天 (\d{2}):(\d{2})/u;

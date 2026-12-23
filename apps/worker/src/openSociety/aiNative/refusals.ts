@@ -611,6 +611,7 @@ const WORDS: Dictionary = {
     next: '不想卖了就用 market_sell(action="withdraw", offer_id="<挂单ID>") 撤回来。',
   },
   ...same(['invalid-stay', 'stay-too-long'], { message: '停留时间太长了，少待一会儿。' }),
+  'trade:offer-short': ({ left }) => ({ message: `那笔挂单只剩 ${left} 份了。` }),
   'trade:commodity-unweighable': { message: '这种商品走不了跨镇货运。' },
   'trade:route-unknown': { message: '还没有通往那个镇的货运线路。' },
   ...same(

@@ -38,6 +38,8 @@ declare module '@aivilization/sim-core' {
     'trade:commodity-unweighable': null;
     'trade:escrow-insufficient': null;
     'trade:offer-expired': null;
+    /** Fewer are left than asked for. */
+    'trade:offer-short': { readonly left: number };
     'trade:offer-taken': null;
     'trade:offer-unknown': null;
     'trade:offer-withdrawn': null;

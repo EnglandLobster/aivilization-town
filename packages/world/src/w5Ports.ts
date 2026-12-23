@@ -14,9 +14,10 @@ import type {
   CivEnvelope,
   CivEnvelopeKind,
   CivLedgerRecord,
+  RefusalReason,
 } from '@aivilization/sim-core';
 
-export type EnvelopeHandlerResult<TEffects> = TEffects | { readonly refused: string };
+export type EnvelopeHandlerResult<TEffects> = TEffects | { readonly refused: RefusalReason };
 
 export type EnvelopeHandlerPort<TState, TEffects> = {
   readonly kinds: readonly CivEnvelopeKind[];

@@ -15,6 +15,7 @@ import type { OutsidePort } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
+  comingFromTowns,
   CONSTRUCTION_TRADE,
   firmPurchaseEvents,
   goodsMissing,
@@ -31,6 +32,15 @@ import {
 import type { OpenSocietyManifest } from '../types';
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+/** What a firm has, and what it waits for from other towns. */
+function withComing(world: WorldProjection, enterpriseId: string): Record<string, number> {
+  const has: Record<string, number> = { ...world.enterprises[enterpriseId]?.inventory };
+  for (const [good, coming] of Object.entries(comingFromTowns(world, enterpriseId)))
+    has[good] = (has[good] ?? 0) + coming;
+  return has;
+}
 
 /**
  * What a firm's hands cost for so much work, at the wage it offers and the pace of those it has
@@ -96,13 +106,15 @@ function orderFor(input: {
       maxBuyPriceCents === undefined ? [] : [[commodity, maxBuyPriceCents]],
     ),
   );
-  const covered = workStockAllows(site, firm.inventory);
+  const has = withComing(world, firm.enterpriseId);
+  const covered = workStockAllows(site, has);
+  const hands = Math.max(1, firm.employeeAgentIds.length);
   let work = workLeftMs(site);
   for (let tries = 0; tries < 8 && work >= CONSTRUCTION_STEP_MS; tries += 1) {
     const needs = Object.fromEntries(
       Object.entries(materialsForWork(site, work)).map(([good, quantity]) => [
         good,
-        Math.max(0, quantity - (firm.inventory[good] ?? 0)),
+        Math.max(0, quantity - (has[good] ?? 0)),
       ]),
     );
     const plan = planMarketProcurement({
@@ -117,6 +129,13 @@ function orderFor(input: {
       ...(port === undefined ? {} : { port }),
       ...(externalTradePolicy === undefined ? {} : { externalTradePolicy }),
       at,
+      stock: Object.fromEntries(
+        Object.entries(materialsForWork(site, HOUR_MS * hands)).map(([good, perHour]) => [
+          good,
+          { has: has[good] ?? 0, perHour },
+        ]),
+      ),
+      definition: manifest.townDefinition,
     });
     const goodsCents = (plan.ok ? plan : plan.available).totalSpendCents;
     const cost =
@@ -141,10 +160,10 @@ function stallOf(
 ): ConstructionStall | undefined {
   const firm = world.enterprises[site.enterpriseId]!;
   const short = order.plan?.ok === false ? order.plan : undefined;
-  if (workStockAllows(site, firm.inventory) === 0)
+  if (workStockAllows(site, withComing(world, firm.enterpriseId)) === 0)
     return {
       reason: order.moneyShort ? 'money' : 'materials',
-      commodities: goodsMissing(site, firm.inventory),
+      commodities: goodsMissing(site, withComing(world, firm.enterpriseId)),
       ...(short === undefined ? {} : { because: short.reason }),
       at,
     };
@@ -207,6 +226,7 @@ export function supplySite(input: {
     allocations: plan === undefined ? [] : (plan.ok ? plan : plan.available).allocations,
     port: input.port,
     ...(externalTradePolicy === undefined ? {} : { externalTradePolicy }),
+    definition: manifest.townDefinition,
     simulationId: manifest.simulationId,
     requestId: `${requestId}:buy`,
     nextSequence,

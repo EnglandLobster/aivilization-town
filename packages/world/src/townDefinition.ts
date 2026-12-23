@@ -485,6 +485,18 @@ export function assertTownDefinition(definition: TownDefinition): void {
     const founded = new Set(population.residents.map((resident) => resident.id));
     for (const id of gen2ResidentReferences(definition.gen2))
       if (!founded.has(id)) fail(`unknown-resident:gen2:${id}`);
+    // A place or post people are after is one the town has: a shop to let nobody trades from, a
+    // public post with a seat.
+    const shops = new Set(definition.w1?.land.shopfronts?.map((shop) => shop.placeId));
+    const posts = definition.institutions.publicEmployment?.posts ?? [];
+    for (const { id, kind, placeId, post } of definition.gen2.circumstances?.competitions ?? []) {
+      if (kind === 'same-place' && !shops.has(placeId!)) fail(`no-shop-to-let:${id}:${placeId}`);
+      if (
+        kind === 'same-post' &&
+        !posts.some((one) => one.occupation === post && one.placeIds.includes(placeId!))
+      )
+        fail(`no-such-post:${id}:${post}`);
+    }
   }
   // A remittance must land in an account the founding creates. Founding does not create household
   // common accounts, so the rule names the resident it reaches; with an explicit population that

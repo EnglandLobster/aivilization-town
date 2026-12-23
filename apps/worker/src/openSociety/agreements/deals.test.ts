@@ -224,7 +224,7 @@ test('an offer made while the other is thinking wakes them once they are done, w
   town.finishTurn(hand, { summary: '歇着' });
   const { nextWakeAt, wakeReason } = town.state.residents[hand]!;
   expect(wakeReason).toContain(`in-person:speaker:${boss}`);
-  expect(nextWakeAt).toBeLessThan(HOUR);
+  expect(nextWakeAt! - town.state.world.clock.now).toBeLessThan(HOUR);
 });
 
 test('pay nobody confirmed is claimed before the judge, who reads what the town knows', () => {

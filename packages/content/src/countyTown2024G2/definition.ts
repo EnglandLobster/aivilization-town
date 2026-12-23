@@ -752,6 +752,9 @@ function g2Equipment(opening: CountyOpening): EquipmentTerms {
   };
 }
 
+/** A town opens at seven in the morning, when people are up and its shops are ready. */
+const G2_OPENS_AT_MS = 7 * 3_600_000;
+
 /** The g2 definition for one opening: v3 plus the generation-2 part. */
 export function countyTownG2DefinitionFor(
   n: CountyG2Size,
@@ -787,6 +790,7 @@ export function countyTownG2DefinitionFor(
         society: g2Society(band.society),
         institutions: g2Institutions(band.institutions),
         scale: g2Scale(v3.scale),
+        founding: { ...v3.founding, opensAt: G2_OPENS_AT_MS },
         id: COUNTY_G2_DEFINITION_ID,
         gen2: {
           ...GEN2_CLAUSES,
@@ -872,6 +876,7 @@ export function countyTownG2DefinitionFor(
       },
       founding: {
         ...base.founding,
+        opensAt: G2_OPENS_AT_MS,
         endowment: {
           ...base.founding.endowment,
           treasury: FISHBOWL_TREASURY,
@@ -981,20 +986,15 @@ export function countyTownG2DefinitionForOpening(
       society: g2Society(social),
       institutions,
       scale: g2Scale(base.scale),
-      ...(options.treasury === undefined && options.bankReserves === undefined
-        ? {}
-        : {
-            founding: {
-              ...base.founding,
-              endowment: {
-                ...base.founding.endowment,
-                ...(options.treasury === undefined ? {} : { treasury: options.treasury }),
-                ...(options.bankReserves === undefined
-                  ? {}
-                  : { bankReserves: options.bankReserves }),
-              },
-            },
-          }),
+      founding: {
+        ...base.founding,
+        opensAt: G2_OPENS_AT_MS,
+        endowment: {
+          ...base.founding.endowment,
+          ...(options.treasury === undefined ? {} : { treasury: options.treasury }),
+          ...(options.bankReserves === undefined ? {} : { bankReserves: options.bankReserves }),
+        },
+      },
       gen2: {
         ...GEN2_CLAUSES,
         ebikes: COUNTY_G2_EBIKE_TERMS,

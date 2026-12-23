@@ -796,6 +796,7 @@ function addEmploymentChannel(
         if (covered.has(key)) continue;
         covered.add(key);
         const peerName = displayNameOf(state, manifest, employeeId);
+        const job = state.world.agents[employeeId]?.job ?? firm.occupationName;
         addFact(
           employeeId,
           {
@@ -804,12 +805,12 @@ function addEmploymentChannel(
             occurredAt: firm.foundedAt,
             learnedAt: firm.foundedAt,
             ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
-            summary: `你在「${firmName}」雇佣${peerName}，任${clip(firm.occupationName, 30)}（${status}）`,
+            summary: `你在「${firmName}」雇佣${peerName}，任${clip(job, 30)}（${status}）`,
           },
           {
             role: 'employer',
             recordKind: 'employment-roster',
-            fullSummary: `你在「${firmName}」雇佣${peerName}，任${firm.occupationName}（${status}）`,
+            fullSummary: `你在「${firmName}」雇佣${peerName}，任${job}（${status}）`,
             permissionScope: { kind: 'enterprise', id: enterpriseId },
           },
         );
@@ -824,6 +825,7 @@ function addEmploymentChannel(
       if (!covered.has(key)) {
         covered.add(key);
         const ownerName = displayNameOf(state, manifest, ownerId);
+        const job = state.world.agents[viewerId]?.job ?? firm.occupationName;
         addFact(
           ownerId,
           {
@@ -832,12 +834,12 @@ function addEmploymentChannel(
             occurredAt: firm.foundedAt,
             learnedAt: firm.foundedAt,
             ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
-            summary: `你在「${firmName}」为${ownerName}工作，任${clip(firm.occupationName, 30)}（${status}）`,
+            summary: `你在「${firmName}」为${ownerName}工作，任${clip(job, 30)}（${status}）`,
           },
           {
             role: 'employee',
             recordKind: 'employment-roster',
-            fullSummary: `你在「${firmName}」为${ownerName}工作，任${firm.occupationName}（${status}）`,
+            fullSummary: `你在「${firmName}」为${ownerName}工作，任${job}（${status}）`,
           },
         );
         if (operating) addTag(ownerId, '雇主');

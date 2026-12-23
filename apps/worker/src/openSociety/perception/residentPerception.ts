@@ -1,5 +1,6 @@
 import type { TownWeatherKind } from '@aivilization/world';
 import { residentActivityStage, STAGE_OF } from '../body/activityStage';
+import { familyOf } from '../household/family';
 import { householdContext } from '../household/householdContext';
 import { moodSelfContext } from '../mood/moodTypes';
 import { countersAt, nearbyContext, publicPostsAt } from '../nearby/nearbyIndex';
@@ -257,16 +258,7 @@ export function residentPerceptionContext(
         };
   if (household !== undefined) {
     const parts = [
-      ...(household.partners.length === 0
-        ? []
-        : [`伴侣 ${household.partners.map((partner) => partner.name).join('、')}`]),
-      ...(household.kin.length === 0
-        ? []
-        : [
-            `亲属 ${household.kin
-              .flatMap((group) => group.members.map((member) => member.name))
-              .join('、')}`,
-          ]),
+      ...familyOf(state, actorId).map((one) => `${nameOf(one.id)}（${one.relation}）`),
       ...(household.pendingProposals > 0
         ? [`有 ${household.pendingProposals} 份待你回应的提议`]
         : []),

@@ -21,6 +21,8 @@ export type TownEndowment = {
 };
 
 export type FoundingTerms = {
+  /** The hour of the first day the town opens at, in ms since its midnight; absent: midnight. */
+  readonly opensAt?: number;
   /** Every settlement's endowment; a town of S settlements has S times it. */
   readonly endowment: TownEndowment;
   /** Endowments of named areas' settlements instead (explicit layouts), so places can differ. */
@@ -48,6 +50,11 @@ export function assertFoundingTerms(terms: FoundingTerms): void {
   };
   endowment(terms.endowment ?? fail('endowment'), 'settlement');
   for (const [area, e] of Object.entries(terms.endowmentByArea ?? {})) endowment(e, area);
+  if (
+    terms.opensAt !== undefined &&
+    !(Number.isSafeInteger(terms.opensAt) && terms.opensAt >= 0 && terms.opensAt < 86_400_000)
+  )
+    fail('opens-at');
   assertPopulationTerms(terms.population);
 }
 

@@ -173,8 +173,8 @@ function residentRoleDetail(state: OpenSocietyState, agentId: string): string | 
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
   if (firms.length > 0) {
     const firm = firms[0]!;
-    const role = enterpriseRoleLabel(firm, agentId, firm.occupationName);
-    return `${firm.name}${role}`;
+    const role = enterpriseRoleLabel(firm, agentId, state.world.agents[agentId]?.job);
+    return `${firm.name}的${role}`;
   }
   return state.world.agents[agentId]?.job ?? undefined;
 }

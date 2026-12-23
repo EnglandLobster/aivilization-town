@@ -5,6 +5,10 @@
  * the one post the clinic is filling; two tradesmen want the same empty shopfront; and one old
  * account is still disputed, each side in their own words. Nothing says what anyone should do.
  *
+ * People, firms, places, goods and posts are written as references and read out under their
+ * registered names (`Registered`): what the opening does not have cannot be said, and a town whose
+ * circumstances name such a thing is not founded.
+ *
  * Roles are the fishbowl's (`fishbowl.ts`); a seed moves the amounts by up to a fifth and the due
  * days by up to a day, so arms of an experiment differ in detail, not in kind.
  */
@@ -14,11 +18,22 @@ import type {
   OpeningObligationKind,
   OpeningTenancy,
 } from '@aivilization/world';
-import type { CountyOpening } from './base';
-import { fishbowlDailyWage } from './fishbowl';
+import { COUNTY_PLACES, type CountyOpening } from './base';
+import { FISHBOWL_PUBLIC_OPENINGS, fishbowlDailyWage } from './fishbowl';
 import { homeParcelOf } from './tenure';
 
 const DAY_MS = 86_400_000;
+
+/** What the opening has, by reference: each answers with the registered name or refuses. */
+type Registered = {
+  /** A resident, by role. */
+  readonly person: (role: string) => string;
+  readonly firm: (id: string) => string;
+  /** A good the firm opens with or makes. */
+  readonly goodOf: (firmId: string, good: string) => string;
+  /** The goods both firms open with, for sale over a counter. */
+  readonly goodsOfBoth: (a: string, b: string) => string;
+};
 
 type ObligationPlan = {
   readonly id: string;
@@ -28,7 +43,7 @@ type ObligationPlan = {
   readonly principal: number;
   readonly rateBps: number;
   readonly dueDay: number;
-  readonly label: string;
+  readonly label: (of: Registered) => string;
 };
 
 /** Who owes whom, by role (amounts in yuan, due on the morning of the given day). */
@@ -41,7 +56,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 60_000,
     rateBps: 0,
     dueDay: 2,
-    label: '租住的屋子欠了两个月房租',
+    label: () => '租住的屋子欠了两个月房租',
   },
   {
     id: 'tuition-h01',
@@ -51,7 +66,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 160_000,
     rateBps: 0,
     dueDay: 3,
-    label: '女儿在职教中心电工班的学费',
+    label: (of) => `女儿${of.person('h01.daughter')}在${of.firm('vocational')}上课的学费`,
   },
   {
     id: 'flour-h03',
@@ -61,7 +76,8 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 240_000,
     rateBps: 0,
     dueDay: 4,
-    label: '超市赊的面粉和大米货款',
+    label: (of) =>
+      `${of.firm('supermarket')}赊的${of.goodOf('mill', '面粉')}和${of.goodOf('mill', '大米')}货款`,
   },
   {
     id: 'medicine-h04',
@@ -71,7 +87,8 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 42_000,
     rateBps: 0,
     dueDay: 5,
-    label: '老母亲在小卖部赊的药钱',
+    label: (of) =>
+      `母亲${of.person('h04.grandmother')}在${of.firm('grocery')}赊${of.goodOf('grocery', '药品')}的钱`,
   },
   {
     id: 'tofu-h11',
@@ -81,7 +98,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 90_000,
     rateBps: 0,
     dueDay: 5,
-    label: '食堂赊的豆腐货款',
+    label: (of) => `${of.firm('restaurant')}赊的${of.goodOf('tofu', '豆腐')}货款`,
   },
   {
     id: 'medicine-h13',
@@ -91,7 +108,8 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 26_000,
     rateBps: 0,
     dueDay: 6,
-    label: '老人在小卖部赊的降压药钱',
+    label: (of) =>
+      `母亲${of.person('h13.grandmother')}在${of.firm('grocery')}赊${of.goodOf('grocery', '药品')}的钱`,
   },
   {
     id: 'wedding-h07',
@@ -101,17 +119,17 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 300_000,
     rateBps: 1_800,
     dueDay: 7,
-    label: '结婚时借的钱（年息一分八）',
+    label: () => '结婚时借的钱（年息一分八）',
   },
   {
     id: 'tools-h02',
-    kind: 'family-loan',
+    kind: 'private-loan',
     debtor: 'h02.father',
     creditor: 'h08.man',
     principal: 200_000,
     rateBps: 0,
     dueDay: 8,
-    label: '上回置办木工工具借的钱',
+    label: (of) => `${of.firm('carpentry')}上回置办${of.goodOf('carpentry', '工具')}借的钱`,
   },
   {
     id: 'stock-h09',
@@ -121,7 +139,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 400_000,
     rateBps: 1_200,
     dueDay: 9,
-    label: '小卖部进货借的钱（年息一分二）',
+    label: (of) => `${of.firm('grocery')}进货借的钱（年息一分二）`,
   },
   {
     id: 'share-h15',
@@ -131,51 +149,100 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     principal: 500_000,
     rateBps: 0,
     dueDay: 10,
-    label: '入伙面馆向父亲借的钱',
+    label: (of) => `入伙${of.firm('noodle-shop')}向父亲借的钱`,
   },
 ];
 
-const COMPETITIONS = [
+type CompetitionPlan = {
+  readonly id: string;
+  readonly roles: readonly string[];
+} & (
+  | { readonly kind: 'same-goods'; readonly subject: (of: Registered) => string }
+  /** After the one shop the town has empty there. */
+  | { readonly kind: 'same-place'; readonly placeId: string }
+  | { readonly kind: 'same-post'; readonly placeId: string; readonly post: string }
+);
+
+const COMPETITIONS: readonly CompetitionPlan[] = [
   {
     id: 'cooked-food',
     kind: 'same-goods',
     roles: ['h13.father', 'h11.mother'],
-    subject: '镇上卖面食和熟食的就这两家',
+    subject: (of) =>
+      `现做的吃食，${of.firm('noodle-shop')}做${of.goodOf('noodle-shop', '一碗面')}，${of.firm('restaurant')}做${of.goodOf('restaurant', '熟食')}`,
   },
   {
     id: 'daily-goods',
     kind: 'same-goods',
     roles: ['h09.mother', 'h03.father'],
-    subject: '日用品、粮油和药品，镇上就这两家卖',
+    subject: (of) =>
+      `${of.goodsOfBoth('grocery', 'supermarket')}，${of.firm('grocery')}和${of.firm('supermarket')}都卖`,
   },
   {
     id: 'clinic-nurse',
     kind: 'same-post',
     roles: ['h07.wife', 'h12.single', 'h15.younger'],
-    subject: '镇卫生院在招的一个护士岗位',
     placeId: 'county-clinic',
     post: '护士',
   },
   {
-    id: 'east-shopfront',
+    id: 'hardware-shopfront',
     kind: 'same-place',
     roles: ['h08.man', 'h02.father'],
-    subject: '集市东头空出来的那间铺面',
-    placeId: 'county-market',
+    placeId: 'county-hardware',
   },
-] as const;
+];
 
 const DISPUTES = [
   {
-    id: 'canteen-tables',
+    id: 'canteen-furniture',
     amount: 60_000,
-    subject: '镇食堂的八张方桌',
-    accounts: [
-      { role: 'h02.father', says: '桌子年前就送到了，尾款 600 元一直没给' },
-      { role: 'h11.mother', says: '当时讲好的价钱里就含了尾款，早结清了' },
-    ],
+    seller: { role: 'h02.father', firm: 'carpentry' },
+    buyer: { role: 'h11.mother', firm: 'restaurant' },
+    good: '家具',
   },
 ] as const;
+
+function registered(
+  opening: CountyOpening,
+  idOfRole: Readonly<Record<string, string>>,
+): Registered & {
+  readonly id: (role: string) => string;
+  readonly emptyShop: (placeId: string) => string;
+  readonly vacantPost: (placeId: string, post: string) => string;
+} {
+  const absent = (what: string): never => {
+    throw new Error(`fishbowl-circumstance-names-nothing:${what}`);
+  };
+  const id = (role: string) => idOfRole[role] ?? absent(role);
+  const firmOf = (firmId: string) =>
+    opening.enterprises.find((one) => one.id === firmId) ?? absent(firmId);
+  const placeName = (placeId: string) =>
+    COUNTY_PLACES.find((one) => one.locationId === placeId)?.name ?? absent(placeId);
+  return {
+    id,
+    person: (role) =>
+      opening.residents.find((one) => one.id === id(role))?.displayName ?? absent(role),
+    firm: (firmId) => firmOf(firmId).name,
+    goodOf: (firmId, good) =>
+      (firmOf(firmId).inventory[good] ?? 0) > 0 ? good : absent(`${firmId}:${good}`),
+    goodsOfBoth: (a, b) => {
+      const goods = Object.keys(firmOf(a).inventory).filter(
+        (good) => (firmOf(b).inventory[good] ?? 0) > 0,
+      );
+      return goods.length === 0 ? absent(`${a}+${b}`) : goods.join('、');
+    },
+    emptyShop: (placeId) =>
+      opening.enterprises.some((one) => one.placeId === placeId)
+        ? absent(placeId)
+        : placeName(placeId),
+    vacantPost: (placeId, post) =>
+      (FISHBOWL_PUBLIC_OPENINGS[post] ?? 0) > 0 &&
+      opening.publicEmployers.some((one) => one.placeId === placeId)
+        ? `${placeName(placeId)}在招的${post}`
+        : absent(`${placeId}:${post}`),
+  };
+}
 
 /** Monthly earnings in the month before the town opened, by what the person did then. */
 function referenceIncome(
@@ -202,11 +269,8 @@ export function fishbowlCircumstances(
   seed: string,
 ): OpeningCircumstancesTerms {
   const rng = createSeededRandom(`county-town-2024-g2-n40:circumstances:${seed}`);
-  const id = (role: string) => {
-    const found = idOfRole[role];
-    if (found === undefined) throw new Error(`fishbowl-unknown-role:${role}`);
-    return found;
-  };
+  const of = registered(opening, idOfRole);
+  const { id } = of;
   const obligations = OBLIGATIONS.map((plan) => {
     const scale = 0.8 + rng.nextFloat() * 0.4;
     const shift = Math.floor(rng.nextFloat() * 3) - 1;
@@ -219,7 +283,7 @@ export function fishbowlCircumstances(
       interestRateBps: plan.rateBps,
       // Due at 09:00 of the day (the first morning is day 1).
       dueAt: (Math.max(1, plan.dueDay + shift) - 1) * DAY_MS + 9 * 3_600_000,
-      label: plan.label,
+      label: plan.label(of),
     };
   });
   const adults = opening.residents.filter(
@@ -232,7 +296,12 @@ export function fishbowlCircumstances(
       id: `g2-cp-${entry.id}`,
       kind: entry.kind,
       contenderIds: entry.roles.map(id),
-      subject: entry.subject,
+      subject:
+        entry.kind === 'same-goods'
+          ? entry.subject(of)
+          : entry.kind === 'same-place'
+            ? `${of.emptyShop(entry.placeId)}（${entry.placeId}）的空铺面，镇上在招租`
+            : of.vacantPost(entry.placeId, entry.post),
       ...('placeId' in entry ? { placeId: entry.placeId } : {}),
       ...('post' in entry ? { post: entry.post } : {}),
     })),
@@ -240,14 +309,17 @@ export function fishbowlCircumstances(
       const income = referenceIncome(opening, resident.id, rng);
       return income === undefined ? [] : [{ residentId: resident.id, monthlyIncome: income }];
     }),
-    disputes: DISPUTES.map((entry) => ({
-      id: `g2-dp-${entry.id}`,
-      amount: entry.amount,
-      subject: entry.subject,
-      accounts: entry.accounts.map((account) => ({
-        residentId: id(account.role),
-        says: account.says,
-      })),
+    disputes: DISPUTES.map(({ id: disputeId, amount, seller, buyer, good }) => ({
+      id: `g2-dp-${disputeId}`,
+      amount,
+      subject: `${of.firm(buyer.firm)}向${of.firm(seller.firm)}买${of.goodOf(seller.firm, good)}的尾款`,
+      accounts: [
+        {
+          residentId: id(seller.role),
+          says: `货年前就送到了，尾款 ${amount / 100} 元一直没给`,
+        },
+        { residentId: id(buyer.role), says: '当时讲好的价钱里就含了尾款，早结清了' },
+      ],
     })),
   };
 }

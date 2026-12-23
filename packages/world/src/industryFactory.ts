@@ -734,6 +734,40 @@ export function factoryStartEvent(input: {
   });
 }
 
+/** The batches of recipes under way that are done by `at` and not in the firm's stock yet. */
+export function factoryBatchesDoneEvents(input: {
+  readonly projection: WorldProjection;
+  readonly at: number;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+}): readonly WorldEvent[] {
+  return activeFactorySessions(factoryStateOf(input.projection))
+    .filter((session) => session.endsAt > input.at)
+    .sort((left, right) => left.sessionId.localeCompare(right.sessionId, 'en'))
+    .flatMap((session) => {
+      const batches = recipeBatchesDone(session, input.at);
+      return batches > (session.handedOver ?? 0) ? [{ sessionId: session.sessionId, batches }] : [];
+    })
+    .map((done, index) =>
+      factoryEventEnvelope({
+        id: `${input.requestId}:factory-done:${index}`,
+        simulationId: input.simulationId,
+        commandId: input.requestId,
+        occurredAt: input.at,
+        sequence: input.nextSequence + index,
+        type: 'FactoryBatchesDone',
+        payload: { version: FACTORY_BATCH_VERSION, ...done, at: input.at },
+      }),
+    );
+}
+
+/** How many batches of a recipe are done by `at`; a method of one's own is one lot, done at its end. */
+export const recipeBatchesDone = (session: FactorySessionRecord, at: number): number =>
+  session.evaluation.kind === 'recipe'
+    ? batchesDone(session.evaluation.batches, at - session.startedAt, session.evaluation.workMs)
+    : 0;
+
 /** Due completion facts for active factory sessions whose interval elapsed by `at`. */
 export function factoryCompletionEvents(input: {
   readonly projection: WorldProjection;

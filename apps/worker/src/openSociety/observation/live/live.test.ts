@@ -406,7 +406,7 @@ test('the day index gives both parties the same speech reference without any con
   o.refresh();
   const d = o.atlas({}, a).activityDay!;
   const talk = d.entries.find((e) => e.kind === 'talk')!;
-  expect(talk).toMatchObject({ resident: a, other: b, location: 'county-woodlot', at: 0 });
+  expect(talk).toMatchObject({ resident: a, other: b, location: 'county-woodlot', at: 7 * HOUR });
   expect(o.history.day({ resident: a }, 1, talk.commit - 1).entries).toEqual([]);
   expect(o.atlas({ commit: talk.commit }, b).activityDay?.entries).toEqual([talk]);
   expect(o.atlas({}, c).activityDay?.entries.some((e) => e.kind === 'talk')).toBe(false);

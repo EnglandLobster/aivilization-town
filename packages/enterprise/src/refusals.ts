@@ -12,6 +12,7 @@ declare module '@aivilization/sim-core' {
     'delegated-manager-must-be-employee': null;
     'earned-wage-revision-conflict': null;
     'enterprise has not published a job posting': null;
+    'job-named-as-a-public-post': { readonly occupation: string };
     'enterprise is already closed': null;
     'enterprise is bankrupt or closed': null;
     'enterprise is closed': null;

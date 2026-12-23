@@ -29,7 +29,7 @@ import {
   type FactorySessionRecord,
   type FactoryToolWear,
 } from './industryFactoryModel';
-import { factoryStoppedAt } from './industryFactory';
+import { factoryStoppedAt, recipeBatchesDone } from './industryFactory';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 
@@ -406,7 +406,58 @@ function applyStarted(
   return writeIndustryProjection(next, industry);
 }
 
-/** What the session made enters the firm's stock, and its record is closed. */
+/** What batches `from` to `to` of a recipe make: the whole less the part, so no crumb is lost. */
+function recipeGoods(session: FactorySessionRecord, from: number, to: number): Inventory {
+  if (session.source.kind !== 'recipe') return {};
+  const { outputs, byproducts } = session.source;
+  const goods: Record<string, number> = {};
+  for (const table of [outputs, byproducts])
+    for (const [good, per] of Object.entries(table))
+      goods[good] = round((goods[good] ?? 0) + round(per * to) - round(per * from));
+  return goods;
+}
+
+function applyBatchesDone(
+  projection: WorldProjection,
+  payload: Extract<WorldEvent, { readonly type: 'FactoryBatchesDone' }>['payload'],
+): WorldProjection {
+  const factory = factoryStateOf(projection);
+  const session = factory.sessions[payload.sessionId];
+  if (session === undefined || session.status !== 'active') invalid('done-not-active');
+  const before = session.handedOver ?? 0;
+  if (
+    !Number.isSafeInteger(payload.at) ||
+    payload.at >= session.endsAt ||
+    payload.batches <= before ||
+    payload.batches !== recipeBatchesDone(session, payload.at)
+  )
+    invalid('done-batches');
+  const enterprise = projection.enterprises[session.enterpriseId];
+  if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
+  return writeIndustryProjection(
+    {
+      ...projection,
+      enterprises: cowSet('enterprises', projection.enterprises, session.enterpriseId, {
+        ...enterprise,
+        inventory: addInventoryTable(
+          enterprise.inventory,
+          recipeGoods(session, before, payload.batches),
+        ),
+      }),
+    },
+    {
+      ...industryStateOf(projection),
+      factory: {
+        sessions: {
+          ...factory.sessions,
+          [session.sessionId]: { ...session, handedOver: payload.batches },
+        },
+      },
+    },
+  );
+}
+
+/** What the session made and has not handed over enters the firm's stock, and its record is closed. */
 function withWorkOver(
   projection: WorldProjection,
   enterprise: WorldProjection['enterprises'][string],
@@ -417,8 +468,10 @@ function withWorkOver(
   let inventory = stock;
   let goods = currentIndustry.goods;
   if (session.evaluation.kind === 'recipe') {
-    inventory = addInventoryTable(inventory, session.evaluation.produced);
-    inventory = addInventoryTable(inventory, session.evaluation.byproducts);
+    inventory = addInventoryTable(
+      inventory,
+      recipeGoods(session, session.handedOver ?? 0, session.evaluation.batches),
+    );
   } else {
     if (session.source.kind !== 'definition') invalid('definition-source-missing');
     const made = goodsMadeBy({
@@ -505,6 +558,7 @@ export function applyIndustryFactoryEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   if (event.type === 'FactoryBatchStarted') return applyStarted(projection, event.payload);
+  if (event.type === 'FactoryBatchesDone') return applyBatchesDone(projection, event.payload);
   if (event.type === 'FactoryBatchCompleted') return applyCompleted(projection, event.payload);
   if (event.type === 'FactoryBatchInterrupted') return applyInterrupted(projection, event.payload);
   return undefined;

@@ -72,6 +72,7 @@ export * from './publicServiceProvision';
 export * from './townLogistics';
 export * from './townTerms';
 export * from './lifeCourse';
+export * from './kinship';
 export * from './visitors';
 export * from './leisure';
 export * from './interruptPreferences';

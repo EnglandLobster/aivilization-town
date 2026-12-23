@@ -116,6 +116,8 @@ export type FactorySessionRecord = {
   readonly tools: readonly FactoryToolFact[];
   readonly workerProficiency: number;
   readonly evaluation: FactoryEvaluation;
+  /** Batches of a recipe already done and in the firm's stock while the work goes on. */
+  readonly handedOver?: number;
   readonly status: 'active' | 'completed' | 'interrupted';
   readonly completedAt?: number;
   readonly reason?: string;

@@ -102,6 +102,7 @@ export type EnterpriseDomainEvent =
       readonly authority?: EnterpriseManagementAuthority;
       readonly wageOffer: number;
       readonly openSlots: number;
+      readonly occupationName?: string;
     }
   | { readonly type: 'EnterpriseEmployeeLeft'; readonly agentId: AgentId }
   | {
@@ -327,6 +328,7 @@ export function decideSetEnterpriseJobPosting(input: {
   readonly authorize?: ControlAuthorizationPort;
   readonly wageOffer: number;
   readonly openSlots: number;
+  readonly occupationName?: string;
   /** How many people its workplace holds; absent: nothing known to limit it. */
   readonly workplaceHolds?: number;
 }): EnterpriseDecision {
@@ -363,6 +365,7 @@ export function decideSetEnterpriseJobPosting(input: {
     ...(authority && enterpriseRequiresManagement(enterprise) ? { authority } : {}),
     wageOffer: input.wageOffer,
     openSlots: input.openSlots,
+    ...(input.occupationName === undefined ? {} : { occupationName: input.occupationName }),
   });
 }
 
@@ -650,7 +653,11 @@ export function applyEnterpriseDomainEvent(
     case 'EnterpriseJobPostingUpdated':
       return normalizeEnterpriseState({
         ...current,
-        jobPosting: { wageOffer: event.wageOffer, openSlots: event.openSlots },
+        jobPosting: {
+          wageOffer: event.wageOffer,
+          openSlots: event.openSlots,
+          ...(event.occupationName === undefined ? {} : { occupationName: event.occupationName }),
+        },
       });
     case 'EnterpriseProductionLineSet':
       if (typeof event.recipeId !== 'string' || event.recipeId === '')

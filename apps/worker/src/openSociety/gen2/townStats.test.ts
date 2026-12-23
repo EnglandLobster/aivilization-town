@@ -48,7 +48,7 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
           );
 
           // Advance slightly so county appoints mayor and judge.
-          advanceTo(runtime, 60_000);
+          advanceTo(runtime, runtime.state.world.clock.now + 60_000);
           const seats = runtime.state.world.publicGovernance?.authority.offices?.seats;
           const mayorId = seats?.['mayor']?.holder?.residentId;
           const judgeId = seats?.['judge']?.holder?.residentId;

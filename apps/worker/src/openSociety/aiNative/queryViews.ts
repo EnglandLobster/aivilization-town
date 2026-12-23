@@ -20,6 +20,7 @@ import {
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
   maxDividendCashCents,
+  hiredAs,
   netOpenJobSlots,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
@@ -107,6 +108,8 @@ import { outsidePoolForCommodity, portQuote } from './sourcing';
 import { travelMinutesFrom } from './travelFacts';
 import { onTheWay, presentAtPlace } from '../nearby/nearbyIndex';
 import { homesWithRoom } from '../newcomers/townOpenings';
+import { seenAs } from '../household/family';
+import { publicPostDecision, recruitmentCycleNow } from '../publicPostDecision';
 import { restockHint } from './restockHint';
 import { votingFactsOf } from '../newcomers/votingStandings';
 import type { QueryContext } from './queryContext';
@@ -716,6 +719,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   const enterpriseJobs: Record<string, unknown>[] = [];
 
   const labor = w.publicLabor?.configuration;
+  const decision = publicPostDecision(w, recruitmentCycleNow(w), dayMs);
   const actorCapacity = legalCapacityOf(state, actorId);
   const actorAgeDays = ageDaysOf(state, actorId);
   const childWork = state.childhood?.work;
@@ -755,6 +759,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         forHours: labor.pay.referenceSeconds / 3600,
         seats: labor.occupationSeats?.[occ] ?? null,
         open: open ?? null,
+        ...(decision === undefined ? {} : { decidedAt: decision.at, decidedHow: decision.how }),
         eligible: eligibility.eligible,
         ...(eligibility.eligible ? {} : { reason: eligibility.reason }),
         places: places.map((id) => ({
@@ -810,6 +815,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
               effectiveWorkplaceName: placeNameOf(state, fallbackPlaceId),
             }),
         openSlots,
+        job: hiredAs(firm),
         wageOfferYuan: centsToYuan(posting?.wageOffer ?? 0),
         employeeCount: firm.employeeAgentIds.length,
         workplaceHolds: enterpriseWorkRoom(w, firm) ?? null,
@@ -2077,6 +2083,7 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
   const c = input;
   const w = state.world;
   const me = w.agents[actorId];
+  const seen = seenAs(state, actorId);
   const hereWithMe = (id: string) =>
     typeof me?.locationId === 'string' && presentAtPlace(state, id, me.locationId);
   // Somebody on the way is listed where they are going, with the time they get there.
@@ -2101,6 +2108,9 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
       return {
         id: a.agentId,
         name: residentNameOf(state, a.agentId, input.manifest),
+        ...(a.agentId === actorId || seen(a.agentId) === undefined
+          ? {}
+          : { seenAs: seen(a.agentId) }),
         placeId: placeOf(a.agentId) ?? null,
         placeName: placeNameOf(state, placeOf(a.agentId)),
         here: hereWithMe(a.agentId),

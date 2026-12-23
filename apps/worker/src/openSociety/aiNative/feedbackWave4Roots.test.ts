@@ -161,7 +161,7 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     expect(payErr.ok).toBe(false);
     expect(payErr.error).toBe('ambiguous-resident');
     const clerkCand = payErr.candidates?.find((c) => c.id === clerkId);
-    expect(clerkCand?.detail).toContain('惠民超市店员');
+    expect(clerkCand?.detail).toContain('惠民超市的超市店员');
     expect(clerkCand?.detail).not.toContain('店主');
 
     // When BOTH namesakes stand in the same room, say MUST stay ambiguous with 同在<地点>.
@@ -220,6 +220,9 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     const rc = runtime.state.world.residentCommerce!;
     const mutableOffers = rc.offers as Record<string, unknown>;
     const mutableOrders = rc.orders as Record<string, unknown>;
+    // The bowls it opened with are sold.
+    for (const [id, offer] of Object.entries(rc.offers))
+      if (offer.placeId === 'county-noodle-shop') delete mutableOffers[id];
     const ghostOfferId = 'offer-ghost-noodle';
     mutableOffers[ghostOfferId] = {
       id: ghostOfferId,
@@ -337,14 +340,14 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
       },
     };
     expect(enterpriseRoleLabel(firmWithManagerAndShare, ownerId, '店主')).toBe('店主');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, shareholderId, '店主')).toBe('股东');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, managerId, '店主')).toBe('店长');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, clerkId, '店主')).toBe('店员');
+    expect(enterpriseRoleLabel(firmWithManagerAndShare, shareholderId, '超市店员')).toBe('股东');
+    expect(enterpriseRoleLabel(firmWithManagerAndShare, managerId, '超市店员')).toBe('店长');
+    expect(enterpriseRoleLabel(firmWithManagerAndShare, clerkId, '超市店员')).toBe('超市店员');
 
-    // Authorized facts for clerk must label wage term as 店员 (never 店主).
+    // Authorized facts for clerk must label the wage term as what they were hired as (never 店主).
     const clerkFacts = buildAuthorizedFactProjection(runtime.state, manifest, clerkId);
     const clerkWage = clerkFacts.facts.find((f) => f.source.recordKind === 'employment-wage');
-    expect(clerkWage?.summary).toContain('工作与工资条款：店员');
+    expect(clerkWage?.summary).toContain('工作与工资条款：超市店员');
     expect(clerkWage?.summary).not.toContain('工作与工资条款：店主');
 
     // Authorized facts for owner hiring wage must say 招聘店员 (never 招聘店主).

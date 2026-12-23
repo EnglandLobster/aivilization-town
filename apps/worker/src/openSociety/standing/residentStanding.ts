@@ -30,7 +30,7 @@ import {
 } from '@aivilization/world';
 import { manifestEnabledFeatures, enabledFeatureOperations } from '../featureCommandTool';
 import { featureGateOf, featureGroupOf, type RoleKind } from '../featureGroups';
-import { activeKinOf, activePartnershipsOf } from '../household/householdRegistry';
+import { familyOf } from '../household/family';
 import { residentIdentity } from '../residentIdentity';
 import { tradesText } from '../workPractice';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -240,19 +240,7 @@ export function residentStanding(
   const employer = Object.values(w.enterprises).find((enterprise) =>
     enterprise.employeeAgentIds.includes(asAgentId(actorId)),
   );
-  const household = [
-    ...(state.households === undefined
-      ? []
-      : [
-          ...activePartnershipsOf(state.households, actorId).map((p) => ({
-            id: p.memberIds.find((id) => id !== actorId)!,
-            relation: '伴侣',
-          })),
-          ...activeKinOf(state.households, actorId).flatMap((k) =>
-            k.memberIds.filter((id) => id !== actorId).map((id) => ({ id, relation: '亲属' })),
-          ),
-        ]),
-  ];
+  const household = familyOf(state, actorId);
   const acquaintances = (identity?.acquaintances ?? []).filter(
     (id) => !household.some((member) => member.id === id),
   );

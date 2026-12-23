@@ -56,27 +56,39 @@ export function isEnterpriseOwnerOrManager(
 }
 
 /**
- * Resolve an honest human-readable role title for a resident at an enterprise.
- * Retail/hospitality firms carry `occupationName: '店主'` historically, so hired staff must be
- * labeled `'店员'` (or `'店长'` when holding delegated management authority, `'股东'` for minority
- * equity holders) rather than mislabeling non-owners as `'店主'`.
+ * What somebody is at a firm: its owner; in a shop, a partner or its manager; else the job they were
+ * hired for (`job`, as they hold it).
  */
 export function enterpriseRoleLabel(
   enterprise: Pick<
     EnterpriseState,
-    'ownerAgentId' | 'employeeAgentIds' | 'operatingPolicy' | 'ownershipShares'
+    | 'ownerAgentId'
+    | 'employeeAgentIds'
+    | 'operatingPolicy'
+    | 'ownershipShares'
+    | 'occupationName'
+    | 'jobPosting'
   >,
   actorId: string,
-  rawOccupation: string,
+  job: string | null | undefined,
 ): string {
-  const trimmed = rawOccupation.trim();
-  if (trimmed !== '店主') return trimmed || '雇员';
-  if (String(enterprise.ownerAgentId) === actorId) return '店主';
-  const share = enterprise.ownershipShares?.[actorId];
-  if (typeof share === 'number' && share > 0) return '股东';
-  if (isDelegatedManager(enterprise, actorId)) return '店长';
-  return '店员';
+  if (String(enterprise.ownerAgentId) === actorId) return enterprise.occupationName;
+  if (enterprise.occupationName === SHOPKEEPER) {
+    if ((enterprise.ownershipShares?.[actorId] ?? 0) > 0) return '股东';
+    if (isDelegatedManager(enterprise, actorId)) return '店长';
+  }
+  return job ?? hiredAs(enterprise);
 }
+
+/** What a shop's owner is; whoever they hire is not. */
+const SHOPKEEPER = '店主';
+
+/** What somebody who joins the firm now is hired as: the job its posting names, else its trade. */
+export const hiredAs = (
+  enterprise: Pick<EnterpriseState, 'occupationName' | 'jobPosting'>,
+): string =>
+  enterprise.jobPosting?.occupationName ??
+  (enterprise.occupationName === SHOPKEEPER ? '店员' : enterprise.occupationName);
 
 /**
  * The bonus owed for finished production batches. Payroll never drives a firm's cash below zero:

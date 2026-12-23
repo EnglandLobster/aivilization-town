@@ -237,6 +237,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     fixedCapitalValue: 5_800_000,
     monthlyRent: 180_000,
     inventory: {
+      运输服务: 60,
       面粉: 600,
       挂面: 200,
       猪肉: 80,
@@ -246,6 +247,8 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
       电: 200,
       水: 60,
       包装耗材: 100,
+      // Cooked before the door opens: the counter's first hours (a fifth of it in the 40 town).
+      一碗面: 100,
     },
     buildings: ['bld-noodle-old'],
     line: 'cook-bowl-noodles',
@@ -264,6 +267,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     fixedCapitalValue: 7_200_000,
     monthlyRent: 220_000,
     inventory: {
+      运输服务: 60,
       大米: 400,
       猪肉: 120,
       蔬菜: 260,
@@ -274,6 +278,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
       电: 300,
       水: 80,
       包装耗材: 150,
+      熟食: 100,
     },
     buildings: ['bld-restaurant'],
     line: 'cook-cooked-food',
@@ -352,7 +357,16 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 3_800_000,
     fixedCapitalValue: 11_000_000,
     monthlyRent: 180_000,
-    inventory: { 砂石: 1_200, 水泥: 200, 电: 1_500, 运输服务: 1_000, 工具: 8 },
+    inventory: {
+      黏土: 5,
+      柴油: 130,
+      包装耗材: 110,
+      砂石: 1_200,
+      水泥: 200,
+      电: 1_500,
+      运输服务: 1_000,
+      工具: 8,
+    },
     buildings: ['bld-cement'],
     line: 'make-cement',
   },
@@ -369,7 +383,16 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 4_200_000,
     fixedCapitalValue: 7_000_000,
     monthlyRent: 140_000,
-    inventory: { 原木: 200, 板材: 160, 家具: 18, 五金件: 80, 修缮耗材: 40, 工具: 14 },
+    inventory: {
+      电: 60,
+      运输服务: 60,
+      原木: 200,
+      板材: 160,
+      家具: 18,
+      五金件: 80,
+      修缮耗材: 40,
+      工具: 14,
+    },
     buildings: ['bld-carpentry'],
     line: 'make-furniture',
   },
@@ -386,7 +409,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 2_000_000,
     fixedCapitalValue: 2_600_000,
     monthlyRent: 70_000,
-    inventory: { 大豆: 300, 豆腐: 60, 工具: 5, 电: 120, 包装耗材: 60 },
+    inventory: { 运输服务: 20, 大豆: 300, 豆腐: 60, 工具: 5, 电: 120, 包装耗材: 60 },
     buildings: ['bld-tofu'],
     line: 'make-tofu',
   },
@@ -403,7 +426,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 2_600_000,
     fixedCapitalValue: 4_800_000,
     monthlyRent: 90_000,
-    inventory: { 生猪: 40, 猪肉: 40, 工具: 6, 电: 120, 包装耗材: 40 },
+    inventory: { 运输服务: 30, 生猪: 40, 猪肉: 40, 工具: 6, 电: 120, 包装耗材: 40 },
     buildings: ['bld-slaughter'],
     line: 'slaughter-pig',
   },
@@ -420,7 +443,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 2_400_000,
     fixedCapitalValue: 4_000_000,
     monthlyRent: 80_000,
-    inventory: { 大豆: 400, 食用油: 60, 饲料: 100, 工具: 5, 电: 100, 包装耗材: 40 },
+    inventory: { 运输服务: 15, 大豆: 400, 食用油: 60, 饲料: 100, 工具: 5, 电: 100, 包装耗材: 40 },
     buildings: ['bld-oil'],
     line: 'press-oil',
   },
@@ -454,7 +477,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 4_000_000,
     fixedCapitalValue: 12_000_000,
     monthlyRent: 180_000,
-    inventory: { 棉花: 600, 棉布: 200, 电: 600, 运输服务: 400, 工具: 8 },
+    inventory: { 包装耗材: 20, 棉花: 600, 棉布: 200, 电: 600, 运输服务: 400, 工具: 8 },
     buildings: ['bld-textile'],
     line: 'spin-cotton',
   },
@@ -471,7 +494,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 3_400_000,
     fixedCapitalValue: 6_000_000,
     monthlyRent: 140_000,
-    inventory: { 棉布: 260, 成衣: 40, 鞋: 30, 五金件: 30, 电: 200, 包装耗材: 100 },
+    inventory: { 运输服务: 30, 棉布: 260, 成衣: 40, 鞋: 30, 五金件: 30, 电: 200, 包装耗材: 100 },
     buildings: ['bld-garment'],
     line: 'make-clothes',
   },
@@ -488,7 +511,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 3_600_000,
     fixedCapitalValue: 8_600_000,
     monthlyRent: 130_000,
-    inventory: { 钢材: 400, 五金件: 100, 家电: 8, 电: 600, 工具: 12 },
+    inventory: { 运输服务: 25, 钢材: 400, 五金件: 100, 家电: 8, 电: 600, 工具: 12 },
     buildings: ['bld-hardware'],
     line: 'forge-hardware',
   },
@@ -522,7 +545,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 2_600_000,
     fixedCapitalValue: 4_400_000,
     monthlyRent: 120_000,
-    inventory: { 茶叶: 40, 茶水: 40, 日用品: 60, 电: 100, 包装耗材: 60 },
+    inventory: { 运输服务: 10, 茶叶: 40, 茶水: 40, 日用品: 60, 电: 100, 包装耗材: 60 },
     buildings: ['bld-teahouse'],
     line: 'brew-tea',
   },
@@ -539,7 +562,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
     cash: 2_400_000,
     fixedCapitalValue: 4_000_000,
     monthlyRent: 110_000,
-    inventory: { 白酒: 80, 酒水: 30, 日用品: 40, 电: 100, 包装耗材: 40 },
+    inventory: { 运输服务: 10, 白酒: 80, 酒水: 30, 日用品: 40, 电: 100, 包装耗材: 40 },
     buildings: ['bld-tavern'],
     line: 'pour-wine',
   },
@@ -913,6 +936,20 @@ function planHouseholds(people: readonly PersonDraft[]): HouseholdDraft[] {
     for (const member of members)
       if (member.ageDays >= 60 * 365 && first !== undefined && member !== first)
         household.relationships.push({ fromId: first.id, toId: member.id, kind: 'family' });
+    // Who can be whose parent by age: the couple of the children, an elder of each sex of the head.
+    const parent = (of: PersonDraft | undefined, child: PersonDraft | undefined) => {
+      if (of !== undefined && child !== undefined && of.ageDays - child.ageDays >= 18 * 365)
+        household.relationships.push({ fromId: of.id, toId: child.id, kind: 'parent' });
+    };
+    for (const child of members.filter((member) => member.ageDays < 18 * 365)) {
+      parent(first, child);
+      parent(second, child);
+    }
+    for (const gender of ['female', 'male'] as const)
+      parent(
+        members.find((member) => member.ageDays >= 60 * 365 && member.gender === gender),
+        first,
+      );
   }
   return households;
 }
@@ -1276,6 +1313,7 @@ export function countyTownV2Opening(
           ? { 大米: 4, 蔬菜: 3, 猪肉: 0.5, 食用油: 1 }
           : {},
       relatedIds: household.relationships
+        .filter((relation) => relation.kind === 'family')
         .filter((relation) => relation.fromId === person.id || relation.toId === person.id)
         .map((relation) => (relation.fromId === person.id ? relation.toId : relation.fromId)),
     };
@@ -1461,8 +1499,7 @@ export function countyTownV2Opening(
   // Relationships: family from households, colleagues from firms, neighbours from blocks.
   const relationships: CountyV2Relationship[] = [];
   for (const household of households)
-    for (const relation of household.relationships)
-      relationships.push({ fromId: relation.fromId, toId: relation.toId, kind: 'family' });
+    for (const relation of household.relationships) relationships.push({ ...relation });
   for (const enterprise of enterprises)
     for (const employeeId of [enterprise.ownerId, ...enterprise.employeeIds])
       for (const otherId of [enterprise.ownerId, ...enterprise.employeeIds])

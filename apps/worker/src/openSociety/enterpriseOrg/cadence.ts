@@ -1,7 +1,8 @@
 /**
  * Batch B2 (`enterprise-org-v1`): runtime orchestration for:
  *   1. Piecework / output bonus settlement on `FactoryBatchCompleted` & `ResidentLaborCommitted`.
- *   2. Delegated manager audit event helper.
+ *   2. What was made goes on the firm's counter.
+ *   3. Delegated manager audit event helper.
  *
  * Pure money/inventory conservation: every payout and B2B payment uses a balanced
  * `createMoneyTransfer` (`@aivilization/economy`) with `moneySupplyDelta === 0`.
@@ -16,6 +17,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { syncEnterpriseCounterShelvesNow } from '../enterprise/restockCadence';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /** Build one `EnterpriseDelegatedActionRecorded` event for a delegated manager action. */
@@ -191,7 +193,7 @@ export function settlePieceworkBonusesForEvents(input: {
   return { world: working, events: outEvents ?? [], nextSequence: seq };
 }
 
-/** The piecework bonuses for the production completions emitted in this step; undefined when none. */
+/** The piecework bonuses for the production of this step, and its goods put on the counter. */
 export function advanceEnterpriseOrgCadences(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -199,7 +201,7 @@ export function advanceEnterpriseOrgCadences(input: {
   readonly emittedEvents: readonly WorldEvent[];
   readonly emittedStartIndex?: number;
 }): OpenSocietyEffects | undefined {
-  const { events } = settlePieceworkBonusesForEvents({
+  const bonuses = settlePieceworkBonusesForEvents({
     world: input.state.world,
     manifest: input.manifest,
     requestId: input.requestId,
@@ -209,5 +211,38 @@ export function advanceEnterpriseOrgCadences(input: {
       : { emittedStartIndex: input.emittedStartIndex }),
     nextSequence: input.state.worldSequence + 1,
   });
+  const events = [...bonuses.events];
+  let { world, nextSequence } = bonuses;
+  // What a firm has just made goes on its counter, up to what its owner wants there.
+  const madeAt = new Set(
+    input.emittedEvents
+      .slice(input.emittedStartIndex ?? 0)
+      .flatMap((event) =>
+        event.type === 'FactoryBatchesDone' ||
+        event.type === 'FactoryBatchCompleted' ||
+        event.type === 'FactoryBatchInterrupted'
+          ? [event.payload.sessionId]
+          : [],
+      ),
+  );
+  for (const sessionId of madeAt) {
+    const session = factoryStateOf(world).sessions[sessionId];
+    if (session?.source.kind !== 'recipe') continue;
+    const wanted = world.enterprises[session.enterpriseId]?.operatingPolicy?.skus ?? {};
+    const { outputs } = session.source;
+    const shelved = syncEnterpriseCounterShelvesNow({
+      world,
+      simulationId: input.manifest.simulationId,
+      enterpriseId: session.enterpriseId,
+      skus: Object.fromEntries(
+        Object.entries(wanted).filter(([good]) => Object.hasOwn(outputs, good)),
+      ),
+      at: world.clock.now,
+      nextSequence,
+      requestId: `${input.requestId}:made:${sessionId}`,
+    });
+    events.push(...shelved.events);
+    ({ world, nextSequence } = shelved);
+  }
   return events.length === 0 ? undefined : { worldEvents: events };
 }

@@ -61,7 +61,7 @@ export function prepareResidentEmploymentDeparture(input: {
           payload: {
             enterpriseId: enterprise.enterpriseId,
             agentId: id,
-            occupationName: enterprise.occupationName,
+            occupationName: w.agents[id]!.job ?? enterprise.occupationName,
             previousJob: w.agents[id]!.job,
           },
         }),

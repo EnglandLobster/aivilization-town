@@ -75,14 +75,24 @@ function employmentTerms(
   name: string,
   args: Readonly<Record<string, unknown>>,
 ):
-  | { readonly leaveAt: unknown; readonly workUntil: unknown; readonly occupation: unknown }
+  | {
+      readonly leaveAt: unknown;
+      readonly workUntil: unknown;
+      readonly occupation: unknown;
+      readonly placeId: unknown;
+    }
   | undefined {
   if (
     name === 'agreements.propose' &&
     (args.template === 'apply-job' || args.template === 'employ')
   ) {
     const values = (args.values ?? {}) as Readonly<Record<string, unknown>>;
-    return { leaveAt: values.leaveAt, workUntil: values.workUntil, occupation: values.occupation };
+    return {
+      leaveAt: values.leaveAt,
+      workUntil: values.workUntil,
+      occupation: values.occupation,
+      placeId: values.place,
+    };
   }
   if (name !== 'agreements.respond' || args.answer !== 'accept') return undefined;
   // The legs of the agreement accepted: the one its ref names, or (`acceptRefusal`) one proposed.
@@ -100,6 +110,7 @@ function employmentTerms(
     leaveAt: shift.spec.leaveAt,
     workUntil: shift.spec.workUntil,
     occupation: shift.spec.occupationName,
+    placeId: shift.spec.placeId,
   };
 }
 
@@ -129,6 +140,11 @@ function lightWorkRefusal(
   }
   if ((name === 'habits.set' || name === 'routines.set') && args.kind === 'commute-work') {
     if (heavy(args.occupationName)) return { occupation: args.occupationName };
+    // Whatever the job is called, it is done where the heavy trade is.
+    const trade = Object.values(state.world.enterprises).find(
+      (firm) => firm.status !== 'closed' && firm.placeId === args.placeId,
+    )?.occupationName;
+    if (args.placeId !== undefined && heavy(trade)) return { occupation: trade };
     const minutes = (clock: unknown) => {
       const m = typeof clock === 'string' ? /^(\d{1,2}):(\d{2})$/u.exec(clock.trim()) : null;
       return m === null ? undefined : Number(m[1]) * 60 + Number(m[2]);
@@ -259,6 +275,7 @@ export function capacityRefusal(
       leaveAt: job.leaveAt,
       workUntil: job.workUntil,
       occupationName: job.occupation,
+      placeId: job.placeId,
     });
     return light === undefined
       ? undefined

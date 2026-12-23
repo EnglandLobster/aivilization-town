@@ -17,7 +17,7 @@ import {
 } from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
 import { progressResidentLaborEvents, stopUnavailableResidentLabor } from '../residentLabor';
-import { factoryCompletionEvents } from '../industryFactory';
+import { factoryBatchesDoneEvents, factoryCompletionEvents } from '../industryFactory';
 import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
 import { settleProductiveMaterialInterval } from '../productiveMaterialTime';
 import { stopUnavailableProductiveWork } from '../productiveEmploymentLifecycle';
@@ -1369,15 +1369,17 @@ function handleAdvanceSimulationTimeInterval(
         fold(laborEvents);
       }
       if (input.industryFactory !== undefined) {
-        const factoryEvents = factoryCompletionEvents({
-          projection: settlementProjection,
-          at: currentSettlementTime,
-          simulationId: input.command.simulationId,
-          requestId: `${input.command.id}:factory:${currentSettlementTime}`,
-          nextSequence: input.nextSequence + events.length,
-        });
-        events.push(...factoryEvents);
-        fold(factoryEvents);
+        for (const due of [factoryCompletionEvents, factoryBatchesDoneEvents]) {
+          const factoryEvents = due({
+            projection: settlementProjection,
+            at: currentSettlementTime,
+            simulationId: input.command.simulationId,
+            requestId: `${input.command.id}:factory:${currentSettlementTime}`,
+            nextSequence: input.nextSequence + events.length,
+          });
+          events.push(...factoryEvents);
+          fold(factoryEvents);
+        }
       }
       const madeEvents = settledMakingEvents({
         projection: settlementProjection,
@@ -2367,7 +2369,7 @@ function appendLifecycleSettlementEvents(input: {
         makeEvent(input.handlerInput, input.events.length, 'EnterpriseEmployeeLeft', {
           enterpriseId: enterprise.enterpriseId,
           agentId: agent.agentId,
-          occupationName: enterprise.occupationName,
+          occupationName: previousJob,
           previousJob,
         }),
       );

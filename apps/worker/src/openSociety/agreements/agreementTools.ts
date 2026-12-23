@@ -805,8 +805,7 @@ export { withAgreementEvents };
 
 /**
  * An employ leg names the place its firm does business at (or the firm): the firm there that the
- * proposer runs (refused when they run none there). The worker joins it in the firm's own trade,
- * so the employ leg and the shift habit name that trade.
+ * proposer runs (refused when they run none there). The job is the one the two agree on.
  */
 function employingFirm(
   state: OpenSocietyState,
@@ -829,12 +828,14 @@ function employingFirm(
         : refusal('agreement:apply-at-a-firm-they-run'),
       { place: employ.enterpriseId },
     );
+  // A public post's name is the town's, and so is its pay.
+  if (
+    employ.occupation !== firm.occupationName &&
+    Object.hasOwn(state.world.publicLabor?.configuration.occupationWages ?? {}, employ.occupation)
+  )
+    throw new ToolRefusal(refusal('job-named-as-a-public-post', { occupation: employ.occupation }));
   return legs.map((leg) =>
-    leg.kind === 'employ'
-      ? { ...leg, enterpriseId: firm.enterpriseId, occupation: firm.occupationName }
-      : leg.kind === 'habit' && leg.spec.kind === 'commute-work'
-        ? { ...leg, spec: { ...leg.spec, occupationName: firm.occupationName } }
-        : leg,
+    leg.kind === 'employ' ? { ...leg, enterpriseId: firm.enterpriseId } : leg,
   );
 }
 

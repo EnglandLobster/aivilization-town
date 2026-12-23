@@ -28,7 +28,7 @@ test('a pre-fix enabled snapshot without interruptClock restores and verifies fr
   expect(
     live.invoke(a, {
       name: 'schedule.remind',
-      arguments: { id: 'clock-check', at: 60_000, text: 'x' },
+      arguments: { id: 'clock-check', at: live.state.world.clock.now + 60_000, text: 'x' },
       requestId: 'clock-check-reminder',
     }).ok,
   ).toBe(true);

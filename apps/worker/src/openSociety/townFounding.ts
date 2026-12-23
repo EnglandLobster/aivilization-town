@@ -71,6 +71,8 @@ export function foundingResidents(
 export function foundingWorld(input: {
   readonly layout: FoundedTownLayout;
   readonly founders: readonly FoundingResident[];
+  /** The hour of the first day the town opens at (ms). */
+  readonly opensAt?: number;
   readonly treasury: number;
   readonly bankReserves: number;
   readonly marketPools: readonly {
@@ -87,7 +89,7 @@ export function foundingWorld(input: {
 }): WorldProjection {
   const { layout, founders, treasury, bankReserves } = input;
   return createWorldProjection({
-    clock: { now: 0, tickDurationMs: 1000 },
+    clock: { now: input.opensAt ?? 0, tickDurationMs: 1000 },
     locations: layout.locations.map((location) => ({
       locationId: location.locationId,
       name: location.name,

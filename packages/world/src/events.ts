@@ -621,6 +621,7 @@ export type EnterpriseJobPostingUpdatedPayload = {
   readonly ownerAgentId: AgentId;
   readonly wageOffer: number;
   readonly openSlots: number;
+  readonly occupationName?: string;
 };
 
 /**

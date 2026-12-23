@@ -235,6 +235,15 @@ test('who dies on a shift leaves the firm what is done and the rest of its mater
   const [session] = Object.values(factoryStateOf(working).sessions);
   expect(session!.evaluation.batches).toBeGreaterThan(2);
   const later = command(working, 'AdvanceSimulationTime', { deltaMs: 2 * 3_600_000 });
+  // The firm has each batch as it is done, not at the end of the shift.
+  const { handedOver = 0, status } = factoryStateOf(later).sessions[session!.sessionId]!;
+  expect(status).toBe('active');
+  expect(handedOver).toBeGreaterThan(0);
+  for (const [good, per] of Object.entries(recipe.outputs))
+    expect(later.enterprises[firm.enterpriseId]!.inventory[good]).toBeCloseTo(
+      (inventory[good] ?? 0) + per * handedOver,
+      4,
+    );
   const after = dies(later, String(hand));
   const ended = factoryStateOf(after).sessions[session!.sessionId]!;
   const { batches } = ended.evaluation;

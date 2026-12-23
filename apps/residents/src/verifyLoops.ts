@@ -288,7 +288,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (offers.length === 0) throw new Error('no active offers found on Day 0');
       const edibleOffer =
         offers.find((o) =>
-          ['大米', '面粉', '蔬菜', '大米饭', '面条', '馒头', '豆腐'].includes(o.commodity),
+          ['一碗面', '熟食', '大米饭', '面条', '馒头', '豆腐'].includes(o.commodity),
         ) ?? offers[0]!;
       if (edibleOffer.placeId !== undefined) await ctx.goToAndArrive(actor, edibleOffer.placeId);
       await ctx.fundFromRichest(actor, Math.max(20, Math.ceil((edibleOffer.unitPrice * 2) / 100)));
@@ -1181,7 +1181,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         to_person: id,
         template: 'employ',
         text: '来做工，一天 120 元。',
-        occupation: firm.occupationName,
+        occupation: '看门保洁',
         place_id: firm.placeId,
         leave_at: '08:00',
         work_until: '16:00',
@@ -1194,6 +1194,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         world().enterprises[firm.enterpriseId]!.employeeAgentIds.map(String).includes(id),
         'they are not on the roster',
       );
+      need(world().agents[id]!.job === '看门保洁', 'they are registered as something else');
 
       // A landlord lets them a bed; they move in, and the next bed goes to somebody else.
       const homes = (await ctx.mustOk(id, 'query_table', { topic: 'property' })).content;

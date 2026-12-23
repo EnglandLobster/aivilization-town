@@ -11,6 +11,7 @@ import {
 } from '@aivilization/world';
 import { effectiveDemandCallStatus } from '@aivilization/commerce';
 import { demandCallBriefLine } from '../demandCalls/brief';
+import { publicPostDecision, recruitmentCycleNow } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 type PublicSpeechItem = {
@@ -507,10 +508,34 @@ export function residentStakes(
       .map((a) => String(a.agentId))
       .sort();
     rivals.forEach(party);
+    const decision = publicPostDecision(state.world, own.cycleNumber, dayMs);
     lines.push({
       relation: 'job-rival',
       at: own.submittedAt,
-      text: `你申请了 ${own.occupationName}（第 ${own.cycleNumber} 轮），同轮申请的还有 ${rivals.length} 人${rivals.length === 0 ? '' : `：${rivals.map(name).join('、')}`}`,
+      text: `你申请了公职「${own.occupationName}」${decision === undefined ? '' : `，${decision.at} 出结果（${decision.how}）`}；一起申请的还有 ${rivals.length} 人${rivals.length === 0 ? '' : `：${rivals.map(name).join('、')}`}`,
+    });
+  }
+  // How the last round came out, told for a day to whoever was in it.
+  const lastRound = recruitmentCycleNow(state.world) - 1;
+  for (const own of state.world.jobApplications) {
+    if (own.agentId !== actorId || own.status === 'pending' || own.cycleNumber !== lastRound)
+      continue;
+    const taken = state.world.jobApplications
+      .filter(
+        (a) =>
+          a.occupationName === own.occupationName &&
+          a.cycleNumber === lastRound &&
+          a.status === 'accepted',
+      )
+      .map((a) => String(a.agentId));
+    if (own.status !== 'accepted') taken.forEach(party);
+    lines.push({
+      relation: 'job-rival',
+      at: own.submittedAt,
+      text:
+        own.status === 'accepted'
+          ? `你申请的公职「${own.occupationName}」录上了`
+          : `你申请的公职「${own.occupationName}」没录上${taken.length === 0 ? '' : `，录的是${taken.map(name).join('、')}`}`,
     });
   }
   for (const courtCase of Object.values(state.world.publicCourts?.cases ?? {}).sort(

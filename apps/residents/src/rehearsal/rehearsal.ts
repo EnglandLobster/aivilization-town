@@ -551,7 +551,7 @@ async function play(
       if (
         firm.placeId === then.place &&
         firm.status === 'active' &&
-        new RegExp(`（${String(firm.ownerAgentId)}）(?!\\[这家店的老板)`, 'u').test(present)
+        new RegExp(`（${String(firm.ownerAgentId)}）(?!\\[[^\\]]*这家店的老板)`, 'u').test(present)
       )
         report('hidden', actorId, '老板就在店里，没说谁是老板', present, String(firm.ownerAgentId));
     for (const [, post] of text.matchAll(/在招的一个(.+?)岗位/gu))

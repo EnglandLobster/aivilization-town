@@ -49,6 +49,9 @@ export function assertEducationAuthorityState(w: WorldProjection): void {
   }
   validatedAuthorityByAgents.set(w.agents, w.educationAuthority);
 }
+/** A scenario's founding: the first day, whatever hour the town opens at. */
+const firstDay = (w: WorldProjection): boolean => w.clock.now < 86_400_000;
+
 export function enableEducationAuthorityEvent(input: {
   readonly projection: WorldProjection;
   readonly policies: WorldCommandPolicies;
@@ -64,7 +67,7 @@ export function enableEducationAuthorityEvent(input: {
     !w.residentStudy ||
     !w.residentRest ||
     !institution?.enabled ||
-    (input.mode === 'scenario' && w.clock.now !== 0)
+    (input.mode === 'scenario' && !firstDay(w))
   )
     throw Error('education-authority-needs-explicit-elapsed-study-institution');
   if (!educationAuthorityFactsEqual(institution, w.residentStudy.configuration.education))
@@ -110,7 +113,7 @@ export function applyEducationAuthorityProjection(
     p.enabledAt !== w.clock.now ||
     e.occurredAt !== w.clock.now ||
     !['scenario', 'legacy'].includes(p.mode) ||
-    (p.mode === 'scenario' && w.clock.now !== 0) ||
+    (p.mode === 'scenario' && !firstDay(w)) ||
     !educationAuthorityFactsEqual(p.institution, w.residentStudy.configuration.education)
   )
     throw Error('invalid-education-authority-activation');

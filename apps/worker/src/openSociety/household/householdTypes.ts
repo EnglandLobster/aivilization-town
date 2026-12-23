@@ -108,6 +108,13 @@ export type HouseholdCarePayment = {
 
 export type HouseholdRegistryState = {
   readonly version: 'household-registry-v1';
+  /**
+   * Founding residents' sex and parents (a child born in town has its birth registration). Every
+   * other relation follows from these and the couples; it never ends with a registration.
+   */
+  readonly lineage?: Readonly<
+    Record<string, { readonly gender: 'female' | 'male'; readonly parentIds: readonly string[] }>
+  >;
   readonly partnerships: Readonly<Record<string, HouseholdPartnership>>;
   readonly proposals: Readonly<Record<string, HouseholdProposal>>;
   readonly kin: Readonly<Record<string, HouseholdKin>>;

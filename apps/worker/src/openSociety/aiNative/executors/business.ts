@@ -14,6 +14,7 @@ import {
 } from '@aivilization/enterprise';
 import { enterpriseWorkRoom, hasActiveFormalEmployment, sitesOfFirm } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { publicPostDecision, recruitmentCycleNow } from '../../publicPostDecision';
 import type { OpenSocietyState } from '../../types';
 import {
   explained,
@@ -403,6 +404,7 @@ function postJob(
       '第一次招聘要给出日薪 daily_wage_yuan。',
       `例如 manage_enterprise(action="post_job", firm_id="${firm.enterpriseId}", open_slots=${Math.max(1, vacancies)}, daily_wage_yuan=168)。`,
     );
+  const job = input.args.occupation_name ?? firm.jobPosting?.occupationName;
   const staff = firm.employeeAgentIds.length;
   // The posting records the head count hired up to; a resident says how many more they want.
   const holds = enterpriseWorkRoom(input.state.world, firm) ?? Infinity;
@@ -417,12 +419,13 @@ function postJob(
     enterpriseId: firm.enterpriseId,
     openSlots: headcount,
     wageOffer: wage,
+    ...(job === undefined ? {} : { occupationName: job }),
   });
   const open = Math.max(0, headcount - staff);
   const summary =
     headcount === 0
       ? '停止招聘'
-      : `招聘 ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）`;
+      : `招聘${job === undefined ? '' : `「${job}」`} ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）`;
   if (result.ok && isDelegatedManager(firm, input.actorId))
     input.hooks.onRecordDelegatedAction({
       actorId: input.actorId,
@@ -524,8 +527,17 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
       '应聘企业填 firm_id，应聘公职填 public_post，只填其中一个。',
       '先调用 query_table(topic="jobs") 查看在招岗位。',
     );
-  if (post !== undefined)
-    return wrapResult(call('world.apply_job', { occupationName: post }), `应聘公职「${post}」`);
+  if (post !== undefined) {
+    const decision = publicPostDecision(
+      input.state.world,
+      recruitmentCycleNow(input.state.world),
+      input.policies.calendar?.dayLengthMs,
+    );
+    return wrapResult(
+      call('world.apply_job', { occupationName: post }),
+      `申请了公职「${post}」${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}`}`,
+    );
+  }
   const match = resolveEnterprise(input.state, firmRef!);
   if (!match.ok) return match.err;
   const firm = input.state.world.enterprises[match.id]!;

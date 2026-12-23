@@ -33,7 +33,11 @@ test('the same arrival is never both a newborn and a newcomer, even between snap
   };
   const facts = atlasFacts(state, after, { worldEvents: [birth] }, new Map());
   const moment = atlasMoment(state, after, 3, facts);
-  expect(moment).toEqual({ commit: 3, at: 0, facts: [{ kind: 'birth', id, parents: ['a', 'b'] }] });
+  expect(moment).toEqual({
+    commit: 3,
+    at: state.world.clock.now,
+    facts: [{ kind: 'birth', id, parents: ['a', 'b'] }],
+  });
 });
 
 test('water and power receipts exclude treasury income and bills left unpaid', () => {
@@ -323,5 +327,8 @@ test('a temporary arrival is a replay boundary without a new-resident announceme
       },
     } as const,
   });
-  expect(atlasMoment(state, after, 3, [], [arrival])).toEqual({ at: 0, commit: 3 });
+  expect(atlasMoment(state, after, 3, [], [arrival])).toEqual({
+    at: state.world.clock.now,
+    commit: 3,
+  });
 });

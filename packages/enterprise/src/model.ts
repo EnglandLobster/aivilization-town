@@ -27,6 +27,8 @@ export type EnterpriseOwnership = 'private' | 'state-owned';
 export type EnterpriseJobPosting = {
   readonly wageOffer: number;
   readonly openSlots: number;
+  /** The job as the posting names it; absent: the firm's own trade (`hiredAs`). */
+  readonly occupationName?: string;
 };
 
 export const ENTERPRISE_OPERATING_POLICY_VERSION = 'enterprise-policy-v1' as const;

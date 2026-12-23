@@ -136,6 +136,8 @@ export type AgentSetEnterpriseJobPostingPayload = {
   readonly enterpriseId: string;
   readonly wageOffer: number;
   readonly openSlots: number;
+  /** What the job is; absent: the firm's own trade. */
+  readonly occupationName?: string;
 };
 
 export type AgentLeaveEnterprisePayload = {
@@ -974,7 +976,15 @@ export function assertAgentSetEnterpriseJobPostingPayload(
   assertEnterpriseId(enterpriseId, 'AgentSetEnterpriseJobPosting enterpriseId');
   assertPositiveFinite(wageOffer, 'AgentSetEnterpriseJobPosting wageOffer');
   assertNonNegativeInteger(openSlots, 'AgentSetEnterpriseJobPosting openSlots');
-  return { enterpriseId: enterpriseId.trim(), wageOffer, openSlots };
+  const occupationName = payload['occupationName'];
+  if (occupationName !== undefined)
+    assertBoundedNonEmptyString(occupationName, 'AgentSetEnterpriseJobPosting occupationName', 100);
+  return {
+    enterpriseId: enterpriseId.trim(),
+    wageOffer,
+    openSlots,
+    ...(occupationName === undefined ? {} : { occupationName: occupationName.trim() }),
+  };
 }
 
 export function assertAgentLeaveEnterprisePayload(payload: unknown): AgentLeaveEnterprisePayload {

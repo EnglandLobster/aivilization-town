@@ -995,6 +995,10 @@ const WORDS: Dictionary = {
     message: `你已经有 ${open} 笔没还清的贷款，不能再借。`,
     next: '先还款：bank_account(action="repay", amount_yuan=<元>)。',
   }),
+  'job-named-as-a-public-post': ({ occupation }) => ({
+    message: `「${occupation}」是镇上的公职，店里雇人不能叫这个名字。`,
+    next: '在 occupation 里写这份活实际做什么，如 "看门保洁"。',
+  }),
   'workplace-too-small': ({ holds }) => ({
     message: `地方不够：这里最多装得下 ${holds} 个人做工。`,
     next: `人手要再多，就换个大些的地方：盖楼，或租空铺 ${SHOPS}，再用 manage_enterprise(action="move", place_id="<地点ID>") 搬过去。`,

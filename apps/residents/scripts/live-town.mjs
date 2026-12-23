@@ -82,11 +82,13 @@ const usage = () => {
         unansweredTokens: 0,
       };
 };
-/** The town's clock as the log last told it. */
+/** The town's clock as the log last told it; before the first run, the hour it opens at. */
 const clock = () =>
-  existsSync(log)
-    ? Number([...readFileSync(log, 'utf8').matchAll(/"simulationTime": (\d+)/gu)].at(-1)?.[1] ?? 0)
-    : 0;
+  Number(
+    (existsSync(log)
+      ? [...readFileSync(log, 'utf8').matchAll(/"simulationTime": (\d+)/gu)].at(-1)?.[1]
+      : undefined) ?? json(join(town, 'manifest.json')).initialWorld.clock.now,
+  );
 
 /** Everything a resident's life here rests on; a town without one of these is not started. */
 function whatIsMissing() {

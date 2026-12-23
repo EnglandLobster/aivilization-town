@@ -11,6 +11,7 @@ export {
   decideMoveEnterprise,
   decidePayWage,
   decideSetEnterpriseJobPosting,
+  hiredAs,
   decideSetProductionLine,
   evaluateEnterpriseLifecycle,
   isEnterpriseOperational,

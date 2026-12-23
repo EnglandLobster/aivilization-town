@@ -69,6 +69,7 @@ import {
   decideLeaveEnterprise,
   decideMoveEnterprise,
   decideSetEnterpriseJobPosting,
+  hiredAs,
   decideSetProductionLine,
   isEnterpriseOperational,
   type EnterprisePolicy,
@@ -470,20 +471,23 @@ export function handleAgentJoinEnterpriseCommand(input: {
     makeEvent(input, joinedOffset, 'EnterpriseMemberJoined', {
       enterpriseId: enterprise.enterpriseId,
       agentId: agent.agentId,
-      occupationName: agent.job ?? enterprise.occupationName,
+      occupationName: hiredAs(enterprise),
       previousJob: agent.job,
       ...(joined?.type === 'EnterpriseMemberJoined' && joined.wageOffer !== undefined
         ? { wageOffer: joined.wageOffer }
         : {}),
     }),
     makeMemoryEvent(input, joinedOffset + 1, {
-      summary: `Joined ${enterprise.name} as ${enterprise.occupationName}.`,
+      summary: `Joined ${enterprise.name} as ${hiredAs(enterprise)}.`,
       status: 'succeeded',
-      tags: ['enterprise', 'joined', enterprise.enterpriseId, enterprise.occupationName],
+      tags: ['enterprise', 'joined', enterprise.enterpriseId, hiredAs(enterprise)],
       sourceEventOffsets: [0],
     }),
   ];
 }
+
+const publicPostName = (occupation: string) =>
+  refusal('job-named-as-a-public-post', { occupation });
 
 export function handleAgentSetEnterpriseJobPostingCommand(input: {
   readonly command: CommandEnvelope<'AgentSetEnterpriseJobPosting', unknown>;
@@ -520,6 +524,20 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
     'post-job',
     input.enterpriseAuthorization,
   );
+  // A public post's name is the town's: whoever held it would be paid as its holder.
+  if (
+    payload.occupationName !== undefined &&
+    payload.occupationName !== enterprise.occupationName &&
+    Object.hasOwn(
+      input.projection.publicLabor?.configuration.occupationWages ?? {},
+      payload.occupationName,
+    )
+  )
+    return rejectCommand(
+      input,
+      'AgentSetEnterpriseJobPosting',
+      publicPostName(payload.occupationName),
+    );
   const actualVacancies =
     payload.openSlots === 0
       ? 0
@@ -533,6 +551,7 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
       ownerAgentId: enterprise.ownerAgentId,
       wageOffer: payload.wageOffer,
       openSlots: payload.openSlots,
+      ...(payload.occupationName === undefined ? {} : { occupationName: payload.occupationName }),
     }),
     makeMemoryEvent(input, 1, {
       summary: `Published a job posting at ${enterprise.name}: wage ${formatYuan(payload.wageOffer)}, ${actualVacancies} open vacancies (headcount cap ${payload.openSlots}).`,

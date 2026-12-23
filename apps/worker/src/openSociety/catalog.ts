@@ -548,7 +548,13 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'post_job',
     'AgentSetEnterpriseJobPosting',
     'Set a hiring offer for an enterprise you control.',
-    { ...enterprise, wageOffer: number('Wage'), openSlots: integer('Open positions', 1000) },
+    {
+      ...enterprise,
+      wageOffer: number('Wage'),
+      openSlots: integer('Open positions', 1000),
+      occupationName: text('What the job is', 100),
+    },
+    ['enterpriseId', 'wageOffer', 'openSlots'],
   ),
   world('deposit', 'AgentDeposit', 'Deposit your money into the town bank.', {
     amount: number('Amount', 0.01),

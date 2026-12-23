@@ -782,6 +782,7 @@ export function createOpenSocietyManifest(input: {
   const baseWorld = foundingWorld({
     layout,
     founders,
+    ...(definition.founding.opensAt === undefined ? {} : { opensAt: definition.founding.opensAt }),
     treasury,
     bankReserves,
     marketPools:
@@ -1132,10 +1133,10 @@ export function createOpenSocietyManifest(input: {
       }
     }
   }
-  // enterprise-policy-v1: open founding counter shelves at t=0 for opening producers (e.g.
-  // timber-farm, mill, brickworks, farm-coop) so their output is immediately purchasable from
-  // Day 0 without waiting for the first 6h restock boundary, conserving stock (warehouse -> shelf).
-  if (definition.gen2?.stateOwned !== undefined && world.residentCommerce?.counter !== undefined) {
+  // enterprise-policy-v1: what opening producers have ready (a cook's bowls, a mill's flour) is on
+  // their counters when the town opens, not at the first 6h restock boundary; the stock is conserved
+  // (warehouse -> shelf).
+  if (world.residentCommerce?.counter !== undefined) {
     let offers = world.residentCommerce.offers;
     let enterprises = world.enterprises;
     let updated = false;

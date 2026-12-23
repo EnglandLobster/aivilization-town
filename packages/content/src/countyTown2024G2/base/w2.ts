@@ -38,13 +38,19 @@ export function countyV2W2Terms(opening: CountyOpening): W2Terms {
   const ownerIds = opening.enterprises.map((enterprise) => enterprise.ownerId);
   const clerkId = firstAdult(opening, (id) => !ownerIds.includes(id));
   const filteredResidentId = firstAdult(opening);
-  const familyIds = opening.relationships
-    .filter(
-      (relation) =>
-        relation.kind === 'family' &&
-        (relation.fromId === filteredResidentId || relation.toId === filteredResidentId),
-    )
-    .map((relation) => (relation.fromId === filteredResidentId ? relation.toId : relation.fromId));
+  const familyIds = [
+    ...new Set(
+      opening.relationships
+        .filter(
+          (relation) =>
+            (relation.kind === 'family' || relation.kind === 'parent') &&
+            (relation.fromId === filteredResidentId || relation.toId === filteredResidentId),
+        )
+        .map((relation) =>
+          relation.fromId === filteredResidentId ? relation.toId : relation.fromId,
+        ),
+    ),
+  ];
 
   // The noodle shop's own charter. Operation ids are the ones the owning contexts publish: the
   // charter context (`issue-grant` …), a manager's shifts (`propose-shift`, proposed to an employee as an agreement) and the

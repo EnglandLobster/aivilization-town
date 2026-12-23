@@ -1060,6 +1060,7 @@ function translatedWorldType(type: string): boolean {
     case 'MarketReviewPosted':
     case 'MarketReviewReplied':
     case 'FactoryBatchStarted':
+    case 'FactoryBatchesDone':
     case 'FactoryBatchCompleted':
     case 'FactoryBatchInterrupted':
     case 'GoodsSpoiled':
@@ -1194,6 +1195,7 @@ function translateWorldEvent(
   if (LEISURE_TYPES.has(type)) return undefined;
   switch (type) {
     case 'FactoryBatchStarted':
+    case 'FactoryBatchesDone':
       // Work in progress is already an activity stage; its end carries the actual output.
       break;
     case 'FactoryBatchInterrupted':

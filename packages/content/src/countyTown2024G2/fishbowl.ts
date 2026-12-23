@@ -64,8 +64,8 @@ type Member = {
   readonly gender: 'female' | 'male';
   readonly age: readonly [number, number];
   readonly work: Work;
-  /** Kin outside the household (role keys). */
-  readonly kinOutside?: readonly string[];
+  /** Their parents in town, in this household or another (role keys). */
+  readonly parents?: readonly string[];
 };
 
 const owner = (firm: string): Work => ({ kind: 'owner', firm });
@@ -81,38 +81,38 @@ const m = (
   gender: 'female' | 'male',
   age: readonly [number, number],
   work: Work = none,
-  kinOutside?: readonly string[],
-): Member => ({ role, gender, age, work, ...(kinOutside === undefined ? {} : { kinOutside }) });
+  parents?: readonly string[],
+): Member => ({ role, gender, age, work, ...(parents === undefined ? {} : { parents }) });
 
 /** The households, by role. Sixteen households, forty people. */
 export const FISHBOWL_HOUSEHOLDS: readonly (readonly Member[])[] = [
   [
     m('h01.grandfather', 'male', [68, 78]),
-    m('h01.father', 'male', [38, 48], owner('mill')),
+    m('h01.father', 'male', [38, 48], owner('mill'), ['h01.grandfather']),
     m('h01.mother', 'female', [36, 46], hand('farm-coop')),
-    m('h01.daughter', 'female', [16, 17]),
-    m('h01.son', 'male', [9, 12]),
+    m('h01.daughter', 'female', [16, 17], none, ['h01.father', 'h01.mother']),
+    m('h01.son', 'male', [9, 12], none, ['h01.father', 'h01.mother']),
   ],
   [
     m('h02.father', 'male', [32, 42], owner('carpentry')),
     m('h02.mother', 'female', [30, 40], hand('carpentry')),
-    m('h02.child1', 'male', [6, 10]),
-    m('h02.child2', 'female', [3, 5]),
+    m('h02.child1', 'male', [6, 10], none, ['h02.father', 'h02.mother']),
+    m('h02.child2', 'female', [3, 5], none, ['h02.father', 'h02.mother']),
   ],
   [
     m('h03.father', 'male', [35, 45], owner('supermarket')),
     m('h03.mother', 'female', [33, 43], post('public-school', '教师')),
-    m('h03.child', 'female', [12, 15]),
+    m('h03.child', 'female', [12, 15], none, ['h03.father', 'h03.mother']),
   ],
   [
-    m('h04.father', 'male', [45, 55], owner('tofu')),
+    m('h04.father', 'male', [45, 55], owner('tofu'), ['h04.grandmother']),
     m('h04.mother', 'female', [44, 54], hand('supermarket')),
     m('h04.grandmother', 'female', [75, 85]),
   ],
   [
     m('h05.husband', 'male', [28, 36], post('public-clinic', '医生')),
     m('h05.wife', 'female', [27, 35], hand('mill')),
-    m('h05.baby', 'male', [1, 2]),
+    m('h05.baby', 'male', [1, 2], none, ['h05.husband', 'h05.wife']),
   ],
   [
     m('h06.husband', 'male', [50, 58], owner('farm-coop')),
@@ -120,22 +120,22 @@ export const FISHBOWL_HOUSEHOLDS: readonly (readonly Member[])[] = [
   ],
   [m('h07.husband', 'male', [24, 30], hand('restaurant')), m('h07.wife', 'female', [23, 29])],
   [m('h08.man', 'male', [25, 35], owner('repair-shop'))],
-  [m('h09.mother', 'female', [40, 50], owner('grocery')), m('h09.son', 'male', [14, 17])],
   [
-    m('h10.husband', 'male', [62, 70], none, ['h15.elder', 'h15.younger']),
-    m('h10.wife', 'female', [60, 68], none, ['h15.elder', 'h15.younger']),
+    m('h09.mother', 'female', [40, 50], owner('grocery')),
+    m('h09.son', 'male', [14, 17], none, ['h09.mother']),
   ],
+  [m('h10.husband', 'male', [62, 70]), m('h10.wife', 'female', [60, 68])],
   [
     m('h11.father', 'male', [36, 44], post('public-office', '公务员')),
     m('h11.mother', 'female', [34, 42], owner('restaurant')),
-    m('h11.child1', 'male', [8, 12]),
-    m('h11.child2', 'female', [5, 8]),
+    m('h11.child1', 'male', [8, 12], none, ['h11.father', 'h11.mother']),
+    m('h11.child2', 'female', [5, 8], none, ['h11.father', 'h11.mother']),
   ],
   [m('h12.single', 'female', [19, 23])],
   [
-    m('h13.father', 'male', [40, 50], owner('noodle-shop')),
+    m('h13.father', 'male', [40, 50], owner('noodle-shop'), ['h13.grandmother']),
     m('h13.mother', 'female', [38, 48], post('public-sanitation', '环卫工')),
-    m('h13.child', 'male', [10, 14]),
+    m('h13.child', 'male', [10, 14], none, ['h13.father', 'h13.mother']),
     m('h13.grandmother', 'female', [70, 80]),
   ],
   [m('h14.widow', 'female', [80, 88])],
@@ -265,7 +265,7 @@ type Person = {
   readonly gender: 'female' | 'male';
   readonly ageDays: number;
   readonly work: Work;
-  readonly kinOutside: readonly string[];
+  readonly parents: readonly string[];
 };
 
 /** Fisher–Yates with the seeded generator. */
@@ -387,7 +387,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
         gender: member.gender,
         ageDays: years * 365 + Math.floor(rng.nextFloat() * 365),
         work: member.work,
-        kinOutside: member.kinOutside ?? [],
+        parents: member.parents ?? [],
       });
     }
   });
@@ -434,7 +434,8 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
   }
   const homeOf = (household: number) => homeByHousehold.get(household)!;
 
-  // Names: one surname per household (a wife keeps her own), given names drawn without repeat.
+  // Names: one surname per household (a wife keeps her own; grown sons carry their father's into
+  // a home of their own), given names drawn without repeat.
   const surnames = shuffled(SURNAMES, rng);
   const male = shuffled(MALE_NAMES, rng);
   const female = shuffled(FEMALE_NAMES, rng);
@@ -442,7 +443,8 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
   const nameOf = new Map<string, string>();
   for (const person of people) {
     const spouse = /\.(mother|wife|grandmother)$/u.test(person.role);
-    const surname = spouse ? surnames[spare++ % surnames.length]! : surnames[person.household]!;
+    const family = people.find((other) => person.parents.includes(other.role)) ?? person;
+    const surname = spouse ? surnames[spare++ % surnames.length]! : surnames[family.household]!;
     const given = (person.gender === 'male' ? male : female).shift()!;
     nameOf.set(person.role, `${surname}${given}`);
   }
@@ -594,13 +596,19 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
         inventory: adult && rng.nextFloat() < 0.5 ? { 大米: 3, 蔬菜: 2, 食用油: 0.5 } : {},
         relatedIds: [
           ...members.filter((other) => other !== person).map((other) => idOfRole[other.role]!),
-          ...person.kinOutside.map((role) => idOfRole[role]!),
+          ...people
+            .filter(
+              (other) =>
+                other.household !== person.household &&
+                (person.parents.includes(other.role) || other.parents.includes(person.role)),
+            )
+            .map((other) => idOfRole[other.role]!),
         ],
       };
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  // Family edges: everyone in a household with its head (the first adult), and named kin outside.
+  // Family edges: everyone in a household with its head (the first adult); and who is whose parent.
   const relationships: CountyV2Relationship[] = [];
   const households: CountyV2Household[] = FISHBOWL_HOUSEHOLDS.map((members, index) => {
     const memberIds = members.map((member) => idOfRole[member.role]!);
@@ -631,11 +639,12 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
     };
   }).sort((a, b) => a.householdId.localeCompare(b.householdId));
   for (const person of people)
-    for (const role of person.kinOutside) {
-      const fromId = idOfRole[person.role]!;
-      const toId = idOfRole[role]!;
-      if (fromId < toId) relationships.push({ fromId, toId, kind: 'family' });
-    }
+    for (const role of person.parents)
+      relationships.push({
+        fromId: idOfRole[role]!,
+        toId: idOfRole[person.role]!,
+        kind: 'parent',
+      });
   for (const enterprise of enterprises) {
     const staff = [enterprise.ownerId, ...enterprise.employeeIds];
     for (const a of staff)

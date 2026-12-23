@@ -54,6 +54,7 @@ import {
 } from './perception/residentPerception';
 import { residentActivityStage } from './body/activityStage';
 import { householdContext } from './household/householdContext';
+import { seenAs } from './household/family';
 import { reviewsContext } from './reviews/reviewPorts';
 import { moodSelfContext } from './mood/moodTypes';
 import { socialNeedView } from './socialNeed/socialNeed';
@@ -330,6 +331,7 @@ export function buildOpenResidentContext(
     .map((id) => state.information.messages[id])
     .filter((message) => message !== undefined);
   const people = visiblePeople(state, manifest, actorId);
+  const seen = seenAs(state, actorId);
   const reminders = [...pendingRemindersOf(state, actorId)].sort(
     (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
   );
@@ -640,6 +642,7 @@ export function buildOpenResidentContext(
       // childhood-v1: a hungry child crying is what anyone there sees and hears.
       items: people.slice(0, policy.contextPeople).map((person) => ({
         ...person,
+        ...(seen(person.id) === undefined ? {} : { seenAs: seen(person.id) }),
         ...(visiblyHungry(state, person.id) ? { crying: 'hungry' } : {}),
         ...whoseShop(state, actorId, person.id),
       })),

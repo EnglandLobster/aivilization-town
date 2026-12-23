@@ -146,7 +146,8 @@ export function initialTownStatsState(
     version: TOWN_STATS_BULLETIN_VERSION,
     periodDays: TOWN_STATS_PERIOD_DAYS,
     nextPeriod: 1,
-    periodStartAt: manifest.initialWorld.clock.now,
+    // Whole days, whatever hour the town opens at.
+    periodStartAt: Math.floor(manifest.initialWorld.clock.now / 86_400_000) * 86_400_000,
     basePrices,
     accumulator: emptyTownStatsAccumulator(),
     bulletins: [],

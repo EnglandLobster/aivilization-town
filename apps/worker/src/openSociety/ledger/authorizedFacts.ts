@@ -13,7 +13,7 @@ import {
   type Obligation,
   type ObligationContent,
 } from '@aivilization/agreements';
-import { enterpriseController, enterpriseRoleLabel } from '@aivilization/enterprise';
+import { enterpriseController, enterpriseRoleLabel, hiredAs } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import { canReadScopedItem, canReadSpace, type ScopedVisibility } from '@aivilization/information';
 import { publicLaborQuotedWage } from '@aivilization/world';
@@ -671,7 +671,7 @@ function addEmploymentWageFacts(
         const postingWage = recordJobPostingWage(firmRecord) ?? recordJobPostingWage(initialFirm);
         const wageCents = offer ?? postingWage ?? occupationBaseWage(manifest, occupation);
         if (wageCents !== undefined) {
-          const roleLabel = enterpriseRoleLabel(firm, viewerId, occupation);
+          const roleLabel = enterpriseRoleLabel(firm, viewerId, state.world.agents[viewerId]?.job);
           const peerId = residentPeerOf(state, manifest, viewerId, ownerId);
           const occurredAt = firm.foundedAt;
           add({
@@ -702,7 +702,7 @@ function addEmploymentWageFacts(
       const openSlots =
         recordJobPostingOpenSlots(firmRecord) ?? recordJobPostingOpenSlots(initialFirm);
       if (postingWage !== undefined && openSlots !== undefined && openSlots > 0) {
-        const hiringRole = firm.occupationName === '店主' ? '店员' : firm.occupationName;
+        const hiringRole = hiredAs(firm);
         add({
           role: 'owner',
           participantIds: uniqueIds([viewerId, enterpriseId]),
@@ -737,18 +737,7 @@ function addEmploymentWageFacts(
     inPrivateRoster = true;
     const firmName = recordString(rawInitial, 'name') ?? enterpriseId;
     const ownerId = recordString(rawInitial, 'ownerAgentId');
-    const liveFirm = state.world.enterprises[enterpriseId];
-    const roleLabel =
-      liveFirm !== undefined
-        ? enterpriseRoleLabel(liveFirm, viewerId, occupation)
-        : enterpriseRoleLabel(
-            {
-              ownerAgentId: asAgentId(ownerId ?? ''),
-              employeeAgentIds: employeeIds.map(asAgentId),
-            },
-            viewerId,
-            occupation,
-          );
+    const roleLabel = hiredAs({ occupationName: occupation });
     const peerId =
       ownerId === undefined ? undefined : residentPeerOf(state, manifest, viewerId, ownerId);
     add({

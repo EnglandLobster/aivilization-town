@@ -77,7 +77,7 @@ function scriptedTown() {
           content: `hello ${turn}`,
         });
       const hour = Math.floor(r.state.world.clock.now / 3_600_000) % 24;
-      if (hour >= 22 || hour < 6) call('world.sleep', { durationSeconds: 6 * 3600 });
+      if (hour >= 22 || hour < 8) call('world.sleep', { durationSeconds: 6 * 3600 });
       else if (school !== undefined && here === school)
         call('world.study', { durationSeconds: 3600 });
       else if (school !== undefined) call('world.move', { targetLocationId: school });

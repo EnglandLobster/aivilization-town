@@ -45,7 +45,8 @@ export type CountyV2Pregnancy = {
 export type CountyV2Relationship = {
   readonly fromId: string;
   readonly toId: string;
-  readonly kind: 'family' | 'colleague' | 'neighbour' | 'counterparty';
+  /** `parent`: `fromId` is a parent of `toId`. `family`: related, with no more recorded. */
+  readonly kind: 'parent' | 'family' | 'colleague' | 'neighbour' | 'counterparty';
 };
 
 /** One employment agreement written into the opening; materialised by the founding transcript. */

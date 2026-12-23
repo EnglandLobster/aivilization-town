@@ -95,6 +95,9 @@ export function applyEnterpriseProjectionEvent(
             : {}),
           wageOffer: event.payload.wageOffer,
           openSlots: event.payload.openSlots,
+          ...(event.payload.occupationName === undefined
+            ? {}
+            : { occupationName: event.payload.occupationName }),
         }),
       );
     case 'EnterpriseProductionLineSet':

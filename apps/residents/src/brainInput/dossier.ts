@@ -1858,7 +1858,9 @@ export function hereLines(
         const id = txt(person.id);
         const doing = stage.get(id);
         const role = HERE_AS[txt(person.here ?? '')];
+        const seenAs = str(person.seenAs);
         const tags = [
+          ...(seenAs === undefined ? [] : [seenAs]),
           ...(role === undefined ? [] : [role]),
           ...(doing !== undefined && doing !== '空闲' ? [doing] : []),
           ...(person.crying === 'hungry' ? ['饿得直哭'] : []),

@@ -423,7 +423,7 @@ const rejectionOf = (event: WorldEvent): RefusalReason =>
 
 /**
  * Continuing employment on acceptance: the worker joins the firm's roster at the agreed day wage,
- * through the firm's own commands (its posting at that wage, then the worker's joining); a posting
+ * through the firm's own commands (its posting of that job at that wage, then the worker's joining); a posting
  * the firm had stands again afterwards at its own wage, one place fewer.
  */
 function employEvents(
@@ -465,6 +465,7 @@ function employEvents(
       enterpriseId: firm.enterpriseId,
       wageOffer: leg.dailyCents,
       openSlots: Math.max(prior?.openSlots ?? 0, firm.employeeAgentIds.length + 1),
+      occupationName: leg.occupation,
     },
     'post',
   );
@@ -473,7 +474,7 @@ function employEvents(
     run(
       leg.from,
       'AgentSetEnterpriseJobPosting',
-      { enterpriseId: firm.enterpriseId, wageOffer: prior.wageOffer, openSlots: prior.openSlots },
+      { enterpriseId: firm.enterpriseId, ...prior },
       'repost',
     );
   return events;

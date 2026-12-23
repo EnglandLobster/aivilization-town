@@ -723,7 +723,7 @@ export const TOWN_TOOLS = [
         occupation_name: {
           type: 'string',
           maxLength: 64,
-          description: 'Job title its staff will have (found)',
+          description: 'The job: what its staff do (found), what you hire for (post_job)',
         },
         place_id: {
           ...PLACE,
@@ -1468,7 +1468,10 @@ export const TOOL_ACTIONS: ActionTable = {
       close: { optional: ['firm_id'] },
       move: { required: ['place_id'], optional: ['firm_id'] },
       set_line: { required: ['recipe_id'], optional: ['firm_id'] },
-      post_job: { required: ['open_slots'], optional: ['firm_id', 'daily_wage_yuan'] },
+      post_job: {
+        required: ['open_slots'],
+        optional: ['firm_id', 'daily_wage_yuan', 'occupation_name'],
+      },
       layoff: { required: ['employee_id'], optional: ['firm_id'] },
       fund: { required: ['amount_yuan'], optional: ['firm_id'] },
       dividend: { required: ['amount_yuan'], optional: ['firm_id'] },

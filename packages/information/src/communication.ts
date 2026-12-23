@@ -294,7 +294,8 @@ export function decideCommunication(input: {
     const target = c.type === 'invite' ? c.residentId : a;
     if (c.type === 'invite' && !resourceAdministration(g, a, input.controlAuthorization))
       return no('owner-required');
-    if (!exists(target) || g.members.includes(target)) return no('invalid-or-existing-member');
+    if (!exists(target)) return no('unknown-member');
+    if (g.members.includes(target)) return no(refusal('already-in-the-group'));
     const contact = g.control ? (c.type === 'invite' ? a : undefined) : g.ownerId;
     if (
       contact &&

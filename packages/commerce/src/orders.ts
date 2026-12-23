@@ -305,14 +305,12 @@ export function decideOrder(
     o.statements = [...o.statements, { authorId: a, kind: 'dispute', content: c.content, at }];
   } else if (c.type === 'orders.refund') {
     const amount = c.amount ?? 0;
-    if (
-      !seller ||
-      !['paid', 'delivered', 'completed', 'disputed'].includes(o.status) ||
-      !Number.isFinite(amount) ||
-      amount <= 0 ||
-      amount > o.paid - o.refunded
-    )
-      return no('invalid-refund');
+    if (!seller) return no(refusal('only-the-seller-refunds'));
+    if (!['paid', 'delivered', 'completed', 'disputed'].includes(o.status))
+      return no(refusal('order-is-over'));
+    if (amount > o.paid - o.refunded)
+      return no(refusal('refund-above-paid', { leftCents: o.paid - o.refunded }));
+    if (!Number.isFinite(amount) || amount <= 0) return no('invalid-refund');
     const held = Math.min(o.escrow, amount),
       own = amount - held;
     if (own > 0 && sellerBalance(ports, o) < own) return no(refusal('insufficient-balance'));

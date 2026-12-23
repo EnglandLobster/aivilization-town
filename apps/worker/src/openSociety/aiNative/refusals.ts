@@ -542,7 +542,14 @@ const WORDS: Dictionary = {
     message: '没有这张单，或它不是你的买卖。',
     next: '你的订单见 query_table(topic="market", scope="mine")。',
   },
-  'order-is-over': { message: '这张单已经取消或退款了，不用再交货。' },
+  'order-is-over': { message: '这张单已经取消或退款了，没有什么要再办的。' },
+  'only-the-seller-refunds': {
+    message: '货已经交了，退不退款由卖家定；你是买家，退不了。',
+    next: '去找卖家说。',
+  },
+  'refund-above-paid': ({ leftCents }, { yuan }) => ({
+    message: `这张单最多还能退 ${yuan(leftCents)}。`,
+  }),
   'goods-already-handed-over': {
     message: '这张单的货已经交出去了，不用再交。',
     next: '等买家确认收货，钱就到你账上；进展见 query_table(topic="market", scope="mine")。',
@@ -611,6 +618,7 @@ const WORDS: Dictionary = {
     message: '镇财政的钱不够付这笔拨款。',
   }),
   'public-payment-recipient-not-available': { message: '收款方现在不能收款（不存在或已停业）。' },
+  'already-in-the-group': { message: '对方已经在群里了，不用再请。' },
   'group-not-found': {
     message: '没有这个群，或者你不在群里。',
     next: '你的群见 query_table(topic="messages")。',

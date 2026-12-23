@@ -10,6 +10,7 @@ declare module '@aivilization/sim-core' {
     'card-refunded': null;
     'counter-buyer-must-be-at': { readonly placeId: string };
     'goods-already-handed-over': null;
+    'only-the-seller-refunds': null;
     'order-is-over': null;
     'order-not-found': null;
     'insufficient-stock': null;
@@ -19,6 +20,7 @@ declare module '@aivilization/sim-core' {
     'offer-unavailable-or-revised': null;
     'only-the-buyer-of-this-order-may-review-it': null;
     'order-not-completed-in-the-register': null;
+    'refund-above-paid': { readonly leftCents: number };
     'own-goods-at-place': { readonly placeId: string };
     'own-goods-short': { readonly held: number };
     'own-goods-without-price': null;

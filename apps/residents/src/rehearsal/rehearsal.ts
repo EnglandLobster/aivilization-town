@@ -396,6 +396,14 @@ async function play(
         return;
       // Woken on the way: they are not there yet.
       if (done.written.name === 'go_to' && !hasArrived(actorId, done.written)) return;
+      // They were sent to another place than the one the same words still name.
+      const named = move.args['place_id'];
+      if (
+        done.written.name === 'go_to' &&
+        named !== undefined &&
+        named !== done.written.args['destination']
+      )
+        return;
       // Whoever was to be met has moved on: the same words are true again.
       if (movedSince(move, one.adviceAt.get(first))) return;
       report(

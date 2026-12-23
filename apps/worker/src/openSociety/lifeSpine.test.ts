@@ -54,7 +54,7 @@ const events: LifeSpineSourceEvent[] = [
     eventId: 'ev-pair',
     seq: 5,
     occurredAt: occurred(2, 18),
-    type: 'HouseholdPartnershipAccepted',
+    type: 'HouseholdPartnershipStarted',
     payload: { partnership: { id: 'p1', memberIds: ['r1', 'r2'] } },
   },
   {

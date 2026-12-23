@@ -1,22 +1,16 @@
 /**
- * The thirteen `feature.invoke` operations of integration batch 4 (W1 credit/land/reports and the
- * W2a built stock, birth, presence, interrupt filter, utility and waste acts).
+ * Acts of the town's institutions that a resident starts by name (`feature.invoke`). Each returns a
+ * refusal, a read, or the effects of one commit; the runtime owns idempotence and the journal.
  *
- * Each operation calls the owning track's real handler over committed state and returns either a
- * refusal (a stable reason, never a silent success), a read, or the effects one ordinary commit
- * applies. Nothing here reads a clock beyond the world's own `clock.now`, draws randomness or
- * touches I/O; the runtime owns idempotence and the journal.
- *
- * Two-party acts (a sublease, a pregnancy, a licence) run only when the other party accepts: the
- * first party's call proposes an agreement (agreements-v1, gen2) whose one leg is the act, the
- * counterparty sees it in their brief and accepts it, and the acceptance performs the act through
- * the same handler. Neither party can consent for the other.
+ * An act that takes two runs only when the other accepts: the first one's call proposes an
+ * agreement whose one leg is the act, and the acceptance performs it through the same handler.
+ * Neither can consent for the other.
  */
+import { countyOpeningOfDefinition } from './countyG2Founding';
 import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
-import {} from '@aivilization/commerce';
 import {
   createEventEnvelope,
   refusal,
@@ -35,15 +29,11 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
 } from '@aivilization/world';
-import { countyOpeningOfDefinition } from './countyG2Founding';
-import { activePartnersOf } from './household/householdRegistry';
+import { haveChild, marry, part } from './household/couples';
 import { landGrant } from './property/land';
 import { FIRM_DECISION } from './enterprise/firmDecision';
 import { firmDecide } from './enterprise/firmDecisions';
-import type { HouseholdRegistryState } from './household/householdTypes';
 import { interruptPreferencesOf } from './interrupts/interruptFilter';
-import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
-import { startPregnancy } from './lifeCourse/service';
 import { stableJson } from './jsonCommitments';
 import { yuanText } from './units/humanUnits';
 import type {
@@ -54,7 +44,13 @@ import type {
 } from './types';
 
 /** The operations this module performs; the runtime dispatches the other fourteen itself. */
-export const BATCH4_FEATURE_OPERATIONS = ['birth.agree', 'utility.connect', FIRM_DECISION] as const;
+export const BATCH4_FEATURE_OPERATIONS = [
+  'couple.marry',
+  'couple.child',
+  'couple.part',
+  'utility.connect',
+  FIRM_DECISION,
+] as const;
 export type Batch4FeatureOperation = (typeof BATCH4_FEATURE_OPERATIONS)[number];
 
 export function isBatch4FeatureOperation(name: string): name is Batch4FeatureOperation {
@@ -188,10 +184,9 @@ export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: ()
 function actSummary(operation: string, payload: Readonly<Record<string, unknown>>): string {
   // The acts a menu starts read as words in the other side's waiting line, not as JSON.
   if (operation === FIRM_DECISION) return String(payload['summary']);
-  if (operation === 'birth.agree' && typeof payload['carryingPartnerId'] === 'string')
-    return `要个孩子（${String(payload['carryingPartnerId'])} 怀孕）`;
-  if (operation === 'subscription.open')
-    return `订专栏 ${String(payload['periods'])} 期，每期 ${String(payload['feePerPeriod'])} 元（${String(payload['subscriberId'])} 订 ${String(payload['publisherId'])} 的）`;
+  if (operation === 'couple.marry') return '结为夫妻';
+  if (operation === 'couple.child') return '要一个孩子';
+  if (operation === 'couple.part') return '两人离婚';
   if (operation === 'service.order') {
     const effect = payload['effect'];
     const kind =
@@ -384,99 +379,12 @@ function ownAccounts(context: FeatureOperationContext): ReadonlySet<string> {
   return accounts;
 }
 
-// --- W2a: birth, presence, interrupt filter ----------------------------------------------------
-
-/** Registered couples: the town's household registry, or the couples its opening registered. */
-function partnerRegistry(context: FeatureOperationContext): HouseholdRegistryState {
-  if (context.state.households !== undefined) return context.state.households;
-  const partnerships: Record<string, HouseholdRegistryState['partnerships'][string]> = {};
-  for (const household of countyOpeningOfDefinition(context.definition)?.households ?? []) {
-    if (household.partnerIds === undefined) continue;
-    const [first, second] = [...household.partnerIds].sort();
-    const id = `opening-${household.householdId}`;
-    partnerships[id] = {
-      id,
-      memberIds: [first!, second!],
-      since: 0,
-      revision: 1,
-      status: 'active',
-    };
-  }
-  return { version: 'household-registry-v1', partnerships, proposals: {}, kin: {}, agreements: {} };
-}
-
-function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
-  const lifeCourse = context.state.lifeCourse;
-  if (lifeCourse === undefined) return refuse('life-course-not-enabled');
-  const policy = lifeCourseV2PolicyOf(context.definition);
-  if (policy === undefined) return refuse('feature-not-defined');
-  const partnerId = context.payload['partnerId'];
-  const carryingPartnerId = context.payload['carryingPartnerId'];
-  if (!isName(partnerId) || partnerId === context.actorId) return refuse('birth:partnerId');
-  if (!isName(carryingPartnerId) || ![context.actorId, partnerId].includes(carryingPartnerId))
-    return refuse('birth:carryingPartnerId');
-  const registry = partnerRegistry(context);
-  if (!activePartnersOf(registry, context.actorId).includes(partnerId))
-    return refuse('birth-partners-not-registered');
-  const partnerIds = [context.actorId, partnerId].sort() as [string, string];
-  const householdId =
-    countyOpeningOfDefinition(context.definition)?.households.find(
-      (household) =>
-        household.partnerIds !== undefined &&
-        [...household.partnerIds].sort().join('|') === partnerIds.join('|'),
-    )?.householdId ?? `household:${partnerIds.join('+')}`;
-  if (
-    Object.values(lifeCourse.pregnancies).some(
-      (pregnancy) =>
-        pregnancy.status === 'expecting' && pregnancy.carryingPartnerId === carryingPartnerId,
-    )
-  )
-    return refuse('birth:already-expecting');
-  const gate = consentGate(context, 'birth.agree', partnerId, {
-    partnerIds,
-    carryingPartnerId,
-    householdId,
-  });
-  if (!gate.ready) return gate.outcome;
-  const consents = [gate.own, gate.other]
-    .sort((left, right) => left.actorId.localeCompare(right.actorId, 'en'))
-    .map((consent) => ({
-      consentId: consent.key,
-      residentId: consent.actorId,
-      at: consent.at,
-      decision: 'consent' as const,
-    }));
-  const result = startPregnancy({
-    policy,
-    state: lifeCourse,
-    registry,
-    command: {
-      householdId,
-      partnerIds,
-      carryingPartnerId,
-      consents,
-      at: context.state.world.clock.now,
-      pregnancyId: `pregnancy-${context.requestId}`,
-      simulationId: context.manifest.simulationId,
-      requestId: `${context.requestId}:pregnancy`,
-      nextSequence: context.state.worldSequence + 1,
-    },
-  });
-  if (!result.accepted) return refuse(result.reason);
-  const payload = result.event.payload as { pregnancyId: string; dueAt: number };
-  return commit(
-    'feature.birth-agree',
-    {
-      worldEvents: sequenced(context, [result.event]),
-    },
-    { pregnancyId: payload.pregnancyId, dueAt: payload.dueAt, partnerIds, carryingPartnerId },
-  );
-}
-
 const OPERATIONS: Readonly<
   Record<Batch4FeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'birth.agree': birthAgree,
+  'couple.marry': marry,
+  'couple.child': haveChild,
+  'couple.part': part,
   'utility.connect': utilityConnect,
   [FIRM_DECISION]: firmDecide,
 };

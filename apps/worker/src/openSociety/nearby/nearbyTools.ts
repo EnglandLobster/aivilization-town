@@ -1,5 +1,4 @@
 import { refusal } from '@aivilization/sim-core';
-import { communicationBlocked } from '@aivilization/information';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { page, text, tool } from '../capabilitySchema';
 import { digest } from '../journal';
@@ -138,9 +137,7 @@ export function executeNearbyTool(
   const autoRecipients = args.recipientIds === undefined;
   const present = autoRecipients
     ? presentResidentIdsAt(state, locationId, actorId).filter(
-        (residentId) =>
-          state.residents[residentId]?.gone === undefined &&
-          !communicationBlocked(state.communication, residentId, actorId),
+        (residentId) => state.residents[residentId]?.gone === undefined,
       )
     : [];
   const asleep = (id: string) => residentActivityStage(state, id).stage === 'sleeping';
@@ -186,8 +183,6 @@ export function executeNearbyTool(
     const ride = state.world.publicTransit?.rides[recipientId];
     if (ride !== undefined && ride.departureAt <= state.world.clock.now)
       throw new ToolRefusal(refusal('recipient-in-transit'));
-    if (communicationBlocked(state.communication, recipientId, actorId))
-      throw new ToolRefusal(refusal('communication-blocked'));
   }
   const at = state.world.clock.now;
   const whisper = args.whisper === true;

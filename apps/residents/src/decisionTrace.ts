@@ -320,57 +320,8 @@ export function exportDecisionTrace(options: DecisionTraceOptions): DecisionTrac
           at: message.sentAt,
           sequence: commit.sequence,
           source: commitSource(commit),
-          summary: `${event.type === 'MessageRead' ? '私信已读' : self ? '本人发送私信' : '收到私信'}：${self ? `发给 ${message.recipientId}` : `来自 ${message.senderId}`}：${excerpt(message.content, 400)}`,
+          summary: `${event.type === 'MessageRead' ? '私信已读' : self ? '本人发送私信' : '收到私信'}${message.groupId === undefined ? '' : `（群 ${message.groupId}）`}：${self ? `发给 ${message.recipientId}` : `来自 ${message.senderId}`}：${excerpt(message.content, 400)}`,
           data: { type: event.type, message },
-        });
-      }
-    }
-    // Group chat: only members of the group (or its owner) can read its messages.
-    for (const event of commit.communicationEvents ?? []) {
-      if (event.type === 'GroupChanged') {
-        const group = event.group;
-        groups.set(group.id, { ownerId: group.ownerId, members: group.members });
-        if (!group.members.includes(actorId) && group.ownerId !== actorId) continue;
-        add({
-          label: '事件事实',
-          category: 'group-membership',
-          at: group.at,
-          sequence: commit.sequence,
-          source: commitSource(commit),
-          summary: `群组 ${group.title}（${group.id}）成员更新`,
-          data: { group },
-        });
-        continue;
-      }
-      if (event.type === 'GroupMessageSent') {
-        const message = event.message;
-        const group = groups.get(message.groupId);
-        const readable =
-          group === undefined
-            ? message.authorId === actorId
-            : group.members.includes(actorId) || group.ownerId === actorId;
-        if (!readable) continue;
-        const self = message.authorId === actorId;
-        add({
-          label: self ? '居民自述' : '事件事实',
-          category: self ? 'public-expression' : 'group-message',
-          at: message.at,
-          sequence: commit.sequence,
-          source: commitSource(commit),
-          summary: `${self ? '本人在群组发言' : '可读群组发言'}（群 ${message.groupId}，作者 ${message.authorId}）：${excerpt(message.content, 400)}`,
-          data: { message },
-        });
-        continue;
-      }
-      if (event.type === 'GroupMessagesRead' && event.ownerId === actorId) {
-        add({
-          label: '事件事实',
-          category: 'group-messages-read',
-          at: commit.at,
-          sequence: commit.sequence,
-          source: commitSource(commit),
-          summary: `本人已读群消息 ${event.messageIds.length} 条`,
-          data: { messageIds: event.messageIds },
         });
       }
     }

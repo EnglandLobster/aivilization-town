@@ -79,8 +79,8 @@ function town(storage = STORAGE, rounds = 18) {
   };
   const a = ids[0]!;
   r.beginTurn(a);
-  const space = { id: 'notes', title: 'Notes' };
-  const spaceResult = call(a, 'groups.create', space, 'space');
+  const space = { groupId: 'notes', title: 'Notes', members: [ids[1]!] };
+  const spaceResult = call(a, 'groups.open', space, 'space');
   r.finishTurn(a, { summary: 'opened a space' });
   for (let round = 0; round < rounds; round++) {
     for (const [index, actorId] of ids.entries()) {
@@ -183,7 +183,7 @@ test('opening from the newest snapshot equals full replay, and retries stay exac
   });
   expect(r.journal.lookup(t.a, 'never-sent')).toBeUndefined();
   const revision = r.state.revision;
-  const request = { name: 'groups.create', arguments: t.space, requestId: 'space' };
+  const request = { name: 'groups.open', arguments: t.space, requestId: 'space' };
   expect(r.invoke(t.a, request)).toEqual(t.spaceResult);
   expect(r.invoke(t.a, { ...request, arguments: { ...t.space, title: 'Other' } })).toMatchObject({
     ok: false,
@@ -424,13 +424,9 @@ test('a snapshot that disagrees with the journal fails closed; a forged one is c
   // The hash is not a signature: a rewritten snapshot with matching digests opens, and only the
   // explicit replay from genesis exposes it.
   const snapshot = JSON.parse(readFileSync(newest, 'utf8')) as { state: OpenSocietyState };
-  const forgedSpace = { ...snapshot.state.communication!.groups['notes']!, title: 'Forged' };
   snapshot.state = {
     ...snapshot.state,
-    communication: {
-      ...snapshot.state.communication!,
-      groups: { ...snapshot.state.communication!.groups, notes: forgedSpace },
-    },
+    groups: { notes: { ...snapshot.state.groups['notes']!, title: 'Forged' } },
   };
   const forged = Buffer.from(JSON.stringify(snapshot));
   rmSync(newest);
@@ -441,7 +437,7 @@ test('a snapshot that disagrees with the journal fails closed; a forged one is c
     ),
     forged,
   );
-  expect(reopen(t.root).state.communication!.groups['notes']!.title).toBe('Forged');
+  expect(reopen(t.root).state.groups['notes']!.title).toBe('Forged');
   handles.splice(0).forEach((handle) => handle.close());
   expect(() => verifyOpenSocietyJournal(t.root)).toThrow(/journal-(snapshot-)?state-mismatch/);
 });
@@ -505,7 +501,7 @@ test('an incomplete tail after rotation is refused, then recovered without losin
   handles.push(r);
   expect(r.journal.openedFromSnapshot).toBeGreaterThan(0);
   expect(digest(r.state)).toBe(digest(t.live));
-  expect(r.invoke(t.a, { name: 'groups.create', arguments: t.space, requestId: 'space' })).toEqual(
+  expect(r.invoke(t.a, { name: 'groups.open', arguments: t.space, requestId: 'space' })).toEqual(
     t.spaceResult,
   );
   r.close();

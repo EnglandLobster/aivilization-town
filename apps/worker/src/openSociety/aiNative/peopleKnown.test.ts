@@ -299,9 +299,7 @@ describe('people', () => {
     // 2. Live detection: skip outwork caregiver, deliver named Chinese summary to in-town kin.
     const { runtime } = bootTown({ withLife: true });
     const households = runtime.state.households!;
-    const kinGroup = Object.values(households.kin).find(
-      (h) => h.status === 'active' && h.memberIds.length >= 3,
-    )!;
+    const kinGroup = Object.values(households.kin).find((h) => h.memberIds.length >= 3)!;
     const [patientId, awayCaregiverId, homeCaregiverId] = kinGroup.memberIds as [
       string,
       string,
@@ -423,9 +421,7 @@ describe('people', () => {
         runtime.state.world.agents[id] !== undefined,
     );
     if (wardId !== undefined) {
-      const wardKin = Object.values(households.kin).find(
-        (h) => h.status === 'active' && h.memberIds.includes(wardId),
-      );
+      const wardKin = Object.values(households.kin).find((h) => h.memberIds.includes(wardId));
       if (wardKin !== undefined) {
         const adults = wardKin.memberIds.filter(
           (id) => id !== wardId && legalCapacityOf(runtime.state, id) === 'full',

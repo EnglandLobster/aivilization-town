@@ -6,6 +6,7 @@ import {
   type OrderedEffectFamily,
   type SocietyEffectOrder,
 } from './effectOrder';
+import type { HouseholdEvent } from './household/householdTypes';
 import type {
   OpenSocietyEffects,
   ResidentExperience,
@@ -33,6 +34,9 @@ export function mergeEffects(a: OpenSocietyEffects, b: OpenSocietyEffects): Open
     ...(a.agreementEvents || b.agreementEvents
       ? { agreementEvents: [...(a.agreementEvents ?? []), ...(b.agreementEvents ?? [])] }
       : {}),
+    ...(a.householdEvents || b.householdEvents
+      ? { householdEvents: [...(a.householdEvents ?? []), ...(b.householdEvents ?? [])] }
+      : {}),
   };
 }
 /**
@@ -50,7 +54,8 @@ export function mergeEffectsInOrder(
     residents: ResidentRuntimeState[] = [];
   let reminders: ResidentReminder[] | undefined,
     turns: ResidentTurn[] | undefined,
-    agreementEvents: AgreementEvent[] | undefined;
+    agreementEvents: AgreementEvent[] | undefined,
+    householdEvents: HouseholdEvent[] | undefined;
   const append = <T>(into: T[], items: readonly T[] | undefined) => {
     for (const item of items ?? []) into.push(item);
     return into;
@@ -65,6 +70,8 @@ export function mergeEffectsInOrder(
     if (effects.turns) turns = append(turns ?? [], effects.turns);
     if (effects.agreementEvents)
       agreementEvents = append(agreementEvents ?? [], effects.agreementEvents);
+    if (effects.householdEvents)
+      householdEvents = append(householdEvents ?? [], effects.householdEvents);
   };
   // Pairwise, once either side is ordered the result is ordered: the left order (by family while
   // the left has none) followed by the right order, rebased past the left's events.
@@ -101,5 +108,6 @@ export function mergeEffectsInOrder(
     ...(reminders ? { reminders } : {}),
     ...(turns ? { turns } : {}),
     ...(agreementEvents ? { agreementEvents } : {}),
+    ...(householdEvents ? { householdEvents } : {}),
   };
 }

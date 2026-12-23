@@ -1,17 +1,17 @@
-import { tool, text, integer, page } from './capabilitySchema';
-const groupId = text('Group ID', 96),
-  id = text('Record ID', 96),
-  expectedRevision = integer('Current group revision');
+import { strings, text, tool } from './capabilitySchema';
+const groupId = text('Group ID', 96);
 export const COMMUNICATION_TOOLS = [
-  tool('groups.create', 'Create a group with only yourself as initial member.', true, {
-    id,
-    title: text('Original title', 120),
-  }),
-  tool('groups.invite', 'Invite a resident; they must independently accept.', true, {
+  tool('groups.open', 'Open a group chat with people you can reach.', true, {
     groupId,
-    residentId: text('Resident ID', 96),
+    title: text('Name of the group', 120),
+    members: strings,
   }),
-  tool('groups.send', 'Send your original message as a current member.', true, {
+  tool('groups.add', 'Add people you can reach to a group you are in.', true, {
+    groupId,
+    members: strings,
+  }),
+  tool('groups.leave', 'Leave a group.', true, { groupId }),
+  tool('groups.say', 'Say something to everybody in a group you are in.', true, {
     groupId,
     content: text('Original message'),
   }),

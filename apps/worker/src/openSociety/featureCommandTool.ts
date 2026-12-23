@@ -26,11 +26,9 @@ const w2bOperation = (
  * reads, so a town sees exactly what it enabled and a v0 town sees nothing.
  */
 export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
-  {
-    name: 'birth.agree',
-    feature: 'life-course-v2',
-    description: "Start a pregnancy with both partners' consent.",
-  },
+  { name: 'couple.marry', feature: 'life-course-v2', description: 'Become a couple.' },
+  { name: 'couple.child', feature: 'life-course-v2', description: 'Have a child together.' },
+  { name: 'couple.part', feature: 'life-course-v2', description: 'End being a couple.' },
   {
     name: 'utility.connect',
     feature: 'utility-network-v1',

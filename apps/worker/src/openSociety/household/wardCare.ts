@@ -30,7 +30,7 @@ import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { buyFromLocalFoodCounter } from '../body/localFoodPurchase';
-import { activeKinIdsOf } from './householdRegistry';
+import { kinIdsOf } from './householdRegistry';
 
 export type WardCareOutcome =
   | 'fed'
@@ -136,7 +136,7 @@ export function guardianOfWard(
     ...(household === undefined
       ? []
       : [...(household.partnerIds ?? []), ...[...household.memberIds].sort()]),
-    ...(state.households === undefined ? [] : [...activeKinIdsOf(state.households, wardId)].sort()),
+    ...(state.households === undefined ? [] : [...kinIdsOf(state.households, wardId)].sort()),
   ];
   // The family's first adult in its order: one at home first, else one away on outwork.
   const family = familyOrder.filter(adult);
@@ -285,7 +285,7 @@ export function careForWard(input: {
         : [...(household.partnerIds ?? []), ...[...household.memberIds].sort()]),
       ...(run.state.households === undefined
         ? []
-        : [...activeKinIdsOf(run.state.households, wardId)].sort()),
+        : [...kinIdsOf(run.state.households, wardId)].sort()),
     ];
     const fallback = kinIds.find(
       (id) =>

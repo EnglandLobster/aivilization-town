@@ -1,7 +1,7 @@
 /**
  * The `messages` and `board` tables.
  */
-import { canReadSpace } from '@aivilization/information';
+import { canReadSpace, sayings } from '@aivilization/information';
 import { buildSellerReputationIndex } from '../../marketReputation/view';
 import { formatTownTime, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
@@ -10,7 +10,7 @@ export function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
   const dayMs = dayMsOf(input.policies);
   const direct = Object.values(state.information.messages)
-    .filter((m) => m.senderId === actorId || m.recipientId === actorId)
+    .filter((m) => m.groupId === undefined && (m.senderId === actorId || m.recipientId === actorId))
     .filter(
       (m) =>
         args.filter === undefined ||
@@ -30,21 +30,29 @@ export function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
       at: formatTownTime(m.sentAt, dayMs),
     }));
 
-  const groups = Object.values(state.communication?.groups ?? {})
+  const groups = Object.values(state.groups)
     .filter((g) => g.members.includes(actorId))
+    .filter(
+      (g) => args.filter === undefined || g.id === args.filter || matchesText(g.title, args.filter),
+    )
     .map((g) => ({
       groupId: g.id,
       title: g.title,
-      members: g.members,
-      messages: Object.values(state.communication?.messages ?? {})
-        .filter((m) => m.groupId === g.id)
-        .sort((a, b) => b.sequence - a.sequence)
+      members: g.members.map((id) => `${residentNameOf(state, id, input.manifest)}（${id}）`),
+      messages: [
+        ...sayings(
+          Object.values(state.information.messages).filter(
+            (m) => m.groupId === g.id && (m.senderId === actorId || m.recipientId === actorId),
+          ),
+        ),
+      ]
+        .sort((a, b) => b.sentAt - a.sentAt)
         .map((m) => ({
           id: m.id,
-          authorId: m.authorId,
-          authorName: residentNameOf(state, m.authorId, input.manifest),
+          from: m.senderId,
+          fromName: residentNameOf(state, m.senderId, input.manifest),
           content: m.content,
-          at: formatTownTime(m.at, dayMs),
+          at: formatTownTime(m.sentAt, dayMs),
         })),
     }));
 

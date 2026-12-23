@@ -83,11 +83,6 @@ export function stockedLocalFoodCounters(input: {
   if (commerce === undefined || !commerce.counter) {
     return { hasAnyLocalFood: false, candidates: [] };
   }
-  const memberCollectives = (residentId: string) =>
-    Object.values(state.collectives?.charters ?? {})
-      .filter((charter) => charter.members.includes(residentId))
-      .map((charter) => charter.id);
-  const buyerCollectives = memberCollectives(buyerId);
   const buyerLoc = state.world.agents[buyerId]?.locationId;
   const distances = travelSecondsMap(state.world, buyerLoc);
   const preferred = input.preferredFoods ?? [];
@@ -106,7 +101,7 @@ export function stockedLocalFoodCounters(input: {
       if (
         enterprise === undefined ||
         !isEnterpriseOperational(enterprise) ||
-        enterpriseInsider(enterprise, buyerId, buyerCollectives)
+        enterpriseInsider(enterprise, buyerId, [])
       )
         continue;
     }
@@ -212,10 +207,6 @@ export function buyFromLocalFoodCounter(input: {
     quantity: number,
   ) => { readonly state: OpenSocietyState; readonly events: readonly WorldEvent[] } | undefined;
 }): LocalFoodPurchaseResult {
-  const memberCollectives = (residentId: string) =>
-    Object.values(input.state.collectives?.charters ?? {})
-      .filter((charter) => charter.members.includes(residentId))
-      .map((charter) => charter.id);
   const trade = (state: OpenSocietyState, id: string, command: CommerceCommand) =>
     residentCommerceEvent({
       projection: state.world,
@@ -226,7 +217,6 @@ export function buyFromLocalFoodCounter(input: {
       nextSequence: state.worldSequence + 1,
       satietyRecoveryByCommodity: input.policies.satietyRecoveryByCommodity,
       ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
-      memberCollectives,
       inTownCounterErrand: true,
     });
 

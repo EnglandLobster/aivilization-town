@@ -85,40 +85,9 @@ const ownBuildingControl: Lookup = (s, id, actorId) => {
   const b = building(s, id);
   return when(mine(b?.control.controller, actorId), b?.control.version);
 };
-/** resources offer/cancel/manage: a space, register, group or enterprise you control in person. */
-const controlled = (s: OpenSocietyState, kind: unknown, id: string, actorId: string) => {
-  if (kind === 'enterprise') {
-    const e = has(s.world.enterprises, id);
-    if (!e) return undefined;
-    if (!mine(enterpriseController(e), actorId)) return false;
-    const version = enterpriseControlVersion(e);
-    return { revision: version, controlVersion: version };
-  }
-  const r =
-    kind === 'space'
-      ? has(s.information.spaces, id)
-      : kind === 'register'
-        ? has(s.sharedRecords?.registers, id)
-        : kind === 'group' && s.communication?.groupControlPolicy
-          ? has(s.communication.groups, id)
-          : undefined;
-  if (!r) return undefined;
-  return personallyControls(r, actorId)
-    ? { revision: r.revision, controlVersion: controlVersion(r) }
-    : false;
-};
 const ownDocument: Lookup = (s, path, actorId, args) => {
   const d = has(s.information.documents, documentKey(str(args.spaceId), path));
   return when(d?.authorId === actorId, d?.revision);
-};
-const group = (s: OpenSocietyState, id: string) => has(s.communication?.groups, id);
-const ownGroup: Lookup = (s, id, actorId) => {
-  const g = group(s, id);
-  return g && when(personallyControls(g, actorId), g.revision);
-};
-const memberGroup: Lookup = (s, id, actorId) => {
-  const g = group(s, id);
-  return when(g?.members.includes(actorId), g?.revision);
 };
 const ownOffer: Lookup = (s, id, actorId) => {
   const o = has(s.world.residentCommerce?.offers, id);
@@ -198,8 +167,6 @@ const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, Current
   'premises.cancel-offer': buildingHandover,
   'files.update': revision('path', 'document', ownDocument),
   'files.delete': revision('path', 'document', ownDocument),
-  'groups.close': revision('groupId', 'group', ownGroup),
-  'groups.leave': revision('groupId', 'membership', memberGroup),
   'offers.withdraw': revision('id', 'offer', ownOffer),
   'offers.reprice': revision('id', 'offer', ownOffer),
   'payments.cancel': revision('id', 'payment request', ownPaymentRequest),

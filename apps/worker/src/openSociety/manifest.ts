@@ -81,8 +81,6 @@ import { TOWN_TOOL_CONTRACT_SHA256 } from './aiNative/toolContract';
 import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './boundary/policy';
 import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
-import { RESOURCE_CONTROL_POLICY } from '@aivilization/authority';
-import {} from '@aivilization/collaboration';
 import {
   COMMON_ACCOUNTS_POLICY,
   emptyCommonAccountsState,
@@ -90,7 +88,6 @@ import {
   MONEY_UNIT,
   roundCents,
 } from '@aivilization/economy';
-import { COLLECTIVES_POLICY } from '@aivilization/collaboration';
 import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization/society';
 import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
 import {
@@ -100,8 +97,6 @@ import {
   MARKET_STREET_POLICY,
   emptyCommerceState,
 } from '@aivilization/commerce';
-import { COLLABORATION_POLICY } from '@aivilization/collaboration';
-import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import { CITY_CHANNELS_VERSION } from '@aivilization/content';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
@@ -162,12 +157,7 @@ import {
   type SCALE_ENGINE_V3_POLICY_VERSION,
   WAKE_WINDOW_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
-import {
-  GROUP_CONTROL_POLICY,
-  COMMUNICATION_POLICY,
-  DEFAULT_INFORMATION_POLICY,
-  DOCUMENT_METADATA_POLICY,
-} from '@aivilization/information';
+import { DEFAULT_INFORMATION_POLICY, DOCUMENT_METADATA_POLICY } from '@aivilization/information';
 import { CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
 import type {
   Gen2SchedulingTerms,
@@ -337,7 +327,6 @@ export function createOpenSocietyManifest(input: {
   journalGroupCommit?: boolean;
   continuity?: boolean;
   societyKernel?: boolean;
-  collectives?: boolean;
   commonAccounts?: boolean;
   elapsedRest?: boolean;
   elapsedStudy?: boolean;
@@ -376,8 +365,6 @@ export function createOpenSocietyManifest(input: {
   resourcePrincipals?: boolean;
   premisesPrincipals?: boolean;
   publicHousing?: boolean;
-  resourceControl?: boolean;
-  groupControl?: boolean;
   materials?: boolean;
   premises?: boolean;
   facilityUse?: boolean;
@@ -809,13 +796,7 @@ export function createOpenSocietyManifest(input: {
               : undefined,
           ),
         };
-  const groupControlEnabled =
-    input.societyKernel !== false &&
-    input.resourceControl !== false &&
-    input.life !== false &&
-    input.groupControl !== false;
-  const commonAccountsEnabled =
-    input.societyKernel !== false && input.collectives !== false && input.commonAccounts !== false;
+  const commonAccountsEnabled = input.societyKernel !== false && input.commonAccounts !== false;
   const materialsEnabled = input.societyKernel !== false && input.materials !== false;
   const premisesEnabled = materialsEnabled && input.premises !== false;
   if (input.openResidence && !premisesEnabled) throw Error('open-residence-requires-premises');
@@ -1554,16 +1535,6 @@ export function createOpenSocietyManifest(input: {
   )
     world = { ...world, streetFootfall: createStreetFootfallState() };
   return {
-    ...(groupControlEnabled ? { groupControlPolicy: GROUP_CONTROL_POLICY } : {}),
-    ...(input.societyKernel === false
-      ? {}
-      : {
-          societyKernelPolicy: societyKernelPolicy(count),
-          ...(input.resourceControl === false
-            ? {}
-            : { resourceControlPolicy: RESOURCE_CONTROL_POLICY }),
-          ...(input.collectives === false ? {} : { collectivesPolicy: COLLECTIVES_POLICY }),
-        }),
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
     ...(input.townArchive ? { townArchivePolicy: TOWN_ARCHIVE_POLICY } : {}),
     ...(balanceOfPaymentsPolicy ? { balanceOfPaymentsPolicy } : {}),
@@ -1626,12 +1597,6 @@ export function createOpenSocietyManifest(input: {
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,
-    ...(input.life === false
-      ? {}
-      : {
-          communicationPolicy: COMMUNICATION_POLICY,
-          collaborationPolicy: COLLABORATION_POLICY,
-        }),
     cognitionVersion,
     // Computed from the world as the town reads it back (the journal persists stable JSON, which
     // orders every record's keys): policy inputs that follow record order, such as the
@@ -1703,7 +1668,6 @@ export function createOpenSocietyManifest(input: {
       ...(materialsEnabled
         ? { materials: materialsPolicy.version, processing: 'resident-processing-v1' }
         : {}),
-      ...(groupControlEnabled ? { groupControl: GROUP_CONTROL_POLICY.version } : {}),
       ...(input.publicHousing ? { publicHousing: 'resident-public-housing-v1' } : {}),
       ...(input.housingOccupancy ? { housingOccupancy: 'resident-housing-occupancy-v1' } : {}),
       ...(input.physicalHousingRest
@@ -1774,19 +1738,8 @@ export function createOpenSocietyManifest(input: {
             studySource: 'scenario-education-course-v1',
           }
         : {}),
-      ...(input.societyKernel === false || input.resourceControl === false
-        ? {}
-        : {
-            resourceControl: RESOURCE_CONTROL_POLICY.version,
-            enterpriseControl: ENTERPRISE_CONTROL_VERSION,
-          }),
-      ...(input.societyKernel === false
-        ? {}
-        : {
-            societyKernel: SOCIETY_KERNEL_POLICY.version,
-            sharedRecords: SOCIETY_KERNEL_POLICY.records.version,
-            rulebook: SOCIETY_RULEBOOK_VERSION,
-          }),
+      enterpriseControl: ENTERPRISE_CONTROL_VERSION,
+      rulebook: SOCIETY_RULEBOOK_VERSION,
       ...(input.outsideTrader
         ? {
             outsideTrader: OUTSIDE_MARKET_TRADER_V2_VERSION,
@@ -1885,8 +1838,6 @@ export function createOpenSocietyManifest(input: {
       ...(input.life === false
         ? {}
         : {
-            communication: COMMUNICATION_POLICY.version,
-            collaboration: COLLABORATION_POLICY.version,
             commerce: COMMERCE_POLICY.version,
             ...(input.enterpriseSellers
               ? { enterpriseSellers: ENTERPRISE_SELLERS_POLICY.version }
@@ -1902,9 +1853,6 @@ export function createOpenSocietyManifest(input: {
             : 'explicit-template-v1-not-lived-memory',
       toolContract: TOWN_TOOL_CONTRACT_SHA256,
       ...(commonAccountsEnabled ? { commonAccounts: COMMON_ACCOUNTS_POLICY.version } : {}),
-      ...(input.societyKernel === false || input.collectives === false
-        ? {}
-        : { collectives: COLLECTIVES_POLICY.version }),
       capabilityBoundaries: 'resident-capability-boundaries-v1',
       ...(input.cityChannels === false ? {} : { cityChannels: CITY_CHANNELS_VERSION }),
       documentIndex: 'document-index-v1',

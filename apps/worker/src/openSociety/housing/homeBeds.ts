@@ -16,11 +16,11 @@ import type { OpenSocietyState } from '../types';
 /** Registered couples and kin, as lists of who belongs together. */
 export const familyGroups = (state: OpenSocietyState) =>
   [
-    ...Object.values(state.households?.partnerships ?? {}),
+    ...Object.values(state.households?.partnerships ?? {}).filter(
+      (couple) => couple.status === 'active',
+    ),
     ...Object.values(state.households?.kin ?? {}),
-  ]
-    .filter((group) => group.status === 'active')
-    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  ].sort((a, b) => a.id.localeCompare(b.id, 'en'));
 
 export type HomeBeds = {
   readonly livingAt: (placeId: string) => readonly string[];

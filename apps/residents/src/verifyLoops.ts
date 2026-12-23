@@ -1467,6 +1467,128 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'couple-and-child',
+    domain: 'household-property-bank',
+    description:
+      'Two single people marry, both of their own will, have a child who is born and is family, and part',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const { lineage = {}, partnerships } = runtime.state.households!;
+      const coupled = Object.values(partnerships).flatMap(({ memberIds }) => memberIds);
+      const single = (gender: 'female' | 'male', apartFrom: readonly string[]) =>
+        Object.keys(runtime.state.residents)
+          .sort()
+          .find(
+            (id) =>
+              lineage[id]?.gender === gender &&
+              lineage[id].parentIds.length === 0 &&
+              !coupled.includes(id) &&
+              !apartFrom.includes(id) &&
+              runtime.state.world.agents[id]!.lifeStage === 'adult',
+          )!;
+      const she = single('female', []);
+      const he = single('male', []);
+      for (const id of [she, he]) await ctx.goToAndArrive(id, 'county-market');
+      const agree = async (template: string, text: string, yes: boolean) => {
+        await ctx.mustOk(he, 'propose_agreement', { to_person: she, template, text });
+        const { id } = Object.values(runtime.state.agreements!.agreements).at(-1)!;
+        const brief = ctx.brief(she);
+        need(brief.includes(text) && brief.includes(`ref_id="${id}"`), `not asked: ${brief}`);
+        await ctx.mustOk(she, 'respond_agreement', {
+          ref_id: id,
+          answer: yes ? 'accept' : 'decline',
+        });
+      };
+      const married = () =>
+        Object.values(runtime.state.households!.partnerships).some(
+          (one) => one.status === 'active' && one.memberIds.includes(he),
+        );
+
+      const early = await ctx.call(he, 'propose_agreement', {
+        to_person: she,
+        template: 'child',
+        text: '我们要个孩子吧。',
+      });
+      need(!early.ok, 'two who are no couple can have a child');
+      await agree('marriage', '我们结婚吧，往后一起过日子。', false);
+      need(!married(), 'married against her no');
+      await agree('marriage', '再问你一次，我们结婚吧。', true);
+      need(married(), 'both said yes and nobody is married');
+      need(ctx.brief(he).includes(`${she}`) && ctx.brief(he).includes('妻子'), 'he has no wife');
+      const twice = await ctx.call(he, 'propose_agreement', {
+        to_person: ctx.wakeableIds.find((id) => id !== he && id !== she)!,
+        template: 'marriage',
+        text: '也跟我结婚吧。',
+      });
+      need(!twice.ok, 'he can marry twice');
+
+      const before = new Set(Object.keys(runtime.state.residents));
+      await agree('child', '我们要个孩子吧。', true);
+      ctx.advance(3 * DAY_MS);
+      const child = Object.keys(runtime.state.residents).find((id) => !before.has(id));
+      need(child !== undefined, 'the child was not born');
+      for (const id of [she, he])
+        need(
+          ctx.brief(id).includes('（孩子，'),
+          `${id} has no child in the family: ${ctx.brief(id)}`,
+        );
+
+      for (const id of [she, he]) await ctx.goToAndArrive(id, 'county-market');
+      await agree('divorce', '我们过不到一起，分开吧。', true);
+      need(!married(), 'they are still a couple');
+    },
+  },
+  {
+    id: 'group-chat',
+    domain: 'online-logistics',
+    description: 'Somebody opens a group; everybody in it is told, answers in it, and may leave it',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const [a, b, c, d] = [4, 5, 6, 7].map((index) => ctx.adult(index)) as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      for (const id of [a, b, c, d]) await ctx.goToAndArrive(id, 'county-market');
+      await ctx.mustOk(a, 'talk', {
+        text: '明早一起去进货的在这里说一声。',
+        new_group: '进货搭伙',
+        to_person: `${b}、${c}`,
+      });
+      const { id: group } = Object.values(runtime.state.groups)[0]!;
+      for (const id of [b, c]) {
+        const brief = ctx.brief(id);
+        need(
+          brief.includes('进货搭伙') &&
+            brief.includes('明早一起去进货') &&
+            brief.includes(`talk(group_id="${group}")`),
+          `${id} does not read what was said in the group: ${brief}`,
+        );
+      }
+      await ctx.mustOk(b, 'talk', { text: '我去，六点门口见。', group_id: group });
+      for (const id of [a, c])
+        need(ctx.brief(id).includes('六点门口见'), `${id} does not read the answer`);
+      await ctx.mustOk(b, 'talk', { text: '老四也来。', group_id: group, to_person: d });
+      need(ctx.brief(d).includes('老四也来'), 'who was added reads nothing');
+      need(!ctx.brief(d).includes('六点门口见'), 'who was added reads what was said before');
+      await ctx.mustOk(c, 'talk', { text: '我先退了。', group_id: group, leave_group: true });
+      const gone = await ctx.call(c, 'talk', { text: '还在吗？', group_id: group });
+      need(!gone.ok, 'who has left still speaks in it');
+      const seen = await ctx.mustOk(a, 'query_table', { topic: 'messages' });
+      need(
+        seen.content.split('明早一起去进货').length === 2 && seen.content.includes('六点门口见'),
+        `the group reads wrong: ${seen.content}`,
+      );
+    },
+  },
+  {
     id: 'signed-by-several',
     domain: 'household-property-bank',
     description:

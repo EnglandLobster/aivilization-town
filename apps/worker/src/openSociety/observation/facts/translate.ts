@@ -900,11 +900,6 @@ function translateCommit(context: TranslateContext): void {
   for (const [index, raw] of (commit.reviewEvents ?? []).entries()) {
     translateReview(context, record(raw), index);
   }
-  for (const raw of commit.communicationEvents ?? []) {
-    const event = record(raw);
-    const type = str(event?.type) ?? 'unknown';
-    writer.untranslatedType(type);
-  }
   // Body activity stages are derived from the committed state after this record. Only a change is
   // a fact; an idle stage whose `since` is recomputed every commit is not a new event.
   for (const residentId of Object.keys(after.residents).sort()) {

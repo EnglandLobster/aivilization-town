@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { residentIdentity, timeText } from '@aivilization/worker';
-import { createTownObserver, observerDayLengthMs } from '@aivilization/worker/observation';
+import { createTownObserver, observerDayLengthMs, sayings } from '@aivilization/worker/observation';
 
 type Commit = ReturnType<
   ReturnType<typeof createTownObserver>['history']['commitsThrough']
@@ -169,6 +169,7 @@ export function writeStory(input: { readonly root: string; readonly out: string 
   const turns = new Map<string, { actorId: string; at: number; summary: string }>();
   const nthOf = new Map<string, number>();
   const proposals: string[] = [];
+  const groupTitles = new Map<string, string>();
   for (const commit of commits) {
     for (const turn of commit.turns ?? [])
       if (turn.status !== 'running' && turn.requeued !== true)
@@ -176,14 +177,6 @@ export function writeStory(input: { readonly root: string; readonly out: string 
     for (const said of commit.inPersonStatements ?? [])
       spoke(said.at, said.speakerId, said.recipientIds, '当面对', said.content);
     for (const event of commit.informationEvents ?? []) {
-      if (event.type === 'MessageSent')
-        spoke(
-          event.message.sentAt,
-          event.message.senderId,
-          [event.message.recipientId],
-          '发私信给',
-          event.message.content,
-        );
       if (event.type === 'DocumentCreated' && event.document.authorId in state.residents)
         spoke(
           commit.at,
@@ -193,15 +186,22 @@ export function writeStory(input: { readonly root: string; readonly out: string 
           event.document.content,
         );
     }
-    for (const event of commit.communicationEvents ?? [])
-      if (event.type === 'GroupMessageSent')
-        spoke(
-          event.message.at,
-          event.message.authorId,
-          [],
-          `在群 ${event.message.groupId} 里说`,
-          event.message.content,
-        );
+    for (const event of commit.groupEvents ?? [])
+      groupTitles.set(event.group.id, event.group.title);
+    for (const said of sayings(
+      (commit.informationEvents ?? []).flatMap((event) =>
+        event.type === 'MessageSent' ? [event.message] : [],
+      ),
+    ))
+      spoke(
+        said.sentAt,
+        said.senderId,
+        said.heardBy,
+        said.groupId === undefined
+          ? '发私信给'
+          : `在群「${groupTitles.get(said.groupId) ?? said.groupId}」里说，在群里的有`,
+        said.content,
+      );
     for (const event of commit.agreementEvents ?? []) {
       if (event.type === 'AgreementChanged') {
         const { agreement: one, change } = event;

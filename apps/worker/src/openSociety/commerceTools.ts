@@ -207,12 +207,6 @@ export function executeCommerceTool(
     requestId: `commerce-${digest([actorId, requestId]).slice(0, 32)}`,
     simulationId: manifest.simulationId,
     nextSequence: state.worldSequence + 1,
-    // commerce-enterprise-sellers-v1: internal relations follow the same charter membership the
-    // office checks use; a management control held by a collective needs its own decision.
-    memberCollectives: (residentId) =>
-      Object.values(state.collectives?.charters ?? {})
-        .filter((charter) => charter.members.includes(residentId))
-        .map((charter) => charter.id),
     ...(enterpriseAuthorization ? { enterpriseAuthorization } : {}),
     ...(policies
       ? {

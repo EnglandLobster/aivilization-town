@@ -7,9 +7,9 @@ import {
   type Lineage,
 } from '@aivilization/society';
 import type { OpenSocietyState } from '../types';
-import { activeKinIdsOf, activePartnersOf } from './householdRegistry';
+import { activePartnersOf, kinIdsOf } from './householdRegistry';
 
-function lineageOf(state: OpenSocietyState): Lineage {
+export function lineageOf(state: OpenSocietyState): Lineage {
   const recorded = state.households?.lineage ?? {};
   const births = new Map(
     Object.values(state.lifeCourse?.births ?? {}).map((birth) => [
@@ -31,7 +31,18 @@ const ageDaysNow = (state: OpenSocietyState, id: string): number | undefined =>
     ? undefined
     : residentAgeDays(state.lifeCourse, id, state.world.clock.now);
 
-/** Registered family, each once: `妹妹，6 岁`. */
+/** Parents, children, brothers and sisters: by birth, whatever is registered. */
+export function bloodRelativesOf(state: OpenSocietyState, id: string): readonly string[] {
+  const { parentsOf } = lineageOf(state);
+  const parents = parentsOf(id);
+  const others = Object.keys(state.residents).filter(
+    (other) =>
+      other !== id && parentsOf(other).some((parent) => parent === id || parents.includes(parent)),
+  );
+  return [...parents, ...others];
+}
+
+/** The family, each once: `妹妹，6 岁`. */
 export function familyOf(
   state: OpenSocietyState,
   actorId: string,
@@ -41,7 +52,8 @@ export function familyOf(
   return [
     ...new Set([
       ...activePartnersOf(state.households, actorId),
-      ...activeKinIdsOf(state.households, actorId),
+      ...kinIdsOf(state.households, actorId),
+      ...bloodRelativesOf(state, actorId),
     ]),
   ].map((id) => {
     const age = ageDaysNow(state, id);

@@ -182,36 +182,15 @@ describe('ablation bench single-variable conditions', () => {
     expect(repeat.baseline.dossierExcerpt ?? '').not.toContain(experience);
   });
 
-  test('kin relationship injection registers the family fact only on the treatment fork', async () => {
-    const source = sourceTown({ prefix: 'ablation-kin-', household: true });
-    const { repeat, workRoot } = await runInjection({
-      source,
-      condition: { kind: 'relationship', relation: 'kin', relatedActorId: source.otherId },
-    });
-    const injection = repeat.treatment.injection;
-    expect(injection?.kind).toBe('relationship');
-    if (injection?.kind !== 'relationship' || injection.relation !== 'kin')
-      throw new Error('expected kin injection');
-    expect(repeat.baseline.beforeWake.activeKin).toBe(0);
-    expect(repeat.treatment.beforeWake.activeKin).toBeGreaterThanOrEqual(1);
-    expect(journalEvents(join(workRoot, 'repeat-1-baseline')).household).not.toContain(
-      'HouseholdKinAccepted',
-    );
-    const treatmentHousehold = journalEvents(join(workRoot, 'repeat-1-treatment')).household;
-    expect(treatmentHousehold).toContain('HouseholdProposed');
-    expect(treatmentHousehold).toContain('HouseholdKinAccepted');
-  });
-
   test('employment relationship injection hires the actor only on the treatment fork', async () => {
     const source = sourceTown({ prefix: 'ablation-employment-' });
     const { repeat, workRoot } = await runInjection({
       source,
-      condition: { kind: 'relationship', relation: 'employment', relatedActorId: source.otherId },
+      condition: { kind: 'relationship', relatedActorId: source.otherId },
     });
     const injection = repeat.treatment.injection;
     expect(injection?.kind).toBe('relationship');
-    if (injection?.kind !== 'relationship' || injection.relation !== 'employment')
-      throw new Error('expected employment injection');
+    if (injection?.kind !== 'relationship') throw new Error('expected employment injection');
     expect(injection.occupationName).not.toBe(injection.actorPreviousJob);
     expect(repeat.baseline.beforeWake.job).toBe(injection.actorPreviousJob);
     expect(repeat.treatment.beforeWake.job).toBe(injection.occupationName);

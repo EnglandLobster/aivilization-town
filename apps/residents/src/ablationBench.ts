@@ -41,8 +41,6 @@ export const DEFAULT_ABLATION_EXPERIENCE =
 export const ABLATION_DISCLAIMER =
   '调取了某条记忆不能证明因果。本报告只并列呈现同档单变量注入后的已提交行动、转录片段与后续状态事实，不对居民决定打分或作好坏裁决。';
 export const ABLATION_CONDITIONS = ['price', 'memory', 'relationship'] as const;
-export const ABLATION_RELATIONS = ['kin', 'employment'] as const;
-export type AblationRelation = (typeof ABLATION_RELATIONS)[number];
 export const ABLATION_MODEL_BACKENDS = ['stub', 'heuristic', 'real'] as const;
 export type AblationModelBackend = (typeof ABLATION_MODEL_BACKENDS)[number];
 
@@ -56,7 +54,6 @@ export type AblationCondition =
   | { readonly kind: 'memory'; readonly experience: string }
   | {
       readonly kind: 'relationship';
-      readonly relation: AblationRelation;
       readonly relatedActorId: string;
     };
 
@@ -136,15 +133,6 @@ export type AblationInjectionSummary =
     }
   | {
       readonly kind: 'relationship';
-      readonly relation: 'kin';
-      readonly relatedActorId: string;
-      readonly proposalId: string;
-      readonly kinId: string;
-      readonly committedSequence: number;
-    }
-  | {
-      readonly kind: 'relationship';
-      readonly relation: 'employment';
       readonly relatedActorId: string;
       readonly enterpriseId: string;
       readonly occupationName: string;
@@ -411,9 +399,8 @@ function snapshotOf(runtime: OpenSocietyRuntime, actorId: string): AblationActor
   const activeKin =
     runtime.state.households === undefined
       ? 0
-      : Object.values(runtime.state.households.kin).filter(
-          (kin) => kin.status === 'active' && kin.memberIds.includes(actorId),
-        ).length;
+      : Object.values(runtime.state.households.kin).filter((kin) => kin.memberIds.includes(actorId))
+          .length;
   return {
     balance: agent?.balance ?? 0,
     job: agent?.job ?? null,
@@ -547,57 +534,6 @@ function injectCondition(input: {
     throw new Error(`ablation-unknown-related-actor:${condition.relatedActorId}`);
   if (runtime.state.world.agents[condition.relatedActorId] === undefined)
     throw new Error(`ablation-unknown-related-agent:${condition.relatedActorId}`);
-  if (condition.relation === 'kin') {
-    if (runtime.state.households === undefined) {
-      throw new Error('ablation-kin-condition-requires-household-enabled-town');
-    }
-    const proposalId = `ablation-kin-proposal-${runId}-${repeat}`;
-    const kinId = `kin-${proposalId}`;
-    const memberIds = [actorId, condition.relatedActorId].sort();
-    const committedSequence = commitInjection(runtime, {
-      runId,
-      kind: 'kin',
-      repeat,
-      effects: {
-        householdEvents: [
-          {
-            type: 'HouseholdProposed',
-            proposal: {
-              id: proposalId,
-              kind: 'kin',
-              proposerId: condition.relatedActorId,
-              counterpartId: actorId,
-              revision: 1,
-              at,
-              status: 'pending',
-            },
-          },
-          {
-            type: 'HouseholdKinAccepted',
-            proposalId,
-            proposalRevision: 1,
-            actorId,
-            at,
-            kin: {
-              id: kinId,
-              memberIds,
-              registeredAt: at,
-              revision: 1,
-              status: 'active',
-            },
-          },
-        ],
-      },
-    });
-    return {
-      kind: 'relationship',
-      relation: 'kin',
-      relatedActorId: condition.relatedActorId,
-      proposalId,
-      kinId,
-      committedSequence,
-    };
-  }
   const actorAgent = runtime.state.world.agents[actorId];
   const ownerAgent = runtime.state.world.agents[condition.relatedActorId];
   if (actorAgent === undefined || ownerAgent === undefined)
@@ -642,7 +578,6 @@ function injectCondition(input: {
   });
   return {
     kind: 'relationship',
-    relation: 'employment',
     relatedActorId: condition.relatedActorId,
     enterpriseId,
     occupationName,
@@ -1057,9 +992,7 @@ function conditionSummary(condition: AblationCondition): string {
     return `价格/行情冲击：商品 ${condition.commodity ?? '（默认首个市场池商品）'}，现货价格乘数 ${condition.shockRatio}`;
   if (condition.kind === 'memory')
     return `经历/记忆注入：向该居民的记忆日志追加一条基准标记 episode：「${condition.experience}」`;
-  return condition.relation === 'kin'
-    ? `关系事实注入：与 ${condition.relatedActorId} 登记为亲属（kin）`
-    : `关系事实注入：与 ${condition.relatedActorId} 建立雇佣关系（企业所有者 ${condition.relatedActorId}，该居民受雇）`;
+  return `关系事实注入：与 ${condition.relatedActorId} 建立雇佣关系（企业所有者 ${condition.relatedActorId}，该居民受雇）`;
 }
 
 export function renderAblationBenchReport(
@@ -1135,10 +1068,6 @@ export function renderAblationBenchReport(
     } else if (injection?.kind === 'memory') {
       lines.push(
         `- 注入记录：episode seq ${injection.seq}，turnId \`${injection.memoryTurnId}\`，at ${injection.at}`,
-      );
-    } else if (injection?.kind === 'relationship' && injection.relation === 'kin') {
-      lines.push(
-        `- 注入记录：proposal \`${injection.proposalId}\`，kin \`${injection.kinId}\`（提交序列 ${injection.committedSequence}）`,
       );
     } else if (injection?.kind === 'relationship') {
       lines.push(

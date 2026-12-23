@@ -1,3 +1,4 @@
+import { sayings } from '@aivilization/information';
 import { IncidentIndex } from './incidents';
 import { observedResidentName, type AtlasEntry } from '@aivilization/observability';
 import { foundingTemperament } from '../../identity/temperament';
@@ -68,6 +69,11 @@ export type ObservationCounters = {
 };
 
 const DEFAULT_KEYFRAME_EVERY_COMMITS = 50;
+
+const messagesOf = (commit: OpenSocietyCommit) =>
+  (commit.informationEvents ?? []).flatMap((event) =>
+    event.type === 'MessageSent' ? [event.message] : [],
+  );
 
 function residentIds(state: OpenSocietyState): string[] {
   return Object.keys(state.residents).sort((left, right) => left.localeCompare(right));
@@ -489,22 +495,14 @@ export class ObservationHistory {
           factId,
         );
     }
-    for (const [index, event] of (commit.informationEvents ?? []).entries()) {
-      if (event.type !== 'MessageSent') continue;
-      const message = event.message;
+    for (const [index, message] of sayings(messagesOf(commit)).entries()) {
       const factId = `f-${seq}-message-${index}-${message.id}`;
       this.pushQuote(
         message.senderId,
         quote(seq, message.sentAt, message.senderId, 'direct-message', message.content, factId),
       );
-      this.pushInteraction(
-        seq,
-        message.sentAt,
-        'message',
-        message.senderId,
-        message.recipientId,
-        factId,
-      );
+      for (const recipientId of message.heardBy)
+        this.pushInteraction(seq, message.sentAt, 'message', message.senderId, recipientId, factId);
     }
     for (const [index, event] of (commit.reviewEvents ?? []).entries()) {
       if (event.type === 'AttestedReviewPosted') {
@@ -550,9 +548,7 @@ export class ObservationHistory {
       trades: { total, insideTown },
       speech: {
         inPerson: this.counters.speech.inPerson + (commit.inPersonStatements?.length ?? 0),
-        directMessages:
-          this.counters.speech.directMessages +
-          (commit.informationEvents ?? []).filter((event) => event.type === 'MessageSent').length,
+        directMessages: this.counters.speech.directMessages + sayings(messagesOf(commit)).length,
       },
     };
   }
@@ -592,7 +588,7 @@ export class ObservationHistory {
           found.push({ otherId, kind: 'partner', factId: `household:${partnership.id}` });
     }
     for (const kin of Object.values(state.households?.kin ?? {})) {
-      if (kin.status !== 'active' || !kin.memberIds.includes(residentId)) continue;
+      if (!kin.memberIds.includes(residentId)) continue;
       for (const otherId of kin.memberIds)
         if (otherId !== residentId) found.push({ otherId, kind: 'kin', factId: `kin:${kin.id}` });
     }

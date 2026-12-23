@@ -1,5 +1,6 @@
 import type { OpenAgentMemoryPolicy } from '@aivilization/agent-runtime';
 import type { CognitiveEntry } from '@aivilization/memory';
+import { liveOrdersOf } from './contextIndexes';
 import { residentIdentity } from './residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
@@ -31,28 +32,11 @@ type InvolvedPeople = {
   readonly pendingCounterparties: readonly string[];
   readonly here: readonly string[];
 };
-/** Counterparties of the pending items the life inbox shows (`resident-attention-v2`). */
-export function pendingCounterparties(
-  state: OpenSocietyState,
-  actorId: string,
-  items: readonly { readonly kind: string; readonly id: string }[],
-): string[] {
-  return items.flatMap((item) => {
-    if (item.kind === 'proposal') {
-      const proposal = state.collaboration?.proposals[item.id];
-      return proposal ? [proposal.authorId, ...proposal.participants] : [];
-    }
-    if (item.kind === 'order') {
-      const order = state.world.residentCommerce?.orders[item.id];
-      return order ? [order.buyerId === actorId ? order.sellerId : order.buyerId] : [];
-    }
-    if (item.kind === 'payment-request') {
-      const request = state.world.residentCommerce?.requests[item.id];
-      return request ? [request.requesterId] : [];
-    }
-    return [];
-  });
-}
+/** Whom this resident has an open order with. */
+export const pendingCounterparties = (state: OpenSocietyState, actorId: string): string[] =>
+  liveOrdersOf(state.world, actorId).map((order) =>
+    order.buyerId === actorId ? order.sellerId : order.buyerId,
+  );
 
 export function residentNotebook(
   state: OpenSocietyState,

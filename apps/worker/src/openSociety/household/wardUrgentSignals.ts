@@ -4,7 +4,7 @@ import type { InterruptSource } from '../interrupts/interruptTypes';
 import { townDayIndex } from '../interrupts/checkpoints';
 import type { OpenSocietyState } from '../types';
 import { CRITICAL_WARD_SATIETY, wardsWithoutMind } from './wardCare';
-import { activeKinIdsOf } from './householdRegistry';
+import { kinIdsOf } from './householdRegistry';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 
@@ -32,7 +32,7 @@ function guardiansToAlert(state: OpenSocietyState, wardId: string): string[] {
   const kin =
     state.households === undefined
       ? []
-      : [...activeKinIdsOf(state.households, wardId)].filter(livingAdult).sort();
+      : [...kinIdsOf(state.households, wardId)].filter(livingAdult).sort();
   if (recorded !== undefined && livingAdult(recorded)) {
     if (!isAgentOnOutwork(state.world, recorded)) return [recorded];
     // Prefer an at-home adult kin over waking an out-of-town guardian who cannot act on site.

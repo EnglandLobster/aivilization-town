@@ -18,6 +18,7 @@
  * `moneyFlowProvider` / `brainLayerProvider`; without them the document carries the honest
  * fallback in `fallback.ts`.
  */
+export { sayings } from '@aivilization/information';
 export { TownObserver, createTownObserver } from './service';
 export type {
   BrainLayerProvider,

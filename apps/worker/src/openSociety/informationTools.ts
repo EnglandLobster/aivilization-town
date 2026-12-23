@@ -1,12 +1,12 @@
 import { refusal } from '@aivilization/sim-core';
 import {
   canReadSpace,
-  communicationBlocked,
   decideInformationCommand,
   documentKey,
   indexInformationDocuments,
   DOCUMENT_INDEX_VERSION,
   type InformationCommand,
+  type InformationMessage,
 } from '@aivilization/information';
 import type {
   OpenSocietyEffects,
@@ -156,8 +156,6 @@ export function executeInformationTool(input: {
     case 'messages.send':
       if (state.residents[stringArg(args, 'recipientId')]?.gone)
         throw new ToolRefusal('recipient-gone');
-      if (communicationBlocked(state.communication, stringArg(args, 'recipientId'), actorId))
-        throw new ToolRefusal(refusal('communication-blocked'));
       // `contact-book-v1`: the one send gate. Absent state means the feature is off, so the old
       // semantics and bytes are untouched; a refusal is a structured fact and changes no money.
       assertDirectMessageReachable(state, actorId, stringArg(args, 'recipientId'));
@@ -180,50 +178,6 @@ export function executeInformationTool(input: {
     agentExists: (id) => state.world.agents[id] !== undefined,
   });
   if (!decision.accepted) throw new ToolRefusal(decision.reason);
-  const experiences: ResidentExperience[] = [];
-  const residents = [];
-  const sent = decision.events.find((event) => event.type === 'MessageSent');
-  if (sent?.type === 'MessageSent') {
-    const message = sent.message;
-    const receiver = state.residents[message.recipientId];
-    if (receiver !== undefined) {
-      const wakeAt = messageWakeAt(state, manifest.policy, receiver, at);
-      // Without pacing, wakeAt === at: the historical immediate wake. With pacing, a message only
-      // brings an existing wake forward, except during the recipient's own active opportunity,
-      // where it marks a pending message that finishTurn schedules. With addressed wakes the
-      // runtime applies the same rule to the committed message (attention.ts) instead. A town on
-      // the Town G hotfix tier also hands the message to the interrupt hook, so sleep deferral
-      // and the social cap are never bypassed by this legacy path.
-      const wakes =
-        manifest.policy.addressedWake === undefined &&
-        !remoteMessagesUseInterruptHook(manifest.policy) &&
-        state.communication?.preferences[message.recipientId]?.directWake !== false &&
-        (manifest.policy.messageWake === undefined ||
-          receiver.wakeReason === 'turn-active' ||
-          wakeAt < receiver.nextWakeAt);
-      residents.push({
-        ...receiver,
-        ...(wakes
-          ? {
-              nextWakeAt: manifest.policy.messageWake ? Math.min(receiver.nextWakeAt, wakeAt) : at,
-              wakeReason: `message:${message.id}`,
-            }
-          : {}),
-        unreadMessageIds: [...receiver.unreadMessageIds, message.id].slice(-MAX_UNREAD_MESSAGES),
-      });
-    }
-    for (const ownerId of [...new Set([actorId, message.recipientId])])
-      experiences.push({
-        id: `experience-${message.id}-${ownerId}`,
-        ownerId,
-        at,
-        kind: 'message',
-        summary: `${actorId} 发私信给 ${message.recipientId}：${message.content}`,
-        sourceIds: [message.id],
-        people: [actorId, message.recipientId],
-        provenance: 'message-claim',
-      });
-  }
   const event = decision.events[0];
   const data =
     event === undefined
@@ -235,10 +189,72 @@ export function executeInformationTool(input: {
           : event.message;
   return {
     data,
-    effects: {
-      informationEvents: decision.events,
-      experiences,
-      residents,
-    },
+    effects:
+      event?.type === 'MessageSent'
+        ? deliveredMessages(state, manifest, [event.message])
+        : { informationEvents: decision.events },
+  };
+}
+
+/** One saying on its way: the message to each who gets it, theirs to read, and what all remember. */
+export function deliveredMessages(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  messages: readonly InformationMessage[],
+): OpenSocietyEffects {
+  const [first] = messages;
+  if (first === undefined) return {};
+  const { senderId, sentAt: at, content, groupId } = first;
+  const heardBy = messages.map((message) => message.recipientId);
+  const residents = messages.flatMap((message) => {
+    const receiver = state.residents[message.recipientId];
+    if (receiver === undefined) return [];
+    const wakeAt = messageWakeAt(state, manifest.policy, receiver, at);
+    // Without pacing, wakeAt === at: an immediate wake. With pacing, a message only brings an
+    // existing wake forward, except during the recipient's own active opportunity, where it marks
+    // a pending message that finishTurn schedules. With addressed wakes the runtime applies the
+    // same rule to the committed message (attention.ts) instead. A town with the interrupt hook
+    // hands the message to it, so sleep and the social cap are never bypassed here.
+    const wakes =
+      manifest.policy.addressedWake === undefined &&
+      !remoteMessagesUseInterruptHook(manifest.policy) &&
+      (manifest.policy.messageWake === undefined ||
+        receiver.wakeReason === 'turn-active' ||
+        wakeAt < receiver.nextWakeAt);
+    return [
+      {
+        ...receiver,
+        ...(wakes
+          ? {
+              nextWakeAt: manifest.policy.messageWake ? Math.min(receiver.nextWakeAt, wakeAt) : at,
+              wakeReason: `message:${message.id}`,
+            }
+          : {}),
+        unreadMessageIds: [...receiver.unreadMessageIds, message.id].slice(-MAX_UNREAD_MESSAGES),
+      },
+    ];
+  });
+  const group = groupId === undefined ? undefined : state.groups[groupId];
+  const summary =
+    group === undefined
+      ? `${senderId} 发私信给 ${heardBy.join('、')}：${content}`
+      : `${senderId} 在群「${group.title}」（${group.id}）里说：${content}`;
+  const people = [senderId, ...heardBy];
+  return {
+    informationEvents: messages.map((message) => ({ type: 'MessageSent' as const, message })),
+    residents,
+    experiences: [...new Set(people)].map((ownerId): ResidentExperience => {
+      const { id } = messages.find((message) => message.recipientId === ownerId) ?? first;
+      return {
+        id: `experience-${id}-${ownerId}`,
+        ownerId,
+        at,
+        kind: 'message',
+        summary,
+        sourceIds: [id],
+        people,
+        provenance: 'message-claim',
+      };
+    }),
   };
 }

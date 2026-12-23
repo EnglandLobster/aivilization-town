@@ -1,4 +1,3 @@
-import type { GroupInvitation } from '@aivilization/information';
 import { registerTableIndex, type WorldProjection } from '@aivilization/world';
 import type { OpenSocietyState } from './types';
 
@@ -38,34 +37,15 @@ type Agents = WorldProjection['agents'];
 type Agent = Agents[string];
 type Orders = NonNullable<WorldProjection['residentCommerce']>['orders'];
 type Order = Orders[string];
-type Requests = NonNullable<WorldProjection['residentCommerce']>['requests'];
-type Request = Requests[string];
-type Proposals = NonNullable<OpenSocietyState['collaboration']>['proposals'];
-type Proposal = Proposals[string];
 type Reminders = OpenSocietyState['reminders'];
 type Reminder = Reminders[string];
 
 const CLOSED_ORDER = new Set(['completed', 'cancelled', 'refunded', 'settled']);
 
-const pendingInvitationList = perTable((invitations: Readonly<Record<string, GroupInvitation>>) =>
-  Object.values(invitations).filter((i) => i.status === 'pending'),
-);
-const openProposalsByParticipant = perTable((proposals: Proposals) =>
-  groupBy(
-    Object.values(proposals).filter((p) => p.status === 'open'),
-    (p) => p.participants,
-  ),
-);
 const liveOrdersByParty = perTable((orders: Orders) =>
   groupBy(
     Object.values(orders).filter((o) => !CLOSED_ORDER.has(o.status)),
     (o) => [o.buyerId, o.sellerId],
-  ),
-);
-const openRequestsByPayer = perTable((requests: Requests) =>
-  groupBy(
-    Object.values(requests).filter((r) => !r.closed),
-    (r) => r.payers,
   ),
 );
 const pendingRemindersByOwner = perTable((reminders: Reminders) =>
@@ -85,25 +65,10 @@ const agentsByLocation = perTable((agents: Agents) => {
   return groups;
 });
 
-/** Pending group invitations, in table order. */
-export function pendingInvitations(state: OpenSocietyState): readonly GroupInvitation[] {
-  const invitations = state.communication?.invitations;
-  return invitations ? pendingInvitationList(invitations) : NONE;
-}
-/** Open proposals that list the resident as a participant, in table order. */
-export function openProposalsOf(state: OpenSocietyState, actorId: string): readonly Proposal[] {
-  const proposals = state.collaboration?.proposals;
-  return proposals ? (openProposalsByParticipant(proposals).get(actorId) ?? NONE) : NONE;
-}
 /** Orders not yet completed, cancelled, refunded or settled the resident buys or sells in. */
 export function liveOrdersOf(world: WorldProjection, actorId: string): readonly Order[] {
   const orders = world.residentCommerce?.orders;
   return orders ? (liveOrdersByParty(orders).get(actorId) ?? NONE) : NONE;
-}
-/** Payment requests not closed that name the resident as a payer, in table order. */
-export function openRequestsOf(world: WorldProjection, actorId: string): readonly Request[] {
-  const requests = world.residentCommerce?.requests;
-  return requests ? (openRequestsByPayer(requests).get(actorId) ?? NONE) : NONE;
 }
 /** The resident's reminders that are not done, in table order. */
 export function pendingRemindersOf(state: OpenSocietyState, actorId: string): readonly Reminder[] {

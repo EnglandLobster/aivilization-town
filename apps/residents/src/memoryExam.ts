@@ -551,9 +551,8 @@ function snapshotOf(runtime: OpenSocietyRuntime, actorId: string): MemoryExamAct
   const activeKin =
     runtime.state.households === undefined
       ? 0
-      : Object.values(runtime.state.households.kin).filter(
-          (kin) => kin.status === 'active' && kin.memberIds.includes(actorId),
-        ).length;
+      : Object.values(runtime.state.households.kin).filter((kin) => kin.memberIds.includes(actorId))
+          .length;
   return {
     balance: agent?.balance ?? 0,
     job: agent?.job ?? null,

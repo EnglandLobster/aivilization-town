@@ -7,14 +7,6 @@ const BODY_AXIS: Readonly<Record<string, string>> = {
 };
 const ADDRESSED: Readonly<Record<string, string>> = {
   message: '有人给你发了私信',
-  'group-mention': '群里有人点了你的名',
-  'group-invitation': '有人邀请你入群',
-  'group-join-request': '有人申请加入你管的群',
-  proposal: '有一份提议等你同意或拒绝',
-  'collective-charter': '有一份社团章程等你表态',
-  'collective-application': '有人申请加入你所在的社团',
-  'collective-join': '社团通过了接纳你，等你加入',
-  'register-nomination': '有人提名你接管一份登记',
   'court-case': '有人对你立了案',
   'court-ruling': '你的案子有了裁决',
   order: '有一笔订单轮到你处理',

@@ -96,11 +96,7 @@ const familyTies = (
   these.flatMap((a) => those.map((b): Tie => ({ between: [a, b], source: 'family', factId })));
 
 function householdTies(state: OpenSocietyState, event: HouseholdEvent): readonly Tie[] {
-  if (event.type === 'HouseholdKinAccepted') {
-    const [a, b] = event.kin.memberIds;
-    return familyTies([a!], [b!], event.kin.id);
-  }
-  if (event.type !== 'HouseholdPartnershipAccepted') return [];
+  if (event.type !== 'HouseholdPartnershipStarted') return [];
   const { id, memberIds } = event.partnership;
   const [a, b] = memberIds.map((one) => [one, ...familyOf(state, one).map((kin) => kin.id)]);
   return [...familyTies([memberIds[0]!], b!, id), ...familyTies([memberIds[1]!], a!, id)];

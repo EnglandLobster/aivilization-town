@@ -3,22 +3,17 @@ import {
   CONTACT_BOOK_VERSION,
   SCOPED_VISIBILITY_VERSION,
   applyReviewEvent,
-  applySharedRecordsEvent,
   assertContactEntry,
   bandCounts,
-  canReadRegister,
   canReadScopedItem,
   contactsOf,
   decideAttachReview,
   decideDirectMessage,
   decideReplyReview,
-  decideSharedRecords,
   emptyContactBook,
   emptyReviewStore,
-  emptySharedRecordsState,
   knowsContact,
   openingContactEntry,
-  sharedRegisterRecords,
   withContact,
   withReplyRight,
   withoutContact,
@@ -147,69 +142,5 @@ describe('reviews', () => {
     if (!reply.accepted) return;
     const store2 = applyReviewEvent(store1, reply.event);
     expect(store2.replies[reviewId]?.text).toBe('Thank you.');
-  });
-});
-
-describe('sharedRecords', () => {
-  test('enforces register visibility, editor permissions, and revision indexing', () => {
-    const exists = (id: string) => ['owner', 'reader', 'outsider'].includes(id);
-    const s0 = emptySharedRecordsState();
-
-    const created = decideSharedRecords({
-      state: s0,
-      actorId: 'owner',
-      at: 10,
-      exists,
-      command: {
-        type: 'registers.create',
-        id: 'reg-1',
-        title: 'Market Log',
-        visibility: 'private',
-        readers: ['reader'],
-        editors: [],
-        fields: { item: 'string', qty: 'number' },
-      },
-    });
-    expect(created.accepted).toBe(true);
-    if (!created.accepted) return;
-    const s1 = created.events.reduce(applySharedRecordsEvent, s0);
-    const reg = s1.registers['reg-1']!;
-    expect(canReadRegister(reg, 'reader')).toBe(true);
-    expect(canReadRegister(reg, 'outsider')).toBe(false);
-
-    expect(
-      decideSharedRecords({
-        state: s1,
-        actorId: 'reader',
-        at: 20,
-        exists,
-        command: {
-          type: 'records.put',
-          registerId: 'reg-1',
-          key: 'row-1',
-          expectedRevision: 0,
-          values: { item: 'wheat', qty: 4 },
-        },
-      }).accepted,
-    ).toBe(false);
-
-    const written = decideSharedRecords({
-      state: s1,
-      actorId: 'owner',
-      at: 20,
-      exists,
-      command: {
-        type: 'records.put',
-        registerId: 'reg-1',
-        key: 'row-1',
-        expectedRevision: 0,
-        values: { item: 'wheat', qty: 4 },
-      },
-    });
-    expect(written.accepted).toBe(true);
-    if (!written.accepted) return;
-    const s2 = written.events.reduce(applySharedRecordsEvent, s1);
-    expect(sharedRegisterRecords(s2, 'reg-1')).toHaveLength(1);
-    expect(sharedRegisterRecords(s2, 'reg-1')[0]?.values).toEqual({ item: 'wheat', qty: 4 });
   });
 });

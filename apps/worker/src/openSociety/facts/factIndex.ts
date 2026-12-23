@@ -319,21 +319,6 @@ function factsOfCommit(
         break;
     }
   }
-  for (const event of commit.sharedRecordsEvents ?? []) {
-    if (event.type !== 'SharedRecordWritten' || event.record.deleted) continue;
-    const register = after.sharedRecords?.registers[event.record.registerId];
-    if (!register || register.visibility !== 'public') continue;
-    add(records, {
-      kind: 'registry',
-      sourceId: `${event.record.registerId}/${event.record.key}`,
-      parties: [{ role: 'registrar', residentId: event.record.createdBy }],
-      occurredAt: event.record.at,
-      attachRoles: 'public',
-      subjectRole: 'registrar',
-      publicFields: { register: register.id, key: event.record.key },
-      publicKind: true,
-    });
-  }
   return records;
 }
 

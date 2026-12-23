@@ -70,11 +70,11 @@ export class IncidentIndex {
         );
     }
     for (const e of c.householdEvents ?? []) {
-      if (e.type === 'HouseholdPartnershipAccepted')
+      if (e.type === 'HouseholdPartnershipStarted')
         add('人生', '登记伴侣', [...e.partnership.memberIds]);
       if (e.type === 'HouseholdPartnershipEnded')
         add('人生', '解除伴侣关系', [
-          ...(state.households?.partnerships[e.partnershipId]?.memberIds ?? [e.actorId]),
+          ...(state.households?.partnerships[e.partnershipId]?.memberIds ?? []),
         ]);
     }
     for (const e of c.agreementEvents ?? [])

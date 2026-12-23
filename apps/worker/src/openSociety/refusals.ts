@@ -38,6 +38,12 @@ declare module '@aivilization/sim-core' {
     'contacts:not-face-to-face': { readonly residentId: string };
     'contacts:self': null;
     'contacts:unknown-person': null;
+    'child:already-expecting': null;
+    'child:no-mother': null;
+    'couple:adults-only': null;
+    'couple:already': { readonly personId: string };
+    'couple:not-one': null;
+    'couple:relatives': null;
     'custom-venue:venue-full': null;
     'due-unreadable': null;
     'enterprise-control-revision-conflict': null;
@@ -51,11 +57,6 @@ declare module '@aivilization/sim-core' {
     'habit-supplier-mismatch': null;
     'habit-supplier-unknown': null;
     'hire-refused': { readonly cause: RefusalReason };
-    'household-agreement-not-found': null;
-    'household-agreement-revision-conflict': null;
-    'household-kin-revision-conflict': null;
-    'household-partnership-revision-conflict': null;
-    'household-proposal-revision-conflict': null;
     /** One payment out of a firm held by several, above what whoever runs it may pay alone. */
     'above-solo-limit': { readonly limitCents: number; readonly outCents: number };
     /** What was signed was for other holders, or another firm, than there are now. */

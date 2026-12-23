@@ -52,6 +52,8 @@ export type InformationMessage = {
   readonly content: string;
   readonly sentAt: number;
   readonly readAt?: number;
+  /** Said in this group chat; every other member got the same words. */
+  readonly groupId?: string;
 };
 export type InformationState = {
   readonly spaces: Readonly<Record<string, InformationSpace>>;
@@ -101,6 +103,7 @@ export type InformationCommand =
       readonly id: string;
       readonly recipientId: string;
       readonly content: string;
+      readonly groupId?: string;
     }
   | { readonly type: 'message.read'; readonly id: string };
 export type InformationEvent =

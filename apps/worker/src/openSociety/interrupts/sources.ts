@@ -209,11 +209,6 @@ const addressedSource: InterruptSource = {
           input.state.world.agents[id] !== undefined,
       );
       if (to.length === 0 || (cap !== undefined && to.length > cap)) continue;
-      if (
-        request.kind === 'message' &&
-        input.state.communication?.preferences[to[0] ?? '']?.directWake === false
-      )
-        continue;
       const at = Math.max(input.at, request.notBefore ?? input.at);
       const key =
         request.kind === 'message'

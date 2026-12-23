@@ -907,7 +907,6 @@ function addHouseholdChannel(
     for (const peerId of kin.memberIds) {
       if (peerId === viewerId) continue;
       const peerName = displayNameOf(state, manifest, peerId);
-      const ended = kin.status === 'ended';
       addFact(
         peerId,
         {
@@ -915,40 +914,11 @@ function addHouseholdChannel(
           channel: 'household',
           occurredAt: kin.registeredAt,
           learnedAt: kin.registeredAt,
-          ...(ended && kin.endedAt !== undefined ? { invalidatedAt: kin.endedAt } : {}),
-          summary: ended ? `你与${peerName}登记为亲属，关系已结束` : `你与${peerName}登记为亲属`,
+          summary: `你与${peerName}是亲属`,
         },
         { role: 'member', recordKind: 'household-kin' },
       );
-      if (!ended) addTag(peerId, '亲戚');
-    }
-  }
-
-  for (const agreement of Object.values(households.agreements)) {
-    if (agreement.status === 'proposed' || !agreement.memberIds.includes(viewerId)) continue;
-    const label = HOUSEHOLD_AGREEMENT_LABELS[agreement.kind] ?? agreement.kind;
-    const endedAt =
-      agreement.status !== 'ended'
-        ? undefined
-        : (households.partnerships[agreement.householdId]?.endedAt ??
-          households.kin[agreement.householdId]?.endedAt);
-    for (const peerId of agreement.memberIds) {
-      if (peerId === viewerId) continue;
-      const peerName = displayNameOf(state, manifest, peerId);
-      addFact(
-        peerId,
-        {
-          sourceId: agreement.id,
-          channel: 'agreement',
-          occurredAt: agreement.signedAt,
-          learnedAt: agreement.signedAt,
-          ...(endedAt === undefined ? {} : { invalidatedAt: endedAt }),
-          summary: `你与${peerName}签订家庭${label}约定（状态：${
-            agreement.status === 'active' ? '生效中' : '已结束'
-          }）`,
-        },
-        { role: 'member', recordKind: 'household-agreement' },
-      );
+      addTag(peerId, '亲戚');
     }
   }
 }

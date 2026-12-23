@@ -41,8 +41,7 @@ const STRUCTURE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
     'governance.vote',
     'governance.execute',
     'files.create',
-    'groups.create',
-    'groups.invite',
+    'groups.open',
   ],
 };
 
@@ -129,7 +128,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   let reminders = 0;
   const pairs = new Map<string, Pair>();
   const channels: Bag = {};
-  const groupMembers = new Map<string, Set<string>>();
   const inflow: Record<string, Bag> = {};
   const outflow: Record<string, Bag> = {};
   const tracer = createMoneyTracer(residents);
@@ -542,14 +540,13 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       }
       for (const event of commit.informationEvents ?? []) {
         if (event.type !== 'MessageSent') continue;
-        interact(event.message.senderId, event.message.recipientId, 'directMessage', commit.at);
-      }
-      for (const event of commit.communicationEvents ?? []) {
-        if (event.type === 'GroupChanged')
-          groupMembers.set(event.group.id, new Set(event.group.members));
-        if (event.type !== 'GroupMessageSent') continue;
-        for (const member of groupMembers.get(event.message.groupId) ?? [])
-          interact(event.message.authorId, member, 'groupMessage', commit.at);
+        const { senderId, recipientId, groupId } = event.message;
+        interact(
+          senderId,
+          recipientId,
+          groupId === undefined ? 'directMessage' : 'groupMessage',
+          commit.at,
+        );
       }
       drivers.add(commit);
       for (const event of commit.worldEvents ?? []) worldEvent(event, commit.at);

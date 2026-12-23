@@ -4,8 +4,7 @@
  * members as one kin link, and each named relative outside the household as a kin link of two),
  * with who is whose parent.
  * Before this a g2 town founded with an empty registry: its sixteen opening households existed only
- * in the residents' backgrounds, so care, cost shares and succession found no family (loop audit
- * GAP-HOUSEHOLD-UNREGISTERED-NO-MENU). A generation-1 definition keeps the empty registry.
+ * in the residents' backgrounds, so care and succession found no family. A generation-1 definition keeps the empty registry.
  */
 import type { TownDefinition } from '@aivilization/world';
 import { countyOpeningOfDefinition } from '../countyG2Founding';
@@ -36,7 +35,6 @@ export function openingHouseholdRegistry(
         id,
         memberIds: [first!, second!],
         since: at,
-        revision: 1,
         status: 'active',
       };
     }
@@ -46,8 +44,6 @@ export function openingHouseholdRegistry(
         id,
         memberIds: [...household.memberIds].sort(),
         registeredAt: at,
-        revision: 1,
-        status: 'active',
       };
     }
   }
@@ -58,7 +54,7 @@ export function openingHouseholdRegistry(
     const pair = [relation.fromId, relation.toId].sort();
     const id = `opening-kin-${pair.join('+')}`;
     if (kin[id] !== undefined) continue;
-    kin[id] = { id, memberIds: pair, registeredAt: at, revision: 1, status: 'active' };
+    kin[id] = { id, memberIds: pair, registeredAt: at };
   }
   const lineage = Object.fromEntries(
     opening.residents.map(({ id, gender }) => [

@@ -93,12 +93,14 @@ export function offerAndTell(
   }
   const offered = offer();
   if (!offered.ok) return offered;
-  const { proposed, already } = (offered.data ?? {}) as {
+  const { proposed, agreement, already } = (offered.data ?? {}) as {
     readonly proposed?: string;
+    readonly agreement?: string;
     readonly already?: string;
   };
   if (already !== undefined) return offered;
-  const said = `${text}（我正式提了约定${proposed === undefined ? '' : ` ${proposed}`}，等你答复）`;
+  const ref = proposed ?? agreement;
+  const said = `${text}（我正式提了约定${ref === undefined ? '' : ` ${ref}`}，等你答复）`;
   const told = execTalk(
     { ...input, args: { text: said, to_person: people.map(({ id }) => id).join('、') } },
     call,
@@ -152,6 +154,13 @@ function offerToSeveral(
   );
 }
 
+/** What two people decide about themselves: no money, no term, only the other's yes. */
+const COUPLE_OFFERS = {
+  marriage: { operation: 'couple.marry', words: '结为夫妻' },
+  child: { operation: 'couple.child', words: '要一个孩子' },
+  divorce: { operation: 'couple.part', words: '离婚' },
+} as const;
+
 function offerTo(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
@@ -159,6 +168,13 @@ function offerTo(
 ): AiToolResult {
   const { args } = input;
   if (args.template === 'rent') return offerToRent(input, call, to);
+  if (args.template === 'marriage' || args.template === 'divorce' || args.template === 'child') {
+    const { operation, words } = COUPLE_OFFERS[args.template];
+    return wrapResult(
+      featureCall(call, operation, { partnerId: to.id, note: args.text }),
+      `向 ${to.name} 提出${words}`,
+    );
+  }
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
   const firms: Record<string, string> = {};

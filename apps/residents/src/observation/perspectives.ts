@@ -150,18 +150,6 @@ function correspondence(commits: Records, id: string, at: number) {
             'mail:' + m.id,
           );
       }
-    for (const e of c.communicationEvents ?? []) {
-      if (e.type === 'GroupMessageSent' && e.message.at <= at) {
-        group.set(e.message.id, e.message);
-        if (e.message.authorId === id)
-          add('群内发言', e.message.content, true, 'group:' + e.message.id);
-      }
-      if (e.type === 'GroupMessagesRead' && e.ownerId === id)
-        for (const key of e.messageIds) {
-          const m = group.get(key);
-          if (m) add('群内已读 · ' + m.authorId, m.content, false, 'group:' + key);
-        }
-    }
     for (const e of c.cognitiveEvents ?? [])
       if (e.entry.ownerId === id && e.entry.updatedAt <= at)
         add('个人认知', e.entry.statement, true);

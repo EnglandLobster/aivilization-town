@@ -42,7 +42,7 @@ test('a live town is, field order included, the town a replay of its journal bui
     expect(result.ok, `${name}: ${result.error}`).toBe(true);
   };
   ok(a, 'messages.send', { recipientId: b, content: '你好' });
-  ok(b, 'groups.create', { id: 'shed', title: '棚子' });
+  ok(b, 'groups.open', { groupId: 'shed', title: '棚子', members: [a] });
   expect(r.advanceTime(3_600_000, 'hour').ok).toBe(true);
 
   const live = digest(r.state);

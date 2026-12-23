@@ -436,13 +436,14 @@ export const TOWN_TOOLS = [
         },
         group_id: {
           type: 'string',
-          description: 'Say it in this group; to_person is invited into it',
+          description: 'Say it to everybody in this group chat; to_person joins it',
         },
         new_group: {
           type: 'string',
-
-          description: 'Name of a group to open with to_person',
+          maxLength: 120,
+          description: 'Name of a group chat to open with to_person',
         },
+        leave_group: { type: 'boolean', description: 'Leave group_id after saying this' },
         swap_contacts: {
           type: 'boolean',
           description: 'Also swap contacts with to_person, who must be here',
@@ -760,9 +761,12 @@ export const TOWN_TOOLS = [
             'meet',
             'promise',
             'joint',
+            'marriage',
+            'child',
+            'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: you rent their place. promise: you do something unpaid. joint: who pays whom among several people',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: you rent their place. promise: you do something unpaid. joint: who pays whom among several people. marriage/divorce: become a couple, or part. child: the two of you have one',
         },
         to_person: {
           type: 'string',
@@ -1312,6 +1316,9 @@ export const TOOL_ACTIONS: ActionTable = {
       meet: { required: ['task', 'due_time'], optional: OFFER },
       promise: { required: ['task', 'due_time'], optional: OFFER },
       joint: { required: ['payments'], optional: OFFER },
+      marriage: {},
+      child: {},
+      divorce: {},
     },
   },
   respond_agreement: {

@@ -105,7 +105,7 @@ function writeTo(input: Words, call: AiNativeCallFn, person: Person): AiToolResu
   );
 }
 
-/** Speaks in a group, new or old, once whoever is named has been invited into it. */
+/** Speaks in a group, new or old, with whoever is named added to it first. */
 function talkInGroup(input: Words, call: AiNativeCallFn, people: readonly Person[]): AiToolResult {
   const { text, new_group: title, group_id: old } = input.args;
   if (title !== undefined && old !== undefined)
@@ -115,23 +115,29 @@ function talkInGroup(input: Words, call: AiNativeCallFn, people: readonly Person
       '去掉其中一个再说。',
     );
   const groupId = old ?? freshId('group', input.actorId, input.requestId);
-  if (title !== undefined) {
-    const created = call('groups.create', { id: groupId, title });
-    if (!created.ok) return wrapResult(created);
-  }
-  const members = input.state.communication?.groups[groupId]?.members ?? [];
-  const invited = people
-    .filter(({ id }) => !members.includes(id))
-    .map((one) => {
-      const result = wrapResult(call('groups.invite', { groupId, residentId: one.id }));
-      return result.ok ? `请了 ${one.name} 进群` : `没请到 ${one.name}：${result.message}`;
+  const already = input.state.groups[groupId]?.members ?? [];
+  const added = people.filter(({ id }) => !already.includes(id));
+  if (title !== undefined || added.length > 0) {
+    const members = added.map(({ id }) => id);
+    const made = call(title === undefined ? 'groups.add' : 'groups.open', {
+      groupId,
+      members,
+      ...(title === undefined ? {} : { title }),
     });
-  const said = wrapResult(call('groups.send', { groupId, content: text }), `在群 ${groupId} 里说`);
+    if (!made.ok) return wrapResult(made);
+  }
+  const name = title ?? input.state.groups[groupId]?.title ?? groupId;
+  const said = wrapResult(call('groups.say', { groupId, content: text }), `在群「${name}」里说`);
   if (!said.ok) return said;
+  if (input.args.leave_group === true) {
+    const left = call('groups.leave', { groupId });
+    if (!left.ok) return wrapResult(left);
+  }
   return aiOk(title === undefined ? null : { groupId }, [
     ...(title === undefined ? [] : [`建群「${title}」（${groupId}）`]),
-    ...invited,
+    ...(added.length === 0 ? [] : [`${namesOf(added)} 进了群`]),
     ...(said.effects ?? []),
+    ...(input.args.leave_group === true ? ['你退了群'] : []),
   ]);
 }
 

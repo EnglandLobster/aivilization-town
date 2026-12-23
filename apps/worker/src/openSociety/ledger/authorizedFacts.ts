@@ -166,14 +166,6 @@ function isMemberVisitor(
   viewerId: string,
   at: number,
 ): boolean {
-  const charter = state.collectives?.charters[subjectId];
-  if (
-    charter !== undefined &&
-    charter.status === 'active' &&
-    at >= charter.at &&
-    charter.members.includes(viewerId)
-  )
-    return true;
   const firm = state.world.enterprises[subjectId];
   return (
     firm !== undefined &&
@@ -195,10 +187,8 @@ export function isPermissionScopeAllowed(
       return holdsOffice(state.world, viewerId, [scope.id]);
     case 'enterprise': {
       const firm = state.world.enterprises[scope.id];
-      return firm !== undefined && controllerVisibleTo(state, enterpriseController(firm), viewerId);
+      return firm !== undefined && controllerVisibleTo(enterpriseController(firm), viewerId);
     }
-    case 'collective':
-      return controllerVisibleTo(state, { kind: 'collective', id: scope.id }, viewerId);
     case 'information-space': {
       const space = state.information?.spaces[scope.id];
       return space !== undefined && canReadSpace(space, viewerId);
@@ -228,10 +218,6 @@ function derivedRevocationAt(
       const firm = state.world.enterprises[scope.id];
       if (firm === undefined) return undefined;
       return firm.closedAt;
-    }
-    case 'collective': {
-      const charter = state.collectives?.charters[scope.id];
-      return charter !== undefined && charter.status !== 'active' ? charter.at : undefined;
     }
     default:
       return undefined;
@@ -852,7 +838,7 @@ function addSupplementalFacts(
     });
   }
   for (const firm of Object.values(state.world.enterprises)) {
-    if (!controllerVisibleTo(state, enterpriseController(firm), viewerId)) continue;
+    if (!controllerVisibleTo(enterpriseController(firm), viewerId)) continue;
     const participantIds = uniqueIds([
       viewerId,
       String(firm.ownerAgentId),
@@ -871,23 +857,6 @@ function addSupplementalFacts(
       defaultLearnedAt: firm.control?.at ?? firm.foundedAt,
       summary: `你管理企业「${firm.name}」（${firm.enterpriseId}）`,
       permissionScope: { kind: 'enterprise', id: firm.enterpriseId },
-    });
-  }
-  for (const charter of Object.values(state.collectives?.charters ?? {})) {
-    if (charter.status !== 'active' || !charter.members.includes(viewerId)) continue;
-    add({
-      role: 'member',
-      participantIds: uniqueIds([viewerId, ...charter.members]),
-      source: {
-        channel: 'authority',
-        recordKind: 'collective-charter',
-        recordId: charter.id,
-        originalRef: `authority:collective:${charter.id}`,
-      },
-      occurredAt: charter.at,
-      defaultLearnedAt: charter.at,
-      summary: `你是团体「${charter.title}」（${charter.id}）的成员`,
-      permissionScope: { kind: 'collective', id: charter.id },
     });
   }
   for (const space of Object.values(state.information?.spaces ?? {})) {
@@ -1172,63 +1141,6 @@ function addSupplementalFacts(
     });
   }
 
-  // Household proposals, proposed household agreements and appointments (not in legacy ledger).
-  for (const proposal of Object.values(state.households?.proposals ?? {})) {
-    const viewerProposed = proposal.proposerId === viewerId;
-    const viewerCounter = proposal.counterpartId === viewerId;
-    if (!viewerProposed && !viewerCounter) continue;
-    const otherId = viewerProposed ? proposal.counterpartId : proposal.proposerId;
-    const kindLabel = proposal.kind === 'partnership' ? '伴侣' : '亲属';
-    const statusLabel =
-      proposal.status === 'pending'
-        ? '待答复'
-        : proposal.status === 'accepted'
-          ? '已接受'
-          : proposal.status === 'withdrawn'
-            ? '已撤回'
-            : '已过期';
-    add({
-      role: viewerProposed ? 'proposer' : 'counterparty',
-      peerId: otherId,
-      peerName: displayNameOf(state, manifest, otherId),
-      participantIds: [proposal.proposerId, proposal.counterpartId],
-      source: {
-        channel: 'household-proposal',
-        recordKind: 'household-proposal',
-        recordId: proposal.id,
-        originalRef: `household-proposal:${proposal.id}`,
-      },
-      occurredAt: proposal.at,
-      defaultLearnedAt: proposal.at,
-      summary: `${viewerProposed ? `你向${displayNameOf(state, manifest, otherId)}（${otherId}）提出结为${kindLabel}` : `${displayNameOf(state, manifest, otherId)}（${otherId}）向你提出结为${kindLabel}`}（状态：${statusLabel}）`,
-    });
-  }
-  for (const agreement of Object.values(state.households?.agreements ?? {})) {
-    if (agreement.status !== 'proposed' || !agreement.memberIds.includes(viewerId)) continue;
-    const otherId = agreement.memberIds.find((id) => id !== viewerId);
-    const label =
-      agreement.kind === 'cost-share'
-        ? '分摊开销'
-        : agreement.kind === 'care'
-          ? '照护'
-          : '支付限额';
-    add({
-      role: 'member',
-      ...(otherId === undefined
-        ? {}
-        : { peerId: otherId, peerName: displayNameOf(state, manifest, otherId) }),
-      participantIds: [...agreement.memberIds],
-      source: {
-        channel: 'agreement',
-        recordKind: 'household-agreement',
-        recordId: agreement.id,
-        originalRef: `agreement:${agreement.id}`,
-      },
-      occurredAt: agreement.signedAt,
-      defaultLearnedAt: agreement.signedAt,
-      summary: `家庭${label}约定 [${agreement.id}] 待签署（成员：${agreement.memberIds.join('、')}）`,
-    });
-  }
   // Raw AgreementChanged/ObligationChanged/CaseChanged events -> change facts.
   addHistoryFacts(state, manifest, viewerId, add);
   // Concrete numeric wage terms from manifest/current enterprises/public employment.

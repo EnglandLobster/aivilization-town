@@ -286,22 +286,6 @@ export function recordArchiveFacts(
   const facts: { fact: Fact; at: number }[] = [];
   for (const e of commit.worldEvents ?? [])
     for (const fact of worldFacts(before, e)) facts.push({ fact, at: e.occurredAt });
-  for (const e of commit.collectiveEvents ?? []) {
-    if (e.type !== 'CollectiveCharterChanged') continue;
-    const c = e.charter,
-      was = before.collectives?.charters[c.id];
-    if (!(c.status === 'active' && c.listed === true)) continue;
-    if (was?.status === 'active' && was.listed === true) continue;
-    facts.push({
-      at: commit.at,
-      fact: {
-        kind: 'organization-listed',
-        fact: `association ${c.id} (${c.title}) listed in the directory with ${c.members.length} members`,
-        people: [...c.members],
-        record: { id: c.id },
-      },
-    });
-  }
   if (!facts.length) return after;
   const size = archive.policy.itemsPerPage;
   let { items } = archive;

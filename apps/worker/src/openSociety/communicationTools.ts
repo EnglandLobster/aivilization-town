@@ -1,19 +1,18 @@
-import { isAgentOnOutwork } from '@aivilization/world';
-import { refusal } from '@aivilization/sim-core';
-import { canReadGroupInvitation } from './groupInvitationAccess';
 import {
-  applyCommunicationEvent,
-  canReadGroup,
-  communicationBlocked,
-  decideCommunication,
-  type CommunicationCommand,
+  applyGroupEvent,
+  decideGroup,
+  decideInformationCommand,
+  type GroupCommand,
+  type InformationMessage,
 } from '@aivilization/information';
-import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
+import { refusal } from '@aivilization/sim-core';
+import { isAgentOnOutwork } from '@aivilization/world';
+import { stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { directMessageDecision } from './contacts/contactsState';
-import type { OpenSocietyState } from './types';
-import type { ToolExecution } from './informationTools';
+import { deliveredMessages, type ToolExecution } from './informationTools';
 import { digest } from './journal';
-import { placeReadEffects } from './publicRegistries';
+import { presentAtPlace } from './nearby/nearbyIndex';
+import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 /**
  * `contact-book-v1` direct-message guard: the single call point into the contact aggregate.
@@ -73,49 +72,87 @@ export function canMessage(state: OpenSocietyState, senderId: string, recipientI
   );
 }
 
-export function executeCommunicationTool(
+/**
+ * Group chats: who is in one, and what is said in it. Whoever opens one or adds to it can reach
+ * the people they add (a contact, a message from them, or face to face); what is said goes to
+ * every other member as a message.
+ */
+export function executeGroupTool(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
   requestId: string,
 ): ToolExecution {
-  const s = state.communication;
-  if (!s) throw new ToolRefusal('communication-not-enabled');
-  const id = stringArg(args, 'id');
-  const groupId = stringArg(args, 'groupId');
-  const operation = name.split('.')[1];
-  const unique = `comm-${digest([actorId, requestId]).slice(0, 32)}`;
-  let command: CommunicationCommand;
-  if (operation === 'create') command = { type: 'create', id, title: stringArg(args, 'title') };
-  else if (operation === 'invite')
-    command = {
-      type: operation,
-      id: unique,
-      groupId,
-      residentId: stringArg(args, 'residentId', actorId),
-    };
-  else if (operation === 'send')
-    command = { type: 'send', id: unique, groupId, content: stringArg(args, 'content') };
-  else throw new ToolRefusal('unknown-communication-command');
-  const decision = decideCommunication({
-    state: s,
-    actorId,
-    at: state.world.clock.now,
-    command,
-    ...(state.resourceControlPolicy ? { resourceControlPolicy: state.resourceControlPolicy } : {}),
-    exists: (id) => Object.hasOwn(state.residents, id),
-  });
+  const at = state.world.clock.now;
+  const id = stringArg(args, 'groupId');
+  if (name === 'groups.say') return sayInGroup(state, manifest, actorId, id, args, requestId);
+  const members = name === 'groups.leave' ? [] : stringArrayArg(args, 'members');
+  for (const member of members) {
+    if (member === actorId) continue;
+    if (state.residents[member] === undefined || state.residents[member].gone)
+      throw new ToolRefusal('recipient-gone');
+    if (!faceToFace(state, actorId, member)) assertDirectMessageReachable(state, actorId, member);
+  }
+  const command: GroupCommand =
+    name === 'groups.open'
+      ? { type: 'open', id, title: stringArg(args, 'title'), members }
+      : name === 'groups.add'
+        ? { type: 'add', id, members }
+        : { type: 'leave', id };
+  const decision = decideGroup({ groups: state.groups, actorId, at, command });
   if (!decision.accepted) throw new ToolRefusal(decision.reason);
-  const after = decision.events.reduce(applyCommunicationEvent, s);
-  const event = decision.events[0];
-  const data =
-    event && 'invitation' in event
-      ? event.invitation
-      : event && 'message' in event
-        ? event.message
-        : event && 'group' in event
-          ? after.groups[event.group.id]
-          : { changed: decision.events.length > 0 };
-  return { data, effects: { communicationEvents: decision.events } };
+  return {
+    data: applyGroupEvent(state.groups, decision.event)[id],
+    effects: { groupEvents: [decision.event] },
+  };
+}
+
+function faceToFace(state: OpenSocietyState, one: string, other: string): boolean {
+  const here = state.world.agents[one]?.locationId;
+  return (
+    typeof here === 'string' &&
+    presentAtPlace(state, one, here) &&
+    presentAtPlace(state, other, here)
+  );
+}
+
+function sayInGroup(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  groupId: string,
+  args: Readonly<Record<string, unknown>>,
+  requestId: string,
+): ToolExecution {
+  const group = state.groups[groupId];
+  if (group === undefined || !group.members.includes(actorId))
+    throw new ToolRefusal(refusal('group-not-found'));
+  const others = group.members.filter((id) => id !== actorId);
+  if (others.length === 0) throw new ToolRefusal(refusal('group-needs-others'));
+  const messages = others.map((recipientId): InformationMessage => {
+    const decision = decideInformationCommand({
+      state: state.information,
+      actorId,
+      at: state.world.clock.now,
+      command: {
+        type: 'message.send',
+        id: `msg-${digest([actorId, requestId, recipientId]).slice(0, 24)}`,
+        recipientId,
+        content: stringArg(args, 'content'),
+        groupId,
+      },
+      policy: manifest.informationPolicy,
+      agentExists: (id) => state.world.agents[id] !== undefined,
+    });
+    if (!decision.accepted) throw new ToolRefusal(decision.reason);
+    const [sent] = decision.events;
+    if (sent?.type !== 'MessageSent') throw new Error('group-message-not-sent');
+    return sent.message;
+  });
+  return {
+    data: { groupId, title: group.title, heardBy: others },
+    effects: deliveredMessages(state, manifest, messages),
+  };
 }

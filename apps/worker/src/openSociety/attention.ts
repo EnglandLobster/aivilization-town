@@ -7,7 +7,6 @@ import type {
   OpenSocietyState,
   ResidentRuntimeState,
 } from './types';
-import { MENTION, mentionedMember } from './publicRegistries';
 import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
 import { agreementAddressedRequests } from './agreements/agreementCadence';
 
@@ -157,11 +156,7 @@ const residentTarget = (value: unknown): string | undefined => {
 /**
  * Everything in a commit that asks specific residents for their own response, with whom it asks.
  * `state` is the state before the commit, to tell a new request from a later step of an old one.
- * Group messages, collective proposals and votes, public
- * governance, files and transfers address a group or nobody in particular and are not listed;
- * with public-registries-v1 an application to a listed collective (to its voters) and a group
- * message naming `@resident-id` (to that member) are.
- * Control handover offers (`resources.offer`) are not listed yet.
+ * Public governance, files and transfers address nobody in particular and are not listed.
  */
 export function addressedRequests(
   state: OpenSocietyState,
@@ -171,83 +166,6 @@ export function addressedRequests(
   for (const e of effects.informationEvents ?? [])
     if (e.type === 'MessageSent')
       out.push({ kind: 'message', id: e.message.id, to: [e.message.recipientId] });
-  for (const e of effects.communicationEvents ?? []) {
-    // public-registries-v1: a group message that names `@resident-id` is addressed to them.
-    if (e.type === 'GroupMessageSent' && state.publicRegistries && state.communication) {
-      const members = state.communication.groups[e.message.groupId]?.members ?? [];
-      const named = [...e.message.content.matchAll(MENTION)]
-        .map((m) => mentionedMember(m[1]!, members))
-        .filter(
-          (id): id is string =>
-            id !== undefined && !state.communication?.blocked[id]?.includes(e.message.authorId),
-        );
-      if (named.length)
-        out.push({
-          kind: 'group-mention',
-          id: e.message.id,
-          to: [...new Set(named)].slice(0, state.publicRegistries.policy.mentionsPerMessage),
-        });
-    }
-    if (e.type !== 'GroupInvitationChanged') continue;
-    const i = e.invitation;
-    if (i.status !== 'pending' || state.communication?.invitations[i.id] !== undefined) continue;
-    const group = state.communication?.groups[i.groupId];
-    // A join request goes to the group's controller, when that is one resident.
-    const to =
-      i.kind === 'invite' ? i.residentId : group && residentTarget(effectiveController(group));
-    if (to !== undefined)
-      out.push({
-        kind: i.kind === 'invite' ? 'group-invitation' : 'group-join-request',
-        id: i.id,
-        to: [to],
-      });
-  }
-  for (const e of effects.collaborationEvents ?? []) {
-    if (e.type !== 'ProposalChanged' || e.proposal.status !== 'open') continue;
-    const p = e.proposal;
-    // New terms (creation or revision) need everyone's consent again; a response does not.
-    if (state.collaboration?.proposals[p.id]?.termsRevision === p.termsRevision) continue;
-    out.push({
-      kind: 'proposal',
-      id: p.id,
-      to: p.participants.filter((id) => p.consents[id] !== true),
-    });
-  }
-  for (const e of effects.collectiveEvents ?? []) {
-    if (e.type === 'CollectiveCharterChanged') {
-      const c = e.charter;
-      if (c.status === 'pending' && state.collectives?.charters[c.id] === undefined)
-        out.push({
-          kind: 'collective-charter',
-          id: c.id,
-          to: c.members.filter((id) => c.consents[id]?.accepted !== true),
-        });
-    } else if (e.type === 'CollectiveApplicationChanged') {
-      // public-registries-v1: an application asks the voters, who can propose the admission.
-      const c = state.collectives?.charters[e.application.collectiveId];
-      if (c) out.push({ kind: 'collective-application', id: c.id, to: c.voters });
-    } else if (e.type === 'CollectiveDecisionChanged') {
-      // A passed amendment that admits new members waits for each of them to join.
-      const d = e.decision;
-      if (
-        d.status === 'passed' &&
-        d.invitedMembers.length > 0 &&
-        state.collectives?.decisions[d.id]?.status !== 'passed'
-      )
-        out.push({
-          kind: 'collective-join',
-          id: d.id,
-          to: d.invitedMembers.filter((id) => d.joinConsents[id] !== true),
-        });
-    }
-  }
-  for (const e of effects.sharedRecordsEvents ?? [])
-    if (
-      e.type === 'SharedRegisterChanged' &&
-      e.register.successorId !== undefined &&
-      state.sharedRecords?.registers[e.register.id]?.successorId !== e.register.successorId
-    )
-      out.push({ kind: 'register-nomination', id: e.register.id, to: [e.register.successorId] });
   // agreements-v1 (gen2): offers, defaults and cases, through the one addressed-request port.
   if (effects.agreementEvents?.length)
     out.push(...agreementAddressedRequests(state, effects.agreementEvents));
@@ -331,12 +249,6 @@ export function withAddressedWakes(
         id !== actorId && state.residents[id] !== undefined && state.world.agents[id] !== undefined,
     );
     if (to.length > cap) continue;
-    // The existing private-message preference still applies to direct messages.
-    if (
-      request.kind === 'message' &&
-      state.communication?.preferences[to[0] ?? '']?.directWake === false
-    )
-      continue;
     const reason =
       request.kind === 'message'
         ? `message:${request.id}`

@@ -5,7 +5,6 @@ import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
 import { physicalProductionContext } from './physicalProductionContext';
-import { residentLifeInbox } from './lifeContext';
 import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
@@ -336,11 +335,7 @@ export function buildOpenResidentContext(
   const reminders = [...pendingRemindersOf(state, actorId)].sort(
     (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
   );
-  // Pending group, proposal, order and payment items; present whenever residents can talk.
-  const lifeInbox = state.communication
-    ? residentLifeInbox(state, actorId, policy.contextMessages)
-    : undefined;
-  const pendingPeople = lifeInbox ? pendingCounterparties(state, actorId, lifeInbox.items) : [];
+  const pendingPeople = pendingCounterparties(state, actorId);
   const lastTurn = lastFinishedTurn(state, actorId);
   // town-logistics-v1: parcels that wait for me and my parcels under way; absent while none.
   const parcels = state.world.residentLogistics ? residentParcels(state, actorId) : undefined;
@@ -476,7 +471,6 @@ export function buildOpenResidentContext(
       : { intentionsVersion: 'resident-intentions-v1' as const }),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
     ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),
-    ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),
@@ -531,18 +525,6 @@ export function buildOpenResidentContext(
       ? { publicGovernance: publicGovernanceContext(state.world, actorId, policy.contextMessages) }
       : {}),
     contextVersion: policy.contextVersion,
-    societyKernel: {
-      enabled: !!state.sharedRecords,
-      discover: 'query_table(topic="gov")',
-      rules: 'query_table(topic="gov")',
-      collectivesEnabled: !!state.collectives,
-      materialsEnabled: !!state.world.materials,
-      premisesEnabled: !!state.world.premises,
-      groupControlEnabled: !!state.communication?.groupControlPolicy,
-      resourceControlEnabled: !!state.resourceControlPolicy,
-      commonAccountsEnabled: !!state.world.commonAccounts,
-      note: 'Use query() for complete structured tables; no prescribed social goals.',
-    },
     delivery: {
       ...delivery,
       stage: 'opportunity-start-or-explicit-refresh',
@@ -637,6 +619,9 @@ export function buildOpenResidentContext(
         id: message.id,
         senderId: message.senderId,
         sentAt: message.sentAt,
+        ...(message.groupId === undefined
+          ? {}
+          : { group: { id: message.groupId, title: state.groups[message.groupId]?.title } }),
         preview: message.content.slice(0, delivery.messagePreviewChars),
         truncated: message.content.length > delivery.messagePreviewChars,
         provenance: 'message-claim',
@@ -744,11 +729,8 @@ export function buildOpenResidentContext(
       ...(state.world.publicCourts ? ['courts'] : []),
       ...(state.townArchive ? ['history'] : []),
       'rules',
-      ...(state.sharedRecords ? ['registers', 'records'] : []),
-      ...(state.resourceControlPolicy ? ['resources'] : []),
       ...(state.world.materials ? ['stocks', 'production'] : []),
       ...(state.world.premises ? ['sites', 'construction', 'premises', 'materials'] : []),
-      ...(state.collectives ? ['collectives'] : []),
       ...(state.world.commonAccounts ? ['funds'] : []),
       'world',
       'memory',
@@ -757,8 +739,7 @@ export function buildOpenResidentContext(
       'files',
       'messages',
       'schedule',
-      ...(state.communication ? ['groups', 'blocks', 'notifications'] : []),
-      ...(state.collaboration ? ['proposals', 'commitments'] : []),
+      'groups',
       ...(state.world.residentCommerce ? ['offers', 'orders', 'payments', 'deposits'] : []),
       ...(state.world.residentLogistics ? ['parcels'] : []),
       'housing',
@@ -936,7 +917,7 @@ export function observeResidentWorld(
           status: enterprise.status,
           employeeCount: enterprise.employeeAgentIds.length,
           jobPosting: enterprise.jobPosting ?? null,
-          ...(controllerVisibleTo(state, enterpriseController(enterprise), actorId)
+          ...(controllerVisibleTo(enterpriseController(enterprise), actorId)
             ? { ownBusiness: enterprise }
             : {}),
         })),

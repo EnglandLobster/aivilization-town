@@ -167,6 +167,7 @@ export function decideInformationCommand(input: {
           recipientId: command.recipientId,
           content: command.content,
           sentAt: at,
+          ...(command.groupId === undefined ? {} : { groupId: command.groupId }),
         },
       });
     }

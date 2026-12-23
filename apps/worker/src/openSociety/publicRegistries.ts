@@ -1,6 +1,6 @@
 import { roundCents } from '@aivilization/economy';
 import { CITY_SERVICES_AUTHOR } from '@aivilization/content';
-import { canReadGroup, reviewsOfSubject } from '@aivilization/information';
+import { reviewsOfSubject } from '@aivilization/information';
 import type { Order } from '@aivilization/commerce';
 import { numberArg, stringArg, ToolRefusal } from './arguments';
 import type { OpenSocietyCommit, OpenSocietyEffects, OpenSocietyState } from './types';
@@ -64,7 +64,6 @@ export type CommerceFact = {
 };
 type PublicPlace =
   | 'posts'
-  | 'associations'
   | 'commerce'
   | 'decisions'
   | 'office-acts'
@@ -82,24 +81,13 @@ export type PublicRegistriesState = {
     /** Line numbers per party, oldest first. */
     readonly byResident: Readonly<Record<string, readonly number[]>>;
   };
-  readonly associations: {
-    /** Listed collectives in listing order. */
-    readonly listed: readonly string[];
-    readonly listedAt: Readonly<Record<string, number>>;
-    /** Listings ever made: what "new since your last look" counts. */
-    readonly listings: number;
-  };
   /** Documents residents created in public spaces. */
   readonly posts: number;
   /** Public proposals opened. */
   readonly decisions: number;
   /** Acts of public office holders. */
   readonly officeActs: number;
-  /** Per resident and group: messages by others since joining (the group's own count for them). */
-  readonly groupMessages: Readonly<Record<string, Readonly<Record<string, number>>>>;
-  /** Per resident: group messages that mention `@their-id`, newest last. */
-  readonly mentions: Readonly<Record<string, readonly string[]>>;
-  /** Per resident: place (or `group:ID`) to the count they had seen at their last read. */
+  /** Per resident: place to the count they had seen at their last read. */
   readonly cursors: Readonly<Record<string, Readonly<Record<string, number>>>>;
 };
 export type PlaceRead = {
@@ -113,12 +101,9 @@ export function emptyPublicRegistries(policy: PublicRegistriesPolicy): PublicReg
   return {
     policy,
     commerce: { total: 0, pages: {}, byResident: {} },
-    associations: { listed: [], listedAt: {}, listings: 0 },
     posts: 0,
     decisions: 0,
     officeActs: 0,
-    groupMessages: {},
-    mentions: {},
     cursors: {},
   };
 }
@@ -149,27 +134,9 @@ function orderFact(order: Order, previous: Order['status'] | undefined, actorId:
   };
 }
 /**
- * `@resident-id` in a group message names that member. A civilization member's id holds `:`
- * (`@bl:ctv2-r052`), so a colon joins the mention when a letter or digit follows it; `@bob: hi`
- * still names `bob`.
- */
-export const MENTION = /@([A-Za-z0-9](?:[A-Za-z0-9_-]|:(?=[A-Za-z0-9])){0,95})/g;
-
-/**
- * The member a mention names: the longest of its colon-joined prefixes that is a member, so
- * `@bob:hi` names `bob` exactly as before colons could join a mention.
- */
-export function mentionedMember(mention: string, members: readonly string[]): string | undefined {
-  for (let id = mention; ; id = id.slice(0, id.lastIndexOf(':'))) {
-    if (members.includes(id)) return id;
-    if (!id.includes(':')) return undefined;
-  }
-}
-
-/**
  * Records the public facts of one commit and moves the cursors it carries. `before` is the state
- * the commit applied to and `after` the state it produced. O(events in the commit, plus the members
- * of a group that got a message); nothing here scans the town.
+ * the commit applied to and `after` the state it produced. O(events in the commit); nothing here scans the
+ * town.
  */
 export function recordPublicFacts(
   before: OpenSocietyState,
@@ -180,10 +147,7 @@ export function recordPublicFacts(
   if (!registries) return after;
   const policy = registries.policy;
   let commerce = registries.commerce;
-  let associations = registries.associations;
   let { posts, decisions, officeActs } = registries;
-  let groupMessages = registries.groupMessages;
-  let mentions = registries.mentions;
   let cursors = registries.cursors;
   const addLine = (fact: Omit<CommerceFact, 'id' | 'n' | 'revision' | 'at'>, at: number) => {
     const n = commerce.total + 1;
@@ -251,51 +215,6 @@ export function recordPublicFacts(
       after.information.spaces[e.document.spaceId]?.visibility === 'public'
     )
       posts++;
-  for (const e of commit.collectiveEvents ?? []) {
-    if (e.type !== 'CollectiveCharterChanged') continue;
-    const c = e.charter;
-    const listedNow = c.status === 'active' && c.listed === true;
-    const was = associations.listed.includes(c.id);
-    if (listedNow && !was)
-      associations = {
-        listed: [...associations.listed, c.id],
-        listedAt: { ...associations.listedAt, [c.id]: commit.at },
-        listings: associations.listings + 1,
-      };
-    else if (!listedNow && was) {
-      const listedAt = { ...associations.listedAt };
-      delete listedAt[c.id];
-      associations = {
-        ...associations,
-        listed: associations.listed.filter((id) => id !== c.id),
-        listedAt,
-      };
-    }
-  }
-  const communication = after.communication;
-  for (const e of commit.communicationEvents ?? []) {
-    if (e.type !== 'GroupMessageSent' || !communication) continue;
-    const m = e.message;
-    const members = (communication.groups[m.groupId]?.members ?? []).filter(
-      (id) => id !== m.authorId && !communication.blocked[id]?.includes(m.authorId),
-    );
-    if (!members.length) continue;
-    const counts: Record<string, Readonly<Record<string, number>>> = { ...groupMessages };
-    for (const id of members)
-      counts[id] = { ...counts[id], [m.groupId]: (counts[id]?.[m.groupId] ?? 0) + 1 };
-    groupMessages = counts;
-    const named = new Set<string>();
-    for (const match of m.content.matchAll(MENTION)) {
-      if (named.size >= policy.mentionsPerMessage) break;
-      const member = mentionedMember(match[1]!, members);
-      if (member !== undefined) named.add(member);
-    }
-    if (named.size) {
-      const kept: Record<string, readonly string[]> = { ...mentions };
-      for (const id of named) kept[id] = [...(kept[id] ?? []), m.id].slice(-policy.mentionsKept);
-      mentions = kept;
-    }
-  }
   for (const read of commit.placeReads ?? []) {
     if (read.ownerId !== commit.actorId) throw Error('invalid-place-read-owner');
     cursors = {
@@ -308,12 +227,9 @@ export function recordPublicFacts(
     publicRegistries: {
       policy,
       commerce,
-      associations,
       posts,
       decisions,
       officeActs,
-      groupMessages,
-      mentions,
       cursors,
     },
   };
@@ -339,8 +255,6 @@ function placeTotal(
       );
     case 'posts':
       return r.posts;
-    case 'associations':
-      return r.associations.listings;
     case 'commerce':
       return r.commerce.total;
     case 'decisions':
@@ -358,34 +272,14 @@ function placeTotal(
 export function placeReadEffects(
   state: OpenSocietyState,
   actorId: string,
-  place: PublicPlace | `group:${string}`,
+  place: PublicPlace,
 ): Pick<OpenSocietyEffects, 'placeReads'> {
   const r = state.publicRegistries;
   if (!r) return {};
-  const through = place.startsWith('group:')
-    ? (r.groupMessages[actorId]?.[place.slice('group:'.length)] ?? 0)
-    : placeTotal(state, r, place as PublicPlace, actorId);
+  const through = placeTotal(state, r, place, actorId);
   return (r.cursors[actorId]?.[place] ?? 0) === through
     ? {}
     : { placeReads: [{ ownerId: actorId, place, through }] };
-}
-
-/** Unread group messages that name this resident (`@their-id`), newest first. */
-export function unreadMentions(state: OpenSocietyState, actorId: string) {
-  const ids = state.publicRegistries?.mentions[actorId] ?? [];
-  const c = state.communication;
-  if (!c || !ids.length) return [];
-  const read = new Set(c.readMessageIds?.[actorId] ?? []);
-  return ids
-    .map((id) => c.messages[id])
-    .filter(
-      (m): m is NonNullable<typeof m> =>
-        m !== undefined &&
-        !read.has(m.id) &&
-        canReadGroup(c, actorId, m.groupId) &&
-        !c.blocked[actorId]?.includes(m.authorId),
-    )
-    .reverse();
 }
 
 /** One commerce register line by its public id (`commerce-N`). O(1). */
@@ -475,8 +369,7 @@ export function commerceRegistryPage(
 }
 
 /**
- * `town orders registry` and `town collectives directory`: the official registers, newest first,
- * paged; each read is O(page). Reading a whole register moves the reader's signpost count to 0.
+ * The register of deals, newest first, paged; each read is O(page). Reading a whole register moves the reader's signpost count to 0.
  * Under `city-apps-v2` (D7) the commerce register is anonymous for non-parties.
  */
 export function executeRegistryTool(
@@ -521,44 +414,5 @@ export function executeRegistryTool(
       effects: placeReadEffects(state, actorId, 'commerce'),
     };
   }
-  const collectives = state.collectives;
-  if (!collectives) throw new ToolRefusal('collectives-not-enabled');
-  const entry = (id: string, full: boolean) => {
-    const c = collectives.charters[id]!;
-    const excerpt = c.terms.slice(0, r.policy.purposeExcerptChars);
-    return {
-      id: c.id,
-      name: c.title,
-      ...(full
-        ? { purpose: c.terms }
-        : { purposeExcerpt: excerpt, purposeTruncated: excerpt.length < c.terms.length }),
-      memberCount: c.members.length,
-      foundedAt: c.at,
-      listedAt: r.associations.listedAt[id]!,
-      youAreAMember: c.members.includes(actorId),
-      ...(full ? {} : {}),
-    };
-  };
-  const id = stringArg(args, 'id');
-  if (id) {
-    if (!Object.hasOwn(r.associations.listedAt, id))
-      throw new ToolRefusal('listed-collective-not-found');
-    return {
-      data: {
-        ...entry(id, true),
-        provenance: 'charter-text-as-written',
-        admission:
-          'Applying asks its voters. A member proposes an amendment adding you, the voters decide, you join it, and a member executes it.',
-      },
-      effects: {},
-    };
-  }
-  const listed = r.associations.listed;
-  return {
-    data: {
-      ...newestFirst(listed.length, (i) => entry(listed[i]!, false)),
-      note: 'Listed by their own members, newest listing first. Purpose is the charter text as written.',
-    },
-    effects: placeReadEffects(state, actorId, 'associations'),
-  };
+  throw new ToolRefusal('unknown-registry-tool');
 }

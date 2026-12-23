@@ -230,13 +230,19 @@ export function residentPerceptionContext(
     .filter((message): message is NonNullable<typeof message> => message !== undefined);
   const unreadItems = unread.slice(0, MAX_UNREAD).map((message) => ({
     id: message.id,
+    ...(message.groupId === undefined
+      ? {}
+      : { groupTitle: state.groups[message.groupId]?.title ?? message.groupId }),
     senderId: message.senderId,
     senderName: nameOf(message.senderId),
     sentAt: message.sentAt,
     preview: clip(message.content.replace(/\s*\n+\s*/gu, ' / '), PREVIEW_CHARS),
   }));
   for (const message of unreadItems)
-    push('message', `未读私信（${message.senderName}）：「${message.preview}」`);
+    push(
+      'message',
+      `${message.groupTitle === undefined ? '未读私信' : `群「${message.groupTitle}」`}（${message.senderName}）：「${message.preview}」`,
+    );
 
   // Own household membership only (never terms, never another household).
   const householdView =
@@ -253,16 +259,9 @@ export function residentPerceptionContext(
             id: group.id,
             members: group.members.map((id) => ({ id, name: nameOf(id) })),
           })),
-          pendingProposals: householdView.pendingProposals,
-          activeAgreements: householdView.activeAgreements,
         };
   if (household !== undefined) {
-    const parts = [
-      ...familyOf(state, actorId).map((one) => `${nameOf(one.id)}（${one.relation}）`),
-      ...(household.pendingProposals > 0
-        ? [`有 ${household.pendingProposals} 份待你回应的提议`]
-        : []),
-    ];
+    const parts = familyOf(state, actorId).map((one) => `${nameOf(one.id)}（${one.relation}）`);
     if (parts.length > 0) push('family', `家里：${parts.join('；')}`);
   }
 

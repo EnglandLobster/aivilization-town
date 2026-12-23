@@ -1,5 +1,4 @@
 import { refusal } from '@aivilization/sim-core';
-import { principalCollectiveAuthority } from './principalCollectiveAuthority';
 import { publicHousingQuery } from './publicHousingQuery';
 import { publicEmploymentQuery } from './publicEmploymentQuery';
 import {
@@ -222,7 +221,6 @@ export function executePublicGovernanceTool(
   }
   const d = residentPublicGovernanceCommand({
     projection: s.world,
-    collective: principalCollectiveAuthority(s),
     controllerAvailable: (c) => controllerAvailable(s, c),
     standingPolicies: policies,
     ...(catalogs === undefined ? {} : { catalogs }),

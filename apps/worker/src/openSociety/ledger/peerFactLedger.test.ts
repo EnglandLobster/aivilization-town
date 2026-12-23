@@ -343,39 +343,21 @@ function baseState(): Record<string, unknown> {
           id: 'p1',
           memberIds: ['alice', 'bob'],
           since: 70,
-          revision: 1,
           status: 'active',
         },
         p2: {
           id: 'p2',
           memberIds: ['alice', 'dave'],
           since: 90,
-          revision: 2,
           status: 'ended',
           endedAt: 95,
         },
       },
-      proposals: {},
       kin: {
         k1: {
           id: 'k1',
           memberIds: ['alice', 'carol'],
           registeredAt: 75,
-          revision: 1,
-          status: 'active',
-        },
-      },
-      agreements: {
-        ha1: {
-          id: 'ha1',
-          kind: 'cost-share',
-          memberIds: ['alice', 'bob'],
-          terms: {},
-          signedAt: 80,
-          revision: 1,
-          status: 'active',
-          signedBy: ['alice', 'bob'],
-          householdId: 'p1',
         },
       },
     },
@@ -630,8 +612,6 @@ describe('buildPeerFactLedger', () => {
 
     const householdFacts = bob.facts.filter((fact) => fact.channel === 'household');
     expect(householdFacts.map((fact) => fact.sourceId).sort()).toEqual(['p1']);
-    const householdAgreement = bob.facts.find((fact) => fact.sourceId === 'ha1')!;
-    expect(householdAgreement.summary).toContain('家庭分摊开销约定');
 
     const contact = bob.facts.find((fact) => fact.channel === 'contact-book')!;
     expect(contact).toMatchObject({
@@ -697,7 +677,6 @@ describe('buildPeerFactLedger', () => {
       'obligation-credit',
       'obligation-goods',
       'case-1',
-      'ha1',
       'p1',
       'p2',
       'k1',
@@ -740,7 +719,6 @@ describe('buildPeerFactLedger', () => {
       'obligation-credit',
       'obligation-goods',
       'case-1',
-      'ha1',
       'p1',
       'attested-review-1',
       'market-review-1',

@@ -56,8 +56,6 @@ export type ResidentPerception = {
       readonly id: string;
       readonly members: readonly { readonly id: string; readonly name: string }[];
     }[];
-    readonly pendingProposals: number;
-    readonly activeAgreements: number;
   };
   readonly stakes: {
     readonly lines: readonly string[];

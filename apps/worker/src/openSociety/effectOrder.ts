@@ -4,10 +4,7 @@ import type { OpenSocietyEffects, OpenSocietyState } from './types';
 export const ORDERED_EFFECT_FAMILIES = [
   'worldEvents',
   'informationEvents',
-  'collectiveEvents',
-  'sharedRecordsEvents',
-  'collaborationEvents',
-  'communicationEvents',
+  'groupEvents',
   'cognitiveEvents',
 ] as const satisfies readonly (keyof OpenSocietyEffects)[];
 export type OrderedEffectFamily = (typeof ORDERED_EFFECT_FAMILIES)[number];

@@ -13,7 +13,6 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { SocietyEffectOrder } from './effectOrder';
-import { principalReplayAuthority } from './principalCollectiveAuthority';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
@@ -36,13 +35,7 @@ export function applyTimeStep(
   const draft = beginProjectionDraft();
   try {
     return withWritableTables(owned, () => {
-      const world = new WorldEventBatch(
-        state.world,
-        principalReplayAuthority(state, effects),
-        owned,
-      )
-        .apply(worldEvents)
-        .done();
+      const world = new WorldEventBatch(state.world, undefined, owned).apply(worldEvents).done();
       return { ...state, world, worldSequence };
     });
   } finally {

@@ -16,7 +16,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { countyOpeningOfDefinition } from '../countyG2Founding';
-import { activeKinIdsOf, activePartnersOf } from '../household/householdRegistry';
+import { kinIdsOf, activePartnersOf } from '../household/householdRegistry';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { centsToYuan, residentNameOf } from '../aiNative/selfHeal';
 
@@ -116,8 +116,7 @@ function dailyWageYuanOf(
 export function activeSpouseIdOf(state: OpenSocietyState, actorId: string): string | undefined {
   const registry = state.households;
   if (registry === undefined) return undefined;
-  const partners = activePartnersOf(registry, actorId, (id) => isAlive(state, id));
-  return partners[0];
+  return activePartnersOf(registry, actorId).find((id) => isAlive(state, id));
 }
 
 /**
@@ -140,10 +139,8 @@ export function effectiveHouseholdResidentialTier(
     return { ownTier, effectiveTier: ownTier, sharedFromId: null, sharedFromName: null };
   }
   const candidates = new Set<string>();
-  for (const id of activePartnersOf(registry, actorId, (p) => isAlive(state, p))) {
-    candidates.add(id);
-  }
-  for (const id of activeKinIdsOf(registry, actorId)) {
+  for (const id of activePartnersOf(registry, actorId)) if (isAlive(state, id)) candidates.add(id);
+  for (const id of kinIdsOf(registry, actorId)) {
     if (!isAlive(state, id)) continue;
     const kinAgent = state.world.agents[id];
     if (kinAgent === undefined) continue;
@@ -191,7 +188,7 @@ function householdMemberIds(
   const ids = new Set<string>([actorId]);
   if (spouseId !== undefined) ids.add(spouseId);
   if (state.households !== undefined) {
-    for (const id of activeKinIdsOf(state.households, actorId)) {
+    for (const id of kinIdsOf(state.households, actorId)) {
       if (!isAlive(state, id)) continue;
       const kin = state.world.agents[id];
       if (kin === undefined) continue;

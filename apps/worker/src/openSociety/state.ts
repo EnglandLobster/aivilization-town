@@ -5,7 +5,6 @@ import { foundingAgreementsState } from './gen2/openingObligations';
 import { openingWakeAt } from './scheduling/wakeWindow';
 import { canonicalCognitiveExperiences } from './canonicalCognition';
 import { canonicalMemoryExperiences } from './canonicalMemory';
-import { principalReplayAuthority } from './principalCollectiveAuthority';
 import {
   applyWorldEventPrecisely,
   createProjectionDraft,
@@ -13,7 +12,6 @@ import {
   withProjectionDraft,
   type ProjectionDraft,
 } from '@aivilization/world';
-import { assertResourceControlPolicy } from '@aivilization/authority';
 import { engineV3Switch, withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
 import {
   createLineageTables,
@@ -23,14 +21,10 @@ import {
   withOverlayDrafts,
   type LineageTables,
 } from '@aivilization/sim-core';
-import { applyCollectiveEvent, emptyCollectivesState } from '@aivilization/collaboration';
-import { applySharedRecordsEvent, emptySharedRecordsState } from '@aivilization/information';
-import { applyCollaborationEvent, emptyCollaborationState } from '@aivilization/collaboration';
 import {
   applyInformationEvent,
-  applyCommunicationEvent,
+  applyGroupEvent,
   applyReviewEvent,
-  emptyCommunicationState,
   emptyInformationState,
 } from '@aivilization/information';
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
@@ -173,17 +167,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
   const historical = new Map<string, number>();
   for (const { ownerId } of initialExperiences(manifest))
     historical.set(ownerId, (historical.get(ownerId) ?? 0) + 1);
-  if (
-    manifest.groupControlPolicy &&
-    (!manifest.communicationPolicy || !manifest.resourceControlPolicy)
-  )
-    throw new Error('group-control-requires-communication-and-resource-control');
-  if (manifest.resourceControlPolicy) assertResourceControlPolicy(manifest.resourceControlPolicy);
-  if (
-    manifest.societyKernelPolicy &&
-    manifest.societyKernelPolicy.version !== 'agent-driven-society-v1'
-  )
-    throw new Error('unsupported-society-kernel-policy');
   // resident-nearby-v1: every resident starts at their initial place at the town's opening instant.
   // The index is derived from these records, never stored independently, so replay reproduces it.
   const initialResidents: Readonly<Record<string, ResidentRuntimeState>> = Object.fromEntries(
@@ -265,14 +248,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
         }
       : {}),
     ...(manifest.policy.interrupts ? { interruptClock: initialInterruptClock(manifest) } : {}),
-    ...(manifest.collectivesPolicy
-      ? { collectives: emptyCollectivesState(manifest.collectivesPolicy) }
-      : {}),
-    ...(manifest.societyKernelPolicy
-      ? {
-          sharedRecords: emptySharedRecordsState(manifest.societyKernelPolicy.records),
-        }
-      : {}),
     ...(manifest.publicRegistriesPolicy
       ? { publicRegistries: emptyPublicRegistries(manifest.publicRegistriesPolicy) }
       : {}),
@@ -312,20 +287,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     world: structuredClone(manifest.initialWorld),
     ledger: emptyLedgerState(),
     information: emptyInformationState(),
-    ...(manifest.resourceControlPolicy
-      ? { resourceControlPolicy: manifest.resourceControlPolicy }
-      : {}),
-    ...(manifest.communicationPolicy
-      ? {
-          communication: emptyCommunicationState(
-            manifest.communicationPolicy,
-            manifest.groupControlPolicy,
-          ),
-        }
-      : {}),
-    ...(manifest.collaborationPolicy
-      ? { collaboration: emptyCollaborationState(manifest.collaborationPolicy) }
-      : {}),
+    groups: {},
     cognition: {},
     memories: Object.fromEntries(
       [...historical].map(([ownerId, count]): [string, ResidentMemories] => [
@@ -551,7 +513,6 @@ function applyUnorderedSocietyEffects(
   let balanceOfPayments = state.balanceOfPayments;
   let outsideBop = state.outsideBop;
   let townStats = state.townStats;
-  const principalAuthority = principalReplayAuthority(state, effects);
   let worldSequence = state.worldSequence;
   // resident-nearby-v1 reads the journeys in flight when this packet starts. The commit's draft
   // may write the transit table in place below, so the arrival instants are read first.
@@ -567,7 +528,7 @@ function applyUnorderedSocietyEffects(
         if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
         const before = world;
         // scale-engine-v3 E4: a declared resident-keyed event writes only its own entries.
-        world = applyWorldEventPrecisely(world, event, principalAuthority);
+        world = applyWorldEventPrecisely(world, event);
         worldSequence = event.sequence;
         if (balanceOfPayments !== undefined)
           balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
@@ -625,18 +586,7 @@ function applyUnorderedSocietyEffects(
     if (!reviews) throw new Error('reviews-not-enabled');
     reviews = applyReviewEvent(reviews, event);
   }
-  let collectives = state.collectives;
-  for (const event of effects.collectiveEvents ?? [])
-    collectives = applyCollectiveEvent(collectives, event);
-  let collaboration = state.collaboration;
-  let sharedRecords = state.sharedRecords;
-  for (const event of effects.sharedRecordsEvents ?? [])
-    sharedRecords = applySharedRecordsEvent(sharedRecords, event);
-  for (const event of effects.collaborationEvents ?? [])
-    collaboration = applyCollaborationEvent(collaboration, event);
-  let communication = state.communication;
-  for (const event of effects.communicationEvents ?? [])
-    communication = applyCommunicationEvent(communication, event);
+  const groups = (effects.groupEvents ?? []).reduce(applyGroupEvent, state.groups);
   let households = state.households;
   if (effects.householdEvents?.length) {
     if (!households) throw new Error('household-events-without-household-state');
@@ -688,13 +638,6 @@ function applyUnorderedSocietyEffects(
       added[identity.id] = identity;
     }
     arrivedResidents = added;
-    // Bounds sized for the population follow it (see societyKernelPolicy): they only grow.
-    const population = Object.keys(residents).length;
-    if (sharedRecords && sharedRecords.policy.maxRecords < population)
-      sharedRecords = {
-        ...sharedRecords,
-        policy: { ...sharedRecords.policy, maxRecords: population },
-      };
   }
   // agreements-v1 (gen2): each event carries its record whole; replay folds the same events.
   let agreements = state.agreements;
@@ -765,10 +708,7 @@ function applyUnorderedSocietyEffects(
     information,
     ...(reviews === state.reviews ? {} : { reviews }),
     ...(households ? { households } : {}),
-    ...(communication ? { communication } : {}),
-    ...(collaboration ? { collaboration } : {}),
-    ...(collectives ? { collectives } : {}),
-    ...(sharedRecords ? { sharedRecords } : {}),
+    groups,
     cognition,
     memories,
     residents: finalResidents,

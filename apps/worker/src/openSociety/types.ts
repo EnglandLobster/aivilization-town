@@ -21,22 +21,9 @@ import type {
   CanonicalMemoryContinuation,
   CanonicalMemoryEntry,
 } from '../canonicalMemoryContinuation';
-import type { ResourceControlPolicy } from '@aivilization/authority';
 import type { SocietyEffectOrder } from './effectOrder';
 import type { InterruptClock } from './interrupts/interruptTypes';
-import type {
-  CollectivesPolicy,
-  CollectivesState,
-  CollectiveEvent,
-} from '@aivilization/collaboration';
 import type { ResidentDeathCause, ResidentRhythmPolicy } from '@aivilization/society';
-import type { SocietyKernelPolicy } from './kernelPolicy';
-import type { SharedRecordsState, SharedRecordsEvent } from '@aivilization/information';
-import type {
-  CollaborationEvent,
-  CollaborationPolicy,
-  CollaborationState,
-} from '@aivilization/collaboration';
 import type {
   OpenAgentAttestedReviewsPolicy,
   OpenAgentBodyPolicy,
@@ -66,10 +53,8 @@ import type { LedgerState } from './ledger/ledger';
 import type { ResidentRoutine } from './routines/routineTypes';
 import type { ResidentAttentionState } from './interrupts/interruptTypes';
 import type {
-  GroupControlPolicy,
-  CommunicationEvent,
-  CommunicationPolicy,
-  CommunicationState,
+  GroupEvent,
+  GroupsState,
   InformationEvent,
   InformationPolicy,
   InformationState,
@@ -103,9 +88,6 @@ export type OpenSocietyManifest = {
   readonly canonicalRequestHistory?: CanonicalRequestHistory;
   readonly canonicalCognitiveDocuments?: CanonicalCognitiveDocuments;
   readonly canonicalMemoryContinuation?: CanonicalMemoryContinuation;
-  readonly groupControlPolicy?: GroupControlPolicy;
-  readonly resourceControlPolicy?: ResourceControlPolicy;
-  readonly collectivesPolicy?: CollectivesPolicy;
   /** public-registries-v1: official registers, wake signposts, only addressed group messages pushed. */
   readonly publicRegistriesPolicy?: PublicRegistriesPolicy;
   /** town-archive-v1: the town's public history, one line per committed public fact. */
@@ -120,7 +102,6 @@ export type OpenSocietyManifest = {
   readonly journalPolicy?: JournalPolicy;
   /** Frozen seed goods / use-space / method catalog (`seed-catalog-v1`) for definitions with `industry`. */
   readonly industryCatalog?: IndustryCatalogFreeze;
-  readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;
   readonly seed: string;
@@ -128,8 +109,6 @@ export type OpenSocietyManifest = {
   readonly rhythm?: ResidentRhythmPolicy;
   readonly initialization?: 'settled' | 'newcomers';
   readonly informationPolicy: InformationPolicy;
-  readonly collaborationPolicy?: CollaborationPolicy;
-  readonly communicationPolicy?: CommunicationPolicy;
   readonly cognitionVersion: string;
   readonly worldPolicies: Readonly<Record<string, unknown>>;
   /**
@@ -326,11 +305,8 @@ export type OpenSocietyState = {
    * round planner and `advanceTime` read. Present exactly when the interrupt policy is enabled.
    */
   readonly interruptClock?: InterruptClock;
-  readonly resourceControlPolicy?: ResourceControlPolicy;
-  readonly collectives?: CollectivesState;
-  readonly sharedRecords?: SharedRecordsState;
-  readonly collaboration?: CollaborationState;
-  readonly communication?: CommunicationState;
+  /** Group chats: who is in which. What is said in them are messages. */
+  readonly groups: GroupsState;
   readonly cityChannels?: CityChannelDirectory;
   /** public-registries-v1; derived from committed facts at each commit (see recordPublicFacts). */
   readonly publicRegistries?: PublicRegistriesState;
@@ -401,12 +377,9 @@ export type OpenSocietyEffects = {
    * so the town's sequence continues after it and never issues one of them again.
    */
   readonly worldSequenceThrough?: number;
-  readonly collectiveEvents?: readonly CollectiveEvent[];
   /** attested-reviews-v1: attributed statements attached to already-resolved facts. */
   readonly reviewEvents?: readonly ReviewEvent[];
-  readonly sharedRecordsEvents?: readonly SharedRecordsEvent[];
-  readonly collaborationEvents?: readonly CollaborationEvent[];
-  readonly communicationEvents?: readonly CommunicationEvent[];
+  readonly groupEvents?: readonly GroupEvent[];
   readonly cityChannels?: CityChannelDirectory;
   readonly worldEvents?: readonly WorldEvent[];
   readonly informationEvents?: readonly InformationEvent[];

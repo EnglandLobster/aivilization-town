@@ -142,10 +142,8 @@ function closePeerSet(
     const addRelated = (members: readonly string[]) => {
       if (members.includes(actorId)) for (const id of members) if (id !== actorId) peers.add(id);
     };
-    if (event.type === 'HouseholdPartnershipAccepted' && isObject(payload.partnership))
+    if (event.type === 'HouseholdPartnershipStarted' && isObject(payload.partnership))
       addRelated(strs(payload.partnership.memberIds));
-    else if (event.type === 'HouseholdKinAccepted' && isObject(payload.kin))
-      addRelated(strs(payload.kin.memberIds));
     else if (event.type === 'PregnancyStarted')
       addRelated([...strs(payload.partnerIds), ...strs([payload.carryingPartnerId])]);
     else if (event.type === 'ResidentBorn' && payload.change === 'born') {
@@ -241,7 +239,6 @@ type MilestoneInput = {
   readonly caseParties: ReadonlyMap<string, CaseParties>;
   readonly enterpriseOwners: ReadonlyMap<string, string>;
   readonly partnershipMembers: ReadonlyMap<string, readonly string[]>;
-  readonly kinMembers: ReadonlyMap<string, readonly string[]>;
   readonly learnedAt: number;
 };
 
@@ -501,7 +498,7 @@ function milestoneOfEvent(
         }),
       ];
     }
-    case 'HouseholdPartnershipAccepted': {
+    case 'HouseholdPartnershipStarted': {
       const partnership = isObject(payload.partnership) ? payload.partnership : undefined;
       if (partnership === undefined) return [];
       const members = strs(partnership.memberIds);
@@ -520,25 +517,6 @@ function milestoneOfEvent(
       if (members !== undefined && !members.includes(actorId)) return [];
       const peers = dedupe(members ?? [], actorId);
       return [make('family', '伴侣关系结束', peers, { closesKey: `partnership:${id}` })];
-    }
-    case 'HouseholdKinAccepted': {
-      const kin = isObject(payload.kin) ? payload.kin : undefined;
-      if (kin === undefined) return [];
-      const members = strs(kin.memberIds);
-      if (!members.includes(actorId)) return [];
-      const peers = dedupe(members, actorId);
-      return [
-        make('family', `与${peers.join('、') || '对方'}成为亲属`, peers, {
-          openKey: `kin:${str(kin.id) ?? ''}`,
-        }),
-      ];
-    }
-    case 'HouseholdKinEnded': {
-      const id = str(payload.kinId) ?? '';
-      const members = input.kinMembers.get(id);
-      if (members !== undefined && !members.includes(actorId)) return [];
-      const peers = dedupe(members ?? [], actorId);
-      return [make('family', '亲属关系结束', peers, { closesKey: `kin:${id}` })];
     }
     case 'ResidentBorn': {
       if (payload.change !== 'born') return [];
@@ -680,24 +658,18 @@ function milestoneOfEvent(
 
 function householdMembersOf(events: readonly LifeSpineSourceEvent[]): {
   readonly partnershipMembers: Map<string, readonly string[]>;
-  readonly kinMembers: Map<string, readonly string[]>;
 } {
   const partnershipMembers = new Map<string, readonly string[]>();
-  const kinMembers = new Map<string, readonly string[]>();
   for (const event of events) {
     const payload = event.payload;
     if (!isObject(payload)) continue;
-    if (event.type === 'HouseholdPartnershipAccepted' && isObject(payload.partnership)) {
+    if (event.type === 'HouseholdPartnershipStarted' && isObject(payload.partnership)) {
       const id = str(payload.partnership.id);
       const members = strs(payload.partnership.memberIds);
       if (id !== undefined && members.length > 0) partnershipMembers.set(id, members);
-    } else if (event.type === 'HouseholdKinAccepted' && isObject(payload.kin)) {
-      const id = str(payload.kin.id);
-      const members = strs(payload.kin.memberIds);
-      if (id !== undefined && members.length > 0) kinMembers.set(id, members);
     }
   }
-  return { partnershipMembers, kinMembers };
+  return { partnershipMembers };
 }
 
 /** What a life is told from: every kind read above, and nothing else a town commits. */
@@ -723,10 +695,8 @@ export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'ResidencePurchased',
   'HomeBuilt',
   'HousingBuilt',
-  'HouseholdPartnershipAccepted',
+  'HouseholdPartnershipStarted',
   'HouseholdPartnershipEnded',
-  'HouseholdKinAccepted',
-  'HouseholdKinEnded',
   'ResidentBorn',
   'PregnancyStarted',
   'ResidentIllnessChanged',
@@ -816,15 +786,6 @@ export function lifeSpineSourceEventsOfCommit(
       payload,
     });
   }
-  for (const [index, event] of (commit.collectiveEvents ?? []).entries()) {
-    const payload = record(event) ?? {};
-    add({
-      eventId: `collective:${commit.sequence}:${index}`,
-      occurredAt: commit.at,
-      type: event.type,
-      payload,
-    });
-  }
   for (const [index, event] of (commit.informationEvents ?? []).entries()) {
     const payload = record(event) ?? {};
     const message = record(payload.message);
@@ -854,7 +815,7 @@ export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {
   const closePeers = closePeerSet(visibleSources, input.actorId, input.closePeerIds ?? []);
   const caseParties = casePartiesOf(visibleSources);
   const enterpriseOwners = enterpriseOwnersOf(visibleSources);
-  const { partnershipMembers, kinMembers } = householdMembersOf(visibleSources);
+  const { partnershipMembers } = householdMembersOf(visibleSources);
   const built: Built[] = [];
   for (const { event, learnedAt } of visibleEvents) {
     for (const item of milestoneOfEvent(event, input.actorId, {
@@ -862,7 +823,6 @@ export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {
       caseParties,
       enterpriseOwners,
       partnershipMembers,
-      kinMembers,
       learnedAt,
     }))
       built.push(item);

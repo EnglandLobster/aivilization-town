@@ -7,7 +7,6 @@ import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
 import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
 import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
-import { HOUSEHOLD_CAPABILITY_TOOLS_V1 } from './household/householdCatalog';
 
 const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
@@ -21,11 +20,9 @@ type Feature =
   | 'public-employment'
   | 'public-governance'
   | 'public-offices'
-  | 'communication'
-  | 'collaboration'
+  | 'groups'
   | 'commerce'
   | 'records'
-  | 'collectives'
   | 'common-accounts'
   | 'resource-control'
   | 'group-control'
@@ -202,7 +199,12 @@ const declarations: readonly Declaration[] = [
   ),
   declare('messages.send', claim('information', 'base', ['informationEvents', 'residents'])),
   declare('feature.invoke', {
-    ...authority('world', 'base', ['worldEvents', 'agreementEvents', 'interruptPreferences']),
+    ...authority('world', 'base', [
+      'worldEvents',
+      'agreementEvents',
+      'householdEvents',
+      'interruptPreferences',
+    ]),
     changes:
       "The enabled mechanism performs its own ordinary command (a lease, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. An act that needs others' consent proposes an agreement to them and runs only when all accept it.",
     neverImplies:
@@ -214,7 +216,12 @@ const declarations: readonly Declaration[] = [
       'Your own offer, its withdrawal, or your own words in a case; nothing moves until everybody it names accepts.',
   }),
   declare('agreements.respond obligations.settle obligations.release cases.file cases.rule', {
-    ...authority('agreements', 'agreements', ['agreementEvents', 'worldEvents', 'residents']),
+    ...authority('agreements', 'agreements', [
+      'agreementEvents',
+      'householdEvents',
+      'worldEvents',
+      'residents',
+    ]),
     changes:
       "Accepting settles the immediate legs through the town's own commands (money, goods in person, the institution's own act, a habit the accepting side takes on as their own) and records the rest as obligations; meeting, releasing or judging an obligation moves only the money the terms or the ruling name, up to what the payer holds; enforcing a security right moves only its pledged asset.",
   }),
@@ -235,10 +242,10 @@ const declarations: readonly Declaration[] = [
   }),
   declare('schedule.remind', authority('scheduling', 'base', ['reminders'])),
   declare(
-    'groups.create groups.invite',
-    authority('information', 'communication', ['communicationEvents']),
+    'groups.open groups.add groups.leave',
+    authority('information', 'groups', ['groupEvents']),
   ),
-  declare('groups.send', claim('information', 'communication', ['communicationEvents'])),
+  declare('groups.say', claim('information', 'groups', ['informationEvents', 'residents'])),
   declare(
     'offers.publish offers.take-own offers.withdraw offers.reprice orders.buy-now orders.confirm orders.cancel orders.refund payments.transfer deposits.lock deposits.release deposits.settle',
     resource('commerce', 'commerce'),
@@ -292,20 +299,8 @@ export const ROUTINE_CAPABILITY_DECLARATIONS_V1: readonly RoutineCapabilityDecla
       'A routine is not an action at the moment it is written, chooses no counterparty, price or destination beyond its written terms, grants no authority over resources, and never runs while its status is not active. Pausing or cancelling never touches an intent or activity already running.',
   }),
 ];
-/**
- * Track T5's reviewed boundaries (`household-registry-v1`). Wave 1 keeps `HOUSEHOLD_TOOLS` empty,
- * so these are exported for Wave 2 to spread into `declarations` with catalog v91. The runtime
- * dispatch already dispatches `household.*` behind the policy, and validation includes the tools
- * below so an unknown command or a missing boundary fails at startup, not in a live call.
- */
-type HouseholdCapabilityDeclaration = Declaration;
-const HOUSEHOLD_CAPABILITY_DECLARATIONS_V1: readonly HouseholdCapabilityDeclaration[] = [];
 const contracts = new Map<string, Boundary>();
-for (const { names, ...boundary } of [
-  ...declarations,
-  ...ROUTINE_CAPABILITY_DECLARATIONS_V1,
-  ...HOUSEHOLD_CAPABILITY_DECLARATIONS_V1,
-])
+for (const { names, ...boundary } of [...declarations, ...ROUTINE_CAPABILITY_DECLARATIONS_V1])
   for (const name of names) {
     if (contracts.has(name)) throw new Error(`duplicate-capability-boundary:${name}`);
     contracts.set(name, boundary);
@@ -337,7 +332,6 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
     ...TRANSIT_CANCEL_TOOLS_V1,
     ...NEARBY_CAPABILITY_TOOLS_V1,
     ...REVIEW_TOOLS_V1,
-    ...HOUSEHOLD_CAPABILITY_TOOLS_V1,
     ...AGREEMENT_TOOLS,
     ...HABIT_TOOLS,
   ])
@@ -367,8 +361,8 @@ export function assertCapabilityEffects(tool: OpenToolDefinition, effects: OpenS
   )
     throw new Error(`capability-resource-authority-only:${tool.name}`);
   if (boundary.receiptOnly) {
-    const events = [...(effects.informationEvents ?? []), ...(effects.communicationEvents ?? [])];
-    const allowed = new Set(['MessageRead', 'GroupMessagesRead', 'PublicationRead']);
+    const events = effects.informationEvents ?? [];
+    const allowed = new Set(['MessageRead', 'PublicationRead']);
     for (const event of events)
       if (!allowed.has(event.type))
         throw new Error(`capability-receipt-boundary-violation:${tool.name}:${event.type}`);

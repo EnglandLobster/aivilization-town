@@ -50,9 +50,9 @@ export class TownRecords {
       }
     };
     // Turns and experiences are the run's own log, not things a resident can be shown.
-    const { world, agreements, information, communication, households, w1, w3, reviews } = this
+    const { world, agreements, information, groups, households, w1, w3, reviews } = this
       .state as unknown as Record<string, unknown>;
-    for (const part of [world, agreements, information, communication, households, w1, w3, reviews])
+    for (const part of [world, agreements, information, groups, households, w1, w3, reviews])
       walk(part, 0);
     return byId;
   }

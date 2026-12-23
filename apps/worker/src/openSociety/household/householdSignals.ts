@@ -114,7 +114,7 @@ export const householdCareInterruptSource: InterruptSource = {
       ...Object.values(households.partnerships),
       ...Object.values(households.kin),
     ]) {
-      if (household.status !== 'active') continue;
+      if ('status' in household && household.status !== 'active') continue;
       for (const patientId of household.memberIds) {
         const illness = world.moodByAgent?.[patientId]?.illness;
         const reasons = householdCareReasons(

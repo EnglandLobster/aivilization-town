@@ -1770,13 +1770,9 @@ export function slotLines(value: unknown): { readonly lines: string[]; readonly 
   return { lines, total: typeof value.total === 'number' ? value.total : lines.length };
 }
 
-/** What awaits my answer: the requests port's lines when the town sends them, else my inbox. */
-export function pendingLines(context: Readonly<Record<string, unknown>>): string[] {
-  const slot = slotLines(context.pendingRequests);
-  if (slot.lines.length > 0) return slot.lines;
-  const inbox = isObject(context.lifeInbox) ? list(context.lifeInbox.items) : [];
-  return [...inbox.map((item) => oneLine(txt(item.summary ?? item.title) || JSON.stringify(item)))];
-}
+/** What awaits my answer: the requests port's lines. */
+export const pendingLines = (context: Readonly<Record<string, unknown>>): readonly string[] =>
+  slotLines(context.pendingRequests).lines;
 
 const spokenLines = (context: Readonly<Record<string, unknown>>, slice: unknown) => {
   const timeLabel = clockLabel(context);
@@ -1902,9 +1898,16 @@ export function inboxLines(
   const inbox = isObject(context.inbox) ? list(context.inbox.items) : [];
   const more = isObject(context.inbox) ? Number(context.inbox.total ?? 0) - inbox.length : 0;
   const readHint = 'query_table(topic="messages") 读全文';
+  const from = (message: Readonly<Record<string, unknown>>) => {
+    const group = isObject(message.group) ? message.group : undefined;
+    const name = nameOf(txt(message.senderId));
+    return group === undefined
+      ? `${name} 写来`
+      : `${name} 在群「${txt(group.title)}」里说，回话用 talk(group_id="${txt(group.id)}")`;
+  };
   const lines = inbox.map(
     (message) =>
-      `${nameOf(txt(message.senderId))} 写来（${txt(message.id)}${message.truncated ? `，未完，${readHint}` : ''}）：「${oneLine(txt(message.preview ?? ''))}」`,
+      `${from(message)}（${txt(message.id)}${message.truncated ? `，未完，${readHint}` : ''}）：「${oneLine(txt(message.preview ?? ''))}」`,
   );
   if (more > 0) lines.push(`（还有 ${more} 条没看的私信，用 ${readHint}）`);
   return lines;

@@ -119,7 +119,6 @@ import {
   planPensionTransfer,
 } from '@aivilization/world';
 import { nextMaterialBoundary } from '@aivilization/materials';
-import { advanceCollectives } from '@aivilization/collaboration';
 import { decideInformationCommand } from '@aivilization/information';
 import { mergeEffects, mergeEffectsInOrder } from './mergeEffects';
 import { assertCapabilityEffects, validateCapabilityBoundaries } from './capabilityBoundaries';
@@ -156,7 +155,6 @@ import type { OpenSocietyW1State } from './types';
 import { executeCommerceTool } from './commerceTools';
 import { executeReviewTool, REVIEW_TOOLS_BY_NAME_V1 } from './reviews/reviewTools';
 import { executeLogisticsTool } from './logisticsTools';
-import { expireProposals } from '@aivilization/collaboration';
 import {
   validateOpenToolArguments,
   type OpenToolRequest,
@@ -175,7 +173,7 @@ import type { QueryContext } from './aiNative/queryContext';
 import { restockHint } from './aiNative/restockHint';
 import { canContributeEnterpriseInventory } from './aiNative/executors/shared';
 import { buildPostRulingEnforcementEffects } from './justiceCredit';
-import { executeCommunicationTool } from './communicationTools';
+import { executeGroupTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { prepareCityChannelInstallation } from './cityChannels';
 import {
@@ -204,14 +202,9 @@ import { verifiedTownDefinition } from './townDefinition';
 import { checkHighRiskAction } from './ledger/highRiskAction';
 import { HIGH_RISK_ACTION_CHECK_VERSION, type HighRiskActionCheck } from '@aivilization/memory';
 import { executeScheduleTool } from './scheduleTools';
-import { HOUSEHOLD_TOOLS_BY_NAME_V1, executeHouseholdTool } from './household/householdTools';
 import type { HouseholdEvent } from './household/householdTypes';
 import { householdCareReasons } from './household/householdSignals';
-import {
-  householdEstateSuccession,
-  nextHouseholdDueAt,
-  planHouseholdSettlements,
-} from './household/householdSettlement';
+import { householdEstateSuccession } from './household/householdRegistry';
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
 import { advanceDomainCadences, advanceEnterpriseRestockCadences } from './cadences/registry';
@@ -286,11 +279,8 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.residents?.length ||
     effects.reminders?.length ||
     effects.informationEvents?.length ||
-    effects.communicationEvents?.length ||
+    effects.groupEvents?.length ||
     effects.cognitiveEvents?.length ||
-    effects.collaborationEvents?.length ||
-    effects.collectiveEvents?.length ||
-    effects.sharedRecordsEvents?.length ||
     effects.reviewEvents?.length ||
     effects.arrivals?.length ||
     effects.placeReads?.length ||
@@ -2171,9 +2161,6 @@ export class OpenSocietyRuntime {
         // [STAGE2-T3-ANCHOR] attested-reviews-v1 tools are invokable before Wave 2 adds them to
         // the shared catalog, exactly as the stage 1 body tools were.
         REVIEW_TOOLS_BY_NAME_V1.get(request.name) ??
-        // Track T5: invokable before Wave 2 adds it to the shared catalogue; the executor refuses
-        // when the household policy is absent, and the live catalogue/snapshot stay v90.
-        HOUSEHOLD_TOOLS_BY_NAME_V1.get(request.name) ??
         // gen2: agreements and the affordance menu, refused by name where the town lacks them.
         AGREEMENT_TOOLS_BY_NAME.get(request.name) ??
         HABIT_TOOLS_BY_NAME.get(request.name);
@@ -2376,8 +2363,9 @@ export class OpenSocietyRuntime {
           this.policies(),
         );
       else if (request.name.startsWith('groups.'))
-        execution = executeCommunicationTool(
+        execution = executeGroupTool(
           this.state,
+          this.manifest,
           actorId,
           request.name,
           args,
@@ -2420,16 +2408,6 @@ export class OpenSocietyRuntime {
           data: residentMine(this.state, this.manifest, actorId, this.policies()),
           effects: {},
         };
-      // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
-      else if (request.name.startsWith('household.'))
-        execution = executeHouseholdTool(
-          this.state,
-          this.manifest,
-          actorId,
-          request.name,
-          args,
-          request.requestId,
-        );
       else
         execution = executeInformationTool({
           state: this.state,
@@ -2586,7 +2564,6 @@ export class OpenSocietyRuntime {
         at: this.state.world.clock.now,
       });
     }
-    this.settleHouseholdSettlements();
   }
   /**
    * `reconcileStartedEffects` on the current state. scale-engine-v3 E6: when no resident before or
@@ -2614,7 +2591,7 @@ export class OpenSocietyRuntime {
       ...Object.values(households.partnerships),
       ...Object.values(households.kin),
     ]) {
-      if (household.status !== 'active') continue;
+      if ('status' in household && household.status !== 'active') continue;
       for (const patientId of household.memberIds) {
         if (seen.has(patientId)) continue;
         seen.add(patientId);
@@ -2635,48 +2612,6 @@ export class OpenSocietyRuntime {
     return events.length === 0
       ? effects
       : { ...effects, householdEvents: [...(effects.householdEvents ?? []), ...events] };
-  }
-  /**
-   * [STAGE2-T5-ANCHOR] Settles every written cost share and bounded care period now due. One system
-   * commit carries all of them; a member who cannot pay records only their own arrears and nobody
-   * covers it. Nothing happens when households are off or nothing is due.
-   */
-  private settleHouseholdSettlements(): void {
-    const households = this.state.households;
-    if (!this.state.household || !households) return;
-    const at = this.state.world.clock.now;
-    // A versioned policy bounds each plan; keep draining batches at this boundary so a long due
-    // backlog is not silently left behind after the first 1,000 periods.
-    for (let batch = 0; batch < 1_000; batch += 1) {
-      const registry = this.state.households;
-      if (!registry) return;
-      const requestId = `household-${at}-${this.state.revision}-${batch}`;
-      const plan = planHouseholdSettlements({
-        world: this.state.world,
-        registry,
-        at,
-        simulationId: this.manifest.simulationId,
-        requestId,
-        nextSequence: this.state.worldSequence + 1,
-      });
-      if (!plan.worldEvents.length && !plan.householdEvents.length) return;
-      this.systemCommit(
-        'system',
-        requestId,
-        'system.household-settlements',
-        { worldEvents: plan.worldEvents, householdEvents: plan.householdEvents },
-        {
-          at,
-          worldEvents: plan.worldEvents.length,
-          settlements: plan.householdEvents.filter((e) => e.type === 'HouseholdAgreementSettled')
-            .length,
-          carePayments: plan.householdEvents.filter(
-            (e) => e.type === 'HouseholdCarePaymentRecorded',
-          ).length,
-        },
-      );
-    }
-    throw new Error('household-settlement-backlog-unresolved');
   }
   /**
    * `counterfactual-lab-v1`: an operator's windfall on this arm (see `counterfactual/intervention.ts`).
@@ -2788,16 +2723,13 @@ export class OpenSocietyRuntime {
       // must not trigger a settlement as a side effect.
       if (cached.fingerprint !== fingerprint) return this.failure('request-id-conflict');
       const beforeRevision = this.state.revision;
-      this.settleHouseholdSettlements();
       return this.state.revision === beforeRevision
         ? cached.result
         : { ...cached.result, revision: this.state.revision };
     }
     // Household obligations due at this instant settle before any death at the same instant: the
     // living wallet pays or records arrears, and only then does the estate process the death.
-    this.settleHouseholdSettlements();
     // Deaths due at the current instant (an earlier advance stopped there) come first.
-    this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
     this.settleAppointments();
@@ -2833,14 +2765,6 @@ export class OpenSocietyRuntime {
       requested,
       nextVotingCount(working) ?? requested,
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
-      // household-registry-v1: a written household period is decided at its exact due instant.
-      this.state.households
-        ? (nextHouseholdDueAt(
-            this.state.households,
-            working.world.clock.now,
-            (id) => working.world.agents[id] !== undefined,
-          ) ?? requested)
-        : requested,
       // town-stats-bulletin-v1 (gen2): publish one immutable bulletin every 2 simulated days.
       this.nextTownStatsBoundary(working) ?? requested,
       // gen2: a vote's deadline is counted and its decision carried out at that instant.
@@ -3032,10 +2956,6 @@ export class OpenSocietyRuntime {
         emittedStartIndex: stepEventStart,
       });
       if (orgCadenceEffects !== undefined) appendEffects(orgCadenceEffects);
-      const dueCollectives = working.collectives
-        ? advanceCollectives(working.collectives, working.world.clock.now)
-        : [];
-      appendEffects({ collectiveEvents: dueCollectives });
       if (until <= this.state.world.clock.now) throw new Error('advance-clock-stalled');
     }
     const advanceEffects = mergeEffectsInOrder(initialEffects, batches);
@@ -3099,11 +3019,7 @@ export class OpenSocietyRuntime {
       this.state,
       this.manifest.policy,
       {
-        ...mergeEffects(recorded, {
-          ...(next.collaboration
-            ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
-            : {}),
-        }),
+        ...recorded,
         experiences,
         residents: [...residents.values()],
         reminders,
@@ -3155,7 +3071,6 @@ export class OpenSocietyRuntime {
         simulationTime: next.world.clock.now,
       },
     });
-    this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
     this.settleAppointments();
@@ -3894,12 +3809,6 @@ export class OpenSocietyRuntime {
       ...(this.townDefinition.gen2?.townRules === undefined
         ? {}
         : { townRules: this.townDefinition.gen2.townRules }),
-      // The deadline re-decides the beneficiary relation on the world of that instant: a holder
-      // who joined the recipient during the notice must not be paid by their own office.
-      memberCollectives: (residentId) =>
-        Object.values(this.state.collectives?.charters ?? {})
-          .filter((charter) => charter.members.includes(residentId))
-          .map((charter) => charter.id),
     });
     if (events.length === 0) return;
     this.systemCommit(
@@ -5037,16 +4946,7 @@ export class OpenSocietyRuntime {
         at: this.state.world.clock.now,
         kind: request.name.startsWith('cognition.') ? ('cognition' as const) : ('action' as const),
         summary: `${request.name} ${error === undefined ? 'succeeded' : `rejected: ${refusalLine(error)}`}: ${JSON.stringify(data).slice(0, 8500)}`,
-        sourceIds: [
-          source,
-          ...(error === undefined
-            ? (execution.effects.communicationEvents ?? []).flatMap((event) =>
-                event.type === 'GroupMessageSent' && event.message.authorId === actorId
-                  ? [event.message.id]
-                  : [],
-              )
-            : []),
-        ],
+        sourceIds: [source],
         people: experiencePeople(this.state, data),
         provenance: request.name.startsWith('cognition.')
           ? ('self-belief' as const)

@@ -11,7 +11,6 @@
 import { agreementParties } from '@aivilization/agreements';
 import type { ContactEntry } from '@aivilization/information';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { pendingCounterparties } from '../residentMemory';
 import {
   buildPeerFactLedger,
   PEER_FACT_LEDGER_VERSION,
@@ -36,7 +35,6 @@ export type PeerFactsContextInput = {
   readonly here?: readonly string[];
   readonly unreadSenders?: readonly string[];
   readonly pendingCounterparties?: readonly string[];
-  readonly lifeInboxItems?: readonly { readonly kind: string; readonly id: string }[];
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -113,8 +111,6 @@ function collectCandidates(
   for (const id of input.here ?? []) add(id, 10);
   for (const id of input.unreadSenders ?? []) add(id, 20);
   for (const id of input.pendingCounterparties ?? []) add(id, 25);
-  if (input.lifeInboxItems !== undefined)
-    for (const id of pendingCounterparties(state, actorId, input.lifeInboxItems)) add(id, 25);
 
   // Face-to-face statements: both sides and a bystander's seen/heard speaker.
   for (const statement of Object.values(state.inPerson?.statements ?? {})) {
@@ -169,12 +165,6 @@ function collectCandidates(
         for (const id of partnership.memberIds) add(id, 60);
     for (const kin of Object.values(households.kin))
       if (kin.memberIds.includes(actorId)) for (const id of kin.memberIds) add(id, 60);
-    for (const agreement of Object.values(households.agreements))
-      if (agreement.memberIds.includes(actorId)) for (const id of agreement.memberIds) add(id, 60);
-    for (const proposal of Object.values(households.proposals)) {
-      if (proposal.proposerId === actorId) add(proposal.counterpartId, 60);
-      else if (proposal.counterpartId === actorId) add(proposal.proposerId, 60);
-    }
   }
 
   // Recent gift transfers.

@@ -2,14 +2,12 @@ import { writeFileSync } from 'node:fs';
 import {
   ABLATION_CONDITIONS,
   ABLATION_MODEL_BACKENDS,
-  ABLATION_RELATIONS,
   DEFAULT_ABLATION_EXPERIENCE,
   DEFAULT_ABLATION_SEED,
   runAblationBench,
   type AblationBenchModel,
   type AblationCondition,
   type AblationModelBackend,
-  type AblationRelation,
 } from '../ablationBench';
 import { parseStepsPerWake } from '../brains';
 import { RESIDENT_MEMORY_POLICIES, type ResidentMemoryPolicy } from '../memory/workingMemory';
@@ -27,14 +25,14 @@ export const ablationBenchCommand: OperatorCommand = {
     '  ablation-bench --root ARCHIVE_COPY --actor ID --at-ms SIM_TIME',
     '          --condition price|memory|relationship [--commodity NAME] [--shock-ratio R]',
     '          [--run-config FILE]',
-    '          [--experience TEXT] [--related-actor ID] [--relation kin|employment]',
+    '          [--experience TEXT] [--related-actor ID]',
     '          [--repeats N] [--ablation-seed S] [--memory memory-continuity-v1|resident-memory-v2]',
     '          [--model-backend stub|heuristic|real] [--brain-steps STEPS] [--timeout MS]',
     '          [--out REPORT.md] [--file RESULT.json] [--keep-work]',
     '          (ablation-bench-v1: forks the source archive twice per repeat at the quiescent commit at or',
     '          before --at-ms; the baseline copy is left unchanged while the treatment copy receives exactly',
     '          one fork-local injection: a market-pool price shock (price), one benchmark-labelled memory',
-    '          episode (memory), or a kin / employment fact (relationship); then one wake per arm runs with',
+    '          episode (memory), or an employment fact (relationship); then one wake per arm runs with',
     '          the coupled seed for that repeat. The source archive is read only and verified by digest',
     '          before and after. Output is neutral: distributions, divergences, consequences and excerpts;',
     '          调取了某条记忆不能证明因果；no scoring or judgement. stub reads the archived assistant replies',
@@ -70,12 +68,8 @@ export const ablationBenchCommand: OperatorCommand = {
       const relatedActorId = values['related-actor'];
       if (relatedActorId === undefined || relatedActorId === '')
         throw new Error('relationship-condition-needs-related-actor');
-      const relation = values.relation ?? 'kin';
-      if (!(ABLATION_RELATIONS as readonly string[]).includes(relation))
-        throw new Error('relation-must-be-kin-or-employment');
       condition = {
         kind: 'relationship',
-        relation: relation as AblationRelation,
         relatedActorId,
       };
     }

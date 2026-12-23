@@ -115,13 +115,10 @@ const WORDS: Dictionary = {
       next: '核对 case_id、付款人、收款人和金额，都要是案子里的人和事；案件见 query_table(topic="gov")。',
     },
   ),
-  ...same(
-    ['agreement:unknown-or-not-yours', 'household-agreement-not-found', 'agreement:unknown'],
-    {
-      message: '找不到这份约定或义务。',
-      next: '编号见 query_table(topic="agreements", scope="open")。',
-    },
-  ),
+  ...same(['agreement:unknown-or-not-yours', 'agreement:unknown'], {
+    message: '找不到这份约定或义务。',
+    next: '编号见 query_table(topic="agreements", scope="open")。',
+  }),
   'agreement:unknown-place': {
     message: '找不到这个上班地点。',
     next: '地点 ID 见 query_table(topic="places")。',
@@ -312,10 +309,6 @@ const WORDS: Dictionary = {
   ...same(
     [
       'enterprise-control-revision-conflict',
-      'household-proposal-revision-conflict',
-      'household-partnership-revision-conflict',
-      'household-kin-revision-conflict',
-      'household-agreement-revision-conflict',
       'revision-conflict',
       'routine-revision-conflict',
       'earned-wage-revision-conflict',
@@ -340,7 +333,6 @@ const WORDS: Dictionary = {
     { message: '就在刚才情况变了，没有执行。', next: '看一眼最新情况再试一次。' },
   ),
   'utility:connection-not-yours': { message: '没有这条归你开通的水电线路。' },
-  'communication-blocked': { message: '对方屏蔽了你。' },
   'no-legal-capacity': {
     message: '你还没到能自己办这件事的年龄。',
     next: '可以请家里的大人来办。',
@@ -481,7 +473,15 @@ const WORDS: Dictionary = {
     message: '你还没有选举权：新搬来的人要住满几天、有住处、有工作、没有拖欠旧账。',
     next: '条件和你的进度见 query_table(topic="gov")。',
   },
-  'leave-town:insolvency-open': { message: '你的破产案还没有结，结了才能离开本镇。' },
+  'child:already-expecting': { message: '已经怀着一个了。' },
+  'child:no-mother': { message: '两个人里没有能怀孕的女方，要不了孩子。' },
+  'couple:adults-only': { message: '成年人才能结婚。' },
+  'couple:already': ({ personId }) => ({ message: `${personId} 已经结婚了。` }),
+  'couple:not-one': {
+    message: '你们不是夫妻。',
+    next: '先结婚：propose_agreement(template="marriage", to_person="<对方>", text="…")。',
+  },
+  'couple:relatives': { message: '你们是近亲，不能结婚。' },
   'leave-town:not-at-gate': ({ placeId }) => ({
     message: '离开本镇要从镇口走，你不在那里。',
     next: `先调用 go_to(destination="${placeId}")。`,
@@ -672,7 +672,10 @@ const WORDS: Dictionary = {
     message: '镇财政的钱不够付这笔拨款。',
   }),
   'public-payment-recipient-not-available': { message: '收款方现在不能收款（不存在或已停业）。' },
-  'already-in-the-group': { message: '对方已经在群里了，不用再请。' },
+  'group-needs-others': {
+    message: '群里除了你没有别人。',
+    next: '用 to_person 写上要拉进群的人。',
+  },
   'group-not-found': {
     message: '没有这个群，或者你不在群里。',
     next: '你的群见 query_table(topic="messages")。',

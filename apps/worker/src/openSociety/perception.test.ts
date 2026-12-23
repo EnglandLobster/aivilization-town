@@ -313,8 +313,6 @@ describe('resident-perception-v1 projection', () => {
     expect(perception.household).toEqual({
       partners: [],
       kin: [],
-      pendingProposals: 0,
-      activeAgreements: 0,
     });
     const text = JSON.stringify(perception);
     expect(text).not.toContain('别人的私密信');

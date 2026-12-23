@@ -49,10 +49,9 @@ import {
   initialTownStatsState,
 } from './gen2/townStats';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
-import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
-import { foldOutsideBopWorldEvent } from './outsideNode/bopFold';
+import { foldOutsideBopWorldEvent } from './outside/balance';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
 import { emptyInPersonState } from './nearby/nearbyTypes';
 import {
@@ -167,15 +166,6 @@ export function normalizeOpenSocietyState(
   if (next.ledger !== undefined) {
     const ledger = normalizeLedgerState(next.ledger);
     if (ledger !== next.ledger) next = { ...next, ledger };
-  }
-  // A W1 snapshot written before the port's day roll kept a bare `portUsage`: it is the usage of
-  // the snapshot's own simulated day, and the next trade's day roll decides from there.
-  if (next.w1 !== undefined && (next.w1 as Partial<OpenSocietyW1State>).portDay === undefined) {
-    const { portUsage, ...w1 } = next.w1 as OpenSocietyW1State & { portUsage?: PortDepthUsage };
-    next = {
-      ...next,
-      w1: { ...w1, portDay: { day: portDayOf(next.world.clock.now), usage: portUsage ?? {} } },
-    };
   }
   return next === state ? state : next;
 }

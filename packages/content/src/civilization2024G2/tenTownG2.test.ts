@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { portReferencePriceAt, portUnitPrice } from '@aivilization/economy';
-import { civilizationFoundingFailures, computeOutsideValveScale } from '@aivilization/world';
+import { civilizationFoundingFailures } from '@aivilization/world';
 import {
   civilization10TownG2,
   CIVILIZATION_10TOWN_G2_ID,
@@ -46,7 +46,6 @@ describe('civilization-10town-g2 and scalable N-town generator', () => {
     });
     expect(definition.id).toBe(CIVILIZATION_10TOWN_G2_ID);
     expect(definition.townCount).toBe(10);
-    expect(definition.outsideValveScale).toBe(0.45);
     expect(Object.keys(towns)).toHaveLength(10);
     expect(Object.keys(towns).sort()).toEqual(TEN_TOWN_ARCHETYPES.map((a) => a.archetypeId).sort());
     expect(civilizationFoundingFailures(definition, Object.values(towns))).toEqual([]);
@@ -75,7 +74,6 @@ describe('civilization-10town-g2 and scalable N-town generator', () => {
         expect(town.w1!.port.portDistanceKm).toBeGreaterThan(towns.nandu!.w1!.port.portDistanceKm);
       }
       expect(town.civ?.trade?.federation?.townCount).toBe(10);
-      expect(town.civ?.trade?.federation?.outsideValveScale).toBe(0.45);
       expect(town.gen2?.opening?.size).toBe(50);
 
       // Anti-arbitrage invariant holds for every commodity in every town.
@@ -129,7 +127,6 @@ describe('civilization-10town-g2 and scalable N-town generator', () => {
       const b = generateMultiTownTopology(n, { seed: 'scale-check', named10: false });
       expect(a).toEqual(b);
       expect(a.nodes).toHaveLength(n);
-      expect(a.outsideValveScale).toBe(computeOutsideValveScale(n));
 
       // Disjoint namespace prefixes (CF3).
       const prefixes = a.nodes.map((node) => node.namespacePrefix);

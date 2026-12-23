@@ -9,7 +9,6 @@ import { movedInPayload, outsidersToAsk, type OutsiderAnsweredPayload } from '@a
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { placeNameOf, residentNameOf } from '../aiNative/selfHeal';
 import { livingCostLine } from '../marketFacts';
-import { resolveOutsideWorldNodeConfig } from '../outsideNode';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
 import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
@@ -19,7 +18,7 @@ type Town = { readonly state: OpenSocietyState; readonly manifest: OpenSocietyMa
 /** Today's people outside who have not answered yet; none in a town without an outside. */
 export function outsidersToday({ state, manifest }: Town): readonly OutsideCandidate[] {
   const terms = manifest.townDefinition?.w3?.outsideCandidates;
-  if (terms === undefined || resolveOutsideWorldNodeConfig(manifest).outsideScale <= 0) return [];
+  if (terms === undefined) return [];
   return outsidersToAsk(
     state.world,
     terms,

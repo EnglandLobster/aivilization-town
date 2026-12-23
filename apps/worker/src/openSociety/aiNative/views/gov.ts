@@ -11,7 +11,7 @@ import {
 } from '@aivilization/world';
 import { buildCaseJudgeDossier, buildPublicDishonestRegistry } from '../../justiceCredit';
 import { votingFactsOf } from '../../newcomers/votingStandings';
-import { outsideWorldGovView } from '../../outsideNode';
+import { computeOutsideBalanceOfPayments } from '../../outside';
 import { buildInfrastructureProjectsView, holdsPayOffice } from '../../publicInfra';
 import { publicPolicies } from '../publicPolicies';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
@@ -196,7 +196,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     cases,
     dishonestRegistry: buildPublicDishonestRegistry(state, input.manifest),
     infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
-    outsideWorld: outsideWorldGovView(state, input.manifest),
+    balanceWithOutside: computeOutsideBalanceOfPayments(state).last24h,
   };
 }
 

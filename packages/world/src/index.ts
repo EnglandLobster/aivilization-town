@@ -1,5 +1,4 @@
 export * from './physicalHousingRest';
-export * from './outsideValvePolicy';
 export * from './openLabor';
 export * from './housingOccupancy';
 export * from './outsideTrader';
@@ -275,5 +274,6 @@ export * from './industryFactoryEvents';
 export * from './industryFactory';
 export * from './keptStock';
 export * from './firmBooks';
+export * from './townSupply';
 export type * from './refusals';
 export * from './handlers/foreclosure';

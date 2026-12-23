@@ -51,6 +51,7 @@ import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent'
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
 import { onlineSalesEffects } from './onlineTradeCadence';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
+import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { effectsOfGoing } from './gone';
@@ -213,11 +214,7 @@ import {
 } from './household/householdSettlement';
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
-import {
-  advanceDomainCadences,
-  advanceEnterpriseRestockCadences,
-  advanceOutsideWorldNodeCadence,
-} from './cadences/registry';
+import { advanceDomainCadences, advanceEnterpriseRestockCadences } from './cadences/registry';
 import { advanceEnterpriseOrgCadences, buildDelegatedActionEvent } from './enterpriseOrg';
 import {
   activePayrollReserveCents,
@@ -2864,6 +2861,7 @@ export class OpenSocietyRuntime {
     this.settleCourts();
     this.settlePublicRent();
     this.settleSpoilage();
+    this.settleOutside();
     this.settleDepreciation();
     this.servePassersBy();
     this.settleOnlineSales();
@@ -2919,6 +2917,8 @@ export class OpenSocietyRuntime {
       // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
       nextSpoilageBoundary(working, this.townDefinition?.gen2?.perishables) ?? requested,
       nextDepreciationBoundary(working, this.townDefinition?.gen2?.equipment) ?? requested,
+      // The outside looks at the day that closed, or its visitors come to the rescue.
+      nextOutsideBoundary(working, this.manifest) ?? requested,
       // passers-by-v1: a meal time, when people on the road stop at the town's counters.
       nextPassersByBoundary(working, this.townDefinition, this.dayLengthMs()) ?? requested,
       // online-trade-v1: the daily instant outside buyers settle online listings.
@@ -3085,16 +3085,6 @@ export class OpenSocietyRuntime {
         emittedStartIndex: stepEventStart,
       });
       if (orgCadenceEffects !== undefined) appendEffects(orgCadenceEffects);
-      // Outside World Node 0 (outside-world-node-v1): retirable boundary valve (retired when
-      // outsideScale === 0).
-      const outsideNodeEffects = advanceOutsideWorldNodeCadence({
-        state: working,
-        manifest: this.manifest,
-        requestId,
-        from: stepFrom,
-        now: working.world.clock.now,
-      });
-      if (outsideNodeEffects !== undefined) appendEffects(outsideNodeEffects);
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];
@@ -3229,6 +3219,7 @@ export class OpenSocietyRuntime {
     this.settleCourts();
     this.settlePublicRent();
     this.settleSpoilage();
+    this.settleOutside();
     this.settleDepreciation();
     this.servePassersBy();
     this.settleOnlineSales();
@@ -4424,6 +4415,14 @@ export class OpenSocietyRuntime {
       at: this.state.world.clock.now,
     });
   }
+  /** What the outside does on its own, right after the day's goods are counted. */
+  private settleOutside(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `outside-${now}-${this.state.revision}`;
+    const effects = outsideEffects({ state: this.state, manifest: this.manifest, requestId });
+    if (effects === undefined) return;
+    this.systemCommit('system', requestId, 'system.outside', effects, { at: now });
+  }
   /** passers-by-v1: the meal times since the last one served, one system commit. */
   private servePassersBy(): void {
     if (
@@ -4454,7 +4453,7 @@ export class OpenSocietyRuntime {
       state: this.state,
       definition: this.townDefinition,
       simulationId: this.manifest.simulationId,
-      seed: this.manifest.seed,
+      port: outsidePortOf(this.state, this.manifest),
       requestId,
       dayMs: this.dayLengthMs(),
     });

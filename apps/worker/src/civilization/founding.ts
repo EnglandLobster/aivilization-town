@@ -27,7 +27,6 @@ import {
 import {
   civilizationDefinitionDigest,
   civilizationFoundingFailures,
-  computeOutsideValveScale,
   type CivilizationDefinition,
   type TownDefinition,
 } from '@aivilization/world';
@@ -67,7 +66,6 @@ export function civilizationPreset(
     readonly count?: number;
     readonly seed?: string;
     readonly townCount?: number;
-    readonly outsideValveScale?: number;
   } = {},
 ): CivilizationPreset {
   if (name === CIVILIZATION_10TOWN_G2_ID) {
@@ -76,9 +74,6 @@ export function civilizationPreset(
       const built = civilizationNTownG2(options.townCount, {
         residentsPerTown,
         ...(options.seed === undefined ? {} : { seed: options.seed }),
-        ...(options.outsideValveScale === undefined
-          ? {}
-          : { outsideValveScale: options.outsideValveScale }),
       });
       const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
       if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
@@ -91,9 +86,6 @@ export function civilizationPreset(
     const built = civilization10TownG2({
       residentsPerTown,
       ...(options.seed === undefined ? {} : { seed: options.seed }),
-      ...(options.outsideValveScale === undefined
-        ? {}
-        : { outsideValveScale: options.outsideValveScale }),
     });
     const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
     if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
@@ -109,9 +101,6 @@ export function civilizationPreset(
     const built = civilizationNTownG2(townCount, {
       residentsPerTown,
       ...(options.seed === undefined ? {} : { seed: options.seed }),
-      ...(options.outsideValveScale === undefined
-        ? {}
-        : { outsideValveScale: options.outsideValveScale }),
     });
     const failures = civilizationFoundingFailures(built.definition, Object.values(built.towns));
     if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
@@ -148,8 +137,6 @@ export function civilizationManifestFor(
   enabledKeys: readonly string[],
 ): CivilizationManifest {
   const townCount = preset.definition.townCount ?? preset.definition.towns.length;
-  const outsideValveScale =
-    preset.definition.outsideValveScale ?? computeOutsideValveScale(townCount);
   return {
     version: CIVILIZATION_MANIFEST_VERSION,
     definitionId: preset.definition.id,
@@ -163,7 +150,6 @@ export function civilizationManifestFor(
     epochMs: preset.definition.epochMs,
     foundedAt: preset.definition.startsAt,
     townCount,
-    outsideValveScale,
   };
 }
 

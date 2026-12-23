@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { OUTSIDE_PORT_VERSION, type OutsidePortTerms } from '@aivilization/economy';
+import { NEW_PORT_BOOK, OUTSIDE_PORT_VERSION, type OutsidePortTerms } from '@aivilization/economy';
 import { ENTERPRISE_SELLERS_POLICY } from '@aivilization/commerce';
 import {
   assertValidEnterpriseState,
@@ -53,6 +53,17 @@ const PORT_TERMS: OutsidePortTerms = {
   currency: 'CNY',
   portDistanceKm: 0,
   freightPerKgKm: 0,
+  drift: { days: 5, most: 0.3 },
+  buying: { hours: 12, kindsAtOnce: 1, kindsAtOnceInRescue: 1, moreDepth: 0, dearer: 0, kinds: [] },
+  rescue: {
+    drainShare: 0.005,
+    buyers: 1,
+    atMinute: 900,
+    mostOverReference: 0.35,
+    maxUnitPrice: 10_000,
+    notBought: [],
+  },
+  weaning: { step: 0.25, rounds: 2, ownShare: 0.8, takenShare: 0.5, needHeld: 0.8 },
   goods: PORT_GOODS.map(([commodity, referencePrice, dailyImportDepth]) => ({
     commodity,
     unitWeightKg: 1,
@@ -69,6 +80,8 @@ const PORT_TERMS: OutsidePortTerms = {
     dailyExportDepth: dailyImportDepth,
   })),
 };
+
+const portOf = (terms: OutsidePortTerms) => ({ terms, seed: 'seed-1', book: NEW_PORT_BOOK });
 
 function makeBaseWorld(): WorldProjection {
   let w = createWorldProjection({
@@ -297,8 +310,7 @@ describe('planMarketProcurement', () => {
       needs: { 大米: 25 },
       buyFrom: 'town-first',
       maxTotalCents: 100_000,
-      portTerms: PORT_TERMS,
-      portSeed: 'seed-1',
+      port: portOf(PORT_TERMS),
       at: DAY_MS,
     });
     expect(plan.ok).toBe(true);
@@ -324,8 +336,7 @@ describe('planMarketProcurement', () => {
       buyFrom: 'town-first',
       maxUnitPriceByGood: { 大米: 400 },
       maxTotalCents: 100_000,
-      portTerms: PORT_TERMS,
-      portSeed: 'seed-1',
+      port: portOf(PORT_TERMS),
       at: DAY_MS,
     });
     expect(overCap.ok).toBe(false);
@@ -341,8 +352,7 @@ describe('planMarketProcurement', () => {
       needs: { 大米: 600 },
       buyFrom: 'town-first',
       maxTotalCents: 10_000_000,
-      portTerms: PORT_TERMS,
-      portSeed: 'seed-1',
+      port: portOf(PORT_TERMS),
       at: DAY_MS,
     });
     expect(overQuota.ok).toBe(false);
@@ -362,8 +372,7 @@ describe('planMarketProcurement', () => {
       needs: { 大米: 5 },
       buyFrom: 'town-first',
       maxTotalCents: 1_000,
-      portTerms: PORT_TERMS,
-      portSeed: 'seed-1',
+      port: portOf(PORT_TERMS),
       at: DAY_MS,
     });
     expect(overBudget.ok).toBe(false);
@@ -382,14 +391,13 @@ describe('planMarketProcurement', () => {
         needs: { 大米: 25 },
         buyFrom,
         maxTotalCents: 1_000_000,
-        portTerms: {
+        port: portOf({
           ...PORT_TERMS,
           goods: PORT_TERMS.goods.map((good) => ({
             ...good,
             path: { ...good.path, referencePrice: outside, min: outside, max: outside },
           })),
-        },
-        portSeed: 'seed-1',
+        }),
         at: DAY_MS,
       });
       return plan.ok ? plan.allocations.map((one) => [one.source, one.quantity]) : plan.reason;

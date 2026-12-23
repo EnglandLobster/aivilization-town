@@ -6,7 +6,7 @@ import {
   type OnlineListing,
   type OnlineTradeTerms,
 } from './onlineTrade';
-import type { OutsidePortTerms } from '@aivilization/economy';
+import { NEW_PORT_BOOK, type OutsidePortTerms } from '@aivilization/economy';
 
 const TERMS: OnlineTradeTerms = {
   version: 'online-trade-v1',
@@ -31,6 +31,17 @@ const PORT: OutsidePortTerms = {
   currency: 'CNY',
   portDistanceKm: 35,
   freightPerKgKm: 0.12,
+  drift: { days: 5, most: 0.3 },
+  buying: { hours: 12, kindsAtOnce: 1, kindsAtOnceInRescue: 1, moreDepth: 0, dearer: 0, kinds: [] },
+  rescue: {
+    drainShare: 0.005,
+    buyers: 1,
+    atMinute: 900,
+    mostOverReference: 0.35,
+    maxUnitPrice: 10_000,
+    notBought: [],
+  },
+  weaning: { step: 0.25, rounds: 2, ownShare: 0.8, takenShare: 0.5, needHeld: 0.8 },
   goods: [
     {
       commodity: '稻谷',
@@ -76,16 +87,14 @@ describe('online-trade-v1', () => {
       ...emptyOnlineTradeState(),
       listings: { 'online-listing-1': listing() },
     };
-    const decided = decideOnlineSalesAt({
+    const sales = decideOnlineSalesAt({
       state,
       terms: TERMS,
-      portTerms: PORT,
-      portSeed: 'seed',
-      portUsage: {},
+      port: { terms: PORT, seed: 'seed', book: NEW_PORT_BOOK },
       at: 86_400_000,
     });
-    expect(decided.sales).toHaveLength(1);
-    const sale = decided.sales[0]!;
+    expect(sales).toHaveLength(1);
+    const sale = sales[0]!;
     expect(sale.quantity).toBe(10);
     expect(sale.total).toBe(2_000);
     expect(sale.commission).toBe(100);
@@ -93,7 +102,6 @@ describe('online-trade-v1', () => {
     expect(sale.shippingFee).toBe(1_400);
     expect(sale.netProceeds).toBe(2_000 - 100 - 150 - 1_400);
     expect(sale.transaction.entries.reduce((sum, entry) => sum + entry.amount, 0)).toBe(0);
-    expect(decided.usage['稻谷']?.export).toBe(10);
   });
 
   test('a listing priced above outside willingness does not sell', () => {
@@ -101,15 +109,12 @@ describe('online-trade-v1', () => {
       ...emptyOnlineTradeState(),
       listings: { 'online-listing-1': listing({ unitPrice: 400 }) },
     };
-    const decided = decideOnlineSalesAt({
+    const sales = decideOnlineSalesAt({
       state,
       terms: TERMS,
-      portTerms: PORT,
-      portSeed: 'seed',
-      portUsage: {},
+      port: { terms: PORT, seed: 'seed', book: NEW_PORT_BOOK },
       at: 86_400_000,
     });
-    expect(decided.sales).toHaveLength(0);
-    expect(decided.usage['稻谷']).toBeUndefined();
+    expect(sales).toHaveLength(0);
   });
 });

@@ -55,6 +55,7 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'LeaseRentDue',
   'LeaseBreached',
   'PortTradeSettled',
+  'OutsideSupportReviewed',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
   'SectorTaxCharged',
@@ -297,6 +298,9 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
       return transferPosting(input);
     case 'ReportPeriodClosed':
       return reportPeriod(input);
+    case 'OutsideSupportReviewed':
+      // The outside's own standing with the town: no trade, no money, nobody of the town in it.
+      return empty(true);
     case 'SectorTaxCharged':
       // No fact family: tax is a domestic treasury transfer, carried by accounting entries and
       // the five-sector money map, exactly like `IncomeTaxCharged` and `TradeTaxCharged`.

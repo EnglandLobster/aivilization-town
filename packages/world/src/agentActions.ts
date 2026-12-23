@@ -12,7 +12,7 @@ import type {
   ResidentMoodSocialInputs,
 } from '@aivilization/society';
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
-import type { RenewableResourcePolicy } from '@aivilization/economy';
+import type { OutsidePort, RenewableResourcePolicy } from '@aivilization/economy';
 import type {
   EducationInvestmentPolicy,
   EducationSystemPolicy,
@@ -109,7 +109,6 @@ import {
 import {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
-  type OutsidePortExecution,
 } from './handlers/externalTrade';
 import { handleRegisterAgentCommand } from './handlers/registration';
 import { handleAdvanceSimulationTimeCommand } from './handlers/timeAdvance';
@@ -463,7 +462,7 @@ export type DispatchWorldCommandInput = {
   readonly residencePermit?: ResidencePermitPort;
   readonly bedFor?: (agentId: string, locationId: string) => boolean;
   /** outside-port-v3: when present, world.import/world.export settle through the port handler. */
-  readonly outsidePort?: OutsidePortExecution;
+  readonly outsidePort?: OutsidePort;
 };
 
 /** Every world command's events. */
@@ -1080,13 +1079,7 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         command: input.command as CommandEnvelope<'AgentOnlineTrade', unknown>,
         projection: input.projection,
         ...(input.policies.onlineTrade === undefined ? {} : { terms: input.policies.onlineTrade }),
-        ...(input.outsidePort === undefined
-          ? {}
-          : {
-              portTerms: input.outsidePort.terms,
-              portSeed: input.outsidePort.seed,
-              portUsage: input.outsidePort.usage,
-            }),
+        ...(input.outsidePort === undefined ? {} : { port: input.outsidePort }),
         nextSequence: input.nextSequence,
       });
     case 'AgentCloseEnterprise':

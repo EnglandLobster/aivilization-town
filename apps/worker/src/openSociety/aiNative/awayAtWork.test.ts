@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { statusHeader } from '../../../../residents/src/residentAgentBrief';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { openWorldPolicies } from '../manifest';
-import { computeOutsideBalanceOfPayments } from '../outsideNode/bopFold';
+import { computeOutsideBalanceOfPayments } from '../outside';
 import { dueResidents, hasUrgentOutworkInflection } from '../roundSchedule';
 import { residentStanding } from '../standing/residentStanding';
 import { advanceTo, bootTown, closeTowns } from '../testFixtures/townForTools';

@@ -12,7 +12,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test('civ init --profile civilization-10town-g2 founds 10 differentiated towns with all county-g2 offices and outsideValveScale=0.45', async () => {
+test('civ init --profile civilization-10town-g2 founds 10 differentiated towns with all county-g2 offices', async () => {
   const root = mkdtempSync(join(tmpdir(), 'civ-10town-init-'));
   roots.push(root);
   await civInit({
@@ -28,12 +28,10 @@ test('civ init --profile civilization-10town-g2 founds 10 differentiated towns w
   const civManifest = JSON.parse(readFileSync(join(root, 'civilization.json'), 'utf8')) as {
     readonly definitionId: string;
     readonly townCount: number;
-    readonly outsideValveScale: number;
     readonly towns: Readonly<Record<string, string>>;
   };
   expect(civManifest.definitionId).toBe('civilization-10town-g2');
   expect(civManifest.townCount).toBe(10);
-  expect(civManifest.outsideValveScale).toBe(0.45);
   expect(Object.keys(civManifest.towns)).toHaveLength(10);
 
   // Spot-check border port gateway (`nandu`) and hub (`chengguan`) manifests.
@@ -46,7 +44,7 @@ test('civ init --profile civilization-10town-g2 founds 10 differentiated towns w
       readonly w1: { readonly port: { readonly portDistanceKm: number } };
       readonly civ: {
         readonly trade: {
-          readonly federation: { readonly townCount: number; readonly outsideValveScale: number };
+          readonly federation: { readonly townCount: number };
         };
       };
     };
@@ -57,11 +55,9 @@ test('civ init --profile civilization-10town-g2 founds 10 differentiated towns w
   expect(nandu.provenance.credit).toBeDefined();
   expect(nandu.townDefinition.w1.port.portDistanceKm).toBe(8);
   expect(nandu.townDefinition.civ.trade.federation.townCount).toBe(10);
-  expect(nandu.townDefinition.civ.trade.federation.outsideValveScale).toBe(0.45);
 
   const obs = observeCivilization(root);
   expect(obs.civilization.townCount).toBe(10);
-  expect(obs.civilization.outsideValveScale).toBe(0.45);
   expect(obs.circulation).toEqual({
     interTownTradeVolumeCents: 0,
     externalTradeVolumeCents: 0,

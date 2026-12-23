@@ -10,7 +10,7 @@
  * - Local purchases are balanced domestic transfers (`treasury -> seller`, `moneySupplyDelta = 0`)
  *   and decrement the seller's real counter shelf.
  * - Outside-port imports are balanced external transfers (`treasury -> external:port`,
- *   `moneySupplyDelta = -totalCents`), automatically folded by `outsideNode/bopFold.ts`.
+ *   `moneySupplyDelta = -totalCents`), automatically folded by `openSociety/outside/balance.ts`.
  * - Sidecar state (`projection.publicInfra`) keeps `projection.ts` frozen; old snapshots without
  *   the field default to `tier: 0`, `addedCapacity: 0` for 100% replay compatibility.
  */

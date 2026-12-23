@@ -7,7 +7,6 @@
  *     hub-and-corridor road network (18 corridors, `chengguan` central junction).
  *   - `civilization-ntown-g2` (`2 <= N <= 100`): deterministic ring-and-regional-hub generator
  *     cycling the 10 factor-endowment archetypes with sparse highway corridors, disjoint prefixes,
- *     and automatic `computeOutsideValveScale(N)`.
  *
  * Zero hardcoded industry bans, tariffs, or price controls: specialization emerges purely from
  * factor endowments (port reference price spreads, export/import depth bias, initial firm/utility
@@ -19,7 +18,6 @@ import {
   CIVILIZATION_DEFINITION_VERSION,
   CIVILIZATION_FEDERATION_VERSION,
   compileRoadNetworkLinks,
-  computeOutsideValveScale,
   TOWN_ROAD_NETWORK_VERSION,
   townDefinitionDigest,
   type CivilizationDefinition,
@@ -589,7 +587,6 @@ export type MultiTownTopologyNode = {
 export type MultiTownTopology = {
   readonly civilizationId: string;
   readonly townCount: number;
-  readonly outsideValveScale: number;
   readonly nodes: readonly MultiTownTopologyNode[];
   readonly routes: readonly InterTownRouteTerms[];
 };
@@ -657,7 +654,6 @@ export function generateMultiTownTopology(
   options: {
     readonly seed?: string;
     readonly civilizationId?: string;
-    readonly outsideValveScale?: number;
     readonly named10?: boolean;
   } = {},
 ): MultiTownTopology {
@@ -676,7 +672,6 @@ export function generateMultiTownTopology(
   const civilizationId =
     options.civilizationId ??
     (useNamed10 ? CIVILIZATION_10TOWN_G2_ID : `${CIVILIZATION_NTOWN_G2_PREFIX}${townCount}`);
-  const outsideValveScale = options.outsideValveScale ?? computeOutsideValveScale(townCount);
 
   if (useNamed10 && townCount === 10) {
     const nodes: MultiTownTopologyNode[] = TEN_TOWN_ARCHETYPES.map((spec) => ({
@@ -694,7 +689,7 @@ export function generateMultiTownTopology(
     for (const [from, to, winding] of TEN_TOWN_CORRIDORS) {
       addUniqueRoute(routes, seen, byId.get(from)!, byId.get(to)!, winding);
     }
-    return deepFreeze({ civilizationId, townCount, outsideValveScale, nodes, routes });
+    return deepFreeze({ civilizationId, townCount, nodes, routes });
   }
 
   // Scalable ring-and-regional-hub network for arbitrary N in [2, 100].
@@ -793,7 +788,7 @@ export function generateMultiTownTopology(
     }
   }
 
-  return deepFreeze({ civilizationId, townCount, outsideValveScale, nodes, routes });
+  return deepFreeze({ civilizationId, townCount, nodes, routes });
 }
 
 // --- Opening builder for any archetype town and configurable resident count ---------------------
@@ -1736,7 +1731,6 @@ export function buildMultiTownCivilization(
       freightStationId: namespacedId(node.namespacePrefix, 'freight-station'),
       routes: topology.routes.filter((r) => r.towns.includes(node.townId)),
       townCount: topology.townCount,
-      outsideValveScale: topology.outsideValveScale,
       coordinatesKm: node.coordinatesKm,
       borderDistanceKm: node.borderDistanceKm,
     };
@@ -1765,7 +1759,6 @@ export function buildMultiTownCivilization(
     dayLengthMs: CIV_G2_DAY_MS,
     startsAt: CIV_G2_STARTS_AT,
     townCount: topology.townCount,
-    outsideValveScale: topology.outsideValveScale,
     towns: topology.nodes.map((node) => ({
       townId: node.townId,
       namespacePrefix: node.namespacePrefix,
@@ -1783,16 +1776,12 @@ export function civilization10TownG2(
   options: {
     readonly seed?: string;
     readonly residentsPerTown?: number;
-    readonly outsideValveScale?: number;
   } = {},
 ) {
   const topology = generateMultiTownTopology(10, {
     civilizationId: CIVILIZATION_10TOWN_G2_ID,
     named10: true,
     ...(options.seed === undefined ? {} : { seed: options.seed }),
-    ...(options.outsideValveScale === undefined
-      ? {}
-      : { outsideValveScale: options.outsideValveScale }),
   });
   return buildMultiTownCivilization(topology, options);
 }
@@ -1803,15 +1792,11 @@ export function civilizationNTownG2(
   options: {
     readonly seed?: string;
     readonly residentsPerTown?: number;
-    readonly outsideValveScale?: number;
   } = {},
 ) {
   const topology = generateMultiTownTopology(townCount, {
     named10: false,
     ...(options.seed === undefined ? {} : { seed: options.seed }),
-    ...(options.outsideValveScale === undefined
-      ? {}
-      : { outsideValveScale: options.outsideValveScale }),
   });
   return buildMultiTownCivilization(topology, options);
 }

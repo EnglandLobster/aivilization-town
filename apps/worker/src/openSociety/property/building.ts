@@ -37,7 +37,7 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
-import { currentPortDepthUsage } from '../outsidePortCommands';
+import { outsidePortOf } from '../outside';
 import { applyOpenSocietyEffects } from '../state';
 import { isCount, isName, isPositive, nowOf, refuse } from './context';
 import { BUILDING_OF, publishedParcel } from './land';
@@ -140,7 +140,7 @@ function begin(
     world: running.world,
     manifest,
     site: w3PropertyStateOf(running.world).construction!.open[processId]!,
-    portUsage: currentPortDepthUsage(state),
+    port: outsidePortOf(state, manifest),
     requestId: `${requestId}:site`,
     nextSequence: running.worldSequence + 1,
     at: nowOf(context),

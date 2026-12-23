@@ -24,8 +24,6 @@ export type CivilizationManifest = {
   readonly foundedAt: number;
   /** Total active member towns in the civilization (optional for legacy manifests). */
   readonly townCount?: number;
-  /** Active Outside World Node 0 valve scale derived from `townCount` or explicit override. */
-  readonly outsideValveScale?: number;
 };
 
 export function civilizationPaths(root: string): {

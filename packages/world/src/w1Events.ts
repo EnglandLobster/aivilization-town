@@ -1,4 +1,4 @@
-import type { AccountingTransaction } from '@aivilization/economy';
+import type { AccountingTransaction, GoodSupport } from '@aivilization/economy';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
 /** A served meal consumed on the spot (dining is a process with a customer present). */
@@ -104,6 +104,16 @@ export type PortTradeSettledPayload = {
 };
 
 /**
+ * The outside looked at a closed day of the town's trade: how much of its extra buying each good
+ * still has, and whether visitors come to the rescue on the day that begins.
+ */
+export type OutsideSupportReviewedPayload = {
+  readonly at: number;
+  readonly support: Readonly<Record<string, GoodSupport>>;
+  readonly rescue: boolean;
+};
+
+/**
  * A definition transfer posted (definition-transfers-v1/v2; v2 adds daily rules), or an operator's
  * counterfactual intervention (`counterfactual-lab-v1`, kind `intervention`): money from a named
  * outside account into a town account, recorded in the balance of payments as a transfer.
@@ -136,6 +146,7 @@ export type ReportPeriodClosedPayload = {
  */
 export type W1EventPayloadByType = {
   readonly PortTradeSettled: PortTradeSettledPayload;
+  readonly OutsideSupportReviewed: OutsideSupportReviewedPayload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
   readonly DiningServiceServed: DiningServiceServedPayload;
   readonly ReportPeriodClosed: ReportPeriodClosedPayload;

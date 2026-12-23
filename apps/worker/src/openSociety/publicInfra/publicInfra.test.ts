@@ -16,7 +16,7 @@ import {
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { computeOutsideBalanceOfPayments, foldOutsideBopWorldEvent } from '../outsideNode';
+import { computeOutsideBalanceOfPayments, foldOutsideBopWorldEvent } from '../outside';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { buildInfrastructureProjectsView } from './index';
@@ -262,7 +262,7 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
       });
       const bop = computeOutsideBalanceOfPayments({ world: replayed, outsideBop: fold });
       expect(bop.reconciled).toBe(true);
-      expect(bop.lifetime.importBreakdown.portImportYuan).toBe(importCents / 100);
+      expect(bop.lifetime.publicWorksOutflowYuan).toBe(importCents / 100);
     }
   });
 

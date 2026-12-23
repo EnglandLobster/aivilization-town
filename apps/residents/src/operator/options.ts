@@ -88,7 +88,6 @@ export const OPERATOR_OPTIONS = {
   preset: { type: 'string' },
   'town-count': { type: 'string' },
   'residents-per-town': { type: 'string' },
-  'outside-valve-scale': { type: 'string' },
   scorecard: { type: 'boolean' },
   'town-facilities': { type: 'boolean' },
   'outside-trader': { type: 'boolean' },

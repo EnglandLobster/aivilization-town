@@ -10,21 +10,21 @@ import {
   onlineSalesSettledEvent,
   type TownDefinition,
 } from '@aivilization/world';
-import { currentPortDepthUsage } from './outsidePortCommands';
+import type { OutsidePort } from '@aivilization/economy';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 export function onlineSalesEffects(input: {
   readonly state: OpenSocietyState;
   readonly definition: TownDefinition | undefined;
   readonly simulationId: string;
-  readonly seed: string;
+  readonly port: OutsidePort | undefined;
   readonly requestId: string;
   readonly dayMs?: number;
 }): OpenSocietyEffects | undefined {
   const terms = input.definition?.gen2?.onlineTrade;
-  const portTerms = input.definition?.w1?.port;
+  const { port } = input;
   const online = input.state.world.onlineTrade;
-  if (terms === undefined || portTerms === undefined || online === undefined) return undefined;
+  if (terms === undefined || port === undefined || online === undefined) return undefined;
   if (activeOnlineListings(online).length === 0) return undefined;
   const now = input.state.world.clock.now;
   const dayMs = input.dayMs ?? 86_400_000;
@@ -34,9 +34,7 @@ export function onlineSalesEffects(input: {
   const event = onlineSalesSettledEvent({
     state: online,
     terms,
-    portTerms,
-    portSeed: input.definition?.id ?? input.seed,
-    portUsage: currentPortDepthUsage(input.state),
+    port,
     at,
     requestId: input.requestId,
     simulationId: input.simulationId,

@@ -28,12 +28,7 @@ import { ToolRefusal } from './arguments';
 import { tradeReceiptFromWorldEvents } from './aiNative/tradeReceipt';
 import { medicalReviewFact } from './facts/factIndex';
 import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts';
-import { activeExportOverridesForState } from './outsideNode';
-import {
-  currentPortDepthUsage,
-  outsidePortSeedOf,
-  outsidePortTermsOf,
-} from './outsidePortCommands';
+import { outsidePortOf } from './outside';
 
 export function dispatchOpenWorldCommand(input: {
   enterpriseAuthorization?: ControlAuthorizationPort;
@@ -54,20 +49,7 @@ export function dispatchOpenWorldCommand(input: {
       ? residencePermitPort(input.state, input.policies)
       : undefined;
   const commandId = `open-${digest([input.actorId, input.requestId]).slice(0, 32)}`;
-  const portTerms = outsidePortTermsOf(input.manifest);
-  const exportOverrides =
-    portTerms !== undefined && input.commandType === 'AgentExportCommodity'
-      ? activeExportOverridesForState(input.state, input.manifest)
-      : undefined;
-  const outsidePort =
-    portTerms === undefined
-      ? undefined
-      : {
-          terms: portTerms,
-          seed: outsidePortSeedOf(input.manifest),
-          usage: currentPortDepthUsage(input.state),
-          ...(exportOverrides === undefined ? {} : { exportOverrides }),
-        };
+  const outsidePort = outsidePortOf(input.state, input.manifest);
   const events = dispatchWorldCommand({
     ...(residencePermit === undefined
       ? {}

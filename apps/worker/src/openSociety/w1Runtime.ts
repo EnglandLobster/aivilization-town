@@ -7,7 +7,7 @@
  * The ledger is rebuilt by the same applier the handlers use (`applyLandLeaseEvent`).
  * Nothing here decides a rule; it only reads a committed fact back into the owner's ledger.
  */
-import { addPortDepthUsage, initialPortDayState, rollPortDayState } from '@aivilization/economy';
+import { NEW_PORT_BOOK, withPortTrade, type PortGoodDay } from '@aivilization/economy';
 import {
   applyLandLeaseEvent,
   createLandTenureLedger,
@@ -35,7 +35,7 @@ export function initialW1State(manifest: OpenSocietyManifest): OpenSocietyW1Stat
   const ledgers = initialLedgers(manifest);
   return {
     ...ledgers,
-    portDay: initialPortDayState(0),
+    port: NEW_PORT_BOOK,
     lastSpoilageCheckpointAt: 0,
     lastRentCheckpointAt: 0,
     lastTransferAt: 0,
@@ -133,57 +133,9 @@ export function applyW1StateEvent(
       };
     }
     next = { ...next, lastRentCheckpointAt: Math.max(next.lastRentCheckpointAt, at) };
-  } else if (event.type === 'PortTradeSettled') {
-    // The economy's own day roll: a trade on a later simulated day starts from empty depth, and a
-    // replay folds the same days in the same order.
-    const day = rollPortDayState(next.portDay, event.payload.at);
-    next = {
-      ...next,
-      portDay: {
-        day: day.day,
-        usage: addPortDepthUsage(
-          day.usage,
-          event.payload.commodity,
-          event.payload.direction,
-          event.payload.quantity,
-        ),
-      },
-    };
-  } else if (event.type === 'OnlineOrderPlaced') {
-    const day = rollPortDayState(next.portDay, event.payload.order.orderedAt);
-    next = {
-      ...next,
-      portDay: {
-        day: day.day,
-        usage: addPortDepthUsage(
-          day.usage,
-          event.payload.order.commodity,
-          'import',
-          event.payload.order.quantity,
-        ),
-      },
-    };
-  } else if (event.type === 'PublicInfraUpgraded') {
-    const portImports = event.payload.importPurchases.filter((p) => p.mode === 'port-v3');
-    if (portImports.length > 0) {
-      let day = rollPortDayState(next.portDay, event.payload.at);
-      let usage = day.usage;
-      for (const imp of portImports) {
-        usage = addPortDepthUsage(usage, imp.commodity, 'import', imp.quantity);
-        day = { ...day, usage };
-      }
-      next = { ...next, portDay: day };
-    }
-  } else if (event.type === 'OnlineSalesSettled') {
-    if (event.payload.sales.length > 0) {
-      let day = rollPortDayState(next.portDay, event.payload.at);
-      let usage = day.usage;
-      for (const sale of event.payload.sales) {
-        usage = addPortDepthUsage(usage, sale.commodity, 'export', sale.quantity);
-        day = { ...day, usage };
-      }
-      next = { ...next, portDay: day };
-    }
+  } else if (event.type === 'OutsideSupportReviewed') {
+    const { at, support, rescue } = event.payload;
+    next = { ...next, port: { ...next.port, reviewedAt: at, support, rescue } };
   } else if (event.type === 'ResidentMaterialsCommitted') {
     const checkpoint = event.payload.events.reduce(
       (latest, fact) =>
@@ -193,5 +145,48 @@ export function applyW1StateEvent(
     if (checkpoint !== next.lastSpoilageCheckpointAt)
       next = { ...next, lastSpoilageCheckpointAt: checkpoint };
   }
-  return next;
+  const trades = portTradesOf(event);
+  return trades.length === 0
+    ? next
+    : { ...next, port: trades.reduce((book, trade) => withPortTrade(book, trade), next.port) };
+}
+
+type PortTrade = {
+  readonly commodity: string;
+  readonly direction: keyof PortGoodDay;
+  readonly quantity: number;
+  readonly at: number;
+};
+
+/** What a committed event traded with the outside, and with the other towns. */
+function portTradesOf(event: WorldEvent): readonly PortTrade[] {
+  switch (event.type) {
+    case 'PortTradeSettled':
+      return [event.payload];
+    case 'OnlineOrderPlaced': {
+      const { commodity, quantity, orderedAt } = event.payload.order;
+      return [{ commodity, direction: 'import', quantity, at: orderedAt }];
+    }
+    case 'OnlineSalesSettled': {
+      const { at, sales } = event.payload;
+      return sales.map(({ commodity, quantity }) => ({
+        commodity,
+        direction: 'export',
+        quantity,
+        at,
+      }));
+    }
+    case 'PublicInfraUpgraded': {
+      const { at, importPurchases } = event.payload;
+      return importPurchases
+        .filter(({ mode }) => mode === 'port-v3')
+        .map(({ commodity, quantity }) => ({ commodity, direction: 'import', quantity, at }));
+    }
+    case 'InterTownShipmentArrived':
+      return [{ ...event.payload, direction: 'fromTowns' }];
+    case 'InterTownShipmentDispatched':
+      return [{ ...event.payload, direction: 'toTowns' }];
+    default:
+      return [];
+  }
 }

@@ -1,15 +1,12 @@
 import {
   getSpotPrice,
   outsideQuote,
+  portQuote as portQuoteOf,
   quoteExternalTrade,
   type AmmPool,
 } from '@aivilization/economy';
 import { townExternalTradeAnchors } from '@aivilization/world';
-import {
-  outsidePortDisplayQuote,
-  outsidePortSeedOf,
-  outsidePortTermsOf,
-} from '../outsidePortCommands';
+import { outsidePortOf } from '../outside';
 import type { QueryContext } from './queryContext';
 
 /** The one pool the outside market app quotes for a commodity, if it trades it. */
@@ -70,16 +67,10 @@ export const outsideBidCents = (c: QueryContext, commodity: string): number | un
 
 /** How many units the port still sells today; undefined where it has no daily limit. */
 export function outsideLeftToday(c: QueryContext, commodity: string): number | undefined {
-  const terms = outsidePortTermsOf(c.manifest);
-  return terms === undefined
+  const port = outsidePortOf(c.state, c.manifest);
+  return port === undefined
     ? undefined
-    : outsidePortDisplayQuote({
-        terms,
-        seed: outsidePortSeedOf(c.manifest),
-        state: c.state,
-        commodity,
-        direction: 'import',
-      })?.remaining;
+    : portQuoteOf(port, commodity, 'import', c.state.world.clock.now)?.remaining;
 }
 
 function outsideUnitCents(
@@ -87,17 +78,11 @@ function outsideUnitCents(
   commodity: string,
   direction: 'import' | 'export',
 ): number | undefined {
-  const terms = outsidePortTermsOf(c.manifest);
+  const port = outsidePortOf(c.state, c.manifest);
   const pool = outsidePoolForCommodity(c, commodity);
   const unit =
-    terms !== undefined
-      ? outsidePortDisplayQuote({
-          terms,
-          seed: outsidePortSeedOf(c.manifest),
-          state: c.state,
-          commodity,
-          direction,
-        })?.unitPrice
+    port !== undefined
+      ? portQuoteOf(port, commodity, direction, c.state.world.clock.now)?.unitPrice
       : pool === undefined
         ? undefined
         : portQuote(c, pool, direction, 1)?.unitPrice;

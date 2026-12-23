@@ -628,6 +628,8 @@ export type EnterpriseJobPostingUpdatedPayload = {
 export type PassersByServedPayload = {
   /** The meal time served (a town instant); every meal time up to it is served. */
   readonly at: number;
+  /** They came because the town's trade had drained it (absent: whoever comes by anyway). */
+  readonly rescue?: true;
   readonly servings: readonly {
     readonly offerId: string;
     readonly offerRevision: number;

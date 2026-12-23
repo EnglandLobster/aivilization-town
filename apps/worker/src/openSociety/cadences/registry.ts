@@ -18,7 +18,6 @@ export {
   advanceEnterpriseRestockCadences,
   RESTOCK_CADENCE_INTERVAL_MS,
 } from '../enterprise/restockCadence';
-export { advanceOutsideWorldNodeCadence, OUTSIDE_NODE_CADENCE_INTERVAL_MS } from '../outsideNode';
 
 export type DomainCadenceEntry = {
   readonly id: string;

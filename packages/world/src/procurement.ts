@@ -5,18 +5,15 @@
  * Pure, deterministic, zero clock/random/I/O; non-operational and insider counters are left out.
  */
 import {
-  addPortDepthUsage,
   decidePortTrade,
   getSpotPrice,
-  portDayOf,
-  portDepthRemaining,
   portGoodOf,
-  portReferencePriceAt,
+  portQuote,
   quoteExternalTrade,
   roundCents,
+  withPortTrade,
   type ExternalTradePolicy,
-  type OutsidePortTerms,
-  type PortDepthUsage,
+  type OutsidePort,
 } from '@aivilization/economy';
 import { enterpriseInsider, isEnterpriseOperational, type BuyFrom } from '@aivilization/enterprise';
 import { asCommandId, asCommandIdempotencyKey, asSimulationId } from '@aivilization/sim-core';
@@ -56,7 +53,6 @@ type Purchases = {
   readonly localSpendCents: number;
   readonly importSpendCents: number;
   readonly totalSpendCents: number;
-  readonly nextPortUsage: PortDepthUsage;
 };
 /** Why a purchase comes up short. */
 export type ProcurementShort =
@@ -90,10 +86,8 @@ export type PlanMarketProcurementInput = {
   readonly maxUnitPriceByGood?: Readonly<Record<string, number>>;
   /** Total cash budget cap across all planned allocations (cents). */
   readonly maxTotalCents: number;
-  readonly portTerms?: OutsidePortTerms;
-  readonly portSeed?: string;
-  readonly portUsage?: PortDepthUsage;
-  /** Optional legacy AMM external trade policy fallback when `portTerms` is absent. */
+  readonly port?: OutsidePort;
+  /** The AMM external trade of a town without a port. */
   readonly externalTradePolicy?: ExternalTradePolicy;
   readonly at: number;
 };
@@ -140,10 +134,10 @@ function roundQuantity(value: number): number {
 function canPortTrade(
   projection: WorldProjection,
   commodity: string,
-  portTerms: OutsidePortTerms | undefined,
+  port: OutsidePort | undefined,
   externalTradePolicy: ExternalTradePolicy | undefined,
 ): boolean {
-  if (portTerms !== undefined) return portGoodOf(portTerms, commodity) !== undefined;
+  if (port !== undefined) return portGoodOf(port.terms, commodity) !== undefined;
   const policy = projection.townSafeguards?.policy.externalTrade ?? externalTradePolicy;
   if (policy === undefined) return false;
   return resolveMarketPool(projection, { regionId: undefined, commodity }) !== undefined;
@@ -165,8 +159,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     buyFrom,
     maxUnitPriceByGood,
     maxTotalCents,
-    portTerms,
-    portSeed = '',
     externalTradePolicy,
     at,
   } = input;
@@ -182,7 +174,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
         localSpendCents: 0,
         importSpendCents: 0,
         totalSpendCents: 0,
-        nextPortUsage: input.portUsage ?? {},
       },
       reason: 'budget-exceeded',
       shortByCommodity: Object.fromEntries(
@@ -192,7 +183,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     };
   }
 
-  let workingUsage: PortDepthUsage = { ...(input.portUsage ?? {}) };
+  let port = input.port;
   const extBalances: Record<string, number> = {
     ...(projection.externalTrade?.balancesByCommodity ?? {}),
   };
@@ -204,36 +195,21 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
   let sawPriceOverCap = false;
   const shortByCommodity: Record<string, number> = {};
 
-  /** What a unit costs at the port for this much of it; a good it does not sell is dearest. */
-  const portUnitCents = (commodity: string, quantity: number): number => {
-    const good = portTerms === undefined ? undefined : portGoodOf(portTerms, commodity);
-    if (portTerms === undefined || good === undefined) return Number.POSITIVE_INFINITY;
-    const decision = decidePortTrade({
-      terms: portTerms,
-      commodity,
-      direction: 'import',
-      quantity,
-      referencePrice: portReferencePriceAt(good, portSeed, portDayOf(at)),
-      usage: {},
-      at,
-    });
-    return decision.accepted
-      ? decision.quote.total / Math.max(quantity, EPSILON)
-      : Number.POSITIVE_INFINITY;
-  };
+  /** What a unit costs at the port; a good it does not sell is dearest. */
+  const portUnitCents = (commodity: string): number =>
+    (port === undefined ? undefined : portQuote(port, commodity, 'import', at))?.unitPrice ??
+    Number.POSITIVE_INFINITY;
 
   for (const [commodity, requestedQty] of entries) {
     let remaining = roundQuantity(requestedQty);
     const maxUnitPrice = maxUnitPriceByGood?.[commodity];
-    const portAvailable = canPortTrade(projection, commodity, portTerms, externalTradePolicy);
+    const portAvailable = canPortTrade(projection, commodity, port, externalTradePolicy);
     const portCanTakeFraction = (() => {
       if (!portAvailable) return false;
-      if (portTerms === undefined) return true;
-      const good = portGoodOf(portTerms, commodity);
-      if (good === undefined) return false;
+      if (port === undefined) return true;
       const tail = roundQuantity(remaining - Math.floor(remaining + EPSILON));
       return (
-        portDepthRemaining(good, 'import', workingUsage) >=
+        (portQuote(port, commodity, 'import', at)?.remaining ?? 0) >=
         (tail > EPSILON ? tail : remaining) - EPSILON
       );
     })();
@@ -301,24 +277,14 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
 
     const fromPort = () => {
       if (!(remaining > EPSILON)) return;
-      if (portTerms !== undefined) {
-        const good = portGoodOf(portTerms, commodity);
-        if (good !== undefined) {
-          const day = portDayOf(at);
-          const referencePrice = portReferencePriceAt(good, portSeed, day);
-          const quotaLeft = portDepthRemaining(good, 'import', workingUsage);
+      if (port !== undefined) {
+        const quotaLeft = portQuote(port, commodity, 'import', at)?.remaining;
+        if (quotaLeft !== undefined) {
           if (quotaLeft < remaining - EPSILON) sawQuotaExhausted = true;
           const take = roundQuantity(Math.min(remaining, quotaLeft));
           if (take > EPSILON) {
-            const decision = decidePortTrade({
-              terms: portTerms,
-              commodity,
-              direction: 'import',
-              quantity: take,
-              referencePrice,
-              usage: workingUsage,
-              at,
-            });
+            const trade = { commodity, direction: 'import' as const, quantity: take, at };
+            const decision = decidePortTrade(port, trade);
             if (decision.accepted) {
               const totalCents = roundCents(decision.quote.total);
               const unitPriceCents = portEffectiveUnitPriceCents(totalCents, take);
@@ -338,7 +304,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
                   mode: 'port-v3',
                 });
                 importSpendCents += totalCents;
-                workingUsage = addPortDepthUsage(workingUsage, commodity, 'import', take);
+                port = { ...port, book: withPortTrade(port.book, trade) };
                 remaining = roundQuantity(remaining - take);
               }
             }
@@ -393,7 +359,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     };
 
     if (buyFrom === 'cheapest') {
-      fromCounters(portUnitCents(commodity, remaining));
+      fromCounters(portUnitCents(commodity));
       fromPort();
       fromCounters();
     } else {
@@ -411,7 +377,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     localSpendCents,
     importSpendCents,
     totalSpendCents: localSpendCents + importSpendCents,
-    nextPortUsage: workingUsage,
   };
   if (Object.keys(shortByCommodity).length > 0)
     return {
@@ -448,9 +413,7 @@ export function firmPurchaseEvents(input: {
   readonly projection: WorldProjection;
   readonly enterpriseId: string;
   readonly allocations: readonly ProcurementAllocation[];
-  readonly portTerms?: OutsidePortTerms;
-  readonly portSeed?: string;
-  readonly portUsage: PortDepthUsage;
+  readonly port?: OutsidePort | undefined;
   readonly externalTradePolicy?: ExternalTradePolicy;
   readonly simulationId: string;
   readonly requestId: string;
@@ -459,12 +422,12 @@ export function firmPurchaseEvents(input: {
 }): {
   readonly projection: WorldProjection;
   readonly events: readonly WorldEvent[];
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort | undefined;
 } {
   const { enterpriseId, simulationId, at } = input;
   const actorId = input.projection.enterprises[enterpriseId]!.ownerAgentId;
   let projection = input.projection;
-  let portUsage = input.portUsage;
+  let port = input.port;
   const events: WorldEvent[] = [];
   const emit = (event: WorldEvent) => {
     projection = applyWorldEvent(projection, event);
@@ -491,7 +454,7 @@ export function firmPurchaseEvents(input: {
         inTownCounterErrand: true,
       });
       if (bought.accepted) bought.events.forEach(emit);
-    } else if (one.mode === 'port-v3' && input.portTerms !== undefined) {
+    } else if (one.mode === 'port-v3' && port !== undefined) {
       const { commodity, quantity } = one;
       const landed = handleAgentTradePortCommand({
         command: {
@@ -503,13 +466,11 @@ export function firmPurchaseEvents(input: {
         },
         projection,
         nextSequence,
-        terms: input.portTerms,
-        seed: input.portSeed ?? '',
-        usage: portUsage,
+        port,
       });
       if (landed.status === 'accepted') {
         emit(landed.event);
-        portUsage = landed.usage;
+        port = landed.port;
       }
     } else if (input.externalTradePolicy !== undefined)
       handleAgentImportCommodityCommand({
@@ -532,5 +493,5 @@ export function firmPurchaseEvents(input: {
         policy: input.externalTradePolicy,
       }).forEach(emit);
   });
-  return { projection, events, portUsage };
+  return { projection, events, port };
 }

@@ -38,6 +38,7 @@ export * from './estateCash';
 export * from './outsideTrader';
 export * from './outsideFees';
 export * from './outsidePort';
+export * from './outsideSupport';
 export * from './definitionTransfersExecution';
 export * from './sectorTax';
 export * from './townTerms';

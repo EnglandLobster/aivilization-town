@@ -24,22 +24,17 @@
  */
 import { enterpriseWorkRoom } from './townFacilities';
 import {
-  addPortDepthUsage,
   calculateCirculatingMoneyDelta,
   createAccountingTransaction,
   createMoneyTransfer,
   economicAccount,
-  portDayOf,
-  portDepthRemaining,
   portGoodOf,
-  portReferencePriceAt,
-  portUnitPrice,
+  portQuote,
   roundCents,
+  withPortTrade,
   type AccountingTransaction,
-  type OutsidePortTerms,
-  type PortDepthUsage,
+  type OutsidePort,
   type PortGoodTerms,
-  type PortTradeDirection,
 } from '@aivilization/economy';
 import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
@@ -467,24 +462,6 @@ export function onlineShippingFee(
   });
 }
 
-export function onlineImportUnitPrice(
-  portTerms: OutsidePortTerms,
-  good: PortGoodTerms,
-  seed: string,
-  at: number,
-): number {
-  return portUnitPrice(portTerms, good, 'import', portReferencePriceAt(good, seed, portDayOf(at)));
-}
-
-export function onlineExportWillingness(
-  portTerms: OutsidePortTerms,
-  good: PortGoodTerms,
-  seed: string,
-  at: number,
-): number {
-  return portUnitPrice(portTerms, good, 'export', portReferencePriceAt(good, seed, portDayOf(at)));
-}
-
 function travelSeconds(projection: WorldProjection, from: string, to: string): number | undefined {
   if (!projection.locations[from] || !projection.locations[to]) return undefined;
   return travelSecondsFrom(projection.locations, asLocationId(from)).get(asLocationId(to));
@@ -622,18 +599,6 @@ function sellerAccount(sellerId: string, asEnterpriseId: string | undefined) {
     : economicAccount('enterprise', asEnterpriseId);
 }
 
-function hasGoodDepth(
-  portTerms: OutsidePortTerms,
-  usage: PortDepthUsage,
-  commodity: string,
-  direction: PortTradeDirection,
-  quantity: number,
-): boolean {
-  const good = portGoodOf(portTerms, commodity);
-  if (good === undefined) return false;
-  return quantity <= portDepthRemaining(good, direction, usage) + 1e-9;
-}
-
 function enterpriseStation(
   projection: WorldProjection,
   terms: OnlineTradeTerms,
@@ -654,19 +619,14 @@ export function handleAgentOnlineTradeCommand(input: {
   readonly command: CommandEnvelope<'AgentOnlineTrade', unknown>;
   readonly projection: WorldProjection;
   readonly terms?: OnlineTradeTerms;
-  readonly portTerms?: OutsidePortTerms;
-  readonly portSeed?: string;
-  readonly portUsage?: PortDepthUsage;
+  readonly port?: OutsidePort;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentOnlineTrade', reason);
   if (input.terms === undefined) return reject('online trade is not enabled in this town');
   const terms = input.terms;
-  if (input.portTerms === undefined || input.portSeed === undefined)
-    return reject('online trade requires outside-port terms');
-  const portTerms = input.portTerms;
-  const portSeed = input.portSeed;
-  const usage = input.portUsage ?? {};
+  const port = input.port;
+  if (port === undefined) return reject('online trade requires outside-port terms');
   const actorId = input.command.actorId;
   if (actorId === undefined) return reject('AgentOnlineTrade requires an actorId');
   const agent = input.projection.agents[actorId];
@@ -695,12 +655,15 @@ export function handleAgentOnlineTradeCommand(input: {
     });
 
   if (parsed.action === 'buy') {
-    const good = portGoodOf(portTerms, parsed.commodity);
-    if (good === undefined)
+    const good = portGoodOf(port.terms, parsed.commodity);
+    const quote = portQuote(port, parsed.commodity, 'import', now);
+    if (good === undefined || quote === undefined)
       return reject(refusal('port-does-not-trade', { commodity: parsed.commodity }));
-    if (!hasGoodDepth(portTerms, usage, parsed.commodity, 'import', parsed.quantity))
-      return reject(refusal('port-depth', { commodity: parsed.commodity, remaining: 0 }));
-    const unitPrice = onlineImportUnitPrice(portTerms, good, portSeed, now);
+    if (parsed.quantity > quote.remaining + 1e-9)
+      return reject(
+        refusal('port-depth', { commodity: parsed.commodity, remaining: quote.remaining }),
+      );
+    const { unitPrice } = quote;
     if (!(unitPrice > 0)) return reject(`no price for ${parsed.commodity}`);
     const itemTotal = roundCents(unitPrice * parsed.quantity);
     const shippingFee = onlineShippingFee(terms, good, parsed.quantity);
@@ -1099,7 +1062,7 @@ export function handleAgentOnlineTradeCommand(input: {
         if (!enterpriseMayOperate(sellerEnterprise, actorId, 'trade'))
           return reject(refusal('enterprise-not-yours-to-trade'));
       }
-      if (portGoodOf(portTerms, parsed.commodity) === undefined)
+      if (portGoodOf(port.terms, parsed.commodity) === undefined)
         return reject(refusal('port-does-not-trade', { commodity: parsed.commodity }));
       const inventory = sellerEnterprise?.inventory ?? agent.inventory;
       if ((inventory[parsed.commodity] ?? 0) + 1e-9 < parsed.quantity)
@@ -1239,20 +1202,17 @@ function projectionBusyReason(
 export function decideOnlineSalesAt(input: {
   readonly state: OnlineTradeState;
   readonly terms: OnlineTradeTerms;
-  readonly portTerms: OutsidePortTerms;
-  readonly portSeed: string;
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort;
   readonly at: number;
-}): { readonly sales: readonly OnlineSaleRecord[]; readonly usage: PortDepthUsage } {
-  let usage = input.portUsage;
+}): readonly OnlineSaleRecord[] {
+  let { port } = input;
   const sales: OnlineSaleRecord[] = [];
   for (const listing of activeOnlineListings(input.state)) {
-    const good = portGoodOf(input.portTerms, listing.commodity);
-    if (good === undefined) continue;
-    const willingness = onlineExportWillingness(input.portTerms, good, input.portSeed, input.at);
-    if (listing.unitPrice > willingness + 1e-9) continue;
-    const remaining = portDepthRemaining(good, 'export', usage);
-    const quantity = Math.min(listing.remaining, remaining);
+    const good = portGoodOf(port.terms, listing.commodity);
+    const quote = portQuote(port, listing.commodity, 'export', input.at);
+    if (good === undefined || quote === undefined) continue;
+    if (listing.unitPrice > quote.unitPrice + 1e-9) continue;
+    const quantity = Math.min(listing.remaining, quote.remaining);
     if (!(quantity > 1e-9)) continue;
     const total = roundCents(listing.unitPrice * quantity);
     const commission = roundCents((total * input.terms.platformFeeBps) / 10_000);
@@ -1293,9 +1253,15 @@ export function decideOnlineSalesAt(input: {
       netProceeds,
       transaction,
     });
-    usage = addPortDepthUsage(usage, listing.commodity, 'export', quantity);
+    const trade = {
+      commodity: listing.commodity,
+      direction: 'export' as const,
+      quantity,
+      at: input.at,
+    };
+    port = { ...port, book: withPortTrade(port.book, trade) };
   }
-  return { sales, usage };
+  return sales;
 }
 
 /** Apply one committed online-trade event; undefined for every other event type. */
@@ -1861,28 +1827,19 @@ export function dueOnlineSaleAt(
 export function onlineSalesSettledEvent(input: {
   readonly state: OnlineTradeState;
   readonly terms: OnlineTradeTerms;
-  readonly portTerms: OutsidePortTerms;
-  readonly portSeed: string;
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort;
   readonly at: number;
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
 }): WorldEvent {
-  const decided = decideOnlineSalesAt({
-    state: input.state,
-    terms: input.terms,
-    portTerms: input.portTerms,
-    portSeed: input.portSeed,
-    portUsage: input.portUsage,
-    at: input.at,
-  });
+  const sales = decideOnlineSalesAt(input);
   return createEventEnvelope({
     id: `${input.requestId}:event`,
     simulationId: input.simulationId,
     type: 'OnlineSalesSettled',
     occurredAt: input.at,
     sequence: input.nextSequence,
-    payload: { at: input.at, sales: decided.sales },
+    payload: { at: input.at, sales },
   });
 }

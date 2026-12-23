@@ -32,12 +32,67 @@ function portGood(spec: CountyV2GoodSpec): PortGoodTerms {
   };
 }
 
+/** Goods collected from outside now and then, a few kinds at a time. */
+const COLLECTED_KINDS: OutsidePortTerms['buying']['kinds'] = [
+  { id: 'fuel', label: '外地燃料与能源采购潮', commodities: ['柴油', '电', '原木', '板材'] },
+  {
+    id: 'clothing',
+    label: '外地服装纺织集中采购潮',
+    commodities: ['成衣', '鞋', '棉布', '日化用品'],
+  },
+  {
+    id: 'food',
+    label: '外地熟食食品补货潮',
+    commodities: ['熟食', '面粉', '挂面', '食用油', '豆腐', '猪肉'],
+  },
+  {
+    id: 'building',
+    label: '外地建材工程采购潮',
+    commodities: ['砖', '水泥', '砂石', '板材', '钢材'],
+  },
+  {
+    id: 'crops',
+    label: '外地农产粮油收购潮',
+    commodities: ['稻谷', '大米', '小麦', '大豆', '蔬菜', '鸡蛋'],
+  },
+  {
+    id: 'hardware',
+    label: '外地五金家电采购潮',
+    commodities: ['五金件', '家具', '工具', '家电', '电动车'],
+  },
+];
+
+/** What a visitor does not carry home from a counter. */
+const NOT_FOR_VISITORS = [
+  ...['水', '电', '垃圾', '店铺租金', '运输服务', '外部工业品', '外部服务'],
+  ...['黏土', '砂石', '原木', '钢材', '水泥', '化肥', '饲料', '种子'],
+];
+
 export const COUNTY_PORT: OutsidePortTerms = deepFreeze({
   version: 'outside-port',
   currency: 'CNY',
   portDistanceKm: COUNTY_PORT_DISTANCE_KM,
   freightPerKgKm: COUNTY_FREIGHT_PER_KG_KM,
   goods: COUNTY_CATALOG_GOOD_SPECS.map(portGood),
+  drift: { days: 5, most: 0.3 },
+  buying: {
+    hours: 12,
+    kindsAtOnce: 2,
+    kindsAtOnceInRescue: 3,
+    moreDepth: 0.35,
+    dearer: 0.08,
+    kinds: COLLECTED_KINDS,
+  },
+  // Trade that carries off a two-hundredth of the town's money a day would empty it within a year.
+  rescue: {
+    drainShare: 0.005,
+    buyers: 12,
+    atMinute: 15 * 60,
+    mostOverReference: 0.35,
+    maxUnitPrice: 10_000,
+    notBought: NOT_FOR_VISITORS,
+  },
+  weaning: { step: 0.25, rounds: 2, ownShare: 0.8, takenShare: 0.5, needHeld: 0.8 },
 });
 
 export function countyV2PortGood(commodity: string): PortGoodTerms {

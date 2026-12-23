@@ -21,15 +21,10 @@
 import type { AgreementEvent, Obligation } from '@aivilization/agreements';
 import {
   createMoneyTransfer,
-  decidePortTrade,
   economicAccount,
   getSpotPrice,
-  portDayOf,
-  portDepthRemaining,
-  portGoodOf,
-  portReferencePriceAt,
   quoteExternalTrade,
-  type PortDepthUsage,
+  portQuote,
 } from '@aivilization/economy';
 import {
   householdUtilityPeriodUsage,
@@ -68,7 +63,7 @@ import {
 import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
-import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
+import { outsidePortOf } from '../outside';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -262,10 +257,7 @@ export function advanceFiscalCadences(input: {
   let world = input.state.world;
   const worldEvents: WorldEvent[] = [];
   const agreementEvents: AgreementEvent[] = [];
-  const portTerms = outsidePortTermsOf(input.manifest);
-  const portSeed = outsidePortSeedOf(input.manifest);
-  let portUsageDay = -1;
-  let portUsage: PortDepthUsage = {};
+  let port = outsidePortOf(input.state, input.manifest);
   const cityLedger = readCityLedgerFamily(input.state.w3?.families.cityLedger);
   const utilityPeriodDays =
     utilityNetworkLedgerOf(world)?.law.periodDays ??
@@ -394,33 +386,12 @@ export function advanceFiscalCadences(input: {
       if (deficit <= 0) return;
       const enterprise = world.enterprises[enterpriseId];
       if (enterprise === undefined || enterprise.status === 'closed') return;
-      if (portTerms !== undefined) {
-        const good = portGoodOf(portTerms, commodity);
-        if (good === undefined) return;
-        const day = portDayOf(boundary);
-        if (day !== portUsageDay) {
-          portUsageDay = day;
-          portUsage = {};
-        }
-        const referencePrice = portReferencePriceAt(good, portSeed, day);
-        const availableCash = Math.floor(Math.max(0, enterprise.balance));
-        const remaining = portDepthRemaining(good, 'import', portUsage);
-        let lo = 0;
-        let hi = Math.min(Math.floor(deficit + 1e-9), Math.floor(remaining + 1e-9));
-        while (lo < hi) {
-          const mid = Math.ceil((lo + hi) / 2);
-          const decision = decidePortTrade({
-            terms: portTerms,
-            commodity,
-            direction: 'import',
-            quantity: mid,
-            referencePrice,
-            usage: portUsage,
-            at: boundary,
-          });
-          if (decision.accepted && decision.quote.total <= availableCash) lo = mid;
-          else hi = mid - 1;
-        }
+      if (port !== undefined) {
+        const quote = portQuote(port, commodity, 'import', boundary);
+        if (quote === undefined) return;
+        const affordable =
+          quote.unitPrice > 0 ? enterprise.balance / quote.unitPrice : Number.POSITIVE_INFINITY;
+        const lo = Math.floor(Math.min(deficit, quote.remaining, affordable) + 1e-9);
         if (lo <= 0) return;
         const handled = handleAgentTradePortCommand({
           command: {
@@ -437,15 +408,13 @@ export function advanceFiscalCadences(input: {
           },
           projection: world,
           nextSequence: input.state.worldSequence + 1 + worldEvents.length,
-          terms: portTerms,
-          seed: portSeed,
-          usage: portUsage,
+          port,
         });
         if (handled.status !== 'accepted') return;
         const event = handled.event as unknown as WorldEvent;
         world = applyWorldEvent(world, event);
         worldEvents.push(event);
-        portUsage = handled.usage;
+        port = handled.port;
         return;
       }
       const extPolicy =

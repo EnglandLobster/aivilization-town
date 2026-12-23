@@ -15,7 +15,7 @@
  *     agri/mining/building raw materials scarce.
  */
 import type { PortGoodTerms } from '@aivilization/economy';
-import { computeOutsideValveScale, type TownDefinition } from '@aivilization/world';
+import type { TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { CIV_G2_TOWN_ARCHETYPES } from './blueprints';
 import {
@@ -156,15 +156,7 @@ export const CIV_G2_ENDOWMENT_PROFILES: Readonly<
 export type CivG2TownEndowment = CivG2EndowmentProfile & {
   readonly townId: CivG2TownId;
   readonly archetype: CivG2CoreTownId;
-  readonly outsideScale: number;
 };
-
-/** Default `outsideScale` for a civilization preset. */
-export function civG2OutsideScaleOf(civilizationId: string): number {
-  if (civilizationId === CIVILIZATION_2024_G2_X10_ID) return computeOutsideValveScale(10);
-  if (civilizationId === CIVILIZATION_2024_G2_V2_ID) return computeOutsideValveScale(3);
-  return 1.0;
-}
 
 /** Deterministic small per-town jitter in `x10` so towns sharing an archetype still differ. */
 function townPriceTilt(townId: CivG2TownId, civilizationId: string): number {
@@ -187,7 +179,6 @@ export function civG2EndowmentOf(
     ...profile,
     townId,
     archetype,
-    outsideScale: civG2OutsideScaleOf(civilizationId),
     abundantPriceMultiplier:
       Math.round((profile.abundantPriceMultiplier + tilt * 0.5) * 1000) / 1000,
     scarcePriceMultiplier: Math.round((profile.scarcePriceMultiplier + tilt * 0.5) * 1000) / 1000,

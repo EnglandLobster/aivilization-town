@@ -18,7 +18,7 @@
  *      `price-band-clamped`), waking the owner/manager via `interrupts/sources.ts`.
  */
 import { nextOfferWithRevision } from '@aivilization/commerce';
-import type { PortDepthUsage } from '@aivilization/economy';
+import type { OutsidePort } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
@@ -37,7 +37,7 @@ import {
   type WorldProjection,
   makesInItsTrade,
 } from '@aivilization/world';
-import { currentPortDepthUsage } from '../outsidePortCommands';
+import { outsidePortOf } from '../outside';
 import { supplySite } from '../property/siteSupply';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -99,7 +99,7 @@ export type RunEnterpriseAutoRestockInput = {
   readonly requestId: string;
   readonly boundary: number;
   readonly nextSequence: number;
-  readonly portUsage?: PortDepthUsage;
+  readonly port?: OutsidePort | undefined;
   readonly dayLengthMs?: number;
 };
 
@@ -107,7 +107,7 @@ export type RunEnterpriseAutoRestockOutput = {
   readonly world: WorldProjection;
   readonly events: readonly WorldEvent[];
   readonly nextSequence: number;
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort | undefined;
 };
 
 /**
@@ -122,13 +122,11 @@ export function runEnterpriseAutoRestock(
   const dayLengthMs = input.dayLengthMs ?? 86_400_000;
   const dayIndex = Math.floor(boundary / dayLengthMs);
   const slotIndex = Math.floor(boundary / RESTOCK_CADENCE_INTERVAL_MS);
-  const portTerms = definition?.w1?.port;
-  const portSeed = definition === undefined ? manifest.seed : (definition.id ?? manifest.seed);
   const stateOwned = readStateOwnedState(input.world);
 
   let working = input.world;
   let seq = input.nextSequence;
-  let portUsage: PortDepthUsage = { ...(input.portUsage ?? {}) };
+  let port = input.port;
   const events: WorldEvent[] = [];
 
   const emit = (event: WorldEvent) => {
@@ -249,7 +247,7 @@ export function runEnterpriseAutoRestock(
               ? {}
               : { maxUnitPriceByGood: { [commodity]: sku.maxBuyPriceCents } }),
             maxTotalCents: availableCash,
-            ...(portTerms === undefined ? {} : { portTerms, portSeed, portUsage }),
+            ...(port === undefined ? {} : { port }),
             ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
             at: boundary,
           });
@@ -281,8 +279,7 @@ export function runEnterpriseAutoRestock(
               projection: working,
               enterpriseId: firm.enterpriseId,
               allocations: plan.allocations,
-              ...(portTerms === undefined ? {} : { portTerms, portSeed }),
-              portUsage,
+              port,
               ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
               simulationId: manifest.simulationId,
               requestId: `${requestId}:restock:${slotIndex}:${firm.enterpriseId}:${commodity}`,
@@ -290,7 +287,7 @@ export function runEnterpriseAutoRestock(
               at: boundary,
             });
             for (const event of bought.events) emit(event);
-            portUsage = bought.portUsage;
+            port = bought.port;
           }
         }
       }
@@ -321,16 +318,16 @@ export function runEnterpriseAutoRestock(
       world: working,
       manifest,
       site,
-      portUsage,
+      port,
       requestId: `${requestId}:site:${slotIndex}:${site.processId}`,
       nextSequence: seq,
       at: boundary,
     });
     for (const event of supplied.events) emit(event);
-    portUsage = supplied.portUsage;
+    port = supplied.port;
   }
 
-  return { world: working, events, nextSequence: seq, portUsage };
+  return { world: working, events, nextSequence: seq, port };
 }
 
 export type SyncEnterpriseSkuShelfResult = {
@@ -573,7 +570,7 @@ export function advanceEnterpriseRestockCadences(input: {
 
   let working = input.state.world;
   let seq = input.state.worldSequence + 1;
-  let portUsage: PortDepthUsage = currentPortDepthUsage(input.state);
+  let port = outsidePortOf(input.state, input.manifest);
   const allEvents: WorldEvent[] = [];
 
   for (const boundary of boundaries) {
@@ -583,11 +580,11 @@ export function advanceEnterpriseRestockCadences(input: {
       requestId: input.requestId,
       boundary,
       nextSequence: seq,
-      portUsage,
+      port,
     });
     working = out.world;
     seq = out.nextSequence;
-    portUsage = out.portUsage;
+    port = out.port;
     for (const ev of out.events) allEvents.push(ev);
   }
 

@@ -116,7 +116,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
       requestId: 'restock-clamp-2',
       boundary: RESTOCK_CADENCE_INTERVAL_MS * 2,
       nextSequence: run1.nextSequence,
-      portUsage: run1.portUsage,
+      port: run1.port,
     });
     const dupClampAlerts = run2.events.filter(
       (e) =>

@@ -1,5 +1,5 @@
 import type { OpenSocietyGen2State } from './gen2/earnings';
-import type { OutsideBopFold } from './outsideNode/bopFold';
+import type { OutsideBopFold } from './outside/balance';
 import type { TownStatsState } from './gen2/townStats';
 import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
@@ -79,7 +79,7 @@ import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from '.
 import type { TownArchivePolicy, TownArchiveState } from './townArchive';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import type { LandTenureLedger } from '@aivilization/premises';
-import type { PortDayState } from '@aivilization/economy';
+import type { PortBook } from '@aivilization/economy';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
@@ -248,7 +248,7 @@ export type OpenSocietyW1State = {
   readonly skills?: unknown;
   readonly leases: LandTenureLedger;
   /** The port depth used on the simulated day the last trade fell in; a later day starts empty. */
-  readonly portDay: PortDayState;
+  readonly port: PortBook;
   readonly lastSpoilageCheckpointAt: number;
   readonly lastRentCheckpointAt: number;
   readonly lastTransferAt: number;
@@ -338,7 +338,7 @@ export type OpenSocietyState = {
   readonly townArchive?: TownArchiveState;
   /** balance-of-payments-v1: present exactly when the manifest enables the policy. */
   readonly balanceOfPayments?: BalanceOfPaymentsState;
-  /** outside-world-node-v1: exact O(1) boundary-flow fold (lifetime + rolling 24h), lazy. */
+  /** exact O(1) boundary-flow fold (lifetime + rolling 24h), lazy. */
   readonly outsideBop?: OutsideBopFold;
   /** W1 application ledgers; present exactly when the manifest explicitly enables W1 features. */
   readonly w1?: OpenSocietyW1State;

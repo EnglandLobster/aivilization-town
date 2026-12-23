@@ -12,7 +12,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { canonicalJsonDigest, type CivLedgerRecord } from '@aivilization/sim-core';
-import { computeInternalCirculationShare, computeOutsideValveScale } from '@aivilization/world';
 import { journeyCashFailures, type MigrationJourney } from '@aivilization/society';
 import type { TownGazette } from '@aivilization/governance';
 import { forEachCommittedRecord } from '../../openSociety/journal';
@@ -20,6 +19,7 @@ import { forEachCommittedRecord } from '../../openSociety/journal';
 // read-side directories in `eslint.config.js`): it never writes and never flows back into a town.
 import { observationFactsOfCommits } from '../../openSociety/observation/facts/translate';
 import type { OpenSocietyCommit, OpenSocietyManifest } from '../../openSociety/types';
+import { computeInternalCirculationShare } from '../circulation';
 import {
   CIVILIZATION_LEDGER_FILE,
   CIVILIZATION_MANIFEST_FILE,
@@ -64,7 +64,6 @@ export type CivObservation = {
     readonly definitionId?: string;
     readonly definitionDigest?: string;
     readonly townCount?: number;
-    readonly outsideValveScale?: number;
   };
   readonly circulation?: {
     readonly interTownTradeVolumeCents: number;
@@ -345,12 +344,6 @@ export function observeCivilization(
       : towns.length > 0
         ? towns.length
         : undefined;
-  const outsideValveScale =
-    isRecord(civ) && typeof civ['outsideValveScale'] === 'number'
-      ? civ['outsideValveScale']
-      : townCount !== undefined
-        ? computeOutsideValveScale(townCount)
-        : undefined;
   const interTownTradeVolumeCents = reads.reduce(
     (sum, read) => sum + read.interTownTradeVolumeCents,
     0,
@@ -374,7 +367,6 @@ export function observeCivilization(
         ? { definitionDigest: civ['definitionDigest'] }
         : {}),
       ...(townCount === undefined ? {} : { townCount }),
-      ...(outsideValveScale === undefined ? {} : { outsideValveScale }),
     },
     circulation: {
       interTownTradeVolumeCents,

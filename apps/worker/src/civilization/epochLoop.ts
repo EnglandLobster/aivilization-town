@@ -54,7 +54,7 @@ import { tradeCustodyFold } from './conservation/trade';
 import { forEachCommittedRecord } from '../openSociety/journal';
 import { outboxOfCommits } from '../openSociety/federation/outbox';
 import type { OpenSocietyCommit } from '../openSociety/types';
-import { computeInternalCirculationShare, computeOutsideValveScale } from '@aivilization/world';
+import { computeInternalCirculationShare } from './circulation';
 import { civLedgerEnvelopes, type CivLedger } from './civLedger';
 import { deliveriesFor, epochWindow } from './envelopeRouter';
 
@@ -90,7 +90,6 @@ export type CivEpochResult = {
   readonly endsAt: number;
   readonly delivered: number;
   readonly sent: number;
-  readonly outsideValveScale?: number;
   readonly interTownTradeVolumeCents?: number;
   readonly externalTradeVolumeCents?: number;
   readonly internalCirculationShare?: number | null;
@@ -276,7 +275,6 @@ export async function runCivEpoch(input: {
     (sum, r) => sum + Math.max(0, r.externalTradeVolumeCents ?? 0),
     0,
   );
-  const outsideValveScale = computeOutsideValveScale(towns.length);
   const internalCirculationShare = computeInternalCirculationShare({
     interTownVolumeCents: interTownTradeVolumeCents,
     externalVolumeCents: externalTradeVolumeCents,
@@ -287,7 +285,6 @@ export async function runCivEpoch(input: {
       endsAt: window.to,
       delivered,
       sent: sentCount,
-      outsideValveScale,
       interTownTradeVolumeCents,
       externalTradeVolumeCents,
       internalCirculationShare,

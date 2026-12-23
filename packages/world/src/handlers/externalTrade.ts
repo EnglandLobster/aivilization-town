@@ -9,9 +9,7 @@ import {
   quoteExternalTrade,
   resolveInventoryRequest,
   type ExternalTradePolicy,
-  type OutsidePortTerms,
-  type PortDepthUsage,
-  type PortExportOverride,
+  type OutsidePort,
 } from '@aivilization/economy';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
 import type { CommandEnvelope } from '@aivilization/sim-core';
@@ -41,26 +39,13 @@ import {
  * imports burn into it (moneySupply falls); no export tax is charged because
  * an export is an external injection, not domestic sale revenue.
  */
-/**
- * `outside-port-v3` execution context for a town whose manifest opted into the port handler:
- * the definition's port terms, the definition id as the reference-path seed, and the day's
- * committed depth usage. Absent on old towns: they keep the AMM external trade byte-for-byte.
- */
-export type OutsidePortExecution = {
-  readonly terms: OutsidePortTerms;
-  readonly seed: string;
-  readonly usage: PortDepthUsage;
-  /** Optional per-commodity export overrides from active Outside World Node 0 demand waves. */
-  readonly exportOverrides?: Readonly<Record<string, PortExportOverride>>;
-};
-
 export function handleAgentExportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentExportCommodity', unknown>;
   readonly projection: WorldProjection;
   readonly policy: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
-  readonly outsidePort?: OutsidePortExecution;
+  readonly outsidePort?: OutsidePort;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const payloadResult = parsePayload(() =>
@@ -78,7 +63,7 @@ export function handleAgentImportCommodityCommand(input: {
   readonly policy: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
-  readonly outsidePort?: OutsidePortExecution;
+  readonly outsidePort?: OutsidePort;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const payloadResult = parsePayload(() =>
@@ -100,7 +85,7 @@ function settleOutsidePortTrade(
     readonly quantity: number;
     readonly asEnterpriseId?: string;
   },
-  outsidePort: OutsidePortExecution,
+  outsidePort: OutsidePort,
 ): WorldEvent[] {
   const commandType = direction === 'export' ? 'AgentExportCommodity' : 'AgentImportCommodity';
   const command = input.command;
@@ -140,13 +125,7 @@ function settleOutsidePortTrade(
       },
       projection: input.projection,
       nextSequence: input.nextSequence,
-      terms: outsidePort.terms,
-      seed: outsidePort.seed,
-      usage: outsidePort.usage,
-      ...(direction === 'export' &&
-      outsidePort.exportOverrides?.[payload.commodityName] !== undefined
-        ? { exportOverride: outsidePort.exportOverrides[payload.commodityName]! }
-        : {}),
+      port: outsidePort,
       ...(input.enterpriseAuthorization === undefined
         ? {}
         : { authorize: input.enterpriseAuthorization }),
@@ -182,7 +161,7 @@ function settleExternalTrade(
     readonly policy: ExternalTradePolicy;
     readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly regionalMarketsEnabled?: boolean;
-    readonly outsidePort?: OutsidePortExecution;
+    readonly outsidePort?: OutsidePort;
   },
   direction: 'export' | 'import',
   payload: {

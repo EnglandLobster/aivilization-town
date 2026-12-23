@@ -30,11 +30,7 @@ import {
   type PublicInfraUpgradedPayload,
   type WorldEvent,
 } from '@aivilization/world';
-import {
-  currentPortDepthUsage,
-  outsidePortSeedOf,
-  outsidePortTermsOf,
-} from '../outsidePortCommands';
+import { outsidePortOf } from '../outside';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const toYuan = (cents: number): number => Math.round(cents) / 100;
@@ -69,7 +65,7 @@ function effectiveMaterialsForTown(
   manifest: OpenSocietyManifest,
   spec: PublicInfraSpec,
 ): Readonly<Record<string, number>> {
-  const portTerms = outsidePortTermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
+  const portTerms = manifest.townDefinition?.w1?.port;
   const portGoods = new Set((portTerms?.goods ?? []).map((g) => g.commodity));
   const localGoods = new Set(
     Object.values(state.world.residentCommerce?.offers ?? {})
@@ -174,7 +170,7 @@ function estimateProcurement(
   actorId: string,
   materials: Readonly<Record<string, number>>,
 ) {
-  const portTerms = outsidePortTermsOf(manifest);
+  const port = outsidePortOf(state, manifest);
   const extPolicy =
     state.world.townSafeguards?.policy.externalTrade ??
     manifest.townDefinition?.economy.externalTrade;
@@ -186,13 +182,7 @@ function estimateProcurement(
     needs: materials,
     buyFrom: 'town-first',
     maxTotalCents: Number.MAX_SAFE_INTEGER,
-    ...(portTerms === undefined
-      ? {}
-      : {
-          portTerms,
-          portSeed: outsidePortSeedOf(manifest),
-          portUsage: currentPortDepthUsage(state),
-        }),
+    ...(port === undefined ? {} : { port }),
     ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
     at: state.world.clock.now,
   });
@@ -348,7 +338,7 @@ export function planPublicInfraUpgrade(input: {
 
   // 4. Real material procurement via shared `planMarketProcurement` (local counters first).
   const materials = effectiveMaterialsForTown(state, manifest, spec);
-  const portTerms = outsidePortTermsOf(manifest);
+  const port = outsidePortOf(state, manifest);
   const extPolicy =
     w.townSafeguards?.policy.externalTrade ?? manifest.townDefinition?.economy.externalTrade;
   const plan = planMarketProcurement({
@@ -359,13 +349,7 @@ export function planPublicInfraUpgrade(input: {
     needs: materials,
     buyFrom: 'town-first',
     maxTotalCents: Math.max(0, budgetCap),
-    ...(portTerms === undefined
-      ? {}
-      : {
-          portTerms,
-          portSeed: outsidePortSeedOf(manifest),
-          portUsage: currentPortDepthUsage(state),
-        }),
+    ...(port === undefined ? {} : { port }),
     ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
     at: now,
   });

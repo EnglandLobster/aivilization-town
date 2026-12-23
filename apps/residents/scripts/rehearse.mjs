@@ -65,6 +65,7 @@ if (seeds.length > 1) {
     ...(values.watch === undefined ? {} : { watch: values.watch, print }),
   });
   for (const finding of report.findings) print(`${findingText(finding)}\n`);
+  if (report.support.length > 0) print(`outside help: ${report.support.join(', ')}`);
   const { followed, worked, overtaken } = report.advice;
   if (process.env.REHEARSAL_OVERTAKEN) print(JSON.stringify(overtaken, null, 1));
   print(

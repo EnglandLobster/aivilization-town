@@ -1,7 +1,7 @@
 /**
  * The `market` table.
  */
-import { portDepthRemaining } from '@aivilization/economy';
+import { portQuote as portQuoteOf, type PortQuote } from '@aivilization/economy';
 import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
   interTownV2BoardView,
@@ -18,13 +18,7 @@ import {
   buildSellerReputationIndex,
   sellerReputationFor,
 } from '../../marketReputation/view';
-import { outsideWorldMarketView } from '../../outsideNode';
-import {
-  currentPortDepthUsage,
-  outsidePortDisplayQuote,
-  outsidePortSeedOf,
-  outsidePortTermsOf,
-} from '../../outsidePortCommands';
+import { outsidePortOf } from '../../outside';
 import { liveOfferAvailable } from '../executors/shared';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { outsidePoolForCommodity, portQuote } from '../sourcing';
@@ -118,19 +112,12 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   // Online import quotes (when online-trade-v1 enabled and not mineOnly).
   const onlineTerms = manifest.townDefinition?.gen2?.onlineTrade;
   if (!mineOnly && onlineTerms !== undefined && sideFilter !== 'buy') {
-    const portTerms = outsidePortTermsOf(manifest);
-    const seed = outsidePortSeedOf(manifest);
-    const commodities =
-      args.filter !== undefined ? [args.filter] : (portTerms?.goods ?? []).map((g) => g.commodity);
-    if (portTerms !== undefined) {
+    const port = outsidePortOf(state, manifest);
+    if (port !== undefined) {
+      const commodities =
+        args.filter !== undefined ? [args.filter] : port.terms.goods.map((g) => g.commodity);
       for (const commodity of commodities) {
-        const quote = outsidePortDisplayQuote({
-          terms: portTerms,
-          seed,
-          state,
-          commodity,
-          direction: 'import',
-        });
+        const quote = portQuoteOf(port, commodity, 'import', w.clock.now);
         if (quote === undefined) continue;
         rows.push({
           channel: 'online',
@@ -148,48 +135,33 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
 
   // Outside port buy/sell quotes + remaining daily quota.
   if (!mineOnly) {
-    const portTerms = outsidePortTermsOf(manifest);
-    const seed = outsidePortSeedOf(manifest);
-    const usage = currentPortDepthUsage(state);
-    if (portTerms !== undefined) {
-      for (const good of portTerms.goods) {
-        if (args.filter !== undefined && !matchesText(good.commodity, args.filter)) continue;
-        if (sideFilter === 'all' || sideFilter === 'sell') {
-          const buyFromPort = outsidePortDisplayQuote({
-            terms: portTerms,
-            seed,
-            state,
-            commodity: good.commodity,
-            direction: 'import',
-          });
-          if (buyFromPort !== undefined) {
-            rows.push({
-              channel: 'port',
-              commodity: good.commodity,
-              side: 'buy_from_port',
-              unitPriceYuan: centsToYuan(buyFromPort.unitPrice),
-              remainingToday: Math.floor(portDepthRemaining(good, 'import', usage)),
-            });
-          }
-        }
-        if (sideFilter === 'all' || sideFilter === 'buy') {
-          const sellToPort = outsidePortDisplayQuote({
-            terms: portTerms,
-            seed,
-            state,
-            commodity: good.commodity,
-            direction: 'export',
-          });
-          if (sellToPort !== undefined) {
-            rows.push({
-              channel: 'port',
-              commodity: good.commodity,
-              side: 'sell_to_port',
-              unitPriceYuan: centsToYuan(sellToPort.unitPrice),
-              remainingToday: Math.floor(portDepthRemaining(good, 'export', usage)),
-            });
-          }
-        }
+    const port = outsidePortOf(state, manifest);
+    if (port !== undefined) {
+      const row = (quote: PortQuote | undefined, side: 'buy_from_port' | 'sell_to_port') => {
+        if (quote === undefined) return;
+        const unitPriceYuan = centsToYuan(quote.unitPrice);
+        const usualYuan = centsToYuan(quote.usualUnitPrice);
+        rows.push({
+          channel: 'port',
+          commodity: quote.commodity,
+          side,
+          unitPriceYuan,
+          ...(usualYuan === unitPriceYuan ? {} : { usualYuan }),
+          remainingToday: Math.floor(quote.remaining),
+          ...(quote.collected === undefined
+            ? {}
+            : {
+                collectedBy: quote.collected.label,
+                until: formatTownTime(quote.collected.until, dayMs),
+              }),
+        });
+      };
+      for (const { commodity } of port.terms.goods) {
+        if (args.filter !== undefined && !matchesText(commodity, args.filter)) continue;
+        if (sideFilter !== 'buy')
+          row(portQuoteOf(port, commodity, 'import', w.clock.now), 'buy_from_port');
+        if (sideFilter !== 'sell')
+          row(portQuoteOf(port, commodity, 'export', w.clock.now), 'sell_to_port');
       }
     } else {
       const commodities = [...new Set(Object.values(w.marketPools).map((p) => p.commodity))].sort(
@@ -408,6 +380,5 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
     ...(freightSupply === undefined ? {} : { freightSupply }),
     ...(interTownSummary === undefined ? {} : { interTown: interTownSummary }),
-    outsideWorld: outsideWorldMarketView(state, manifest),
   };
 }

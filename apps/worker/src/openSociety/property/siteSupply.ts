@@ -11,7 +11,7 @@ import {
   workLeftMs,
   workStockAllows,
 } from '@aivilization/premises';
-import type { PortDepthUsage } from '@aivilization/economy';
+import type { OutsidePort } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
@@ -28,7 +28,6 @@ import {
   type WorldProjection,
   type WorkProficiencyTerms,
 } from '@aivilization/world';
-import { outsidePortSeedOf, outsidePortTermsOf } from '../outsidePortCommands';
 import type { OpenSocietyManifest } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -82,15 +81,14 @@ function orderFor(input: {
   readonly world: WorldProjection;
   readonly manifest: OpenSocietyManifest;
   readonly site: ConstructionSite;
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort | undefined;
   readonly at: number;
 }): Order {
-  const { world, manifest, site, portUsage, at } = input;
+  const { world, manifest, site, port, at } = input;
   const firm = world.enterprises[site.enterpriseId]!;
   const policy = firm.operatingPolicy;
   const owed = firm.earnedPayroll === undefined ? 0 : earnedPayrollArrears(firm.earnedPayroll);
   const cash = Math.max(0, Math.floor(firm.balance - owed - (policy?.cashReserveCents ?? 0)));
-  const portTerms = outsidePortTermsOf(manifest);
   const externalTradePolicy =
     world.townSafeguards?.policy.externalTrade ?? manifest.townDefinition?.economy.externalTrade;
   const caps = Object.fromEntries(
@@ -116,9 +114,7 @@ function orderFor(input: {
       buyFrom: policy?.buyFrom ?? 'cheapest',
       maxUnitPriceByGood: caps,
       maxTotalCents: Number.MAX_SAFE_INTEGER,
-      ...(portTerms === undefined
-        ? {}
-        : { portTerms, portSeed: outsidePortSeedOf(manifest), portUsage }),
+      ...(port === undefined ? {} : { port }),
       ...(externalTradePolicy === undefined ? {} : { externalTradePolicy }),
       at,
     });
@@ -175,19 +171,19 @@ export function supplySite(input: {
   readonly world: WorldProjection;
   readonly manifest: OpenSocietyManifest;
   readonly site: ConstructionSite;
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort | undefined;
   readonly requestId: string;
   readonly nextSequence: number;
   readonly at: number;
 }): {
   readonly world: WorldProjection;
   readonly events: readonly WorldEvent[];
-  readonly portUsage: PortDepthUsage;
+  readonly port: OutsidePort | undefined;
 } {
   const { manifest, site, at, requestId } = input;
   const firm = input.world.enterprises[site.enterpriseId];
   if (firm === undefined || !isEnterpriseOperational(firm))
-    return { world: input.world, events: [], portUsage: input.portUsage };
+    return { world: input.world, events: [], port: input.port };
   // Wages left from when the cash was gone come before new material.
   const settled = wagesOwedEvents({
     projection: input.world,
@@ -201,7 +197,6 @@ export function supplySite(input: {
     firm.operatingPolicy?.autoRestock === false
       ? { plan: undefined, moneyShort: false }
       : orderFor({ ...input, world: settled.projection });
-  const portTerms = outsidePortTermsOf(manifest);
   const externalTradePolicy =
     input.world.townSafeguards?.policy.externalTrade ??
     manifest.townDefinition?.economy.externalTrade;
@@ -210,8 +205,7 @@ export function supplySite(input: {
     projection: settled.projection,
     enterpriseId: firm.enterpriseId,
     allocations: plan === undefined ? [] : (plan.ok ? plan : plan.available).allocations,
-    ...(portTerms === undefined ? {} : { portTerms, portSeed: outsidePortSeedOf(manifest) }),
-    portUsage: input.portUsage,
+    port: input.port,
     ...(externalTradePolicy === undefined ? {} : { externalTradePolicy }),
     simulationId: manifest.simulationId,
     requestId: `${requestId}:buy`,
@@ -219,10 +213,10 @@ export function supplySite(input: {
     at,
   });
   const events = [...settled.events, ...bought.events];
-  const { portUsage } = bought;
+  const { port } = bought;
   const stall = stallOf(bought.projection, site, order, at);
   if (stall === undefined || !isNews(site, stall))
-    return { world: bought.projection, events, portUsage };
+    return { world: bought.projection, events, port };
   const event = createEventEnvelope({
     id: `${requestId}:stalled`,
     simulationId: manifest.simulationId,
@@ -235,6 +229,6 @@ export function supplySite(input: {
   return {
     world: applyWorldEvent(bought.projection, event),
     events: [...events, event],
-    portUsage,
+    port,
   };
 }

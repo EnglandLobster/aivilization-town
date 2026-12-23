@@ -85,6 +85,8 @@ export type RehearsalReport = {
   };
   /** Wakes of several steps during which the town's clock moved on. */
   readonly clockMovedWakes: number;
+  /** What the outside did with its extra help, in order. */
+  readonly support: readonly string[];
   readonly simulatedMs: number;
   readonly elapsedMs: number;
 };
@@ -789,9 +791,27 @@ async function play(
     refused,
     advice,
     clockMovedWakes,
+    support: supportMoves(runtime),
     simulatedMs: now(),
     elapsedMs: Date.now() - started,
   };
+}
+
+/** Every step the outside's extra help with a good was taken back or given again. */
+function supportMoves({ journal, state }: OpenSocietyRuntime): readonly string[] {
+  const shares = new Map<string, number>();
+  const moves: string[] = [];
+  for (const commit of journal.readCommits(1, state.revision))
+    for (const event of commit.worldEvents ?? []) {
+      if (event.type !== 'OutsideSupportReviewed') continue;
+      for (const [good, { share }] of Object.entries(event.payload.support)) {
+        const before = shares.get(good) ?? 1;
+        if (share !== before)
+          moves.push(`${townTime(event.payload.at)} ${good} ${before}→${share}`);
+        shares.set(good, share);
+      }
+    }
+  return moves;
 }
 
 type State = OpenSocietyRuntime['state'];

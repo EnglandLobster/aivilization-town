@@ -46,7 +46,6 @@ export const civStatus: CivSubcommand = ({ root }) => {
     definitionId: manifest.definitionId,
     towns: townIds,
     townCount: manifest.townCount ?? townIds.length,
-    outsideValveScale: manifest.outsideValveScale ?? null,
     enabledKeys: manifest.enabledKeys,
     epochMs: manifest.epochMs,
     records: records.length,

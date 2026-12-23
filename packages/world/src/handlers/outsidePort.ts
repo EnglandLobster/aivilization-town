@@ -1,28 +1,22 @@
 /**
  * `outside-port-v3` command handler and applier (Track D).
  *
- * The handler is pure: it reads the projection, the day's depth usage and the definition's port
- * terms, decides one trade and returns the event. The applier is pure too: it moves inventory,
+ * The handler is pure: it reads the projection and the town's outside port (terms and book),
+ * decides one trade and returns the event. The applier is pure too: it moves inventory,
  * balance and the money supply by exactly the transaction the event carries. The central
  * `projection.ts` dispatch line is the integration seam (RFC §7: the projection core belongs to
  * Track S); this file owns the rule and the effect so the line is one call.
  */
 import {
   addInventory,
-  addPortDepthUsage,
   assertMoneySupplyDelta,
   createMoneyTransfer,
   decidePortTrade,
   economicAccount,
   getInventoryQuantity,
-  portDayOf,
-  portDepthRemaining,
-  portGoodOf,
-  portReferencePriceAt,
   removeInventory,
-  type OutsidePortTerms,
-  type PortDepthUsage,
-  type PortExportOverride,
+  withPortTrade,
+  type OutsidePort,
 } from '@aivilization/economy';
 import {
   applyProcessEvent,
@@ -66,7 +60,8 @@ export type PortTradeHandlerResult =
   | {
       readonly status: 'accepted';
       readonly event: W1EventOf<'PortTradeSettled'>;
-      readonly usage: PortDepthUsage;
+      /** The port with this trade in its book. */
+      readonly port: OutsidePort;
     }
   | {
       readonly status: 'rejected';
@@ -145,26 +140,19 @@ function resolveActor(
 }
 
 /**
- * Decides one port trade. The price comes from the seeded reference path of the trade's day; the
- * depth is checked before anything moves, so a rejection is a pure answer with the remaining
- * quantity and no side effect.
+ * Decides one port trade. The price is the port's quote at this instant; the depth is
+ * checked before anything moves, so a rejection is a pure answer with the remaining quantity.
  */
 export function handleAgentTradePortCommand(input: {
   readonly command: PortTradeCommand;
   readonly projection: WorldProjection;
   readonly nextSequence: number;
-  readonly terms: OutsidePortTerms;
-  readonly seed: string;
-  readonly usage: PortDepthUsage;
+  readonly port: OutsidePort;
   readonly clock?: SimulationClock;
-  /** Explicit reference price for replay; absent derives it from the seed and the day. */
-  readonly referencePrice?: number;
   /** The owning context's lien verdict for tracked batches an export would remove. */
   readonly lien?: Pick<LienPort, 'activeLien' | 'mayMove'>;
   /** A collective controller's approved decision for the actor, when the enterprise has one. */
   readonly authorize?: ControlAuthorizationPort;
-  /** Optional Outside World Node 0 demand-wave export override (price & daily depth). */
-  readonly exportOverride?: PortExportOverride;
 }): PortTradeHandlerResult {
   let payload: PortTradeCommandPayload;
   try {
@@ -176,33 +164,23 @@ export function handleAgentTradePortCommand(input: {
       remaining: 0,
     };
   }
-  const good = portGoodOf(input.terms, payload.commodity);
-  if (good === undefined)
-    return {
-      status: 'rejected',
-      reason: refusal('port-does-not-trade', { commodity: payload.commodity }),
-      remaining: 0,
-    };
   const at = input.clock?.now ?? input.command.issuedAt;
-  const referencePrice =
-    input.referencePrice ?? portReferencePriceAt(good, input.seed, portDayOf(at));
-  const decision = decidePortTrade({
-    terms: input.terms,
+  const trade = {
     commodity: payload.commodity,
     direction: payload.direction,
     quantity: payload.quantity,
-    referencePrice,
-    usage: input.usage,
     at,
-    ...(input.exportOverride === undefined ? {} : { exportOverride: input.exportOverride }),
-  });
+  };
+  const decision = decidePortTrade(input.port, trade);
   if (!decision.accepted)
     return {
       status: 'rejected',
       reason:
         decision.reason === 'depth-exceeded'
           ? refusal('port-depth', { commodity: payload.commodity, remaining: decision.remaining })
-          : decision.detail,
+          : decision.reason === 'unknown-good'
+            ? refusal('port-does-not-trade', { commodity: payload.commodity })
+            : 'invalid-port-trade:quantity',
       remaining: decision.remaining,
     };
 
@@ -222,7 +200,7 @@ export function handleAgentTradePortCommand(input: {
           requiredCents: quote.total,
           availableCents: actor.balance,
         }),
-        remaining: quote.depthRemaining,
+        remaining: quote.remaining,
       };
   } else {
     const processState = input.projection.materials?.process;
@@ -244,7 +222,7 @@ export function handleAgentTradePortCommand(input: {
         return {
           status: 'rejected',
           reason: `port-export-batch-pledged:${plan.blockedBatchId}`,
-          remaining: quote.depthRemaining,
+          remaining: quote.remaining,
         };
       batchMovements = plan.events.flatMap((event) =>
         event.type === 'PerishableBatchConsumed' || event.type === 'BatchSpoiled'
@@ -274,7 +252,7 @@ export function handleAgentTradePortCommand(input: {
           required: payload.quantity,
           available: available - spoiled,
         }),
-        remaining: quote.depthRemaining,
+        remaining: quote.remaining,
       };
   }
 
@@ -319,7 +297,7 @@ export function handleAgentTradePortCommand(input: {
   return {
     status: 'accepted',
     event,
-    usage: addPortDepthUsage(input.usage, payload.commodity, payload.direction, payload.quantity),
+    port: { ...input.port, book: withPortTrade(input.port.book, trade) },
   };
 }
 

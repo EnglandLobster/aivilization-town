@@ -40,14 +40,12 @@ export function civMemberManifest(
     count: _count,
     'town-count': _townCount,
     'residents-per-town': _residentsPerTown,
-    'outside-valve-scale': _outsideValveScale,
     profile: _profile,
     ...rest
   } = values;
   void _count;
   void _townCount;
   void _residentsPerTown;
-  void _outsideValveScale;
   void _profile;
   const g2 = definition.gen2 !== undefined;
   return foundingManifest(
@@ -99,19 +97,10 @@ export const civInit: CivSubcommand = ({ root, values }) => {
     throw new Error('civ-member-definition-is-the-preset');
   assertCivilizationRootFree(root);
   const rawCount = values['residents-per-town'] ?? values.count;
-  const rawScale = values['outside-valve-scale'];
-  const parsedScale = rawScale === undefined ? undefined : Number(rawScale);
-  if (
-    parsedScale !== undefined &&
-    (!Number.isFinite(parsedScale) || parsedScale < 0 || parsedScale > 2)
-  ) {
-    throw new Error(`invalid-outside-valve-scale:${rawScale}`);
-  }
   const preset = civilizationPreset(presetName, {
     ...(rawCount === undefined ? {} : { count: integer(rawCount, 1, 2000) }),
     ...(values.seed === undefined ? {} : { seed: values.seed }),
     ...(rawTownCount === undefined ? {} : { townCount: integer(rawTownCount, 2, 100) }),
-    ...(parsedScale === undefined ? {} : { outsideValveScale: parsedScale }),
   });
   const paths = civilizationPaths(root);
   const keys: string[] = [];

@@ -102,6 +102,8 @@ export function openSocietyTownHandle(input: {
           ? 0
           : bop.exportInflowCents +
             bop.visitorSpendInflowCents +
+            bop.rescueSpendInflowCents +
+            bop.publicWorksOutflowCents +
             bop.portImportOutflowCents +
             bop.onlineImportOutflowCents +
             bop.housingImportOutflowCents;

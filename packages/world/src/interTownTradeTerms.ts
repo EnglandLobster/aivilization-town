@@ -51,11 +51,9 @@ export type CivFederationTerms = {
   readonly routes: readonly InterTownRouteTerms[];
   /** Total active member towns in the civilization (optional; defaults to single-town/legacy). */
   readonly townCount?: number;
-  /** Optional scale-tapering valve factor for Outside World Node 0 (0..2.0). */
-  readonly outsideValveScale?: number;
   /** Optional spatial position (km) of the town in the regional highway corridor network. */
   readonly coordinatesKm?: { readonly xKm: number; readonly yKm: number };
-  /** Optional physical highway distance (km) to the external border port (Outside Node 0). */
+  /** Optional physical highway distance (km) to the outside port. */
   readonly borderDistanceKm?: number;
 };
 

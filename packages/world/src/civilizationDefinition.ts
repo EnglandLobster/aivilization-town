@@ -38,8 +38,6 @@ export type CivilizationDefinition = {
   readonly routes: readonly InterTownRouteTerms[];
   /** Total active member town count when explicitly recorded (optional for legacy digests). */
   readonly townCount?: number;
-  /** Outside World Node 0 valve scale derived from townCount or explicit override (optional). */
-  readonly outsideValveScale?: number;
 };
 
 export function civilizationDefinitionDigest(definition: CivilizationDefinition): string {

@@ -116,7 +116,8 @@ export function legProblem(
     } else if (leg.kind === 'pay' || leg.kind === 'deed') {
       // Money is promised by who signs; the work may be done, and its pay received, by a firm.
       const [payer, other] = leg.kind === 'pay' ? [leg.from, leg.to] : [leg.to, leg.from];
-      if (payer === other || !isText(other, 200)) return `${at_}:parties`;
+      if (payer === other) return refusal('agreement:same-account');
+      if (!isText(other, 200)) return `${at_}:parties`;
       for (const personId of [payer, other])
         if (!parties.has(personId) && (personId === payer || !personId.startsWith('enterprise:')))
           return refusal('agreement:payment-between-others', { personId });

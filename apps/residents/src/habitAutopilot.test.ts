@@ -316,6 +316,22 @@ describe('autonomy invariant and calm zero-LLM habit execution', () => {
     });
   });
 
+  test('who went somewhere themselves is awake there, whatever habit is due', () => {
+    const arrived = (locationId: string, wasAwakeLast: boolean) =>
+      evaluateCalmHabitAutopilot({
+        state: makeState({ now: at(2, 12, 0), locationId, routines: [defaultCommuteHabit()] }),
+        actorId: 'r1',
+        now: at(2, 12, 0),
+        lastLlmWakeAt: at(2, 11, 0),
+        wasAwakeLast,
+        wakeReason: 'body-completed:go',
+        config,
+      });
+    expect(arrived('new-home', true)).toMatchObject({ reasons: ['arrived-on-own-errand'] });
+    expect(arrived('factory-1', true).kind).toBe('autopilot');
+    expect(arrived('new-home', false).kind).toBe('autopilot');
+  });
+
   test('a hungry resident eats what they carry', () => {
     expect(
       decide(at(2, 12, 0), {

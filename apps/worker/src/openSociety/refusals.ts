@@ -89,6 +89,7 @@ declare module '@aivilization/sim-core' {
     'routine-limit': null;
     'routine-overlap': null;
     'routine-revision-conflict': null;
+    'service:already-let': { readonly until: number };
     'service:building-under-way': null;
     'service:insufficient-funds': null;
     'service:offer-inactive': null;

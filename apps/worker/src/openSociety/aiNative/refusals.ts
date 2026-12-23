@@ -972,6 +972,10 @@ const WORDS: Dictionary = {
     message: '没有这笔抵押。',
     next: '你的产业和抵押见 query_table(topic="property", scope="mine")。',
   },
+  'service:already-let': ({ until }, { time }) => ({
+    message: `这个地方已经租给别人了，租到 ${time(until)}。`,
+    next: '别的空房见 query_table(topic="property")。',
+  }),
   'service:building-under-way': {
     message: '楼还没完工。',
     next: '完工时间见 query_table(topic="property", scope="mine")；到时镇上会自己完工，再来交付。',

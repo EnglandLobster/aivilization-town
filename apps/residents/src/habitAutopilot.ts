@@ -84,6 +84,7 @@ export const INFLECTION_REASONS = [
   'cash-low',
   'upcoming-bill',
   'election-or-vote',
+  'arrived-on-own-errand',
   'wake-reason-event',
   'no-habit-due',
 ] as const;
@@ -316,6 +317,8 @@ export type EvaluateCalmHabitAutopilotInput = {
   readonly actorId: string;
   readonly now: number;
   readonly lastLlmWakeAt?: number | undefined;
+  /** Whether the resident themselves was awake last, not the autopilot. */
+  readonly wasAwakeLast?: boolean | undefined;
   readonly wakeReason?: string | undefined;
   readonly config: CalmHabitAutopilotConfig;
   /** Optional count of pending agreements precomputed by caller (e.g. from context). */
@@ -904,6 +907,17 @@ export function evaluateCalmHabitAutopilot(
     );
   }
 
+  // Where they went themselves, other than home or to work, they went for something: the town said
+  // it would wake them there.
+  const ownErrand =
+    input.wasAwakeLast === true &&
+    wakeReason === 'body-completed:go' &&
+    agent.locationId !== agent.residenceLocationId &&
+    !activeRoutines.some(
+      ({ spec }) => spec.kind === 'commute-work' && spec.placeId === agent.locationId,
+    );
+  if (ownErrand) add('arrived-on-own-errand', `at ${String(agent.locationId)}`);
+
   // Other non-calm explicit interrupts/wake reasons wake the LLM brain.
   if (
     wakeReason !== undefined &&
@@ -1283,6 +1297,8 @@ export async function executeCalmHabitAutopilot(input: {
  */
 export class CalmHabitAutopilotTracker {
   private readonly lastLlmWakeAtByActor = new Map<string, number>();
+  /** Whose last opportunity was their own. */
+  private readonly awakeLast = new Set<string>();
   private readonly seenBallotIdsByActor = new Map<string, Set<string>>();
   private readonly lastEvaluatedBallotsByActor = new Map<string, readonly string[]>();
   private totalOpportunities = 0;
@@ -1298,12 +1314,16 @@ export class CalmHabitAutopilotTracker {
   }
 
   evaluate(
-    input: Omit<EvaluateCalmHabitAutopilotInput, 'config' | 'lastLlmWakeAt' | 'seenBallotIds'>,
+    input: Omit<
+      EvaluateCalmHabitAutopilotInput,
+      'config' | 'lastLlmWakeAt' | 'wasAwakeLast' | 'seenBallotIds'
+    >,
   ): CalmHabitAutopilotDecision {
     const decision = evaluateCalmHabitAutopilot({
       ...input,
       config: this.config,
       lastLlmWakeAt: this.lastLlmWakeAtByActor.get(input.actorId),
+      wasAwakeLast: this.awakeLast.has(input.actorId),
       seenBallotIds: this.seenBallotIdsByActor.get(input.actorId),
     });
     if (decision.kind === 'wake-llm' && decision.openBallotIds !== undefined) {
@@ -1314,7 +1334,8 @@ export class CalmHabitAutopilotTracker {
     return decision;
   }
 
-  recordAutopilotTurn(): void {
+  recordAutopilotTurn(actorId: string): void {
+    this.awakeLast.delete(actorId);
     this.totalOpportunities += 1;
     this.calmAutopilotTurns += 1;
   }
@@ -1330,6 +1351,7 @@ export class CalmHabitAutopilotTracker {
     this.llmBrainWakes += 1;
     if (fallbackFromAutopilot) this.autopilotFallbacksToLlm += 1;
     this.lastLlmWakeAtByActor.set(actorId, at);
+    this.awakeLast.add(actorId);
     const ballotsToRemember = seenBallotIds ?? this.lastEvaluatedBallotsByActor.get(actorId) ?? [];
     if (ballotsToRemember.length > 0) {
       let seen = this.seenBallotIdsByActor.get(actorId);

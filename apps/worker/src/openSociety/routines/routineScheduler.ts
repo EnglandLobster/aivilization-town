@@ -436,32 +436,9 @@ function skippedExperience(
   };
 }
 
-/** A resident who went somewhere is awake there within this time; after it no habit waits. */
-const ARRIVAL_MS = 3_600_000;
-
-/**
- * Whoever set out for a place themselves does there what they came for first: no habit takes the
- * body away between their arrival and the wake it brings.
- */
-function justArrived(
-  state: OpenSocietyState,
-  resident: ResidentRuntimeState,
-  now: number,
-): boolean {
-  const intent = resident.body?.intent;
-  if (intent?.status !== 'completed' || intent.origin.kind !== 'resident') return false;
-  if (intent.legs.at(-1)?.kind !== 'go' || now - intent.stageSince >= ARRIVAL_MS) return false;
-  const last =
-    resident.lastFinishedTurnId === undefined
-      ? undefined
-      : state.turns[resident.lastFinishedTurnId];
-  return last === undefined || last.startedAt < intent.stageSince;
-}
-
 function isBusy(state: OpenSocietyState, resident: ResidentRuntimeState, now: number): boolean {
   if (resident.body?.intent?.status === 'active') return true;
   if (residentBusyUntil(state, resident.actorId) > now) return true;
-  if (justArrived(state, resident, now)) return true;
   const turn = resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
   return turn?.status === 'running';
 }

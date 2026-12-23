@@ -508,7 +508,7 @@ export async function runResidentOpportunities(
       if (!requeued) {
         acted++;
         if (autopilot !== undefined) {
-          if (ranAutopilot) autopilot.recordAutopilotTurn();
+          if (ranAutopilot) autopilot.recordAutopilotTurn(actorId);
           else
             autopilot.recordLlmWake(
               actorId,

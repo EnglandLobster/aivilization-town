@@ -260,6 +260,8 @@ export type OpportunityRunnerOptions = {
   readonly task?: (actorId: string) => string | undefined;
   /** Stops new wakes and aborts running ones; their turns are finished before the run returns. */
   readonly signal?: AbortSignal;
+  /** Stops new wakes and lets the running ones finish; the run then ends as `stopped`. */
+  readonly drain?: AbortSignal;
   readonly onEvent?: (event: OpportunityEvent) => void;
   /**
    * Test orchestration for verification mode, not a resident decision: after every population's
@@ -378,7 +380,8 @@ export async function runResidentOpportunities(
   let fatal: { readonly error: unknown } | undefined;
   let finishedSinceDrain = false;
   let arrivalDue = false;
-  const stopped = () => signal?.aborted === true;
+  const stopped = () => signal?.aborted === true || options.drain?.aborted === true;
+  const stopping = AbortSignal.any([signal, options.drain].filter((one) => one !== undefined));
   const result = (status: OpportunityRunResult['status']): OpportunityRunResult => ({
     status,
     started,
@@ -612,7 +615,7 @@ export async function runResidentOpportunities(
             retryInMs: next.waitMs,
             failedRounds: next.failedRounds,
           });
-          await sleep(next.waitMs, signal);
+          await sleep(next.waitMs, stopping);
           paused = false;
           continue;
         }

@@ -46,9 +46,16 @@ export async function askOutsiders(input: {
   for (const candidate of runtime.outsidersToday()) {
     if (input.signal?.aborted || !room()) break;
     // Whoever came before them today may have taken the job or the room: the brief is of now.
-    const answer = comes(await input.ask(QUESTION, runtime.outsiderBrief(candidate), candidate.id));
-    // A run that was stopped meanwhile leaves the question open; it is asked again.
+    let said: string;
+    try {
+      said = await input.ask(QUESTION, runtime.outsiderBrief(candidate), candidate.id);
+    } catch {
+      // Nobody was reached (a stopped run, a provider that fails): the question stays open and is
+      // asked again. The wakes of the town tell an outage; a question never ends the run.
+      break;
+    }
     if (input.signal?.aborted) break;
+    const answer = comes(said);
     const came = answer === true;
     const kept = runtime.outsiderAnswers(candidate.id, came);
     if (!kept.ok) throw new Error(`outsider-answer-not-kept:${kept.error ?? 'unknown'}`);

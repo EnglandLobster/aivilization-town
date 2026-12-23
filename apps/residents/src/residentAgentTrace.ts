@@ -48,9 +48,7 @@ export function traceMessages(input: {
       const trace = input.tools.get(index);
       return trace === undefined ? message : { role: 'tool', ...trace };
     }
-    if (message.role !== 'assistant' || message.reasoningContent === undefined) return message;
-    const { reasoningContent, ...rest } = message;
-    return { ...rest, reasoningChars: reasoningContent.length };
+    return message;
   });
 }
 

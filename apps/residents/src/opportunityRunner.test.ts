@@ -98,3 +98,28 @@ test('a stop signal starts no further wake or model request and resumes from the
     replayed.close();
   }
 });
+
+test('a drain starts nobody else and lets the wake that is running finish', async () => {
+  const { root, runtime } = town(3);
+  const draining = new AbortController();
+  const ended = await runResidentOpportunities({
+    runtime,
+    endpoint: 'http://127.0.0.1:1',
+    token: () => 'unused',
+    directory: (actorId) => join(root, 'driver', actorId),
+    concurrency: 1,
+    timeoutMs: 30_000,
+    failure: { kind: 'hand-back', outage: OUTAGE },
+    drain: draining.signal,
+    createDriver: () => ({
+      id: 'scripted-drain',
+      async run({ signal }) {
+        draining.abort('token-limit-near');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { status: signal.aborted ? 'provider-error' : 'completed', summary: '' };
+      },
+    }),
+  });
+  expect(ended).toMatchObject({ status: 'stopped', started: 1, acted: 1 });
+  runtime.close();
+});

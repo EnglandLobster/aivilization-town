@@ -290,6 +290,46 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
   });
 
+  test('a repayment that is refused asks nothing of the spouse, one that is made says what they paid', () => {
+    const { runtime } = freshCountyG2(40);
+    const [head, spouse] = marriedCouple(runtime);
+    seedAgentCash(runtime, head, 1_000);
+    seedAgentCash(runtime, spouse, 100_000);
+    const cash = () => [head, spouse].map((id) => runtime.state.world.agents[id]!.balance);
+    const repay = (requestId: string, args: Record<string, unknown>) => {
+      runtime.beginTurn(head);
+      const result = runtime.invoke(head, {
+        name: 'bank_account',
+        arguments: { action: 'repay', ...args },
+        requestId,
+      });
+      runtime.finishTurn(head, { summary: '' });
+      return result;
+    };
+    expect(repay('no-such-loan', { amount_yuan: 10.29, loan_id: 'loan-none' }).ok).toBe(false);
+    expect(repay('no-loan', { amount_yuan: 10.29 }).ok).toBe(false);
+    expect(cash()).toEqual([1_000, 100_000]);
+
+    runtime.beginTurn(head);
+    const lent = runtime.invoke(head, {
+      name: 'bank_account',
+      arguments: { action: 'borrow', amount_yuan: 100 },
+      requestId: 'small-loan',
+    });
+    runtime.finishTurn(head, { summary: '' });
+    expect(lent.ok, JSON.stringify(lent)).toBe(true);
+    seedAgentCash(runtime, head, 1_000);
+    // More is offered than is owed: the debt decides what the spouse adds.
+    const paid = repay('repay-with-aid', { amount_yuan: 500 });
+    expect(paid.ok, JSON.stringify(paid)).toBe(true);
+    const [left, spouseLeft] = cash();
+    expect(left).toBe(0);
+    expect(spouseLeft).toBeGreaterThan(100_000 - 12_000);
+    expect(spouseLeft).toBeLessThanOrEqual(100_000 - 9_000);
+    expect(JSON.stringify(paid)).toContain('其中配偶');
+    expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
+  });
+
   test('mortgage full loop: 30% down -> land_grant -> mortgage borrow -> build 60㎡ -> lease -> repay & auto-release', () => {
     const { dir, runtime } = freshCountyG2(40);
     const [buyer, authority] = marriedCouple(runtime);

@@ -129,12 +129,12 @@ export function resolveEnterprisePremisesHolding(input: {
   readonly explicitPremisesId?: string;
 }):
   | { readonly ok: true; readonly holding: VenuePremisesHolding; readonly payee: BundleParty }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   const { state, manifest, actorId, enterpriseId, explicitPremisesId } = input;
   const world = state.world;
   const ent = world.enterprises[enterpriseId];
   if (ent === undefined || ent.status === 'closed') {
-    return { ok: false, reason: 'custom-venue:unknown-enterprise' };
+    return { ok: false, reason: refusal('enterprise-closed') };
   }
   if (ent.ownerAgentId !== actorId) {
     return { ok: false, reason: refusal('enterprise-owner-only') };
@@ -566,7 +566,7 @@ export function planPublishBundle(input: {
   if (input.enterpriseId !== undefined) {
     const ent = world.enterprises[input.enterpriseId];
     if (ent === undefined || ent.status === 'closed') {
-      return { status: 'rejected', reason: 'bundle:unknown-enterprise' };
+      return { status: 'rejected', reason: refusal('enterprise-closed') };
     }
     if (ent.ownerAgentId !== input.actorId) {
       return { status: 'rejected', reason: refusal('enterprise-owner-only') };

@@ -24,6 +24,7 @@ import { replicateCommand } from './replicate';
 import { reportCommand } from './report';
 import { runCommand } from './run';
 import { serveCommand } from './serve';
+import { storyCommand } from './story';
 import { verifyCommand } from './verify';
 import { verifyJournalCommand } from './verifyJournal';
 import { vitalityCommand } from './vitalityCommand';
@@ -47,6 +48,7 @@ export const OPERATOR_HELP =
     ...recoverJournalCommand.help,
     ...verifyJournalCommand.help,
     ...reportCommand.help,
+    ...storyCommand.help,
     ...definitionCommand.help,
     ...metricsCommand.help,
     ...vitalityCommand.help,

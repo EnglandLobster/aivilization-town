@@ -28,6 +28,7 @@ import {
   resolveResidentDriver,
   withTownMemoryDefault,
 } from '../residentDriver';
+import { createRunGuard, RUN_USAGE_FILE } from '../runGuard';
 import { residentReport, verifyResidentChain, writeResidentReportJson } from '../report';
 import { startResidentServer } from '../server';
 import {
@@ -138,6 +139,10 @@ export const runCommand: OperatorCommand = {
     '  run     --root DIR --turns 4 --mode free|verification [--driver agent] [--model MODEL] [--concurrency N]',
     '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
     '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
+    '          (or AIVILIZATION_LLM_API_KEY_FILE, a file holding it)',
+    `          AIVILIZATION_LLM_MAX_TOTAL_TOKENS=N bounds the town over all its runs (counted in DIR/${RUN_USAGE_FILE}): near it no new wake`,
+    '          starts and the running ones finish; AIVILIZATION_LLM_SERVED_MODEL=NAME ends the run when the server answers as another model.',
+    '          With either set, an answer about access, quota or rate (401, 402, 403, 429) ends the run too',
     '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY=N, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
     '          conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed.',
     '          Unified three-level soft compaction (one path for every model tier, tuned only by parameters):',
@@ -186,7 +191,8 @@ export const runCommand: OperatorCommand = {
     '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
     '          verification modes: one resident at a time; the first provider failure ends the run',
-    '          SIGINT/SIGTERM: running wakes are aborted, their turns finished (or handed back), the report written',
+    '          SIGINT/SIGTERM: no new wake starts, the running ones finish and the report is written; a second signal',
+    '          aborts the running ones (their turns are finished, or handed back)',
     '          [--brain-tiers FILE] (heterogeneous-brain-v1 towns): {"version":"brain-ledger-v2","models":{"A":..,"B":..,"C":..}}',
     "          routes each wake to its tier's model;",
     '          [--brain-routing uniform] one model for every tier (wake rules unchanged)',
@@ -195,6 +201,37 @@ export const runCommand: OperatorCommand = {
     '          refused acts redrawn) or four myopic rules; acts per wake default to a geometric draw with mean 4.66',
   ],
   async run({ root, values }) {
+    const controller = new AbortController();
+    const draining = new AbortController();
+    let stopReason: string | undefined;
+    const drain = (reason: string) => {
+      stopReason ??= reason;
+      draining.abort(reason);
+    };
+    const abort = (reason: string) => {
+      stopReason = reason;
+      controller.abort(reason);
+    };
+    const {
+      AIVILIZATION_LLM_MAX_TOTAL_TOKENS: totalTokens,
+      AIVILIZATION_LLM_SERVED_MODEL: served,
+    } = process.env;
+    const guard =
+      values.brain !== undefined || !(totalTokens || served)
+        ? undefined
+        : createRunGuard({
+            root,
+            concurrency: integer(values.concurrency, 1, MAX_RUN_CONCURRENCY),
+            ...(totalTokens
+              ? { maxTotalTokens: integer(totalTokens, 1, Number.MAX_SAFE_INTEGER) }
+              : {}),
+            ...(served ? { servedModel: served } : {}),
+            drain,
+            stop: (reason) => {
+              process.exitCode = 1;
+              abort(reason);
+            },
+          });
     // Resolved before the town is opened or anyone's opportunity is taken.
     const resolved = resolveResidentDriver({
       driver: values.driver,
@@ -205,6 +242,7 @@ export const runCommand: OperatorCommand = {
       brain: values.brain,
       brainSeed: values['brain-seed'],
       brainSteps: values['brain-steps'],
+      fetch: guard?.fetch,
     });
     const concurrencyBeforeRun = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
     const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
@@ -235,16 +273,15 @@ export const runCommand: OperatorCommand = {
     });
     const wakeStepGuardrail =
       values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
-    const controller = new AbortController();
-    const stop = () => controller.abort('run-stopped');
+    const stop = () => (draining.signal.aborted ? abort('run-stopped') : drain('stop-signal'));
     const removeStop = () => {
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
     };
     // Registered before the town opens: a stop during startup leaves the journal consistent and
     // the run starts no wake or model request.
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
     let opened: ReturnType<typeof openOperatorRuntime>;
     try {
       opened = openOperatorRuntime(
@@ -350,6 +387,7 @@ export const runCommand: OperatorCommand = {
         ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
         ...(calmHabitAutopilot.mode === 'on' ? { calmHabitAutopilot } : {}),
         signal: controller.signal,
+        drain: draining.signal,
         // People outside are asked whether they come, on the tier-C model.
         ...(config.kind === 'agent'
           ? {
@@ -376,7 +414,7 @@ export const runCommand: OperatorCommand = {
       });
       wakeLocalityStats = outcome.wakeLocality;
       calmAutopilotStats = outcome.calmAutopilot;
-      if (outcome.status === 'stopped') print({ status: 'stopped' });
+      if (outcome.status === 'stopped') print({ status: 'stopped', reason: stopReason });
       if (outcome.status === 'until-reached')
         print({ status: 'until-reached', simulationTime: runtime.state.world.clock.now });
       if (
@@ -426,6 +464,7 @@ export const runCommand: OperatorCommand = {
           observerCommand: `pnpm residents serve --root ${root}`,
           ...(wakeLocalityStats === undefined ? {} : { wakeLocality: wakeLocalityStats }),
           ...(calmAutopilotStats === undefined ? {} : { calmAutopilot: calmAutopilotStats }),
+          ...(guard === undefined ? {} : { modelUse: guard.usage() }),
         });
       } finally {
         runtime.close();

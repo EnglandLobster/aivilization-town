@@ -546,7 +546,7 @@ function marketStall(context: FeatureOperationContext): FeatureOperationOutcome 
   const schedule = marketCalendarScheduleOf(context.definition, context.state.world);
   if (schedule === undefined) return refuse('feature-not-defined');
   const world = context.state.world;
-  if (world.transitByAgent?.[context.actorId] !== undefined) return refuse('market:in-transit');
+  if (world.transitByAgent?.[context.actorId] !== undefined) return refuse(refusal('in-transit'));
   if (isAgentOnOutwork(world, context.actorId)) return refuse(outworkAway(world, context.actorId));
   const placeId =
     typeof context.payload['placeId'] === 'string'

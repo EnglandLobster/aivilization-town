@@ -1,4 +1,5 @@
 import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   createChatCompletionClient,
@@ -9,6 +10,7 @@ import {
   type ModelGatewayConfig,
   type RoutedEndpoint,
   type ChatCompletionClient,
+  type OpenAiCompatibleFetch,
   type ModelGateway,
 } from '@aivilization/llm';
 import {
@@ -199,6 +201,12 @@ export function withTownMemoryDefault<T extends ResidentDriverConfig>(
   };
 }
 
+/** The key, or the first thing in the file that holds it, so that no command line carries it. */
+function apiKeyFrom(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const file = env.AIVILIZATION_LLM_API_KEY_FILE || undefined;
+  return env.AIVILIZATION_LLM_API_KEY || (file && readFileSync(file, 'utf8').trim());
+}
+
 export function resolveResidentDriver(
   input: {
     readonly driver?: string | undefined;
@@ -213,6 +221,8 @@ export function resolveResidentDriver(
     readonly softCompactTokens?: string | undefined;
     /** Level-1 batch low watermark; else AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS. */
     readonly softCompactLowTokens?: string | undefined;
+    /** Sends the requests (the run's guard); the process's own fetch otherwise. */
+    readonly fetch?: OpenAiCompatibleFetch | undefined;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
@@ -244,14 +254,14 @@ export function resolveResidentDriver(
       ? (input.model ?? env.AIVILIZATION_LLM_MODEL)
       : `brain:${brainClient.brain.kind}`;
   const endpoints = brainClient === undefined ? endpointsFromEnvironment(input.endpoint, env) : [];
-  const apiKey = env.AIVILIZATION_LLM_API_KEY;
+  const apiKey = apiKeyFrom(env);
   if (brainClient === undefined) {
     const missing = [
       model ? undefined : '--model (or AIVILIZATION_LLM_MODEL)',
       endpoints.length > 0
         ? undefined
         : '--endpoint (or AIVILIZATION_LLM_ENDPOINT, or AIVILIZATION_LLM_ENDPOINTS)',
-      apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY',
+      apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY (or AIVILIZATION_LLM_API_KEY_FILE)',
     ].filter((item) => item !== undefined);
     if (missing.length > 0) throw new Error(`the agent driver needs ${missing.join(', ')}`);
   }
@@ -379,6 +389,7 @@ export function resolveResidentDriver(
           client: createChatCompletionClient({
             endpoint: entry.endpoint,
             apiKey: apiKey!,
+            ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
             ...(maxAttempts === undefined ? {} : { maxAttempts }),
             ...(timeoutMs === undefined ? {} : { timeoutMs }),
             ...(sessionHeader === undefined ? {} : { sessionHeader }),

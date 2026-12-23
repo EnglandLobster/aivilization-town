@@ -277,7 +277,7 @@ import {
   nextSiteDone,
   planEnterpriseMove,
 } from '@aivilization/world';
-import { aiErr, aiOk, centsToYuan, explained } from './aiNative';
+import { aiErr, aiOk, centsToYuan, explained, residentNameOf } from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
@@ -1110,44 +1110,40 @@ export class OpenSocietyRuntime {
       },
       onMortgageRepay: ({ actorId, loanId, amountCents, requestId }) => {
         const state = this.state;
-        // Transparent household spousal shortfall aid on explicit loan repayment when spouse can cover the gap.
-        let workingState = state;
-        const borrower = state.world.agents[actorId];
-        if (borrower !== undefined && amountCents > borrower.balance) {
-          const aidPlan = buildHouseholdMutualAidEvents({
-            state,
+        const cash = state.world.agents[actorId]?.balance ?? 0;
+        // A spouse who can covers what is missing. Their money moves in the same commit as the
+        // repayment, so a repayment that is refused moves nothing.
+        const repayWithAid = (cents: number) => {
+          const plan =
+            cents <= cash
+              ? undefined
+              : buildHouseholdMutualAidEvents({
+                  state,
+                  manifest: this.manifest,
+                  actorId,
+                  shortfallCents: cents - cash,
+                  purposeNote: `家庭按揭还款互济${loanId === undefined ? '' : `：${loanId}`}`,
+                  requestId: `${requestId}:repay`,
+                  nextSequence: state.worldSequence + 1,
+                });
+          const aid = plan?.ok ? plan : undefined;
+          const aided = applyOpenSocietyEffects(state, { worldEvents: aid?.events ?? [] });
+          const handled = decideTownBankLoanRepay({
+            state: aided,
             manifest: this.manifest,
+            policies: this.policies(),
             actorId,
-            shortfallCents: Math.round(amountCents - borrower.balance),
-            purposeNote: `家庭按揭还款互济${loanId === undefined ? '' : `：${loanId}`}`,
-            requestId: `${requestId}:repay`,
-            nextSequence: state.worldSequence + 1,
+            ...(loanId === undefined ? {} : { loanId }),
+            amountCents: cents,
+            requestId,
+            nextSequence: aided.worldSequence + 1,
           });
-          if (aidPlan.ok) {
-            this.systemCommit(
-              aidPlan.spouseId,
-              `${requestId}:repay-household-aid`,
-              'household.mutual_aid',
-              { worldEvents: [...aidPlan.events] },
-              {
-                spouseId: aidPlan.spouseId,
-                recipientId: actorId,
-                amountCents: aidPlan.amountCents,
-              },
-            );
-            workingState = this.state;
-          }
-        }
-        const handled = decideTownBankLoanRepay({
-          state: workingState,
-          manifest: this.manifest,
-          policies: this.policies(),
-          actorId,
-          ...(loanId === undefined ? {} : { loanId }),
-          amountCents,
-          requestId,
-          nextSequence: workingState.worldSequence + 1,
-        });
+          return { aid, handled };
+        };
+        let { aid, handled } = repayWithAid(amountCents);
+        // More was offered than is owed: the spouse is asked only for what the debt takes.
+        if (handled.ok && aid !== undefined && handled.paidCents < amountCents)
+          ({ aid, handled } = repayWithAid(handled.paidCents));
         if (!handled.ok) {
           return aiErr(
             handled.error,
@@ -1159,7 +1155,7 @@ export class OpenSocietyRuntime {
           actorId,
           requestId,
           'bank.repay',
-          { worldEvents: [...handled.events] },
+          { worldEvents: [...(aid?.events ?? []), ...handled.events] },
           {
             loanId: handled.loanId,
             paidCents: handled.paidCents,
@@ -1168,6 +1164,9 @@ export class OpenSocietyRuntime {
             remainingDebtCents: handled.remainingDebtCents,
             status: handled.status,
             releasedLienId: handled.releasedLienId,
+            ...(aid === undefined
+              ? {}
+              : { spouseId: aid.spouseId, spousePaidCents: aid.amountCents }),
           },
         );
         return aiOk(
@@ -1186,7 +1185,7 @@ export class OpenSocietyRuntime {
                 }),
           },
           [
-            `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
+            `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元${aid === undefined ? '' : `，其中配偶（${residentNameOf(state, aid.spouseId, this.manifest)}）出 ${centsToYuan(aid.amountCents)} 元，你出 ${centsToYuan(handled.paidCents - aid.amountCents)} 元`}（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
           ],
         );
       },

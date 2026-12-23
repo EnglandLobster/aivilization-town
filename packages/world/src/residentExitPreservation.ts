@@ -12,19 +12,12 @@ import {
   ESTATE_MATERIAL_CUSTODY_POLICY,
   type EstateMaterialsState,
 } from '@aivilization/materials';
-import {
-  applySuccessionEvent,
-  assertSuccessionArrangementsState,
-  RESIDENT_SUCCESSION_POLICY,
-  type SuccessionArrangementsState,
-} from '@aivilization/society';
 import type { WorldProjection } from './projection';
 /** Explicit application protocol; no domain package imports this or reads a world projection. Not activated by optional field hydration. */
 export const RESIDENT_EXIT_PRESERVATION_POLICY = {
   version: 'resident-exit-preservation-v1',
   cash: 'resident-estate-cash-v1',
   materials: 'resident-estate-material-custody-v1',
-  arrangements: 'resident-succession-arrangements-v1',
   accountResolution: 'resident-physical-financial-account-v1',
 } as const;
 export const RESIDENT_EXIT_BANK_PRESERVATION_POLICY = {
@@ -49,7 +42,6 @@ export type ResidentExitState = {
   readonly records: Readonly<Record<string, ResidentExitRecord>>;
   readonly cash: EstateCashState;
   readonly materials: EstateMaterialsState;
-  readonly arrangements: SuccessionArrangementsState;
 };
 export type ResidentFinancialAccount = {
   readonly account: EconomicAccount;
@@ -73,10 +65,6 @@ export function emptyResidentExitState(): ResidentExitState {
       type: 'EstateMaterialCustodyEnabled',
       policy: ESTATE_MATERIAL_CUSTODY_POLICY,
     }),
-    arrangements: applySuccessionEvent(undefined, {
-      type: 'SuccessionArrangementsEnabled',
-      policy: RESIDENT_SUCCESSION_POLICY,
-    }),
   };
 }
 const validId = (v: unknown) =>
@@ -94,7 +82,7 @@ export function assertResidentExitSnapshot(w: WorldProjection) {
   const s = w.residentExits;
   if (!s) return;
   if (
-    !exact(s, ['policy', 'records', 'cash', 'materials', 'arrangements']) ||
+    !exact(s, ['policy', 'records', 'cash', 'materials']) ||
     !s.records ||
     typeof s.records !== 'object' ||
     Array.isArray(s.records) ||
@@ -105,14 +93,9 @@ export function assertResidentExitSnapshot(w: WorldProjection) {
   )
     throw Error('unsupported-resident-exit-preservation-state');
   assertEstateCashState(s.cash);
-  if (
-    s.cash.policy.version !== s.policy.cash ||
-    s.materials.policy.version !== s.policy.materials ||
-    s.arrangements.policy.version !== s.policy.arrangements
-  )
+  if (s.cash.policy.version !== s.policy.cash || s.materials.policy.version !== s.policy.materials)
     throw Error('resident-exit-owning-policy-version-mismatch');
   assertEstateMaterialsState(s.materials);
-  assertSuccessionArrangementsState(s.arrangements);
   const cash = new Set<string>(),
     bags = new Set<string>(),
     events = new Set<string>();
@@ -175,18 +158,6 @@ export function assertResidentExitSnapshot(w: WorldProjection) {
     Object.keys(s.materials.records).some((id) => !bags.has(id))
   )
     throw Error('resident-exit-orphan-custody');
-  for (const c of Object.values(s.arrangements.arrangements))
-    if (c.trigger) {
-      const r = s.records[c.ownerId];
-      if (
-        !r ||
-        c.trigger.fact.eventId !== r.populationEventId ||
-        c.trigger.fact.at !== r.at ||
-        c.trigger.fact.policyVersion !== r.populationPolicyVersion ||
-        c.trigger.fact.kind !== r.cause
-      )
-        throw Error('succession-trigger-population-event-mismatch');
-    }
 }
 /** Read current cash without inventing a living agent. Rights stay on their original economic subject; actual settlement must record this physical account explicitly. */
 export function residentPhysicalFinancialAccount(

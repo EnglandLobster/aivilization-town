@@ -64,7 +64,6 @@ import { settleDepartedProductiveWageEvent } from './productiveWages';
 import { applyPrincipalResourceControlEffects } from './resourcePrincipalControlEffects';
 import { residentLaborCommit } from './residentLabor';
 import {
-  householdEstateClaims,
   planHouseholdEstateCash,
   type HouseholdEstateSuccession,
 } from './residentHouseholdSuccession';
@@ -568,7 +567,6 @@ function settlementPayload(
     const plan = planHouseholdEstateCash({
       total: estateCash,
       order: householdSuccession.order,
-      ownClaims: householdEstateClaims(w, id, populationEventId),
       partnerIds: householdSuccession.partnerIds,
       kinIds: householdSuccession.kinIds,
       available: (residentId) =>

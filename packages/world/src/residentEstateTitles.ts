@@ -1,8 +1,7 @@
 /**
  * Titles in an estate (opening-tenure-v1 follow-up, 2026-12-13): the registered properties a dead
- * resident held pass on in the same estate settlement as their cash. A will
- * (`resident-succession-arrangements-v1`) that names a property gives it to its beneficiary; a
- * property no will names follows the household order the town recorded: a partner, else a
+ * resident held pass on in the same estate settlement as their cash, in the
+ * household order the town recorded: a partner, else a
  * registered relative (a house is not split: the first in ID order among those still living takes
  * it); with neither it passes to the public. A lien stays on the title: an heir inherits the
  * mortgage with the house. No money moves.
@@ -23,9 +22,8 @@ export type PropertyInheritedPayload = {
   readonly toIds?: readonly string[];
   /** Since co-ownership: the record after (absent on an older fact: the whole to `toId`). */
   readonly record?: PropertyRecord;
-  readonly basis: 'will' | 'partner' | 'kin' | 'public';
+  readonly basis: 'partner' | 'kin' | 'public';
   readonly populationEventId: string;
-  readonly arrangementId?: string;
   readonly at: number;
 };
 
@@ -45,22 +43,6 @@ export function estateTitleFacts(input: {
   const household = input.householdSuccession;
   const living = (id: string) =>
     Object.hasOwn(w.agents, id) && !(household?.excludedIds ?? []).includes(id);
-  // The dead resident's own instructions that triggered with this death, by property.
-  const willed = new Map<string, { beneficiaryId: string; arrangementId: string }>();
-  for (const a of Object.values(w.residentExits?.arrangements.arrangements ?? {})
-    .filter(
-      (x) =>
-        x.ownerId === input.residentId &&
-        x.status === 'triggered' &&
-        x.trigger?.fact.eventId === input.populationEventId,
-    )
-    .sort((x, y) => cmp(x.id, y.id)))
-    a.bindings.forEach((binding, index) => {
-      if (binding.kind !== 'property' || willed.has(binding.id)) return;
-      if (a.trigger?.resources[index]?.eligible === false) return;
-      if (living(a.beneficiaryId))
-        willed.set(binding.id, { beneficiaryId: a.beneficiaryId, arrangementId: a.id });
-    });
   // Heirs of one rank inherit together, in equal shares (按份共有): all living partners, else all
   // living registered relatives; with neither the share passes to the public.
   const heirs = (): { toIds: readonly string[]; basis: PropertyInheritedPayload['basis'] } => {
@@ -77,15 +59,7 @@ export function estateTitleFacts(input: {
     return { toIds: ['public'], basis: 'public' };
   };
   return titles.map((record) => {
-    const will = willed.get(record.propertyId);
-    const to =
-      will === undefined
-        ? heirs()
-        : {
-            toIds: [will.beneficiaryId],
-            basis: 'will' as const,
-            arrangementId: will.arrangementId,
-          };
+    const to = heirs();
     const moved = withShareMoved(record, input.residentId, to.toIds, w.clock.now);
     // A lien on the dead resident's own share follows it to a single heir; shared among several
     // heirs it stays on the whole of what they inherited.
@@ -105,7 +79,6 @@ export function estateTitleFacts(input: {
         toId: to.toIds[0]!,
         toIds: to.toIds,
         basis: to.basis,
-        ...('arrangementId' in to ? { arrangementId: to.arrangementId } : {}),
         record: { ...moved, liens },
         populationEventId: input.populationEventId,
         at: w.clock.now,

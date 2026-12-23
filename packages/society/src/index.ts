@@ -47,11 +47,6 @@ export * from './publicLaborBody';
 
 export * from './publicEmployment';
 
-export * from './residentSuccessionModel';
-export * from './residentSuccession';
-export * from './successionControlExecutionModel';
-export * from './successionControlExecution';
-
 export * from './residentAdmission';
 export * from './residentVitality';
 

@@ -294,7 +294,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentResourcePrincipalControlCommitted',
   'ResidentEnterpriseControlCommitted',
   'ResidentEstateCreditCommitted',
-  'ResidentSuccessionCommitted',
   'ResidentAdmissionEnabled',
   'ResidentCommonAccountsCommitted',
   'ResidentExtractionEnabled',

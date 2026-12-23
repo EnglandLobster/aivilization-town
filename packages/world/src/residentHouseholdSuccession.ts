@@ -2,15 +2,14 @@ import type { WorldProjection } from './projection';
 
 /**
  * Stage 2 household succession (`household-registry-v1`). The order is the one recorded by the
- * town, applied after the deceased's own `resident-succession-arrangements-v1` cash instruction.
- * Amounts are split in integer cents; an equal share's leftover cents go to the first resident
+ * town. Amounts are split in integer cents; an equal share's leftover cents go to the first resident
  * ID in ascending order, so no unit is lost and replay is deterministic. This module only plans the
  * existing estate cash batch; it creates no event type and moves no balance itself.
  *
  * Evidence level: `脚本`.
  */
 
-export type HouseholdSuccessionStep = 'succession' | 'partner' | 'kin-equal' | 'custody';
+export type HouseholdSuccessionStep = 'partner' | 'kin-equal' | 'custody';
 
 export type HouseholdEstateSuccession = {
   readonly order: readonly HouseholdSuccessionStep[];
@@ -20,12 +19,6 @@ export type HouseholdEstateSuccession = {
   readonly kinIds: readonly string[];
   /** Beneficiaries who are themselves due in the same instant and must not receive first. */
   readonly excludedIds?: readonly string[];
-};
-
-export type HouseholdEstateClaim = {
-  readonly beneficiaryId: string;
-  /** The written maximum for this cash instruction, in cents; absent means the whole remainder. */
-  readonly maxAmountCents?: number;
 };
 
 export type HouseholdEstateShare = {
@@ -60,13 +53,11 @@ function equalCents(
 
 /**
  * Applies the recorded order. A step with at least one available beneficiary consumes the
- * remaining cash; the `succession` step may only consume its written caps, so the rest continues
- * to partner, kin, then custody.
+ * remaining cash: partner, then kin, then custody.
  */
 export function planHouseholdEstateCash(input: {
   readonly total: number;
   readonly order: readonly HouseholdSuccessionStep[];
-  readonly ownClaims?: readonly HouseholdEstateClaim[];
   readonly partnerIds: readonly string[];
   readonly kinIds: readonly string[];
   readonly available: (residentId: string) => boolean;
@@ -82,22 +73,6 @@ export function planHouseholdEstateCash(input: {
   };
   for (const step of input.order) {
     if (remaining <= 0) break;
-    if (step === 'succession') {
-      for (const claim of [...(input.ownClaims ?? [])].sort((a, b) =>
-        cmp(a.beneficiaryId, b.beneficiaryId),
-      )) {
-        if (remaining <= 0) break;
-        if (!on(claim.beneficiaryId)) continue;
-        const cap =
-          claim.maxAmountCents === undefined
-            ? remaining
-            : Math.max(0, Math.min(remaining, claim.maxAmountCents));
-        const amount = Math.min(remaining, cap);
-        push(claim.beneficiaryId, amount, 'succession');
-        remaining -= amount;
-      }
-      continue;
-    }
     if (step === 'partner') {
       for (const share of equalCents(
         remaining,
@@ -118,38 +93,4 @@ export function planHouseholdEstateCash(input: {
     }
   }
   return { shares, custody: remaining };
-}
-
-/**
- * The dead resident's own cash instructions that actually triggered with this population event.
- * The arrangement is the authority; a title or a household link is not.
- */
-export function householdEstateClaims(
-  world: WorldProjection,
-  residentId: string,
-  populationEventId: string,
-): readonly HouseholdEstateClaim[] {
-  const claims: HouseholdEstateClaim[] = [];
-  for (const arrangement of Object.values(world.residentExits?.arrangements.arrangements ?? {})
-    .filter(
-      (a) =>
-        a.ownerId === residentId &&
-        a.status === 'triggered' &&
-        a.trigger?.fact.residentId === residentId &&
-        a.trigger.fact.eventId === populationEventId,
-    )
-    .sort((a, b) => cmp(a.id, b.id))) {
-    for (const [index, binding] of arrangement.bindings.entries())
-      if (binding.kind === 'personal-cash' && binding.duty === 'cash-settlement') {
-        const availability = arrangement.trigger?.resources[index];
-        if (availability !== undefined && !availability.eligible) continue;
-        claims.push({
-          beneficiaryId: arrangement.beneficiaryId,
-          ...(binding.maximumAmountCents === undefined
-            ? {}
-            : { maxAmountCents: binding.maximumAmountCents }),
-        });
-      }
-  }
-  return claims;
 }

@@ -4,11 +4,6 @@ import {
   assertResidentEstateCreditSnapshot,
 } from './residentEstateCredit';
 import type { EstateCreditEvent } from '@aivilization/credit';
-import type { SuccessionEvent } from '@aivilization/society';
-import {
-  prepareResidentSuccessionDeparture,
-  applyResidentSuccessionDeparture,
-} from './residentSuccessionResources';
 import {
   applyEstateCashEvent,
   captureEstateCash,
@@ -43,7 +38,6 @@ export type ResidentExitCapture = {
   readonly transactions: readonly AccountingTransaction[];
   readonly materialFlows: readonly EstateMaterialFlow[];
   readonly creditEvents?: readonly EstateCreditEvent[];
-  readonly successionEvents?: readonly SuccessionEvent[];
 };
 function source(w: WorldProjection, e: ResidentPopulationDeparture) {
   const state = w.residentExits,
@@ -128,9 +122,6 @@ export function prepareResidentExitCapture(
         transactions: cash.transactions,
         materialFlows: materials.flows,
         ...(w.estateCredit ? { creditEvents: prepareEstateCreditDeparture(w, e)! } : {}),
-        ...(w.successionControlExecutions
-          ? { successionEvents: prepareResidentSuccessionDeparture(w, e) }
-          : {}),
       },
     };
   } catch (error) {
@@ -158,7 +149,6 @@ export function applyResidentExitCapture(
         'transactions',
         'materialFlows',
         ...(w.estateCredit ? ['creditEvents'] : []),
-        ...(w.successionControlExecutions ? ['successionEvents'] : []),
       ].sort(),
     ) ||
     p.policyVersion !== state.policy.version ||
@@ -213,6 +203,5 @@ export function applyResidentExitCapture(
     cash: applyEstateCashEvent(state.cash, c),
     materials: applyEstateMaterialEvent(state.materials, m),
     records: { ...state.records, [a.agentId]: structuredClone(p.record) },
-    arrangements: applyResidentSuccessionDeparture(w, e, p.successionEvents),
   };
 }

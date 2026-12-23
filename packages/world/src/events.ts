@@ -45,7 +45,6 @@ import type { ClinicFeeChargedPayload } from './clinicCare';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
-import type { ResidentSuccessionPayload } from './residentSuccession';
 import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
 import type { ResidentMoodState } from '@aivilization/society';
@@ -2153,7 +2152,6 @@ export type WorldEventPayloadByType = {
   readonly ResidentPremisesCommitted: ResidentPremisesPayload;
   readonly PremisesFacilityUsePaid: PremisesFacilityUsePaidPayload;
   readonly ResidentEstateCreditCommitted: ResidentEstateCreditPayload;
-  readonly ResidentSuccessionCommitted: ResidentSuccessionPayload;
   readonly ResidentAdmissionEnabled: ResidentAdmissionEnabledPayload;
   readonly ResidentCommonAccountsCommitted: ResidentCommonAccountsPayload;
   readonly ResidentCommerceCommitted: ResidentCommercePayload;

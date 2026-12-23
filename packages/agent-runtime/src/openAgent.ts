@@ -473,10 +473,10 @@ export type OpenAgentFollowPolicy = {
 /**
  * `household-registry-v1`: a registered partnership is a mutual agreement (one proposal, the
  * other's acceptance of that exact revision; either side may end it alone). The succession order
- * is applied at death over what the deceased's own arrangement did not cover.
+ * is applied at death.
  */
 export const HOUSEHOLD_REGISTRY_POLICY_VERSION = 'household-registry-v1';
-export type OpenAgentHouseholdSuccessionStep = 'succession' | 'partner' | 'kin-equal' | 'custody';
+export type OpenAgentHouseholdSuccessionStep = 'partner' | 'kin-equal' | 'custody';
 export type OpenAgentHouseholdPolicy = {
   readonly version: typeof HOUSEHOLD_REGISTRY_POLICY_VERSION;
   /** Simultaneously registered partners one resident may have. */
@@ -486,7 +486,6 @@ export type OpenAgentHouseholdPolicy = {
 };
 const MOOD_DIMENSIONS: readonly OpenAgentMoodDimension[] = ['mood', 'stress'];
 const HOUSEHOLD_SUCCESSIONS: readonly OpenAgentHouseholdSuccessionStep[] = [
-  'succession',
   'partner',
   'kin-equal',
   'custody',

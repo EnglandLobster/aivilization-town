@@ -34,7 +34,6 @@ export type PrincipalControlRequest = {
 };
 export type PrincipalAuthoritySource =
   | { readonly kind: 'personal' }
-  | SuccessionControlOfferSource
   | { readonly kind: 'collective'; readonly decisionId: string; readonly charterVersion: number }
   | {
       readonly kind: 'enterprise';
@@ -55,33 +54,6 @@ export type EstateSettlementSource = {
   readonly populationEventId: string;
   readonly settledAt: number;
 };
-/** Closed, explicitly versioned offer scope; the application corroborates actual succession facts atomically. */
-export const SUCCESSION_CONTROL_OFFER_SOURCE_VERSION =
-  'resident-succession-control-offer-v1' as const;
-export type SuccessionControlOfferSource = {
-  readonly kind: 'succession';
-  readonly policyVersion: typeof SUCCESSION_CONTROL_OFFER_SOURCE_VERSION;
-  readonly executionId: string;
-  readonly arrangementId: string;
-  readonly arrangementRevision: number;
-  readonly termsRevision: number;
-  readonly populationEventId: string;
-  readonly beneficiaryId: string;
-  readonly executedAt: number;
-  readonly executeBefore: number;
-};
-export const successionControlOfferTerms = (
-  source: Pick<
-    SuccessionControlOfferSource,
-    'arrangementId' | 'termsRevision' | 'populationEventId'
-  >,
-) =>
-  JSON.stringify({
-    purpose: 'original-succession-control-handover',
-    arrangementId: source.arrangementId,
-    termsRevision: source.termsRevision,
-    populationEventId: source.populationEventId,
-  });
 export type PrincipalRequest = PrincipalControlRequest | PrincipalOperationRequest;
 export type PrincipalAuthorization<R extends PrincipalRequest = PrincipalControlRequest> = {
   readonly actorId: string;
@@ -232,43 +204,7 @@ export function assertPrincipalAuthorization<R extends PrincipalRequest>(
     return;
   }
   if (principal.kind === 'resident') {
-    if (s.kind === 'succession') {
-      if (
-        !exact(s, [
-          'kind',
-          'policyVersion',
-          'executionId',
-          'arrangementId',
-          'arrangementRevision',
-          'termsRevision',
-          'populationEventId',
-          'beneficiaryId',
-          'executedAt',
-          'executeBefore',
-        ]) ||
-        s.policyVersion !== SUCCESSION_CONTROL_OFFER_SOURCE_VERSION ||
-        ![s.executionId, s.arrangementId, s.populationEventId, s.beneficiaryId].every(
-          principalId,
-        ) ||
-        !positive(s.arrangementRevision) ||
-        !positive(s.termsRevision) ||
-        s.termsRevision > s.arrangementRevision ||
-        !time(s.executedAt) ||
-        !time(s.executeBefore) ||
-        s.executeBefore <= s.executedAt ||
-        principal.id === actorId ||
-        principal.id === s.beneficiaryId ||
-        !('command' in request) ||
-        request.command.type !== 'offer' ||
-        !['stock', 'premises', 'space', 'register', 'group'].includes(request.resourceKind) ||
-        request.command.target.kind !== 'resident' ||
-        request.command.target.id !== s.beneficiaryId ||
-        request.command.expiresAt <= s.executedAt ||
-        request.command.expiresAt > s.executeBefore ||
-        request.command.terms !== successionControlOfferTerms(s)
-      )
-        throw Error('principal-succession-finite-offer-scope-required');
-    } else if (s.kind !== 'personal' || !exact(s, ['kind']) || principal.id !== actorId)
+    if (s.kind !== 'personal' || !exact(s, ['kind']) || principal.id !== actorId)
       throw Error('principal-personal-consent-required');
   } else if (principal.kind === 'collective') {
     if (
@@ -333,11 +269,6 @@ export function decidePrincipalControl(input: {
   } catch (e) {
     return no(e instanceof Error ? e.message : 'invalid-principal-authorization');
   }
-  if (
-    authorization.source.kind === 'succession' &&
-    (authorization.source.executedAt !== at || s.offer)
-  )
-    return no('principal-succession-current-time-and-empty-offer-required');
   if (c.type === 'offer') {
     if (samePrincipal(c.target, s.controller) || !input.available(c.target))
       return no('principal-control-target-unavailable');
@@ -440,11 +371,6 @@ export function applyPrincipalControl(
   const subject = r.command.type === 'accept' ? s.offer?.target : s.controller;
   if (!subject) throw Error('principal-control-offer-missing');
   assertPrincipalAuthorization(c.authorization, subject, r, c.authorization.actorId);
-  if (
-    c.authorization.source.kind === 'succession' &&
-    (c.authorization.source.executedAt !== c.at || s.offer)
-  )
-    throw Error('principal-succession-current-time-and-empty-offer-required');
   if (r.command.type === 'inherit') {
     if (
       c.offer !== undefined ||
@@ -489,19 +415,6 @@ function samePrincipalAuthoritySource(
   switch (a.kind) {
     case 'personal':
       return true;
-    case 'succession':
-      return (
-        b.kind === 'succession' &&
-        a.policyVersion === b.policyVersion &&
-        a.executionId === b.executionId &&
-        a.arrangementId === b.arrangementId &&
-        a.arrangementRevision === b.arrangementRevision &&
-        a.termsRevision === b.termsRevision &&
-        a.populationEventId === b.populationEventId &&
-        a.beneficiaryId === b.beneficiaryId &&
-        a.executedAt === b.executedAt &&
-        a.executeBefore === b.executeBefore
-      );
     case 'collective':
       return (
         b.kind === 'collective' &&

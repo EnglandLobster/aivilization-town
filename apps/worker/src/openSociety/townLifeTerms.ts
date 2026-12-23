@@ -65,7 +65,7 @@ export const TOWN_LIFE_TERMS = {
   household: {
     version: 'household-registry-v1',
     maxPartners: 1,
-    succession: ['succession', 'partner', 'kin-equal', 'custody'],
+    succession: ['partner', 'kin-equal', 'custody'],
   } satisfies OpenAgentHouseholdPolicy,
 } as const;
 

@@ -26,11 +26,6 @@ import type {
   PublicTransitState,
   TownLogisticsState,
 } from '@aivilization/society';
-import type { SuccessionControlExecutionsState } from '@aivilization/society';
-import {
-  applyResidentSuccessionProjection,
-  assertResidentSuccessionSnapshot,
-} from './residentSuccession';
 import { applyResidentExitCapture } from './residentExitCapture';
 import { assertResidentExitSnapshot, type ResidentExitState } from './residentExitPreservation';
 import {
@@ -556,7 +551,6 @@ export type WorldProjection = {
   readonly residentExits?: ResidentExitState;
   readonly residentAdmissionPolicy?: typeof RESIDENT_ADMISSION_POLICY;
   readonly estateCredit?: EstateCreditState;
-  readonly successionControlExecutions?: SuccessionControlExecutionsState;
   readonly publicHousing?: PublicHousingState;
   readonly physicalHousingRest?: PhysicalHousingRestPolicy;
   /** open-labor-v1: no job or home is gated by housing tier, education or rank; absent: the old gates. */
@@ -864,7 +858,6 @@ export function normalizeLegacyWorldProjectionSnapshot(
   assertResidentExitSnapshot(projection);
   assertResidentAdmissionSnapshot(projection);
   assertResidentEstateCreditSnapshot(projection);
-  assertResidentSuccessionSnapshot(projection);
   assertAgentLocationReferencesValid(projection.agents, projection.locations);
   assertPhysicalLocationCapacityNotExceeded(projection.agents, projection.locations);
   assertResidentialCapacityNotExceeded(projection.agents, projection.locations);
@@ -1276,8 +1269,6 @@ function applyWorldEventUnobserved(
   if (timeSettled) return timeSettled;
   const estateCredit = applyResidentEstateCreditProjection(sourceProjection, event);
   if (estateCredit) return estateCredit;
-  const succession = applyResidentSuccessionProjection(sourceProjection, event);
-  if (succession) return succession;
   const physicalHousing = applyPhysicalHousingRestProjection(sourceProjection, event);
   if (physicalHousing) return physicalHousing;
   const moodProjection = applyMoodProjection(sourceProjection, event);
@@ -2903,7 +2894,6 @@ function applyWorldEventUnobserved(
       assertResidentExitSnapshot(departed);
       assertResidentAdmissionSnapshot(departed);
       assertResidentEstateCreditSnapshot(departed);
-      assertResidentSuccessionSnapshot(departed);
       return departed;
     }
     case 'AgentEmigrated': {
@@ -2943,7 +2933,6 @@ function applyWorldEventUnobserved(
       assertResidentExitSnapshot(departed);
       assertResidentAdmissionSnapshot(departed);
       assertResidentEstateCreditSnapshot(departed);
-      assertResidentSuccessionSnapshot(departed);
       return departed;
     }
     case 'BulletinScheduled': {

@@ -114,8 +114,6 @@ export * from './residentExitPreservation';
 export * from './residentExitCapture';
 
 export * from './residentEstateCredit';
-export * from './residentSuccession';
-export * from './residentSuccessionResources';
 export * from './residentHouseholdSuccession';
 
 export * from './residentAdmission';

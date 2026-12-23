@@ -1889,6 +1889,24 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (!recalled.content.includes('看看大米价格')) {
         throw new Error(`the note just written was not recalled: ${recalled.content}`);
       }
+      // Town-1: the second and third were noted, set no reminder, and the resident was not told.
+      for (const [when, said] of [
+        ['明天 08:00', '提醒设好了：第 2 天 08:00'],
+        ['每天 15:40', '提醒没设成'],
+        ['第 5 天 放学', '提醒没设成'],
+      ] as const) {
+        const noted = await ctx.call(
+          actor,
+          'remember_note',
+          { text: `去看看（${when}）`, when },
+          { useMemory: true },
+        );
+        const set = Object.values(ctx.runtime.state.reminders).some(
+          (one) => one.ownerId === actor && one.text.includes(when),
+        );
+        if (!noted.content.includes(said) || set !== said.includes('设好了'))
+          throw new Error(`reminder 「${when}」 (set: ${set}) was told as: ${noted.content}`);
+      }
       const wait = await ctx.mustOk(actor, 'wait_until', {
         until_time: '明天 08:00',
         summary: '等待明天集市开市',

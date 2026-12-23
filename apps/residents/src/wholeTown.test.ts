@@ -139,4 +139,5 @@ test('who would go hungry in their sleep eats first, and an eating habit wakes n
   }
   expect([...wakes]).toEqual(['free-activity']);
   expect(runtime.state.residents[clerk]!.wakeReason).toBe('activity-completed:sleep');
-});
+  // A whole night in small steps: 2 to 3 seconds on a remote runner, more on a busy one.
+}, 20_000);

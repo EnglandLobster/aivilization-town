@@ -12,7 +12,6 @@ import type {
   MaterialReservationEvent,
   MaterialAllocation,
 } from './reservationModel';
-import type { ResidentProductEvent, ResidentProductsState } from './products';
 import type { ProcessEvent, ProcessState } from './process/processModel';
 import type { AttributeBatchLedger } from './attributeBatches';
 import type { Inventory } from '@aivilization/economy';
@@ -176,8 +175,6 @@ export type MaterialsState = {
    * batch's attributes are and who has learned them.
    */
   readonly attributeBatches?: AttributeBatchLedger;
-  /** Resident-defined products (resident-products-v1); absent when the policy is off. */
-  readonly products?: ResidentProductsState;
   readonly expertise?: MaterialExpertiseState;
   readonly regrowth?: MaterialRegrowthState;
   /** Education shortens production time (skilled-work-v1); absent when the policy is off. */
@@ -195,7 +192,6 @@ export type MaterialEvent =
   | { readonly type: 'MaterialPrincipalControlChanged'; readonly change: PrincipalControlChanged }
   | MaterialExtractionEvent
   | MaterialGrowthEvent
-  | ResidentProductEvent
   | MaterialReservationEvent
   | { readonly type: 'MaterialsEnabled'; readonly policy: MaterialsPolicy }
   | ProcessEvent

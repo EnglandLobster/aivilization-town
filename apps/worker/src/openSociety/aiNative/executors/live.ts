@@ -15,6 +15,7 @@ import {
   outworkFareShort,
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
+  productRecordOf,
   readOutworkByAgent,
   residentStudyPlace,
   unplacedStartupFallbackPlace,
@@ -23,6 +24,8 @@ import { hasActiveEbike } from '../../body/bodyRoute';
 import { onTheWay } from '../../nearby/nearbyIndex';
 import { outsideAskCents } from '../sourcing';
 import { travelMinutesFrom } from '../travelFacts';
+import { goodMeant } from '../../industry/ownRecipes';
+import { execMakeRecipe, execRegisterRecipe, execTryRecipe } from './recipes';
 import {
   aiErr,
   aiOk,
@@ -394,9 +397,9 @@ function executeConsume(
 
 /** Food is eaten; anything else in the inventory (medicine, daily goods, a prepaid card) is used. */
 export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallFn): AiToolResult {
-  const target = input.args.item;
   const quantity = input.args.quantity;
   const agent = input.state.world.agents[input.actorId];
+  const target = goodMeant(input.state.world, agent?.inventory ?? {}, input.args.item);
   const carried = (agent?.inventory[target] ?? 0) > 0;
   const venueOrCard = carried
     ? undefined
@@ -725,7 +728,18 @@ function howToGetInput(
 }
 
 export function execWorkShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToolResult {
-  return input.args.action === 'stop' ? stopCurrentActivity(input, call) : startShift(input, call);
+  switch (input.args.action) {
+    case 'start':
+      return startShift(input, call);
+    case 'stop':
+      return stopCurrentActivity(input, call);
+    case 'try_recipe':
+      return execTryRecipe(input, call);
+    case 'register_recipe':
+      return execRegisterRecipe(input, call);
+    case 'make_recipe':
+      return execMakeRecipe(input, call);
+  }
 }
 
 function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToolResult {
@@ -903,13 +917,8 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
       );
       const isKnownRecipe =
         exactRecipe !== undefined ||
-        Object.values(input.state.world.enterprises).some(
-          (e) =>
-            e.productionRecipeId === target ||
-            (e.productionLines ?? []).some(
-              (line) => line.lineId === target || line.recipeId === target,
-            ),
-        ) ||
+        productRecordOf(input.state.world, target) !== undefined ||
+        Object.values(input.state.world.enterprises).some((e) => e.productionRecipeId === target) ||
         (/^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u.test(target) &&
           input.state.world.enterprises[target] === undefined);
       if (exactRecipe !== undefined && defaultFirm !== undefined) {

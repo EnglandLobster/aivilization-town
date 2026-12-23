@@ -56,7 +56,6 @@ export const OPERATOR_OPTIONS = {
   'residence-capacity': { type: 'string' },
   'open-residence': { type: 'boolean' },
   'addressed-wake': { type: 'boolean' },
-  'resident-products': { type: 'boolean' },
   'tiered-history': { type: 'boolean' },
   // W5 founding-time policies (init only), each default-off and never a profile default.
   'bank-distribution-guard': { type: 'boolean' },

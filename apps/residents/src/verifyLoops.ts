@@ -16,7 +16,12 @@ import {
   withStandingBuildings,
   type OpenSocietyManifest,
 } from '@aivilization/worker';
-import { builtPlaces, propertyRegistryOf, siteOnParcel } from '@aivilization/world';
+import {
+  builtPlaces,
+  industryStateOf,
+  propertyRegistryOf,
+  siteOnParcel,
+} from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
 import { foundingManifest } from './operator/founding';
 import { createResidentMemorySession } from './memory/memorySession';
@@ -314,6 +319,290 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         throw new Error(`education score regressed: ${eduBefore} -> ${eduAfter}`);
       }
       ctx.assertMoneyConserved(before, 'daily-life-cycle', 10_000_00);
+    },
+  },
+  {
+    id: 'own-recipe',
+    domain: 'daily-life',
+    description:
+      'Two bought ingredients tried out at home, registered, made again, sold, eaten; the same recipe at a firm',
+    async run(ctx) {
+      const before = ctx.totalDomesticMoneyCents();
+      const world = () => ctx.runtime.state.world;
+      const [cook, eater] = buildersIn(ctx.runtime.manifest).filter(
+        (id) => world().agents[id]?.residenceLocationId != null,
+      );
+      if (cook === undefined || eater === undefined) throw new Error('nobody free with a home');
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const held = (id: string, good: string) => world().agents[id]!.inventory[good] ?? 0;
+      const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+      const satietyOfOne = (good: string) =>
+        industryStateOf(world()).goods[good]!.coordinates['nutrition']!;
+      const rest = () =>
+        ctx.advance(
+          Math.max(0, (world().activityTimeByAgent[cook]?.availableAt ?? 0) - world().clock.now),
+        );
+      const [GRAIN, GREENS, BRICK] = ['大米', '蔬菜', '砖'] as const;
+      const BY_NAME = Object.fromEntries(
+        [GRAIN, GREENS].map((good) => [
+          good,
+          ctx.runtime.manifest.townDefinition!.industry!.useSpace.points.find(
+            (point) => point.definitionId === good,
+          )!.coordinates['nutrition']!,
+        ]),
+      );
+      for (const [commodity, quantity] of [
+        [GRAIN, 16],
+        [GREENS, 12],
+      ] as const)
+        await ctx.mustOk(cook, 'port_or_intertown_trade', {
+          action: 'import',
+          commodity,
+          quantity,
+        });
+      const home = world().agents[cook]!.residenceLocationId!;
+      const materials = [
+        { commodity: GRAIN, quantity: 1.2 },
+        { commodity: GREENS, quantity: 0.8 },
+      ];
+      const total = 1.2 * BY_NAME[GRAIN]! + 0.8 * BY_NAME[GREENS]!;
+      const tryOut = (args: Readonly<Record<string, unknown>>) =>
+        ctx.call(cook, 'work_shift', { action: 'try_recipe', method: 'mix', ...args });
+
+      // Away from home there is nowhere to do it.
+      await ctx.goToAndArrive(cook, 'county-market');
+      const away = await tryOut({ recipe_name: '甲', materials });
+      need(!away.ok && away.content.includes(home), `cooking away from home: ${away.content}`);
+      await ctx.goToAndArrive(cook, home);
+
+      const stock = { ...world().agents[cook]!.inventory };
+      const inedible = await tryOut({
+        recipe_name: '治百病',
+        materials: [...materials, { commodity: BRICK, quantity: 1 }],
+      });
+      need(!inedible.ok && inedible.content.includes(BRICK), `inedible: ${inedible.content}`);
+      need(
+        JSON.stringify(world().agents[cook]!.inventory) === JSON.stringify(stock),
+        'a refused recipe took something',
+      );
+
+      // Trying out may fail; what went in is gone either way.
+      let recipeId: string | undefined;
+      for (let time = 0; time < 5 && recipeId === undefined; time++) {
+        const grain = held(cook, GRAIN);
+        const tried = await ctx.mustOk(cook, 'work_shift', {
+          action: 'try_recipe',
+          recipe_name: '甲',
+          method: 'mix',
+          materials,
+        });
+        need(near(grain - held(cook, GRAIN), 1.2), 'the ingredients did not leave the stock');
+        need(
+          (world().activityTimeByAgent[cook]?.availableAt ?? 0) > world().clock.now,
+          'cooking took no time',
+        );
+        rest();
+        if (!tried.content.includes('没做成'))
+          recipeId = /recipe_id="([^"]+)"/u.exec(tried.content)?.[1];
+      }
+      need(recipeId !== undefined, 'nothing came of five tries');
+      const unregistered = await ctx.call(cook, 'work_shift', {
+        action: 'make_recipe',
+        recipe_id: recipeId,
+      });
+      need(!unregistered.ok, 'an unregistered recipe was made again');
+      await ctx.mustOk(cook, 'work_shift', {
+        action: 'register_recipe',
+        recipe_id: recipeId,
+        recipe_name: '乙',
+      });
+      const stolen = await ctx.call(eater, 'work_shift', {
+        action: 'make_recipe',
+        recipe_id: recipeId,
+      });
+      need(!stolen.ok, 'somebody made a recipe that was never opened to them');
+
+      const makeAs = async (label: string) => {
+        const had = { ...world().agents[cook]!.inventory };
+        await ctx.mustOk(cook, 'work_shift', {
+          action: 'make_recipe',
+          recipe_id: recipeId,
+          times: 2,
+        });
+        rest();
+        const good = Object.keys(world().agents[cook]!.inventory).find((one) =>
+          one.startsWith(`${label}#`),
+        );
+        if (good === undefined) throw new Error(`no ${label} in stock`);
+        need(near(held(cook, good) - (had[good] ?? 0), 4), 'not four portions out of two makings');
+        need(near((had[GRAIN] ?? 0) - held(cook, GRAIN), 2.4), 'the ingredients do not add up');
+        need(near(satietyOfOne(good) * 2, total), 'a portion does not hold what went into it');
+        return good;
+      };
+      const dish = await makeAs('乙');
+      // Another name is the same thing.
+      await ctx.mustOk(cook, 'work_shift', {
+        action: 'register_recipe',
+        recipe_id: recipeId,
+        recipe_name: '治百病',
+      });
+      const renamed = await makeAs('治百病');
+      need(satietyOfOne(renamed) === satietyOfOne(dish), 'a name changed what it does');
+
+      // Worked over again it holds no more than it did.
+      const again = await ctx.mustOk(cook, 'work_shift', {
+        action: 'try_recipe',
+        recipe_name: '丙',
+        method: 'mix',
+        materials: [{ commodity: renamed, quantity: 3 }],
+      });
+      rest();
+      const reworked = Object.entries(world().agents[cook]!.inventory).filter(([good]) =>
+        good.startsWith('丙#'),
+      );
+      need(
+        again.content.includes('没做成') ||
+          reworked.reduce((sum, [good, n]) => sum + n * satietyOfOne(good), 0) <=
+            3 * satietyOfOne(renamed) + 1e-6,
+        'working a dish over made food out of nothing',
+      );
+
+      // Sold to somebody else, who sees what it is made of, and eats it.
+      await ctx.goToAndArrive(eater, home);
+      const purse = { cook: ctx.balanceOf(cook), eater: ctx.balanceOf(eater) };
+      const portions = held(cook, dish);
+      await ctx.mustOk(cook, 'market_sell', {
+        action: 'list',
+        commodity: dish,
+        quantity: 2,
+        unit_price_yuan: 5,
+      });
+      const offer = Object.values(world().residentCommerce?.offers ?? {}).find(
+        (one) => one.active && one.commodity === dish,
+      )!;
+      const seen = await ctx.mustOk(eater, 'query_table', { topic: 'market', filter: dish });
+      need(
+        seen.content.includes(GRAIN) && seen.content.includes(GREENS),
+        `the buyer cannot see what it is made of: ${seen.content}`,
+      );
+      need(!seen.content.includes(recipeId!), 'the way it is made was given away');
+      await ctx.mustOk(eater, 'market_buy', { item_or_offer_id: offer.id, quantity: 1 });
+      const order = Object.values(world().residentCommerce?.orders ?? {}).find(
+        (one) => one.buyerId === eater && one.commodity === dish,
+      );
+      if (held(eater, dish) === 0 && order !== undefined) {
+        await ctx.mustOk(cook, 'fulfill_order', { action: 'deliver', order_id: order.id });
+        if (held(eater, dish) === 0 || ctx.balanceOf(cook) === purse.cook)
+          await ctx.call(eater, 'fulfill_order', {
+            action: 'confirm_receipt',
+            order_id: order.id,
+          });
+      }
+      need(held(eater, dish) === 1, 'the buyer did not get the portion');
+      need(ctx.balanceOf(eater) === purse.eater - 500, 'the buyer paid another price');
+      need(ctx.balanceOf(cook) === purse.cook + 500, 'the cook was not paid the price');
+      const hungry = world().agents[eater]!.physiology.satiety;
+      await ctx.mustOk(eater, 'eat_or_use', { item: '乙' });
+      const fed = world().agents[eater]!.physiology.satiety;
+      need(fed > hungry && fed - hungry <= satietyOfOne(dish) + 1e-6, `fed ${hungry} -> ${fed}`);
+      need(held(eater, dish) === 0, 'what was eaten is still there');
+      await ctx.mustOk(cook, 'market_sell', { action: 'withdraw', offer_id: offer.id });
+      need(near(held(cook, dish), portions - 1), 'the unsold portion did not come back');
+
+      // The same recipe in a firm: made by its owner's hand, then as what the firm makes.
+      await ctx.mustOk(cook, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '验证食堂',
+        industry_tag: 'catering',
+        amount_yuan: 1000,
+      });
+      const firmId = Object.values(world().enterprises).find(
+        (one) => one.name === '验证食堂',
+      )!.enterpriseId;
+      const store = (good: string) => world().enterprises[firmId]!.inventory[good] ?? 0;
+      for (const [commodity, quantity] of [
+        [GRAIN, 4.8],
+        [GREENS, 3.2],
+      ] as const)
+        await ctx.mustOk(cook, 'transfer_pay', {
+          to_account: `enterprise:${firmId}`,
+          commodity,
+          quantity,
+        });
+      await ctx.mustOk(cook, 'work_shift', {
+        action: 'make_recipe',
+        recipe_id: recipeId,
+        firm_id: firmId,
+      });
+      rest();
+      need(near(store(renamed), 2) && near(store(GRAIN), 3.6), 'the firm kitchen does not add up');
+      await ctx.mustOk(cook, 'manage_enterprise', {
+        action: 'set_line',
+        firm_id: firmId,
+        recipe_id: recipeId,
+      });
+      await ctx.mustOk(cook, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
+      ctx.advance(2 * HOUR_MS);
+      need(
+        store(renamed) > 2 && near(store(renamed) * 0.6 + store(GRAIN), 4.8),
+        `the shift does not add up: ${JSON.stringify(world().enterprises[firmId]!.inventory)}`,
+      );
+      // Heat wants something to burn and something that heats; what is burnt is no part of the food.
+      const cooked = { recipe_name: '丁', method: 'heat', materials };
+      need(!(await tryOut(cooked)).ok, 'heated without fuel');
+      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '电',
+        quantity: 2,
+      });
+      const bare = await tryOut({ ...cooked, fuel: '电' });
+      need(!bare.ok && bare.content.includes('工具'), `heated with bare hands: ${bare.content}`);
+      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '工具',
+        quantity: 1,
+      });
+      const heated = await tryOut({ ...cooked, fuel: '电' });
+      need(heated.ok && held(cook, '电') < 2, `not heated: ${heated.content}`);
+      rest();
+
+      // Whoever gets the same thing right alone may make it, whoever registered it first.
+      const theirs = world().agents[eater]!.residenceLocationId!;
+      for (const [commodity, quantity] of [
+        [GRAIN, 8],
+        [GREENS, 5],
+      ] as const)
+        await ctx.mustOk(eater, 'port_or_intertown_trade', {
+          action: 'import',
+          commodity,
+          quantity,
+        });
+      await ctx.goToAndArrive(eater, theirs);
+      const copy = { action: 'try_recipe', recipe_name: '戊', method: 'mix', materials };
+      for (let time = 0; time < 5; time++) {
+        const tried = await ctx.mustOk(eater, 'work_shift', copy);
+        ctx.advance(2 * HOUR_MS);
+        if (!tried.content.includes('没做成')) break;
+      }
+      const second = await ctx.call(eater, 'work_shift', {
+        action: 'register_recipe',
+        recipe_id: recipeId,
+      });
+      need(!second.ok && second.content.includes(recipeId!), `registered twice: ${second.content}`);
+      await ctx.mustOk(eater, 'work_shift', { action: 'make_recipe', recipe_id: recipeId });
+      ctx.advance(2 * HOUR_MS);
+
+      // Opened to all, anybody may read it and make it.
+      await ctx.mustOk(cook, 'work_shift', {
+        action: 'register_recipe',
+        recipe_id: recipeId,
+        is_public: true,
+      });
+      const mine = await ctx.mustOk(eater, 'query_table', { topic: 'business', scope: 'mine' });
+      need(mine.content.includes(recipeId!), 'a public recipe is not to be read');
+      ctx.assertMoneyConserved(before, 'own-recipe', 100_000);
     },
   },
   {

@@ -3,10 +3,11 @@
  * by kind of good (owner decision 2026-12-13, by ROI: a daily loss rate, not lots). At each town
  * midnight the town takes that share out of every holder's stock: a resident's goods, a firm's
  * stock and a counter shelf (whole portions). The time advance stops at midnight, so a replay
- * spoils the same quantities at the same instants.
+ * spoils the same quantities at the same instants. A thing made in town keeps no better than the
+ * least lasting of what went into it.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import type { PerishableLossTerms } from '@aivilization/world';
+import { industryStateOf, type PerishableLossTerms } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 const DAY_MS = 86_400_000;
@@ -37,6 +38,11 @@ export function spoilageEffects(input: {
   const midnight = Math.floor(world.clock.now / DAY_MS) * DAY_MS;
   // Once a day: the midnight just reached, not yet taken.
   if (midnight === 0 || (world.residentCommerce?.spoiledAt ?? -1) >= midnight) return {};
+  const { goods } = industryStateOf(world);
+  const rateOf = (good: string): number | undefined => {
+    const rates = (goods[good]?.madeOf ?? []).map(rateOf).filter((rate) => rate !== undefined);
+    return terms.dailyLoss[good] ?? (rates.length === 0 ? undefined : Math.max(...rates));
+  };
   const items: {
     holder: 'agent' | 'enterprise' | 'shelf';
     id: string;
@@ -49,7 +55,7 @@ export function spoilageEffects(input: {
     stock: Readonly<Record<string, number>>,
   ) => {
     for (const [good, held] of Object.entries(stock).sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const rate = terms.dailyLoss[good];
+      const rate = rateOf(good);
       if (rate === undefined || !(held > EPSILON)) continue;
       const quantity = Math.min(held, Math.round(held * rate * 1e6) / 1e6);
       if (quantity > EPSILON) items.push({ holder, id, commodity: good, quantity });
@@ -61,7 +67,7 @@ export function spoilageEffects(input: {
   for (const offer of Object.values(world.residentCommerce?.offers ?? {}).sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   )) {
-    const rate = terms.dailyLoss[offer.commodity];
+    const rate = rateOf(offer.commodity);
     const shelf = offer.shelf ?? 0;
     if (rate === undefined || offer.counter !== true || shelf < 1) continue;
     // Whole portions on a shelf: the share rounded to the nearest portion.

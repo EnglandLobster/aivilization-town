@@ -9,29 +9,6 @@ import {
   type EarnedPayrollState,
 } from './earnedPayroll';
 
-/**
- * `factory-lines-v1`: one line a firm runs. A line adopts either a registered product definition
- * (a resident's content-addressed definition) or a calibrated seed recipe; a firm may keep several
- * lines at one site and switch them on or off. The line's method/capacity come from the adopted
- * source; `facilityKind` names the capacity facility the method occupies.
- */
-export type EnterpriseProductionLine = {
-  readonly lineId: string;
-  readonly source: 'recipe' | 'definition';
-  /** Present when `source === 'recipe'`. */
-  readonly recipeId?: string;
-  /** Present when `source === 'definition'`. */
-  readonly definitionId?: string;
-  readonly methodId: string;
-  /** The definition's frozen parameters (or a recipe's chosen parameters). */
-  readonly parameters?: Readonly<Record<string, number>>;
-  readonly sitePlaceId: string;
-  readonly facilityKind: string;
-  readonly active: boolean;
-  readonly createdAt: number;
-  readonly createdBy: AgentId;
-};
-
 export type EnterpriseStatus = 'active' | 'insolvent' | 'bankrupt' | 'closed';
 
 /**
@@ -163,8 +140,6 @@ export type EnterpriseState = {
    * founding from the opening, changed by the owner; absent: work makes nothing unless named.
    */
   readonly productionRecipeId?: string;
-  /** `factory-lines-v1`: the firm's adopted lines (seed recipes or held product definitions). */
-  readonly productionLines?: readonly EnterpriseProductionLine[];
   /** Ownership class; absent on legacy snapshots and private firms (defaults to `'private'`). */
   readonly ownership?: EnterpriseOwnership;
   /** Declarative pricing & restock policy (`enterprise-policy-v1`); absent on legacy snapshots. */
@@ -201,14 +176,6 @@ export function normalizeEnterpriseState(state: EnterpriseState): EnterpriseStat
     ...(state.jobPosting === undefined ? {} : { jobPosting: { ...state.jobPosting } }),
     employeeWageOffers: normalizeEmployeeWageOffers(state.employeeWageOffers, employeeAgentIds),
     wageArrears: state.wageArrears ?? 0,
-    ...(state.productionLines === undefined
-      ? {}
-      : {
-          productionLines: state.productionLines.map((line) => ({
-            ...line,
-            ...(line.parameters === undefined ? {} : { parameters: { ...line.parameters } }),
-          })),
-        }),
     ...(state.operatingPolicy === undefined
       ? {}
       : { operatingPolicy: normalizeEnterpriseOperatingPolicy(state.operatingPolicy) }),
@@ -314,51 +281,9 @@ export function assertValidEnterpriseOperatingPolicy(policy: EnterpriseOperating
   }
 }
 
-const lineName = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() === value && value.length > 0;
-
-/** Throws `invalid-enterprise-production-line:<detail>`. */
-export function assertEnterpriseProductionLine(line: EnterpriseProductionLine): void {
-  if (line === null || typeof line !== 'object' || Array.isArray(line))
-    throw new Error('invalid-enterprise-production-line:shape');
-  if (!lineName(line.lineId)) throw new Error('invalid-enterprise-production-line:line-id');
-  if (line.source !== 'recipe' && line.source !== 'definition')
-    throw new Error('invalid-enterprise-production-line:source');
-  if (line.source === 'recipe') {
-    if (!lineName(line.recipeId) || line.definitionId !== undefined)
-      throw new Error('invalid-enterprise-production-line:recipe');
-  } else if (!lineName(line.definitionId) || line.recipeId !== undefined) {
-    throw new Error('invalid-enterprise-production-line:definition');
-  }
-  if (!lineName(line.methodId)) throw new Error('invalid-enterprise-production-line:method');
-  if (!lineName(line.sitePlaceId)) throw new Error('invalid-enterprise-production-line:site');
-  if (!lineName(line.facilityKind)) throw new Error('invalid-enterprise-production-line:facility');
-  if (typeof line.active !== 'boolean')
-    throw new Error('invalid-enterprise-production-line:active');
-  if (!Number.isSafeInteger(line.createdAt) || line.createdAt < 0)
-    throw new Error('invalid-enterprise-production-line:created-at');
-  if (!lineName(line.createdBy)) throw new Error('invalid-enterprise-production-line:created-by');
-  if (line.parameters !== undefined)
-    for (const [key, value] of Object.entries(line.parameters))
-      if (!lineName(key) || typeof value !== 'number' || !Number.isFinite(value))
-        throw new Error(`invalid-enterprise-production-line:parameter:${key}`);
-}
-
 export function assertValidEnterpriseState(state: EnterpriseState): void {
   assertEnterpriseControlState(state);
   if (state.productionEmployment) assertProductionEmployment(state.productionEmployment);
-  if (state.productionLines !== undefined) {
-    if (!Array.isArray(state.productionLines))
-      throw new Error('enterprise productionLines must be an array');
-    const productionLines: readonly EnterpriseProductionLine[] = state.productionLines;
-    const lineIds = new Set<string>();
-    for (const line of productionLines) {
-      assertEnterpriseProductionLine(line);
-      if (lineIds.has(line.lineId))
-        throw new Error(`enterprise production line duplicate:${line.lineId}`);
-      lineIds.add(line.lineId);
-    }
-  }
   if (state.earnedPayroll) {
     assertEarnedPayrollState(state.earnedPayroll);
     if (state.wageArrears !== earnedPayrollArrears(state.earnedPayroll))

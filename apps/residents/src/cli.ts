@@ -40,7 +40,6 @@ const INIT_ONLY_OPTIONS = [
   'schedule-order',
   'g2-variant',
   'wake-lookahead-minutes',
-  'resident-products',
   'town-facilities',
   'outside-trader',
   'skilled-work',

@@ -39,6 +39,8 @@ const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
 const clamp01 = (value: number): number => clamp(value, 0, 1);
 const round = (value: number): number => Math.round(value * 1e9) / 1e9;
+/** Six decimals, rounded down, so the same making always reads the same and never holds more. */
+const profileValue = (value: number): number => Math.floor(value * 1e6 + 1e-3) / 1e6;
 const refusal = (reason: string): MethodEvaluation => ({ ok: false, reason });
 
 type SlotConsumption = {
@@ -305,18 +307,18 @@ export function evaluateTransformation(input: MethodEvaluationInput): MethodEval
     energyLoss = round(Math.max(0, neededFromInputs - useful));
   }
 
-  const outputCoordinates = evaluateProfileRules(
-    spec,
-    spec.profileRules,
-    slots,
-    parameters,
-    space,
-    hidden,
-    outcome,
+  // What a batch falls short by is missing from what each unit holds, not from the count of units.
+  const kept = Math.min(1, roll.yieldFactor);
+  const outputCoordinates = Object.fromEntries(
+    Object.entries(
+      evaluateProfileRules(spec, spec.profileRules, slots, parameters, space, hidden, outcome),
+    ).map(([dimensionId, value]) => [
+      dimensionId,
+      profileValue(dimensionMap.get(dimensionId)?.kind === 'extensive' ? value * kept : value),
+    ]),
   );
 
-  let outputQuantity =
-    outcome === 'failed' ? 0 : spec.outputQuantity.unitsPerBatch * batchesToMake * roll.yieldFactor;
+  let outputQuantity = outcome === 'failed' ? 0 : spec.outputQuantity.unitsPerBatch * batchesToMake;
   if (spec.outputQuantity.maxPerInputUnit !== undefined) {
     const totalInput = consumed.reduce((sum, entry) => sum + entry.quantity, 0);
     outputQuantity = Math.min(outputQuantity, spec.outputQuantity.maxPerInputUnit * totalInput);
@@ -335,7 +337,7 @@ export function evaluateTransformation(input: MethodEvaluationInput): MethodEval
         hidden,
         outcome,
       );
-      const quantity = round(rule.quantityPerBatch * batchesToMake * roll.yieldFactor);
+      const quantity = round(rule.quantityPerBatch * batchesToMake * kept);
       if (quantity > 0) byproducts.push({ byproductId: rule.byproductId, quantity, coordinates });
     }
   }

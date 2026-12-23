@@ -300,8 +300,7 @@ export type AtlasFact =
       readonly id: string;
       readonly definitionId: string;
       readonly displayName: string;
-      readonly change: 'registered' | 'refused' | 'relabeled';
-      readonly reason?: string;
+      readonly change: 'registered' | 'relabeled';
     }
   | {
       /** One read-only service-order fact for the map timeline and the town daily paper. */

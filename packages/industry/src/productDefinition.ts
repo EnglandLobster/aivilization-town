@@ -74,10 +74,35 @@ export function productDefinitionContentHash(content: ProductDefinitionContent):
   });
 }
 
-/** `pd:<contentHash>` — the immutable identity of a physics definition. */
+/** `pd:` and the start of the content hash: the immutable identity of a physics definition. */
 export function productDefinitionIdFor(content: ProductDefinitionContent): string {
-  return `pd:${productDefinitionContentHash(content)}`;
+  return `pd:${productDefinitionContentHash(content).slice(0, 12)}`;
 }
+
+/** What a label may be: it goes into the name of the good, which people type back. */
+export const isGoodLabel = (label: unknown): label is string =>
+  typeof label === 'string' &&
+  label.trim() === label &&
+  label.length > 0 &&
+  label.length <= 24 &&
+  !/[#\p{C}]/u.test(label);
+
+/**
+ * The name a made good is held, sold and eaten under: its label and a mark of what it really is
+ * (what was made, and what this making put in it). Two makings that came out the same are one good
+ * and one that came out thinner is another, so stock alone says what everybody holds.
+ */
+export const madeGoodIdFor = (good: {
+  readonly label: string;
+  readonly definitionId: string;
+  readonly coordinates: Readonly<Record<string, number>>;
+  readonly byproductId?: string;
+}): string =>
+  `${good.label}#${canonicalJsonDigest({
+    definitionId: good.definitionId,
+    byproductId: good.byproductId ?? null,
+    coordinates: good.coordinates,
+  }).slice(0, 8)}`;
 
 /** Build a complete ProductDefinition from a draft; the display name stays only a label. */
 export function createProductDefinition(input: {

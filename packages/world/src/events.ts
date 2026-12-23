@@ -16,7 +16,7 @@ import type { StateOwnedSubsidySettledPayload } from './stateOwned';
 import type { PublicInfraUpgradedPayload } from './publicInfra';
 import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalendar';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
-import type { EnterpriseOwnership, EnterpriseProductionLine } from '@aivilization/enterprise';
+import type { EnterpriseOwnership } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
@@ -683,27 +683,6 @@ export type EnterpriseProductionLineSetPayload = {
   readonly actorId: AgentId;
   readonly recipeId: string;
   readonly industryTag?: string;
-};
-
-/** factory-lines-v1: a firm adopts, switches or removes a production line. */
-export type EnterpriseProductionLineAddedPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
-  readonly enterpriseId: string;
-  readonly actorId: AgentId;
-  readonly line: EnterpriseProductionLine;
-};
-export type EnterpriseProductionLineActiveSetPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
-  readonly enterpriseId: string;
-  readonly actorId: AgentId;
-  readonly lineId: string;
-  readonly active: boolean;
-};
-export type EnterpriseProductionLineRemovedPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
-  readonly enterpriseId: string;
-  readonly actorId: AgentId;
-  readonly lineId: string;
 };
 
 export type EnterpriseEmployeeLeftPayload = {
@@ -2236,9 +2215,6 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseClosed: EnterpriseClosedPayload;
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
   readonly EnterpriseProductionLineSet: EnterpriseProductionLineSetPayload;
-  readonly EnterpriseProductionLineAdded: EnterpriseProductionLineAddedPayload;
-  readonly EnterpriseProductionLineActiveSet: EnterpriseProductionLineActiveSetPayload;
-  readonly EnterpriseProductionLineRemoved: EnterpriseProductionLineRemovedPayload;
   readonly PassersByServed: PassersByServedPayload;
   readonly MarketStallOpened: MarketStallOpenedPayload;
   readonly StandingCropMatured: StandingCropMaturedPayload;

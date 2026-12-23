@@ -21,10 +21,6 @@ import {
   isEnterpriseOperational,
 } from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
-import {
-  consumeIndustryInventoryBatches,
-  moveIndustryInventoryForStockTransfers,
-} from '../industryInventory';
 import type { WorldEvent } from '../events';
 import { recordTownPrices } from '../outsideTrader';
 import { recordMarketCrowd } from '../marketCalendar';
@@ -402,7 +398,7 @@ export function applyResidentCommerceProjection(
         }
       : {}),
   };
-  return moveIndustryInventoryForStockTransfers(projected, e.payload.stockTransfers, e.id);
+  return projected;
 }
 
 /**
@@ -504,13 +500,6 @@ function applyPassersByServed(
         ? {}
         : { demandMultiplierBps: p.demandMultiplierBps }),
     }) as WorldProjection;
-  for (const [index, serving] of p.servings.entries())
-    projected = consumeIndustryInventoryBatches(projected, {
-      commodity: serving.commodity,
-      quantity: serving.quantity,
-      owner: { kind: 'escrow', id: 'escrow' },
-      key: `${e.id}:${index}`,
-    });
   return projected;
 }
 
@@ -564,24 +553,12 @@ function applyGoodsSpoiled(
       offers[item.id] = { ...offer, shelf: (offer.shelf ?? 0) - item.quantity };
     }
   }
-  let projected: WorldProjection = {
+  const projected: WorldProjection = {
     ...w,
     agents,
     enterprises,
     residentCommerce: { ...state, offers, spoiledAt: e.payload.at },
   };
-  for (const [index, item] of e.payload.items.entries())
-    projected = consumeIndustryInventoryBatches(projected, {
-      commodity: item.commodity,
-      quantity: item.quantity,
-      owner:
-        item.holder === 'agent'
-          ? { kind: 'agent', id: item.id }
-          : item.holder === 'enterprise'
-            ? { kind: 'enterprise', id: item.id }
-            : { kind: 'escrow', id: 'escrow' },
-      key: `${e.id}:${index}`,
-    });
   return projected;
 }
 

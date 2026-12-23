@@ -294,7 +294,7 @@ export * from './publicAppointments';
 
 export * from './industryEvents';
 export * from './industryProjection';
-export * from './industryInventory';
+export * from './industryStock';
 export * from './handlers/industry';
 export * from './serviceEvents';
 export * from './serviceProjection';

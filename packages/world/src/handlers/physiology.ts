@@ -13,9 +13,8 @@ import {
   type RenewableResourcePolicy,
 } from '@aivilization/economy';
 import { createSeededRandom, type CommandEnvelope, refusal } from '@aivilization/sim-core';
-import { residentProduct } from '@aivilization/materials';
 import { decidePayWage, isEnterpriseOperational } from '@aivilization/enterprise';
-import type { UseSpaceConfig } from '@aivilization/industry';
+import { satietyOf, type UseSpaceConfig } from '@aivilization/industry';
 import {
   accumulateEducation,
   applyEnergyRecovery,
@@ -48,6 +47,7 @@ import {
   assertAgentWorkPayload,
 } from '../commands';
 import type { WorldEvent } from '../events';
+import { goodCoordinates } from '../industryProjection';
 import { clinicFeePayload } from '../clinicCare';
 import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
@@ -84,20 +84,13 @@ export function commoditySatietyRecovery(
   commodityName: string,
   useSpace?: UseSpaceConfig,
 ): number | undefined {
-  // use-space-v1: a seed good's nutrition coordinate is the food fact; a good with a profile and
-  // no nutrition is not food, even if an old table names it.
+  // What a unit holds is the food fact, for a good of the town's table and for one somebody made; a
+  // good with a profile and no nutrition is not food, even if an old table names it.
   if (useSpace !== undefined) {
-    const point = useSpace.terms.points.find((entry) => entry.definitionId === commodityName);
-    if (point !== undefined) {
-      const nutrition = point.coordinates['nutrition'] ?? 0;
-      return nutrition > 0
-        ? Math.round(nutrition * useSpace.policy.nutritionToSatiety * 1e6) / 1e6
-        : undefined;
-    }
+    const coordinates = goodCoordinates(projection, useSpace.terms, commodityName);
+    if (coordinates !== undefined) return satietyOf(useSpace.policy, coordinates);
   }
-  // A resident-defined product (resident-products-v1) carries the satiety its inputs supplied.
-  const productSatiety = residentProduct(projection.materials, commodityName)?.effects.satiety;
-  return satietyRecoveryByCommodity[commodityName] ?? (productSatiety ? productSatiety : undefined);
+  return satietyRecoveryByCommodity[commodityName];
 }
 
 export function handleAgentEatCommand(input: {

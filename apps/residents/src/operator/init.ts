@@ -27,7 +27,6 @@ export const initCommand: OperatorCommand = {
     "          [--open-residence (premises-open-residence-v1: a building's controller may let anyone register residence",
     '          there while it has room)]',
     '          [--addressed-wake (resident-addressed-wake-v1: a request addressed to a resident personally wakes them, paced like a direct message)]',
-    '          [--resident-products (resident-products-v1: residents define new products over existing goods; effects come only from the inputs)]',
     '          [--town-facilities (town-facilities-v1: treatment, study and processing need a free station where you are, trade',
     '          with the outside market needs a market place; resident buildings add stations and may post a use price)]',
     '          [--outside-trader (outside-market-trader-v1: the outside buys below and sells above spot by its spread, its prices drift back',

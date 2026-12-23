@@ -66,7 +66,9 @@ import {
   w3PropertyStateOf,
   wasteStockLedgerOf,
   type WorldCommandPolicies,
+  productRecordOf,
 } from '@aivilization/world';
+import { madeGoodFacts, recipesKnownTo } from '../industry/ownRecipes';
 import { portDepthRemaining } from '@aivilization/economy';
 import { ageDaysOf, legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { ledgerMoneyEntries } from '../ledger/ledger';
@@ -392,6 +394,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       side: 'sell',
       unitPriceYuan: centsToYuan(offer.unitPrice),
       available,
+      ...madeGoodFacts(w, input.policies, offer.commodity),
       ...(mineOnly ? { availableNow: available, maxQuantity: offer.maxQuantity } : {}),
       isMine,
       reputation: sellerReputationFor(reputationIndex, sellerId),
@@ -960,7 +963,9 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         .sort((a, b) => a.id.localeCompare(b.id, 'en'));
       const activeRecipe = availableRecipes.find((r) => r.id === firm.productionRecipeId);
       const staleServiceRecipe =
-        firm.productionRecipeId !== undefined && activeRecipe === undefined
+        firm.productionRecipeId !== undefined &&
+        activeRecipe === undefined &&
+        productRecordOf(w, firm.productionRecipeId) === undefined
           ? firm.productionRecipeId
           : undefined;
       const recipeShortages =
@@ -1088,7 +1093,8 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         shelves,
         ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),
         productionMode,
-        productionRecipeId: activeRecipe?.id ?? null,
+        productionRecipeId:
+          staleServiceRecipe === undefined ? (firm.productionRecipeId ?? null) : null,
         availableRecipes: availableRecipes.map((r) => ({
           recipeId: r.id,
           outputs: r.outputs,
@@ -1185,6 +1191,21 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
     ...(myLaborBudget === undefined ? {} : { myLaborBudget }),
     total: firms.length,
     firms,
+    // Recipes are their holder's own business: asked for by what is mine.
+    ...(args.scope === 'mine'
+      ? {
+          ownRecipes: recipesKnownTo(w, actorId)
+            .filter((one) => matchesText(one.name, args.filter) || one.recipeId === args.filter)
+            .map(({ registrantId, ...one }) => ({
+              ...one,
+              registeredBy: one.registered
+                ? registrantId === actorId
+                  ? '我'
+                  : residentNameOf(state, registrantId, input.manifest)
+                : '还没登记',
+            })),
+        }
+      : {}),
   };
 }
 

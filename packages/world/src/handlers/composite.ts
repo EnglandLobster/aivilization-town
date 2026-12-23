@@ -47,7 +47,7 @@ import type { WorldProjection } from '../projection';
 import type { CompositeTerms } from '../w3Terms';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { registryStateOf } from '../w2bProjection';
-import { productHoldsBy } from '../industryProjection';
+import { mayMakeRecipe } from '../industryProjection';
 import {
   balancedTransaction,
   propertyPartyAccount,
@@ -158,7 +158,7 @@ export function partyHoldsArtifact(
   _at: number,
 ): boolean {
   void _at;
-  if (productHoldsBy(projection, partyId, artifactId)) return true;
+  if (mayMakeRecipe(projection, partyId, artifactId)) return true;
   const composites = compositesOf(projection);
   const composite = composites.records[artifactId];
   if (composite !== undefined) {

@@ -124,6 +124,16 @@ const PAYMENT_ITEM = {
   additionalProperties: false,
 } as const;
 
+const MATERIAL_ITEM = {
+  type: 'object',
+  properties: {
+    commodity: { type: 'string', maxLength: 64, description: 'Commodity name' },
+    quantity: { type: 'number', minimum: 0.01, description: 'Units' },
+  },
+  required: ['commodity', 'quantity'],
+  additionalProperties: false,
+} as const;
+
 const REMEDY_ITEM = {
   type: 'object',
   properties: {
@@ -301,16 +311,61 @@ export const TOWN_TOOLS = [
   {
     name: 'work_shift',
     description:
-      'Work a paid shift at your job or your own firm, or stop what your body is doing now. For jobs outside the town use outwork_trip.',
+      'Work a paid shift at your job or your own firm, stop what your body is doing now, or make something by a recipe of your own, at home or at your firm. For jobs outside the town use outwork_trip.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['start', 'stop'], description: 'Start or stop' },
-        firm_id: { ...FIRM, description: 'Which workplace, if you have more than one' },
+        action: {
+          type: 'string',
+          enum: ['start', 'stop', 'try_recipe', 'register_recipe', 'make_recipe'],
+          description:
+            'start/stop a shift. try_recipe: work materials you choose into something new, once; it may fail, and the materials are used either way. register_recipe: keep what you tried with success as your recipe, or rename it or open it to others. make_recipe: make a registered recipe again',
+        },
+        firm_id: {
+          ...FIRM,
+          description:
+            'Which workplace, if you have more than one. try_recipe/make_recipe: your firm, whose warehouse gives the materials and gets what is made (default: your own, at home)',
+        },
         recipe_id: {
           type: 'string',
           maxLength: 120,
-          description: 'What to produce (owners of a producing firm; else the firm decides)',
+          description:
+            'start: what to produce (owners of a producing firm; else the firm decides). register_recipe/make_recipe: the recipe_id you were told',
+        },
+        recipe_name: {
+          type: 'string',
+          maxLength: 24,
+          description:
+            'try_recipe/register_recipe: what you call it; a name changes nothing about it',
+        },
+        materials: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 8,
+          items: MATERIAL_ITEM,
+          description:
+            'try_recipe: what goes in, at least 1 unit together. To be food, all of it must be edible',
+        },
+        method: {
+          type: 'string',
+          enum: ['mix', 'heat', 'cut', 'refine'],
+          description:
+            'try_recipe: mix = put together as it is; heat = cook or fire, needs fuel and a tool that heats; cut = cut or grind, needs a tool that cuts; refine = separate out the fine part, needs a tool',
+        },
+        fuel: {
+          type: 'string',
+          maxLength: 64,
+          description: 'try_recipe with method heat: a commodity to burn, e.g. 电',
+        },
+        times: {
+          type: 'integer',
+          minimum: 1,
+          description: 'make_recipe: how many times over (default 1)',
+        },
+        is_public: {
+          type: 'boolean',
+          description:
+            'register_recipe: let everybody read how it is made and make it (default false: only what it is made of is seen)',
         },
         hours: {
           type: 'number',
@@ -675,7 +730,11 @@ export const TOWN_TOOLS = [
           description:
             'Place of business (found/move): your own or rented building, or a shop the town lets (rent by the month, first month at once). Left out in found: sell at the market, work at home',
         },
-        recipe_id: { type: 'string', maxLength: 120, description: 'Recipe to produce (set_line)' },
+        recipe_id: {
+          type: 'string',
+          maxLength: 120,
+          description: 'Recipe to produce: one of the trade, or your own (set_line)',
+        },
         employee_id: { ...PERSON, description: 'Who to lay off' },
         open_slots: {
           type: 'integer',
@@ -1280,7 +1339,16 @@ export const TOOL_ACTIONS: ActionTable = {
   },
   work_shift: {
     by: 'action',
-    actions: { start: { optional: ['firm_id', 'recipe_id', 'hours'] }, stop: {} },
+    actions: {
+      start: { optional: ['firm_id', 'recipe_id', 'hours'] },
+      stop: {},
+      try_recipe: {
+        required: ['recipe_name', 'materials', 'method'],
+        optional: ['fuel', 'firm_id'],
+      },
+      register_recipe: { required: ['recipe_id'], optional: ['recipe_name', 'is_public'] },
+      make_recipe: { required: ['recipe_id'], optional: ['times', 'firm_id'] },
+    },
   },
   outwork_trip: {
     by: 'action',

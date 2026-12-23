@@ -160,8 +160,6 @@ export function createTownManifest(
     /** Off unless given (resident-memory-v1, resident-addressed-wake-v1); no profile enables them. */
     readonly residentMemory?: boolean;
     readonly addressedWake?: boolean;
-    /** Off unless given (resident-products-v1); no profile enables it. */
-    readonly residentProducts?: boolean;
     /** Off unless given (resident-vitality-v1); no profile enables it. */
     readonly vitality?: boolean;
     /** Off unless given (town-facilities-v1); no profile enables it. */

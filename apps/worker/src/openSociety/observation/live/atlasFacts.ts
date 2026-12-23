@@ -1,4 +1,5 @@
 import {
+  industryStateOf,
   serviceStateOf,
   stateOwnedRecordOf,
   type ConstructionStartedPayload,
@@ -258,17 +259,14 @@ export function atlasFacts(
           ? event.payload.commerce
           : event.payload
         ).events) {
-          if (
-            e.type !== 'OrderChanged' ||
-            e.order.status !== 'completed' ||
-            !e.order.commodity.startsWith('pd:')
-          )
-            continue;
+          if (e.type !== 'OrderChanged' || e.order.status !== 'completed') continue;
           const o = e.order;
+          const made = industryStateOf(after.world).goods[o.commodity];
+          if (made === undefined) continue;
           facts.push({
             kind: 'sale',
             id: o.buyerId,
-            definitionId: o.commodity,
+            definitionId: made.definitionId,
             quantity: o.quantity,
             ...(o.buyerAccount?.kind === 'enterprise' ? { firm: o.buyerAccount.id } : {}),
           });
@@ -369,6 +367,8 @@ export function atlasFacts(
         break;
       }
       case 'TransformationTrialCommitted': {
+        // Making a registered recipe again is a day's work, not news.
+        if (event.payload.repeated === true) break;
         const evaluation = event.payload.evaluation as
           | {
               readonly outcome?: string;
@@ -398,16 +398,6 @@ export function atlasFacts(
           ...(event.payload.record.definition.sourceTrialFactId
             ? { trialId: event.payload.record.definition.sourceTrialFactId }
             : {}),
-        });
-        break;
-      case 'ProductDefinitionRegistrationRefused':
-        facts.push({
-          kind: 'product',
-          id: event.payload.registrantId,
-          definitionId: event.payload.definitionId,
-          displayName: event.payload.definitionId,
-          change: 'refused',
-          reason: event.payload.reason,
         });
         break;
       case 'ProductDefinitionLabelChanged':

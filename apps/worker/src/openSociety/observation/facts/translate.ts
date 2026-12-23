@@ -16,6 +16,7 @@ import { classifyBoundaryAccount, type BoundaryFlow } from '@aivilization/econom
 import {
   applyWorldEvent,
   factoryStateOf,
+  goodsMadeBy,
   LEISURE_EVENT_TYPES,
   leisureRulesOf,
   readLeisureState,
@@ -389,14 +390,13 @@ function factoryCompletedFacts(
     outputs = positiveQuantities(session.evaluation.produced);
     byproducts = positiveQuantities(session.evaluation.byproducts);
   } else if (session.source.kind === 'definition') {
-    const evaluation = session.evaluation.evaluation;
-    if ((evaluation.outcome ?? 'success') === 'failed') return [];
-    if (evaluation.output.quantity > 0)
-      outputs[session.source.definitionId] = evaluation.output.quantity;
-    for (const byproduct of evaluation.byproducts)
-      if (byproduct.quantity > 0)
-        byproducts[`${session.source.definitionId}:byproduct:${byproduct.byproductId}`] =
-          byproduct.quantity;
+    for (const { good, quantity } of goodsMadeBy({
+      definitionId: session.source.definitionId,
+      label: session.source.displayName,
+      method: session.source.method,
+      evaluation: session.evaluation.evaluation,
+    }))
+      (good.byproductId === undefined ? outputs : byproducts)[good.goodId] = quantity;
   }
   if (Object.keys(outputs).length === 0 && Object.keys(byproducts).length === 0) return [];
   return [

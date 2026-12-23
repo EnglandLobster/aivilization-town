@@ -36,6 +36,9 @@ const weightedRules = (
   dimensions: readonly string[] = CORE_DIMENSIONS,
 ): DimensionRule[] => dimensions.map((dimensionId) => weightedRule(dimensionId, slotIds, weights));
 
+/** What grows or is gathered is not the food that was put in to get it. */
+const WITHOUT_FOOD = CORE_DIMENSIONS.filter((dimension) => dimension !== 'nutrition');
+
 const requirement = (
   quantity: number,
   constraints: readonly { readonly dimensionId: string; readonly min: number }[],
@@ -126,18 +129,14 @@ const SEED_METHODS: readonly MethodSpec[] = deepFreeze([
       difficulty: { dimensionId: 'strength', minMultiplier: 0.9, maxMultiplier: 1.4 },
     },
     energyRule: { requiredPerBatch: 0.05, efficiencyBps: 8_000 },
-    byproducts: [
-      {
-        byproductId: 'ash',
-        quantityPerBatch: 0.05,
-        profileRules: [
-          weightedRule('mass', ['fuel'], [0.5]),
-          weightedRule('energy', ['fuel'], [0.1]),
-        ],
-      },
-    ],
+    byproducts: [],
     toolRules: [
-      { dimensionId: 'cap.heat', minCapability: 0.3, maxTimeSavingBps: 1_500, wearPerBatch: 0.02 },
+      {
+        dimensionId: 'cap.heat',
+        minCapability: 0.2,
+        maxTimeSavingBps: 1_500,
+        wearPerBatch: 0.0008,
+      },
     ],
     skillTier: 'skilled',
     capacityRequirement: WORKPLACE,
@@ -166,7 +165,7 @@ const SEED_METHODS: readonly MethodSpec[] = deepFreeze([
     workRule: { baseMsPerBatch: 1_200_000, minWorkMs: 60_000 },
     byproducts: [
       {
-        byproductId: 'bran',
+        byproductId: '碎料',
         quantityPerBatch: 0.15,
         profileRules: [
           weightedRule('mass', ['bulk'], [0.9]),
@@ -256,7 +255,7 @@ const SEED_METHODS: readonly MethodSpec[] = deepFreeze([
     },
     byproducts: [
       {
-        byproductId: 'residue',
+        byproductId: '余渣',
         quantityPerBatch: 0.5,
         profileRules: [
           weightedRule('mass', ['bulk'], [0.5]),
@@ -288,7 +287,7 @@ const SEED_METHODS: readonly MethodSpec[] = deepFreeze([
     ],
     parameters: [],
     outputQuantity: { unitsPerBatch: 1, maxPerInputUnit: 10 },
-    profileRules: weightedRules(['seed'], [1]),
+    profileRules: weightedRules(['seed'], [1], WITHOUT_FOOD),
     workRule: { baseMsPerBatch: 3_600_000, minWorkMs: 600_000 },
     durationRule: { durationMsPerBatch: 8 * 3_600_000 },
     byproducts: [],
@@ -314,7 +313,7 @@ const SEED_METHODS: readonly MethodSpec[] = deepFreeze([
     ],
     parameters: [],
     outputQuantity: { unitsPerBatch: 1, maxPerInputUnit: 10 },
-    profileRules: weightedRules(['auxiliary'], [1]),
+    profileRules: weightedRules(['auxiliary'], [1], WITHOUT_FOOD),
     workRule: { baseMsPerBatch: 1_800_000, minWorkMs: 120_000 },
     byproducts: [],
     toolRules: [],
@@ -328,5 +327,5 @@ export const G2_INDUSTRY_TERMS: IndustryTerms = deepFreeze({
   useSpace: COUNTY_G2_USE_SPACE.terms,
   useSpacePolicy: COUNTY_G2_USE_SPACE.policy,
   methods: SEED_METHODS,
-  policy: { version: 'transformation-policy-v1', maxDepth: 8 },
+  policy: { version: 'transformation-policy-v1', maxDepth: 8, homeTrade: 'catering' },
 });

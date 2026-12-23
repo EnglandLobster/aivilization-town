@@ -3,7 +3,7 @@ import { INDUSTRY_EVENT_TYPES } from '@aivilization/world';
 import { isW2bObservedType, translateW2bEvent } from './w2b';
 
 describe('industry S2 observation translations', () => {
-  test('the four industry facts translate into neutral research/invention facts', () => {
+  test('the industry facts translate into neutral research/invention facts', () => {
     const payloads: Record<string, Record<string, unknown>> = {
       TransformationTrialCommitted: {
         trialId: 'trial-1',
@@ -16,11 +16,6 @@ describe('industry S2 observation translations', () => {
       },
       ProductDefinitionRegistered: {
         record: { definitionId: 'pd:abc', registrantId: 'r-1', displayName: '我的饼' },
-      },
-      ProductDefinitionRegistrationRefused: {
-        definitionId: 'pd:abc',
-        registrantId: 'r-1',
-        reason: 'product:duplicate',
       },
       ProductDefinitionLabelChanged: {
         definitionId: 'pd:abc',

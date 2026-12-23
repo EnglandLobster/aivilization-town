@@ -1,10 +1,9 @@
 /**
  * `factory-lines-v1` data shapes and validators (Industry S3).
  *
- * A firm's production lines adopt either a registered product definition or a calibrated seed
- * recipe. A line session is a batch of one or more whole method applications that occupies its
- * worker, a site slot and its tool/equipment batches for the whole interval; inputs are taken from
- * the enterprise stock/batch ledger at start and outputs enter it on completion. The pure planner
+ * A firm makes a recipe a resident registered or a calibrated seed recipe. A session is a batch of one or more whole method applications that occupies its
+ * worker, a site slot and its tools for the whole interval; inputs are taken from
+ * the enterprise stock at start and outputs enter it on completion. The pure planner
  * lives beside this file in `industryFactory.ts`; the projection applier in
  * `industryFactoryApplier.ts`.
  */
@@ -21,7 +20,6 @@ import type {
 } from '@aivilization/industry';
 import type { ProcessRecipe } from '@aivilization/materials';
 import type { PremisesCapacityTermsV2 } from '@aivilization/premises';
-import type { EnterpriseProductionLine } from '@aivilization/enterprise';
 import type { WorldProjection } from './projection';
 
 export const INDUSTRY_FACTORY_POLICY_VERSION = 'factory-lines-v1' as const;
@@ -121,8 +119,6 @@ export type FactorySessionRecord = {
   readonly status: 'active' | 'completed' | 'interrupted';
   readonly completedAt?: number;
   readonly reason?: string;
-  readonly outputBatchIds?: readonly string[];
-  readonly byproductBatchIds?: readonly string[];
 };
 
 export type FactoryProjectionState = {
@@ -184,29 +180,6 @@ export const factoryDefinitionSourceOf = (input: {
   parameters: { ...input.parameters },
   displayName: input.displayName,
   dimensions: structuredClone(input.dimensions),
-});
-
-export const lineOfSource = (input: {
-  readonly lineId: string;
-  readonly sitePlaceId: string;
-  readonly facilityKind: string;
-  readonly active: boolean;
-  readonly createdAt: number;
-  readonly createdBy: string;
-  readonly source: FactoryBatchSource;
-}): EnterpriseProductionLine => ({
-  lineId: input.lineId,
-  source: input.source.kind === 'recipe' ? 'recipe' : 'definition',
-  ...(input.source.kind === 'recipe'
-    ? { recipeId: input.source.recipeId }
-    : { definitionId: input.source.definitionId }),
-  methodId: input.source.kind === 'recipe' ? input.source.recipeId : input.source.methodId,
-  ...(input.source.kind === 'definition' ? { parameters: { ...input.source.parameters } } : {}),
-  sitePlaceId: input.sitePlaceId,
-  facilityKind: input.facilityKind,
-  active: input.active,
-  createdAt: input.createdAt,
-  createdBy: input.createdBy as EnterpriseProductionLine['createdBy'],
 });
 
 export type FactoryBatchProfile = BatchProfile;
@@ -364,14 +337,6 @@ export function factoryStateOf(projection: WorldProjection): FactoryProjectionSt
 
 export function factorySessionsOf(projection: WorldProjection): readonly FactorySessionRecord[] {
   return Object.values(factoryStateOf(projection).sessions);
-}
-
-/** True when `actorId` controls the enterprise enough to change its lines. */
-export function holdsLineAuthority(
-  enterprise: { readonly ownerAgentId: string },
-  actorId: string,
-): boolean {
-  return enterprise.ownerAgentId === actorId;
 }
 
 export type FactoryEnvironmentTerms = {

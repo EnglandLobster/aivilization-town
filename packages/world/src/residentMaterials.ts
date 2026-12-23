@@ -16,10 +16,7 @@ import {
   MATERIAL_INTERRUPTION_VERSION,
   materialSourceWorkAvailable,
   decideMaterialProduction,
-  decideResidentProduct,
   settleMaterialProduction,
-  type DefineResidentProduct,
-  type ResidentProductsPolicy,
   offerMaterialReservation,
   offerPrincipalMaterialReservation,
   type PrincipalMaterialReservationCommand,
@@ -337,40 +334,6 @@ export function residentMaterialEvent(
       reason: stationRequired(input.projection, input.actorId, 'workstations'),
     };
   return wrap(input, d);
-}
-/** A resident defines a product (resident-products-v1): a public fact; nothing is made or moved. */
-export function residentProductEvent(input: Context & { readonly command: DefineResidentProduct }) {
-  const s = input.projection.materials;
-  if (!s?.products) return { accepted: false as const, reason: 'resident-products-not-enabled' };
-  return wrap(
-    input,
-    decideResidentProduct(
-      s,
-      input.actorId,
-      input.projection.clock.now,
-      input.command,
-      (id) => !!input.projection.agents[id],
-    ),
-  );
-}
-export function enableResidentProductsEvent(input: {
-  readonly simulationId: string;
-  readonly requestId: string;
-  readonly nextSequence: number;
-  readonly at: number;
-  readonly policy: ResidentProductsPolicy;
-}): WorldEvent {
-  return createEventEnvelope({
-    id: `${input.requestId}:resident-products-enabled`,
-    simulationId: input.simulationId,
-    type: 'ResidentMaterialsCommitted',
-    sequence: input.nextSequence,
-    occurredAt: input.at,
-    payload: {
-      policyVersion: 'resident-materials-v2' as const,
-      events: [{ type: 'MaterialProductsEnabled' as const, policy: input.policy }],
-    },
-  });
 }
 export function settleResidentMaterialEvent(input: Context & { readonly productionId: string }) {
   const s = input.projection.materials;

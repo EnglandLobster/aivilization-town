@@ -106,7 +106,6 @@ export function foundingManifest(
     vitality: true,
     residentMemory: true,
     ...(values['addressed-wake'] ? { addressedWake: true } : {}),
-    ...(values['resident-products'] ? { residentProducts: true } : {}),
     ...(values['town-facilities'] ? { townFacilities: true } : {}),
     ...(values['outside-trader'] ? { outsideTrader: true } : {}),
     ...(values['skilled-work'] ? { skilledWork: true } : {}),

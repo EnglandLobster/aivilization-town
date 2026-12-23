@@ -43,6 +43,8 @@ export type TransformationTrialCommittedPayload = {
   readonly environment?: MethodEvaluationEnvironment;
   readonly dimensions: readonly UseDimension[];
   readonly evaluation: MethodEvaluationSuccess;
+  /** Made again by a recipe already registered; absent when it was tried out. */
+  readonly repeated?: true;
   readonly at: number;
 };
 
@@ -52,19 +54,12 @@ export type ProductDefinitionRegisteredPayload = {
   readonly at: number;
 };
 
-export type ProductDefinitionRegistrationRefusedPayload = {
-  readonly version: typeof PRODUCT_DEFINITION_EVENT_VERSION;
-  readonly definitionId: string;
-  readonly registrantId: string;
-  readonly reason: string;
-  readonly at: number;
-};
-
 export type ProductDefinitionLabelChangedPayload = {
   readonly version: typeof PRODUCT_DEFINITION_EVENT_VERSION;
   readonly definitionId: string;
   readonly displayName: string;
   readonly description?: string;
+  readonly isPublic: boolean;
   readonly by: string;
   readonly at: number;
 };
@@ -72,7 +67,6 @@ export type ProductDefinitionLabelChangedPayload = {
 export const INDUSTRY_EVENT_TYPES = [
   'TransformationTrialCommitted',
   'ProductDefinitionRegistered',
-  'ProductDefinitionRegistrationRefused',
   'ProductDefinitionLabelChanged',
 ] as const;
 export type IndustryEventType = (typeof INDUSTRY_EVENT_TYPES)[number];
@@ -80,7 +74,6 @@ export type IndustryEventType = (typeof INDUSTRY_EVENT_TYPES)[number];
 export type IndustryEventPayloadByType = {
   readonly TransformationTrialCommitted: TransformationTrialCommittedPayload;
   readonly ProductDefinitionRegistered: ProductDefinitionRegisteredPayload;
-  readonly ProductDefinitionRegistrationRefused: ProductDefinitionRegistrationRefusedPayload;
   readonly ProductDefinitionLabelChanged: ProductDefinitionLabelChangedPayload;
 };
 

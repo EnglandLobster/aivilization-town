@@ -7,7 +7,8 @@
  *
  * Units/calibration:
  * - `mass` is kilograms per display unit (from the county catalog weights);
- * - `nutrition` is satiety points per unit (the old catalog `satiety` value; policy maps 1:1);
+ * - `nutrition` is satiety points per unit (the old catalog `satiety` value; policy maps 1:1): an
+ *   amount, like the kilograms, so no method can bring out more than goes in;
  * - `utility` is fraction of 40 utility points (`consumption.utilityPoints / 40`);
  * - `durability` scales the 3650-day service-life ceiling (`days / 3650`).
  */
@@ -30,7 +31,7 @@ const days = (n: number) => n / DAYS_PER_LIFETIME;
 export const COUNTY_G2_USE_SPACE_DIMENSIONS: readonly UseDimension[] = deepFreeze([
   { id: 'mass', kind: 'extensive', category: 'material', min: 0, max: 5_000, unit: '公斤' },
   { id: 'energy', kind: 'extensive', category: 'material', min: 0, max: 100, unit: '可用能' },
-  { id: 'nutrition', kind: 'intensive', category: 'use', min: 0, max: 200, unit: '饱腹' },
+  { id: 'nutrition', kind: 'extensive', category: 'use', min: 0, max: 200, unit: '饱腹' },
   { id: 'warmth', kind: 'intensive', category: 'use', min: 0, max: 1 },
   { id: 'strength', kind: 'intensive', category: 'use', min: 0, max: 1 },
   { id: 'durability', kind: 'intensive', category: 'use', min: 0, max: 1 },

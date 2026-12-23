@@ -22,7 +22,6 @@ import {
 } from '@aivilization/enterprise';
 import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { residentProduct } from '@aivilization/materials';
 import {
   canonicalJsonDigest,
   createEventEnvelope,
@@ -213,7 +212,6 @@ export function residentCommerceEvent(input: {
       commodityExists: (name) => {
         if (
           Object.values(w.marketPools).some((pool) => pool.commodity === name) ||
-          !!residentProduct(w.materials, name) ||
           // A good a seeded recipe makes or uses exists even where the outside market has no pool
           // for it (town-interdependent-v1 buys and sells raw materials only).
           !!w.materials?.policy.recipes.some(
@@ -221,11 +219,7 @@ export function residentCommerceEvent(input: {
           )
         )
           return true;
-        const industry = industryStateOf(w);
-        return (
-          industry.products.definitions[name] !== undefined ||
-          Object.values(industry.batches).some((batch) => batch.definitionId === name)
-        );
+        return industryStateOf(w).goods[name] !== undefined;
       },
       coLocated: (a, b) =>
         isGridUtilityDelivery ||

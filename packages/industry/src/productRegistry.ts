@@ -2,9 +2,8 @@
  * `product-registry-v1`: content-addressed, versioned product definitions and their holdings.
  *
  * Identity is the physics only (`pd:<contentHash>`); the display name and description are mutable
- * labels kept beside the record and never enter the id. The same physics can be registered once;
- * a duplicate attempt is a committed refusal with a stable reason. New physics is a new
- * definition id (or a new version), while old definitions stay frozen for replay.
+ * labels kept beside the record and never enter the id. The same physics can be registered once.
+ * New physics is a new definition id, while old definitions stay frozen for replay.
  */
 import {
   PRODUCT_DEFINITION_VERSION,
@@ -26,8 +25,8 @@ export type ProductDefinitionRecord = {
   readonly description: string;
   readonly registrantId: string;
   readonly registeredAt: number;
-  readonly labelUpdatedAt?: number;
-  readonly labelUpdatedBy?: string;
+  /** Whether everybody may read how it is made and make it; the registrant decides. */
+  readonly isPublic: boolean;
 };
 
 export type ProductHoldingRecord = {
@@ -38,23 +37,14 @@ export type ProductHoldingRecord = {
   readonly sourceFactId: string;
 };
 
-export type ProductRegistrationRefusal = {
-  readonly definitionId: string;
-  readonly registrantId: string;
-  readonly reason: string;
-  readonly at: number;
-};
-
 export type ProductRegistryState = {
   readonly definitions: Readonly<Record<string, ProductDefinitionRecord>>;
   readonly holdings: Readonly<Record<string, ProductHoldingRecord>>;
-  readonly refusals: Readonly<Record<string, ProductRegistrationRefusal>>;
 };
 
 export const emptyProductRegistry = (): ProductRegistryState => ({
   definitions: {},
   holdings: {},
-  refusals: {},
 });
 
 export const productHoldingKey = (holderId: string, definitionId: string): string =>
@@ -75,6 +65,7 @@ export function holdsProductDefinition(
   const record = state.definitions[definitionId];
   if (record === undefined) return false;
   return (
+    record.isPublic ||
     record.registrantId === holderId ||
     state.holdings[productHoldingKey(holderId, definitionId)] !== undefined
   );
@@ -88,6 +79,7 @@ export type ProductRegistrationRequest = {
   readonly definition: ProductDefinition;
   readonly registrantId: string;
   readonly registeredAt: number;
+  readonly isPublic: boolean;
   readonly audit: ProductAuditResult;
 };
 
@@ -146,6 +138,7 @@ export function decideProductRegistration(
     description: definition.description,
     registrantId: request.registrantId,
     registeredAt: request.registeredAt,
+    isPublic: request.isPublic,
   };
   return { status: 'registered', record };
 }
@@ -169,7 +162,6 @@ export function withRegisteredProduct(
         sourceFactId: record.registeredAt.toString(),
       },
     },
-    refusals: state.refusals,
   };
 }
 
@@ -184,23 +176,13 @@ export function withProductHolding(
   return { ...state, holdings: { ...state.holdings, [key]: holding } };
 }
 
-export function withProductRefusal(
-  state: ProductRegistryState,
-  refusal: ProductRegistrationRefusal,
-): ProductRegistryState {
-  const key = `${refusal.registrantId}/${refusal.definitionId}/${refusal.at}`;
-  if (state.refusals[key] !== undefined) return state;
-  return { ...state, refusals: { ...state.refusals, [key]: refusal } };
-}
-
 export function withProductLabel(
   state: ProductRegistryState,
   input: {
     readonly definitionId: string;
     readonly displayName: string;
     readonly description?: string;
-    readonly by: string;
-    readonly at: number;
+    readonly isPublic: boolean;
   },
 ): ProductRegistryState {
   const record = state.definitions[input.definitionId];
@@ -213,8 +195,7 @@ export function withProductLabel(
         ...record,
         displayName: input.displayName,
         description: input.description ?? record.description,
-        labelUpdatedAt: input.at,
-        labelUpdatedBy: input.by,
+        isPublic: input.isPublic,
       },
     },
   };

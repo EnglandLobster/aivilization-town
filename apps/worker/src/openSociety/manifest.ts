@@ -25,16 +25,11 @@ import {
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
 import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
-import {
-  enablePublicLaborEvent,
-  requireGoodsCatalog,
-  requireOccupationCatalog,
-} from '@aivilization/world';
+import { enablePublicLaborEvent, requireOccupationCatalog } from '@aivilization/world';
 import {
   enableResidentExtractionEvent,
   enableResidentMaterialGrowthEvent,
   enableResidentSkilledWorkEvent,
-  enableResidentProductsEvent,
   enableResidentStudyEvent,
   enableResidentLaborEvent,
   enableProductiveEmploymentEvent,
@@ -65,8 +60,6 @@ import {
   TOWN_FACILITIES_POLICY,
 } from '@aivilization/premises';
 import {
-  createResidentProductsPolicy,
-  RESIDENT_PRODUCTS_VERSION,
   emptyMaterialsState,
   MATERIAL_EXPERTISE_POLICY,
   MATERIAL_REGROWTH_POLICY,
@@ -392,8 +385,6 @@ export function createOpenSocietyManifest(input: {
   facilityUse?: boolean;
   /** Learning by doing plus natural source regrowth (versioned material growth policies). */
   materialGrowth?: boolean;
-  /** Residents may define new products over existing goods (resident-products-v1). */
-  residentProducts?: boolean;
   /** Paced direct-message wakes (resident-message-pacing-v1); absent keeps immediate wakes. */
   messagePacing?: boolean;
   /**
@@ -1284,19 +1275,6 @@ export function createOpenSocietyManifest(input: {
       }),
     );
   }
-  if (input.residentProducts) {
-    if (!materialsEnabled) throw Error('resident-products-require-materials');
-    world = applyWorldEvent(
-      world,
-      enableResidentProductsEvent({
-        simulationId: 'manifest-seed',
-        requestId: 'seed-resident-products-v1',
-        nextSequence: 1,
-        at: world.clock.now,
-        policy: createResidentProductsPolicy(seededGoodEffects(policiesOf(world))),
-      }),
-    );
-  }
   if (input.elapsedStudy)
     world = applyWorldEvent(
       world,
@@ -1887,7 +1865,6 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
       ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
-      ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
       ...(input.openLabor ? { openLabor: OPEN_LABOR_VERSION } : {}),
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
@@ -1974,25 +1951,6 @@ export function createOpenSocietyManifest(input: {
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
     },
   };
-}
-/**
- * Each seeded good with what the engine does with it: satiety when eaten (the town's eat policy)
- * and utility when consumed (consumable final goods only; a durable good's utility lasts its
- * lifetime and is not carried into a product).
- */
-function seededGoodEffects(policies: WorldCommandPolicies) {
-  return Object.fromEntries(
-    requireGoodsCatalog(policies).goods.map((c) => {
-      const rule = policies.consumption?.rules[c.name];
-      return [
-        c.name,
-        {
-          satiety: policies.satietyRecoveryByCommodity[c.name] ?? 0,
-          utility: rule?.kind === 'consumable' ? rule.utilityPoints : 0,
-        },
-      ];
-    }),
-  );
 }
 /**
  * outside-market-trader-v1 founding prices: every seeded good keeps its seeded reserve of goods,

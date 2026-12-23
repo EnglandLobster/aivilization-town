@@ -8,12 +8,12 @@
  * + tool reservation on the shared occupancy calendar (premises-capacity-v2, process sessions and
  * dining reservations). The applier in `industryFactoryApplier.ts` re-checks and applies the facts.
  */
-import { addInventory, type Inventory } from '@aivilization/economy';
+import type { Inventory } from '@aivilization/economy';
 import { useRightCoversInstant, type ServiceUseRightGrant } from '@aivilization/services';
 import {
-  assertMethodParameters,
   evaluateTransformation,
   matchesRequirement,
+  type BatchProfile,
   type MethodEvaluationBatch,
   type MethodEvaluationSuccess,
   type MethodSpec,
@@ -27,19 +27,9 @@ import {
   type CapacityLedger,
 } from '@aivilization/premises';
 import type { ProcessRecipe } from '@aivilization/materials';
-import {
-  decideAddEnterpriseProductionLine,
-  decideRemoveEnterpriseProductionLine,
-  decideSetEnterpriseProductionLineActive,
-  type EnterpriseProductionLine,
-} from '@aivilization/enterprise';
-import {
-  asAgentId,
-  createEventEnvelope,
-  refusal,
-  type RefusalReason,
-} from '@aivilization/sim-core';
-import { industryStateOf, productHoldsBy } from './industryProjection';
+import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
+import { industryStateOf, mayMakeRecipe } from './industryProjection';
+import { stockProfiles, stockTools, type StockHolder } from './industryStock';
 import { serviceStateOf } from './serviceProjection';
 import { allocateRequirementsFromInventory } from './useSpace';
 import {
@@ -50,9 +40,7 @@ import {
   factoryIntervalOverlaps,
   factoryRecipeSourceOf,
   factoryStateOf,
-  type FactoryBatchSource,
   type FactoryDefinitionEvaluation,
-  type FactoryEvaluation,
   type FactoryRecipeEvaluation,
   type FactorySessionRecord,
   type FactoryToolFact,
@@ -71,13 +59,6 @@ const scaleTable = (table: Readonly<Record<string, number>>, amount: number): In
       .sort(([left], [right]) => left.localeCompare(right, 'en'))
       .map(([good, per]) => [good, round(per * amount)]),
   );
-
-const inventoryAdd = (inventory: Inventory, added: Inventory): Inventory => {
-  let next = inventory;
-  for (const [good, quantity] of Object.entries(added))
-    if (quantity > 0) next = addInventory(next, good, quantity);
-  return next;
-};
 
 export const factoryEventEnvelope = <TType extends keyof FactoryEventPayloadByType>(input: {
   readonly id: string;
@@ -99,224 +80,10 @@ export const factoryEventEnvelope = <TType extends keyof FactoryEventPayloadByTy
     sequence: input.sequence,
   }) as unknown as Extract<WorldEvent, { readonly type: TType }>;
 
-/** Both the firm itself and its owner may hold a definition (registration, copy, or licence). */
-export function mayUseProductDefinition(input: {
-  readonly projection: WorldProjection;
-  readonly enterpriseId: string;
-  readonly actorId: string;
-  readonly definitionId: string;
-  readonly at: number;
-}): boolean {
-  return (
-    productHoldsBy(input.projection, input.enterpriseId, input.definitionId) ||
-    productHoldsBy(input.projection, input.actorId, input.definitionId)
-  );
-}
-
-export type FactoryLinePlanInput = {
-  readonly action: 'add' | 'set-active' | 'remove';
-  readonly projection: WorldProjection;
-  readonly actorId: string;
-  readonly enterpriseId: string;
-  readonly definitionId?: string;
-  readonly recipeId?: string;
-  readonly lineId?: string;
-  readonly active?: boolean;
-  readonly facilityKind?: string;
-  readonly parameters?: Readonly<Record<string, number>>;
-  readonly requestId: string;
-  readonly simulationId: string;
-  readonly at: number;
-  readonly nextSequence: number;
-  readonly authorization?: Parameters<typeof decideAddEnterpriseProductionLine>[0]['authorize'];
-};
-
-export type FactoryLinePlanResult =
-  | {
-      readonly status: 'accepted';
-      readonly events: readonly WorldEvent[];
-      readonly data: Record<string, unknown>;
-    }
-  | { readonly status: 'rejected'; readonly reason: RefusalReason };
-
 function processRecipeOf(projection: WorldProjection, recipeId: string): ProcessRecipe | undefined {
   return projection.materials?.process?.policy.recipes.recipes.find(
     (recipe) => recipe.id === recipeId,
   );
-}
-
-function lineIdFor(
-  enterprise: { readonly productionLines?: readonly EnterpriseProductionLine[] },
-  seed: string,
-): string {
-  const taken = new Set(enterprise.productionLines?.map((line) => line.lineId) ?? []);
-  const base = `line:${seed.replace(/[^A-Za-z0-9:._-]/gu, '_').slice(0, 64)}`;
-  if (!taken.has(base)) return base;
-  for (let index = 2; index < 10_000; index += 1) {
-    const candidate = `${base}:${index}`;
-    if (!taken.has(candidate)) return candidate;
-  }
-  throw new Error('factory-line-id-exhausted');
-}
-
-/** Handle the `industry.line` management operation (add / switch / remove a firm line). */
-export function handleFactoryLineOperation(input: FactoryLinePlanInput): FactoryLinePlanResult {
-  const enterprise = input.projection.enterprises[input.enterpriseId];
-  if (enterprise === undefined) return { status: 'rejected', reason: 'enterprise is missing' };
-  const actor = input.projection.agents[input.actorId];
-  if (actor === undefined) return { status: 'rejected', reason: 'factory:unknown-actor' };
-  if (input.action === 'set-active' || input.action === 'remove') {
-    if (typeof input.lineId !== 'string' || !input.lineId)
-      return { status: 'rejected', reason: 'factory:line-id' };
-    const decision =
-      input.action === 'set-active'
-        ? decideSetEnterpriseProductionLineActive({
-            enterprise,
-            actorAgentId: asAgentId(input.actorId),
-            lineId: input.lineId,
-            active: input.active === true,
-            ...(input.authorization ? { authorize: input.authorization } : {}),
-          })
-        : decideRemoveEnterpriseProductionLine({
-            enterprise,
-            actorAgentId: asAgentId(input.actorId),
-            lineId: input.lineId,
-            ...(input.authorization ? { authorize: input.authorization } : {}),
-          });
-    if (decision.status === 'rejected') return { status: 'rejected', reason: decision.reason };
-    const event = decision.events[0]!;
-    if (
-      event.type !== 'EnterpriseProductionLineActiveSet' &&
-      event.type !== 'EnterpriseProductionLineRemoved'
-    )
-      throw Error('factory-line-event-mismatch');
-
-    return {
-      status: 'accepted',
-      events: [
-        // eslint-disable-next-line no-restricted-syntax -- validated event boundary: the decision event and payload share one type.
-        createEventEnvelope({
-          id: `${input.requestId}:line`,
-          simulationId: input.simulationId,
-          commandId: input.requestId,
-          type: event.type,
-          payload:
-            event.type === 'EnterpriseProductionLineActiveSet'
-              ? {
-                  enterpriseId: enterprise.enterpriseId,
-                  actorId: actor.agentId,
-                  lineId: event.lineId,
-                  active: event.active,
-                  ...(event.authority ? { managementAuthority: event.authority } : {}),
-                }
-              : {
-                  enterpriseId: enterprise.enterpriseId,
-                  actorId: actor.agentId,
-                  lineId: event.lineId,
-                  ...(event.authority ? { managementAuthority: event.authority } : {}),
-                },
-          occurredAt: input.at,
-          sequence: input.nextSequence,
-        }) as unknown as WorldEvent,
-      ],
-      data: { action: input.action, lineId: input.lineId },
-    };
-  }
-  let line: EnterpriseProductionLine;
-  if (typeof input.definitionId === 'string' && input.definitionId.length > 0) {
-    const record = industryStateOf(input.projection).products.definitions[input.definitionId];
-    if (record === undefined)
-      return { status: 'rejected', reason: `factory:unknown-definition:${input.definitionId}` };
-    if (
-      !mayUseProductDefinition({
-        projection: input.projection,
-        enterpriseId: enterprise.enterpriseId,
-        actorId: input.actorId,
-        definitionId: input.definitionId,
-        at: input.at,
-      })
-    )
-      return { status: 'rejected', reason: 'factory:definition-not-held-or-licensed' };
-    const method = record.definition.method;
-    const placeId = enterprise.placeId;
-    if (placeId === undefined) return { status: 'rejected', reason: 'factory:site-place-missing' };
-    const facilityKind = input.facilityKind ?? method.capacityRequirement.facilityKind;
-    let parameters: Record<string, number> = { ...record.definition.parameters };
-    if (input.parameters !== undefined) {
-      try {
-        assertMethodParameters(method, input.parameters);
-      } catch {
-        return { status: 'rejected', reason: 'factory:parameters-invalid' };
-      }
-      parameters = { ...input.parameters };
-    }
-    line = {
-      lineId:
-        input.lineId ??
-        lineIdFor(enterprise, `${input.definitionId.slice(3, 23) || input.definitionId}`),
-      source: 'definition',
-      definitionId: input.definitionId,
-      methodId: method.methodId,
-      parameters,
-      sitePlaceId: placeId,
-      facilityKind,
-      active: true,
-      createdAt: input.at,
-      createdBy: actor.agentId,
-    };
-  } else if (typeof input.recipeId === 'string' && input.recipeId.length > 0) {
-    const recipe = processRecipeOf(input.projection, input.recipeId);
-    if (recipe === undefined) return { status: 'rejected', reason: refusal('unknown-recipe') };
-    if (enterprise.industryTag !== undefined && recipe.industryTag !== enterprise.industryTag)
-      return {
-        status: 'rejected',
-        reason: refusal('recipe-not-of-this-trade'),
-      };
-    const placeId = enterprise.placeId;
-    if (placeId === undefined) return { status: 'rejected', reason: 'factory:site-place-missing' };
-    line = {
-      lineId: input.lineId ?? lineIdFor(enterprise, `recipe-${input.recipeId}`),
-      source: 'recipe',
-      recipeId: input.recipeId,
-      methodId: recipe.id,
-      sitePlaceId: placeId,
-      facilityKind: input.facilityKind ?? 'workplace',
-      active: true,
-      createdAt: input.at,
-      createdBy: actor.agentId,
-    };
-  } else {
-    return { status: 'rejected', reason: 'factory:line-source-required' };
-  }
-  const decision = decideAddEnterpriseProductionLine({
-    enterprise,
-    actorAgentId: actor.agentId,
-    line,
-    ...(input.authorization ? { authorize: input.authorization } : {}),
-  });
-  if (decision.status === 'rejected') return { status: 'rejected', reason: decision.reason };
-  const event = decision.events[0]!;
-  if (event.type !== 'EnterpriseProductionLineAdded') throw Error('factory-line-event-mismatch');
-  return {
-    status: 'accepted',
-    events: [
-      createEventEnvelope({
-        id: `${input.requestId}:line`,
-        simulationId: input.simulationId,
-        commandId: input.requestId,
-        type: 'EnterpriseProductionLineAdded',
-        payload: {
-          enterpriseId: enterprise.enterpriseId,
-          actorId: actor.agentId,
-          line: event.line,
-          ...(event.authority ? { managementAuthority: event.authority } : {}),
-        },
-        occurredAt: input.at,
-        sequence: input.nextSequence,
-      }),
-    ],
-    data: { action: 'add', line: event.line },
-  };
 }
 
 export type ResolvedFactoryLine =
@@ -327,90 +94,54 @@ export type ResolvedFactoryLine =
       readonly recipe: ProcessRecipe;
       readonly sitePlaceId: string;
       readonly facilityKind: string;
-      readonly active: boolean;
     }
   | {
       readonly kind: 'definition';
       readonly lineId: string;
-      readonly line: EnterpriseProductionLine;
       readonly definitionId: string;
       readonly method: MethodSpec;
       readonly parameters: Readonly<Record<string, number>>;
       readonly displayName: string;
       readonly sitePlaceId: string;
       readonly facilityKind: string;
-      readonly active: boolean;
     };
 
-/** Resolve the line a work command names, or the firm's default active line / recipe. */
+/** What a work command makes: the recipe it names, or else the one the firm is set to make. */
 export function resolveFactoryLine(input: {
   readonly projection: WorldProjection;
   readonly enterprise: {
     readonly enterpriseId: string;
+    readonly ownerAgentId: string;
     readonly placeId?: string;
     readonly productionRecipeId?: string;
-    readonly productionLines?: readonly EnterpriseProductionLine[];
   };
   readonly recipeId?: string;
 }): ResolvedFactoryLine | undefined {
   const { projection, enterprise } = input;
-  const lines = [...(enterprise.productionLines ?? [])].sort((left, right) =>
-    left.lineId.localeCompare(right.lineId, 'en'),
-  );
-  const resolveExplicit = (line: EnterpriseProductionLine): ResolvedFactoryLine | undefined => {
-    if (line.source === 'recipe' && line.recipeId !== undefined) {
-      const recipe = processRecipeOf(projection, line.recipeId);
-      if (recipe === undefined) return undefined;
-      return {
-        kind: 'recipe',
-        lineId: line.lineId,
-        recipeId: recipe.id,
-        recipe,
-        sitePlaceId: line.sitePlaceId,
-        facilityKind: line.facilityKind,
-        active: line.active,
-      };
-    }
-    if (line.source === 'definition' && line.definitionId !== undefined) {
-      const record = industryStateOf(projection).products.definitions[line.definitionId];
-      if (record === undefined) return undefined;
-      return {
-        kind: 'definition',
-        lineId: line.lineId,
-        line,
-        definitionId: line.definitionId,
-        method: record.definition.method,
-        parameters: line.parameters ?? record.definition.parameters,
-        displayName: record.displayName,
-        sitePlaceId: line.sitePlaceId,
-        facilityKind: line.facilityKind,
-        active: line.active,
-      };
-    }
+  const recipeId = input.recipeId ?? enterprise.productionRecipeId;
+  if (recipeId === undefined) return undefined;
+  const site = { lineId: `recipe:${recipeId}`, sitePlaceId: enterprise.placeId ?? '' };
+  const recipe = processRecipeOf(projection, recipeId);
+  if (recipe !== undefined)
+    return { ...site, kind: 'recipe', recipeId, recipe, facilityKind: 'workplace' };
+  // A recipe of somebody's own: the firm makes what it was set to make or what its owner may make.
+  const record = industryStateOf(projection).products.definitions[recipeId];
+  if (
+    record === undefined ||
+    (enterprise.productionRecipeId !== recipeId &&
+      !mayMakeRecipe(projection, enterprise.ownerAgentId, recipeId))
+  )
     return undefined;
+  const { method, parameters } = record.definition;
+  return {
+    ...site,
+    kind: 'definition',
+    definitionId: recipeId,
+    method,
+    parameters,
+    displayName: record.displayName,
+    facilityKind: method.capacityRequirement.facilityKind,
   };
-  const recipeLine = (recipeId: string): ResolvedFactoryLine | undefined => {
-    const recipe = processRecipeOf(projection, recipeId);
-    if (recipe === undefined) return undefined;
-    return {
-      kind: 'recipe',
-      lineId: `recipe:${recipeId}`,
-      recipeId,
-      recipe,
-      sitePlaceId: enterprise.placeId ?? '',
-      facilityKind: 'workplace',
-      active: true,
-    };
-  };
-  if (input.recipeId !== undefined) {
-    const byLine = lines.find((line) => line.lineId === input.recipeId);
-    if (byLine !== undefined) return resolveExplicit(byLine);
-    return recipeLine(input.recipeId);
-  }
-  const active = lines.find((line) => line.active);
-  if (active !== undefined) return resolveExplicit(active);
-  if (enterprise.productionRecipeId !== undefined) return recipeLine(enterprise.productionRecipeId);
-  return undefined;
 }
 
 export type FactoryStartPlanInput = {
@@ -550,65 +281,12 @@ function reserveFactorySlot(input: {
   return { ok: false, reason: 'process-station-slot-taken' };
 }
 
-function toolFactsFor(input: {
-  readonly projection: WorldProjection;
-  readonly enterpriseId: string;
-  readonly enterpriseInventory: Inventory;
-  readonly space: UseSpaceTerms;
-  readonly includeCommodities?: readonly string[];
-}): readonly FactoryToolFact[] {
-  const toolDurability = industryStateOf(input.projection).toolDurability;
-  const facts: FactoryToolFact[] = [];
-  const seen = new Set<string>();
-  const addFact = (definitionId: string, coordinates: Readonly<Record<string, number>>) => {
-    const capabilities = Object.fromEntries(
-      Object.entries(coordinates).filter(
-        ([dimensionId, value]) => dimensionId.startsWith('cap.') && value > 0,
-      ),
-    );
-    if (Object.keys(capabilities).length === 0) return;
-    const batchId = `inv:${input.enterpriseId}:${definitionId}`;
-    if (seen.has(batchId)) return;
-    seen.add(batchId);
-    const durability = toolDurability[batchId] ?? coordinates['durability'] ?? 1;
-    facts.push({ batchId, definitionId, capabilities, durability });
-  };
-  for (const [definitionId, quantity] of Object.entries(input.enterpriseInventory).sort(
-    ([left], [right]) => left.localeCompare(right, 'en'),
-  )) {
-    if (!(quantity > 0)) continue;
-    if (input.includeCommodities !== undefined && !input.includeCommodities.includes(definitionId))
-      continue;
-    const point = input.space.points.find((entry) => entry.definitionId === definitionId);
-    if (point !== undefined) addFact(definitionId, point.coordinates);
-  }
-  for (const batch of Object.values(industryStateOf(input.projection).batches).sort((left, right) =>
-    left.batchId.localeCompare(right.batchId, 'en'),
-  )) {
-    if (
-      batch.ownerKind !== 'enterprise' ||
-      batch.ownerId !== input.enterpriseId ||
-      !(batch.quantity > 0)
-    )
-      continue;
-    const capabilities = Object.fromEntries(
-      Object.entries(batch.coordinates).filter(
-        ([dimensionId, value]) => dimensionId.startsWith('cap.') && value > 0,
-      ),
-    );
-    if (Object.keys(capabilities).length === 0) continue;
-    if (seen.has(batch.batchId)) continue;
-    seen.add(batch.batchId);
-    const durability = toolDurability[batch.batchId] ?? batch.coordinates['durability'] ?? 1;
-    facts.push({
-      batchId: batch.batchId,
-      definitionId: batch.definitionId,
-      capabilities,
-      durability,
-    });
-  }
-  return facts;
-}
+const stockOf = (input: FactoryStartPlanInput, inventory: Inventory): StockHolder => ({
+  projection: input.projection,
+  ownerId: input.enterpriseId,
+  inventory,
+  space: input.space.terms,
+});
 
 function definitionRecipeRequirements(recipe: ProcessRecipe) {
   if (
@@ -634,7 +312,6 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   const recipe = input.line.recipe;
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined) return { status: 'rejected', reason: 'enterprise is missing' };
-  if (!input.line.active) return { status: 'rejected', reason: 'factory:line-inactive' };
   if (!(input.shiftMs > 0)) return { status: 'rejected', reason: 'factory:shift-invalid' };
   const source = factoryRecipeSourceOf(recipe);
   const worker = input.projection.agents[input.workerId];
@@ -692,13 +369,10 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     return { status: 'empty', reason: refusal('firm-lacks-inputs', { commodities: [] }) };
   }
   const batches = low;
-  const toolFacts = toolFactsFor({
-    projection: input.projection,
-    enterpriseId: input.enterpriseId,
-    enterpriseInventory: enterprise.inventory,
-    space: input.space.terms,
-    includeCommodities: source.tools.map((tool) => tool.commodity),
-  });
+  const toolFacts = stockTools(
+    stockOf(input, enterprise.inventory),
+    source.tools.map((tool) => tool.commodity),
+  );
   const toolWear: {
     readonly batchId: string;
     readonly wear: number;
@@ -783,46 +457,26 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   return { status: 'planned', session };
 }
 
-function allocateDefinitionInputs(
+/** What a holder's stock gives each slot of a method, or the first slot it cannot fill. */
+export function allocateMethodInputs(
   method: MethodSpec,
-  available: readonly {
-    readonly profile: {
-      readonly batchId: string;
-      readonly definitionId: string;
-      readonly ownerId: string;
-      readonly quantity: number;
-      readonly coordinates: Readonly<Record<string, number>>;
-      readonly provenanceDepth: number;
-    };
-  }[],
+  available: readonly BatchProfile[],
   batchesToMake: number,
 ): { readonly entries: readonly MethodEvaluationBatch[] } | { readonly missingSlot: string } {
-  const remaining = new Map<string, number>();
-  for (const entry of available)
-    remaining.set(
-      entry.profile.batchId,
-      (remaining.get(entry.profile.batchId) ?? 0) + entry.profile.quantity,
-    );
+  const remaining = new Map(available.map((batch) => [batch.batchId, batch.quantity]));
   const entries: MethodEvaluationBatch[] = [];
   for (const slot of method.inputs) {
     let left = slot.requirement.quantity * batchesToMake;
-    const chosen: { batchId: string; quantity: number }[] = [];
-    for (const entry of available) {
+    for (const batch of available) {
       if (left <= 1e-9) break;
-      if (!matchesRequirement(slot.requirement, entry.profile)) continue;
-      const availableQuantity = remaining.get(entry.profile.batchId) ?? 0;
-      if (availableQuantity <= 1e-9) continue;
-      const take = Math.min(availableQuantity, left);
+      if (!matchesRequirement(slot.requirement, batch)) continue;
+      const take = Math.min(remaining.get(batch.batchId) ?? 0, left);
       if (!(take > 1e-9)) continue;
-      remaining.set(entry.profile.batchId, availableQuantity - take);
-      chosen.push({ batchId: entry.profile.batchId, quantity: round(take) });
+      remaining.set(batch.batchId, (remaining.get(batch.batchId) ?? 0) - take);
+      entries.push({ slotId: slot.slotId, batch, quantity: round(take) });
       left -= take;
     }
     if (left > 1e-9) return { missingSlot: slot.slotId };
-    for (const take of chosen) {
-      const profile = available.find((entry) => entry.profile.batchId === take.batchId)!.profile;
-      entries.push({ slotId: slot.slotId, batch: profile, quantity: take.quantity });
-    }
   }
   return { entries };
 }
@@ -857,7 +511,6 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
   if (line.kind !== 'definition') return { status: 'rejected', reason: 'factory:line-kind' };
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined) return { status: 'rejected', reason: 'enterprise is missing' };
-  if (!line.active) return { status: 'rejected', reason: 'factory:line-inactive' };
   if (!(input.shiftMs > 0)) return { status: 'rejected', reason: 'factory:shift-invalid' };
   const method = line.method;
   if (method.capacityRequirement.semantics !== 'time-slot')
@@ -874,87 +527,9 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
     displayName: line.displayName,
     dimensions: input.space.terms.dimensions,
   });
-  const available: {
-    readonly profile: {
-      readonly batchId: string;
-      readonly definitionId: string;
-      readonly ownerId: string;
-      readonly quantity: number;
-      readonly coordinates: Readonly<Record<string, number>>;
-      readonly provenanceDepth: number;
-    };
-  }[] = [];
-  const industry = industryStateOf(input.projection);
-  for (const [definitionId, quantity] of Object.entries(enterprise.inventory).sort(
-    ([left], [right]) => left.localeCompare(right, 'en'),
-  )) {
-    if (!(quantity > 0) || definitionId.startsWith('pd:')) continue;
-    const point = input.space.terms.points.find((entry) => entry.definitionId === definitionId);
-    if (point === undefined) continue;
-    available.push({
-      profile: {
-        batchId: `inv:${input.enterpriseId}:${definitionId}`,
-        definitionId,
-        ownerId: input.enterpriseId,
-        quantity,
-        coordinates: point.coordinates,
-        provenanceDepth: 1,
-      },
-    });
-  }
-  for (const batch of Object.values(industry.batches).sort((left, right) =>
-    left.batchId.localeCompare(right.batchId, 'en'),
-  )) {
-    if (
-      batch.ownerKind !== 'enterprise' ||
-      batch.ownerId !== input.enterpriseId ||
-      !(batch.quantity > 0)
-    )
-      continue;
-    available.push({
-      profile: {
-        batchId: batch.batchId,
-        definitionId: batch.definitionId,
-        ownerId: batch.ownerId,
-        quantity: batch.quantity,
-        coordinates: batch.coordinates,
-        provenanceDepth: batch.provenanceDepth,
-      },
-    });
-  }
-  const toolFacts: FactoryToolFact[] = [
-    ...toolFactsFor({
-      projection: input.projection,
-      enterpriseId: input.enterpriseId,
-      enterpriseInventory: enterprise.inventory,
-      space: input.space.terms,
-    }),
-  ];
-  for (const batch of Object.values(industry.batches).sort((left, right) =>
-    left.batchId.localeCompare(right.batchId, 'en'),
-  )) {
-    if (
-      batch.ownerKind !== 'enterprise' ||
-      batch.ownerId !== input.enterpriseId ||
-      !(batch.quantity > 0)
-    )
-      continue;
-    if (toolFacts.some((tool) => tool.batchId === batch.batchId)) continue;
-    const capabilities = Object.fromEntries(
-      Object.entries(batch.coordinates).filter(
-        ([dimensionId, value]) => dimensionId.startsWith('cap.') && value > 0,
-      ),
-    );
-    if (Object.keys(capabilities).length === 0) continue;
-    const durability =
-      industry.toolDurability[batch.batchId] ?? batch.coordinates['durability'] ?? 1;
-    toolFacts.push({
-      batchId: batch.batchId,
-      definitionId: batch.definitionId,
-      capabilities,
-      durability,
-    });
-  }
+  const holder = stockOf(input, enterprise.inventory);
+  const available = stockProfiles(holder);
+  const toolFacts = stockTools(holder);
   const evaluateFor = (
     batches: number,
   ):
@@ -964,7 +539,7 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
         readonly evaluation: MethodEvaluationSuccess;
       }
     | { readonly ok: false; readonly reason: RefusalReason } => {
-    const allocated = allocateDefinitionInputs(method, available, batches);
+    const allocated = allocateMethodInputs(method, available, batches);
     if ('missingSlot' in allocated)
       return {
         ok: false,
@@ -1235,46 +810,3 @@ export function factoryEventsForStoppedLabor(input: {
     }),
   ];
 }
-
-/** Inventory after adding a definition batch output and byproducts (used by the applier). */
-export function factoryOutputInventory(input: {
-  readonly enterpriseInventory: Inventory;
-  readonly evaluation: FactoryEvaluation;
-  readonly source: FactoryBatchSource;
-  readonly completedAt: number;
-  readonly sessionId: string;
-}): {
-  readonly inventory: Inventory;
-  readonly outputBatchIds: string[];
-  readonly byproductBatchIds: string[];
-} {
-  if (input.evaluation.kind === 'recipe') {
-    return {
-      inventory: inventoryAdd(
-        inventoryAdd(input.enterpriseInventory, input.evaluation.produced),
-        input.evaluation.byproducts,
-      ),
-      outputBatchIds: [],
-      byproductBatchIds: [],
-    };
-  }
-  const evaluation = input.evaluation.evaluation;
-  const inventory =
-    (evaluation.outcome ?? 'success') !== 'failed' && evaluation.output.quantity > 0
-      ? addInventory(
-          input.enterpriseInventory,
-          input.source.kind === 'definition' ? input.source.definitionId : 'unknown-definition',
-          evaluation.output.quantity,
-        )
-      : input.enterpriseInventory;
-  const outputBatchIds =
-    (evaluation.outcome ?? 'success') !== 'failed' && evaluation.output.quantity > 0
-      ? [`${input.sessionId}:output`]
-      : [];
-  const byproductBatchIds = evaluation.byproducts
-    .filter((entry) => entry.quantity > 0)
-    .map((entry) => `${input.sessionId}:byproduct:${entry.byproductId}`);
-  return { inventory, outputBatchIds, byproductBatchIds };
-}
-
-// Re-export helpers used by the projection applier/tests without duplicating them.

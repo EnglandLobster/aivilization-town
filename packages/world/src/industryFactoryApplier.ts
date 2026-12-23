@@ -14,9 +14,10 @@ import type { Inventory } from '@aivilization/economy';
 import { cowSet } from './projectionDraft';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
+  goodsMadeBy,
   industryStateOf,
+  withMadeGoods,
   writeIndustryProjection,
-  type IndustryBatchRecord,
   type IndustryProjectionState,
 } from './industryProjection';
 import {
@@ -89,14 +90,9 @@ function verifyDefinitionSource(
   }
   const enterprise = projection.enterprises[session.enterpriseId];
   if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
-  const line = enterprise.productionLines?.find((entry) => entry.lineId === session.lineId);
-  if (line === undefined) invalid(`unknown-line:${session.lineId}`);
-  if (line.source !== 'definition' || line.definitionId !== source.definitionId)
-    invalid('definition-line-mismatch');
-  if (line.methodId !== source.methodId) invalid('definition-line-method-mismatch');
-  const expectedParameters = line.parameters ?? definition.parameters;
-  if (!sameJson(expectedParameters, source.parameters))
-    invalid('definition-line-parameters-mismatch');
+  if (session.lineId !== `recipe:${source.definitionId}`) invalid('definition-line-mismatch');
+  if (!sameJson(definition.parameters, source.parameters))
+    invalid('definition-parameters-mismatch');
 }
 
 function verifyDefinitionEvaluation(
@@ -363,45 +359,15 @@ function applyStarted(
     );
   validateCalendar(projection, session);
   let next = projection;
-  const batches: Record<string, IndustryBatchRecord> = { ...currentIndustry.batches };
-  let inventory = enterprise.inventory;
-  if (session.evaluation.kind === 'recipe') {
-    inventory = subtractInventoryTable(inventory, session.evaluation.consumed);
-  } else {
-    for (const consumed of session.evaluation.evaluation.consumed) {
-      const batch = batches[consumed.batchId];
-      if (batch !== undefined) {
-        if (batch.ownerKind !== 'enterprise' || batch.ownerId !== session.enterpriseId)
-          invalid(`input-batch-owner:${consumed.batchId}`);
-        if (batch.quantity + EPSILON < consumed.quantity)
-          invalid(`input-batch-overdrawn:${consumed.batchId}`);
-        const remaining = round(batch.quantity - consumed.quantity);
-        if (remaining <= EPSILON) delete batches[consumed.batchId];
-        else batches[consumed.batchId] = { ...batch, quantity: remaining };
-        if (consumed.definitionId.startsWith('pd:')) {
-          if ((inventory[consumed.definitionId] ?? 0) + EPSILON < consumed.quantity)
-            invalid(`inventory-overdrawn:${consumed.definitionId}`);
-          const left = round((inventory[consumed.definitionId] ?? 0) - consumed.quantity);
-          if (left <= EPSILON) {
-            const copy = { ...inventory };
-            delete copy[consumed.definitionId];
-            inventory = copy;
-          } else inventory = { ...inventory, [consumed.definitionId]: left };
-        }
-      } else {
-        if (!consumed.batchId.startsWith(`inv:${session.enterpriseId}:`))
-          invalid(`input-batch-unknown:${consumed.batchId}`);
-        if ((inventory[consumed.definitionId] ?? 0) + EPSILON < consumed.quantity)
-          invalid(`inventory-overdrawn:${consumed.definitionId}`);
-        const left = round((inventory[consumed.definitionId] ?? 0) - consumed.quantity);
-        if (left <= EPSILON) {
-          const copy = { ...inventory };
-          delete copy[consumed.definitionId];
-          inventory = copy;
-        } else inventory = { ...inventory, [consumed.definitionId]: left };
-      }
+  const consumed: Record<string, number> = {};
+  if (session.evaluation.kind === 'recipe') Object.assign(consumed, session.evaluation.consumed);
+  else
+    for (const one of session.evaluation.evaluation.consumed) {
+      if (one.batchId !== `inv:${session.enterpriseId}:${one.definitionId}`)
+        invalid(`input-batch-unknown:${one.batchId}`);
+      consumed[one.definitionId] = round((consumed[one.definitionId] ?? 0) + one.quantity);
     }
-  }
+  const inventory = subtractInventoryTable(enterprise.inventory, consumed);
   const toolDurability = { ...currentIndustry.toolDurability };
   for (const wear of toolWearOf(session.evaluation)) {
     const fact = session.tools.find((tool) => tool.batchId === wear.batchId);
@@ -422,7 +388,6 @@ function applyStarted(
   };
   const industry: IndustryProjectionState = {
     ...currentIndustry,
-    batches,
     toolDurability,
     factory: {
       sessions: {
@@ -453,68 +418,22 @@ function applyCompleted(
   const enterprise = projection.enterprises[session.enterpriseId];
   if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
   let next = projection;
-  const batches: Record<string, IndustryBatchRecord> = { ...currentIndustry.batches };
-  const outputBatchIds: string[] = [];
-  const byproductBatchIds: string[] = [];
   let inventory = enterprise.inventory;
+  let goods = currentIndustry.goods;
   if (session.evaluation.kind === 'recipe') {
     inventory = addInventoryTable(inventory, session.evaluation.produced);
     inventory = addInventoryTable(inventory, session.evaluation.byproducts);
   } else {
-    const source = session.source;
-    if (source.kind !== 'definition') invalid('definition-source-missing');
-    const evaluation = session.evaluation.evaluation;
-    const success = (evaluation.outcome ?? 'success') !== 'failed';
-    if (success && evaluation.output.quantity > 0) {
-      const batchId = `${session.sessionId}:output`;
-      const record: IndustryBatchRecord = {
-        batchId,
-        definitionId: source.definitionId,
-        ownerId: session.enterpriseId,
-        ownerKind: 'enterprise',
-        quantity: evaluation.output.quantity,
-        coordinates: evaluation.output.coordinates,
-        provenanceDepth: evaluation.output.provenanceDepth,
-        producedAt: payload.completedAt,
-        trialId: session.sessionId,
-        displayName: source.displayName,
-        methodId: source.methodId,
-        family: source.family,
-      };
-      batches[batchId] = record;
-      outputBatchIds.push(batchId);
-      inventory = {
-        ...inventory,
-        [source.definitionId]: round(
-          (inventory[source.definitionId] ?? 0) + evaluation.output.quantity,
-        ),
-      };
-    }
-    for (const byproduct of evaluation.byproducts) {
-      if (!(byproduct.quantity > 0)) continue;
-      const batchId = `${session.sessionId}:byproduct:${byproduct.byproductId}`;
-      const definitionId = `${source.definitionId}:byproduct:${byproduct.byproductId}`;
-      batches[batchId] = {
-        batchId,
-        definitionId,
-        ownerId: session.enterpriseId,
-        ownerKind: 'enterprise',
-        quantity: byproduct.quantity,
-        coordinates: byproduct.coordinates,
-        provenanceDepth: evaluation.output.provenanceDepth,
-        producedAt: payload.completedAt,
-        trialId: session.sessionId,
-        byproductId: byproduct.byproductId,
-        displayName: byproduct.byproductId,
-        methodId: source.methodId,
-        family: source.family,
-      };
-      byproductBatchIds.push(batchId);
-      inventory = {
-        ...inventory,
-        [definitionId]: round((inventory[definitionId] ?? 0) + byproduct.quantity),
-      };
-    }
+    if (session.source.kind !== 'definition') invalid('definition-source-missing');
+    const made = goodsMadeBy({
+      definitionId: session.source.definitionId,
+      label: session.source.displayName,
+      method: session.source.method,
+      evaluation: session.evaluation.evaluation,
+    });
+    for (const { good, quantity } of made)
+      inventory = addInventoryTable(inventory, { [good.goodId]: quantity });
+    goods = withMadeGoods(goods, made);
   }
   next = {
     ...next,
@@ -527,12 +446,10 @@ function applyCompleted(
     ...session,
     status: 'completed',
     completedAt: payload.completedAt,
-    ...(outputBatchIds.length === 0 ? {} : { outputBatchIds }),
-    ...(byproductBatchIds.length === 0 ? {} : { byproductBatchIds }),
   };
   return writeIndustryProjection(next, {
     ...currentIndustry,
-    batches,
+    goods,
     factory: { sessions: { ...factory.sessions, [session.sessionId]: completed } },
   });
 }

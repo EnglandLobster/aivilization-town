@@ -194,11 +194,6 @@ function authorizeAsset(
       return controlsHolding(world, durable.ownerId, providerId)
         ? { ok: true }
         : { ok: false, reason: refusal('service:asset-not-providers') };
-    const industryBatch = industryStateOf(world).batches[asset.id];
-    if (industryBatch !== undefined) {
-      if (controlsHolding(world, industryBatch.ownerId, providerId)) return { ok: true };
-      return { ok: false, reason: refusal('service:asset-not-providers') };
-    }
     const firm = world.enterprises[asset.id];
     if (firm !== undefined) {
       if (controlsHolding(world, firm.enterpriseId, providerId) && (firm.equipmentValue ?? 0) > 0)
@@ -373,14 +368,10 @@ function repairTargetOf(
   }
   const industry = industryStateOf(world);
   const current = industry.toolDurability[asset.id];
-  const batch = industry.batches[asset.id];
   if (current !== undefined) {
     let ownerId: string | undefined;
     let durabilityMax = 1;
-    if (batch !== undefined) {
-      ownerId = batch.ownerId;
-      durabilityMax = Math.max(1e-6, batch.coordinates['durability'] ?? 1);
-    } else if (asset.id.startsWith('inv:')) {
+    if (asset.id.startsWith('inv:')) {
       const rest = asset.id.slice('inv:'.length);
       const split = rest.lastIndexOf(':');
       if (split > 0) {

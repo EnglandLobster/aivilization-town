@@ -1,6 +1,7 @@
 /**
  * Executors of the enterprise tools: `job_employment`, `manage_enterprise` and `set_shop_policy`.
  */
+import { recipesKnownTo } from '../../industry/ownRecipes';
 import { refusal } from '@aivilization/sim-core';
 import { getSpotPrice } from '@aivilization/economy';
 import {
@@ -286,6 +287,19 @@ function setLine(
   firm: Firm,
 ): AiToolResult {
   const wanted = input.args.recipe_id!;
+  const own = recipesKnownTo(input.state.world, firm.ownerAgentId).filter(
+    (one) => one.registered && (one.recipeId === wanted || one.name === wanted),
+  );
+  if (own.length === 1)
+    return wrapResult(
+      call('world.set_production_line', {
+        enterpriseId: firm.enterpriseId,
+        recipeId: own[0]!.recipeId,
+      }),
+      `「${firm.name}」改做「${own[0]!.name}」：一次用料 ${Object.entries(own[0]!.materials)
+        .map(([good, units]) => `${good}×${units}`)
+        .join('、')}，做出 ${own[0]!.makes} 份`,
+    );
   const untagged = firm.industryTag === undefined || firm.industryTag === '';
   const recipes = untagged
     ? [...(input.policies.firmRecipes ?? [])].sort((a, b) => a.id.localeCompare(b.id, 'en'))

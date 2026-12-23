@@ -19,7 +19,6 @@ export * from './estateCustody';
 
 export * from './interruption';
 
-export * from './products';
 export * from './process';
 export * from './process/processModel';
 export * from './process/processBatches';

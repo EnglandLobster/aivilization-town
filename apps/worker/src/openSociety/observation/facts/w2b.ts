@@ -8,14 +8,14 @@
  * `W2B_EVENT_TYPES` is translated (some into several facts); a payload that cannot support its
  * fact reports `untranslated` and the caller counts it under the write-side type.
  */
-import type { ObservationW2bFact } from '@aivilization/observability';
+import type { ObservationProcessOutputFact, ObservationW2bFact } from '@aivilization/observability';
 import { INDUSTRY_EVENT_TYPES, SERVICE_EVENT_TYPES, W2B_EVENT_TYPES } from '@aivilization/world';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** A fact without its derived identity/origin: `FactWriter.emit` adds those. */
 export type W2bFactInput = DistributiveOmit<
-  ObservationW2bFact,
+  ObservationW2bFact | ObservationProcessOutputFact,
   'factId' | 'simulationTime' | 'origin'
 > & {
   readonly origin?: { readonly eventIndex?: number; readonly eventType?: string };
@@ -410,6 +410,19 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
       if (trialId === undefined || actorId === undefined) return missing(true);
       const evaluation = record(payload.evaluation);
       const output = record(evaluation?.output);
+      // Making a registered recipe again is work like any other.
+      if (payload.repeated === true)
+        return one(
+          emit({
+            kind: 'process-output',
+            processId: trialId,
+            actorId,
+            outputs: {
+              [str(payload.displayName) ?? 'unknown']:
+                typeof output?.quantity === 'number' ? output.quantity : 0,
+            },
+          }),
+        );
       const outcome = str(evaluation?.outcome) ?? 'success';
       return one(
         emit({
@@ -435,21 +448,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           ...optionalField('residentId', recordValue?.registrantId),
           change: 'registered',
           ...optionalField('status', recordValue?.displayName),
-        }),
-      );
-    }
-    case 'ProductDefinitionRegistrationRefused': {
-      const definitionId = str(payload.definitionId);
-      const registrantId = str(payload.registrantId);
-      if (definitionId === undefined || registrantId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'invention',
-          artifactId: definitionId,
-          subjectId: definitionId,
-          residentId: registrantId,
-          change: 'registration-refused',
-          ...optionalField('status', payload.reason),
         }),
       );
     }

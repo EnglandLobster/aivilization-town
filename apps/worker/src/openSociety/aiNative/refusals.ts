@@ -46,6 +46,11 @@ const STATIONS = {
   teachingStations: '课位',
   workstations: '工位',
 } as const;
+const TOOL_WORK: Readonly<Record<string, string>> = {
+  'cap.heat': '加热',
+  'cap.cut': '切磨',
+  'cap.refine': '分离',
+};
 const LONGEST_SHIFT_MINUTES = 8 * 60;
 const goThere = (placeId: string | undefined) =>
   placeId === undefined
@@ -821,6 +826,77 @@ const WORDS: Dictionary = {
     message: '没有这个外出务工的去处。',
     next: '去处见 query_table(topic="jobs")。',
   },
+  'recipe:inedible': ({ commodities }) => ({
+    message: `${commodities.join('、')} 不能吃，混进去整份就不能当饭了；没有做，料还在。`,
+    next: '把它从 materials 里去掉再做。',
+  }),
+  'recipe:ingredient-unfit': ({ commodity }) => ({
+    message: `「${commodity}」不是能这样加工的料。`,
+    next: '你手上有什么见 query_table(topic="ledger", scope="mine")。',
+  }),
+  'recipe:ingredient-twice': ({ commodity }) => ({
+    message: `materials 里「${commodity}」写了两次。`,
+    next: '合成一行，写总数量。',
+  }),
+  'recipe:too-little': ({ given, required }) => ({
+    message: `料太少：一共 ${given}，做一份至少要 ${required}。`,
+    next: '把 materials 的数量加上去。',
+  }),
+  'recipe:method-takes-no-mixture': ({ method }) => ({
+    message: `没有「${method}」这种加工法。`,
+    next: 'method 可用 mix、heat、cut、refine。',
+  }),
+  'recipe:fuel-needed': ({ method }) => ({
+    message: `method="${method}" 要烧东西才做得成。`,
+    next: '用 fuel 写明烧什么，如 fuel="电"，手上（或店仓里）要有。',
+  }),
+  'recipe:no-fuel-needed': ({ method }) => ({
+    message: `method="${method}" 不烧东西，用不上 fuel。`,
+    next: '去掉 fuel 再做；要加热就用 method="heat"。',
+  }),
+  'recipe:not-a-fuel': ({ commodity }) => ({
+    message: `「${commodity}」烧不了。`,
+    next: 'fuel 要填能烧的东西，如电、柴油。',
+  }),
+  'recipe:place-required': ({ placeId, firmName }) => ({
+    message:
+      firmName === null ? '自己做东西要在自己住处。' : `给「${firmName}」做东西，要人在店里。`,
+    next:
+      placeId === null
+        ? firmName === null
+          ? '你现在没有住处；空房见 query_table(topic="property")。'
+          : '这家店没有铺面：用 manage_enterprise(action="move", place_id="<地点ID>") 先找个地方。'
+        : goThere(placeId),
+  }),
+  'recipe:tool-needed': ({ capability }) => ({
+    message: `没有合用的家什：这种加工要一件能${TOOL_WORK[capability] ?? '干这活'}的工具，你这里没有，或者已经用坏了。`,
+    next: '「工具」哪里有卖见 query_table(topic="market", filter="工具")。',
+  }),
+  'recipe:too-long': ({ mostTimes }) => ({
+    message: '一口气做不了这么多，一次最多干 8 小时。',
+    next: mostTimes < 1 ? '把用料减少再做。' : `times 最多填 ${mostTimes}。`,
+  }),
+  'recipe:too-many-steps': ({ most }) => ({
+    message: `这料已经加工过太多道，最多 ${most} 道。`,
+    next: '换加工得少一些的料。',
+  }),
+  'recipe:name': {
+    message: '名字不能用：要 1 到 24 个字，不带 #。',
+    next: '换个名字再来。',
+  },
+  'recipe:not-tried': {
+    message: '你没有试成过这个配方，登记不了。',
+    next: '先 work_shift(action="try_recipe", ...) 试成了，再用回执里的 recipe_id 登记。',
+  },
+  'recipe:unknown': { message: '没有登记过这个配方。', next: RECIPES },
+  'recipe:not-yours': ({ registrantId }) => ({
+    message: `这个配方是 ${registrantId} 的，做法没有公开。`,
+    next: '可以跟本人商量；自己试成过同样的做法也能做。',
+  }),
+  'recipe:already-registered': ({ recipeId, registrantId }) => ({
+    message: `同样的做法 ${registrantId} 已经登记过了。`,
+    next: `你自己试成过，照样能做：work_shift(action="make_recipe", recipe_id="${recipeId}")。`,
+  }),
   'unknown-recipe': { message: '这家企业没有这个配方。', next: RECIPES },
   'recipe-not-of-this-trade': { message: '这个配方不是这一行的。', next: RECIPES },
   'already-making': { message: '产线本来就是这个配方。' },

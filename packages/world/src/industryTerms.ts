@@ -23,6 +23,8 @@ export type TransformationPolicyTerms = {
   readonly version: typeof TRANSFORMATION_POLICY_VERSION;
   /** Maximum provenance depth of an input batch accepted by a transformation. */
   readonly maxDepth: number;
+  /** The trade whose practice counts when somebody makes something at home. */
+  readonly homeTrade?: string;
 };
 
 export type IndustryTerms = {

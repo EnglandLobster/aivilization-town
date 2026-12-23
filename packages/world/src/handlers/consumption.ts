@@ -1,16 +1,15 @@
 import { refusal } from '@aivilization/sim-core';
 import { getInventoryQuantity, resolveInventoryRequest } from '@aivilization/economy';
 import type { CommandEnvelope } from '@aivilization/sim-core';
-import type { UseSpaceConfig } from '@aivilization/industry';
-import { residentProduct } from '@aivilization/materials';
+import { consumptionRuleOf, type UseSpaceConfig } from '@aivilization/industry';
 import {
   resolveCommodityConsumptionRule,
   type ConsumptionPolicy,
   type ResidentialPhysiologyCapPolicy,
 } from '@aivilization/society';
-import { useSpaceConsumptionRule } from '../useSpace';
 import { assertAgentConsumePayload } from '../commands';
 import type { WorldEvent } from '../events';
+import { goodCoordinates } from '../industryProjection';
 import type { WorldProjection } from '../projection';
 import {
   makeEvent,
@@ -44,26 +43,25 @@ export function handleAgentConsumeCommand(input: {
     return rejectCommand(input, 'AgentConsume', payloadResult.reason);
   }
   const payload = payloadResult.payload;
-  // use-space-v1: a seed good's utility/durability coordinates are the single source when the
-  // policy is present; the catalog/consumption table remains the legacy and product path.
-  const product = residentProduct(input.projection.materials, payload.commodityName);
-  const profileKnown =
-    input.useSpace?.terms.points.some((point) => point.definitionId === payload.commodityName) ===
-    true;
-  const derivedRule = profileKnown
-    ? useSpaceConsumptionRule(input.useSpace, payload.commodityName)
-    : undefined;
-  const ruleResult = profileKnown
-    ? ({ status: 'valid', payload: derivedRule } as const)
-    : parsePayload(() => resolveCommodityConsumptionRule(input.policy, payload.commodityName));
+  // use-space-v1: what a unit holds is the single source where it is known; the consumption table
+  // is for a town without a use space.
+  const coordinates = goodCoordinates(
+    input.projection,
+    input.useSpace?.terms,
+    payload.commodityName,
+  );
+  const derivedRule =
+    input.useSpace === undefined
+      ? undefined
+      : consumptionRuleOf(input.useSpace.policy, coordinates);
+  const ruleResult =
+    coordinates !== undefined
+      ? ({ status: 'valid', payload: derivedRule } as const)
+      : parsePayload(() => resolveCommodityConsumptionRule(input.policy, payload.commodityName));
   if (ruleResult.status === 'invalid') {
     return rejectCommand(input, 'AgentConsume', ruleResult.reason);
   }
-  const rule =
-    ruleResult.payload ??
-    (product?.effects.utility
-      ? { kind: 'consumable' as const, utilityPoints: product.effects.utility }
-      : undefined);
+  const rule = ruleResult.payload;
   if (rule === undefined) {
     return rejectCommand(input, 'AgentConsume', refusal('not-a-final-good'));
   }
@@ -90,11 +88,7 @@ export function handleAgentConsumeCommand(input: {
       utilityPoints: rule.utilityPoints * resolved.quantity,
       kind: rule.kind,
       policyVersion:
-        derivedRule !== undefined
-          ? input.useSpace!.policy.version
-          : ruleResult.payload === undefined && product
-            ? product.recipe.version
-            : input.policy.policyVersion,
+        derivedRule !== undefined ? input.useSpace!.policy.version : input.policy.policyVersion,
       ...(rule.kind === 'durable'
         ? {
             durableLotId,

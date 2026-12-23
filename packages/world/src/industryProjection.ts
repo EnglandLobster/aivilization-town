@@ -1,16 +1,19 @@
 /**
- * The optional industry projection slice: committed trials, physical product batches and the
+ * The optional industry projection slice: committed trials, what each made good is, and the
  * content-addressed product registry. Absent on towns that never committed an industry fact, so
  * other towns' snapshots and bytes stay unchanged.
  */
-import type {
-  MethodEvaluationBatch,
-  MethodEvaluationSuccess,
-  MethodEvaluationTool,
-  MethodFamily,
-  MethodSpec,
-  ProductRegistryState,
-  UseDimension,
+import {
+  ingredientsOf,
+  madeGoodIdFor,
+  type MethodEvaluationBatch,
+  type MethodEvaluationSuccess,
+  type MethodEvaluationTool,
+  type MethodFamily,
+  type MethodSpec,
+  type ProductRegistryState,
+  type UseDimension,
+  type UseSpaceTerms,
 } from '@aivilization/industry';
 import { emptyProductRegistry, holdsProductDefinition } from '@aivilization/industry';
 import type { WorldProjection } from './projection';
@@ -34,31 +37,29 @@ export type IndustryTrialRecord = {
   readonly tools: readonly MethodEvaluationTool[];
   readonly dimensions?: readonly UseDimension[];
   readonly evaluation: MethodEvaluationSuccess;
-  readonly outputBatchIds: readonly string[];
-  readonly byproductBatchIds: readonly string[];
   readonly at: number;
-  readonly registeredDefinitionId?: string;
 };
 
-export type IndustryBatchRecord = {
-  readonly batchId: string;
+/**
+ * What a good made in the town really is, by the name it is held under (`madeGoodIdFor`). How much
+ * of it there is, and whose, is said by the ordinary stock alone: it is moved, sold, eaten and lost
+ * like any other good.
+ */
+export type MadeGood = {
+  readonly goodId: string;
   readonly definitionId: string;
-  readonly ownerId: string;
-  readonly ownerKind: 'agent' | 'enterprise' | 'escrow';
-  readonly quantity: number;
+  readonly label: string;
+  /** What one unit holds, as the making computed it. */
   readonly coordinates: Readonly<Record<string, number>>;
   readonly provenanceDepth: number;
-  readonly producedAt: number;
-  readonly trialId: string;
+  /** The goods it was made of, fuel left out. */
+  readonly madeOf: readonly string[];
   readonly byproductId?: string;
-  readonly displayName?: string;
-  readonly methodId?: string;
-  readonly family?: MethodFamily;
 };
 
 export type IndustryProjectionState = {
   readonly trials: Readonly<Record<string, IndustryTrialRecord>>;
-  readonly batches: Readonly<Record<string, IndustryBatchRecord>>;
+  readonly goods: Readonly<Record<string, MadeGood>>;
   readonly products: ProductRegistryState;
   readonly toolDurability: Readonly<Record<string, number>>;
   /** `factory-lines-v1` batch sessions; absent until the first firm line session is committed. */
@@ -71,7 +72,7 @@ type WorldProjectionWithIndustry = WorldProjection & {
 
 export const emptyIndustryState = (): IndustryProjectionState => ({
   trials: {},
-  batches: {},
+  goods: {},
   products: emptyProductRegistry(),
   toolDurability: {},
 });
@@ -93,18 +94,85 @@ export function writeIndustryProjection(
   return { ...projection, industry: state } as WorldProjectionWithIndustry;
 }
 
-export function productHoldsBy(
+/**
+ * Who may make a registered recipe: whoever holds it (its registrant, somebody it was passed to,
+ * everybody when it is public), and whoever once got it right themselves.
+ */
+export function mayMakeRecipe(
   projection: WorldProjection,
-  holderId: string,
+  residentId: string,
   definitionId: string,
 ): boolean {
-  return holdsProductDefinition(industryStateOf(projection).products, holderId, definitionId);
+  const { products, trials } = industryStateOf(projection);
+  return (
+    holdsProductDefinition(products, residentId, definitionId) ||
+    (products.definitions[definitionId] !== undefined &&
+      Object.values(trials).some(
+        (trial) =>
+          trial.actorId === residentId &&
+          trial.definitionId === definitionId &&
+          trial.evaluation.outcome !== 'failed',
+      ))
+  );
 }
 
 export function productRecordOf(projection: WorldProjection, definitionId: string) {
   return industryStateOf(projection).products.definitions[definitionId];
 }
 
-export function productTrialOf(projection: WorldProjection, trialId: string) {
-  return industryStateOf(projection).trials[trialId];
+/** What one unit of a good holds: the town's own table, or what its making put in it. */
+export function goodCoordinates(
+  projection: WorldProjection,
+  terms: UseSpaceTerms | undefined,
+  commodity: string,
+): Readonly<Record<string, number>> | undefined {
+  return (
+    terms?.points.find((point) => point.definitionId === commodity)?.coordinates ??
+    readIndustryProjection(projection)?.goods[commodity]?.coordinates
+  );
 }
+
+/** The goods one making brings about, with how much of each. */
+export function goodsMadeBy(making: {
+  readonly definitionId: string;
+  readonly label: string;
+  readonly method: MethodSpec;
+  readonly evaluation: MethodEvaluationSuccess;
+}): readonly { readonly good: MadeGood; readonly quantity: number }[] {
+  const { definitionId, evaluation } = making;
+  if (evaluation.outcome === 'failed') return [];
+  const madeOf = ingredientsOf(making.method)
+    .filter((one) => !one.fuel)
+    .map((one) => one.commodity);
+  return [
+    { ...evaluation.output, label: making.label, byproductId: undefined },
+    ...evaluation.byproducts.map((one) => ({ ...one, label: one.byproductId })),
+  ]
+    .filter((one) => one.quantity > 0)
+    .map(({ quantity, coordinates, label, byproductId }) => ({
+      quantity,
+      good: {
+        goodId: madeGoodIdFor({
+          label,
+          definitionId,
+          coordinates,
+          ...(byproductId === undefined ? {} : { byproductId }),
+        }),
+        definitionId,
+        label,
+        coordinates,
+        provenanceDepth: evaluation.output.provenanceDepth,
+        madeOf,
+        ...(byproductId === undefined ? {} : { byproductId }),
+      },
+    }));
+}
+
+/** The table with these goods in it; a good already known is the same good. */
+export const withMadeGoods = (
+  goods: Readonly<Record<string, MadeGood>>,
+  made: readonly { readonly good: MadeGood }[],
+): Readonly<Record<string, MadeGood>> =>
+  made.every(({ good }) => goods[good.goodId] !== undefined)
+    ? goods
+    : { ...goods, ...Object.fromEntries(made.map(({ good }) => [good.goodId, good])) };

@@ -22,7 +22,6 @@ import {
 } from './earnedPayroll';
 import { assertValidEnterprisePolicy, type EnterprisePolicy } from './policy';
 import {
-  assertEnterpriseProductionLine,
   assertValidEnterpriseOperatingPolicy,
   assertValidEnterpriseState,
   isEnterpriseOperational,
@@ -31,7 +30,6 @@ import {
   normalizeEnterpriseState,
   type EnterpriseOperatingPolicy,
   type EnterpriseOwnership,
-  type EnterpriseProductionLine,
   type EnterpriseState,
 } from './model';
 
@@ -76,24 +74,6 @@ export type EnterpriseDomainEvent =
     }
   /** The firm moves into a place of business, or, without one, is out of the one it had. */
   | { readonly type: 'EnterprisePlaced'; readonly placeId?: string }
-  /** factory-lines-v1: the firm adopts another production line (recipe or product definition). */
-  | {
-      readonly type: 'EnterpriseProductionLineAdded';
-      readonly line: EnterpriseProductionLine;
-      readonly authority?: EnterpriseManagementAuthority;
-    }
-  /** factory-lines-v1: the firm switches one adopted line on or off. */
-  | {
-      readonly type: 'EnterpriseProductionLineActiveSet';
-      readonly lineId: string;
-      readonly active: boolean;
-      readonly authority?: EnterpriseManagementAuthority;
-    }
-  | {
-      readonly type: 'EnterpriseProductionLineRemoved';
-      readonly lineId: string;
-      readonly authority?: EnterpriseManagementAuthority;
-    }
   | {
       readonly type: 'EnterpriseMemberJoined';
       readonly agentId: AgentId;
@@ -299,108 +279,6 @@ export function decideSetEnterpriseOperatingPolicy(input: {
     type: 'EnterpriseOperatingPolicyUpdated',
     policy: normalizedNext,
     ...(authority && enterpriseRequiresManagement(enterprise) ? { authority } : {}),
-  });
-}
-
-/** factory-lines-v1: add one production line; the caller has checked the source is held/valid. */
-export function decideAddEnterpriseProductionLine(input: {
-  readonly enterprise: EnterpriseState;
-  readonly actorAgentId: AgentId;
-  readonly line: EnterpriseProductionLine;
-  readonly authorize?: ControlAuthorizationPort;
-}): EnterpriseDecision {
-  const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise))
-    return rejected(refusal('enterprise is bankrupt or closed'));
-  const authority = enterpriseManagementAuthority(
-    enterprise,
-    input.actorAgentId,
-    'produce',
-    input.authorize,
-  );
-  if (!authority)
-    return rejected(
-      enterpriseRequiresManagement(enterprise)
-        ? 'enterprise-management-authority-required'
-        : refusal('enterprise-owner-only'),
-    );
-  try {
-    assertEnterpriseProductionLine(input.line);
-  } catch (error) {
-    return rejected(error instanceof Error ? error.message : 'invalid-production-line');
-  }
-  if (input.line.createdBy !== input.actorAgentId && !enterpriseRequiresManagement(enterprise))
-    return rejected('production-line-creator-mismatch');
-  if (enterprise.productionLines?.some((line) => line.lineId === input.line.lineId))
-    return rejected(`production-line-exists:${input.line.lineId}`);
-  return accepted({
-    type: 'EnterpriseProductionLineAdded',
-    line: structuredClone(input.line),
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
-  });
-}
-
-export function decideSetEnterpriseProductionLineActive(input: {
-  readonly enterprise: EnterpriseState;
-  readonly actorAgentId: AgentId;
-  readonly lineId: string;
-  readonly active: boolean;
-  readonly authorize?: ControlAuthorizationPort;
-}): EnterpriseDecision {
-  const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise))
-    return rejected(refusal('enterprise is bankrupt or closed'));
-  const authority = enterpriseManagementAuthority(
-    enterprise,
-    input.actorAgentId,
-    'produce',
-    input.authorize,
-  );
-  if (!authority)
-    return rejected(
-      enterpriseRequiresManagement(enterprise)
-        ? 'enterprise-management-authority-required'
-        : refusal('enterprise-owner-only'),
-    );
-  const line = enterprise.productionLines?.find((entry) => entry.lineId === input.lineId);
-  if (line === undefined) return rejected(`production-line-unknown:${input.lineId}`);
-  if (line.active === input.active)
-    return rejected(`${input.active ? 'already-active' : 'already-inactive'}:${input.lineId}`);
-  return accepted({
-    type: 'EnterpriseProductionLineActiveSet',
-    lineId: input.lineId,
-    active: input.active,
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
-  });
-}
-
-export function decideRemoveEnterpriseProductionLine(input: {
-  readonly enterprise: EnterpriseState;
-  readonly actorAgentId: AgentId;
-  readonly lineId: string;
-  readonly authorize?: ControlAuthorizationPort;
-}): EnterpriseDecision {
-  const enterprise = normalizeAndValidate(input.enterprise);
-  if (!isEnterpriseOperational(enterprise))
-    return rejected(refusal('enterprise is bankrupt or closed'));
-  const authority = enterpriseManagementAuthority(
-    enterprise,
-    input.actorAgentId,
-    'produce',
-    input.authorize,
-  );
-  if (!authority)
-    return rejected(
-      enterpriseRequiresManagement(enterprise)
-        ? 'enterprise-management-authority-required'
-        : refusal('enterprise-owner-only'),
-    );
-  if (!enterprise.productionLines?.some((line) => line.lineId === input.lineId))
-    return rejected(`production-line-unknown:${input.lineId}`);
-  return accepted({
-    type: 'EnterpriseProductionLineRemoved',
-    lineId: input.lineId,
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
   });
 }
 
@@ -692,12 +570,6 @@ export function applyEnterpriseDomainEvent(
       assertEnterpriseManagementAuthority(current, event.authority, 'layoff');
     if (event.type === 'EnterpriseProductionLineSet')
       assertEnterpriseManagementAuthority(current, event.authority, 'produce');
-    if (
-      event.type === 'EnterpriseProductionLineAdded' ||
-      event.type === 'EnterpriseProductionLineActiveSet' ||
-      event.type === 'EnterpriseProductionLineRemoved'
-    )
-      assertEnterpriseManagementAuthority(current, event.authority, 'produce');
     if (event.type === 'EnterpriseClosed' && (event.authority || current.status !== 'bankrupt'))
       assertEnterpriseManagementAuthority(current, event.authority, 'close');
   }
@@ -802,36 +674,6 @@ export function applyEnterpriseDomainEvent(
       return normalizeEnterpriseState(
         event.placeId === undefined ? elsewhere : { ...elsewhere, placeId: event.placeId },
       );
-    }
-    case 'EnterpriseProductionLineAdded': {
-      assertEnterpriseProductionLine(event.line);
-      if (event.line.createdBy !== current.ownerAgentId && !enterpriseRequiresManagement(current))
-        throw Error('production-line-creator-mismatch');
-      if (current.productionLines?.some((line) => line.lineId === event.line.lineId))
-        throw Error(`production-line-exists:${event.line.lineId}`);
-      return normalizeEnterpriseState({
-        ...current,
-        productionLines: [...(current.productionLines ?? []), structuredClone(event.line)],
-      });
-    }
-    case 'EnterpriseProductionLineActiveSet': {
-      const line = current.productionLines?.find((entry) => entry.lineId === event.lineId);
-      if (line === undefined) throw Error(`production-line-unknown:${event.lineId}`);
-      if (line.active === event.active) throw Error('production-line-state-unchanged');
-      return normalizeEnterpriseState({
-        ...current,
-        productionLines: current.productionLines!.map((entry) =>
-          entry.lineId === event.lineId ? { ...entry, active: event.active } : entry,
-        ),
-      });
-    }
-    case 'EnterpriseProductionLineRemoved': {
-      if (!current.productionLines?.some((entry) => entry.lineId === event.lineId))
-        throw Error(`production-line-unknown:${event.lineId}`);
-      return normalizeEnterpriseState({
-        ...current,
-        productionLines: current.productionLines.filter((entry) => entry.lineId !== event.lineId),
-      });
     }
     case 'EnterpriseEmployeeLeft':
     case 'EnterpriseEmployeeLaidOff':

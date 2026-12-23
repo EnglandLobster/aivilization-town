@@ -110,37 +110,6 @@ export function applyEnterpriseProjectionEvent(
             : {}),
         }),
       );
-    case 'EnterpriseProductionLineAdded':
-      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseProductionLineAdded',
-          line: structuredClone(event.payload.line),
-          ...(event.payload.managementAuthority
-            ? { authority: event.payload.managementAuthority }
-            : {}),
-        }),
-      );
-    case 'EnterpriseProductionLineActiveSet':
-      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseProductionLineActiveSet',
-          lineId: event.payload.lineId,
-          active: event.payload.active,
-          ...(event.payload.managementAuthority
-            ? { authority: event.payload.managementAuthority }
-            : {}),
-        }),
-      );
-    case 'EnterpriseProductionLineRemoved':
-      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseProductionLineRemoved',
-          lineId: event.payload.lineId,
-          ...(event.payload.managementAuthority
-            ? { authority: event.payload.managementAuthority }
-            : {}),
-        }),
-      );
     case 'PublicJobLeft':
       return updateAgent(projection, event.payload.agentId, (agent) => {
         if (agent.job !== event.payload.occupationName) throw new Error('public-job-left-mismatch');

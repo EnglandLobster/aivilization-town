@@ -3,7 +3,6 @@ import { materialSourceRecipe } from './extractionModel';
 import { applyMaterialExpertise, materialBatchExpertise, materialBatchSkilledWork } from './growth';
 import { materialEffortCost, affordableWorkMs } from './work';
 import { materialAdministration } from './administration';
-import { residentProduct } from './products';
 import {
   containsInventory,
   drawHeldInventory,
@@ -75,8 +74,7 @@ export function decideMaterialProduction(
       source = c.type === 'create-extraction' ? s.extraction?.sources[c.sourceId] : undefined,
       baseRecipe =
         c.type === 'create-production'
-          ? (s.policy.recipes.find((r) => r.id === c.recipeId) ??
-            residentProduct(s, c.recipeId)?.recipe)
+          ? s.policy.recipes.find((r) => r.id === c.recipeId)
           : source && materialSourceRecipe(source),
       // The batch snapshot carries the pace its listed workers have actually learned.
       expertise = baseRecipe && materialBatchExpertise(s, baseRecipe, c.workers),

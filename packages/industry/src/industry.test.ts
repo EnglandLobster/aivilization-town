@@ -5,9 +5,6 @@ import {
   assertMethodSpec,
   assertProductDefinition,
   assertRequirement,
-  assertTrialSuggestion,
-  assertTrialSuggestionQuery,
-  assertTrialSuggestionStartRequest,
   assertUseSpaceTerms,
   consumptionRuleFromProfile,
   definitionsMatchingRequirement,
@@ -19,7 +16,6 @@ import {
   type MethodSpec,
   type ProductDefinition,
   type Requirement,
-  type TrialSuggestion,
   type UseSpaceConfig,
   type UseSpaceTerms,
 } from './index';
@@ -94,31 +90,6 @@ const DEFINITION: ProductDefinition = {
   depth: 1,
   lineage: { parentDefinitionIds: [] },
   policyVersion: 'transformation-laws-v1',
-};
-
-const SUGGESTION: TrialSuggestion = {
-  version: 'trial-suggestion-v1',
-  suggestionId: 's1',
-  title: '用谷子试做饼',
-  methodId: MIX.methodId,
-  methodVersion: MIX.version,
-  family: MIX.family,
-  inputs: [
-    {
-      slotId: 'bulk',
-      requirement: REQUIREMENT,
-      batches: [
-        { batchId: 'batch-1', definitionId: 'seed:grain', quantity: 2, source: 'own-inventory' },
-      ],
-    },
-  ],
-  tools: [],
-  predictedProfile: [{ dimensionId: 'nutrition', min: 0.5, max: 0.7 }],
-  estimatedWorkMs: 60_000,
-  estimatedMaterialCostCents: 200,
-  evidence: [{ kind: 'own-inventory', refId: 'batch-1' }],
-  defaultParameters: { ratio: 0.5 },
-  adjustableParameters: MIX.parameters,
 };
 
 const EVALUATION_INPUT: MethodEvaluationInput = {
@@ -204,33 +175,6 @@ describe('industry S0 contracts', () => {
     expect(() => assertProductDefinition({ ...DEFINITION, family: 'heat' })).toThrow(
       /family-mismatch/u,
     );
-  });
-
-  test('trial suggestion menu contract is startable with only an id and a name', () => {
-    expect(() => assertTrialSuggestion(SUGGESTION)).not.toThrow();
-    expect(() =>
-      assertTrialSuggestionQuery({
-        actorId: 'a',
-        space: SPACE,
-        methods: [MIX],
-        inventories: [{ source: 'own-inventory', ownerId: 'a', batches: [BATCH] }],
-        tools: [],
-        sites: [],
-        openDemandCalls: [],
-        acquaintanceOffers: [],
-        now: 10,
-      }),
-    ).not.toThrow();
-    expect(() =>
-      assertTrialSuggestionStartRequest({ suggestionId: 's1', displayName: '我的饼' }),
-    ).not.toThrow();
-    expect(() => assertTrialSuggestion({ ...SUGGESTION, inputs: [] })).toThrow(/inputs/u);
-    expect(() =>
-      assertTrialSuggestion({
-        ...SUGGESTION,
-        predictedProfile: [{ dimensionId: 'nutrition', min: 0.9, max: 0.2 }],
-      }),
-    ).toThrow(/profile-range/u);
   });
 
   test('bounded requirement ranges and use-space policy derive food and use effects', () => {

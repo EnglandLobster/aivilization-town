@@ -344,19 +344,14 @@ export function chronicle(data: TownAtlas) {
               story: stories.at(-1)!,
               sales: 0,
             });
-          } else if (fact.change === 'relabeled') {
+          } else {
             add(
               '工艺',
               `${name(id)}把「${item(fact.definitionId)}」改名为「${fact.displayName}」。`,
               who,
             );
             if (existing) existing.label = fact.displayName;
-          } else
-            add(
-              '工艺',
-              `${name(id)}登记「${item(fact.definitionId)}」未通过${fact.reason === 'product:duplicate' ? '，已有同类登记' : ''}。`,
-              who,
-            );
+          }
           break;
         }
         case 'sale': {

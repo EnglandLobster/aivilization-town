@@ -132,6 +132,17 @@ declare module '@aivilization/sim-core' {
     'transit:ride-already-booked': null;
     'transit:line-end-not-a-district': null;
     'transit:unknown-line': null;
+    /** Somebody makes things at home, or for a firm at its place of work. */
+    'recipe:place-required': { readonly placeId: string | null; readonly firmName: string | null };
+    'recipe:tool-needed': { readonly capability: string };
+    /** The most times over one sitting has room for. */
+    'recipe:too-long': { readonly mostTimes: number };
+    'recipe:too-many-steps': { readonly most: number };
+    'recipe:name': null;
+    'recipe:not-tried': null;
+    'recipe:unknown': null;
+    'recipe:not-yours': { readonly registrantId: string };
+    'recipe:already-registered': { readonly recipeId: string; readonly registrantId: string };
     'price-limit-missed': {
       readonly side: 'buy' | 'sell';
       readonly limitCents: number;

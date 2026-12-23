@@ -1,16 +1,17 @@
 /**
- * World handlers for industry S2: real transformation trials and product definition registration.
+ * Making something of one's own: trying a recipe out, registering what came of it, and making it
+ * again.
  *
- * The handler orchestrates the pure evaluator and registry over committed state. It returns world
- * events of one ordinary commit; a hard precondition failure is rejected (nothing moves), while a
- * physical trial failure still commits its fact and consumes its real inputs and work time.
- * Registration is audited by conservation/boundedness/depth/lineage, never by an external price
- * threshold.
+ * The town checks where the maker is, what the stock holds, the tools and the time, lets the pure
+ * evaluator work out what comes of it, and commits one fact with both: the inputs leave the stock,
+ * the goods enter it and the maker is busy until it is done. Trying out may go wrong (a hidden
+ * parameter drawn from the town's seed); a registered recipe comes out as it should every time.
  */
 import {
   createEventEnvelope,
   createSeededRandom,
   reasonOfError,
+  refusal,
   type RefusalReason,
 } from '@aivilization/sim-core';
 import {
@@ -18,301 +19,374 @@ import {
   createProductDefinition,
   decideProductRegistration,
   evaluateTransformation,
+  isGoodLabel,
   productDefinitionIdFor,
   type MethodEvaluationBatch,
-  type MethodEvaluationEnvironment,
-  type MethodEvaluationTool,
   type MethodSpec,
   type ProductDefinition,
-  type UseDimension,
   type UseSpaceTerms,
 } from '@aivilization/industry';
-import type { INDUSTRY_EVENT_TYPES } from '../industryEvents';
+import {
+  enterpriseDelegatedAuthority,
+  enterpriseManagementAuthority,
+  isEnterpriseOperational,
+  type EnterpriseState,
+} from '@aivilization/enterprise';
+import { decideStationUse } from '@aivilization/premises';
 import {
   PRODUCT_DEFINITION_EVENT_VERSION,
   TRANSFORMATION_TRIAL_VERSION,
+  type INDUSTRY_EVENT_TYPES,
   type IndustryEventPayloadByType,
-  type ProductDefinitionLabelChangedPayload,
-  type ProductDefinitionRegisteredPayload,
-  type ProductDefinitionRegistrationRefusedPayload,
-  type TransformationTrialCommittedPayload,
 } from '../industryEvents';
-import { industryStateOf } from '../industryProjection';
+import { allocateMethodInputs } from '../industryFactory';
+import {
+  goodCoordinates,
+  goodsMadeBy,
+  industryStateOf,
+  mayMakeRecipe,
+} from '../industryProjection';
+import { stockProfiles, stockTools } from '../industryStock';
+import { enterpriseWorkplace, stationRequired, stationsInUse } from '../townFacilities';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
+
+/** The longest anybody works at one thing in one go. */
+const LONGEST_SITTING_MS = 8 * 3_600_000;
 
 export type IndustryCommand<TPayload> = {
   readonly id: string;
   readonly simulationId: string;
-  readonly actorId?: string;
+  readonly actorId: string;
   readonly issuedAt: number;
   readonly payload: TPayload;
 };
 
 export type IndustryHandlerResult =
-  | { readonly status: 'accepted'; readonly events: readonly WorldEvent[]; readonly data?: unknown }
+  | {
+      readonly status: 'accepted';
+      readonly events: readonly WorldEvent[];
+      readonly data: Readonly<Record<string, unknown>>;
+    }
   | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
 const rejected = (reason: RefusalReason): IndustryHandlerResult => ({ status: 'rejected', reason });
 
 function industryEvent<TType extends (typeof INDUSTRY_EVENT_TYPES)[number]>(
   command: IndustryCommand<unknown>,
-  offset: number,
   nextSequence: number,
   type: TType,
   payload: IndustryEventPayloadByType[TType],
 ): Extract<WorldEvent, { readonly type: TType }> {
   // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: type and payload are tied by IndustryEventPayloadByType.
   return createEventEnvelope({
-    id: `${command.id}:event:${offset}`,
+    id: `${command.id}:event:0`,
     simulationId: command.simulationId,
     commandId: command.id,
     type,
     payload,
     occurredAt: command.issuedAt,
-    sequence: nextSequence + offset,
+    sequence: nextSequence,
   }) as unknown as Extract<WorldEvent, { readonly type: TType }>;
 }
 
 /** The deterministic hidden parameter of one trial, from the town seed and the trial fact id. */
-export function industryTrialHiddenParameter(seed: string, trialId: string): number {
-  const random = createSeededRandom(`${seed}:${trialId}:hidden-parameter`);
-  return random.nextFloat() * 2 - 1;
+function hiddenParameterOf(seed: string, trialId: string): number {
+  return createSeededRandom(`${seed}:${trialId}:hidden-parameter`).nextFloat() * 2 - 1;
 }
 
-function ownerInventory(
-  projection: WorldProjection,
-  ownerId: string,
-  ownerKind: 'agent' | 'enterprise',
-) {
-  return ownerKind === 'agent'
-    ? projection.agents[ownerId]?.inventory
-    : projection.enterprises[ownerId]?.inventory;
-}
-
-function ownerExists(
+/** Why the maker cannot do it where they are: at home for themselves, at the firm for the firm. */
+function placeRefusal(
   projection: WorldProjection,
   actorId: string,
-  ownerId: string,
-  ownerKind: 'agent' | 'enterprise',
-): string | undefined {
-  if (ownerKind === 'agent') {
-    if (ownerId !== actorId) return 'industry:owner-not-actor';
-    return projection.agents[ownerId] === undefined ? 'industry:unknown-actor' : undefined;
-  }
-  const enterprise = projection.enterprises[ownerId];
-  if (enterprise === undefined) return 'industry:unknown-enterprise';
-  if (enterprise.status !== 'active') return 'industry:enterprise-inactive';
-  if (enterprise.ownerAgentId !== actorId) return 'industry:not-enterprise-owner';
-  return undefined;
+  firm: EnterpriseState | undefined,
+): RefusalReason | undefined {
+  const maker = projection.agents[actorId]!;
+  const here = maker.locationId;
+  const travelling = projection.transitByAgent?.[actorId] !== undefined;
+  if (firm === undefined)
+    return !travelling && here !== null && here === maker.residenceLocationId
+      ? undefined
+      : refusal('recipe:place-required', {
+          placeId: maker.residenceLocationId ?? null,
+          firmName: null,
+        });
+  const workplace =
+    here === null || travelling
+      ? undefined
+      : enterpriseWorkplace(projection, firm.enterpriseId, here);
+  if (here === null || workplace === undefined)
+    return refusal('recipe:place-required', {
+      placeId: firm.placeId ?? null,
+      firmName: firm.name,
+    });
+  return workplace === 'building' &&
+    !decideStationUse({
+      state: projection.premises!,
+      locationId: here,
+      kind: 'workstations',
+      inUse: stationsInUse(projection, here, 'workstations'),
+      userId: actorId,
+      durationSeconds: 1,
+    }).accepted
+    ? stationRequired(projection, actorId, 'workstations')
+    : undefined;
 }
 
-export type TransformationTrialHandlerInput = {
+export type RecipeMakingInput = {
   readonly command: IndustryCommand<{
-    readonly ownerId: string;
-    readonly ownerKind: 'agent' | 'enterprise';
-    readonly displayName: string;
-    readonly description?: string;
-    readonly method: MethodSpec;
-    readonly parameters: Readonly<Record<string, number>>;
-    readonly inputBatches: readonly MethodEvaluationBatch[];
-    readonly tools: readonly MethodEvaluationTool[];
-    readonly batchesToMake: number;
-    readonly workerProficiency: number;
-    readonly environment?: Omit<MethodEvaluationEnvironment, 'hiddenParameter'>;
-    readonly dimensions: readonly UseDimension[];
+    /** The firm it is made for, out of its stock; absent: the maker's own. */
+    readonly enterpriseId?: string;
+    /** The label, or the registered recipe that is made again. */
+    readonly what:
+      | {
+          readonly label: string;
+          readonly method: MethodSpec;
+          readonly parameters: Readonly<Record<string, number>>;
+        }
+      | { readonly recipeId: string };
+    /** How many times over. */
+    readonly times: number;
   }>;
   readonly projection: WorldProjection;
   readonly space: UseSpaceTerms;
-  readonly policy: { readonly maxDepth: number };
+  readonly maxDepth: number;
   readonly seed: string;
+  /** The maker's practice in this trade, in [0, 1]. */
+  readonly proficiency: number;
   readonly nextSequence: number;
 };
 
-export function handleTransformationTrial(
-  input: TransformationTrialHandlerInput,
-): IndustryHandlerResult {
-  const payload = input.command.payload;
-  const actorId = input.command.actorId;
-  if (actorId === undefined) return rejected('industry:no-actor');
-  if (!input.projection.agents[actorId]) return rejected('industry:unknown-actor');
-  const active = input.projection.activityTimeByAgent[actorId];
-  if (active !== undefined && active.availableAt > input.command.issuedAt)
-    return rejected('industry:actor-busy');
-  const ownerError = ownerExists(input.projection, actorId, payload.ownerId, payload.ownerKind);
-  if (ownerError !== undefined) return rejected(ownerError);
-  const inventory = ownerInventory(input.projection, payload.ownerId, payload.ownerKind);
-  if (inventory === undefined) return rejected('industry:owner-inventory-missing');
-  for (const consumed of payload.inputBatches) {
-    if ((inventory[consumed.batch.definitionId] ?? 0) + 1e-9 < consumed.quantity) {
-      const batch = industryStateOf(input.projection).batches[consumed.batch.batchId];
-      if (batch === undefined || batch.quantity + 1e-9 < consumed.quantity)
-        return rejected(`industry:missing-input:${consumed.batch.definitionId}`);
-    }
+export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerResult {
+  const { command, projection, space } = input;
+  const { actorId, issuedAt, payload } = command;
+  const maker = projection.agents[actorId];
+  if (maker === undefined) return rejected('industry:unknown-actor');
+  const busy = projection.activityTimeByAgent[actorId];
+  if (busy !== undefined && busy.availableAt > issuedAt)
+    return rejected(refusal('agent-busy', { activity: busy.activity, until: busy.availableAt }));
+  const firm =
+    payload.enterpriseId === undefined ? undefined : projection.enterprises[payload.enterpriseId];
+  if (payload.enterpriseId !== undefined) {
+    if (firm === undefined) return rejected('enterprise is missing');
+    if (!isEnterpriseOperational(firm))
+      return rejected(refusal('enterprise is bankrupt or closed'));
+    if (
+      !enterpriseManagementAuthority(firm, maker.agentId, 'produce') &&
+      !enterpriseDelegatedAuthority(firm, maker.agentId, 'produce')
+    )
+      return rejected(refusal('enterprise-owner-only'));
   }
-  const maxInputDepth = payload.inputBatches.reduce(
-    (max, entry) => Math.max(max, entry.batch.provenanceDepth),
-    0,
-  );
-  if (maxInputDepth < 1) return rejected('industry:no-inputs');
-  if (maxInputDepth > input.policy.maxDepth)
-    return rejected(`industry:depth-exceeded:${maxInputDepth}`);
-  const depth = maxInputDepth + 1;
-  if (depth > input.policy.maxDepth) return rejected(`industry:depth-exceeded:${depth}`);
-  const parentDefinitionIds = [
-    ...new Set(payload.inputBatches.map((entry) => entry.batch.definitionId)),
-  ].sort();
-  const lineage = { parentDefinitionIds };
+
+  const { what } = payload;
+  const repeated = 'recipeId' in what;
+  const record = repeated
+    ? industryStateOf(projection).products.definitions[what.recipeId]
+    : undefined;
+  if (repeated && record === undefined) return rejected(refusal('recipe:unknown'));
+  if (record !== undefined && !mayMakeRecipe(projection, actorId, record.definitionId))
+    return rejected(refusal('recipe:not-yours', { registrantId: record.registrantId }));
+  const { label, method, parameters } =
+    record === undefined
+      ? (what as Exclude<typeof what, { readonly recipeId: string }>)
+      : { label: record.displayName, ...record.definition };
+  if (!isGoodLabel(label)) return rejected(refusal('recipe:name'));
+
+  const place = placeRefusal(projection, actorId, firm);
+  if (place !== undefined) return rejected(place);
+
+  const holder = {
+    projection,
+    ownerId: firm?.enterpriseId ?? actorId,
+    inventory: (firm ?? maker).inventory,
+    space,
+  };
+  const stock = stockProfiles(holder);
+  const inputs = allocateMethodInputs(method, stock, payload.times);
+  if ('missingSlot' in inputs) {
+    const slot = method.inputs.find((one) => one.slotId === inputs.missingSlot)!;
+    const commodity = slot.requirement.preferredDefinitionId ?? slot.slotId;
+    return rejected(
+      refusal('goods-short', {
+        commodity,
+        required: Math.round(slot.requirement.quantity * payload.times * 1e6) / 1e6,
+        available: holder.inventory[commodity] ?? 0,
+      }),
+    );
+  }
+  const inputBatches: readonly MethodEvaluationBatch[] = inputs.entries;
+  const depth = 1 + Math.max(...inputBatches.map((one) => one.batch.provenanceDepth));
+  if (depth > input.maxDepth)
+    return rejected(refusal('recipe:too-many-steps', { most: input.maxDepth }));
+  const lineage = {
+    parentDefinitionIds: [...new Set(inputBatches.map((one) => one.batch.definitionId))].sort(),
+  };
   const definitionId = productDefinitionIdFor({
     version: 'product-definition-v1',
-    method: payload.method,
-    family: payload.method.family,
-    parameters: payload.parameters,
+    method,
+    family: method.family,
+    parameters,
     depth,
     lineage,
   });
-  if (!Number.isFinite(payload.batchesToMake) || payload.batchesToMake <= 0)
-    return rejected('industry:batches');
-  const hiddenParameter = industryTrialHiddenParameter(input.seed, input.command.id);
-  const environment: MethodEvaluationEnvironment = {
-    ...(payload.environment ?? {}),
-    hiddenParameter,
-  };
+  const tools = stockTools(holder).map(({ batchId, capabilities, durability }) => ({
+    batchId,
+    capabilities,
+    durability,
+  }));
+  const environment = { hiddenParameter: repeated ? 0 : hiddenParameterOf(input.seed, command.id) };
   const evaluation = evaluateTransformation({
-    spec: payload.method,
-    space: { ...input.space, points: [] },
-    batches: payload.inputBatches,
-    parameters: payload.parameters,
-    workerProficiency: payload.workerProficiency,
-    tools: payload.tools,
-    batchesToMake: payload.batchesToMake,
+    spec: method,
+    space: { ...space, points: [] },
+    batches: inputBatches,
+    parameters,
+    workerProficiency: input.proficiency,
+    tools,
+    batchesToMake: payload.times,
     environment,
   });
-  if (!evaluation.ok) return rejected(evaluation.reason);
-  const outputWithDefinitionId = {
-    ...evaluation.output,
-    definitionId,
-  };
-  const rankedEvaluation = { ...evaluation, output: outputWithDefinitionId };
-  const dimensions = input.space.dimensions;
-  const trialPayload: TransformationTrialCommittedPayload = {
-    version: TRANSFORMATION_TRIAL_VERSION,
-    trialId: input.command.id,
-    actorId,
-    ownerId: payload.ownerId,
-    ownerKind: payload.ownerKind,
-    method: payload.method,
-    methodId: payload.method.methodId,
-    family: payload.method.family,
-    parameters: payload.parameters,
-    definitionId,
-    displayName: payload.displayName,
-    ...(payload.description === undefined ? {} : { description: payload.description }),
-    depth,
-    lineage,
-    workerProficiency: payload.workerProficiency,
-    batchesToMake: payload.batchesToMake,
-    inputBatches: payload.inputBatches.map((entry) => ({
-      slotId: entry.slotId,
-      batch: structuredClone(entry.batch),
-      quantity: entry.quantity,
-    })),
-    tools: payload.tools.map((tool) => ({
-      batchId: tool.batchId,
-      capabilities: { ...tool.capabilities },
-      durability: tool.durability,
-    })),
-    environment,
-    dimensions,
-    evaluation: rankedEvaluation,
-    at: input.command.issuedAt,
-  };
-  const events: WorldEvent[] = [
-    industryEvent(
-      input.command,
-      0,
-      input.nextSequence,
-      'TransformationTrialCommitted',
-      trialPayload,
-    ),
-  ];
+  if (!evaluation.ok) {
+    const [cause, capability] = evaluation.reason.split(':');
+    return rejected(
+      (cause === 'tool-required' || cause === 'tool-exhausted') && capability !== undefined
+        ? refusal('recipe:tool-needed', { capability })
+        : evaluation.reason,
+    );
+  }
   const durationMs = Math.max(1, Math.round(evaluation.durationMs));
-  // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: the existing AgentActivityTimeCommitted payload shape.
-  const activity = createEventEnvelope({
-    id: `${input.command.id}:event:1`,
-    simulationId: input.command.simulationId,
-    commandId: input.command.id,
-    type: 'AgentActivityTimeCommitted',
-    payload: {
-      agentId: actorId,
-      activity: 'production',
-      commandType: 'AgentProduce',
-      policyVersion: 'exclusive-agent-activity-time-v2',
-      settlementTiming: 'effects-at-commit',
-      startedAt: input.command.issuedAt,
-      durationSeconds: durationMs / 1000,
-      availableAt: input.command.issuedAt + durationMs,
-    },
-    occurredAt: input.command.issuedAt,
-    sequence: input.nextSequence + 1,
-  }) as unknown as WorldEvent;
-  events.push(activity);
+  if (durationMs > LONGEST_SITTING_MS)
+    return rejected(
+      refusal('recipe:too-long', {
+        mostTimes: Math.floor((LONGEST_SITTING_MS * payload.times) / durationMs),
+      }),
+    );
+  const made = goodsMadeBy({ definitionId, label, method, evaluation });
   return {
     status: 'accepted',
-    events,
+    events: [
+      industryEvent(command, input.nextSequence, 'TransformationTrialCommitted', {
+        version: TRANSFORMATION_TRIAL_VERSION,
+        trialId: command.id,
+        actorId,
+        ownerId: holder.ownerId,
+        ownerKind: firm === undefined ? 'agent' : 'enterprise',
+        method,
+        methodId: method.methodId,
+        family: method.family,
+        parameters,
+        definitionId,
+        displayName: label,
+        depth,
+        lineage,
+        workerProficiency: input.proficiency,
+        batchesToMake: payload.times,
+        inputBatches: structuredClone(inputBatches),
+        tools,
+        environment,
+        dimensions: space.dimensions,
+        evaluation: { ...evaluation, output: { ...evaluation.output, definitionId } },
+        ...(repeated ? { repeated: true as const } : {}),
+        at: issuedAt,
+      }),
+      // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: the existing AgentActivityTimeCommitted payload shape.
+      createEventEnvelope({
+        id: `${command.id}:event:1`,
+        simulationId: command.simulationId,
+        commandId: command.id,
+        type: 'AgentActivityTimeCommitted',
+        payload: {
+          agentId: actorId,
+          activity: 'production',
+          commandType: 'AgentProduce',
+          policyVersion: 'exclusive-agent-activity-time-v2',
+          settlementTiming: 'effects-at-commit',
+          startedAt: issuedAt,
+          durationSeconds: durationMs / 1000,
+          availableAt: issuedAt + durationMs,
+        },
+        occurredAt: issuedAt,
+        sequence: input.nextSequence + 1,
+      }) as unknown as WorldEvent,
+    ],
     data: {
-      trialId: input.command.id,
-      definitionId,
+      recipeId: definitionId,
       outcome: evaluation.outcome ?? 'success',
-      quantity: evaluation.output.quantity,
-      workMs: evaluation.workMs,
-      durationMs: evaluation.durationMs,
-      byproducts: evaluation.byproducts.map((entry) => entry.byproductId),
-      ...(evaluation.failureReason === undefined
-        ? {}
-        : { failureReason: evaluation.failureReason }),
+      used: Object.fromEntries(evaluation.consumed.map((one) => [one.definitionId, one.quantity])),
+      made: made.map(({ good, quantity }) => ({
+        commodity: good.goodId,
+        quantity,
+        coordinates: good.coordinates,
+      })),
     },
   };
 }
 
-export type ProductRegistrationHandlerInput = {
+export type RecipeRegistrationInput = {
   readonly command: IndustryCommand<{
-    readonly trialId: string;
-    readonly displayName?: string;
-    readonly description?: string;
+    readonly recipeId: string;
+    readonly label?: string;
+    readonly isPublic?: boolean;
   }>;
   readonly projection: WorldProjection;
   readonly space: UseSpaceTerms;
-  readonly policy: { readonly maxDepth: number };
+  readonly maxDepth: number;
   readonly nextSequence: number;
 };
 
-export function handleProductDefinitionRegistration(
-  input: ProductRegistrationHandlerInput,
-): IndustryHandlerResult {
-  const actorId = input.command.actorId;
-  if (actorId === undefined) return rejected('industry:no-actor');
-  if (!input.projection.agents[actorId]) return rejected('industry:unknown-actor');
-  const payload = input.command.payload;
-  const state = industryStateOf(input.projection);
-  const trial = state.trials[payload.trialId];
-  if (trial === undefined) return rejected(`product:unknown-trial:${String(payload.trialId)}`);
-  if (trial.actorId !== actorId) return rejected('product:not-trial-owner');
-  if (trial.registeredDefinitionId !== undefined) return rejected('product:already-registered');
-  if (trial.evaluation.outcome === 'failed') return rejected('product:trial-failed');
-  if (trial.evaluation.output.quantity <= 0) return rejected('product:trial-no-output');
-  const displayName =
-    typeof payload.displayName === 'string' && payload.displayName.trim() !== ''
-      ? payload.displayName
-      : trial.displayName;
-  const description =
-    payload.description === undefined ? (trial.description ?? '') : payload.description;
+/** Register what one tried out with success, or change the label or openness of one's own recipe. */
+export function handleRecipeRegistration(input: RecipeRegistrationInput): IndustryHandlerResult {
+  const { command, projection } = input;
+  const { actorId, issuedAt, payload } = command;
+  if (projection.agents[actorId] === undefined) return rejected('industry:unknown-actor');
+  if (payload.label !== undefined && !isGoodLabel(payload.label))
+    return rejected(refusal('recipe:name'));
+  const state = industryStateOf(projection);
+  const existing = state.products.definitions[payload.recipeId];
+  const told = (label: string, isPublic: boolean) => ({
+    recipeId: payload.recipeId,
+    name: label,
+    isPublic,
+  });
+  if (existing !== undefined) {
+    if (existing.registrantId !== actorId)
+      return rejected(
+        refusal('recipe:already-registered', {
+          recipeId: payload.recipeId,
+          registrantId: existing.registrantId,
+        }),
+      );
+    const label = payload.label ?? existing.displayName;
+    const isPublic = payload.isPublic ?? existing.isPublic;
+    return {
+      status: 'accepted',
+      events: [
+        industryEvent(command, input.nextSequence, 'ProductDefinitionLabelChanged', {
+          version: PRODUCT_DEFINITION_EVENT_VERSION,
+          definitionId: payload.recipeId,
+          displayName: label,
+          isPublic,
+          by: actorId,
+          at: issuedAt,
+        }),
+      ],
+      data: told(label, isPublic),
+    };
+  }
+  const trial = Object.values(state.trials)
+    .filter(
+      (one) =>
+        one.actorId === actorId &&
+        one.definitionId === payload.recipeId &&
+        one.evaluation.output.quantity > 0,
+    )
+    .sort((a, b) => b.at - a.at || a.trialId.localeCompare(b.trialId, 'en'))[0];
+  if (trial === undefined) return rejected(refusal('recipe:not-tried'));
   let definition: ProductDefinition;
   try {
     definition = createProductDefinition({
       draft: {
-        displayName,
-        description,
+        displayName: payload.label ?? trial.displayName,
+        description: '',
         method: trial.method,
         family: trial.family,
         parameters: trial.parameters,
@@ -320,132 +394,46 @@ export function handleProductDefinitionRegistration(
         lineage: trial.lineage,
       },
       authorId: actorId,
-      createdAt: input.command.issuedAt,
+      createdAt: issuedAt,
       sourceTrialFactId: trial.trialId,
       policyVersion: 'transformation-laws-v1',
     });
   } catch (error) {
     return rejected(reasonOfError(error));
   }
-  if (definition.definitionId !== trial.definitionId)
-    return rejected('product:trial-definition-mismatch');
-  const parentDefinitions: Record<string, ProductDefinition> = Object.fromEntries(
-    Object.entries(state.products.definitions).map(([id, record]) => [
-      id,
-      {
-        ...record.definition,
-        displayName: record.displayName,
-        description: record.description,
-      },
-    ]),
-  );
-  const audit = auditProductDefinition(definition, input.space, {
-    maxDepth: input.policy.maxDepth,
-    parents: parentDefinitions,
+  // What it was made of may itself be somebody's making, which the town's own table does not list.
+  const known = new Set(input.space.points.map((point) => point.definitionId));
+  const madeInputs = trial.lineage.parentDefinitionIds.flatMap((commodity) => {
+    const coordinates = known.has(commodity)
+      ? undefined
+      : goodCoordinates(projection, undefined, commodity);
+    return coordinates === undefined ? [] : [{ definitionId: commodity, coordinates }];
   });
+  const audit = auditProductDefinition(
+    definition,
+    { ...input.space, points: [...input.space.points, ...madeInputs] },
+    { maxDepth: input.maxDepth },
+  );
   const decision = decideProductRegistration(state.products, {
     definition,
     registrantId: actorId,
-    registeredAt: input.command.issuedAt,
+    registeredAt: issuedAt,
+    isPublic: payload.isPublic ?? false,
     audit: audit.ok
       ? { ok: true }
-      : {
-          ok: false,
-          reason: audit.findings.map((finding) => `${finding.code}:${finding.detail}`).join(','),
-        },
+      : { ok: false, reason: audit.findings.map((one) => `${one.code}:${one.detail}`).join(',') },
   });
-  if (decision.status === 'refused') return rejected(decision.reason);
-  if (decision.status === 'duplicate' || decision.status === 'audit-refused') {
-    const refusal: ProductDefinitionRegistrationRefusedPayload = {
-      version: PRODUCT_DEFINITION_EVENT_VERSION,
-      definitionId: definition.definitionId,
-      registrantId: actorId,
-      reason:
-        decision.status === 'duplicate' ? 'product:duplicate' : `product:audit:${decision.reason}`,
-      at: input.command.issuedAt,
-    };
-    return {
-      status: 'accepted',
-      events: [
-        industryEvent(
-          input.command,
-          0,
-          input.nextSequence,
-          'ProductDefinitionRegistrationRefused',
-          refusal,
-        ),
-      ],
-      data: { status: 'refused', reason: refusal.reason, definitionId: definition.definitionId },
-    };
-  }
-  const registeredPayload: ProductDefinitionRegisteredPayload = {
-    version: PRODUCT_DEFINITION_EVENT_VERSION,
-    record: decision.record,
-    at: input.command.issuedAt,
-  };
+  if (decision.status !== 'registered')
+    return rejected('reason' in decision ? `product:${decision.reason}` : 'product:duplicate');
   return {
     status: 'accepted',
     events: [
-      industryEvent(
-        input.command,
-        0,
-        input.nextSequence,
-        'ProductDefinitionRegistered',
-        registeredPayload,
-      ),
+      industryEvent(command, input.nextSequence, 'ProductDefinitionRegistered', {
+        version: PRODUCT_DEFINITION_EVENT_VERSION,
+        record: decision.record,
+        at: issuedAt,
+      }),
     ],
-    data: {
-      status: 'registered',
-      definitionId: decision.record.definitionId,
-      displayName: decision.record.displayName,
-    },
-  };
-}
-
-export type ProductLabelHandlerInput = {
-  readonly command: IndustryCommand<{
-    readonly definitionId: string;
-    readonly displayName: string;
-    readonly description?: string;
-  }>;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-};
-
-export function handleProductDefinitionLabelChange(
-  input: ProductLabelHandlerInput,
-): IndustryHandlerResult {
-  const actorId = input.command.actorId;
-  if (actorId === undefined) return rejected('industry:no-actor');
-  if (!input.projection.agents[actorId]) return rejected('industry:unknown-actor');
-  const payload = input.command.payload;
-  const record = industryStateOf(input.projection).products.definitions[payload.definitionId];
-  if (record === undefined) return rejected('product:unknown-definition');
-  if (record.registrantId !== actorId) return rejected('product:not-registrant');
-  if (typeof payload.displayName !== 'string' || payload.displayName.trim() === '')
-    return rejected('product:display-name');
-  const labelPayload: ProductDefinitionLabelChangedPayload = {
-    version: PRODUCT_DEFINITION_EVENT_VERSION,
-    definitionId: payload.definitionId,
-    displayName: payload.displayName,
-    ...(payload.description === undefined ? {} : { description: payload.description }),
-    by: actorId,
-    at: input.command.issuedAt,
-  };
-  return {
-    status: 'accepted',
-    events: [
-      industryEvent(
-        input.command,
-        0,
-        input.nextSequence,
-        'ProductDefinitionLabelChanged',
-        labelPayload,
-      ),
-    ],
-    data: {
-      definitionId: payload.definitionId,
-      displayName: payload.displayName,
-    },
+    data: told(decision.record.displayName, decision.record.isPublic),
   };
 }

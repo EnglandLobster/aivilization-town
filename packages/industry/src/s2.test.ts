@@ -7,10 +7,10 @@ import {
   createProductDefinition,
   decideProductRegistration,
   emptyProductRegistry,
+  composeRecipe,
   evaluateTransformation,
   methodParameterDefaults,
   productDefinitionIdFor,
-  suggestTrials,
   transformationEvaluator,
   type BatchProfile,
   type MethodEvaluationBatch,
@@ -70,10 +70,6 @@ function witness(method: MethodSpec): MethodEvaluationInput {
     batchesToMake: 1,
     environment,
   };
-}
-
-function round(value: number): number {
-  return Math.round(value * 1e6) / 1e6;
 }
 
 describe('transformation-law-v1 seven families', () => {
@@ -244,6 +240,7 @@ describe('transformation-law-v1 seven families', () => {
       definition,
       registrantId: 'a',
       registeredAt: 10,
+      isPublic: false,
       audit: { ok: true },
     });
     expect(first.status).toBe('registered');
@@ -251,12 +248,12 @@ describe('transformation-law-v1 seven families', () => {
     const state = {
       definitions: { [definition.definitionId]: first.record },
       holdings: {},
-      refusals: {},
     };
     const duplicate = decideProductRegistration(state, {
       definition,
       registrantId: 'a',
       registeredAt: 11,
+      isPublic: false,
       audit: { ok: true },
     });
     expect(duplicate.status).toBe('duplicate');
@@ -289,58 +286,63 @@ describe('transformation-law-v1 seven families', () => {
     expect(report.ok).toBe(false);
   });
 
-  test('menu suggestion lists a startable method from own stock, tools and demand', () => {
-    const rice = space.points.find((point) => point.definitionId === '稻谷')!;
-    const toolPoint = space.points.find((point) => point.definitionId === '工具')!;
-    const batch: BatchProfile = {
-      batchId: 'inv:actor:稻谷',
-      definitionId: '稻谷',
-      ownerId: 'actor',
-      quantity: 5,
-      coordinates: rice.coordinates,
-      provenanceDepth: 1,
-    };
-    const suggestions = suggestTrials({
-      actorId: 'actor',
-      space,
-      methods,
-      inventories: [{ source: 'own-inventory', ownerId: 'actor', batches: [batch] }],
-      tools: [
-        {
-          batchId: 'inv:actor:工具',
-          definitionId: '工具',
-          capabilities: Object.fromEntries(
-            Object.entries(toolPoint.coordinates).filter(([id]) => id.startsWith('cap.')),
-          ),
-          durability: 0.8,
-          ownerId: 'actor',
-        },
-      ],
-      sites: [
-        {
-          siteId: 'place-work',
-          facilityKind: 'workplace',
-          locationId: 'place-work',
-          usable: true,
-          slots: 1,
-        },
-      ],
-      openDemandCalls: [],
-      acquaintanceOffers: [],
-      materialPricesCents: { 稻谷: 120, 工具: 2_000 },
-      workerProficiency: 0.5,
-      now: 100,
+  test('a recipe keeps its amounts: every portion holds its share, whatever the batch count', () => {
+    const mix = methods.find((entry) => entry.family === 'mix')!;
+    const of = (commodity: string, quantity: number) => ({
+      commodity,
+      quantity,
+      coordinates: space.points.find((point) => point.definitionId === commodity)!.coordinates,
     });
-    expect(suggestions.length).toBeGreaterThan(0);
-    const suggestion = suggestions[0]!;
-    expect(suggestion.inputs.every((input) => input.batches.length > 0)).toBe(true);
-    expect(suggestion.predictedProfile.length).toBeGreaterThan(0);
-    expect(suggestion.estimatedWorkMs).toBeGreaterThan(0);
-    expect(suggestion.estimatedMaterialCostCents).toBeGreaterThan(0);
-    expect(suggestion.title).toContain('试做');
-    expect(suggestion.defaultParameters).toEqual(
-      methodParameterDefaults(methods.find((method) => method.methodId === suggestion.methodId)!),
-    );
-    void round;
+    const compose = (...ingredients: ReturnType<typeof of>[]) =>
+      composeRecipe({ method: mix, ingredients, dimensions: space.dimensions });
+    const foodIn = (ingredients: readonly ReturnType<typeof of>[]) =>
+      ingredients.reduce((sum, one) => sum + one.quantity * one.coordinates['nutrition']!, 0);
+    for (const amounts of [
+      [1, 0.4],
+      [2.5, 0.7],
+      [0.3, 0.7],
+    ] as const) {
+      const ingredients = [of('大米', amounts[0]), of('豆腐', amounts[1])];
+      const recipe = compose(...ingredients);
+      expect(recipe.ok).toBe(true);
+      if (!recipe.ok) continue;
+      expect(auditMethodSpec(recipe.method, space).findings).toEqual([]);
+      for (const [times, hiddenParameter] of [
+        [1, 0],
+        [7, 0],
+        [1, 1],
+        [1, -0.8],
+      ] as const) {
+        const made = evaluateTransformation({
+          ...witness(mix),
+          spec: recipe.method,
+          batches: ingredients.map((one) => ({
+            slotId: one.commodity,
+            quantity: one.quantity * times,
+            batch: {
+              batchId: one.commodity,
+              definitionId: one.commodity,
+              ownerId: 'actor',
+              quantity: one.quantity * times,
+              coordinates: one.coordinates,
+              provenanceDepth: 1,
+            },
+          })),
+          batchesToMake: times,
+          environment: { hiddenParameter },
+        });
+        if (!made.ok) throw new Error(made.reason);
+        const total = made.output.quantity * made.output.coordinates['nutrition']!;
+        expect(Number.isInteger(made.output.quantity)).toBe(true);
+        expect(total).toBeLessThanOrEqual(times * foodIn(ingredients) + 1e-6);
+        if (hiddenParameter === 0) expect(total).toBeCloseTo(times * foodIn(ingredients), 4);
+        else if (hiddenParameter < 0) expect(total).toBeLessThan(foodIn(ingredients));
+      }
+    }
+    // Too little to share out would multiply what a portion can do; and food takes only food.
+    expect(compose(of('大米', 0.5))).toMatchObject({ reason: { code: 'recipe:too-little' } });
+    expect(compose(of('大米', 1), of('砖', 1))).toMatchObject({
+      reason: { code: 'recipe:inedible', facts: { commodities: ['砖'] } },
+    });
   });
 });

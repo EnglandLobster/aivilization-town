@@ -8,6 +8,7 @@ import { matchesRequirement, type BatchProfile, type Requirement } from '@aivili
 import { agreementParties } from '@aivilization/agreements';
 import { enterpriseController, enterpriseMayOperate } from '@aivilization/enterprise';
 import {
+  goodCoordinates,
   industryStateOf,
   parseEnterprisePartyId,
   propertyRegistryOf,
@@ -29,14 +30,6 @@ export type MatchingSupply = {
   readonly ownerId: string;
   readonly enterpriseId?: string;
 };
-
-function pointCoordinates(
-  definition: TownDefinition | undefined,
-  definitionId: string,
-): Readonly<Record<string, number>> | undefined {
-  return definition?.industry?.useSpace.points.find((point) => point.definitionId === definitionId)
-    ?.coordinates;
-}
 
 export function profileMeetsRequirement(
   requirement: Requirement,
@@ -70,24 +63,10 @@ export function matchingSuppliesForActor(input: {
     a.localeCompare(b, 'en'),
   )) {
     if (!(quantity > 0)) continue;
-    const coordinates = pointCoordinates(definition, definitionId);
+    const coordinates = goodCoordinates(state.world, definition?.industry?.useSpace, definitionId);
     if (coordinates === undefined) continue;
     if (!profileMeetsRequirement(requirement, definitionId, coordinates)) continue;
     out.push({ definitionId, coordinates, quantity, ownerKind: 'agent', ownerId: actorId });
-  }
-  for (const batch of Object.values(industryStateOf(world).batches)
-    .filter(
-      (entry) => entry.ownerKind === 'agent' && entry.ownerId === actorId && entry.quantity > 0,
-    )
-    .sort((a, b) => a.batchId.localeCompare(b.batchId, 'en'))) {
-    if (!profileMeetsRequirement(requirement, batch.definitionId, batch.coordinates)) continue;
-    out.push({
-      definitionId: batch.definitionId,
-      coordinates: batch.coordinates,
-      quantity: batch.quantity,
-      ownerKind: 'agent',
-      ownerId: actorId,
-    });
   }
   const enterprises = Object.values(world.enterprises)
     .filter(
@@ -100,7 +79,11 @@ export function matchingSuppliesForActor(input: {
       a.localeCompare(b, 'en'),
     )) {
       if (!(quantity > 0)) continue;
-      const coordinates = pointCoordinates(definition, definitionId);
+      const coordinates = goodCoordinates(
+        state.world,
+        definition?.industry?.useSpace,
+        definitionId,
+      );
       if (coordinates === undefined) continue;
       if (!profileMeetsRequirement(requirement, definitionId, coordinates)) continue;
       out.push({
@@ -112,31 +95,17 @@ export function matchingSuppliesForActor(input: {
         enterpriseId: enterprise.enterpriseId,
       });
     }
-    for (const batch of Object.values(industryStateOf(world).batches)
-      .filter(
-        (entry) =>
-          entry.ownerKind === 'enterprise' &&
-          entry.ownerId === enterprise.enterpriseId &&
-          entry.quantity > 0,
-      )
-      .sort((a, b) => a.batchId.localeCompare(b.batchId, 'en'))) {
-      if (!profileMeetsRequirement(requirement, batch.definitionId, batch.coordinates)) continue;
-      out.push({
-        definitionId: batch.definitionId,
-        coordinates: batch.coordinates,
-        quantity: batch.quantity,
-        ownerKind: 'enterprise',
-        ownerId: enterprise.enterpriseId,
-        enterpriseId: enterprise.enterpriseId,
-      });
-    }
   }
   if (townRepresentativeOf(world) === actorId) {
     for (const [definitionId, quantity] of Object.entries(world.publicInventory ?? {}).sort(
       ([a], [b]) => a.localeCompare(b, 'en'),
     )) {
       if (!(quantity > 0)) continue;
-      const coordinates = pointCoordinates(definition, definitionId);
+      const coordinates = goodCoordinates(
+        state.world,
+        definition?.industry?.useSpace,
+        definitionId,
+      );
       if (coordinates === undefined) continue;
       if (!profileMeetsRequirement(requirement, definitionId, coordinates)) continue;
       out.push({ definitionId, coordinates, quantity, ownerKind: 'public', ownerId: 'public' });
@@ -192,8 +161,6 @@ function serviceProviderResidents(state: OpenSocietyState, call: DemandCall): Re
     if (asset.kind === 'durable-batch' || asset.kind === 'equipment') {
       const durable = world.materials?.process?.durableBatches[asset.id];
       if (durable !== undefined) add(durable.ownerId);
-      const batch = industryStateOf(world).batches[asset.id];
-      if (batch !== undefined) add(batch.ownerId);
       const firm = world.enterprises[asset.id];
       if (firm !== undefined) add(firm.enterpriseId);
       if (asset.kind === 'equipment' && asset.id.endsWith(':equipment'))
@@ -303,7 +270,11 @@ export function matchDemandCallRecipients(input: {
     const publicHasSupply = Object.entries(state.world.publicInventory ?? {}).some(
       ([definitionId, quantity]) => {
         if (!(quantity > 0)) return false;
-        const coordinates = pointCoordinates(definition, definitionId);
+        const coordinates = goodCoordinates(
+          state.world,
+          definition?.industry?.useSpace,
+          definitionId,
+        );
         return (
           coordinates !== undefined &&
           profileMeetsRequirement(call.requirement, definitionId, coordinates)

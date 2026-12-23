@@ -55,10 +55,16 @@ export function satietyRecoveryFromProfile(
   config: UseSpaceConfig,
   definitionId: string,
 ): number | undefined {
-  const coordinates = useSpaceCoordinatesOf(config.terms, definitionId);
+  return satietyOf(config.policy, useSpaceCoordinatesOf(config.terms, definitionId));
+}
+
+type Coordinates = Readonly<Record<string, number>> | undefined;
+
+/** Satiety points one unit of these coordinates restores, or undefined when it is not food. */
+export function satietyOf(policy: UseSpacePolicy, coordinates: Coordinates): number | undefined {
   const nutrition = coordinates?.['nutrition'] ?? 0;
   if (!(nutrition > 0)) return undefined;
-  return Math.round(nutrition * config.policy.nutritionToSatiety * 1e6) / 1e6;
+  return Math.round(nutrition * policy.nutritionToSatiety * 1e6) / 1e6;
 }
 
 export type DerivedConsumptionRule =
@@ -77,17 +83,20 @@ export function consumptionRuleFromProfile(
   config: UseSpaceConfig,
   definitionId: string,
 ): DerivedConsumptionRule | undefined {
-  const coordinates = useSpaceCoordinatesOf(config.terms, definitionId);
+  return consumptionRuleOf(config.policy, useSpaceCoordinatesOf(config.terms, definitionId));
+}
+
+export function consumptionRuleOf(
+  policy: UseSpacePolicy,
+  coordinates: Coordinates,
+): DerivedConsumptionRule | undefined {
   const utility = coordinates?.['utility'] ?? 0;
   if (!(utility > 0)) return undefined;
-  const utilityPoints = Math.round(utility * config.policy.utilityPointsPerUnit * 1e6) / 1e6;
+  const utilityPoints = Math.round(utility * policy.utilityPointsPerUnit * 1e6) / 1e6;
   if (!(utilityPoints > 0)) return undefined;
   const durability = coordinates?.['durability'] ?? 0;
   if (durability > 0) {
-    const lifetimeSeconds = Math.max(
-      1,
-      Math.round(durability * config.policy.maxServiceLifeSeconds),
-    );
+    const lifetimeSeconds = Math.max(1, Math.round(durability * policy.maxServiceLifeSeconds));
     return { kind: 'durable', utilityPoints, lifetimeSeconds };
   }
   return { kind: 'consumable', utilityPoints };

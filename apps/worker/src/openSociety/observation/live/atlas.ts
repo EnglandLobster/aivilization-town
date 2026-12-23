@@ -70,8 +70,7 @@ export class AtlasAddresses {
     const tenants = new Map<string, AtlasFirm[]>();
     for (const firm of Object.values(state.world.enterprises)) {
       const utility = stateOwnedRecordOf(state.world, firm.enterpriseId);
-      const ids = new Set(firm.productionLines?.map((line) => line.lineId));
-      if (firm.productionRecipeId) ids.add(firm.productionRecipeId);
+      const ids = firm.productionRecipeId ? [firm.productionRecipeId] : [];
       const lines = new Map<string, NonNullable<AtlasFirm['lines']>[number]>();
       for (const id of ids) {
         const line = resolveFactoryLine({
@@ -79,17 +78,13 @@ export class AtlasAddresses {
           enterprise: firm,
           recipeId: id,
         });
-        if (!line && !firm.productionLines?.some((l) => l.lineId === id)) continue;
-        const key = line?.lineId ?? id;
+        if (!line) continue;
+        const key = line.lineId;
         lines.set(key, {
           id: key,
-          product: !line
-            ? id
-            : line.kind === 'recipe'
-              ? Object.keys(line.recipe.outputs).join('、')
-              : line.displayName,
-          active:
-            line?.active ?? firm.productionLines?.find((l) => l.lineId === id)?.active ?? true,
+          product:
+            line.kind === 'recipe' ? Object.keys(line.recipe.outputs).join('、') : line.displayName,
+          active: true,
           ...(sessions.get(lineKey(firm.enterpriseId, key)) ?? { workers: [], completed: 0 }),
         });
       }

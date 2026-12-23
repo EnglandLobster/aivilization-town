@@ -37,10 +37,6 @@ import {
   isDemandCallFeatureOperation,
   runDemandCallFeatureOperation,
 } from './demandCallOperations';
-import {
-  isIndustryFactoryFeatureOperation,
-  runIndustryFactoryFeatureOperation,
-} from './industryFactoryOperations';
 import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
 import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import {
@@ -5390,25 +5386,6 @@ export class OpenSocietyRuntime {
         request.requestId,
         () =>
           runDemandCallFeatureOperation(operation, {
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            actorId,
-            requestId: request.requestId,
-            payload,
-          }),
-        fingerprint,
-      );
-    }
-    if (isIndustryFactoryFeatureOperation(operation)) {
-      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
-      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
-        return this.failure(refusal('feature-not-enabled'));
-      return this.featureOutcome(
-        actorId,
-        request.requestId,
-        () =>
-          runIndustryFactoryFeatureOperation(operation, {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,

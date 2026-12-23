@@ -1,6 +1,6 @@
 /**
- * Industry S2 applier: re-evaluates every trial fact before applying it, moves the real inventories
- * and records product batches, registrations, refusals and labels. A journal whose evaluation
+ * Industry S2 applier: re-evaluates every making before applying it, takes its inputs out of stock
+ * and puts what it made in, and records registrations and labels. A journal whose evaluation
  * numbers do not match the frozen method snapshot and committed input profiles is rejected.
  */
 import { normalizeInventoryQuantity } from '@aivilization/economy';
@@ -10,7 +10,6 @@ import {
   productDefinitionIdFor,
   withProductHolding,
   withProductLabel,
-  withProductRefusal,
   withRegisteredProduct,
   type MethodEvaluationSuccess,
   type ProductDefinition,
@@ -19,9 +18,10 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
+  goodsMadeBy,
   industryStateOf,
+  withMadeGoods,
   writeIndustryProjection,
-  type IndustryBatchRecord,
   type IndustryProjectionState,
   type IndustryTrialRecord,
 } from './industryProjection';
@@ -162,10 +162,7 @@ function applyTrialCommitted(
   if (current.trials[payload.trialId] !== undefined)
     throw new Error(`industry-trial-duplicate:${payload.trialId}`);
   let next = projection;
-  let batches: Record<string, IndustryBatchRecord> = { ...current.batches };
-  for (const consumed of evaluation.consumed) {
-    // Normal inventory carries the aggregate quantity under the definition id; the batch ledger
-    // carries the per-batch profile and provenance. Both move together.
+  for (const consumed of evaluation.consumed)
     next = adjustInventory(
       next,
       payload.ownerId,
@@ -173,14 +170,6 @@ function applyTrialCommitted(
       consumed.definitionId,
       -consumed.quantity,
     );
-    const existing = batches[consumed.batchId];
-    if (existing !== undefined) {
-      const remaining = round(existing.quantity - consumed.quantity);
-      if (remaining < -EPSILON) throw new Error(`industry-batch-overdrawn:${consumed.batchId}`);
-      if (Math.abs(remaining) <= EPSILON) delete batches[consumed.batchId];
-      else batches = { ...batches, [consumed.batchId]: { ...existing, quantity: remaining } };
-    }
-  }
   const toolDurability = { ...current.toolDurability };
   for (const wear of evaluation.toolWear) {
     const previous = toolDurability[wear.batchId];
@@ -190,64 +179,14 @@ function applyTrialCommitted(
         : Math.min(previous, wear.remainingDurability);
     toolDurability[wear.batchId] = round(remaining);
   }
-  const outputBatchIds: string[] = [];
-  const byproductBatchIds: string[] = [];
-  if (
-    (evaluation.outcome ?? 'success') !== 'failed' &&
-    evaluation.output.quantity > 0 &&
-    Object.keys(evaluation.output.coordinates).length > 0
-  ) {
-    const batchId = `${payload.trialId}:main`;
-    batches[batchId] = {
-      batchId,
-      definitionId: payload.definitionId,
-      ownerId: payload.ownerId,
-      ownerKind: payload.ownerKind,
-      quantity: evaluation.output.quantity,
-      coordinates: evaluation.output.coordinates,
-      provenanceDepth: evaluation.output.provenanceDepth,
-      producedAt: payload.at,
-      trialId: payload.trialId,
-      displayName: payload.displayName,
-      methodId: payload.methodId,
-      family: payload.family,
-    };
-    outputBatchIds.push(batchId);
-    next = adjustInventory(
-      next,
-      payload.ownerId,
-      payload.ownerKind,
-      payload.definitionId,
-      evaluation.output.quantity,
-    );
-  }
-  for (const byproduct of evaluation.byproducts) {
-    if (byproduct.quantity <= 0) continue;
-    const batchId = `${payload.trialId}:byproduct:${byproduct.byproductId}`;
-    batches[batchId] = {
-      batchId,
-      definitionId: `${payload.definitionId}:byproduct:${byproduct.byproductId}`,
-      ownerId: payload.ownerId,
-      ownerKind: payload.ownerKind,
-      quantity: byproduct.quantity,
-      coordinates: byproduct.coordinates,
-      provenanceDepth: evaluation.output.provenanceDepth,
-      producedAt: payload.at,
-      trialId: payload.trialId,
-      byproductId: byproduct.byproductId,
-      displayName: byproduct.byproductId,
-      methodId: payload.methodId,
-      family: payload.family,
-    };
-    byproductBatchIds.push(batchId);
-    next = adjustInventory(
-      next,
-      payload.ownerId,
-      payload.ownerKind,
-      `${payload.definitionId}:byproduct:${byproduct.byproductId}`,
-      byproduct.quantity,
-    );
-  }
+  const made = goodsMadeBy({
+    definitionId: payload.definitionId,
+    label: payload.displayName,
+    method: payload.method,
+    evaluation: payload.evaluation,
+  });
+  for (const { good, quantity } of made)
+    next = adjustInventory(next, payload.ownerId, payload.ownerKind, good.goodId, quantity);
   const trial: IndustryTrialRecord = {
     trialId: payload.trialId,
     actorId: payload.actorId,
@@ -266,14 +205,13 @@ function applyTrialCommitted(
     tools: payload.tools,
     dimensions: payload.dimensions,
     evaluation,
-    outputBatchIds,
-    byproductBatchIds,
     at: payload.at,
   };
   const state: IndustryProjectionState = {
     ...current,
-    trials: { ...current.trials, [payload.trialId]: trial },
-    batches,
+    trials:
+      payload.repeated === true ? current.trials : { ...current.trials, [payload.trialId]: trial },
+    goods: withMadeGoods(current.goods, made),
     toolDurability,
   };
   return writeIndustryProjection(next, state);
@@ -301,16 +239,7 @@ function applyProductRegistered(
     throw new Error('industry-product-record-mismatch');
   const current = industryStateOf(projection);
   const products = withRegisteredProduct(current.products, payload.record);
-  const trials = { ...current.trials };
-  const sourceTrial = Object.values(current.trials).find(
-    (trial) => trial.trialId === payload.record.definition.sourceTrialFactId,
-  );
-  if (sourceTrial !== undefined)
-    trials[sourceTrial.trialId] = {
-      ...sourceTrial,
-      registeredDefinitionId: payload.record.definitionId,
-    };
-  return writeIndustryProjection(projection, { ...current, products, trials });
+  return writeIndustryProjection(projection, { ...current, products });
 }
 
 export function applyIndustryEvent(
@@ -334,22 +263,6 @@ export function applyIndustryEvent(
         { readonly type: 'ProductDefinitionRegistered' }
       >['payload'],
     );
-  if (type === 'ProductDefinitionRegistrationRefused') {
-    const payload = event.payload as Extract<
-      WorldEvent,
-      { readonly type: 'ProductDefinitionRegistrationRefused' }
-    >['payload'];
-    const current = industryStateOf(projection);
-    return writeIndustryProjection(projection, {
-      ...current,
-      products: withProductRefusal(current.products, {
-        definitionId: payload.definitionId,
-        registrantId: payload.registrantId,
-        reason: payload.reason,
-        at: payload.at,
-      }),
-    });
-  }
   if (type === 'ProductDefinitionLabelChanged') {
     const payload = event.payload as Extract<
       WorldEvent,
@@ -362,8 +275,7 @@ export function applyIndustryEvent(
         definitionId: payload.definitionId,
         displayName: payload.displayName,
         ...(payload.description === undefined ? {} : { description: payload.description }),
-        by: payload.by,
-        at: payload.at,
+        isPublic: payload.isPublic,
       }),
     });
   }

@@ -169,8 +169,7 @@ export function applyServiceEvent(
     case 'ServiceEquipmentRestored': {
       const p = payload as Extract<WorldEvent, { type: 'ServiceEquipmentRestored' }>['payload'];
       const current = industryStateOf(projection);
-      const batch = current.batches[p.batchId];
-      const before = current.toolDurability[p.batchId] ?? batch?.coordinates['durability'];
+      const before = current.toolDurability[p.batchId];
       if (before === undefined) throw new Error(`service-tool-unknown:${p.batchId}`);
       if (!(p.restored > 0) || Math.abs(before + p.restored - p.durability) > 1e-9)
         throw new Error(`service-tool-restore-mismatch:${p.batchId}`);

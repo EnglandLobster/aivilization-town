@@ -51,7 +51,7 @@ import {
   assertAgentSetEnterpriseJobPostingPayload,
   assertAgentSetProductionLinePayload,
 } from '../commands';
-import type { UseSpaceConfig } from '@aivilization/industry';
+import { ingredientsOf, type UseSpaceConfig } from '@aivilization/industry';
 import type { FirmRecipe } from '../residentLaborModel';
 import { firmRecipeUnitsInStock } from '../firmProduction';
 import {
@@ -73,6 +73,7 @@ import {
   type EnterprisePolicy,
 } from '../enterprise';
 import type { WorldEvent } from '../events';
+import { industryStateOf, mayMakeRecipe } from '../industryProjection';
 import type { WorldProjection } from '../projection';
 import { sortedPopulationEducationScores } from '../policyReadViews';
 import {
@@ -572,6 +573,7 @@ export function handleAgentSetProductionLineCommand(input: {
   let recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
   let bindsInitialIndustry = false;
   let availableUnits = 0;
+  let ownLabel: string | undefined;
   if (standingCropId !== undefined) {
     const crop = readStandingCrops(input.projection)?.[standingCropId];
     if (crop === undefined || crop.enterpriseId !== enterprise.enterpriseId)
@@ -580,6 +582,20 @@ export function handleAgentSetProductionLineCommand(input: {
       return reject(`standing-crop-not-ready:${standingCropId}`);
     recipe = standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
     availableUnits = Math.floor(crop.remainingQuantity);
+  } else if (
+    recipe === undefined &&
+    mayMakeRecipe(input.projection, enterprise.ownerAgentId, payload.recipeId)
+  ) {
+    // A recipe of the owner's own is no trade's: any firm may make it.
+    const own = industryStateOf(input.projection).products.definitions[payload.recipeId]!;
+    ownLabel = own.displayName;
+    availableUnits = Math.floor(
+      Math.min(
+        ...ingredientsOf(own.definition.method).map(
+          (one) => (enterprise.inventory[one.commodity] ?? 0) / one.quantity,
+        ),
+      ),
+    );
   } else {
     if (recipe === undefined) return reject(refusal('unknown-recipe'));
     bindsInitialIndustry =
@@ -592,7 +608,7 @@ export function handleAgentSetProductionLineCommand(input: {
   const decision = decideSetProductionLine({
     enterprise,
     actorAgentId: actor.agentId,
-    recipeId: recipe.id,
+    recipeId: payload.recipeId,
     ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
   });
   if (decision.status === 'rejected') return reject(decision.reason);
@@ -604,13 +620,13 @@ export function handleAgentSetProductionLineCommand(input: {
         : {}),
       enterpriseId: enterprise.enterpriseId,
       actorId: actor.agentId,
-      recipeId: recipe.id,
-      ...(bindsInitialIndustry ? { industryTag: recipe.industryTag } : {}),
+      recipeId: payload.recipeId,
+      ...(bindsInitialIndustry && recipe !== undefined ? { industryTag: recipe.industryTag } : {}),
     }),
     makeMemoryEvent(input, 1, {
-      summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${availableUnits} unit(s).`,
+      summary: `${enterprise.name} now makes ${ownLabel ?? Object.keys(recipe?.outputs ?? {}).join('、')} (${payload.recipeId}); its stock supplies ${availableUnits} unit(s).`,
       status: 'succeeded',
-      tags: ['enterprise', 'production-line', enterprise.enterpriseId, recipe.id],
+      tags: ['enterprise', 'production-line', enterprise.enterpriseId, payload.recipeId],
       sourceEventOffsets: [0],
     }),
   ];

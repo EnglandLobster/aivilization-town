@@ -5,7 +5,6 @@ export function physicalProductionContext(w: WorldProjection) {
     version: w.materials?.extraction?.policy.version ?? null,
     timing:
       'Only actual labor produces usable goods; residential wealth tier does not grant processing ability.',
-    ...(w.materials?.products ? {} : {}),
     legacyProduction: 'business produce is disabled in this explicitly enabled mode',
   };
 }

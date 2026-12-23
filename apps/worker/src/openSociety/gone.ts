@@ -1,6 +1,6 @@
 /**
- * What else ends when somebody is gone from the town, dead or by their own decision, beside their
- * body, job, trade and money (world events): they stop counting in groups, their
+ * What else ends when somebody is gone from the town, dead, away for good or settled in another,
+ * beside their body, job, trade and money (world events): they stop counting in groups, their
  * agreements end, the rooms they rented are free again, and their own running
  * wake and reminders are over. One set of effects for both, in the commit that takes them away.
  */
@@ -16,6 +16,22 @@ import type {
   OpenSocietyState,
   ResidentRuntimeState,
 } from './types';
+
+/** Money they owe that has fallen due, or that they have already failed to pay. */
+export function dueDebtOf(
+  state: OpenSocietyState,
+  residentId: string,
+): { readonly id: string; readonly amountCents: number } | undefined {
+  const now = state.world.clock.now;
+  for (const one of Object.values(state.agreements?.obligations ?? {}))
+    if (
+      one.debtorId === residentId &&
+      one.content.kind === 'money' &&
+      (one.status === 'defaulted' || (one.status === 'open' && one.dueAt <= now))
+    )
+      return { id: one.id, amountCents: one.content.amountCents };
+  return undefined;
+}
 
 export function effectsOfGoing(input: {
   readonly state: OpenSocietyState;

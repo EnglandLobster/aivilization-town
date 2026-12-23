@@ -2,6 +2,7 @@ import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
 import {
   parseEnterprisePartyId,
+  readInterTownTradeState,
   type AgreementSettlementTransfer,
   type RecipeMakingEndedPayload,
 } from '@aivilization/world';
@@ -43,6 +44,19 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly cents: number;
       readonly goods?: Readonly<Record<string, number>>;
     }
+  /** A dealing with a neighbour town came through, or came back. */
+  | {
+      readonly kind: 'with-town';
+      readonly came: 'goods' | 'money' | 'refund';
+      readonly town: string;
+      readonly commodity: string;
+      readonly quantity: number;
+      readonly cents: number;
+      /** The firm it was for; absent: themselves. */
+      readonly firmName?: string;
+      /** Why it came back (a refusal of the seller's town). */
+      readonly why?: string;
+    }
 );
 export type ResultsToTell = Readonly<Record<string, readonly ToldResult[]>>;
 
@@ -54,6 +68,33 @@ function personOf(state: OpenSocietyState, partyId: string | undefined): string 
 }
 
 type Told = { readonly residentId: string | undefined; readonly result: ToldResult };
+
+/** What came of an order between towns, for the person who placed or offered it. */
+function withTown(
+  state: OpenSocietyState,
+  contractId: string,
+  came: Pick<Extract<ToldResult, { kind: 'with-town' }>, 'id' | 'at' | 'came' | 'why'>,
+): readonly Told[] {
+  const contract = readInterTownTradeState(state.world)?.contracts[contractId];
+  if (contract === undefined) return [];
+  const bought = contract.side === 'buyer';
+  const firmId = bought ? contract.buyerEnterpriseId : contract.sellerEnterpriseId;
+  const firm = firmId === undefined ? undefined : state.world.enterprises[firmId];
+  return [
+    {
+      residentId: bought ? contract.buyerId : contract.sellerId,
+      result: {
+        ...came,
+        kind: 'with-town',
+        town: bought ? contract.sellerTown : contract.buyerTown,
+        commodity: contract.commodity,
+        quantity: contract.quantity,
+        cents: came.came === 'refund' ? contract.totalCents! : contract.escrowCents,
+        ...(firm === undefined ? {} : { firmName: firm.name }),
+      },
+    },
+  ];
+}
 
 function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const events = commit.worldEvents ?? [];
@@ -136,6 +177,18 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             residentId: agentId,
             result: fromFirm(event.payload.enterpriseId, 'partners', takenOut, goodsOut),
           }));
+      case 'InterTownShipmentArrived':
+        return withTown(state, event.payload.contractId, { ...of, came: 'goods' });
+      case 'InterTownSettlementReceived':
+        return withTown(state, event.payload.contractId, { ...of, came: 'money' });
+      case 'InterTownEscrowRefunded': {
+        const { contractId, why } = event.payload;
+        return withTown(state, contractId, {
+          ...of,
+          came: 'refund',
+          ...(why === undefined ? {} : { why }),
+        });
+      }
       case 'ResidentAgreementSettled': {
         const { ref: agreementId, reason, transfers } = event.payload;
         if (reason === 'firm-payment')
@@ -209,6 +262,16 @@ export function resultsToTell(state: OpenSocietyState, actorId: string): readonl
     : waiting;
 }
 
+/** Why an order to a neighbour town was not filled, as the buyer hears it. */
+const NOT_SENT: Readonly<Record<string, string>> = {
+  'trade:offer-taken': '先被别人买走了',
+  'trade:offer-withdrawn': '对方已经不卖了',
+  'trade:offer-expired': '挂单过期了',
+  'trade:stock-short': '对方没有这么多货了',
+  'trade:over-capacity': '那天的货车装满了',
+  'trade:not-authorized': '卖家的店关了，或已经换人管了',
+};
+
 export function resultText(
   state: OpenSocietyState,
   actorId: string,
@@ -251,6 +314,17 @@ export function resultText(
         partners: '退股或改份额',
       };
       return `${when} 「${result.firmName}」${why[result.why]}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
+    }
+    case 'with-town': {
+      const goods = `${result.commodity} ×${result.quantity}`;
+      const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;
+      const mine = result.firmName === undefined ? '你手里' : `「${result.firmName}」`;
+      if (result.came === 'goods') return `${when} 从 ${result.town} 买的 ${goods} 到了，在${mine}`;
+      if (result.came === 'money')
+        return `${when} 卖给 ${result.town} 的 ${goods} 对方收到了，货款 ${money} 进了${mine}`;
+      return `${when} 从 ${result.town} 买的 ${goods} 没有发货${
+        result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
+      }，连运费 ${money} 退回${mine}`;
     }
     case 'paid-at-signing':
       return `${when} 约定 ${result.agreementId} 签成，钱当场就付了：${result.transfers

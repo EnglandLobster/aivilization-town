@@ -24,6 +24,7 @@ export * from './residentDriver';
 export * from './verifyLoops';
 export { nothingSeen, noteTown, seenJson, type Seen } from './offlineSeen';
 export * from './rehearsal/rehearsal';
+export { rehearseTowns } from './rehearsal/towns';
 export { findingText } from './rehearsal/findings';
 export * from './decisionTrace';
 export * from './ablationBench';

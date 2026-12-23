@@ -10,7 +10,13 @@
  * sequence is the world sequence of that fact (agreed for W5: monotone town-wide, hence monotone and
  * unique per ordered town pair, with no state shared between the two envelope families).
  */
-import { CIV_ENVELOPE_VERSION, civEnvelopeId, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  CIV_ENVELOPE_VERSION,
+  civEnvelopeId,
+  createEventEnvelope,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import type { CivEnvelope } from '@aivilization/sim-core';
 import type { TownGazette } from '@aivilization/governance';
 import {
@@ -19,7 +25,7 @@ import {
   decideInterTownArrival,
   interruptResidentRest,
   migrationFareCents,
-  migrationJourneyTimes,
+  timetabledTrip,
   portableDigest,
   returnJourneyOf,
   type MigrantNotebookPage,
@@ -33,6 +39,7 @@ import type { WorldEvent } from '../events';
 import { resolveAgentResidenceLocationId, type WorldProjection } from '../projection';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 import { isResidentPresent } from '../civPresence';
+import { interTownArrival, interTownDeparture } from '../interTownAccounting';
 import { charterProjectionOf } from '../gApplier';
 
 export const CIV_MIGRATION_SLICE_VERSION = 'inter-town-migration-slice-v1' as const;
@@ -230,7 +237,7 @@ function journeyEnvelope(
 
 export type MigrationDecision =
   | { readonly kind: 'event'; readonly event: WorldEvent; readonly journey: MigrationJourney }
-  | { readonly kind: 'refused'; readonly reason: string };
+  | { readonly kind: 'refused'; readonly reason: RefusalReason };
 
 /**
  * `migrate.depart` / `migrate.return`: the departure fact, or the first refusal. A return is a
@@ -243,6 +250,8 @@ export function residentDepartureEvent(
     readonly toTown: string;
     readonly mode: MigrationMode;
     readonly cashCents: number;
+    /** Goods a settler takes along; absent: what they have stays here. */
+    readonly goods?: Readonly<Record<string, number>>;
     readonly returning: boolean;
     readonly dependentIds: readonly string[];
     readonly memorySummary: string;
@@ -253,11 +262,11 @@ export function residentDepartureEvent(
 ): MigrationDecision {
   const { projection: w, federation } = input;
   const agent = w.agents[input.actorId];
-  if (agent === undefined) return { kind: 'refused', reason: 'migration:invalid-request' };
+  if (agent === undefined) return { kind: 'refused', reason: refusal('migration:invalid-request') };
   const route = civRouteTo(federation, input.toTown);
   const sojourn = readCivMigration(w)?.sojourners[input.actorId];
   if (input.returning && (sojourn === undefined || !isResidentPresent(w, input.actorId)))
-    return { kind: 'refused', reason: 'migration:not-away' };
+    return { kind: 'refused', reason: refusal('migration:not-away') };
   const fareCents = route ? migrationFareCents(route.distanceKm, route.passenger.farePerKm) : 0;
   const decision = decideDeparture({
     present: isResidentPresent(w, input.actorId),
@@ -271,8 +280,17 @@ export function residentDepartureEvent(
     fareCents,
     balanceCents: agent.balance,
   });
-  if (!decision.ok) return { kind: 'refused', reason: decision.reason };
-  const times = migrationJourneyTimes({
+  if (!decision.ok)
+    return {
+      kind: 'refused',
+      reason:
+        decision.reason === 'migration:not-at-station'
+          ? refusal(decision.reason, { placeId: federation.passengerStationId })
+          : decision.reason === 'migration:fare-short'
+            ? refusal(decision.reason, { fareCents })
+            : refusal(decision.reason),
+    };
+  const times = timetabledTrip({
     now: w.clock.now,
     startsAt: federation.startsAt,
     dayLengthMs: federation.dayLengthMs,
@@ -289,6 +307,9 @@ export function residentDepartureEvent(
     mode: input.returning ? 'sojourn' : input.mode,
     returning: input.returning,
     cashCents: input.cashCents,
+    ...(input.goods === undefined || Object.keys(input.goods).length === 0
+      ? {}
+      : { goods: input.goods }),
     fareCents,
     departsAt: times.departsAt,
     arrivesAt: times.arrivesAt,
@@ -309,7 +330,12 @@ export function residentDepartureEvent(
     type: 'ResidentDepartedForTown' as const,
     occurredAt: w.clock.now,
     sequence: input.nextSequence,
-    payload: { journey, envelope, at: w.clock.now },
+    payload: {
+      journey,
+      transactions: interTownDeparture(journey),
+      envelope,
+      at: w.clock.now,
+    },
   });
   return { kind: 'event', event, journey };
 }
@@ -360,6 +386,7 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
       payload: {
         envelopeId: envelope.envelopeId,
         journey,
+        transactions: interTownArrival(journey),
         at,
         locationId: federation.passengerStationId,
         ...(residence === undefined ? {} : { residenceLocationId: residence }),
@@ -369,7 +396,7 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
   }
   const route = civRouteTo(federation, journey.fromTown);
   if (route === undefined) throw new Error('migration-no-route-home');
-  const times = migrationJourneyTimes({
+  const times = timetabledTrip({
     now: at,
     startsAt: federation.startsAt,
     dayLengthMs: federation.dayLengthMs,

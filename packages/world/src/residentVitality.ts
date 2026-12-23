@@ -182,6 +182,28 @@ export function prepareResidentGoing(
 ):
   | { readonly accepted: true; readonly events: readonly WorldEvent[] }
   | { readonly accepted: false; readonly reason: RefusalReason } {
+  const ended = affairsEndedByGoing(input);
+  if (!ended.accepted) return ended;
+  const { handsFree } = ended;
+  const w = ended.events.reduce(applyWorldEvent, input.projection);
+  const left = prepareResidentEmploymentDeparture({
+    projection: w,
+    departure: input.departure(input.nextSequence + ended.events.length),
+  });
+  if (!left.accepted) return left;
+  assertGoingConserves(handsFree, left.events.reduce(applyWorldEvent, w));
+  return { accepted: true, events: [...ended.events, ...left.events] };
+}
+
+/** The work in their hands put down, their shares paid out to them, the trade only they had ended. */
+export function affairsEndedByGoing(input: Context & { readonly agentId: string }):
+  | {
+      readonly accepted: true;
+      readonly events: readonly WorldEvent[];
+      /** The town once they had put their work down: from here on nothing is made or used up. */
+      readonly handsFree: WorldProjection;
+    }
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   const events: WorldEvent[] = [
     ...workPutDownEvents({ ...input, at: input.projection.clock.now }, input.agentId),
   ];
@@ -205,13 +227,7 @@ export function prepareResidentGoing(
       events.push(e);
     }
   }
-  const left = prepareResidentEmploymentDeparture({
-    projection: w,
-    departure: input.departure(input.nextSequence + events.length),
-  });
-  if (!left.accepted) return left;
-  assertGoingConserves(handsFree, left.events.reduce(applyWorldEvent, w));
-  return { accepted: true, events: [...events, ...left.events] };
+  return { accepted: true, events, handsFree };
 }
 
 function sharesTakenOut(

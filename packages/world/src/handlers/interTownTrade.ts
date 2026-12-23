@@ -9,12 +9,12 @@ import { publicInfraAddedCapacityOf } from '../publicInfra';
  * and builds the facts, each carrying the envelopes it sends (D4). The applier
  * (`interTownTradeApplier.ts`) moves money and goods by exactly what a fact says.
  *
- * Money is M0 only (D8). Acceptance takes the whole price from the buyer's cash into civilization
- * escrow: it leaves the buyer town's money supply and no town can touch it (CA1). Dispatch takes the
- * goods from the seller (who must stand at the freight station) into transit and pays the trunk
- * freight to the outside carrier. Arrival puts the goods in the buyer's hands at the buyer town's
- * freight station and sends the settlement; the escrow reaches the seller when it is delivered. A
- * contract not shipped by its deadline defaults at the next deadline cadence and the escrow returns.
+ * Money is M0 only (D8), and every move of it carries its books (`interTownAccounting.ts`).
+ * Acceptance takes the price from the buyer into civilization escrow (it leaves the buyer town's
+ * money supply and no town can touch it, CA1) and the freight to the carrier. When the order reaches
+ * the seller's town the goods leave the seller's stock for the next lorry, which takes the road's own
+ * time. Arrival puts them in the buyer's stock and sends the settlement; the escrow reaches the
+ * seller when it is delivered. An order the seller's town cannot fill comes back as a refund.
  *
  * A town only ever reads its own projection and the envelopes delivered to it (D11): the board is
  * what has arrived, and freight capacity is counted per line, per direction (this town's
@@ -28,11 +28,18 @@ import {
 } from '@aivilization/commerce';
 import type { CivEnvelope, CivReceiptWatermark } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
+import {
+  interTownPurchase,
+  interTownReceiver,
+  interTownRefund,
+  interTownSettlement,
+} from '../interTownAccounting';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms } from '../interTownTradeTerms';
 import { eventBuilder, rejected, type W3Command, type W3HandlerResult } from './custody';
 import {
   interTownEnvelope,
+  interTownFreightTimes,
   interTownMessageDeliverAt,
   interTownNeighbours,
   interTownReceived,
@@ -97,7 +104,6 @@ export type InterTownTradeState = {
   readonly freightUsedKg: Readonly<Record<string, number>>;
   /** Cumulative trade by neighbour town. */
   readonly flows: Readonly<Record<string, InterTownFlows>>;
-  readonly freightPaidCents: number;
 };
 
 type WorldProjectionWithTrade = WorldProjection & {
@@ -131,7 +137,6 @@ export function foundInterTownTradeState(federation: CivFederationTerms): InterT
     received: {},
     freightUsedKg: {},
     flows: {},
-    freightPaidCents: 0,
   };
 }
 export type TradeDefaultEnvelopePayload = {
@@ -453,7 +458,13 @@ export function handleInterTownV2BuyCommand(
     deliverAt,
     payload: { contract, escrowCents: quote.goodsCents },
   });
-  builder.push('InterTownContractAccepted', { side: 'buyer', contract, envelope, at });
+  builder.push('InterTownContractAccepted', {
+    side: 'buyer',
+    contract,
+    transactions: interTownPurchase(contract),
+    envelope,
+    at,
+  });
   return {
     status: 'accepted',
     events: builder.events,
@@ -463,7 +474,7 @@ export function handleInterTownV2BuyCommand(
       goodsCents: quote.goodsCents,
       freightCents: quote.freightCents,
       totalCents: quote.totalCents,
-      arrivedBy: deliverAt,
+      goodsArriveAt: interTownFreightTimes(federation, route, deliverAt).arrivesAt,
     },
   };
 }
@@ -589,7 +600,8 @@ export function receiveInterTownV2Envelope(input: {
         if ((seller.inventory[contract.commodity] ?? 0) < contract.quantity - 1e-9)
           return refusal('trade:stock-short');
         const weightKg = Math.round(weight * contract.quantity * 1000) / 1000;
-        const day = Math.floor((at - federation.startsAt) / federation.dayLengthMs);
+        const { departsAt } = interTownFreightTimes(federation, routeSeller, at);
+        const day = Math.floor((departsAt - federation.startsAt) / federation.dayLengthMs);
         const used = state.freightUsedKg[`${routeSeller.routeId}:${day}`] ?? 0;
         const effectiveDailyCapacityKg =
           routeSeller.freight.dailyCapacityKg +
@@ -630,14 +642,14 @@ export function receiveInterTownV2Envelope(input: {
       const weightKg = Math.round(unitWeight * contract.quantity * 1000) / 1000;
       const sequence = input.command.nextSequence + builder.events.length;
       const shipmentId = `${federation.townId}:shipment:${sequence}`;
-      const deliverAt = at + sellerRoute.messageLatencyMs;
+      const { departsAt, arrivesAt } = interTownFreightTimes(federation, sellerRoute, at);
       const shipmentEnvelope = interTownEnvelope({
         federation,
         kind: 'trade.shipment',
         toTown: contract.buyerTown,
         channelSeq: sequence,
         sentAt: at,
-        deliverAt,
+        deliverAt: arrivesAt,
         payload: {
           contractId: contract.contractId,
           shipmentId,
@@ -646,11 +658,11 @@ export function receiveInterTownV2Envelope(input: {
           commodity: contract.commodity,
           quantity: contract.quantity,
           weightKg,
-          departsAt: at,
-          arrivesAt: deliverAt,
+          departsAt,
+          arrivesAt,
         },
       });
-      const day = Math.floor((at - federation.startsAt) / federation.dayLengthMs);
+      const day = Math.floor((departsAt - federation.startsAt) / federation.dayLengthMs);
       builder.push('InterTownShipmentDispatched', {
         contractId: contract.contractId,
         shipmentId,
@@ -659,9 +671,8 @@ export function receiveInterTownV2Envelope(input: {
         quantity: contract.quantity,
         weightKg,
         routeId: sellerRoute.routeId,
-        freightCents: 0,
-        departsAt: at,
-        arrivesAt: deliverAt,
+        departsAt,
+        arrivesAt,
         envelope: shipmentEnvelope,
         capacityKey: `${sellerRoute.routeId}:${day}`,
         at,
@@ -706,8 +717,10 @@ export function receiveInterTownV2Envelope(input: {
           amountCents: contract.escrowCents,
         },
       });
+      const receiver = interTownReceiver(input.projection, contract, 'buyer');
       builder.push('InterTownShipmentArrived', {
         envelopeId,
+        ...(receiver === undefined ? {} : { receiver }),
         contractId,
         shipmentId,
         buyerId,
@@ -739,6 +752,7 @@ export function receiveInterTownV2Envelope(input: {
         contractId,
         sellerId,
         amountCents,
+        transactions: interTownSettlement(input.projection, contract),
         counterpartyTown: envelope.fromTown,
         at,
       });
@@ -766,6 +780,8 @@ export function receiveInterTownV2Envelope(input: {
         buyerId,
         amountCents,
         reason: envelope.kind === 'trade.refused' ? 'refused' : 'default',
+        ...(typeof payload['reason'] === 'string' ? { why: payload['reason'] } : {}),
+        transactions: interTownRefund(input.projection, contract),
         counterpartyTown: envelope.fromTown,
         at,
       });

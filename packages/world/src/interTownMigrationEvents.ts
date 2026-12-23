@@ -9,6 +9,7 @@
  * Types and frozen constants only.
  */
 import type { CivEnvelope, EventEnvelope } from '@aivilization/sim-core';
+import type { AccountingTransaction } from '@aivilization/economy';
 import type { TownGazette } from '@aivilization/governance';
 import type { MigrationJourney } from '@aivilization/society';
 
@@ -24,12 +25,16 @@ export type TownGazetteReceivedPayload = {
 };
 export type ResidentDepartedForTownPayload = {
   readonly journey: MigrationJourney;
+  /** The fare and the cash carried, leaving the traveller (`interTownAccounting.ts`). */
+  readonly transactions: readonly AccountingTransaction[];
   readonly envelope: CivEnvelope;
   readonly at: number;
 };
 export type ResidentArrivedFromTownPayload = {
   readonly envelopeId: string;
   readonly journey: MigrationJourney;
+  /** The cash carried, reaching the traveller here. */
+  readonly transactions: readonly AccountingTransaction[];
   readonly at: number;
   /** Block Ⅱ (optional, appended): the passenger station they step off at. */
   readonly locationId?: string;

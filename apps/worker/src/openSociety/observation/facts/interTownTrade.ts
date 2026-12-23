@@ -160,8 +160,6 @@ function factsOf(input: InterTownTranslateInput): InterTownFactInput[] {
           counterpartTown: text(envelope, 'toTown'),
           commodity: text(p, 'commodity'),
           quantity: amount(p, 'quantity'),
-          // The trunk freight paid to the outside carrier (BoP v5 services, `world`).
-          amountCents: whole(p, 'freightCents'),
         },
       ];
     }

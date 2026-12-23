@@ -482,6 +482,34 @@ const WORDS: Dictionary = {
     next: '先结婚：propose_agreement(template="marriage", to_person="<对方>", text="…")。',
   },
   'couple:relatives': { message: '你们是近亲，不能结婚。' },
+  'leave-town:bank-open': {
+    message: '你在本镇银行还有存款或贷款，结清了才能迁走。',
+    next: '存款用 bank_account(action="withdraw", amount_yuan=<金额>) 取出来，贷款用 bank_account(action="repay", amount_yuan=<金额>) 还清；只是出去一阵不用结清，把 move_kind 写成 "sojourn"。',
+  },
+  'leave-town:goods-on-the-way': ({ contractId }) => ({
+    message: `你和邻镇的一笔买卖 ${contractId} 还在路上，货到款清以后才能走。`,
+  }),
+  'migration:dependents': { message: '你监护着未成年的孩子，不能丢下孩子去别的镇。' },
+  'migration:office-held': { message: '你还担任公职，任期内不能去别的镇。' },
+  'migration:sojourning': {
+    message: '你是来本镇暂住的，户口在老家；要先回老家，再从那里去别的镇。',
+    next: 'leave_town(action="migrate", move_kind="return")。',
+  },
+  'migration:in-journey': { message: '你正在路上，到了才能再动身。' },
+  'migration:not-away': { message: '你不是暂住在这里的人，没有要回的老家。' },
+  'migration:no-route': {
+    message: '本镇没有去那个镇的路线。',
+    next: '有路线的镇见 query_table(topic="market") 的 routes。',
+  },
+  'migration:not-at-station': ({ placeId }) => ({
+    message: '去别的镇要在客运站上车，你不在那里。',
+    next: `先调用 go_to(destination="${placeId}")。`,
+  }),
+  'migration:fare-short': ({ fareCents }, { yuan }) => ({
+    message: `钱不够：车费 ${yuan(fareCents)}，要在随身带的钱以外另付。`,
+  }),
+  'migration:no-dwelling': { message: '那个镇没有空床位。' },
+  'migration:invalid-request': { message: '没有说清去哪个镇、带多少钱。' },
   'leave-town:not-at-gate': ({ placeId }) => ({
     message: '离开本镇要从镇口走，你不在那里。',
     next: `先调用 go_to(destination="${placeId}")。`,

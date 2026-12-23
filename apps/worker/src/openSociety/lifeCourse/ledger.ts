@@ -155,6 +155,22 @@ export function applyLifeCourseWorldEvent(
         populationEventId: event.id,
       });
     }
+    case 'ResidentArrivedFromTown': {
+      // Their age came with them; somebody this town already keeps goes on ageing by its own record.
+      const { journey, at } = event.payload;
+      const ageDays = journey.person?.ageDays;
+      if (ageDays === undefined || state.residents[journey.actorId] !== undefined) return state;
+      return applyLifeCourseFact(state, {
+        type: 'seeded',
+        residentId: journey.actorId,
+        bornAtMs: 0,
+        measuredAgeDays: ageDays,
+        at,
+        stage: stageForAge(state.terms, ageDays),
+        brain: brainProfileForAge(state.terms, ageDays),
+        populationEventId: event.id,
+      });
+    }
     case 'AgentDied':
       return state.residents[event.payload.agentId] === undefined
         ? state

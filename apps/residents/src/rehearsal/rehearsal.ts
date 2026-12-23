@@ -26,7 +26,7 @@ import { inProcessConnection } from '../residentRoutes';
 import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
 import { withBuildings } from './builders';
-import { Dealers } from './dealers';
+import { Dealers, townDeals, type Deal } from './dealers';
 import { Findings, type CountedFinding, type Rule } from './findings';
 import {
   callText,
@@ -152,7 +152,14 @@ export async function rehearse(options: RehearsalOptions): Promise<RehearsalRepo
   const manifest = options.living === true ? founded : withBuildings(founded);
   const runtime = new OpenSocietyRuntime(join(root, 'town'), manifest);
   try {
-    return await play(runtime, root, options, started);
+    const town = playerOf(runtime, join(root, 'town'), options);
+    if (options.asleep !== undefined) {
+      const [from, to] = options.asleep;
+      await town.live(from);
+      town.sleepUntil(to);
+    }
+    await town.live(options.hours);
+    return town.report(started);
   } finally {
     await waitForPendingConsolidations();
     runtime.close();
@@ -160,12 +167,22 @@ export async function rehearse(options: RehearsalOptions): Promise<RehearsalRepo
   }
 }
 
-async function play(
+/** A town played by its scripted residents: they live on hour by hour, and then it is looked over. */
+export type TownPlayer = {
+  live(untilHour: number): Promise<void>;
+  /** Nobody wakes; the town goes on by itself. */
+  sleepUntil(hour: number): void;
+  report(started: number): RehearsalReport;
+};
+
+export function playerOf(
   runtime: OpenSocietyRuntime,
+  /** The directory of the town. */
   root: string,
   options: RehearsalOptions,
-  started: number,
-): Promise<RehearsalReport> {
+  /** What its people see through besides, each asked for as the town goes on. */
+  errands: readonly (() => readonly Deal[])[] = [],
+): TownPlayer {
   const { seed } = options;
   const { policy } = runtime.manifest;
   const locality = resolveWakeLocalityConfig({
@@ -183,7 +200,8 @@ async function play(
   const residents = new Map<string, Resident>();
   const vocabulary = townWords(runtime);
   const words = new UnreadWords();
-  const dealers = options.living === true ? undefined : new Dealers(runtime);
+  const deals = [...(options.living === true ? [] : townDeals(runtime)), ...errands];
+  const dealers = deals.length === 0 ? undefined : new Dealers(runtime, deals);
   const livelihood = options.living === true ? new Livelihood(runtime) : undefined;
   const asked = new Map<BrainAct, number>();
   const thinking = brainRng(`${seed}|thinking`);
@@ -696,10 +714,10 @@ async function play(
       runtime,
       endpoint: 'in-process://town',
       token: (actorId) => actorId,
-      directory: (actorId) => join(root, 'agent', actorId),
+      directory: (actorId) => join(root, 'rehearsal-agent', actorId),
       createDriver,
       concurrency: options.concurrency ?? 6,
-      untilMs: hours * 3_600_000,
+      untilMs: Math.round(hours * 3_600_000),
       timeoutMs: 600_000,
       failure: { kind: 'stop' },
       ...(locality.mode === 'mru' ? { wakeLocality: locality } : {}),
@@ -754,12 +772,10 @@ async function play(
     const { status } = await liveUntil(hours);
     if (status !== 'until-reached') throw new Error(`the rehearsal ended as ${status}`);
   };
-  if (options.asleep !== undefined) {
-    const [from, to] = options.asleep;
-    await live(from);
-    for (let step = 1; now() < to * 3_600_000; step += 1) {
+  const sleepUntil = (hour: number) => {
+    for (let step = 1; now() < hour * 3_600_000; step += 1) {
       const slept = runtime.advanceTime(
-        Math.min(6 * 3_600_000, to * 3_600_000 - now()),
+        Math.min(6 * 3_600_000, hour * 3_600_000 - now()),
         `rehearsal-asleep-${step}`,
       );
       if (!slept.ok) throw new Error(`time stopped at ${townTime(now())}: ${slept.error}`);
@@ -770,36 +786,38 @@ async function play(
       one.freeFrom = undefined;
       one.trip = undefined;
     }
-  }
-  await live(options.hours);
-  if (longWakes > 0 && clockMovedWakes * 10 < longWakes)
-    report(
-      'clock',
-      '-',
-      '醒着办事时镇上的钟几乎不走',
-      `${longWakes} 次多步的醒来`,
-      `只有 ${clockMovedWakes} 次钟走了`,
-    );
-  const seen = nothingSeen();
-  noteTown(seen, runtime);
-  for (const fault of auditTown(runtime, join(root, 'town')))
-    report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
-  for (const { deal, who, missing } of dealers?.unfinished(options.hours) ?? [])
-    report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
-  return {
-    seed,
-    hours: options.hours,
-    findings: findings.list(),
-    wakes,
-    calls,
-    refused,
-    advice,
-    clockMovedWakes,
-    support: supportMoves(runtime),
-    simulatedMs: now(),
-    elapsedMs: Date.now() - started,
-    seen,
   };
+  const lookedOver = (started: number): RehearsalReport => {
+    if (longWakes > 0 && clockMovedWakes * 10 < longWakes)
+      report(
+        'clock',
+        '-',
+        '醒着办事时镇上的钟几乎不走',
+        `${longWakes} 次多步的醒来`,
+        `只有 ${clockMovedWakes} 次钟走了`,
+      );
+    const seen = nothingSeen();
+    noteTown(seen, runtime);
+    for (const fault of auditTown(runtime, root))
+      report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
+    for (const { deal, who, missing } of dealers?.unfinished(options.hours) ?? [])
+      report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
+    return {
+      seed,
+      hours: options.hours,
+      findings: findings.list(),
+      wakes,
+      calls,
+      refused,
+      advice,
+      clockMovedWakes,
+      support: supportMoves(runtime),
+      simulatedMs: now(),
+      elapsedMs: Date.now() - started,
+      seen,
+    };
+  };
+  return { live, sleepUntil, report: lookedOver };
 }
 
 /** Every step the outside's extra help with a good was taken back or given again. */

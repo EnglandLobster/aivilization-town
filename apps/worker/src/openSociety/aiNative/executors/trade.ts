@@ -32,6 +32,7 @@ import {
   dayLengthOfState,
   enrichRefusal,
   explained,
+  formatTownTime,
   placeNameOf,
   refusedFor,
   residentNameOf,
@@ -1019,9 +1020,18 @@ function buyFromTown(
       `这笔 ${offer.commodity} 单价 ${centsToYuan(offer.unitPriceCents)} 元，高于你的限价 ${limitYuan} 元，没有成交。`,
       `接受现价就把 unit_price_yuan 改成 ${centsToYuan(offer.unitPriceCents)}。`,
     );
+  const bought = featureCall(call, 'trade.v2.buy', {
+    offerId: offer.offerId,
+    ...asFirm(asEnterpriseId),
+  });
+  const { goodsArriveAt } = (bought.data ?? {}) as { readonly goodsArriveAt?: number };
   return tellTrade(
-    featureCall(call, 'trade.v2.buy', { offerId: offer.offerId, ...asFirm(asEnterpriseId) }),
-    `跨镇买入 ${offer.commodity} ×${offer.quantity}（来自 ${offer.sellerTown}${quote === undefined ? '' : `，含运费共 ${centsToYuan(quote.totalCents)} 元`}）`,
+    bought,
+    `跨镇买入 ${offer.commodity} ×${offer.quantity}（来自 ${offer.sellerTown}${quote === undefined ? '' : `，含运费共 ${centsToYuan(quote.totalCents)} 元`}）${
+      goodsArriveAt === undefined
+        ? ''
+        : `，对方有货的话 ${formatTownTime(goodsArriveAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}，没货就退款`
+    }`,
   );
 }
 

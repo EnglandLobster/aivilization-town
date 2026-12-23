@@ -13,7 +13,6 @@ export type MigrationMode = (typeof MIGRATION_MODES)[number];
 export const MIGRATION_REFUSAL_REASONS = [
   'migration:dependents',
   'migration:office-held',
-  'migration:legal-hold',
   'migration:not-at-station',
   'migration:no-route',
   'migration:fare-short',
@@ -41,6 +40,8 @@ export type MigrationJourney = {
   readonly mode: MigrationMode;
   readonly returning: boolean;
   readonly cashCents: number;
+  /** What a settler carries besides money: everything they had in hand. */
+  readonly goods?: Readonly<Record<string, number>>;
   readonly fareCents: number;
   readonly departsAt: number;
   readonly arrivesAt: number;
@@ -92,6 +93,8 @@ export type MigrantPerson = {
   readonly educationScore: number;
   readonly educationLevel?: number;
   readonly residentialTier: number;
+  /** Their age on the day they leave; absent: the town they leave keeps none for them. */
+  readonly ageDays?: number;
 };
 
 // Block Ⅱ's pure rules (eligibility, the portable bundle, the quota ruling, CV4) live beside this file.

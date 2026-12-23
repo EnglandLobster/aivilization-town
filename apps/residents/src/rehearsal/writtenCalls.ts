@@ -122,11 +122,14 @@ export function contractWords(): Set<string> {
 
 /**
  * The words of one Chinese sentence that neither the contract nor `PLAIN_WORDS` knows. A text with
- * more such words than Chinese characters is English that quotes some Chinese.
+ * more such words than Chinese characters is English that quotes some Chinese. An ID of a member town
+ * begins with the town's own prefix and a colon (`cg:r37`); it is one word, and an ID.
  */
 export function unknownWords(text: string, known: ReadonlySet<string>): string[] {
   const words = [
-    ...text.matchAll(/(?<![\w\uE000.:/$-])[A-Za-z][\w-]*(?:\.[A-Za-z]\w*)*(?![\w\uE000:/-])/gu),
+    ...text
+      .replace(/(?<![\w:])[a-z]\w{1,3}:[a-z][\w-]*/gu, '')
+      .matchAll(/(?<![\w\uE000.:/$-])[A-Za-z][\w-]*(?:\.[A-Za-z]\w*)*(?![\w\uE000:/-])/gu),
   ]
     .map(([word]) => word)
     .filter((word) => !known.has(word) && !/^(?:[A-Z]\d*|v\d+)$/u.test(word));

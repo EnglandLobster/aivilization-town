@@ -1,6 +1,7 @@
 import { prepareResidentDepartureActivities } from './residentDepartureActivity';
 import { decideLeaveEnterprise } from '@aivilization/enterprise';
 import {
+  asAgentId,
   createEventEnvelope,
   RefusedError,
   reasonOfError,
@@ -16,6 +17,41 @@ import { stopUnavailableResidentLabor } from './residentLabor';
 import { stopUnavailableProductiveWork } from './productiveEmploymentLifecycle';
 import { publicLaborCommit } from './publicLabor';
 import { stopPublicLabor } from '@aivilization/society';
+
+/** Every firm they work for loses them, as when they give notice. */
+export function jobsLeftByGoing(input: {
+  readonly projection: WorldProjection;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly residentId: string;
+}): readonly WorldEvent[] {
+  const { projection, simulationId, requestId, nextSequence } = input;
+  const id = asAgentId(input.residentId);
+  let w = projection;
+  return Object.values(projection.enterprises)
+    .filter((e) => e.employeeAgentIds.includes(id))
+    .sort((a, b) => (a.enterpriseId < b.enterpriseId ? -1 : 1))
+    .map((enterprise, index) => {
+      const decision = decideLeaveEnterprise({ enterprise, agentId: id });
+      if (decision.status === 'rejected') throw new RefusedError(decision.reason);
+      const left = createEventEnvelope({
+        id: `${requestId}:employment:${index}`,
+        simulationId,
+        sequence: nextSequence + index,
+        occurredAt: w.clock.now,
+        type: 'EnterpriseEmployeeLeft' as const,
+        payload: {
+          enterpriseId: enterprise.enterpriseId,
+          agentId: id,
+          occupationName: w.agents[id]!.job ?? enterprise.occupationName,
+          previousJob: w.agents[id]!.job,
+        },
+      });
+      w = applyWorldEvent(w, left);
+      return left;
+    });
+}
 
 /** Candidate atomic batch only. The caller owns the actual population decision and must
  * append every event in one journal transaction. This is not natural-population activation. */
@@ -44,29 +80,15 @@ export function prepareResidentEmploymentDeparture(input: {
         events.push(event);
       }
     };
-    for (const enterprise of Object.values(w.enterprises)
-      .filter((e) => e.employeeAgentIds.includes(id))
-      .sort((a, b) =>
-        a.enterpriseId < b.enterpriseId ? -1 : a.enterpriseId > b.enterpriseId ? 1 : 0,
-      )) {
-      const decision = decideLeaveEnterprise({ enterprise, agentId: id });
-      if (decision.status === 'rejected') throw new RefusedError(decision.reason);
-      append([
-        createEventEnvelope({
-          id: `${d.id}:employment:${events.length}`,
-          simulationId: d.simulationId,
-          sequence: d.sequence + events.length,
-          occurredAt: at,
-          type: 'EnterpriseEmployeeLeft',
-          payload: {
-            enterpriseId: enterprise.enterpriseId,
-            agentId: id,
-            occupationName: w.agents[id]!.job ?? enterprise.occupationName,
-            previousJob: w.agents[id]!.job,
-          },
-        }),
-      ]);
-    }
+    append(
+      jobsLeftByGoing({
+        projection: w,
+        simulationId: d.simulationId,
+        requestId: d.id,
+        nextSequence: d.sequence,
+        residentId: id,
+      }),
+    );
     const context = () => ({
       projection: w,
       onlyActorId: String(id),

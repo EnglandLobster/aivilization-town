@@ -27,7 +27,7 @@ pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by
 
 # The two below run the compiled code: pnpm build first.
 pnpm verify:loops                                           # --loop ID, --show prints every call
-pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end
+pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end; --towns 3 plays towns that trade
 pnpm --filter @aivilization/residents verify:orphans        # after those two: what no offline town ever did (never-offline.mjs says why)
 ```
 
@@ -55,7 +55,7 @@ The resident society (`apps/residents`). A model run needs `AIVILIZATION_LLM_END
 
 ```sh
 pnpm --filter @aivilization/residents... build
-pnpm residents init --root .local/open-residents/my-town --count 40    # or 150, 300
+pnpm residents init --root .local/open-residents/my-town --count 40    # 40 to 300
 pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
 pnpm residents serve --root .local/open-residents/my-town --port 4320
 pnpm residents --help

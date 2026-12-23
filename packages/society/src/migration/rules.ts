@@ -6,7 +6,8 @@
  *   why someone leaves or where they go; it only checks the physical and legal facts (at the
  *   passenger station, not held by a court or an insolvency stay, no minor ward, no office or
  *   officer grant held, a line to the destination, enough cash for the fare and what they carry).
- * - `migrationJourneyTimes`: the next passenger departure and the arrival instant on the line.
+ * - `timetabledTrip`: the next departure on a timetable and the arrival at the road's speed, for people
+ *   and for goods.
  * - `portableDigest`: the digest of what a person carries; equal at departure and arrival (CV4).
  * - `decideInterTownArrival`: a dwelling somebody new could take decides; a person coming home is
  *   always admitted.
@@ -71,9 +72,9 @@ export function migrationFareCents(distanceKm: number, farePerKm: number): numbe
 /**
  * The first departure at or after `now` (departures are minutes after midnight, ascending) and the
  * arrival after `distanceKm / speedKmPerHour`. A departure is never before `now`, so the latency is
- * at least the travel time and CF1 holds for every journey.
+ * at least the travel time and CF1 holds for every trip.
  */
-export function migrationJourneyTimes(input: {
+export function timetabledTrip(input: {
   readonly now: number;
   readonly startsAt: number;
   readonly dayLengthMs: number;
@@ -82,7 +83,7 @@ export function migrationJourneyTimes(input: {
   readonly speedKmPerHour: number;
 }): { readonly departsAt: number; readonly arrivesAt: number } {
   const { now, startsAt, dayLengthMs, departures } = input;
-  if (departures.length === 0) throw new Error('migration-no-departures');
+  if (departures.length === 0) throw new Error('timetable-without-departures');
   const minuteMs = dayLengthMs / 1440;
   const dayStart = startsAt + Math.floor((now - startsAt) / dayLengthMs) * dayLengthMs;
   let departsAt: number | undefined;

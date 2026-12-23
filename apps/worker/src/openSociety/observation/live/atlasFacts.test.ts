@@ -273,6 +273,7 @@ test('a temporary arrival is a replay boundary without a new-resident announceme
     payload: {
       envelopeId: 'in',
       at: 0,
+      transactions: [],
       journey: {
         journeyId: 'j',
         actorId: id,

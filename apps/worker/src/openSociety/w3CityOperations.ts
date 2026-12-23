@@ -32,7 +32,7 @@ import {
   type FeatureOperationOutcome,
 } from './featureOperations';
 import { readSubscriptionsFamily } from './city/cityState';
-import { effectsOfGoing } from './gone';
+import { dueDebtOf, effectsOfGoing } from './gone';
 import type { OpenSocietyEffects } from './types';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
@@ -113,16 +113,9 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
     ),
   });
   if (blocked !== undefined) return refuse(blocked);
-  const now = state.world.clock.now;
-  const cash = state.world.agents[actorId]?.balance ?? 0;
-  const debt = Object.values(state.agreements?.obligations ?? {}).find(
-    (one) =>
-      one.debtorId === actorId &&
-      (one.status === 'defaulted' || (one.status === 'open' && one.dueAt <= now)) &&
-      one.content.kind === 'money' &&
-      one.content.amountCents <= cash,
-  );
-  if (debt !== undefined) return refuse(refusal('leave-town:debt-due', { obligationId: debt.id }));
+  const debt = dueDebtOf(state, actorId);
+  if (debt !== undefined && debt.amountCents <= (state.world.agents[actorId]?.balance ?? 0))
+    return refuse(refusal('leave-town:debt-due', { obligationId: debt.id }));
   const worldEvents = townDepartureEvents({
     projection: state.world,
     simulationId: manifest.simulationId,

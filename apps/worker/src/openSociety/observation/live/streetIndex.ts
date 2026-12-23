@@ -39,6 +39,8 @@ export function partyOfAccount(accountId: string, sector: string): string {
   const id = rest.join(':');
   if (head === 'agent') return 'a:' + id;
   if (head === 'enterprise') return 'e:' + id;
+  if (head === 'external' && rest[0] === 'town') return 'n:' + rest.slice(1).join(':');
+  if (accountId === 'external:inter-town-carrier') return 'f';
   if (sector === 'external' || sector === 'market' || head === 'external') return 'o';
   if (sector === 'bank' || head === 'bank') return 'b';
   if (['treasury', 'public-service', 'collective', 'estate', 'monetary-authority'].includes(sector))
@@ -207,45 +209,8 @@ export class StreetIndex {
           }
           break;
         }
-        // Cross-town money moves without a nested transaction: the trade escrow and settlement,
-        // and the cash a traveller carries. Freight and fares leave the town to the carrier.
-        case 'InterTownContractAccepted': {
-          const p = e.payload as {
-            side?: string;
-            contract: {
-              buyerId: string;
-              buyerEnterpriseId?: string;
-              sellerTown: string;
-              escrowCents: number;
-              freightCents?: number;
-              totalCents?: number;
-            };
-          };
-          if (p.side !== 'buyer') break;
-          const c = p.contract;
-          const buyer = c.buyerEnterpriseId ? 'e:' + c.buyerEnterpriseId : 'a:' + c.buyerId;
-          transfer(ref, buyer, 'n:' + c.sellerTown, c.escrowCents, 'inter-town-escrow');
-          transfer(ref, buyer, 'f', c.freightCents ?? 0, 'inter-town-freight');
-          break;
-        }
-        case 'InterTownSettlementReceived': {
-          const p = e.payload;
-          const contract = readInterTownTradeState(state.world)?.contracts[p.contractId];
-          const seller = contract?.sellerEnterpriseId
-            ? 'e:' + contract.sellerEnterpriseId
-            : 'a:' + p.sellerId;
-          transfer(ref, 'n:' + p.counterpartyTown, seller, p.amountCents, 'inter-town-settlement');
-          break;
-        }
-        case 'ResidentDepartedForTown': {
-          const j = e.payload.journey;
-          transfer(ref, 'a:' + j.actorId, 'n:' + j.toTown, j.cashCents, 'travel-cash');
-          transfer(ref, 'a:' + j.actorId, 'f', j.fareCents ?? 0, 'travel-fare');
-          break;
-        }
         case 'ResidentArrivedFromTown': {
           const j = e.payload.journey;
-          transfer(ref, 'n:' + j.fromTown, 'a:' + j.actorId, j.cashCents, 'travel-cash');
           if (e.payload.residenceLocationId)
             this.moved(j.actorId, {
               commit,

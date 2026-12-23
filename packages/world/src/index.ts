@@ -194,6 +194,7 @@ export * from './handlers/transit';
 export * from './handlers/diffusion';
 export * from './handlers/townArrival';
 export * from './handlers/townDeparture';
+export * from './interTownAccounting';
 // W5 Wave 0 contracts, ports and the two block barrels (RFC W5 §6 S1–S6, S17). Blocks add exports
 // only to their own barrel (`interTownTrade.ts`, `interTownMigration.ts`); this index does not change
 // during W5.

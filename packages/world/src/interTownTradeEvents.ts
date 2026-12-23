@@ -11,6 +11,8 @@
  */
 import type { CivEnvelope, EventEnvelope } from '@aivilization/sim-core';
 import type { InterTownContract, InterTownOffer } from '@aivilization/commerce';
+import type { AccountingTransaction } from '@aivilization/economy';
+import type { InterTownParty } from './interTownAccounting';
 
 export type FederationJoinedPayload = {
   readonly civilizationId: string;
@@ -42,6 +44,8 @@ export type InterTownContractAcceptedPayload = {
   /** `buyer`: the price left the buyer for escrow; `seller`: the acceptance arrived. */
   readonly side: 'buyer' | 'seller';
   readonly contract: InterTownContract;
+  /** Buyer side: the price and the freight leaving the buyer (`interTownAccounting.ts`). */
+  readonly transactions?: readonly AccountingTransaction[];
   readonly envelopeId?: string;
   readonly envelope?: CivEnvelope;
   readonly at: number;
@@ -62,8 +66,7 @@ export type InterTownShipmentDispatchedPayload = {
   readonly quantity: number;
   readonly weightKg: number;
   readonly routeId: string;
-  /** Trunk freight paid to the outside carrier (a services import, BoP v5 `world`). */
-  readonly freightCents: number;
+  /** When the lorry that takes it leaves, and when it is there. */
   readonly departsAt: number;
   readonly arrivesAt: number;
   readonly envelope: CivEnvelope;
@@ -78,7 +81,9 @@ export type InterTownShipmentArrivedPayload = {
   readonly buyerId: string;
   readonly commodity: string;
   readonly quantity: number;
-  /** The buyer's pickup stock at this town's freight station. */
+  /** Whose stock it goes to; absent: neither the firm nor the person that bought it is here. */
+  readonly receiver?: InterTownParty;
+  /** This town's freight station. */
   readonly stationId: string;
   /** The `trade.settlement` envelope releasing escrow to the seller. */
   readonly envelope?: CivEnvelope;
@@ -91,6 +96,7 @@ export type InterTownSettlementReceivedPayload = {
   readonly contractId: string;
   readonly sellerId: string;
   readonly amountCents: number;
+  readonly transactions: readonly AccountingTransaction[];
   /** Block Ⅰ (optional): the buyer's town the settlement came from (BoP v5 counterparty). */
   readonly counterpartyTown?: string;
   readonly at: number;
@@ -108,6 +114,9 @@ export type InterTownEscrowRefundedPayload = {
   readonly buyerId: string;
   readonly amountCents: number;
   readonly reason: 'refused' | 'default';
+  /** Why the seller's town would not send it (a refusal code). */
+  readonly why?: string;
+  readonly transactions: readonly AccountingTransaction[];
   /** Block Ⅰ (optional): the seller's town the refund came from (BoP v5 counterparty). */
   readonly counterpartyTown?: string;
   readonly at: number;

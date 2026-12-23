@@ -6,6 +6,7 @@ import {
   type MigrationJourney,
 } from '@aivilization/society';
 import { expect, test } from 'vitest';
+import { interTownArrival } from './interTownAccounting';
 import {
   applyWorldEvent,
   createWorldProjection,
@@ -116,6 +117,7 @@ function arrivalEvent(
     payload: {
       envelopeId: 'envelope-return',
       journey,
+      transactions: interTownArrival(journey),
       at: w.clock.now,
       locationId: w.agents['lk:r028']!.locationId!,
     },

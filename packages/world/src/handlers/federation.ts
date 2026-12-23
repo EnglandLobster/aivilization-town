@@ -20,6 +20,7 @@ import {
   type CivEnvelopeKind,
   type CivReceiptWatermark,
 } from '@aivilization/sim-core';
+import { timetabledTrip } from '@aivilization/society';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 
@@ -56,6 +57,22 @@ export function interTownUnitWeightKg(
 /** When a message sent now on this line is delivered. */
 export function interTownMessageDeliverAt(route: InterTownRouteTerms, sentAt: number): number {
   return sentAt + route.messageLatencyMs;
+}
+
+/** The next lorry on the line at or after `at`, and when it gets there at the road's speed. */
+export function interTownFreightTimes(
+  federation: CivFederationTerms,
+  route: InterTownRouteTerms,
+  at: number,
+): { readonly departsAt: number; readonly arrivesAt: number } {
+  return timetabledTrip({
+    now: at,
+    startsAt: federation.startsAt,
+    dayLengthMs: federation.dayLengthMs,
+    departures: route.freight.departures,
+    distanceKm: route.distanceKm,
+    speedKmPerHour: route.freight.speedKmPerHour,
+  });
 }
 
 /** One outbound envelope from this town. */

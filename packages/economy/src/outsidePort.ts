@@ -405,6 +405,8 @@ export function portQuote(
     collected === undefined
       ? plain
       : Math.max(plain, Math.min(ceiling, plain * (1 + terms.buying.dearer * support)));
+  // Nobody outside comes for what is not worth its haul: sand from a town far from the border.
+  if (direction === 'export' && !(unitPrice > 0)) return undefined;
   const depth =
     direction === 'import'
       ? good.dailyImportDepth

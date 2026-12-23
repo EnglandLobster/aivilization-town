@@ -8,11 +8,11 @@
  * `migrate.return`) commit one departure fact that carries the journey envelope (D4); the rules
  * that refuse them are `@aivilization/society`'s, named and in a fixed order.
  */
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   MIGRATION_MODES,
   migrationFareCents,
-  migrationJourneyTimes,
+  timetabledTrip,
   type MigrantPerson,
   type MigrationMode,
 } from '@aivilization/society';
@@ -28,7 +28,10 @@ import {
   readCivPresence,
   residentDepartureEvent,
   residentTownAbsenceEvents,
+  settlingElsewhereBlocker,
+  settlingElsewhereEvents,
   type CivFederationTerms,
+  type WorldEvent,
 } from '@aivilization/world';
 import {
   MIGRATION_OPERATION_KEYS,
@@ -38,9 +41,11 @@ import {
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 import { residentIdentity } from '../residentIdentity';
 import { bodyStateWithIntent, finishIntent } from '../body/bodyContract';
+import { dueDebtOf, effectsOfGoing } from '../gone';
+import { ageDaysOf } from '../lifeCourse/legalCapacity';
 import { departureExperience, memorySummaryOf, notebookOf } from './handoff';
 
-const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 
 const isName = (value: unknown): value is string =>
@@ -62,6 +67,7 @@ function dependentsOf(context: FeatureOperationContext): string[] {
 function personOf(context: FeatureOperationContext): MigrantPerson {
   const agent = context.state.world.agents[context.actorId]!;
   const identity = residentIdentity(context.state, context.manifest, context.actorId);
+  const ageDays = ageDaysOf(context.state, context.actorId);
   return {
     displayName: identity?.displayName ?? context.actorId,
     background: identity?.background ?? '',
@@ -69,6 +75,7 @@ function personOf(context: FeatureOperationContext): MigrantPerson {
     educationScore: agent.educationScore,
     ...(agent.educationLevel === undefined ? {} : { educationLevel: agent.educationLevel }),
     residentialTier: agent.residentialTier,
+    ...(ageDays === undefined ? {} : { ageDays }),
   };
 }
 
@@ -100,16 +107,37 @@ function departure(
   const federation = federationOf(context);
   if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   if (context.state.world.agents[context.actorId] === undefined) return refuse('unknown-resident');
+  // Whoever moves for good settles what is here first and takes the rest: money, and the goods they
+  // have in hand. Whoever goes for a while leaves all of it as it is and carries what they say.
+  const settles = !returning && request.mode === 'settle';
+  let affairs: readonly WorldEvent[] = [];
+  if (settles) {
+    const blocked = settlingBlocker(context);
+    if (blocked !== undefined) return refuse(blocked);
+    affairs = settlingElsewhereEvents({
+      projection: context.state.world,
+      simulationId: context.manifest.simulationId,
+      requestId: `${context.requestId}:settling`,
+      nextSequence: context.state.worldSequence + 1,
+      residentId: context.actorId,
+    });
+  }
+  const world = affairs.reduce(applyWorldEvent, context.state.world);
+  const own = world.agents[context.actorId]!;
+  const route = civRouteTo(federation, request.toTown);
+  const fareCents =
+    route === undefined ? 0 : migrationFareCents(route.distanceKm, route.passenger.farePerKm);
   const decision = residentDepartureEvent({
-    projection: context.state.world,
+    projection: world,
     federation,
     simulationId: context.manifest.simulationId,
     requestId: context.requestId,
-    nextSequence: context.state.worldSequence + 1,
+    nextSequence: context.state.worldSequence + affairs.length + 1,
     actorId: context.actorId,
     toTown: request.toTown,
     mode: request.mode,
-    cashCents: request.cashCents,
+    cashCents: settles ? Math.max(0, own.balance - fareCents) : request.cashCents,
+    ...(settles ? { goods: own.inventory } : {}),
     returning,
     dependentIds: dependentsOf(context),
     memorySummary: memorySummaryOf(context.state, context.actorId),
@@ -119,12 +147,12 @@ function departure(
   if (decision.kind === 'refused') return refuse(decision.reason);
   const { journey } = decision;
   const at = context.state.world.clock.now;
-  const afterDeparture = applyWorldEvent(context.state.world, decision.event);
+  const afterDeparture = applyWorldEvent(world, decision.event);
   const absenceEvents = residentTownAbsenceEvents({
     projection: afterDeparture,
     simulationId: context.manifest.simulationId,
     requestId: context.requestId,
-    nextSequence: context.state.worldSequence + 2,
+    nextSequence: context.state.worldSequence + affairs.length + 2,
     actorId: context.actorId,
   });
   const resident = context.state.residents[context.actorId];
@@ -138,14 +166,27 @@ function departure(
           },
         ]
       : [];
+  const worldEvents = [...affairs, decision.event, ...absenceEvents];
+  const experiences = [departureExperience(journey, context.requestId, at)];
   return {
     kind: 'commit',
     capability: returning ? 'migrate.return' : 'migrate.depart',
-    effects: {
-      worldEvents: [decision.event, ...absenceEvents],
-      ...(bodyIntentEnded.length === 0 ? {} : { residents: bodyIntentEnded }),
-      experiences: [departureExperience(journey, context.requestId, at)],
-    },
+    effects: settles
+      ? {
+          ...effectsOfGoing({
+            state: context.state,
+            manifest: context.manifest,
+            requestId: context.requestId,
+            going: [{ residentId: context.actorId, cause: 'left-town' }],
+            worldEvents,
+          }),
+          experiences,
+        }
+      : {
+          worldEvents,
+          ...(bodyIntentEnded.length === 0 ? {} : { residents: bodyIntentEnded }),
+          experiences,
+        },
     data: {
       journeyId: journey.journeyId,
       toTown: journey.toTown,
@@ -156,10 +197,22 @@ function departure(
       departsAt: journey.departsAt,
       arrivesAt: journey.arrivesAt,
       portableDigest: journey.portableDigest,
-      staysHere:
-        'Property, bank deposits, debts and enterprise shares stay in this town and stay yours.',
+      ...(journey.goods === undefined ? {} : { goods: journey.goods }),
     },
   };
+}
+
+/** What keeps somebody from moving to another town for good, in the order they can put it right. */
+function settlingBlocker(context: FeatureOperationContext): RefusalReason | undefined {
+  const { state, actorId } = context;
+  const held = settlingElsewhereBlocker({
+    projection: state.world,
+    residentId: actorId,
+    wardIds: dependentsOf(context),
+  });
+  if (held !== undefined) return held;
+  const debt = dueDebtOf(state, actorId);
+  return debt === undefined ? undefined : refusal('leave-town:debt-due', { obligationId: debt.id });
 }
 
 function migrateDepart(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -171,7 +224,7 @@ function migrateDepart(context: FeatureOperationContext): FeatureOperationOutcom
 function migrateReturn(context: FeatureOperationContext): FeatureOperationOutcome {
   const sojourn = readCivMigration(context.state.world)?.sojourners[context.actorId];
   if (sojourn === undefined || !isResidentPresent(context.state.world, context.actorId))
-    return refuse('migration:not-away');
+    return refuse(refusal('migration:not-away'));
   const cash = context.payload['cashCents'] ?? 0;
   if (!Number.isSafeInteger(cash) || (cash as number) < 0)
     return refuse('invalid-migration-request:cashCents');

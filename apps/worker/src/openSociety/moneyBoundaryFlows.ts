@@ -20,7 +20,7 @@ import {
   type BoundaryFlowCategory,
   type BoundaryFlowDirection,
 } from '@aivilization/economy';
-import type { WorldProjection } from '@aivilization/world';
+import { readInterTownTradeState, type WorldProjection } from '@aivilization/world';
 import { accountingTransactions } from './moneyTrace';
 
 const EPSILON = 1e-9;
@@ -162,6 +162,20 @@ function residualFlow(input: {
     default:
       return flow('unclassified', `event:${event.type}`, 'unknown', input.reason);
   }
+}
+
+/** What was bought in the order a payment to or from a neighbour town belongs to. */
+function interTownCommodity(event: BoundaryEvent, after: WorldProjection): string | undefined {
+  const { contract, contractId } = event.payload as {
+    readonly contract?: { readonly commodity?: string };
+    readonly contractId?: string;
+  };
+  return (
+    contract?.commodity ??
+    (contractId === undefined
+      ? undefined
+      : readInterTownTradeState(after)?.contracts[contractId]?.commodity)
+  );
 }
 
 /**

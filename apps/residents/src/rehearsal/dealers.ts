@@ -280,18 +280,23 @@ function signedByThree([proposer, second, third]: readonly [string, string, stri
   };
 }
 
+/** What the people of a town that stands alone see through between them. */
+export function townDeals(runtime: OpenSocietyRuntime): readonly (() => readonly Deal[])[] {
+  const settling = [...dealsOf(runtime), ...newcomersOf(runtime)];
+  return [() => settling, buildersOf(runtime)];
+}
+
 /** Plays the deals: whose turn it is, and what they do. */
 export class Dealers {
-  private readonly settling: readonly Deal[];
-  private readonly building: () => readonly Deal[];
   private readonly progress = new Map<Deal, number>();
   private readonly tries = new Map<Step, number>();
-  constructor(private readonly runtime: OpenSocietyRuntime) {
-    this.settling = [...dealsOf(runtime), ...newcomersOf(runtime)];
-    this.building = buildersOf(runtime);
-  }
+  /** Each source is asked again whenever it matters: a deal may begin as the town goes on. */
+  constructor(
+    private readonly runtime: OpenSocietyRuntime,
+    private readonly sources: readonly (() => readonly Deal[])[],
+  ) {}
   private get deals(): readonly Deal[] {
-    return [...this.settling, ...this.building()];
+    return this.sources.flatMap((source) => source());
   }
 
   private stepOf(deal: Deal): Step | undefined {

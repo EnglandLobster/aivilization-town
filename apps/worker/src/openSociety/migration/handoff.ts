@@ -98,11 +98,21 @@ export function departureExperience(
     ownerId: journey.actorId,
     at,
     kind: 'action',
-    summary: `${what}, carrying ${yuan(journey.cashCents)} yuan in cash; the fare was ${yuan(journey.fareCents)} yuan. Your property, deposits and debts stay where they are.`,
+    summary: `${what}, carrying ${yuan(journey.cashCents)} yuan in cash; the fare was ${yuan(journey.fareCents)} yuan. ${
+      journey.mode === 'settle' && !journey.returning
+        ? 'You took the goods you had with you and left your job, your groups and your agreements behind.'
+        : 'What you own, owe and work at stays where it is.'
+    }`,
     sourceIds: [requestId],
     people: [],
     provenance: 'firsthand',
   };
+}
+
+/** Somebody who had moved away for good is one of the town again. */
+function backInTown({ gone: _gone, ...resident }: ResidentRuntimeState): ResidentRuntimeState {
+  void _gone;
+  return resident;
 }
 
 /** The receiving town's effects for an admitted journey (the world fact already built). */
@@ -114,9 +124,9 @@ export function arrivalEffects(input: {
   readonly at: number;
 }): OpenSocietyEffects {
   const { state, journey, at } = input;
-  const known = state.residents[journey.actorId];
+  const recorded = state.residents[journey.actorId];
   const runtime: ResidentRuntimeState =
-    known === undefined
+    recorded === undefined
       ? {
           actorId: journey.actorId,
           lastTurnOrdinal: 0,
@@ -124,7 +134,7 @@ export function arrivalEffects(input: {
           wakeReason: 'arrived-from-town',
           unreadMessageIds: [],
         }
-      : { ...known, nextWakeAt: at, wakeReason: 'arrived-from-town' };
+      : { ...backInTown(recorded), nextWakeAt: at, wakeReason: 'arrived-from-town' };
   const summary = journey.returning
     ? `You are back in ${journey.toTown} from ${journey.fromTown} with ${yuan(journey.cashCents)} yuan in cash.`
     : `You arrived in ${journey.toTown} from ${journey.fromTown} with ${yuan(journey.cashCents)} yuan in cash${journey.mode === 'sojourn' ? `; your registration stays in ${journey.fromTown}` : ''}.`;
@@ -146,7 +156,7 @@ export function arrivalEffects(input: {
     worldEvents: [input.event],
     residents: [runtime],
     ...(notebook.length === 0 ? {} : { cognitiveEvents: notebook }),
-    ...(known === undefined && person !== undefined
+    ...(recorded === undefined && person !== undefined
       ? {
           arrivals: [
             { id: journey.actorId, displayName: person.displayName, background: person.background },

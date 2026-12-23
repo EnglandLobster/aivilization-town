@@ -160,6 +160,10 @@ export function classifyBoundaryAccount(input: {
   if (reason.includes('burn') || reason.includes('departure-estate')) return 'monetary-authority';
   if (reason.includes('external-trade')) return 'goods';
   if (reason.includes('online-')) return 'goods';
+  // What crosses to and from a neighbour town (`interTownAccounting.ts` in the world package).
+  if (reason === 'inter-town-goods') return 'goods';
+  if (reason === 'inter-town-freight' || reason === 'inter-town-fare') return 'services';
+  if (reason === 'inter-town-moved-money') return 'transfers';
   // Outwork boundary flows: travel fares buy an outside transport service; daily net wages paid
   // by the outside employer (v2) are outside income booked as transfers; v1 brought-home savings
   // are transfers too. A resident sending money home after a v2 wage is already domestic money,

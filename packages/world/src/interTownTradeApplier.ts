@@ -6,16 +6,19 @@
  * `inter-town-trade-v1`) and returns `undefined` for every other type and every other town (Z2), so
  * no earlier replay changes. Money and goods move by exactly what the fact says:
  *
- * - buyer acceptance: cash − escrow, money supply − escrow (the price leaves the town, CA1);
- * - dispatch: seller goods − quantity, cash and money supply − freight (paid to the outside carrier);
- * - arrival: buyer goods + quantity; settlement: seller cash and money supply + amount;
- * - refund: buyer cash and money supply + amount.
+ * - money by the transactions the fact carries (`interTownAccounting.ts`): the buyer's price and
+ *   freight leave, the seller's price and a buyer's refund come;
+ * - goods from the seller's stock at dispatch, to whoever takes them in at arrival.
  *
  * Every receipt advances the sender's watermark, so a repeated envelope throws (CA3), and every
  * contract move follows `INTER_TOWN_CONTRACT_TRANSITIONS`; a fact that breaks either is refused.
  */
 import { assertInterTownTransition, type InterTownContractStatus } from '@aivilization/commerce';
-import { normalizeInventoryQuantity } from '@aivilization/economy';
+import {
+  createAccountingTransaction,
+  normalizeInventoryQuantity,
+  type AccountingTransaction,
+} from '@aivilization/economy';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -33,6 +36,8 @@ import {
   type InterTownTradeState,
 } from './handlers/interTownTrade';
 import { withInterTownReceipt } from './handlers/federation';
+import { applyCityTransaction } from './handlers/districts';
+import type { InterTownParty } from './interTownAccounting';
 
 const TYPES: ReadonlySet<string> = new Set(INTER_TOWN_TRADE_EVENT_TYPES);
 
@@ -42,103 +47,53 @@ const fail = (detail: string): never => {
   throw new Error(`inter-town-trade-applier:${detail}`);
 };
 
-/** Move one resident's cash (and the town's money supply) by `deltaCents`. */
-function moveCash(projection: WorldProjection, agentId: string, deltaCents: number) {
-  const agent = projection.agents[agentId] ?? fail(`unknown-agent:${agentId}`);
-  const balance = agent.balance + deltaCents;
-  if (balance < -1e-9) fail(`negative-balance:${agentId}`);
-  return {
-    ...projection,
-    moneySupply: projection.moneySupply + deltaCents,
-    agents: cowSet('agents', projection.agents, agentId, { ...agent, balance }),
-  };
-}
-
-/** Move cash or goods of either a resident or an enterprise account. */
-function moveAccountCash(
+/** Every cent by the transactions the fact carries; a fact that moves money carries them. */
+function moveMoney(
   projection: WorldProjection,
-  account: { readonly agentId: string; readonly enterpriseId?: string },
-  deltaCents: number,
+  transactions: readonly AccountingTransaction[] | undefined,
+  eventType: string,
 ): WorldProjection {
-  if (account.enterpriseId !== undefined) {
-    const enterprise =
-      projection.enterprises[account.enterpriseId] ??
-      fail(`unknown-enterprise:${account.enterpriseId}`);
-    const balance = enterprise.balance + deltaCents;
-    if (balance < -1e-9) fail(`negative-enterprise-balance:${account.enterpriseId}`);
-    return {
-      ...projection,
-      moneySupply: projection.moneySupply + deltaCents,
-      enterprises: cowSet('enterprises', projection.enterprises, account.enterpriseId, {
-        ...enterprise,
-        balance,
-      }),
-    };
-  }
-  return moveCash(projection, account.agentId, deltaCents);
+  if (transactions === undefined) fail(`money-without-books:${eventType}`);
+  return transactions!.reduce(
+    (next, transaction) =>
+      applyCityTransaction(next, createAccountingTransaction(transaction), eventType),
+    projection,
+  );
 }
 
 function moveAccountGoods(
   projection: WorldProjection,
-  account: { readonly agentId: string; readonly enterpriseId?: string },
+  account: InterTownParty,
   commodity: string,
   delta: number,
 ): WorldProjection {
-  if (account.enterpriseId !== undefined) {
+  if (account.kind === 'enterprise') {
     const enterprise =
-      projection.enterprises[account.enterpriseId] ??
-      fail(`unknown-enterprise:${account.enterpriseId}`);
+      projection.enterprises[account.id] ?? fail(`unknown-enterprise:${account.id}`);
     const rawQuantity = (enterprise.inventory[commodity] ?? 0) + delta;
-    if (rawQuantity < -1e-9) fail(`negative-enterprise-stock:${account.enterpriseId}:${commodity}`);
+    if (rawQuantity < -1e-9) fail(`negative-enterprise-stock:${account.id}:${commodity}`);
     const quantity = normalizeInventoryQuantity(rawQuantity);
     const inventory = { ...enterprise.inventory };
     if (quantity === 0) delete inventory[commodity];
     else inventory[commodity] = quantity;
     return {
       ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, account.enterpriseId, {
+      enterprises: cowSet('enterprises', projection.enterprises, account.id, {
         ...enterprise,
         inventory,
       }),
     };
   }
-  const agent = projection.agents[account.agentId] ?? fail(`unknown-agent:${account.agentId}`);
+  const agent = projection.agents[account.id] ?? fail(`unknown-agent:${account.id}`);
   const rawQuantity = (agent.inventory[commodity] ?? 0) + delta;
-  if (rawQuantity < -1e-9) fail(`negative-stock:${account.agentId}:${commodity}`);
+  if (rawQuantity < -1e-9) fail(`negative-stock:${account.id}:${commodity}`);
   const quantity = normalizeInventoryQuantity(rawQuantity);
   const inventory = { ...agent.inventory };
   if (quantity === 0) delete inventory[commodity];
   else inventory[commodity] = quantity;
   return {
     ...projection,
-    agents: cowSet('agents', projection.agents, account.agentId, { ...agent, inventory }),
-  };
-}
-
-function accountOfContract(
-  contract: {
-    readonly buyerId?: string;
-    readonly sellerId?: string;
-    readonly buyerEnterpriseId?: string;
-    readonly sellerEnterpriseId?: string;
-  },
-  side: 'buyer' | 'seller',
-): { readonly agentId: string; readonly enterpriseId?: string } {
-  if (side === 'buyer') {
-    const agentId = contract.buyerId ?? fail('missing-buyer');
-    return {
-      agentId,
-      ...(contract.buyerEnterpriseId === undefined
-        ? {}
-        : { enterpriseId: contract.buyerEnterpriseId }),
-    };
-  }
-  const agentId = contract.sellerId ?? fail('missing-seller');
-  return {
-    agentId,
-    ...(contract.sellerEnterpriseId === undefined
-      ? {}
-      : { enterpriseId: contract.sellerEnterpriseId }),
+    agents: cowSet('agents', projection.agents, account.id, { ...agent, inventory }),
   };
 }
 
@@ -259,16 +214,7 @@ export function applyInterTownTradeEvent(
           contract.sellerTown,
           (flows) => ({ ...flows, escrowPaidCents: flows.escrowPaidCents + contract.escrowCents }),
         );
-        const totalCents = contract.totalCents ?? contract.escrowCents;
-        const moved = moveAccountCash(
-          projection,
-          accountOfContract(contract, 'buyer'),
-          -totalCents,
-        );
-        return writeInterTownTradeState(moved, {
-          ...next,
-          freightPaidCents: next.freightPaidCents + (contract.freightCents ?? 0),
-        });
+        return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
       }
       const next = received(state, p.envelopeId);
       const record = next.offers[contract.offerId] ?? fail(`unknown-offer:${contract.offerId}`);
@@ -310,7 +256,9 @@ export function applyInterTownTradeEvent(
       };
       const moved = moveAccountGoods(
         projection,
-        accountOfContract(contract, 'seller'),
+        contract.sellerEnterpriseId === undefined
+          ? { kind: 'agent', id: contract.sellerId }
+          : { kind: 'enterprise', id: contract.sellerEnterpriseId },
         p.commodity,
         -p.quantity,
       );
@@ -326,7 +274,9 @@ export function applyInterTownTradeEvent(
         arrived: addQty(flows.arrived, p.commodity, p.quantity),
       }));
       return writeInterTownTradeState(
-        moveAccountGoods(projection, accountOfContract(contract, 'buyer'), p.commodity, p.quantity),
+        p.receiver === undefined
+          ? projection
+          : moveAccountGoods(projection, p.receiver, p.commodity, p.quantity),
         next,
       );
     }
@@ -340,10 +290,7 @@ export function applyInterTownTradeEvent(
         ...flows,
         settlementsCents: flows.settlementsCents + p.amountCents,
       }));
-      return writeInterTownTradeState(
-        moveAccountCash(projection, accountOfContract(contract, 'seller'), p.amountCents),
-        next,
-      );
+      return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
     }
     case 'InterTownContractDefaulted': {
       const p = raw as Payload<'InterTownContractDefaulted'>;
@@ -362,11 +309,7 @@ export function applyInterTownTradeEvent(
         ...flows,
         refundsCents: flows.refundsCents + p.amountCents,
       }));
-      const refund = contract.totalCents ?? p.amountCents;
-      return writeInterTownTradeState(
-        moveAccountCash(projection, accountOfContract(contract, 'buyer'), refund),
-        next,
-      );
+      return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
     }
     default:
       return undefined;

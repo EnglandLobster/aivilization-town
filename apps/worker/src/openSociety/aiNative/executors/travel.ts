@@ -170,11 +170,24 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
     return aiErr(
       'missing-argument',
       '没有说要去哪个镇。',
-      '补上 to_town_id；邻镇见 query_table(topic="gov")。',
+      '补上 to_town_id；有路的邻镇见 query_table(topic="market") 的 routes。',
     );
+  if (kind === 'settle' && cash !== undefined)
+    return aiErr(
+      'settling-takes-everything',
+      '迁走是把手里的钱和东西全部带走，不用填 amount_yuan。',
+      `leave_town(action="migrate", move_kind="settle", to_town_id="${toTown}")；只带一部分钱出去一阵，用 move_kind="sojourn"。`,
+    );
+  const left = featureCall(call, 'migrate.depart', { toTown, mode: kind, cashCents });
+  const { cashCents: carried = 0, arrivesAt } = (left.data ?? {}) as {
+    readonly cashCents?: number;
+    readonly arrivesAt?: number;
+  };
   return wrapResult(
-    featureCall(call, 'migrate.depart', { toTown, mode: kind, cashCents }),
-    `${kind === 'settle' ? '迁往' : '暂住'} ${toTown}，随身带 ${cash ?? 0} 元`,
+    left,
+    `${kind === 'settle' ? '迁往' : '去暂住'} ${toTown}，随身带 ${centsToYuan(carried)} 元${
+      kind === 'settle' ? '和手里的东西，本镇的工作和约定都结束了' : ''
+    }${arrivesAt === undefined ? '' : `，${formatTownTime(arrivesAt, dayLengthOfState(input.state))} 到`}`,
   );
 }
 

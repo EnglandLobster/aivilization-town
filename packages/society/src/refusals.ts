@@ -4,6 +4,16 @@ import type {} from '@aivilization/sim-core';
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
     'already-resident': null;
+    'migration:dependents': null;
+    'migration:fare-short': { readonly fareCents: number };
+    'migration:in-journey': null;
+    'migration:invalid-request': null;
+    'migration:no-dwelling': null;
+    'migration:no-route': null;
+    'migration:not-at-station': { readonly placeId: string };
+    'migration:not-away': null;
+    'migration:office-held': null;
+    'migration:sojourning': null;
     'parcel-already-collected': null;
     'parcel-not-found': null;
     'residence-full': null;

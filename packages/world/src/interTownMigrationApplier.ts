@@ -9,10 +9,17 @@
  * Money (D8, CV1, CV4): a departure takes the carried cash and the fare out of the traveller's cash
  * and out of this town's money supply (the cash goes into civilization travel custody, the fare to
  * the outside carrier); an arrival credits exactly the carried cash and adds it to the supply of the
- * town it reaches. A refused arrival moves no money here: the cash stays in custody on the way home.
- * Property, deposits, debts and shares never move.
+ * town it reaches, both by the transactions the fact carries. A refused arrival moves no money here:
+ * the cash stays in custody on the way home. Whoever goes for a while keeps home, job, goods, debts
+ * and shares here. Whoever settles elsewhere has none of them left here (`handlers/townDeparture.ts`):
+ * they carry their goods and keep only their name on this town's record.
  */
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
+import {
+  createAccountingTransaction,
+  normalizeInventoryQuantity,
+  type AccountingTransaction,
+} from '@aivilization/economy';
 import { assertTownGazette } from '@aivilization/governance';
 import {
   INTER_TOWN_BODY_TRANSFER_VERSION,
@@ -25,6 +32,7 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { INTER_TOWN_MIGRATION_EVENT_TYPES } from './interTownMigrationEvents';
+import { applyCityTransaction } from './handlers/districts';
 import { readCivPresence, writeCivPresence, type CivPresenceRecord } from './civPresence';
 import {
   EMPTY_CIV_MIGRATION_SLICE,
@@ -44,6 +52,34 @@ function presenceWith(
   if (record === undefined) delete residents[actorId];
   else residents[actorId] = record;
   return writeCivPresence(projection, { residents });
+}
+
+function moveMoney(
+  projection: WorldProjection,
+  transactions: readonly AccountingTransaction[],
+  eventType: string,
+): WorldProjection {
+  return transactions.reduce(
+    (next, transaction) =>
+      applyCityTransaction(next, createAccountingTransaction(transaction), eventType),
+    projection,
+  );
+}
+
+/** What is left after a load is put on (`sign` 1) or taken away (−1). */
+function goodsWith(
+  inventory: Readonly<Record<string, number>>,
+  load: Readonly<Record<string, number>>,
+  sign: 1 | -1,
+): Record<string, number> {
+  const next = { ...inventory };
+  for (const [commodity, carried] of Object.entries(load)) {
+    const quantity = normalizeInventoryQuantity((next[commodity] ?? 0) + sign * carried);
+    if (quantity < 0) throw new Error(`migration-goods-short:${commodity}`);
+    if (quantity === 0) delete next[commodity];
+    else next[commodity] = quantity;
+  }
+  return next;
 }
 
 function assertJourney(journey: MigrationJourney): void {
@@ -97,7 +133,7 @@ export function applyInterTownMigrationEvent(
       });
     }
     case 'ResidentDepartedForTown': {
-      const { journey, envelope, at } = event.payload;
+      const { journey, envelope, at, transactions } = event.payload;
       assertJourney(journey);
       const agent = projection.agents[journey.actorId];
       if (agent === undefined) throw new Error(`migration-departure-unknown:${journey.actorId}`);
@@ -113,17 +149,21 @@ export function applyInterTownMigrationEvent(
         throw new Error('migration-departure-envelope-mismatch');
       if (slice.journeys[journey.journeyId] !== undefined)
         throw new Error(`migration-journey-duplicate:${journey.journeyId}`);
-      const outCents = journey.cashCents + journey.fareCents;
-      if (agent.balance < outCents) throw new Error('migration-departure-cash-short');
       const sojourners = { ...slice.sojourners };
       if (journey.returning) delete sojourners[journey.actorId];
+      const paid = moveMoney(projection, transactions, event.type);
+      const settles = journey.mode === 'settle' && !journey.returning;
+      const gone = paid.agents[journey.actorId]!;
       const moved: WorldProjection = {
-        ...projection,
+        ...paid,
         agents: {
-          ...projection.agents,
-          [journey.actorId]: { ...agent, balance: agent.balance - outCents },
+          ...paid.agents,
+          [journey.actorId]: {
+            ...gone,
+            inventory: goodsWith(gone.inventory, journey.goods ?? {}, -1),
+            ...(settles ? { job: null, residenceLocationId: null } : {}),
+          },
         },
-        moneySupply: projection.moneySupply - outCents,
       };
       // A sojourner going home or a settler leaves this town's register; a sojourner keeps it.
       const status = journey.mode === 'sojourn' && !journey.returning ? 'away' : 'departed';
@@ -166,7 +206,7 @@ export function applyInterTownMigrationEvent(
           [journey.actorId]: {
             ...existing,
             locationId: asLocationId(location),
-            balance: existing.balance + journey.cashCents,
+            inventory: goodsWith(existing.inventory, journey.goods ?? {}, 1),
             ...carriedBody,
           },
         };
@@ -202,10 +242,10 @@ export function applyInterTownMigrationEvent(
               : person.educationLevel === undefined
                 ? {}
                 : { educationLevel: person.educationLevel as EducationLevel }),
-            balance: journey.cashCents,
+            balance: 0,
             residentialTier: person.residentialTier,
             job: null,
-            inventory: {},
+            inventory: { ...journey.goods },
           },
         };
       }
@@ -217,11 +257,7 @@ export function applyInterTownMigrationEvent(
           journeyId: journey.journeyId,
         };
       else delete sojourners[journey.actorId];
-      const arrived: WorldProjection = {
-        ...projection,
-        agents,
-        moneySupply: projection.moneySupply + journey.cashCents,
-      };
+      const arrived = moveMoney({ ...projection, agents }, payload.transactions, event.type);
       return writeCivMigration(presenceWith(arrived, journey.actorId, undefined), {
         ...slice,
         sojourners,

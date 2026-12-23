@@ -1,6 +1,7 @@
 /**
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
+import { endTimeText } from '../../units/humanUnits';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { type BuyFrom, isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
 import type { RefusalReason } from '@aivilization/sim-core';
@@ -501,7 +502,7 @@ export function transitRefusalIfMoving(
   const journey = state.world.transitByAgent?.[actorId];
   if (journey !== undefined && journey.arrivesAt > now) {
     const destName = placeNameOf(state, journey.toLocationId);
-    const etaText = formatTownTime(journey.arrivesAt, dayMs);
+    const etaText = endTimeText(journey.arrivesAt, dayMs);
     const minsLeft = Math.max(1, Math.ceil((journey.arrivesAt - now) / 60_000));
     return aiErr(
       `in-transit-to:${journey.toLocationId}`,

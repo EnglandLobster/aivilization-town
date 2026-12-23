@@ -1,6 +1,7 @@
 /**
  * Executor of `work_shift`: which work a resident means, how long they can do it, and the shift.
  */
+import { endTimeText } from '../../units/humanUnits';
 import { enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
   firmStockOf,
@@ -118,7 +119,7 @@ function awayRefusal(input: ToolContext): AiToolErr | undefined {
   const away = readOutworkByAgent(world)?.[input.actorId];
   if (away === undefined || away.phase === 'on-leave') return undefined;
   const etaAt = outworkPhaseEtaAt(away);
-  const eta = etaAt === undefined ? undefined : formatTownTime(etaAt, dayLengthOf(input));
+  const eta = etaAt === undefined ? undefined : endTimeText(etaAt, dayLengthOf(input));
   const current = {
     phase: away.phase,
     destinationId: away.destinationId,

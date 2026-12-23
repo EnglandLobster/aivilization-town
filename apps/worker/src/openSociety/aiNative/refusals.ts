@@ -12,11 +12,13 @@ import {
   type RefusalReason,
   type StatedRefusalCode,
 } from '@aivilization/sim-core';
-import { timeText, yuanText } from '../units/humanUnits';
+import { endTimeText, timeText, yuanText } from '../units/humanUnits';
 
 type Words = { readonly message: string; readonly next?: string };
 type Say = {
   readonly time: (atMs: number) => string;
+  /** When something is over, or somebody there: the first minute by which it is. */
+  readonly endTime: (atMs: number) => string;
   readonly yuan: (cents: number) => string;
 };
 type WordsOf<C extends StatedRefusalCode> = (facts: RefusalCatalog[C], say: Say) => Words;
@@ -282,8 +284,8 @@ const WORDS: Dictionary = {
     message: '当面交货要买卖双方在同一地点，都醒着，不在路上。',
     next: '对方的位置见 query_table(topic="market", scope="mine")；去碰头或约个时间。',
   },
-  'outwork-away': ({ working, until, fareShortCents }, { time }) => ({
-    message: `你人${working ? '在外地务工' : '在外出务工的路上'}${until === undefined ? '' : `，${time(until)} ${working ? '期满' : '到'}`}，办不了镇上的事。`,
+  'outwork-away': ({ working, until, fareShortCents }, { endTime }) => ({
+    message: `你人${working ? '在外地务工' : '在外出务工的路上'}${until === undefined ? '' : `，${endTime(until)} ${working ? '期满' : '到'}`}，办不了镇上的事。`,
     next: working
       ? fareShortCents > 0
         ? `等期满，用 wait_until 收尾；想提前回来还差 ${fareShortCents / 100} 元路费。`
@@ -1006,8 +1008,8 @@ const WORDS: Dictionary = {
     message: `你自家店里只有 ${held} 份，不够。`,
     next: '减少数量再拿。',
   }),
-  'agent-busy': ({ activity, until }, { time }) =>
-    BUSY[activity]?.(time(until)) ?? BUSY_AT_WORK(time(until)),
+  'agent-busy': ({ activity, until }, { endTime }) =>
+    BUSY[activity]?.(endTime(until)) ?? BUSY_AT_WORK(endTime(until)),
   'firm-lacks-inputs': ({ commodities }) => ({
     message: `企业缺原料，没有开工${commodities.length === 0 ? '。' : `：${commodities.join('、')}。`}`,
     next: '用 port_or_intertown_trade(action="import", commodity="<原料>", quantity=<数量>, as_enterprise_id="<企业ID>") 或 market_buy 进货后再来。',
@@ -1016,8 +1018,8 @@ const WORDS: Dictionary = {
     message: '包裹到了，要到取件点拿。',
     next: `先调用 go_to(destination="${placeId}")。`,
   }),
-  'delivery-not-arrived': ({ arrivesAt }, { time }) => ({
-    message: `包裹还在路上，${time(arrivesAt)} 到。`,
+  'delivery-not-arrived': ({ arrivesAt }, { endTime }) => ({
+    message: `包裹还在路上，${endTime(arrivesAt)} 到。`,
     next: '到了再办。',
   }),
   'outwork-stay': ({ minDays, maxDays }) => ({ message: `外出要待 ${minDays} 到 ${maxDays} 天。` }),
@@ -1255,8 +1257,8 @@ const WORDS: Dictionary = {
         : `现价合计 ${yuan(quotedCents)}，低于你的底价 ${yuan(limitCents)}，没有卖。`,
     next: MARKET,
   }),
-  'parcel-arrives-at': ({ arrivesAt }, { time }) => ({
-    message: `包裹还在路上，${time(arrivesAt)} 到。`,
+  'parcel-arrives-at': ({ arrivesAt }, { endTime }) => ({
+    message: `包裹还在路上，${endTime(arrivesAt)} 到。`,
     next: '到了再取。',
   }),
   'parcel-waits-at': ({ placeId }) => ({
@@ -1284,7 +1286,11 @@ export function explainRefusal(
   reason: RefusalReason,
   dayMs: number,
 ): { readonly code: RefusalCode | undefined; readonly message: string; readonly next: string } {
-  const say: Say = { time: (at) => timeText(at, dayMs), yuan: (cents) => yuanText(cents) };
+  const say: Say = {
+    time: (at) => timeText(at, dayMs),
+    endTime: (at) => endTimeText(at, dayMs),
+    yuan: (cents) => yuanText(cents),
+  };
   const words = wordsFor(reason, say);
   const code = refusalCodeOf(reason);
   return {

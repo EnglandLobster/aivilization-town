@@ -1,6 +1,7 @@
 /**
  * The `jobs` table.
  */
+import { endTimeText } from '../../units/humanUnits';
 import { hiredAs, netOpenJobSlots } from '@aivilization/enterprise';
 import {
   enterpriseWorkRoom,
@@ -172,7 +173,7 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
           stayDays: myOutworkRec.stayDays,
           ...(myOutworkEtaAt === undefined
             ? {}
-            : { etaAt: myOutworkEtaAt, etaText: formatTownTime(myOutworkEtaAt, dayMs) }),
+            : { etaAt: myOutworkEtaAt, etaText: endTimeText(myOutworkEtaAt, dayMs) }),
           note:
             myOutworkRec.phase === 'on-leave'
               ? '你正在镇上临时探亲（外地工位保留）；可 leave_town(action="return") 回去上工或 wait_until(summary="继续在外打工") 留在镇上。'

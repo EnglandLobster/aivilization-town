@@ -1,6 +1,7 @@
 /**
  * Executors of what a resident leaves to run by itself: `manage_habit` and `wait_until`.
  */
+import { endTimeText } from '../../units/humanUnits';
 import { outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import {
@@ -261,15 +262,15 @@ function wakesWhen(
   const away = readOutworkByAgent(world)?.[input.actorId];
   if (away?.phase === 'working') {
     const endsAt = outworkPhaseEtaAt(away);
-    return `你在外地干活，${endsAt === undefined ? '' : `到 ${formatTownTime(endsAt, dayMs)} `}期满才叫醒你，有要紧事会提前叫`;
+    return `你在外地干活，${endsAt === undefined ? '' : `到 ${endTimeText(endsAt, dayMs)} `}期满才叫醒你，有要紧事会提前叫`;
   }
   if (away?.phase === 'departing' || away?.phase === 'returning-to-work') {
     const arrivesAt = outworkPhaseEtaAt(away);
     if (arrivesAt !== undefined && arrivesAt <= until)
-      return `你 ${formatTownTime(arrivesAt, dayMs)} 到外地就开始干活，期满才叫醒你，有要紧事会提前叫`;
+      return `你 ${endTimeText(arrivesAt, dayMs)} 到外地就开始干活，期满才叫醒你，有要紧事会提前叫`;
   }
   const busyUntil = world.activityTimeByAgent[input.actorId]?.availableAt ?? 0;
-  if (busyUntil > now) return `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束就叫醒你`;
+  if (busyUntil > now) return `手头的事 ${endTimeText(busyUntil, dayMs)} 结束就叫醒你`;
   return passedAt === undefined
     ? `最晚 ${formatTownTime(until, dayMs)} 醒来`
     : `${formatTownTime(passedAt, dayMs)} 已经过了（现在 ${formatTownTime(now, dayMs)}），马上叫醒你`;

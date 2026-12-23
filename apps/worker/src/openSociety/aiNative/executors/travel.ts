@@ -1,6 +1,7 @@
 /**
  * Executors of going somewhere: `go_to` in town, `leave_town` out of it.
  */
+import { endTimeText } from '../../units/humanUnits';
 import { outworkAccruedProgress, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import { onTheWay } from '../../nearby/nearbyIndex';
 import {
@@ -124,13 +125,13 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
       if (busyUntil !== undefined && busyUntil > departsAt)
         return wrapResult(
           res,
-          `手头的事 ${formatTownTime(busyUntil, dayMs)} 结束后就出发去 ${place}，到了会叫醒你。现在用 wait_until 收尾`,
+          `手头的事 ${endTimeText(busyUntil, dayMs)} 结束后就出发去 ${place}，到了会叫醒你。现在用 wait_until 收尾`,
         );
       const minutes = journeyMinutes(input, targetPlaceId, how);
       return wrapResult(
         res,
         // The body sets off when this wake ends; until then they are still standing here.
-        `去 ${place}：你一收尾就动身${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，现在走约 ${formatTownTime(departsAt + minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾`,
+        `去 ${place}：你一收尾就动身${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，现在走约 ${endTimeText(departsAt + minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾`,
       );
     }
     return wrapResult(res, `出发前往 ${targetName}（${how}）`);
@@ -208,7 +209,7 @@ function outworkLeave(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiT
   }
   if (rec.phase !== 'working') {
     const etaAt = outworkPhaseEtaAt(rec);
-    const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
+    const etaText = etaAt === undefined ? undefined : endTimeText(etaAt, dayMs);
     return aiErr(
       rec.phase === 'departing' || rec.phase === 'returning-to-work'
         ? 'outwork-in-transit-outbound'
@@ -254,7 +255,7 @@ function outworkReturn(input: ToolInput<'leave_town'>, call: AiNativeCallFn): Ai
   }
   if (rec.phase !== 'working') {
     const etaAt = outworkPhaseEtaAt(rec);
-    const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
+    const etaText = etaAt === undefined ? undefined : endTimeText(etaAt, dayMs);
     return aiErr(
       rec.phase === 'departing' || rec.phase === 'returning-to-work'
         ? 'outwork-in-transit-outbound'

@@ -1,6 +1,7 @@
 /**
  * Orders under way: those of the market, and the `online` table.
  */
+import { endTimeText } from '../../units/humanUnits';
 import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { canHandOver, onlineOrderPhase, readOnlineTrade } from '@aivilization/world';
@@ -154,7 +155,7 @@ export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
       quantity: o.quantity,
       phase: onlineOrderPhase(o, w.clock.now),
       totalPaidYuan: centsToYuan(o.totalPaid),
-      arrivesAt: formatTownTime(o.arrivesAt, dayMs),
+      arrivesAt: endTimeText(o.arrivesAt, dayMs),
       pickupLocationId: o.pickupLocationId,
       pickupPlaceName: placeNameOf(state, o.pickupLocationId),
     }));

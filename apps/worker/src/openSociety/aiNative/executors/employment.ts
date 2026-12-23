@@ -26,6 +26,7 @@ import { offerAndTell, proposeTemplate } from './agreements';
 import { actingFirm, type Firm, notYours, ownedBy, ownerOnly, runBy } from './enterprise';
 import {
   type AiNativeCallFn,
+  availableRecipesForFirm,
   isPrivateEnterprise,
   openEnterpriseJobCandidates,
   ownEnterprisesOf,
@@ -243,7 +244,10 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
     return aiErr(
       'own-firm-needs-no-application',
       `「${firm.name}」是你自己的，不用应聘。`,
-      `直接上工：work_shift(action="start", firm_id="${firm.enterpriseId}")。`,
+      firm.productionRecipeId !== undefined ||
+        availableRecipesForFirm(input.policies, firm.industryTag).length > 0
+        ? `直接上工：work_shift(action="start", firm_id="${firm.enterpriseId}")。`
+        : '它不生产东西，你不用上工；货架、定价和到店服务用 set_shop_policy 管。',
     );
   // Terms of one's own, or a firm that advertises nothing: its owner is asked.
   const owner = resolveResident(input.state, firm.ownerAgentId, { manifest: input.manifest });

@@ -1,6 +1,7 @@
 /**
  * The `people` and `places` tables.
  */
+import { endTimeText } from '../../units/humanUnits';
 import { seenAs } from '../../household/family';
 import { buildPublicDishonestRegistry, computeActorCreditFacts } from '../../justiceCredit';
 import { onTheWay, presentAtPlace } from '../../nearby/nearbyIndex';
@@ -54,7 +55,7 @@ export function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
         here: hereWithMe(a.agentId),
         ...(trip === undefined
           ? {}
-          : { onTheWayUntil: formatTownTime(trip.arrivesAt, dayMsOf(input.policies)) }),
+          : { onTheWayUntil: endTimeText(trip.arrivesAt, dayMsOf(input.policies)) }),
         walkMin: walkMinOf(c, placeOf(a.agentId)) ?? null,
         job: a.job ?? null,
         practised: tradesText(w, input.manifest.townDefinition, a.agentId),

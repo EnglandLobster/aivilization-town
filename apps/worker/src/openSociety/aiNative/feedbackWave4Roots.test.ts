@@ -351,8 +351,8 @@ describe('Item 144: lr44 wave 4 convergence roots', () => {
     const ownerFacts = buildAuthorizedFactProjection(runtime.state, manifest, ownerId);
     const ownerHiring = ownerFacts.facts.find((f) => f.source.recordKind === 'hiring-wage');
     if (ownerHiring !== undefined) {
-      expect(ownerHiring.summary).toContain('招聘店员');
-      expect(ownerHiring.summary).not.toContain('招聘店主');
+      expect(ownerHiring.summary).toContain('店员岗位');
+      expect(ownerHiring.summary).not.toContain('店主岗位');
     }
 
     // Crossing open `hire` proposals stay allowed and carry a factual overlap hint (#137).

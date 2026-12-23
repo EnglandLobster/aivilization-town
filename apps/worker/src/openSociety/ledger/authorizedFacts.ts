@@ -742,7 +742,9 @@ function addEmploymentWageFacts(
           },
           occurredAt: firm.foundedAt,
           defaultLearnedAt: firm.foundedAt,
-          summary: `招聘工资条款：「${firmName}」（${enterpriseId}）招聘${hiringRole}，日薪 ${yuanText(postingWage)}（开放 ${openSlots} 个岗位）`,
+          // A posting counts the places taken too; without the free ones an owner who is full
+          // reads that they are hiring.
+          summary: `岗位与工资条款：「${firmName}」（${enterpriseId}）${hiringRole}岗位共 ${openSlots} 个，日薪 ${yuanText(postingWage)}，还空 ${Math.max(0, openSlots - firm.employeeAgentIds.length)} 个`,
         });
       }
     }

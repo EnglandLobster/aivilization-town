@@ -1003,20 +1003,17 @@ function authorizedFactSourceKind(fact: AuthorizedFact): {
   readonly nature: MemorySourceNature;
 } {
   const channel = fact.source.channel;
-  if (channel === 'message-inbox' || channel === 'message-sent') {
-    const provenance: MemoryProvenance =
-      detectProvenance(fact.summary) ?? (channel === 'message-sent' ? 'witnessed' : 'told');
-    return {
-      sourceType: 'message',
-      provenance,
-      nature: natureOfProvenance(provenance, 'firsthand'),
-    };
-  }
+  // Words said or written between two people are 亲口说 for both of them, whatever is in the words:
+  // 听说 in a message is part of what was said, not how it was learned.
+  if (channel === 'message-inbox' || channel === 'message-sent')
+    return { sourceType: 'message', provenance: 'told', nature: 'firsthand' };
   if (channel === 'inPerson') {
-    // A speaker knows what they said, an addressee was told in person, and a bystander either
-    // heard the public statement or saw a whisper without its text: never a world-fact grade.
+    // A bystander either heard the public statement or saw a whisper without its text: never a
+    // world-fact grade.
     const provenance: MemoryProvenance =
-      detectProvenance(fact.summary) ?? (fact.role === 'addressee' ? 'told' : 'witnessed');
+      fact.role === 'speaker' || fact.role === 'addressee'
+        ? 'told'
+        : (detectProvenance(fact.summary) ?? 'witnessed');
     return {
       sourceType: 'heard',
       provenance,

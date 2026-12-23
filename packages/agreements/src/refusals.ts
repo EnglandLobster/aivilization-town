@@ -15,7 +15,7 @@ declare module '@aivilization/sim-core' {
     'agreement:payment-needs-a-date': null;
     'agreement:payments-too-many': { readonly max: number };
     'agreement:person-named-twice': { readonly personId: string };
-    'agreement:repeat-needs-both': null;
+    'agreement:how-often': null;
     'agreement:repeat-shape': null;
     'agreement:same-payment-twice': {
       readonly from: string;

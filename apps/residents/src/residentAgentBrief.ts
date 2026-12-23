@@ -57,9 +57,9 @@ export const LIFE_COURSE_STAGE: Readonly<Record<string, string>> = {
 /** What a minor may do in their own name, said once in who they are (adults: nothing to say). */
 export const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
   everyday:
-    '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做；签约、找工作、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
+    '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西、当面付一笔小钱都可以自己做；签约、找工作、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
   'everyday-and-work':
-    '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做，也可以去店里打工；签约、申请公岗、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
+    '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西、当面付一笔小钱都可以自己做，也可以去店里打工；签约、申请公岗、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
 };
 
 /** Map a role entry string to its resident tool entry. */

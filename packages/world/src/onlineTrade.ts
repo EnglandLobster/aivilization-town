@@ -144,6 +144,8 @@ export type OnlineDelivery = ParcelDeliveryTask;
 export type OnlineOrder = {
   readonly id: string;
   readonly buyerId: string;
+  /** The firm it was ordered for: its money pays, and the goods go to its store. */
+  readonly asEnterpriseId?: string;
   readonly commodity: string;
   readonly quantity: number;
   /** Unit price of the goods at purchase (cents, outside-port import price). */
@@ -267,6 +269,7 @@ export type OnlineOrderPlacedPayload = {
 export type OnlineOrderPickedUpPayload = {
   readonly orderId: string;
   readonly buyerId: string;
+  readonly asEnterpriseId?: string;
   readonly commodity: string;
   readonly quantity: number;
   readonly at: number;
@@ -277,6 +280,7 @@ export type OnlineOrderPickedUpPayload = {
 export type OnlineDeliveryRequestedPayload = {
   readonly orderId: string;
   readonly buyerId: string;
+  readonly asEnterpriseId?: string;
   readonly at: number;
   readonly destinationLocationId: string;
   readonly feeCents: number;
@@ -294,6 +298,7 @@ export type OnlineDeliveryStartedPayload = {
 export type OnlineDeliveryCompletedPayload = {
   readonly orderId: string;
   readonly buyerId: string;
+  readonly asEnterpriseId?: string;
   readonly commodity: string;
   readonly quantity: number;
   readonly courierId: string;
@@ -310,6 +315,7 @@ export type OnlineDeliveryCompletedPayload = {
 export type OnlineOrderReturnedPayload = {
   readonly orderId: string;
   readonly buyerId: string;
+  readonly asEnterpriseId?: string;
   readonly commodity: string;
   readonly quantity: number;
   readonly at: number;
@@ -360,7 +366,12 @@ export type OnlineTradeEventPayloadByType = {
 };
 
 export type AgentOnlineTradePayload =
-  | { readonly action: 'buy'; readonly commodity: string; readonly quantity: number }
+  | {
+      readonly action: 'buy';
+      readonly commodity: string;
+      readonly quantity: number;
+      readonly asEnterpriseId?: string;
+    }
   | { readonly action: 'pickup'; readonly orderId: string }
   | { readonly action: 'request_delivery'; readonly orderId: string }
   | { readonly action: 'start_delivery'; readonly orderId: string }
@@ -401,7 +412,12 @@ export function assertAgentOnlineTradePayload(payload: unknown): AgentOnlineTrad
   };
   if (action === 'buy') {
     if (!positiveQuantity(payload.quantity)) throw new Error('AgentOnlineTrade buy quantity');
-    return { action, commodity: name('commodity'), quantity: payload.quantity };
+    return {
+      action,
+      commodity: name('commodity'),
+      quantity: payload.quantity,
+      ...(payload.asEnterpriseId === undefined ? {} : { asEnterpriseId: name('asEnterpriseId') }),
+    };
   }
   if (
     action === 'pickup' ||
@@ -593,9 +609,9 @@ function agentPartyAccount(agentId: string) {
   return economicAccount('agent', agentId);
 }
 
-function sellerAccount(sellerId: string, asEnterpriseId: string | undefined) {
+function partyAccount(agentId: string, asEnterpriseId: string | undefined) {
   return asEnterpriseId === undefined
-    ? agentPartyAccount(sellerId)
+    ? agentPartyAccount(agentId)
     : economicAccount('enterprise', asEnterpriseId);
 }
 
@@ -613,6 +629,73 @@ function enterpriseStation(
   if (!enterpriseMayOperate(enterprise, actorId, 'trade'))
     return { enterprise, error: refusal('enterprise-not-yours-to-trade') };
   return { enterprise };
+}
+
+/**
+ * The firm an order is for, while it is open: what comes of the order is its own. Once it has closed
+ * the parcel is its buyer's.
+ */
+const firmOfOrder = (projection: WorldProjection, order: OnlineOrder) => {
+  const firm =
+    order.asEnterpriseId === undefined ? undefined : projection.enterprises[order.asEnterpriseId];
+  return firm !== undefined && isEnterpriseOperational(firm) ? firm : undefined;
+};
+const forFirm = (firm: WorldEnterpriseState | undefined) =>
+  firm === undefined ? {} : { asEnterpriseId: String(firm.enterpriseId) };
+
+/** Whoever ordered it, and for a firm's order whoever may buy for the firm. */
+const isTheirOrder = (projection: WorldProjection, order: OnlineOrder, actorId: string) => {
+  const firm = firmOfOrder(projection, order);
+  return (
+    order.buyerId === actorId ||
+    (firm !== undefined && enterpriseMayOperate(firm, actorId, 'import'))
+  );
+};
+
+/** The projection with money and goods moved for whom an order is: a firm, else the buyer. */
+function withOrderParty(
+  projection: WorldProjection,
+  party: { readonly buyerId: string; readonly asEnterpriseId?: string },
+  change: { readonly cents: number; readonly commodity?: string; readonly quantity?: number },
+): WorldProjection {
+  const { cents, commodity, quantity = 0 } = change;
+  const moved = <T extends { readonly balance: number; readonly inventory: Inventory }>(
+    one: T,
+  ) => ({
+    ...one,
+    balance: one.balance + cents,
+    ...(commodity === undefined
+      ? {}
+      : {
+          inventory:
+            quantity < 0
+              ? removeInventory(one.inventory, commodity, -quantity)
+              : addInventory(one.inventory, commodity, quantity),
+        }),
+  });
+  if (party.asEnterpriseId === undefined) {
+    const buyer = projection.agents[party.buyerId];
+    if (buyer === undefined) throw new Error('online-order-buyer-missing');
+    return { ...projection, agents: { ...projection.agents, [party.buyerId]: moved(buyer) } };
+  }
+  const firm = projection.enterprises[party.asEnterpriseId];
+  if (firm === undefined) throw new Error('online-order-firm-missing');
+  return {
+    ...projection,
+    enterprises: { ...projection.enterprises, [party.asEnterpriseId]: moved(firm) },
+  };
+}
+
+/** The station's till after a fee it took, or a wage it paid. */
+function withFee(
+  enterprises: WorldProjection['enterprises'],
+  stationId: string | undefined,
+  cents: number,
+): WorldProjection['enterprises'] {
+  const station = stationId === undefined ? undefined : enterprises[stationId];
+  return stationId === undefined || station === undefined || cents === 0
+    ? enterprises
+    : { ...enterprises, [stationId]: { ...station, balance: station.balance + cents } };
 }
 
 export function handleAgentOnlineTradeCommand(input: {
@@ -668,9 +751,20 @@ export function handleAgentOnlineTradeCommand(input: {
     const itemTotal = roundCents(unitPrice * parsed.quantity);
     const shippingFee = onlineShippingFee(terms, good, parsed.quantity);
     const totalPaid = roundCents(itemTotal + shippingFee);
-    if (agent.balance < totalPaid)
+    const firm =
+      parsed.asEnterpriseId === undefined
+        ? undefined
+        : input.projection.enterprises[parsed.asEnterpriseId];
+    if (parsed.asEnterpriseId !== undefined) {
+      if (firm === undefined || !isEnterpriseOperational(firm))
+        return reject(refusal('enterprise-closed'));
+      if (!enterpriseMayOperate(firm, actorId, 'import'))
+        return reject(refusal('enterprise-not-yours-to-trade'));
+    }
+    const { balance } = firm ?? agent;
+    if (balance < totalPaid)
       return reject(
-        refusal('balance-short', { requiredCents: totalPaid, availableCents: agent.balance }),
+        refusal('balance-short', { requiredCents: totalPaid, availableCents: balance }),
       );
     const orderId = `online-order-${state.orderCount + 1}`;
     const fromLocation = agent.locationId ?? agent.residenceLocationId ?? undefined;
@@ -683,6 +777,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const order: OnlineOrder = {
       id: orderId,
       buyerId: actorId,
+      ...forFirm(firm),
       commodity: parsed.commodity,
       quantity: parsed.quantity,
       unitPrice,
@@ -705,7 +800,7 @@ export function handleAgentOnlineTradeCommand(input: {
       status: 'in-transit',
     };
     const entries = [
-      { account: agentPartyAccount(actorId), amount: -totalPaid },
+      { account: partyAccount(actorId, parsed.asEnterpriseId), amount: -totalPaid },
       { account: economicAccount('external', 'online-shop'), amount: itemTotal },
       ...(shippingFee > 0
         ? [{ account: economicAccount('external', 'online-delivery'), amount: shippingFee }]
@@ -722,7 +817,9 @@ export function handleAgentOnlineTradeCommand(input: {
   if (parsed.action === 'pickup') {
     const order = state.orders[parsed.orderId];
     if (order === undefined) return reject(refusal('unknown-online-order'));
-    if (order.buyerId !== actorId) return reject(refusal('only the buyer may pick up this order'));
+    if (!isTheirOrder(input.projection, order, actorId))
+      return reject(refusal('only the buyer may pick up this order'));
+    const firm = firmOfOrder(input.projection, order);
     if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery !== undefined) return reject('order already has a delivery request');
     const pickup = onlineOrderPickupTerms(input.projection, terms, order);
@@ -730,16 +827,17 @@ export function handleAgentOnlineTradeCommand(input: {
       return reject(refusal('online-order-waits-at', { placeId: pickup.locationId }));
     const busy = projectionBusyReason(input.projection, actorId, pickup.locationId, now);
     if (busy !== undefined) return reject(busy);
-    if (agent.balance < pickup.feeCents)
+    const { balance } = firm ?? agent;
+    if (balance < pickup.feeCents)
       return reject(
-        refusal('balance-short', { requiredCents: pickup.feeCents, availableCents: agent.balance }),
+        refusal('balance-short', { requiredCents: pickup.feeCents, availableCents: balance }),
       );
     const transaction =
       pickup.feeCents > 0 && pickup.stationEnterpriseId !== undefined
         ? createMoneyTransfer({
             transactionId: `${input.command.id}:online-pickup-fee`,
             reason: 'online-station-pickup-fee',
-            from: agentPartyAccount(actorId),
+            from: partyAccount(actorId, firm?.enterpriseId),
             to: economicAccount('enterprise', pickup.stationEnterpriseId),
             amount: pickup.feeCents,
           })
@@ -747,7 +845,8 @@ export function handleAgentOnlineTradeCommand(input: {
     return [
       event('OnlineOrderPickedUp', {
         orderId: order.id,
-        buyerId: actorId,
+        buyerId: firm === undefined ? actorId : order.buyerId,
+        ...forFirm(firm),
         commodity: order.commodity,
         quantity: order.quantity,
         at: now,
@@ -764,6 +863,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const order = state.orders[parsed.orderId];
     if (order === undefined) return reject(refusal('unknown-online-order'));
     if (order.buyerId !== actorId) return reject(refusal('only the buyer may request delivery'));
+    const firm = firmOfOrder(input.projection, order);
     if (order.stationEnterpriseId === undefined || order.stationPlaceId === undefined)
       return reject('this order has no parcel station; pick it up at the county pickup place');
     if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
@@ -776,11 +876,12 @@ export function handleAgentOnlineTradeCommand(input: {
       state.stations[order.stationEnterpriseId] === undefined
     )
       return reject('parcel station is not active');
-    if (agent.balance < order.deliveryFeeCents)
+    const { balance } = firm ?? agent;
+    if (balance < order.deliveryFeeCents)
       return reject(
         refusal('balance-short', {
           requiredCents: order.deliveryFeeCents,
-          availableCents: agent.balance,
+          availableCents: balance,
         }),
       );
     const destinationLocationId = agent.locationId ?? agent.residenceLocationId;
@@ -791,7 +892,7 @@ export function handleAgentOnlineTradeCommand(input: {
         ? createMoneyTransfer({
             transactionId: `${input.command.id}:online-delivery-fee`,
             reason: 'online-station-delivery-fee',
-            from: agentPartyAccount(actorId),
+            from: partyAccount(actorId, firm?.enterpriseId),
             to: economicAccount('enterprise', order.stationEnterpriseId),
             amount: order.deliveryFeeCents,
           })
@@ -801,6 +902,7 @@ export function handleAgentOnlineTradeCommand(input: {
       event('OnlineDeliveryRequested', {
         orderId: order.id,
         buyerId: actorId,
+        ...forFirm(firm),
         at: now,
         destinationLocationId,
         feeCents: order.deliveryFeeCents,
@@ -903,6 +1005,7 @@ export function handleAgentOnlineTradeCommand(input: {
       event('OnlineDeliveryCompleted', {
         orderId: order.id,
         buyerId: order.buyerId,
+        ...forFirm(firmOfOrder(input.projection, order)),
         commodity: order.commodity,
         quantity: order.quantity,
         courierId: actorId,
@@ -986,6 +1089,7 @@ export function handleAgentOnlineTradeCommand(input: {
       event('OnlineDeliveryCompleted', {
         orderId: order.id,
         buyerId: order.buyerId,
+        ...forFirm(firmOfOrder(input.projection, order)),
         commodity: order.commodity,
         quantity: order.quantity,
         courierId: actorId,
@@ -1012,14 +1116,15 @@ export function handleAgentOnlineTradeCommand(input: {
       return reject(refusal('online-order-not-returnable'));
     if (order.returnUntil === undefined || now > order.returnUntil)
       return reject(refusal('return window has passed'));
-    if ((agent.inventory[order.commodity] ?? 0) + 1e-9 < order.quantity)
+    const firm = firmOfOrder(input.projection, order);
+    if (((firm ?? agent).inventory[order.commodity] ?? 0) + 1e-9 < order.quantity)
       return reject(refusal('online-order-not-returnable'));
     if (order.itemTotal <= order.returnShippingFeeCents)
       return reject('return shipping fee is not less than the item refund');
     const netRefund = roundCents(order.itemTotal - order.returnShippingFeeCents);
     const entries = [
       { account: economicAccount('external', 'online-shop'), amount: -order.itemTotal },
-      { account: agentPartyAccount(actorId), amount: netRefund },
+      { account: partyAccount(actorId, firm?.enterpriseId), amount: netRefund },
       ...(order.returnShippingFeeCents > 0
         ? [
             {
@@ -1038,6 +1143,7 @@ export function handleAgentOnlineTradeCommand(input: {
       event('OnlineOrderReturned', {
         orderId: order.id,
         buyerId: actorId,
+        ...forFirm(firm),
         commodity: order.commodity,
         quantity: order.quantity,
         at: now,
@@ -1220,7 +1326,7 @@ export function decideOnlineSalesAt(input: {
     const shippingFee = onlineShippingFee(input.terms, good, quantity);
     const netProceeds = roundCents(total - commission - packagingFee - shippingFee);
     if (netProceeds <= 0) continue;
-    const seller = sellerAccount(listing.sellerId, listing.asEnterpriseId);
+    const seller = partyAccount(listing.sellerId, listing.asEnterpriseId);
     const entries = [
       { account: seller, amount: netProceeds },
       { account: economicAccount('external', 'online-buyers'), amount: -total },
@@ -1273,16 +1379,10 @@ export function applyOnlineTradeEvent(
     case 'OnlineOrderPlaced': {
       const { order, transaction } = event.payload;
       const state = projection.onlineTrade ?? emptyOnlineTradeState();
-      const buyer = projection.agents[order.buyerId];
-      if (buyer === undefined) throw new Error('online-order-buyer-missing');
       const delta = calculateCirculatingMoneyDelta(transaction);
       if (delta !== -order.totalPaid) throw new Error('online-order-money');
       return {
-        ...projection,
-        agents: {
-          ...projection.agents,
-          [order.buyerId]: { ...buyer, balance: buyer.balance - order.totalPaid },
-        },
+        ...withOrderParty(projection, order, { cents: -order.totalPaid }),
         moneySupply: projection.moneySupply + delta,
         onlineTrade: {
           ...state,
@@ -1296,9 +1396,7 @@ export function applyOnlineTradeEvent(
       const p = event.payload;
       const state = projection.onlineTrade;
       const order = state?.orders[p.orderId];
-      const buyer = projection.agents[p.buyerId];
-      if (state === undefined || order === undefined || buyer === undefined)
-        throw new Error('online-pickup-missing');
+      if (state === undefined || order === undefined) throw new Error('online-pickup-missing');
       const enterprise =
         p.stationEnterpriseId === undefined
           ? undefined
@@ -1309,27 +1407,14 @@ export function applyOnlineTradeEvent(
         if (calculateCirculatingMoneyDelta(p.transaction) !== 0)
           throw new Error('online-pickup-transfer');
       }
-      const enterprises =
-        enterprise === undefined || p.feeCents === 0
-          ? projection.enterprises
-          : {
-              ...projection.enterprises,
-              [enterprise.enterpriseId]: {
-                ...enterprise,
-                balance: enterprise.balance + p.feeCents,
-              } satisfies WorldEnterpriseState,
-            };
+      const received = withOrderParty(projection, p, {
+        cents: -p.feeCents,
+        commodity: p.commodity,
+        quantity: p.quantity,
+      });
       return {
-        ...projection,
-        agents: {
-          ...projection.agents,
-          [p.buyerId]: {
-            ...buyer,
-            balance: buyer.balance - p.feeCents,
-            inventory: addInventory(buyer.inventory, p.commodity, p.quantity),
-          },
-        },
-        enterprises,
+        ...received,
+        enterprises: withFee(received.enterprises, p.stationEnterpriseId, p.feeCents),
         moneySupply: projection.moneySupply,
         onlineTrade: {
           ...state,
@@ -1354,30 +1439,15 @@ export function applyOnlineTradeEvent(
       const p = event.payload;
       const state = projection.onlineTrade;
       const order = state?.orders[p.orderId];
-      const buyer = projection.agents[p.buyerId];
       const enterprise = projection.enterprises[p.stationEnterpriseId];
-      if (
-        state === undefined ||
-        order === undefined ||
-        buyer === undefined ||
-        enterprise === undefined
-      )
+      if (state === undefined || order === undefined || enterprise === undefined)
         throw new Error('online-delivery-request-missing');
       if (calculateCirculatingMoneyDelta(p.transaction) !== 0)
         throw new Error('online-delivery-fee-transfer');
+      const paid = withOrderParty(projection, p, { cents: -p.feeCents });
       return {
-        ...projection,
-        agents: {
-          ...projection.agents,
-          [p.buyerId]: { ...buyer, balance: buyer.balance - p.feeCents },
-        },
-        enterprises: {
-          ...projection.enterprises,
-          [p.stationEnterpriseId]: {
-            ...enterprise,
-            balance: enterprise.balance + p.feeCents,
-          } satisfies WorldEnterpriseState,
-        },
+        ...paid,
+        enterprises: withFee(paid.enterprises, p.stationEnterpriseId, p.feeCents),
         moneySupply: projection.moneySupply,
         onlineTrade: {
           ...state,
@@ -1431,18 +1501,12 @@ export function applyOnlineTradeEvent(
       const p = event.payload;
       const state = projection.onlineTrade;
       const order = state?.orders[p.orderId];
-      const buyer = projection.agents[p.buyerId];
       const courier = projection.agents[p.courierId];
       const enterprise =
         p.stationEnterpriseId === undefined
           ? undefined
           : projection.enterprises[p.stationEnterpriseId];
-      if (
-        state === undefined ||
-        order === undefined ||
-        buyer === undefined ||
-        courier === undefined
-      )
+      if (state === undefined || order === undefined || courier === undefined)
         throw new Error('online-delivery-complete-missing');
       if (p.gig !== true && (order.delivery === undefined || enterprise === undefined))
         throw new Error('online-delivery-complete-missing');
@@ -1471,16 +1535,6 @@ export function applyOnlineTradeEvent(
               arrivesAt: p.at,
               completedAt: p.at,
               wageCents: p.wageCents,
-            };
-      const enterprises =
-        enterprise === undefined || p.wageCents === 0
-          ? projection.enterprises
-          : {
-              ...projection.enterprises,
-              [enterprise.enterpriseId]: {
-                ...enterprise,
-                balance: enterprise.balance - p.wageCents,
-              } satisfies WorldEnterpriseState,
             };
       const activityTimeByAgent =
         p.gig === true && p.durationSeconds !== undefined
@@ -1514,17 +1568,14 @@ export function applyOnlineTradeEvent(
             }
           : {}),
       };
+      const received = withOrderParty(
+        { ...projection, agents: { ...projection.agents, [p.courierId]: nextCourier } },
+        p,
+        { cents: 0, commodity: p.commodity, quantity: p.quantity },
+      );
       return {
-        ...projection,
-        agents: {
-          ...projection.agents,
-          [p.courierId]: nextCourier,
-          [p.buyerId]: {
-            ...buyer,
-            inventory: addInventory(buyer.inventory, p.commodity, p.quantity),
-          },
-        },
-        enterprises,
+        ...received,
+        enterprises: withFee(received.enterprises, p.stationEnterpriseId, -p.wageCents),
         activityTimeByAgent,
         moneySupply: projection.moneySupply,
         onlineTrade: {
@@ -1551,21 +1602,15 @@ export function applyOnlineTradeEvent(
       const p = event.payload;
       const state = projection.onlineTrade;
       const order = state?.orders[p.orderId];
-      const buyer = projection.agents[p.buyerId];
-      if (state === undefined || order === undefined || buyer === undefined)
-        throw new Error('online-return-missing');
+      if (state === undefined || order === undefined) throw new Error('online-return-missing');
       const delta = calculateCirculatingMoneyDelta(p.transaction);
       if (delta !== p.netRefund) throw new Error('online-return-money');
       return {
-        ...projection,
-        agents: {
-          ...projection.agents,
-          [p.buyerId]: {
-            ...buyer,
-            balance: buyer.balance + p.netRefund,
-            inventory: removeInventory(buyer.inventory, p.commodity, p.quantity),
-          },
-        },
+        ...withOrderParty(projection, p, {
+          cents: p.netRefund,
+          commodity: p.commodity,
+          quantity: -p.quantity,
+        }),
         moneySupply: projection.moneySupply + delta,
         onlineTrade: {
           ...state,

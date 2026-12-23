@@ -200,7 +200,7 @@ import {
 } from './journal';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { verifiedTownDefinition } from './townDefinition';
-import { checkHighRiskAction } from './ledger/highRiskAction';
+import { checkHighRiskAction, largePaymentThreshold } from './ledger/highRiskAction';
 import { HIGH_RISK_ACTION_CHECK_VERSION, type HighRiskActionCheck } from '@aivilization/memory';
 import { executeScheduleTool } from './scheduleTools';
 import type { HouseholdEvent } from './household/householdTypes';
@@ -2174,6 +2174,7 @@ export class OpenSocietyRuntime {
         request.name,
         definition.mutates,
         request.arguments,
+        largePaymentThreshold(this.state, this.manifest, actorId, undefined)?.cents,
       );
       if (incapable !== undefined) throw new ToolRefusal(incapable.reason, incapable.data);
       for (const [key, value] of Object.entries(request.arguments))

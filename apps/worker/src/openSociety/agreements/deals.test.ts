@@ -117,8 +117,8 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
     unit_price_yuan: 2.5,
     due_time: '5 小时后',
   };
-  expect(refused(sellerId, 'propose_agreement', { ...offer, times: 3 })).toBe(
-    'agreement:repeat-needs-both',
+  expect(refused(sellerId, 'propose_agreement', { ...offer, until_time: '5 天后' })).toBe(
+    'agreement:how-often',
   );
   // Neither names a shop: each runs one. Both read each time, the price each time and the total.
   const terms = done(sellerId, 'propose_agreement', { ...offer, every_days: 1, times: 3 });

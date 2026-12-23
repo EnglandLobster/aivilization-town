@@ -1078,6 +1078,8 @@ export const MARKET_STALL_EVENT_VERSION = 'market-stall-v1' as const;
 export type MarketStallRecord = {
   readonly stallId: string;
   readonly sellerId: string;
+  /** The firm that paid the fee; absent: the seller did. */
+  readonly asEnterpriseId?: string;
   readonly placeId: string;
   readonly dayIndex: number;
   readonly openedAt: number;
@@ -1226,6 +1228,8 @@ export function planMarketStallOpen(input: {
   };
   readonly schedule: MarketCalendarSchedule;
   readonly actorId: string;
+  /** The firm whose stall it is: it pays the fee. That they may act for it is checked before. */
+  readonly firm?: { readonly enterpriseId: string; readonly balance: number };
   readonly placeId: string;
   readonly dayIndex: number;
   readonly atMs: number;
@@ -1251,7 +1255,8 @@ export function planMarketStallOpen(input: {
   if (hasActiveMarketStall(w, input.actorId, input.placeId, input.atMs))
     return { accepted: false, reason: refusal('market:stall-already-open') };
   const feeCents = roundCents(rules.stallFeeCents);
-  if (agent.balance < feeCents)
+  const { firm } = input;
+  if ((firm ?? agent).balance < feeCents)
     return { accepted: false, reason: refusal('market:insufficient-funds') };
   const validUntil = nextTownMidnight(input.atMs, input.dayLengthMs);
   if (!(validUntil > input.atMs))
@@ -1263,7 +1268,10 @@ export function planMarketStallOpen(input: {
       ? createMoneyTransfer({
           transactionId: `${input.requestId}:market-stall-fee`,
           reason: 'market-stall-fee',
-          from: economicAccount('agent', input.actorId),
+          from:
+            firm === undefined
+              ? economicAccount('agent', input.actorId)
+              : economicAccount('enterprise', firm.enterpriseId),
           to: economicAccount('treasury', 'public-treasury'),
           amount: feeCents,
         })
@@ -1271,6 +1279,7 @@ export function planMarketStallOpen(input: {
   const stall: MarketStallRecord = {
     stallId: input.requestId,
     sellerId: input.actorId,
+    ...(firm === undefined ? {} : { asEnterpriseId: firm.enterpriseId }),
     placeId: input.placeId,
     dayIndex: input.dayIndex,
     openedAt: input.atMs,
@@ -1312,7 +1321,10 @@ export function applyMarketDayEvent(
   )
     throw Error('market-stall-proof-mismatch');
   const agent = projection.agents[stall.sellerId];
-  if (agent === undefined || agent.balance < stall.feeCents)
+  const firm =
+    stall.asEnterpriseId === undefined ? undefined : projection.enterprises[stall.asEnterpriseId];
+  const payer = stall.asEnterpriseId === undefined ? agent : firm;
+  if (agent === undefined || payer === undefined || payer.balance < stall.feeCents)
     throw Error('market-stall-balance-mismatch');
   if (stall.feeCents > 0) {
     if (stall.transaction === undefined || projection.treasury === undefined)
@@ -1321,7 +1333,8 @@ export function applyMarketDayEvent(
     const [debit, credit] = stall.transaction.entries;
     if (
       stall.transaction.entries.length !== 2 ||
-      debit?.account.accountId !== `agent:${stall.sellerId}` ||
+      debit?.account.accountId !==
+        (firm === undefined ? `agent:${stall.sellerId}` : `enterprise:${firm.enterpriseId}`) ||
       debit.amount !== -stall.feeCents ||
       credit?.account.accountId !== 'treasury:public-treasury' ||
       credit.amount !== stall.feeCents
@@ -1334,10 +1347,19 @@ export function applyMarketDayEvent(
   if (state?.stalls[stall.stallId] !== undefined) throw Error('market-stall-duplicate');
   const paidProjection: object = {
     ...projection,
-    agents: {
-      ...projection.agents,
-      [stall.sellerId]: { ...agent, balance: agent.balance - stall.feeCents },
-    },
+    ...(firm === undefined
+      ? {
+          agents: {
+            ...projection.agents,
+            [stall.sellerId]: { ...agent, balance: agent.balance - stall.feeCents },
+          },
+        }
+      : {
+          enterprises: {
+            ...projection.enterprises,
+            [firm.enterpriseId]: { ...firm, balance: firm.balance - stall.feeCents },
+          },
+        }),
     ...(stall.feeCents > 0 ? { treasury: (projection.treasury ?? 0) + stall.feeCents } : {}),
   };
   return withMarketStall(paidProjection, stall) as WorldProjection;

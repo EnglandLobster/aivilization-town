@@ -1231,6 +1231,21 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const [adult] = buildersIn(ctx.runtime.manifest) as [string];
       until(6, 8);
       await ctx.goToAndArrive(adult, school);
+      // A pupil pays a small sum out of their pocket, face to face; a large one or one sent from
+      // afar is for the grown-ups.
+      const pay = { to_account: adult, amount_yuan: 20, purpose: '补课费' };
+      const away = await ctx.call(pupil, 'transfer_pay', pay);
+      if (!away.content.includes('no-legal-capacity'))
+        throw new Error(`a pupil paid somebody who is not there: ${away.content}`);
+      await ctx.goToAndArrive(pupil, school);
+      await ctx.mustOk(adult, 'transfer_pay', { to_account: pupil, amount_yuan: 400 });
+      const [pocket, purse] = [ctx.balanceOf(pupil), ctx.balanceOf(adult)];
+      const large = await ctx.call(pupil, 'transfer_pay', { ...pay, amount_yuan: 390 });
+      if (!large.content.includes('no-legal-capacity'))
+        throw new Error(`a pupil made a large payment: ${large.content}`);
+      await ctx.mustOk(pupil, 'transfer_pay', pay);
+      if (ctx.balanceOf(pupil) !== pocket - 2_000 || ctx.balanceOf(adult) !== purse + 2_000)
+        throw new Error('the small sum did not change hands');
       await ctx.mustOk(adult, 'health_or_study', { action: 'study', hours: 1 });
       const books = await ctx.mustOk(adult, 'query_table', { topic: 'ledger', scope: 'mine' });
       if (!books.content.includes('学费')) throw new Error(`no fee in the books: ${books.content}`);
@@ -1266,6 +1281,39 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(buyer, 'fulfill_order', { action: 'collect_parcel', order_id: order.id });
       const after = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
       if (after <= before) throw new Error('collected parcel did not reach the inventory');
+
+      // For a firm: its money pays and its store gets the goods; nobody else may spend it.
+      const world = () => ctx.runtime.state.world;
+      const firm = world().enterprises['mill']!;
+      const boss = String(firm.ownerAgentId);
+      const order_ = {
+        item_or_offer_id: onlineCommodity,
+        quantity: 2,
+        online: true,
+        as_enterprise_id: firm.enterpriseId,
+      };
+      const stranger = ctx.wakeableIds.find(
+        (id) => id !== boss && !firm.employeeAgentIds.some((one) => String(one) === id),
+      )!;
+      const purse = ctx.balanceOf(stranger);
+      const refused = await ctx.call(stranger, 'market_buy', order_);
+      if (!refused.content.startsWith('Error [') || ctx.balanceOf(stranger) !== purse)
+        throw new Error(`a stranger ordered for a firm: ${refused.content}`);
+      const till = () => world().enterprises[firm.enterpriseId]!;
+      const [own, had, held] = [
+        ctx.balanceOf(boss),
+        till().balance,
+        till().inventory[onlineCommodity] ?? 0,
+      ];
+      await ctx.mustOk(boss, 'market_buy', order_);
+      const theirs = Object.values(world().onlineTrade!.orders).find((o) => o.buyerId === boss)!;
+      if (ctx.balanceOf(boss) !== own || till().balance !== had - theirs.totalPaid)
+        throw new Error('the order for the firm was not paid by the firm');
+      ctx.advance(theirs.arrivesAt - world().clock.now);
+      await ctx.goToAndArrive(boss, theirs.pickupLocationId);
+      await ctx.mustOk(boss, 'fulfill_order', { action: 'collect_parcel', order_id: theirs.id });
+      if ((till().inventory[onlineCommodity] ?? 0) !== held + 2)
+        throw new Error('the parcel of the firm did not reach its store');
     },
   },
   {
@@ -1459,17 +1507,35 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         template: 'paid_task',
         text: '帮我打扫院子，20 元，扫完就付。',
         my_side: 'pay',
-        task: '打扫院子',
         amount_yuan: 20,
         place_id: place,
-        due_time: '3 小时后',
       });
-      const hire = Object.values(ctx.runtime.state.agreements?.agreements ?? {}).at(-1)!.id;
+      const latest = () => Object.values(ctx.runtime.state.agreements?.agreements ?? {}).at(-1)!;
+      // What was left out goes by custom, and stands in the terms: the work is what was said, within
+      // a week.
+      const [work] = latest().legs;
+      if (
+        work?.kind !== 'deed' ||
+        !work.text.includes('打扫院子') ||
+        work.due !== ctx.runtime.state.world.clock.now + 7 * DAY_MS
+      )
+        throw new Error(`a job without a date: ${JSON.stringify(work)}`);
+      const hire = latest().id;
       await ctx.mustOk(bob, 'respond_agreement', { ref_id: hire, answer: 'accept' });
       const cash = () => ctx.runtime.state.world.agents[bob]!.balance;
       const had = cash();
       await ctx.mustOk(alice, 'respond_agreement', { ref_id: `${hire}.1`, answer: 'confirm' });
       if (cash() - had !== 2_000) throw new Error('the confirmed job was not paid');
+      // A payment without a date is made as it is signed.
+      const again = cash();
+      await ctx.mustOk(alice, 'propose_agreement', {
+        to_person: bob,
+        template: 'payment',
+        text: '旧账 30 元，签了就两清。',
+        amount_yuan: 30,
+      });
+      await ctx.mustOk(bob, 'respond_agreement', { ref_id: latest().id, answer: 'accept' });
+      if (cash() - again !== 3_000) throw new Error('the payment was not made at the signing');
 
       const bankQuery = await ctx.mustOk(alice, 'query_table', { topic: 'bank' });
       if (!bankQuery.content.includes('<system>topic=bank')) {

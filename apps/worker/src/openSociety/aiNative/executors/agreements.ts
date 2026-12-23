@@ -200,6 +200,8 @@ function offerTo(
     );
   const given = {
     ...rest,
+    // Work not described apart is what the offer says it is.
+    ...(args.template === 'paid_task' ? { task: args.task ?? args.text } : {}),
     ...(property || collateral === undefined ? {} : { collateral }),
     ...(place === undefined ? {} : { place_id: place.id }),
   };

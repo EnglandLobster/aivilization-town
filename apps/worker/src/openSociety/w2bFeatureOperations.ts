@@ -17,6 +17,7 @@ import {
   settleRegeneratingStock,
   type RegeneratingStockLaw,
 } from '@aivilization/economy';
+import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   decidePostNotice,
   decideWithdrawNotice,
@@ -116,6 +117,14 @@ function marketStall(context: FeatureOperationContext): FeatureOperationOutcome 
       ? context.payload['placeId']
       : (world.agents[context.actorId]?.locationId ?? '');
   if (!isName(placeId)) return refuse('market:place-required');
+  const firmId = context.payload['asEnterpriseId'];
+  const firm = typeof firmId === 'string' ? world.enterprises[firmId] : undefined;
+  if (firmId !== undefined) {
+    if (firm === undefined || !isEnterpriseOperational(firm))
+      return refuse(refusal('enterprise-closed'));
+    if (!enterpriseMayOperate(firm, context.actorId, 'trade'))
+      return refuse(refusal('enterprise-not-yours-to-trade'));
+  }
   const calendar = context.manifest.worldPolicies['calendar'] as
     | { readonly dayLengthMs?: number }
     | undefined;
@@ -125,6 +134,7 @@ function marketStall(context: FeatureOperationContext): FeatureOperationOutcome 
     projection: world,
     schedule,
     actorId: context.actorId,
+    ...(firm === undefined ? {} : { firm }),
     placeId,
     dayIndex: Math.floor(at / dayLengthMs),
     atMs: at,

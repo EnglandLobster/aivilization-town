@@ -186,10 +186,9 @@ const WORDS: Dictionary = {
     message: `${whose === 'mine' ? 'as_enterprise_id 不是你经营的店' : 'their_enterprise_id 不是对方经营的店'}${firms.length === 0 ? '（名下没有店）' : `；${whose === 'mine' ? '你' : '对方'}经营的是 ${firms.join('、')}`}。`,
     next: '改对或去掉这个参数重试；还没有提出。',
   }),
-  'agreement:repeat-needs-both': {
-    message:
-      '做几次的，写 every_days（每几天一次），再写 times（共几次）或 until_time（到哪天为止）里的一个；只做一次的都不写。',
-    next: '补齐或去掉后重试；还没有提出。',
+  'agreement:how-often': {
+    message: '写了到哪天为止，没写几天一次：是只做一次，还是隔几天就做一次，说不清；没有提出。',
+    next: '只做一次就去掉 until_time，把期限写在 due_time；做好多次就补上 every_days。',
   },
   'agreement:ends-before-it-starts': {
     message: '结束的日子在第一次之前，一次也轮不到。',

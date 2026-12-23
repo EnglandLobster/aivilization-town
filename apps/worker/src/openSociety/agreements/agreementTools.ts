@@ -155,12 +155,15 @@ function paymentRow(raw: unknown, now: number, dayLengthMs: number): AgreementLe
   if (amountCents === undefined) throw new ToolRefusal('payment-row:amount-in-yuan');
   const due = instant(raw.due);
   const { everyDays, count } = raw;
-  const repeat = repeatOf({
-    first: due,
-    everyMs: typeof everyDays === 'number' ? Math.round(everyDays * dayLengthMs) : undefined,
-    count: typeof count === 'number' ? count : undefined,
-    until: raw.until === undefined ? undefined : instant(raw.until),
-  });
+  const repeat = repeatOf(
+    {
+      first: due,
+      everyMs: typeof everyDays === 'number' ? Math.round(everyDays * dayLengthMs) : undefined,
+      count: typeof count === 'number' ? count : undefined,
+      until: raw.until === undefined ? undefined : instant(raw.until),
+    },
+    dayLengthMs,
+  );
   if (typeof repeat === 'string') throw new ToolRefusal(repeat);
   return { kind: 'pay', from: str(raw, 'from'), to: str(raw, 'to'), amountCents, due, ...repeat };
 }
@@ -353,6 +356,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           },
           values,
           dayLengthMs,
+          at,
         );
         if ('refused' in filled) throw new ToolRefusal(filled.refused);
         if ('missing' in filled)

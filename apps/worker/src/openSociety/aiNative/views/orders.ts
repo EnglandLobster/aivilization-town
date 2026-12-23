@@ -143,7 +143,14 @@ export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
       unitPriceYuan: centsToYuan(l.unitPrice),
     }));
   const orders = Object.values(online?.orders ?? {})
-    .filter((o) => args.scope !== 'mine' || o.buyerId === actorId)
+    .filter((o) => {
+      const firm = o.asEnterpriseId === undefined ? undefined : w.enterprises[o.asEnterpriseId];
+      return (
+        args.scope !== 'mine' ||
+        o.buyerId === actorId ||
+        (firm !== undefined && enterpriseMayOperate(firm, actorId, 'import'))
+      );
+    })
     .filter(
       (o) =>
         args.filter === undefined || o.id === args.filter || matchesText(o.commodity, args.filter),
@@ -151,6 +158,7 @@ export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
     .map((o) => ({
       orderId: o.id,
       buyerId: o.buyerId,
+      ...(o.asEnterpriseId === undefined ? {} : { forFirmId: o.asEnterpriseId }),
       commodity: o.commodity,
       quantity: o.quantity,
       phase: onlineOrderPhase(o, w.clock.now),

@@ -336,6 +336,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   }
 
   const special =
+    ownMoneyOnly(input, item, asEnterpriseId) ??
     buyBundleCardOrVenue(input, item, quantity, maxPriceYuan) ??
     bookService(input, call, item, quantity, maxPriceYuan);
   if (special !== undefined) return special;
@@ -602,6 +603,31 @@ function bookService(
   );
 }
 
+/** A bundle, a card, a visit and a service are bought by a person: no firm's money pays for them. */
+function ownMoneyOnly(
+  input: ToolContext,
+  item: string,
+  firmId: string | undefined,
+): AiToolErr | undefined {
+  if (firmId === undefined) return undefined;
+  const { world } = input.state;
+  const freedom = commerceFreedomStateOf(world);
+  const id = item.replace(/^(?:card|bundle|venue):/u, '');
+  const isOne =
+    freedom?.cardOffers[id] !== undefined ||
+    freedom?.bundles.bundles[id] !== undefined ||
+    freedom?.venues.venues[id] !== undefined ||
+    Object.values(freedom?.venues.venues ?? {}).some((v) => v.active && v.serviceLabel === item) ||
+    serviceStateOf(world).offers[item] !== undefined;
+  return isOne
+    ? aiErr(
+        'firm-cannot-buy-this',
+        '套餐、次卡和服务只能自己掏钱买，不能用店里的钱；没有买。',
+        '自己付就去掉 as_enterprise_id；要店里出钱，和对方说好，用 transfer_pay(to_account="<对方>", amount_yuan=<元>, as_enterprise_id="<店>") 付。',
+      )
+    : undefined;
+}
+
 /**
  * What a shop put together itself: a bundle, a prepaid card (`card:<bundle ID>`) or a visit to a
  * venue. Only an exact ID or name counts, so a loose word never spends money on a service.
@@ -708,8 +734,13 @@ function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       '摊上卖什么、卖多少钱要一起说；没有出摊。',
       '补上 commodity 和 unit_price_yuan，或都不写，先出摊再挂货。',
     );
+  const firm = firmActedFor(input, args.as_enterprise_id);
+  if (!firm.ok) return firm.err;
   const stall = tellTrade(
-    featureCall(call, 'market.stall', place === undefined ? {} : { placeId: place.id }),
+    featureCall(call, 'market.stall', {
+      ...(place === undefined ? {} : { placeId: place.id }),
+      ...asFirm(firm.id),
+    }),
     '赶集摆摊',
   );
   if (!stall.ok || args.commodity === undefined) return stall;

@@ -796,12 +796,13 @@ export const TOWN_TOOLS = [
         task: {
           type: 'string',
           maxLength: 300,
-          description: 'paid_task/promise: what will be done. meet: where and what for',
+          description:
+            'paid_task/promise: what will be done (default: text). meet: where and what for',
         },
         due_time: {
           type: 'string',
           description:
-            'When it is paid (back), delivered, done or met, or first so, e.g. 第 7 天 18:00, 3 天后. sale: only if they pay later. rent: when it begins',
+            'When it is paid (back), delivered, done or met, or first so, e.g. 第 7 天 18:00, 3 天后. sale: only if they pay later. rent: when it begins. Left out: a payment is made at once, a paid_task within 7 days',
         },
         every_days: {
           ...COUNT,
@@ -1295,7 +1296,7 @@ export const TOOL_ACTIONS: ActionTable = {
         required: ['amount_yuan', 'repay_yuan', 'due_time'],
         optional: ['collateral', 'collateral_quantity', ...OFFER],
       },
-      payment: { required: ['amount_yuan', 'due_time'], optional: [...AGAIN, ...OFFER] },
+      payment: { required: ['amount_yuan'], optional: ['due_time', ...AGAIN, ...OFFER] },
       sale: {
         required: ['commodity', 'quantity', 'unit_price_yuan'],
         optional: ['due_time', ...OFFER],
@@ -1305,8 +1306,8 @@ export const TOOL_ACTIONS: ActionTable = {
         optional: [...AGAIN, 'as_enterprise_id', 'their_enterprise_id', ...OFFER],
       },
       paid_task: {
-        required: ['my_side', 'task', 'amount_yuan', 'due_time'],
-        optional: [...AGAIN, 'place_id', ...OFFER],
+        required: ['my_side', 'amount_yuan'],
+        optional: ['task', 'due_time', ...AGAIN, 'place_id', ...OFFER],
       },
       rent: {
         required: ['place_id', 'amount_yuan', 'due_time', 'until_time'],

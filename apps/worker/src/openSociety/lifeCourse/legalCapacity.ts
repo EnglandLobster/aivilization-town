@@ -19,7 +19,7 @@ import {
   type RefusalReason,
   type StatedRefusal,
 } from '@aivilization/sim-core';
-import { isAgentOnOutwork, outworkAway } from '@aivilization/world';
+import { isAgentOnOutwork, outworkAway, parseEnterprisePartyId } from '@aivilization/world';
 import {
   civilCapacityFor,
   residentAgeDays,
@@ -28,7 +28,9 @@ import {
   type CivilCapacity,
 } from '@aivilization/society';
 import type { AgreementLeg } from '@aivilization/agreements';
+import { presentAtPlace } from '../nearby/nearbyIndex';
 import type { OpenSocietyState } from '../types';
+import { residentMoneyArguments } from '../units/residentMoney';
 
 /** The resident's age in days by the ledger, or undefined when the town keeps none for them. */
 export function ageDaysOf(state: OpenSocietyState, actorId: string): number | undefined {
@@ -229,6 +231,32 @@ function isOwnParcelPickup(name: string, args: Readonly<Record<string, unknown>>
   return false;
 }
 
+/**
+ * A minor pays with the money in their hand: to the person before them, or at the firm they stand
+ * in, and less than the town calls a large payment (`largePaymentThreshold`).
+ */
+function isPocketMoney(
+  state: OpenSocietyState,
+  actorId: string,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+  largeCents: number | undefined,
+): boolean {
+  const { targetId } = args;
+  if (name !== 'payments.transfer' || typeof targetId !== 'string') return false;
+  if (args.asEnterpriseId !== undefined || largeCents === undefined) return false;
+  const cents = residentMoneyArguments(name, args).amount;
+  const here = state.world.agents[actorId]?.locationId;
+  if (typeof cents !== 'number' || !(cents < largeCents) || typeof here !== 'string') return false;
+  const firmId = parseEnterprisePartyId(targetId);
+  return (
+    presentAtPlace(state, actorId, here) &&
+    (firmId === undefined
+      ? presentAtPlace(state, targetId, here)
+      : state.world.enterprises[firmId]?.placeId === here)
+  );
+}
+
 /** Children swap contacts with whoever they meet, and take the bus. */
 const isEverydayFeature = (name: string, args: Readonly<Record<string, unknown>>): boolean =>
   name === 'feature.invoke' &&
@@ -252,6 +280,8 @@ export function capacityRefusal(
   name: string,
   mutates: boolean,
   args: Readonly<Record<string, unknown>> = {},
+  /** What counts as a large payment for them, where the town says. */
+  largeCents?: number,
 ):
   | { readonly reason: RefusalReason; readonly data: Readonly<Record<string, unknown>> }
   | undefined {
@@ -306,6 +336,7 @@ export function capacityRefusal(
         EVERYDAY.has(name) ||
         isOwnParcelPickup(name, args) ||
         isEverydayFeature(name, args) ||
+        isPocketMoney(state, actorId, name, args, largeCents) ||
         (capacity === 'everyday-and-work' && (WORK.has(name) || isLightDeliveryGig(name, args)));
   if (allowed) return undefined;
   return {
@@ -314,7 +345,7 @@ export function capacityRefusal(
       note:
         capacity === 'none'
           ? '小孩子不自己办事，由家里照料。'
-          : '未成年人可以自己出门、上学、说话、在柜台买东西、送礼；签约、公职、开店、卖东西、对外贸易、借贷和打官司要成年人来办。',
+          : '未成年人可以自己出门、上学、说话、在柜台买东西、送礼、当面付一笔小钱（不到一天的工钱）；大额付款、签约、公职、开店、卖东西、对外贸易、借贷和打官司要成年人来办。',
     },
   };
 }

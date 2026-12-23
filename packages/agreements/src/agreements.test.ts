@@ -58,6 +58,8 @@ describe('agreements-v1 domain', () => {
       LOAN,
       { proposerId: 'zhang', counterpartyId: 'li' },
       { amount: 50_000, repay: 52_000, due: 10 * HOUR },
+      24 * HOUR,
+      0,
     );
     if (!('legs' in filled)) throw new Error('missing');
     let s = fold(
@@ -271,6 +273,8 @@ describe('agreements-v1 domain', () => {
       },
       { proposerId: 'boss', counterpartyId: 'hand' },
       { wage: 16_000, payEvery: 7, until: 10 * DAY },
+      DAY,
+      0,
     );
     if (!('legs' in filled)) throw new Error('missing');
     expect(filled.legs[0]).toMatchObject({ kind: 'employ', dailyCents: 16_000, everyMs: 7 * DAY });
@@ -322,13 +326,17 @@ describe('agreements-v1 domain', () => {
     expect(repeatOf({ first, everyMs: 7 * DAY, count: 2 })).toEqual(
       repeatOf({ first, everyMs: 7 * DAY, until: 20.5 * DAY }),
     );
-    for (const wrong of [
-      { everyMs: DAY },
-      { count: 3 },
-      { until: 9 * DAY },
-      { everyMs: DAY, count: 3, until: 9 * DAY },
-    ])
-      expect(repeatOf({ first, ...wrong })).toBe('agreement:repeat-needs-both');
+    // Half of it is filled in by custom; both ends stop at whichever comes first.
+    expect(repeatOf({ first, everyMs: 2 * DAY })).toEqual({
+      repeat: { everyMs: 2 * DAY, count: 15 },
+    });
+    expect(repeatOf({ first, count: 3 })).toEqual({ repeat: { everyMs: DAY, count: 3 } });
+    expect(repeatOf({ first, everyMs: DAY, count: 30, until: 9 * DAY })).toEqual({
+      repeat: { everyMs: DAY, count: 3 },
+    });
+    expect(repeatOf({ first, until: first })).toEqual({});
+    for (const unclear of [{ until: 9 * DAY }, { count: 3, until: 9 * DAY }])
+      expect(repeatOf({ first, ...unclear })).toBe('agreement:how-often');
     expect(repeatOf({ first, everyMs: DAY, until: DAY })).toBe('agreement:ends-before-it-starts');
 
     const leg = {

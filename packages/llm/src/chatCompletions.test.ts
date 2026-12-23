@@ -75,6 +75,7 @@ describe('chat completions client', () => {
     expect(calls[0]!.url).toBe('https://llm.example.test/v1/chat/completions');
     expect(calls[0]!.init.headers).toEqual({
       'content-type': 'application/json',
+      'user-agent': 'aivilization-town',
       authorization: 'Bearer secret-key',
     });
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
@@ -407,6 +408,7 @@ describe('chat completions client', () => {
     expect(Object.keys(without.calls[0]!.init.headers as object).sort()).toEqual([
       'authorization',
       'content-type',
+      'user-agent',
     ]);
     for (const sessionHeader of ['Authorization', 'content-type', 'bad header'])
       expect(() => client([], { sessionHeader })).toThrow('sessionHeader');

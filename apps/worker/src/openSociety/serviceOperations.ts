@@ -63,6 +63,7 @@ import {
   type ServiceFeatureOperation,
 } from './serviceOperationCatalog';
 import { nextAgreementId } from './agreements/agreementIds';
+import { homeBedsOf } from './housing/homeBeds';
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -775,9 +776,41 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
       capacitySlot = slot.slot;
       capacityTotal = capacity;
     } else {
-      const conflict = conflictingUseRight(existing, effect);
+      const isHome =
+        authorized.locationId !== undefined &&
+        world.locations[authorized.locationId]?.kind === 'residence';
+      if (effect.capacityUnits !== undefined) {
+        if (!isHome) return refuse(refusal('service:not-let-by-bed'));
+        if (!Number.isSafeInteger(effect.capacityUnits))
+          return refuse(refusal('service:beds-whole-number'));
+      }
+      const conflict = conflictingUseRight(
+        // A home is the same home by whichever name it is let.
+        isHome
+          ? existing
+              .filter((right) => right.locationId === authorized.locationId)
+              .map((right) => ({ ...right, asset: effect.asset }))
+          : existing,
+        effect,
+      );
       if (conflict !== undefined)
-        return refuse(refusal('service:already-let', { until: conflict.to }));
+        return refuse(
+          refusal('service:already-let', { until: conflict.to, beds: conflict.capacityUnits ?? 0 }),
+        );
+      // The whole of a home with a shop in it is worth renting without a bed.
+      const wanted =
+        effect.capacityUnits ??
+        (isHome && !world.locations[authorized.locationId!]!.activityAffinities.includes('work')
+          ? 1
+          : 0);
+      const free = isHome
+        ? homeBedsOf(context.state, context.definition).free(
+            authorized.locationId!,
+            effect,
+            customerId,
+          )
+        : 0;
+      if (free < wanted) return refuse(refusal('service:beds-short', { free, wanted }));
     }
     const grantId = makeGrantId(orderId);
     const grant: ServiceUseRightGrant = {

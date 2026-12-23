@@ -466,10 +466,11 @@ function offerToRent(
             : { kind: 'space', id: place.id },
         from,
         to: until,
+        ...(args.quantity === undefined ? {} : { capacityUnits: args.quantity }),
       },
       price: args.price_yuan,
     }),
-    `向 ${to.name} 提出租用 ${place === undefined ? args.property_id : placeNameOf(input.state, place.id)}，租金共 ${args.price_yuan} 元`,
+    `向 ${to.name} 提出租用 ${place === undefined ? args.property_id : placeNameOf(input.state, place.id)}${args.quantity === undefined ? '（整处，租期内别人租不了）' : `的 ${args.quantity} 张床`}，租金共 ${args.price_yuan} 元`,
   );
 }
 

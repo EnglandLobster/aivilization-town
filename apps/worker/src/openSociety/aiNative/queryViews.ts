@@ -11,6 +11,7 @@ import { partyIdsFor } from '../agreements/agreementPolicy';
 import { agreementParties, isBetweenSeveral } from '@aivilization/agreements';
 import { attended, termsText, waitingForText } from '../agreements/agreementViews';
 import { practiceText, tradesText } from '../workPractice';
+import { useRightIsLive } from '@aivilization/services';
 import {
   activeDelegatedManagerIds,
   activePayrollReserveCents,
@@ -37,6 +38,7 @@ import {
   outworkFareShort,
   outworkPhaseEtaAt,
   propertyRegistryOf,
+  serviceStateOf,
   publicInfraAddedCapacityOf,
   publicInfraSpentWithinDay,
   readCivMigration,
@@ -59,7 +61,6 @@ import {
   enterpriseWorkRoom,
   firmAt,
   listedParcels,
-  tenancyAt,
   vacantShopfronts,
   workRoomAt,
   unplacedStartupFallbackPlace,
@@ -67,6 +68,7 @@ import {
   w3PropertyStateOf,
   wasteStockLedgerOf,
   type WorldCommandPolicies,
+  type WorldProjection,
   productRecordOf,
 } from '@aivilization/world';
 import { madeGoodFacts, recipesKnownTo } from '../industry/ownRecipes';
@@ -105,6 +107,7 @@ import { outsidePoolForCommodity, portQuote } from './sourcing';
 import { travelMinutesFrom } from './travelFacts';
 import { onTheWay, presentAtPlace } from '../nearby/nearbyIndex';
 import { homesWithRoom } from '../newcomers/townOpenings';
+import { restockHint } from './restockHint';
 import { votingFactsOf } from '../newcomers/votingStandings';
 import type { QueryContext } from './queryContext';
 import type { OpenSocietyState } from '../types';
@@ -1125,7 +1128,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         recipeShortages.length > 0 &&
         (myRole === 'owner' || myRole === 'manager')
           ? {
-              restockNote: `auto_restock 仅补齐 skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 port_or_intertown_trade(action="import", commodity="${recipeShortages[0]!.commodity}", quantity=10, as_enterprise_id="${firm.enterpriseId}") 以企业名义采购，或用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
+              restockNote: `auto_restock 仅补齐 skus 中的零售柜台商品，不自动采购产线原料；产线缺料以企业名义采购：${restockHint(c, firm, recipeShortages[0]!.commodity, 10)}。也可以用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
             }
           : {}),
         ...(firm.industryTag === 'logistics'
@@ -1221,6 +1224,12 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
 /* 4. property                                                                */
 /* -------------------------------------------------------------------------- */
 
+/** Somebody rents it, whole or a bed of it: it cannot be let as a shop now. */
+const hasTenant = (w: WorldProjection, placeId: string): boolean =>
+  Object.values(serviceStateOf(w).useRights).some(
+    (right) => right.locationId === placeId && useRightIsLive(right, w.clock.now),
+  );
+
 /** Shops nobody is in: the town's, at their rent, and residents' buildings, by agreement. */
 function shopsToLet(c: QueryContext) {
   const w = c.state.world;
@@ -1228,6 +1237,8 @@ function shopsToLet(c: QueryContext) {
     placeId,
     placeName: placeNameOf(c.state, placeId),
     holds: workRoomAt(w, placeId) ?? null,
+    // An inn has beds to let.
+    beds: w.locations[placeId]?.kind === 'residence' ? w.locations[placeId]!.capacity : null,
     walkMin: walkMinOf(c, placeId) ?? null,
   });
   const built = builtPlaces(w).flatMap(({ parcelId, locationId }) => {
@@ -1235,7 +1246,7 @@ function shopsToLet(c: QueryContext) {
     return holderId === undefined ||
       !w.locations[locationId]?.activityAffinities.includes('work') ||
       firmAt(w, locationId) !== undefined ||
-      tenancyAt(w, locationId, w.clock.now) !== undefined
+      hasTenant(w, locationId)
       ? []
       : [
           {
@@ -1542,7 +1553,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
     minFloorAreaSqm,
-    homesWithRoom: homesWithRoom(w, input.manifest.townDefinition).map((home) => ({
+    homesWithRoom: homesWithRoom(state, input.manifest.townDefinition).map((home) => ({
       placeId: home.placeId,
       placeName: placeNameOf(state, home.placeId),
       holders: home.holderIds.map((id) => ({
@@ -1552,6 +1563,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       freeBeds: home.beds,
       lastMonthlyRentYuan:
         home.lastMonthlyRentCents === undefined ? null : centsToYuan(home.lastMonthlyRentCents),
+      lastRentFor: home.lastRentFor ?? null,
     })),
     myResidentialTier,
     mortgagePlans,

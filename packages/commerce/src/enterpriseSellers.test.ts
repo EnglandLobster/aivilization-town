@@ -172,7 +172,7 @@ test('C-T2: publishing for an enterprise needs it to exist, operate, and authori
   h.enterprise.operational = false;
   expect(h.publish('pub')).toMatchObject({
     accepted: false,
-    reason: 'enterprise-not-operational:ent',
+    reason: 'enterprise-closed',
   });
   h.enterprise.operational = true;
   const ok = h.publish('pub');

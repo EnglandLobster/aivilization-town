@@ -16,7 +16,7 @@ import { formatTownTime, placeNameOf, residentNameOf } from '../aiNative/selfHea
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
-import { homesWithRoom, openPositions } from './townOpenings';
+import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
 
 export function withoutHomeOrWorkLines(input: {
   readonly state: OpenSocietyState;
@@ -50,7 +50,7 @@ export function withoutHomeOrWorkLines(input: {
         right.locationId !== undefined &&
         world.locations[right.locationId]?.kind === 'residence',
     );
-    const homes = homesWithRoom(world, manifest.townDefinition);
+    const homes = homesWithRoom(state, manifest.townDefinition);
     const home =
       homes.find((one) => one.holderIds.some((id) => isHere(input, id))) ?? nearest(homes);
     if (mine !== undefined) {
@@ -62,20 +62,16 @@ export function withoutHomeOrWorkLines(input: {
             ? `你租下了这里，还没搬进来：manage_property(action="home_move", place_id="${mine.locationId}")`
             : `你租下了${name}，还没搬进去：go_to(destination="${mine.locationId}")，到了再搬`,
       );
-    } else if (home === undefined) lines.push('你没有住处，镇上现在也没有还能住人的房子');
+    } else if (home === undefined) lines.push('你没有住处，镇上现在也没有空床可租');
     else {
       const here = home.holderIds.find((id) => isHere(input, id));
-      const rent =
-        home.lastMonthlyRentCents === undefined
-          ? '没有房租记录，租金和房主谈'
-          : `那里最近一份房租是一个月 ${yuanText(home.lastMonthlyRentCents)}`;
       const ask = here ?? home.holderIds[0]!;
       const call =
         here === undefined
           ? `go_to(destination="${ask}")`
-          : `propose_agreement(template="rent", to_person="${ask}", place_id="${home.placeId}", price_yuan=<租金总数>, start_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
+          : `propose_agreement(template="rent", to_person="${ask}", place_id="${home.placeId}", quantity=<租几张床>, price_yuan=<租金总数>, start_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
       lines.push(
-        `你没有住处。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），还能住 ${home.beds} 人，${rent}。全镇有 ${homes.length} 处：query_table(topic="property")`,
+        `你没有住处。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），空着 ${home.beds} 张床，${lastRentText(home)}。全镇有 ${homes.length} 处：query_table(topic="property")`,
         here === undefined
           ? `那里的房主${home.holderIds.map(who).join('、')}，要租就找到对方当面提：${call}`
           : `房主${who(ask)}就在你身边，要租就提：${call}`,

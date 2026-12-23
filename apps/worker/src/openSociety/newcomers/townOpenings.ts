@@ -6,15 +6,17 @@
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { publicEmploymentAtCycle } from '@aivilization/society';
 import {
-  homeTitlesOf,
+  builtPlaces,
   publicPostPlaces,
   publicPostVacancies,
   readW3CityProjection,
-  resolveAgentResidenceLocationId,
   serviceStateOf,
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
+import { homeBedsOf } from '../housing/homeBeds';
+import type { OpenSocietyState } from '../types';
+import { yuanText } from '../units/humanUnits';
 
 const MONTH_MS = 30 * 86_400_000;
 
@@ -93,59 +95,81 @@ export type HomeWithRoom = {
   readonly placeId: string;
   /** Who hold a home there; each can let somebody in. */
   readonly holderIds: readonly string[];
+  /** Beds nobody lives in and nobody has rented. */
   readonly beds: number;
   /** The last rent known to have been paid there, for a month; absent: none was. */
   readonly lastMonthlyRentCents?: number;
+  /** What that rent was for: some beds, the whole place, or a household's rooms in it. */
+  readonly lastRentFor?: string;
 };
 
+/** The last rent paid for a home, in words. */
+export const lastRentText = (home: HomeWithRoom): string =>
+  home.lastMonthlyRentCents === undefined
+    ? '没有房租记录，租金和房主谈'
+    : `那里最近一份房租是一个月 ${yuanText(home.lastMonthlyRentCents)}（${home.lastRentFor}）`;
+
 /**
- * Homes somebody could live in if their holder agrees: the holder lives there with beds to spare,
- * or nobody does. A home let to others is theirs for as long as they live in it.
+ * Homes with a bed somebody could rent if its holder agrees: the holder lives there with beds to
+ * spare, or nobody does but those who rent a bed. A home where others live is theirs.
  */
 export function homesWithRoom(
-  world: WorldProjection,
+  state: OpenSocietyState,
   definition: TownDefinition | undefined,
 ): readonly HomeWithRoom[] {
   const terms = definition?.society.housing.assignment.permit;
   if (terms === undefined) return [];
-  const livingAt = new Map<string, string[]>();
-  for (const agent of Object.values(world.agents)) {
-    const home = resolveAgentResidenceLocationId(world, agent);
-    if (home !== null) livingAt.set(home, [...(livingAt.get(home) ?? []), String(agent.agentId)]);
+  const { world } = state;
+  const homes = homeBedsOf(state, definition);
+  const titled = new Set([
+    ...terms.homes.map((home) => home.locationId),
+    ...builtPlaces(world).map((place) => place.locationId),
+  ]);
+  const lettableBy = new Map<string, readonly string[]>();
+  for (const placeId of titled) {
+    const living = homes.livingAt(placeId);
+    const holders = living.every((id) => homes.lodges(id, placeId))
+      ? homes.holdersAt(placeId)
+      : homes.holdersAt(placeId).filter((id) => living.includes(id));
+    if (holders.length > 0) lettableBy.set(placeId, holders);
   }
-  const holdersAt = new Map<string, string[]>();
-  for (const holderId of Object.keys(world.agents).sort())
-    for (const { locationId } of homeTitlesOf(world, terms, holderId)) {
-      const living = livingAt.get(locationId) ?? [];
-      if (living.length > 0 && !living.includes(holderId)) continue;
-      const holders = holdersAt.get(locationId) ?? [];
-      if (!holders.includes(holderId)) holdersAt.set(locationId, [...holders, holderId]);
-    }
+  // An inn: a firm in a house nobody holds the title of, and whoever runs it lets its beds.
+  for (const firm of Object.values(world.enterprises))
+    if (
+      firm.status === 'active' &&
+      firm.placeId !== undefined &&
+      !titled.has(firm.placeId) &&
+      world.locations[firm.placeId]?.kind === 'residence'
+    )
+      lettableBy.set(firm.placeId, [String(firm.ownerAgentId)]);
   const { useRights, orders } = serviceStateOf(world);
-  const now = world.clock.now;
-  return [...holdersAt]
+  return [...lettableBy]
     .flatMap(([placeId, holderIds]): HomeWithRoom[] => {
-      const beds = (world.locations[placeId]?.capacity ?? 0) - (livingAt.get(placeId) ?? []).length;
-      const here = Object.values(useRights).filter((right) => right.locationId === placeId);
-      if (beds <= 0 || here.some((right) => right.status === 'active' && right.to > now)) return [];
+      const beds = homes.free(placeId, { from: world.clock.now, to: Infinity });
+      if (beds <= 0) return [];
       const paid = [
         ...Object.values(readW3CityProjection(world)?.rents ?? {})
           .filter((rent) => rent.placeId === placeId)
-          .map((rent) => ({ at: rent.at, cents: rent.monthlyRent })),
-        ...here.map((right) => ({
-          at: right.grantedAt,
-          cents: Math.round(
-            ((orders[right.orderId]?.priceTerms.priceCents ?? 0) * MONTH_MS) /
-              (right.to - right.from),
-          ),
-        })),
+          .map((rent) => ({ at: rent.at, cents: rent.monthlyRent, what: '一户' })),
+        ...Object.values(useRights)
+          .filter((right) => right.locationId === placeId)
+          .map((right) => ({
+            at: right.grantedAt,
+            cents: Math.round(
+              ((orders[right.orderId]?.priceTerms.priceCents ?? 0) * MONTH_MS) /
+                (right.to - right.from),
+            ),
+            what: right.capacityUnits === undefined ? '整处' : `${right.capacityUnits} 张床`,
+          })),
       ].sort((a, b) => b.at - a.at)[0];
       return [
         {
           placeId,
           holderIds,
           beds,
-          ...(paid === undefined || paid.cents <= 0 ? {} : { lastMonthlyRentCents: paid.cents }),
+          ...(paid === undefined || paid.cents <= 0
+            ? {}
+            : { lastMonthlyRentCents: paid.cents, lastRentFor: paid.what }),
         },
       ];
     })

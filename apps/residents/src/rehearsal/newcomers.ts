@@ -45,7 +45,12 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     {
       name: '搬来的人：当面受雇、租房、搬进去',
       hours: 48,
-      fills: { text: '租您家一间房，住十天，二十块。', price_yuan: 20, until_time: '10 天后' },
+      fills: {
+        text: '租您家一张床，住十天，二十块。',
+        price_yuan: 20,
+        quantity: 1,
+        until_time: '10 天后',
+      },
       steps: [
         arrives(stays),
         {

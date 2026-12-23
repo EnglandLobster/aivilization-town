@@ -30,6 +30,8 @@ export function handleAgentChooseResidenceCommand(input: {
   readonly nextSequence: number;
   /** residence-permit-v1: the tenancies and registered family the world does not keep. */
   readonly residencePermit?: ResidencePermitPort;
+  /** Whether a bed there is left for them, beside those let to others who have yet to move in. */
+  readonly bedFor?: (agentId: string, locationId: string) => boolean;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() =>
@@ -81,6 +83,8 @@ export function handleAgentChooseResidenceCommand(input: {
   if (decision.status === 'rejected') {
     return rejectCommand(input, 'AgentChooseResidence', decision.reason);
   }
+  if (input.bedFor?.(agent.agentId, residence.locationId) === false)
+    return rejectCommand(input, 'AgentChooseResidence', refusal('residence-beds-let'));
   return [
     makeEvent(input, 0, 'AgentResidenceChanged', {
       agentId: agent.agentId,

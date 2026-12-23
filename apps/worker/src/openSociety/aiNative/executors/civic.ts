@@ -10,6 +10,7 @@ import {
   type PublicPaymentRecipient,
 } from '@aivilization/governance';
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
+import { housingOccupancyRevision } from '@aivilization/society';
 import {
   DEFAULT_MIN_FLOOR_AREA_SQM,
   landAuctionSettings,
@@ -301,12 +302,16 @@ export function execManageProperty(
       );
     }
     case 'home_leave': {
-      const home = input.state.world.agents[input.actorId]?.residenceLocationId;
+      const { agents, housingOccupancy } = input.state.world;
+      const home = agents[input.actorId]?.residenceLocationId;
       if (home == null) return aiErr('no-residence', '你现在没有登记的住处。', '不用搬离。');
       return wrapResult(
         call('housing.leave', {
           expectedResidenceId: home,
-          expectedRevision: input.state.world.housingOccupancy?.revisions[input.actorId] ?? 0,
+          expectedRevision:
+            housingOccupancy === undefined
+              ? 0
+              : housingOccupancyRevision(housingOccupancy, input.actorId),
         }),
         `搬离 ${placeNameOf(input.state, home)}，不再登记住在那里`,
       );

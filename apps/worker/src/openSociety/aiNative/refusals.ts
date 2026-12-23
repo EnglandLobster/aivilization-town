@@ -1123,6 +1123,13 @@ const WORDS: Dictionary = {
     message: `店里还有 ${offers} 笔在卖的货、${orders} 张没办完的单，不能关门。`,
     next: '先把货撤下（market_sell(action="withdraw", offer_id="<挂单ID>")），把单办完；都在 query_table(topic="market", scope="mine")。',
   }),
+  'residence-beds-let': {
+    message: '这里空着的床已经租给别人了，只是人还没搬进来。',
+    next: '哪里还有空床见 query_table(topic="property")。',
+  },
+  'settlement:firm-closed': ({ firmName }) => ({
+    message: `「${firmName}」已经关了，收付不了钱和货，这件事没有办成。`,
+  }),
   'not-a-home': {
     message: '那里不是住人的地方。',
     next: '住处见 query_table(topic="places")。',
@@ -1131,10 +1138,25 @@ const WORDS: Dictionary = {
     message: '没有这笔抵押。',
     next: '你的产业和抵押见 query_table(topic="property", scope="mine")。',
   },
-  'service:already-let': ({ until }, { time }) => ({
-    message: `这个地方已经租给别人了，租到 ${time(until)}。`,
+  'service:already-let': ({ until, beds }, { time }) => ({
+    message:
+      beds === 0
+        ? `这个地方已经整处租给别人了，租到 ${time(until)}。`
+        : `这里有 ${beds} 张床已经租给别人了，租到 ${time(until)}，整处租不成；只租几张床就写 quantity。`,
     next: '别的空房见 query_table(topic="property")。',
   }),
+  'service:beds-short': ({ free, wanted }) => ({
+    message:
+      free === 0
+        ? '说好的租期里，这里没有空床。'
+        : `说好的租期里，这里只空 ${free} 张床，不够 ${wanted} 张。`,
+    next: '哪里还有空床见 query_table(topic="property")。',
+  }),
+  'service:beds-whole-number': { message: '租几张床（quantity）要写整数。' },
+  'service:not-let-by-bed': {
+    message: '这里不是住人的地方，不按床位租。',
+    next: '去掉 quantity 再提，就是整处租下。',
+  },
   'service:use-right-window-past': {
     message: '说好的租期已经过去了，这份提议作不得数了。',
     next: '还想租就让对方按新的日期重新提。',

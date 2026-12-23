@@ -12,7 +12,7 @@ import { livingCostLine } from '../marketFacts';
 import { resolveOutsideWorldNodeConfig } from '../outsideNode';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
-import { homesWithRoom, openPositions } from './townOpenings';
+import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
 
 type Town = { readonly state: OpenSocietyState; readonly manifest: OpenSocietyManifest };
 
@@ -44,13 +44,9 @@ export function outsiderBrief(town: Town, candidate: OutsideCandidate): string {
       ? `公家岗位「${job.name}」空 ${job.open} 个，${job.forHours} 小时 ${yuanText(job.wageCents)}${at(job.placeId)}${job.asks === undefined ? '' : `，${job.asks}`}`
       : `「${job.name}」招 ${job.open} 人，一天 ${yuanText(job.wageCents)}${at(job.placeId)}，找老板${name(job.ownerId)}`,
   );
-  const homes = homesWithRoom(world, manifest.townDefinition).map(
+  const homes = homesWithRoom(state, manifest.townDefinition).map(
     (home) =>
-      `${placeNameOf(state, home.placeId)}还能住 ${home.beds} 人，房主${home.holderIds.map(name).join('、')}，${
-        home.lastMonthlyRentCents === undefined
-          ? '没有房租记录，租金和房主谈'
-          : `这里最近一份房租是一个月 ${yuanText(home.lastMonthlyRentCents)}`
-      }`,
+      `${placeNameOf(state, home.placeId)}还能住 ${home.beds} 人，房主${home.holderIds.map(name).join('、')}，${lastRentText(home)}`,
   );
   const offers = Object.values(world.residentCommerce?.offers ?? {}).filter(
     (offer) => offer.active && (offer.shelf ?? 0) > 0,

@@ -128,6 +128,10 @@ declare module '@aivilization/sim-core' {
     'dividend-above-cash': { readonly cashCents: number };
     'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };
     'not-a-home': null;
+    /** Nobody sleeps in the beds that are left, but others have rented them. */
+    'residence-beds-let': null;
+    /** Money or goods for (or from) a firm that has closed. */
+    'settlement:firm-closed': { readonly firmName: string };
     'property:unknown-lien': null;
     'transit:unknown-rider': null;
     'transit:rider-travelling': null;

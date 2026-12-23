@@ -9,7 +9,12 @@
  * the one exception is the enforcement of a security right, which moves the pledged goods by title
  * (`goods`), up to what the grantor holds, without anyone meeting.
  */
-import { createEventEnvelope, refusal } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  refusal,
+  refusalCodeOf,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
@@ -66,7 +71,10 @@ export type AgreementSettlementGoods = {
   readonly quantity: number;
 };
 
-const no = (reason: string) => ({ accepted: false as const, reason });
+const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
+const refused = (reason: RefusalReason) => ({ refused: reason });
+const firmClosed = (firm: { readonly name: string }) =>
+  refusal('settlement:firm-closed', { firmName: firm.name });
 
 /** Balances (and holdings) after the transfers, or why they cannot all be made. */
 function settle(
@@ -80,7 +88,7 @@ function settle(
       readonly treasury?: number;
       readonly publicInventory?: Readonly<Record<string, number>>;
     }
-  | string {
+  | { readonly refused: RefusalReason } {
   const agents = { ...w.agents };
   let enterprises: Record<string, WorldProjection['enterprises'][string]> | undefined;
   let treasury = w.treasury;
@@ -92,7 +100,11 @@ function settle(
       ? partyId
       : undefined;
   };
-  const adjustGoods = (partyId: string, commodity: string, delta: number): string | undefined => {
+  const adjustGoods = (
+    partyId: string,
+    commodity: string,
+    delta: number,
+  ): RefusalReason | undefined => {
     if (agents[partyId] !== undefined) {
       const from = agents[partyId];
       const rawNext = (from.inventory[commodity] ?? 0) + delta;
@@ -107,7 +119,8 @@ function settle(
     const enterpriseId = enterpriseIdFor(partyId);
     if (enterpriseId !== undefined) {
       const current = (enterprises ?? w.enterprises)[enterpriseId];
-      if (current === undefined || current.status === 'closed') return 'settlement-goods-parties';
+      if (current === undefined) return 'settlement-goods-parties';
+      if (current.status === 'closed') return firmClosed(current);
       const rawNext = (current.inventory[commodity] ?? 0) + delta;
       if (rawNext < -1e-9) return 'settlement-goods-not-held';
       const next = normalizeInventoryQuantity(rawNext);
@@ -130,47 +143,49 @@ function settle(
   };
   for (const g of goods) {
     if (g.from === g.to || !Number.isFinite(g.quantity) || g.quantity <= 0)
-      return g.from === g.to ? 'settlement-goods-parties' : 'settlement-goods-quantity';
+      return refused(g.from === g.to ? 'settlement-goods-parties' : 'settlement-goods-quantity');
     const outgoing = adjustGoods(g.from, g.commodity, -g.quantity);
-    if (outgoing !== undefined) return outgoing;
+    if (outgoing !== undefined) return refused(outgoing);
     const incoming = adjustGoods(g.to, g.commodity, g.quantity);
-    if (incoming !== undefined) return incoming;
+    if (incoming !== undefined) return refused(incoming);
   }
   for (const t of transfers) {
-    if (!(Number.isFinite(t.amount) && t.amount > 0)) return 'settlement-amount';
+    if (!(Number.isFinite(t.amount) && t.amount > 0)) return refused('settlement-amount');
     if (t.from === TOWN_PARTY) {
       // The town pays from its treasury, never past what the treasury holds.
-      if (treasury === undefined) return 'settlement-no-treasury';
-      if (treasury < t.amount) return refusal('insufficient-balance');
-      if (t.to === undefined) return 'settlement-unknown-payee';
+      if (treasury === undefined) return refused('settlement-no-treasury');
+      if (treasury < t.amount) return refused(refusal('insufficient-balance'));
+      if (t.to === undefined) return refused('settlement-unknown-payee');
       treasury -= t.amount;
     } else {
       const fromEnterprise = enterpriseIdFor(t.from);
       if (fromEnterprise !== undefined) {
         const current = (enterprises ?? w.enterprises)[fromEnterprise];
-        if (current === undefined || current.status === 'closed') return 'settlement-unknown-payer';
-        if (current.balance < t.amount) return refusal('insufficient-balance');
+        if (current === undefined) return refused('settlement-unknown-payer');
+        if (current.status === 'closed') return refused(firmClosed(current));
+        if (current.balance < t.amount) return refused(refusal('insufficient-balance'));
         enterprises ??= { ...w.enterprises };
         enterprises[fromEnterprise] = applyEnterpriseCommerceCash(current, -t.amount, 'purchase');
       } else {
         const from = agents[t.from];
-        if (from === undefined) return 'settlement-unknown-payer';
-        if (from.balance < t.amount) return refusal('insufficient-balance');
+        if (from === undefined) return refused('settlement-unknown-payer');
+        if (from.balance < t.amount) return refused(refusal('insufficient-balance'));
         agents[t.from] = { ...from, balance: from.balance - t.amount };
       }
     }
     const enterpriseId = enterpriseIdFor(t.to ?? '');
     if (t.to === undefined || t.to === TOWN_PARTY) {
-      if (treasury === undefined) return 'settlement-no-treasury';
+      if (treasury === undefined) return refused('settlement-no-treasury');
       treasury += t.amount;
     } else if (enterpriseId !== undefined) {
       const current = (enterprises ?? w.enterprises)[enterpriseId];
-      if (current === undefined || current.status === 'closed') return 'settlement-unknown-payee';
+      if (current === undefined) return refused('settlement-unknown-payee');
+      if (current.status === 'closed') return refused(firmClosed(current));
       enterprises ??= { ...w.enterprises };
       enterprises[enterpriseId] = applyEnterpriseCommerceCash(current, t.amount, 'sale');
     } else {
       const to = agents[t.to];
-      if (to === undefined || t.to === t.from) return 'settlement-unknown-payee';
+      if (to === undefined || t.to === t.from) return refused('settlement-unknown-payee');
       agents[t.to] = { ...to, balance: to.balance + t.amount };
     }
   }
@@ -198,11 +213,11 @@ export function agreementSettlementEvent(input: {
   readonly nextSequence: number;
 }):
   | { readonly accepted: true; readonly event: WorldEvent }
-  | { readonly accepted: false; readonly reason: string } {
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   const goods = input.goods ?? [];
   if (input.transfers.length === 0 && goods.length === 0) return no('settlement-empty');
   const outcome = settle(input.projection, input.transfers, goods);
-  if (typeof outcome === 'string') return no(outcome);
+  if ('refused' in outcome) return no(outcome.refused);
   const eventId = `${input.requestId}:settlement`;
   const transfers = input.transfers.map((t, index) => ({
     from: t.from,
@@ -279,7 +294,8 @@ export function applyAgreementSettlementProjection(
       throw Error('agreement-settlement-proof-mismatch');
   }
   const outcome = settle(w, p.transfers, p.goods ?? []);
-  if (typeof outcome === 'string') throw Error(`agreement-settlement-proof-mismatch:${outcome}`);
+  if ('refused' in outcome)
+    throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
   return {
     ...w,
     agents: outcome.agents,

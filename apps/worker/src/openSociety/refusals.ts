@@ -91,7 +91,11 @@ declare module '@aivilization/sim-core' {
     'routine-limit': null;
     'routine-overlap': null;
     'routine-revision-conflict': null;
-    'service:already-let': { readonly until: number };
+    /** `beds`: how many of them somebody has; 0: they have the whole place. */
+    'service:already-let': { readonly until: number; readonly beds: number };
+    'service:beds-short': { readonly free: number; readonly wanted: number };
+    'service:beds-whole-number': null;
+    'service:not-let-by-bed': null;
     'service:building-under-way': null;
     'service:use-right-window-past': null;
     'service:insufficient-funds': null;

@@ -12,7 +12,7 @@ import { isEnterpriseOperational, type EnterpriseState } from '@aivilization/ent
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import type { ShopfrontTerms } from '@aivilization/premises';
 import { parcelRightHolder } from '@aivilization/premises';
-import { useRightCoversInstant } from '@aivilization/services';
+import { isLetByNumber, useRightCoversInstant } from '@aivilization/services';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { enterprisePartyId } from './goodsAccounts';
 import { propertyRegistryOf } from './handlers/property';
@@ -35,11 +35,14 @@ const isParty = (firm: { readonly enterpriseId: string; readonly ownerAgentId: s
   return (id: string) => names.has(id);
 };
 
-/** The lease in force on a place at an instant, if a party other than its holder rents it. */
+/** The lease of a whole place in force at an instant: a lodger has a bed there, not the place. */
 export const tenancyAt = (w: WorldProjection, placeId: string, at: number) =>
   Object.values(serviceStateOf(w).useRights).find(
     (grant) =>
-      grant.status === 'active' && grant.locationId === placeId && useRightCoversInstant(grant, at),
+      grant.status === 'active' &&
+      grant.locationId === placeId &&
+      !isLetByNumber(grant) &&
+      useRightCoversInstant(grant, at),
   );
 
 /** Whether a firm may be in a building a resident put up: undefined for the town's own places. */
@@ -106,8 +109,7 @@ export function planPlace(input: {
   if (theirs === undefined && input.shopfronts !== undefined && shopfront === undefined)
     return refuse(refusal('place-is-public', { placeId }));
   const holder = firmAt(w, placeId);
-  if (holder !== undefined)
-    return refuse(refusal('place-held-by', { firmName: holder.name }));
+  if (holder !== undefined) return refuse(refusal('place-held-by', { firmName: holder.name }));
   const holds = workRoomAt(w, placeId);
   if (holds !== undefined && firm.hands > holds)
     return refuse(refusal('workplace-too-small', { holds }));

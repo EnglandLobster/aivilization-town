@@ -1,3 +1,4 @@
+import { homeBedsOf } from './housing/homeBeds';
 import { residencePermitPort } from './housing/residencePermit';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { ownStudyContext } from './studyContext';
@@ -68,7 +69,9 @@ export function dispatchOpenWorldCommand(input: {
           ...(exportOverrides === undefined ? {} : { exportOverrides }),
         };
   const events = dispatchWorldCommand({
-    ...(residencePermit === undefined ? {} : { residencePermit }),
+    ...(residencePermit === undefined
+      ? {}
+      : { residencePermit, bedFor: homeBedsOf(input.state, input.manifest.townDefinition).bedFor }),
     ...(outsidePort === undefined ? {} : { outsidePort }),
     ...(input.enterpriseAuthorization
       ? { enterpriseAuthorization: input.enterpriseAuthorization }

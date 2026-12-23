@@ -14,6 +14,7 @@ import {
 } from '@aivilization/world';
 import { useRightCoversInstant } from '@aivilization/services';
 import type { OpenSocietyState } from '../types';
+import { familyGroups } from './homeBeds';
 
 /** The tenancies in force a tenant holds: accepted rent agreements whose stay is still owed. */
 export function tenanciesInForce(
@@ -86,12 +87,8 @@ export function residencePermitPort(
       )
         return { basis: 'tenancy', ref: tenancy.agreementId, through: tenancy.landlordId };
     }
-    const registry = state.households;
-    for (const group of [
-      ...Object.values(registry?.partnerships ?? {}),
-      ...Object.values(registry?.kin ?? {}),
-    ].sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
-      if (group.status !== 'active' || !group.memberIds.includes(agentId)) continue;
+    for (const group of familyGroups(state)) {
+      if (!group.memberIds.includes(agentId)) continue;
       const living = group.memberIds.find(
         (id) => id !== agentId && w.agents[id]?.residenceLocationId === locationId,
       );

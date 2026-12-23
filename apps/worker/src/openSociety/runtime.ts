@@ -208,6 +208,8 @@ import {
   type ToolContext,
   type TownToolName,
 } from './aiNative';
+import type { QueryContext } from './aiNative/queryContext';
+import { restockHint } from './aiNative/restockHint';
 import { canContributeEnterpriseInventory } from './aiNative/executors/shared';
 import { buildPostRulingEnforcementEffects } from './justiceCredit';
 import { executeCommunicationTool } from './communicationTools';
@@ -506,6 +508,14 @@ export class OpenSocietyRuntime {
       hooks,
     };
   }
+  private queryContext(actorId: string): QueryContext {
+    return {
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      actorId,
+    };
+  }
   private aiNativeHooks(): AiNativeHooks {
     return {
       onContributeEnterpriseInventory: ({
@@ -541,7 +551,7 @@ export class OpenSocietyRuntime {
             'goods-short',
             `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
             enterpriseManagementAuthority(ent, actorId, 'import') !== undefined
-              ? `不用经你手，直接给店里进货：port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}")。`
+              ? `不用经你手，直接给店里进货：${restockHint(this.queryContext(actorId), ent, commodity, quantity)}。`
               : '你手里有多少就先送多少。',
           );
         }
@@ -799,7 +809,7 @@ export class OpenSocietyRuntime {
         const restockNote =
           uncoveredShortInputs.length === 0
             ? undefined
-            : `自动补货只管你定了价的商品，不买生产原料；还缺 ${uncoveredShortInputs.join('、')}，可用 port_or_intertown_trade(action="import", commodity="${uncoveredShortInputs[0]!}", quantity=10, as_enterprise_id="${enterpriseId}") 进货`;
+            : `自动补货只管你定了价的商品，不买生产原料；还缺 ${uncoveredShortInputs.join('、')}，给店里进货：${restockHint(this.queryContext(actorId), working.enterprises[enterpriseId]!, uncoveredShortInputs[0]!, 10)}`;
         const goods = Object.values(handled.policy.skus)
           .map(
             (sku) =>

@@ -401,7 +401,6 @@ describe('demand calls with enterprise and public accounts', () => {
         asset: { kind: 'equipment' as const, id: 'transport' },
         from: now,
         to: now + 86_400_000,
-        capacityUnits: 1,
       };
       // Enterprise supplier, resident buyer.
       const pubRenter = feature(

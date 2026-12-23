@@ -39,6 +39,7 @@ export type ServiceUseRightGrant = {
   readonly providerId: string;
   readonly from: number;
   readonly to: number;
+  /** So many beds of a home. Absent: the whole of the asset, and nobody else has it meanwhile. */
   readonly capacityUnits?: number;
   /** Standing venue capacity: one occupied unit among `capacityTotal` over this interval. */
   readonly capacitySlot?: number;
@@ -101,10 +102,18 @@ export function useRightWindowsOverlap(
   return a.startMinuteOfDay < b.endMinuteOfDay && b.startMinuteOfDay < a.endMinuteOfDay;
 }
 
+/** Some of a place's beds, rather than the whole place or one slot of a venue. */
+export const isLetByNumber = (right: {
+  readonly capacityUnits?: number;
+  readonly capacitySlot?: number;
+}): boolean => right.capacityUnits !== undefined && right.capacitySlot === undefined;
+
 /**
  * The active grant that already occupies `asset` in the candidate's window, if any. Grants with
  * `capacityTotal`/`capacitySlot` share a finite pool of slots; a guarantee without capacity terms
- * remains exclusive, and a differently sized or slot-colliding pool conflicts.
+ * remains exclusive, and a differently sized or slot-colliding pool conflicts. Beds let by number
+ * stand beside each other: whether there are that many is for whoever lets them to decide, who
+ * knows how many people live there.
  */
 export function conflictingUseRight(
   grants: readonly ServiceUseRightGrant[],
@@ -113,6 +122,7 @@ export function conflictingUseRight(
     readonly from: number;
     readonly to: number;
     readonly recurrence?: UseRightRecurrence;
+    readonly capacityUnits?: number;
     readonly capacitySlot?: number;
     readonly capacityTotal?: number;
   },
@@ -121,6 +131,7 @@ export function conflictingUseRight(
   const overlapping = grants.filter(
     (grant) =>
       grant.status === 'active' &&
+      !(isLetByNumber(grant) && isLetByNumber(candidate)) &&
       grant.grantId !== exceptGrantId &&
       sameServiceAsset(grant.asset, candidate.asset) &&
       useRightWindowsOverlap(grant, candidate),

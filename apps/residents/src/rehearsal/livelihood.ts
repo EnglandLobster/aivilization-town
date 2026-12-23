@@ -174,13 +174,14 @@ export class Livelihood {
       if (!DONE_AS_WRITTEN.test(written.text) || done.has(written.text)) continue;
       // Everybody met by chance is not an errand: they go where a home or a job is.
       if (written.name === 'go_to' && !/你没有住处|你租下了/u.test(brief)) continue;
-      const rent = /上次的租金是一个月 ([\d,]+(?:\.\d+)?) 元/u.exec(brief)?.[1];
+      const rent = /最近一份房租是一个月 ([\d,]+(?:\.\d+)?) 元/u.exec(brief)?.[1];
       const fills: Readonly<Record<string, unknown>> = {
         price_yuan: Math.min(
           rent === undefined ? 200 : Number(rent.replaceAll(',', '')),
           Math.floor(cash / 200),
         ),
         until_time: '30 天后',
+        quantity: 1,
         text: '照镇上说的办。',
         max_budget_yuan: Math.floor(cash / 100),
         amount_yuan: 5_000,

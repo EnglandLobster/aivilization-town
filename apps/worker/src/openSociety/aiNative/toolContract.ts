@@ -892,7 +892,8 @@ export const TOWN_TOOLS = [
         quantity: {
           type: 'number',
           minimum: 0.01,
-          description: 'Units handed over each time (goods), or units of the service',
+          description:
+            'Units handed over each time (goods), or units of the service. rent: how many beds of a home; leave out to rent the whole place, which nobody else can rent meanwhile',
         },
         task: { type: 'string', maxLength: 300, description: 'hire: what they will do' },
         daily_wage_yuan: {
@@ -1520,7 +1521,7 @@ export const TOOL_ACTIONS: ActionTable = {
       promise: { required: ['what', 'due_time'], optional: PROPOSAL },
       rent: {
         required: ['price_yuan', 'start_time', 'until_time'],
-        optional: ['property_id', 'place_id'],
+        optional: ['property_id', 'place_id', 'quantity'],
       },
       service: { required: ['service_offer_id'], optional: ['quantity'] },
     },

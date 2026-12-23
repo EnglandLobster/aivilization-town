@@ -461,6 +461,7 @@ export type DispatchWorldCommandInput = {
   readonly bodyDecayExemptAgentIds?: ReadonlySet<string>;
   /** residence-permit-v1: tenancies and registered family, which the world does not keep. */
   readonly residencePermit?: ResidencePermitPort;
+  readonly bedFor?: (agentId: string, locationId: string) => boolean;
   /** outside-port-v3: when present, world.import/world.export settle through the port handler. */
   readonly outsidePort?: OutsidePortExecution;
 };
@@ -1324,6 +1325,7 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         policy: input.policies.residentialAssignment,
         nextSequence: input.nextSequence,
         ...(input.residencePermit === undefined ? {} : { residencePermit: input.residencePermit }),
+        ...(input.bedFor === undefined ? {} : { bedFor: input.bedFor }),
       });
     case 'AgentBuildHousing':
       if (input.policies.housingConstruction === undefined) {

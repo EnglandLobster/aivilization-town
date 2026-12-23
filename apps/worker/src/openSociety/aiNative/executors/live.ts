@@ -23,6 +23,7 @@ import {
 } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { onTheWay } from '../../nearby/nearbyIndex';
+import { restockHint } from '../restockHint';
 import { outsideAskCents } from '../sourcing';
 import { travelMinutesFrom } from '../travelFacts';
 import { goodMeant } from '../../industry/ownRecipes';
@@ -725,7 +726,7 @@ function howToGetInput(
       ),
     1,
   );
-  return `给店里进${commodity}：port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${Math.ceil(need)}, as_enterprise_id="${firm.enterpriseId}")，补齐了再开工。`;
+  return `给店里进${commodity}：${restockHint(input, firm, commodity, Math.ceil(need))}。补齐了再开工。`;
 }
 
 export function execWorkShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToolResult {

@@ -1195,7 +1195,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'they are not on the roster',
       );
 
-      // A landlord lets them a room; they move in.
+      // A landlord lets them a bed; they move in, and the next bed goes to somebody else.
       const homes = (await ctx.mustOk(id, 'query_table', { topic: 'property' })).content;
       const placeId = /^(county-home-\d+)\t/mu.exec(homes.split('homes_with_room')[1] ?? '')?.[1];
       need(placeId !== undefined, `no home with room in the table: ${homes.slice(0, 600)}`);
@@ -1207,8 +1207,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,
         template: 'rent',
-        text: '租您家一间，住十天，先付二十元。',
+        text: '租您家一张床，住十天，先付二十元。',
         place_id: placeId,
+        quantity: 1,
         price_yuan: 20,
         start_time: '1 分钟后',
         until_time: '10 天后',
@@ -1216,6 +1217,54 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const before = ctx.balanceOf(landlordId);
       await accept(id, landlordId);
       need(ctx.balanceOf(landlordId) === before + 2_000, 'the rent did not reach the landlord');
+      const freeBeds = async () => {
+        const table = (await ctx.mustOk(id, 'query_table', { topic: 'property' })).content;
+        const [head, ...rows] = table.split('homes_with_room')[1]!.split('\n').slice(1);
+        const row = rows.find((one) => one.startsWith(`${placeId}\t`));
+        return row === undefined
+          ? 0
+          : Number(row.split('\t')[head!.split('\t').indexOf('free_beds')]);
+      };
+      // Whoever else lives there moves out: that bed is free again.
+      const goes = Object.values(world().agents).find(
+        (one) =>
+          one.residenceLocationId === placeId &&
+          ![id, boss, landlordId].includes(String(one.agentId)) &&
+          one.balance > 0,
+      )!;
+      await ctx.mustOk(String(goes.agentId), 'manage_property', { action: 'home_leave' });
+      const left = await freeBeds();
+      need(left === 1, `not one bed is free after one was let and one left: ${left}`);
+      const lodger = Object.values(world().agents)
+        .map((one) => String(one.agentId))
+        .find((one) => {
+          const { residenceLocationId, balance } = world().agents[one]!;
+          return (
+            ![id, boss, landlordId].includes(one) &&
+            residenceLocationId !== placeId &&
+            balance > 50_000
+          );
+        })!;
+      await ctx.goToAndArrive(lodger, String(world().agents[landlordId]!.locationId));
+      const lease = {
+        to_person: landlordId,
+        template: 'rent',
+        text: '也租您家的床，住十天。',
+        place_id: placeId,
+        price_yuan: 20,
+        start_time: '1 分钟后',
+        until_time: '10 天后',
+      };
+      for (const [asked, code] of [
+        [{ quantity: left + 1 }, 'beds-short'],
+        [{}, 'already-let'],
+      ] as const) {
+        const { content } = await ctx.call(lodger, 'propose_agreement', { ...lease, ...asked });
+        need(content.includes(code), `a lease beyond the free beds was offered: ${content}`);
+      }
+      await ctx.mustOk(lodger, 'propose_agreement', { ...lease, quantity: 1 });
+      await accept(lodger, landlordId);
+      need((await freeBeds()) === left - 1, 'a bed that is let is still offered');
       // The rent of the days after falls due by itself.
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,

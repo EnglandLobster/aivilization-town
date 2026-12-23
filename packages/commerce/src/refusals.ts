@@ -50,6 +50,7 @@ declare module '@aivilization/sim-core' {
     'payee-not-found': null;
     'payment-to-self': null;
     'counter-shelf-empty': null;
+    'enterprise-closed': null;
     'unknown-commodity': null;
   }
 }

@@ -660,7 +660,7 @@ export function enterpriseSellerRefusal(
 ): RefusalReason | undefined {
   if (!s.enterpriseSellers || !ports.enterprise) return 'enterprise-sellers-not-enabled';
   if (!ports.enterprise.exists(enterpriseId) || !ports.enterprise.operational(enterpriseId))
-    return `enterprise-not-operational:${enterpriseId}`;
+    return refusal('enterprise-closed');
   if (!ports.enterprise.mayAct(actorId, enterpriseId))
     return refusal('enterprise-not-yours-to-trade');
   return undefined;
@@ -674,12 +674,12 @@ export function enterpriseBuyerRefusal(
   ports: CommercePorts,
   buyerId: string,
   rec: Pick<Offer, 'sellerAccount'>,
-): string | undefined {
+): RefusalReason | undefined {
   if (!rec.sellerAccount) return undefined;
   if (!s.enterpriseSellers || !ports.enterprise) return 'enterprise-sellers-not-enabled';
   const id = rec.sellerAccount.id;
   if (!ports.enterprise.exists(id) || !ports.enterprise.operational(id))
-    return `seller-enterprise-not-operational:${id}`;
+    return refusal('enterprise-closed');
   if (ports.enterprise.insider(buyerId, id)) return `enterprise-insider-cannot-buy:${id}`;
   return undefined;
 }

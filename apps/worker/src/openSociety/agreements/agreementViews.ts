@@ -20,6 +20,7 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
+import type { UseRightEffect } from '@aivilization/services';
 import {
   enterpriseWorkRoom,
   parseEnterprisePartyId,
@@ -66,6 +67,22 @@ function namesOf(state: OpenSocietyState, manifest: OpenSocietyManifest, viewer:
   };
 }
 
+/** What is rented, how much of it and until when; undefined: the act is something else. */
+function rentLine(
+  leg: Extract<AgreementLeg, { kind: 'act' }>,
+  day: number,
+  place: (id: string) => string,
+): string | undefined {
+  const effect = leg.payload['effect'] as Partial<UseRightEffect> | undefined;
+  if (leg.operation !== 'service.order' || effect?.kind !== 'use-right') return undefined;
+  const { asset, from, to, capacityUnits } = effect as UseRightEffect;
+  const what =
+    asset.kind === 'space'
+      ? place(asset.id)
+      : `${asset.kind === 'property' ? '房产' : ''} ${asset.id}`;
+  return `租用${what}${capacityUnits === undefined ? '（整处，租期内不能再租给别人）' : `的 ${capacityUnits} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
+}
+
 /** One leg from the viewer's side: "你付 500 元", "对方第 33 天 18:00 前还你 520 元". */
 export function legLine(
   leg: AgreementLeg,
@@ -73,7 +90,7 @@ export function legLine(
   day: number,
   place: (id: string) => string,
 ): string {
-  if (leg.kind === 'act') return `办理：${leg.summary}`;
+  if (leg.kind === 'act') return `办理：${rentLine(leg, day, place) ?? leg.summary}`;
   const who = name(leg.from);
   const whom = name(leg.to);
   if (leg.kind === 'habit') return `${who}从此按习惯：${clip(leg.summary, 60)}`;

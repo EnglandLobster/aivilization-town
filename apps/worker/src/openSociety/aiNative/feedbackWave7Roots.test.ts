@@ -152,7 +152,7 @@ function grantCash(runtime: OpenSocietyRuntime, agentId: string, cents: number) 
 }
 
 describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
-  test('A.1: unplaced startup firm allows clocking in at owner residence and binding a free workplace via set_policy/set_line', () => {
+  test('A.1: unplaced startup firm allows clocking in at owner residence and moving to an empty shop', () => {
     const { runtime } = bootCountyG2({ count: 150 });
     const adults = adultIds(runtime);
     const owner = adults.find((id) => {
@@ -215,36 +215,26 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
     expect(worked.ok, worked.ok ? undefined : worked.error).toBe(true);
     expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBeUndefined();
 
-    // Owner can later bind an unoccupied `work`-affinity location via set_policy.
-    const occupied = new Set(
-      Object.values(runtime.state.world.enterprises)
-        .filter((e) => e.status !== 'closed' && e.placeId !== undefined)
-        .map((e) => e.placeId!),
-    );
-    const freeShop = Object.values(runtime.state.world.locations).find(
-      (l) => l.activityAffinities.includes('work') && !occupied.has(l.locationId),
-    );
-    if (freeShop !== undefined) {
-      const bound = invokeAi(runtime, owner, 'set_shop_policy', {
+    // The owner rents an empty shop of the town's for it; a shop somebody is in is not to be had.
+    const move = (placeId: string) =>
+      invokeAi(runtime, owner, 'manage_enterprise', {
+        action: 'move',
         firm_id: firm.enterpriseId,
-        place_id: freeShop.locationId,
-        auto_restock: true,
+        place_id: placeId,
       });
-      expect(bound.ok, bound.ok ? undefined : bound.error).toBe(true);
-      expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBe(freeShop.locationId);
-    }
-
-    // Reject binding a place already held by another active firm.
-    const otherFirm = Object.values(runtime.state.world.enterprises).find(
-      (e) =>
-        e.status === 'active' && e.enterpriseId !== firm.enterpriseId && e.placeId !== undefined,
+    const taken = Object.values(runtime.state.world.enterprises).find(
+      (e) => e.enterpriseId === 'barber',
     )!;
-    const conflict = invokeAi(runtime, owner, 'set_shop_policy', {
-      firm_id: firm.enterpriseId,
-      place_id: otherFirm.placeId!,
-      auto_restock: true,
-    });
-    expect(conflict.ok).toBe(false);
+    // Not while somebody is at work in it.
+    expect(move('county-furniture').ok).toBe(false);
+    runtime.finishTurn(owner, { summary: '等下班' });
+    runtime.finishTurn(worker, { summary: '上工' });
+    expect(runtime.advanceTime(3 * 3_600_000, 'after-the-shift').ok).toBe(true);
+    expect(move(taken.placeId!).ok).toBe(false);
+    expect(move('county-clinic').ok).toBe(false);
+    const moved = move('county-furniture');
+    expect(moved.ok, moved.ok ? undefined : moved.error).toBe(true);
+    expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBe('county-furniture');
   });
 
   test('A.2: founding owner with non-employee job title escapes leave/apply_job triple deadlock cleanly', () => {
@@ -298,19 +288,12 @@ describe('Item 150 (lr44 Day 5–6 Wave 7 root fixes)', () => {
       (id) => !Object.values(runtime.state.world.enterprises).some((e) => e.ownerAgentId === id),
     )!;
     grantCash(runtime, founder, 1_000_000);
-    const occupied = new Set(
-      Object.values(runtime.state.world.enterprises)
-        .filter((e) => e.status !== 'closed' && e.placeId !== undefined)
-        .map((e) => e.placeId!),
-    );
-    const site =
-      Object.values(runtime.state.world.locations).find(
-        (l) => l.activityAffinities.includes('work') && !occupied.has(l.locationId),
-      )?.locationId ?? runtime.state.world.agents[founder]!.residenceLocationId!;
+    const site = 'county-furniture';
     moveAgentTo(runtime, founder, site);
 
     const founded = invokeAi(runtime, founder, 'manage_enterprise', {
       action: 'found',
+      place_id: site,
       firm_name: '林氏贸易行',
       amount_yuan: 5000,
       industry_tag: 'machinery',

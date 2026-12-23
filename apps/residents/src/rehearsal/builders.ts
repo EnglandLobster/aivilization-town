@@ -1,7 +1,7 @@
 /**
- * Three residents of the rehearsal want the town to be bigger: one a shop that sells, one a
- * workshop that makes something, one a house with a tenant. Each goes the whole way from a public
- * parcel. What a brief has to tell them (that something waits for the mayor, that they may build,
+ * Residents of the rehearsal who want the town to be bigger: one builds a shop that sells, one a
+ * workshop that makes something, one a house with a tenant, each the whole way from a public
+ * parcel; a fourth rents an empty shop of the town's. What a brief has to tell them (that something waits for the mayor, that they may build,
  * what a finished building is good for) they do as their own brief wrote it (`dealers.ts`).
  */
 import {
@@ -16,7 +16,9 @@ import type { Call } from './follower';
 type State = OpenSocietyRuntime['state'];
 
 /** One more than will build: whoever becomes mayor may not grant land to themselves. */
-const CANDIDATES = 4;
+const CANDIDATES = 5;
+/** An empty shop of the town's. */
+const TO_LET = 'county-furniture';
 const SAVINGS_CENTS = 15_000_000;
 const AREA_SQM = 40;
 // One day to get the land and the permit, one for the work.
@@ -158,13 +160,13 @@ function dealsFor(
 ): readonly Deal[] {
   const { state } = runtime;
   const isAdult = (id: string) => legalCapacityOf(state, id) === 'full';
-  const [shopkeeper, maker, landlord] = [...candidates].filter((id) => id !== mayor);
+  const [shopkeeper, maker, landlord, renter] = [...candidates].filter((id) => id !== mayor);
   const owners = new Set(Object.values(state.world.enterprises).map((e) => String(e.ownerAgentId)));
-  const [customer, tenant] = Object.keys(state.world.agents)
+  const [passerBy, customer, tenant] = Object.keys(state.world.agents)
     .sort()
     .filter((id) => isAdult(id) && !owners.has(id))
-    .slice(-2);
-  if (landlord === undefined || tenant === undefined) return [];
+    .slice(-3);
+  if (renter === undefined || tenant === undefined) return [];
   const firmAt = (now: State, place: string | undefined) =>
     Object.values(now.world.enterprises).find(
       (one) => place !== undefined && one.placeId === place && one.status !== 'closed',
@@ -194,15 +196,53 @@ function dealsFor(
     }),
   });
   const shop = building(shopkeeper!, 'parcel-grant-centre-1', 'commercial');
-  const shelf = (now: State) =>
-    Object.values(now.world.residentCommerce?.offers ?? {}).find(
-      (offer) =>
-        offer.active &&
-        offer.sellerAccount?.id === firmAt(now, shop.place(now))?.enterpriseId &&
-        (offer.shelf ?? 0) >= 1,
-    );
+  /** From an opened shop to its first sale. */
+  const sells = (
+    who: string,
+    place: (state: State) => string | undefined,
+    buyer: string,
+  ): readonly Step[] => {
+    const shelf = (now: State) =>
+      Object.values(now.world.residentCommerce?.offers ?? {}).find(
+        (offer) =>
+          offer.active &&
+          offer.placeId === place(now) &&
+          offer.sellerAccount?.id === firmAt(now, place(now))?.enterpriseId &&
+          (offer.shelf ?? 0) >= 1,
+      );
+    return [
+      buyIn(who, place, '大米'),
+      {
+        who,
+        brings: '货上了柜台',
+        reached: (now) => shelf(now) !== undefined,
+        call: (now) => ({
+          name: 'set_shop_policy',
+          args: {
+            firm_id: firmAt(now, place(now))!.enterpriseId,
+            skus: [{ commodity: '大米', retail_price_yuan: 7, target_shelf: 10 }],
+          },
+        }),
+      },
+      {
+        who: buyer,
+        brings: '客人到店',
+        reached: (now) => isAt(now, buyer, place(now)),
+        call: (now) => ({ name: 'go_to', args: { destination: place(now)! } }),
+      },
+      {
+        who: buyer,
+        brings: '卖出第一单',
+        reached: (now) => (firmAt(now, place(now))?.cumulativeSales ?? 0) > 0,
+        call: (now) => ({
+          name: 'market_buy',
+          args: { item_or_offer_id: shelf(now)!.id, quantity: 1 },
+        }),
+      },
+    ];
+  };
   const works = building(maker!, 'parcel-grant-east-1', 'industrial');
-  const house = building(landlord, 'parcel-grant-west-1', 'residential');
+  const house = building(landlord!, 'parcel-grant-west-1', 'residential');
   const lease = (now: State) =>
     Object.values(now.agreements?.agreements ?? {}).find(
       (one) => one.proposerId === tenant && one.counterpartyId === landlord,
@@ -214,34 +254,43 @@ function dealsFor(
       steps: [
         ...shop.steps,
         opened(shopkeeper!, shop.place),
-        buyIn(shopkeeper!, shop.place, '大米'),
+        ...sells(shopkeeper!, shop.place, customer!),
+      ],
+    },
+    {
+      ...BUILT,
+      name: '租空铺：从签约付租到卖出第一单',
+      steps: [
         {
-          who: shopkeeper!,
-          brings: '货上了柜台',
-          reached: (now) => shelf(now) !== undefined,
-          call: (now) => ({
-            name: 'set_shop_policy',
+          who: renter,
+          brings: '到了空铺',
+          reached: (now) => isAt(now, renter, TO_LET),
+          call: () => ({ name: 'go_to', args: { destination: TO_LET } }),
+        },
+        {
+          who: renter,
+          brings: '开店，付了第一个月租金',
+          reached: (now) => {
+            const { leases, currentLeaseByParcel, rentFacts } = now.w1!.leases;
+            const firmId = firmAt(now, TO_LET)?.enterpriseId;
+            return Object.values(currentLeaseByParcel).some(
+              (id) =>
+                leases[id]!.lesseeId === firmId &&
+                rentFacts.some((fact) => fact.leaseId === id && fact.paid),
+            );
+          },
+          call: () => ({
+            name: 'manage_enterprise',
             args: {
-              firm_id: firmAt(now, shop.place(now))!.enterpriseId,
-              skus: [{ commodity: '大米', retail_price_yuan: 7, target_shelf: 10 }],
+              action: 'found',
+              firm_name: '租来的店',
+              amount_yuan: 5_000,
+              industry_tag: 'retail',
+              place_id: TO_LET,
             },
           }),
         },
-        {
-          who: customer!,
-          brings: '客人到店',
-          reached: (now) => isAt(now, customer!, shop.place(now)),
-          call: (now) => ({ name: 'go_to', args: { destination: shop.place(now)! } }),
-        },
-        {
-          who: customer!,
-          brings: '卖出第一单',
-          reached: (now) => (firmAt(now, shop.place(now))?.cumulativeSales ?? 0) > 0,
-          call: (now) => ({
-            name: 'market_buy',
-            args: { item_or_offer_id: shelf(now)!.id, quantity: 1 },
-          }),
-        },
+        ...sells(renter, () => TO_LET, passerBy!),
       ],
     },
     {
@@ -303,7 +352,7 @@ function dealsFor(
           call: (now) => ({
             name: 'propose_agreement',
             args: {
-              to_person: landlord,
+              to_person: landlord!,
               template: 'rent',
               text: '租您新房一间，一个月二十块。',
               price_yuan: 20,
@@ -314,7 +363,7 @@ function dealsFor(
           }),
         },
         {
-          who: landlord,
+          who: landlord!,
           brings: '房主答应',
           reached: (now) => lease(now)?.status === 'accepted',
           written: (now) => new RegExp(`ref_id="${lease(now)?.id}", answer="accept"`, 'u'),
@@ -333,7 +382,7 @@ function dealsFor(
   ];
 }
 
-/** The three who build and their deals, from when there is a mayor to ask. */
+/** Those who build or rent, and their deals, from when there is a mayor to ask. */
 export function buildersOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
   const candidates = shopkeepers(runtime.state.world).slice(-CANDIDATES);
   let deals: readonly Deal[] = [];

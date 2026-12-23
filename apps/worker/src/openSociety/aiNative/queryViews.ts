@@ -52,8 +52,14 @@ import {
   readStateOwnedState,
   readW4BankingState,
   resolveEnterpriseTradingPlaceId,
+  builtPlaces,
   constructionDoneAt,
   enterpriseWorkRoom,
+  firmAt,
+  listedParcels,
+  tenancyAt,
+  vacantShopfronts,
+  workRoomAt,
   unplacedStartupFallbackPlace,
   utilityNetworkLedgerOf,
   w3PropertyStateOf,
@@ -237,15 +243,15 @@ function openOrderRowsFor(
   return Object.values(orders)
     .filter((o) => {
       if (['completed', 'cancelled', 'refunded', 'settled'].includes(o.status)) return false;
+      const isBuyer = o.buyerId === actorId || actsFor(o.buyerAccount?.id);
+      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
+      if (!isBuyer && !isSeller) return false;
       if (options?.enterpriseId !== undefined) {
         return (
           o.buyerAccount?.id === options.enterpriseId ||
           o.sellerAccount?.id === options.enterpriseId
         );
       }
-      const isBuyer = o.buyerId === actorId || actsFor(o.buyerAccount?.id);
-      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
-      if (!isBuyer && !isSeller) return false;
       if (
         options?.target !== undefined &&
         o.id !== options.target &&
@@ -790,7 +796,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         enterpriseName: firm.name,
         ownerId: firm.ownerAgentId,
         placeId: firm.placeId ?? null,
-        placeName: placeNameOf(state, firm.placeId),
+        placeName: firm.placeId === undefined ? '没有铺面' : placeNameOf(state, firm.placeId),
         walkMin: walkMinOf(c, firm.placeId) ?? null,
         ...(fallbackPlaceId === undefined
           ? {}
@@ -1054,7 +1060,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         ...(delegatedAudit.length === 0 ? {} : { delegatedAudit }),
         industryTag: firm.industryTag ?? null,
         placeId: firm.placeId ?? null,
-        placeName: placeNameOf(state, firm.placeId),
+        placeName: firm.placeId === undefined ? '没有铺面' : placeNameOf(state, firm.placeId),
         walkMin: walkMinOf(c, firm.placeId) ?? null,
         ...(() => {
           const fb = unplacedStartupFallbackPlace(w, firm.enterpriseId);
@@ -1189,6 +1195,42 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
 /* 4. property                                                                */
 /* -------------------------------------------------------------------------- */
 
+/** Shops nobody is in: the town's, at their rent, and residents' buildings, by agreement. */
+function shopsToLet(c: QueryContext) {
+  const w = c.state.world;
+  const row = (placeId: string) => ({
+    placeId,
+    placeName: placeNameOf(c.state, placeId),
+    holds: workRoomAt(w, placeId) ?? null,
+    walkMin: walkMinOf(c, placeId) ?? null,
+  });
+  const built = builtPlaces(w).flatMap(({ parcelId, locationId }) => {
+    const holderId = parcelRightHolder(propertyRegistryOf(w), parcelId, 'building-title');
+    return holderId === undefined ||
+      !w.locations[locationId]?.activityAffinities.includes('work') ||
+      firmAt(w, locationId) !== undefined ||
+      tenancyAt(w, locationId, w.clock.now) !== undefined
+      ? []
+      : [
+          {
+            ...row(locationId),
+            landlordId: holderId,
+            landlordName: residentNameOf(c.state, holderId, c.manifest),
+            monthlyRentYuan: null,
+          },
+        ];
+  });
+  return [
+    ...built,
+    ...vacantShopfronts(w, c.policies.shopfronts ?? []).map(({ placeId, rentPerPeriod }) => ({
+      ...row(placeId),
+      landlordId: 'public',
+      landlordName: '镇上',
+      monthlyRentYuan: centsToYuan(rentPerPeriod),
+    })),
+  ];
+}
+
 function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
   const w = state.world;
@@ -1312,7 +1354,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   const availableParcels =
     landTerms === undefined || auctionCfg === undefined
       ? []
-      : (landTerms.parcels ?? [])
+      : listedParcels(w, landTerms)
           .filter((parcel) => grantedMap[parcel.parcelId] === undefined)
           .filter((parcel) => landTerms.methods.includes(parcel.method))
           .filter(
@@ -1504,6 +1546,7 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     permits,
     properties,
     openConstructions,
+    ...(args.scope === 'mine' ? {} : { shopsToLet: shopsToLet(input) }),
     recentSales,
   };
 }

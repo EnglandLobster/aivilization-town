@@ -252,7 +252,7 @@ export {
   payDividendRefusal,
   postEnterpriseJobRefusal,
   readEnterpriseRestockAlerts,
-  validateEnterprisePlaceBinding,
+  planEnterpriseMove,
   type EnterpriseAutoRestockAlertReason,
   type EnterpriseAutoRestockAlertedPayload,
   type EnterpriseOperatingPolicyUpdatedPayload,
@@ -267,6 +267,7 @@ export {
   unplacedStartupFallbackPlace,
   workRoomAt,
 } from './townFacilities';
+export * from './shopfronts';
 export {
   townBankDepositRefusal,
   townBankLoanEligibility,

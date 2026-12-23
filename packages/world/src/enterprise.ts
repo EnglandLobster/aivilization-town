@@ -8,6 +8,7 @@ export {
   decideJoinEnterprise,
   decideLayoffEmployee,
   decideLeaveEnterprise,
+  decideMoveEnterprise,
   decidePayWage,
   decideSetEnterpriseJobPosting,
   decideSetProductionLine,

@@ -73,6 +73,7 @@ const BUSY: Partial<Record<RefusalCatalog['agent-busy']['activity'], (until: str
     next: '用 wait_until 收尾，到了会叫醒你。',
   }),
 };
+const SHOPS = 'query_table(topic="property")';
 const DECLINE = '用 respond_agreement(ref_id="<编号>", answer="decline") 婉拒，不要再答应。';
 /** Hiring joins two people: what stops the other one is not the reader's own trouble. */
 const HIRE_REFUSED: Partial<Record<string, Words>> = {
@@ -425,7 +426,7 @@ const WORDS: Dictionary = {
   'notice:unknown': { message: '没有这张告示。' },
   ...same(['premises-not-held', 'premises-too-small'], {
     message: '要有自己的、面积够用的经营场所才能开这项服务。',
-    next: '场所见 query_table(topic="property")；登记用 set_shop_policy(firm_id="<企业ID>", place_id="<地点ID>")。',
+    next: '场所见 query_table(topic="property")；搬过去用 manage_enterprise(action="move", firm_id="<企业ID>", place_id="<地点ID>")。',
   }),
   'vote-not-yet': {
     message: '你还没有选举权：新搬来的人要住满几天、有住处、有工作、没有拖欠旧账。',
@@ -852,11 +853,11 @@ const WORDS: Dictionary = {
   }),
   'workplace-too-small': ({ holds }) => ({
     message: `地方不够：这里最多装得下 ${holds} 个人做工。`,
-    next: '人手要再多，就得有更大的地方：盖楼，或另开一家。',
+    next: `人手要再多，就换个大些的地方：盖楼，或租空铺 ${SHOPS}，再用 manage_enterprise(action="move", place_id="<地点ID>") 搬过去。`,
   }),
   'place-not-yours': ({ placeId }) => ({
-    message: `${placeId} 是别人的楼，你不能在那里开店。`,
-    next: '换一个地方：地点见 query_table(topic="places")。',
+    message: `${placeId} 是别人的楼，或者已经租给别人了，你不能在那里开店。`,
+    next: `跟房主签租约，或换一个空着的铺面：${SHOPS}。`,
   }),
   'already-employed': ({ job }) => ({
     message: `你已经有工作「${job}」了。`,
@@ -910,13 +911,23 @@ const WORDS: Dictionary = {
   'hire-refused': ({ cause }, say) =>
     HIRE_REFUSED[refusalCodeOf(cause)] ?? wordsFor(cause, say) ?? UNSAID,
   'enterprise-owner-only': { message: '这件事只有老板能办。' },
-  'place-held-by': ({ enterpriseId }) => ({
-    message: `这个地方已经是 ${enterpriseId} 的铺面了。`,
-    next: '换一个空着的地方：地点见 query_table(topic="places")。',
+  'place-held-by': ({ firmName }) => ({
+    message: `这个地方已经是「${firmName}」的铺面了。`,
+    next: `换一个空着的：${SHOPS}。`,
   }),
-  'enterprise-place-already-bound': ({ placeId }) => ({
-    message: `这家店已经有铺面了（${placeId}），不能再换。`,
+  'already-in-this-place': { message: '这家店本来就在这里。' },
+  'place-is-public': ({ placeId }) => ({
+    message: `${placeId} 是公用的地方，不能拿来开店。`,
+    next: `空着的铺面和租金见 ${SHOPS}；也可以自己盖楼。`,
   }),
+  'shop-rent-short': ({ rentCents, availableCents }, { yuan }) => ({
+    message: `这里每月租金 ${yuan(rentCents)}，签约先付一个月，店里只有 ${yuan(availableCents)}。`,
+    next: `多投些本钱，或找便宜的铺面：${SHOPS}。`,
+  }),
+  'firm-at-work': {
+    message: '店里还有人在上班，这会儿搬不了。',
+    next: '等下了班再搬。',
+  },
   'exam-already-taken-this-cycle': { message: '这一期你已经报过名了，等下一期。' },
   'property:buyer-cannot-pay': ({ priceCents }, { yuan }) => ({
     message: `买的人现在付不起 ${yuan(priceCents)}。`,
@@ -1062,7 +1073,7 @@ const WORDS: Dictionary = {
   }),
   'not-a-workplace': ({ placeId }) => ({
     message: `${placeId} 不是能开店做工的地方。`,
-    next: '换一个地方：地点见 query_table(topic="places")。',
+    next: `空着的铺面见 ${SHOPS}。`,
   }),
   'home-change-at-place': ({ placeId }) => ({
     message: '搬家要人先到新住处。',

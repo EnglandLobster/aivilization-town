@@ -17,6 +17,7 @@ import {
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_PLACES } from './base/spatial';
+import { COUNTY_LAND_RESERVE } from './base/w3/clauses/land';
 import type { CountyOpening } from './base';
 
 export const COUNTY_G2_MAP_ID = 'county-seat-streets-v1';
@@ -586,6 +587,12 @@ const STATIC_PARCELS: RoadNetworkSpatial['parcels'] = deepFreeze([
     block: '老巷',
     rentBand: 'back',
   },
+  ...COUNTY_LAND_RESERVE.map((lot) => ({
+    ...lot.at,
+    parcelId: lot.parcelId,
+    areaSqm: lot.areaSqm,
+    use: lot.use,
+  })),
   {
     parcelId: 'parcel-commons-woodlot',
     x: 2580,
@@ -612,6 +619,25 @@ const STATIC_PARCELS: RoadNetworkSpatial['parcels'] = deepFreeze([
   },
 ]);
 
+/** A shop's parcel, behind its street front. */
+export function parcelOnMap(
+  locationId: string,
+  parcelId: string,
+  areaSqm: number,
+): RoadNetworkSpatial['parcels'][number] {
+  const place = COUNTY_G2_PLACE_GEOMETRY.find((entry) => entry.locationId === locationId);
+  if (place === undefined) throw new Error(`county-g2-map-unknown-place:${locationId}`);
+  return {
+    parcelId,
+    ...parcelRectForPlace(place, 0, areaSqm),
+    areaSqm,
+    use: 'production',
+    block: place.block,
+    locationId,
+    rentBand: RENT_BAND[place.block] ?? 'side',
+  };
+}
+
 function openingParcels(opening: CountyOpening): RoadNetworkSpatial['parcels'] {
   const geometry = new Map(COUNTY_G2_PLACE_GEOMETRY.map((place) => [place.locationId, place]));
   const parcels: RoadNetworkSpatial['parcels'][number][] = [];
@@ -622,16 +648,7 @@ function openingParcels(opening: CountyOpening): RoadNetworkSpatial['parcels'] {
     if (place === undefined) continue;
     const parcelId = `parcel-e-${enterprise.id}`;
     const areaSqm = openingParcelById.get(parcelId)?.areaSqm ?? 2_400;
-    const rect = parcelRectForPlace(place, 0, areaSqm);
-    parcels.push({
-      parcelId,
-      ...rect,
-      areaSqm,
-      use: 'production',
-      block: place.block,
-      locationId: place.locationId,
-      rentBand: RENT_BAND[place.block] ?? 'side',
-    });
+    parcels.push(parcelOnMap(place.locationId, parcelId, areaSqm));
   }
   for (const household of opening.households) {
     const place = geometry.get(household.residenceLocationId);

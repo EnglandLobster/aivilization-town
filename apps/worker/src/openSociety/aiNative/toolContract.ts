@@ -626,13 +626,13 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_enterprise',
     description:
-      'Found or close a firm, choose what it produces, post jobs, lay someone off, put money in, or take profit out. Prices and restocking are in set_shop_policy.',
+      'Found or close a firm, move it to another place, choose what it produces, post jobs, lay someone off, put money in, or take profit out. Prices and restocking are in set_shop_policy.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['found', 'close', 'set_line', 'post_job', 'layoff', 'fund', 'dividend'],
+          enum: ['found', 'close', 'move', 'set_line', 'post_job', 'layoff', 'fund', 'dividend'],
           description: 'What to do',
         },
         firm_id: { ...FIRM, description: 'Your firm (may be left out if you own exactly one)' },
@@ -647,7 +647,11 @@ export const TOWN_TOOLS = [
           maxLength: 64,
           description: 'Job title its staff will have (found)',
         },
-        place_id: { ...PLACE, description: 'Business address (found/set_line)' },
+        place_id: {
+          ...PLACE,
+          description:
+            'Place of business (found/move): your own or rented building, or a shop the town lets (rent by the month, first month at once). Left out in found: sell at the market, work at home',
+        },
         recipe_id: { type: 'string', maxLength: 120, description: 'Recipe to produce (set_line)' },
         employee_id: { ...PERSON, description: 'Who to lay off' },
         open_slots: {
@@ -691,7 +695,6 @@ export const TOWN_TOOLS = [
         auto_restock: { type: 'boolean', description: 'Restock every 6 hours by itself' },
         prefer_local: { type: 'boolean', description: 'Buy from town before the outside port' },
         cash_reserve_yuan: { type: 'number', minimum: 0, description: 'Cash restocking leaves' },
-        place_id: { ...PLACE, description: 'Business address, if the firm has none yet' },
         manager_ids: {
           type: 'array',
           maxItems: 8,
@@ -1342,7 +1345,8 @@ export const TOOL_ACTIONS: ActionTable = {
         optional: ['industry_tag', 'occupation_name', 'place_id'],
       },
       close: { optional: ['firm_id'] },
-      set_line: { required: ['recipe_id'], optional: ['firm_id', 'place_id'] },
+      move: { required: ['place_id'], optional: ['firm_id'] },
+      set_line: { required: ['recipe_id'], optional: ['firm_id'] },
       post_job: { required: ['open_slots'], optional: ['firm_id', 'daily_wage_yuan'] },
       layoff: { required: ['employee_id'], optional: ['firm_id'] },
       fund: { required: ['amount_yuan'], optional: ['firm_id'] },

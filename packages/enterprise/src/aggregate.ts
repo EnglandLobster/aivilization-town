@@ -61,21 +61,21 @@ export type EnterpriseDomainEvent =
       readonly managerAgentId: AgentId;
       readonly changedAt: number;
     }
-  /** firm-production-v1: the owner changes what the firm's work makes (and may bind an unplaced startup's place). */
+  /** firm-production-v1: the owner changes what the firm's work makes. */
   | {
       readonly type: 'EnterpriseProductionLineSet';
       readonly recipeId: string;
       readonly industryTag?: string;
-      readonly placeId?: string;
       readonly authority?: EnterpriseManagementAuthority;
     }
-  /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy (and may bind an unplaced startup's place). */
+  /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy. */
   | {
       readonly type: 'EnterpriseOperatingPolicyUpdated';
       readonly policy: EnterpriseOperatingPolicy;
-      readonly placeId?: string;
       readonly authority?: EnterpriseManagementAuthority;
     }
+  /** The firm moves into a place of business, or, without one, is out of the one it had. */
+  | { readonly type: 'EnterprisePlaced'; readonly placeId?: string }
   /** factory-lines-v1: the firm adopts another production line (recipe or product definition). */
   | {
       readonly type: 'EnterpriseProductionLineAdded';
@@ -230,6 +230,26 @@ export function decideSetProductionLine(input: {
     recipeId: input.recipeId,
     ...(authority && enterpriseRequiresManagement(enterprise) ? { authority } : {}),
   });
+}
+
+/** Whether this person may move the firm to another place of business. */
+export function decideMoveEnterprise(input: {
+  readonly enterprise: EnterpriseState;
+  readonly actorAgentId: AgentId;
+  readonly placeId: string;
+  readonly authorize?: ControlAuthorizationPort;
+}): EnterpriseDecision {
+  const enterprise = normalizeAndValidate(input.enterprise);
+  if (!isEnterpriseOperational(enterprise))
+    return rejected(refusal('enterprise is bankrupt or closed'));
+  // The town runs its utilities where they stand.
+  if (
+    isStateOwnedEnterprise(enterprise) ||
+    !enterpriseManagementAuthority(enterprise, input.actorAgentId, 'produce', input.authorize)
+  )
+    return rejected(refusal('enterprise-owner-only'));
+  if (enterprise.placeId === input.placeId) return rejected(refusal('already-in-this-place'));
+  return accepted({ type: 'EnterprisePlaced', placeId: input.placeId });
 }
 
 /**
@@ -769,15 +789,20 @@ export function applyEnterpriseDomainEvent(
         ...(event.industryTag === undefined || event.industryTag === ''
           ? {}
           : { industryTag: event.industryTag }),
-        ...(event.placeId === undefined || event.placeId === '' ? {} : { placeId: event.placeId }),
       });
     case 'EnterpriseOperatingPolicyUpdated':
       assertValidEnterpriseOperatingPolicy(event.policy);
       return normalizeEnterpriseState({
         ...current,
         operatingPolicy: normalizeEnterpriseOperatingPolicy(event.policy),
-        ...(event.placeId === undefined || event.placeId === '' ? {} : { placeId: event.placeId }),
       });
+    case 'EnterprisePlaced': {
+      const { placeId: _left, ...elsewhere } = current;
+      void _left;
+      return normalizeEnterpriseState(
+        event.placeId === undefined ? elsewhere : { ...elsewhere, placeId: event.placeId },
+      );
+    }
     case 'EnterpriseProductionLineAdded': {
       assertEnterpriseProductionLine(event.line);
       if (event.line.createdBy !== current.ownerAgentId && !enterpriseRequiresManagement(current))

@@ -12,6 +12,7 @@ import { addPortDepthUsage, initialPortDayState, rollPortDayState } from '@aivil
 import {
   applyLandLeaseEvent,
   createLandTenureLedger,
+  releaseParcels,
   type LandTenureLedger,
 } from '@aivilization/premises';
 import { type TownDefinition, type WorldEvent } from '@aivilization/world';
@@ -68,7 +69,7 @@ export function applyW1StateEvent(
         version: 'due-schedule-v1' as const,
         cadence: 'monthly' as const,
         firstDueAt: payload.from,
-        graceMs: 0,
+        graceMs: payload.graceMs ?? 0,
       },
       transferable: true,
       subleaseAllowed: true,
@@ -91,11 +92,23 @@ export function applyW1StateEvent(
             previousLesseeId: payload.lessorId,
             at: payload.at ?? payload.from,
           };
+    // The town lets a shop anew only when nobody is in it: whatever lease was on it is over.
+    const free =
+      event.type === 'LeaseSigned' && payload.lessorId === 'public' && !payload.parentLeaseId
+        ? releaseParcels(next.leases, (held) => held.parcelId === payload.parcelId)
+        : next.leases;
     try {
-      next = { ...next, leases: applyLandLeaseEvent(next.leases, leaseEvent) };
+      next = { ...next, leases: applyLandLeaseEvent(free, leaseEvent) };
     } catch {
       next = { ...next, leases: next.leases };
     }
+  } else if (event.type === 'EnterpriseClosed' || (event.type as string) === 'EnterprisePlaced') {
+    // A firm that closes or moves is out of the shop the town let it.
+    const { enterpriseId } = event.payload as { readonly enterpriseId: string };
+    next = {
+      ...next,
+      leases: releaseParcels(next.leases, (held) => held.lesseeId === enterpriseId),
+    };
   } else if (event.type === 'LeaseRentDue' || event.type === 'LeaseBreached') {
     // opening-tenure-v1: a collected or unpaid rent of the town's land, at its due instant.
     const payload = event.payload;

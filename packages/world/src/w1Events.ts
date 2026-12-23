@@ -78,6 +78,8 @@ export type LeaseEventPayload = {
   readonly from: number;
   readonly to: number;
   readonly rentPerPeriod?: number;
+  /** How long an unpaid rent may stay open before it is a default (absent: not at all). */
+  readonly graceMs?: number;
   readonly parentLeaseId?: string;
   readonly at?: number;
   readonly because?: string;

@@ -14,6 +14,7 @@ import {
   DEFAULT_MIN_FLOOR_AREA_SQM,
   industryUseSpaceConfigOf,
   landAuctionSettings,
+  listedParcels,
   nominalConstructionMaterials,
   parsePublicInfraTarget,
   propertyRegistryOf,
@@ -94,7 +95,7 @@ function availableParcelCandidates(input: ToolContext, useFilter?: string): AiCa
   const granted = w3PropertyStateOf(input.state.world).landGrants ?? {};
   const auctionCfg = landAuctionSettings(landTerms);
   const now = input.state.world.clock.now;
-  return (landTerms.parcels ?? [])
+  return listedParcels(input.state.world, landTerms)
     .filter((entry) => granted[entry.parcelId] === undefined)
     .filter((entry) => landTerms.methods.includes(entry.method))
     .filter((entry) => useFilter === undefined || entry.use === useFilter)
@@ -294,7 +295,7 @@ function landGrant(input: ToolInput<'manage_property'>, call: AiNativeCallFn): A
   const parcelId = input.args.parcel_id!;
   const landTerms = input.manifest.townDefinition?.w3?.landGrant;
   const openParcels = availableParcelCandidates(input, input.args.building_use);
-  const allGrantable = landTerms?.parcels ?? [];
+  const allGrantable = landTerms === undefined ? [] : listedParcels(input.state.world, landTerms);
   const resolved = resolveParcelId(
     parcelId,
     allGrantable.map((p) => ({

@@ -45,7 +45,6 @@ export type ShopPolicyChange = {
   /** The whole list of delegated managers; empty removes them all. */
   readonly managerIds?: readonly string[] | undefined;
   readonly pieceBonusPerBatchCents?: number | undefined;
-  readonly placeId?: string | undefined;
   readonly service?: CustomServicePolicyInput | undefined;
 };
 
@@ -54,6 +53,13 @@ export type ShopPolicyChange = {
  * of them; the pre-commit check (`probeResidentTool`) provides none and stops before any is used.
  */
 export type AiNativeHooks = {
+  /** Move a firm to another place of business, on the terms of that place. */
+  readonly onMoveEnterprise: (input: {
+    readonly actorId: string;
+    readonly enterpriseId: string;
+    readonly placeId: string;
+    readonly requestId: string;
+  }) => AiToolResult;
   /** Change a firm's operating policy; what the change leaves out stays as it is. */
   readonly onSetEnterprisePolicy: (input: {
     readonly actorId: string;

@@ -123,7 +123,7 @@ describe('reading arguments', () => {
         firm_id: 'firm-1',
         auto_restock: 'true',
         cash_reserve_yuan: '500',
-        place_id: '',
+        service_name: '',
         skus: JSON.stringify([
           { commodity: '大米', retail_price_yuan: '6.5', max_buy_price_yuan: null },
         ]),

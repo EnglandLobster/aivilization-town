@@ -274,6 +274,9 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     wageCalculator: occupationBaseWage(society.occupations),
     // The town's occupations: covered by the town-definition digest, not the world-policy one.
     occupations: society.occupations,
+    ...(definition.w1?.land.shopfronts === undefined
+      ? {}
+      : { shopfronts: definition.w1.land.shopfronts }),
     // firm-production-v1: what a firm's work makes, from the town's production table (town data).
     ...(definition.w1?.production === undefined
       ? {}

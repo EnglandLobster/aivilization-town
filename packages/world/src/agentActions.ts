@@ -1,3 +1,4 @@
+import type { ShopfrontTerms } from '@aivilization/premises';
 import type { EbikeTerms, WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
@@ -210,6 +211,8 @@ export {
 } from './handlers/housing';
 
 export type WorldCommandPolicies = WorldEconomicPolicies & {
+  /** The town's shops to let (town data); absent: any workplace is free to use. */
+  readonly shopfronts?: readonly ShopfrontTerms[];
   readonly governance?: TownGovernancePolicy;
   readonly randomSeed?: string;
   readonly agentRegistration?: {
@@ -1019,6 +1022,9 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         command: input.command as CommandEnvelope<'AgentFoundEnterprise', unknown>,
         projection: input.projection,
         policy: input.policies.enterprise,
+        ...(input.policies.shopfronts === undefined
+          ? {}
+          : { shopfronts: input.policies.shopfronts }),
         nextSequence: input.nextSequence,
       });
     case 'AgentJoinEnterprise':

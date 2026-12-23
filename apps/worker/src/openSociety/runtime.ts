@@ -289,6 +289,7 @@ import {
   constructionDoneAt,
   handleTurnkeyConstructionStart,
   nextBuildingDone,
+  planEnterpriseMove,
   industryUseSpaceConfigOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
@@ -635,6 +636,40 @@ export class OpenSocietyRuntime {
           ],
         );
       },
+      onMoveEnterprise: ({ actorId, enterpriseId, placeId, requestId }) => {
+        const state = this.state;
+        const { shopfronts } = this.policies();
+        const plan = planEnterpriseMove({
+          projection: state.world,
+          ...(shopfronts === undefined ? {} : { shopfronts }),
+          enterpriseId,
+          actorId,
+          placeId,
+        });
+        if (!plan.accepted) return explained(plan.reason, this.dayLengthMs());
+        const at = state.world.clock.now;
+        const worldEvents = plan.facts.map(
+          (fact, index) =>
+            createEventEnvelope({
+              id: `${requestId}:move:${index}`,
+              simulationId: this.manifest.simulationId,
+              commandId: requestId,
+              type: fact.type,
+              occurredAt: at,
+              sequence: state.worldSequence + 1 + index,
+              payload: fact.payload,
+            }) as unknown as WorldEvent,
+        );
+        this.systemCommit(actorId, requestId, 'business.move', { worldEvents }, { placeId });
+        const { name } = state.world.enterprises[enterpriseId]!;
+        const rent =
+          plan.rentCents === undefined
+            ? ''
+            : `，向镇上租的，每月 ${centsToYuan(plan.rentCents)} 元，已付第一个月`;
+        return aiOk({ enterpriseId, placeId }, [
+          `「${name}」搬到 ${state.world.locations[placeId]?.name ?? placeId}（${placeId}）${rent}；货和柜台一起过去`,
+        ]);
+      },
       onSetEnterprisePolicy: ({ actorId, enterpriseId, change, requestId }) => {
         const state = this.state;
         const firm = state.world.enterprises[enterpriseId];
@@ -671,7 +706,6 @@ export class OpenSocietyRuntime {
           enterpriseId,
           actorId,
           policy,
-          ...(change.placeId === undefined ? {} : { placeId: change.placeId }),
           simulationId: this.manifest.simulationId,
           requestId,
           nextSequence: state.worldSequence + 1,
@@ -5060,25 +5094,29 @@ export class OpenSocietyRuntime {
   }
   /** service-orders-v1: expire ended use rights and overdue service orders as closed facts. */
   private settleServices(): void {
-    const effects = serviceCadenceEffects({
+    const { now } = this.state.world.clock;
+    const requestId = `services-${now}-${this.state.revision}`;
+    const settled = serviceCadenceEffects({
       state: this.state,
       simulationId: this.manifest.simulationId,
-      requestId: `services-${this.state.world.clock.now}-${this.state.revision}`,
+      requestId,
     });
-    if (effects === undefined) return;
-    this.systemCommit(
+    if (settled === undefined) return;
+    const { policy } = this.manifest;
+    const addressed = withAddressedWakes(this.state, policy, settled, 'system', now);
+    const effects = withInterruptSignals(
+      this.state,
+      policy,
+      addressed,
       'system',
-      `services-${this.state.world.clock.now}-${this.state.revision}`,
-      'system.services',
-      withAddressedWakes(
-        this.state,
-        this.manifest.policy,
-        effects,
-        'system',
-        this.state.world.clock.now,
-      ),
-      { at: this.state.world.clock.now },
+      now,
+      applyOpenSocietyEffects(this.state, addressed),
+      policy.interrupts === undefined ? {} : this.interruptClock(),
+      this.dueIndexes,
+      this.policies().firmRecipes,
+      this.manifest,
     );
+    this.systemCommit('system', requestId, 'system.services', effects, { at: now });
   }
   private acceptByMatchingCall(
     actorId: string,

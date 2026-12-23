@@ -41,6 +41,13 @@ export type LeaseTerms = {
   readonly parentLeaseId?: string;
 };
 
+/** A shop of the town's that is to let when nobody is in it, and its rent a month. */
+export type ShopfrontTerms = {
+  readonly placeId: string;
+  readonly parcelId: string;
+  readonly rentPerPeriod: number;
+};
+
 /** A parent lease and a proposed sublease against it. */
 export type Sublease = {
   readonly parent: LeaseTerms;

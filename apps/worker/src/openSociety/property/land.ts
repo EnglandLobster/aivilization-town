@@ -19,6 +19,7 @@ import {
   handleSaleConsent,
   handleShareSale,
   landAuctionSettings,
+  listedParcels,
   landFundBalance,
   permitParcelFacts,
   permitsOf,
@@ -160,7 +161,9 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   if (terms === undefined) return refuse('feature-not-defined');
   const p = context.payload;
   if (!isName(p['parcelId'])) return refuse('land-grant:parcelId');
-  const parcel = terms.parcels?.find((entry) => entry.parcelId === p['parcelId']);
+  const parcel = listedParcels(context.state.world, terms).find(
+    (entry) => entry.parcelId === p['parcelId'],
+  );
   if (parcel === undefined) return refuse(refusal('land-grant:unknown-parcel'));
   const offer =
     parcel.method === 'homestead-allocation'
@@ -228,7 +231,7 @@ export function landRead(context: FeatureOperationContext): FeatureOperationOutc
   const at = nowOf(context);
   return read({
     landFund: landFundBalance(world, terms),
-    parcels: (terms.parcels ?? []).map((parcel) => ({
+    parcels: listedParcels(world, terms).map((parcel) => ({
       ...parcel,
       granted: granted[parcel.parcelId] !== undefined,
       ...(parcel.method === 'judicial-auction'

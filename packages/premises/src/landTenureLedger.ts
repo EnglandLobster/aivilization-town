@@ -424,6 +424,18 @@ export function decideLeaseRentDue(input: {
   return { accepted: true, events: [event], next: applyLandLeaseEvent(input.ledger, event) };
 }
 
+/** The leases these parcels are held on are over: the parcels are free again. */
+export function releaseParcels(
+  ledger: LandTenureLedger,
+  released: (lease: LeaseTerms) => boolean,
+): LandTenureLedger {
+  const held = Object.entries(ledger.currentLeaseByParcel);
+  const kept = held.filter(([, leaseId]) => !released(ledger.leases[leaseId]!));
+  return kept.length === held.length
+    ? ledger
+    : { ...ledger, currentLeaseByParcel: Object.fromEntries(kept) };
+}
+
 /**
  * Apply one lease fact. A root signing takes the parcel's single current slot; a sublease never
  * does. A transfer replaces the recorded lease but keeps the root slot. A rent or breach fact only

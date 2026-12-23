@@ -6,6 +6,7 @@ import {
   w3PropertyStateOf,
   type ConstructionCompletedPayload,
   type EnterpriseAutoRestockAlertedPayload,
+  type EnterprisePlacedPayload,
   type FirmRecipe,
 } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
@@ -572,6 +573,30 @@ const buildingFinishedSource: InterruptSource = {
     }),
 };
 
+/** `lease-ended`: a firm is out of the building it rented; its owner hears of it. */
+const leaseEndedSource: InterruptSource = {
+  type: 'lease-ended',
+  urgency: 'next-checkpoint',
+  detect: ({ state, effects, at }) =>
+    (effects.worldEvents ?? []).flatMap((event) => {
+      if ((event as { readonly type: string }).type !== 'EnterprisePlaced') return [];
+      const placed = event.payload as unknown as EnterprisePlacedPayload;
+      const firm = state.world.enterprises[placed.enterpriseId];
+      if (placed.because !== 'lease-ended' || firm === undefined) return [];
+      return state.residents[firm.ownerAgentId] === undefined
+        ? []
+        : [
+            detected(
+              firm.ownerAgentId,
+              at,
+              `${firm.enterpriseId}:${placed.at}`,
+              `「${firm.name}」租的铺面到期了，店已经搬出来：在集市卖货、在家做工。`,
+              [firm.enterpriseId],
+            ),
+          ];
+    }),
+};
+
 const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   bodyThresholdSource,
   wageUnpaidSource,
@@ -584,6 +609,7 @@ const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   firmStockoutSource,
   enterpriseRestockAlertSource,
   buildingFinishedSource,
+  leaseEndedSource,
 ];
 
 /**

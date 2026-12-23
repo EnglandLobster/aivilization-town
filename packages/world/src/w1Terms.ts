@@ -26,6 +26,7 @@ import {
   assertPremisesCapacityTermsV2,
   type LandParcel,
   type LeaseTerms,
+  type ShopfrontTerms,
   type PremisesCapacityTermsV2,
 } from '@aivilization/premises';
 import type { TownDefinition } from './townDefinition';
@@ -35,6 +36,8 @@ export type LandTenureTerms = {
   readonly version: 'land-tenure-v1';
   readonly parcels: readonly LandParcel[];
   readonly leases: readonly LeaseTerms[];
+  /** The town's shops to let. A workplace that is neither here nor a resident's is public. */
+  readonly shopfronts?: readonly ShopfrontTerms[];
 };
 
 /** One sector's opening assets and liabilities; magnitudes, never a signed balance. */
@@ -163,6 +166,14 @@ export function assertW1Terms(terms: W1Terms): void {
     for (const lease of terms.land.leases) {
       assertLeaseTerms(lease);
       if (!parcelIds.has(lease.parcelId)) throw new Error(`unknown-parcel:${lease.parcelId}`);
+    }
+    const places = new Set<string>();
+    for (const { placeId, parcelId, rentPerPeriod } of terms.land.shopfronts ?? []) {
+      if (!parcelIds.has(parcelId)) throw new Error(`shopfront-unknown-parcel:${parcelId}`);
+      if (places.has(placeId)) throw new Error(`shopfront-twice:${placeId}`);
+      places.add(placeId);
+      if (!Number.isSafeInteger(rentPerPeriod) || rentPerPeriod <= 0)
+        throw new Error(`shopfront-rent:${placeId}`);
     }
   });
 

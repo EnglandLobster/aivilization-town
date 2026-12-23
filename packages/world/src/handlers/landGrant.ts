@@ -16,6 +16,7 @@ import {
 } from '@aivilization/premises';
 import type { WorldProjection } from '../projection';
 import type { LandGrantTerms } from '../w3Terms';
+import { readTownRule } from '../townRules';
 import { landFundAccount, w3PropertyStateOf } from '../w3PropertyApplierState';
 import {
   balancedTransaction,
@@ -35,11 +36,15 @@ export function landFundIdOf(terms: LandGrantTerms): string {
   return terms.landFundAccountId ?? DEFAULT_LAND_FUND_ID;
 }
 
-export function grantableParcel(
+/** The parcels the town has on its list: all but the reserve lots the mayor has not released. */
+export function listedParcels(
+  projection: WorldProjection,
   terms: LandGrantTerms,
-  parcelId: string,
-): GrantableParcel | undefined {
-  return terms.parcels?.find((parcel) => parcel.parcelId === parcelId);
+): readonly GrantableParcel[] {
+  const released = Number(readTownRule(projection, 'land.releasedLots') ?? 0);
+  return (terms.parcels ?? []).filter(
+    ({ reserve }) => reserve === undefined || reserve <= released,
+  );
 }
 
 export function landAuctionSettings(terms: LandGrantTerms) {
@@ -66,7 +71,9 @@ export function handleLandGrant(input: {
   readonly at: number;
 }): W3PropertyHandlerResult {
   const { projection, terms } = input;
-  const parcel = grantableParcel(terms, input.parcelId);
+  const parcel = listedParcels(projection, terms).find(
+    (entry) => entry.parcelId === input.parcelId,
+  );
   const balance = propertyPartyBalance(projection, input.granteeId);
   if (balance === undefined) return w3Refused(refusal('land-grant:unknown-grantee'));
   if (parcel?.method === 'homestead-allocation' && projection.agents[input.granteeId] === undefined)

@@ -3,7 +3,6 @@ import {
   mayEnterPremises,
   mayOperatePremises,
   premisesServiceFacilityCapacity,
-  parcelRightHolder,
   premisesWorkstationCapacity,
   TOWN_FACILITIES_POLICY,
   workRoomOn,
@@ -31,7 +30,6 @@ import {
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
-import { propertyRegistryOf } from './handlers/property';
 import { premisesAtLocation, mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
 import { residentCommonAccountEvent } from './residentCommonAccounts';
 import { travelSecondsFrom } from './spatial';
@@ -377,13 +375,6 @@ export function resolveEnterpriseTradingPlaceId(
   return unplacedStartupFallbackPlace(w, enterprise.enterpriseId);
 }
 
-/** Who holds the building a resident put up at this place; undefined for the town's own places. */
-export function builtPlaceHolder(w: WorldProjection, placeId: string): string | undefined {
-  const building = builtAt(w, placeId);
-  return building === undefined
-    ? undefined
-    : parcelRightHolder(propertyRegistryOf(w), building.parcelId, 'building-title');
-}
 const builtAt = (w: WorldProjection, placeId: string) =>
   Object.values(w.premises?.builtStock?.buildings ?? {}).find(
     (one) => builtLocationId(one.buildingId) === placeId,

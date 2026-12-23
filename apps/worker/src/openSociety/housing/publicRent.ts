@@ -29,6 +29,7 @@ function publicLeases(state: OpenSocietyState): readonly LeaseTerms[] {
   return Object.values(ledger.currentLeaseByParcel)
     .map((leaseId) => ledger.leases[leaseId]!)
     .filter((lease) => lease.lessorId === 'public' && lease.parentLeaseId === undefined)
+    .filter((lease) => state.world.enterprises[lease.lesseeId]?.status !== 'closed')
     .sort((a, b) => a.leaseId.localeCompare(b.leaseId, 'en'));
 }
 

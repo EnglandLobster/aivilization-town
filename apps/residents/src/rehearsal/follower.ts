@@ -289,6 +289,10 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
           // The town says so when an act only prepares the first one.
           /先|再|到了|补齐/u.test(nextOf(move.because.source) ?? '') &&
           move.name !== before.name &&
+          // An advice that writes the call again, corrected, has it on the agenda already.
+          !writtenCalls(nextOf(move.because.source) ?? '').some(
+            ({ name }) => name === before.name,
+          ) &&
           // A good got another way is the end the first call had.
           !(before.name === 'market_buy' && goodsOf(before) === goodsOf(move))
         )

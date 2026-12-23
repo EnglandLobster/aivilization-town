@@ -20,7 +20,9 @@ import {
   type RefusalReason,
   reasonOfError,
 } from '@aivilization/sim-core';
-import { builtPlaceHolder, enterpriseWorkRoom, workRoomAt } from '../townFacilities';
+import { enterpriseWorkRoom, resolveEnterpriseTradingPlaceId } from '../townFacilities';
+import { planPlace, type EnterprisePlacedPayload, type PlacePlan } from '../shopfronts';
+import type { ShopfrontTerms } from '@aivilization/premises';
 import { readStateOwnedState } from '../stateOwned';
 import { cowSet } from '../projectionDraft';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -64,6 +66,7 @@ import {
   decideJoinEnterprise,
   decideLayoffEmployee,
   decideLeaveEnterprise,
+  decideMoveEnterprise,
   decideSetEnterpriseJobPosting,
   decideSetProductionLine,
   isEnterpriseOperational,
@@ -111,61 +114,10 @@ export function hasActiveFormalEmployment(projection: WorldProjection, agentId: 
   return hasPublicPost;
 }
 
-/**
- * Why a firm cannot have its place of business there: nobody can work there, the building is
- * somebody else's, or another firm is in it.
- */
-export function placeOfBusinessRefusal(
-  w: WorldProjection,
-  ownerId: string,
-  placeId: string,
-  enterpriseId?: string,
-): RefusalReason | undefined {
-  if (!w.locations[placeId]?.activityAffinities.includes('work'))
-    return refusal('not-a-workplace', { placeId });
-  const holderId = builtPlaceHolder(w, placeId);
-  if (holderId !== undefined && holderId !== ownerId && holderId !== enterpriseId)
-    return refusal('place-not-yours', { placeId });
-  const holder = Object.values(w.enterprises).find(
-    (e) => e.status !== 'closed' && e.enterpriseId !== enterpriseId && e.placeId === placeId,
-  );
-  return holder === undefined
-    ? undefined
-    : refusal('place-held-by', { enterpriseId: holder.enterpriseId });
-}
-
 const holdsOf = (w: WorldProjection, enterprise: EnterpriseState) => {
   const workplaceHolds = enterpriseWorkRoom(w, enterprise);
   return workplaceHolds === undefined ? {} : { workplaceHolds };
 };
-
-/** Validate binding a workplace `placeId` to an unplaced startup enterprise (`placeId === undefined`). */
-export function validateEnterprisePlaceBinding(
-  projection: WorldProjection,
-  enterpriseId: string,
-  placeId: string,
-): RefusalReason | undefined {
-  const enterprise = projection.enterprises[enterpriseId];
-  if (enterprise === undefined) return 'enterprise is missing';
-  if (enterprise.placeId !== undefined && enterprise.placeId !== placeId) {
-    return refusal('enterprise-place-already-bound', { placeId: enterprise.placeId });
-  }
-  const unusable = placeOfBusinessRefusal(
-    projection,
-    enterprise.ownerAgentId,
-    placeId,
-    enterpriseId,
-  );
-  if (unusable !== undefined) return unusable;
-  // Whom the firm employs or is hiring has to fit.
-  const holds = workRoomAt(projection, placeId);
-  const wanted = Math.max(
-    enterprise.employeeAgentIds.length,
-    enterprise.jobPosting?.openSlots ?? 0,
-  );
-  if (holds !== undefined && wanted > holds) return refusal('workplace-too-small', { holds });
-  return undefined;
-}
 
 /**
  * Shared preconditions used by both enterprise command handlers and affordance menus so the menu
@@ -330,6 +282,7 @@ export function handleAgentFoundEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentFoundEnterprise', unknown>;
   readonly projection: WorldProjection;
   readonly policy: EnterprisePolicy;
+  readonly shopfronts?: readonly ShopfrontTerms[];
   readonly nextSequence: number;
 }): WorldEvent[] {
   const owner = resolveCommandAgent(input.projection, input.command);
@@ -340,11 +293,24 @@ export function handleAgentFoundEnterpriseCommand(input: {
     return rejectCommand(input, 'AgentFoundEnterprise', payloadResult.reason);
   }
   const payload = payloadResult.payload;
-  // A firm's place of business is a workplace its founder stands at and no other firm holds.
+  // A firm opens where its founder stands, in a place that is theirs to use or to let.
+  let lease: Extract<PlacePlan, { readonly accepted: true }>['lease'];
   if (payload.placeId !== undefined) {
     const w = input.projection;
-    const unusable = placeOfBusinessRefusal(w, owner.agentId, payload.placeId);
-    if (unusable !== undefined) return rejectCommand(input, 'AgentFoundEnterprise', unusable);
+    const plan = planPlace({
+      projection: w,
+      ...(input.shopfronts === undefined ? {} : { shopfronts: input.shopfronts }),
+      firm: {
+        enterpriseId: payload.enterpriseId,
+        ownerAgentId: owner.agentId,
+        balance: payload.initialCapital,
+        hands: 0,
+      },
+      placeId: payload.placeId,
+      at: w.clock.now,
+    });
+    if (!plan.accepted) return rejectCommand(input, 'AgentFoundEnterprise', plan.reason);
+    lease = plan.lease;
     if (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
       return rejectCommand(
         input,
@@ -401,6 +367,7 @@ export function handleAgentFoundEnterpriseCommand(input: {
       tags: ['enterprise', 'founded', payload.enterpriseId, payload.occupationName],
       sourceEventOffsets: [0],
     }),
+    ...(lease ?? []).map((fact, index) => makeEvent(input, 2 + index, fact.type, fact.payload)),
   ];
 }
 
@@ -629,16 +596,6 @@ export function handleAgentSetProductionLineCommand(input: {
     ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
   });
   if (decision.status === 'rejected') return reject(decision.reason);
-  const placeToBind =
-    payload.placeId !== undefined && enterprise.placeId === undefined ? payload.placeId : undefined;
-  if (payload.placeId !== undefined) {
-    const placeRefusal = validateEnterprisePlaceBinding(
-      input.projection,
-      enterprise.enterpriseId,
-      payload.placeId,
-    );
-    if (placeRefusal !== undefined) return reject(placeRefusal);
-  }
   const set = decision.events[0]!;
   return [
     makeEvent(input, 0, 'EnterpriseProductionLineSet', {
@@ -649,7 +606,6 @@ export function handleAgentSetProductionLineCommand(input: {
       actorId: actor.agentId,
       recipeId: recipe.id,
       ...(bindsInitialIndustry ? { industryTag: recipe.industryTag } : {}),
-      ...(placeToBind === undefined ? {} : { placeId: placeToBind }),
     }),
     makeMemoryEvent(input, 1, {
       summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${availableUnits} unit(s).`,
@@ -1035,7 +991,6 @@ export type EnterpriseOperatingPolicyUpdatedPayload = {
   readonly enterpriseId: string;
   readonly policy: EnterpriseOperatingPolicy;
   readonly previousPolicy?: EnterpriseOperatingPolicy;
-  readonly placeId?: string;
   readonly actorId: string;
   readonly at: number;
   readonly clampedSkus?: readonly string[];
@@ -1091,7 +1046,6 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly policy: EnterpriseOperatingPolicy;
-  readonly placeId?: string;
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
@@ -1165,23 +1119,12 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
       }
     }
   }
-  const placeToBind =
-    input.placeId !== undefined && enterprise.placeId === undefined ? input.placeId : undefined;
-  if (input.placeId !== undefined) {
-    const placeRefusal = validateEnterprisePlaceBinding(
-      input.projection,
-      enterprise.enterpriseId,
-      input.placeId,
-    );
-    if (placeRefusal !== undefined) return { accepted: false, reason: placeRefusal };
-  }
   const payload: EnterpriseOperatingPolicyUpdatedPayload = {
     enterpriseId: enterprise.enterpriseId,
     policy: normalized,
     ...(enterprise.operatingPolicy === undefined
       ? {}
       : { previousPolicy: enterprise.operatingPolicy }),
-    ...(placeToBind === undefined ? {} : { placeId: placeToBind }),
     actorId: input.actorId,
     at: input.at,
     ...(clampedSkus.length === 0 ? {} : { clampedSkus }),
@@ -1197,6 +1140,83 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
     payload,
   }) as unknown as WorldEvent;
   return { accepted: true, event, policy: normalized, clampedSkus };
+}
+
+/** A firm moves to another place of business: out of the old one, into the new one, on its terms. */
+export function planEnterpriseMove(input: {
+  readonly projection: WorldProjection;
+  readonly shopfronts?: readonly ShopfrontTerms[];
+  readonly enterpriseId: string;
+  readonly actorId: string;
+  readonly placeId: string;
+  readonly authorize?: ControlAuthorizationPort;
+}):
+  | { readonly accepted: false; readonly reason: RefusalReason }
+  | {
+      readonly accepted: true;
+      readonly facts: readonly { readonly type: string; readonly payload: unknown }[];
+      readonly rentCents?: number;
+    } {
+  const { projection: w, placeId } = input;
+  const enterprise = w.enterprises[input.enterpriseId];
+  if (enterprise === undefined) return { accepted: false, reason: 'enterprise is missing' };
+  const decision = decideMoveEnterprise({
+    enterprise,
+    actorAgentId: asAgentId(input.actorId),
+    placeId,
+    ...(input.authorize === undefined ? {} : { authorize: input.authorize }),
+  });
+  if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
+  const { sessions = {}, activeByActor = {} } = w.residentLabor?.process ?? {};
+  if (Object.values(activeByActor).some((id) => sessions[id]?.enterpriseId === input.enterpriseId))
+    return { accepted: false, reason: refusal('firm-at-work') };
+  const plan = planPlace({
+    projection: w,
+    ...(input.shopfronts === undefined ? {} : { shopfronts: input.shopfronts }),
+    firm: {
+      enterpriseId: enterprise.enterpriseId,
+      ownerAgentId: enterprise.ownerAgentId,
+      balance: enterprise.balance,
+      hands: Math.max(enterprise.employeeAgentIds.length, enterprise.jobPosting?.openSlots ?? 0),
+    },
+    placeId,
+    at: w.clock.now,
+  });
+  if (!plan.accepted) return plan;
+  const placed: EnterprisePlacedPayload = {
+    enterpriseId: enterprise.enterpriseId,
+    placeId,
+    because: 'moved',
+    at: w.clock.now,
+  };
+  return {
+    accepted: true,
+    facts: [{ type: 'EnterprisePlaced', payload: placed }, ...(plan.lease ?? [])],
+    ...(plan.lease === undefined ? {} : { rentCents: plan.lease[0].payload.rentPerPeriod! }),
+  };
+}
+
+/** What a firm sells over the counter is where the firm is. */
+function withCountersAt(projection: WorldProjection, enterpriseId: string): WorldProjection {
+  const commerce = projection.residentCommerce;
+  const firm = projection.enterprises[enterpriseId];
+  if (commerce === undefined || firm === undefined) return projection;
+  const placeId = resolveEnterpriseTradingPlaceId(projection, firm);
+  if (placeId === undefined) return projection;
+  return {
+    ...projection,
+    residentCommerce: {
+      ...commerce,
+      offers: Object.fromEntries(
+        Object.entries(commerce.offers).map(([id, offer]) => [
+          id,
+          offer.active && offer.counter === true && offer.sellerAccount?.id === enterpriseId
+            ? { ...offer, placeId }
+            : offer,
+        ]),
+      ),
+    },
+  };
 }
 
 /** Sidecar projection applier for `EnterpriseOperatingPolicyUpdated` and `EnterpriseAutoRestockAlerted`. */
@@ -1215,12 +1235,28 @@ export function applyEnterprisePolicyEvent(
     const nextEnterprise = applyEnterpriseDomainEvent(enterprise, {
       type: 'EnterpriseOperatingPolicyUpdated',
       policy: p.policy,
-      ...(p.placeId === undefined ? {} : { placeId: p.placeId }),
     });
     return {
       ...projection,
       enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, nextEnterprise),
     };
+  }
+  if (kind === 'EnterprisePlaced') {
+    // eslint-disable-next-line no-restricted-syntax -- validated sidecar event payload boundary.
+    const p = (event as unknown as { readonly payload: EnterprisePlacedPayload }).payload;
+    const enterprise = projection.enterprises[p.enterpriseId];
+    if (enterprise === undefined) throw new Error(`enterprise-placed-unknown:${p.enterpriseId}`);
+    const next = applyEnterpriseDomainEvent(enterprise, {
+      type: 'EnterprisePlaced',
+      ...(p.placeId === undefined ? {} : { placeId: p.placeId }),
+    });
+    return withCountersAt(
+      {
+        ...projection,
+        enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, next),
+      },
+      p.enterpriseId,
+    );
   }
   if (kind === 'OrphanJobCleared') {
     // eslint-disable-next-line no-restricted-syntax -- validated sidecar event payload boundary.

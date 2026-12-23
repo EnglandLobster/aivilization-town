@@ -109,8 +109,6 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
   if (!target.ok) return target.err;
   // Whether it is theirs to run comes before how to ask.
   if (!runBy(input.actorId)(target.firm)) return notYours(input);
-  const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
-  if (place !== undefined && !place.ok) return place.err;
   if ((args.service_name === undefined) !== (args.service_price_yuan === undefined))
     return aiErr(
       'missing-argument',
@@ -139,7 +137,6 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
     cashReserveCents: cents(args.cash_reserve_yuan),
     managerIds: args.manager_ids,
     pieceBonusPerBatchCents: cents(args.piece_bonus_yuan),
-    placeId: place?.id,
     service:
       args.service_name === undefined
         ? undefined
@@ -176,6 +173,16 @@ export function execManageEnterprise(
         call('world.close_enterprise', { enterpriseId: firm.enterpriseId }),
         `关闭企业「${firm.name}」`,
       );
+    case 'move': {
+      const place = resolvePlace(input.state, input.args.place_id!);
+      if (!place.ok) return place.err;
+      return input.hooks.onMoveEnterprise({
+        actorId: input.actorId,
+        enterpriseId: firm.enterpriseId,
+        placeId: place.id,
+        requestId: input.requestId,
+      });
+    }
     case 'set_line':
       return setLine(input, call, firm);
     case 'post_job':
@@ -253,8 +260,8 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     );
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
-  const here = freeWorkplaceHere(input);
-  const placeId = place?.id ?? here;
+  const placeId = place?.id;
+  const rent = input.policies.shopfronts?.find((one) => one.placeId === placeId)?.rentPerPeriod;
   const result = call('world.found_enterprise', {
     enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
     name,
@@ -267,23 +274,10 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     result,
     `已创办「${name}」：注册资金 ${capital} 元，行业 ${tag ?? '待定（用 set_line 选配方来定）'}，${
       placeId === undefined
-        ? '暂无经营场所（先在集市或家里营业，之后可用 place_id 登记）'
-        : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）`
+        ? '没有铺面（在集市卖货、在家做工；想要铺面用 manage_enterprise(action="move", place_id="<地点ID>")）'
+        : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，已付第一个月`}`
     }`,
   );
-}
-
-/** Where the founder stands, when that is a workplace no firm occupies. */
-function freeWorkplaceHere(input: ToolContext): string | undefined {
-  const { world } = input.state;
-  const here = world.agents[input.actorId]?.locationId;
-  if (here === undefined || here === null || world.transitByAgent?.[input.actorId] !== undefined)
-    return undefined;
-  if (!world.locations[here]?.activityAffinities.includes('work')) return undefined;
-  const taken = Object.values(world.enterprises).some(
-    (firm) => firm.status !== 'closed' && firm.placeId === here,
-  );
-  return taken ? undefined : here;
 }
 
 function setLine(
@@ -333,13 +327,9 @@ function setLine(
     return aiOk({ alreadyMaking: true, firmId: firm.enterpriseId, recipeId: recipe.id }, [
       `「${firm.name}」的产线本来就是 ${recipe.id}。`,
     ]);
-  const place =
-    input.args.place_id === undefined ? undefined : resolvePlace(input.state, input.args.place_id);
-  if (place !== undefined && !place.ok) return place.err;
   const result = call('world.set_production_line', {
     enterpriseId: firm.enterpriseId,
     recipeId: recipe.id,
-    ...(place === undefined ? {} : { placeId: place.id }),
   });
   if (!result.ok) return wrapResult(result);
   if (isDelegatedManager(firm, input.actorId))
@@ -405,7 +395,7 @@ function postJob(
     return aiErr(
       'workplace-too-small',
       `「${firm.name}」的地方最多装得下 ${holds} 个人做工，已经有 ${staff} 人了。`,
-      '人手要再多，就得有更大的地方：盖楼，或另开一家。',
+      '换个大些的地方：盖楼，或租空铺（query_table(topic="property")），再用 manage_enterprise(action="move", place_id="<地点ID>") 搬过去。',
     );
   const result = call('world.post_job', {
     enterpriseId: firm.enterpriseId,

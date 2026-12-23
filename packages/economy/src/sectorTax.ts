@@ -83,10 +83,10 @@ export function sectorTaxLineForTag(
   return schedule.items.find((item) => item.industryTag === industryTag);
 }
 
-/** Positive tax due for one line; zero/negative rates collect no tax (subsidies use `assessSectorSubsidy`). */
+/** Positive tax due for one line, in whole cents; zero/negative rates collect no tax (subsidies use `assessSectorSubsidy`). */
 export function sectorTaxDue(item: SectorTaxItem, base: number): number {
   if (item.rate <= 0 || base <= item.threshold) return 0;
-  return (base - item.threshold) * item.rate;
+  return Math.round((base - item.threshold) * item.rate);
 }
 
 export type SectorTaxSubjectKind = 'process' | 'good';

@@ -112,15 +112,18 @@ declare module '@aivilization/sim-core' {
     'vote-not-yet': null;
     'workplace-required': { readonly nearestPlaceId?: string };
     'enterprise-closed': null;
-    'enterprise-place-already-bound': { readonly placeId: string };
     'exam-already-taken-this-cycle': null;
     'property:buyer-cannot-pay': { readonly priceCents: number };
-    'place-held-by': { readonly enterpriseId: string };
+    'place-held-by': { readonly firmName: string };
     'founder-must-be-at': { readonly placeId: string };
     'home-change-at-place': { readonly placeId: string };
     'not-a-workplace': { readonly placeId: string };
     /** Somebody else holds the building. */
     'place-not-yours': { readonly placeId: string };
+    /** A clinic, a school, an office, a utility, the market: nobody's shop. */
+    'place-is-public': { readonly placeId: string };
+    'shop-rent-short': { readonly rentCents: number; readonly availableCents: number };
+    'firm-at-work': null;
     'land-grant:unknown-grantee': null;
     'dividend-above-cash': { readonly cashCents: number };
     'enterprise-has-open-commerce': { readonly offers: number; readonly orders: number };

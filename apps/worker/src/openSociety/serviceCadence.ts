@@ -6,7 +6,7 @@
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { decideServiceOrderTransition } from '@aivilization/services';
-import { serviceStateOf, type WorldEvent } from '@aivilization/world';
+import { firmsOutOfTheirPlace, serviceStateOf, type WorldEvent } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 export function nextServiceBoundary(state: OpenSocietyState): number | undefined {
@@ -44,6 +44,10 @@ export function serviceCadenceEffects(input: {
     .sort((left, right) => left.grantId.localeCompare(right.grantId, 'en'))) {
     facts.push({ type: 'ServiceUseRightExpired', payload: { grantId: grant.grantId, at } });
   }
+  // Out of time in somebody's building, a firm is out of the building.
+  if (facts.length > 0)
+    for (const placed of firmsOutOfTheirPlace(world, at))
+      facts.push({ type: 'EnterprisePlaced', payload: placed });
   for (const order of Object.values(services.orders)
     .filter(
       (entry) =>

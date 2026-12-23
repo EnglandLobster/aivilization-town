@@ -821,9 +821,11 @@ export function advanceFiscalCadences(input: {
           at: boundary,
         });
         if (charged.accepted && charged.charge.amount > 0) {
-          const dueCents = Math.round(charged.charge.amount);
           const currentFirm = world.enterprises[firm.enterpriseId]!;
-          const collectCents = Math.min(dueCents, Math.floor(Math.max(0, currentFirm.balance)));
+          const collectCents = Math.min(
+            charged.charge.amount,
+            Math.floor(Math.max(0, currentFirm.balance)),
+          );
           if (collectCents > 0) {
             emit(
               'SectorTaxCharged',

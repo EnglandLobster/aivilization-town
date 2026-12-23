@@ -14,6 +14,7 @@ import { landAuctionAsk } from '@aivilization/premises';
 import {
   builtStockLedgerOf,
   landAuctionSettings,
+  listedParcels,
   readW3CityProjection,
   serviceStateOf,
   utilityNetworkLedgerOf,
@@ -246,8 +247,8 @@ function collectMarketFacts(
   const granted = w3.landGrants ?? {};
   const settings = landTerms === undefined ? undefined : landAuctionSettings(landTerms);
   const now = world.clock.now;
-  for (const parcel of parcelDefs) {
-    if (landTerms !== undefined && !landTerms.methods.includes(parcel.method)) continue;
+  for (const parcel of landTerms === undefined ? [] : listedParcels(world, landTerms)) {
+    if (landTerms?.methods.includes(parcel.method) !== true) continue;
     const districtId = parcel.districtId ?? districtOfParcel(definition, plan, parcel.parcelId);
     if (districtId === undefined) continue;
     if (granted[parcel.parcelId] !== undefined) continue;

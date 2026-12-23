@@ -32,6 +32,7 @@ import {
 import { countyTownV2bDefinitionOf } from './base/w2b';
 import { countyTownV3DefinitionOf } from './base/w3';
 import { fishbowlCircumstances, fishbowlTenancies } from './circumstances';
+import { withShopfronts } from './shopfronts';
 import { buildG2OpeningTenancies, withOpeningTenure } from './tenure';
 import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
 import {
@@ -817,10 +818,13 @@ export function countyTownG2DefinitionFor(
       withG2StateOwned(
         withG2GrowthClock(
           withG2StandingCrops(
-            withOpeningTenure(
-              withDurablesInUse(clean, opening),
+            withShopfronts(
+              withOpeningTenure(
+                withDurablesInUse(clean, opening),
+                opening,
+                buildG2OpeningTenancies(opening, seed),
+              ),
               opening,
-              buildG2OpeningTenancies(opening, seed),
             ),
             opening,
           ),
@@ -902,11 +906,14 @@ export function countyTownG2DefinitionFor(
   return deepFreeze(
     withG2GrowthClock(
       withG2StandingCrops(
-        withOpeningTenure(
-          withDurablesInUse(clean, opening),
+        withShopfronts(
+          withOpeningTenure(
+            withDurablesInUse(clean, opening),
+            opening,
+            fishbowlTenancies(opening, idOfRole, circumstances),
+            landRents,
+          ),
           opening,
-          fishbowlTenancies(opening, idOfRole, circumstances),
-          landRents,
         ),
         opening,
       ),
@@ -1017,11 +1024,14 @@ export function countyTownG2DefinitionForOpening(
     withG2StateOwned(
       withG2GrowthClock(
         withG2StandingCrops(
-          withOpeningTenure(
-            withDurablesInUse(clean, opening),
+          withShopfronts(
+            withOpeningTenure(
+              withDurablesInUse(clean, opening),
+              opening,
+              options.tenancies ?? [],
+              options.landRents ?? new Map(),
+            ),
             opening,
-            options.tenancies ?? [],
-            options.landRents ?? new Map(),
           ),
           opening,
         ),

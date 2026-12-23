@@ -1083,7 +1083,7 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
       const isFallback = fullFirm?.placeId === undefined;
       return enrichRefusal(workRes, {
         message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到现场上工：${placeNameOf(input.state, fallbackPlaceId)}（${fallbackPlaceId}）${isFallback ? '（初创无独立铺面，默认店主住处出勤）' : ''}（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
-        nextHint: `请先调用 go_to(destination="${fallbackPlaceId}") 到店后再直接调用 work_shift(action="start") 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 set_shop_policy(firm_id="${enterpriseId}", place_id="<铺面ID>") 绑定正式营业地点。` : ''}`,
+        nextHint: `请先调用 go_to(destination="${fallbackPlaceId}") 到店后再直接调用 work_shift(action="start") 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `想要正式铺面：空铺和租金见 query_table(topic="property")，再用 manage_enterprise(action="move", firm_id="${enterpriseId}", place_id="<地点ID>") 搬过去。` : ''}`,
       });
     }
   }

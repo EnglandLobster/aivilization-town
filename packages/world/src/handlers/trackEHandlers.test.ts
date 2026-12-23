@@ -349,18 +349,21 @@ describe('sector-tax handler', () => {
     ).toBe(0);
   });
 
-  test('an individual assessment uses the agent account', () => {
+  test('an individual assessment uses the agent account, in whole cents', () => {
     const result = chargeSectorTax({
       schedule,
       assessmentId: 'tax-2',
-      subject: { kind: 'good', id: 'sale-1', industryTag: 'milling', base: 200 },
+      subject: { kind: 'good', id: 'sale-1', industryTag: 'milling', base: 210 },
       payer: { kind: 'agent', id: 'a' },
       treasuryAccountId: 'town',
       at: 10,
     });
     expect(result.accepted).toBe(true);
     if (result.accepted)
-      expect(result.charge.transaction?.entries[0]?.account.accountId).toBe('agent:a');
+      expect(result.charge.transaction?.entries[0]).toMatchObject({
+        account: { accountId: 'agent:a' },
+        amount: -3,
+      });
   });
 
   test('a zero assessment records no entry', () => {

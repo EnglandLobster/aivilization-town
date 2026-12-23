@@ -8,9 +8,20 @@
 import type { TownRulesTerms } from '@aivilization/world';
 import { TOWN_RULES_VERSION } from '@aivilization/world';
 
+import { COUNTY_LAND_RESERVE } from './base/w3/clauses/land';
+
 export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
   version: TOWN_RULES_VERSION,
   rules: [
+    {
+      key: 'land.releasedLots',
+      label: '已放出的预备公地（块）',
+      description: '镇上还没开发的公地按次序放出多少块；放出的挂牌让居民申请或购买。',
+      kind: 'integer',
+      defaultValue: 0,
+      bounds: { min: 0, max: COUNTY_LAND_RESERVE.length },
+      changeBy: 'mayor',
+    },
     {
       key: 'market.days',
       label: '集日（农历逢几）',

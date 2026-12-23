@@ -40,6 +40,8 @@ export type GrantableParcel = {
   readonly startingPrice?: number;
   /** When the parcel was listed; the auction ladder counts windows from here. */
   readonly listedAt?: number;
+  /** Not to be had until the town has released this many of its reserve lots. */
+  readonly reserve?: number;
   /** The use right's term once granted; absent: open-ended. */
   readonly useRightTermMs?: number;
 };

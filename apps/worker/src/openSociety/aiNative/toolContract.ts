@@ -525,7 +525,7 @@ export const TOWN_TOOLS = [
   {
     name: 'market_sell',
     description:
-      'Put goods, a bundle or a prepaid card up for sale, change its price, take it down, or run a market-day stall. A shop stocks its counter by set_shop_policy.',
+      'Put goods, a bundle or a prepaid card up for sale, reprice it, take it down, or run a market-day stall. A shop stocks its counter by set_shop_policy.',
     parameters: {
       type: 'object',
       properties: {
@@ -797,16 +797,16 @@ export const TOWN_TOOLS = [
           type: 'string',
           maxLength: 300,
           description:
-            'paid_task/promise: what will be done (default: text). meet: where and what for',
+            'paid_task (default: text)/promise: what will be done. meet: where, what for',
         },
         due_time: {
           type: 'string',
           description:
-            'When it is paid (back), delivered, done or met, or first so, e.g. 第 7 天 18:00, 3 天后. sale: only if they pay later. rent: when it begins. Left out: a payment is made at once, a paid_task within 7 days',
+            'When paid (back), delivered, done or met, or first so, e.g. 第 7 天 18:00, 3 天后. sale: only if they pay later. rent: when it begins. Default: payment now, paid_task 7 days',
         },
         every_days: {
           ...COUNT,
-          description: 'payment/supply/paid_task: again every N days',
+          description: 'Again every N days',
         },
         times: { ...COUNT, description: 'How many in all' },
         until_time: { type: 'string', description: 'Last time it may fall on. rent: when it ends' },
@@ -815,7 +815,7 @@ export const TOWN_TOOLS = [
           description: "rent: place or property ID. paid_task: where (default: the payer's shop)",
         },
         collateral: { type: 'string', description: 'loan: goods or property ID they pledge' },
-        collateral_quantity: { ...UNITS, description: 'loan: units of the pledged goods' },
+        collateral_quantity: { ...UNITS, description: 'Units of the goods pledged' },
         payments: {
           type: 'array',
           minItems: 1,

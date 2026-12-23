@@ -511,7 +511,7 @@ export const TOWN_TOOLS = [
         action: {
           type: 'string',
           enum: ['list', 'reprice', 'withdraw', 'stall'],
-          description: 'stall: rent a stall for the day, then list goods there',
+          description: 'stall: rent one for the day, and list a commodity on it',
         },
         commodity: { type: 'string', description: 'Goods to list' },
         offer_id: { type: 'string', description: 'Your offer (reprice/withdraw)' },
@@ -1199,7 +1199,9 @@ export const TOOL_ACTIONS: ActionTable = {
       },
       reprice: { required: ['offer_id', 'unit_price_yuan'], optional: ['as_enterprise_id'] },
       withdraw: { required: ['offer_id'], optional: ['as_enterprise_id'] },
-      stall: { optional: ['place_id'] },
+      stall: {
+        optional: ['place_id', 'commodity', 'quantity', 'unit_price_yuan', 'as_enterprise_id'],
+      },
     },
   },
   port_or_intertown_trade: {

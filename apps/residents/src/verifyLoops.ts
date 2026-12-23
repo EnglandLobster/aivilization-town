@@ -860,11 +860,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       )!;
       ctx.advance((day + away) * DAY_MS + 6 * HOUR_MS - world.clock.now);
       await ctx.goToAndArrive(seller, 'county-market');
-      await ctx.mustOk(seller, 'market_sell', { action: 'stall', place_id: 'county-market' });
       const held = () => ctx.runtime.state.world.agents[seller]!.inventory['蔬菜'] ?? 0;
       const goods = held();
       await ctx.mustOk(seller, 'market_sell', {
-        action: 'list',
+        action: 'stall',
         commodity: '蔬菜',
         quantity: Math.floor(goods),
         unit_price_yuan: 1,

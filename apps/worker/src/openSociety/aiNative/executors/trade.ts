@@ -657,16 +657,41 @@ export function execMarketSell(
         `${offer.commodity}（${offer.id}）改价为 ${args.unit_price_yuan} 元/份`,
       );
     }
-    case 'stall': {
-      const place =
-        args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
-      if (place !== undefined && !place.ok) return place.err;
-      return tellTrade(
-        featureCall(call, 'market.stall', place === undefined ? {} : { placeId: place.id }),
-        '赶集摆摊',
-      );
-    }
+    case 'stall':
+      return openStall(input, call);
   }
+}
+
+/** A stall for the day, and on it at once what they say they bring. */
+function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToolResult {
+  const { args } = input;
+  const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
+  if (place !== undefined && !place.ok) return place.err;
+  if ((args.commodity === undefined) !== (args.unit_price_yuan === undefined))
+    return aiErr(
+      'missing-argument',
+      '摊上卖什么、卖多少钱要一起说；没有出摊。',
+      '补上 commodity 和 unit_price_yuan，或都不写，先出摊再挂货。',
+    );
+  const stall = tellTrade(
+    featureCall(call, 'market.stall', place === undefined ? {} : { placeId: place.id }),
+    '赶集摆摊',
+  );
+  if (!stall.ok || args.commodity === undefined) return stall;
+  const here = place?.id ?? input.state.world.agents[input.actorId]?.locationId;
+  const listed = listGoods(
+    { ...input, args: { ...args, ...(here == null ? {} : { place_id: here }) } },
+    call,
+  );
+  return {
+    ...stall,
+    effects: [
+      ...(stall.effects ?? []),
+      ...(listed.ok
+        ? (listed.effects ?? [])
+        : [`摊出好了，货没有挂上：${listed.message}${listed.next ?? ''}`]),
+    ],
+  };
 }
 
 function listBundle(input: ToolInput<'market_sell'>): AiToolResult {

@@ -40,6 +40,12 @@ export type EducationSystemPolicy = {
    */
   readonly levelTuitionPerHour: Readonly<Record<string, number>>;
   /**
+   * What a pupil (a child or teenager) pays of it at a level past the compulsory ones where the
+   * public school keeps teaching them, e.g. a public high school; the treasury pays the rest.
+   * Absent: such a level is paid in full, as every adult pays it.
+   */
+  readonly pupilFeePerHour?: Readonly<Record<string, number>>;
+  /**
    * Multiplier applied to the education rate while studying with a job
    * (0 < ratio <= 1).
    */
@@ -131,6 +137,10 @@ export function validateEducationSystemPolicy(policy: EducationSystemPolicy): vo
     if (!Number.isFinite(tuition) || tuition < 0) {
       throw new Error(`education system tuition for level ${level} must be non-negative`);
     }
+  }
+  for (const [level, fee] of Object.entries(policy.pupilFeePerHour ?? {})) {
+    if (!(fee >= 0 && fee <= (policy.levelTuitionPerHour[level] ?? -1)))
+      throw new Error(`education system pupil fee for level ${level} must be within its tuition`);
   }
   const ratio = policy.employedStudyEfficiencyRatio;
   if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) {
@@ -252,7 +262,9 @@ export type StudyCostDecision =
 export type StudyTuitionQuote = {
   /** Full session tuition at the level's hourly rate. */
   readonly tuition: number;
-  /** Share billed to the public treasury (compulsory levels only). */
+  /** What public money owes of it: all while compulsory, all but a pupil's fee after. */
+  readonly publicShare: number;
+  /** What the treasury can pay of that now. */
   readonly treasuryCoveredCost: number;
   /** Share billed to the agent's own balance. */
   readonly selfPayCost: number;
@@ -267,6 +279,8 @@ export type StudyTuitionQuote = {
  */
 export function quoteStudyTuition(input: {
   readonly level: EducationLevel;
+  /** Of school age: a child or a teenager. */
+  readonly pupil?: boolean;
   readonly durationSeconds: number;
   readonly treasuryBalance: number | null;
   readonly policy: EducationSystemPolicy;
@@ -281,15 +295,26 @@ export function quoteStudyTuition(input: {
     return undefined;
   }
   const tuition = roundCents((tuitionPerHour * input.durationSeconds) / 3600);
+  const pupilFee =
+    input.pupil === true ? input.policy.pupilFeePerHour?.[String(input.level)] : undefined;
+  const publicShare = isCompulsoryLevel(input.level, input.policy)
+    ? tuition
+    : pupilFee === undefined
+      ? 0
+      : tuition - roundCents((pupilFee * input.durationSeconds) / 3600);
   const treasuryCoveredCost =
-    isCompulsoryLevel(input.level, input.policy) && input.treasuryBalance !== null
-      ? Math.min(tuition, input.treasuryBalance)
-      : 0;
-  return { tuition, treasuryCoveredCost, selfPayCost: tuition - treasuryCoveredCost };
+    input.treasuryBalance === null ? 0 : Math.min(publicShare, input.treasuryBalance);
+  return {
+    tuition,
+    publicShare,
+    treasuryCoveredCost,
+    selfPayCost: tuition - treasuryCoveredCost,
+  };
 }
 
 export function evaluateStudyCost(input: {
   readonly level: EducationLevel;
+  readonly pupil?: boolean;
   readonly durationSeconds: number;
   readonly balance: number;
   readonly inventory: Readonly<Record<string, number>>;

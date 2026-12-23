@@ -18,6 +18,7 @@ import {
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
 import { progressResidentLaborEvents, stopUnavailableResidentLabor } from '../residentLabor';
 import { factoryBatchesDoneEvents, factoryCompletionEvents } from '../industryFactory';
+import { hasActiveFormalEmployment } from './enterprise';
 import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
 import { settleProductiveMaterialInterval } from '../productiveMaterialTime';
 import { stopUnavailableProductiveWork } from '../productiveEmploymentLifecycle';
@@ -3370,7 +3371,12 @@ function appendRecruitmentCycleEvents(input: {
     // A post with an establishment admits only into its vacant seats (live run 4: six seats a
     // day for posts that were full, paid from the treasury without end).
     const policy = withVacantSeats(input.projection, termsPolicy, applications);
-    const decision = resolveRecruitmentCycle({ applications, policy });
+    const employed = new Set(
+      applications
+        .map((application) => application.agentId)
+        .filter((id) => hasActiveFormalEmployment(input.projection, id)),
+    );
+    const decision = resolveRecruitmentCycle({ applications, policy, employed });
     const acceptedByApplicationId = new Map(
       decision.acceptedApplications.map((application) => [application.applicationId, application]),
     );

@@ -72,12 +72,15 @@ export function calculateCompletedRecruitmentCycleNumbers(input: {
 export function resolveRecruitmentCycle(input: {
   readonly applications: readonly RecruitmentApplication[];
   readonly policy: RecruitmentCyclePolicy;
+  /** Who has a job by now: one person holds one, so these are not taken on. */
+  readonly employed?: ReadonlySet<string>;
 }): RecruitmentCycleDecision {
   validateRecruitmentPolicy(input.policy);
   validateApplications(input.applications);
 
   const preferencesByAgent = new Map<string, RecruitmentApplication[]>();
   for (const application of input.applications) {
+    if (input.employed?.has(application.agentId) === true) continue;
     const preferences = preferencesByAgent.get(application.agentId) ?? [];
     preferences.push(application);
     preferencesByAgent.set(application.agentId, preferences);
@@ -143,9 +146,11 @@ export function resolveRecruitmentCycle(input: {
         agentId: application.agentId,
         occupationName: application.occupationName,
         status: 'rejected',
-        reason: acceptedAgentIds.has(application.agentId)
-          ? 'agent-matched-elsewhere'
-          : 'capacity-exhausted',
+        reason:
+          acceptedAgentIds.has(application.agentId) ||
+          input.employed?.has(application.agentId) === true
+            ? 'agent-matched-elsewhere'
+            : 'capacity-exhausted',
       } as const;
     });
 

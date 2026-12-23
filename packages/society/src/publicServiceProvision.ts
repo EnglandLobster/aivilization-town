@@ -180,16 +180,6 @@ export function staffedCareWindowAt(
     : { startsAt, staffedAdmitted: 0 };
 }
 
-/** The tuition a resident pays for a staffed course: nothing while compulsory, otherwise all of it. */
-export function staffedTuitionCents(input: {
-  readonly tuitionCents: number;
-  readonly compulsory: boolean;
-}): number {
-  if (!safeInteger(input.tuitionCents, 0, Number.MAX_SAFE_INTEGER))
-    throw Error('invalid-public-service-provision');
-  return input.compulsory ? 0 : input.tuitionCents;
-}
-
 /** Adds revenue and a served count to the recorded provision counters; zero amounts are ignored. */
 export function recordProvisionService(
   s: PublicServiceProvisionState,

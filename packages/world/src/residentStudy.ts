@@ -11,13 +11,11 @@ import {
   evaluateStudyCost,
   applyStudyEfficiency,
   evaluateAutomaticPromotion,
-  isCompulsoryLevel,
   quoteStudyTuition,
   publicFundsSplit,
   spendableCents,
   PUBLIC_SERVICES_POLICY,
   postForService,
-  staffedTuitionCents,
   type ElapsedStudyEvent,
   type ElapsedStudySession,
   type StudyTerms,
@@ -31,7 +29,7 @@ import {
   type RefusalReason,
 } from '@aivilization/sim-core';
 import type { WorldCommandPolicies } from './agentActions';
-import { applyWorldEvent, type WorldProjection } from './projection';
+import { applyWorldEvent, type WorldAgentState, type WorldProjection } from './projection';
 import { agentMoodEfficiency } from './mood';
 import type { WorldEvent } from './events';
 import { assertAgentStudyPayload } from './commands';
@@ -129,6 +127,9 @@ function moodStudyMultiplier(
     : agentMoodEfficiency({ projection: w, agentId: actorId, policy: mood }).multiplier;
 }
 
+const isPupil = ({ lifeStage }: WorldAgentState): boolean =>
+  lifeStage === 'child' || lifeStage === 'teen';
+
 /** Quote the explicitly retained initial educational institution. Never accepts a resident-supplied rate. */
 export function quoteResidentStudy(
   w: WorldProjection,
@@ -144,6 +145,7 @@ export function quoteResidentStudy(
   if (w.publicServices) return quoteFundedStudy(w, actorId, durationSeconds, level, mood);
   const cost = evaluateStudyCost({
     level,
+    pupil: isPupil(a),
     durationSeconds,
     balance: a.balance,
     inventory: a.inventory,
@@ -250,7 +252,13 @@ function quoteFundedStudy(
   const policy = w.residentStudy!.configuration.education,
     a = w.agents[actorId]!,
     provision = w.publicServices?.provision;
-  const quote = quoteStudyTuition({ level, durationSeconds, treasuryBalance: null, policy });
+  const quote = quoteStudyTuition({
+    level,
+    pupil: isPupil(a),
+    durationSeconds,
+    treasuryBalance: null,
+    policy,
+  });
   if (!quote) return { accepted: false, reason: 'study-tuition-undefined' };
   const tuitionCents = roundCents(quote.tuition);
   if (provision && a.locationId && servicePostLocations(w, 'education').includes(a.locationId)) {
@@ -259,10 +267,7 @@ function quoteFundedStudy(
       postForService(provision.policy, 'education').perStaff *
       onDutyStaff(w, 'education', a.locationId, w.clock.now);
     if (active < cap) {
-      const residentCents = staffedTuitionCents({
-        tuitionCents,
-        compulsory: isCompulsoryLevel(level, policy),
-      });
+      const residentCents = tuitionCents - quote.publicShare;
       if (residentCents > spendableCents(a.balance))
         return { accepted: false, reason: 'study-resident-share-unaffordable' };
       return {
@@ -286,7 +291,7 @@ function quoteFundedStudy(
     }
   }
   const split = publicFundsSplit({
-    amountCents: isCompulsoryLevel(level, policy) ? tuitionCents : 0,
+    amountCents: quote.publicShare,
     accountCents: spendableCents(publicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.tuition)),
     treasuryCents: spendableCents(w.treasury),
   });

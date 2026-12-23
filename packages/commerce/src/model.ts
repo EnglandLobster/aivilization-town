@@ -283,6 +283,7 @@ export const PAYMENT_PURPOSES = [
   'remittance',
   'rent',
   'medical',
+  'tuition',
   'fee',
   'other',
 ] as const;
@@ -297,6 +298,7 @@ export const PAYMENT_PURPOSE_LABELS: Readonly<Record<PaymentPurpose, string>> = 
   remittance: '寄钱',
   rent: '房租',
   medical: '看病',
+  tuition: '学费',
   fee: '费用',
   other: '其他',
 };

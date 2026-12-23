@@ -2,6 +2,7 @@ import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { outsideMarketRefusal } from '../townFacilities';
 import { publicHousingSource } from '../publicHousing';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
+import { hasActiveFormalEmployment } from './enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
@@ -642,6 +643,8 @@ export function handleAgentApplyJobCommand(input: {
           : reason
         : reason,
     );
+  if (hasActiveFormalEmployment(input.projection, agent.agentId))
+    return refuse(refusal('already-employed', { job: String(agent.job) }));
   if (made.length >= allowed) return refuse(refusal('job-applications-spent', { allowed }));
 
   const payload = payloadResult.payload;

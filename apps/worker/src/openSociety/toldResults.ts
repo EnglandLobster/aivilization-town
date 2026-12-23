@@ -25,6 +25,8 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly kind: 'public-post';
       readonly post: string;
       readonly accepted: boolean;
+      /** They had a job by then. */
+      readonly employed: boolean;
       /** Who got it instead. */
       readonly taken: readonly string[];
     }
@@ -70,7 +72,7 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           },
         ];
       case 'JobApplicationResolved': {
-        const { agentId, occupationName: post, status } = event.payload;
+        const { agentId, occupationName: post, status, reason } = event.payload;
         const taken = events.flatMap((other) =>
           other.type === 'JobApplicationResolved' &&
           other.payload.occupationName === post &&
@@ -88,6 +90,7 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
               kind: 'public-post',
               post,
               accepted,
+              employed: reason === 'agent-matched-elsewhere',
               taken: accepted ? [] : taken,
             },
           },
@@ -187,7 +190,9 @@ export function resultText(
       return `${when} 你申请的公职「${result.post}」${
         result.accepted
           ? '录上了'
-          : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}`
+          : result.employed
+            ? '没录上：放榜时你已经有工作了，一个人只能有一份'
+            : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}`
       }`;
     case 'paid-at-signing':
       return `${when} 约定 ${result.agreementId} 签成，钱当场就付了：${result.transfers

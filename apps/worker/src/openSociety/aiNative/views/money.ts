@@ -3,7 +3,8 @@
  */
 import { readW4BankingState } from '@aivilization/world';
 import { computeActorCreditFacts } from '../../justiceCredit';
-import { ledgerMoneyEntries } from '../../ledger/ledger';
+import { dailySums, ledgerMoneyViewsFor } from '../../ledger/ledger';
+import { ledgerPartyName } from '../../ledger/partyName';
 import { buildBankMortgageView, buildHouseholdLedgerSection } from '../../mortgage/view';
 import { centsToYuan, formatTownTime } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
@@ -96,7 +97,7 @@ export function queryBank(input: AiQueryInput, args: AiQueryArgs) {
   };
 }
 
-export function queryLedger(input: AiQueryInput, args: AiQueryArgs) {
+export function queryLedger(input: AiQueryInput) {
   const { state, actorId } = input;
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
@@ -108,25 +109,19 @@ export function queryLedger(input: AiQueryInput, args: AiQueryArgs) {
       name: e.name,
       cashYuan: centsToYuan(e.balance),
     }));
-  const allMoney = state.ledger === undefined ? [] : ledgerMoneyEntries(state.ledger);
-  const entries = allMoney
-    .filter(
-      (e) =>
-        args.scope !== 'mine' ||
-        e.actorId === actorId ||
-        e.entries.some((line) => line.accountId === actorId),
-    )
+  // What others pay each other is theirs: these are the resident's own payments and their firms'.
+  const entries = dailySums(ledgerMoneyViewsFor(state, actorId), dayMs)
     .slice(-100)
-    .map((e) => ({
-      id: e.id,
-      at: formatTownTime(e.at, dayMs),
-      purpose: e.purpose,
-      reason: e.reason,
-      entries: e.entries.map((line) => ({
-        accountId: line.accountId,
-        sector: line.sector,
-        amountYuan: centsToYuan(line.amount),
-      })),
+    .map((one) => ({
+      at: formatTownTime(one.at, dayMs),
+      account: one.accountId.startsWith('enterprise:')
+        ? one.accountId.slice('enterprise:'.length)
+        : 'you',
+      amountYuan: centsToYuan(one.direction === 'in' ? one.amountCents : -one.amountCents),
+      with: ledgerPartyName(state, input.manifest, one.counterparty),
+      purpose: one.purposeLabel,
+      ref: one.ref,
+      note: one.note,
     }));
   const household = buildHouseholdLedgerSection({
     state,

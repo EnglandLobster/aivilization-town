@@ -801,6 +801,77 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'public-post',
+    domain: 'employment-business',
+    description:
+      'Apply for a public post, be taken on at midnight, work a shift there and be paid; one person holds one job',
+    async run(ctx) {
+      const world = () => ctx.runtime.state.world;
+      const post = '护士';
+      const [nurse] = buildersIn(ctx.runtime.manifest) as [string];
+      const employee = Object.values(world().enterprises)
+        .flatMap((firm) => firm.employeeAgentIds.map(String))
+        .find((id) => ctx.wakeableIds.includes(id))!;
+      const apply = (id: string) =>
+        ctx.call(id, 'job_employment', { action: 'apply', public_post: post });
+      const refusedFor = async (id: string) => {
+        const answer = await apply(id);
+        if (!answer.content.includes('already-employed'))
+          throw new Error(`${id} holds a job and may apply for another: ${answer.content}`);
+      };
+      await refusedFor(employee);
+      await ctx.mustOk(nurse, 'job_employment', { action: 'apply', public_post: post });
+      ctx.advance(DAY_MS - (world().clock.now % DAY_MS));
+      if (!ctx.brief(nurse).includes(`「${post}」录上了`))
+        throw new Error('taken on, and not told so');
+      await refusedFor(nurse);
+
+      ctx.advance(9 * HOUR_MS);
+      const place = world().publicLabor!.configuration.occupationPlaces![post]![0]!;
+      await ctx.goToAndArrive(nurse, place);
+      const before = ctx.balanceOf(nurse);
+      await ctx.mustOk(nurse, 'work_shift', { action: 'start', hours: 4 });
+      ctx.advance(5 * HOUR_MS);
+      if (ctx.balanceOf(nurse) <= before) throw new Error('a shift at a public post paid nothing');
+    },
+  },
+  {
+    id: 'school-week',
+    domain: 'daily-life',
+    description:
+      'A pupil goes to the public school five days and pays nothing; a grown person pays the course and finds it in their books',
+    async run(ctx) {
+      const world = () => ctx.runtime.state.world;
+      const school = 'county-school';
+      const pupil = Object.values(world().agents)
+        .filter((one) => one.lifeStage === 'teen' && one.educationLevel === 2)
+        .map((one) => String(one.agentId))
+        .sort()[0];
+      if (pupil === undefined) throw new Error('no pupil in town');
+      const until = (day: number, hour: number) =>
+        ctx.advance(day * DAY_MS + hour * HOUR_MS - world().clock.now);
+      for (let day = 1; day <= 5; day++) {
+        until(day, 7.5);
+        await ctx.goToAndArrive(pupil, school);
+        const { balance, educationScore } = world().agents[pupil]!;
+        const class_ = await ctx.mustOk(pupil, 'health_or_study', { action: 'study', hours: 3 });
+        if (/现金 −/u.test(class_.content)) throw new Error(`a pupil paid: ${class_.content}`);
+        until(day, 12);
+        const now = world().agents[pupil]!;
+        if (now.educationScore <= educationScore) throw new Error(`day ${day}: learnt nothing`);
+        if (now.balance < balance) throw new Error(`day ${day}: school took a pupil's money`);
+        await ctx.goToAndArrive(pupil, now.residenceLocationId!);
+      }
+
+      const [adult] = buildersIn(ctx.runtime.manifest) as [string];
+      until(6, 8);
+      await ctx.goToAndArrive(adult, school);
+      await ctx.mustOk(adult, 'health_or_study', { action: 'study', hours: 1 });
+      const books = await ctx.mustOk(adult, 'query_table', { topic: 'ledger', scope: 'mine' });
+      if (!books.content.includes('学费')) throw new Error(`no fee in the books: ${books.content}`);
+    },
+  },
+  {
     id: 'online-and-gig-logistics',
     domain: 'online-logistics',
     description: 'Order online, wait for the parcel, collect it',

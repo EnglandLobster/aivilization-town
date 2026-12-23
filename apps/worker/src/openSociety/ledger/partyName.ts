@@ -1,0 +1,41 @@
+import { parseEnterprisePartyId } from '@aivilization/world';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import { residentIdentity } from '../residentIdentity';
+import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import type { LedgerParty } from './ledger';
+
+/** Somebody one deals with, by the name and the ID one can call them by. */
+export function partyNameOf(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  id: string,
+): string {
+  const firmId = parseEnterprisePartyId(id);
+  if (firmId !== undefined) {
+    const firm = state.world.enterprises[firmId];
+    return firm === undefined ? id : `${firm.name}（${id}）`;
+  }
+  if (id === PUBLIC_CREDITOR || id === 'public') return '镇公共账户';
+  const display = residentIdentity(state, manifest, id)?.displayName;
+  return display === undefined || display === id ? id : `${display}（${id}）`;
+}
+
+/** The other side of a payment in the books. */
+export function ledgerPartyName(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  party: LedgerParty,
+): string {
+  switch (party.kind) {
+    case 'resident':
+      return partyNameOf(state, manifest, party.id);
+    case 'enterprise':
+      return partyNameOf(state, manifest, `enterprise:${party.id}`);
+    case 'public':
+      return '镇公共账户';
+    case 'service':
+      return '镇上的公共服务';
+    case 'other':
+      return '镇外';
+  }
+}

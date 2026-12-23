@@ -144,6 +144,9 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
         ...v0.society.education,
         // Compulsory education and basic training are public: 2 yuan per study hour.
         investment: { ...v0.society.education.investment, currencyCostPerHour: 200 },
+        // A public high school in a county takes about 800 yuan a term, some 880 hours of class:
+        // 0.9 yuan an hour from its pupils. Grown people pay the course in full.
+        system: { ...v0.society.education.system, pupilFeePerHour: { 3: 90 } },
       },
       survival: {
         ...v0.society.survival,

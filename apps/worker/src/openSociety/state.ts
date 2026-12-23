@@ -66,7 +66,7 @@ import { recordResultsToTell } from './toldResults';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
 import { applyActivityEvent } from '@aivilization/society';
-import { foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
+import { emptyLedgerState, foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
 import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
@@ -320,6 +320,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     revision: 0,
     worldSequence: 0,
     world: structuredClone(manifest.initialWorld),
+    ledger: emptyLedgerState(),
     information: emptyInformationState(),
     ...(manifest.resourceControlPolicy
       ? { resourceControlPolicy: manifest.resourceControlPolicy }

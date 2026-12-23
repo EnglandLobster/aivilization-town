@@ -221,18 +221,18 @@ function purposeOfReason(reason: string, eventType: string): PaymentPurpose {
   const r = reason.toLowerCase();
   if (r.includes('payments.transfer')) return 'other';
   if (r.includes('care') || r.includes('family')) return 'family';
-  if (r.includes('wage')) return 'wages';
+  if (/wage|labor|salary/u.test(r)) return 'wages';
   if (r.includes('tax') || r.includes('filing') || r.includes('fee')) return 'fee';
   if (r.includes('rent') || r.includes('upkeep')) return 'rent';
   if (r.includes('medical') || r.includes('clinic')) return 'medical';
+  if (r.includes('study')) return 'tuition';
   if (r.includes('obligation') || r.includes('case') || r.includes('loan')) return 'debt';
   if (
     r.includes('trade') ||
     r.includes('order') ||
     r.includes('commerce') ||
     r.includes('goods') ||
-    eventType === 'ResidentCommerceCommitted' ||
-    eventType === 'ResidentAgreementSettled'
+    eventType === 'ResidentCommerceCommitted'
   )
     return 'goods';
   return 'other';
@@ -326,6 +326,10 @@ export function foldLedgerWorldEvents(
         (PAYMENT_PURPOSES as readonly string[]).includes(receipt.purpose)
           ? (receipt.purpose as PaymentPurpose)
           : purposeOfReason(tx.reason, event.type);
+      // What an agreement, an obligation or a case moved says which one it was.
+      const ref =
+        receipt?.ref ??
+        (event.type === 'ResidentAgreementSettled' ? str(event.payload.ref) : undefined);
       addMoney({
         id: tx.transactionId,
         at,
@@ -334,7 +338,7 @@ export function foldLedgerWorldEvents(
         reason: tx.reason,
         purpose,
         ...(receipt?.note === undefined ? {} : { note: receipt.note }),
-        ...(receipt?.ref === undefined ? {} : { ref: receipt.ref }),
+        ...(ref === undefined ? {} : { ref }),
         ...(receipt?.actorId === undefined ? {} : { actorId: receipt.actorId }),
         entries: tx.entries.map((entry) => ({
           accountId: entry.account.accountId,
@@ -707,6 +711,32 @@ export function ledgerMoneyViewsFor(
   }
   perLedger.set(cacheKey, out);
   return out;
+}
+
+/** The same payment made over and over in a day (wages by the minute) as the one sum it comes to. */
+export function dailySums(
+  views: readonly LedgerMoneyView[],
+  dayMs: number,
+): readonly LedgerMoneyView[] {
+  const sums = new Map<string, LedgerMoneyView>();
+  for (const one of views) {
+    const key = JSON.stringify([
+      Math.floor(one.at / dayMs),
+      one.accountId,
+      one.direction,
+      one.counterparty,
+      one.purpose,
+      one.ref,
+      // Two gifts, two orders stay two: only what the clock pays is added up.
+      one.purpose === 'wages' ? '' : one.id,
+    ]);
+    const before = sums.get(key);
+    sums.set(
+      key,
+      before === undefined ? one : { ...one, amountCents: before.amountCents + one.amountCents },
+    );
+  }
+  return [...sums.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
 }
 
 function counterPartyMatchesOther(counterparty: LedgerParty, wanted: string): boolean {

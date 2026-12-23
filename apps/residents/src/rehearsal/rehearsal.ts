@@ -673,7 +673,7 @@ async function play(
           if (options.watch === id) options.print?.(`${question}\n${brief}`);
           for (const wrong of unreadable(brief, townRecords(), vocabulary))
             report('words', id, wrong.key, brief, wrong.fact);
-          return Promise.resolve('{"come": true}');
+          return Promise.resolve('搬');
         },
       });
     },

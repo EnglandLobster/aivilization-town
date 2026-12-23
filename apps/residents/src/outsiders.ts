@@ -11,7 +11,7 @@ import type { OpenSocietyRuntime } from '@aivilization/worker';
 
 const QUESTION = [
   '你就是下面说的这个人，自己决定要不要搬去这个镇生活。搬不搬都可以，按你自己的情况想。',
-  '只回答一个 JSON：搬就写 {"come": true}，不搬就写 {"come": false}。',
+  '只用一个词回答：「搬」或「不搬」。',
 ].join('\n');
 
 /** The run's limit of people in town: what the operator named, else half as many again as founded. */
@@ -20,8 +20,8 @@ export const populationLimitOf = (runtime: OpenSocietyRuntime, named?: number): 
 
 /** The answer in a model's text; undefined when there is none. */
 export function comes(text: string): boolean | undefined {
-  const answer = /"come"\s*:\s*(true|false)/u.exec(text)?.[1];
-  return answer === undefined ? undefined : answer === 'true';
+  const said = /^[\s「“"'*]*(不搬|搬)(?!不)/u.exec(text)?.[1];
+  return said === undefined ? undefined : said === '搬';
 }
 
 export type OutsiderOutcome = {

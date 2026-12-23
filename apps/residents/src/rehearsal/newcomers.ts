@@ -6,6 +6,7 @@
  */
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import { outsideCandidateId } from '@aivilization/society';
+import { serviceStateOf } from '@aivilization/world';
 import { isAt, type Deal, type Step } from './dealers';
 import { shopkeepers } from './builders';
 
@@ -130,6 +131,15 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           brings: '房主答应',
           reached: (state) => lease(state)?.status === 'accepted',
           written: (state) => new RegExp(`ref_id="${lease(state)?.id}", answer="accept"`, 'u'),
+        },
+        {
+          who: stays,
+          brings: '他到了租下的房子',
+          reached: (state) =>
+            Object.values(serviceStateOf(state.world).useRights).some(
+              (right) => right.customerId === stays && isAt(state, stays, right.locationId),
+            ),
+          written: () => /^go_to\(destination="[^"]+"\)$/u,
         },
         {
           who: stays,

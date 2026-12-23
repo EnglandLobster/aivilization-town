@@ -383,7 +383,11 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       altCandidates.length > 0
         ? !affords(input, altPool[0]!.unitPrice * quantity)
           ? `别处有现货，最便宜 ${centsToYuan(altPool[0]!.unitPrice)} 元/份，你现在的钱不够买 ${quantity} 份。`
-          : `其他地点有现货，可参考下方 candidates（或先 go_to 到对应地点再用 market_buy(item_or_offer_id="${altCandidates[0]!.id}", quantity=${quantity})）；也可调用 query_table(topic="market", filter="${fallbackQuery}")。`
+          : `别处有现货：${
+              altPool[0]!.counter === true || altPool[0]!.deliveryMode === 'in-person'
+                ? `先 go_to(destination="${altPool[0]!.placeId}")，到了再 `
+                : ''
+            }market_buy(item_or_offer_id="${altCandidates[0]!.id}", quantity=${quantity})；其余见下方 candidates 或 query_table(topic="market", filter="${fallbackQuery}")。`
         : legalCapacityOf(input.state, input.actorId) !== 'full' &&
             outsideAskCents(input, fallbackQuery) !== undefined
           ? '镇上现在没有现货。从口岸进货要大人来办，可以托家里人。'

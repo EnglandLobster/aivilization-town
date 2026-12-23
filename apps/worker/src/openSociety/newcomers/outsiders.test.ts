@@ -1,0 +1,31 @@
+import { outsideCandidate } from '@aivilization/society';
+import { expect, test } from 'vitest';
+import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { initialOpenSocietyState } from '../state';
+import { outsiderBrief } from './outsiders';
+
+test('a town with no work and no room says so', () => {
+  const manifest = createTownManifest({
+    profile: 'county-g2',
+    count: 40,
+    ...townLifeFeatures(1),
+  });
+  const state = initialOpenSocietyState(manifest);
+  const { world } = state;
+  const labor = world.publicLabor!;
+  const full = {
+    ...state,
+    world: {
+      ...world,
+      publicLabor: { ...labor, configuration: { ...labor.configuration, occupationSeats: {} } },
+      locations: Object.fromEntries(
+        Object.entries(world.locations).map(([id, place]) => [id, { ...place, capacity: 0 }]),
+      ),
+    },
+  };
+  const candidate = outsideCandidate(manifest.townDefinition!.w3!.outsideCandidates!, 1);
+  const brief = (of: typeof state) => outsiderBrief({ state: of, manifest }, candidate);
+  expect(brief(state)).toContain('还能住 1 人，房主');
+  expect(brief(full)).toContain('镇上现在招人的：没有');
+  expect(brief(full)).toContain('镇上现在有空的住处：没有');
+});

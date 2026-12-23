@@ -91,7 +91,7 @@ describe('boundary flows', () => {
       classifyBoundaryAccount({
         sector: 'external',
         accountId: 'external:outside-town',
-        reason: 'resident-immigration',
+        reason: 'moved-in-with-savings',
       }),
     ).toBe('transfers');
   });
@@ -297,7 +297,7 @@ describe('balance-of-payments fold', () => {
       'medical-treatment',
       'outside-market-spread',
       'minted-wage',
-      'resident-immigration',
+      'moved-in-with-savings',
       'mystery',
     ] as const;
     const transactions = Array.from({ length: 250 }, (_, index) => {

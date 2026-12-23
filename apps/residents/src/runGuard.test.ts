@@ -1,6 +1,6 @@
 /** A real-model run stays within its limits, across stops, and never acts on another model's words. */
 import { expect, test } from 'vitest';
-import { createRunGuard, NO_USAGE, tokensOf, type RunUsage } from './runGuard';
+import { createRunGuard, NO_USAGE, tokensOf, type MachineModels, type RunUsage } from './runGuard';
 
 const answer = (model: string, prompt = 900, completion = 100) =>
   new Response(
@@ -10,6 +10,7 @@ function guarded(
   respond: () => Response | Promise<Response>,
   maxTotalTokens = 10_000,
   before: RunUsage = NO_USAGE,
+  servedModel: string | MachineModels = 'ours',
 ) {
   const told: string[] = [];
   const guard = createRunGuard({
@@ -17,7 +18,8 @@ function guarded(
     keep: () => {},
     concurrency: 1,
     maxTotalTokens,
-    servedModel: 'ours',
+    servedModel,
+    onAnswer: ({ machine }) => machine !== undefined && told.push(`by ${machine}`),
     drain: (reason) => told.push(`drain ${reason}`),
     stop: (reason) => told.push(`stop ${reason}`),
     fetch: () => Promise.resolve(respond()),
@@ -53,6 +55,28 @@ test('another model, a refused key and a spent quota end the run at the first an
     await expect(ask()).rejects.toThrow(reason);
     expect(told).toEqual([`stop ${reason}`]);
     expect(guard.usage().requests).toBe(1);
+  }
+});
+
+test('behind one address each machine answers under its own name, or the address is left', async () => {
+  const machines = { header: 'x-backend', models: { big: 'Ours-Q4', small: 'ours-q3' } };
+  const from = (machine: string | undefined, model: string) => () =>
+    new Response(JSON.stringify({ model, usage: { prompt_tokens: 9, completion_tokens: 1 } }), {
+      headers: machine === undefined ? {} : { 'x-backend': machine },
+    });
+  for (const [machine, model] of Object.entries(machines.models)) {
+    const { ask, told } = guarded(from(machine, model), 10_000, NO_USAGE, machines);
+    await ask();
+    expect(told).toEqual([`by ${machine}`]);
+  }
+  for (const [machine, model] of [
+    ['big', 'ours-q3'],
+    ['third', 'ours-q3'],
+    [undefined, 'ours-q3'],
+  ] as const) {
+    const { ask, told } = guarded(from(machine, model), 10_000, NO_USAGE, machines);
+    await expect(ask()).rejects.toThrow('model-mismatch');
+    expect(told).toEqual([`stop model-mismatch:${machine ?? 'unnamed'}:${model}`]);
   }
 });
 

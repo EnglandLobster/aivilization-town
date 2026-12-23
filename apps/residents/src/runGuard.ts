@@ -9,13 +9,30 @@ import { estimateTokens } from './brainInput/tokens';
  *   process: the caller keeps `usage` across stops. Near the limit the backend drains (no new wake,
  *   running ones finish); a request that could pass the limit is not sent. A request whose answer
  *   never came counts at its worst.
- * - `servedModel`: the name the server must answer with. Another model's words never reach a resident.
+ * - `servedModel`: the name the server must answer with, or behind one address with several machines
+ *   the name each of them has. Another model's words never reach a resident.
  * - An answer about access, quota or rate ends its use: asking again would not help.
  */
 /** What a request may answer when it states no `max_tokens`. */
 const UNSTATED_OUTPUT_TOKENS = 8_192;
 /** Left for the wakes that are running when the drain begins: above nine in ten whole wakes. */
 const DRAIN_TOKENS_PER_WAKE = 250_000;
+
+/** Several machines behind one address: the header that says which one answered, and its model. */
+export type MachineModels = {
+  readonly header: string;
+  readonly models: Readonly<Record<string, string>>;
+};
+/** One answer as it came back: which machine gave it, to whose session, how long it took. */
+export type ServedAnswer = {
+  readonly at: string;
+  readonly machine?: string;
+  readonly session?: string;
+  readonly elapsedMs: number;
+  readonly promptTokens: number;
+  readonly cachedPromptTokens: number;
+  readonly completionTokens: number;
+};
 
 export type RunUsage = {
   readonly requests: number;
@@ -60,7 +77,9 @@ export function createRunGuard(input: {
   readonly keep: (usage: RunUsage) => void;
   readonly concurrency: number;
   readonly maxTotalTokens?: number;
-  readonly servedModel?: string;
+  readonly servedModel?: string | MachineModels;
+  /** Hears of every answer that counts. */
+  readonly onAnswer?: (answer: ServedAnswer) => void;
   /** Start no wake any more; the running ones finish. */
   readonly drain: (reason: string) => void;
   /** End now: no request can or may succeed. */
@@ -91,6 +110,16 @@ export function createRunGuard(input: {
     }
     return new Error(halted);
   };
+  /** The machine that answered, as itself; an error says who answered as what. */
+  const servedBy = (headers: Headers, model: unknown): { readonly machine?: string } => {
+    const { servedModel } = input;
+    if (servedModel === undefined || model === servedModel) return {};
+    if (typeof servedModel === 'string') throw halt(`model-mismatch:${String(model)}`);
+    const machine = headers.get(servedModel.header) ?? 'unnamed';
+    if (!Object.hasOwn(servedModel.models, machine) || servedModel.models[machine] !== model)
+      throw halt(`model-mismatch:${machine}:${String(model)}`);
+    return { machine };
+  };
   const near = () => {
     if (tokensOf(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
   };
@@ -113,6 +142,7 @@ export function createRunGuard(input: {
         near();
       };
       const unanswered = () => settle({ unansweredTokens: usage.unansweredTokens + worst });
+      const sentAt = Date.now();
       let status: number;
       let headers: Headers;
       let text: string;
@@ -153,12 +183,20 @@ export function createRunGuard(input: {
           completionTokens: usage.completionTokens + numberOf(used.completion_tokens),
         });
       }
-      if (
-        answer !== undefined &&
-        input.servedModel !== undefined &&
-        answer.model !== input.servedModel
-      )
-        throw halt(`model-mismatch:${String(answer.model)}`);
+      if (answer !== undefined) {
+        const by = servedBy(headers, answer.model);
+        const session = new Headers(init?.headers).get('x-session-id');
+        const details = used?.prompt_tokens_details as Record<string, unknown> | undefined;
+        input.onAnswer?.({
+          at: new Date().toISOString(),
+          ...by,
+          ...(session === null ? {} : { session }),
+          elapsedMs: Date.now() - sentAt,
+          promptTokens: numberOf(used?.prompt_tokens),
+          cachedPromptTokens: numberOf(details?.cached_tokens),
+          completionTokens: numberOf(used?.completion_tokens),
+        });
+      }
       return new Response(text, { status, headers });
     },
   };

@@ -14,6 +14,8 @@
 //      "concurrency": 4, "contextWindowTokens": 131072, "compactTokens": 48000,
 //      "hardLimitTokens": 64000, "maxTotalTokens": 50000000,
 //      "extraBody": { "strata_prefix": { "messages": 1 } } }, …]
+// An address with several machines behind it names them: "machines": { "header": "x-backend",
+//   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
 // A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -74,6 +76,35 @@ const running = () =>
 const used = () => {
   const file = join(town, 'llm-backends.json');
   return existsSync(file) ? json(file).backends : {};
+};
+/** The last start's answers by machine, and how often a resident's next answer came from another. */
+const machines = (backend, from) => {
+  const file = join(town, 'llm-answers.jsonl');
+  const answers = existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+        .filter((one) => one.backend === backend && one.machine && Date.parse(one.at) >= from)
+    : [];
+  const by = new Map();
+  const last = new Map();
+  let moved = 0;
+  for (const one of answers) {
+    by.set(one.machine, [...(by.get(one.machine) ?? []), one]);
+    if (one.session === undefined) continue;
+    if (last.has(one.session) && last.get(one.session) !== one.machine) moved += 1;
+    last.set(one.session, one.machine);
+  }
+  const sum = (list, field) => list.reduce((all, one) => all + one[field], 0);
+  const lines = [...by].sort().map(([machine, list]) => {
+    const took = list.map((one) => one.elapsedMs).sort((a, b) => a - b);
+    const second = (share) => (took[Math.floor(took.length * share)] / 1000).toFixed(1);
+    const cached = sum(list, 'cachedPromptTokens') / Math.max(1, sum(list, 'promptTokens'));
+    const people = new Set(list.map((one) => one.session)).size;
+    return `  ${machine}：答了 ${list.length} 次，${people} 位居民；缓存命中 ${(100 * cached).toFixed(1)}%；中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`;
+  });
+  return by.size === 0 ? [] : [...lines, `  居民中途换机器 ${moved} 次`];
 };
 const total = (one) => one.promptTokens + one.completionTokens + one.unansweredTokens;
 /** The town's clock as the log last told it; before the first run, the hour it opens at. */
@@ -298,6 +329,7 @@ function status() {
     lines.push(
       `【${name}】${stopped === undefined ? '' : `已停用（${stopped.at}：${stopped.why}）；`}共请求 ${usage.requests}，总 token ${total(usage)}${maxTotalTokens ? `，上限 ${maxTotalTokens}` : ''}（输入 ${usage.promptTokens}，其中缓存 ${usage.cachedPromptTokens}；输出 ${usage.completionTokens}；没等到回答的按最多算 ${usage.unansweredTokens}）`,
       `  这一次：${wakes} 次醒来，${since('requests')} 次请求${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`,
+      ...machines(name, from),
     );
   }
   if (began !== undefined && at > began.clock) {

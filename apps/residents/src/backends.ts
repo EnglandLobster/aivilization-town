@@ -1,9 +1,16 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OpenAiCompatibleFetch } from '@aivilization/llm';
 import { replaceFileDurably } from './durableFile';
 import type { ResidentDriverConfig } from './residentDriver';
-import { createRunGuard, NO_USAGE, tokensOf, type RunGuard, type RunUsage } from './runGuard';
+import {
+  createRunGuard,
+  NO_USAGE,
+  tokensOf,
+  type MachineModels,
+  type RunGuard,
+  type RunUsage,
+} from './runGuard';
 
 /**
  * The model backends a run thinks on. One is a list of one: there is no other way to run.
@@ -16,6 +23,8 @@ import { createRunGuard, NO_USAGE, tokensOf, type RunGuard, type RunUsage } from
  *   when none is left.
  */
 export const BACKENDS_FILE = 'llm-backends.json';
+/** One line per answer: which backend and machine, to whose session, how long, how many tokens. */
+export const ANSWERS_FILE = 'llm-answers.jsonl';
 /** With another backend to go to, this many failures in a row are enough. */
 const SILENT_AFTER = 6;
 
@@ -31,9 +40,15 @@ export type BackendSettings = {
   readonly compactTokens: number;
   readonly hardLimitTokens: number;
   readonly maxTotalTokens: number;
+  /**
+   * Several machines behind this address: the header that names the one that answered, and the
+   * exact model name each answers with. Without it the answer's name is `model` itself.
+   */
+  readonly machines?: MachineModels;
   /** Merged into every request to this backend, e.g. what only one's own server understands. */
   readonly extraBody?: Readonly<Record<string, unknown>>;
 };
+/** The optional ones are the objects. */
 const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'object'>> = {
   name: 'text',
   endpoint: 'text',
@@ -45,6 +60,7 @@ const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'object'
   hardLimitTokens: 'count',
   maxTotalTokens: 'count',
   extraBody: 'object',
+  machines: 'object',
 };
 
 export function parseBackends(value: unknown): readonly BackendSettings[] {
@@ -67,6 +83,14 @@ export function parseBackends(value: unknown): readonly BackendSettings[] {
             : given === undefined ||
               (given !== null && typeof given === 'object' && !Array.isArray(given));
       if (!right) fail(`${String(one.name)}: ${key}`);
+    }
+    if (one.machines !== undefined) {
+      const { header, models } = one.machines as Record<string, unknown>;
+      const named = models !== null && typeof models === 'object' ? Object.values(models) : [];
+      if (typeof header !== 'string' || header === '' || named.length === 0)
+        fail(`${String(one.name)}: machines needs a header and models`);
+      if (named.some((model) => typeof model !== 'string' || model === ''))
+        fail(`${String(one.name)}: machines.models`);
     }
     if (names.has(one.name as string)) fail(`two are named ${String(one.name)}`);
     names.add(one.name as string);
@@ -92,7 +116,7 @@ export type BackendPlan = {
   readonly name: string;
   readonly concurrency: number;
   readonly maxTotalTokens?: number;
-  readonly servedModel?: string;
+  readonly servedModel?: string | MachineModels;
   /** The driver's settings, its requests sent through `fetch`. */
   readonly configure: (fetch: OpenAiCompatibleFetch | undefined) => ResidentDriverConfig;
 };
@@ -152,6 +176,11 @@ export function openBackends(input: {
       concurrency,
       ...(maxTotalTokens === undefined ? {} : { maxTotalTokens }),
       ...(servedModel === undefined ? {} : { servedModel }),
+      onAnswer: (answer) =>
+        appendFileSync(
+          join(input.root, ANSWERS_FILE),
+          `${JSON.stringify({ backend: name, ...answer })}\n`,
+        ),
       drain: (reason) => {
         full.add(name);
         if (!plans.some((one) => takes(one.name))) input.drain(reason);

@@ -255,7 +255,7 @@ export const runCommand: OperatorCommand = {
           name: one.name,
           concurrency: one.concurrency,
           maxTotalTokens: one.maxTotalTokens,
-          servedModel: one.model,
+          servedModel: one.machines ?? one.model,
           configure: configure({}, backendEnvironment(one)),
         }))
       : [

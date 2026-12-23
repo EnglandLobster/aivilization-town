@@ -17,6 +17,7 @@ import {
   COUNTY_PUBLIC_TEMPLATES,
   countyV2OccupationWage,
   type CountyOpening,
+  COUNTY_OPENING_PURSE,
 } from './base';
 import { withG2EbikeOpening } from './ebike';
 import { withoutFakeServiceOpening } from './fakeServices';
@@ -278,21 +279,14 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       'county-supermarket',
       'county-grocery',
     ],
-    treasury: FISHBOWL_TREASURY,
-    bankReserves: FISHBOWL_BANK_RESERVES,
+    treasury: FISHBOWL_SIZE * COUNTY_OPENING_PURSE.treasury,
+    bankReserves: FISHBOWL_SIZE * COUNTY_OPENING_PURSE.bankReserves,
   });
   return deepFreeze({
     opening: withG2ValueLevelOpening(withoutFakeServiceOpening(withG2EbikeOpening(opening, seed))),
     idOfRole: Object.fromEntries(population.people.map(({ role, id }) => [role, id])),
   });
 }
-
-/**
- * The public purse: a month of the four posts' wages and the town's running costs, so public pay
- * is a budget that can run out, not a bottomless pump (the audit's public-post dominance).
- */
-export const FISHBOWL_TREASURY = 6_000_000;
-export const FISHBOWL_BANK_RESERVES = 40 * 240_000;
 
 /**
  * passers-by-v1: who eats and sleeps in town without living here.

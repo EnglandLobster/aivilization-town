@@ -17,7 +17,12 @@ import { COUNTY_RESIDENTIAL_UPGRADE_TERMS, COUNTY_RESIDENTIAL_UPKEEP_COSTS } fro
 import { COUNTY_CAPACITY_TERMS, COUNTY_PREMISES_TERMS } from './premises';
 import { COUNTY_LEGACY_RECIPES, COUNTY_PROCESS_RECIPES } from './recipes';
 import { COUNTY_PORT } from './port';
-import { COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX, COUNTY_SUPERIOR_GRANT } from './society';
+import {
+  COUNTY_OCCUPATIONS,
+  COUNTY_OPENING_PURSE,
+  COUNTY_SECTOR_TAX,
+  COUNTY_SUPERIOR_GRANT,
+} from './society';
 import { COUNTY_SPATIAL } from './spatial';
 import { countyV2W2Terms } from './w2';
 import { countyV2RemittanceRules } from './opening';
@@ -155,8 +160,8 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
     spatial: COUNTY_SPATIAL,
     founding: {
       endowment: {
-        treasury: Math.round(n * 900_000),
-        bankReserves: Math.round(n * 240_000),
+        treasury: n * COUNTY_OPENING_PURSE.treasury,
+        bankReserves: n * COUNTY_OPENING_PURSE.bankReserves,
         marketCommodityReserve: 80,
         marketCurrencyReserve: 50_000,
         // The audit and the outside market read a reference price from each pool. Each pool holds

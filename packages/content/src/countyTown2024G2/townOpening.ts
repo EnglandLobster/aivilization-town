@@ -29,6 +29,7 @@ import {
   type CountyV2Resident,
   type CountyV2StandingCrop,
   type CountyV2Visitor,
+  COUNTY_OPENING_PURSE,
 } from './base';
 import { withG2EbikeOpening } from './ebike';
 import {
@@ -620,8 +621,8 @@ export function endowedTownOpening({
       'county-teahouse',
       'county-inn',
     ],
-    treasury: n * 900_000,
-    bankReserves: n * 240_000,
+    treasury: n * COUNTY_OPENING_PURSE.treasury,
+    bankReserves: n * COUNTY_OPENING_PURSE.bankReserves,
   });
   // Each town's own draws: the seed is shared by the towns that open together.
   const own = `${idPrefix}${seed}`;

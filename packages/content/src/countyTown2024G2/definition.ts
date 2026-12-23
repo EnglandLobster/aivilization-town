@@ -34,14 +34,12 @@ import { buildG2OpeningTenancies, withOpeningTenure } from './tenure';
 import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
 import {
   countyFishbowlOpening,
-  FISHBOWL_BANK_RESERVES,
   FISHBOWL_PUBLIC_OCCUPATIONS,
   FISHBOWL_PUBLIC_WAGE_SHARE,
   FISHBOWL_SIZE,
   FISHBOWL_PASSERS_BY,
   g2PassersBy,
   FISHBOWL_PUBLIC_OPENINGS,
-  FISHBOWL_TREASURY,
   openingPublicPosts,
 } from './fishbowl';
 import { G2_LIVING_NEEDS, withDurablesInUse } from './living';
@@ -727,7 +725,7 @@ function withOwnNewcomers(definition: TownDefinition, idPrefix: string): TownDef
   };
 }
 
-/** What only the street has: its circumstances, its one tenancy, its road and its thin purse. */
+/** What only the street has: its circumstances, its one tenancy, and its road. */
 function streetOf(seed: string) {
   const { opening, idOfRole } = countyFishbowlOpening(seed);
   const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
@@ -739,7 +737,6 @@ function streetOf(seed: string) {
       posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
     }),
     passersBy: FISHBOWL_PASSERS_BY,
-    purse: { treasury: FISHBOWL_TREASURY, bankReserves: FISHBOWL_BANK_RESERVES },
     gen2: { circumstances },
   };
 }
@@ -753,7 +750,6 @@ function endowedOf(terms: CountyOpeningTerms) {
     employment: (base: TownDefinition) => publicEmploymentAtSize(base, opening),
     // The season's visitors eat and sleep in town; no road brings others.
     passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
-    purse: {},
     gen2: { scheduling: GEN2_SCALE_SCHEDULING },
   };
 }
@@ -761,7 +757,7 @@ function endowedOf(terms: CountyOpeningTerms) {
 /** The g2 definition of a town: v3 plus the generation-2 part, on the opening its terms describe. */
 export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDefinition {
   const street = terms.endowment === COUNTY_STREET_ENDOWMENT_ID;
-  const { opening, tenancies, employment, passersBy, purse, gen2 } = street
+  const { opening, tenancies, employment, passersBy, gen2 } = street
     ? streetOf(terms.seed)
     : endowedOf(terms);
   const v3 = withG2Transfers(
@@ -810,7 +806,6 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
         founding: {
           ...base.founding,
           opensAt: G2_OPENS_AT_MS,
-          endowment: { ...base.founding.endowment, ...purse },
         },
         gen2: {
           ...GEN2_CLAUSES,

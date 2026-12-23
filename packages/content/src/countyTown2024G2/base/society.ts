@@ -324,6 +324,14 @@ export const COUNTY_SECTOR_TAX: SectorTaxSchedule = deepFreeze({
   ],
 });
 
+/**
+ * What a town opens with a head, in cents. The public purse is what a real county has left when its
+ * year closes: 安远县 2024, general-budget resources 491,242 万元 less spending 452,643 万元, over
+ * 34.33 万 residents = 1,124 元, about a month of its spending
+ * (`specs/data/snapshot-2024-calibration.md` §7b). A budget that can run out, whatever the size.
+ */
+export const COUNTY_OPENING_PURSE = deepFreeze({ treasury: 112_400, bankReserves: 240_000 });
+
 /** The superior grant: a per-office appropriation plus a per-capita transfer, monthly. */
 export const COUNTY_SUPERIOR_GRANT = deepFreeze({
   ruleId: 'superior-grant-monthly',

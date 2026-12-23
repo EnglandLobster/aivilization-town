@@ -56,6 +56,12 @@ pnpm residents serve --root .local/open-residents/my-town --port 4320
 pnpm residents --help
 ```
 
+A real-model run of some days goes through `apps/residents/scripts/live-town.mjs` (`prepare`, `start`,
+`status`, `stop`, `archive`; usage at its top): program without `node_modules`, key by file, total-token,
+concurrency and day limits, and it ends when another model answers or access is refused. Walk it without a
+model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
+people to read.
+
 One writer per town directory: stop `serve` before another command writes. The directory holds
 credentials and private records and is git-ignored.
 

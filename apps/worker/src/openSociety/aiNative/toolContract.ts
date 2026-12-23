@@ -775,7 +775,7 @@ export const TOWN_TOOLS = [
         text: {
           type: 'string',
           maxLength: 400,
-          description: 'The offer in plain Chinese; it is said or sent to them at once',
+          description: 'The offer in plain Chinese, said or sent to them at once',
         },
         my_side: {
           type: 'string',
@@ -786,7 +786,7 @@ export const TOWN_TOOLS = [
           ...YUAN,
           description: 'loan: lent. payment/paid_task: each time. rent: the whole rent',
         },
-        repay_yuan: { ...YUAN, description: 'loan: total to pay back' },
+        repay_yuan: { ...YUAN, description: 'Total to pay back' },
         commodity: { type: 'string', description: 'sale/supply: goods' },
         unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
         quantity: {
@@ -808,7 +808,7 @@ export const TOWN_TOOLS = [
           ...COUNT,
           description: 'Again every N days',
         },
-        times: { ...COUNT, description: 'How many in all' },
+        times: { ...COUNT, description: 'How many' },
         until_time: { type: 'string', description: 'Last time it may fall on. rent: when it ends' },
         place_id: {
           ...PLACE,

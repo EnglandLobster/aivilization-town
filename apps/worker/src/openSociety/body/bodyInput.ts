@@ -31,10 +31,6 @@ import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 
 const KIND_FIELDS = {
   go: ['to', 'travel'],
-  fetch: ['stockId', 'commodity', 'quantity'],
-  stash: ['stockId', 'commodity', 'quantity'],
-  'sell-outside': ['commodity', 'quantity', 'minCurrencyOut'],
-  'buy-outside': ['commodity', 'quantity', 'maxCurrencyIn'],
   'buy-counter': [
     'offerId',
     'offerRevision',
@@ -44,14 +40,10 @@ const KIND_FIELDS = {
     'orSamePlace',
     'supplierId',
   ],
-  deliver: ['orderId', 'orderRevision'],
-  give: ['to', 'commodity', 'quantity'],
   eat: ['commodity', 'quantity'],
   sleep: ['until'],
   work: ['occupationName', 'until', 'enterpriseId'],
   study: ['until'],
-  gather: ['sourceId', 'forSeconds', 'stockId'],
-  produce: ['productionId'],
 } as const satisfies Record<string, readonly string[]>;
 type NormalKind = keyof typeof KIND_FIELDS;
 const KINDS = Object.keys(KIND_FIELDS) as NormalKind[];
@@ -61,27 +53,16 @@ const isKind = (value: unknown): value is NormalKind =>
 /** A field only one kind has: the field names the kind (N2 ③). */
 const SIGNATURES: Readonly<Record<string, NormalKind>> = {
   travel: 'go',
-  maxCurrencyIn: 'buy-outside',
-  minCurrencyOut: 'sell-outside',
-  sourceId: 'gather',
-  forSeconds: 'gather',
   offerId: 'buy-counter',
   offerRevision: 'buy-counter',
   maxTotal: 'buy-counter',
   supplierId: 'buy-counter',
-  orderId: 'deliver',
-  orderRevision: 'deliver',
-  productionId: 'produce',
   occupationName: 'work',
 };
 
 /** One canonical leg per kind (N4 `example`): the shape only, with placeholders for terms. */
 const EXAMPLE_LEGS: Readonly<Record<NormalKind, Readonly<Record<string, unknown>>>> = {
   go: { kind: 'go', to: '<place id>', travel: { mode: 'walk' } },
-  fetch: { kind: 'fetch', stockId: '<your stock id>', commodity: '<good>', quantity: 1 },
-  stash: { kind: 'stash', commodity: '<good>', quantity: 1 },
-  'sell-outside': { kind: 'sell-outside', commodity: '<good>', quantity: 1, minCurrencyOut: 0 },
-  'buy-outside': { kind: 'buy-outside', commodity: '<good>', quantity: 1, maxCurrencyIn: 0 },
   'buy-counter': {
     kind: 'buy-counter',
     offerId: '<offer id>',
@@ -89,30 +70,16 @@ const EXAMPLE_LEGS: Readonly<Record<NormalKind, Readonly<Record<string, unknown>
     quantity: 1,
     maxTotal: 0,
   },
-  deliver: { kind: 'deliver', orderId: '<order id>', orderRevision: 0 },
-  give: { kind: 'give', to: '<resident id>', commodity: '<good>', quantity: 1 },
   eat: { kind: 'eat', commodity: '<good>', quantity: 1 },
   sleep: { kind: 'sleep', until: 'Day N · HH:MM' },
   work: { kind: 'work', occupationName: '<occupation>', until: 'Day N · HH:MM' },
   study: { kind: 'study', until: 'Day N · HH:MM' },
-  gather: { kind: 'gather', sourceId: '<source id>', forSeconds: 3600 },
-  produce: { kind: 'produce', productionId: '<production id>' },
 };
 
 type Leg = Record<string, unknown>;
 const isRecord = (value: unknown): value is Leg =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const show = (value: unknown) => JSON.stringify(value);
-
-/** What N3 needs to know about the world: read-only, answered by the caller from the state. */
-export type BodyInputWorld = {
-  /** Where the resident is now (the first leg's planned origin). */
-  readonly here: string | undefined;
-  /** A finite source's place, if it exists. */
-  readonly sourceLocation: (sourceId: string) => string | undefined;
-  /** The resident's own open stocks at a place, by id. */
-  readonly ownOpenStocksAt: (locationId: string) => readonly string[];
-};
 
 export type BodyInputNormalized = {
   readonly legs: readonly unknown[];
@@ -204,63 +171,10 @@ function normalizeTravel(leg: Leg, index: number, maxWalkLegMs: number, notes: s
   return { ...leg, travel: next };
 }
 
-/**
- * N3: a `fetch` without `stockId` takes the one own stock the intent's earlier legs name or gather
- * into at the same planned place. `deferred` marks the stock an earlier gather opens: its id is
- * known only when that leg has run, so the leg resolves it then (by the `stocks.withdraw` rule).
- */
-function fillFetchStock(legs: Leg[], world: BodyInputWorld, notes: string[]): void {
-  let planned = world.here;
-  for (const [index, leg] of legs.entries()) {
-    if (leg.kind === 'go' && typeof leg.to === 'string') planned = leg.to;
-    if (leg.kind !== 'fetch' || 'stockId' in leg || planned === undefined) continue;
-    const earlier = legs.slice(0, index);
-    const named = new Set(
-      earlier.flatMap((other) =>
-        (other.kind === 'fetch' || other.kind === 'stash' || other.kind === 'gather') &&
-        typeof other.stockId === 'string'
-          ? [other.stockId]
-          : [],
-      ),
-    );
-    const here = planned;
-    const gathered = earlier.flatMap((other, at) =>
-      other.kind === 'gather' &&
-      !('stockId' in other) &&
-      typeof other.sourceId === 'string' &&
-      world.sourceLocation(other.sourceId) === here
-        ? [at]
-        : [],
-    );
-    if (named.size === 1 && !gathered.length) {
-      const [stockId] = [...named] as [string];
-      legs[index] = { ...leg, stockId };
-      notes.push(`legs[${index}].stockId: (missing) → ${show(stockId)} (named by an earlier leg)`);
-      continue;
-    }
-    if (named.size || !gathered.length) continue;
-    const own = world.ownOpenStocksAt(here);
-    if (own.length > 1) continue;
-    const source = gathered.at(-1)!;
-    if (own.length === 1) {
-      legs[index] = { ...leg, stockId: own[0] };
-      notes.push(
-        `legs[${index}].stockId: (missing) → ${show(own[0])} (your stock at ${here} that legs[${source}] gathers into)`,
-      );
-    } else {
-      legs[index] = { ...leg, stockFromLeg: source };
-      notes.push(
-        `legs[${index}].stockId: (missing) → the stock legs[${source}] opens at ${here} (resolved when this leg runs)`,
-      );
-    }
-  }
-}
-
-/** N1–N3 over the raw legs, before the strict structure check runs on the result. */
+/** N1 and N2 over the raw legs, before the strict structure check runs on the result. */
 export function normalizeBodyLegs(
   raw: readonly unknown[],
   policy: OpenAgentBodyPolicy,
-  world: BodyInputWorld,
 ): BodyInputNormalized {
   const notes: string[] = [];
   const candidates: Record<string, readonly string[]> = {};
@@ -272,7 +186,6 @@ export function normalizeBodyLegs(
     return normalizeTravel(recovered.leg, index, policy.maxWalkLegMs, notes);
   });
   const records = legs.filter(isRecord);
-  if (records.length === legs.length) fillFetchStock(records, world, notes);
   return { legs: records.length === legs.length ? records : legs, normalized: notes, candidates };
 }
 

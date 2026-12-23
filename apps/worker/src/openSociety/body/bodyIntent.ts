@@ -23,7 +23,7 @@ import {
 } from './bodyRoute';
 import { hasCityLines } from './cityLines';
 import { personallyControls } from '@aivilization/authority';
-import { driftCandidates, examplesFor, normalizeBodyLegs, type BodyInputWorld } from './bodyInput';
+import { driftCandidates, examplesFor, normalizeBodyLegs } from './bodyInput';
 
 /**
  * Intent validation (`resident-body-v1`). Everything a resident can get wrong is reported at
@@ -54,22 +54,7 @@ export type ValidatedBodyIntent =
       readonly data?: Readonly<Record<string, unknown>>;
     };
 
-const LEG_KINDS = [
-  'go',
-  'fetch',
-  'stash',
-  'sell-outside',
-  'buy-outside',
-  'buy-counter',
-  'deliver',
-  'give',
-  'eat',
-  'sleep',
-  'work',
-  'study',
-  'gather',
-  'produce',
-] as const;
+const LEG_KINDS = ['go', 'buy-counter', 'eat', 'sleep', 'work', 'study'] as const;
 type LegKind = (typeof LEG_KINDS)[number];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -125,13 +110,7 @@ type Structure = {
   readonly invalid: string[];
 };
 
-function inspect(
-  leg: Record<string, unknown>,
-  index: number,
-  structure: Structure,
-  /** `body-input-v2` N3: a fetch may name its stock by the earlier gather leg that opens it. */
-  stockFromLeg = false,
-): void {
+function inspect(leg: Record<string, unknown>, index: number, structure: Structure): void {
   const missing = (field: string) => structure.missing.push(`legs[${index}].${field}`);
   const invalid = (field: string) => structure.invalid.push(`legs[${index}].${field}`);
   const kind = legKind(leg);
@@ -191,28 +170,6 @@ function inspect(
       }
       break;
     }
-    case 'fetch':
-      if (!(stockFromLeg && 'stockFromLeg' in leg && !('stockId' in leg))) needString('stockId');
-      else if (!Number.isSafeInteger(leg.stockFromLeg) || (leg.stockFromLeg as number) >= index)
-        invalid('stockFromLeg');
-      needString('commodity');
-      needPositive('quantity');
-      break;
-    case 'stash':
-      needString('commodity');
-      needPositive('quantity');
-      if ('stockId' in leg && leg.stockId !== undefined && !isId(leg.stockId)) invalid('stockId');
-      break;
-    case 'sell-outside':
-      needString('commodity');
-      needPositive('quantity');
-      needBounded('minCurrencyOut');
-      break;
-    case 'buy-outside':
-      needString('commodity');
-      needPositive('quantity');
-      needBounded('maxCurrencyIn');
-      break;
     case 'buy-counter':
       needString('offerId');
       needRevision('offerRevision');
@@ -223,15 +180,6 @@ function inspect(
       if ('orSamePlace' in leg && typeof leg.orSamePlace !== 'boolean') invalid('orSamePlace');
       if ('supplierId' in leg && leg.supplierId !== undefined && !isId(leg.supplierId))
         invalid('supplierId');
-      break;
-    case 'deliver':
-      needString('orderId');
-      needRevision('orderRevision');
-      break;
-    case 'give':
-      needString('to');
-      needString('commodity');
-      needPositive('quantity');
       break;
     case 'eat':
       needString('commodity');
@@ -248,14 +196,6 @@ function inspect(
       break;
     case 'study':
       needTime('until');
-      break;
-    case 'gather':
-      needString('sourceId');
-      needPositive('forSeconds');
-      if ('stockId' in leg && leg.stockId !== undefined && !isId(leg.stockId)) invalid('stockId');
-      break;
-    case 'produce':
-      needString('productionId');
       break;
   }
 }
@@ -618,7 +558,7 @@ export function validateBodyIntent(
     policy.defaultWalkInSoleSettlement === true &&
     town?.soleSettlement === true &&
     state.world.publicTransit === undefined;
-  const shaped = normalizeBodyLegs(input.legs, policy, bodyInputWorld(state, actorId));
+  const shaped = normalizeBodyLegs(input.legs, policy);
   const legsInput = shaped.legs.map((raw) =>
     withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
   );
@@ -628,7 +568,7 @@ export function validateBodyIntent(
       structure.invalid.push(`legs[${index}]`);
       return;
     }
-    inspect(raw, index, structure, true);
+    inspect(raw, index, structure);
   });
   if (structure.missing.length || structure.invalid.length)
     return {
@@ -858,13 +798,6 @@ export function validateBodyIntent(
           };
       }
     }
-    if (leg.kind === 'give' && !state.world.agents[leg.to])
-      return {
-        ok: false,
-        reason: 'state-drifted',
-        facts: { leg: index, to: leg.to, missing: true },
-        data: { leg: index, to: leg.to, missing: true },
-      };
     const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, plannedLocationId);
     if (!terms.ok)
       return {
@@ -915,25 +848,6 @@ export function validateBodyIntent(
       stage: 'leaving',
       stageSince: now,
     },
-  };
-}
-
-/** What `body-input-v2` N3 reads of the world: places, finite sources and the resident's stocks. */
-function bodyInputWorld(state: OpenSocietyState, actorId: string): BodyInputWorld {
-  const materials = state.world.materials;
-  return {
-    here: bodyPlanningLocation(state, actorId),
-    sourceLocation: (sourceId) => materials?.extraction?.sources[sourceId]?.locationId ?? undefined,
-    ownOpenStocksAt: (locationId) =>
-      Object.values(materials?.stocks ?? {})
-        .filter(
-          (stock) =>
-            stock.locationId === locationId &&
-            stock.status === 'open' &&
-            personallyControls(stock, actorId),
-        )
-        .map((stock) => stock.id)
-        .sort((left, right) => left.localeCompare(right, 'en')),
   };
 }
 

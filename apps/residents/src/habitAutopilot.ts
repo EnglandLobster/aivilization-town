@@ -262,7 +262,6 @@ export type AutopilotRoutine = {
         readonly whenSatietyBelow: number;
         readonly foods: readonly {
           readonly commodity: string;
-          readonly from: 'inventory' | { readonly stockId: string };
         }[];
         readonly quantityPerMeal: number;
       }
@@ -586,7 +585,6 @@ function ownedFoodFor(
   spec: Extract<AutopilotRoutine['spec'], { kind: 'eat' }>,
 ): string | undefined {
   for (const food of spec.foods) {
-    if (food.from !== 'inventory') continue;
     if ((agent.inventory[food.commodity] ?? 0) >= spec.quantityPerMeal) return food.commodity;
   }
   return undefined;

@@ -11,10 +11,7 @@ export type RoutineSpec =
       /** Eat only food the resident already owns; never buys. */
       readonly kind: 'eat';
       readonly whenSatietyBelow: number;
-      readonly foods: readonly {
-        readonly commodity: string;
-        readonly from: 'inventory' | { readonly stockId: string };
-      }[];
+      readonly foods: readonly { readonly commodity: string }[];
       readonly quantityPerMeal: number;
     }
   | {

@@ -102,16 +102,6 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
       detail: laborId,
     };
   }
-  const production = Object.values(world.materials?.productions ?? {}).find(
-    (job) => job.status === 'open' && job.session?.actorId === actorId,
-  );
-  if (production !== undefined)
-    return {
-      stage: 'producing',
-      since: production.session?.startedAt ?? now,
-      ...(legIndex === undefined ? {} : { legIndex }),
-      detail: production.id,
-    };
   if (intent === undefined || intent.status !== 'active') return { stage: 'idle', since: now };
   const leg = intent.legs[intent.leg];
   if (leg === undefined) return { stage: 'idle', since: now };
@@ -125,28 +115,16 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
     case 'go':
       if (world.agents[actorId]?.locationId === leg.to) return view('arrived', leg.to);
       return view(intent.step > 0 || intent.leg > 0 ? 'walking' : 'leaving', leg.to);
-    case 'fetch':
-    case 'stash':
-      return view('fetching', leg.commodity);
-    case 'sell-outside':
-    case 'buy-outside':
     case 'buy-counter':
-      return view('trading', 'commodity' in leg ? leg.commodity : leg.offerId);
-    case 'deliver':
-      return view('delivering', leg.orderId);
+      return view('trading', leg.offerId);
     case 'eat':
       return view('eating', leg.commodity);
-    case 'gather':
-    case 'produce':
-      return view('producing', leg.kind === 'produce' ? leg.productionId : leg.sourceId);
     case 'sleep':
       return view('sleeping');
     case 'work':
       return view('working');
     case 'study':
       return view('studying');
-    case 'give':
-      return view('leaving');
   }
 }
 

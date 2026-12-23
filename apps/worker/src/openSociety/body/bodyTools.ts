@@ -102,12 +102,6 @@ const ownLabor = (state: OpenSocietyState, actorId: string) => {
     ? { id: publicWork.id, expectedRevision: publicWork.revision }
     : undefined;
 };
-const ownProduction = (state: OpenSocietyState, actorId: string) => {
-  const found = Object.values(state.world.materials?.productions ?? {}).find(
-    (job) => job.status === 'open' && job.session?.actorId === actorId,
-  );
-  return found === undefined ? undefined : { id: found.id, expectedRevision: found.revision };
-};
 
 type BodyInvoke = (actorId: string, request: OpenToolRequest) => OpenToolResult;
 
@@ -140,146 +134,12 @@ export function executeBodyTool(
       },
     };
   }
-  if (name === 'body.preview') {
-    const submitted = validateBodyIntent(
-      state,
-      actorId,
-      bodyInput(args),
-      policy.body,
-      policy.dayLengthMs,
-      requestId,
-      { soleSettlement: policy.soleSettlement === true, residents: manifest.residents },
-    );
-    if (!submitted.ok)
-      return {
-        data: {
-          valid: false,
-          reason: submitted.reason,
-          facts: submitted.data ?? submitted.facts,
-        },
-        effects: {},
-      };
-    const shown = preview(state, actorId, submitted.intent, true);
-    return {
-      data: readableBodyTimes(
-        state,
-        manifest,
-        actorId,
-        submitted.normalized === undefined ? shown : { ...shown, normalized: submitted.normalized },
-      ),
-      effects: {},
-    };
-  }
-  if (name === 'body.status')
-    return {
-      data: readableBodyTimes(
-        state,
-        manifest,
-        actorId,
-        bodyContext(state, actorId) ?? {
-          intent: null,
-          stage: residentActivityStage(state, actorId),
-        },
-      ),
-      effects: {},
-    };
   const intent = resident.body?.intent;
   if (intent === undefined || intent.status === 'cancelled' || intent.status === 'exited')
     throw new ToolRefusal(refusal('no-active-intent'));
-  if (name === 'body.cancel') {
-    if (intent.status !== 'active') throw new ToolRefusal(refusal('no-active-intent'));
-    const busy = residentBusyUntil(state, actorId) > now;
-    const next = busy ? afterCurrent(intent, 'cancel') : finishIntent(intent, 'cancelled', now);
-    return {
-      data: {
-        intent: next,
-      },
-      effects: { residents: [{ ...resident, body: bodyStateWithIntent(resident.body, next) }] },
-    };
-  }
   if (name !== 'body.stop') throw new ToolRefusal(`unknown-body-command:${name}`);
   if (invoke === undefined) throw new ToolRefusal('body-stop-not-bound');
   return bodyStop(state, actorId, requestId, intent, resident, invoke);
-}
-
-/** Preview compiles the same terms and routes without committing anything. */
-function preview(
-  state: OpenSocietyState,
-  actorId: string,
-  intent: BodyIntent,
-  /** body-input-v2: a bound walk leg is shown as the walk it is, not as a transit attempt. */
-  walkShownAsWalk = false,
-) {
-  const now = state.world.clock.now;
-  const here = bodyPlanningLocation(state, actorId) ?? '';
-  const legs = intent.legs.map((leg, index) => {
-    const bound = intent.bound[index];
-    if (leg.kind !== 'go')
-      return {
-        leg: index,
-        kind: leg.kind,
-        bound,
-        steps: [{ command: leg.kind }],
-      };
-    if (bound?.exact.mode === 'ebike') {
-      const speed = state.ebikes?.speedMPerSecond ?? 4.5;
-      const ms = ebikeMsBetween(state.world, here, leg.to, speed) ?? null;
-      return {
-        leg: index,
-        kind: leg.kind,
-        mode: 'ebike',
-        to: leg.to,
-        ebikeMs: ms,
-        steps: [{ command: 'world.move', targetLocationId: leg.to, reason: 'ebike' }],
-      };
-    }
-    if (bound === null || (walkShownAsWalk && bound?.exact.mode === 'walk')) {
-      const ms = walkMsBetween(state.world, here, leg.to) ?? null;
-      return {
-        leg: index,
-        kind: leg.kind,
-        mode: 'walk',
-        to: leg.to,
-        walkMs: ms,
-        steps: [{ command: 'world.move', targetLocationId: leg.to }],
-      };
-    }
-    const pair = chooseTransitPair(state, actorId, leg.to, now);
-    return {
-      leg: index,
-      kind: leg.kind,
-      mode: 'transit',
-      bound,
-      to: leg.to,
-      ...('ok' in pair
-        ? { refusal: pair.reason, facts: pair.facts }
-        : {
-            fromStopId: pair.fromStopId,
-            toStopId: pair.toStopId,
-            fare: pair.fare,
-            walkToStopMs: pair.walkToStopMs,
-            rideMs: pair.rideMs,
-            walkFromStopMs: pair.walkFromStopMs,
-            estimatedMs: pair.walkToStopMs + pair.rideMs + pair.walkFromStopMs,
-          }),
-      steps: [
-        { command: 'world.move', targetLocationId: 'fromStopId' },
-        { command: 'transit.ride', toStopId: 'toStopId' },
-        { command: 'world.move', targetLocationId: leg.to },
-      ],
-    };
-  });
-  return {
-    valid: true,
-    intent: {
-      id: intent.id,
-      validUntil: intent.validUntil,
-      legs: intent.legs.length,
-      note: intent.note,
-    },
-    legs,
-    note: 'Nothing is committed by a preview.',
-  };
 }
 
 function bodyStop(
@@ -318,9 +178,6 @@ function bodyStop(
   const publicId = state.world.publicLabor?.process.activeByActor[actorId];
   const publicSession =
     publicId === undefined ? undefined : state.world.publicLabor?.process.sessions[publicId];
-  const production = ownProduction(state, actorId);
-  const productionJob =
-    production === undefined ? undefined : state.world.materials?.productions[production.id];
   const started = intent.started;
   const other = (): ToolExecution => ({
     data: {
@@ -336,8 +193,7 @@ function bodyStop(
       restSession !== undefined ||
       studySession !== undefined ||
       privateSession !== undefined ||
-      publicSession !== undefined ||
-      production !== undefined;
+      publicSession !== undefined;
     return running ? other() : stopped('idle');
   }
   if (started.kind === 'ride') {
@@ -414,21 +270,6 @@ function bodyStop(
     const result = invokeStop(invoke, actorId, 'world.stop_work', labor, requestId, 'stop-work');
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'stop-work'}`);
     return stopped('working');
-  }
-  if (started.kind === 'production') {
-    if (production === undefined || production.id !== started.id)
-      return production === undefined ? stopped('idle') : other();
-    if (productionJob?.session?.startedAt !== started.startedAt) return stopped('idle');
-    const result = invokeStop(
-      invoke,
-      actorId,
-      'production.leave',
-      production,
-      requestId,
-      'production-leave',
-    );
-    if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'production-leave'}`);
-    return stopped('producing');
   }
   return stopped('idle');
 }

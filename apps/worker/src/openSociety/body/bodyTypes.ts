@@ -35,36 +35,6 @@ export type TravelRule =
 export type BodyLeg =
   | { readonly kind: 'go'; readonly to: string; readonly travel: TravelRule }
   | {
-      readonly kind: 'fetch';
-      /** Absent only with `stockFromLeg` (`body-input-v2` N3). */
-      readonly stockId?: string;
-      /**
-       * `body-input-v2` N3: the stock an earlier `gather` leg of this intent opens at this place,
-       * resolved when this leg runs (your own stock here holding the goods, as `stocks.withdraw`).
-       */
-      readonly stockFromLeg?: number;
-      readonly commodity: string;
-      readonly quantity: number;
-    }
-  | {
-      readonly kind: 'stash';
-      readonly stockId?: string;
-      readonly commodity: string;
-      readonly quantity: number;
-    }
-  | {
-      readonly kind: 'sell-outside';
-      readonly commodity: string;
-      readonly quantity: number;
-      readonly minCurrencyOut: number;
-    }
-  | {
-      readonly kind: 'buy-outside';
-      readonly commodity: string;
-      readonly quantity: number;
-      readonly maxCurrencyIn: number;
-    }
-  | {
       readonly kind: 'buy-counter';
       readonly offerId: string;
       readonly offerRevision: number;
@@ -81,13 +51,6 @@ export type BodyLeg =
       /** habit-v3 (gen2): buy only from this supplier's counters; absent keeps any seller. */
       readonly supplierId?: string;
     }
-  | { readonly kind: 'deliver'; readonly orderId: string; readonly orderRevision: number }
-  | {
-      readonly kind: 'give';
-      readonly to: string;
-      readonly commodity: string;
-      readonly quantity: number;
-    }
   | { readonly kind: 'eat'; readonly commodity: string; readonly quantity: number }
   /** The place comes from the preceding `go` leg. */
   | { readonly kind: 'sleep'; readonly until: TownTimeInput }
@@ -97,15 +60,7 @@ export type BodyLeg =
       readonly enterpriseId?: string;
       readonly until: TownTimeInput;
     }
-  | { readonly kind: 'study'; readonly until: TownTimeInput }
-  | {
-      readonly kind: 'gather';
-      readonly sourceId: string;
-      readonly stockId?: string;
-      readonly forSeconds: number;
-    }
-  /** `production.start` until complete. */
-  | { readonly kind: 'produce'; readonly productionId: string };
+  | { readonly kind: 'study'; readonly until: TownTimeInput };
 
 export type BodyIntentOrigin =
   | { readonly kind: 'resident' }
@@ -179,7 +134,7 @@ export type ActivityStage =
   | 'producing';
 
 export type BodyStartedActivity = {
-  readonly kind: 'rest' | 'study' | 'work' | 'production' | 'ride' | 'move';
+  readonly kind: 'rest' | 'study' | 'work' | 'ride' | 'move';
   /** The command that started it, for the hand-back facts. */
   readonly command: string;
   readonly startedAt: number;

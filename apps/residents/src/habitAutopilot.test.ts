@@ -33,7 +33,7 @@ const defaultEatHabit = (
   spec: {
     kind: 'eat',
     whenSatietyBelow: 50,
-    foods: [{ commodity: '大米', from: 'inventory' }],
+    foods: [{ commodity: '大米' }],
     quantityPerMeal: 1,
     ...overrides,
   },
@@ -612,7 +612,7 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
       mutableState.residents[actorId]!.routines = [
         defaultEatHabit({
           whenSatietyBelow: 90,
-          foods: [{ commodity: '大米', from: 'inventory' }],
+          foods: [{ commodity: '大米' }],
         }),
       ];
       mutableState.residents[actorId]!.wakeReason = 'free-time';
@@ -703,7 +703,7 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
       mutableState.residents[actorId]!.routines = [
         defaultEatHabit({
           whenSatietyBelow: 90,
-          foods: [{ commodity: 'NotAFood', from: 'inventory' }],
+          foods: [{ commodity: 'NotAFood' }],
         }),
       ];
       mutableState.residents[actorId]!.wakeReason = 'free-time';
@@ -925,7 +925,7 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
                 spec: {
                   kind: 'eat',
                   whenSatietyBelow: 80,
-                  foods: [{ commodity: '馒头', from: 'inventory' }],
+                  foods: [{ commodity: '馒头' }],
                   quantityPerMeal: 1,
                 },
               },

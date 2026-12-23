@@ -699,9 +699,7 @@ export function playerOf(
     }
     for (const { spec, status, id } of state.residents[actorId]?.routines ?? []) {
       if (status !== 'active' || spec.kind !== 'eat' || busy > at) continue;
-      const food = spec.foods.find(
-        (one) => one.from === 'inventory' && (agent.inventory[one.commodity] ?? 0) >= 1,
-      );
+      const food = spec.foods.find((one) => (agent.inventory[one.commodity] ?? 0) >= 1);
       if (food !== undefined && agent.physiology.satiety < spec.whenSatietyBelow)
         report(
           'body',

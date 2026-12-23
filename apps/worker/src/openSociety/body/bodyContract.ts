@@ -223,20 +223,6 @@ export function startedFrom(
       until: publicSession.until,
       id: publicSession.id,
     };
-  const production = Object.values(state.world.materials?.productions ?? {}).find(
-    (job) => job.status === 'open' && job.session?.actorId === actorId,
-  );
-  if (
-    production !== undefined &&
-    (pending.request.name.startsWith('production.') || pending.request.name === 'production.gather')
-  )
-    return {
-      kind: 'production',
-      command: pending.request.name,
-      startedAt: production.session?.startedAt ?? now,
-      ...(production.session?.until === undefined ? {} : { until: production.session.until }),
-      id: production.id,
-    };
   return undefined;
 }
 
@@ -250,15 +236,6 @@ function startedStillLive(
   actorId: string,
   started: BodyStartedActivity,
 ): boolean {
-  if (started.kind === 'production') {
-    const job = state.world.materials?.productions[started.id ?? ''];
-    return (
-      job !== undefined &&
-      job.status === 'open' &&
-      job.session?.actorId === actorId &&
-      job.session.startedAt === started.startedAt
-    );
-  }
   if (started.kind === 'ride') {
     if (started.bookingId === undefined) return false;
     const ride = state.world.publicTransit?.rides[actorId];
@@ -392,15 +369,8 @@ const stepStage = (leg: BodyIntent['legs'][number]): ActivityStage => {
   switch (leg.kind) {
     case 'go':
       return 'walking';
-    case 'fetch':
-    case 'stash':
-      return 'fetching';
-    case 'sell-outside':
-    case 'buy-outside':
     case 'buy-counter':
       return 'trading';
-    case 'deliver':
-      return 'delivering';
     case 'eat':
       return 'eating';
     case 'sleep':
@@ -409,9 +379,6 @@ const stepStage = (leg: BodyIntent['legs'][number]): ActivityStage => {
       return 'working';
     case 'study':
       return 'studying';
-    case 'gather':
-    case 'produce':
-      return 'producing';
     default:
       return 'leaving';
   }
@@ -496,50 +463,6 @@ function requestFor(
   switch (leg.kind) {
     case 'go':
       return missing(refusal('route-unavailable'), { to: leg.to });
-    case 'fetch':
-      return {
-        ok: true,
-        name: 'stocks.withdraw',
-        arguments: {
-          id: leg.stockId ?? fill.stockId,
-          expectedRevision: fill.expectedRevision,
-          items: { [leg.commodity]: leg.quantity },
-        },
-      };
-    case 'stash':
-      return {
-        ok: true,
-        name: 'stocks.deposit',
-        arguments: {
-          ...(leg.stockId === undefined ? {} : { id: leg.stockId }),
-          ...(fill.expectedRevision === undefined
-            ? {}
-            : { expectedRevision: fill.expectedRevision }),
-          items: { [leg.commodity]: leg.quantity },
-        },
-      };
-    case 'sell-outside':
-      return {
-        ok: true,
-        name: 'world.trade',
-        arguments: {
-          commodityName: leg.commodity,
-          quantity: leg.quantity,
-          side: 'sell',
-          minCurrencyOut: leg.minCurrencyOut,
-        },
-      };
-    case 'buy-outside':
-      return {
-        ok: true,
-        name: 'world.trade',
-        arguments: {
-          commodityName: leg.commodity,
-          quantity: leg.quantity,
-          side: 'buy',
-          maxCurrencyIn: leg.maxCurrencyIn,
-        },
-      };
     case 'buy-counter':
       return {
         ok: true,
@@ -551,27 +474,6 @@ function requestFor(
           offerId: typeof fill.offerId === 'string' ? fill.offerId : leg.offerId,
           offerRevision: fill.offerRevision,
           quantity: leg.quantity,
-        },
-      };
-    case 'deliver':
-      return {
-        ok: true,
-        name: 'orders.deliver',
-        arguments: {
-          id: leg.orderId,
-          expectedRevision: fill.expectedRevision,
-          content: intent.note.length ? intent.note : 'Delivered in person.',
-        },
-      };
-    case 'give':
-      return {
-        ok: true,
-        name: 'world.give',
-        arguments: {
-          commodityName: leg.commodity,
-          quantity: leg.quantity,
-          targetAgentId: leg.to,
-          ...(intent.note.length ? { note: intent.note } : {}),
         },
       };
     case 'eat':
@@ -613,42 +515,6 @@ function requestFor(
         arguments: { durationSeconds: secondsUntil(deadline, now) },
       };
     }
-    case 'gather': {
-      const materials = state.world.materials;
-      const source = materials?.extraction?.sources[leg.sourceId];
-      if (!materials || !source) return missing('state-drifted', { sourceId: leg.sourceId });
-      // The resident wrote the labour time, not a unit count: reserve the units that time can
-      // actually earn, never more than the source has left (between 1 and 100 per command).
-      const perUnit = Math.max(1, source.workMs);
-      const quantity = Math.max(
-        1,
-        Math.min(100, source.remaining, Math.floor((leg.forSeconds * 1000) / perUnit) || 1),
-      );
-      return {
-        ok: true,
-        name: 'production.gather',
-        arguments: {
-          sourceId: leg.sourceId,
-          quantity,
-          forSeconds: leg.forSeconds,
-          ...(leg.stockId === undefined ? {} : { stockId: leg.stockId }),
-          ...(fill.expectedRevision === undefined
-            ? {}
-            : { expectedRevision: fill.expectedRevision }),
-          ...(fill.sourceRevision === undefined ? {} : { sourceRevision: fill.sourceRevision }),
-        },
-      };
-    }
-    case 'produce':
-      return {
-        ok: true,
-        name: 'production.start',
-        arguments: {
-          id: leg.productionId,
-          expectedRevision: fill.expectedRevision,
-          until: fill.until,
-        },
-      };
   }
 }
 

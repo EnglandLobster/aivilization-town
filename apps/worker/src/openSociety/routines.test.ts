@@ -34,7 +34,7 @@ const eat = (overrides: Partial<Extract<RoutineSpec, { kind: 'eat' }>> = {}) =>
   ({
     kind: 'eat',
     whenSatietyBelow: 40,
-    foods: [{ commodity: '大米', from: 'inventory' }],
+    foods: [{ commodity: '大米' }],
     quantityPerMeal: 1,
     ...overrides,
   }) as RoutineSpec;
@@ -427,62 +427,6 @@ test('sleep fires at its clock time, defers while a body intent runs, and resume
   t.tool(t.a, 'routines.resume', { id: 'sleep-own', expectedRevision: 2 });
   t.fire(at(2, 22));
   expect(t.commits().at(-1)?.capability).toBe('routine.fired');
-});
-
-test('eating prefers food in a stock the resident personally controls, never someone else stock', () => {
-  const stocked = (
-    id: string,
-    ownerId: string,
-    inventory: Record<string, number>,
-  ): MaterialStock => ({
-    id,
-    ownerId,
-    control: {
-      policyVersion: 'resource-control-v1',
-      controller: { kind: 'resident', id: ownerId },
-      version: 1,
-      at: 0,
-      changedBy: ownerId,
-    },
-    title: id,
-    locationId: 'county-warehouse',
-    contributors: [],
-    readers: [],
-    inventory,
-    status: 'open',
-    revision: 1,
-    at: 0,
-  });
-  const t = town();
-  t.setRoutines(t.a, [
-    routine(
-      t.a,
-      'eat-owned-stock',
-      eat({ foods: [{ commodity: '大米', from: { stockId: 'own-stock' } }] }),
-    ),
-  ]);
-  t.setSatietyAndInventory(t.a, 10, {});
-  t.setStock(stocked('own-stock', t.a, { 大米: 2 }));
-  t.fire(at(0, 12));
-  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.fired']);
-  expect(t.state().residents[t.a]!.body!.intent!.legs).toMatchObject([
-    { kind: 'fetch', stockId: 'own-stock', commodity: '大米', quantity: 1 },
-    { kind: 'eat', commodity: '大米', quantity: 1 },
-  ]);
-
-  const other = town();
-  other.setRoutines(other.a, [
-    routine(
-      other.a,
-      'eat-other-stock',
-      eat({ foods: [{ commodity: '大米', from: { stockId: 'their-stock' } }] }),
-    ),
-  ]);
-  other.setSatietyAndInventory(other.a, 10, {});
-  other.setStock(stocked('their-stock', other.b, { 大米: 2 }));
-  other.fire(at(0, 12));
-  expect(other.commits().map((commit) => commit.capability)).toEqual(['routine.skipped']);
-  expect(other.state().residents[other.a]!.body).toBeUndefined();
 });
 
 test('an active intent defers an occurrence and a passed window skips it without a wake', () => {

@@ -59,7 +59,6 @@ type BodyIntentDraft = BodyIntent;
 
 type OwnedFoodSource = {
   readonly commodity: string;
-  readonly from: 'inventory' | { readonly stockId: string };
 };
 
 /**
@@ -80,19 +79,8 @@ export function ownedFoodSource(
   )
     return undefined;
   for (const food of spec.foods) {
-    if (food.from === 'inventory') {
-      if ((agent.inventory[food.commodity] ?? 0) >= spec.quantityPerMeal)
-        return { commodity: food.commodity, from: 'inventory' };
-      continue;
-    }
-    const stock = state.world.materials?.stocks[food.from.stockId];
-    if (
-      stock !== undefined &&
-      stock.status === 'open' &&
-      personallyControls(stock, actorId) &&
-      (stock.inventory[food.commodity] ?? 0) >= spec.quantityPerMeal
-    )
-      return { commodity: food.commodity, from: { stockId: food.from.stockId } };
+    if ((agent.inventory[food.commodity] ?? 0) >= spec.quantityPerMeal)
+      return { commodity: food.commodity };
   }
   return undefined;
 }
@@ -254,8 +242,6 @@ function intentStage(leg: BodyLeg | undefined): ActivityStage {
       return 'sleeping';
     case 'work':
       return 'working';
-    case 'fetch':
-      return 'fetching';
     default:
       return 'idle';
   }
@@ -301,13 +287,6 @@ export function compileOccurrence(
   if (spec.kind === 'eat') {
     const food = ownedFoodSource(state, actorId, spec);
     if (food === undefined) return { skipped: 'food-out' };
-    if (food.from !== 'inventory')
-      legs.push({
-        kind: 'fetch',
-        stockId: food.from.stockId,
-        commodity: food.commodity,
-        quantity: spec.quantityPerMeal,
-      });
     legs.push({ kind: 'eat', commodity: food.commodity, quantity: spec.quantityPerMeal });
   } else if (spec.kind === 'sleep') {
     const residence = state.world.agents[actorId]?.residenceLocationId;

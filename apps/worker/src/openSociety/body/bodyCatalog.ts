@@ -14,7 +14,7 @@ const legs: OpenToolDefinition['inputSchema']['properties'][string] = {
   minItems: 1,
   maxItems: 100,
   description:
-    'Ordered legs: go {to, travel}, fetch/stash {commodity, quantity, stockId?}, sell-outside {commodity, quantity, minCurrencyOut}, buy-outside {commodity, quantity, maxCurrencyIn}, buy-counter {offerId, offerRevision, quantity, maxTotal}, deliver {orderId, orderRevision}, give {to, commodity, quantity}, eat {commodity, quantity}, sleep {until}, work {occupationName, until, enterpriseId?}, study {until}, gather {sourceId, forSeconds, stockId?}, produce {productionId}',
+    'Ordered legs: go {to, travel}, buy-counter {offerId, offerRevision, quantity, maxTotal}, eat {commodity, quantity}, sleep {until}, work {occupationName, until, enterpriseId?}, study {until}',
 };
 const bodyPlanProperties = {
   id: text('Intent ID; left out: one is made', 96),

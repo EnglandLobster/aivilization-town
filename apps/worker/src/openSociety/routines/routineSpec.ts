@@ -144,8 +144,6 @@ export function routineSpecProblems(
       if (spec.foods.length === 0) problems.push('foods');
       spec.foods.forEach((food, index) => {
         if (food.commodity.length === 0) problems.push(`foods[${index}].commodity`);
-        if (food.from !== 'inventory' && food.from.stockId.length === 0)
-          problems.push(`foods[${index}].stockId`);
       });
       break;
     case 'sleep': {
@@ -277,19 +275,10 @@ const optionalBoolean = (
   return value;
 };
 
-/** How a food term was written: `Apple`, `inventory:Apple` or `stock:<stockId>:Apple`. */
-function parseFood(text: string): { commodity: string; from: 'inventory' | { stockId: string } } {
-  if (text.startsWith('inventory:'))
-    return { commodity: text.slice('inventory:'.length), from: 'inventory' };
-  if (text.startsWith('stock:')) {
-    const rest = text.slice('stock:'.length);
-    const separator = rest.indexOf(':');
-    return separator <= 0
-      ? { commodity: rest, from: { stockId: '' } }
-      : { commodity: rest.slice(separator + 1), from: { stockId: rest.slice(0, separator) } };
-  }
-  return { commodity: text, from: 'inventory' };
-}
+/** How a food term was written: `Apple` or `inventory:Apple`. */
+const parseFood = (text: string): { commodity: string } => ({
+  commodity: text.replace(/^inventory:/u, ''),
+});
 
 function buildTravel(args: Readonly<Record<string, unknown>>): {
   travel?: TravelRule;

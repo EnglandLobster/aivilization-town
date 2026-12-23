@@ -260,82 +260,6 @@ export function bindLegTerms(
         },
       };
     }
-    case 'fetch': {
-      // body-input-v2 N3: the stock an earlier gather opens here is bound when the leg runs.
-      if (leg.stockId === undefined)
-        return {
-          ok: true,
-          terms: {
-            exact: {
-              stockId: null,
-              stockFromLeg: leg.stockFromLeg ?? null,
-              commodity: leg.commodity,
-              quantity: leg.quantity,
-            },
-            bounds: {},
-          },
-        };
-      const stock = stockOf(state, leg.stockId);
-      if (!stock)
-        return {
-          ok: false,
-          reason: 'out-of-stock',
-          facts: { stockId: leg.stockId, missing: true },
-        };
-      if (!personallyControls(stock, actorId))
-        return {
-          ok: false,
-          reason: 'state-drifted',
-          facts: { stockId: leg.stockId, controlledBy: effectiveController(stock) },
-        };
-      return {
-        ok: true,
-        terms: {
-          exact: { stockId: leg.stockId, commodity: leg.commodity, quantity: leg.quantity },
-          bounds: {},
-        },
-      };
-    }
-    case 'stash': {
-      if (leg.stockId !== undefined) {
-        const stock = stockOf(state, leg.stockId);
-        if (!stock)
-          return {
-            ok: false,
-            reason: 'state-drifted',
-            facts: { stockId: leg.stockId, missing: true },
-          };
-        if (!personallyControls(stock, actorId))
-          return {
-            ok: false,
-            reason: 'state-drifted',
-            facts: { stockId: leg.stockId, controlledBy: effectiveController(stock) },
-          };
-      }
-      return {
-        ok: true,
-        terms: {
-          exact: { stockId: leg.stockId ?? null, commodity: leg.commodity, quantity: leg.quantity },
-          bounds: {},
-        },
-      };
-    }
-    case 'sell-outside':
-      return {
-        ok: true,
-        terms: {
-          exact: { commodity: leg.commodity, quantity: leg.quantity },
-          bounds: { minCurrencyOut: leg.minCurrencyOut },
-        },
-      };
-    case 'buy-outside':
-      return {
-        ok: true,
-        terms: {
-          exact: { commodity: leg.commodity, quantity: leg.quantity },
-          bounds: { maxCurrencyIn: leg.maxCurrencyIn },
-        },
-      };
     case 'buy-counter': {
       const mode = tolerance(state, leg);
       if (mode !== 'exact' && mode !== 'tolerant') return mode;
@@ -421,54 +345,6 @@ export function bindLegTerms(
         },
       };
     }
-    case 'deliver': {
-      const order = orderOf(state, leg.orderId);
-      if (!order)
-        return {
-          ok: false,
-          reason: 'state-drifted',
-          facts: { orderId: leg.orderId, missing: true },
-        };
-      if (leg.orderRevision !== order.revision)
-        return {
-          ok: false,
-          reason: 'terms-changed',
-          facts: {
-            orderId: leg.orderId,
-            orderRevision: leg.orderRevision,
-            revision: order.revision,
-          },
-        };
-      if (order.sellerId !== actorId)
-        return {
-          ok: false,
-          reason: 'state-drifted',
-          facts: { orderId: leg.orderId, sellerId: order.sellerId },
-        };
-      return {
-        ok: true,
-        terms: {
-          exact: {
-            orderId: leg.orderId,
-            sellerId: order.sellerId,
-            buyerId: order.buyerId,
-            commodity: order.commodity,
-            quantity: order.quantity,
-            total: order.total,
-            status: order.status,
-          },
-          bounds: {},
-        },
-      };
-    }
-    case 'give':
-      return {
-        ok: true,
-        terms: {
-          exact: { to: leg.to, commodity: leg.commodity, quantity: leg.quantity },
-          bounds: {},
-        },
-      };
     case 'eat':
       return {
         ok: true,
@@ -547,56 +423,6 @@ export function bindLegTerms(
         },
       };
     }
-    case 'gather': {
-      const source = sourceOf(state, leg.sourceId);
-      if (!source)
-        return {
-          ok: false,
-          reason: 'state-drifted',
-          facts: { sourceId: leg.sourceId, missing: true },
-        };
-      if (leg.stockId !== undefined) {
-        const stock = stockOf(state, leg.stockId);
-        if (!stock || !personallyControls(stock, actorId))
-          return {
-            ok: false,
-            reason: 'state-drifted',
-            facts: { stockId: leg.stockId, missing: stock === undefined },
-          };
-      }
-      return {
-        ok: true,
-        terms: {
-          exact: {
-            sourceId: leg.sourceId,
-            stockId: leg.stockId ?? null,
-            forSeconds: leg.forSeconds,
-          },
-          bounds: {},
-        },
-      };
-    }
-    case 'produce': {
-      const production = productionOf(state, leg.productionId);
-      if (!production || !production.workers.includes(actorId))
-        return {
-          ok: false,
-          reason: 'state-drifted',
-          facts: { productionId: leg.productionId, missing: production === undefined },
-        };
-      return {
-        ok: true,
-        terms: {
-          exact: {
-            productionId: leg.productionId,
-            recipe: stable(production.recipe),
-            quantity: production.quantity,
-            productName: production.productName,
-          },
-          bounds: {},
-        },
-      };
-    }
   }
 }
 
@@ -630,44 +456,6 @@ function withinUntil(now: number, validUntil: number): BodyRefusal | undefined {
  * `fill` holds the mechanical values the world command needs, and the executor passes them
  * explicitly (never through `withMechanicalArguments`).
  */
-/**
- * `body-input-v2` N3: a fetch whose stock is the one an earlier gather of the intent opened here,
- * bound now by the `stocks.withdraw` rule: your own stock at this place, not closed, holding the
- * goods, the first by id. Nothing else is chosen: no stock, wrong place or too little stops.
- */
-function deferredFetch(
-  state: OpenSocietyState,
-  actorId: string,
-  leg: Extract<BodyLeg, { kind: 'fetch' }>,
-  exact: Parameters<typeof changedFields>[0] | undefined,
-): LegCheck {
-  const changed = changedFields(exact ?? {}, {
-    stockId: null,
-    stockFromLeg: leg.stockFromLeg ?? null,
-    commodity: leg.commodity,
-    quantity: leg.quantity,
-  });
-  if (changed.length) return termsChanged(changed);
-  const here = state.world.agents[actorId]?.locationId ?? undefined;
-  const stock = Object.values(state.world.materials?.stocks ?? {})
-    .filter(
-      (candidate) =>
-        candidate.locationId === here &&
-        candidate.status !== 'closed' &&
-        personallyControls(candidate, actorId) &&
-        (candidate.inventory[leg.commodity] ?? 0) >= leg.quantity,
-    )
-    .sort((left, right) => left.id.localeCompare(right.id, 'en'))[0];
-  if (stock === undefined)
-    return fail('out-of-stock', {
-      commodity: leg.commodity,
-      requested: leg.quantity,
-      here: here ?? null,
-      stockFromLeg: leg.stockFromLeg ?? null,
-    });
-  return { ok: true, fill: { stockId: stock.id, expectedRevision: stock.revision } };
-}
-
 export function checkLegTerms(
   state: OpenSocietyState,
   actorId: string,
@@ -761,66 +549,6 @@ export function checkLegTerms(
         });
       return { ok: true, fill: {} };
     }
-    case 'fetch': {
-      if (leg.stockId === undefined) return deferredFetch(state, actorId, leg, exact);
-      const stock = stockOf(state, leg.stockId);
-      if (!stock) return fail('out-of-stock', { stockId: leg.stockId, missing: true });
-      if (!personallyControls(stock, actorId))
-        return fail('state-drifted', {
-          stockId: leg.stockId,
-          controller: effectiveController(stock),
-        });
-      const current = { stockId: leg.stockId, commodity: leg.commodity, quantity: leg.quantity };
-      const changed = changedFields(exact ?? {}, current);
-      if (changed.length) return termsChanged(changed);
-      const available = stock.inventory[leg.commodity] ?? 0;
-      if (available < leg.quantity)
-        return fail('out-of-stock', {
-          commodity: leg.commodity,
-          requested: leg.quantity,
-          available,
-          stockId: leg.stockId,
-        });
-      if (actor === undefined || actor.locationId !== stock.locationId)
-        return fail('state-drifted', {
-          here: actor?.locationId ?? null,
-          stockLocationId: stock.locationId,
-        });
-      return { ok: true, fill: { expectedRevision: stock.revision } };
-    }
-    case 'stash': {
-      const current = {
-        stockId: leg.stockId ?? null,
-        commodity: leg.commodity,
-        quantity: leg.quantity,
-      };
-      const changed = changedFields(exact ?? {}, current);
-      if (changed.length) return termsChanged(changed);
-      if (leg.stockId === undefined) return { ok: true, fill: {} };
-      const stock = stockOf(state, leg.stockId);
-      if (!stock || !personallyControls(stock, actorId))
-        return fail('state-drifted', { stockId: leg.stockId, missing: stock === undefined });
-      if (actor === undefined || actor.locationId !== stock.locationId)
-        return fail('state-drifted', {
-          here: actor?.locationId ?? null,
-          stockLocationId: stock.locationId,
-        });
-      const held = actor.inventory[leg.commodity] ?? 0;
-      if (held < leg.quantity)
-        return fail('out-of-stock', {
-          commodity: leg.commodity,
-          requested: leg.quantity,
-          available: held,
-        });
-      return { ok: true, fill: { expectedRevision: stock.revision } };
-    }
-    case 'sell-outside':
-    case 'buy-outside': {
-      const current = { commodity: leg.commodity, quantity: leg.quantity };
-      const changed = changedFields(exact ?? {}, current);
-      if (changed.length) return termsChanged(changed);
-      return { ok: true, fill: {} };
-    }
     case 'buy-counter': {
       const mode = tolerance(state, leg);
       if (mode !== 'exact' && mode !== 'tolerant') return mode;
@@ -884,33 +612,6 @@ export function checkLegTerms(
         });
       return { ok: true, fill: { offerRevision: offer.revision } };
     }
-    case 'deliver': {
-      const order = orderOf(state, leg.orderId);
-      if (!order) return fail('state-drifted', { orderId: leg.orderId, missing: true });
-      const current = {
-        orderId: leg.orderId,
-        sellerId: order.sellerId,
-        buyerId: order.buyerId,
-        commodity: order.commodity,
-        quantity: order.quantity,
-        total: order.total,
-        status: order.status,
-      };
-      const changed = changedFields(exact ?? {}, current);
-      if (changed.length) return termsChanged(changed);
-      return { ok: true, fill: { expectedRevision: order.revision } };
-    }
-    case 'give': {
-      const recipient = world.agents[leg.to];
-      if (!recipient) return fail('state-drifted', { to: leg.to, missing: true });
-      const changed = changedFields(exact ?? {}, {
-        to: leg.to,
-        commodity: leg.commodity,
-        quantity: leg.quantity,
-      });
-      if (changed.length) return termsChanged(changed);
-      return { ok: true, fill: {} };
-    }
     case 'eat': {
       const changed = changedFields(exact ?? {}, {
         commodity: leg.commodity,
@@ -973,46 +674,6 @@ export function checkLegTerms(
       if (until === undefined) return fail('terms-changed', { until: null });
       if (now >= until) return fail('expired', { until, validUntil });
       return { ok: true, fill: {} };
-    }
-    case 'gather': {
-      const source = sourceOf(state, leg.sourceId);
-      if (!source) return fail('state-drifted', { sourceId: leg.sourceId, missing: true });
-      const changed = changedFields(exact ?? {}, {
-        sourceId: leg.sourceId,
-        stockId: leg.stockId ?? null,
-        forSeconds: leg.forSeconds,
-      });
-      if (changed.length) return termsChanged(changed);
-      const fill: Record<string, number> = { sourceRevision: source.revision };
-      if (leg.stockId !== undefined) {
-        const stock = stockOf(state, leg.stockId);
-        if (!stock || !personallyControls(stock, actorId))
-          return fail('state-drifted', { stockId: leg.stockId, missing: stock === undefined });
-        fill.expectedRevision = stock.revision;
-      }
-      return { ok: true, fill };
-    }
-    case 'produce': {
-      const production = productionOf(state, leg.productionId);
-      if (!production || !production.workers.includes(actorId))
-        return fail('state-drifted', {
-          productionId: leg.productionId,
-          missing: production === undefined,
-        });
-      const changed = changedFields(exact ?? {}, {
-        productionId: leg.productionId,
-        recipe: stable(production.recipe),
-        quantity: production.quantity,
-        productName: production.productName,
-      });
-      if (changed.length) return termsChanged(changed);
-      const window = materialProductionWorkWindow(state.world.materials!, production);
-      if (!window)
-        return fail('refused:production-not-startable', { productionId: leg.productionId });
-      return {
-        ok: true,
-        fill: { expectedRevision: production.revision, until: now + window.maximumDurationMs },
-      };
     }
   }
 }

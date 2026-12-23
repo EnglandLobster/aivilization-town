@@ -20,7 +20,6 @@ import {
   builtPlaces,
   commerceFreedomStateOf,
   CONSTRUCTION_TRADE,
-  commerceFreedomStateOf,
   factoryStateOf,
   holdersOf,
   industryStateOf,

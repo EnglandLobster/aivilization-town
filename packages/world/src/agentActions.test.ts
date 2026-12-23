@@ -2207,7 +2207,7 @@ describe('agent job application command handling', () => {
     ]);
     expect(events[0]?.payload).toMatchObject({
       commandType: 'AgentApplyJob',
-      reason: 'application quota exceeded: allowed 1, used 1',
+      refusal: { code: 'job-applications-spent', facts: { allowed: 1 } },
     });
   });
 

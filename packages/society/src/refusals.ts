@@ -31,6 +31,7 @@ declare module '@aivilization/sim-core' {
     'exam-track-ineligible': null;
     'exam-attempts-spent': { readonly limit: number };
     'education-short': { readonly required: number; readonly score: number };
+    'job-applications-spent': { readonly allowed: number };
     'unknown-occupation': null;
     'transit-ride-already-booked': null;
     'transit-service-suspended': null;

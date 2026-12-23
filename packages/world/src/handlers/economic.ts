@@ -629,9 +629,7 @@ export function handleAgentApplyJobCommand(input: {
   );
   const usedApplications = applicationsInQuotaWindow.length;
   if (usedApplications >= quotaResult.payload) {
-    return refuse(
-      `application quota exceeded: allowed ${quotaResult.payload}, used ${usedApplications}`,
-    );
+    return refuse(refusal('job-applications-spent', { allowed: quotaResult.payload }));
   }
 
   const payload = payloadResult.payload;

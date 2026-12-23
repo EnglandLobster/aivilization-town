@@ -976,6 +976,10 @@ const WORDS: Dictionary = {
     message: `教育分要 ${required}，你有 ${score}。`,
     next: '先 health_or_study(action="study") 提高。',
   }),
+  'job-applications-spent': ({ allowed }) => ({
+    message: `公家岗位一天最多申请 ${allowed} 个，你今天已经申请满了。`,
+    next: '结果在今天结束时出；没录上，明天可以再申请。',
+  }),
   'unknown-occupation': {
     message: '没有这种岗位。',
     next: '岗位见 query_table(topic="jobs", scope="open")。',

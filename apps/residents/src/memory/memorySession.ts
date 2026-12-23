@@ -924,7 +924,7 @@ export function createResidentMemorySession(input: {
     const fromAt = fromMs ?? (fromDay === undefined ? undefined : (fromDay - 1) * dayLengthMs);
     const toAt = toMs ?? (toDay === undefined ? undefined : toDay * dayLengthMs);
     const offsetRaw = finiteNumber(args.offset);
-    const offset =
+    const asked =
       offsetRaw !== undefined && Number.isInteger(offsetRaw) && offsetRaw > 0 ? offsetRaw : 0;
     const limitRaw = finiteNumber(args.limit);
     const DEFAULT_GRAPH_PAGE = 5;
@@ -1056,11 +1056,12 @@ export function createResidentMemorySession(input: {
       };
     };
 
-    const result = queryMemoryGraph(graph, {
-      ...baseRequest,
-      offset,
-      limit,
-    });
+    // Memories are drawn together between wakes: a page one was told of may not be there any more.
+    // Whoever turns past the end reads what there is now from its beginning.
+    const next = queryMemoryGraph(graph, { ...baseRequest, offset: asked, limit });
+    const pastTheEnd = asked > 0 && next.items.length === 0;
+    const offset = pastTheEnd ? 0 : asked;
+    const result = pastTheEnd ? queryMemoryGraph(graph, { ...baseRequest, offset, limit }) : next;
     const pageCandidates = result.items;
     const remaining = Math.max(0, result.remaining);
     const total = offset + pageCandidates.length + remaining;

@@ -216,9 +216,9 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const postRes = callAi(
       rt,
       ownerId,
-      'talk',
+      'post_public',
       {
-        kind: 'post',
+        action: 'post',
         board_id: 'app-community',
         title: `${entName}降价促销`,
         text: promoText,
@@ -227,13 +227,13 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     );
     expect(postRes.ok, JSON.stringify(postRes)).toBe(true);
 
-    // Buyer writes a real review with talk(review) if the review fact is eligible.
+    // Buyer writes a real review with post_public(review) if the review fact is eligible.
     const order = rt.state.world.residentCommerce!.orders[orderId]!;
     const revRes = callAi(
       rt,
       order.buyerId,
-      'talk',
-      { kind: 'review', record_id: orderId, text: '分量足、价格实在，下次还来买。' },
+      'post_public',
+      { action: 'review', record_id: orderId, text: '分量足、价格实在，下次还来买。' },
       'b4-rep-review-1',
     );
 

@@ -19,6 +19,7 @@ import {
   propertyRegistryOf,
   readW4BankingState,
   w3PropertyStateOf,
+  mayVote,
 } from '@aivilization/world';
 import { freshId } from '../../mechanicalArguments';
 import { readTime, yuanText } from '../../units/humanUnits';
@@ -732,7 +733,9 @@ export function execCivicGovernance(
           policy.changedBy === 'decree'
             ? `只有能管「${policy.name}」的现任公职人员可以直接颁布。`
             : `「${policy.name}」只能由居民投票修改。`,
-          `可以提交表决：civic_governance(action="propose_bill", policy_key="${policy.key}", policy_value="${args.policy_value}")。`,
+          mayVote(input.state.world, input.actorId)
+            ? `可以提交表决：civic_governance(action="propose_bill", policy_key="${policy.key}", policy_value="${args.policy_value}")。`
+            : '有选举权的居民可以提交表决；你还没有，条件和你的进度见 query_table(topic="gov")。',
         );
       const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
       const told = `「${policy.name}」由 ${policy.value}${policy.unit} 改为 ${args.policy_value}${policy.unit}`;

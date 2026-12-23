@@ -117,17 +117,19 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const first = (now: State) => obligationOf(now, boss, 'hire', '1');
   const second = (now: State) => obligationOf(now, hand, 'hire', '1');
   const [commodity] = most(seller);
-  // Three who run no shop share one agreement: who pays whom and when, signed by all.
+  // Three who run no shop share one agreement: who pays whom and when, signed by all. The building
+  // sites hire from the head of this list and find their customers at its end (`builders.ts`):
+  // nobody can be at the meeting and at work.
   const three = Object.keys(agents)
     .sort()
     .filter(
       (id) =>
-        id !== hand &&
-        agents[id]!.balance >= 5_000 &&
         legalCapacityOf(state, id) === 'full' &&
         !all.some((one) => String(one.ownerAgentId) === id),
     )
-    .slice(0, 3);
+    .slice(0, -3)
+    .filter((id) => id !== hand && agents[id]!.balance >= 5_000)
+    .slice(-3);
   return [
     ...(three.length < 3 ? [] : [signedByThree(three as [string, string, string])]),
     {

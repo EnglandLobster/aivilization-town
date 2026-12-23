@@ -3,6 +3,7 @@
  * between the two (open obligations, agreements, unpaid wages, orders) and cites it. One open
  * obligation and nothing else: the case is about that obligation, so a ruling can enforce it.
  */
+import { agreementParties } from '@aivilization/agreements';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
 import { enterprisePartyId, parseEnterprisePartyId } from '@aivilization/world';
 import { digest } from '../journal';
@@ -89,12 +90,9 @@ export function findCaseEvidenceBetween(
     }
     for (const a of Object.values(ag.agreements).sort((x, y) => x.id.localeCompare(y.id, 'en'))) {
       if (a.status !== 'accepted') continue;
-      const pIn =
-        partyMatches(a.proposerId, plaintiffId, plaintiffEntIds) ||
-        partyMatches(a.counterpartyId, plaintiffId, plaintiffEntIds);
-      const dIn =
-        partyMatches(a.proposerId, respondentId, defendantEntIds) ||
-        partyMatches(a.counterpartyId, respondentId, defendantEntIds);
+      const parties = agreementParties(a);
+      const pIn = parties.some((id) => partyMatches(id, plaintiffId, plaintiffEntIds));
+      const dIn = parties.some((id) => partyMatches(id, respondentId, defendantEntIds));
       if (pIn && dIn) agreements.push(a.id);
     }
   }

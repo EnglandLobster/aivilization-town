@@ -9,7 +9,21 @@ declare module '@aivilization/sim-core' {
     'agreement:not-addressed-to-you': null;
     'agreement:not-yours': null;
     'agreement:same-account': null;
+    'agreement:ends-before-it-starts': null;
+    'agreement:payment-between-others': { readonly personId: string };
+    'agreement:date-passed': { readonly at: number };
+    'agreement:payment-needs-a-date': null;
+    'agreement:payments-too-many': { readonly max: number };
+    'agreement:person-named-twice': { readonly personId: string };
+    'agreement:repeat-needs-both': null;
     'agreement:repeat-shape': null;
+    'agreement:same-payment-twice': {
+      readonly from: string;
+      readonly to: string;
+      readonly at: number;
+    };
+    'agreement:signer-without-payment': { readonly personId: string };
+    'agreement:already-signed': { readonly waitingFor: readonly string[] };
     'agreement:too-many-open-proposals': null;
     'agreement:unknown': null;
     'agreement:with-yourself': null;
@@ -24,6 +38,7 @@ declare module '@aivilization/sim-core' {
     'case:fine-party': null;
     'case:judgment-due': null;
     'case:judgment-parties': null;
+    'case:name-one-payment': null;
     'case:not-a-party': null;
     'case:not-the-filer': null;
     'case:not-the-judge': null;
@@ -48,6 +63,5 @@ declare module '@aivilization/sim-core' {
     'security:no-default-fact': null;
     'security:none-on-this-obligation': null;
     'security:not-the-holder': null;
-    'pay-every-needs-an-end': null;
   }
 }

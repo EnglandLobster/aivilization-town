@@ -17,6 +17,7 @@ import {
   type OpenSocietyManifest,
 } from '@aivilization/worker';
 import { builtPlaces, propertyRegistryOf, siteOnParcel } from '@aivilization/world';
+import { layoutResidentBrief } from './brainInput/residentBrief';
 import { foundingManifest } from './operator/founding';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
@@ -183,6 +184,14 @@ class LoopContext {
       this.advance(30 * 60_000);
       if (this.runtime.state.world.agents[actorId]?.locationId === destination) return;
     }
+  }
+
+  /** What this resident reads when they wake now, as the model gets it. */
+  brief(actorId: string): string {
+    this.runtime.beginTurn(actorId);
+    const context = this.runtime.context(actorId) as Readonly<Record<string, unknown>>;
+    this.runtime.finishTurn(actorId, { summary: 'verify-loops:brief' });
+    return layoutResidentBrief({ mode: 'wake', context }).text;
   }
 
   balanceOf(actorId: string): number {
@@ -485,7 +494,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
 
       const openAgreements = Object.values(ctx.runtime.state.agreements?.agreements ?? {}).filter(
-        (a) => a.status === 'open' && a.counterpartyId === bob,
+        (a) => a.status === 'open' && a.counterpartyIds.includes(bob),
       );
       if (openAgreements.length === 0) {
         throw new Error('proposed loan agreement was not recorded as open');
@@ -537,6 +546,169 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         throw new Error(`missing property TSV footer`);
       }
       ctx.assertMoneyConserved(before, 'household-property-bank', 0);
+    },
+  },
+  {
+    id: 'signed-by-several',
+    domain: 'household-property-bank',
+    description:
+      'Three people take turns to be paid, and three share a rent, by the same table: all sign one version or nobody owes; one who does not pay is sued alone',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const [a, b, c] = [4, 5, 7].map((index) => ctx.adult(index)) as [string, string, string];
+      const all = [a, b, c];
+      for (const id of all) {
+        await ctx.fundFromRichest(id, 600);
+        await ctx.goToAndArrive(id, 'county-gate');
+      }
+      const book = () => runtime.state.agreements!;
+      const last = () => Object.values(book().agreements).at(-1)!;
+      const owedUnder = (id: string) =>
+        Object.values(book().obligations).filter((one) => one.source.id === id);
+      type Row = readonly [from: string, to: string, yuan: number, due: string, more?: object];
+      const propose = async (by: string, text: string, rows: readonly Row[], counter?: string) => {
+        const receipt = await ctx.mustOk(by, 'propose_agreement', {
+          to_person: all.filter((id) => id !== by).join('、'),
+          template: 'joint',
+          text,
+          payments: rows.map(([from_person, to_person, amount_yuan, due_time, more = {}]) => ({
+            from_person,
+            to_person,
+            amount_yuan,
+            due_time,
+            ...more,
+          })),
+          ...(counter === undefined ? {} : { counter_ref_id: counter }),
+        });
+        return { ref: last().id, receipt: receipt.content };
+      };
+      const answer = (by: string, ref_id: string, yes: boolean) =>
+        ctx.mustOk(by, 'respond_agreement', { ref_id, answer: yes ? 'accept' : 'decline' });
+      /** Everything the table comes to, in this reader's brief or receipt, to the cent. */
+      const reads = (text: string, who: string, ref: string, words: string) => {
+        const { legs } = book().agreements[ref]!;
+        const sum = (side: 'from' | 'to') =>
+          legs.reduce(
+            (all_, leg) =>
+              leg.kind === 'pay' && leg[side] === who
+                ? all_ + (leg.amountCents / 100) * (leg.repeat?.count ?? 1)
+                : all_,
+            0,
+          );
+        for (const said of [
+          words,
+          `你共付 ${sum('from')} 元、共收 ${sum('to')} 元`,
+          '没写进表的话，镇上不会自动执行',
+        ])
+          need(text.includes(said), `${who} does not read 「${said}」 of ${ref}: ${text}`);
+        const table = /付款表：(.*?)。镇上算的合计/u.exec(text)?.[1] ?? '';
+        need(
+          table.split('；').length === legs.length && !table.includes('…'),
+          `${who} does not read every row of ${ref}: ${table}`,
+        );
+      };
+
+      // Three take turns. Words the table cannot hold are kept, and said to be only words.
+      const days = ['2 天后', '3 天后', '4 天后'];
+      const turns = (yuan: number): Row[] =>
+        all.flatMap((taker, turn) =>
+          all.filter((id) => id !== taker).map((id): Row => [id, taker, yuan, days[turn]!]),
+        );
+      const words =
+        '三个人轮着用这笔钱，一人一天；谁家有急事，大家再商量换个先后，不许催得太难看。';
+      const first = await propose(a, words, turns(100));
+      reads(first.receipt, a, first.ref, '全部签了才生效');
+      for (const id of [b, c]) {
+        const brief = ctx.brief(id);
+        reads(brief, id, first.ref, words);
+        need(brief.includes(`ref_id="${first.ref}", answer="accept"`), `no way to sign: ${brief}`);
+      }
+      await answer(b, first.ref, true);
+      need(owedUnder(first.ref).length === 0, 'somebody owes before all have signed');
+      need(ctx.brief(b).includes('签齐才生效'), 'who has signed is not told who has not');
+      // One figure is changed: nobody has signed that version, and the old one is gone.
+      const second = await propose(c, words, turns(90), first.ref);
+      need(ctx.brief(b).includes(`代替 ${first.ref}`), 'b does not read which version is gone');
+      const stale = await ctx.call(b, 'respond_agreement', {
+        ref_id: first.ref,
+        answer: 'accept',
+      });
+      need(!stale.ok, 'the old version can still be signed');
+      await answer(a, second.ref, true);
+      need(owedUnder(second.ref).length === 0, 'an old signature counted for the new version');
+      await answer(b, second.ref, true);
+      need(owedUnder(second.ref).length === 6, 'the table is not six payments');
+
+      // The same table for a rent one of them has paid: one no, and nobody owes anything.
+      const rent: Row[] = [
+        [b, a, 40, '2 天后', { every_days: 1, times: 3 }],
+        [c, a, 40, '2 天后', { every_days: 1, until_time: '4 天后' }],
+      ];
+      const say = '房子是我租的，房租三个人平摊，我先垫了，你们按天还我。';
+      const refused = await propose(a, say, rent);
+      await answer(b, refused.ref, true);
+      await answer(c, refused.ref, false);
+      need(owedUnder(refused.ref).length === 0, 'a refused agreement left something owed');
+      need(ctx.brief(b).includes('整份作废'), 'who had signed is not told it is over');
+      const shared = await propose(a, say, rent);
+      need(
+        book().agreements[shared.ref]!.legs.every(
+          (leg) => leg.kind === 'pay' && leg.repeat?.count === 3,
+        ),
+        'an end and a number of times do not come to the same',
+      );
+      for (const id of [b, c]) reads(ctx.brief(id), id, shared.ref, say);
+      await answer(b, shared.ref, true);
+      await answer(c, shared.ref, true);
+
+      // The clock pays each on its day. One of them has nothing left, and only their part is broken.
+      const paid = (from: string, to: string) =>
+        runtime.journal.commits
+          .flatMap((commit) => commit.worldEvents ?? [])
+          .flatMap((event) => (event.type === 'ResidentAgreementSettled' ? [event.payload] : []))
+          .filter(({ ref }) => ref.startsWith(`${second.ref}.`) || ref.startsWith(`${shared.ref}.`))
+          .flatMap(({ ref, transfers }) => transfers.map((one) => ({ ref, ...one })))
+          .filter((one) => one.from === from && one.to === to);
+      const richest = [...ctx.wakeableIds].filter((id) => !all.includes(id))[0]!;
+      await ctx.mustOk(c, 'transfer_pay', {
+        to_account: richest,
+        amount_yuan: Math.floor(ctx.balanceOf(c) / 100),
+        purpose: 'other',
+      });
+      ctx.advance(4 * DAY_MS + HOUR_MS);
+      need(
+        paid(b, a).length === 4 && new Set(paid(b, a).map(({ ref }) => ref)).size === 4,
+        `b did not pay a four times, each once: ${JSON.stringify(paid(b, a))}`,
+      );
+      need(paid(a, b).length === 1 && paid(a, c).length === 1, 'a did not pay both once');
+      const broken = [...owedUnder(second.ref), ...owedUnder(shared.ref)].filter(
+        (one) => one.status === 'defaulted',
+      );
+      need(
+        broken.length > 0 && broken.every((one) => one.debtorId === c),
+        `not only c broke their word: ${JSON.stringify(broken)}`,
+      );
+      const debt = broken.find((one) => one.creditorId === a)!;
+      need(ctx.brief(a).includes(`against="${debt.id}"`), 'a does not read how to claim it');
+      const everybody = await ctx.call(a, 'court_case', {
+        action: 'file',
+        against: shared.ref,
+        text: '没还钱',
+      });
+      need(!everybody.ok, 'a claim was filed against everybody at once');
+      await ctx.mustOk(a, 'court_case', {
+        action: 'file',
+        against: debt.id,
+        text: '说好平摊房租，到期没给。',
+      });
+      const filed = Object.values(book().cases).at(-1)!;
+      need(
+        filed.respondentId === c && filed.subject.kind === 'obligation',
+        'the claim is not on c',
+      );
     },
   },
   {
@@ -631,7 +803,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       const accept = async (whose: string, by: string) => {
         const open = Object.values(runtime.state.agreements!.agreements).find(
-          (one) => one.status === 'open' && one.proposerId === whose && one.counterpartyId === by,
+          (one) =>
+            one.status === 'open' && one.proposerId === whose && one.counterpartyIds.includes(by),
         );
         need(open !== undefined, `${whose} offered ${by} nothing`);
         await ctx.mustOk(by, 'respond_agreement', { ref_id: open!.id, answer: 'accept' });
@@ -678,7 +851,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // The rent of the days after falls due by itself.
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,
-        template: 'pay-every-times',
+        template: 'pay-every',
         text: '房租还有两笔，每天付十元。',
         amount_yuan: 10,
         every_days: 1,
@@ -764,7 +937,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(
         !Object.values(agreements).some(
           (one) =>
-            [one.proposerId, one.counterpartyId].includes(id) &&
+            [one.proposerId, ...one.counterpartyIds].includes(id) &&
             (one.status === 'open' || one.status === 'accepted'),
         ) &&
           !openObligations.some(

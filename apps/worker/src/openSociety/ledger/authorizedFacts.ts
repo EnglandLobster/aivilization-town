@@ -6,7 +6,13 @@
  * random, environment or I/O. Presentation truncation is a separate pure function applied after
  * generation and never feeds active/necessary queries.
  */
-import type { Agreement, Obligation, ObligationContent } from '@aivilization/agreements';
+import {
+  agreementParties,
+  isBetweenSeveral,
+  type Agreement,
+  type Obligation,
+  type ObligationContent,
+} from '@aivilization/agreements';
 import { canReadProgram } from '@aivilization/collaboration';
 import { enterpriseController, enterpriseRoleLabel } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
@@ -330,7 +336,7 @@ const AGREEMENT_LABELS: Readonly<Record<Agreement['status'], string>> = {
   open: '待答复',
   accepted: '已达成',
   declined: '已拒绝',
-  countered: '已反提议',
+  countered: '已被新的一份代替',
   withdrawn: '已撤回',
   expired: '已过期',
   ended: '已终止（一方不在镇上了）',
@@ -499,9 +505,10 @@ function caseRemedySummaryFull(
 }
 
 const AGREEMENT_CHANGE_LABELS: Readonly<Record<string, string>> = {
+  signed: '有人签了，还没签齐',
   accepted: '已达成',
   declined: '已拒绝',
-  countered: '已反提议',
+  countered: '已被新的一份代替',
   withdrawn: '已撤回',
   expired: '已过期',
 };
@@ -531,16 +538,17 @@ function addHistoryFacts(
   ): void => {
     if (entry.change === 'proposed') return;
     const viewerProposed = partyIsViewer(state, viewerId, entry.proposerId);
-    const viewerCounterparty = partyIsViewer(state, viewerId, entry.counterpartyId);
-    if (!viewerProposed && !viewerCounterparty) return;
-    const otherPartyId = viewerProposed ? entry.counterpartyId : entry.proposerId;
+    if (!agreementParties(entry).some((id) => partyIsViewer(state, viewerId, id))) return;
+    const otherPartyId = viewerProposed ? entry.counterpartyIds[0]! : entry.proposerId;
     const peerId = residentPeerOf(state, manifest, viewerId, otherPartyId);
     const otherName = peerId === undefined ? otherPartyId : displayNameOf(state, manifest, peerId);
     const label = AGREEMENT_CHANGE_LABELS[entry.change] ?? entry.change;
+    const who = (id: string) =>
+      partyIsViewer(state, viewerId, id) ? '你' : displayNameOf(state, manifest, id);
     add({
       role: viewerProposed ? 'proposer' : 'counterparty',
       ...(peerId === undefined ? {} : { peerId, peerName: displayNameOf(state, manifest, peerId) }),
-      participantIds: uniqueIds([entry.proposerId, entry.counterpartyId]),
+      participantIds: uniqueIds(agreementParties(entry)),
       source: {
         channel: 'agreement',
         recordKind: 'agreement-change',
@@ -550,14 +558,14 @@ function addHistoryFacts(
       occurredAt: entry.at,
       defaultLearnedAt: entry.at,
       summary:
-        entry.change === 'declined'
-          ? `约定 [${entry.id}] 被${viewerCounterparty ? '你' : otherName}拒绝：${entry.text}`
+        entry.change === 'declined' && entry.byId !== undefined
+          ? `约定 [${entry.id}] 被${who(entry.byId)}拒绝：${entry.text}`
           : entry.change === 'withdrawn'
             ? `约定 [${entry.id}] 已撤回（${viewerProposed ? '你提出撤回' : `${otherName}提出撤回`}）：${entry.text}`
             : entry.change === 'expired'
               ? `约定 [${entry.id}] 已过期：${entry.text}`
-              : entry.change === 'countered'
-                ? `约定 [${entry.id}] ${viewerCounterparty ? '你' : otherName}已反提议：${entry.text}`
+              : entry.change === 'signed' && entry.byId !== undefined
+                ? `约定 [${entry.id}] ${who(entry.byId)}签了，还没签齐：${entry.text}`
                 : `约定 [${entry.id}] ${label}：${entry.text}`,
       originalText: entry.text,
     });
@@ -1071,7 +1079,14 @@ function addSupplementalFacts(
   // the other side is not a resident (public/enterprise/non-resident). Same originalRef convention.
   for (const agreement of Object.values(state.agreements?.agreements ?? {})) {
     const viewerProposed = partyIsViewer(state, viewerId, agreement.proposerId);
-    const viewerCounterparty = partyIsViewer(state, viewerId, agreement.counterpartyId);
+    const viewerCounterparty = agreement.counterpartyIds.some((id) =>
+      partyIsViewer(state, viewerId, id),
+    );
+    const between = isBetweenSeveral(agreement)
+      ? `（一起签的：${agreementParties(agreement)
+          .map((id) => displayNameOf(state, manifest, id))
+          .join('、')}）`
+      : '';
     const legIndex = agreement.legs.findIndex(
       (leg) =>
         ('from' in leg &&
@@ -1080,13 +1095,13 @@ function addSupplementalFacts(
         ('to' in leg && typeof leg.to === 'string' && partyIsViewer(state, viewerId, leg.to)),
     );
     if (!viewerProposed && !viewerCounterparty && legIndex < 0) continue;
-    let otherPartyId = viewerProposed ? agreement.counterpartyId : agreement.proposerId;
+    let otherPartyId = viewerProposed ? agreement.counterpartyIds[0]! : agreement.proposerId;
     let viewerLegFrom = false;
     let role: AuthorizedFactRole = viewerProposed ? 'proposer' : 'counterparty';
     if (!viewerProposed && !viewerCounterparty && legIndex >= 0) {
       const leg = agreement.legs[legIndex]!;
       const from = 'from' in leg && typeof leg.from === 'string' ? leg.from : agreement.proposerId;
-      const to = 'to' in leg && typeof leg.to === 'string' ? leg.to : agreement.counterpartyId;
+      const to = 'to' in leg && typeof leg.to === 'string' ? leg.to : agreement.counterpartyIds[0]!;
       viewerLegFrom = partyIsViewer(state, viewerId, from);
       otherPartyId = viewerLegFrom ? to : from;
       if (leg.kind === 'employ') role = viewerLegFrom ? 'employer' : 'employee';
@@ -1101,8 +1116,7 @@ function addSupplementalFacts(
         ? agreement.decidedAt
         : undefined;
     const participantIds = uniqueIds([
-      agreement.proposerId,
-      agreement.counterpartyId,
+      ...agreementParties(agreement),
       ...agreement.legs.flatMap((leg) => [
         'from' in leg && typeof leg.from === 'string' ? leg.from : undefined,
         'to' in leg && typeof leg.to === 'string' ? leg.to : undefined,
@@ -1122,9 +1136,9 @@ function addSupplementalFacts(
       defaultLearnedAt: agreement.proposedAt,
       ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
       summary: viewerProposed
-        ? `你向${otherName}提出约定：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`
+        ? `你向${otherName}提出约定${between}：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`
         : viewerCounterparty
-          ? `${otherName}向你提出约定：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`
+          ? `${otherName}向你提出约定${between}：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`
           : `你与${otherName}的约定 [${agreement.id}]：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`,
       originalText: agreement.text,
     });

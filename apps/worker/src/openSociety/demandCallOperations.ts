@@ -634,7 +634,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
       id: agreementId,
       at: now,
       proposerId: supplierParty,
-      counterpartyId: publisherParty,
+      counterpartyIds: [publisherParty],
       text,
       legs,
     });
@@ -655,7 +655,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
       legs: accepted.immediate,
       agreementId,
       proposerId: supplierParty,
-      counterpartyId: publisherParty,
+      counterpartyIds: [publisherParty],
       requestId: context.requestId,
       ports: {
         policies: {} as never,
@@ -763,7 +763,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
     id: agreementId,
     at: now,
     proposerId: supplierParty,
-    counterpartyId: publisherParty,
+    counterpartyIds: [publisherParty],
     text,
     legs,
     templateId: 'supply',

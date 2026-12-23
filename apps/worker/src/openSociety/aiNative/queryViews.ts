@@ -8,7 +8,8 @@
  * Pure read model: reuses `sourcing.ts` and `travelFacts.ts` directly without mutating state.
  */
 import { partyIdsFor } from '../agreements/agreementPolicy';
-import { attended, legTexts } from '../agreements/agreementViews';
+import { agreementParties, isBetweenSeveral } from '@aivilization/agreements';
+import { attended, termsText, waitingForText } from '../agreements/agreementViews';
 import {
   activeDelegatedManagerIds,
   activePayrollReserveCents,
@@ -1839,16 +1840,21 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
     args.scope === 'mine' || args.scope === 'open' ? parties.some((id) => mine.includes(id)) : true;
   const agreements = Object.values(ag.agreements)
     .filter((a) => {
-      if (!mineOrAll([a.proposerId, a.counterpartyId])) return false;
+      if (!mineOrAll(agreementParties(a))) return false;
       if (args.scope === 'open' && a.status !== 'open' && a.status !== 'accepted') return false;
       if (args.filter !== undefined && a.id !== args.filter) return false;
       return true;
     })
     .sort((a, b) => b.proposedAt - a.proposedAt)
     .map((a) => {
-      const counterpartyId = a.proposerId === actorId ? a.counterpartyId : a.proposerId;
+      // One other's record says something about the deal; of several, each is read on their own.
+      const counterpartyId = isBetweenSeveral(a)
+        ? undefined
+        : a.proposerId === actorId
+          ? a.counterpartyIds[0]
+          : a.proposerId;
       const cpCredit =
-        state.world.agents[counterpartyId] === undefined
+        counterpartyId === undefined || state.world.agents[counterpartyId] === undefined
           ? undefined
           : computeActorCreditFacts(state, counterpartyId);
       return {
@@ -1856,10 +1862,13 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
         status: a.status === 'ended' ? '终止：一方已不在镇上' : a.status,
         from: a.proposerId,
         fromName: residentNameOf(state, a.proposerId, input.manifest),
-        to: a.counterpartyId,
-        toName: residentNameOf(state, a.counterpartyId, input.manifest),
+        to: a.counterpartyIds.join('、'),
+        toName: a.counterpartyIds.map((id) => residentNameOf(state, id, input.manifest)).join('、'),
         text: a.text,
-        terms: legTexts(state, input.manifest, input.policies, a.legs, actorId).join('；'),
+        terms: termsText(state, input.manifest, input.policies, a, actorId),
+        ...(isBetweenSeveral(a) && a.status === 'open'
+          ? { waitingFor: waitingForText(state, input.manifest, a, actorId) }
+          : {}),
         proposedAt: formatTownTime(a.proposedAt, dayMs),
         ...(cpCredit === undefined
           ? {}

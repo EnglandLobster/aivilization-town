@@ -5,6 +5,7 @@
  * an objective relation to the publisher. No scoring, ranking or model classification is used.
  */
 import { matchesRequirement, type BatchProfile, type Requirement } from '@aivilization/industry';
+import { agreementParties } from '@aivilization/agreements';
 import { enterpriseController, enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   industryStateOf,
@@ -274,8 +275,8 @@ function relatedResidents(state: OpenSocietyState, call: DemandCall): ReadonlySe
   }
   for (const agreement of Object.values(agreements?.agreements ?? {})) {
     if (agreement.status !== 'open') continue;
-    if (isPublisher(agreement.proposerId)) addRelated(agreement.counterpartyId);
-    if (isPublisher(agreement.counterpartyId)) addRelated(agreement.proposerId);
+    const parties = agreementParties(agreement);
+    if (parties.some(isPublisher)) parties.forEach(addRelated);
   }
   return parties;
 }

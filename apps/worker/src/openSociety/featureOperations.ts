@@ -12,6 +12,7 @@
  * counterparty sees it in their brief and accepts it, and the acceptance performs the act through
  * the same handler. Neither party can consent for the other.
  */
+import type { PartnershipTerms } from '@aivilization/enterprise';
 import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
@@ -167,7 +168,7 @@ let agreedAct:
       readonly agreementId: string;
       readonly operation: string;
       readonly proposerId: string;
-      readonly counterpartyId: string;
+      readonly counterpartyIds: readonly string[];
     }
   | undefined;
 
@@ -180,7 +181,7 @@ let agreedActRunner:
   | ((input: {
       readonly context: FeatureOperationContext;
       readonly operation: string;
-      readonly counterpartyId: string;
+      readonly counterpartyIds: readonly string[];
     }) => FeatureOperationOutcome)
   | undefined;
 export function registerAgreedActRunner(runner: NonNullable<typeof agreedActRunner>): void {
@@ -231,28 +232,40 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
     return `买卖房产 ${String(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
   if (operation === 'property.lien')
     return `抵押房产 ${String(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
+  if (operation === 'partnership.form') {
+    const { form, members } = payload['terms'] as PartnershipTerms;
+    const shares = members.map(
+      (one) =>
+        `${one.memberId} 出资 ${yuanText(one.contribution)}、分 ${one.profitShareBps / 100}% 的利`,
+    );
+    return `合伙经营 ${String(payload['enterpriseId'])}（${form === 'general' ? '每个人都对合伙的债负全责' : '有限合伙'}）：${shares.join('；')}`;
+  }
+  if (operation === 'partnership.dissolve')
+    return `散伙 ${String(payload['partnershipId'])}：店里剩下的现金按约好的份额分掉`;
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }
 
 /**
- * The consent gate of a two-party act (gen2, agreements-v1). The first party's call does not
- * perform the act: it proposes an agreement whose one leg is this act with these arguments,
- * addressed to the counterparty, who sees it in their brief and answers with one `respond`.
- * Acceptance performs the act through this same handler, as its proposer; that is the only way
- * the gate opens. A town without agreements cannot perform two-party acts (generation 1's
+ * The consent gate of an act that needs somebody else's yes (gen2, agreements-v1), one person's or
+ * several people's. The first party's call does not perform the act: it proposes an agreement whose
+ * one leg is this act with these arguments, addressed to all of them; each reads it in their brief
+ * and answers with one `respond`. The last yes performs the act through this same handler, as its
+ * proposer; that is the only way the gate opens. A town without agreements cannot perform two-party acts (generation 1's
  * byte-identical consent records are gone; gen-1 towns run at tag `society-gen1`).
  */
 export function consentGate(
   context: FeatureOperationContext,
   operation: string,
-  counterpartyId: string,
+  counterparty: string | readonly string[],
   terms: unknown,
   /** Promises the agreement carries beside the act (a sale's handover by a date). */
   extraLegs: readonly AgreementLeg[] = [],
 ):
   | { readonly ready: true; readonly own: FeatureConsent; readonly other: FeatureConsent }
   | { readonly ready: false; readonly outcome: FeatureOperationOutcome } {
+  const counterpartyIds = typeof counterparty === 'string' ? [counterparty] : counterparty;
+  const first = counterpartyIds[0]!;
   const digest = termsDigest(terms);
   const at = context.state.world.clock.now;
   const consent = (actorId: string, other: string): FeatureConsent => ({
@@ -267,20 +280,21 @@ export function consentGate(
     agreedAct !== undefined &&
     agreedAct.operation === operation &&
     agreedAct.proposerId === context.actorId &&
-    agreedAct.counterpartyId === counterpartyId
+    agreedAct.counterpartyIds.length === counterpartyIds.length &&
+    counterpartyIds.every((id) => agreedAct!.counterpartyIds.includes(id))
   )
     return {
       ready: true,
-      own: consent(context.actorId, counterpartyId),
-      other: consent(counterpartyId, context.actorId),
+      own: consent(context.actorId, first),
+      other: consent(first, context.actorId),
     };
   const agreements = context.state.agreements;
   if (agreements === undefined)
     return { ready: false, outcome: refuse(`${operation}:needs-agreements`) };
-  if (counterpartyId === context.actorId)
+  if (counterpartyIds.includes(context.actorId))
     return { ready: false, outcome: refuse(refusal('with-yourself')) };
   // Try the act as if accepted now: what could not be carried out is refused, not offered.
-  const trial = agreedActRunner?.({ context, operation, counterpartyId });
+  const trial = agreedActRunner?.({ context, operation, counterpartyIds });
   if (trial?.kind === 'refused') return { ready: false, outcome: trial };
   const summary = actSummary(operation, context.payload);
   const decided = proposeAgreement({
@@ -289,7 +303,7 @@ export function consentGate(
     id: nextAgreementId(agreements),
     at,
     proposerId: context.actorId,
-    counterpartyId,
+    counterpartyIds,
     text:
       typeof context.payload['note'] === 'string' && context.payload['note'].trim() !== ''
         ? context.payload['note']
@@ -308,8 +322,11 @@ export function consentGate(
       {
         status: 'proposed',
         agreement: decided.agreement.id,
-        counterpartyId,
-        note: '对方会看到这份约定，答应了才算数。',
+        counterpartyIds,
+        note:
+          counterpartyIds.length === 1
+            ? '对方会看到这份约定，答应了才算数。'
+            : '每个人都会看到这份约定，全部答应了才算数。',
       },
     ),
   };

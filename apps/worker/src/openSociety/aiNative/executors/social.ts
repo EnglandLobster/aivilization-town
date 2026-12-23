@@ -1,6 +1,7 @@
 /**
  * Executors of the social tools: `speak_or_post`, `propose_agreement` and `respond_agreement`.
  */
+import { agreementParties } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { freshId } from '../../mechanicalArguments';
 import { isAgentOnOutwork } from '@aivilization/world';
@@ -238,17 +239,30 @@ export function execProposeAgreement(
   call: AiNativeCallFn,
 ): AiToolResult {
   const { args, state } = input;
-  const to = resolveResident(state, args.to_person, { manifest: input.manifest });
-  if (!to.ok) return to.err;
-  if (!(state.nearby !== undefined && isHere(input, to.id)))
+  const several = args.template === 'joint';
+  const people: Person[] = [];
+  for (const ref of several ? args.to_person.split(/[,，、]/u) : [args.to_person]) {
+    if (several && ref.trim() === '') continue;
+    const to = resolveResident(state, ref, { manifest: input.manifest });
+    if (!to.ok) return to.err;
+    people.push(to);
+  }
+  // Everybody is told or nobody is asked.
+  for (const to of people) {
+    if (state.nearby !== undefined && isHere(input, to.id)) continue;
     try {
       assertDirectMessageReachable(state, input.actorId, to.id);
     } catch (error) {
       if (!(error instanceof ToolRefusal)) throw error;
       const { message, next } = explainRefusal(error.refused, dayLengthOfState(state));
-      return aiErr(error.reason, `${message}约定没有提出。`, next ?? '先见到对方再提。');
+      const who = several ? `${to.name}（${to.id}）：` : '';
+      return aiErr(error.reason, `${who}${message}约定没有提出。`, next ?? '先见到对方再提。');
     }
-  const offered = offerTo(input, call, to);
+  }
+  const [first] = people;
+  if (first === undefined)
+    return aiErr('missing-argument', '没写跟谁签。', '在 to_person 写上要签字的人。');
+  const offered = several ? offerToSeveral(input, call, people) : offerTo(input, call, first);
   if (!offered.ok) return offered;
   const { proposed, already } = (offered.data ?? {}) as {
     readonly proposed?: string;
@@ -256,17 +270,61 @@ export function execProposeAgreement(
   };
   if (already !== undefined) return offered;
   const said = `${args.text}（我正式提了约定${proposed === undefined ? '' : ` ${proposed}`}，等你答复）`;
-  const told = talk({ ...input, args: { text: said, to_person: to.id } }, call);
-  const { note } = ((told.ok ? told.data : undefined) ?? {}) as { readonly note?: string };
+  // Together when all are here, else each on their own.
+  const together = state.nearby !== undefined && people.every(({ id }) => isHere(input, id));
+  const tellings = together ? [people.map(({ id }) => id).join('、')] : people.map(({ id }) => id);
   return {
     ...offered,
     effects: [
       ...(offered.effects ?? []),
-      told.ok
-        ? `${(told.effects ?? []).join('；')}：「${said}」${note === undefined ? '' : `。${note}`}`
-        : `这份约定已经记下，但话没有带到：${told.message}`,
+      ...tellings.map((to_person) => {
+        const told = talk({ ...input, args: { text: said, to_person } }, call);
+        const { note } = ((told.ok ? told.data : undefined) ?? {}) as { readonly note?: string };
+        return told.ok
+          ? `${(told.effects ?? []).join('；')}：「${said}」${note === undefined ? '' : `。${note}`}`
+          : `这份约定已经记下，但话没有带到：${told.message}`;
+      }),
     ],
   };
+}
+
+type Person = { readonly id: string; readonly name: string };
+
+/** One agreement among several people: a table of who pays whom, signed by all or by nobody. */
+function offerToSeveral(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+  people: readonly Person[],
+): AiToolResult {
+  const { args } = input;
+  const payments: Record<string, unknown>[] = [];
+  for (const row of args.payments!) {
+    const from = resolveResident(input.state, row.from_person, { manifest: input.manifest });
+    if (!from.ok) return from.err;
+    const to = resolveResident(input.state, row.to_person, { manifest: input.manifest });
+    if (!to.ok) return to.err;
+    payments.push({
+      from: from.id,
+      to: to.id,
+      amount: row.amount_yuan,
+      due: row.due_time,
+      ...(row.every_days === undefined ? {} : { everyDays: row.every_days }),
+      ...(row.times === undefined ? {} : { count: row.times }),
+      ...(row.until_time === undefined ? {} : { until: row.until_time }),
+    });
+  }
+  const result = call('agreements.propose', {
+    to: people.map(({ id }) => id),
+    text: args.text,
+    payments,
+    ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
+    ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
+  });
+  const { terms } = (result.data ?? {}) as { readonly terms?: string };
+  return wrapResult(
+    result,
+    `已向 ${people.map(({ name }) => name).join('、')} 提出一起签的约定，全部签了才生效${args.counter_ref_id === undefined ? '' : `；${args.counter_ref_id} 作废，之前的签名不算数`}${terms === undefined ? '' : `。${terms}`}`,
+  );
 }
 
 function offerTo(
@@ -328,7 +386,7 @@ function proposeFromTemplate(
     }),
   );
   const result = call('agreements.propose', {
-    to: to.id,
+    to: [to.id],
     template: template.id,
     // The town reads a store manager's appointment from the words both sides agree to.
     text: args.is_manager === true ? `${args.text}（任店长，代管日常经营）` : args.text,
@@ -348,8 +406,8 @@ function proposeFromTemplate(
         agreement.status === 'open' &&
         agreement.id !== proposed &&
         agreement.templateId === template.id &&
-        [agreement.proposerId, agreement.counterpartyId].includes(input.actorId) &&
-        [agreement.proposerId, agreement.counterpartyId].includes(to.id),
+        agreementParties(agreement).includes(input.actorId) &&
+        agreementParties(agreement).includes(to.id),
     )
     .map((agreement) => agreement.id)
     .sort((a, b) => a.localeCompare(b, 'en'));
@@ -458,7 +516,16 @@ export function execRespondAgreement(
         requestId: input.requestId,
       });
       // What it settled at once and what the town will do later is for both to know.
-      const { later = [], ...data } = (result.data ?? {}) as { readonly later?: readonly string[] };
+      const {
+        later = [],
+        waitingFor,
+        ...data
+      } = (result.data ?? {}) as {
+        readonly later?: readonly string[];
+        readonly waitingFor?: string;
+      };
+      if (waitingFor !== undefined)
+        return { ok: true, data, effects: [`签了约定 ${ref}`, waitingFor] };
       return { ok: true, data, effects: [`接受约定 ${ref}`, ...effects, ...later] };
     }
     case 'decline': {

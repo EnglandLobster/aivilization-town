@@ -683,7 +683,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     const agreement: Agreement = {
       id: agreementId,
       proposerId: originalCustomerId,
-      counterpartyId: originalProviderId,
+      counterpartyIds: [originalProviderId],
       text: `${agreementText}（${standing.units} ${standing.consent.pricing === 'per-hour' ? '小时' : '份'}，共 ${priceCents} 分）`,
       legs: [
         {

@@ -123,8 +123,12 @@ export type RenqingTerms = {
  */
 export type AgreementSide = 'proposer' | 'counterparty' | 'provider' | 'payer';
 
-/** The leg is done over: every `everyDays` days, `count` times in all, when both are given. */
-export type AgreementLegRepeat = { readonly everyDays: string; readonly count: string };
+/** The leg is done over: every `everyDays` days, `count` times in all or up to `until`. */
+export type AgreementLegRepeat = {
+  readonly everyDays: string;
+  readonly count: string;
+  readonly until?: string;
+};
 
 /**
  * A leg pattern: what one side owes the other. `amount`, `quantity` and `due` name a template
@@ -139,6 +143,7 @@ export type AgreementTemplateLeg =
       /** The amount is for one of these (a unit price and a quantity). */
       readonly per?: string;
       readonly due?: string;
+      readonly repeat?: AgreementLegRepeat;
     }
   | {
       readonly kind: 'deliver';
@@ -198,16 +203,6 @@ export type AgreementTemplateLeg =
       readonly commodity?: string;
       readonly quantity?: string;
       readonly property?: string;
-    }
-  | {
-      /** A periodic payment: every `everyDays` days from `start` through `until` or `count` times. */
-      readonly kind: 'pay-every';
-      readonly from: AgreementSide;
-      readonly amount: string;
-      readonly everyDays: string;
-      readonly start: string;
-      readonly until?: string;
-      readonly count?: string;
     };
 
 /** A template parameter the proposer fills in: its unit decides how it is read and shown. */
@@ -674,12 +669,6 @@ export type Gen2Terms = {
   readonly stateOwned?: StateOwnedTerms;
   readonly governance?: TownVoiceTerms;
   /**
-   * `recurring-payments-v1`: the `pay-every` agreement leg (periodic payments whose each period
-   * becomes an ordinary obligation, with default, forgiveness, extension and court). A definition
-   * without the clause keeps the old household cost-share register and migrant daily-wage cadence.
-   */
-  readonly recurringPayments?: { readonly version: 'recurring-payments-v1' };
-  /**
    * `resident-perception-v1`: the bounded, natural perception projection shown to a resident
    * before any deliberate inquiry. It reads only facts the resident may see (own body, weather,
    * who and what is here, own messages, own stakes and appointments); investigation stays an
@@ -750,7 +739,6 @@ export const GEN2_TERM_CLAUSES = [
   'activities',
   'stateOwned',
   'governance',
-  'recurringPayments',
   'perception',
   'lifeScheduler',
   'temperament',
@@ -811,9 +799,10 @@ function assertTemplate(template: AgreementTemplate): void {
   for (const leg of template.legs) {
     const sides = template.eitherSide ? ['provider', 'payer'] : ['proposer', 'counterparty'];
     if (!sides.includes(leg.from)) throw at('leg-side');
-    if ((leg.kind === 'deliver' || leg.kind === 'deed') && leg.repeat !== undefined) {
+    if ('repeat' in leg && leg.repeat !== undefined) {
       reference(leg.repeat.everyDays, 'everyDays');
       reference(leg.repeat.count, 'count');
+      reference(leg.repeat.until, 'until');
       if (leg.due === undefined) throw at('repeat-needs-due');
     }
     if (leg.kind === 'pay') {
@@ -845,12 +834,6 @@ function assertTemplate(template: AgreementTemplate): void {
         reference(leg.commodity, 'commodity');
         reference(leg.quantity, 'quantity');
       }
-    } else if (leg.kind === 'pay-every') {
-      for (const field of ['amount', 'everyDays', 'start'] as const) reference(leg[field], field);
-      if (leg.until !== undefined) reference(leg.until, 'until');
-      if (leg.count !== undefined) reference(leg.count, 'count');
-      if (leg.until === undefined && leg.count === undefined)
-        throw at('pay-every-needs-until-or-count');
     } else throw at('leg-kind');
   }
 }
@@ -991,13 +974,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (aging !== undefined) {
     if (!isRecord(aging) || aging.version !== 'life-course-aging-v2')
       throw new Error('aging:version');
-  }
-  if (terms.recurringPayments !== undefined) {
-    if (
-      !isRecord(terms.recurringPayments) ||
-      terms.recurringPayments.version !== 'recurring-payments-v1'
-    )
-      throw new Error('recurringPayments:version');
   }
   if (terms.perception !== undefined) {
     if (!isRecord(terms.perception) || terms.perception.version !== 'resident-perception-v1')

@@ -1,3 +1,4 @@
+import { refusalLine } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
   applyAgreementEvents,
@@ -11,7 +12,9 @@ import {
   proposeAgreement,
   recurringNextBoundary,
   recurringObligationsToCreate,
-  recurringPaymentsOf,
+  repeatOf,
+  paymentTotals,
+  agreementsWithoutParty,
   respondToAgreement,
   ruleCase,
   wagesSettled,
@@ -42,7 +45,7 @@ const LOAN = {
 } as const;
 
 const ok = <T>(d: Decision<T>) => {
-  if (!d.ok) throw new Error(d.reason);
+  if (!d.ok) throw new Error(refusalLine(d.reason));
   return d;
 };
 const fold = (state: AgreementsState, d: Decision<object>) =>
@@ -64,7 +67,7 @@ describe('agreements-v1 domain', () => {
         id: 'a1',
         at: 0,
         proposerId: 'zhang',
-        counterpartyId: 'li',
+        counterpartyIds: ['li'],
         text: '借给李四 500 元，第 10 小时前还 520 元',
         legs: filled.legs,
       }),
@@ -138,7 +141,7 @@ describe('agreements-v1 domain', () => {
         id,
         at: 0,
         proposerId: from,
-        counterpartyId: to,
+        counterpartyIds: [to],
         text: '约见',
         legs: [{ kind: 'deed', from, to, text: '晚上七点面馆见', due: HOUR }],
         ...extra,
@@ -165,7 +168,7 @@ describe('agreements-v1 domain', () => {
         id: 'a1',
         at: 0,
         proposerId: 'zhang',
-        counterpartyId: 'li',
+        counterpartyIds: ['li'],
         text: '欠条',
         legs: [{ kind: 'pay', from: 'zhang', to: 'li', amountCents: 30_000, due: HOUR }],
         arbitratorId: 'zhou',
@@ -278,7 +281,7 @@ describe('agreements-v1 domain', () => {
         id: 'a1',
         at: 0,
         proposerId: 'boss',
-        counterpartyId: 'hand',
+        counterpartyIds: ['hand'],
         text: '雇你',
         legs: filled.legs,
       }),
@@ -310,32 +313,31 @@ describe('agreements-v1 domain', () => {
     });
   });
 
-  test('a periodic payment leg creates one obligation per period, defaults and follows creditor acts', () => {
+  test('a repeated payment is written one way, by times or by an end, and opens one at a time', () => {
     const DAY = 24 * HOUR;
-    const filled = instantiateTemplate(
-      {
-        id: 'pay-every-times',
-        parameters: [
-          { name: 'amount', unit: 'yuan' },
-          { name: 'everyDays', unit: 'quantity' },
-          { name: 'start', unit: 'time' },
-          { name: 'count', unit: 'quantity' },
-        ],
-        legs: [
-          {
-            kind: 'pay-every',
-            from: 'proposer',
-            amount: '$amount',
-            everyDays: '$everyDays',
-            start: '$start',
-            count: '$count',
-          },
-        ],
-      },
-      { proposerId: 'zhang', counterpartyId: 'li' },
-      { amount: 15_000, everyDays: 7, start: 7 * DAY, count: 2 },
+    const first = 7 * DAY;
+    expect(repeatOf({ first })).toEqual({});
+    expect(repeatOf({ first, everyMs: DAY, count: 1 })).toEqual({});
+    expect(repeatOf({ first, everyMs: 7 * DAY, count: 2 })).toEqual(
+      repeatOf({ first, everyMs: 7 * DAY, until: 20.5 * DAY }),
     );
-    if (!('legs' in filled)) throw new Error('missing');
+    for (const wrong of [
+      { everyMs: DAY },
+      { count: 3 },
+      { until: 9 * DAY },
+      { everyMs: DAY, count: 3, until: 9 * DAY },
+    ])
+      expect(repeatOf({ first, ...wrong })).toBe('agreement:repeat-needs-both');
+    expect(repeatOf({ first, everyMs: DAY, until: DAY })).toBe('agreement:ends-before-it-starts');
+
+    const leg = {
+      kind: 'pay' as const,
+      from: 'zhang',
+      to: 'li',
+      amountCents: 15_000,
+      due: first,
+      repeat: { everyMs: 7 * DAY, count: 2 },
+    };
     let s = fold(
       EMPTY_AGREEMENTS_STATE,
       proposeAgreement({
@@ -344,12 +346,13 @@ describe('agreements-v1 domain', () => {
         id: 'a1',
         at: 0,
         proposerId: 'zhang',
-        counterpartyId: 'li',
+        counterpartyIds: ['li'],
         text: '每 7 天付 150 元，共 2 次',
-        legs: filled.legs,
+        legs: [leg],
       }),
     );
-    const accepted = ok(
+    s = fold(
+      s,
       respondToAgreement({
         state: s,
         rules: RULES,
@@ -359,119 +362,151 @@ describe('agreements-v1 domain', () => {
         at: 1,
       }),
     );
-    expect(accepted.immediate).toEqual([]);
-    s = applyAgreementEvents(s, accepted.events);
-    expect(s.obligations['a1.1.1']).toMatchObject({
-      debtorId: 'zhang',
-      creditorId: 'li',
-      content: { kind: 'money', amountCents: 15_000 },
-      dueAt: 7 * DAY,
-    });
-    expect(recurringNextBoundary(s, 1)).toBe(14 * DAY);
-    expect(recurringPaymentsOf(s, 'zhang')).toEqual([
-      expect.objectContaining({
-        agreementId: 'a1',
-        amountCents: 15_000,
-        nextDue: 7 * DAY,
-        remaining: 2,
-        total: 2,
-      }),
+    expect(s.openObligations).toEqual(['a1.1.1']);
+    expect(recurringNextBoundary(s, 1)).toBe(first);
+    const second = recurringObligationsToCreate(s, first, RULES.graceMs);
+    expect(second).toMatchObject([
+      { id: 'a1.1.2', dueAt: 14 * DAY, content: { kind: 'money', amountCents: 15_000 } },
     ]);
-    // At the first due instant the existing obligation is due, not a duplicate.
-    expect(recurringObligationsToCreate(s, 7 * DAY, RULES.graceMs)).toEqual([]);
-    const dueFirst = obligationsToSettle(s, 7 * DAY).due[0]!;
-    expect(dueFirst.id).toBe('a1.1.1');
-    s = applyAgreementEvents(s, [
-      {
-        type: 'ObligationChanged',
-        change: 'fulfilled',
-        obligation: { ...dueFirst, status: 'fulfilled', closedAt: 7 * DAY },
-        by: 'auto',
-      },
-    ]);
-    expect(recurringNextBoundary(s, 7 * DAY)).toBe(14 * DAY);
-    const second = recurringObligationsToCreate(s, 14 * DAY, RULES.graceMs);
-    expect(second.map((o) => o.id)).toEqual(['a1.1.2']);
     s = applyAgreementEvents(
       s,
-      second.map((obligation) => ({
-        type: 'ObligationChanged' as const,
-        change: 'created' as const,
-        obligation,
-      })),
+      second.map((obligation) => ({ type: 'ObligationChanged', change: 'created', obligation })),
     );
-    expect(obligationsToSettle(s, 14 * DAY + RULES.graceMs).lapsed.map((o) => o.id)).toEqual([
-      'a1.1.2',
-    ]);
-    s = applyAgreementEvents(s, [
-      obligationDefaulted(s.obligations['a1.1.2']!, 14 * DAY + RULES.graceMs),
-    ]);
-    expect(s.obligations['a1.1.2']!.status).toBe('defaulted');
-    expect(recurringPaymentsOf(s, 'li')[0]).toMatchObject({ remaining: 1, overdue: true });
-    // Forgiving the last period leaves nothing running.
-    s = fold(
-      s,
-      creditorActs({
-        state: s,
-        rules: RULES,
-        obligationId: 'a1.1.2',
-        actorId: 'li',
-        at: 15 * DAY,
-        act: { kind: 'forgive' },
-      }),
-    );
-    expect(recurringPaymentsOf(s, 'li')).toEqual([]);
+    expect(recurringObligationsToCreate(s, 30 * DAY, RULES.graceMs)).toEqual([]);
+    expect(recurringNextBoundary(s, first)).toBeUndefined();
   });
 
-  test('a periodic leg bound by a date stops at the last due instant in that date', () => {
+  describe('signed by several', () => {
     const DAY = 24 * HOUR;
-    let s = fold(
-      EMPTY_AGREEMENTS_STATE,
+    const pay = (from: string, to: string, due: number, amountCents = 10_000) => ({
+      kind: 'pay' as const,
+      from,
+      to,
+      amountCents,
+      due,
+    });
+    const TABLE = [
+      pay('li', 'zhang', 2 * DAY),
+      pay('wang', 'zhang', 2 * DAY),
+      { ...pay('zhang', 'li', 3 * DAY), repeat: { everyMs: DAY, count: 2 } },
+      pay('wang', 'li', 3 * DAY),
+    ];
+    const propose = (
+      state: AgreementsState,
+      id: string,
+      legs: Parameters<typeof proposeAgreement>[0]['legs'] = TABLE,
+      more: { proposerId?: string; counterpartyIds?: string[]; counterOf?: string } = {},
+    ) =>
       proposeAgreement({
-        state: EMPTY_AGREEMENTS_STATE,
+        state,
         rules: RULES,
-        id: 'a1',
+        id,
         at: 0,
         proposerId: 'zhang',
-        counterpartyId: 'li',
-        text: 'every day until day 3.5',
-        legs: [
-          {
-            kind: 'pay-every',
-            from: 'zhang',
-            to: 'li',
-            amountCents: 100,
-            everyMs: DAY,
-            start: DAY,
-            until: 3.5 * DAY,
-          },
-        ],
-      }),
-    );
-    s = fold(
-      s,
-      respondToAgreement({
-        state: s,
-        rules: RULES,
-        agreementId: 'a1',
-        actorId: 'li',
-        accept: true,
-        at: 1,
-      }),
-    );
-    const created = recurringObligationsToCreate(s, 4 * DAY, RULES.graceMs);
-    expect(created.map((o) => o.id)).toEqual(['a1.1.2', 'a1.1.3']);
-    s = applyAgreementEvents(
-      s,
-      created.map((obligation) => ({
-        type: 'ObligationChanged' as const,
-        change: 'created' as const,
-        obligation,
-      })),
-    );
-    expect(recurringObligationsToCreate(s, 10 * DAY, RULES.graceMs)).toEqual([]);
-    expect(recurringNextBoundary(s, 4 * DAY)).toBeUndefined();
-    expect(recurringPaymentsOf(s, 'zhang')[0]).toMatchObject({ remaining: 3, total: 3 });
+        counterpartyIds: ['li', 'wang'],
+        text: '三个人轮着收',
+        legs,
+        ...more,
+      });
+    const answer = (state: AgreementsState, agreementId: string, actorId: string, accept = true) =>
+      respondToAgreement({ state, rules: RULES, agreementId, actorId, accept, at: 1 });
+    const offered = fold(EMPTY_AGREEMENTS_STATE, propose(EMPTY_AGREEMENTS_STATE, 'a1'));
+
+    test('nobody owes anything until the last has signed; then every payment is owed at once', () => {
+      let s = fold(offered, answer(offered, 'a1', 'li'));
+      expect(s.agreements['a1']).toMatchObject({ status: 'open', signedIds: ['li'] });
+      expect(s.obligations).toEqual({});
+      expect(answer(s, 'a1', 'li')).toMatchObject({
+        reason: { code: 'agreement:already-signed', facts: { waitingFor: ['wang'] } },
+      });
+      // Who has signed may still say no before the others have, and that ends it for everybody.
+      for (const [who, state] of [
+        ['li', s],
+        ['wang', s],
+      ] as const) {
+        const over = fold(state, answer(state, 'a1', who, false));
+        expect(over.agreements['a1']).toMatchObject({ status: 'declined', declinedBy: who });
+        expect(answer(over, 'a1', 'wang')).toMatchObject({ ok: false });
+        expect(over.obligations).toEqual({});
+      }
+      const lapsed = applyAgreementEvents(s, expireAgreements(s, 2 * DAY));
+      expect(lapsed.agreements['a1']!.status).toBe('expired');
+      expect(lapsed.obligations).toEqual({});
+
+      s = fold(s, answer(s, 'a1', 'wang'));
+      expect(s.agreements['a1']!.status).toBe('accepted');
+      expect(s.openObligations).toEqual(['a1.1', 'a1.2', 'a1.3.1', 'a1.3.2', 'a1.4']);
+      expect(recurringObligationsToCreate(s, 30 * DAY, RULES.graceMs)).toEqual([]);
+      expect(paymentTotals(TABLE, ['zhang', 'li', 'wang'])).toEqual([
+        { id: 'zhang', pays: 20_000, receives: 20_000 },
+        { id: 'li', pays: 10_000, receives: 30_000 },
+        { id: 'wang', pays: 20_000, receives: 0 },
+      ]);
+      // One of them is gone: what they owe is broken, and the others still owe each other.
+      s = applyAgreementEvents(s, agreementsWithoutParty(s, 'wang', DAY));
+      expect(s.agreements['a1']!.status).toBe('accepted');
+      const status = (id: string) => s.obligations[id]!.status;
+      expect(['a1.2', 'a1.4'].map(status)).toEqual(['defaulted', 'defaulted']);
+      expect(['a1.1', 'a1.3.1', 'a1.3.2'].map(status)).toEqual(['open', 'open', 'open']);
+      // A claim is about one payment, never about everybody at once.
+      const file = (kind: 'agreement' | 'obligation', id: string) =>
+        fileCase({
+          state: s,
+          id: 'c1',
+          at: DAY,
+          filerId: 'zhang',
+          subject: { kind, id },
+          claim: '没付',
+          court: true,
+        });
+      expect(file('agreement', 'a1')).toMatchObject({ reason: 'case:name-one-payment' });
+      expect(file('obligation', 'a1.2')).toMatchObject({ case: { respondentId: 'wang' } });
+    });
+
+    test('changed terms are another version nobody has signed; a table that does not hold is refused', () => {
+      const signed = fold(offered, answer(offered, 'a1', 'li'));
+      const changed = [pay('li', 'zhang', 2 * DAY, 9_000), ...TABLE.slice(1)];
+      // Anybody in it may change it, whether they have signed or not.
+      for (const [proposerId, counterpartyIds] of [
+        ['zhang', ['li', 'wang']],
+        ['li', ['zhang', 'wang']],
+        ['wang', ['li', 'zhang']],
+      ] as const) {
+        const s = fold(
+          signed,
+          propose(signed, 'a2', changed, {
+            proposerId,
+            counterpartyIds: [...counterpartyIds],
+            counterOf: 'a1',
+          }),
+        );
+        expect(s.agreements['a1']).toMatchObject({ status: 'countered', counteredBy: 'a2' });
+        expect(s.agreements['a2']!.signedIds).toBeUndefined();
+        expect(answer(s, 'a1', 'wang')).toMatchObject({ ok: false });
+        expect(answer(s, 'a2', counterpartyIds[0]).ok).toBe(true);
+      }
+      const stranger = { proposerId: 'zhao', counterpartyIds: ['zhang', 'li'], counterOf: 'a1' };
+      expect(
+        propose(signed, 'a2', [pay('zhao', 'li', DAY), pay('zhao', 'zhang', DAY)], stranger).ok,
+      ).toBe(false);
+
+      const refusedFor = (legs: Parameters<typeof propose>[2]) => {
+        const d = propose(EMPTY_AGREEMENTS_STATE, 'a1', legs);
+        return d.ok ? undefined : refusalLine(d.reason).split(' ')[0];
+      };
+      const [one, two] = TABLE as [(typeof TABLE)[0], (typeof TABLE)[0]];
+      expect(refusedFor([one, two, { ...one, amountCents: 500 }])).toBe(
+        'agreement:same-payment-twice',
+      );
+      expect(refusedFor([one, two, pay('zhao', 'li', DAY)])).toBe(
+        'agreement:payment-between-others',
+      );
+      expect(refusedFor([one])).toBe('agreement:signer-without-payment');
+      expect(refusedFor([one, { ...two, due: 0 }])).toBe('agreement:date-passed');
+      expect(refusedFor([one, { ...two, repeat: { everyMs: DAY, count: 60 } }])).toBe(
+        'agreement:payments-too-many',
+      );
+    });
   });
 
   test('the loser bears the filing fee, and pay for work is claimed without advancing it', () => {
@@ -485,7 +520,7 @@ describe('agreements-v1 domain', () => {
           id: 'a1',
           at: 0,
           proposerId: 'zhang',
-          counterpartyId: 'li',
+          counterpartyIds: ['li'],
           text: '约定',
           legs: [
             leg.kind === 'pay'

@@ -221,7 +221,7 @@ function acceptedAgreement(input: {
   return {
     id: input.id,
     proposerId: input.loserId,
-    counterpartyId: input.winnerId,
+    counterpartyIds: [input.winnerId],
     text: input.text,
     legs: [
       {

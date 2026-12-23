@@ -207,7 +207,7 @@ export function agreementAddressedRequests(
   const personOf = (partyId: string) => personOfParty(state.world, partyId);
   for (const e of events) {
     if (e.type === 'AgreementChanged' && e.change === 'proposed')
-      out.push({ kind: 'agreement', id: e.agreement.id, to: [e.agreement.counterpartyId] });
+      out.push({ kind: 'agreement', id: e.agreement.id, to: [...e.agreement.counterpartyIds] });
     else if (e.type === 'ObligationChanged' && e.change === 'defaulted')
       out.push({
         kind: 'obligation-default',

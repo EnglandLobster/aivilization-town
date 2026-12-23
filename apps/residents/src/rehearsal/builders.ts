@@ -325,7 +325,7 @@ function dealsFor(
   const house = building(landlord!, atHouse, LOTS.house);
   const lease = (now: State) =>
     Object.values(now.agreements?.agreements ?? {}).find(
-      (one) => one.proposerId === tenant && one.counterpartyId === landlord,
+      (one) => one.proposerId === tenant && one.counterpartyIds[0] === landlord,
     );
   return [
     {

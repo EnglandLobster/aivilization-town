@@ -63,12 +63,17 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   {
     name: 'partnership.form',
     feature: 'partnership-v1',
-    description: 'Form a partnership under the charter.',
+    description: 'Form a partnership under the charter, once every member agreed.',
   },
   {
     name: 'partnership.distribute',
     feature: 'partnership-v1',
     description: 'Distribute partnership surplus by shares.',
+  },
+  {
+    name: 'partnership.dissolve',
+    feature: 'partnership-v1',
+    description: 'Dissolve a partnership and share out its cash, once every member agreed.',
   },
   {
     name: 'presence.reserve',
@@ -437,7 +442,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
   if (def?.gen2 !== undefined) {
     const gen2 = def.gen2;
     if (gen2.agreements !== undefined) keys.push('agreements-v1');
-    if (gen2.recurringPayments !== undefined) keys.push('recurring-payments-v1');
     if (gen2.marketCalendar !== undefined) keys.push('market-calendar-v1');
     if (gen2.townRules !== undefined) keys.push('town-rules-v1');
     if (gen2.habits !== undefined) keys.push('habit-v3');

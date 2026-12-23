@@ -119,10 +119,10 @@ const WORDS: Dictionary = {
     message: '找不到这个上班地点。',
     next: '地点 ID 见 query_table(topic="places")。',
   },
-  'agreement:counterparty-cannot-sign': {
-    message: '对方还没到能自己签约的年龄。',
+  'agreement:counterparty-cannot-sign': ({ personId }) => ({
+    message: `${personId} 还没到能自己签约的年龄；没有提出。`,
     next: '找对方家里的大人谈。',
-  },
+  }),
   'obligation:wages-are-settled-on-payday': {
     message: '工资在发薪日由企业发，不用单独付。',
     next: '你挣到还没发的，可以 job_employment(action="claim_wage") 领。',
@@ -184,9 +184,46 @@ const WORDS: Dictionary = {
     next: '改对或去掉这个参数重试；还没有提出。',
   }),
   'agreement:repeat-needs-both': {
-    message: '做几次的，every_days（每几天一次）和 times（共几次）要一起写；只做一次的两个都不写。',
+    message:
+      '做几次的，写 every_days（每几天一次），再写 times（共几次）或 until_time（到哪天为止）里的一个；只做一次的都不写。',
     next: '补齐或去掉后重试；还没有提出。',
   },
+  'agreement:ends-before-it-starts': {
+    message: '结束的日子在第一次之前，一次也轮不到。',
+    next: '把 until_time 改到第一次以后，或改写 times；还没有提出。',
+  },
+  'agreement:date-passed': ({ at }, say) => ({
+    message: `${say.time(at)} 已经过了，不能约在那时候。`,
+    next: '改成以后的时间重试；还没有提出。',
+  }),
+  'agreement:person-named-twice': ({ personId }) => ({
+    message: `${personId} 写了两遍。`,
+    next: 'to_person 里每个人只写一次，不用写自己；还没有提出。',
+  }),
+  'agreement:payment-between-others': ({ personId }) => ({
+    message: `付款表里有 ${personId}，但这个人不在签约的人里，没签字的人不能被约进来。`,
+    next: '把这个人加进 to_person，或改掉那一行；还没有提出。',
+  }),
+  'agreement:payment-needs-a-date': {
+    message: '几个人一起签的，每一笔都要写哪天付。',
+    next: '给每一行补上 due_time；还没有提出。',
+  },
+  'agreement:payments-too-many': ({ max }) => ({
+    message: `一张付款表最多 24 行、合起来 ${max} 笔。`,
+    next: '把期数或行数减下来重试；还没有提出。',
+  }),
+  'agreement:same-payment-twice': ({ from, to, at }, say) => ({
+    message: `${say.time(at)} ${from} 付给 ${to} 的钱写了两笔，分不清是重复了还是两件事。`,
+    next: '去掉重复的一行，或合成一个数；还没有提出。',
+  }),
+  'agreement:signer-without-payment': ({ personId }) => ({
+    message: `${personId} 在签约的人里，付款表里却没有这个人的一笔。`,
+    next: '补上漏掉的那一行，或把这个人从 to_person 里去掉；还没有提出。',
+  }),
+  'agreement:already-signed': ({ waitingFor }) => ({
+    message: `你已经签过这一份了，还差 ${waitingFor.join('、')} 没签。`,
+    next: '不用再签，等他们答复就行；改主意了可以 answer="decline"，整份就作废。',
+  }),
   'agreement:repeat-shape': {
     message: '次数要是 2 到 366 之间的整数。',
     next: '改 times 后重试；还没有提出。',
@@ -467,7 +504,8 @@ const WORDS: Dictionary = {
     next: '等对方答复，或撤回旧的：respond_agreement(ref_id="<编号>", answer="withdraw")。',
   },
   'agreement:counter-needs-an-open-offer-to-you': {
-    message: 'counter_ref_id 要填一份对方发给你、还没有答复的提议。',
+    message:
+      'counter_ref_id 要填一份你也在里面、还没有定下来的提议，新的一份里也要有原来提议的人。',
   },
   ...same(['agreement:not-addressed-to-you', 'agreement:not-yours'], {
     message: '这份约定不是给你的，你答复不了。',
@@ -475,6 +513,10 @@ const WORDS: Dictionary = {
   'agreement:expired': {
     message: '这份提议已经过期。',
     next: '还想谈就重新调用 propose_agreement。',
+  },
+  'case:name-one-payment': {
+    message: '几个人一起签的约定，要告就告欠你钱的那一个人、那一笔。',
+    next: '那一笔的编号（像 A12.3）见 query_table(topic="agreements", scope="open")，用 against 写上再起诉。',
   },
   'obligation:not-your-debt': { message: '这笔不是你欠的，不用你来还。' },
   'obligation:a-deed-is-confirmed-by-the-creditor': {
@@ -963,10 +1005,6 @@ const WORDS: Dictionary = {
   'offer-not-yours': {
     message: '这不是你挂的货，改不了也撤不了。',
     next: '你的挂单见 query_table(topic="market", scope="mine")。',
-  },
-  'pay-every-needs-an-end': {
-    message: '按期付款要写到哪天为止。',
-    next: '补上结束时间，例如 第 60 天 18:00。',
   },
   'exam-level-unsupported': { message: '升学考试只有 3、4、5 级。' },
   'exam-level-mismatch': ({ exam, current }) => ({

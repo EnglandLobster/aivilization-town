@@ -478,18 +478,14 @@ const declarations: readonly Declaration[] = [
       'interruptPreferences',
     ]),
     changes:
-      "The enabled mechanism performs its own ordinary command (a lease, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act proposes an agreement to the other party and runs only when they accept it.",
+      "The enabled mechanism performs its own ordinary command (a lease, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. An act that needs others' consent proposes an agreement to them and runs only when all accept it.",
     neverImplies:
       "An enabled-catalog entry is not permission: the mechanism re-checks its own policy, the caller's identity, location, resources and authorization.",
   }),
-  declare(
-    'agreements.list agreements.read',
-    query('agreements', 'agreements', ['consent', 'world-fact']),
-  ),
   declare('agreements.propose agreements.withdraw cases.answer cases.withdraw', {
     ...authority('agreements', 'agreements', ['agreementEvents']),
     changes:
-      'Your own offer, its withdrawal, or your own words in a case; nothing moves until the other party accepts.',
+      'Your own offer, its withdrawal, or your own words in a case; nothing moves until everybody it names accepts.',
   }),
   declare('agreements.respond obligations.settle obligations.release cases.file cases.rule', {
     ...authority('agreements', 'agreements', ['agreementEvents', 'worldEvents', 'residents']),

@@ -4997,7 +4997,7 @@ export class OpenSocietyRuntime {
       .map((id) => agreements.agreements[id]!)
       .find(
         (a) =>
-          a.counterpartyId === actorId &&
+          a.counterpartyIds.includes(actorId) &&
           a.expiresAt > this.state.world.clock.now &&
           a.legs.some(
             (leg) => leg.kind === 'act' && leg.operation === operation && matchesTerms(leg.payload),

@@ -1,6 +1,6 @@
 /**
  * What a resident reads of the agreements context: the brief's "waiting for you" lines (the
- * addressed-request read model, `pendingRequestsFor`), the list and one record in full. Lines are
+ * addressed-request read model, `pendingRequestsFor`) and an agreement's terms in words. Lines are
  * short Chinese sentences with the record's short id as the handle; amounts in 元, times as
  * "第 N 天 HH:MM" (the human-units port). Only the parties (and a case's judge) see a record.
  */
@@ -9,12 +9,14 @@ import { dayLengthOfState } from '../aiNative/selfHeal';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import {
-  recurringPaymentsOf,
+  agreementParties,
+  isBetweenSeveral,
+  paymentTotals,
   respondToAgreement,
   securityFor,
+  unsignedIn,
   type Agreement,
   type AgreementLeg,
-  type AgreementsState,
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
@@ -70,7 +72,7 @@ export function legLine(
   day: number,
   place: (id: string) => string,
 ): string {
-  if (leg.kind === 'act') return `办理：${clip(leg.summary, 60)}`;
+  if (leg.kind === 'act') return `办理：${leg.summary}`;
   const who = name(leg.from);
   const whom = name(leg.to);
   if (leg.kind === 'habit') return `${who}从此按习惯：${clip(leg.summary, 60)}`;
@@ -78,21 +80,9 @@ export function legLine(
     return `${who}雇${whom}在${name(leg.enterpriseId)}做${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（按上工时长算，店里有钱当天付），每 ${Math.round(leg.everyMs / day)} 天镇上把欠的工钱结清，干到 ${timeText(leg.until, day)}`;
   if (leg.kind === 'pledge')
     return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${leg.asset.propertyId}`}作押给${whom}（违约后${whom}可收走抵债）`;
-  if (leg.kind === 'pay-every') {
-    const every = Math.round(leg.everyMs / day);
-    const end =
-      leg.until !== undefined && leg.count !== undefined
-        ? `，到 ${timeText(leg.until, day)} 为止或共 ${leg.count} 次（先到者为准）`
-        : leg.until !== undefined
-          ? `，到 ${timeText(leg.until, day)} 为止`
-          : leg.count !== undefined
-            ? `，共 ${leg.count} 次，合计 ${yuanText(leg.amountCents * leg.count)}`
-            : '，直到约定结束';
-    return `${who}从 ${timeText(leg.start, day)} 起每 ${every} 天付给${whom} ${yuanText(leg.amountCents)}${end}`;
-  }
   const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;
-  if (leg.kind === 'pay') return `${who}${when}付给${whom} ${yuanText(leg.amountCents)}`;
-  const { repeat, priceCents } = leg;
+  const { repeat } = leg;
+  const priceCents = leg.kind === 'pay' ? leg.amountCents : leg.priceCents;
   const dates =
     repeat === undefined
       ? when
@@ -102,6 +92,8 @@ export function legLine(
     repeat === undefined || priceCents === undefined
       ? ''
       : `，${repeat.count} 次合计 ${yuanText(priceCents * repeat.count)}`;
+  if (leg.kind === 'pay')
+    return `${who}${dates}${each}付给${whom} ${yuanText(leg.amountCents)}${total}`;
   if (leg.kind === 'deliver') {
     const price =
       priceCents === undefined
@@ -222,15 +214,46 @@ const canPayNow = (state: OpenSocietyState, actorId: string, o: Obligation): boo
   o.debtorId === actorId &&
   o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0);
 
-/** The terms an offer puts on record, as its proposer reads them. */
-export function offeredTerms(
+type Signers = Pick<Agreement, 'proposerId' | 'counterpartyIds'>;
+
+/**
+ * What an agreement binds its parties to, whole, as `viewer` reads it. Between several it is their
+ * table: every payment, what each of them pays and receives in all (counted by the town, never
+ * written by anybody), and that nothing beside the table is carried out for them.
+ */
+export function termsText(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   policies: Pick<WorldCommandPolicies, 'calendar'>,
-  legs: readonly AgreementLeg[],
-  proposerId: string,
+  agreement: Signers & Pick<Agreement, 'legs'>,
+  viewer: string,
 ): string {
-  return `约定写的是：${legTexts(state, manifest, policies, legs, proposerId).join('；')}`;
+  const { legs } = agreement;
+  if (!isBetweenSeveral(agreement) || legs.some((leg) => leg.kind !== 'pay'))
+    return `约定写的是：${legTexts(state, manifest, policies, legs, viewer).join('；')}`;
+  const parties = agreementParties(agreement);
+  const full = namesOf(state, manifest, viewer);
+  // Everybody is introduced by name and ID once; the rows after that say the name alone.
+  const alone = (id: string) => full(id).replace(/（[^）]*）$/u, '');
+  const name: Names = (id) =>
+    parties.some((other) => other !== id && alone(other) === alone(id)) ? full(id) : alone(id);
+  const day = dayLengthOf(policies);
+  const rows = legs.map((leg) => legLine(leg, name, day, placeNames(state)));
+  const totals = paymentTotals(legs, parties).map(
+    ({ id, pays, receives }) => `${name(id)}共付 ${yuanText(pays)}、共收 ${yuanText(receives)}`,
+  );
+  return `签约的人：${parties.map(full).join('、')}。付款表：${rows.join('；')}。镇上算的合计：${totals.join('；')}。到期镇上只照这张表自动划账，不垫钱，谁拿不出就是谁欠着收钱的人；没写进表的话，镇上不会自动执行`;
+}
+
+/** Whose signature an open agreement between several still waits for, and what that means. */
+export function waitingForText(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  agreement: Agreement,
+  viewer: string,
+): string {
+  const name = namesOf(state, manifest, viewer);
+  return `还差${unsignedIn(agreement).map(name).join('、')}没签；全部签了才生效，在那以前谁也不欠谁`;
 }
 
 /** Each leg as `viewer` reads it. */
@@ -416,7 +439,7 @@ export function agreementAcceptBlockedReason(input: {
 }): string | undefined {
   const { state, manifest, policies, actorId, agreement } = input;
   const s = state.agreements;
-  if (s === undefined || agreement.counterpartyId !== actorId || agreement.status !== 'open')
+  if (s === undefined || agreement.status !== 'open' || !unsignedIn(agreement).includes(actorId))
     return undefined;
   if (agreement.expiresAt <= state.world.clock.now) return '这份提议已经过期';
   if (acceptRefusal(state, actorId, agreement.legs) !== undefined) return undefined;
@@ -440,7 +463,7 @@ export function agreementAcceptBlockedReason(input: {
       legs: decision.immediate,
       agreementId: agreement.id,
       proposerId: agreement.proposerId,
-      counterpartyId: agreement.counterpartyId,
+      counterpartyIds: agreement.counterpartyIds,
       requestId: `preview:${agreement.id}`,
       ports: {
         policies,
@@ -470,7 +493,6 @@ export function pendingRequestLines(
   const s = state.agreements;
   if (s === undefined) return [];
   const name = namesOf(state, manifest, actorId);
-  const place = placeNames(state);
   const day = dayLengthOf(policies);
   const now = state.world.clock.now;
   const lines: string[] = [];
@@ -478,7 +500,7 @@ export function pendingRequestLines(
   const mine = new Set(partyIdsFor(state, actorId).filter((id) => id !== PUBLIC_CREDITOR));
   for (const id of s.openAgreements) {
     const a = s.agreements[id]!;
-    if (a.counterpartyId !== actorId) continue;
+    if (!unsignedIn(a).includes(actorId)) continue;
     // What they cannot sign is not theirs to answer (the same check their acceptance meets).
     if (acceptRefusal(state, actorId, a.legs) !== undefined) continue;
     if (a.status !== 'open' || a.expiresAt <= now) continue;
@@ -497,16 +519,13 @@ export function pendingRequestLines(
       actorId,
       agreement: a,
     });
+    const several = isBetweenSeveral(a);
     const answers =
       blocked === undefined
-        ? `答应：respond_agreement(ref_id="${a.id}", answer="accept")；不答应：answer="decline"；条款要改就另提一份，写上 counter_ref_id="${a.id}"`
+        ? `答应：respond_agreement(ref_id="${a.id}", answer="accept")；不答应：answer="decline"${several ? '，整份就作废' : ''}；条款要改就另提一份，写上 counter_ref_id="${a.id}"${several ? '，前面的签名都作废，每个人重新签' : ''}`
         : `不答应：respond_agreement(ref_id="${a.id}", answer="decline")；等能办成再答应`;
     lines.push(
-      `[${a.id}] ${name(a.proposerId)}提议「${clip(a.text, 50)}」：${a.legs
-        .map((leg) => legLine(leg, name, day, place))
-        .join(
-          '；',
-        )}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（现在先别答应：${blocked}）`}。${timeText(a.expiresAt, day)}前答复。${answers}`,
+      `[${a.id}] ${name(a.proposerId)}提议「${a.text}」${a.counterOf === undefined ? '' : `（代替 ${a.counterOf}）`}：${termsText(state, manifest, policies, a, actorId)}${several ? `。${waitingForText(state, manifest, a, actorId)}` : ''}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（现在先别答应：${blocked}）`}。${timeText(a.expiresAt, day)}前答复。${answers}`,
     );
   }
   for (const id of s.openObligations) {
@@ -626,213 +645,7 @@ export function pendingRequestsFor(
   return lines.length === 0 ? undefined : { lines, total: lines.length };
 }
 
-const mine = (state: OpenSocietyState, s: AgreementsState, actorId: string) => ({
-  agreements: Object.values(s.agreements).filter(
-    (a) => a.proposerId === actorId || a.counterpartyId === actorId,
-  ),
-  obligations: Object.values(s.obligations).filter(
-    (o) => o.debtorId === actorId || o.creditorId === actorId,
-  ),
-  cases: Object.values(s.cases).filter(
-    (c) =>
-      c.filerId === actorId ||
-      c.respondentId === actorId ||
-      caseJudgeOf(state.world, c) === actorId,
-  ),
-});
-
-function agreementView(
-  a: Agreement,
-  viewer: string,
-  name: Names,
-  day: number,
-  place: (id: string) => string,
-) {
-  return {
-    ref: a.id,
-    with: name(a.proposerId === viewer ? a.counterpartyId : a.proposerId),
-    youProposed: a.proposerId === viewer,
-    text: a.text,
-    legs: a.legs.map((leg) => legLine(leg, name, day, place)),
-    status: a.status,
-    proposed: timeText(a.proposedAt, day),
-    ...(a.status === 'open' ? { answerBy: timeText(a.expiresAt, day) } : {}),
-    ...(a.arbitratorId === undefined ? {} : { arbitrator: name(a.arbitratorId) }),
-    ...(a.counterOf === undefined ? {} : { counters: a.counterOf }),
-    ...(a.counteredBy === undefined ? {} : { counteredBy: a.counteredBy }),
-  };
-}
-function obligationView(
-  state: OpenSocietyState,
-  o: Obligation,
-  viewer: string,
-  name: Names,
-  day: number,
-) {
-  const owes = partyIdsFor(state, viewer).includes(o.debtorId);
-  const came = attendanceText(state, o, name, day);
-  return {
-    ref: o.id,
-    owes: name(o.debtorId),
-    to: name(o.creditorId),
-    what: obligationWhat(o, name),
-    due: timeText(o.dueAt, day),
-    status: o.status,
-    ...(o.priceCents === undefined ? {} : { price: yuanText(o.priceCents) }),
-    ...(o.status === 'open' ? { settles: dueText(o, owes, name, day, state.world.clock.now) } : {}),
-    ...(came === undefined ? {} : { came }),
-    ...(o.defaultedAt === undefined ? {} : { defaulted: timeText(o.defaultedAt, day) }),
-    ...(o.assignedFrom === undefined ? {} : { assignedFrom: o.assignedFrom.map(name) }),
-  };
-}
 /** What a case is about, as a resident reads it. */
 function subjectText(subject: Case['subject']): string {
   return subject.kind === 'wrong' ? `一件事（${subject.refs.join('、')}）` : subject.id;
-}
-
-function caseView(c: Case, name: Names, day: number, judgeNow: string | undefined) {
-  return {
-    ref: c.id,
-    filer: name(c.filerId),
-    respondent: name(c.respondentId),
-    judge:
-      c.status !== 'open'
-        ? name(c.judgeId ?? '')
-        : judgeNow === undefined
-          ? NO_JUDGE_YET
-          : name(judgeNow),
-    judgeKind: c.judgeKind === 'arbitrator' ? '约定的仲裁人' : '镇上的法官',
-    about: subjectText(c.subject),
-    claim: c.claim,
-    ...(c.answer === undefined ? {} : { answer: c.answer }),
-    ...(c.fee === undefined
-      ? {}
-      : {
-          fee: `${yuanText(c.fee.amountCents)}，${c.fee.paidByFiler ? '起诉的一方已先交，' : ''}谁输谁出`,
-        }),
-    status: c.status,
-    filed: timeText(c.filedAt, day),
-    ...(c.ruling === undefined
-      ? {}
-      : {
-          ruling: {
-            text: c.ruling.text,
-            remedies: c.ruling.remedies,
-            at: timeText(c.ruling.at, day),
-          },
-        }),
-  };
-}
-
-export function listFor(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  definition: Pick<TownDefinition, 'gen2'>,
-  policies: Pick<WorldCommandPolicies, 'calendar'>,
-  actorId: string,
-) {
-  const s = state.agreements;
-  if (s === undefined) throw new ToolRefusal('agreements-not-enabled');
-  const name = namesOf(state, manifest, actorId);
-  const day = dayLengthOf(policies);
-  const own = mine(state, s, actorId);
-  const seen = new Set<string>();
-  const recurring = partyIdsFor(state, actorId)
-    .flatMap((partyId) => recurringPaymentsOf(s, partyId))
-    .filter((fact) => {
-      const key = `${fact.agreementId}:${fact.legIndex}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort(
-      (a, b) =>
-        a.nextDue - b.nextDue ||
-        a.agreementId.localeCompare(b.agreementId, 'en') ||
-        a.legIndex - b.legIndex,
-    );
-  const open = <T extends { status: string }>(list: T[], keep: (x: T) => boolean) =>
-    list.filter(keep).reverse();
-  return {
-    agreements: open(own.agreements, (a) => a.status === 'open').map((a) =>
-      agreementView(a, actorId, name, day, placeNames(state)),
-    ),
-    obligations: open(own.obligations, (o) => o.status === 'open' || o.status === 'defaulted').map(
-      (o) => obligationView(state, o, actorId, name, day),
-    ),
-    cases: open(own.cases, (c) => c.status === 'open').map((c) =>
-      caseView(c, name, day, caseJudgeOf(state.world, c)),
-    ),
-    ...(recurring.length === 0
-      ? {}
-      : {
-          recurringPayments: recurring.map((fact) => ({
-            agreement: fact.agreementId,
-            pays: fact.from === actorId ? 'you' : name(fact.from),
-            to: fact.to === actorId ? 'you' : name(fact.to),
-            amount: yuanText(fact.amountCents),
-            everyDays: Math.round(fact.everyMs / day),
-            nextDue: timeText(fact.nextDue, day),
-            remaining: fact.remaining ?? 'open-ended',
-            ...(fact.nextObligationId === undefined ? {} : { obligation: fact.nextObligationId }),
-          })),
-        }),
-    templates: (definition.gen2?.agreements?.templates ?? []).map((t) => ({
-      template: t.id,
-      label: t.label,
-      description: t.description,
-      values: Object.fromEntries(t.parameters.map((p) => [p.name, p.label])),
-      example: t.example,
-    })),
-  };
-}
-
-export function describeRecord(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  policies: Pick<WorldCommandPolicies, 'calendar'>,
-  actorId: string,
-  ref: string,
-) {
-  const s = state.agreements;
-  if (s === undefined) throw new ToolRefusal('agreements-not-enabled');
-  const name = namesOf(state, manifest, actorId);
-  const day = dayLengthOf(policies);
-  const a = s.agreements[ref];
-  if (a !== undefined && (a.proposerId === actorId || a.counterpartyId === actorId))
-    return {
-      ...agreementView(a, actorId, name, day, placeNames(state)),
-      obligations: Object.values(s.obligations)
-        .filter((o) => o.source.kind === 'agreement' && o.source.id === a.id)
-        .map((o) => obligationView(state, o, actorId, name, day)),
-    };
-  const o = s.obligations[ref];
-  if (o !== undefined && (o.debtorId === actorId || o.creditorId === actorId))
-    return obligationView(state, o, actorId, name, day);
-  const c = s.cases[ref];
-  if (
-    c !== undefined &&
-    (c.filerId === actorId || c.respondentId === actorId || caseJudgeOf(state.world, c) === actorId)
-  ) {
-    const subject =
-      c.subject.kind === 'wrong'
-        ? undefined
-        : c.subject.kind === 'agreement'
-          ? s.agreements[c.subject.id]
-          : s.obligations[c.subject.id];
-    return {
-      ...caseView(c, name, day, caseJudgeOf(state.world, c)),
-      // The judge reads the record as written: the agreement's words and legs, the obligation, or
-      // for a wrong the rights and facts the filer cited.
-      record:
-        c.subject.kind === 'wrong'
-          ? { cited: c.subject.refs }
-          : subject === undefined
-            ? null
-            : 'legs' in subject
-              ? agreementView(subject, c.filerId, name, day, placeNames(state))
-              : obligationView(state, subject, c.filerId, name, day),
-    };
-  }
-  throw new ToolRefusal(refusal('agreement:unknown-or-not-yours'));
 }

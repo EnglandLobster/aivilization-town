@@ -174,8 +174,8 @@ describe('demand-calls-v1 runtime wiring', () => {
       }
       for (const agreement of Object.values(agreements.agreements)) {
         if (agreement.status !== 'open') continue;
-        if (agreement.proposerId === buyer) relatedParties.add(agreement.counterpartyId);
-        if (agreement.counterpartyId === buyer) relatedParties.add(agreement.proposerId);
+        if (agreement.proposerId === buyer) relatedParties.add(agreement.counterpartyIds[0]!);
+        if (agreement.counterpartyIds.includes(buyer)) relatedParties.add(agreement.proposerId);
       }
       for (const recipient of notice.recipientIds) {
         const supplies = matchingSuppliesForActor({

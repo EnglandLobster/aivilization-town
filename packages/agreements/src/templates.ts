@@ -3,11 +3,12 @@
  * example and leg patterns over named parameters. This module only fills one in. The shape is
  * structural so the definition's type (`@aivilization/world`) passes without a dependency edge.
  */
-import type { AgreementLeg } from './model';
+import { refusal } from '@aivilization/sim-core';
+import type { AgreementLeg, LegRepeat } from './model';
 
 /** The two who agree, or, where either may propose, who provides (goods, work) and who pays. */
 type Side = 'proposer' | 'counterparty' | 'provider' | 'payer';
-type Repeat = { readonly everyDays: string; readonly count: string };
+type Repeat = { readonly everyDays: string; readonly count: string; readonly until?: string };
 export type TemplateShape = {
   readonly id: string;
   readonly parameters: readonly {
@@ -23,6 +24,7 @@ export type TemplateShape = {
         /** The amount is for one of these (a unit price and a quantity). */
         readonly per?: string;
         readonly due?: string;
+        readonly repeat?: Repeat;
       }
     | {
         readonly kind: 'deliver';
@@ -63,16 +65,6 @@ export type TemplateShape = {
         readonly until: string;
       }
     | {
-        /** Periodic payment: every `everyDays` days from `start` through `until` or for `count` times. */
-        readonly kind: 'pay-every';
-        readonly from: Side;
-        readonly amount: string;
-        readonly everyDays: string;
-        readonly start: string;
-        readonly until?: string;
-        readonly count?: string;
-      }
-    | {
         readonly kind: 'pledge';
         readonly from: Side;
         /** Goods: a commodity and a quantity; or a property. */
@@ -89,6 +81,30 @@ export type TemplateShape = {
  */
 export type TemplateValues = Readonly<Record<string, number | string>>;
 
+/**
+ * How often something is done over, from what was written: every so long, and either how many times
+ * in all or until when. Nothing written, or one time, is once. The one reading of a repetition,
+ * for a template's values and for a payment in a table alike.
+ */
+export function repeatOf(written: {
+  readonly everyMs?: number | undefined;
+  readonly count?: number | undefined;
+  /** The last one falls on this instant or before it. */
+  readonly until?: number | undefined;
+  /** When the first one is due. */
+  readonly first: number;
+}): { readonly repeat?: LegRepeat } | string {
+  const { everyMs, count, until, first } = written;
+  if (until === undefined && (count === 1 || (everyMs === undefined && count === undefined)))
+    return {};
+  if (everyMs === undefined || (count === undefined) === (until === undefined))
+    return refusal('agreement:repeat-needs-both');
+  if (until === undefined) return { repeat: { everyMs, count: count! } };
+  if (until < first) return refusal('agreement:ends-before-it-starts');
+  const times = Math.floor((until - first) / everyMs) + 1;
+  return times === 1 ? {} : { repeat: { everyMs, count: times } };
+}
+
 export function instantiateTemplate(
   template: TemplateShape,
   parties: {
@@ -100,7 +116,10 @@ export function instantiateTemplate(
   values: TemplateValues,
   /** The town's day, for a period written in days. */
   dayLengthMs = 86_400_000,
-): { readonly legs: readonly AgreementLeg[] } | { readonly missing: readonly string[] } {
+):
+  | { readonly legs: readonly AgreementLeg[] }
+  | { readonly missing: readonly string[] }
+  | { readonly refused: string } {
   const missing = template.parameters
     .filter((p) => p.optional !== true && values[p.name] === undefined)
     .map((p) => p.name);
@@ -124,91 +143,89 @@ export function instantiateTemplate(
   const due = (ref: string | undefined) => (ref === undefined ? {} : { due: num(ref) });
   const given = (ref: string | undefined): ref is string =>
     ref !== undefined && (!ref.startsWith('$') || values[ref.slice(1)] !== undefined);
-  /** Once is not a repetition: the two values come together or not at all. */
-  const repeat = (ref: Repeat | undefined) =>
-    ref !== undefined && given(ref.everyDays) && given(ref.count) && num(ref.count) > 1
-      ? {
-          repeat: { everyMs: Math.round(num(ref.everyDays) * dayLengthMs), count: num(ref.count) },
-        }
-      : {};
-  return {
-    legs: template.legs.map((leg): AgreementLeg => {
-      if (leg.kind === 'pay')
-        return {
-          kind: 'pay',
-          ...side(leg.from),
-          amountCents: Math.round(num(leg.amount) * (leg.per === undefined ? 1 : num(leg.per))),
-          ...due(leg.due),
-        };
-      if (leg.kind === 'deliver')
-        return {
-          kind: 'deliver',
-          ...side(leg.from),
-          commodity: str(leg.commodity),
-          quantity: num(leg.quantity),
-          ...(given(leg.unitPrice)
-            ? { priceCents: Math.round(num(leg.unitPrice) * num(leg.quantity)) }
-            : {}),
-          ...due(leg.due),
-          ...repeat(leg.repeat),
-        };
-      if (leg.kind === 'habit')
-        return {
-          kind: 'habit',
-          ...side(leg.from),
-          spec: Object.fromEntries(
-            Object.entries(leg.spec).map(([key, v]) => [
-              key,
-              typeof v === 'string' && v.startsWith('$') ? value(v) : v,
-            ]),
-          ),
-          summary: leg.summary.replace(/\$([a-zA-Z][a-zA-Z0-9]*)/gu, (_, name: string) =>
-            String(values[name] ?? `$${name}`),
-          ),
-        };
-      if (leg.kind === 'employ')
-        return {
-          kind: 'employ',
-          ...side(leg.from),
-          // The place until the caller resolves the firm that does business there.
-          enterpriseId: str(leg.place),
-          occupation: str(leg.occupation),
-          dailyCents: num(leg.wage),
-          everyMs: Math.round(num(leg.everyDays) * dayLengthMs),
-          until: num(leg.until),
-        };
-      if (leg.kind === 'pay-every')
-        return {
-          kind: 'pay-every',
-          ...side(leg.from),
-          amountCents: num(leg.amount),
-          everyMs: Math.round(num(leg.everyDays) * dayLengthMs),
-          start: num(leg.start),
-          ...(leg.until === undefined ? {} : { until: num(leg.until) }),
-          ...(leg.count === undefined ? {} : { count: num(leg.count) }),
-        };
-      if (leg.kind === 'pledge')
-        return {
-          kind: 'pledge',
-          ...side(leg.from),
-          asset:
-            leg.property !== undefined
-              ? { kind: 'property', propertyId: str(leg.property) }
-              : {
-                  kind: 'goods',
-                  commodity: str(leg.commodity ?? ''),
-                  quantity: num(leg.quantity ?? '0'),
-                },
-        };
-      return {
-        kind: 'deed',
-        ...side(leg.from),
-        text: str(leg.text),
-        ...(given(leg.place) ? { placeId: str(leg.place) } : {}),
-        ...(given(leg.price) ? { priceCents: num(leg.price) } : {}),
-        due: num(leg.due),
-        ...repeat(leg.repeat),
-      };
-    }),
+  let refused: string | undefined;
+  const repeat = (ref: Repeat | undefined, first: string | undefined) => {
+    if (ref === undefined || first === undefined) return {};
+    const read = (one: string | undefined) => (given(one) ? num(one) : undefined);
+    const everyDays = read(ref.everyDays);
+    const found = repeatOf({
+      everyMs: everyDays === undefined ? undefined : Math.round(everyDays * dayLengthMs),
+      count: read(ref.count),
+      until: read(ref.until),
+      first: num(first),
+    });
+    if (typeof found !== 'string') return found;
+    refused = found;
+    return {};
   };
+  const legs = template.legs.map((leg): AgreementLeg => {
+    if (leg.kind === 'pay')
+      return {
+        kind: 'pay',
+        ...side(leg.from),
+        amountCents: Math.round(num(leg.amount) * (leg.per === undefined ? 1 : num(leg.per))),
+        ...due(leg.due),
+        ...repeat(leg.repeat, leg.due),
+      };
+    if (leg.kind === 'deliver')
+      return {
+        kind: 'deliver',
+        ...side(leg.from),
+        commodity: str(leg.commodity),
+        quantity: num(leg.quantity),
+        ...(given(leg.unitPrice)
+          ? { priceCents: Math.round(num(leg.unitPrice) * num(leg.quantity)) }
+          : {}),
+        ...due(leg.due),
+        ...repeat(leg.repeat, leg.due),
+      };
+    if (leg.kind === 'habit')
+      return {
+        kind: 'habit',
+        ...side(leg.from),
+        spec: Object.fromEntries(
+          Object.entries(leg.spec).map(([key, v]) => [
+            key,
+            typeof v === 'string' && v.startsWith('$') ? value(v) : v,
+          ]),
+        ),
+        summary: leg.summary.replace(/\$([a-zA-Z][a-zA-Z0-9]*)/gu, (_, name: string) =>
+          String(values[name] ?? `$${name}`),
+        ),
+      };
+    if (leg.kind === 'employ')
+      return {
+        kind: 'employ',
+        ...side(leg.from),
+        // The place until the caller resolves the firm that does business there.
+        enterpriseId: str(leg.place),
+        occupation: str(leg.occupation),
+        dailyCents: num(leg.wage),
+        everyMs: Math.round(num(leg.everyDays) * dayLengthMs),
+        until: num(leg.until),
+      };
+    if (leg.kind === 'pledge')
+      return {
+        kind: 'pledge',
+        ...side(leg.from),
+        asset:
+          leg.property !== undefined
+            ? { kind: 'property', propertyId: str(leg.property) }
+            : {
+                kind: 'goods',
+                commodity: str(leg.commodity ?? ''),
+                quantity: num(leg.quantity ?? '0'),
+              },
+      };
+    return {
+      kind: 'deed',
+      ...side(leg.from),
+      text: str(leg.text),
+      ...(given(leg.place) ? { placeId: str(leg.place) } : {}),
+      ...(given(leg.price) ? { priceCents: num(leg.price) } : {}),
+      due: num(leg.due),
+      ...repeat(leg.repeat, leg.due),
+    };
+  });
+  return refused === undefined ? { legs } : { refused };
 }

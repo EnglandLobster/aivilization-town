@@ -1,3 +1,4 @@
+import { agreementParties, isBetweenSeveral, othersIn, unsignedIn } from '@aivilization/agreements';
 import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
 import {
@@ -35,7 +36,10 @@ export type StakesDebt = {
 /** An agreement of mine as I see it: one I offered still waiting, or one made lately or standing. */
 export type StakesAgreement = {
   readonly ref: string;
-  readonly counterparty: StakesParty;
+  /** Open: whose answer it waits for. Agreed: everybody else in it. Over: whose no it was. */
+  readonly others: readonly StakesParty[];
+  /** Signed by more than two. */
+  readonly several: boolean;
   readonly text: string;
   readonly youProposed: boolean;
   /** Open: the instant the offer lapses. Accepted: the instant it was made. */
@@ -48,13 +52,16 @@ export type StakesLedger = {
   readonly iOwe: readonly StakesDebt[];
   readonly owedToMe: readonly StakesDebt[];
   /**
-   * What I agreed with whom, as an order confirmation: offers I made that still wait for an answer,
+   * What I agreed with whom, as an order confirmation: offers I made or signed that still wait,
    * and agreements made in the last day or still standing (a shift). Live runs 3 and 4: residents
    * who did not see their own offer or its acceptance offered the same thing again (13 repeated offers among 112).
    */
   readonly waiting: readonly StakesAgreement[];
   readonly agreed: readonly StakesAgreement[];
-  /** Offers of mine the other side turned down in the last day (live run 4: 5 sales re-offered). */
+  /**
+   * Offers of mine turned down in the last day (live run 4: 5 sales re-offered), and what I had
+   * signed with several and came to nothing.
+   */
   readonly declined: readonly StakesAgreement[];
   /** childhood-v1: the children without a mind this resident is guardian of, and how fed they are. */
   readonly children: readonly (StakesParty & {
@@ -158,30 +165,35 @@ export function stakesFor(
   const agreed: StakesAgreement[] = [];
   const declined: StakesAgreement[] = [];
   for (const a of Object.values(agreements?.agreements ?? {})) {
-    if (a.proposerId !== actorId && a.counterpartyId !== actorId) continue;
+    if (!agreementParties(a).includes(actorId)) continue;
     const youProposed = a.proposerId === actorId;
+    const youSigned = youProposed || a.signedIds?.includes(actorId) === true;
+    const several = isBetweenSeveral(a);
     const habit = a.legs.find((leg) => leg.kind === 'habit');
-    const entry = {
+    const entry = (others: readonly string[], at: number): StakesAgreement => ({
       ref: a.id,
-      counterparty: party(youProposed ? a.counterpartyId : a.proposerId),
+      others: others.map(party),
+      several,
       text: a.text,
       youProposed,
+      at,
       ...(habit?.kind === 'habit' ? { habit: habit.summary } : {}),
-    };
-    if (a.status === 'open' && youProposed) waiting.push({ ...entry, at: a.expiresAt });
-    else if (
-      a.status === 'accepted' &&
-      a.decidedAt !== undefined &&
-      (habit !== undefined || a.decidedAt > now - DAY_MS)
+    });
+    if (a.status === 'open') {
+      if (youSigned) waiting.push(entry(unsignedIn(a), a.expiresAt));
+      continue;
+    }
+    if (a.decidedAt === undefined) continue;
+    const lately = a.decidedAt > now - DAY_MS;
+    if (a.status === 'accepted') {
+      if (habit !== undefined || lately) agreed.push(entry(othersIn(a, actorId), a.decidedAt));
+    } else if (
+      youSigned &&
+      lately &&
+      a.declinedBy !== actorId &&
+      (a.status === 'declined' || (several && a.status === 'expired'))
     )
-      agreed.push({ ...entry, at: a.decidedAt });
-    else if (
-      a.status === 'declined' &&
-      youProposed &&
-      a.decidedAt !== undefined &&
-      a.decidedAt > now - DAY_MS
-    )
-      declined.push({ ...entry, at: a.decidedAt });
+      declined.push(entry(a.declinedBy === undefined ? [] : [a.declinedBy], a.decidedAt));
   }
   const byDue = (a: StakesDebt, b: StakesDebt) =>
     a.dueAt - b.dueAt || a.contractId.localeCompare(b.contractId);
@@ -334,9 +346,9 @@ export function stakesParties(ledger: StakesLedger): readonly string[] {
     ...ledger.owedToMe.map((debt) => debt.counterparty.id).filter(isResidentParty),
     ...ledger.competitions.flatMap((entry) => entry.rivals.map((rival) => rival.id)),
     ...ledger.disputes.flatMap((entry) => entry.others.map((other) => other.id)),
-    ...ledger.waiting.map((entry) => entry.counterparty.id).filter(isResidentParty),
-    ...ledger.agreed.map((entry) => entry.counterparty.id).filter(isResidentParty),
-    ...ledger.declined.map((entry) => entry.counterparty.id).filter(isResidentParty),
+    ...ledger.waiting.flatMap((entry) => entry.others.map(({ id }) => id)).filter(isResidentParty),
+    ...ledger.agreed.flatMap((entry) => entry.others.map(({ id }) => id)).filter(isResidentParty),
+    ...ledger.declined.flatMap((entry) => entry.others.map(({ id }) => id)).filter(isResidentParty),
     ...ledger.children.map((child) => child.id),
   ];
 }
@@ -357,6 +369,7 @@ export function stakesLines(
   // The ledger holds cents (money-cents-v1); a line reads in yuan.
   const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
   const who = (party: StakesParty) => `${party.name}（${party.id}）`;
+  const all = (parties: readonly StakesParty[]) => parties.map(who).join('、');
   const debt = (entry: StakesDebt, owe: boolean) => {
     const them = who(entry.counterparty);
     const what = entry.label === undefined ? '' : `（${entry.label}）`;
@@ -409,21 +422,24 @@ export function stakesLines(
     })(),
     ...ledger.waiting
       .slice(0, limit)
-      .map(
-        (entry) =>
-          `约：你向${who(entry.counterparty)}提的 ${entry.ref}「${clip(entry.text, 30)}」还在等对方答复（${when(entry.at)} 前）`,
+      .map((entry) =>
+        entry.several
+          ? `约：${entry.ref}「${clip(entry.text, 30)}」你签了，还差${all(entry.others)}没签（${when(entry.at)} 前），签齐才生效`
+          : `约：你向${all(entry.others)}提的 ${entry.ref}「${clip(entry.text, 30)}」还在等对方答复（${when(entry.at)} 前）`,
       ),
     ...ledger.agreed
       .slice(0, limit)
-      .map(
-        (entry) =>
-          `约：${entry.ref}「${clip(entry.text, 30)}」已成约（${entry.youProposed ? `${who(entry.counterparty)}答应了你` : `你答应了${who(entry.counterparty)}`}，${when(entry.at)}）${entry.habit === undefined ? '' : `，照班：${clip(entry.habit, 40)}`}`,
+      .map((entry) =>
+        entry.several
+          ? `约：${entry.ref}「${clip(entry.text, 30)}」你和${all(entry.others)}都签了，${when(entry.at)} 起生效，到期镇上照约定自动划账`
+          : `约：${entry.ref}「${clip(entry.text, 30)}」已成约（${entry.youProposed ? `${all(entry.others)}答应了你` : `你答应了${all(entry.others)}`}，${when(entry.at)}）${entry.habit === undefined ? '' : `，照班：${clip(entry.habit, 40)}`}`,
       ),
     ...ledger.declined
       .slice(0, limit)
-      .map(
-        (entry) =>
-          `约：你向${who(entry.counterparty)}提的 ${entry.ref}「${clip(entry.text, 30)}」对方没答应（${when(entry.at)}）`,
+      .map((entry) =>
+        entry.several
+          ? `约：你签过的 ${entry.ref}「${clip(entry.text, 30)}」${entry.others.length === 0 ? '没签齐就过期了' : `${all(entry.others)}没答应`}，整份作废，谁也不欠谁（${when(entry.at)}）`
+          : `约：你向${all(entry.others)}提的 ${entry.ref}「${clip(entry.text, 30)}」对方没答应（${when(entry.at)}）`,
       ),
     ...fedChildren.map(childLine),
     ...ledger.competitions.map(

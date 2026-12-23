@@ -224,8 +224,11 @@ const LINE_TOKENS = {
   necessary: 400,
   /** Somebody's words, whole: a face-to-face line has at most 500 characters. */
   quote: 560,
-  /** What waits for their answer, whole: the terms, and at the end the calls that answer it. */
-  request: 800,
+  /**
+   * What waits for their answer, whole: the terms, and at the end the calls that answer it. The
+   * longest is a full table between eight people (`multisign.test.ts`).
+   */
+  request: 2_000,
   action: 110,
   context: 90,
   optional: 60,

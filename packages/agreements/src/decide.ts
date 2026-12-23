@@ -3,7 +3,8 @@
  * reason; none moves money. Settlement of the legs that move money, goods or rights is the
  * caller's, through the town's ordinary commands, in the same commit as these events.
  */
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
+import { agreementParties, isBetweenSeveral, unsignedIn } from './model';
 import type {
   Agreement,
   AgreementEvent,
@@ -15,15 +16,17 @@ import type {
   CaseSubject,
   Obligation,
   ObligationContent,
-  RecurringPaymentFact,
   SecurityRight,
 } from './model';
 
 export type Decision<T = object> =
   | ({ readonly ok: true; readonly events: readonly AgreementEvent[] } & T)
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: RefusalReason };
 
-const refuse = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+const refuse = (reason: RefusalReason): { ok: false; reason: RefusalReason } => ({
+  ok: false,
+  reason,
+});
 const cents = (value: number) => Number.isSafeInteger(value) && value > 0;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -34,17 +37,68 @@ const isText = (value: string, max: number) =>
 
 export const MAX_AGREEMENT_TEXT = 2000;
 export const MAX_AGREEMENT_LEGS = 8;
+/** Between several people: the rows of their table, and the payments these come to. */
+const MAX_TABLE_ROWS = 24;
+export const MAX_TABLE_PAYMENTS = 60;
 
-/** Why a leg list cannot bind these two parties, or undefined. */
+/** Every payment a leg comes to, and when each is due. */
+const paymentsOf = (leg: Extract<AgreementLeg, { kind: 'pay' }>): readonly number[] =>
+  Array.from(
+    { length: leg.repeat?.count ?? 1 },
+    (_, n) => leg.due! + n * (leg.repeat?.everyMs ?? 0),
+  );
+
+/**
+ * Why several people cannot sign these legs, or undefined. They agree on dated payments between
+ * each other, each with a part in them, or on one act of an institution.
+ */
+function tableProblem(
+  legs: readonly AgreementLeg[],
+  parties: readonly string[],
+  at: number,
+): RefusalReason | undefined {
+  if (legs.every((leg) => leg.kind === 'act')) return undefined;
+  const due = new Set<string>();
+  for (const leg of legs) {
+    if (leg.kind !== 'pay') return 'agreement:several-sign-payments-only';
+    for (const personId of [leg.from, leg.to])
+      if (!parties.includes(personId))
+        return refusal('agreement:payment-between-others', { personId });
+    if (leg.due === undefined) return refusal('agreement:payment-needs-a-date');
+    if (leg.due <= at) return refusal('agreement:date-passed', { at: leg.due });
+    if (due.size + (leg.repeat?.count ?? 1) > MAX_TABLE_PAYMENTS)
+      return refusal('agreement:payments-too-many', { max: MAX_TABLE_PAYMENTS });
+    for (const day of paymentsOf(leg)) {
+      const key = `${leg.from}>${leg.to}@${day}`;
+      if (due.has(key))
+        return refusal('agreement:same-payment-twice', { from: leg.from, to: leg.to, at: day });
+      due.add(key);
+    }
+  }
+  const idle = parties.find((id) =>
+    legs.every((leg) => leg.kind !== 'pay' || (leg.from !== id && leg.to !== id)),
+  );
+  return idle === undefined
+    ? undefined
+    : refusal('agreement:signer-without-payment', { personId: idle });
+}
+
+/** Why a leg list cannot bind these parties (the proposer first), or undefined. */
 export function legProblem(
   legs: readonly AgreementLeg[],
-  proposerId: string,
-  counterpartyId: string,
+  signers: readonly string[],
   at: number,
-): string | undefined {
+): RefusalReason | undefined {
+  const several = signers.length > 2;
   if (legs.length === 0) return 'agreement:no-legs';
-  if (legs.length > MAX_AGREEMENT_LEGS) return 'agreement:too-many-legs';
-  const parties = new Set([proposerId, counterpartyId]);
+  if (legs.length > (several ? MAX_TABLE_ROWS : MAX_AGREEMENT_LEGS))
+    return several
+      ? refusal('agreement:payments-too-many', { max: MAX_TABLE_PAYMENTS })
+      : 'agreement:too-many-legs';
+  const problem = several ? tableProblem(legs, signers, at) : undefined;
+  if (problem !== undefined) return problem;
+  const [proposerId] = signers;
+  const parties = new Set(signers);
   for (const [index, leg] of legs.entries()) {
     const at_ = `agreement:leg-${index + 1}`;
     if (leg.kind === 'act') {
@@ -52,10 +106,9 @@ export function legProblem(
       if (!isText(leg.operation, 96) || !isText(leg.summary, 400)) return `${at_}:act-shape`;
       continue;
     }
-    if (leg.kind === 'pay-every' || leg.kind === 'deliver') {
-      // A periodic payment may name any party able to hold an account (a resident, a firm
-      // `enterprise:<id>`, or the town `public`), not only the two who signed the agreement; so may
-      // a delivery name the account the goods leave and the one they enter.
+    if (leg.kind === 'pay' || leg.kind === 'deliver') {
+      // Money and goods may leave and enter any account a signer answers for (a firm
+      // `enterprise:<id>`, or the town `public`), not only their own.
       if (leg.from === leg.to) return refusal('agreement:same-account');
       if (!isText(leg.from, 200) || !isText(leg.to, 200)) return `${at_}:parties`;
     } else if (leg.kind === 'pay' || leg.kind === 'deed') {
@@ -88,46 +141,31 @@ export function legProblem(
       // A security secures something: a later money or goods leg the grantor owes the holder.
       const secured = legs.some(
         (other) =>
-          ((other.kind === 'pay' || other.kind === 'deliver') &&
-            other.from === leg.from &&
-            other.to === leg.to &&
-            other.due !== undefined) ||
-          (other.kind === 'pay-every' && other.from === leg.from && other.to === leg.to),
+          (other.kind === 'pay' || other.kind === 'deliver') &&
+          other.from === leg.from &&
+          other.to === leg.to &&
+          other.due !== undefined,
       );
       if (!secured) return `${at_}:pledge-secures-nothing`;
       continue;
     }
-    if (leg.kind === 'pay-every') {
-      if (!cents(leg.amountCents)) return `${at_}:amount`;
-      if (!Number.isSafeInteger(leg.everyMs) || leg.everyMs < 3_600_000)
-        return `${at_}:pay-every-period`;
-      if (!Number.isSafeInteger(leg.start) || leg.start <= at) return `${at_}:pay-every-start`;
-      if (leg.until !== undefined && (!Number.isSafeInteger(leg.until) || leg.until < leg.start))
-        return refusal('pay-every-needs-an-end');
-      if (
-        leg.count !== undefined &&
-        (!Number.isSafeInteger(leg.count) || leg.count < 1 || leg.count > 1_200)
-      )
-        return `${at_}:pay-every-count`;
-      continue;
-    }
-    if (leg.due !== undefined && (!Number.isSafeInteger(leg.due) || leg.due <= at))
-      return `${at_}:due-in-the-past`;
+    if (leg.due !== undefined && !Number.isSafeInteger(leg.due)) return `${at_}:due`;
+    if (leg.due !== undefined && leg.due <= at)
+      return refusal('agreement:date-passed', { at: leg.due });
     if (leg.kind === 'pay' && !cents(leg.amountCents)) return `${at_}:amount`;
-    if (leg.kind !== 'pay') {
-      if (leg.priceCents !== undefined && !cents(leg.priceCents)) return `${at_}:amount`;
-      const { repeat } = leg;
-      if (
-        repeat !== undefined &&
-        (leg.due === undefined ||
-          !Number.isSafeInteger(repeat.everyMs) ||
-          repeat.everyMs < 3_600_000 ||
-          !Number.isSafeInteger(repeat.count) ||
-          repeat.count < 2 ||
-          repeat.count > MAX_REPEATS)
-      )
-        return refusal('agreement:repeat-shape');
-    }
+    if (leg.kind !== 'pay' && leg.priceCents !== undefined && !cents(leg.priceCents))
+      return `${at_}:amount`;
+    const { repeat } = leg;
+    if (
+      repeat !== undefined &&
+      (leg.due === undefined ||
+        !Number.isSafeInteger(repeat.everyMs) ||
+        repeat.everyMs < 3_600_000 ||
+        !Number.isSafeInteger(repeat.count) ||
+        repeat.count < 2 ||
+        repeat.count > MAX_REPEATS)
+    )
+      return refusal('agreement:repeat-shape');
     if (leg.kind === 'deliver') {
       if (!isText(leg.commodity, 96)) return `${at_}:commodity`;
       if (!(Number.isFinite(leg.quantity) && leg.quantity > 0)) return `${at_}:quantity`;
@@ -143,7 +181,7 @@ export function proposeAgreement(input: {
   readonly id: string;
   readonly at: number;
   readonly proposerId: string;
-  readonly counterpartyId: string;
+  readonly counterpartyIds: readonly string[];
   readonly text: string;
   readonly legs: readonly AgreementLeg[];
   readonly templateId?: string;
@@ -153,14 +191,17 @@ export function proposeAgreement(input: {
 }): Decision<{ readonly agreement: Agreement }> {
   const { state, rules, at } = input;
   if (state.agreements[input.id] !== undefined) return refuse('agreement:id-taken');
-  if (input.counterpartyId === input.proposerId) return refuse(refusal('agreement:with-yourself'));
+  if (input.counterpartyIds.length === 0) return refuse('agreement:with-nobody');
+  if (input.counterpartyIds.includes(input.proposerId))
+    return refuse(refusal('agreement:with-yourself'));
+  const signers = agreementParties(input);
+  const twice = signers.find((id, index) => signers.indexOf(id) !== index);
+  if (twice !== undefined)
+    return refuse(refusal('agreement:person-named-twice', { personId: twice }));
   if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('agreement:text');
-  const problem = legProblem(input.legs, input.proposerId, input.counterpartyId, at);
+  const problem = legProblem(input.legs, signers, at);
   if (problem !== undefined) return refuse(problem);
-  if (
-    input.arbitratorId !== undefined &&
-    (input.arbitratorId === input.proposerId || input.arbitratorId === input.counterpartyId)
-  )
+  if (input.arbitratorId !== undefined && signers.includes(input.arbitratorId))
     return refuse('agreement:arbitrator-is-a-party');
   const open = state.openAgreements.filter(
     (id) => state.agreements[id]?.proposerId === input.proposerId,
@@ -168,21 +209,21 @@ export function proposeAgreement(input: {
   if (open >= rules.maxOpenProposals) return refuse(refusal('agreement:too-many-open-proposals'));
   // Nobody can accept what should have happened already: an offer lapses with its first date.
   const firstDate = Math.min(
-    ...input.legs.map((leg) =>
-      leg.kind === 'pay-every' ? leg.start : 'due' in leg ? (leg.due ?? Infinity) : Infinity,
-    ),
+    ...input.legs.map((leg) => ('due' in leg ? (leg.due ?? Infinity) : Infinity)),
   );
   const expiresAt = Math.min(input.expiresAt ?? at + rules.defaultProposalMs, firstDate);
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= at || expiresAt > at + rules.maxProposalMs)
     return refuse('agreement:expiry');
   const events: AgreementEvent[] = [];
   if (input.counterOf !== undefined) {
+    // Anybody in it may put other terms in its place, whoever offered it first still being asked;
+    // the signatures under the old version were for that version.
     const countered = state.agreements[input.counterOf];
     if (
       countered === undefined ||
       countered.status !== 'open' ||
-      countered.counterpartyId !== input.proposerId ||
-      countered.proposerId !== input.counterpartyId
+      !agreementParties(countered).includes(input.proposerId) ||
+      !signers.includes(countered.proposerId)
     )
       return refuse(refusal('agreement:counter-needs-an-open-offer-to-you'));
     events.push({
@@ -194,7 +235,7 @@ export function proposeAgreement(input: {
   const agreement: Agreement = {
     id: input.id,
     proposerId: input.proposerId,
-    counterpartyId: input.counterpartyId,
+    counterpartyIds: input.counterpartyIds,
     text: input.text,
     ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
     legs: input.legs,
@@ -248,8 +289,9 @@ function legObligation(
 }
 
 /**
- * The counterparty's answer. Accepting returns the legs to settle now (in order) and the
- * obligations created for the rest; the caller commits both or neither.
+ * One counterparty's answer. A no ends the offer for everybody. A yes signs this version; the last
+ * signature puts it in force and returns the legs to settle now (in order) and the obligations
+ * created for the rest, which the caller commits both or neither. Before that nobody owes anything.
  */
 export function respondToAgreement(input: {
   readonly state: AgreementsState;
@@ -261,12 +303,17 @@ export function respondToAgreement(input: {
 }): Decision<{ readonly immediate: readonly AgreementLeg[]; readonly agreement: Agreement }> {
   const agreement = input.state.agreements[input.agreementId];
   if (agreement === undefined) return refuse(refusal('agreement:unknown'));
-  if (agreement.counterpartyId !== input.actorId)
+  if (!agreement.counterpartyIds.includes(input.actorId))
     return refuse(refusal('agreement:not-addressed-to-you'));
   if (agreement.status !== 'open') return refuse(refusal('agreement:already-answered'));
   if (agreement.expiresAt <= input.at) return refuse(refusal('agreement:expired'));
   if (!input.accept) {
-    const declined: Agreement = { ...agreement, status: 'declined', decidedAt: input.at };
+    const declined: Agreement = {
+      ...agreement,
+      status: 'declined',
+      decidedAt: input.at,
+      declinedBy: input.actorId,
+    };
     return {
       ok: true,
       events: [{ type: 'AgreementChanged', change: 'declined', agreement: declined }],
@@ -274,7 +321,26 @@ export function respondToAgreement(input: {
       agreement: declined,
     };
   }
-  const accepted: Agreement = { ...agreement, status: 'accepted', decidedAt: input.at };
+  const waitingFor = unsignedIn(agreement);
+  if (!waitingFor.includes(input.actorId))
+    return refuse(refusal('agreement:already-signed', { waitingFor }));
+  const signedIds = [...(agreement.signedIds ?? []), input.actorId];
+  if (waitingFor.length > 1) {
+    const signed: Agreement = { ...agreement, signedIds };
+    return {
+      ok: true,
+      events: [{ type: 'AgreementChanged', change: 'signed', agreement: signed }],
+      immediate: [],
+      agreement: signed,
+    };
+  }
+  const several = isBetweenSeveral(agreement);
+  const accepted: Agreement = {
+    ...agreement,
+    ...(several ? { signedIds } : {}),
+    status: 'accepted',
+    decidedAt: input.at,
+  };
   const events: AgreementEvent[] = [
     { type: 'AgreementChanged', change: 'accepted', agreement: accepted },
   ];
@@ -309,38 +375,27 @@ export function respondToAgreement(input: {
       events.push({ type: 'ObligationChanged', change: 'created', obligation });
       return;
     }
-    if (leg.kind === 'pay-every') {
-      // The schedule is now in force and its first period is an ordinary money obligation.
-      const obligation: Obligation = {
-        id: recurringObligationId(agreement.id, index, 0),
-        source: { kind: 'agreement', id: agreement.id },
-        debtorId: leg.from,
-        creditorId: leg.to,
-        content: { kind: 'money', amountCents: leg.amountCents },
-        dueAt: leg.start,
-        graceUntil: leg.start + input.rules.graceMs,
-        status: 'open',
-        createdAt: input.at,
-      };
-      created.push(obligation);
-      events.push({ type: 'ObligationChanged', change: 'created', obligation });
-      return;
-    }
     if (leg.kind === 'act' || leg.due === undefined) {
       immediate.push(leg);
       return;
     }
-    const obligation = legObligation(
-      agreement.id,
-      leg,
-      index,
-      leg.due,
-      input.at,
-      input.rules.graceMs,
-      leg.kind === 'pay' || leg.repeat === undefined ? undefined : 0,
-    );
-    created.push(obligation);
-    events.push({ type: 'ObligationChanged', change: 'created', obligation });
+    const { due, repeat } = leg;
+    // Between two, the next of several opens when the one before falls due. Between more, each is
+    // owed from the start, so that whatever becomes of one person ends nothing between the others.
+    const open = several ? (repeat?.count ?? 1) : 1;
+    for (let period = 0; period < open; period += 1) {
+      const obligation = legObligation(
+        agreement.id,
+        leg,
+        index,
+        due + period * (repeat?.everyMs ?? 0),
+        input.at,
+        input.rules.graceMs,
+        repeat === undefined ? undefined : period,
+      );
+      created.push(obligation);
+      events.push({ type: 'ObligationChanged', change: 'created', obligation });
+    }
   });
   agreement.legs.forEach((leg, index) => {
     if (leg.kind !== 'pledge') return;
@@ -402,9 +457,10 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
 }
 
 /**
- * A party is gone from the town (dead, or left for good): offers between them and anybody lapse,
- * their agreements end (nothing more falls due), what was owed to them is released, and what they
- * still owe is broken, a fact the creditor sees.
+ * A party is gone from the town (dead, or left for good): offers they are in lapse, their
+ * agreements with one other end (nothing more falls due), what was owed to them is released, and
+ * what they still owe is broken, a fact the creditor sees. What several others signed with them
+ * goes on between those others.
  */
 export function agreementsWithoutParty(
   state: AgreementsState,
@@ -414,8 +470,8 @@ export function agreementsWithoutParty(
   const ended = Object.values(state.agreements)
     .filter(
       (one) =>
-        (one.status === 'open' || one.status === 'accepted') &&
-        (one.proposerId === partyId || one.counterpartyId === partyId),
+        (one.status === 'open' || (one.status === 'accepted' && !isBetweenSeveral(one))) &&
+        agreementParties(one).includes(partyId),
     )
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
     .map((one): AgreementEvent => {
@@ -449,55 +505,17 @@ export const recurringObligationId = (
   period: number,
 ): string => `${agreementId}.${legIndex + 1}.${period + 1}`;
 
-/** The due instant of a periodic leg's period (0-based), or undefined past its term. */
-export function recurringDueAt(
-  leg: Extract<AgreementLeg, { kind: 'pay-every' }>,
-  period: number,
-): number | undefined {
-  if (!Number.isSafeInteger(period) || period < 0) return undefined;
-  if (leg.count !== undefined && period >= leg.count) return undefined;
-  const dueAt = leg.start + period * leg.everyMs;
-  if (leg.until !== undefined && dueAt > leg.until) return undefined;
-  return Number.isSafeInteger(dueAt) ? dueAt : undefined;
-}
-
-/** How many periods a periodic leg schedules, or undefined when it is open-ended. */
-export function recurringTotalPeriods(
-  leg: Extract<AgreementLeg, { kind: 'pay-every' }>,
-): number | undefined {
-  const byCount = leg.count;
-  const byUntil =
-    leg.until === undefined ? undefined : Math.floor((leg.until - leg.start) / leg.everyMs) + 1;
-  if (byCount !== undefined && byUntil !== undefined) return Math.min(byCount, byUntil);
-  return byCount ?? byUntil;
-}
-
-const periodOfObligation = (
-  agreementId: string,
-  legIndex: number,
-  id: string,
-): number | undefined => {
-  const prefix = `${agreementId}.${legIndex + 1}.`;
-  if (!id.startsWith(prefix)) return undefined;
-  const tail = id.slice(prefix.length);
-  if (!/^\d+$/u.test(tail)) return undefined;
-  const period = Number(tail) - 1;
-  return Number.isSafeInteger(period) && period >= 0 ? period : undefined;
-};
-
 /** Each later performance of a leg done several times, and when it is due (the first is 0). */
 function* laterPerformances(leg: AgreementLeg) {
-  if ((leg.kind !== 'deliver' && leg.kind !== 'deed') || leg.repeat === undefined) return;
+  if (!('repeat' in leg) || leg.repeat === undefined) return;
   for (let period = 1; period < leg.repeat.count; period += 1)
     yield { leg, period, dueAt: leg.due! + period * leg.repeat.everyMs };
 }
 
 /**
- * Creates the obligations of accepted periodic-payment legs whose periods have fallen due by
- * `at`, and the next performance of a repeated delivery or deed once the one before fell due (so
- * the next is always on record before its day). The caller applies these events before settling obligations at the same instant, so a
- * period that can be paid is paid at its due instant and one that cannot stays owed and follows
- * the ordinary grace/default path. Each period is created once (its id is deterministic).
+ * The next performance of a repeated payment, delivery or deed, opened once the one before fell due
+ * (so the next is always on record before its day). The caller applies these events before settling
+ * obligations at the same instant. Each is created once (its id is deterministic).
  */
 export function recurringObligationsToCreate(
   state: AgreementsState,
@@ -518,30 +536,12 @@ export function recurringObligationsToCreate(
           legObligation(agreement.id, next.leg, index, next.dueAt, opensAt, graceMs, next.period),
         );
       }
-      if (leg.kind !== 'pay-every') return;
-      for (let period = 0; ; period += 1) {
-        const dueAt = recurringDueAt(leg, period);
-        if (dueAt === undefined || dueAt > at) break;
-        const id = recurringObligationId(agreement.id, index, period);
-        if (state.obligations[id] !== undefined) continue;
-        out.push({
-          id,
-          source: { kind: 'agreement', id: agreement.id },
-          debtorId: leg.from,
-          creditorId: leg.to,
-          content: { kind: 'money', amountCents: leg.amountCents },
-          dueAt,
-          graceUntil: dueAt + graceMs,
-          status: 'open',
-          createdAt: at,
-        });
-      }
     });
   }
   return out;
 }
 
-/** The next instant a periodic payment or another performance opens, or undefined when none does. */
+/** The next instant another performance opens, or undefined when none does. */
 export function recurringNextBoundary(state: AgreementsState, after: number): number | undefined {
   let next: number | undefined;
   for (const agreement of Object.values(state.agreements)) {
@@ -553,100 +553,9 @@ export function recurringNextBoundary(state: AgreementsState, after: number): nu
         if (opensAt > after && (next === undefined || opensAt < next)) next = opensAt;
         break;
       }
-      if (leg.kind !== 'pay-every') return;
-      for (let period = 0; ; period += 1) {
-        const dueAt = recurringDueAt(leg, period);
-        if (dueAt === undefined) break;
-        if (state.obligations[recurringObligationId(agreement.id, index, period)] !== undefined)
-          continue;
-        if (dueAt > after && (next === undefined || dueAt < next)) next = dueAt;
-        break;
-      }
     });
   }
   return next;
-}
-
-const closedObligation = (o: Obligation | undefined): boolean =>
-  o !== undefined && o.status !== 'open' && o.status !== 'defaulted';
-
-/**
- * Every periodic payment either side of which is `partyId`, as facts: who pays whom, how much,
- * how often, the next due instant and how many periods remain (absent when open-ended). Finished
- * finite schedules are omitted.
- */
-export function recurringPaymentsOf(
-  state: AgreementsState,
-  partyId: string,
-): RecurringPaymentFact[] {
-  const facts: RecurringPaymentFact[] = [];
-  for (const agreement of Object.values(state.agreements)) {
-    if (agreement.status !== 'accepted') continue;
-    agreement.legs.forEach((leg, legIndex) => {
-      if (leg.kind !== 'pay-every') return;
-      if (leg.from !== partyId && leg.to !== partyId) return;
-      const byPeriod = new Map<number, Obligation>();
-      for (const o of Object.values(state.obligations)) {
-        if (o.source.kind !== 'agreement' || o.source.id !== agreement.id) continue;
-        const period = periodOfObligation(agreement.id, legIndex, o.id);
-        if (period !== undefined) byPeriod.set(period, o);
-      }
-      const total = recurringTotalPeriods(leg);
-      const nextOwed = [...byPeriod.values()]
-        .filter((o) => !closedObligation(o))
-        .sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en'))[0];
-      const firstMissing = (() => {
-        for (let period = 0; ; period += 1) {
-          const dueAt = recurringDueAt(leg, period);
-          if (dueAt === undefined) return undefined;
-          if (!byPeriod.has(period)) return { period, dueAt };
-        }
-      })();
-      const nextDue = nextOwed?.dueAt ?? firstMissing?.dueAt;
-      if (nextDue === undefined) return;
-      let remaining: number | undefined;
-      if (total !== undefined) {
-        let left = 0;
-        for (let period = 0; period < total; period += 1) {
-          if (!closedObligation(byPeriod.get(period))) left += 1;
-        }
-        if (left === 0) return;
-        remaining = left;
-      }
-      facts.push({
-        agreementId: agreement.id,
-        legIndex,
-        from: leg.from,
-        to: leg.to,
-        amountCents: leg.amountCents,
-        everyMs: leg.everyMs,
-        start: leg.start,
-        ...(leg.until === undefined ? {} : { until: leg.until }),
-        ...(leg.count === undefined ? {} : { count: leg.count }),
-        nextDue,
-        ...(nextOwed === undefined
-          ? firstMissing === undefined
-            ? {}
-            : {
-                nextObligationId: recurringObligationId(
-                  agreement.id,
-                  legIndex,
-                  firstMissing.period,
-                ),
-              }
-          : { nextObligationId: nextOwed.id }),
-        ...(remaining === undefined ? {} : { remaining }),
-        ...(total === undefined ? {} : { total }),
-        overdue: nextOwed?.status === 'defaulted',
-      });
-    });
-  }
-  return facts.sort(
-    (a, b) =>
-      a.nextDue - b.nextDue ||
-      a.agreementId.localeCompare(b.agreementId, 'en') ||
-      a.legIndex - b.legIndex,
-  );
 }
 
 /**
@@ -895,10 +804,12 @@ function subjectParties(
     const a = state.agreements[subject.id];
     if (a === undefined) return refusal('case:unknown-agreement');
     if (a.status !== 'accepted') return refusal('case:agreement-not-in-force');
-    if (filerId !== a.proposerId && filerId !== a.counterpartyId)
-      return refusal('case:not-a-party');
+    const parties = agreementParties(a);
+    if (!parties.includes(filerId)) return refusal('case:not-a-party');
+    // Between several, a claim is against whoever owes one payment, not against everybody.
+    if (parties.length > 2) return refusal('case:name-one-payment');
     return {
-      respondentId: filerId === a.proposerId ? a.counterpartyId : a.proposerId,
+      respondentId: parties.find((id) => id !== filerId)!,
       ...(a.arbitratorId === undefined ? {} : { arbitratorId: a.arbitratorId }),
     };
   }

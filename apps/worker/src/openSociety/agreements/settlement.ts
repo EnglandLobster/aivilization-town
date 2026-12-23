@@ -40,13 +40,13 @@ import { sameShift } from '../routines/routineSpec';
 export type SettlementPorts = {
   readonly policies: WorldCommandPolicies;
   /**
-   * Runs an institution's own two-party act as its proposer, on `state`, consented by the
+   * Runs an institution's own act as its proposer, on `state`, consented by the
    * agreement's acceptance. Returns the act's effects or throws a `ToolRefusal`.
    */
   readonly performAct: (input: {
     readonly state: OpenSocietyState;
     readonly proposerId: string;
-    readonly counterpartyId: string;
+    readonly counterpartyIds: readonly string[];
     readonly agreementId: string;
     readonly operation: string;
     readonly payload: Readonly<Record<string, unknown>>;
@@ -163,7 +163,7 @@ export function settleLegs(input: {
   readonly legs: readonly AgreementLeg[];
   readonly agreementId: string;
   readonly proposerId: string;
-  readonly counterpartyId: string;
+  readonly counterpartyIds: readonly string[];
   readonly requestId: string;
   readonly ports: SettlementPorts;
   readonly before: OpenSocietyEffects;
@@ -324,7 +324,7 @@ export function settleLegs(input: {
           other.from === leg.from &&
           other.to === leg.to &&
           other.due !== undefined
-            ? sum + other.amountCents
+            ? sum + other.amountCents * (other.repeat?.count ?? 1)
             : sum,
         0,
       );
@@ -346,7 +346,7 @@ export function settleLegs(input: {
       const act = input.ports.performAct({
         state: running,
         proposerId: input.proposerId,
-        counterpartyId: input.counterpartyId,
+        counterpartyIds: input.counterpartyIds,
         agreementId: input.agreementId,
         operation: leg.operation,
         payload: leg.payload,
@@ -386,7 +386,7 @@ export function performObligation(input: {
       legs,
       agreementId: o.id,
       proposerId: o.debtorId,
-      counterpartyId: o.creditorId,
+      counterpartyIds: [o.creditorId],
       requestId: input.requestId,
       ports: input.ports,
       before: { agreementEvents: obligationPerformed(o, at, by, paid, graceMs) },

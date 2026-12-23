@@ -8,6 +8,7 @@
  * the viewer's own ledger; the total number of peers is fixed. The slice is deterministic,
  * read-only and, in an old town without `resident-memory-v2`, never built.
  */
+import { agreementParties } from '@aivilization/agreements';
 import type { ContactEntry } from '@aivilization/information';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { pendingCounterparties } from '../residentMemory';
@@ -136,8 +137,9 @@ function collectCandidates(
   const agreements = state.agreements;
   if (agreements !== undefined) {
     for (const agreement of Object.values(agreements.agreements)) {
-      if (viewerParty(state, actorId, agreement.proposerId)) add(agreement.counterpartyId, 50);
-      else if (viewerParty(state, actorId, agreement.counterpartyId)) add(agreement.proposerId, 50);
+      const parties = agreementParties(agreement);
+      if (!parties.some((id) => viewerParty(state, actorId, id))) continue;
+      for (const id of parties) if (!viewerParty(state, actorId, id)) add(id, 50);
     }
     for (const obligation of Object.values(agreements.obligations)) {
       if (viewerParty(state, actorId, obligation.creditorId)) add(obligation.debtorId, 50);

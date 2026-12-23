@@ -40,7 +40,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     reached: (state) => state.world.agents[who] !== undefined,
     call: () => ({ name: 'wait_until', args: { summary: '等着' } }),
   });
-  const landlordIn = (state: State) => lease(state)?.counterpartyId;
+  const landlordIn = (state: State) => lease(state)?.counterpartyIds[0];
   return [
     {
       name: '搬来的人：当面受雇、租房、搬进去',

@@ -1,12 +1,12 @@
 /**
  * `partnership-v1` feature.invoke operations (form, distribute, dissolve) with per-enterprise
- * charter kernels and bilateral `agreements-v1` consent gating.
+ * charter kernels. Forming one takes every member's contribution and dissolving it shares out the
+ * firm's cash, so both need the signature of every other member (`consentGate`).
  *
  * Root-cause fix: `runtime.ts` previously passed `definition.w2.charter` (which only names one
  * opening subjectId) for every enterprise and had no consent gate or dissolution path. Each
  * enterprise now resolves its own `CharterKernel` (overlaying committed charter grants and
- * respecting insolvency custody suspension), and formation/dissolution gate on partner consent
- * whenever `agreements-v1` is active.
+ * respecting insolvency custody suspension).
  */
 import { refusal } from '@aivilization/sim-core';
 import {
@@ -14,11 +14,7 @@ import {
   type CharterGrant,
   type CharterKernel,
 } from '@aivilization/authority';
-import {
-  PARTNERSHIP_VERSION,
-  type PartnershipMember,
-  type PartnershipTerms,
-} from '@aivilization/enterprise';
+import type { PartnershipTerms } from '@aivilization/enterprise';
 import {
   charterProjectionOf,
   handlePartnershipDissolveCommand,
@@ -40,6 +36,7 @@ import {
 export const PARTNERSHIP_FEATURE_OPERATIONS = new Set([
   'partnership.form',
   'partnership.distribute',
+  'partnership.dissolve',
 ]);
 
 export function isPartnershipFeatureOperation(operation: string): boolean {
@@ -171,58 +168,9 @@ function normalizeFormPayload(context: FeatureOperationContext): {
     : `partnership:${enterpriseId}:${context.requestId}`;
   const requesterRoleId = isName(p['requesterRoleId']) ? p['requesterRoleId'] : 'owner';
 
-  if (p['terms'] !== undefined && typeof p['terms'] === 'object' && p['terms'] !== null) {
-    return {
-      partnershipId,
-      enterpriseId,
-      requesterRoleId,
-      terms: p['terms'] as PartnershipTerms,
-    };
-  }
-
-  const partnerId = p['partnerId'];
-  const partnerContribution = p['amount'] ?? p['contribution'];
-  const ownerContribution = typeof p['ownerContribution'] === 'number' ? p['ownerContribution'] : 0;
-  const ownerShareBps =
-    typeof p['ownerShareBps'] === 'number' &&
-    Number.isSafeInteger(p['ownerShareBps']) &&
-    p['ownerShareBps'] > 0 &&
-    p['ownerShareBps'] < 10_000
-      ? p['ownerShareBps']
-      : 5_000;
-  const form = p['form'] === 'limited' ? 'limited' : 'general';
-  if (
-    !isName(partnerId) ||
-    partnerId === context.actorId ||
-    typeof partnerContribution !== 'number' ||
-    !Number.isFinite(partnerContribution) ||
-    partnerContribution < 0
-  )
-    return null;
-
-  const members: PartnershipMember[] = [
-    {
-      memberId: context.actorId,
-      contribution: ownerContribution,
-      profitShareBps: ownerShareBps,
-    },
-    {
-      memberId: partnerId,
-      contribution: partnerContribution,
-      profitShareBps: 10_000 - ownerShareBps,
-    },
-  ];
-  return {
-    partnershipId,
-    enterpriseId,
-    requesterRoleId,
-    terms: {
-      version: PARTNERSHIP_VERSION,
-      form,
-      members,
-      jointLiability: form === 'general' ? true : Boolean(p['jointLiability']),
-    },
-  };
+  const terms = p['terms'] as PartnershipTerms | undefined;
+  if (typeof terms !== 'object' || terms === null || !Array.isArray(terms.members)) return null;
+  return { partnershipId, enterpriseId, requesterRoleId, terms };
 }
 
 export function runPartnershipFeatureOperation(
@@ -256,17 +204,17 @@ export function runPartnershipFeatureOperation(
     );
     if (existingActive !== undefined) return refuse('partnership:enterprise-already-partnered');
 
-    // Require counterparty consent when agreements-v1 is active so a partner's contribution cannot
-    // be debited unilaterally.
-    const counterparty = normalized.terms.members.find((m) => m.memberId !== context.actorId);
-    if (context.state.agreements !== undefined && counterparty !== undefined) {
-      const gate = consentGate(context, 'partnership.form', counterparty.memberId, {
+    const gate = consentGate(
+      context,
+      'partnership.form',
+      normalized.terms.members.map((m) => m.memberId).filter((id) => id !== context.actorId),
+      {
         enterpriseId: normalized.enterpriseId,
         members: normalized.terms.members,
         form: normalized.terms.form,
-      });
-      if (!gate.ready) return gate.outcome;
-    }
+      },
+    );
+    if (!gate.ready) return gate.outcome;
 
     const result = handlePartnershipFormCommand({
       command: { ...commandBase, payload: normalized },
@@ -312,16 +260,10 @@ export function runPartnershipFeatureOperation(
     };
   }
 
-  return undefined;
+  return dissolve(context);
 }
 
-/**
- * Gen2 agreed-act execution for dissolving a partnership (invoked via `agreements.propose` +
- * `agreements.respond` from the `组织` App menu, never through the frozen `feature.invoke` tree).
- */
-export function runPartnershipDissolve(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.manifest.townDefinition?.w2 === undefined)
-    return refuse(refusal('feature-not-enabled'));
+function dissolve(context: FeatureOperationContext): FeatureOperationOutcome {
   const p = context.payload;
   const partnershipId = p['partnershipId'];
   if (!isName(partnershipId)) return refuse('partnership:invalid-id');
@@ -334,6 +276,13 @@ export function runPartnershipDissolve(context: FeatureOperationContext): Featur
     partnership.enterpriseId,
   );
   if (kernel === undefined) return refuse('partnership:unknown-enterprise');
+  const gate = consentGate(
+    context,
+    'partnership.dissolve',
+    partnership.members.map((m) => m.memberId).filter((id) => id !== context.actorId),
+    { partnershipId },
+  );
+  if (!gate.ready) return gate.outcome;
   const requesterRoleId = isName(p['requesterRoleId']) ? p['requesterRoleId'] : 'owner';
   const result = handlePartnershipDissolveCommand({
     command: {

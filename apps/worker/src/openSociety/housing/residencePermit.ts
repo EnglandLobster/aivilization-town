@@ -39,10 +39,14 @@ export function tenanciesInForce(
     .filter(
       (a) =>
         a.status === 'accepted' &&
-        a.counterpartyId === tenantId &&
+        a.counterpartyIds.includes(tenantId) &&
         (a.templateId === 'rent' ||
           a.legs.some(
-            (leg) => leg.kind === 'pay-every' && leg.from === tenantId && leg.to === a.proposerId,
+            (leg) =>
+              leg.kind === 'pay' &&
+              leg.repeat !== undefined &&
+              leg.from === tenantId &&
+              leg.to === a.proposerId,
           )) &&
         owed.has(`${a.id}|${a.proposerId}`),
     )

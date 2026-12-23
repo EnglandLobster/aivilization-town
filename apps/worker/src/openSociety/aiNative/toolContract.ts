@@ -109,6 +109,21 @@ const BUNDLE_ITEM = {
   additionalProperties: false,
 } as const;
 
+const PAYMENT_ITEM = {
+  type: 'object',
+  properties: {
+    from_person: { ...PERSON, description: 'Who pays: resident ID or name' },
+    to_person: { ...PERSON, description: 'Who is paid: resident ID or name' },
+    amount_yuan: { type: 'number', minimum: 0.01, description: 'Each payment in 元' },
+    due_time: { type: 'string', maxLength: 40, description: 'When, or the first of several' },
+    every_days: { type: 'integer', minimum: 1, description: 'Repeats every N days' },
+    times: { type: 'integer', minimum: 1, description: 'With every_days: how many in all' },
+    until_time: { type: 'string', maxLength: 40, description: 'With every_days: instead of times' },
+  },
+  required: ['from_person', 'to_person', 'amount_yuan', 'due_time'],
+  additionalProperties: false,
+} as const;
+
 const REMEDY_ITEM = {
   type: 'object',
   properties: {
@@ -730,11 +745,16 @@ export const TOWN_TOOLS = [
   {
     name: 'propose_agreement',
     description:
-      'Offer someone a binding deal. Fill the fields named after the template you choose. Nothing happens until they accept.',
+      'Offer someone a binding deal. Fill the fields named after the template you choose. Nothing happens until everybody it names accepts.',
     parameters: {
       type: 'object',
       properties: {
-        to_person: { ...PERSON, description: 'The other party: resident ID or name' },
+        to_person: {
+          type: 'string',
+          maxLength: 400,
+          description:
+            'The other party: resident ID or name. joint: everybody else who signs, separated by 、',
+        },
         template: {
           type: 'string',
           enum: [
@@ -750,20 +770,28 @@ export const TOWN_TOOLS = [
             'employ',
             'apply-job',
             'pay-every',
-            'pay-every-times',
             'meet',
             'promise',
             'rent',
             'service',
+            'joint',
           ],
           description:
-            'loan: you lend now. iou: you owe. sale: you sell now. credit-sale: you hand over now, they pay later. supply: goods later, once or repeatedly, paid as they arrive. hire: a job for pay, once or repeatedly, paid when the payer confirms it was done. employ: you hire for your firm for good. apply-job: they hire you for good. pay-every: you pay regularly whatever happens. rent: you rent their place. service: order a posted service offer',
+            'loan: you lend now. iou: you owe. sale: you sell now. credit-sale: you hand over now, they pay later. supply: goods later, once or repeatedly, paid as they arrive. hire: a job for pay, once or repeatedly, paid when the payer confirms it was done. employ: you hire for your firm for good. apply-job: they hire you for good. pay-every: you pay regularly whatever happens. rent: you rent their place. service: order a posted service offer. joint: one agreement among you and several people, who pays whom and when; it binds nobody until all have signed the same version',
         },
         text: {
           type: 'string',
           maxLength: 400,
           description:
             'The offer in plain Chinese; it is said to them, or sent as a message, at once',
+        },
+        payments: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 24,
+          description:
+            'joint: every payment between the signers; the town adds up what each pays and receives, and carries out only these',
+          items: PAYMENT_ITEM,
         },
         my_side: {
           type: 'string',
@@ -774,8 +802,7 @@ export const TOWN_TOOLS = [
         amount_yuan: {
           type: 'number',
           minimum: 0.01,
-          description:
-            'loan/secured-loan/mortgage: lent. iou: owed. pay-every(-times): each payment',
+          description: 'loan/secured-loan/mortgage: lent. iou: owed. pay-every: each payment',
         },
         repay_yuan: {
           type: 'number',
@@ -834,18 +861,18 @@ export const TOWN_TOOLS = [
         start_time: {
           type: 'string',
           maxLength: 40,
-          description: 'pay-every(-times)/rent: start. supply: first delivery, e.g. 明天 08:00',
+          description: 'pay-every/rent: start. supply: first delivery, e.g. 明天 08:00',
         },
         until_time: {
           type: 'string',
           maxLength: 40,
-          description: 'employ/apply-job/pay-every/rent: end',
+          description: 'employ/apply-job/rent: end. pay-every: end, instead of times',
         },
         times: {
           type: 'integer',
           minimum: 1,
           description:
-            'pay-every-times: how many payments. supply/hire: how many times in all, with every_days',
+            'pay-every: how many payments, instead of until_time. supply/hire: how many times in all, with every_days',
         },
         plan: { type: 'string', maxLength: 300, description: 'meet: where and what' },
         at_time: { type: 'string', maxLength: 40, description: 'meet: when' },
@@ -884,7 +911,7 @@ export const TOWN_TOOLS = [
         counter_ref_id: {
           type: 'string',
           maxLength: 40,
-          description: 'Agreement ID (A12) this is a counter-offer to',
+          description: 'Open agreement (A12) whose place this one takes; all sign anew',
         },
       },
       required: ['to_person', 'template', 'text'],
@@ -1417,13 +1444,10 @@ export const TOOL_ACTIONS: ActionTable = {
       employ: { required: JOB_TERMS, optional: ['is_manager', ...PROPOSAL] },
       'apply-job': { required: JOB_TERMS, optional: PROPOSAL },
       'pay-every': {
-        required: ['amount_yuan', 'every_days', 'start_time', 'until_time'],
-        optional: PROPOSAL,
+        required: ['amount_yuan', 'every_days', 'start_time'],
+        optional: ['times', 'until_time', ...PROPOSAL],
       },
-      'pay-every-times': {
-        required: ['amount_yuan', 'every_days', 'start_time', 'times'],
-        optional: PROPOSAL,
-      },
+      joint: { required: ['payments'], optional: PROPOSAL },
       meet: { required: ['plan', 'at_time'], optional: PROPOSAL },
       promise: { required: ['what', 'due_time'], optional: PROPOSAL },
       rent: {

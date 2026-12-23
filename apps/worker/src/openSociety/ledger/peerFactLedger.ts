@@ -13,7 +13,12 @@
  * or has not learned yet, is never included. `invalidatedAt`, when known, is the instant a relation
  * or obligation objectively ended (a departure, a settlement/default, a cancelled or ended event).
  */
-import type { Agreement, Case, Obligation } from '@aivilization/agreements';
+import {
+  agreementParties,
+  type Agreement,
+  type Case,
+  type Obligation,
+} from '@aivilization/agreements';
 import type { Order } from '@aivilization/commerce';
 import type { ContactEntry } from '@aivilization/information';
 import { residentIdentity } from '../residentIdentity';
@@ -432,7 +437,7 @@ const AGREEMENT_STATUS_LABELS: Readonly<Record<Agreement['status'], string>> = {
   open: '待答复',
   accepted: '已达成',
   declined: '已拒绝',
-  countered: '已反提议',
+  countered: '已被新的一份代替',
   withdrawn: '已撤回',
   ended: '已终止（一方不在镇上了）',
   expired: '已过期',
@@ -498,12 +503,9 @@ function addAgreementChannel(
 
   for (const agreement of Object.values(s.agreements)) {
     const viewerProposed = partyIsViewer(state, viewerId, agreement.proposerId);
-    const viewerAnswered = partyIsViewer(state, viewerId, agreement.counterpartyId);
-    if (!viewerProposed && !viewerAnswered) continue;
-    const otherPartyId = viewerProposed ? agreement.counterpartyId : agreement.proposerId;
-    const peerId = residentPeerOf(state, manifest, viewerId, otherPartyId);
-    if (peerId === undefined) continue;
-    const peerName = displayNameOf(state, manifest, peerId);
+    const parties = agreementParties(agreement);
+    if (!parties.some((id) => partyIsViewer(state, viewerId, id))) continue;
+    const proposer = residentPeerOf(state, manifest, viewerId, agreement.proposerId);
     const invalidatedAt =
       agreement.status === 'declined' ||
       agreement.status === 'withdrawn' ||
@@ -511,25 +513,34 @@ function addAgreementChannel(
       agreement.status === 'countered'
         ? agreement.decidedAt
         : undefined;
-    const verb = viewerProposed ? `你向${peerName}提出约定` : `${peerName}向你提出约定`;
     const statusLabel = AGREEMENT_STATUS_LABELS[agreement.status];
-    addFact(
-      peerId,
-      {
-        sourceId: agreement.id,
-        channel: 'agreement',
-        occurredAt: agreement.proposedAt,
-        learnedAt: agreement.proposedAt,
-        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-        summary: `${verb}：${clip(agreement.text, 60)}（状态：${statusLabel}）`,
-      },
-      {
-        role: viewerProposed ? 'proposer' : 'counterparty',
-        recordKind: 'agreement',
-        fullSummary: `${verb}：${agreement.text}（状态：${statusLabel}）`,
-        originalText: agreement.text,
-      },
-    );
+    for (const party of parties) {
+      const peerId = residentPeerOf(state, manifest, viewerId, party);
+      if (peerId === undefined) continue;
+      const peerName = displayNameOf(state, manifest, peerId);
+      const verb = viewerProposed
+        ? `你向${peerName}提出约定`
+        : peerId === proposer
+          ? `${peerName}向你提出约定`
+          : `你和${peerName}同在一份约定里`;
+      addFact(
+        peerId,
+        {
+          sourceId: agreement.id,
+          channel: 'agreement',
+          occurredAt: agreement.proposedAt,
+          learnedAt: agreement.proposedAt,
+          ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+          summary: `${verb}：${clip(agreement.text, 60)}（状态：${statusLabel}）`,
+        },
+        {
+          role: viewerProposed ? 'proposer' : 'counterparty',
+          recordKind: 'agreement',
+          fullSummary: `${verb}：${agreement.text}（状态：${statusLabel}）`,
+          originalText: agreement.text,
+        },
+      );
+    }
   }
 
   for (const obligation of Object.values(s.obligations)) {

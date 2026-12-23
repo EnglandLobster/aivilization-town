@@ -1,6 +1,6 @@
 /**
- * The act leg of `agreements-v1`: an institution's own two-party act (a lease, a land grant, a
- * licence …) performed on acceptance by the institution's handler, as the proposer, on the running
+ * The act leg of `agreements-v1`: an institution's own act (a lease, a land grant, a partnership
+ * …) performed once everybody has signed by the institution's handler, as the proposer, on the running
  * state of the accepting commit. `withAgreedAct` opens that handler's consent gate for exactly this
  * act; nothing else can.
  */
@@ -17,7 +17,6 @@ import { isW2bFeatureOperation, runW2bFeatureOperation } from '../w2bFeatureOper
 import { isServiceFeatureOperation, runServiceFeatureOperation } from '../serviceOperations';
 import {
   isPartnershipFeatureOperation,
-  runPartnershipDissolve,
   runPartnershipFeatureOperation,
 } from '../partnershipOperations';
 import { runW3FeatureOperation } from '../w3FeatureOperations';
@@ -28,7 +27,7 @@ type AgreedAct = {
   readonly manifest: OpenSocietyManifest;
   readonly definition: TownDefinition;
   readonly proposerId: string;
-  readonly counterpartyId: string;
+  readonly counterpartyIds: readonly string[];
   readonly agreementId: string;
   readonly operation: string;
   readonly payload: Readonly<Record<string, unknown>>;
@@ -51,32 +50,30 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
       agreementId: input.agreementId,
       operation: input.operation,
       proposerId: input.proposerId,
-      counterpartyId: input.counterpartyId,
+      counterpartyIds: input.counterpartyIds,
     },
     () =>
-      input.operation === 'partnership.dissolve'
-        ? runPartnershipDissolve(context)
-        : isServiceFeatureOperation(input.operation)
-          ? (runServiceFeatureOperation(input.operation, context) ?? {
-              kind: 'refused',
-              reason: `act-not-wired:${input.operation}`,
-            })
-          : isBatch4FeatureOperation(input.operation)
-            ? runBatch4FeatureOperation(input.operation, context)
-            : isPartnershipFeatureOperation(input.operation)
-              ? (runPartnershipFeatureOperation(input.operation, context) ?? {
+      isServiceFeatureOperation(input.operation)
+        ? (runServiceFeatureOperation(input.operation, context) ?? {
+            kind: 'refused',
+            reason: `act-not-wired:${input.operation}`,
+          })
+        : isBatch4FeatureOperation(input.operation)
+          ? runBatch4FeatureOperation(input.operation, context)
+          : isPartnershipFeatureOperation(input.operation)
+            ? (runPartnershipFeatureOperation(input.operation, context) ?? {
+                kind: 'refused',
+                reason: `act-not-wired:${input.operation}`,
+              })
+            : isW2bFeatureOperation(input.operation)
+              ? (runW2bFeatureOperation(input.operation, context) ?? {
                   kind: 'refused',
                   reason: `act-not-wired:${input.operation}`,
                 })
-              : isW2bFeatureOperation(input.operation)
-                ? (runW2bFeatureOperation(input.operation, context) ?? {
-                    kind: 'refused',
-                    reason: `act-not-wired:${input.operation}`,
-                  })
-                : (runW3FeatureOperation(input.operation, context) ?? {
-                    kind: 'refused',
-                    reason: `act-not-wired:${input.operation}`,
-                  }),
+              : (runW3FeatureOperation(input.operation, context) ?? {
+                  kind: 'refused',
+                  reason: `act-not-wired:${input.operation}`,
+                }),
   );
 }
 
@@ -91,13 +88,13 @@ export function performAgreedAct(input: AgreedAct): {
   return { effects: outcome.effects, data: outcome.data };
 }
 
-registerAgreedActRunner(({ context, operation, counterpartyId }) =>
+registerAgreedActRunner(({ context, operation, counterpartyIds }) =>
   agreedActOutcome({
     state: context.state,
     manifest: context.manifest,
     definition: context.definition,
     proposerId: context.actorId,
-    counterpartyId,
+    counterpartyIds,
     agreementId: 'trial',
     operation,
     payload: context.payload,

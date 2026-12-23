@@ -73,7 +73,7 @@ export const ROSTER: Readonly<
     ...Object.values(state.agreements?.agreements ?? {})
       .filter(
         (one) =>
-          [one.proposerId, one.counterpartyId].includes(me) &&
+          [one.proposerId, ...one.counterpartyIds].includes(me) &&
           (one.status === 'open' || one.status === 'accepted'),
       )
       .map((one) => entry('我的约定', one.id)),

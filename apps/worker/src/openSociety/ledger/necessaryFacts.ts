@@ -10,7 +10,12 @@
  * Extraction is pure and deterministic over committed state plus explicit learned/revoked
  * boundaries. Dialogue text never creates an agreement: "我想帮他" stays a message, not a contract.
  */
-import type { CaseRemedy } from '@aivilization/agreements';
+import {
+  agreementParties,
+  isBetweenSeveral,
+  unsignedIn,
+  type CaseRemedy,
+} from '@aivilization/agreements';
 import { NECESSARY_DECISION_CATEGORIES } from '@aivilization/memory';
 import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
 import type { OpenSocietyState } from '../types';
@@ -39,7 +44,7 @@ const AGREEMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
   open: '待答复',
   accepted: '已达成',
   declined: '已拒绝',
-  countered: '已反提议',
+  countered: '已被新的一份代替',
   withdrawn: '已撤回',
   expired: '已过期',
 };
@@ -93,7 +98,7 @@ function agreementInvolvesViewer(
   viewerId: string,
   agreement: {
     readonly proposerId: string;
-    readonly counterpartyId: string;
+    readonly counterpartyIds: readonly string[];
     readonly legs: readonly {
       readonly from?: string;
       readonly to?: string;
@@ -101,11 +106,7 @@ function agreementInvolvesViewer(
     }[];
   },
 ): boolean {
-  if (
-    partyIsViewer(state, viewerId, agreement.proposerId) ||
-    partyIsViewer(state, viewerId, agreement.counterpartyId)
-  )
-    return true;
+  if (agreementParties(agreement).some((id) => partyIsViewer(state, viewerId, id))) return true;
   return agreement.legs.some(
     (leg) =>
       (typeof leg.from === 'string' && partyIsViewer(state, viewerId, leg.from)) ||
@@ -318,15 +319,13 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
     // Agreements: live contracts, awaiting replies, changes/cancellations.
     for (const agreement of Object.values(agreements.agreements)) {
       const viewerProposed = partyIsViewer(state, viewerId, agreement.proposerId);
-      const viewerCounterparty = partyIsViewer(state, viewerId, agreement.counterpartyId);
       if (!agreementInvolvesViewer(state, viewerId, agreement)) continue;
       const fact = factOf('agreement', agreement.id, `agreement:${agreement.id}`);
       if (fact === undefined) continue;
-      const otherPartyId = viewerProposed ? agreement.counterpartyId : agreement.proposerId;
+      const otherPartyId = viewerProposed ? agreement.counterpartyIds[0]! : agreement.proposerId;
       const peerId = fact.peerId ?? (otherPartyId !== viewerId ? otherPartyId : undefined);
       const participantIds = [
-        agreement.proposerId,
-        agreement.counterpartyId,
+        ...agreementParties(agreement),
         ...agreement.legs.flatMap((leg) => [
           'from' in leg && typeof leg.from === 'string' ? leg.from : undefined,
           'to' in leg && typeof leg.to === 'string' ? leg.to : undefined,
@@ -343,11 +342,13 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         });
       } else if (agreement.status === 'open') {
         const awaiting =
-          viewerCounterparty && !viewerProposed
+          !viewerProposed && unsignedIn(agreement).some((id) => partyIsViewer(state, viewerId, id))
             ? '待你答复'
-            : viewerProposed
-              ? '等待对方答复'
-              : '待答复';
+            : isBetweenSeveral(agreement)
+              ? '等其余的人签'
+              : viewerProposed
+                ? '等待对方答复'
+                : '待答复';
         const expires =
           agreement.expiresAt <= now + dayLength
             ? `，${agreement.expiresAt < now ? '已逾期' : '即将到期'}（${timeText(agreement.expiresAt, dayLength)}）`
@@ -384,7 +385,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
           agreement.counterOf !== undefined
             ? `（针对 ${agreement.counterOf} 的变更）`
             : agreement.counteredBy !== undefined
-              ? `（被 ${agreement.counteredBy} 反提议）`
+              ? `（由 ${agreement.counteredBy} 代替）`
               : '';
         add({
           category: 'change-or-cancel',

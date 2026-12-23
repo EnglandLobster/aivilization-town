@@ -1,3 +1,4 @@
+import { refusalCodeOf } from '@aivilization/sim-core';
 import {
   applyAgreementEvents,
   EMPTY_AGREEMENTS_STATE,
@@ -77,12 +78,13 @@ export function openingTenancyEvents(
       id: tenancy.id,
       at: 0,
       proposerId: tenancy.landlordId,
-      counterpartyId: tenancy.tenantId,
+      counterpartyIds: [tenancy.tenantId],
       templateId: 'rent',
       text: tenancyText(tenancy),
       legs: tenancyLegs(tenancy),
     });
-    if (!proposed.ok) throw new Error(`opening-tenancy:${tenancy.id}:${proposed.reason}`);
+    if (!proposed.ok)
+      throw new Error(`opening-tenancy:${tenancy.id}:${refusalCodeOf(proposed.reason)}`);
     running = applyAgreementEvents(running, proposed.events);
     const accepted = respondToAgreement({
       state: running,
@@ -92,7 +94,8 @@ export function openingTenancyEvents(
       accept: true,
       at: 0,
     });
-    if (!accepted.ok) throw new Error(`opening-tenancy:${tenancy.id}:${accepted.reason}`);
+    if (!accepted.ok)
+      throw new Error(`opening-tenancy:${tenancy.id}:${refusalCodeOf(accepted.reason)}`);
     running = applyAgreementEvents(running, accepted.events);
     events.push(...proposed.events, ...accepted.events);
   }

@@ -16,8 +16,10 @@ import {
   fileCase,
   instantiateTemplate,
   proposeAgreement,
+  repeatOf,
   respondToAgreement,
   ruleCase,
+  unsignedIn,
   withdrawAgreement,
   withdrawCase,
   type AgreementEvent,
@@ -34,7 +36,7 @@ import {
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
 import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
-import { ToolRefusal } from '../arguments';
+import { stringArrayArg, ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
@@ -75,11 +77,10 @@ import {
   feeLine,
   NO_JUDGE_YET,
   transferLines,
-  describeRecord,
   legTexts,
-  listFor,
-  offeredTerms,
+  termsText,
   openedObligationLines,
+  waitingForText,
   performedLine,
 } from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
@@ -142,202 +143,26 @@ const decided = <T>(d: Decision<T>): Extract<Decision<T>, { ok: true }> => {
   return d;
 };
 
-/** A leg the resident wrote, sides as me/them, amounts in 元, due as a town time. */
-function writtenLeg(
-  state: OpenSocietyState,
-  raw: unknown,
-  index: number,
-  me: string,
-  them: string,
-  now: number,
-  dayLengthMs: number,
-): AgreementLeg {
-  const at = `leg-${index + 1}`;
-  if (!isRecord(raw)) throw new ToolRefusal(`${at}:must-be-an-object`);
-  if (raw.kind === 'act') {
-    if (
-      raw.operation !== 'partnership.dissolve' ||
-      !isRecord(raw.payload) ||
-      typeof raw.payload.partnershipId !== 'string' ||
-      raw.payload.partnershipId.trim() === ''
-    )
-      throw new ToolRefusal(`${at}:unsupported-act`);
-    const summary =
-      typeof raw.summary === 'string' && raw.summary.trim() !== ''
-        ? raw.summary.trim()
-        : `办理 ${raw.operation}`;
-    return {
-      kind: 'act',
-      by: me,
-      operation: raw.operation,
-      payload: { partnershipId: raw.payload.partnershipId.trim() },
-      summary,
-    };
-  }
-  const payEvery = raw.kind === 'pay-every' || raw.kind === 'payEvery';
-  const partyRef = (value: unknown): string | undefined => {
-    if (value === 'me') return me;
-    if (value === 'them') return them;
-    return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+/** One row of a payment table: who pays whom, how much, when, and how often. */
+function paymentRow(raw: unknown, now: number, dayLengthMs: number): AgreementLeg {
+  if (!isRecord(raw)) throw new ToolRefusal('payment-row:must-be-an-object');
+  const instant = (value: unknown): number => {
+    const at = readTime(value, now, dayLengthMs);
+    if (at === undefined) throw new ToolRefusal(refusal('due-unreadable'));
+    return at;
   };
-  const from = payEvery
-    ? partyRef(raw.from)
-    : raw.from === 'me'
-      ? me
-      : raw.from === 'them'
-        ? them
-        : undefined;
-  if (from === undefined) throw new ToolRefusal(`${at}:from-is-me-or-them`);
-  const to = payEvery ? partyRef(raw.to ?? (from === them ? me : them)) : from === me ? them : me;
-  if (to === undefined) throw new ToolRefusal(`${at}:to-is-me-them-or-a-party`);
-  const due =
-    raw.due === undefined || raw.due === null || raw.due === ''
-      ? undefined
-      : readTime(raw.due, now, dayLengthMs);
-  if (raw.due !== undefined && raw.due !== null && raw.due !== '' && due === undefined)
-    throw new ToolRefusal(refusal('due-unreadable'), {
-      example: '第 3 天 18:00 / 3 天后 / 明天 9:00',
-    });
-  const dueField = due === undefined ? {} : { due };
-  if (raw.kind === 'pay') {
-    const amountCents = readCents(raw.amount);
-    if (amountCents === undefined)
-      throw new ToolRefusal(`${at}:amount-in-yuan`, { example: '500 元' });
-    return { kind: 'pay', from, to, amountCents, ...dueField };
-  }
-  if (raw.kind === 'deliver') {
-    const quantity = readQuantity(raw.quantity);
-    if (typeof raw.commodity !== 'string' || quantity === undefined)
-      throw new ToolRefusal(`${at}:commodity-and-quantity`);
-    return { kind: 'deliver', from, to, commodity: raw.commodity, quantity, ...dueField };
-  }
-  if (payEvery) {
-    const enterpriseIdOf = (partyId: string): string | undefined => {
-      const prefixed = parseEnterprisePartyId(partyId);
-      if (prefixed !== undefined) return prefixed;
-      return state.world.agents[partyId] === undefined &&
-        state.world.enterprises[partyId] !== undefined
-        ? partyId
-        : undefined;
-    };
-    const knownParty = (partyId: string): boolean => {
-      if (partyId === PUBLIC_CREDITOR || state.world.agents[partyId] !== undefined) return true;
-      const enterpriseId = enterpriseIdOf(partyId);
-      return (
-        enterpriseId !== undefined && state.world.enterprises[enterpriseId]?.status === 'active'
-      );
-    };
-    if (!knownParty(from)) throw new ToolRefusal(`${at}:unknown-party`, { party: from });
-    if (!knownParty(to)) throw new ToolRefusal(`${at}:unknown-party`, { party: to });
-    const canonicalParty = (partyId: string): string => {
-      const enterpriseId = enterpriseIdOf(partyId);
-      return enterpriseId === undefined ? partyId : `enterprise:${enterpriseId}`;
-    };
-    // Every non-resident account named by a leg must be represented by one of the two signers
-    // (the proposer or the counterparty who accepts): the manager/controller of the enterprise,
-    // or the town representative for `public`.
-    const mayBind = (partyId: string): boolean => {
-      if (partyId === me || partyId === them) return true;
-      if (partyId === PUBLIC_CREDITOR)
-        return (
-          townRepresentativeOf(state.world) === me || townRepresentativeOf(state.world) === them
-        );
-      const enterpriseId = enterpriseIdOf(partyId);
-      if (enterpriseId === undefined) return false;
-      const enterprise = state.world.enterprises[enterpriseId];
-      return (
-        enterprise !== undefined &&
-        enterprise.status === 'active' &&
-        (enterpriseMayOperate(enterprise, me, 'trade') ||
-          enterpriseMayOperate(enterprise, them, 'trade'))
-      );
-    };
-    const boundFrom = canonicalParty(from);
-    const boundTo = canonicalParty(to);
-    if (!mayBind(boundFrom) || !mayBind(boundTo)) throw new ToolRefusal(refusal('from-not-yours'));
-    const amountCents = readCents(raw.amount);
-    if (amountCents === undefined)
-      throw new ToolRefusal(`${at}:amount-in-yuan`, { example: '500 元' });
-    const everyRaw = raw.everyDays ?? raw.every;
-    const everyDays = readQuantity(everyRaw);
-    if (everyDays === undefined)
-      throw new ToolRefusal(`${at}:pay-every-everyDays`, { example: { everyDays: 7 } });
-    const everyMs = Math.round(everyDays * dayLengthMs);
-    if (!Number.isSafeInteger(everyMs) || everyMs < 3_600_000)
-      throw new ToolRefusal(`${at}:pay-every-period`);
-    const startRaw = raw.start ?? raw.firstDue ?? raw.due;
-    const start = startRaw === undefined ? undefined : readTime(startRaw, now, dayLengthMs);
-    if (start === undefined)
-      throw new ToolRefusal(`${at}:pay-every-start`, {
-        example: '第 3 天 18:00 / 3 天后 / 明天 9:00',
-      });
-    const untilRaw = raw.until ?? raw.end;
-    const until =
-      untilRaw === undefined || untilRaw === null || untilRaw === ''
-        ? undefined
-        : readTime(untilRaw, now, dayLengthMs);
-    if (untilRaw !== undefined && untilRaw !== null && untilRaw !== '' && until === undefined)
-      throw new ToolRefusal(refusal('pay-every-needs-an-end'), { example: '第 60 天 18:00' });
-    const countRaw = raw.count;
-    let count: number | undefined;
-    if (countRaw !== undefined && countRaw !== null && countRaw !== '') {
-      const parsed = typeof countRaw === 'number' ? countRaw : Number(countRaw);
-      if (!Number.isSafeInteger(parsed) || parsed < 1)
-        throw new ToolRefusal(`${at}:pay-every-count`, { example: 6 });
-      count = parsed;
-    }
-    return {
-      kind: 'pay-every',
-      from: boundFrom,
-      to: boundTo,
-      amountCents,
-      everyMs,
-      start,
-      ...(until === undefined ? {} : { until }),
-      ...(count === undefined ? {} : { count }),
-    };
-  }
-  if (raw.kind === 'deed') {
-    if (typeof raw.text !== 'string' || due === undefined)
-      throw new ToolRefusal(`${at}:a-deed-needs-text-and-due`);
-    return { kind: 'deed', from, to, text: raw.text, due };
-  }
-  if (raw.kind === 'habit') {
-    if (!isRecord(raw.habit) || typeof raw.habit.kind !== 'string')
-      throw new ToolRefusal(`${at}:a-habit-leg-names-the-habit`, {
-        example: {
-          kind: 'commute-work',
-          occupationName: '帮厨',
-          placeId: 'noodle-shop',
-          leaveAt: '08:00',
-          workUntil: '14:00',
-        },
-      });
-    const summary =
-      typeof raw.text === 'string' && raw.text.trim() !== ''
-        ? raw.text.trim()
-        : `习惯 ${raw.habit.kind}`;
-    return { kind: 'habit', from, to, spec: raw.habit, summary };
-  }
-  if (raw.kind === 'pledge') {
-    if (typeof raw.property === 'string' && raw.property.trim() !== '')
-      return {
-        kind: 'pledge',
-        from,
-        to,
-        asset: { kind: 'property', propertyId: raw.property.trim() },
-      };
-    const quantity = readQuantity(raw.quantity);
-    if (typeof raw.commodity !== 'string' || quantity === undefined)
-      throw new ToolRefusal(`${at}:a-pledge-names-goods-or-a-property`);
-    return {
-      kind: 'pledge',
-      from,
-      to,
-      asset: { kind: 'goods', commodity: raw.commodity, quantity },
-    };
-  }
-  throw new ToolRefusal(`${at}:kind-is-pay-deliver-deed-pledge-habit-or-pay-every`);
+  const amountCents = readCents(raw.amount);
+  if (amountCents === undefined) throw new ToolRefusal('payment-row:amount-in-yuan');
+  const due = instant(raw.due);
+  const { everyDays, count } = raw;
+  const repeat = repeatOf({
+    first: due,
+    everyMs: typeof everyDays === 'number' ? Math.round(everyDays * dayLengthMs) : undefined,
+    count: typeof count === 'number' ? count : undefined,
+    until: raw.until === undefined ? undefined : instant(raw.until),
+  });
+  if (typeof repeat === 'string') throw new ToolRefusal(repeat);
+  return { kind: 'pay', from: str(raw, 'from'), to: str(raw, 'to'), amountCents, due, ...repeat };
 }
 
 /** Template values read by each parameter's unit. */
@@ -501,21 +326,21 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
     };
   };
   switch (name) {
-    case 'agreements.list':
-      return { data: listFor(state, manifest, definition, ports.policies, actorId), effects: {} };
-    case 'agreements.read':
-      return {
-        data: describeRecord(state, manifest, ports.policies, actorId, str(args, 'ref')),
-        effects: {},
-      };
     case 'agreements.propose': {
-      const to = str(args, 'to');
-      if (state.world.agents[to] === undefined || state.residents[to] === undefined)
-        throw new ToolRefusal(refusal('agreement:unknown-resident'), { to });
+      const others = stringArrayArg(args, 'to');
+      for (const to of others)
+        if (state.world.agents[to] === undefined || state.residents[to] === undefined)
+          throw new ToolRefusal(refusal('agreement:unknown-resident'), { to });
       const templateId = optional(args, 'template');
       let legs: readonly AgreementLeg[];
       let canonicalTemplateId: string | undefined;
-      if (templateId !== undefined) {
+      if (templateId === undefined) {
+        if (!Array.isArray(args.payments)) throw new ToolRefusal('agreement:template-or-payments');
+        legs = args.payments.map((row) => paymentRow(row, at, dayLengthMs));
+      } else {
+        const [to, more] = others;
+        if (to === undefined || more !== undefined)
+          throw new ToolRefusal('agreement:a-template-is-between-two');
         // A template is named by its id or by its label, as the tools present both ("雇人干活 hire").
         const bare = (label: string) => label.replace(/[（(].*$/u, '').trim();
         const template =
@@ -527,8 +352,6 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           });
         canonicalTemplateId = template.id;
         const values = templateValues(template, args.values, at, dayLengthMs);
-        if (template.legs.some((leg) => 'repeat' in leg && leg.repeat !== undefined))
-          assertRepeat(values);
         const filled = instantiateTemplate(
           template,
           {
@@ -539,6 +362,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           values,
           dayLengthMs,
         );
+        if ('refused' in filled) throw new ToolRefusal(filled.refused);
         if ('missing' in filled)
           throw new ToolRefusal('agreement:template-values-missing', {
             missing: filled.missing,
@@ -548,9 +372,6 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             example: template.example,
           });
         legs = employingFirm(state, filled.legs, actorId).map((leg) => workplaceOf(state, leg));
-      } else {
-        if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
-        legs = args.legs.map((leg, i) => writtenLeg(state, leg, i, actorId, to, at, dayLengthMs));
       }
       // A shift is kept at a place the town knows: a habit with a name or a made-up place would
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
@@ -565,17 +386,6 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             place: leg.placeId,
             meant: placesMeant(state.world.locations, leg.placeId),
           });
-        if (leg.kind === 'act') {
-          ports.performAct({
-            state,
-            proposerId: actorId,
-            counterpartyId: to,
-            agreementId: 'trial',
-            operation: leg.operation,
-            payload: leg.payload,
-            requestId: `${requestId}:trial`,
-          });
-        }
         if (
           leg.kind === 'habit' &&
           typeof leg.spec.placeId === 'string' &&
@@ -599,19 +409,21 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // An offer the other side could not accept is no offer: the world's own capacity check on
       // their answer, asked now, refuses it to the proposer with the reason (live run 7: adults
       // offered contracts to minors, one accepted 16 times and was refused 16 times).
-      const cannotSign = acceptRefusal(state, to, legs);
-      if (cannotSign !== undefined)
-        throw new ToolRefusal(refusal('agreement:counterparty-cannot-sign'), {
-          ...cannotSign.data,
-        });
-      // The same offer to the same person still waiting for their answer is that offer: a second
+      for (const to of others) {
+        const cannotSign = acceptRefusal(state, to, legs);
+        if (cannotSign !== undefined)
+          throw new ToolRefusal(refusal('agreement:counterparty-cannot-sign', { personId: to }), {
+            ...cannotSign.data,
+          });
+      }
+      // The same offer to the same people still waiting for their answer is that offer: a second
       // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
       const waiting = agreements.openAgreements
         .map((id) => agreements.agreements[id]!)
         .find(
           (a) =>
             a.proposerId === actorId &&
-            a.counterpartyId === to &&
+            stableJson([...a.counterpartyIds].sort()) === stableJson([...others].sort()) &&
             a.status === 'open' &&
             stableJson(a.legs) === stableJson(legs),
         );
@@ -621,7 +433,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             proposed: waiting.id,
             status: 'waiting-for-their-answer',
             already: 'same-offer-waiting',
-            note: `你已经提过同样的约（${waiting.id}），对方还没答复，这次没有再发。`,
+            note: `你已经提过同样的约（${waiting.id}），还在等答复，这次没有再发。`,
           },
           effects: {},
         };
@@ -641,7 +453,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           id: nextAgreementId(agreements),
           at,
           proposerId: actorId,
-          counterpartyId: to,
+          counterpartyIds: others,
           text: str(args, 'text'),
           legs,
           ...(canonicalTemplateId === undefined ? {} : { templateId: canonicalTemplateId }),
@@ -654,7 +466,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         data: {
           proposed: d.agreement.id,
           status: 'waiting-for-their-answer',
-          terms: offeredTerms(state, manifest, ports.policies, legs, actorId),
+          terms: termsText(state, manifest, ports.policies, d.agreement, actorId),
         },
         effects: { agreementEvents: d.events },
       };
@@ -666,7 +478,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const respondingParty =
         pending === undefined
           ? actorId
-          : (partyActorFor(state, actorId, pending.counterpartyId) ?? actorId);
+          : (unsignedIn(pending).find((id) => partyActorFor(state, actorId, id) !== undefined) ??
+            actorId);
       const d = decided(
         respondToAgreement({
           state: agreements,
@@ -684,7 +497,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const laterData = later.length === 0 ? {} : { later };
       if (!accept || d.immediate.length === 0)
         return {
-          data: { ref: d.agreement.id, status: d.agreement.status, ...laterData },
+          data: {
+            ref: d.agreement.id,
+            status: d.agreement.status,
+            ...(accept && d.agreement.status === 'open'
+              ? { waitingFor: waitingForText(state, manifest, d.agreement, actorId) }
+              : {}),
+            ...laterData,
+          },
           effects: { agreementEvents: d.events },
         };
       // What settles now runs as the town's ordinary commands, after the acceptance is recorded,
@@ -695,7 +515,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         legs: d.immediate,
         agreementId: d.agreement.id,
         proposerId: d.agreement.proposerId,
-        counterpartyId: d.agreement.counterpartyId,
+        counterpartyIds: d.agreement.counterpartyIds,
         requestId,
         ports,
         before: { agreementEvents: d.events },
@@ -1070,13 +890,6 @@ function dealSides(
   return side === 'provide'
     ? { providerId: mine, payerId: theirs }
     : { providerId: theirs, payerId: mine };
-}
-
-/** Several times needs how often as well; once needs neither. */
-function assertRepeat(values: Readonly<Record<string, number | string>>): void {
-  const { everyDays, count } = values;
-  if ((everyDays === undefined) === (count === undefined) || count === 1) return;
-  throw new ToolRefusal(refusal('agreement:repeat-needs-both'));
 }
 
 /** Paid work is done somewhere: at the one shop of whoever pays for it, unless it was said. */

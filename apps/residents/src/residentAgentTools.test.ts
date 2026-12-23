@@ -475,7 +475,7 @@ test('every agreement template can be proposed as its schema says', async () => 
         until_time: '30 天后',
       },
       {
-        template: 'pay-every-times',
+        template: 'pay-every',
         text: '分期付',
         amount_yuan: 20,
         every_days: 7,
@@ -496,7 +496,7 @@ test('every agreement template can be proposed as its schema says', async () => 
     ];
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
-    const elsewhere = ['mortgage', 'rent', 'service'];
+    const elsewhere = ['mortgage', 'rent', 'service', 'joint'];
     expect([...cases.map((one) => String(one.template)), ...elsewhere].sort()).toEqual(
       [...(template as { readonly enum: readonly string[] }).enum].sort(),
     );

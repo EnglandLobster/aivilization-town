@@ -312,7 +312,7 @@ describe('milestone-brief', () => {
             agreement: {
               id: 'A35',
               proposerId: guestId,
-              counterpartyId: actorId,
+              counterpartyIds: [actorId],
               text: '个人借款 5000 元，30 天后还',
               legs: [
                 { kind: 'pay', from: guestId, to: actorId, amountCents: 500000 },

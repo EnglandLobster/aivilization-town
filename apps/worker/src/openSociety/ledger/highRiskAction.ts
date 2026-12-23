@@ -20,6 +20,7 @@
  * occupation, else the median configured base wage; with none of these the check records a
  * configuration gap and guards nothing. The town treasury's share rules are not used.
  */
+import { agreementParties } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
@@ -28,6 +29,7 @@ import {
   type HighRiskDecisionType,
   type LargePaymentThresholdSource,
 } from '@aivilization/memory';
+import { stringArrayArg } from '../arguments';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -53,7 +55,7 @@ const text = (value: unknown): string | undefined =>
  */
 function decisionOfLegs(legs: readonly LegShape[]): HighRiskDecisionType {
   if (legs.some((leg) => leg.kind === 'employ')) return '雇人应聘';
-  const pays = legs.filter((leg) => leg.kind === 'pay' || leg.kind === 'pay-every');
+  const pays = legs.filter((leg) => leg.kind === 'pay');
   if (
     legs.some((leg) => leg.kind === 'pledge') ||
     (pays.some((leg) => leg.fromProposer) &&
@@ -76,9 +78,10 @@ function templatesOf(manifest: OpenSocietyManifest): readonly TemplateLike[] {
   return agreements.templates as readonly TemplateLike[];
 }
 
-/** The legs a proposal names: a template of the town's definition, or the legs written out. */
+/** The legs a proposal names: a template of the town's definition, or a table of payments. */
 function proposedLegs(
   manifest: OpenSocietyManifest,
+  actorId: string,
   args: Readonly<Record<string, unknown>>,
 ): readonly LegShape[] | undefined {
   const templateId = text(args.template);
@@ -94,19 +97,13 @@ function proposedLegs(
     return template.legs.map((leg) => ({
       kind: leg.kind,
       fromProposer: leg.from === 'proposer',
-      deferred: leg.due !== undefined || leg.kind === 'pay-every',
+      deferred: leg.due !== undefined,
     }));
   }
-  if (!Array.isArray(args.legs)) return undefined;
-  return args.legs.filter(isRecord).map((leg) => {
-    const kind = leg.kind === 'payEvery' ? 'pay-every' : String(leg.kind);
-    return {
-      kind,
-      fromProposer: leg.from === 'me' || kind === 'act',
-      deferred:
-        (leg.due !== undefined && leg.due !== null && leg.due !== '') || kind === 'pay-every',
-    };
-  });
+  if (!Array.isArray(args.payments)) return undefined;
+  return args.payments
+    .filter(isRecord)
+    .map((row) => ({ kind: 'pay', fromProposer: row.from === actorId, deferred: true }));
 }
 
 /** The resident who answers for a party: an enterprise's owner, or the resident itself. */
@@ -169,15 +166,13 @@ export function classifyHighRiskRequest(
   ];
   switch (request.name) {
     case 'agreements.propose': {
-      const to = text(args.to);
-      if (to === undefined) return undefined;
-      const legs = proposedLegs(manifest, args);
+      const legs = proposedLegs(manifest, actorId, args);
       if (legs === undefined) return undefined;
       return {
         kind: 'action',
         decisionType: decisionOfLegs(legs),
         capability: request.name,
-        counterpartyIds: counterparties([to]),
+        counterpartyIds: counterparties(stringArrayArg(args, 'to')),
       };
     }
     case 'agreements.respond': {
@@ -186,7 +181,7 @@ export function classifyHighRiskRequest(
       const ref = text(args.ref);
       const agreement = ref === undefined ? undefined : state.agreements?.agreements[ref];
       if (agreement === undefined || agreement.status !== 'open') return undefined;
-      if (!actsForParty(state, actorId, agreement.counterpartyId))
+      if (!agreement.counterpartyIds.some((id) => actsForParty(state, actorId, id)))
         return { kind: 'authority-refused' };
       return {
         kind: 'action',
@@ -196,14 +191,11 @@ export function classifyHighRiskRequest(
             fromProposer:
               ('from' in leg ? leg.from : leg.kind === 'act' ? leg.by : '') ===
               agreement.proposerId,
-            deferred:
-              ('due' in leg && leg.due !== undefined) ||
-              leg.kind === 'pay-every' ||
-              leg.kind === 'employ',
+            deferred: ('due' in leg && leg.due !== undefined) || leg.kind === 'employ',
           })),
         ),
         capability: request.name,
-        counterpartyIds: counterparties([agreement.proposerId]),
+        counterpartyIds: counterparties(agreementParties(agreement)),
       };
     }
     case 'payments.transfer': {

@@ -1,9 +1,12 @@
 /**
  * The Agreement / Obligation / Case language (`agreements-v1`, owner decision 2026-12-12).
  *
- * An agreement is one party's offer to another, in words (`text`, kept verbatim: it is the fact of
- * what was offered) plus legs from a closed set. The counterparty accepts, declines or counters.
- * On acceptance the immediate legs settle atomically (the worker's settlement port runs them as
+ * An agreement is one party's offer to one or several others, in words (`text`, kept verbatim: it is
+ * the fact of what was offered) plus legs from a closed set. It is in force when every one of them
+ * has signed this very record, and binds nobody before; one who declines ends it, and changed terms
+ * are another record that nobody has signed yet. Several people agree on dated payments among
+ * themselves (or on one institution's act).
+ * When it comes into force the immediate legs settle atomically (the worker's settlement port runs them as
  * the town's ordinary commands, so money and goods stay conserved) and every leg that falls due
  * later becomes an obligation. An obligation can be met, defaulted, forgiven, extended or assigned;
  * a default is a fact. A case puts an obligation, an agreement or a wrong before a resident judge
@@ -18,17 +21,19 @@
 export type LegRepeat = { readonly everyMs: number; readonly count: number };
 
 /** What the party receiving a delivery or a deed pays for it, each time, when it was performed. */
-type Priced = { readonly priceCents?: number; readonly repeat?: LegRepeat };
+type Priced = { readonly priceCents?: number };
 
 /** One leg of an agreement: what one party owes the other. */
 export type AgreementLeg =
   | {
+      /** Money. `from` and `to` are the parties, or accounts they answer for. */
       readonly kind: 'pay';
       readonly from: string;
       readonly to: string;
       readonly amountCents: number;
       /** Absent: settles on acceptance. Present: an obligation due then. */
       readonly due?: number;
+      readonly repeat?: LegRepeat;
     }
   | (Priced & {
       /**
@@ -41,6 +46,7 @@ export type AgreementLeg =
       readonly commodity: string;
       readonly quantity: number;
       readonly due?: number;
+      readonly repeat?: LegRepeat;
     })
   | (Priced & {
       /**
@@ -54,6 +60,7 @@ export type AgreementLeg =
       readonly text: string;
       readonly placeId?: string;
       readonly due: number;
+      readonly repeat?: LegRepeat;
     })
   | {
       /**
@@ -99,33 +106,15 @@ export type AgreementLeg =
     }
   | {
       /**
-       * An institution's own two-party act (a lease, a land grant, a licence …), performed on
-       * acceptance by the institution's handler with the proposer's arguments. The counterparty's
-       * acceptance of this agreement is their consent to exactly these arguments.
+       * An institution's own act that others must consent to (a lease, a land grant, a partnership
+       * …), performed by the institution's handler with the proposer's arguments once everybody has
+       * signed. Signing this agreement is consent to exactly these arguments.
        */
       readonly kind: 'act';
       readonly by: string;
       readonly operation: string;
       readonly payload: Readonly<Record<string, unknown>>;
       readonly summary: string;
-    }
-  | {
-      /**
-       * A periodic payment: `from` pays `to` `amountCents` every `everyMs`, starting at `start`
-       * (the first payment's due instant), for `count` payments or through `until` (inclusive),
-       * whichever ends first; with neither, until the agreement is ended. Each period falls due as
-       * an ordinary money obligation (`<agreement>.<leg>.<period>`), settled automatically when
-       * the debtor can pay, and then following the ordinary default, forgiveness, extension and
-       * court paths. Nothing moves on acceptance beyond creating the first period's obligation.
-       */
-      readonly kind: 'pay-every';
-      readonly from: string;
-      readonly to: string;
-      readonly amountCents: number;
-      readonly everyMs: number;
-      readonly start: number;
-      readonly until?: number;
-      readonly count?: number;
     };
 
 export type SecurityAsset =
@@ -161,7 +150,10 @@ export type AgreementStatus =
 export type Agreement = {
   readonly id: string;
   readonly proposerId: string;
-  readonly counterpartyId: string;
+  /** Everybody else whose signature it needs. */
+  readonly counterpartyIds: readonly string[];
+  /** Those of them who have signed while others have not; the proposer signs by proposing. */
+  readonly signedIds?: readonly string[];
   /** The words of the offer, verbatim. */
   readonly text: string;
   readonly templateId?: string;
@@ -174,8 +166,10 @@ export type Agreement = {
   readonly proposedAt: number;
   readonly expiresAt: number;
   readonly decidedAt?: number;
-  /** A counter-offer that answered this one. */
+  /** The version that took this one's place. */
   readonly counteredBy?: string;
+  /** Whose no ended it. */
+  readonly declinedBy?: string;
 };
 
 export type ObligationContent =
@@ -222,28 +216,6 @@ export type Obligation = {
   readonly defaultedAt?: number;
   /** Earlier creditors, oldest first (an assignment moves the claim, not the debt). */
   readonly assignedFrom?: readonly string[];
-};
-
-/** One periodic payment schedule as a party reads it: the facts only, never advice. */
-export type RecurringPaymentFact = {
-  readonly agreementId: string;
-  readonly legIndex: number;
-  readonly from: string;
-  readonly to: string;
-  readonly amountCents: number;
-  readonly everyMs: number;
-  readonly start: number;
-  readonly until?: number;
-  readonly count?: number;
-  /** The next due instant (an open/defaulted period first, else the next scheduled one). */
-  readonly nextDue: number;
-  /** The obligation id of the next due period when it already exists. */
-  readonly nextObligationId?: string;
-  /** Remaining scheduled periods; absent when the schedule has no end. */
-  readonly remaining?: number;
-  readonly total?: number;
-  /** True when the next due obligation is already open/defaulted. */
-  readonly overdue: boolean;
 };
 
 export type CaseRemedy =
@@ -319,6 +291,8 @@ export type Case = {
 
 export type AgreementChange =
   | 'proposed'
+  /** One of several signed; the others have not yet. */
+  | 'signed'
   | 'accepted'
   | 'declined'
   | 'countered'
@@ -398,8 +372,37 @@ export type AgreementRules = {
   readonly remedies: readonly CaseRemedy['kind'][];
 };
 
-/** The parties an agreement binds. */
-export const agreementParties = (agreement: Agreement): readonly [string, string] => [
-  agreement.proposerId,
-  agreement.counterpartyId,
-];
+/** Everybody an agreement binds, its proposer first. */
+export const agreementParties = (
+  agreement: Pick<Agreement, 'proposerId' | 'counterpartyIds'>,
+): readonly string[] => [agreement.proposerId, ...agreement.counterpartyIds];
+
+/** Everybody in it but `partyId`. */
+export const othersIn = (
+  agreement: Pick<Agreement, 'proposerId' | 'counterpartyIds'>,
+  partyId: string,
+): readonly string[] => agreementParties(agreement).filter((id) => id !== partyId);
+
+/** Between more than two: it binds nobody until the last of them has signed. */
+export const isBetweenSeveral = (agreement: Pick<Agreement, 'counterpartyIds'>): boolean =>
+  agreement.counterpartyIds.length > 1;
+
+/** Whose signature an open agreement still waits for. */
+export const unsignedIn = (agreement: Agreement): readonly string[] =>
+  agreement.counterpartyIds.filter((id) => agreement.signedIds?.includes(id) !== true);
+
+/** What each party pays and receives in all under the payments written in `legs`. */
+export function paymentTotals(
+  legs: readonly AgreementLeg[],
+  parties: readonly string[],
+): readonly { readonly id: string; readonly pays: number; readonly receives: number }[] {
+  const sum = (id: string, side: 'from' | 'to') =>
+    legs.reduce(
+      (all, leg) =>
+        leg.kind === 'pay' && leg[side] === id
+          ? all + leg.amountCents * (leg.repeat?.count ?? 1)
+          : all,
+      0,
+    );
+  return parties.map((id) => ({ id, pays: sum(id, 'from'), receives: sum(id, 'to') }));
+}

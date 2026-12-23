@@ -740,7 +740,7 @@ export function evaluateCalmHabitAutopilot(
       : agreements.openAgreements.filter((id) => {
           const item = agreements.agreements[id];
           if (item === undefined || item.status !== 'open') return false;
-          return item.proposerId === actorId || item.counterpartyId === actorId;
+          return [item.proposerId, ...item.counterpartyIds].includes(actorId);
         }).length;
   const unpaidRequests = Object.values(state.world.residentCommerce?.requests ?? {}).filter(
     (req) => !req.closed && req.payers.includes(actorId) && !req.paidBy.includes(actorId),

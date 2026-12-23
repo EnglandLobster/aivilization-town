@@ -41,15 +41,15 @@ export function outsiderBrief(town: Town, candidate: OutsideCandidate): string {
     placeId === undefined ? '' : `，在${placeNameOf(state, placeId)}`;
   const jobs = openPositions(world).map((job) =>
     job.ownerId === undefined
-      ? `公家岗位「${job.name}」空 ${job.open} 个，${job.forHours} 小时 ${yuanText(job.wageCents)}${at(job.placeId)}`
+      ? `公家岗位「${job.name}」空 ${job.open} 个，${job.forHours} 小时 ${yuanText(job.wageCents)}${at(job.placeId)}${job.asks === undefined ? '' : `，${job.asks}`}`
       : `「${job.name}」招 ${job.open} 人，一天 ${yuanText(job.wageCents)}${at(job.placeId)}，找老板${name(job.ownerId)}`,
   );
   const homes = homesWithRoom(world, manifest.townDefinition).map(
     (home) =>
       `${placeNameOf(state, home.placeId)}还能住 ${home.beds} 人，房主${home.holderIds.map(name).join('、')}，${
         home.lastMonthlyRentCents === undefined
-          ? '没有标租金'
-          : `这里上次的租金是一个月 ${yuanText(home.lastMonthlyRentCents)}`
+          ? '没有房租记录，租金和房主谈'
+          : `这里最近一份房租是一个月 ${yuanText(home.lastMonthlyRentCents)}`
       }`,
   );
   const offers = Object.values(world.residentCommerce?.offers ?? {}).filter(

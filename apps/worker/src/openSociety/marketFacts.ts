@@ -97,7 +97,7 @@ function homeLocationOfParcel(definition: TownDefinition, parcelId: string): str
 
 function latestRentArea(city: ReturnType<typeof readW3CityProjection>, placeId: string) {
   return Object.values(city?.rents ?? {})
-    .filter((fact) => fact.placeId === placeId && fact.floorAreaM2 > 0)
+    .filter((fact) => fact.placeId === placeId && fact.floorAreaM2 !== undefined)
     .sort((a, b) => b.at - a.at || a.factId.localeCompare(b.factId, 'en'))[0]?.floorAreaM2;
 }
 
@@ -168,7 +168,7 @@ function collectMarketFacts(
 
   // 1. Committed rent facts: the opening slice's leases and the deals since.
   for (const fact of Object.values(city.rents ?? {})) {
-    if (!isPositive(fact.monthlyRent) || !isPositive(fact.floorAreaM2)) continue;
+    if (!isPositive(fact.monthlyRent)) continue;
     const kind = world.locations[fact.placeId]?.kind;
     if (kind === undefined) continue;
     out.push({
@@ -176,7 +176,7 @@ function collectMarketFacts(
       kind: 'transaction',
       at: fact.at,
       districtId: fact.districtId,
-      areaM2: fact.floorAreaM2,
+      ...(fact.floorAreaM2 === undefined ? {} : { areaM2: fact.floorAreaM2 }),
       priceCents: fact.monthlyRent,
       rentPeriodDays: 30,
       sourceId: `rent:${fact.factId}`,
@@ -541,6 +541,13 @@ export function livingCostLine(
   const world = state.world;
   const now = world.clock.now;
   const start = now - LIVING_WINDOW_DAYS * DAY_MS;
+  // The books begin on the first day: until they span the window, it is their age that is named.
+  const day = Math.floor(now / DAY_MS) + 1;
+  const window =
+    day < LIVING_WINDOW_DAYS
+      ? `第 1 天开账以来（今天第 ${day} 天）`
+      : `近 ${LIVING_WINDOW_DAYS} 天`;
+  const span = day < LIVING_WINDOW_DAYS ? '开账以来' : window;
 
   const goods = definition.economy.goods.goods as readonly {
     readonly name: string;
@@ -569,8 +576,8 @@ export function livingCostLine(
   }
   const food =
     foodCount === 0 || buyers.size === 0
-      ? '吃：近 30 天没有居民食品成交'
-      : `吃：近 30 天居民食品成交 ${foodCount} 笔共 ${yuanText(foodCents)}（${buyers.size} 位居民买过，按买过的人均 ${yuanText(Math.round(foodCents / buyers.size))}）`;
+      ? `吃：${span}没有居民食品成交`
+      : `吃：${span}居民食品成交 ${foodCount} 笔共 ${yuanText(foodCents)}（${buyers.size} 位居民买过，按买过的人均 ${yuanText(Math.round(foodCents / buyers.size))}）`;
 
   const facts = collectMarketFacts(state, definition);
   const housingDeals = facts.filter(
@@ -581,12 +588,12 @@ export function livingCostLine(
       fact.at <= now + 1,
   );
   let housing: string;
-  if (housingDeals.length === 0) housing = '住：近 30 天没有住房租金成交';
+  if (housingDeals.length === 0) housing = `住：${span}没有住房租金成交`;
   else {
     const rents = housingDeals.map(monthlyRentCents).sort((a, b) => a - b);
     const lo = rents[0]!;
     const hi = rents[rents.length - 1]!;
-    housing = `住：近 30 天住房租金成交 ${housingDeals.length} 笔，月租 ${lo === hi ? yuanText(lo) : `${yuanText(lo)}–${yuanText(hi)}`}`;
+    housing = `住：${span}住房租金成交 ${housingDeals.length} 笔，月租 ${lo === hi ? yuanText(lo) : `${yuanText(lo)}–${yuanText(hi)}`}`;
   }
 
   // No utility ledger (or no bill yet): report no bills rather than invent a tariff-based estimate.
@@ -600,10 +607,10 @@ export function livingCostLine(
   );
   const utilities =
     utility === undefined || bills.length === 0
-      ? '水电：近 30 天没有住宅水电账单'
+      ? `水电：${span}没有住宅水电账单`
       : (() => {
           const total = bills.reduce((sum, bill) => sum + bill.amount, 0);
-          return `水电：近 30 天住宅水电账单 ${bills.length} 笔，平均每笔 ${yuanText(Math.round(total / bills.length))}`;
+          return `水电：${span}住宅水电账单 ${bills.length} 笔，平均每笔 ${yuanText(Math.round(total / bills.length))}`;
         })();
 
   const rides = Object.values(city.transit?.rides ?? {}).filter(
@@ -616,11 +623,11 @@ export function livingCostLine(
   const riders = new Set(rides.map((ride) => ride.riderId));
   const transport =
     rides.length === 0 || riders.size === 0
-      ? '交通：近 30 天没有公交乘车记录'
+      ? `交通：${span}没有公交乘车记录`
       : (() => {
           const total = rides.reduce((sum, ride) => sum + ride.fare, 0);
-          return `交通：近 30 天公交乘车 ${rides.length} 次，${riders.size} 人乘坐，人均 ${yuanText(Math.round(total / riders.size))}`;
+          return `交通：${span}公交乘车 ${rides.length} 次，${riders.size} 人乘坐，人均 ${yuanText(Math.round(total / riders.size))}`;
         })();
 
-  return `生活开支（按近 30 天已提交记录）｜${food}；${housing}；${utilities}；${transport}。`;
+  return `生活开支（按${window}的记录）｜${food}；${housing}；${utilities}；${transport}。`;
 }

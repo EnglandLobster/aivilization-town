@@ -207,8 +207,48 @@ export function withOpeningTenure(
   const production = (land?.leases ?? [])
     .filter((lease) => lease.use !== 'residence')
     .sort((a, b) => a.leaseId.localeCompare(b.leaseId));
+  const leases = production.map((lease, index) => ({
+    ...lease,
+    rentPerPeriod: landRents.get(lease.lesseeId) ?? lease.rentPerPeriod,
+    due: {
+      ...lease.due,
+      firstDueAt: (1 + ((index * 3) % 28)) * DAY_MS + 9 * HOUR_MS,
+    },
+  }));
+  // The rents people can hear of are the ones somebody pays: these tenancies and these leases, not
+  // the county's monitoring rents the base definition opens its districts with.
+  const placeOfFirm = new Map(opening.enterprises.map((firm) => [firm.id, firm.placeId]));
+  const districts = definition.w3?.districts;
+  const paid = [
+    ...tenancies.map(({ id, locationId, monthlyRent }) => ({ id, locationId, monthlyRent })),
+    ...leases.map(({ leaseId, lesseeId, rentPerPeriod }) => ({
+      id: leaseId,
+      locationId: placeOfFirm.get(lesseeId),
+      monthlyRent: rentPerPeriod,
+    })),
+  ];
+  const openingRents = paid.flatMap(({ id, locationId, monthlyRent }) => {
+    const district = districts?.districts.find(
+      ({ placeIds }) => locationId !== undefined && placeIds.includes(locationId),
+    );
+    return district === undefined || locationId === undefined
+      ? []
+      : [
+          {
+            factId: `rent-${id}`,
+            districtId: district.districtId,
+            placeId: locationId,
+            monthlyRent,
+            at: 0,
+            source: 'opening-slice' as const,
+          },
+        ];
+  });
   return {
     ...definition,
+    ...(definition.w3 === undefined || districts === undefined
+      ? {}
+      : { w3: { ...definition.w3, districts: { ...districts, openingRents } } }),
     society: {
       ...definition.society,
       housing: {
@@ -225,14 +265,7 @@ export function withOpeningTenure(
               ...land,
               // Homes are titles now; the town's land leases are the firms'. Each came into force
               // on its own day: the first rent falls due on day 2, 5, 8 … at 09:00.
-              leases: production.map((lease, index) => ({
-                ...lease,
-                rentPerPeriod: landRents.get(lease.lesseeId) ?? lease.rentPerPeriod,
-                due: {
-                  ...lease.due,
-                  firstDueAt: (1 + ((index * 3) % 28)) * DAY_MS + 9 * HOUR_MS,
-                },
-              })),
+              leases,
             },
           },
         }),

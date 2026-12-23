@@ -66,8 +66,8 @@ export function withoutHomeOrWorkLines(input: {
       const here = home.holderIds.find((id) => isHere(input, id));
       const rent =
         home.lastMonthlyRentCents === undefined
-          ? '没有标租金'
-          : `上次的租金是一个月 ${yuanText(home.lastMonthlyRentCents)}`;
+          ? '没有房租记录，租金和房主谈'
+          : `那里最近一份房租是一个月 ${yuanText(home.lastMonthlyRentCents)}`;
       const ask = here ?? home.holderIds[0]!;
       const call =
         here === undefined
@@ -104,7 +104,7 @@ export function withoutHomeOrWorkLines(input: {
           : '你没有工作，镇上现在也没有公开招人的'
         : `你没有工作。镇上在招人的有 ${jobs.length} 处（query_table(topic="jobs", scope="open")），离你最近的是${
             job.ownerId === undefined
-              ? `公家岗位「${job.name}」，${job.forHours} 小时 ${yuanText(job.wageCents)}：job_employment(action="apply", public_post="${job.name}")`
+              ? `公家岗位「${job.name}」，${job.forHours} 小时 ${yuanText(job.wageCents)}${job.asks === undefined ? '' : `，${job.asks}`}：job_employment(action="apply", public_post="${job.name}")`
               : `「${job.name}」，一天 ${yuanText(job.wageCents)}，老板${who(job.ownerId)}：job_employment(action="apply", firm_id="${job.enterpriseId}")`
           }`,
     );

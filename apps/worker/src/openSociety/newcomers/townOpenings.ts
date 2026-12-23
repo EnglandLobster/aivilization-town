@@ -4,6 +4,7 @@
  * paid there). The town's own tables and somebody outside who thinks about coming read the same.
  */
 import { netOpenJobSlots } from '@aivilization/enterprise';
+import { publicEmploymentAtCycle } from '@aivilization/society';
 import {
   homeTitlesOf,
   publicPostPlaces,
@@ -25,10 +26,36 @@ export type OpenPosition = {
   /** A shop's day wage; a public post's pay for its reference hours. */
   readonly wageCents: number;
   readonly forHours?: number;
+  /** What a public post asks of whoever applies, by the town's rules of today. */
+  readonly asks?: string;
   /** Who decides about a shop's hands. */
   readonly ownerId?: string;
   readonly placeId?: string;
 };
+
+/** The rules for public posts in plain words: who may apply and who gets the post. */
+function postAsks(world: WorldProjection, post: string): { readonly asks?: string } {
+  const rules = world.publicEmployment;
+  if (rules === undefined) return {};
+  const cycle = Math.floor(world.clock.now / rules.cycleDurationMs);
+  const terms = publicEmploymentAtCycle(rules, cycle)?.terms;
+  const rule = terms?.occupations.find((one) => one.occupationName === post);
+  if (terms === undefined || rule === undefined) return {};
+  const words = [
+    ...(rule.educationFloor > 0 ? [`教育分至少 ${rule.educationFloor}`] : []),
+    ...(rule.eligibilityShare < 1
+      ? [`教育分排在全镇前 ${Math.round(rule.eligibilityShare * 100)}%`]
+      : []),
+    ...(rule.minimumResidentialTier > 1 ? [`住房至少 ${rule.minimumResidentialTier} 级`] : []),
+    ...(rule.prerequisiteCommodity === null ? [] : [`申请要交 1 份${rule.prerequisiteCommodity}`]),
+  ];
+  return {
+    asks: [
+      ...(words.length === 0 ? ['谁都能申请，不看学历和经历'] : words),
+      ...(terms.ranking[0] === 'submitted' ? ['先申请先得'] : []),
+    ].join('，'),
+  };
+}
 
 export function openPositions(world: WorldProjection): readonly OpenPosition[] {
   const labor = world.publicLabor?.configuration;
@@ -43,6 +70,7 @@ export function openPositions(world: WorldProjection): readonly OpenPosition[] {
             open,
             wageCents: wage,
             forHours: labor!.pay.referenceSeconds / 3600,
+            ...postAsks(world, post),
             ...(placeId === undefined ? {} : { placeId }),
           },
         ];

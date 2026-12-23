@@ -353,7 +353,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         }
       }
       for (const fact of def.w3?.districts?.openingRents ?? []) {
-        expectRealisticYuan(`${tag}.openingRent.${fact.factId}`, fact.monthlyRent, 100, 10_000);
+        expectRealisticYuan(`${tag}.openingRent.${fact.factId}`, fact.monthlyRent, 50, 9_000);
       }
 
       // 3. Prices (port goods, passers-by meal/lodging caps, presence services, loss replacement values)

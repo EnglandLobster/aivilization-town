@@ -99,7 +99,8 @@ export type DistrictRentFact = {
   readonly districtId: string;
   readonly placeId: string;
   readonly monthlyRent: number;
-  readonly floorAreaM2: number;
+  /** Absent where the record names none; such a rent is in no series per square metre. */
+  readonly floorAreaM2?: number;
   readonly at: number;
   readonly source: 'opening-slice' | 'committed';
 };
@@ -111,7 +112,7 @@ export function assertDistrictRentFact(fact: DistrictRentFact): void {
     throw new Error('invalid-district-rent-fact:identity');
   if (!isAmount(fact.monthlyRent) || fact.monthlyRent <= 0)
     throw new Error('invalid-district-rent-fact:rent');
-  if (!isAmount(fact.floorAreaM2) || fact.floorAreaM2 <= 0)
+  if (fact.floorAreaM2 !== undefined && (!isAmount(fact.floorAreaM2) || fact.floorAreaM2 <= 0))
     throw new Error('invalid-district-rent-fact:area');
   if (!isCount(fact.at)) throw new Error('invalid-district-rent-fact:at');
   if (fact.source !== 'opening-slice' && fact.source !== 'committed')
@@ -192,6 +193,8 @@ export function planDistrictSeriesPublication(input: {
 }
 
 /** The rent per square metre of one fact, rounded to cents. */
-export function rentPerSquareMetre(fact: DistrictRentFact): number {
+export function rentPerSquareMetre(
+  fact: DistrictRentFact & { readonly floorAreaM2: number },
+): number {
   return roundCents(fact.monthlyRent / fact.floorAreaM2);
 }

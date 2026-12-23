@@ -290,8 +290,9 @@ function districtSeries(
     const start = index * periodDays * CITY_DAY_MS;
     const end = start + periodDays * CITY_DAY_MS;
     const rentPerM2: Record<string, number[]> = {};
-    for (const fact of Object.values(city?.rents ?? {}))
-      if (fact.at < end) (rentPerM2[fact.districtId] ??= []).push(rentPerSquareMetre(fact));
+    for (const { floorAreaM2, ...fact } of Object.values(city?.rents ?? {}))
+      if (fact.at < end && floorAreaM2 !== undefined)
+        (rentPerM2[fact.districtId] ??= []).push(rentPerSquareMetre({ ...fact, floorAreaM2 }));
     const turnover: Record<string, number[]> = {};
     const receipts = periodReceipts(ledger, index * periodDays, (index + 1) * periodDays);
     for (const [accountId, cell] of Object.entries(receipts)) {

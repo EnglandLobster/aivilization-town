@@ -57,7 +57,6 @@ test('opening rent facts, land listings, house sales and living costs are stated
     expect(housing).toContain('住房租金');
     expect(housing).toContain('挂牌无');
     expect(housing).toMatch(/成交近 7 天(?:只有 1 笔|\s+\d+\s+笔)/u);
-    expect(housing).toContain('㎡');
     expect(housing).toContain('元/月');
     expect(housing).toContain('房屋买卖');
     expect(housing).not.toContain(atHome.agentId);

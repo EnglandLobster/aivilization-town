@@ -18,6 +18,7 @@ import {
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
+import { inPeoplesWords } from './industry/goodNames';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
 import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
@@ -1616,10 +1617,11 @@ export class OpenSocietyRuntime {
       this.lifeSpineFor(actorId),
     );
     // money-cents-v1: the resident reads world amounts in 元.
-    return residentMoneyView(context, {
+    const view = residentMoneyView(context, {
       kind: 'text',
       currency: this.townDefinition.currencyUnit ?? '元',
     }) as typeof context;
+    return inPeoplesWords(this.state.world, actorId, view);
   }
   private get capabilityCatalogVersion(): string {
     return OPEN_CAPABILITY_CATALOG_VERSION;

@@ -119,6 +119,21 @@ export function mayMakeRecipe(
   );
 }
 
+/**
+ * A good of the town's own table: traded outside, or used or made by a trade's recipe, which it may
+ * be where the outside has no pool for it.
+ */
+export const isTownsOwnGood = (projection: WorldProjection, name: string): boolean =>
+  Object.values(projection.marketPools).some((pool) => pool.commodity === name) ||
+  (projection.materials?.policy.recipes.some(
+    ({ inputs, outputs }) => Object.hasOwn(inputs, name) || Object.hasOwn(outputs, name),
+  ) ??
+    false);
+
+/** Whether there is such a good at all: the town's own, or one somebody made. */
+export const goodExists = (projection: WorldProjection, name: string): boolean =>
+  isTownsOwnGood(projection, name) || industryStateOf(projection).goods[name] !== undefined;
+
 export function productRecordOf(projection: WorldProjection, definitionId: string) {
   return industryStateOf(projection).products.definitions[definitionId];
 }

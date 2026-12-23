@@ -344,15 +344,8 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   if (placeMatch !== undefined && !placeMatch.ok) return placeMatch.err;
   const placeIdFilter = placeMatch?.id;
   const offers = input.state.world.residentCommerce?.offers ?? {};
-  // A good's own name means that good (电 is not 电动车); part of a name finds what contains it.
-  const isGood =
-    outsideAskCents(input, item) !== undefined ||
-    Object.values(offers).some((o) => o.commodity === item);
   const allActive = Object.values(offers)
-    .filter(
-      (o) =>
-        o.active && (o.id === item || (isGood ? o.commodity === item : o.commodity.includes(item))),
-    )
+    .filter((o) => o.active && (o.id === item || o.commodity === item))
     .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'));
   const availableOf = (o: (typeof allActive)[number]) => liveOfferAvailable(input.state, o);
   const matchingPlace = allActive.filter(
@@ -431,7 +424,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     const message =
       exactOffer !== undefined
         ? exactOffer.active
-          ? `挂单「${item}」（${exactOffer.commodity} @ ${placeNameOf(input.state, exactOffer.placeId)}）当前已售罄（实时可买库存 0），无法购买。`
+          ? `挂单「${item}」（${exactOffer.commodity} @ ${placeNameOf(input.state, exactOffer.placeId)}）现在没有货，买不到。`
           : `挂单「${item}」（${exactOffer.commodity} @ ${placeNameOf(input.state, exactOffer.placeId)}）已下架或关闭，无法购买。`
         : `${whereText}没有找到「${item}」的现货在售挂单或柜台。`;
     return aiErr(

@@ -6,7 +6,6 @@ import {
   commoditySatietyRecovery,
   residentStudyPlace,
 } from '@aivilization/world';
-import { goodMeant } from '../../industry/ownRecipes';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyState } from '../../types';
 import {
@@ -260,7 +259,7 @@ function executeConsume(
 export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallFn): AiToolResult {
   const quantity = input.args.quantity;
   const agent = input.state.world.agents[input.actorId];
-  const target = goodMeant(input.state.world, agent?.inventory ?? {}, input.args.item);
+  const target = input.args.item;
   const carried = (agent?.inventory[target] ?? 0) > 0;
   const venueOrCard = carried
     ? undefined

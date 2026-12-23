@@ -9,6 +9,8 @@ import { runQueryTable } from './queryViews';
 import { dayLengthOfState, explained, type AiToolResult } from './selfHeal';
 import { accountsOf, withSettlement } from './settlementLine';
 import { toolCapacityRefusal } from '../lifeCourse/legalCapacity';
+import { inPeoplesWords } from '../industry/goodNames';
+import { withGoodsMeant } from './goodsMeant';
 import { toWire } from './wireFormat';
 import { execProposeAgreement, execRespondAgreement } from './executors/agreements';
 import { execBankAccount } from './executors/bank';
@@ -91,7 +93,9 @@ export function runTownTool(
   // What a minor may not do at all is said first: no advice about an act that is not theirs.
   const incapable = toolCapacityRefusal(context.state, context.actorId, name, read.args);
   if (incapable !== undefined) return explained(incapable, dayMs);
-  const input = { ...context, args: read.args };
+  const meant = withGoodsMeant(context, name, read.args);
+  if (!meant.ok) return meant.err;
+  const input = { ...context, args: meant.args };
   // Read before the call runs: the town's state moves on in place.
   const before = {
     now: context.state.world.clock.now,
@@ -99,7 +103,7 @@ export function runTownTool(
     accounts: accountsOf(context.state, context.actorId),
   };
   const result = execute(input, makeDispatcher(context.requestId, dispatch, dayMs));
-  return toWire(
+  const wired = toWire(
     result.ok && name !== 'query_table'
       ? withSettlement(result, before.accounts, accountsOf(current(), context.actorId))
       : result,
@@ -109,4 +113,5 @@ export function runTownTool(
     },
     dayMs,
   );
+  return inPeoplesWords(current().world, context.actorId, wired);
 }

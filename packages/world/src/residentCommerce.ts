@@ -33,7 +33,7 @@ import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import { commoditySatietyRecovery } from './handlers/physiology';
-import { industryStateOf } from './industryProjection';
+import { goodExists } from './industryProjection';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { stateOwnedRecordOf } from './stateOwned';
@@ -214,18 +214,7 @@ export function residentCommerceEvent(input: {
       exists: (id) => Object.hasOwn(w.agents, id),
       balance: (id) => w.agents[id]?.balance ?? 0,
       stock: (id, item) => w.agents[id]?.inventory[item] ?? 0,
-      commodityExists: (name) => {
-        if (
-          Object.values(w.marketPools).some((pool) => pool.commodity === name) ||
-          // A good a seeded recipe makes or uses exists even where the outside market has no pool
-          // for it (town-interdependent-v1 buys and sells raw materials only).
-          !!w.materials?.policy.recipes.some(
-            (r) => Object.hasOwn(r.inputs, name) || Object.hasOwn(r.outputs, name),
-          )
-        )
-          return true;
-        return industryStateOf(w).goods[name] !== undefined;
-      },
+      commodityExists: (name) => goodExists(w, name),
       coLocated: (a, b) =>
         isGridUtilityDelivery ||
         (canHandOver(w, a) &&

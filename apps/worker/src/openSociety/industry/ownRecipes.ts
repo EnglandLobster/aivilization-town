@@ -12,6 +12,7 @@ import {
   type WorldCommandPolicies,
   type WorldProjection,
 } from '@aivilization/world';
+import { labelOfGood } from './goodNames';
 
 export type OwnRecipeRow = {
   readonly recipeId: string;
@@ -85,9 +86,6 @@ export function recipesKnownTo(
   );
 }
 
-const nameOf = (world: WorldProjection, commodity: string): string =>
-  industryStateOf(world).goods[commodity]?.label ?? commodity;
-
 /** What anybody can see of a good somebody made; nothing for a good of the town's own table. */
 export function madeGoodFacts(
   world: WorldProjection,
@@ -102,27 +100,12 @@ export function madeGoodFacts(
       ? undefined
       : satietyOf(policies.useSpace.policy, good.coordinates);
   return {
-    madeOf: good.madeOf.map((one) => nameOf(world, one)).join('、'),
+    madeOf: good.madeOf.map((one) => labelOfGood(world, one)).join('、'),
     satietyPerUnit: Math.round((satiety ?? 0) * 10) / 10,
     ...(industry.products.definitions[good.definitionId]?.isPublic === true
       ? { recipeId: good.definitionId }
       : {}),
   };
-}
-
-/**
- * The good a resident means by what they typed: its exact name, or its label when the stock at hand
- * has just one good of that label.
- */
-export function goodMeant(
-  world: WorldProjection,
-  stock: Readonly<Record<string, number>>,
-  typed: string,
-): string {
-  if ((stock[typed] ?? 0) > 0) return typed;
-  const { goods } = industryStateOf(world);
-  const same = Object.keys(stock).filter((one) => stock[one]! > 0 && goods[one]?.label === typed);
-  return same.length === 1 ? same[0]! : typed;
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;

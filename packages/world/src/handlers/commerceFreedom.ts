@@ -25,6 +25,7 @@ import {
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
+import { goodExists } from '../industryProjection';
 import type { WorldProjection } from '../projection';
 import {
   commerceFreedomStateOf,
@@ -190,6 +191,8 @@ export function handlePublishBundle(input: {
   const payload = command.payload;
   if (!Array.isArray(payload.items) || payload.items.length > terms.maxItems)
     return rejected('bundle:too-many-items');
+  if (payload.items.some((item) => !goodExists(input.projection, item.commodity)))
+    return rejected(refusal('unknown-commodity'));
   const card = payload.card;
   if (card !== undefined) {
     if (

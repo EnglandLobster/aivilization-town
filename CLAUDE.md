@@ -97,7 +97,9 @@ Easy to get wrong:
   come from `TOWN_TOOLS`; `TOOL_ACTIONS` says which arguments each action takes. A new or changed tool
   needs schema, `TOOL_ACTIONS`, executor and a step in `verifyLoops.ts`.
 - **Words.** Results become `snake_case`, 元 and 第 N 天 HH:MM only in `aiNative/wireFormat.ts`; refusals
-  become words only in `aiNative/refusals.ts`. `toolHints.test.ts` checks every call written in a hint.
+  become words only in `aiNative/refusals.ts`. Which good a name means is settled
+  only in `aiNative/goodsMeant.ts`, before a tool runs; `industry/goodNames.ts` takes the mark off a
+  made good's name in all a resident reads. `toolHints.test.ts` checks every call written in a hint.
 - **Prompt cache.** The system prompt and tool table are one fixed prefix, the same for every resident
   and wake. What changes goes into the brief.
 - **Two persistence paths.** The resident society writes its own single-writer journal. The

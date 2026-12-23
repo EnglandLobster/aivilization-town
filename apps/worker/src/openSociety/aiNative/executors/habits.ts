@@ -142,7 +142,7 @@ export function execManageHabit(
                     o.active &&
                     o.counter === true &&
                     o.sellerId !== input.actorId &&
-                    (item === undefined || o.commodity === item || o.commodity.includes(item)),
+                    (item === undefined || o.commodity === item),
                 )
                 .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))[0];
         const whenBelow = below ?? 1;

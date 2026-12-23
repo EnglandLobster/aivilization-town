@@ -171,13 +171,12 @@ describe('orders', () => {
       quantity: 1,
     }) as AiToolErr;
     expect(buyErr.ok).toBe(false);
-    expect(buyErr.message).toContain('售罄');
-    expect(buyErr.message).toContain('0');
+    expect(buyErr.message).toContain('没有货');
     const alt = buyErr.candidates?.find((c) => c.id === liveAltOfferId);
     expect(alt).toBeDefined();
     expect(alt?.detail).toContain('county-restaurant');
 
-    // 3. topMovers exposes availableNow=0, inStock=false, status='sold-out', and omits offerId for the sold-out noodle shop.
+    // 3. topMovers exposes availableNow=0, inStock=false, and omits offerId for the sold-out noodle shop.
     const rep = buildSellerReputationIndex(runtime.state, runtime.manifest, buyerId);
     const noodleMover = rep.hotPromosAndMovers.topMovers.find(
       (m) => m.sellerId === 'enterprise:noodle-shop' && m.commodity === '一碗面',
@@ -185,7 +184,6 @@ describe('orders', () => {
     expect(noodleMover).toBeDefined();
     expect(noodleMover?.availableNow).toBe(0);
     expect(noodleMover?.inStock).toBe(false);
-    expect(noodleMover?.status).toBe('sold-out');
     expect(noodleMover?.offerId).toBeUndefined();
   });
 

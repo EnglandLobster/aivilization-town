@@ -19,6 +19,7 @@ import {
 import {
   builtPlaces,
   CONSTRUCTION_TRADE,
+  commerceFreedomStateOf,
   factoryStateOf,
   holdersOf,
   industryStateOf,
@@ -500,26 +501,37 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'working a dish over made food out of nothing',
       );
 
-      // Sold to somebody else, who sees what it is made of, and eats it.
+      // Listed, bought, bundled, given and eaten by the name it goes by, which is all they read.
       await ctx.goToAndArrive(eater, home);
+      const nameless = (told: string) => {
+        need(!/#[0-9a-f]{8}/u.test(told), `a mark where the name says it: ${told}`);
+      };
       const purse = { cook: ctx.balanceOf(cook), eater: ctx.balanceOf(eater) };
       const portions = held(cook, dish);
-      await ctx.mustOk(cook, 'market_sell', {
-        action: 'list',
-        commodity: dish,
-        quantity: 2,
-        unit_price_yuan: 5,
-      });
+      nameless(
+        (
+          await ctx.mustOk(cook, 'market_sell', {
+            action: 'list',
+            commodity: '乙',
+            quantity: 2,
+            unit_price_yuan: 5,
+          })
+        ).content,
+      );
       const offer = Object.values(world().residentCommerce?.offers ?? {}).find(
         (one) => one.active && one.commodity === dish,
       )!;
-      const seen = await ctx.mustOk(eater, 'query_table', { topic: 'market', filter: dish });
+      const seen = await ctx.mustOk(eater, 'query_table', { topic: 'market', filter: '乙' });
       need(
         seen.content.includes(GRAIN) && seen.content.includes(GREENS),
         `the buyer cannot see what it is made of: ${seen.content}`,
       );
       need(!seen.content.includes(recipeId!), 'the way it is made was given away');
-      await ctx.mustOk(eater, 'market_buy', { item_or_offer_id: offer.id, quantity: 1 });
+      nameless(seen.content);
+      nameless(
+        (await ctx.mustOk(eater, 'market_buy', { item_or_offer_id: '乙', quantity: 1 })).content,
+      );
+      nameless(ctx.brief(eater));
       const order = Object.values(world().residentCommerce?.orders ?? {}).find(
         (one) => one.buyerId === eater && one.commodity === dish,
       );
@@ -541,6 +553,16 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(held(eater, dish) === 0, 'what was eaten is still there');
       await ctx.mustOk(cook, 'market_sell', { action: 'withdraw', offer_id: offer.id });
       need(near(held(cook, dish), portions - 1), 'the unsold portion did not come back');
+      await ctx.mustOk(cook, 'market_sell', {
+        action: 'list',
+        bundle_items: [{ commodity: '乙', quantity: 1 }],
+        unit_price_yuan: 4,
+      });
+      const [bundle] = Object.keys(commerceFreedomStateOf(world())!.bundles.bundles);
+      await ctx.mustOk(eater, 'market_buy', { item_or_offer_id: bundle, quantity: 1 });
+      need(held(eater, dish) === 1, 'what was in the bundle was not handed over');
+      await ctx.mustOk(cook, 'transfer_pay', { to_account: eater, commodity: '乙', quantity: 1 });
+      need(held(eater, dish) === 2, 'a gift by name did not arrive');
 
       // The same recipe in a firm: made by its owner's hand, then as what the firm makes.
       await ctx.mustOk(cook, 'manage_enterprise', {

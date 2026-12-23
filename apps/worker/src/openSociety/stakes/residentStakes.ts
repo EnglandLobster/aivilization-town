@@ -9,7 +9,9 @@ import {
 } from '@aivilization/enterprise';
 import { formatTownClock } from '@aivilization/society';
 import {
+  firmBookOf,
   firmRecipeUnitsInStock,
+  goneToSomebody,
   isSiteCrew,
   parseEnterprisePartyId,
   sitesOfFirm,
@@ -19,6 +21,25 @@ import {
 import { publicPostDecision } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+
+/** Where the last of a good a firm makes went: goods spoil as a day ends, so today none did. */
+function whereItWent(world: OpenSocietyState['world'], firmId: string, good: string): string {
+  const book = firmBookOf(world, firmId);
+  if (book === undefined) return '';
+  const units = (value: number) => Math.round(value * 100) / 100;
+  const { today, yesterday } = book;
+  const had = (today.opened[good] ?? 0) + (today.made[good] ?? 0);
+  if (had > 0) return `（今天的 ${units(had)} 份都卖出或拿走了）`;
+  if (yesterday === undefined) return '';
+  const gone = goneToSomebody(yesterday, good);
+  const spoiled = yesterday.spoiled[good] ?? 0;
+  const ways = [
+    ...(gone > 0 ? [`卖出或拿走 ${units(gone)} 份`] : []),
+    ...(spoiled > 0 ? [`坏掉 ${units(spoiled)} 份`] : []),
+  ];
+  return ways.length === 0 ? '' : `（昨天${ways.join('、')}）`;
+}
+
 type PublicSpeechItem = {
   readonly kind: 'post' | 'review' | 'reply';
   readonly id: string;
@@ -271,7 +292,7 @@ export function residentStakes(
       });
     }
     if (enterprise.ownerAgentId === actorId && !nobodyActsAlone(enterprise)) {
-      // Surface objective raw-material stockouts / low stock and sold-out counters BEFORE the
+      // Surface objective raw-material stockouts / low stock and empty counters BEFORE the
       // employee list and same-good rivals so dossier trimming never hides them (live-run-12:
       // 96.1% of boss stakes blocks were truncated behind agreements & rival lists).
       const recipes = policies?.firmRecipes ?? [];
@@ -310,30 +331,28 @@ export function residentStakes(
               offer.sellerAccount.id === enterprise.enterpriseId) ||
               (offer.sellerId === actorId && offer.placeId === enterprise.placeId)),
         );
-        const soldOutGoods = [
+        const emptyCounters = [
           ...new Set(
             firmCounters.filter((offer) => (offer.shelf ?? 0) <= 0).map((offer) => offer.commodity),
           ),
         ].sort((a, b) => a.localeCompare(b, 'zh'));
-        const soldOutWithBackroom = soldOutGoods.filter(
-          (good) => (enterprise.inventory[good] ?? 0) >= 1,
-        );
-        const soldOutEmpty = soldOutGoods.filter((good) => (enterprise.inventory[good] ?? 0) < 1);
-        if (soldOutWithBackroom.length > 0) {
-          const detail = soldOutWithBackroom
+        const withBackroom = emptyCounters.filter((good) => (enterprise.inventory[good] ?? 0) >= 1);
+        const allGone = emptyCounters.filter((good) => (enterprise.inventory[good] ?? 0) < 1);
+        if (withBackroom.length > 0) {
+          const detail = withBackroom
             .map((good) => `${good}（库房 ${Math.floor(enterprise.inventory[good] ?? 0)}）`)
             .join('、');
           lines.push({
             relation: 'firm-stock',
-            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 ${listingCall(enterprise.enterpriseId, soldOutWithBackroom[0]!)} 上架，补不补由你定）`,
+            text: `柜台空了：你的 ${enterprise.name} 柜台上没有 ${detail}（可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 ${listingCall(enterprise.enterpriseId, withBackroom[0]!)} 上架，补不补由你定）`,
           });
         }
-        if (soldOutEmpty.length > 0)
+        if (allGone.length > 0)
           lines.push({
             relation: 'firm-stock',
-            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${soldOutEmpty.join('、')}（库房也没货了，进不进货由你定）`,
+            text: `柜台空了：你的 ${enterprise.name} 柜台和库房都没有 ${allGone.map((good) => `${good}${whereItWent(state.world, enterprise.enterpriseId, good)}`).join('、')}（补不补由你定）`,
           });
-        // Retail / non-recipe firms: surface when nothing is on sale at all so a sold-out shop
+        // Retail / non-recipe firms: surface when nothing is on sale at all so an empty shop
         // owner knows whether to shelve backroom stock or procure from market/port.
         // A crew that is there to put up a building has nothing to sell.
         const isCrew = sitesOfFirm(state.world, enterprise.enterpriseId).some((site) =>

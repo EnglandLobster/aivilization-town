@@ -86,7 +86,6 @@ export type TopMoverEntry = {
   readonly latestUnitPriceYuan: number;
   readonly availableNow: number;
   readonly inStock: boolean;
-  readonly status?: 'sold-out';
   readonly offerId?: string;
 };
 
@@ -507,7 +506,6 @@ export function buildSellerReputationIndex(
         latestUnitPriceYuan: centsToYuan(m.latestUnitPriceCents),
         availableNow,
         inStock: availableNow > 0,
-        ...(availableNow <= 0 ? { status: 'sold-out' as const } : {}),
         ...(liveOfferId === undefined ? {} : { offerId: liveOfferId }),
       };
     });

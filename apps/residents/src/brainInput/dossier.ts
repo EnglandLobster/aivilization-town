@@ -1925,7 +1925,7 @@ function stakeSignpostLines(context: Readonly<Record<string, unknown>>): string[
       `与你利害相关的投票 ${votes.length} 项（query_table(topic="gov") 查看，投不投由你定）`,
     );
   if (stockouts.length > 0)
-    notes.push(`你名下店铺缺料/售空 ${stockouts.length} 项（详见利害账，进不进货由你定）`);
+    notes.push(`你名下店铺缺料或柜台空了 ${stockouts.length} 项（详见利害账，进不进货由你定）`);
   return notes.length === 0 ? [] : [`利害提醒：${notes.join('；')}`];
 }
 

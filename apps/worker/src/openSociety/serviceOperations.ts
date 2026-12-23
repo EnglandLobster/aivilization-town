@@ -886,7 +886,8 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
       capacityTotal = capacity;
     } else {
       const conflict = conflictingUseRight(existing, effect);
-      if (conflict !== undefined) return refuse(refusal('service:already-let', { until: conflict.to }));
+      if (conflict !== undefined)
+        return refuse(refusal('service:already-let', { until: conflict.to }));
     }
     const grantId = makeGrantId(orderId);
     const grant: ServiceUseRightGrant = {

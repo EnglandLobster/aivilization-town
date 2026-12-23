@@ -21,7 +21,6 @@ import {
   createEventEnvelope,
   refusal,
   type RefusalReason,
-  refusalCodeOf,
   reasonOfError,
 } from '@aivilization/sim-core';
 import {
@@ -249,10 +248,6 @@ export function consentGate(
   terms: unknown,
   /** Promises the agreement carries beside the act (a sale's handover by a date). */
   extraLegs: readonly AgreementLeg[] = [],
-  /** Trial refusal codes that defer to the counterparty's own decision instead of blocking the offer. */
-  allowTrialRefusals?: readonly string[],
-  /** A longer offer validity than the town's default proposal window (migrant room offers). */
-  expiresAt?: number,
 ):
   | { readonly ready: true; readonly own: FeatureConsent; readonly other: FeatureConsent }
   | { readonly ready: false; readonly outcome: FeatureOperationOutcome } {
@@ -282,14 +277,9 @@ export function consentGate(
     return { ready: false, outcome: refuse(`${operation}:needs-agreements`) };
   if (counterpartyId === context.actorId)
     return { ready: false, outcome: refuse(refusal('with-yourself')) };
-  // Try the act as if accepted now: what could not be carried out is refused, not offered, unless
-  // the operation explicitly defers that check to the counterparty's decision (e.g. rent bargaining).
+  // Try the act as if accepted now: what could not be carried out is refused, not offered.
   const trial = agreedActRunner?.({ context, operation, counterpartyId });
-  if (
-    trial?.kind === 'refused' &&
-    !(allowTrialRefusals !== undefined && allowTrialRefusals.includes(refusalCodeOf(trial.reason)))
-  )
-    return { ready: false, outcome: trial };
+  if (trial?.kind === 'refused') return { ready: false, outcome: trial };
   const summary = actSummary(operation, context.payload);
   const decided = proposeAgreement({
     state: agreements,
@@ -306,7 +296,6 @@ export function consentGate(
       { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
       ...extraLegs,
     ],
-    ...(expiresAt === undefined ? {} : { expiresAt }),
   });
   if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
   return {

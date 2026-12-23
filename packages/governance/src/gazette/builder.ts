@@ -3,7 +3,7 @@
  * same gazette, byte for byte.
  *
  * The caller passes only values the town has already published (its census, its pay and tax law,
- * its posted bank rates, its statistics releases, its voted immigration limit). A field without a
+ * its posted bank rates, its statistics releases, its free dwellings). A field without a
  * finite published value is left out: absence is `no-data`, never zero. Fields outside the closed
  * set are refused by name.
  */

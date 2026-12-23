@@ -258,7 +258,11 @@ export function createChatCompletionClient(
   const sleep = config.sleep ?? delay;
   const redact = (text: string) =>
     config.apiKey ? text.replaceAll(config.apiKey, '[REDACTED]') : text;
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    // Who is asking, said plainly to every server.
+    'user-agent': 'aivilization-town',
+  };
   if (config.apiKey !== undefined) headers.authorization = `Bearer ${config.apiKey}`;
   const sessionHeader = config.sessionHeader?.toLowerCase();
   if (

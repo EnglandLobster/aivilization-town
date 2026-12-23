@@ -338,6 +338,7 @@ const ADULT_TOOLS: ReadonlySet<string> = new Set([
 const IN_TOWN_TOOLS: ReadonlySet<string> = new Set([
   'go_to',
   'eat_or_use',
+  'cook_or_craft',
   'sleep_or_rest',
   'health_or_study',
   'market_buy',

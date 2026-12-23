@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { TOWN_BANK_ACCOUNT_OWNER_ID } from '@aivilization/credit';
+import { heldBySeveral } from '@aivilization/enterprise';
 import { newPropertyRecord } from '@aivilization/premises';
 import { asAgentId } from '@aivilization/sim-core';
 import {
@@ -448,6 +449,35 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
         expect(sweep?.worldEvents?.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  test('what one partner owes is not taken from the shop another holds a share of', () => {
+    const { runtime } = freshCountyG2(40);
+    const firms = Object.values(runtime.state.world.enterprises);
+    const shared = firms.find((firm) => heldBySeveral(firm))!;
+    const alone = firms.find((firm) => !heldBySeveral(firm) && firm.balance > 0)!;
+    const sweep = (debtorId: string) => {
+      seedAgentCash(runtime, debtorId, 0);
+      return buildPartialJudgmentSweepEffects({
+        state: runtime.state,
+        manifest: runtime.manifest,
+        obligation: {
+          id: 'C1.1',
+          source: { kind: 'case', id: 'C1' },
+          debtorId,
+          creditorId: adultResidents(runtime).find((id) => id !== debtorId)!,
+          content: { kind: 'money', amountCents: 100 },
+          dueAt: 0,
+          graceUntil: 0,
+          status: 'open',
+          createdAt: 0,
+        },
+        requestId: `sweep-${debtorId}`,
+      });
+    };
+    expect(shared.balance).toBeGreaterThan(0);
+    expect(sweep(shared.ownerAgentId)).toBeUndefined();
+    expect(sweep(alone.ownerAgentId)).toBeDefined();
   });
 
   test('enterprise cash sweep & non-essential inventory seizure conserve money and spare 1 meal', () => {

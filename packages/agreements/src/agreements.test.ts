@@ -14,6 +14,7 @@ import {
   recurringObligationsToCreate,
   repeatOf,
   paymentTotals,
+  agreementsWithoutFirm,
   agreementsWithoutParty,
   respondToAgreement,
   ruleCase,
@@ -507,6 +508,56 @@ describe('agreements-v1 domain', () => {
         'agreement:payments-too-many',
       );
     });
+  });
+
+  test("a firm ends: what it owed and was owed is its holders' by their shares, and no more falls due", () => {
+    const firm = 'enterprise:shop';
+    const money = (id: string, debtorId: string, creditorId: string, amountCents: number) =>
+      ({
+        type: 'ObligationChanged',
+        change: 'created',
+        obligation: {
+          id,
+          source: { kind: 'case', id: 'c1' },
+          debtorId,
+          creditorId,
+          content: { kind: 'money', amountCents },
+          dueAt: HOUR,
+          graceUntil: 2 * HOUR,
+          status: 'open',
+          createdAt: 0,
+        },
+      }) as const;
+    const before = applyAgreementEvents(EMPTY_AGREEMENTS_STATE, [
+      money('c1.1', firm, 'mill', 1_000),
+      money('c1.2', 'guest', firm, 500),
+      money('c1.3', firm, 'b', 1_000),
+    ]);
+    const after = applyAgreementEvents(
+      before,
+      agreementsWithoutFirm(before, {
+        partyId: firm,
+        headId: 'a',
+        divide: (cents) => [
+          { id: 'a', amount: cents * 0.6 },
+          { id: 'b', amount: cents * 0.4 },
+        ],
+        at: HOUR,
+      }),
+    );
+    expect(
+      after.openObligations.map((id) => {
+        const { debtorId, creditorId, content } = after.obligations[id]!;
+        return [debtorId, creditorId, content.kind === 'money' && content.amountCents];
+      }),
+    ).toEqual([
+      ['a', 'mill', 600],
+      ['b', 'mill', 400],
+      ['guest', 'a', 300],
+      ['guest', 'b', 200],
+      // What the firm owed one of its own holders, the others owe them for their part.
+      ['a', 'b', 600],
+    ]);
   });
 
   test('the loser bears the filing fee, and pay for work is claimed without advancing it', () => {

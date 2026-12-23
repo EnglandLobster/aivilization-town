@@ -78,7 +78,7 @@ export function openOrderRowsFor(
               ? '还没有付款，现在不能交货。'
               : keptAtShop(o)
                 ? isSeller
-                  ? '货已留给买家，买家到店自取；你碰到买家也可以当面交。'
+                  ? `货已留给买家到店自取；也可以给送去：买家在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），fulfill_order(action="deliver", order_id="${o.id}")。`
                   : `货留在 ${placeNameOf(state, o.placeId)}（${o.placeId}），到了那里 fulfill_order(action="confirm_receipt", order_id="${o.id}") 就取走，不用等卖家。`
                 : isInPerson
                   ? colocated

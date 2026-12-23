@@ -299,7 +299,7 @@ function applyForDifferentJob(t: ReturnType<typeof fixture>) {
     }),
   ]);
 }
-test('a real recruitment boundary stops the previous public job immediately and preserves earned wages across batched time', () => {
+test('whoever holds a public post is not taken on for another at a recruitment boundary, and works on', () => {
   const once = fixture({ policies: { jobApplication: recruitment } }),
     split = fixture({ policies: { jobApplication: recruitment } });
   for (const t of [once, split]) {
@@ -309,21 +309,10 @@ test('a real recruitment boundary stops the previous public job immediately and 
   once.time(180000);
   for (let i = 0; i < 3; i++) split.time(60000);
   for (const t of [once, split]) {
-    expect(t.w.agents.alice!.job).toBe('Cashier');
-    expect(t.w.jobApplications[0]!.resolvedAt).toBe(60000);
-    expect(
-      t.events
-        .filter((e) => e.type === 'JobAssigned' || e.type === 'JobApplicationResolved')
-        .every((e) => e.occurredAt === 60000),
-    ).toBe(true);
-    expect(t.session()).toMatchObject({
-      status: 'interrupted',
-      endReason: 'employment-ended',
-      elapsedMs: 60000,
-      earnedCents: 168,
-    });
-    expect(t.w.activityTimeByAgent.alice!.availableAt).toBe(60000);
-    expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(0);
+    expect(t.w.agents.alice!.job).toBe('Cleaner');
+    expect(t.w.jobApplications[0]).toMatchObject({ status: 'rejected', resolvedAt: 60000 });
+    expect(t.events.some((e) => e.type === 'JobAssigned')).toBe(false);
+    expect(t.session()).toMatchObject({ status: 'active', elapsedMs: 180000 });
     t.replay();
   }
   expect(once.w.agents).toEqual(split.w.agents);

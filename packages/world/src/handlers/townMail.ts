@@ -194,7 +194,10 @@ export function townMailDue(
         isSent: (one) => people()?.sent[debtKey(townId, one)] === true,
         cashCents: projection.agents[personId]!.balance,
         now: projection.clock.now,
-        latencyMs: civRouteTo(context.federation, townId)?.messageLatencyMs ?? 0,
+        // There before the hour it is taken: the road, and the hour between two looks at the towns.
+        latencyMs:
+          (civRouteTo(context.federation, townId)?.messageLatencyMs ?? 0) +
+          context.federation.epochMs,
       }))
         post(
           'people.money',

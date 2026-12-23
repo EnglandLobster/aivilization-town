@@ -87,7 +87,7 @@ export function debtsToSend(input: {
   readonly isSent: (debt: DebtElsewhere) => boolean;
   readonly cashCents: number;
   readonly now: number;
-  /** How long the money is on the road. */
+  /** How long before it is due the money sets off. */
   readonly latencyMs: number;
 }): readonly { readonly debt: DebtElsewhere; readonly amountCents: number }[] {
   let cash = Math.max(0, Math.floor(input.cashCents));

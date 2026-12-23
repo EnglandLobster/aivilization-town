@@ -489,6 +489,25 @@ describe('moving to a neighbour town', () => {
     expect(audits(county)).toEqual([]);
   }, 60_000);
 
+  test('a bank loan runs on, paid a day at a time out of the purse they live on', async () => {
+    const county = new County();
+    await county.until(9);
+    const mover = relativeWhoMoves(county.town(BUYER));
+    const lent = county.call(BUYER, mover, 'bank_account', { action: 'borrow', amount_yuan: 200 });
+    expect(lent, JSON.stringify(lent)).toMatchObject({ ok: true });
+    const loan = () =>
+      Object.values(county.town(BUYER).state.world.bank!.loans).find(
+        (one) => one.borrowerAgentId === mover,
+      )!;
+    const borrowed = loan().principal;
+    await moves(county, mover);
+    await county.until(76);
+    expect(loan()).toMatchObject({ status: 'active', missedPayments: 0 });
+    expect(loan().principal).toBeLessThan(borrowed);
+    expect(inHand(county, BUYER, mover)).toBe(0);
+    expect(audits(county)).toEqual([]);
+  }, 60_000);
+
   test('the children in their care come along when they say so', async () => {
     const county = new County();
     await county.until(9);

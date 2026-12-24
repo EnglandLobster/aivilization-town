@@ -505,16 +505,17 @@ export const depositsHeld = (
   });
 
 /**
- * A lease over before its time: what was not yet due under it is owed no more. The deposit is due
- * back now (`party-gone`: the tenant moved away), or is settled by the two who signed that the lease
- * is over (`agreed`: their own agreement pays back what they agreed on).
+ * An agreement over before its time: what was not yet due under it is owed no more. The deposit of a
+ * lease is due back now (`party-gone`: the tenant moved away; `judge`: a ruling ended it), or is
+ * settled by the two who signed that the lease is over (`agreed`: their own agreement pays back what
+ * they agreed on).
  */
 export function tenancyEnded(
   state: AgreementsState,
   input: {
     readonly agreementId: string;
     readonly at: number;
-    readonly by: 'party-gone' | 'agreed';
+    readonly by: 'party-gone' | 'agreed' | 'judge';
     readonly graceMs: number;
   },
 ): AgreementEvent[] {
@@ -529,12 +530,10 @@ export function tenancyEnded(
       .flatMap((one): AgreementEvent[] => {
         const isDeposit = deposits.has(one.id);
         if (
-          isDeposit
-            ? by === 'party-gone' && one.dueAt <= at
-            : one.status !== 'open' || one.dueAt <= at
+          isDeposit ? by !== 'agreed' && one.dueAt <= at : one.status !== 'open' || one.dueAt <= at
         )
           return [];
-        return isDeposit && by === 'party-gone'
+        return isDeposit && by !== 'agreed'
           ? [
               {
                 type: 'ObligationChanged',
@@ -1207,6 +1206,25 @@ export const bankLoansOf = (c: Case, townId: string | undefined): readonly strin
         ref.startsWith(LOAN_REF) ? [ref.slice(LOAN_REF.length)] : [],
       );
 
+/**
+ * The agreement a case is about, which a ruling may end as a whole. A job ends as jobs do (`leave`,
+ * `layoff`), not here.
+ */
+function endable(state: AgreementsState, subject: CaseSubject): Agreement | undefined {
+  if (subject.kind === 'wrong') return undefined;
+  const source = state.obligations[subject.id]?.source;
+  const id =
+    subject.kind === 'agreement'
+      ? subject.id
+      : source?.kind === 'agreement'
+        ? source.id
+        : undefined;
+  const agreement = id === undefined ? undefined : state.agreements[id];
+  return agreement?.status === 'accepted' && !agreement.legs.some((leg) => leg.kind === 'employ')
+    ? agreement
+    : undefined;
+}
+
 /** The side a ruling goes against: the one ordered to pay, else the one whose claim fell. */
 function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsState): string {
   const pays = remedies.flatMap((r) =>
@@ -1217,11 +1235,14 @@ function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsSt
         : [],
   );
   if (pays.length > 0) return pays.includes(c.respondentId) ? c.respondentId : c.filerId;
-  // Nobody pays: the filer got the pledged house, or was let off what they owed; else nothing.
+  // Nobody pays: the filer got the pledged house, was let off what they owed, or was let out of the
+  // agreement; else nothing.
   const won = remedies.some(
     (r) =>
       r.kind === 'foreclose' ||
-      (r.kind === 'discharge' && state.obligations[r.obligationId]?.debtorId === c.filerId),
+      (r.kind === 'discharge' &&
+        (state.agreements[r.obligationId] !== undefined ||
+          state.obligations[r.obligationId]?.debtorId === c.filerId)),
   );
   return won ? c.respondentId : c.filerId;
 }
@@ -1255,6 +1276,8 @@ export function ruleCase(input: {
   }[];
   /** The bank loans whose pledged house goes for them, for the caller to carry out. */
   readonly foreclosed: readonly string[];
+  /** The agreements that are over by this ruling: what they gave the use of goes back. */
+  readonly ended: readonly string[];
   /** Who bears the filing fee, when it is still to be paid (to the filer, or to the treasury). */
   readonly fee?: { readonly from: string; readonly to: string; readonly amountCents: number };
 }> {
@@ -1272,6 +1295,8 @@ export function ruleCase(input: {
   const events: AgreementEvent[] = [];
   const transfers: { from: string; to?: string; amountCents: number }[] = [];
   const foreclosed: string[] = [];
+  const over = endable(input.state, c.subject);
+  const ended: string[] = [];
   const loans = bankLoansOf(c, input.treasuryId);
   const held = new Map<string, number>();
   const take = (party: string, amount: number) => {
@@ -1332,6 +1357,25 @@ export function ruleCase(input: {
       judgmentDebt(remedy.debtorId, remedy.creditorId, remedy.amountCents, remedy.dueAt);
     } else if (remedy.kind === 'foreclose') {
       foreclosed.push(...loans);
+    } else if (
+      remedy.kind === 'discharge' &&
+      over !== undefined &&
+      remedy.obligationId === over.id
+    ) {
+      if (ended.includes(over.id)) continue;
+      ended.push(over.id);
+      // What the same ruling says of a single obligation of it goes for that one.
+      const named = new Set(
+        input.remedies.flatMap((r) => (r.kind === 'discharge' ? [r.obligationId] : [])),
+      );
+      events.push(
+        ...tenancyEnded(input.state, {
+          agreementId: over.id,
+          at: input.at,
+          by: 'judge',
+          graceMs: input.rules.graceMs,
+        }).filter((e) => e.type !== 'ObligationChanged' || !named.has(e.obligation.id)),
+      );
     } else if (remedy.kind === 'discharge') {
       const o = input.state.obligations[remedy.obligationId];
       if (o === undefined || !canDischarge.has(o.id))
@@ -1398,6 +1442,7 @@ export function ruleCase(input: {
     events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
     transfers,
     foreclosed,
+    ended,
     ...(fee === undefined ? {} : { fee }),
   };
 }

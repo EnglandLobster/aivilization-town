@@ -14,6 +14,7 @@ import {
 } from '@aivilization/world';
 import { propertyName, propertyNamed } from '../../housing/homeNames';
 import { tenanciesInForce } from '../../housing/residencePermit';
+import { bedTakenLines, homeRentedBy } from '../../newcomers/withoutHomeOrWork';
 import type { BuildingBegun } from '../../property/building';
 import { stallText } from '../../property/buildingLines';
 import { readTime, yuanText } from '../../units/humanUnits';
@@ -282,10 +283,16 @@ export function execManageProperty(
     case 'home_move': {
       const place = resolvePlace(input.state, args.place_id!);
       if (!place.ok) return place.err;
-      return wrapResult(
-        call('world.choose_residence', { locationId: place.id }),
-        `搬到 ${placeNameOf(input.state, place.id)}（${place.id}）`,
-      );
+      const moved = call('world.choose_residence', { locationId: place.id });
+      // A tenant's bed taken by somebody else is not theirs to look elsewhere for alone.
+      const mine =
+        refusedFor(moved, 'residence-full') === undefined
+          ? undefined
+          : homeRentedBy(input.state, input.actorId, place.id);
+      const taken = mine && bedTakenLines(input.state, input.manifest, mine);
+      if (taken !== undefined)
+        return enrichRefusal(moved, { message: `${taken[0]}。`, nextHint: `${taken[1]}。` });
+      return wrapResult(moved, `搬到 ${placeNameOf(input.state, place.id)}（${place.id}）`);
     }
     case 'home_leave': {
       const { agents, housingOccupancy } = input.state.world;

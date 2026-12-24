@@ -113,7 +113,7 @@ function termsDigest(value: unknown): string {
 
 /** Envelopes for one commit's world events, numbered after the committed sequence. */
 export function envelopes(
-  context: FeatureOperationContext,
+  context: Pick<FeatureOperationContext, 'state' | 'manifest' | 'requestId'>,
   facts: readonly { readonly type: string; readonly payload: unknown }[],
 ): WorldEvent[] {
   return facts.map(

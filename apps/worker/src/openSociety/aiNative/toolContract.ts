@@ -161,7 +161,7 @@ const REMEDY_ITEM = {
     from_id: { type: 'string', description: 'Payer (default: defendant)' },
     to_id: { type: 'string', description: 'Payee (default: plaintiff)' },
     amount_yuan: YUAN,
-    obligation_id: { type: 'string', description: 'e.g. A12.1' },
+    obligation_id: { type: 'string', description: 'A12.1, or A12 to end it all' },
     due_time: { type: 'string', description: 'e.g. 7 天后' },
   },
   required: ['kind'],

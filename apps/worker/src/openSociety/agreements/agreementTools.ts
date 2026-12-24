@@ -40,6 +40,7 @@ import { stringArrayArg, ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import { givenBack } from '../housing/renting';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
 import type { ToolExecution } from '../informationTools';
@@ -751,6 +752,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           transfers: d.transfers,
           requestId,
           before: effects,
+        });
+      for (const leaseId of d.ended)
+        effects = mergeStepEffects(effects, {
+          worldEvents: givenBack(
+            {
+              state: applyOpenSocietyEffects(state, effects),
+              manifest,
+              requestId: `${requestId}:${leaseId}`,
+            },
+            leaseId,
+          ),
         });
       const taken = d.foreclosed.map((loanId) => {
         const foreclosed = forecloseMortgage({

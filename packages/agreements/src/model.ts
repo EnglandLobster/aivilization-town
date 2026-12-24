@@ -244,7 +244,10 @@ export type CaseRemedy =
     }
   /** The house pledged for the bank loan the case is about goes for what is owed on it. */
   | { readonly kind: 'foreclose' }
-  /** Releases an open or defaulted obligation of the case's subject. */
+  /**
+   * Releases an open or defaulted obligation of the case's subject; named by its agreement, ends
+   * that as a whole.
+   */
   | { readonly kind: 'discharge'; readonly obligationId: string }
   | { readonly kind: 'dismiss' };
 

@@ -335,6 +335,34 @@ export function leasesBetween(
     });
 }
 
+/** The place, or the beds, a lease that is over gave the use of. */
+export function givenBack(
+  context: Pick<FeatureOperationContext, 'state' | 'manifest' | 'requestId'>,
+  leaseId: string,
+): readonly WorldEvent[] {
+  const { state, requestId } = context;
+  const at = state.world.clock.now;
+  const right = Object.values(serviceStateOf(state.world).useRights).find(
+    (one) => one.agreementId === leaseId && one.status === 'active',
+  );
+  if (right === undefined) return [];
+  const over = envelopes(context, [
+    { type: 'ServiceUseRightExpired', payload: { grantId: right.grantId, at } },
+  ]);
+  const without = applyOpenSocietyEffects(state, { worldEvents: over });
+  // Out of the building it rented, a firm is out of its place too.
+  return [
+    ...over,
+    ...envelopes(
+      { ...context, state: without, requestId: `${requestId}:out` },
+      firmsOutOfTheirPlace(without.world, at).map((payload) => ({
+        type: 'EnterprisePlaced',
+        payload,
+      })),
+    ),
+  ];
+}
+
 /** What both sign when a lease ends early. */
 export type EndLeaseRequest = {
   readonly counterpartyId: string;
@@ -346,8 +374,7 @@ export type EndLeaseRequest = {
 
 export function endLease(context: FeatureOperationContext): FeatureOperationOutcome {
   const { counterpartyId, leaseId, deposit } = context.payload as EndLeaseRequest;
-  const { state, definition, policies, requestId } = context;
-  const { world } = state;
+  const { state, definition, policies } = context;
   const lease = leasesBetween(state, context.actorId, counterpartyId).find(
     (one) => one.leaseId === leaseId,
   );
@@ -374,30 +401,13 @@ export function endLease(context: FeatureOperationContext): FeatureOperationOutc
         ],
   );
   if (!gate.ready) return gate.outcome;
-  const at = world.clock.now;
-  const right = Object.values(serviceStateOf(world).useRights).find(
-    (one) => one.agreementId === leaseId && one.status === 'active',
-  );
-  const over: readonly WorldEvent[] =
-    right === undefined
-      ? []
-      : envelopes(context, [
-          { type: 'ServiceUseRightExpired', payload: { grantId: right.grantId, at } },
-        ]);
-  const without = applyOpenSocietyEffects(state, { worldEvents: over });
-  // Out of the building it rented, a firm is out of its place too.
-  const moved = envelopes(
-    { ...context, state: without, requestId: `${requestId}:out` },
-    firmsOutOfTheirPlace(without.world, at).map((payload) => ({
-      type: 'EnterprisePlaced',
-      payload,
-    })),
-  );
+  const at = state.world.clock.now;
+  const back = givenBack(context, leaseId);
   return {
     kind: 'commit',
     capability: 'feature.end-lease',
     effects: {
-      ...(over.length + moved.length === 0 ? {} : { worldEvents: [...over, ...moved] }),
+      ...(back.length === 0 ? {} : { worldEvents: back }),
       agreementEvents: tenancyEnded(state.agreements, {
         agreementId: leaseId,
         at,

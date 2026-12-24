@@ -3,11 +3,14 @@
  * what the town has now, who to ask and how. Facts of the town, the nearest first; whether to do
  * anything about it is theirs. Somebody who has both reads nothing of it.
  */
+import { asLocationId } from '@aivilization/sim-core';
+import type { ServiceUseRightGrant } from '@aivilization/services';
 import {
   isAgentOnOutwork,
   publicPostApplications,
   readCivMigration,
   resolveAgentResidenceLocationId,
+  resolveResidentialOccupancy,
   serviceStateOf,
   type WorldCommandPolicies,
 } from '@aivilization/world';
@@ -15,10 +18,53 @@ import { isHere } from '../aiNative/executors/talk';
 import { travelMinutesFrom } from '../aiNative/travelFacts';
 import { hiringElsewhere } from '../aiNative/views/otherTowns';
 import { formatTownTime, placeNameOf, residentNameOf } from '../aiNative/selfHeal';
+import { tenanciesInForce } from '../housing/residencePermit';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
 import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
+
+/** The home somebody rents, or will, and does not live in yet; `placeId`: that one. */
+export function homeRentedBy(
+  state: OpenSocietyState,
+  tenantId: string,
+  placeId?: string,
+): ServiceUseRightGrant | undefined {
+  const { world } = state;
+  return Object.values(serviceStateOf(world).useRights).find(
+    (right) =>
+      right.customerId === tenantId &&
+      right.status === 'active' &&
+      right.to > world.clock.now &&
+      right.locationId !== undefined &&
+      (placeId === undefined || right.locationId === placeId) &&
+      world.locations[right.locationId]?.kind === 'residence',
+  );
+}
+
+/** Whether one more can be registered as living in a home now. */
+export const canMoveIn = ({ world }: OpenSocietyState, placeId: string): boolean => {
+  const { capacity } = world.locations[placeId]!;
+  return capacity === null || resolveResidentialOccupancy(world, asLocationId(placeId)) < capacity;
+};
+
+/** What a tenant reads whose bed is taken: that it is, and the two ways out of the lease. */
+export function bedTakenLines(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  { agreementId, locationId, customerId }: ServiceUseRightGrant,
+): readonly [string, string] | undefined {
+  const landlordId = tenanciesInForce(state, customerId).find(
+    (one) => one.agreementId === agreementId,
+  )?.landlordId;
+  if (landlordId === undefined) return undefined;
+  const placeId = locationId!;
+  const living = resolveResidentialOccupancy(state.world, asLocationId(placeId));
+  return [
+    `你租下了${placeNameOf(state, placeId)}（${placeId}）的床（约定 ${agreementId}），可那里已经住满 ${living} 人，没有床给你，现在搬不进去；租约还在，租金照约定付`,
+    `要退租：和房东${residentNameOf(state, landlordId, manifest)}（${landlordId}）都签 propose_agreement(template="end_rent", to_person="${landlordId}", text="<要说的话>")；谈不拢可以请法官判退钱、了结租约：court_case(action="file", against="${agreementId}", amount_yuan=<要退多少>, text="<怎么回事>")`,
+  ];
+}
 
 export function withoutHomeOrWorkLines(input: {
   readonly state: OpenSocietyState;
@@ -47,18 +93,17 @@ export function withoutHomeOrWorkLines(input: {
 
   if (resolveAgentResidenceLocationId(world, me) === null) {
     const now = world.clock.now;
-    const mine = Object.values(serviceStateOf(world).useRights).find(
-      (right) =>
-        right.customerId === actorId &&
-        right.status === 'active' &&
-        right.to > now &&
-        right.locationId !== undefined &&
-        world.locations[right.locationId]?.kind === 'residence',
-    );
+    const mine = homeRentedBy(state, actorId);
     const homes = homesWithRoom(state, manifest.townDefinition);
     const home =
       homes.find((one) => one.holderIds.some((id) => isHere(input, id))) ?? nearest(homes);
-    if (mine !== undefined) {
+    // Rented, and somebody else sleeps in it: a child was born there, or more came than it holds.
+    const taken =
+      mine !== undefined && mine.from <= now && !canMoveIn(state, mine.locationId!)
+        ? bedTakenLines(state, manifest, mine)
+        : undefined;
+    if (taken !== undefined) lines.push(...taken);
+    if (mine !== undefined && taken === undefined) {
       const name = `${placeNameOf(state, mine.locationId)}（${mine.locationId}）`;
       lines.push(
         mine.from > now

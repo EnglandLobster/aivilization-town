@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { ChatMessage } from '@aivilization/llm';
 import { heldRecordSources, holdsAnswer, type HeldCall } from '../conversationRecords';
 import { personCardsOf, standingOf } from '../residentAgentBrief';
-import { RESIDENT_FEEDBACK_TOOL_NAME } from '../residentFeedback';
 import { isTownAct } from '../residentAgentTools';
 import {
   dailyIncomeOf,
@@ -304,69 +303,4 @@ export function wentToSleep(wake: readonly ChatMessage[]): boolean {
         );
       }),
   );
-}
-
-const WAKE_PREFIX = 'WAKE: ';
-const cut = (text: string, chars: number) =>
-  text.length > chars ? `${text.slice(0, chars)}…（截短）` : text;
-
-/**
- * Large tier: the last wakes of a conversation as text, nearly verbatim (the resident's own words
- * whole, calls with their arguments, results cut), newest wakes first until `tokens`, then printed
- * oldest first. Messages of the closing (the notebook step and the fold request) are left out.
- */
-export function recentTranscript(
-  messages: readonly ChatMessage[],
-  tokens: number,
-  estimate: (text: string) => number,
-): string {
-  const wakes: ChatMessage[][] = [];
-  let current: ChatMessage[] | undefined;
-  for (const [index, message] of messages.entries()) {
-    if (message.role === 'system') continue;
-    if (message.role === 'user') {
-      const content = message.content ?? '';
-      if (index <= 1 || content.startsWith(WAKE_PREFIX)) {
-        current = [message];
-        wakes.push(current);
-      }
-      // Notes inside a wake (a limit, the closing) are not the resident's experience.
-      continue;
-    }
-    current?.push(message);
-  }
-  const rendered = wakes.map((wake) => {
-    const [opening, ...rest] = wake;
-    const first = (opening?.content ?? '').split('\n', 1)[0] ?? '';
-    const lines = [
-      `— ${first.startsWith(WAKE_PREFIX) ? first.slice(WAKE_PREFIX.length) : '这段对话开头的醒来'}`,
-    ];
-    const feedbackCallIds = new Set<string>();
-    for (const message of rest) {
-      if (message.role === 'assistant') {
-        const text = message.content?.trim();
-        if (text) lines.push(`我：${cut(text, 1_200)}`);
-        for (const call of message.toolCalls ?? []) {
-          if (call.name === RESIDENT_FEEDBACK_TOOL_NAME) {
-            feedbackCallIds.add(call.id);
-            continue;
-          }
-          lines.push(`我调用 ${call.name} ${cut(call.arguments, 300)}`);
-        }
-      } else if (message.role === 'tool') {
-        if (feedbackCallIds.has(message.toolCallId)) continue;
-        lines.push(`  结果：${cut(message.content ?? '', 400)}`);
-      }
-    }
-    return lines.join('\n');
-  });
-  const kept: string[] = [];
-  let used = 0;
-  for (const text of [...rendered].reverse()) {
-    const cost = estimate(text) + 1;
-    if (used + cost > tokens) break;
-    kept.unshift(text);
-    used += cost;
-  }
-  return kept.join('\n');
 }

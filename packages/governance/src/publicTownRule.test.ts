@@ -3,7 +3,6 @@ import {
   TOWN_RULE_SET_VERSION,
   assertPublicAction,
   assertTownRuleSetTerms,
-  isPublicParameterKind,
   type PublicJurisdictionGrant,
   type TownRuleSetTerms,
 } from './index';
@@ -26,7 +25,6 @@ describe('set-town-rule action', () => {
   };
 
   test('accepts the complete values map from the town-rules registry', () => {
-    expect(isPublicParameterKind('set-town-rule')).toBe(true);
     expect(() => assertTownRuleSetTerms(canonical)).not.toThrow();
     expect(() =>
       assertPublicAction({ kind: 'set-town-rule', expectedRevision: 1, terms: canonical }, grant),

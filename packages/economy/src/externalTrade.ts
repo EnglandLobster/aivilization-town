@@ -172,25 +172,6 @@ function evaluateExternalTradePrice(input: {
   };
 }
 
-/** Export quote: `reference × (1 − avgImpact)` per unit over the crossed path. */
-export function evaluateExternalExportPrice(input: {
-  readonly referencePrice?: number;
-  readonly spotPrice?: number;
-  readonly quantity: number;
-  readonly netExportBalance: number;
-  readonly policy: ExternalTradePolicy;
-}): ExternalTradeResolvedQuote {
-  const referencePrice = input.referencePrice ?? input.spotPrice;
-  if (referencePrice === undefined) throw new Error('referencePrice must be positive finite');
-  return evaluateExternalTradePrice({
-    direction: 'export',
-    referencePrice,
-    quantity: input.quantity,
-    netExportBalance: input.netExportBalance,
-    policy: input.policy,
-  });
-}
-
 /** Single path-integral entry point for the settlement layer. */
 export function quoteExternalTrade(input: {
   readonly direction: ExternalTradeDirection;

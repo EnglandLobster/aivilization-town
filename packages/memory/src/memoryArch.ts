@@ -579,44 +579,6 @@ export type NecessaryFactsResult = {
   readonly items: readonly NecessaryFactItem[];
 };
 
-/**
- * The resident-side request shape for the necessary-facts entry. Lane A's world function takes
- * its own state/manifest/overrides beside these fields and returns `NecessaryFactsResult` above;
- * a driver adapts those into this port without changing field semantics.
- */
-export type NecessaryFactsRequest = {
-  readonly snapshot: MemoryWakeSnapshot;
-  readonly decisionType: NecessaryDecisionType;
-  readonly counterpartyId?: string;
-  /** Overrides `snapshot.simTime` when the caller needs an explicit read instant. */
-  readonly now?: number;
-};
-
-export interface NecessaryFactsEntry {
-  query(request: NecessaryFactsRequest): NecessaryFactsResult;
-}
-
-/** Phase-1 no-op entry: empty item list, still carrying the frozen wake snapshot coordinates. */
-export function emptyNecessaryFactsResult(request: NecessaryFactsRequest): NecessaryFactsResult {
-  return {
-    version: NECESSARY_FACTS_VERSION,
-    viewerId: request.snapshot.residentId,
-    decisionType: request.decisionType,
-    ...(request.counterpartyId === undefined ? {} : { counterpartyId: request.counterpartyId }),
-    commitSequence: request.snapshot.worldCommitSequence,
-    simTime: request.now ?? request.snapshot.simTime,
-    items: [],
-  };
-}
-
-export class NoopNecessaryFactsEntry implements NecessaryFactsEntry {
-  query(request: NecessaryFactsRequest): NecessaryFactsResult {
-    return emptyNecessaryFactsResult(request);
-  }
-}
-
-export const NOOP_NECESSARY_FACTS: NecessaryFactsEntry = new NoopNecessaryFactsEntry();
-
 /** Stable scope key used by revocation maps. */
 export function permissionScopeKey(scope: FactPermissionScope): string {
   return `${scope.kind}:${scope.id}`;

@@ -164,22 +164,3 @@ export function outsiderFlowVisits(input: {
       a.id.localeCompare(b.id, 'en'),
   );
 }
-
-/** Which outside-flow presets this town definition configures (facts for interfaces/tests). */
-export function outsiderFlowPresets(
-  definition: TownDefinition | undefined,
-  schedule?: MarketCalendarSchedule,
-): readonly { readonly source: OutsiderFlowSource; readonly configured: boolean }[] {
-  const portDepth = (definition?.w1?.port.goods ?? []).some((good) => good.dailyExportDepth > 0);
-  return [
-    { source: 'road-passers-by', configured: definition?.gen2?.passersBy !== undefined },
-    {
-      source: 'seasonal-visitors',
-      configured: (definition?.w2?.visitors ?? []).length > 0,
-    },
-    { source: 'market-day', configured: schedule !== undefined },
-    { source: 'festival-window', configured: (schedule?.terms.festivals.length ?? 0) > 0 },
-    { source: 'port-export', configured: portDepth },
-    { source: 'online-buyers', configured: false },
-  ];
-}

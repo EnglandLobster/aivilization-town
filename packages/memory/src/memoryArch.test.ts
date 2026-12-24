@@ -2,11 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   AUTHORIZED_FACT_PROJECTION_VERSION,
   MEMORY_WAKE_SNAPSHOT_VERSION,
-  NECESSARY_FACTS_VERSION,
   NOOP_MEMORY_GRAPH,
-  NOOP_NECESSARY_FACTS,
   emptyMemoryGraphQueryResult,
-  emptyNecessaryFactsResult,
   queryMemoryGraph,
   type MemoryGraphQuery,
   type MemoryQueryResult,
@@ -48,21 +45,6 @@ describe('memory architecture shared contracts', () => {
     }
   });
 
-  test('no-op necessary-facts entry echoes viewer, decision, counterparty and commit coordinates', () => {
-    const result = NOOP_NECESSARY_FACTS.query({
-      snapshot,
-      decisionType: '签约或约定',
-      counterpartyId: 'ctv2-r002',
-    });
-    expect(result.version).toBe(NECESSARY_FACTS_VERSION);
-    expect(result.viewerId).toBe(snapshot.residentId);
-    expect(result.decisionType).toBe('签约或约定');
-    expect(result.counterpartyId).toBe('ctv2-r002');
-    expect(result.commitSequence).toBe(snapshot.worldCommitSequence);
-    expect(result.simTime).toBe(snapshot.simTime);
-    expect(result.items).toEqual([]);
-  });
-
   test('necessary fact item and query result shapes carry provenance and lookup basis', () => {
     const item: NecessaryFactItem = {
       itemId: 'fact-1',
@@ -87,8 +69,6 @@ describe('memory architecture shared contracts', () => {
       learnedAt: 1_000,
       counterpartyRelated: true,
     };
-    const result = emptyNecessaryFactsResult({ snapshot, decisionType: '普通醒来' });
-    expect(result.items).toEqual([]);
     expect(AUTHORIZED_FACT_PROJECTION_VERSION).toBe('authorized-fact-projection-v1');
     expect(item.category).toBe('breach-remedy');
 

@@ -3,8 +3,6 @@ import {
   CONTACT_BOOK_VERSION,
   applyReviewEvent,
   assertContactEntry,
-  bandCounts,
-  contactsOf,
   decideAttachReview,
   decideDirectMessage,
   emptyContactBook,
@@ -12,8 +10,6 @@ import {
   knowsContact,
   openingContactEntry,
   withContact,
-  withReplyRight,
-  withoutContact,
 } from './index';
 
 describe('contacts', () => {
@@ -45,7 +41,6 @@ describe('contacts', () => {
     });
     const book = withContact(withContact(emptyContactBook(), first), duplicate);
     expect(knowsContact(book, 'r1', 'r2')).toBe(true);
-    expect(contactsOf(book, 'r1')).toEqual(['r2']);
     expect(book.entries['r1/r2']?.source).toBe('opening-relation');
 
     expect(
@@ -57,28 +52,11 @@ describe('contacts', () => {
     expect(
       decideDirectMessage({ book, senderId: 'r2', recipientId: 'r1', channel: 'counter' }),
     ).toEqual({ accepted: true });
-
-    const withReply = withReplyRight({
-      book,
-      readerId: 'r2',
-      senderId: 'r1',
-      sourceFactId: 'msg-1',
-      at: 30,
-    });
-    expect(
-      decideDirectMessage({
-        book: withReply,
-        senderId: 'r2',
-        recipientId: 'r1',
-        channel: 'direct',
-      }),
-    ).toEqual({ accepted: true });
-    expect(knowsContact(withoutContact(withReply, 'r2', 'r1'), 'r2', 'r1')).toBe(false);
   });
 });
 
 describe('reviews', () => {
-  test('allows one review per (fact, author), refuses self-review, and tracks band counts only', () => {
+  test('allows one review per (fact, author), refuses self-review', () => {
     const fact = { kind: 'order' as const, sourceId: 'order-1' };
     const resolution = { fact, subjectId: 'seller-1', occurredAt: 50, canAttach: true };
     const store0 = emptyReviewStore();
@@ -114,14 +92,5 @@ describe('reviews', () => {
         resolution,
       }),
     ).toEqual({ accepted: false, reason: 'review-already-attached' });
-
-    expect(bandCounts(Object.values(store1.reviews))).toEqual({
-      1: 0,
-      2: 0,
-      3: 0,
-      4: 0,
-      5: 1,
-      total: 1,
-    });
   });
 });

@@ -4,12 +4,7 @@ import type {
   AuthorizedFactProjection,
   MemoryWakeSnapshot,
 } from '@aivilization/memory';
-import {
-  ExperienceGraphWakeCache,
-  buildExperienceGraph,
-  experienceGraphIdempotencyKey,
-  updateExperienceGraph,
-} from './experienceGraph';
+import { buildExperienceGraph, experienceGraphIdempotencyKey } from './experienceGraph';
 import { projectWorkingMemory, type MemoryEvent, type WorkingMemory } from './workingMemory';
 
 const snapshot = (overrides: Partial<MemoryWakeSnapshot> = {}): MemoryWakeSnapshot => ({
@@ -81,130 +76,6 @@ const projection = (
 });
 
 const memoryOf = (events: readonly MemoryEvent[]): WorkingMemory => projectWorkingMemory(events);
-
-test('memarch-graph: incremental updates equal a full rebuild and re-applying is idempotent', () => {
-  const baseEvents: MemoryEvent[] = [
-    episode(1, {
-      text: '在茶馆见到王二，谈妥了还钱。',
-      acts: ['agree to=r2 place=teahouse → agreement-1'],
-      people: ['r2'],
-      names: { r2: '王二' },
-      places: ['茶馆'],
-      sources: ['agreement-1'],
-    }),
-    jot(1, {
-      text: '王二说明天还钱',
-      about: { kind: 'person', id: 'r2', name: '王二' },
-      people: ['r2'],
-    }),
-    {
-      type: 'consolidation',
-      turnId: 'turn-c1',
-      at: 2_500,
-      through: 1,
-      throughJot: 1,
-      raw: '',
-      requestSha256: 'sha',
-      model: 'small',
-      promptVersion: 'p',
-      unknownRefs: [],
-      accepted: true,
-      blocks: {
-        self: '我是张三。[E1]',
-        people: [{ id: 'r2', name: '王二', text: '邻居，答应还钱。[E1]' }],
-        doors: ['茶馆下午便宜。[E1]'],
-        worries: ['等王二还钱。[J1]'],
-      },
-    },
-    {
-      type: 'intention',
-      turnId: 'turn-i1',
-      at: 2_600,
-      action: 'set',
-      intention: {
-        id: 'I1',
-        seq: 1,
-        text: '攒钱开面包店',
-        horizon: 'long',
-        status: 'active',
-        cues: { people: ['r2'], place: '茶馆' },
-        createdAt: 2_600,
-        updatedAt: 2_600,
-      },
-    },
-    {
-      type: 'temperament',
-      turnId: 'turn-t1',
-      at: 2_700,
-      dimension: 'curiosity',
-      wording: '对新鲜事好奇',
-    },
-  ];
-  const deltaEvents: MemoryEvent[] = [
-    episode(2, {
-      text: '今天去菜场买了菜。',
-      people: ['r3'],
-      names: { r3: '赵六' },
-      places: ['菜场'],
-    }),
-    jot(2, { text: '菜场早上新鲜', people: ['r3'] }),
-    {
-      type: 'temperament',
-      turnId: 'turn-t2',
-      at: 8_000,
-      dimension: 'curiosity',
-      wording: '仍对新鲜事好奇',
-    },
-  ];
-  const roster = new Map([
-    ['r2', '王二'],
-    ['r3', '赵六'],
-  ]);
-  const factProjection = projection([fact()]);
-  const initial = buildExperienceGraph({
-    snapshot: snapshot({ worldCommitSequence: 40, privateSequence: baseEvents.length }),
-    events: baseEvents,
-    roster,
-    authorizedFacts: projection([], { commitSequence: 40 }),
-  });
-  const allEvents = [...baseEvents, ...deltaEvents];
-  const snapshotNext = snapshot({
-    simTime: 20_000,
-    worldCommitSequence: 60,
-    privateSequence: allEvents.length,
-    wakeId: 'wake-2',
-  });
-  const incremental = updateExperienceGraph(initial, {
-    snapshot: snapshotNext,
-    events: deltaEvents,
-    roster,
-    authorizedFacts: factProjection,
-  });
-  const rebuilt = buildExperienceGraph({
-    snapshot: snapshotNext,
-    events: allEvents,
-    roster,
-    authorizedFacts: factProjection,
-  });
-  expect(incremental.data.nodes).toEqual(rebuilt.data.nodes);
-  expect(incremental.data.edges).toEqual(rebuilt.data.edges);
-  expect(incremental.data.terms).toEqual(rebuilt.data.terms);
-  expect(incremental.data.aliases).toEqual(rebuilt.data.aliases);
-
-  const repeated = updateExperienceGraph(incremental, {
-    snapshot: snapshotNext,
-    events: deltaEvents,
-    roster,
-    authorizedFacts: factProjection,
-  });
-  expect(repeated.data).toEqual(incremental.data);
-  const query = {
-    snapshot: snapshotNext,
-    lane: 'voluntary' as const,
-    text: '菜场',
-  };
-  expect(repeated.query(query)).toEqual(incremental.query(query));
-});
 
 test('memarch-graph: third-party snapshot or foreign viewer facts never see private content', () => {
   const events: MemoryEvent[] = [
@@ -466,15 +337,7 @@ test('memarch-graph: consolidation entry stamps, versions and permissions are pr
   ).toHaveLength(1);
 });
 
-test('memarch-graph: one wake builds once and reuses its graph; idempotency key is stable', () => {
-  const cache = new ExperienceGraphWakeCache();
-  const input = {
-    snapshot: snapshot(),
-    events: [episode(1, { text: '一次醒来' })],
-  };
-  const first = cache.forWake(input);
-  const second = cache.forWake(input);
-  expect(second).toBe(first);
+test('memarch-graph: the idempotency key is stable', () => {
   const key = experienceGraphIdempotencyKey({
     townId: 'town-1',
     residentId: 'r1',

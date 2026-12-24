@@ -12,7 +12,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint --max-warnings=0",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
-    "test": "pnpm --filter @aivilization/web build:client && vitest run",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.typecheck.json --incremental --tsBuildInfoFile node_modules/.cache/typecheck.tsbuildinfo",
     "residents": "node apps/residents/dist/cli.js",
     "verify:loops": "pnpm --filter @aivilization/residents verify:loops",

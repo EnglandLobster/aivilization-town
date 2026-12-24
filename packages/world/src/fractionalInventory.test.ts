@@ -1,5 +1,4 @@
 import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
-import { evaluateExternalExportPrice } from '@aivilization/economy';
 import { expect, test } from 'vitest';
 import {
   applyWorldEvent,
@@ -90,14 +89,8 @@ test.each(['AgentEat', 'AgentConsume', 'AgentGiveResource', 'AgentExportCommodit
     if (type === 'AgentGiveResource') expect(world.agents.neighbor!.inventory['Apple Pie']).toBe(1);
     if (type === 'AgentExportCommodity') {
       const trade = events.find((e) => e.type === 'ExternalTradeExecuted')!;
-      const expected = evaluateExternalExportPrice({
-        spotPrice: 10,
-        quantity: available,
-        netExportBalance: 0,
-        policy: policies.externalTrade!,
-      });
       expect(trade.payload.quantity).toBe(available);
-      expect(trade.payload.totalCurrency).toBe(Math.round(expected.total));
+      expect(trade.payload.totalCurrency).toBe(2);
     }
     const inventoryEvent = events.find((e) => e.type === 'InventoryChanged');
     if (inventoryEvent) {

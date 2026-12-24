@@ -253,7 +253,3 @@ export function createCountyReader(root: string) {
     };
   };
 }
-
-export function readCountyAtlas(root: string): CountyAtlas {
-  return createCountyReader(root)();
-}

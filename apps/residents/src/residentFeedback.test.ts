@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
-import { episodeOf, recentTranscript } from './memory/memoryLog';
+import { episodeOf } from './memory/memoryLog';
 import { RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG } from './residentAgentPrompt';
 import { RESIDENT_TOOLS_WITH_FEEDBACK, executeResidentAgentTool } from './residentAgentTools';
 import { runResidentAgentWake } from './residentAgentWake';
@@ -342,11 +342,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     ]);
     expect(JSON.stringify(episode)).not.toContain('submit_feedback');
     expect(JSON.stringify(episode)).not.toContain('面包太贵了');
-
-    const transcript = recentTranscript(wake, 2000, (s) => s.length);
-    expect(transcript).toContain('我调用 market_buy');
-    expect(transcript).not.toContain('submit_feedback');
-    expect(transcript).not.toContain('已记录反馈');
   });
 
   test('resolveTownRootFromDriverDirectory matches only standard driver dirs', () => {

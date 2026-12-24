@@ -10,12 +10,11 @@ import {
   emptyLedgerState,
   foldLedgerWorldEvents,
   ledgerAccountsOf,
-  ledgerGoodsEntries,
   ledgerGoodsViewsFor,
   ledgerMoneyEntries,
-  ledgerMoneyEntriesByPurpose,
   ledgerMoneyViewsFor,
   normalizeLedgerState,
+  type LedgerState,
   LEDGER_PAGE_COUNT,
 } from './ledger';
 
@@ -186,11 +185,14 @@ const world = {
   },
 } as unknown as WorldProjection;
 
+const goodsEntries = (ledger: LedgerState) =>
+  ledger.goodsPages.flatMap((page) => Object.values(page));
+
 describe('generic ledger-v2 fold and views', () => {
   test('folds every accounting transaction and real goods transfer once, with no second book', () => {
     const ledger = foldLedgerWorldEvents(emptyLedgerState(), fixtureEvents());
     const money = Object.fromEntries(ledgerMoneyEntries(ledger).map((entry) => [entry.id, entry]));
-    const goods = Object.fromEntries(ledgerGoodsEntries(ledger).map((entry) => [entry.id, entry]));
+    const goods = Object.fromEntries(goodsEntries(ledger).map((entry) => [entry.id, entry]));
     expect(Object.keys(money).sort()).toEqual(
       ['tx-gift', 'tx-goods', 'tx-wages', 'tx-agreement', 'tx-debt', 'upkeep-1'].sort(),
     );
@@ -486,8 +488,6 @@ describe('generic ledger-v2 fold and views', () => {
     const state = { world, ledger: base };
     const first = ledgerMoneyViewsFor(state, 'bob');
     expect(ledgerMoneyViewsFor(state, 'bob')).toBe(first);
-    const giftBefore = ledgerMoneyEntriesByPurpose(base, 'gift');
-    expect(ledgerMoneyEntriesByPurpose(base, 'gift')).toBe(giftBefore);
     const extraTx = createMoneyTransfer({
       transactionId: 'tx-extra',
       reason: 'payments.transfer',
@@ -525,9 +525,6 @@ describe('generic ledger-v2 fold and views', () => {
     const moved = ledgerMoneyViewsFor(nextState, 'bob');
     expect(moved).not.toBe(first);
     expect(moved.some((entry) => entry.id === 'tx-extra:agent:bob')).toBe(true);
-    expect(ledgerMoneyEntriesByPurpose(next, 'gift').some((entry) => entry.id === 'tx-extra')).toBe(
-      true,
-    );
   });
 
   test('flat ledger-v1 snapshots normalize to the same chunked pages as a fresh fold', () => {
@@ -535,7 +532,7 @@ describe('generic ledger-v2 fold and views', () => {
     const legacy = {
       version: 'ledger-v1' as const,
       money: Object.fromEntries(ledgerMoneyEntries(fresh).map((entry) => [entry.id, entry])),
-      goods: Object.fromEntries(ledgerGoodsEntries(fresh).map((entry) => [entry.id, entry])),
+      goods: Object.fromEntries(goodsEntries(fresh).map((entry) => [entry.id, entry])),
     };
     expect(normalizeLedgerState(legacy)).toEqual(fresh);
     expect(normalizeLedgerState(fresh)).toBe(fresh);

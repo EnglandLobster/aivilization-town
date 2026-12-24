@@ -610,15 +610,6 @@ function moneyRefsForAccount(ledger: LedgerState, account: string, out: MoneyInd
   }
 }
 
-function moneyEntriesForPurpose(ledger: LedgerState, purpose: PaymentPurpose): LedgerMoneyEntry[] {
-  const out: LedgerMoneyEntry[] = [];
-  for (const page of ledger.moneyPages) {
-    const entries = moneyPageIndexOf(page).byPurpose.get(purpose);
-    if (entries !== undefined) for (const entry of entries) out.push(entry);
-  }
-  return out;
-}
-
 function goodsEntriesForAccount(
   ledger: LedgerState,
   account: string,
@@ -628,31 +619,6 @@ function goodsEntriesForAccount(
     const entries = goodsPageIndexOf(page).byAccount.get(account);
     if (entries !== undefined) for (const entry of entries) out.push(entry);
   }
-}
-
-const sortedPurposeCache = new WeakMap<
-  LedgerState,
-  Map<PaymentPurpose, readonly LedgerMoneyEntry[]>
->();
-
-/** Ledger entries carrying one payment purpose, sorted by time and id. */
-export function ledgerMoneyEntriesByPurpose(
-  ledger: LedgerState | undefined,
-  purpose: PaymentPurpose,
-): readonly LedgerMoneyEntry[] {
-  if (ledger === undefined) return [];
-  let perLedger = sortedPurposeCache.get(ledger);
-  if (perLedger === undefined) {
-    perLedger = new Map();
-    sortedPurposeCache.set(ledger, perLedger);
-  }
-  const cached = perLedger.get(purpose);
-  if (cached !== undefined) return cached;
-  const sorted = moneyEntriesForPurpose(ledger, purpose).sort(
-    (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
-  );
-  perLedger.set(purpose, sorted);
-  return sorted;
 }
 
 const moneyViewsCache = new WeakMap<LedgerState, Map<string, readonly LedgerMoneyView[]>>();
@@ -819,12 +785,5 @@ export function ledgerGoodsViewsFor(
 export function ledgerMoneyEntries(ledger: LedgerState): readonly LedgerMoneyEntry[] {
   const out: LedgerMoneyEntry[] = [];
   for (const page of ledger.moneyPages) out.push(...Object.values(page));
-  return out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
-}
-
-/** Read-only helper for tests and diagnostics: every folded goods entry. */
-export function ledgerGoodsEntries(ledger: LedgerState): readonly LedgerGoodsEntry[] {
-  const out: LedgerGoodsEntry[] = [];
-  for (const page of ledger.goodsPages) out.push(...Object.values(page));
   return out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
 }

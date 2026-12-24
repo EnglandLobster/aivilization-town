@@ -7,9 +7,7 @@ import { expect, test } from 'vitest';
 import {
   compactLifeSpine,
   LIFE_SPINE_CATEGORIES,
-  LIFE_SPINE_CATEGORY_LABEL,
   lifeSpineContextValue,
-  lifeSpineCurrentAt,
   lifeSpineLine,
   lifeSpineOfContext,
   lifeSpineRef,
@@ -164,8 +162,6 @@ test('lifeSpine projects milestones deterministically and ignores daily noise', 
 
   // Every category is represented by high-signal milestones, and no daily errand enters.
   expect(new Set(before.map((entry) => entry.category))).toEqual(new Set(LIFE_SPINE_CATEGORIES));
-  for (const category of LIFE_SPINE_CATEGORIES)
-    expect(LIFE_SPINE_CATEGORY_LABEL[category]).not.toBe('');
   expect(before.every((entry) => !entry.eventId.startsWith('ev-noise-'))).toBe(true);
   expect(before.some((entry) => entry.eventId === 'ev-day1')).toBe(false);
 
@@ -203,7 +199,6 @@ test('lifeSpine invalidates earlier milestones only when the ending fact is visi
   const early = projectLifeSpine({ actorId: 'r1', events, now: occurred(3) });
   const earlyJob = early.find((entry) => entry.eventId === 'ev-job');
   expect(earlyJob?.invalidatedAt).toBeUndefined();
-  expect(lifeSpineCurrentAt(earlyJob!, occurred(3))).toBe(true);
 
   const late = projectLifeSpine({ actorId: 'r1', events, now: occurred(20) });
   expect(late.find((entry) => entry.eventId === 'ev-job')?.invalidatedAt).toBe(occurred(5, 12));
@@ -217,7 +212,6 @@ test('lifeSpine invalidates earlier milestones only when the ending fact is visi
   expect(late.find((entry) => entry.eventId === 'ev-ill-end')).toBeDefined();
 
   const job = late.find((entry) => entry.eventId === 'ev-job')!;
-  expect(lifeSpineCurrentAt(job, occurred(20))).toBe(false);
   expect(lifeSpineLine(job, { dayLengthMs: DAY })).toContain('（已过时/于第 5 天更正）');
   expect(lifeSpineLine(job, { dayLengthMs: DAY })).toContain('[L1] 第 1 天 ');
 });

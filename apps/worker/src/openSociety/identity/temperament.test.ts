@@ -11,7 +11,7 @@ import type { WorldCommandPolicies } from '@aivilization/world';
 import { createOpenSocietyManifest } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { buildOpenResidentContext } from '../context';
-import { foundingTemperament, isResidentTemperament } from './temperament';
+import { foundingTemperament } from './temperament';
 import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 const clean: (() => void)[] = [];
@@ -50,12 +50,10 @@ describe('founding temperament', () => {
   test('is deterministic from the town seed and resident id, with no numeric score', () => {
     const a = foundingTemperament('town-seed', 'r1');
     expect(foundingTemperament('town-seed', 'r1')).toEqual(a);
-    expect(isResidentTemperament(a)).toBe(true);
     expect(a.version).toBe('resident-temperament-v1');
     // Different residents/seeds draw from the gentle phrase pool, never a score.
     const b = foundingTemperament('town-seed', 'r2');
     const otherSeed = foundingTemperament('another-seed', 'r1');
-    expect([a, b, otherSeed].every((entry) => isResidentTemperament(entry))).toBe(true);
     for (const entry of [a, b, otherSeed])
       for (const phrase of [entry.risk, entry.curiosity, entry.material, entry.competition]) {
         expect(phrase.trim()).not.toBe('');

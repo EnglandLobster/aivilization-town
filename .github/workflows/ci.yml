@@ -38,14 +38,14 @@ jobs:
             run: pnpm build && pnpm verify:loops
           # A town lived in without a model: what residents are told is so and works; same audit.
           - task: rehearsal
-            run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal
+            run: pnpm --filter @aivilization/residents... build && pnpm --filter @aivilization/residents verify:rehearsal
           # Three towns that trade and between which people move; each is audited, and the ledger
           # between them.
           - task: three towns
-            run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal --towns 3 --living --seeds b --hours 60
+            run: pnpm --filter @aivilization/residents... build && pnpm --filter @aivilization/residents verify:rehearsal --towns 3 --living --seeds b --hours 60
           # Over a month's end: taxes, rents, wages, elections, estates; same audit.
           - task: month's end
-            run: pnpm build && pnpm --filter @aivilization/residents verify:rehearsal --seeds a --month
+            run: pnpm --filter @aivilization/residents... build && pnpm --filter @aivilization/residents verify:rehearsal --seeds a --month
     steps:
       - uses: actions/checkout@v4
 
@@ -68,8 +68,11 @@ jobs:
           key: typecheck-${{ github.sha }}
           restore-keys: typecheck-
 
+      # The towns are written to memory: they sync every commit, and the runner's disk is slow.
       - name: Run ${{ matrix.task }}
         run: ${{ matrix.run }}
+        env:
+          TMPDIR: /dev/shm
 
       # What the offline towns did, for the job below.
       - if: contains(matrix.run, 'verify:')

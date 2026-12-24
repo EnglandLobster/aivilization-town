@@ -9,7 +9,7 @@ import {
   solarDateOnDayIndex,
   type MarketCalendarTerms,
 } from './marketCalendar';
-import { outsiderFlowPresets, outsiderFlowVisits } from './outsiderFlow';
+import { outsiderFlowVisits } from './outsiderFlow';
 import {
   assertTownRuleSetForRules,
   assertTownRulesTerms,
@@ -190,14 +190,6 @@ describe('outsider-flow-v1 and town-rules-v1 generic capabilities', () => {
       placeIds: ['county-market'],
       demands: [{ buyers: 60 }],
     });
-    expect(outsiderFlowPresets(definition, SCHEDULE)).toMatchObject([
-      { source: 'road-passers-by', configured: true },
-      { source: 'seasonal-visitors', configured: true },
-      { source: 'market-day', configured: true },
-      { source: 'festival-window', configured: true },
-      { source: 'port-export', configured: false },
-      { source: 'online-buyers', configured: false },
-    ]);
   });
 
   test('town rule entries validate bounds and the complete values map', () => {

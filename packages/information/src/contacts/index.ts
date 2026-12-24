@@ -9,7 +9,6 @@
 import { refusal, type StatedRefusal } from '@aivilization/sim-core';
 import {
   CONTACT_BOOK_VERSION,
-  CONTACT_SOURCES,
   assertContactEntry,
   type ContactEntry,
   type ContactSource,
@@ -31,29 +30,8 @@ export function withContact(state: ContactBookState, entry: ContactEntry): Conta
   return { ...state, entries: { ...state.entries, [key]: entry } };
 }
 
-/** Remove one contact (the resident's own right); the historical fact stays in the journal. */
-export function withoutContact(
-  state: ContactBookState,
-  ownerId: string,
-  contactId: string,
-): ContactBookState {
-  const key = contactKey(ownerId, contactId);
-  if (state.entries[key] === undefined) return state;
-  const entries = { ...state.entries };
-  delete entries[key];
-  return { ...state, entries };
-}
-
 export function knowsContact(state: ContactBookState, ownerId: string, contactId: string): boolean {
   return state.entries[contactKey(ownerId, contactId)] !== undefined;
-}
-
-/** Every id in one resident's book, sorted so a context or a test is byte-stable. */
-export function contactsOf(state: ContactBookState, ownerId: string): readonly string[] {
-  return Object.values(state.entries)
-    .filter((entry) => entry.ownerId === ownerId)
-    .map((entry) => entry.contactId)
-    .sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 export const DIRECT_MESSAGE_CHANNELS = ['direct', 'counter', 'public'] as const;
@@ -98,24 +76,6 @@ export function decideDirectMessage(input: {
     reason: refusal('no-contact', { residentId: input.recipientId }),
     alternatives: [...CONTACT_FALLBACK_PATHS],
   };
-}
-
-/** Reading an inbound message grants a reply right: the sender becomes reachable back. */
-export function withReplyRight(input: {
-  readonly book: ContactBookState;
-  readonly readerId: string;
-  readonly senderId: string;
-  readonly sourceFactId: string;
-  readonly at: number;
-}): ContactBookState {
-  return withContact(input.book, {
-    version: CONTACT_BOOK_VERSION,
-    ownerId: input.readerId,
-    contactId: input.senderId,
-    source: 'inbound-reply-right',
-    sourceFactId: input.sourceFactId,
-    addedAt: input.at,
-  });
 }
 
 /** Family and opening relations are in the book from the opening instant. */

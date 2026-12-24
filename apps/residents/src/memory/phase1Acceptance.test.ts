@@ -3,7 +3,7 @@
  *
  * Exercises the production lane A authorised-facts projection, lane B private experience graph
  * and lane C graph-backed active recall together (no fixture MemoryGraph): deterministic rebuild
- * and incremental equality, fifth-default + court remedy paging, hearsay preservation, bystander
+ * fifth-default + court remedy paging, hearsay preservation, bystander
  * secret isolation, diagnostics independence and read-side import separation.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ import {
 } from '@aivilization/worker';
 import { renderDossier, renderWake } from '../brainInput/dossier';
 import { planAssociativeRecallForWake, withAssociativeShown } from './associativeRecall';
-import { buildExperienceGraph, updateExperienceGraph } from './experienceGraph';
+import { buildExperienceGraph } from './experienceGraph';
 import { createResidentMemorySession } from './memorySession';
 import { buildStructuredDossierMemory } from './structuredScene';
 import { layoutResidentBrief } from '../brainInput/residentBrief';
@@ -247,7 +247,7 @@ function graphSession(input: {
 }
 
 describe('phase 1 integration acceptance (production graph + authorised facts + recall)', () => {
-  test('same input rebuilds identically and incremental replay equals a full rebuild', () => {
+  test('same input rebuilds identically', () => {
     const t = fifthDefaultTown();
     const projection = buildAuthorizedFactProjection(t.state, t.manifest, t.viewer);
     const roster = t.names;
@@ -259,27 +259,13 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
         places: ['茶馆'],
       }),
     ];
-    const deltaEvents: MemoryEvent[] = [
-      episode(2, {
-        text: '今天在菜场买菜。',
-        places: ['菜场'],
-      }),
-      jot(1, { text: '菜场早上新鲜' }),
-    ];
-    const allEvents = [...baseEvents, ...deltaEvents];
     const initialWake = snapshot(t.manifest, t.viewer, {
       simTime: t.now,
       worldCommitSequence: t.state.revision,
       privateSequence: baseEvents.length,
       wakeId: 'wake-initial',
     });
-    const nextWake = snapshot(t.manifest, t.viewer, {
-      simTime: t.now,
-      worldCommitSequence: t.state.revision,
-      privateSequence: allEvents.length,
-      wakeId: 'wake-next',
-    });
-    const before = JSON.stringify({ projection, baseEvents, deltaEvents });
+    const before = JSON.stringify({ projection, baseEvents });
     const first = buildExperienceGraph({
       snapshot: initialWake,
       events: baseEvents,
@@ -293,34 +279,7 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
       roster,
     });
     expect(second.data).toEqual(first.data);
-    const incremental = updateExperienceGraph(first, {
-      snapshot: nextWake,
-      events: deltaEvents,
-      authorizedFacts: projection,
-      roster,
-    });
-    const rebuilt = buildExperienceGraph({
-      snapshot: nextWake,
-      events: allEvents,
-      authorizedFacts: projection,
-      roster,
-    });
-    expect(incremental.data).toEqual(rebuilt.data);
-    const repeated = updateExperienceGraph(incremental, {
-      snapshot: nextWake,
-      events: deltaEvents,
-      authorizedFacts: projection,
-      roster,
-    });
-    expect(repeated.data).toEqual(incremental.data);
-    const query = {
-      snapshot: nextWake,
-      lane: 'voluntary' as const,
-      person: t.peerName,
-      limit: 2,
-    };
-    expect(repeated.query(query)).toEqual(incremental.query(query));
-    expect(JSON.stringify({ projection, baseEvents, deltaEvents })).toBe(before);
+    expect(JSON.stringify({ projection, baseEvents })).toBe(before);
   });
 
   test('paging through the production graph recovers every page, the fifth default and its remedy', () => {

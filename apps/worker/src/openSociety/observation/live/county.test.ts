@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { countyMembers, readCountyAtlas, createCountyReader } from './county';
+import { countyMembers, createCountyReader } from './county';
 import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
 
 const trip = {
@@ -91,7 +91,7 @@ test.each([0, 30])(
             .join('') + '{"sequence":',
         );
       }
-      const doc = readCountyAtlas(root);
+      const doc = createCountyReader(root)();
       expect(doc.roads).toHaveLength(1);
       expect(doc.arrivals).toMatchObject([
         {
@@ -169,7 +169,7 @@ test('move in, settle, and move back across segmented logs without double-counti
       const doc = snapshot();
       expect(doc.towns.map((t) => t.present)).toEqual(people);
       expect(doc.inTransit).toBe(transit);
-      expect(doc).toEqual(readCountyAtlas(root));
+      expect(doc).toEqual(createCountyReader(root)());
     };
     const natural = event('ResidentMovedIn', { residentId: trip.actorId });
     add(a, natural);

@@ -249,17 +249,6 @@ export type BuildExperienceGraphInput = {
   readonly observedAliases?: readonly ExperienceGraphAlias[];
 };
 
-export type UpdateExperienceGraphInput = {
-  readonly snapshot?: MemoryWakeSnapshot;
-  readonly memory?: WorkingMemory;
-  /** Only the new events/changes since the previous graph, for real incremental updates. */
-  readonly events?: readonly MemoryEvent[];
-  readonly authorizedFacts?: AuthorizedFactProjection;
-  readonly lifeSpine?: readonly ExperienceGraphLifeNodeInput[];
-  readonly roster?: ReadonlyMap<string, string>;
-  readonly observedAliases?: readonly ExperienceGraphAlias[];
-};
-
 const PERSON_ID = /^[a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+$/u;
 const RECORD_TOKEN = /\[(E\d+|J\d+|[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,})\]/gu;
 /** Arguments of the resident tools (`TOWN_TOOLS`) that name a person, a place, goods or a pursuit. */
@@ -2369,94 +2358,4 @@ export function buildExperienceGraph(input: BuildExperienceGraphInput): Experien
     addRawRecords(raw, rawRecordsFromLifeSpine(input.snapshot, input.lifeSpine, orderBase));
   }
   return finalizeGraph(input.snapshot, raw, aliasesFromInput(input));
-}
-
-/**
- * Apply an incremental delta (new log events, a refreshed authorized projection or both) to an
- * existing graph. Fragment keys are idempotent, so repeating the same delta never duplicates a
- * node or an edge, and the finalized result equals a full rebuild over the merged input.
- */
-export function updateExperienceGraph(
-  previous: ExperienceGraphProjection,
-  input: UpdateExperienceGraphInput,
-): ExperienceGraphProjection {
-  const snapshot = input.snapshot ?? previous.data.snapshot;
-  if (
-    snapshot.townId !== previous.data.townId ||
-    snapshot.residentId !== previous.data.residentId
-  ) {
-    return buildExperienceGraph({
-      snapshot,
-      ...(input.memory === undefined ? {} : { memory: input.memory }),
-      ...(input.events === undefined ? {} : { events: input.events }),
-      ...(input.authorizedFacts === undefined ? {} : { authorizedFacts: input.authorizedFacts }),
-      ...(input.lifeSpine === undefined ? {} : { lifeSpine: input.lifeSpine }),
-      ...(input.roster === undefined ? {} : { roster: input.roster }),
-      ...(input.observedAliases === undefined ? {} : { observedAliases: input.observedAliases }),
-    });
-  }
-  const raw = new Map(previous.sourceRecords);
-  let maxOrder = 0;
-  for (const record of raw.values()) {
-    if (record.kind === 'authorized-fact') continue;
-    maxOrder = Math.max(maxOrder, record.privateOrder ?? record.order ?? 0);
-  }
-  if (input.authorizedFacts !== undefined) {
-    for (const [key, record] of [...raw]) {
-      if (record.kind === 'authorized-fact' && record.factViewer === snapshot.residentId)
-        raw.delete(key);
-    }
-    addRawRecords(raw, rawRecordsFromAuthorizedFacts(snapshot, input.authorizedFacts));
-  }
-  if (input.lifeSpine !== undefined) {
-    for (const [key, record] of [...raw]) {
-      if (record.kind === 'life-node') raw.delete(key);
-    }
-    addRawRecords(raw, rawRecordsFromLifeSpine(snapshot, input.lifeSpine, maxOrder));
-  }
-  const deltaMemory =
-    input.memory ?? (input.events === undefined ? undefined : projectWorkingMemory(input.events));
-  if (input.events !== undefined || input.memory !== undefined) {
-    const memory = deltaMemory ?? projectWorkingMemory([]);
-    const records = rawRecordsFromWorkingMemory(snapshot, memory, input.events, raw);
-    // Fragment keys are idempotent: a replayed event/tool call keeps its first projection
-    // (and its original sequence position) instead of being re-shifted and duplicated.
-    const fresh = records.filter((record) => !raw.has(record.key));
-    addRawRecords(raw, fresh, input.events === undefined ? 0 : maxOrder);
-  }
-  const previousAliases: ExperienceGraphAlias[] = [];
-  for (const [name, ids] of previous.data.aliases)
-    for (const id of ids) previousAliases.push({ id, name });
-  const aliases = [...previousAliases, ...aliasesFromInput(input)];
-  return finalizeGraph(snapshot, raw, aliases);
-}
-
-/** Build once per wake and reuse the same projection for every path in that wake. */
-export class ExperienceGraphWakeCache {
-  private readonly byWake = new Map<string, ExperienceGraphProjection>();
-
-  static wakeKey(snapshot: MemoryWakeSnapshot): string {
-    return [
-      snapshot.townId,
-      snapshot.residentId,
-      snapshot.wakeId ?? '',
-      String(snapshot.simTime),
-      String(snapshot.worldCommitSequence),
-      String(snapshot.privateSequence),
-      snapshot.policyVersion,
-    ].join('|');
-  }
-
-  forWake(input: BuildExperienceGraphInput): ExperienceGraphProjection {
-    const key = ExperienceGraphWakeCache.wakeKey(input.snapshot);
-    const existing = this.byWake.get(key);
-    if (existing !== undefined) return existing;
-    const graph = buildExperienceGraph(input);
-    this.byWake.set(key, graph);
-    return graph;
-  }
-
-  clear(): void {
-    this.byWake.clear();
-  }
 }

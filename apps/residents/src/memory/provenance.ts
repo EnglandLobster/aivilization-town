@@ -161,10 +161,6 @@ export function scopeQualifiersOf(text: string): ScopeQualifierKind[] {
   return SCOPE_QUALIFIERS.filter((entry) => entry.pattern.test(text)).map((entry) => entry.kind);
 }
 
-export function hasScopeQualifier(text: string): boolean {
-  return scopeQualifiersOf(text).length > 0;
-}
-
 const STRICT_DAY_LIMIT =
   /(?:仅今天|只今天|仅今晚|只今晚|仅本周|只本周|只这一次|仅这一次|只此一次|这一次|这一回)/u;
 const EXPLICIT_DAY_ANCHOR = /(?:第\s*\d+\s*天|第[一二三四五六七八九十]+天)/iu;

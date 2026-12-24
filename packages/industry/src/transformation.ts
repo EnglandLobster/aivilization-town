@@ -505,14 +505,6 @@ export type MethodEvaluationRefusal = {
 
 export type MethodEvaluation = MethodEvaluationSuccess | MethodEvaluationRefusal;
 
-/**
- * Pure evaluation port. It reads no clock, randomness, environment or I/O; all facts arrive in the
- * input. The laws step implements the closed families behind this interface.
- */
-export interface TransformationEvaluator {
-  evaluate(input: MethodEvaluationInput): MethodEvaluation;
-}
-
 /** The dimensions a method might read; exposed for the evaluator and contract tests. */
 export function methodDimensionIds(spec: MethodSpec): readonly string[] {
   const ids = new Set<string>(spec.profileRules.map((rule) => rule.dimensionId));

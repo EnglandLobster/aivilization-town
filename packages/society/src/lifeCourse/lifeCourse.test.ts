@@ -10,7 +10,6 @@ import {
   applyLifeCourseFact,
   applyPopulationEntry,
   assertAgingPolicy,
-  assertPopulationConserved,
   birthResidentId,
   brainProfileForAge,
   completeBirth,
@@ -18,17 +17,13 @@ import {
   decideRetirement,
   emptyGuardianshipRegister,
   emptyPopulationLedger,
-  guardianAuthorizes,
   guardianOf,
   healthDeclinePerDay,
   initialLifeCourseState,
   isGuardianshipOperation,
   laborCapacityForStage,
-  livingResidentIds,
   mortalityDrawKills,
   mortalityHazardPerDay,
-  populationCounts,
-  pregnancyProgress,
   retirementDue,
   stageForAge,
   type BirthConsent,
@@ -189,12 +184,6 @@ describe('birth is decided by both registered partners', () => {
     if (!decision.accepted) return;
     expect(decision.pregnancy.dueAt).toBe(280 * DAY);
     expect(decision.pregnancy.dailyCost).toBe(DEFAULT_BIRTH_POLICY.gestationCostPerDay);
-    const progress = pregnancyProgress(decision.pregnancy, 140 * DAY);
-    expect(progress.daysElapsed).toBe(140);
-    expect(progress.costAccrued).toBe(140 * DEFAULT_BIRTH_POLICY.gestationCostPerDay);
-    expect(progress.laborCapacityMultiplier).toBeLessThan(1);
-    expect(progress.due).toBe(false);
-    expect(pregnancyProgress(decision.pregnancy, 280 * DAY).due).toBe(true);
   });
 
   test('one consent, a decline, a stranger or an unregistered pair never starts a pregnancy', () => {
@@ -299,35 +288,6 @@ describe('statutory guardianship and minor inheritance custody', () => {
       },
     });
     expect(guardianOf(register, 'r-child')).toBe('r-father');
-    expect(
-      guardianAuthorizes(register, {
-        guardianId: 'r-father',
-        wardId: 'r-child',
-        operationId: 'ward-consumption',
-      }),
-    ).toBe(true);
-    expect(
-      guardianAuthorizes(register, {
-        guardianId: 'r-mother',
-        wardId: 'r-child',
-        operationId: 'ward-consumption',
-      }),
-    ).toBe(false);
-    expect(
-      guardianAuthorizes(register, {
-        guardianId: 'r-father',
-        wardId: 'r-child',
-        operationId: 'sell-house',
-      }),
-    ).toBe(false);
-    // Custody is what makes `inherit-cash` operable; before the estate fact it is not.
-    expect(
-      guardianAuthorizes(register, {
-        guardianId: 'r-father',
-        wardId: 'r-child',
-        operationId: 'inherit-cash',
-      }),
-    ).toBe(false);
     register = applyGuardianshipFact(register, {
       type: 'custody-recorded',
       wardId: 'r-child',
@@ -336,13 +296,6 @@ describe('statutory guardianship and minor inheritance custody', () => {
       sourceEventId: 'estate-1',
     });
     expect(register.records['r-child']?.custody?.amount).toBe(250);
-    expect(
-      guardianAuthorizes(register, {
-        guardianId: 'r-father',
-        wardId: 'r-child',
-        operationId: 'inherit-cash',
-      }),
-    ).toBe(true);
     expect(isGuardianshipOperation('inherit-cash')).toBe(true);
     expect(isGuardianshipOperation('sell-house')).toBe(false);
     expect(() =>
@@ -433,14 +386,12 @@ describe('retirement and the population ledger', () => {
       at: 30,
       eventId: 'emigration:born-1',
     });
-    expect(populationCounts(ledger)).toEqual({
-      born: 1,
-      immigrated: 1,
-      died: 1,
-      emigrated: 1,
-      alive: 0,
-    });
-    expect(livingResidentIds(ledger)).toEqual([]);
+    expect(ledger.entries.map((entry) => entry.kind)).toEqual([
+      'immigration',
+      'birth',
+      'death',
+      'emigration',
+    ]);
     expect(() =>
       applyPopulationEntry(ledger, {
         kind: 'birth',
@@ -457,9 +408,6 @@ describe('retirement and the population ledger', () => {
         eventId: 'x',
       }),
     ).toThrow('invalid-population-kind');
-    expect(() => assertPopulationConserved({ ledger, livingIds: ['born-2'] })).toThrow(
-      'population-not-conserved',
-    );
   });
 });
 
@@ -579,15 +527,16 @@ describe('life-course state replay', () => {
     expect(first.residents['born-p-1']?.brain).toBe('none');
     expect(first.residents['r-child']?.brain).toBe('light');
     expect(first.retirements['r-elder']?.pensionScheduleId).toBe('pension-v2');
-    const living = Object.keys(first.residents).filter((id) => id !== 'r-elder');
-    assertPopulationConserved({ ledger: first.population, livingIds: living });
-    expect(populationCounts(first.population)).toEqual({
-      born: 1,
-      immigrated: 4,
-      died: 1,
-      emigrated: 0,
-      alive: 4,
-    });
+    // Every resident entered once, by a birth or an immigration; the one who died is the elder.
+    const entered = first.population.entries.filter((entry) => entry.kind !== 'death');
+    expect(entered.map((entry) => entry.residentId).sort()).toEqual(
+      Object.keys(first.residents).sort(),
+    );
+    expect(
+      first.population.entries.flatMap((entry) =>
+        entry.kind === 'death' ? [entry.residentId] : [],
+      ),
+    ).toEqual(['r-elder']);
   });
 
   test('a birth without a pregnancy or a stage change that is not due is refused', () => {

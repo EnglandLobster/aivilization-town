@@ -156,20 +156,3 @@ export function applyGuardianshipFact(
 export function guardianOf(register: GuardianshipRegister, wardId: string): string | undefined {
   return register.records[wardId]?.guardianId;
 }
-
-/** True only when this guardian's statutory record covers this operation for this ward. */
-export function guardianAuthorizes(
-  register: GuardianshipRegister,
-  request: {
-    readonly guardianId: string;
-    readonly wardId: string;
-    readonly operationId: string;
-  },
-): boolean {
-  const record = register.records[request.wardId];
-  if (record === undefined || record.guardianId !== request.guardianId) return false;
-  if (!isGuardianshipOperation(request.operationId)) return false;
-  if (request.operationId === 'inherit-cash')
-    return record.custody !== undefined && record.custody.operations.includes('inherit-cash');
-  return record.operations.includes(request.operationId);
-}

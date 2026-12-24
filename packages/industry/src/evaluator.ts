@@ -1,5 +1,3 @@
-import { type TransformationEvaluator } from './transformation';
-
 /**
  * The closed seven-family transformation evaluator (`transformation-law-v1`).
  *
@@ -520,9 +518,5 @@ export function evaluateTransformation(input: MethodEvaluationInput): MethodEval
   };
   return success;
 }
-
-export const transformationEvaluator: TransformationEvaluator = {
-  evaluate: evaluateTransformation,
-};
 
 export type { BatchProfile, MethodEvaluationBatch };

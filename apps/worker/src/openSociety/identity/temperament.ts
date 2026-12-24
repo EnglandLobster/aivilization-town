@@ -77,16 +77,3 @@ export function foundingTemperament(seed: string, actorId: string): ResidentTemp
     competition: pick('competition', seed, actorId),
   };
 }
-
-/** Whether a value is a resident-temperament-v1 slice. */
-export function isResidentTemperament(value: unknown): value is ResidentTemperament {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    record.version === RESIDENT_TEMPERAMENT_VERSION &&
-    typeof record.risk === 'string' &&
-    typeof record.curiosity === 'string' &&
-    typeof record.material === 'string' &&
-    typeof record.competition === 'string'
-  );
-}

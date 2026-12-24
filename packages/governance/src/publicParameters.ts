@@ -220,15 +220,6 @@ export function assertPublicStateOwnedTerms(terms: PublicStateOwnedTerms): void 
     throw new Error('invalid-public-state-owned:max-price');
 }
 
-export function isPublicParameterKind(value: unknown): value is PublicParameterKind {
-  return (
-    value === 'set-sector-tax' ||
-    value === 'set-land-tenure' ||
-    value === 'set-town-rule' ||
-    value === 'set-state-owned'
-  );
-}
-
 /**
  * The last executed decision of one parameter kind, in execution order. An invalidated decision is
  * no longer the setting: the one before it, or none, is what later decisions read.

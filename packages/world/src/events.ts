@@ -102,8 +102,6 @@ import type {
 import type { TownGovernancePolicy } from '@aivilization/society';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
-/** Initial cash balance for runtime-registered and in-migrating agents (whole cents: 100 元). */
-export const RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE = 10_000;
 
 export type RuntimeAgentCreatorIdentityRule =
   | 'unverified-attribution-label'

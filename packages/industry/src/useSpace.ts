@@ -173,25 +173,6 @@ export function assertRequirement(requirement: unknown): asserts requirement is 
   }
 }
 
-/** Throws `invalid-batch-profile:<detail>`. */
-export function assertBatchProfile(batch: BatchProfile): void {
-  if (!isRecord(batch)) throw new Error('invalid-batch-profile:shape');
-  for (const [field, value] of [
-    ['batch', batch.batchId],
-    ['definition', batch.definitionId],
-    ['owner', batch.ownerId],
-  ] as const)
-    if (!isName(value)) throw new Error(`invalid-batch-profile:${field}`);
-  if (!isPositive(batch.quantity)) throw new Error('invalid-batch-profile:quantity');
-  if (!Number.isSafeInteger(batch.provenanceDepth) || batch.provenanceDepth < 1)
-    throw new Error('invalid-batch-profile:provenance-depth');
-  if (!isRecord(batch.coordinates)) throw new Error('invalid-batch-profile:coordinates');
-  for (const [dimensionId, value] of Object.entries(batch.coordinates)) {
-    if (!isName(dimensionId)) throw new Error('invalid-batch-profile:dimension');
-    if (!isFinite(value)) throw new Error(`invalid-batch-profile:value:${dimensionId}`);
-  }
-}
-
 /** Why a batch fails a requirement, one stable code per failed part; empty when it matches. */
 export function unmetRequirementReasons(
   requirement: Requirement,

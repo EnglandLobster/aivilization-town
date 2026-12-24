@@ -11,7 +11,6 @@ import {
   evaluateTransformation,
   methodParameterDefaults,
   productDefinitionIdFor,
-  transformationEvaluator,
   type BatchProfile,
   type MethodEvaluationBatch,
   type MethodEvaluationEnvironment,
@@ -119,10 +118,10 @@ describe('transformation-law-v1 seven families', () => {
   test('a trial is deterministic from the hidden parameter and can physically fail while consuming', () => {
     const method = methods.find((entry) => entry.family === 'mix')!;
     const input = witness(method);
-    const first = transformationEvaluator.evaluate(input);
-    const second = transformationEvaluator.evaluate(input);
+    const first = evaluateTransformation(input);
+    const second = evaluateTransformation(input);
     expect(second).toEqual(first);
-    const failed = transformationEvaluator.evaluate({
+    const failed = evaluateTransformation({
       ...input,
       environment: { ...(input.environment ?? {}), hiddenParameter: -1 },
     });

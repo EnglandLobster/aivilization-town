@@ -157,36 +157,6 @@ export function decidePregnancy(input: {
   };
 }
 
-export type PregnancyProgress = {
-  readonly daysElapsed: number;
-  readonly daysRemaining: number;
-  readonly costAccrued: number;
-  readonly costRemaining: number;
-  readonly laborCapacityMultiplier: number;
-  readonly due: boolean;
-};
-
-/** The physical state of a pregnancy at one instant; cost accrues only inside gestation. */
-export function pregnancyProgress(pregnancy: PregnancyRecord, nowMs: number): PregnancyProgress {
-  if (!Number.isFinite(nowMs) || nowMs < pregnancy.startedAt)
-    throw Error('invalid-pregnancy-instant');
-  const totalDays = pregnancy.gestationDays;
-  const elapsedMs = Math.min(nowMs, pregnancy.dueAt) - pregnancy.startedAt;
-  const daysElapsed = Math.min(
-    totalDays,
-    elapsedMs / ((pregnancy.dueAt - pregnancy.startedAt) / totalDays),
-  );
-  const daysRemaining = totalDays - daysElapsed;
-  return {
-    daysElapsed,
-    daysRemaining,
-    costAccrued: daysElapsed * pregnancy.dailyCost,
-    costRemaining: daysRemaining * pregnancy.dailyCost,
-    laborCapacityMultiplier: pregnancy.laborCapacityMultiplier,
-    due: nowMs >= pregnancy.dueAt,
-  };
-}
-
 /** The deterministic ID of the resident a pregnancy registers; the family name is a fact apart. */
 export function birthResidentId(pregnancyId: string): string {
   if (!isName(pregnancyId)) throw Error('invalid-pregnancy-id');

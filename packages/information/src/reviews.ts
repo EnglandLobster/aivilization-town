@@ -96,12 +96,6 @@ export type ReviewBandCounts = Readonly<Record<ReviewStarBand, number>> & {
   readonly total: number;
 };
 
-export function bandCounts(reviews: readonly AttestedReview[]): ReviewBandCounts {
-  const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, total: reviews.length };
-  for (const review of reviews) if (review.stars !== undefined) counts[review.stars] += 1;
-  return counts;
-}
-
 /** The bands a review may cite; `0` or `6` are refused by the domain, not clamped here. */
 export function isReviewStarBand(value: unknown): value is ReviewStarBand {
   return typeof value === 'number' && (REVIEW_STAR_BANDS as readonly number[]).includes(value);

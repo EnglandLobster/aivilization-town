@@ -20,7 +20,6 @@ import {
   RESIDENT_DRIVEN_PROVISION_POLICY,
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
-import { RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE } from '@aivilization/world';
 import { forEachCommittedRecord } from './journal';
 import { pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createTownManifest, townLifeFeatures } from './runProfile';
@@ -192,12 +191,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
   });
 
   test('runtime defaults & domain policy caps are in realistic cents (not yuan)', () => {
-    expectRealisticYuan(
-      'RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE',
-      RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE,
-      10,
-      5_000,
-    );
     expectRealisticYuan(
       'DEFAULT_BIRTH_POLICY.gestationCostPerDay',
       DEFAULT_BIRTH_POLICY.gestationCostPerDay,

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  assertBatchProfile,
   assertMethodEvaluationInputShape,
   assertMethodSpec,
   assertProductDefinition,
@@ -105,7 +104,6 @@ const EVALUATION_INPUT: MethodEvaluationInput = {
 describe('industry S0 contracts', () => {
   test('use space and requirement matching are structural and deterministic', () => {
     expect(() => assertUseSpaceTerms(SPACE)).not.toThrow();
-    expect(() => assertBatchProfile(BATCH)).not.toThrow();
     expect(() => assertRequirement(REQUIREMENT)).not.toThrow();
     expect(matchesRequirement(REQUIREMENT, BATCH)).toBe(true);
     expect(

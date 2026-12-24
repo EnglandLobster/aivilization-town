@@ -25,18 +25,6 @@ export const LIFE_SPINE_CATEGORIES = [
 ] as const;
 export type LifeSpineCategory = (typeof LIFE_SPINE_CATEGORIES)[number];
 
-export const LIFE_SPINE_CATEGORY_LABEL: Readonly<Record<LifeSpineCategory, string>> = {
-  employment: '工作',
-  enterprise: '事业',
-  residence: '住处',
-  family: '家庭',
-  health: '身体',
-  contract: '契约',
-  court: '官司',
-  office: '公职',
-  death: '离世',
-};
-
 export type LifeSpineMilestone = {
   readonly eventId: string;
   readonly seq: number;
@@ -766,19 +754,6 @@ export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {
 /** The stable recall anchor of a milestone: `L<seq>` (seq is the committed event sequence). */
 export function lifeSpineRef(milestone: Pick<LifeSpineMilestone, 'seq'>): string {
   return `L${milestone.seq}`;
-}
-
-/** Whether a milestone is current at `now` (learned and not invalidated). */
-export function lifeSpineCurrentAt(
-  milestone: LifeSpineMilestone,
-  now: number,
-  dayLengthMs = 86_400_000,
-): boolean {
-  const learnedAt = milestone.learnedAt ?? milestone.occurredAt;
-  if (learnedAt > now) return false;
-  if (milestone.invalidatedAt === undefined) return true;
-  void dayLengthMs;
-  return false;
 }
 
 /** A compact, objective line for the dossier / continuing memory. */

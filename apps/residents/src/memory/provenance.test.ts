@@ -9,7 +9,6 @@ import {
   citationRefs,
   detectNature,
   detectProvenance,
-  hasScopeQualifier,
   hasUncertaintyMarker,
   isExplicitCorrection,
   isTurningPointLine,
@@ -144,7 +143,7 @@ test('scope qualifiers are detected and stripping them widens scope (gap 3)', ()
   expect(scopeQualifiersOf('暂时由我代管账本')).toContain('temporary');
   expect(scopeQualifiersOf('去年我在粮站干活')).toContain('past');
   expect(scopeQualifiersOf('截止到月底前还清')).toContain('deadline');
-  expect(hasScopeQualifier('茶馆便宜')).toBe(false);
+  expect(scopeQualifiersOf('茶馆便宜')).toEqual([]);
 
   expect(wouldWidenScope('只在茶馆帮忙收钱', '茶馆的事都交给我')).toBe(true);
   expect(wouldWidenScope('今天我不在时替你进货', '授权他随时替我进货')).toBe(true);

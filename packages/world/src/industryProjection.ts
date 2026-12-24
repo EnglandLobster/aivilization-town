@@ -126,9 +126,17 @@ export function mayMakeRecipe(
 export const isTownsOwnGood = (projection: WorldProjection, name: string): boolean =>
   Object.values(projection.marketPools).some((pool) => pool.commodity === name);
 
-/** Whether there is such a good at all: the town's own, or one somebody made. */
+/**
+ * Whether there is such a good at all: the town's own, one somebody made, or one somebody has or
+ * sells. A bowl of noodles is served on the spot and no port trades it, but there it is.
+ */
 export const goodExists = (projection: WorldProjection, name: string): boolean =>
-  isTownsOwnGood(projection, name) || industryStateOf(projection).goods[name] !== undefined;
+  isTownsOwnGood(projection, name) ||
+  industryStateOf(projection).goods[name] !== undefined ||
+  Object.values(projection.residentCommerce?.offers ?? {}).some((one) => one.commodity === name) ||
+  [...Object.values(projection.enterprises), ...Object.values(projection.agents)].some(
+    ({ inventory }) => (inventory[name] ?? 0) > 0,
+  );
 
 export function productRecordOf(projection: WorldProjection, definitionId: string) {
   return industryStateOf(projection).products.definitions[definitionId];

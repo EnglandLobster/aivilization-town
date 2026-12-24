@@ -19,6 +19,7 @@ import {
   livesInTown,
   commerceFreedomStateOf,
   countersNextDoor,
+  goodExists,
   type CounterNextDoor,
   resolveEnterpriseTradingPlaceId,
   serviceStateOf,
@@ -487,7 +488,11 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
             outsideAskCents(input, fallbackQuery) !== undefined
           ? '镇上现在没有现货。从口岸进货要大人来办，可以托家里人。'
           : outsideAskCents(input, fallbackQuery) === undefined
-            ? `没有叫「${fallbackQuery}」的商品，口岸也不卖。这里卖什么见 query_table(topic="market", place_id="${placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? ''}")；要填表里的商品名。`
+            ? `${
+                goodExists(input.state.world, fallbackQuery)
+                  ? `「${fallbackQuery}」眼下没有在卖的，口岸也不卖${soldAt(input, fallbackQuery)}`
+                  : `没有叫「${fallbackQuery}」的商品，口岸也不卖`
+              }。这里卖什么见 query_table(topic="market", place_id="${placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? ''}")；要填表里的商品名。`
             : fromThePort(input, fallbackQuery, quantity),
       altCandidates.length + otherTowns.length > 0
         ? { candidates: [...altCandidates, ...otherTowns] }
@@ -562,6 +567,18 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
 /** How the buyer gets goods paid for and set aside where they are sold. */
 const toPickUp = (state: OpenSocietyState, placeId: string, orderId: string): string =>
   `自己去${placeNameOf(state, placeId)}取：go_to(destination="${placeId}")，到了 fulfill_order(action="confirm_receipt", order_id="${orderId}") 就拿走，不用等卖家`;
+
+/** Who sells a good when they have it, for somebody who finds none. */
+function soldAt({ state }: ToolContext, commodity: string): string {
+  const places = new Set(
+    Object.values(state.world.residentCommerce?.offers ?? {})
+      .filter((one) => one.active && one.counter === true && one.commodity === commodity)
+      .flatMap(({ placeId }) => (placeId === undefined ? [] : [placeId])),
+  );
+  return places.size === 0
+    ? ''
+    : `；平时在 ${[...places].map((id) => `${placeNameOf(state, id)}（${id}）`).join('、')} 卖`;
+}
 
 const affords = (input: ToolContext, cents: number): boolean =>
   cents <= (input.state.world.agents[input.actorId]?.balance ?? 0);

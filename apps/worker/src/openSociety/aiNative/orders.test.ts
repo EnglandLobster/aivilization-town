@@ -12,7 +12,9 @@ import {
   bootTown,
   callTool,
   closeTowns,
+  giveCash,
   giveGoods,
+  moveTo,
 } from '../testFixtures/townForTools';
 import type { AiToolErr, AiToolOk } from './selfHeal';
 
@@ -77,6 +79,41 @@ describe('orders', () => {
     expect(runtime.state.world.enterprises['cement-works']!.balance).toBeGreaterThan(
       firmCashBefore,
     );
+  });
+
+  test('a dish no port trades is a good like any other: listed, bought, and said to be sold out', () => {
+    const { runtime } = bootTown({ withLife: true });
+    const [seller, buyer] = adultsOf(runtime) as [string, string];
+    const place = 'county-market';
+    for (const id of [seller, buyer]) moveTo(runtime, id, place);
+    giveCash(runtime, buyer, 10_000);
+    const none = callTool(runtime, buyer, 'market_buy', {
+      item_or_offer_id: '一碗面',
+      quantity: 1,
+      place_id: place,
+    });
+    expect(JSON.stringify(none)).not.toContain('没有叫');
+    giveGoods(runtime, seller, '一碗面', 3);
+    const listed = callTool(runtime, seller, 'market_sell', {
+      action: 'list',
+      commodity: '一碗面',
+      quantity: 3,
+      unit_price_yuan: 8,
+      place_id: place,
+    });
+    expect(listed, JSON.stringify(listed)).toMatchObject({ ok: true });
+    const bought = callTool(runtime, buyer, 'market_buy', {
+      item_or_offer_id: '一碗面',
+      quantity: 2,
+      place_id: place,
+    });
+    expect(bought, JSON.stringify(bought)).toMatchObject({ ok: true });
+    expect(runtime.state.world.agents[buyer]!.inventory['一碗面']).toBe(2);
+    expect(
+      JSON.stringify(
+        callTool(runtime, buyer, 'market_buy', { item_or_offer_id: '没影的菜', quantity: 1 }),
+      ),
+    ).toContain('没有叫');
   });
 
   test('what is sold out is not on offer', () => {

@@ -138,30 +138,8 @@ export function counterpartyOf(commit: OpenSocietyCommit, residentId: string): O
       (trader !== undefined && stringValue(trader, 'agentId') === residentId);
     if (!involved) continue;
     switch (type) {
-      case 'ExternalTradeExecuted':
       case 'MedicalTreatmentCharged':
         return { sector: 'outside' };
-      case 'IncomeTaxCharged':
-        return { sector: 'treasury' };
-      case 'WagePaid': {
-        const source = stringValue(payload, 'fundingSource');
-        if (source === 'mint') return { sector: 'monetary-authority' };
-        if (source === 'employer')
-          return {
-            sector: 'enterprise',
-            ...(stringValue(payload, 'enterpriseId') === undefined
-              ? {}
-              : { id: stringValue(payload, 'enterpriseId')! }),
-          };
-        return { sector: 'treasury' };
-      }
-      case 'SubsidyPaid':
-      case 'SafetyNetGranted':
-      case 'PensionPaid':
-        return {
-          sector:
-            stringValue(payload, 'fundingSource') === 'mint' ? 'monetary-authority' : 'treasury',
-        };
       default:
         break;
     }

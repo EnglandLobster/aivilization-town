@@ -180,14 +180,6 @@ export class DayIndex {
           for (const [j, v] of e.payload.events.entries())
             session(v.session, 'work', ref + '/payload/events/' + j);
           break;
-        case 'WagePaid':
-          if (e.payload.laborSeconds)
-            add(ref, {
-              kind: 'work',
-              resident: e.payload.agentId,
-              durationMs: e.payload.laborSeconds * 1000,
-            });
-          break;
         case 'ResidentMealRecorded':
           add(ref, {
             kind: 'meal',
@@ -235,18 +227,6 @@ export class DayIndex {
               item: p.commodity,
               quantity: p.quantity,
               amount: p.total,
-            });
-          break;
-        }
-        case 'ExternalTradeExecuted': {
-          const p = e.payload;
-          if ('agentId' in p.trader)
-            add(ref, {
-              kind: p.direction === 'import' ? 'buy' : 'sell',
-              resident: p.trader.agentId,
-              item: p.commodityName,
-              quantity: p.quantity,
-              amount: p.totalCurrency,
             });
           break;
         }

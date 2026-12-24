@@ -164,7 +164,7 @@ export type PublicInfraImportPurchase = {
   readonly quantity: number;
   readonly unitPriceCents: number;
   readonly totalCents: number;
-  readonly mode: 'port-v3' | 'external-v1v2';
+  readonly mode: 'port-v3';
 };
 
 export type PublicInfraUpgradedPayload = {

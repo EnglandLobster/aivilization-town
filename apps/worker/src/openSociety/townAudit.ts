@@ -1,21 +1,32 @@
-import { createEconomicCompositionPayload } from '../marketMetrics';
+import { commerceEscrowBalance } from '@aivilization/commerce';
+import { estateCashBalance } from '@aivilization/economy';
+import { logisticsBountyEscrowBalance, publicLaborEscrowBalance } from '@aivilization/society';
+import { residentStudyEscrowBalance, w3PropertyHeldMoney } from '@aivilization/world';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import type { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
 
+const sum = <T>(all: Iterable<T>, cents: (one: T) => number): number => {
+  let total = 0;
+  for (const one of all) total += cents(one);
+  return total;
+};
+
 /** All money held inside the town, counted account by account. */
-export function domesticMoney(state: OpenSocietyState): number {
-  const { composition } = createEconomicCompositionPayload({
-    projection: state.world,
-    recordedAt: state.world.clock.now,
-  });
+export function domesticMoney({ world }: Pick<OpenSocietyState, 'world'>): number {
   return (
-    composition.agents +
-    composition.enterprises +
-    composition.treasury +
-    composition.bank +
-    (composition.estates ?? 0) +
-    (composition.publicServices ?? 0)
+    sum(Object.values(world.agents), (agent) => agent.balance) +
+    sum(Object.values(world.enterprises), (enterprise) => enterprise.balance) +
+    (world.treasury ?? 0) +
+    (world.bank?.balance ?? 0) +
+    (world.residentExits ? estateCashBalance(world.residentExits.cash) : 0) +
+    sum(Object.values(world.publicBudget?.serviceBalances ?? {}), (balance) => balance) +
+    // Held for somebody until what it is for is done.
+    (world.residentCommerce ? commerceEscrowBalance(world.residentCommerce) : 0) +
+    logisticsBountyEscrowBalance(world.residentLogistics) +
+    residentStudyEscrowBalance(world.residentStudy) +
+    publicLaborEscrowBalance(world.publicLabor?.process) +
+    w3PropertyHeldMoney(world)
   );
 }
 

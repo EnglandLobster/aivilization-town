@@ -13,7 +13,6 @@ import {
   isAgentOnOutwork,
   outworkPhaseEtaAt,
   readOutworkByAgent,
-  resolveAgentRegion,
   type WorldCommandPolicies,
   type WorldEvent,
   isPassiveResidentTimeEvent,
@@ -284,7 +283,6 @@ export function worldExperiences(
       actorId === undefined &&
       (event.type === 'ResidentialUpkeepCharged' ||
         event.type === 'ResidentialUpkeepArrearsUpdated' ||
-        event.type === 'SubsidyPaid' ||
         (event.type === 'PhysiologyChanged' && isPassiveResidentTimeEvent(event)))
     )
       continue;

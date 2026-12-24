@@ -34,7 +34,6 @@ import {
   assertResidentRestTimeCompatibility,
   assertResidentStudyConfiguration,
   requireGoodsCatalog,
-  requireOccupationCatalog,
   requirePublicTermsCatalogs,
   type WorldCommandPolicies,
   type WorldProjection,
@@ -42,11 +41,10 @@ import {
 import type { OpenSocietyManifest } from './types';
 import type { TownDefinition } from '@aivilization/world';
 import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
-import { requireFeatureTerms } from '../experimentalFeatures';
+import { requireFeatureTerms } from '../featureTerms';
 import { openTownFeatures } from './openTownFeatures';
 import { townOfficeChecks } from './manifest';
 import { assertTownSafeguardsState } from '@aivilization/world';
-import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 
@@ -175,20 +173,9 @@ function assertTownSafeguards(world: WorldProjection, definition: TownDefinition
   assertTownSafeguardsState(world);
   const p = s.policy;
   const economy = definition.economy;
-  if (p.twap && !publicEqual(p.twap, economy.twap ?? TOWN_SAFEGUARD_TERMS.twap))
-    throw Error('unsupported-town-safeguards-twap');
-  if (
-    p.priceIndex &&
-    !publicEqual(p.priceIndex, economy.priceIndexWinsor ?? TOWN_SAFEGUARD_TERMS.priceIndexWinsor)
-  )
-    throw Error('unsupported-town-safeguards-price-index');
   if (
     p.enterpriseClosureTax &&
     !publicEqual(p.enterpriseClosureTax, ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY)
   )
     throw Error('unsupported-town-safeguards-closure-tax');
-  if (p.externalTrade) {
-    if (p.externalTrade.referenceAnchor === 'outside-reference')
-      throw Error('town-safeguards-outside-anchor-requires-outside-trader');
-  }
 }

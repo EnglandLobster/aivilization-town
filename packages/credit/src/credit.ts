@@ -11,7 +11,6 @@ import {
 import {
   applyCreditDomainEvent,
   decideIssueLoan,
-  decideLiquidateDeceasedCustomer,
   splitLoanPayment,
   type CreditDomainEvent,
 } from './aggregate';
@@ -224,11 +223,6 @@ export function delinquentDebt(bank: BankState, agentId: AgentId): number {
   return sumDebt(bank, agentId, isLoanDelinquent);
 }
 
-/** All debt owed to the bank: active loans plus unresolved defaults. */
-export function outstandingDebt(bank: BankState, agentId: AgentId): number {
-  return sumDebt(bank, agentId, (loan) => loan.status === 'active' || isUnresolvedDefault(loan));
-}
-
 export function getAgentDepositBalance(bank: BankState | undefined, agentId: AgentId): number {
   return bank?.deposits[agentId] ?? 0;
 }
@@ -432,30 +426,6 @@ export function closeIdleDepositAccrualEvent(
       },
     ],
   };
-}
-
-/** Liquidation of a customer who leaves the town for good. */
-export function decideLiquidateCustomer(input: {
-  readonly bank: BankState | undefined;
-  readonly agentId: AgentId;
-  readonly settledAt: number;
-}): CreditDecisionResult {
-  const v1 = decideLiquidateDeceasedCustomer(input);
-  if (v1.status === 'rejected' || input.bank === undefined) return v1;
-  const events: CreditEvent[] = [...v1.events];
-  for (const loan of loansOf(input.bank, input.agentId).filter(isUnresolvedDefault)) {
-    events.push({
-      type: 'DefaultedLoanWrittenOff',
-      loanId: loan.loanId,
-      borrowerAgentId: loan.borrowerAgentId,
-      writtenOffAt: input.settledAt,
-      outstandingPrincipal: loan.principal,
-      outstandingInterest: loan.accruedInterest,
-    });
-  }
-  const idle = closeIdleDepositAccrualEvent(input.bank, input.agentId, input.settledAt);
-  if (idle !== undefined) events.push(idle);
-  return { status: 'accepted', events };
 }
 
 /** What a day of a loan asks for: that day's interest and an even share of the principal left. */

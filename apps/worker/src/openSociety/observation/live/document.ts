@@ -3,7 +3,6 @@ import { isResidentPresent } from '@aivilization/world';
 import type {
   AtlasStreet,
   TownAtlas,
-  SocietyBanquet,
   SocietyLedgerLine,
   SocietyOverview,
   SocietyPersonFrame,
@@ -148,22 +147,18 @@ function overviewOf(
   const visitors = Object.keys(state.world.agents).filter(
     (agentId) => !Object.hasOwn(state.residents, agentId),
   ).length;
-  const banquets: readonly SocietyBanquet[] | undefined = undefined;
   return {
     population: { residents, visitors },
     enterprises: {
-      open: enterprises.filter(
-        (enterprise) => enterprise.status === 'active' || enterprise.status === 'insolvent',
-      ).length,
+      open: enterprises.filter((enterprise) => enterprise.status === 'active').length,
       founded: enterprises.length,
       closed: enterprises.filter((enterprise) => enterprise.status === 'closed').length,
-      bankrupt: enterprises.filter((enterprise) => enterprise.status === 'bankrupt').length,
+      bankrupt: 0,
     },
     moneySupply: state.world.moneySupply,
     currency: history.currency,
     trades: counters.trades,
     speech: counters.speech,
-    ...(banquets === undefined ? {} : { banquets }),
   };
 }
 

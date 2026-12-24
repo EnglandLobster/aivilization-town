@@ -1,4 +1,3 @@
-import { tradeFactsEqual as equal } from '@aivilization/commerce';
 import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
@@ -8,12 +7,9 @@ import {
 } from '@aivilization/economy';
 import {
   applyCreditEvent,
-  assertValidBankState,
   CREDIT_RISK_POLICY,
   type CreditEvent,
-  normalizeBankState,
   TOWN_BANK_ACCOUNT_OWNER_ID,
-  CREDIT_SHARED_CASH_BUDGET_POLICY,
 } from '@aivilization/credit';
 import type { AgentId } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
@@ -30,37 +26,11 @@ function applyCreditProjectionEventUnchecked(
   event: WorldEvent,
 ): WorldProjection | undefined {
   if (
-    (event.type === 'LoanRepaid' ||
-      event.type === 'LoanDefaulted' ||
-      event.type === 'DepositInterestPaid') &&
+    (event.type === 'LoanRepaid' || event.type === 'LoanDefaulted') &&
     event.payload.collectionPolicyVersion !== undefined
   )
     throw Error('credit-explicit-shared-budget-source-required');
   switch (event.type) {
-    case 'DepositMade': {
-      assertBankTransfer(event, 'agent', event.payload.agentId, event.payload.amount);
-      return updateAgent(
-        applyBankEvent(projection, {
-          type: 'DepositMade',
-          agentId: event.payload.agentId,
-          amount: event.payload.amount,
-        }),
-        event.payload.agentId,
-        (agent) => ({ ...agent, balance: event.payload.nextBalance }),
-      );
-    }
-    case 'WithdrawalMade': {
-      assertBankTransfer(event, 'bank', event.payload.agentId, event.payload.amount);
-      return updateAgent(
-        applyBankEvent(projection, {
-          type: 'WithdrawalMade',
-          agentId: event.payload.agentId,
-          amount: event.payload.amount,
-        }),
-        event.payload.agentId,
-        (agent) => ({ ...agent, balance: event.payload.nextBalance }),
-      );
-    }
     case 'LoanIssued': {
       assertBankTransfer(event, 'bank', event.payload.borrowerAgentId, event.payload.principal);
       return updateAgent(
@@ -140,24 +110,6 @@ function applyCreditProjectionEventUnchecked(
         forfeitedAmount: event.payload.forfeitedAmount,
         forfeitedAt: event.payload.forfeitedAt,
       });
-    case 'DepositInterestPaid': {
-      let next = applyBankEvent(projection, {
-        type: 'DepositInterestPaid',
-        paidAt: event.payload.paidAt,
-        payments: event.payload.payments.map((payment) => ({
-          agentId: payment.agentId,
-          amount: payment.amount,
-        })),
-      });
-      for (const payment of event.payload.payments) {
-        assertBankTransfer(event, 'bank', payment.agentId, payment.amount);
-        next = updateAgent(next, payment.agentId, (agent) => ({
-          ...agent,
-          balance: payment.nextBalance,
-        }));
-      }
-      return next;
-    }
     // credit-v2: the time-weighted bank (`@aivilization/credit` creditV2).
     case 'TimeWeightedDepositAccrualStarted':
       assertRiskPolicy(event.payload.policyVersion);

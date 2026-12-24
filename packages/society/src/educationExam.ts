@@ -35,31 +35,6 @@ export type EducationExamApplication = {
   readonly submittedAt: number;
 };
 
-/**
- * Wellbeing exam-score bonus (education × town-wellbeing interlock): linear
- * in (wellbeing − 50)/50 and clamped to ±maxBonus — content candidates get a
- * modest edge, distressed candidates a modest drag. Pure; the caller
- * snapshots the result into the application at submission time.
- */
-export function evaluateWellbeingExamScoreBonus(input: {
-  readonly wellbeing: number;
-  readonly policy: EducationSystemPolicy;
-}): number {
-  const config = input.policy.wellbeingExamScoreBonus;
-  if (config === undefined) {
-    return 0;
-  }
-  if (!Number.isFinite(input.wellbeing)) {
-    throw new Error('wellbeing exam bonus requires a finite wellbeing value');
-  }
-  const maxBonus = config.maxBonus;
-  if (!Number.isFinite(maxBonus) || maxBonus < 0) {
-    throw new Error('wellbeingExamScoreBonus.maxBonus must be non-negative finite');
-  }
-  const bonus = (maxBonus * (input.wellbeing - 50)) / 50;
-  return Math.max(-maxBonus, Math.min(maxBonus, bonus));
-}
-
 /** Ranking score of an application: the snapshot when present, else the raw. */
 export function resolveExamRankingScore(application: EducationExamApplication): number {
   return application.effectiveEducationScore ?? application.educationScore;

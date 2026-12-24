@@ -53,7 +53,7 @@ export function committedTradeRecords(
 ): CommittedTradeRecord[] {
   const trades: CommittedTradeRecord[] = [];
   for (const event of commit.worldEvents ?? []) {
-    if (event.type === 'ExternalTradeExecuted' || event.type === 'PortTradeSettled') {
+    if (event.type === 'PortTradeSettled') {
       trades.push({ kind: 'external', insideTown: false });
       continue;
     }

@@ -307,23 +307,11 @@ function milestoneOfEvent(
       const employee = strs(payload.employeeAgentIds).includes(actorId);
       if (!owner && !employee) return [];
       const id = str(payload.enterpriseId) ?? '';
-      const reason =
-        payload.reason === 'insolvent'
-          ? '停业破产'
-          : payload.reason === 'owner-departed'
-            ? '因创办人离开而停业'
-            : '停业';
+      const reason = payload.reason === 'owner-departed' ? '因创办人离开而停业' : '停业';
       return [
         make('enterprise', `${owner ? '我的企业' : '所在企业'} ${id} ${reason}`, [], {
           closesKey: `enterprise:${id}`,
         }),
-      ];
-    }
-    case 'EnterpriseBankruptcyDeclared': {
-      const id = str(payload.enterpriseId) ?? '';
-      if (input.enterpriseOwners.get(id) !== actorId) return [];
-      return [
-        make('enterprise', `我的企业 ${id} 被宣告破产`, [], { closesKey: `enterprise:${id}` }),
       ];
     }
     case 'AgentResidenceChanged': {

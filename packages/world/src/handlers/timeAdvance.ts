@@ -8,12 +8,7 @@ import {
   assertPublicLaborTimePolicy,
   publicPostVacancies,
 } from '../publicLabor';
-import {
-  advanceClock,
-  createSeededRandom,
-  rollProbabilityPercent,
-  refusalLine,
-} from '@aivilization/sim-core';
+import { advanceClock, createSeededRandom } from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
 import {
   progressResidentLaborEvents,
@@ -30,23 +25,11 @@ import {
   settleElapsedBodyInterval,
 } from '../residentRestTime';
 import {
-  calculateNetWorth,
-  decayExternalTradeBalance,
   rebalanceMarketPoolLiquidity,
-  validateExternalTradePolicy,
   type ExternalMarketLiquidityPolicy,
-  type ExternalTradePolicy,
 } from '@aivilization/economy';
-import type { AgentId, CommandEnvelope, LoanId } from '@aivilization/sim-core';
-import { isStateOwnedEnterprise, type EnterprisePolicy } from '@aivilization/enterprise';
-import {
-  applyCreditEvent,
-  assessLiquidAssets,
-  CREDIT_RISK_POLICY,
-  decideLiquidateCustomer,
-  CREDIT_SHARED_CASH_BUDGET_POLICY,
-  type BankState,
-} from '@aivilization/credit';
+import type { AgentId, CommandEnvelope } from '@aivilization/sim-core';
+import { type EnterprisePolicy } from '@aivilization/enterprise';
 import type { CreditPolicy } from '@aivilization/credit';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import {
@@ -55,35 +38,13 @@ import {
   type IndustryFactoryPolicy,
 } from '../industryFactoryModel';
 import {
-  decideCloseEnterpriseOnOwnerDeparture,
-  decideLeaveEnterprise,
-} from '@aivilization/enterprise';
-import {
-  applyPassivePhysiologicalDecay,
-  applySleepDeprivationHealthDecay,
-  applyStarvationHealthDecay,
-  applyStochasticIllnessHealthDecay,
   assertValidStochasticIllnessPolicy,
-  assertValidServiceQualityPolicy,
   assertValidLandValuePolicy,
   assertValidTownCalendarPolicy,
-  calculateStochasticIllnessProbabilityPercent,
   calculateCompletedRecruitmentCycleNumbers,
-  deriveEducationLevel,
-  evaluateAutomaticPromotion,
   evaluateEducationExamCycle,
-  evaluateIllnessDeath,
-  evaluateLifestyleTier,
-  evaluateOldAgeDeath,
-  evaluateOutMigrationDecision,
-  evaluatePhysiologicalSafetyNet,
   evaluateRegionalLandValue,
-  evaluateServiceQuality,
-  evaluateResidentialArrears,
   evaluateResidentialUpkeep,
-  evaluateRetirement,
-  evaluateSafetyNetSubsidy,
-  evaluateWellbeing,
   evaluateResidentMood,
   effectiveDietTier,
   illnessRiskPercentForInterval,
@@ -91,39 +52,24 @@ import {
   illnessHealthDecay,
   illnessRecoverAt,
   residentMoodTerms,
-  calculatePensionAccrual,
-  deriveAgentAgeMs,
-  deriveLifecycleStage,
   listTownDayPhaseStarts,
-  resolveAgentLifespanMs,
-  resolveResidentialUpkeepRate,
   resolveTownDayPhase,
   SOCIAL_RELATION_DECAY_POLICY_VERSION,
   settlePublicBudget,
-  progressResidentRest,
-  interruptResidentRest,
   resolveRecruitmentCycle,
   type EducationSystemPolicy,
   type EducationLevel,
   type LandValuePolicy,
-  type LifecyclePolicy,
   type LifestylePolicy,
-  type OutMigrationPolicy,
-  type PhysiologicalSafetyNetPolicy,
   type RecruitmentCyclePolicy,
   type PublicBudgetPolicy,
   type ResidentialUpkeepPolicy,
   type ResidentialAssignmentPolicy,
-  type ServiceQualityPolicy,
-  type TownPublicService,
-  type SafetyNetSubsidyPolicy,
   type SleepDeprivationHealthDecayPolicy,
-  type StarvationHealthDecayPolicy,
   type StochasticIllnessPolicy,
   type ConsumptionPolicy,
   type TaxPolicy,
   type TownCalendarPolicy,
-  type WellbeingPolicy,
   type ResidentMoodPolicy,
   type ResidentMoodSocialInputs,
 } from '@aivilization/society';
@@ -131,29 +77,19 @@ import { assertAdvanceSimulationTimePayload } from '../commands';
 import type { WorldEvent } from '../events';
 import {
   applyWorldEvent,
-  resolveAgentAgeAnchorMs,
   resolveAgentResidenceLocationId,
   type WorldAgentState,
   type WorldProjection,
 } from '../projection';
 import {
-  iterateMarketPoolsByRegion,
   regionIdFromPoolKey,
   resolveAgentRegion,
   resolveMarketPoolKey,
   resolveRegionId,
 } from '../regionalMarkets';
-import {
-  assertTownWeatherPolicy,
-  isTownWeatherTransitionDue,
-  listTownWeatherTransitionBoundaries,
-  sampleTownWeatherTransition,
-  type TownWeatherPolicy,
-} from '../weather';
 import { appendCompletedTravelArrivals } from './movement';
 import { appendEnterpriseLifecycleEvents } from './enterpriseLifecycle';
 import { appendCreditAccrualEvents } from './creditLifecycle';
-import { resolveRegionalServiceQualitySummary } from '../serviceQuality';
 import { makeEvent, makeMemoryEvent } from './shared';
 import {
   initialWorldMoodState,
@@ -171,9 +107,7 @@ export type AdvanceSimulationTimeInput = {
   readonly projection: WorldProjection;
   readonly randomSeed?: string;
   readonly sleepDeprivation?: SleepDeprivationHealthDecayPolicy;
-  readonly starvation?: StarvationHealthDecayPolicy;
   readonly stochasticIllness?: StochasticIllnessPolicy;
-  readonly weather?: TownWeatherPolicy;
   /**
    * Optional town-calendar policy (town-calendar-v1). When present,
    * AdvanceSimulationTime emits one TownDayPhaseChanged per crossed phase
@@ -182,47 +116,12 @@ export type AdvanceSimulationTimeInput = {
    * decay-free, byte-for-byte identical to legacy runs.
    */
   readonly calendar?: TownCalendarPolicy;
-  /**
-   * Optional versioned town-lifecycle policy. When present, the
-   * lifecycle block settles at the END of each settlement interval (the agent
-   * was alive for that interval's charges): stage transitions (AgentAged),
-   * forced retirement with the treasury pension (AgentRetired + PensionPaid),
-   * and pre-rolled-lifespan or illness deaths with full estate liquidation
-   * (EnterpriseEmployeeLeft, LoanWrittenOff/DepositForfeited, AgentDied).
-   * Omitted keeps the population static, byte-for-byte identical to legacy
-   * runs.
-   */
-  readonly lifecycle?: LifecyclePolicy;
-  /**
-   * Optional migration policy (town-migration-v2+). This owner-scoped handler
-   * settles departures; demand-driven arrivals are authority-scoped. When present, the
-   * population-turnover block additionally evaluates the CS2 NotHappy
-   * departure rule per agent and cadence: persistently unhappy agents leave
-   * town with the full estate liquidation (shared with death). Omitted keeps
-   * the population closed, byte-for-byte identical to legacy runs.
-   */
-  readonly migration?: OutMigrationPolicy;
   readonly residentialUpkeep?: ResidentialUpkeepPolicy;
   readonly residentialAssignment?: ResidentialAssignmentPolicy;
   readonly landValue?: LandValuePolicy;
-  /** Authority-scoped because service occupancy must be measured town-wide. */
-  readonly serviceQuality?: ServiceQualityPolicy;
-  /**
-   * Application-supplied, already-settled public-service funding for each
-   * service-quality boundary. A simulation-wide authority uses this to combine
-   * the owner partitions' real budget decisions without replaying their cash
-   * movements in the global projection. Omitted keeps the local event-derived
-   * funding path.
-   */
-  readonly serviceQualityFundingBySettledAt?: Readonly<
-    Record<number, Partial<Record<TownPublicService, number>>>
-  >;
-  readonly safetyNetSubsidy?: SafetyNetSubsidyPolicy;
-  readonly physiologicalSafetyNet?: PhysiologicalSafetyNetPolicy;
   readonly recruitmentCycle?: RecruitmentCyclePolicy;
   readonly consumption?: ConsumptionPolicy;
   readonly externalMarket?: ExternalMarketLiquidityPolicy;
-  readonly externalTrade?: ExternalTradePolicy;
   readonly publicBudget?: PublicBudgetPolicy;
   readonly enterprise?: EnterprisePolicy;
   readonly tax?: TaxPolicy;
@@ -244,14 +143,6 @@ export type AdvanceSimulationTimeInput = {
    */
   readonly lifestyle?: LifestylePolicy;
   /**
-   * Optional town-wellbeing policy. When present,
-   * AdvanceSimulationTime settles the durable per-agent wellbeing scalar after
-   * the physiology and safety-net effects (so it reads this tick's freshest
-   * axes) and emits WellbeingChanged whenever the value moves. Absent keeps
-   * runs wellbeing-free, byte-for-byte identical to legacy runs.
-   */
-  readonly wellbeing?: WellbeingPolicy;
-  /**
    * Optional resident-mood-v1 policy. When present, time advancement settles each resident's two
    * private dimensions (mood, stress), the actual work window behind overwork, and the continuous
    * illness (deterministic seeded onset, health decay, natural recovery). Absent keeps the town
@@ -265,18 +156,12 @@ export type AdvanceSimulationTimeInput = {
   readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
   /** Bodies this advance leaves alone: no hunger, tiredness, illness or mood settlement. */
   readonly bodyDecayExemptAgentIds?: ReadonlySet<string>;
-  readonly timeSettlementAmortization?: { readonly buckets: number };
   /** Industry S3: the use-space config and factory policy that advance line batch sessions. */
   readonly useSpace?: UseSpaceConfig;
   readonly industryFactory?: IndustryFactoryPolicy;
   readonly proficiency?: WorkProficiencyTerms;
   readonly nextSequence: number;
 };
-export function handleAdvanceSimulationTimeCommand(
-  input: AdvanceSimulationTimeInput,
-): WorldEvent[] {
-  return handleAdvanceSimulationTimeInterval(input);
-}
 /**
  * `events.reduce(applyWorldEvent, projection)` in a copy-on-write draft of its own: the folded
  * read model copies each table it writes once instead of once per event (RFC W2a D15(f)). The
@@ -291,84 +176,17 @@ function foldedProjection(
     events.reduce((folded, event) => applyWorldEventPrecisely(folded, event), projection),
   );
 }
-/**
- * Legacy journals (before cross-district boarding refused resting riders) could leave an active
- * rest session recorded at one place while its actor already had a journey that arrives at
- * another. The physical-housing evidence rule correctly refuses that overlap, so a resumed journal
- * closes the stale rest at the clock it is resumed from before time advances; new advances cannot
- * create the overlap. The interruption is an ordinary `ResidentRestSessionChanged` fact, not a
- * silent field repair.
- */
-function repairLegacyRestTravelConflict(input: AdvanceSimulationTimeInput): {
-  readonly events: readonly WorldEvent[];
-  readonly projection: WorldProjection;
-} {
-  if (!input.projection.physicalHousingRest || !input.projection.residentRest) {
-    return { events: [], projection: input.projection };
-  }
-  let projection = input.projection;
-  const events: WorldEvent[] = [];
-  const actorIds = Object.keys(projection.residentRest!.activeByActor).sort();
-  for (const actorId of actorIds) {
-    const id = projection.residentRest!.activeByActor[actorId];
-    if (id === undefined) continue;
-    const session = projection.residentRest!.sessions[id];
-    if (session === undefined || session.status !== 'active') continue;
-    const agent = projection.agents[actorId];
-    const transit = projection.transitByAgent?.[actorId];
-    const conflict =
-      (agent !== undefined && agent.locationId !== session.locationId) ||
-      (transit !== undefined && transit.toLocationId !== session.locationId);
-    if (!conflict) continue;
-    let current = session;
-    if (current.settledAt < projection.clock.now) {
-      const progressed = progressResidentRest(projection.residentRest!, id, projection.clock.now);
-      if (!progressed.accepted) throw Error(progressed.reason);
-      for (const event of progressed.events) {
-        const next = makeEvent(input, events.length, 'ResidentRestSessionChanged', {
-          previousRevision: event.previousRevision,
-          session: event.session,
-        });
-        projection = applyWorldEvent(projection, next);
-        events.push(next);
-      }
-      current = projection.residentRest!.sessions[id]!;
-    }
-    if (current.status !== 'active') continue;
-    const stopped = interruptResidentRest({
-      state: projection.residentRest!,
-      actorId,
-      id,
-      expectedRevision: current.revision,
-      at: projection.clock.now,
-    });
-    if (!stopped.accepted) throw Error(stopped.reason);
-    for (const event of stopped.events) {
-      const next = makeEvent(input, events.length, 'ResidentRestSessionChanged', {
-        previousRevision: event.previousRevision,
-        session: event.session,
-      });
-      projection = applyWorldEvent(projection, next);
-      events.push(next);
-    }
-  }
-  return { events, projection };
-}
-function handleAdvanceSimulationTimeInterval(
-  commandInput: AdvanceSimulationTimeInput,
+export function handleAdvanceSimulationTimeCommand(
+  input: AdvanceSimulationTimeInput,
 ): WorldEvent[] {
-  if (commandInput.stochasticIllness !== undefined) {
-    assertValidStochasticIllnessPolicy(commandInput.stochasticIllness);
+  if (input.stochasticIllness !== undefined) {
+    assertValidStochasticIllnessPolicy(input.stochasticIllness);
   }
-  const payload = assertAdvanceSimulationTimePayload(commandInput.command.payload);
-  const originalProjection = commandInput.projection;
-  const repair = repairLegacyRestTravelConflict(commandInput);
-  const input: AdvanceSimulationTimeInput =
-    repair.events.length === 0 ? commandInput : { ...commandInput, projection: repair.projection };
+  const payload = assertAdvanceSimulationTimePayload(input.command.payload);
   const previous = input.projection.clock;
   const next = advanceClock(previous, payload.deltaMs);
   assertPhysicalHousingTimeInterval(input.projection);
-  const events: WorldEvent[] = [...repair.events];
+  const events: WorldEvent[] = [];
   events.push(
     makeEvent(input, events.length, 'SimulationTimeAdvanced', {
       previous: { ...previous },
@@ -378,11 +196,6 @@ function handleAdvanceSimulationTimeInterval(
     }),
   );
   appendCompletedTravelArrivals({ input, events, nextSimulationTime: next.now });
-  appendWeatherTransitionEvent({
-    input,
-    events,
-    nextSimulationTime: next.now,
-  });
   appendTownDayPhaseChangedEvents({
     input,
     events,
@@ -396,29 +209,8 @@ function handleAdvanceSimulationTimeInterval(
     previousSimulationTime: previous.now,
     nextSimulationTime: next.now,
   });
-  appendExternalTradeBalanceDecayEvents({
-    input,
-    events,
-    previousSimulationTime: previous.now,
-    nextSimulationTime: next.now,
-  });
-  // A resident town settles each budget boundary in time order with its residents' cadences, so
-  // the budget sees the treasury of that moment whatever the advance length.
-  const budgetInSettlement =
-    input.projection.residentRest !== undefined && input.serviceQuality === undefined;
-  if (!budgetInSettlement)
-    appendPublicBudgetEvents({
-      input,
-      events,
-      previousSimulationTime: previous.now,
-      nextSimulationTime: next.now,
-    });
-  appendRegionalServiceQualityEvents({
-    input,
-    events,
-    previousSimulationTime: previous.now,
-    nextSimulationTime: next.now,
-  });
+  // Each budget boundary is settled in time order with the residents' cadences, so the budget sees
+  // the treasury of that moment whatever the advance length.
   // Land value re-evaluation precedes upkeep settlement so the same tick's
   // housing charges price against the freshly updated index timeline.
   const landValue = appendRegionalLandValueEvents({
@@ -427,49 +219,11 @@ function handleAdvanceSimulationTimeInterval(
     previousSimulationTime: previous.now,
     nextSimulationTime: next.now,
   });
-  // Enterprise tax audit fields and decisions must see town-wide events that
-  // precede them in this command (most importantly PublicBudgetSpent). Keeping
-  // the command's original projection here lets a later tax payload resurrect
-  // a stale treasury value even though replay applies the budget event first.
-  const projectionBeforeEnterprise = foldedProjection(originalProjection, events);
-  if (!input.projection.residentLabor)
-    appendEnterpriseLifecycleEvents({
-      command: input.command,
-      projection: projectionBeforeEnterprise,
-      nextSequence: input.nextSequence,
-      events,
-      previousSimulationTime: previous.now,
-      nextSimulationTime: next.now,
-      ...(input.enterprise === undefined ? {} : { policy: input.enterprise }),
-      ...(input.tax === undefined ? {} : { tax: input.tax }),
-    });
-
-  if (
-    input.projection.residentRest === undefined &&
-    input.sleepDeprivation === undefined &&
-    input.starvation === undefined &&
-    input.stochasticIllness === undefined &&
-    input.weather === undefined &&
-    input.calendar === undefined &&
-    input.lifecycle === undefined &&
-    input.migration === undefined &&
-    input.residentialUpkeep === undefined &&
-    input.safetyNetSubsidy === undefined &&
-    input.physiologicalSafetyNet === undefined &&
-    input.recruitmentCycle === undefined &&
-    input.credit === undefined &&
-    input.wellbeing === undefined &&
-    input.mood === undefined &&
-    input.educationSystem?.enabled !== true
-  ) {
-    return events;
-  }
-
   // Fold every town-wide event emitted above before household settlement.
   // This is the in-command read model: dividends, enterprise closures, public
   // spending, arrivals, and other earlier facts must affect later charges,
   // credit collection, pensions, and subsidies exactly as replay order does.
-  const preSettlementProjection = foldedProjection(originalProjection, events);
+  const preSettlementProjection = foldedProjection(input.projection, events);
   // Travel arrivals are also emitted above, but residential settlement
   // deliberately segments the interval at each arrivesAt. Keep the interval's
   // starting location/transit view while carrying every other evolved field
@@ -488,117 +242,53 @@ function handleAdvanceSimulationTimeInterval(
       (agent) => passive.has(agent.agentId) && !isAgentOnOutwork(input.projection, agent.agentId),
     )
     .sort((left, right) =>
-      input.projection.residentLabor
-        ? left.agentId < right.agentId
-          ? -1
-          : left.agentId > right.agentId
-            ? 1
-            : 0
-        : left.agentId.localeCompare(right.agentId),
+      left.agentId < right.agentId ? -1 : left.agentId > right.agentId ? 1 : 0,
     );
   const physiologyByAgent = new Map<AgentId, WorldAgentState['physiology']>();
   const balanceByAgent = new Map<AgentId, number>();
   const arrearsByAgent = new Map<AgentId, number>();
-  const tierByAgent = new Map<AgentId, number>();
-  const wellbeingByAgent = new Map<AgentId, number>();
   // resident-mood-v1: durable private state across the catch-up intervals of one advance, seeded
   // from the projection. The mood slice is absent in every town that did not enable the policy.
   const moodByAgent = new Map<AgentId, WorldMoodState>();
-  // Lifecycle block bookkeeping: agents that died or retired during this
-  // advance. Dead agents are excluded from every later settlement of the same
-  // advance (their projection entry is gone; the fallback in the interval
-  // agents list would otherwise resurrect the stale snapshot); both sets also
-  // cancel pending job/exam applications resolved after the settlement loop.
-  const deceasedAgentIds = new Set<AgentId>();
-  const retiredAgentIds = new Set<AgentId>();
-
-  // Optional per-agent settlement amortization: each agent settles only when its
-  // stable bucket matches the current tick. Missed cadences are replayed one by
-  // one so probabilistic and stateful effects retain their per-tick semantics.
-  const amortization = input.timeSettlementAmortization;
   if (input.projection.residentRest) assertResidentRestTimeCompatibility(input);
-  if (amortization !== undefined) {
-    if (!Number.isInteger(amortization.buckets) || amortization.buckets < 1) {
-      throw new Error('timeSettlementAmortization.buckets must be a positive integer');
-    }
-    if (payload.deltaMs <= 0) {
-      throw new Error('timeSettlementAmortization requires a positive deltaMs cadence');
-    }
-  }
-  const settlementTickIndex =
-    amortization === undefined ? 0 : Math.floor(next.now / payload.deltaMs);
-  const previousSettledAt = (agent: WorldAgentState): number =>
-    input.projection.timeSettlementByAgent?.[agent.agentId] ?? resolveAgentAgeAnchorMs(agent);
-  const shouldSettleAgent = (agent: WorldAgentState): boolean =>
-    amortization === undefined ||
-    settlementTickIndex % amortization.buckets ===
-      hashAgentSettlementBucket(agent.agentId) % amortization.buckets;
-  // Versioned turnover effects own independent simulation-time grids. Use the
-  // UNION of their boundaries: choosing the minimum cadence and executing
-  // every policy on that grid makes an hourly starvation policy accidentally
-  // multiply daily lifecycle and migration rolls. Exact v1 policies retain
-  // the historical shared-minimum grid, while v2+ policies are gated to their
-  // own boundaries below.
   assertPublicLaborTimePolicy(input.projection, input);
-  const turnoverSettlementCadencesMs = [
-    ...(input.projection.publicLabor
-      ? [
-          input.projection.publicLabor.configuration.policy.cadenceMs,
-          ...(input.recruitmentCycle ? [input.recruitmentCycle.cycleDurationMs] : []),
-        ]
-      : []),
-    ...(input.projection.residentLabor
-      ? [
-          input.projection.residentLabor.configuration.policy.cadenceMs,
-          ...(input.enterprise?.solvency ? [input.enterprise.solvency.evaluationCadenceMs] : []),
-          ...(input.enterprise?.dividend ? [input.enterprise.dividend.paymentCadenceMs] : []),
-        ]
-      : []),
-    ...(input.projection.residentStudy
-      ? [input.projection.residentStudy.configuration.source.formalPromotionCadenceMs]
-      : []),
-    ...(input.projection.residentRest ? [input.projection.residentRest.policy.cadenceMs] : []),
-    ...(input.mood === undefined ? [] : [residentMoodTerms(input.mood).checkCadenceMs]),
-    ...(input.lifecycle === undefined ? [] : [input.lifecycle.settlementCadenceMs]),
-    ...(input.migration === undefined ? [] : [input.migration.settlementCadenceMs]),
-    ...(input.starvation === undefined ? [] : [input.starvation.settlementCadenceMs]),
-    ...(input.stochasticIllness?.settlementCadenceMs === undefined || input.mood !== undefined
-      ? []
-      : [input.stochasticIllness.settlementCadenceMs]),
-  ];
-  const usesLegacySharedTurnoverGrid =
-    input.starvation?.policyVersion === 'starvation-health-decay-v1';
   const settlementCadencesMs =
     next.now === previous.now
       ? []
-      : usesLegacySharedTurnoverGrid
-        ? [Math.min(payload.deltaMs, ...turnoverSettlementCadencesMs)]
-        : [
-            ...turnoverSettlementCadencesMs,
-            ...(amortization === undefined ? [] : [payload.deltaMs]),
-          ];
+      : [
+          ...(input.projection.publicLabor
+            ? [
+                input.projection.publicLabor.configuration.policy.cadenceMs,
+                ...(input.recruitmentCycle ? [input.recruitmentCycle.cycleDurationMs] : []),
+              ]
+            : []),
+          ...(input.projection.residentLabor
+            ? [
+                input.projection.residentLabor.configuration.policy.cadenceMs,
+                ...(input.enterprise?.dividend ? [input.enterprise.dividend.paymentCadenceMs] : []),
+              ]
+            : []),
+          ...(input.projection.residentStudy
+            ? [input.projection.residentStudy.configuration.source.formalPromotionCadenceMs]
+            : []),
+          ...(input.projection.residentRest
+            ? [input.projection.residentRest.policy.cadenceMs]
+            : []),
+          ...(input.mood === undefined ? [] : [residentMoodTerms(input.mood).checkCadenceMs]),
+        ];
   const settlementIntervalsByAgent = new Map(
     allAgents.map((agent) => [
       agent.agentId,
-      shouldSettleAgent(agent)
-        ? amortization === undefined
-          ? settlementCadencesMs.length === 0
-            ? [{ previousSimulationTime: previous.now, currentSimulationTime: next.now }]
-            : createSettlementIntervalsForCadences({
-                previousSettledAt: previous.now,
-                nextSettledAt: next.now,
-                cadencesMs: settlementCadencesMs,
-              })
-          : createSettlementIntervalsForCadences({
-              previousSettledAt: previousSettledAt(agent),
-              nextSettledAt: next.now,
-              cadencesMs:
-                settlementCadencesMs.length === 0 ? [payload.deltaMs] : settlementCadencesMs,
-            })
-        : [],
+      settlementCadencesMs.length === 0
+        ? [{ previousSimulationTime: previous.now, currentSimulationTime: next.now }]
+        : createSettlementIntervalsForCadences({
+            previousSettledAt: previous.now,
+            nextSettledAt: next.now,
+            cadencesMs: settlementCadencesMs,
+          }),
     ]),
   );
-  if (input.projection.residentRest || input.mood !== undefined) {
+  if (input.projection.residentRest) {
     // Every resident's intervals are also cut at every job's boundaries. Only a boundary inside the
     // advance can cut one, and cutting twice at the same moment changes nothing.
     const workEndsByMaker = new Map<string, number[]>();
@@ -746,14 +436,10 @@ function handleAdvanceSimulationTimeInterval(
     .filter((id) => input.projection.agents[id] !== undefined && !passive.has(id))
     .sort();
   for (const currentSettlementTime of settlementTimes) {
-    if (budgetInSettlement) settleBudgetThrough(currentSettlementTime);
+    settleBudgetThrough(currentSettlementTime);
     let eventStart = events.length;
     const agents = (endingAt.get(currentSettlementTime) ?? [])
-      .filter(
-        (agent) =>
-          !deceasedAgentIds.has(agent.agentId) &&
-          input.bodyDecayExemptAgentIds?.has(agent.agentId) !== true,
-      )
+      .filter((agent) => input.bodyDecayExemptAgentIds?.has(agent.agentId) !== true)
       .map((agent) => settlementProjection.agents[agent.agentId] ?? agent);
     const currentInterval = (agent: WorldAgentState) => {
       const interval = intervalEndingAt.get(agent.agentId)?.get(currentSettlementTime);
@@ -825,149 +511,6 @@ function handleAdvanceSimulationTimeInterval(
           );
       }
     }
-    if (input.sleepDeprivation !== undefined && !settlementProjection.residentRest) {
-      for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        appendPhysiologyTimeEffect({
-          input,
-          events,
-          physiologyByAgent,
-          agent,
-          reason: 'sleep-deprivation',
-          nextPhysiology: applySleepDeprivationHealthDecay({
-            ...getCurrentPhysiology(physiologyByAgent, agent),
-            durationSeconds: agentDurationSeconds(agent),
-            energyThreshold: input.sleepDeprivation.energyThreshold,
-            healthDecayPerSecond: input.sleepDeprivation.healthDecayPerSecond,
-            minHealth: input.sleepDeprivation.minHealth,
-          }),
-        });
-      }
-    }
-
-    if (
-      input.stochasticIllness !== undefined &&
-      input.mood === undefined &&
-      isPolicySettlementDue({
-        policyVersion: input.stochasticIllness.policyVersion,
-        settlementCadenceMs: input.stochasticIllness.settlementCadenceMs,
-        currentSimulationTime: currentSettlementTime,
-      })
-    ) {
-      for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        const probabilityPercent = calculateStochasticIllnessProbabilityPercent({
-          illnessProbabilityPercentPerHour:
-            input.stochasticIllness.illnessProbabilityPercentPerHour,
-          durationSeconds:
-            input.stochasticIllness.settlementCadenceMs === undefined
-              ? agentDurationSeconds(agent)
-              : resolveCadenceElapsedMs({
-                  agent,
-                  currentSimulationTime: currentSettlementTime,
-                  settlementCadenceMs: input.stochasticIllness.settlementCadenceMs,
-                }) / 1000,
-        });
-        const illnessOccurs = rollProbabilityPercent(
-          probabilityPercent,
-          createSeededRandom(
-            createStochasticIllnessSeed({
-              input,
-              payload,
-              ...(input.stochasticIllness.policyVersion === undefined
-                ? {}
-                : { policyVersion: input.stochasticIllness.policyVersion }),
-              agentId: agent.agentId,
-              ...(input.stochasticIllness.policyVersion !== undefined || amortization !== undefined
-                ? { evaluatedAt: currentInterval(agent).currentSimulationTime }
-                : {}),
-            }),
-          ),
-        );
-        appendPhysiologyTimeEffect({
-          input,
-          events,
-          physiologyByAgent,
-          agent,
-          reason: 'stochastic-illness',
-          nextPhysiology: applyStochasticIllnessHealthDecay({
-            ...getCurrentPhysiology(physiologyByAgent, agent),
-            illnessOccurs,
-            healthDamage: input.stochasticIllness.healthDamage,
-            minHealth: input.stochasticIllness.minHealth,
-          }),
-        });
-      }
-    }
-
-    // Passive physiological decay (town-calendar-v1) settles after the active
-    // physiology effects and before wellbeing so the same tick's wellbeing
-    // reads the decayed energy/satiety. The decay is linear and floored at
-    // zero — strictly additive — yet it still replays interval by interval so
-    // amortized catch-up matches the per-cadence event sequence.
-    if (input.calendar !== undefined && !settlementProjection.residentRest) {
-      for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        const interval = currentInterval(agent);
-        appendPhysiologyTimeEffect({
-          input,
-          events,
-          physiologyByAgent,
-          agent,
-          reason: 'passive-decay',
-          nextPhysiology: applyPassivePhysiologicalDecay({
-            previous: getCurrentPhysiology(physiologyByAgent, agent),
-            elapsedMs: interval.currentSimulationTime - interval.previousSimulationTime,
-            decay: input.calendar.physiologicalDecay,
-          }),
-        });
-      }
-    }
-
-    // Starvation observes the post-calendar satiety value for this cadence.
-    // Its policy cadence participates in interval enumeration above, so the
-    // threshold crossing and health loss replay identically for merged and
-    // step-by-step advances.
-    if (
-      input.starvation !== undefined &&
-      isPolicySettlementDue({
-        policyVersion: input.starvation.policyVersion,
-        settlementCadenceMs: input.starvation.settlementCadenceMs,
-        currentSimulationTime: currentSettlementTime,
-      })
-    ) {
-      for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        const interval = currentInterval(agent);
-        appendPhysiologyTimeEffect({
-          input,
-          events,
-          physiologyByAgent,
-          agent,
-          reason: 'starvation',
-          nextPhysiology: applyStarvationHealthDecay({
-            ...getCurrentPhysiology(physiologyByAgent, agent),
-            elapsedMs:
-              input.starvation.policyVersion === 'starvation-health-decay-v1'
-                ? interval.currentSimulationTime - interval.previousSimulationTime
-                : resolveCadenceElapsedMs({
-                    agent,
-                    currentSimulationTime: currentSettlementTime,
-                    settlementCadenceMs: input.starvation.settlementCadenceMs,
-                  }),
-            policy: input.starvation,
-          }),
-        });
-      }
-    }
 
     // resident-mood-v1: mood/stress, the actual work window and the continuous illness settle in
     // the same interval as the body's physiology, after every passive/active physiological effect
@@ -986,50 +529,8 @@ function handleAdvanceSimulationTimeInterval(
       });
     }
 
-    // Automatic promotion inside the compulsory stage fires at most once per
-    // agent and tick: the event sets `educationLevel`, so later settlements
-    // read the promoted state from the settlement projection. Agents without a
-    // recorded level climb from 0 (catch-up, one level per tick, capped at the
-    // compulsory stage — exam-gated levels never auto-advance).
-    if (input.educationSystem?.enabled === true && !settlementProjection.residentStudy) {
-      const educationPolicy = input.educationSystem;
-      for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        const settledAgent = settlementProjection.agents[agent.agentId] ?? agent;
-        // Missing persisted level derives from the score with the SAME domain
-        // function every read path uses (decision context, exams, production)
-        // — otherwise a high-score legacy seed would read as university on
-        // the read path yet restart promotion from level 0 on the write path.
-        const level =
-          settledAgent.educationLevel ??
-          deriveEducationLevel(settledAgent.educationScore, educationPolicy);
-        const nextLevel = evaluateAutomaticPromotion({
-          level,
-          score: settledAgent.educationScore,
-          policy: educationPolicy,
-        });
-        if (nextLevel === null) {
-          continue;
-        }
-        events.push(
-          makeEvent(input, events.length, 'EducationLevelChanged', {
-            agentId: agent.agentId,
-            previousLevel: level,
-            nextLevel,
-            reason: 'compulsory-automatic-promotion',
-          }),
-        );
-      }
-    }
-
     if (input.residentialUpkeep !== undefined) {
       for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        let currentTier = tierByAgent.get(agent.agentId) ?? agent.residentialTier;
         const residenceLocationId =
           input.residentialAssignment === undefined
             ? undefined
@@ -1064,7 +565,7 @@ function handleAdvanceSimulationTimeInterval(
           const startSeconds = segmentStartSeconds;
           segmentStartSeconds += segment.durationSeconds;
           const decision = evaluateResidentialUpkeep({
-            residentialTier: currentTier,
+            residentialTier: agent.residentialTier,
             balance: getCurrentBalance(balanceByAgent, agent),
             durationSeconds: segment.durationSeconds,
             startSeconds,
@@ -1109,149 +610,18 @@ function handleAdvanceSimulationTimeInterval(
           }
           const previousArrears = arrearsByAgent.get(agent.agentId) ?? agent.upkeepArrears ?? 0;
           const nextArrears = previousArrears + decision.unpaidAmount;
-          // The arrears threshold prices against the same effective rate the
-          // segment charge used, so land value pressure cannot desync the two.
-          const effectiveCostPerHour = resolveResidentialUpkeepRate({
-            residentialTier: currentTier,
-            policy: input.residentialUpkeep,
-            ...(segment.landValueIndex === undefined
-              ? {}
-              : { landValueIndex: segment.landValueIndex }),
-          });
-          const arrearsDecision = evaluateResidentialArrears({
-            residentialTier: currentTier,
-            nextArrears,
-            policy: input.residentialUpkeep,
-            ...(effectiveCostPerHour === undefined ? {} : { effectiveCostPerHour }),
-          });
-          if (arrearsDecision.status === 'downgrade') {
-            const downgradeOffset = events.length;
-            events.push(
-              makeEvent(input, downgradeOffset, 'ResidentialTierDowngraded', {
-                agentId: agent.agentId,
-                previousResidentialTier: arrearsDecision.previousResidentialTier,
-                nextResidentialTier: arrearsDecision.nextResidentialTier,
-                arrearsCleared: arrearsDecision.arrearsCleared,
-                reason: 'upkeep-arrears',
-              }),
-            );
-            events.push(
-              makeMemoryEvent(input, events.length, {
-                agentId: agent.agentId,
-                summary: `Could not pay residential upkeep for too long and was downgraded from tier ${arrearsDecision.previousResidentialTier} to tier ${arrearsDecision.nextResidentialTier}.`,
-                status: 'failed',
-                sourceEventOffsets: [downgradeOffset],
-                tags: ['residential-downgrade', 'upkeep-arrears'],
-                consolidationHint: {
-                  kind: 'caution',
-                  patternKey: 'residential-downgrade:upkeep-arrears',
-                  statement:
-                    'Persistently unpaid residential upkeep leads to a forced downgrade to a lower housing tier.',
-                },
-              }),
-            );
-            currentTier = arrearsDecision.nextResidentialTier;
-            tierByAgent.set(agent.agentId, arrearsDecision.nextResidentialTier);
-            arrearsByAgent.set(agent.agentId, 0);
-          } else {
-            events.push(
-              makeEvent(input, events.length, 'ResidentialUpkeepArrearsUpdated', {
-                ...publicHousingSource(input.projection),
-                agentId: agent.agentId,
-                previousArrears,
-                nextArrears,
-                reason: 'upkeep-arrears',
-              }),
-            );
-            arrearsByAgent.set(agent.agentId, nextArrears);
-          }
+          events.push(
+            makeEvent(input, events.length, 'ResidentialUpkeepArrearsUpdated', {
+              ...publicHousingSource(input.projection),
+              agentId: agent.agentId,
+              previousArrears,
+              nextArrears,
+              reason: 'upkeep-arrears',
+            }),
+          );
+          arrearsByAgent.set(agent.agentId, nextArrears);
         }
       }
-    }
-
-    if (input.safetyNetSubsidy !== undefined) {
-      // When the projection carries a public treasury, subsidies are paid from it
-      // (transfer, supply unchanged) instead of minted; the per-tick running
-      // balance tracks subsidies already emitted this tick, mirroring
-      // balanceByAgent.
-      const treasuryFunded = settlementProjection.treasury !== undefined;
-      let treasuryBalance = settlementProjection.treasury ?? 0;
-      // liquid-asset-assessment-v1 (E-09): the means test counts the deposit the resident could
-      // withdraw today, so parking cash in the bank does not qualify anyone for relief. The
-      // wallet still moves by exactly the subsidy.
-      const liquidAssetsPolicy = settlementProjection.townSafeguards?.policy.liquidAssets;
-      for (const agent of agents) {
-        if (!shouldSettleAgent(agent)) {
-          continue;
-        }
-        const walletBalance = getCurrentBalance(balanceByAgent, agent);
-        const decision = evaluateSafetyNetSubsidy({
-          balance: liquidAssetsPolicy
-            ? assessLiquidAssets({
-                bank: creditBank,
-                agentId: agent.agentId,
-                walletBalance: Math.max(0, walletBalance),
-                policy: liquidAssetsPolicy,
-              }).liquidAssets
-            : walletBalance,
-          minimumBalance: input.safetyNetSubsidy.minimumBalance,
-          maxSubsidy: input.safetyNetSubsidy.maxSubsidy,
-          ...(treasuryFunded ? { treasuryBalance } : {}),
-        });
-        if (decision.status === 'ineligible') {
-          continue;
-        }
-        const previousBalance = liquidAssetsPolicy ? walletBalance : decision.previousBalance;
-        const nextBalance = liquidAssetsPolicy
-          ? walletBalance + decision.amount
-          : decision.nextBalance;
-        events.push(
-          makeEvent(input, events.length, 'SubsidyPaid', {
-            agentId: agent.agentId,
-            amount: decision.amount,
-            previousBalance,
-            nextBalance,
-            reason: 'safety-net',
-            ...(treasuryFunded ? { fundingSource: 'treasury' as const } : {}),
-          }),
-        );
-        balanceByAgent.set(agent.agentId, nextBalance);
-        if (treasuryFunded) {
-          treasuryBalance -= decision.amount;
-        }
-      }
-    }
-
-    if (input.physiologicalSafetyNet !== undefined) {
-      appendPhysiologicalSafetyNetEvents({
-        input,
-        events,
-        agents,
-        physiologyByAgent,
-        projection: settlementProjection,
-        previousSimulationTime: (agent) => currentInterval(agent).previousSimulationTime,
-        currentSimulationTime: (agent) => currentInterval(agent).currentSimulationTime,
-        policy: input.physiologicalSafetyNet,
-      });
-    }
-
-    // Wellbeing settles after the physiology and safety-net effects so it reads
-    // this tick's freshest axes, balances, and arrears from the running maps.
-    if (input.wellbeing !== undefined) {
-      appendWellbeingEvents({
-        input,
-        events,
-        agents,
-        physiologyByAgent,
-        balanceByAgent,
-        arrearsByAgent,
-        tierByAgent,
-        wellbeingByAgent,
-        projection: settlementProjection,
-        intervalFor: currentInterval,
-        policy: input.wellbeing,
-        ...(input.lifestyle === undefined ? {} : { lifestyle: input.lifestyle }),
-      });
     }
 
     // Credit daily accrual settles after household charges and safety nets so
@@ -1393,52 +763,6 @@ function handleAdvanceSimulationTimeInterval(
           balanceByAgent.set(agent.agentId, settlementProjection.agents[agent.agentId]!.balance);
     }
 
-    // Lifecycle settles at the END of each interval: the agent was alive for
-    // this interval's charges and benefits, and aging/retirement/death take
-    // effect from the next interval on. The block re-folds its own events so
-    // the next interval (and the recruitment/exam cycles below) read
-    // post-lifecycle state — released jobs, gone agents.
-    const lifecycleDue =
-      input.lifecycle !== undefined &&
-      isPolicySettlementDue({
-        policyVersion: input.lifecycle.policyVersion,
-        settlementCadenceMs: input.lifecycle.settlementCadenceMs,
-        currentSimulationTime: currentSettlementTime,
-      });
-    const migrationDue =
-      input.migration !== undefined &&
-      isPolicySettlementDue({
-        policyVersion: input.migration.policyVersion,
-        settlementCadenceMs: input.migration.settlementCadenceMs,
-        currentSimulationTime: currentSettlementTime,
-      });
-    const starvationDue =
-      input.starvation !== undefined &&
-      isPolicySettlementDue({
-        policyVersion: input.starvation.policyVersion,
-        settlementCadenceMs: input.starvation.settlementCadenceMs,
-        currentSimulationTime: currentSettlementTime,
-      });
-    if (lifecycleDue || migrationDue || starvationDue) {
-      const lifecycleStart = events.length;
-      creditBank = appendLifecycleSettlementEvents({
-        handlerInput: input,
-        payload,
-        policy: lifecycleDue ? input.lifecycle : undefined,
-        ...(starvationDue ? { starvation: input.starvation } : {}),
-        ...(migrationDue ? { migration: input.migration } : {}),
-        events,
-        agents,
-        projection: settlementProjection,
-        bank: creditBank,
-        physiologyByAgent,
-        balanceByAgent,
-        intervalFor: currentInterval,
-        deceasedAgentIds,
-        retiredAgentIds,
-      });
-      fold(events.slice(lifecycleStart));
-    }
     if (settlementProjection.publicLabor) {
       if (input.recruitmentCycle) {
         const recruitmentStart = events.length;
@@ -1449,7 +773,6 @@ function handleAdvanceSimulationTimeInterval(
           previousSimulationTime: currentSettlementTime - 1,
           nextSimulationTime: currentSettlementTime,
           policy: input.recruitmentCycle,
-          excludeAgentIds: excludeFromApplicationSettlement(deceasedAgentIds, retiredAgentIds),
         });
         fold(events.slice(recruitmentStart));
       }
@@ -1467,36 +790,7 @@ function handleAdvanceSimulationTimeInterval(
     }
   }
 
-  if (budgetInSettlement) settleBudgetThrough(next.now);
-
-  if (amortization !== undefined) {
-    for (const agent of allAgents) {
-      if (!shouldSettleAgent(agent) || deceasedAgentIds.has(agent.agentId)) {
-        continue;
-      }
-      events.push(
-        makeEvent(input, events.length, 'AgentTimeEffectsSettled', {
-          agentId: agent.agentId,
-          previousSettledAt: previousSettledAt(agent),
-          nextSettledAt: next.now,
-        }),
-      );
-    }
-  }
-
-  if (input.recruitmentCycle !== undefined && !input.projection.publicLabor) {
-    appendRecruitmentCycleEvents({
-      input,
-      projection: settlementProjection,
-      events,
-      previousSimulationTime: previous.now,
-      nextSimulationTime: next.now,
-      policy: input.recruitmentCycle,
-      ...(deceasedAgentIds.size === 0 && retiredAgentIds.size === 0
-        ? {}
-        : { excludeAgentIds: excludeFromApplicationSettlement(deceasedAgentIds, retiredAgentIds) }),
-    });
-  }
+  settleBudgetThrough(next.now);
 
   if (input.educationSystem?.enabled === true) {
     appendEducationExamCycleEvents({
@@ -1506,7 +800,6 @@ function handleAdvanceSimulationTimeInterval(
       previousSimulationTime: previous.now,
       nextSimulationTime: next.now,
       policy: input.educationSystem,
-      ...(deceasedAgentIds.size === 0 ? {} : { excludeAgentIds: deceasedAgentIds }),
     });
   }
 
@@ -1583,59 +876,6 @@ function appendExternalMarketRebalanceEvents(input: {
   }
 }
 
-/**
- * Decays every rolling external-trade balance once per crossed policy cadence
- * boundary (global cadence, no per-agent bucketing: the balances are
- * town-wide). Compounding is applied boundary-by-boundary so multi-cadence
- * jumps reproduce per-cadence semantics exactly. No-op while the policy is
- * absent or no trade has ever created the slice.
- */
-function appendExternalTradeBalanceDecayEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly previousSimulationTime: number;
-  readonly nextSimulationTime: number;
-}): void {
-  const policy = input.input.externalTrade;
-  if (policy === undefined) {
-    return;
-  }
-  validateExternalTradePolicy(policy);
-  const balances = input.input.projection.externalTrade?.balancesByCommodity;
-  if (balances === undefined) {
-    return;
-  }
-  const cycles = calculateCompletedRecruitmentCycleNumbers({
-    previousSimulationTime: input.previousSimulationTime,
-    nextSimulationTime: input.nextSimulationTime,
-    cycleDurationMs: policy.cadenceMs,
-  });
-  let current: Readonly<Record<string, number>> = balances;
-  for (const cycle of cycles) {
-    const settledAt = (cycle + 1) * policy.cadenceMs;
-    const next: Record<string, number> = Object.fromEntries(
-      Object.entries(current).map(([commodityName, balance]) => [
-        commodityName,
-        decayExternalTradeBalance({ balance, policy }),
-      ]),
-    );
-    if (
-      Object.entries(next).every(([commodityName, balance]) => balance === current[commodityName])
-    ) {
-      continue;
-    }
-    input.events.push(
-      makeEvent(input.input, input.events.length, 'ExternalTradeBalancesDecayed', {
-        policyVersion: policy.policyVersion,
-        balancesBefore: { ...current },
-        balancesAfter: next,
-        decayedAt: settledAt,
-      }),
-    );
-    current = next;
-  }
-}
-
 function appendPublicBudgetEvents(input: {
   readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
   readonly events: WorldEvent[];
@@ -1673,122 +913,6 @@ function appendPublicBudgetEvents(input: {
 }
 
 /**
- * Settles town-wide regional service quality after public-budget allocation.
- * Each crossed boundary is evaluated independently; in-window travel arrivals
- * are applied before the first boundary at or after their `arrivesAt`, keeping
- * merged advances equivalent to cadence-by-cadence advancement.
- */
-function appendRegionalServiceQualityEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly previousSimulationTime: number;
-  readonly nextSimulationTime: number;
-}): void {
-  const policy = input.input.serviceQuality;
-  if (policy === undefined) return;
-  assertValidServiceQualityPolicy(policy);
-  const cycles = calculateCompletedRecruitmentCycleNumbers({
-    previousSimulationTime: input.previousSimulationTime,
-    nextSimulationTime: input.nextSimulationTime,
-    cycleDurationMs: policy.cadenceMs,
-  });
-  if (cycles.length === 0) return;
-
-  const projection = input.input.projection;
-  const locationsById = projection.locations;
-  const regionIds = [
-    ...new Set(Object.values(locationsById).map((location) => resolveRegionId(location.regionId))),
-  ].sort((left, right) => left.localeCompare(right));
-  const locationByAgent = new Map(
-    Object.values(projection.agents).map((agent) => [agent.agentId, agent.locationId] as const),
-  );
-  const arrivals = Object.values(projection.transitByAgent ?? {}).sort(
-    (left, right) => left.arrivesAt - right.arrivesAt || left.agentId.localeCompare(right.agentId),
-  );
-  let arrivalCursor = 0;
-  const qualityByKey = new Map<string, number>();
-  for (const [regionId, services] of Object.entries(projection.regionalServiceQualities ?? {})) {
-    for (const service of ['education', 'healthcare'] as const) {
-      const state = services[service];
-      if (state !== undefined) qualityByKey.set(`${regionId}:${service}`, state.quality);
-    }
-  }
-
-  for (const cycle of cycles) {
-    const settledAt = (cycle + 1) * policy.cadenceMs;
-    while (arrivalCursor < arrivals.length && arrivals[arrivalCursor]!.arrivesAt <= settledAt) {
-      const arrival = arrivals[arrivalCursor]!;
-      locationByAgent.set(arrival.agentId, arrival.toLocationId);
-      arrivalCursor += 1;
-    }
-    const fundingByService =
-      input.input.serviceQualityFundingBySettledAt?.[settledAt] ??
-      collectPublicServiceFunding(input.events, settledAt);
-    for (const regionId of regionIds) {
-      for (const service of [
-        'education',
-        'healthcare',
-      ] as const satisfies readonly TownPublicService[]) {
-        const serviceLocationIds = new Set(
-          Object.values(locationsById)
-            .filter(
-              (location) =>
-                resolveRegionId(location.regionId) === regionId && location.kind === service,
-            )
-            .map((location) => location.locationId),
-        );
-        const capacity = Object.values(locationsById)
-          .filter((location) => serviceLocationIds.has(location.locationId))
-          .reduce((total, location) => total + (location.capacity ?? 0), 0);
-        const occupancy = [...locationByAgent.values()].filter(
-          (locationId) => locationId !== null && serviceLocationIds.has(locationId),
-        ).length;
-        const evaluation = evaluateServiceQuality({
-          inputs: {
-            service,
-            fundedAmount: fundingByService[service] ?? 0,
-            occupancy,
-            capacity,
-          },
-          policy,
-        });
-        const qualityKey = `${regionId}:${service}`;
-        const previousQuality = qualityByKey.get(qualityKey) ?? null;
-        input.events.push(
-          makeEvent(input.input, input.events.length, 'RegionalServiceQualityUpdated', {
-            regionId,
-            previousQuality,
-            ...evaluation,
-            policyVersion: policy.policyVersion,
-            settledAt,
-            reason: 'service-quality-cadence',
-          }),
-        );
-        qualityByKey.set(qualityKey, evaluation.quality);
-      }
-    }
-  }
-}
-
-function collectPublicServiceFunding(
-  events: readonly WorldEvent[],
-  settledAt: number,
-): Partial<Record<TownPublicService, number>> {
-  const result: Partial<Record<TownPublicService, number>> = {};
-  for (const event of events) {
-    if (
-      event.type !== 'PublicBudgetSpent' ||
-      event.payload.settledAt !== settledAt ||
-      (event.payload.service !== 'education' && event.payload.service !== 'healthcare')
-    ) {
-      continue;
-    }
-    result[event.payload.service] = (result[event.payload.service] ?? 0) + event.payload.amount;
-  }
-  return result;
-}
-
-/**
  * Re-evaluates the smoothed per-region land value index at every policy
  * cadence boundary crossed by this advance. Multiple crossed boundaries are
  * replayed one lerp step at a time (the smoothing is stateful and must not be
@@ -1817,20 +941,6 @@ function appendRegionalLandValueEvents(input: {
   }
   assertValidLandValuePolicy(policy);
   const projection = input.input.projection;
-  const authoritativeUpdates = (projection.pendingRegionalLandValueUpdates ?? []).filter(
-    (update) =>
-      update.settledAt > input.previousSimulationTime &&
-      update.settledAt <= input.nextSimulationTime,
-  );
-  if (authoritativeUpdates.length > 0) {
-    return {
-      timeline: createAuthoritativeRegionalLandValueTimeline({
-        projection,
-        updates: authoritativeUpdates,
-        policyVersion: policy.policyVersion,
-      }),
-    };
-  }
   const landValueByRegion = new Map<string, number>(
     Object.entries(projection.regionalLandValues ?? {}),
   );
@@ -1977,20 +1087,11 @@ function appendRegionalLandValueEvents(input: {
       const marketLiquidity = domesticCash
         ? (cashByRegion.get(regionId) ?? 0)
         : (liquidityByRegion.get(regionId) ?? 0);
-      const serviceQuality = resolveRegionalServiceQualitySummary({
-        projection,
-        events: input.events,
-        regionId,
-        settledAt,
-      });
       const evaluation = evaluateRegionalLandValue({
         previousIndex,
         inputs: {
           agentCount,
           marketLiquidity,
-          ...(serviceQuality === undefined
-            ? {}
-            : { serviceQualityContribution: serviceQuality.landValueContribution }),
         },
         policy,
       });
@@ -2002,9 +1103,6 @@ function appendRegionalLandValueEvents(input: {
           rawIndex: evaluation.rawIndex,
           agentCount,
           marketLiquidity,
-          ...(serviceQuality === undefined
-            ? {}
-            : { serviceQualityContribution: serviceQuality.landValueContribution }),
           policyVersion: policy.policyVersion,
           settledAt,
           reason: 'land-value-cadence',
@@ -2015,51 +1113,6 @@ function appendRegionalLandValueEvents(input: {
     timeline.push({ settledAt, indexByRegion: Object.fromEntries(landValueByRegion) });
   }
   return { timeline };
-}
-
-function createAuthoritativeRegionalLandValueTimeline(input: {
-  readonly projection: WorldProjection;
-  readonly updates: readonly Extract<WorldEvent, { type: 'RegionalLandValueUpdated' }>['payload'][];
-  readonly policyVersion: string;
-}): RegionalLandValueTimeline {
-  const updates = [...input.updates].sort(
-    (left, right) =>
-      left.settledAt - right.settledAt || left.regionId.localeCompare(right.regionId),
-  );
-  for (const update of updates) {
-    if (update.policyVersion !== input.policyVersion) {
-      throw new Error(
-        `authoritative land value policy ${update.policyVersion} does not match ${input.policyVersion}`,
-      );
-    }
-  }
-
-  // The projection already carries the final authority index. Rewind the
-  // pending facts to reconstruct the exact pre-window slice, then replay them
-  // boundary-by-boundary for owner-scoped upkeep settlement.
-  const initial = new Map(Object.entries(input.projection.regionalLandValues ?? {}));
-  for (const update of [...updates].reverse()) {
-    initial.set(update.regionId, update.previousIndex);
-  }
-  const current = new Map(initial);
-  const timeline: { settledAt: number; indexByRegion: Readonly<Record<string, number>> }[] = [
-    { settledAt: Number.NEGATIVE_INFINITY, indexByRegion: Object.fromEntries(current) },
-  ];
-  for (const settledAt of [...new Set(updates.map((update) => update.settledAt))].sort(
-    (left, right) => left - right,
-  )) {
-    for (const update of updates.filter((candidate) => candidate.settledAt === settledAt)) {
-      const previous = current.get(update.regionId) ?? update.previousIndex;
-      if (Math.abs(previous - update.previousIndex) > 1e-9) {
-        throw new Error(
-          `authoritative land value for ${update.regionId} is ${previous}, cannot replay from ${update.previousIndex}`,
-        );
-      }
-      current.set(update.regionId, update.nextIndex);
-    }
-    timeline.push({ settledAt, indexByRegion: Object.fromEntries(current) });
-  }
-  return timeline;
 }
 
 /**
@@ -2130,624 +1183,6 @@ function resolveUpkeepRateSegments(input: {
     });
   }
   return segments;
-}
-
-function appendPhysiologicalSafetyNetEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly agents: readonly WorldAgentState[];
-  readonly physiologyByAgent: ReadonlyMap<AgentId, WorldAgentState['physiology']>;
-  readonly projection: WorldProjection;
-  readonly previousSimulationTime: (agent: WorldAgentState) => number;
-  readonly currentSimulationTime: (agent: WorldAgentState) => number;
-  readonly policy: PhysiologicalSafetyNetPolicy;
-}): void {
-  for (const agent of input.agents) {
-    const previousDistressState = input.projection.physiologicalDistressByAgent[agent.agentId];
-    const decision = evaluatePhysiologicalSafetyNet({
-      previousPhysiology: agent.physiology,
-      currentPhysiology: getCurrentPhysiology(input.physiologyByAgent, agent),
-      inventory: agent.inventory,
-      ...(previousDistressState === undefined ? {} : { previousDistressState }),
-      previousSimulationTime: input.previousSimulationTime(agent),
-      currentSimulationTime: input.currentSimulationTime(agent),
-      policy: input.policy,
-    });
-    const sourceEventOffsets: number[] = [];
-
-    if (decision.transition === 'started' || decision.transition === 'updated') {
-      if (decision.distressState === null) {
-        throw new Error('active physiological distress transition requires state');
-      }
-      const distressOffset = input.events.length;
-      input.events.push(
-        makeEvent(input.input, distressOffset, 'PhysiologicalDistressChanged', {
-          agentId: agent.agentId,
-          status: 'active',
-          state: decision.distressState,
-          evaluatedAt: input.currentSimulationTime(agent),
-          reason: decision.transition,
-        }),
-      );
-      sourceEventOffsets.push(distressOffset);
-    } else if (decision.transition === 'cleared') {
-      if (previousDistressState === undefined) {
-        throw new Error('cleared physiological distress transition requires previous state');
-      }
-      input.events.push(
-        makeEvent(input.input, input.events.length, 'PhysiologicalDistressChanged', {
-          agentId: agent.agentId,
-          status: 'cleared',
-          previousState: previousDistressState,
-          evaluatedAt: input.currentSimulationTime(agent),
-          reason: 'recovered',
-        }),
-      );
-    }
-
-    if (decision.grant === null) {
-      continue;
-    }
-    const grantOffset = input.events.length;
-    input.events.push(
-      makeEvent(input.input, grantOffset, 'SafetyNetGranted', {
-        agentId: agent.agentId,
-        policyVersion: input.policy.policyVersion,
-        grantedAt: decision.grant.grantedAt,
-        distressDurationMs: decision.grant.distressDurationMs,
-        lowAxes: decision.grant.lowAxes,
-        inventory: decision.grant.inventory,
-        reason: 'persistent-physiological-distress',
-      }),
-    );
-    sourceEventOffsets.push(grantOffset);
-    input.events.push(
-      makeMemoryEvent(input.input, input.events.length, {
-        agentId: agent.agentId,
-        summary: `Received safety-net essentials after ${decision.grant.distressDurationMs} ms of physiological distress: ${createInventorySummary(decision.grant.inventory)}.`,
-        status: 'succeeded',
-        sourceEventOffsets,
-        tags: [
-          'safety-net',
-          'physiological-distress',
-          ...decision.grant.lowAxes.map((axis) => `low-${axis}`),
-        ],
-        consolidationHint: {
-          kind: 'caution',
-          patternKey: `safety-net:${decision.grant.lowAxes.join('+')}`,
-          statement: `Persistent low ${decision.grant.lowAxes.join(', ')} can trigger essential welfare support.`,
-        },
-      }),
-    );
-  }
-}
-
-function createInventorySummary(inventory: Readonly<Record<string, number>>): string {
-  return Object.entries(inventory)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([itemName, quantity]) => `${quantity} ${itemName}`)
-    .join(', ');
-}
-
-/** Union of agents whose pending applications must not resolve anymore. */
-function excludeFromApplicationSettlement(
-  deceasedAgentIds: ReadonlySet<AgentId>,
-  retiredAgentIds: ReadonlySet<AgentId>,
-): ReadonlySet<AgentId> {
-  const excluded = new Set<AgentId>(deceasedAgentIds);
-  for (const agentId of retiredAgentIds) {
-    excluded.add(agentId);
-  }
-  return excluded;
-}
-
-/**
- * Versioned lifecycle settlement, running at the END of each
- * settlement interval. Per agent, in agentId order:
- *
- * 1. Aging — the stage is a pure function of the registration timestamp, the
- *    interval end, and the policy thresholds; an AgentAged event fires only on
- *    a stage change.
- * 2. Forced retirement — an elderly agent still holding a job is released
- *    from every enterprise membership (EnterpriseEmployeeLeft, enterpriseId
- *    order) and marked retired (AgentRetired). Pension accrues from the NEXT
- *    interval on.
- * 3. Death — old age once the pre-rolled lifespan is reached (the roll is
- *    derived only from the agent id and stable run seed material, so every
- *    partition and every replay derives the identical lifespan), or illness
- *    below the health threshold with a per-agent, per-interval seeded roll
- *    (mirroring the stochastic-illness convention). The estate liquidates:
- *    enterprise memberships released, bank positions settled through the
- *    credit aggregate (loans written off, deposits forfeited — pure book
- *    operations, supply unchanged), and the circulating balance burned with
- *    the AgentDied event (destroyed out of circulation).
- * 4. Pension — retired, living agents accrue pensionPerHour linearly, paid
- *    from the treasury (clamped to the running balance, mirroring the
- *    safety-net convention) or minted when the projection carries no treasury
- *    slice.
- *
- * Returns the evolved town-bank state so the next interval's credit accrual
- * settles against the written-off book; the caller re-folds the emitted
- * events into the settlement projection.
- */
-function appendLifecycleSettlementEvents(input: {
-  readonly handlerInput: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly payload: { readonly deltaMs: number };
-  readonly policy: LifecyclePolicy | undefined;
-  readonly starvation?: StarvationHealthDecayPolicy;
-  readonly migration?: OutMigrationPolicy;
-  readonly events: WorldEvent[];
-  readonly agents: readonly WorldAgentState[];
-  readonly projection: WorldProjection;
-  readonly bank: BankState | undefined;
-  readonly physiologyByAgent: ReadonlyMap<AgentId, WorldAgentState['physiology']>;
-  readonly balanceByAgent: Map<AgentId, number>;
-  readonly intervalFor: (agent: WorldAgentState) => {
-    readonly previousSimulationTime: number;
-    readonly currentSimulationTime: number;
-  };
-  readonly deceasedAgentIds: Set<AgentId>;
-  readonly retiredAgentIds: Set<AgentId>;
-}): BankState | undefined {
-  const { projection } = input;
-  let bank = input.bank;
-  // Running treasury across the pensions of this interval (the projection
-  // slice is only folded after the whole block), mirroring the safety net.
-  const treasuryFunded = projection.treasury !== undefined;
-  let treasuryBalance = projection.treasury ?? 0;
-  const simulationSeedMaterial =
-    input.handlerInput.randomSeed ?? input.handlerInput.command.simulationId;
-
-  const releaseEnterpriseMemberships = (agent: WorldAgentState, previousJob: string): void => {
-    for (const enterprise of Object.values(projection.enterprises)
-      .filter((candidate) => candidate.employeeAgentIds.includes(agent.agentId))
-      .sort((left, right) => left.enterpriseId.localeCompare(right.enterpriseId))) {
-      const decision = decideLeaveEnterprise({ enterprise, agentId: agent.agentId });
-      if (decision.status === 'rejected') {
-        throw new Error(
-          `population turnover settlement failed to release ${agent.agentId} from ${enterprise.enterpriseId}: ${refusalLine(decision.reason)}`,
-        );
-      }
-      input.events.push(
-        makeEvent(input.handlerInput, input.events.length, 'EnterpriseEmployeeLeft', {
-          enterpriseId: enterprise.enterpriseId,
-          agentId: agent.agentId,
-          occupationName: previousJob,
-          previousJob,
-        }),
-      );
-    }
-  };
-
-  // Shared departure liquidation (death and out-migration): release enterprise
-  // memberships, settle bank positions through the credit aggregate (pure
-  // book operations), and report the estate summary for the terminal event. The circulating
-  // balance burns with the terminal event's reducer (out of the town
-  // economy, AGENTS.md §5 category 3).
-  const emitDepartureLiquidation = (
-    agent: WorldAgentState,
-    job: string | null,
-    settledAt: number,
-  ): {
-    readonly burnedCurrency: number;
-    readonly depositForfeited: number;
-    readonly writtenOffLoanIds: LoanId[];
-  } => {
-    if (job !== null) {
-      releaseEnterpriseMemberships(agent, job);
-    }
-    // Enterprises the departing agent OWNS close with their assets burned
-    // out of the town economy: there is nobody to return them to, and a
-    // ghost owner would break later dividend/close settlements. Employees
-    // (minus the departed owner) are released by the closure itself.
-    for (const enterprise of Object.values(projection.enterprises)
-      .filter(
-        (candidate) =>
-          candidate.ownerAgentId === agent.agentId && !isStateOwnedEnterprise(candidate),
-      )
-      .sort((left, right) => left.enterpriseId.localeCompare(right.enterpriseId))) {
-      const closure = decideCloseEnterpriseOnOwnerDeparture({
-        enterprise,
-        ownerAgentId: agent.agentId,
-        closedAt: settledAt,
-      });
-      if (closure.status === 'rejected') {
-        throw new Error(
-          `owner-departure closure rejected for ${enterprise.enterpriseId}: ${refusalLine(closure.reason)}`,
-        );
-      }
-      input.events.push(
-        makeEvent(input.handlerInput, input.events.length, 'EnterpriseClosed', {
-          enterpriseId: enterprise.enterpriseId,
-          ownerAgentId: agent.agentId,
-          returnedBalance: 0,
-          returnedInventory: {},
-          employeeAgentIds: enterprise.employeeAgentIds.filter(
-            (employeeAgentId) => employeeAgentId !== agent.agentId,
-          ),
-          reason: 'owner-departed',
-          burnedBalance: enterprise.balance,
-          burnedInventory: Object.fromEntries(
-            Object.entries(enterprise.inventory).filter(([, quantity]) => quantity > 0),
-          ),
-        }),
-      );
-    }
-    let depositForfeited = 0;
-    const writtenOffLoanIds: LoanId[] = [];
-    if (bank !== undefined) {
-      const liquidation = decideLiquidateCustomer({
-        bank,
-        agentId: agent.agentId,
-        settledAt,
-      });
-      if (liquidation.status === 'rejected') {
-        throw new Error(
-          `estate liquidation rejected for ${agent.agentId}: ${refusalLine(liquidation.reason)}`,
-        );
-      }
-      for (const domainEvent of liquidation.events) {
-        if (domainEvent.type === 'LoanWrittenOff') {
-          input.events.push(
-            makeEvent(input.handlerInput, input.events.length, 'LoanWrittenOff', {
-              loanId: domainEvent.loanId,
-              borrowerAgentId: domainEvent.borrowerAgentId,
-              writtenOffAt: domainEvent.writtenOffAt,
-              outstandingPrincipal: domainEvent.outstandingPrincipal,
-              outstandingInterest: domainEvent.outstandingInterest,
-              reason: 'borrower-deceased',
-            }),
-          );
-          writtenOffLoanIds.push(domainEvent.loanId);
-        } else if (domainEvent.type === 'DepositForfeited') {
-          input.events.push(
-            makeEvent(input.handlerInput, input.events.length, 'DepositForfeited', {
-              agentId: domainEvent.agentId,
-              forfeitedAmount: domainEvent.forfeitedAmount,
-              forfeitedAt: domainEvent.forfeitedAt,
-              reason: 'depositor-deceased',
-            }),
-          );
-          depositForfeited = domainEvent.forfeitedAmount;
-        } else if (domainEvent.type === 'DefaultedLoanWrittenOff') {
-          input.events.push(
-            makeEvent(input.handlerInput, input.events.length, 'DefaultedLoanWrittenOff', {
-              loanId: domainEvent.loanId,
-              borrowerAgentId: domainEvent.borrowerAgentId,
-              writtenOffAt: domainEvent.writtenOffAt,
-              outstandingPrincipal: domainEvent.outstandingPrincipal,
-              outstandingInterest: domainEvent.outstandingInterest,
-              riskPolicyVersion: CREDIT_RISK_POLICY.version,
-            }),
-          );
-          writtenOffLoanIds.push(domainEvent.loanId);
-        } else if (domainEvent.type === 'TimeWeightedDepositInterestPaid') {
-          // Zero interest: the period of a departed agent with nothing deposited just closes.
-          const wallet = getCurrentBalance(input.balanceByAgent, agent);
-          input.events.push(
-            makeEvent(input.handlerInput, input.events.length, 'TimeWeightedDepositInterestPaid', {
-              paidAt: domainEvent.paidAt,
-              settlements: domainEvent.settlements.map((settlement) => ({
-                ...settlement,
-                previousBalance: wallet,
-                nextBalance: wallet,
-              })),
-              bankPreviousBalance: bank.balance,
-              bankNextBalance: bank.balance,
-              policyVersion: input.handlerInput.credit?.policyVersion ?? 'credit-v1',
-              riskPolicyVersion: CREDIT_RISK_POLICY.version,
-            }),
-          );
-        }
-        bank = applyCreditEvent(bank, domainEvent);
-      }
-    }
-    return {
-      burnedCurrency: getCurrentBalance(input.balanceByAgent, agent),
-      depositForfeited,
-      writtenOffLoanIds,
-    };
-  };
-
-  for (const agent of input.agents) {
-    if (input.deceasedAgentIds.has(agent.agentId)) {
-      continue;
-    }
-    const interval = input.intervalFor(agent);
-    const policy = input.policy;
-    const lifecycleElapsedMs =
-      policy === undefined
-        ? 0
-        : resolveCadenceElapsedMs({
-            agent,
-            currentSimulationTime: interval.currentSimulationTime,
-            settlementCadenceMs: policy.settlementCadenceMs,
-          });
-    const migrationElapsedMs =
-      input.migration === undefined
-        ? 0
-        : resolveCadenceElapsedMs({
-            agent,
-            currentSimulationTime: interval.currentSimulationTime,
-            settlementCadenceMs: input.migration.settlementCadenceMs,
-          });
-    let job = agent.job;
-    let retiredAtMs = agent.retiredAtMs;
-    const ageMs =
-      policy !== undefined
-        ? deriveAgentAgeMs({
-            nowMs: interval.currentSimulationTime,
-            registeredAtMs: resolveAgentAgeAnchorMs(agent),
-            policy,
-          })
-        : input.starvation === undefined
-          ? undefined
-          : Math.max(0, interval.currentSimulationTime - resolveAgentAgeAnchorMs(agent));
-    const ageDays =
-      ageMs === undefined
-        ? undefined
-        : ageMs / (policy?.dayLengthMs ?? input.starvation?.dayLengthMs ?? 86_400_000);
-    const stage =
-      policy === undefined || ageMs === undefined ? null : deriveLifecycleStage({ ageMs, policy });
-    const previousStage = agent.lifeStage ?? 'adult';
-    if (
-      policy !== undefined &&
-      stage !== null &&
-      ageDays !== undefined &&
-      stage !== previousStage
-    ) {
-      input.events.push(
-        makeEvent(input.handlerInput, input.events.length, 'AgentAged', {
-          agentId: agent.agentId,
-          previousStage,
-          nextStage: stage,
-          ageDays,
-          changedAt: interval.currentSimulationTime,
-          policyVersion: policy.policyVersion,
-          reason: 'aging',
-        }),
-      );
-    }
-
-    if (
-      policy !== undefined &&
-      stage !== null &&
-      evaluateRetirement({ stage, hasJob: job !== null })
-    ) {
-      if (job === null) {
-        throw new Error(`retirement decision requires a job for ${agent.agentId}`);
-      }
-      releaseEnterpriseMemberships(agent, job);
-      input.events.push(
-        makeEvent(input.handlerInput, input.events.length, 'AgentRetired', {
-          agentId: agent.agentId,
-          previousJob: job,
-          retiredAtMs: interval.currentSimulationTime,
-          ageDays: ageDays ?? 0,
-          policyVersion: policy.policyVersion,
-          reason: 'forced-retirement',
-        }),
-      );
-      job = null;
-      retiredAtMs = interval.currentSimulationTime;
-      input.retiredAgentIds.add(agent.agentId);
-    }
-
-    // Pension accrues for every interval that starts after the retirement
-    // interval (the retirement itself fired at an interval end). Paid BEFORE
-    // the departure checks: the agent was present for this whole interval, so
-    // the departing agent receives their final pension and the estate burn
-    // settles the post-pension balance.
-    if (
-      policy !== undefined &&
-      retiredAtMs !== undefined &&
-      retiredAtMs <= interval.previousSimulationTime
-    ) {
-      const accrual = calculatePensionAccrual({
-        fromMs: interval.currentSimulationTime - lifecycleElapsedMs,
-        toMs: interval.currentSimulationTime,
-        policy,
-      });
-      const amount = treasuryFunded ? Math.min(accrual, treasuryBalance) : accrual;
-      if (amount > 0) {
-        const previousBalance = getCurrentBalance(input.balanceByAgent, agent);
-        input.events.push(
-          makeEvent(input.handlerInput, input.events.length, 'PensionPaid', {
-            agentId: agent.agentId,
-            amount,
-            previousBalance,
-            nextBalance: previousBalance + amount,
-            fundingSource: treasuryFunded ? 'treasury' : 'mint',
-            pensionPerHour: policy.pensionPerHour,
-            elapsedMs: lifecycleElapsedMs,
-            settledAt: interval.currentSimulationTime,
-            policyVersion: policy.policyVersion,
-            reason: 'retirement-pension',
-          }),
-        );
-        input.balanceByAgent.set(agent.agentId, previousBalance + amount);
-        if (treasuryFunded) {
-          treasuryBalance -= amount;
-        }
-      }
-    }
-
-    const physiology = getCurrentPhysiology(input.physiologyByAgent, agent);
-    const starvationDeath =
-      input.starvation !== undefined &&
-      physiology.satiety < input.starvation.satietyThreshold &&
-      physiology.health <= input.starvation.deathHealthThreshold;
-    if (starvationDeath || (policy !== undefined && ageMs !== undefined)) {
-      const lifespanMs =
-        policy === undefined
-          ? undefined
-          : resolveAgentLifespanMs({
-              agentId: agent.agentId,
-              simulationSeedMaterial,
-              policy,
-            });
-      let cause: 'old-age' | 'illness' | 'starvation' | null = starvationDeath
-        ? 'starvation'
-        : null;
-      if (
-        cause === null &&
-        policy !== undefined &&
-        ageMs !== undefined &&
-        lifespanMs !== undefined &&
-        evaluateOldAgeDeath({ ageMs, lifespanMs })
-      ) {
-        cause = 'old-age';
-      } else if (cause === null && policy !== undefined) {
-        const health = getCurrentPhysiology(input.physiologyByAgent, agent).health;
-        const roll = createSeededRandom(
-          createIllnessDeathSeed({
-            handlerInput: input.handlerInput,
-            policyVersion: policy.policyVersion,
-            agentId: agent.agentId,
-            evaluatedAt: interval.currentSimulationTime,
-          }),
-        ).nextFloat();
-        if (
-          evaluateIllnessDeath({
-            health,
-            elapsedMs: lifecycleElapsedMs,
-            roll,
-            policy,
-          })
-        ) {
-          cause = 'illness';
-        }
-      }
-
-      if (cause !== null) {
-        const estate = emitDepartureLiquidation(agent, job, interval.currentSimulationTime);
-        input.events.push(
-          makeEvent(input.handlerInput, input.events.length, 'AgentDied', {
-            agentId: agent.agentId,
-            cause,
-            diedAt: interval.currentSimulationTime,
-            ageDays: ageDays ?? 0,
-            ...(lifespanMs === undefined || policy === undefined
-              ? {}
-              : { lifespanDays: lifespanMs / policy.dayLengthMs }),
-            retired: retiredAtMs !== undefined,
-            policyVersion:
-              cause === 'starvation' && input.starvation !== undefined
-                ? input.starvation.policyVersion
-                : (policy?.policyVersion ?? 'unknown-population-turnover-policy'),
-            estate: {
-              burnedCurrency: estate.burnedCurrency,
-              inventoryByCommodity: summarizeInventory(agent),
-              depositForfeited: estate.depositForfeited,
-              writtenOffLoanIds: estate.writtenOffLoanIds,
-            },
-          }),
-        );
-        input.deceasedAgentIds.add(agent.agentId);
-        continue;
-      }
-    }
-
-    // Out-migration (town-migration-v2+, CS2 NotHappy): the same per-cadence
-    // roll discipline as illness death; the departing agent liquidates
-    // through the shared path and leaves with their estate burned out of the
-    // town economy.
-    if (input.migration !== undefined) {
-      // Fresh wellbeing: the interval's WellbeingChanged events are already
-      // folded into the projection this block received, so read the refreshed
-      // agent state — a resident recovering above the zero-crossing this
-      // interval stays, one newly falling below it leaves now, not one
-      // interval late.
-      const liveAgent = projection.agents[agent.agentId] ?? agent;
-      const wellbeing = liveAgent.wellbeing ?? input.migration.fallbackWellbeing;
-      const roll = createSeededRandom(
-        createOutMigrationSeed({
-          input: { handlerInput: input.handlerInput },
-          policyVersion: input.migration.policyVersion,
-          agentId: agent.agentId,
-          evaluatedAt: interval.currentSimulationTime,
-        }),
-      ).nextFloat();
-      if (
-        evaluateOutMigrationDecision({
-          wellbeing,
-          elapsedMs: migrationElapsedMs,
-          roll,
-          policy: input.migration,
-        })
-      ) {
-        const estate = emitDepartureLiquidation(agent, job, interval.currentSimulationTime);
-        input.events.push(
-          makeEvent(input.handlerInput, input.events.length, 'AgentEmigrated', {
-            agentId: agent.agentId,
-            cause: 'dissatisfaction',
-            emigratedAt: interval.currentSimulationTime,
-            wellbeing,
-            ...(ageDays === undefined ? {} : { ageDays }),
-            policyVersion: input.migration.policyVersion,
-            estate: {
-              burnedCurrency: estate.burnedCurrency,
-              inventoryByCommodity: summarizeInventory(agent),
-              depositForfeited: estate.depositForfeited,
-              writtenOffLoanIds: estate.writtenOffLoanIds,
-            },
-          }),
-        );
-        input.deceasedAgentIds.add(agent.agentId);
-        continue;
-      }
-    }
-  }
-  return bank;
-}
-
-function summarizeInventory(agent: WorldAgentState): Readonly<Record<string, number>> {
-  return Object.fromEntries(
-    Object.entries(agent.inventory)
-      .filter(([, quantity]) => quantity > 0)
-      .sort(([left], [right]) => left.localeCompare(right)),
-  );
-}
-
-/**
- * Stable across dispatch shapes: the seed depends ONLY on the run seed
- * material, the policy version, the agent, and the cadence boundary — never
- * the command id, the pre-advance clock, or the batch's total deltaMs. A
- * merged multi-cadence advance and per-cadence advances therefore draw the
- * SAME roll at the same boundary (cross-command cadence equivalence).
- */
-function createOutMigrationSeed(input: {
-  readonly input: {
-    readonly handlerInput: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  };
-  readonly policyVersion: string;
-  readonly agentId: AgentId;
-  readonly evaluatedAt: number;
-}): string {
-  const { handlerInput } = input.input;
-  return [
-    'agent-out-migration',
-    ...(handlerInput.randomSeed === undefined ? [] : [handlerInput.randomSeed]),
-    handlerInput.command.simulationId,
-    input.policyVersion,
-    input.agentId,
-    input.evaluatedAt,
-  ].join(':');
-}
-function createIllnessDeathSeed(input: {
-  readonly handlerInput: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly policyVersion: string;
-  readonly agentId: AgentId;
-  readonly evaluatedAt: number;
-}): string {
-  return [
-    'agent-illness-death',
-    ...(input.handlerInput.randomSeed === undefined ? [] : [input.handlerInput.randomSeed]),
-    input.handlerInput.command.simulationId,
-    input.policyVersion,
-    input.evaluatedAt,
-    input.agentId,
-  ].join(':');
 }
 
 /**
@@ -3060,168 +1495,6 @@ function createMoodIllnessSeed(input: {
   ].join(':');
 }
 
-/**
- * Per-agent wellbeing settlement (town-wellbeing). The running value lives
- * in `wellbeingByAgent` across the catch-up intervals of one advance (the same
- * convention as the physiology/balance maps), seeded from the durable
- * projection value or the policy initialValue for legacy agents. The lifestyle
- * factor reuses evaluateLifestyleTier with the pools visible in the agent's
- * region — never a recomputed formula — and the relation factors are means
- * over the agent's own outgoing relation scores, iterated in sorted key order
- * so the result is iteration-order independent.
- */
-function appendWellbeingEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly agents: readonly WorldAgentState[];
-  readonly physiologyByAgent: ReadonlyMap<AgentId, WorldAgentState['physiology']>;
-  readonly balanceByAgent: ReadonlyMap<AgentId, number>;
-  readonly arrearsByAgent: ReadonlyMap<AgentId, number>;
-  readonly tierByAgent: ReadonlyMap<AgentId, number>;
-  readonly wellbeingByAgent: Map<AgentId, number>;
-  readonly projection: WorldProjection;
-  readonly intervalFor: (agent: WorldAgentState) => {
-    readonly previousSimulationTime: number;
-    readonly currentSimulationTime: number;
-  };
-  readonly policy: WellbeingPolicy;
-  readonly lifestyle?: LifestylePolicy;
-}): void {
-  for (const agent of input.agents) {
-    const interval = input.intervalFor(agent);
-    const previous = getCurrentWellbeing(input.wellbeingByAgent, agent, input.policy);
-    const physiology = getCurrentPhysiology(input.physiologyByAgent, agent);
-    const lifestyleTier =
-      input.lifestyle === undefined
-        ? undefined
-        : evaluateLifestyleTier({
-            netWorth: calculateNetWorth({
-              currencyBalance: getCurrentBalance(input.balanceByAgent, agent),
-              inventory: agent.inventory,
-              pools: [
-                ...iterateMarketPoolsByRegion(
-                  input.projection,
-                  resolveAgentRegion({
-                    projection: input.projection,
-                    agentLocationId: agent.locationId,
-                  }),
-                ),
-              ],
-            }),
-            policy: input.lifestyle,
-          });
-    const relations = summarizeAgentWellbeingRelations(input.projection, agent.agentId);
-    const serviceQuality = resolveRegionalServiceQualitySummary({
-      projection: input.projection,
-      events: input.events,
-      regionId: resolveAgentRegion({
-        projection: input.projection,
-        agentLocationId: agent.locationId,
-      }),
-      settledAt: interval.currentSimulationTime,
-    });
-    // Distress freshness: the physiological safety net settles EARLIER in this
-    // same interval and its PhysiologicalDistressChanged events are not yet
-    // folded into the projection — read the transition off the emitted batch
-    // (last event wins) so a distress starting or clearing THIS interval moves
-    // the wellbeing target immediately instead of one interval late.
-    const distressActive = isDistressActiveInBatch(input.projection, input.events, agent.agentId);
-    const evaluation = evaluateWellbeing({
-      previous,
-      inputs: {
-        health: physiology.health,
-        energy: physiology.energy,
-        satiety: physiology.satiety,
-        employed: agent.job !== null,
-        residentialTier: input.tierByAgent.get(agent.agentId) ?? agent.residentialTier,
-        ...(input.input.residentialAssignment === undefined
-          ? {}
-          : {
-              housed: resolveAgentResidenceLocationId(input.projection, agent) !== null,
-            }),
-        ...(lifestyleTier === undefined ? {} : { lifestyleTier }),
-        upkeepArrears: input.arrearsByAgent.get(agent.agentId) ?? agent.upkeepArrears ?? 0,
-        distressActive,
-        meanPositiveRelation: relations.meanPositiveRelation,
-        meanNegativeRelation: relations.meanNegativeRelation,
-        ...(serviceQuality === undefined
-          ? {}
-          : { serviceQualityContribution: serviceQuality.wellbeingContribution }),
-        elapsedMs: interval.currentSimulationTime - interval.previousSimulationTime,
-      },
-      policy: input.policy,
-    });
-    if (evaluation.next === previous) {
-      continue;
-    }
-    input.events.push(
-      makeEvent(input.input, input.events.length, 'WellbeingChanged', {
-        agentId: agent.agentId,
-        previous,
-        next: evaluation.next,
-        target: evaluation.target,
-        factorContributions: evaluation.factorContributions,
-        policyVersion: input.policy.policyVersion,
-        settledAt: interval.currentSimulationTime,
-        reason: 'time-settlement',
-      }),
-    );
-    input.wellbeingByAgent.set(agent.agentId, evaluation.next);
-  }
-}
-
-function isDistressActiveInBatch(
-  projection: WorldProjection,
-  events: readonly WorldEvent[],
-  agentId: AgentId,
-): boolean {
-  let active = projection.physiologicalDistressByAgent[agentId] !== undefined;
-  for (const event of events) {
-    if (event.type !== 'PhysiologicalDistressChanged' || event.payload.agentId !== agentId) {
-      continue;
-    }
-    active = event.payload.status === 'active';
-  }
-  return active;
-}
-
-function getCurrentWellbeing(
-  wellbeingByAgent: ReadonlyMap<AgentId, number>,
-  agent: WorldAgentState,
-  policy: WellbeingPolicy,
-): number {
-  return wellbeingByAgent.get(agent.agentId) ?? agent.wellbeing ?? policy.initialValue;
-}
-
-function summarizeAgentWellbeingRelations(
-  projection: WorldProjection,
-  agentId: AgentId,
-): { readonly meanPositiveRelation: number; readonly meanNegativeRelation: number } {
-  let positiveTotal = 0;
-  let positiveCount = 0;
-  let negativeTotal = 0;
-  let negativeCount = 0;
-  for (const key of Object.keys(projection.socialRelations).sort((left, right) =>
-    left.localeCompare(right),
-  )) {
-    const relation = projection.socialRelations[key];
-    if (relation === undefined || relation.sourceAgentId !== agentId) {
-      continue;
-    }
-    if (relation.relationScore > 0) {
-      positiveTotal += relation.relationScore;
-      positiveCount += 1;
-    } else if (relation.relationScore < 0) {
-      negativeTotal += -relation.relationScore;
-      negativeCount += 1;
-    }
-  }
-  return {
-    meanPositiveRelation: positiveCount === 0 ? 0 : positiveTotal / positiveCount,
-    meanNegativeRelation: negativeCount === 0 ? 0 : negativeTotal / negativeCount,
-  };
-}
-
 function appendRecruitmentCycleEvents(input: {
   readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
   readonly projection: WorldProjection;
@@ -3246,16 +1519,15 @@ function appendRecruitmentCycleEvents(input: {
     // New actual-labor mode resolves at the actual cadence boundary; legacy events
     // retain their previous recorded timing. Never timestamp a future assignment
     // at the beginning of the command that happened to cross its boundary.
-    const eventInput =
-      input.projection.publicLabor || input.projection.publicEmployment
-        ? {
-            ...input.input,
-            command: {
-              ...input.input.command,
-              issuedAt: (cycleNumber + 1) * input.policy.cycleDurationMs,
-            },
-          }
-        : input.input;
+    const eventInput = input.projection.publicLabor
+      ? {
+          ...input.input,
+          command: {
+            ...input.input.command,
+            issuedAt: (cycleNumber + 1) * input.policy.cycleDurationMs,
+          },
+        }
+      : input.input;
     const applications = input.input.projection.jobApplications
       .filter(
         (application) =>
@@ -3598,179 +1870,6 @@ function createSettlementIntervalsForCadences(input: {
   return intervals;
 }
 
-function isPolicySettlementDue(input: {
-  readonly policyVersion: string | undefined;
-  readonly settlementCadenceMs: number | undefined;
-  readonly currentSimulationTime: number;
-}): boolean {
-  if (input.policyVersion === undefined) {
-    return true;
-  }
-  return (
-    input.settlementCadenceMs !== undefined &&
-    input.currentSimulationTime % input.settlementCadenceMs === 0
-  );
-}
-
-function resolveCadenceElapsedMs(input: {
-  readonly agent: WorldAgentState;
-  readonly currentSimulationTime: number;
-  readonly settlementCadenceMs: number;
-}): number {
-  return Math.max(
-    0,
-    input.currentSimulationTime -
-      Math.max(
-        resolveAgentAgeAnchorMs(input.agent),
-        input.currentSimulationTime - input.settlementCadenceMs,
-      ),
-  );
-}
-
-/**
- * Stable per-agent settlement bucket (djb2). Deterministic across replays and
- * processes, independent of iteration order.
- */
-function hashAgentSettlementBucket(agentId: AgentId): number {
-  let hash = 5381;
-  for (let index = 0; index < agentId.length; index += 1) {
-    hash = ((hash << 5) + hash + agentId.charCodeAt(index)) >>> 0;
-  }
-  return hash;
-}
-
-function createStochasticIllnessSeed(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly payload: { readonly deltaMs: number };
-  readonly policyVersion?: string;
-  readonly agentId: AgentId;
-  readonly evaluatedAt?: number;
-}): string {
-  if (input.policyVersion === undefined) {
-    return [
-      'stochastic-illness',
-      ...(input.input.randomSeed === undefined ? [] : [input.input.randomSeed]),
-      input.input.command.simulationId,
-      input.input.command.id,
-      input.input.projection.clock.now,
-      input.payload.deltaMs,
-      ...(input.evaluatedAt === undefined ? [] : [input.evaluatedAt]),
-      input.agentId,
-    ].join(':');
-  }
-  return [
-    'stochastic-illness',
-    ...(input.input.randomSeed === undefined ? [] : [input.input.randomSeed]),
-    input.input.command.simulationId,
-    input.policyVersion,
-    input.evaluatedAt,
-    input.agentId,
-  ].join(':');
-}
-
-function appendWeatherTransitionEvent(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly nextSimulationTime: number;
-}): void {
-  const policy = input.input.weather;
-  if (policy === undefined) {
-    return;
-  }
-  assertTownWeatherPolicy(policy);
-  if (policy.policyVersion === 'town-weather-v1') {
-    appendLegacyWeatherTransitionEvent(input, policy);
-    return;
-  }
-  const boundaries = listTownWeatherTransitionBoundaries({
-    transitionCadenceMs: policy.transitionCadenceMs,
-    previousSimulationTime: input.input.projection.clock.now,
-    nextSimulationTime: input.nextSimulationTime,
-  });
-  let current = input.input.projection.weather?.current ?? policy.initialWeather;
-  for (const boundary of boundaries) {
-    const next = sampleTownWeatherTransition({
-      policy,
-      current,
-      rng: createSeededRandom(
-        createWeatherTransitionSeed({ input: input.input, policy, boundary }),
-      ),
-    });
-    if (next === current) {
-      continue;
-    }
-    input.events.push(
-      makeEvent(input.input, input.events.length, 'WeatherChanged', {
-        policyVersion: policy.policyVersion,
-        from: current,
-        to: next,
-        transitionedAt: boundary,
-      }),
-    );
-    current = next;
-  }
-}
-
-function appendLegacyWeatherTransitionEvent(
-  input: {
-    readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-    readonly events: WorldEvent[];
-    readonly nextSimulationTime: number;
-  },
-  policy: TownWeatherPolicy,
-): void {
-  if (
-    !isTownWeatherTransitionDue({
-      transitionCadenceMs: policy.transitionCadenceMs,
-      previousSimulationTime: input.input.projection.clock.now,
-      nextSimulationTime: input.nextSimulationTime,
-    })
-  ) {
-    return;
-  }
-  const current = input.input.projection.weather?.current ?? policy.initialWeather;
-  const payload = assertAdvanceSimulationTimePayload(input.input.command.payload);
-  const next = sampleTownWeatherTransition({
-    policy,
-    current,
-    rng: createSeededRandom(
-      [
-        'town-weather',
-        ...(input.input.randomSeed === undefined ? [] : [input.input.randomSeed]),
-        input.input.command.simulationId,
-        input.input.command.id,
-        input.input.projection.clock.now,
-        payload.deltaMs,
-      ].join(':'),
-    ),
-  });
-  if (next === current) {
-    return;
-  }
-  input.events.push(
-    makeEvent(input.input, input.events.length, 'WeatherChanged', {
-      policyVersion: policy.policyVersion,
-      from: current,
-      to: next,
-      transitionedAt: input.nextSimulationTime,
-    }),
-  );
-}
-
-function createWeatherTransitionSeed(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly policy: TownWeatherPolicy;
-  readonly boundary: number;
-}): string {
-  return [
-    'town-weather',
-    ...(input.input.randomSeed === undefined ? [] : [input.input.randomSeed]),
-    input.input.command.simulationId,
-    input.policy.policyVersion,
-    input.boundary,
-  ].join(':');
-}
-
 /**
  * Emits one TownDayPhaseChanged per phase start crossed by this advance,
  * never merging multiple crossed phases into one event (AGENTS.md §4: a
@@ -3790,9 +1889,7 @@ function appendTownDayPhaseChangedEvents(input: {
   readonly nextSimulationTime: number;
 }): void {
   const policy = input.input.calendar;
-  if (policy === undefined) {
-    return;
-  }
+  if (policy === undefined) return;
   assertValidTownCalendarPolicy(policy);
   let currentPhase = resolveTownDayPhase({
     atMs: input.previousSimulationTime,

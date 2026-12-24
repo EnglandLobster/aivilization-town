@@ -6,20 +6,15 @@
  */
 import {
   decidePortTrade,
-  getSpotPrice,
   portGoodOf,
   portQuote,
-  quoteExternalTrade,
   roundCents,
   withPortTrade,
-  type ExternalTradePolicy,
   type OutsidePort,
 } from '@aivilization/economy';
 import { enterpriseInsider, isEnterpriseOperational, type BuyFrom } from '@aivilization/enterprise';
-import { asCommandId, asCommandIdempotencyKey, asSimulationId } from '@aivilization/sim-core';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
-import { handleAgentImportCommodityCommand } from './handlers/externalTrade';
 import {
   countersNextDoor,
   handleOrderNextDoorCommand,
@@ -27,10 +22,8 @@ import {
 } from './handlers/interTownTrade';
 import { handleAgentTradePortCommand } from './handlers/outsidePort';
 import { applyWorldEvent, type WorldProjection } from './projection';
-import { resolveMarketPool } from './regionalMarkets';
 import { residentCommerceEvent } from './residentCommerce';
 import type { TownDefinition } from './townDefinition';
-import { townExternalTradeAnchors } from './townSafeguards';
 
 const EPSILON = 1e-9;
 const HOUR_MS = 3_600_000;
@@ -62,7 +55,6 @@ export type ProcurementAllocation =
       readonly quantity: number;
       readonly unitPriceCents: number;
       readonly totalCents: number;
-      readonly mode: 'port-v3' | 'external-v1v2';
     };
 
 type Purchases = {
@@ -105,8 +97,6 @@ export type PlanMarketProcurementInput = {
   /** Total cash budget cap across all planned allocations (cents). */
   readonly maxTotalCents: number;
   readonly port?: OutsidePort;
-  /** The AMM external trade of a town without a port. */
-  readonly externalTradePolicy?: ExternalTradePolicy;
   readonly at: number;
   /**
    * What the buyer has of each good and uses in an hour. Goods from a neighbour town come by lorry,
@@ -156,22 +146,13 @@ function roundQuantity(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }
 
-function canPortTrade(
-  projection: WorldProjection,
-  commodity: string,
-  port: OutsidePort | undefined,
-  externalTradePolicy: ExternalTradePolicy | undefined,
-): boolean {
-  if (port !== undefined) return portGoodOf(port.terms, commodity) !== undefined;
-  const policy = projection.townSafeguards?.policy.externalTrade ?? externalTradePolicy;
-  if (policy === undefined) return false;
-  return resolveMarketPool(projection, { regionId: undefined, commodity }) !== undefined;
+function canPortTrade(commodity: string, port: OutsidePort | undefined): boolean {
+  return port !== undefined && portGoodOf(port.terms, commodity) !== undefined;
 }
 
 /**
  * Pure planner: satisfies `needs` from active non-insider local counters (`unitPrice ASC`,
- * `offerId ASC`), the neighbour towns' counters and the outside port (`outside-port-v3` or legacy AMM
- * external trade), in the order the buyer chose (`buyFrom`). `ok: false` if any commodity cannot be fully covered within
+ * `offerId ASC`), the neighbour towns' counters and the outside port , in the order the buyer chose (`buyFrom`). `ok: false` if any commodity cannot be fully covered within
  * caps, port quota and `maxTotalCents`; what can be had is in `available`.
  */
 export function planMarketProcurement(input: PlanMarketProcurementInput): ProcurementPlanResult {
@@ -184,7 +165,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
     buyFrom,
     maxUnitPriceByGood,
     maxTotalCents,
-    externalTradePolicy,
     at,
   } = input;
   const entries = Object.entries(input.needs)
@@ -209,9 +189,6 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
   }
 
   let port = input.port;
-  const extBalances: Record<string, number> = {
-    ...(projection.externalTrade?.balancesByCommodity ?? {}),
-  };
   const allocations: ProcurementAllocation[] = [];
   let localSpendCents = 0;
   let importSpendCents = 0;
@@ -228,7 +205,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
   for (const [commodity, requestedQty] of entries) {
     let remaining = roundQuantity(requestedQty);
     const maxUnitPrice = maxUnitPriceByGood?.[commodity];
-    const portAvailable = canPortTrade(projection, commodity, port, externalTradePolicy);
+    const portAvailable = canPortTrade(commodity, port);
     const portCanTakeFraction = (() => {
       if (!portAvailable) return false;
       if (port === undefined) return true;
@@ -326,56 +303,12 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
                   quantity: take,
                   unitPriceCents,
                   totalCents,
-                  mode: 'port-v3',
                 });
                 importSpendCents += totalCents;
                 port = { ...port, book: withPortTrade(port.book, trade) };
                 remaining = roundQuantity(remaining - take);
               }
             }
-          }
-        }
-      } else {
-        const policy = projection.townSafeguards?.policy.externalTrade ?? externalTradePolicy;
-        const pool =
-          policy === undefined
-            ? undefined
-            : resolveMarketPool(projection, { regionId: undefined, commodity });
-        if (policy !== undefined && pool !== undefined) {
-          const spotPrice = getSpotPrice(pool);
-          const anchors =
-            policy.referenceAnchor !== undefined
-              ? townExternalTradeAnchors(projection, commodity, at)
-              : {};
-          const balanceBefore = extBalances[commodity] ?? 0;
-          const quote = quoteExternalTrade({
-            direction: 'import',
-            policy,
-            spotPrice,
-            quantity: remaining,
-            netExportBalance: balanceBefore,
-            ...anchors,
-          });
-          const totalCents = roundCents(quote.total);
-          const unitPriceCents = portEffectiveUnitPriceCents(totalCents, remaining);
-          if (maxUnitPrice !== undefined && unitPriceCents > maxUnitPrice) {
-            sawPriceOverCap = true;
-            observedOverCapPriceCents =
-              observedOverCapPriceCents === undefined
-                ? unitPriceCents
-                : Math.min(observedOverCapPriceCents, unitPriceCents);
-          } else {
-            allocations.push({
-              source: 'outside-port',
-              commodity,
-              quantity: remaining,
-              unitPriceCents,
-              totalCents,
-              mode: 'external-v1v2',
-            });
-            importSpendCents += totalCents;
-            extBalances[commodity] = balanceBefore - remaining;
-            remaining = 0;
           }
         }
       }
@@ -494,7 +427,6 @@ export function firmPurchaseEvents(input: {
   readonly enterpriseId: string;
   readonly allocations: readonly ProcurementAllocation[];
   readonly port?: OutsidePort | undefined;
-  readonly externalTradePolicy?: ExternalTradePolicy;
   readonly definition?: TownDefinition | undefined;
   readonly simulationId: string;
   readonly requestId: string;
@@ -548,7 +480,7 @@ export function firmPurchaseEvents(input: {
               asEnterpriseId: enterpriseId,
             });
       if (ordered?.status === 'accepted') ordered.events.forEach(emit);
-    } else if (one.mode === 'port-v3' && port !== undefined) {
+    } else if (port !== undefined) {
       const { commodity, quantity } = one;
       const landed = handleAgentTradePortCommand({
         command: {
@@ -566,26 +498,7 @@ export function firmPurchaseEvents(input: {
         emit(landed.event);
         port = landed.port;
       }
-    } else if (input.externalTradePolicy !== undefined)
-      handleAgentImportCommodityCommand({
-        command: {
-          id: asCommandId(id),
-          simulationId: asSimulationId(simulationId),
-          type: 'AgentImportCommodity',
-          idempotencyKey: asCommandIdempotencyKey(id),
-          issuedAt: at,
-          source: 'system',
-          actorId,
-          payload: {
-            commodityName: one.commodity,
-            quantity: one.quantity,
-            asEnterpriseId: enterpriseId,
-          },
-        },
-        projection,
-        nextSequence,
-        policy: input.externalTradePolicy,
-      }).forEach(emit);
+    }
   });
   return { projection, events, port };
 }

@@ -320,10 +320,10 @@ describe('planMarketProcurement', () => {
         a.source === 'local-counter'
           ? a.offerId
           : a.source === 'outside-port'
-            ? a.mode
+            ? a.source
             : a.counterId,
       ),
-    ).toEqual(['offer-a-tie', 'offer-b-cheap', 'port-v3']);
+    ).toEqual(['offer-a-tie', 'offer-b-cheap', 'outside-port']);
     expect(plan.allocations[0]!.quantity).toBe(10);
     expect(plan.allocations[1]!.quantity).toBe(10);
     expect(plan.allocations[2]!.quantity).toBe(5);

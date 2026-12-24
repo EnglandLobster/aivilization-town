@@ -97,14 +97,6 @@ export function createProjectionBackedWorldCommandPolicies(
             })),
           },
         }),
-    ...(governance?.subsidy === undefined
-      ? {}
-      : {
-          safetyNetSubsidy: {
-            minimumBalance: governance.subsidy.minimumBalance,
-            maxSubsidy: governance.subsidy.maxSubsidy,
-          },
-        }),
     wageCalculator: createProjectionBackedWageCalculator({
       projection: input.projection,
       occupations: input.basePolicies.occupations,

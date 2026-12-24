@@ -1,14 +1,3 @@
-/**
- * Lifestyle tiers and pure evaluators for wealth-tiered consumption. An
- * agent's net worth (balance plus inventory valued at spot prices) maps onto
- * one of four tiers; the struggling tier caps non-survival spending at a
- * fraction of the spendable balance, benchmarked against the CS2 consumption
- * multiplier `0.3 + 10*smoothstep(wealth)`. All evaluation is pure and
- * deterministic — the world settles nothing from it; it feeds decision
- * contexts and planning budget guardrails only.
- */
-export type LifestyleTier = 'struggling' | 'stable' | 'comfortable' | 'affluent';
-
 export type LifestylePolicy = {
   readonly policyVersion: string;
   // Strictly increasing net-worth ceilings, exactly 3 entries:
@@ -29,28 +18,6 @@ export type LifestylePolicy = {
   readonly wellbeingSpendCapMultiplierRange?: readonly [number, number];
   readonly source: string;
 };
-
-export function evaluateLifestyleTier(input: {
-  readonly netWorth: number;
-  readonly policy: LifestylePolicy;
-}): LifestyleTier {
-  if (!Number.isFinite(input.netWorth)) {
-    throw new Error('netWorth must be finite');
-  }
-  assertValidLifestylePolicy(input.policy);
-
-  const [strugglingBoundary, stableBoundary, comfortableBoundary] = input.policy.netWorthBoundaries;
-  if (input.netWorth < strugglingBoundary) {
-    return 'struggling';
-  }
-  if (input.netWorth < stableBoundary) {
-    return 'stable';
-  }
-  if (input.netWorth < comfortableBoundary) {
-    return 'comfortable';
-  }
-  return 'affluent';
-}
 
 export function assertValidLifestylePolicy(policy: LifestylePolicy): void {
   if (policy.policyVersion.trim().length === 0) {

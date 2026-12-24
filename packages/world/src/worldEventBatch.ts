@@ -301,11 +301,7 @@ export class WorldEventBatch {
       return false;
     }
     if (!mergeable(passive.tables, view, next)) return false;
-    // The full application, computed before the write-back may write owned tables in place.
-    const expected = shadow ? fullJson(this.#current, event) : undefined;
     this.#current = this.#restore(passive.tables, this.#current, view, next) as WorldProjection;
-    if (expected !== undefined && expected !== JSON.stringify(this.#current))
-      throw new Error(`engine-shadow-diverged:${event.type}`);
     return true;
   }
   /**
@@ -345,16 +341,6 @@ export class WorldEventBatch {
     return table;
   }
 }
-
-/**
- * Shadow mode (RFC W5 §7.1; the worker turns it on for `AIVILIZATION_ENGINE_SHADOW=1`): every
- * narrowed application is checked against the full one; a difference throws
- * `engine-shadow-diverged:<type>`. For tests and verification runs only: each narrowed event is
- * applied twice.
- */
-const shadow = false;
-const fullJson = (before: WorldProjection, event: WorldEvent) =>
-  JSON.stringify(withoutProjectionDraft(() => applyWorldEvent(before, event)));
 
 /**
  * One event applied as `applyWorldEvent`, narrowed when E4 is in force and

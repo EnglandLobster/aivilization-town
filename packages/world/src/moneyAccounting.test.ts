@@ -1,8 +1,8 @@
-import { asAgentId, asLoanId, createEventEnvelope, replayEvents } from '@aivilization/sim-core';
+import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
+import { asAgentId, createEventEnvelope, replayEvents } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
   applyWorldEvent,
-  createBankState,
   createWorldProjection,
   type WorldEvent,
   type WorldProjection,
@@ -12,10 +12,9 @@ import {
  * Money accounting invariants.
  *
  * Every currency movement in the world is exactly one of:
- * - mint (injection): moneySupply increases (registration seed, minted wage, subsidy)
- * - burn (destruction): moneySupply decreases (upkeep, medical, education, upgrade fee)
- * - transfer: moneySupply unchanged (trades move currency between agents and pools;
- *   employer/treasury wages move currency between accounts)
+ * - mint (injection): moneySupply increases (goods sold to the outside)
+ * - burn (destruction): moneySupply decreases (upkeep, upgrade fee, goods bought from the outside)
+ * - transfer: moneySupply unchanged (wages, taxes, trades between residents)
  *
  * These tests pin the invariant `moneySupply == initial + Σminted − Σburned` so the
  * price index and inflation analysis rest on a correct money quantity.
@@ -37,73 +36,42 @@ function sumAgentBalances(projection: WorldProjection): number {
   return Object.values(projection.agents).reduce((total, agent) => total + agent.balance, 0);
 }
 
+/** One settled trade between a resident and the outside, as the port writes it. */
+const trade = (sequence: number, direction: 'import' | 'export', quantity: number, total: number) =>
+  createEventEnvelope({
+    id: `trade-${sequence}`,
+    simulationId: 'sim-1',
+    type: 'PortTradeSettled' as const,
+    payload: {
+      actorId: 'agent-1',
+      commodity: 'Apple',
+      direction,
+      quantity,
+      referencePrice: total / quantity,
+      unitPrice: total / quantity,
+      freight: 0,
+      total,
+      at: sequence,
+      counterparty: 'outside' as const,
+      transaction: createMoneyTransfer({
+        transactionId: `trade-${sequence}`,
+        reason: `port-${direction}`,
+        from:
+          direction === 'import'
+            ? economicAccount('agent', 'agent-1')
+            : economicAccount('external', 'outside'),
+        to:
+          direction === 'import'
+            ? economicAccount('external', 'outside')
+            : economicAccount('agent', 'agent-1'),
+        amount: total,
+      }),
+    },
+    occurredAt: sequence,
+    sequence,
+  }) as WorldEvent;
+
 describe('money accounting invariants', () => {
-  test('minted wage increases money supply; employer/treasury wages are transfers', () => {
-    const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 100)],
-      moneySupply: 1000,
-    });
-
-    const events: WorldEvent[] = [
-      createEventEnvelope({
-        id: 'event-wage-mint',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          amount: 50,
-          fundingSource: 'mint' as const,
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-      createEventEnvelope({
-        id: 'event-wage-legacy',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          amount: 50,
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
-      createEventEnvelope({
-        id: 'event-wage-employer',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          amount: 40,
-          fundingSource: 'employer' as const,
-        },
-        occurredAt: 3,
-        sequence: 3,
-      }),
-      createEventEnvelope({
-        id: 'event-wage-treasury',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          amount: 40,
-          fundingSource: 'treasury' as const,
-        },
-        occurredAt: 4,
-        sequence: 4,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(280);
-    // Only the two minted wages move the supply; employer/treasury wages are transfers.
-    expect(projection.moneySupply).toBe(1100);
-  });
-
   test('residential tier upgrade fee is burned from the money supply', () => {
     const initial = createWorldProjection({
       agents: [createAgent('agent-1', 500)],
@@ -133,55 +101,7 @@ describe('money accounting invariants', () => {
     expect(projection.moneySupply).toBe(800);
   });
 
-  test('taxes are transfers into the treasury: supply unchanged, treasury grows', () => {
-    const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 100)],
-      moneySupply: 1000,
-    });
-
-    const events: WorldEvent[] = [
-      // transfer −40: income tax debits the agent and credits the treasury
-      createEventEnvelope({
-        id: 'event-income-tax',
-        simulationId: 'sim-1',
-        type: 'IncomeTaxCharged',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          taxableAmount: 500,
-          amount: 40,
-          previousBalance: 100,
-          nextBalance: 60,
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-      // transfer +10: a treasury-funded subsidy drains the treasury without minting
-      createEventEnvelope({
-        id: 'event-subsidy-treasury',
-        simulationId: 'sim-1',
-        type: 'SubsidyPaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          amount: 10,
-          previousBalance: 60,
-          nextBalance: 70,
-          reason: 'safety-net',
-          fundingSource: 'treasury' as const,
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(70);
-    expect(projection.treasury).toBe(40 - 10);
-    // Taxes and treasury-funded subsidies never move the money supply.
-    expect(projection.moneySupply).toBe(1000);
-  });
-
-  test('treasury wages and dividend tax are transfers: supply unchanged, accounts conserved', () => {
+  test('dividend tax is a transfer: supply unchanged, accounts conserved', () => {
     const initial = createWorldProjection({
       agents: [createAgent('agent-1', 100)],
       enterprises: [
@@ -205,20 +125,6 @@ describe('money accounting invariants', () => {
     });
 
     const events: WorldEvent[] = [
-      // transfer −40: the treasury pays a public wage (no minting)
-      createEventEnvelope({
-        id: 'event-treasury-wage',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          amount: 40,
-          fundingSource: 'treasury' as const,
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
       // transfer −10: a dividend payout is taxed from the enterprise into the treasury
       createEventEnvelope({
         id: 'event-dividend-tax',
@@ -230,8 +136,8 @@ describe('money accounting invariants', () => {
           amount: 10,
           enterprisePreviousBalance: 100,
           enterpriseNextBalance: 90,
-          previousTreasury: 160,
-          nextTreasury: 170,
+          previousTreasury: 200,
+          nextTreasury: 210,
           policyVersion: 'tax-regime-v2',
         },
         occurredAt: 2,
@@ -240,296 +146,41 @@ describe('money accounting invariants', () => {
     ];
 
     const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(140);
+    expect(projection.agents['agent-1']?.balance).toBe(100);
     expect(projection.enterprises.firm?.balance).toBe(90);
-    expect(projection.treasury).toBe(200 - 40 + 10);
-    // Both movements are transfers between circulating accounts.
+    expect(projection.treasury).toBe(200 + 10);
+    // A transfer between circulating accounts.
     expect(projection.moneySupply).toBe(400);
   });
 
-  test('banking chain (deposit → loan → repayment → interest) keeps the supply constant', () => {
-    // The town bank is a circulating account: every banking movement is a
-    // transfer between the bank and an agent, so moneySupply never changes and
-    // Σ(agent balances) + bank cash stays equal to the seeded supply.
-    const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 1_000), createAgent('agent-2', 500)],
-      moneySupply: 11_500,
-      bank: createBankState({ reserves: 10_000 }),
-    });
-
-    const events: WorldEvent[] = [
-      // transfer −1_000: agent-1 deposits into the bank cash account
-      createEventEnvelope({
-        id: 'event-deposit',
-        simulationId: 'sim-1',
-        type: 'DepositMade',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          amount: 1_000,
-          previousBalance: 1_000,
-          nextBalance: 0,
-          bankPreviousBalance: 10_000,
-          bankNextBalance: 11_000,
-          policyVersion: 'credit-v1',
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-      // transfer −300: the bank issues loan principal to agent-2
-      createEventEnvelope({
-        id: 'event-loan-issued',
-        simulationId: 'sim-1',
-        type: 'LoanIssued',
-        payload: {
-          loanId: asLoanId('loan-1'),
-          borrowerAgentId: asAgentId('agent-2'),
-          principal: 300,
-          dailyInterestRate: 0.01,
-          termDays: 2,
-          issuedAt: 0,
-          borrowerPreviousBalance: 500,
-          borrowerNextBalance: 800,
-          bankPreviousBalance: 11_000,
-          bankNextBalance: 10_700,
-          policyVersion: 'credit-v1',
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
-      // transfer −153: day-1 settlement collects 3 interest + 150 principal
-      createEventEnvelope({
-        id: 'event-loan-repaid-1',
-        simulationId: 'sim-1',
-        type: 'LoanRepaid',
-        payload: {
-          loanId: asLoanId('loan-1'),
-          borrowerAgentId: asAgentId('agent-2'),
-          settledAt: 86_400_000,
-          interestAccrued: 3,
-          paidAmount: 153,
-          interestPaid: 3,
-          principalPaid: 150,
-          missedPayments: 0,
-          status: 'active' as const,
-          borrowerPreviousBalance: 800,
-          borrowerNextBalance: 647,
-          bankPreviousBalance: 10_700,
-          bankNextBalance: 10_853,
-          policyVersion: 'credit-v1',
-        },
-        occurredAt: 3,
-        sequence: 3,
-      }),
-      // transfer +1: the bank pays day-1 deposit interest out of its own cash
-      createEventEnvelope({
-        id: 'event-deposit-interest',
-        simulationId: 'sim-1',
-        type: 'DepositInterestPaid',
-        payload: {
-          paidAt: 86_400_000,
-          payments: [
-            {
-              agentId: asAgentId('agent-1'),
-              amount: 1,
-              previousBalance: 0,
-              nextBalance: 1,
-            },
-          ],
-          bankPreviousBalance: 10_853,
-          bankNextBalance: 10_852,
-          policyVersion: 'credit-v1',
-        },
-        occurredAt: 4,
-        sequence: 4,
-      }),
-      // transfer −152: day-2 settlement closes the loan (2 interest, rounded up, + 150)
-      createEventEnvelope({
-        id: 'event-loan-repaid-2',
-        simulationId: 'sim-1',
-        type: 'LoanRepaid',
-        payload: {
-          loanId: asLoanId('loan-1'),
-          borrowerAgentId: asAgentId('agent-2'),
-          settledAt: 172_800_000,
-          interestAccrued: 2,
-          paidAmount: 152,
-          interestPaid: 2,
-          principalPaid: 150,
-          missedPayments: 0,
-          status: 'repaid' as const,
-          borrowerPreviousBalance: 647,
-          borrowerNextBalance: 495,
-          bankPreviousBalance: 10_852,
-          bankNextBalance: 11_004,
-          policyVersion: 'credit-v1',
-        },
-        occurredAt: 5,
-        sequence: 5,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(1);
-    expect(projection.agents['agent-2']?.balance).toBe(495);
-    expect(projection.bank?.balance).toBe(11_004);
-    expect(projection.bank?.loans['loan-1']?.status).toBe('repaid');
-    expect(projection.bank?.creditHistoryByAgent['agent-2']).toEqual({
-      repaidCount: 1,
-      defaultedCount: 0,
-    });
-    // Transfers only redistribute circulating balances: supply is unchanged and
-    // agent balances plus the bank cash account still sum to the seed supply.
-    expect(projection.moneySupply).toBe(11_500);
-    expect(sumAgentBalances(projection) + (projection.bank?.balance ?? 0)).toBe(11_500);
-  });
-
-  test('external trade moves the supply against the external sector: export mints, import burns', () => {
+  test('trade with the outside moves the supply: selling out mints, buying in burns', () => {
     const initial = createWorldProjection({
       agents: [{ ...createAgent('agent-1', 100), inventory: { Apple: 5 } }],
       moneySupply: 1000,
     });
-
-    const events: WorldEvent[] = [
-      // injection +50: the external sector pays the agent for 5 exported Apples
-      createEventEnvelope({
-        id: 'event-external-export',
-        simulationId: 'sim-1',
-        type: 'ExternalTradeExecuted',
-        payload: {
-          trader: { agentId: asAgentId('agent-1') },
-          direction: 'export' as const,
-          commodityName: 'Apple',
-          quantity: 5,
-          unitPrice: 10,
-          totalCurrency: 50,
-          balanceBefore: 0,
-          balanceAfter: 5,
-          spotPrice: 10,
-          policyVersion: 'external-trade-v1',
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-      // burn −30: the agent pays the external sector for 3 imported Apples
-      createEventEnvelope({
-        id: 'event-external-import',
-        simulationId: 'sim-1',
-        type: 'ExternalTradeExecuted',
-        payload: {
-          trader: { agentId: asAgentId('agent-1') },
-          direction: 'import' as const,
-          commodityName: 'Apple',
-          quantity: 3,
-          unitPrice: 10,
-          totalCurrency: 30,
-          balanceBefore: 5,
-          balanceAfter: 2,
-          spotPrice: 10,
-          policyVersion: 'external-trade-v1',
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
+    const projection = replayEvents(
+      initial,
+      [trade(1, 'export', 5, 50), trade(2, 'import', 3, 30)],
+      applyWorldEvent,
+    );
     expect(projection.agents['agent-1']?.balance).toBe(120);
     expect(projection.agents['agent-1']?.inventory).toEqual({ Apple: 3 });
-    // The `external` counterpart sector sits outside circulation, so exports
-    // mint and imports burn exactly the settled totals.
+    // The outside is no account of the town, so exactly the settled totals come in and go out.
     expect(projection.moneySupply).toBe(1000 + 50 - 30);
-    expect(projection.externalTrade?.balancesByCommodity).toEqual({ Apple: 2 });
-  });
-
-  test('compulsory education tuition is a treasury transfer; only the self-paid share burns', () => {
-    const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 100)],
-      treasury: 200,
-      moneySupply: 1300,
-    });
-
-    const events: WorldEvent[] = [
-      // Treasury covers 15 (transfer to the public education service), agent
-      // pays the remaining 5 out of pocket (burn, legacy education treatment).
-      createEventEnvelope({
-        id: 'event-compulsory-fee',
-        simulationId: 'sim-1',
-        type: 'EducationCompulsoryFeeCovered',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          level: 1 as const,
-          durationSeconds: 3600,
-          coveredAmount: 15,
-          selfPaidAmount: 5,
-          reason: 'compulsory-education',
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-      // Automatic promotion records no money movement at all.
-      createEventEnvelope({
-        id: 'event-education-level',
-        simulationId: 'sim-1',
-        type: 'EducationLevelChanged',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          previousLevel: 0 as const,
-          nextLevel: 1 as const,
-          reason: 'compulsory-automatic-promotion',
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(95);
-    expect(projection.agents['agent-1']?.educationLevel).toBe(1);
-    expect(projection.treasury).toBe(185);
-    // The covered share is credited to the public education service account,
-    // mirroring the PublicBudgetSpent reducer.
-    expect(projection.publicBudget?.serviceBalances).toEqual({ education: 15 });
-    // Only the self-paid tuition left circulation; the covered share followed
-    // the PublicBudgetSpent treatment and left it unchanged.
-    expect(projection.moneySupply).toBe(1300 - 5);
   });
 
   test('mixed event stream satisfies moneySupply == initial + minted − burned', () => {
     const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 100), createAgent('agent-2', 100, 2)],
+      agents: [
+        { ...createAgent('agent-1', 200), inventory: { Apple: 5 } },
+        createAgent('agent-2', 100, 2),
+      ],
       moneySupply: 1000,
     });
 
     const events: WorldEvent[] = [
-      // mint +50
-      createEventEnvelope({
-        id: 'event-wage',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          occupationName: 'Cleaner',
-          amount: 50,
-          fundingSource: 'mint' as const,
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-      // mint +25
-      createEventEnvelope({
-        id: 'event-subsidy',
-        simulationId: 'sim-1',
-        type: 'SubsidyPaid',
-        payload: {
-          agentId: asAgentId('agent-2'),
-          amount: 25,
-          previousBalance: 100,
-          nextBalance: 125,
-          reason: 'safety-net',
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
+      // mint +75 (goods sold to the outside)
+      trade(1, 'export', 5, 75),
       // burn −10 (upkeep)
       createEventEnvelope({
         id: 'event-upkeep',
@@ -540,8 +191,8 @@ describe('money accounting invariants', () => {
           residentialTier: 2,
           amount: 10,
           unpaidAmount: 0,
-          previousBalance: 125,
-          nextBalance: 115,
+          previousBalance: 100,
+          nextBalance: 90,
           reason: 'residential-upkeep',
         },
         occurredAt: 3,
@@ -562,28 +213,14 @@ describe('money accounting invariants', () => {
         occurredAt: 4,
         sequence: 4,
       }),
-      // transfer: employer-paid wage does not move the supply
-      createEventEnvelope({
-        id: 'event-wage-employer',
-        simulationId: 'sim-1',
-        type: 'WagePaid',
-        payload: {
-          agentId: asAgentId('agent-2'),
-          occupationName: 'Cook',
-          amount: 30,
-          fundingSource: 'employer' as const,
-        },
-        occurredAt: 5,
-        sequence: 5,
-      }),
     ];
 
     const projection = replayEvents(initial, events, applyWorldEvent);
-    const minted = 50 + 25;
+    const minted = 75;
     const burned = 10 + 200;
     expect(projection.moneySupply).toBe(1000 + minted - burned);
-    // Every minted/burned currency unit lands in or leaves an agent balance; transfers
-    // only redistribute. Agent balances therefore move by minted − burned + transfers-in.
-    expect(sumAgentBalances(projection)).toBe(200 + minted - burned + 30);
+    // Every minted/burned currency unit lands in or leaves an agent balance; agent
+    // balances therefore move by minted − burned.
+    expect(sumAgentBalances(projection)).toBe(300 + minted - burned);
   });
 });

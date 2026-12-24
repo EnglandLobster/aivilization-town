@@ -1,4 +1,3 @@
-import { refusal } from '@aivilization/sim-core';
 import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
@@ -72,10 +71,7 @@ export function decidePublicPayment(input: {
         : true;
   if (r.kind === 'enterprise') {
     const enterprise = Object.hasOwn(w.enterprises, r.id) ? w.enterprises[r.id] : undefined;
-    const funding =
-      enterprise && enterprise.status !== 'bankrupt'
-        ? decideFundEnterprise({ enterprise, amount: a.amount })
-        : undefined;
+    const funding = enterprise ? decideFundEnterprise({ enterprise, amount: a.amount }) : undefined;
     const event = funding?.status === 'accepted' ? funding.events[0] : undefined;
     available = event?.type === 'EnterpriseFunded';
     if (event?.type === 'EnterpriseFunded') enterpriseFunding = event;

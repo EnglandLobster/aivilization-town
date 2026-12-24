@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import {
   applyCreditDomainEvent,
   decideIssueLoan,
-  decideLiquidateDeceasedCustomer,
   decideRepayLoan,
   splitLoanPayment,
   type CreditDomainEvent,
@@ -361,7 +360,6 @@ describe('loan repayment decisions', () => {
 describe('credit event replay', () => {
   test('folds a full banking sequence deterministically from genesis', () => {
     const events: CreditDomainEvent[] = [
-      { type: 'DepositMade', agentId: depositorId, amount: 4_000 },
       {
         type: 'LoanIssued',
         loanId: asLoanId('loan-1'),
@@ -383,7 +381,6 @@ describe('credit event replay', () => {
         missedPayments: 0,
         status: 'active',
       },
-      { type: 'WithdrawalMade', agentId: depositorId, amount: 1_000 },
       {
         type: 'LoanRepaid',
         loanId: asLoanId('loan-1'),
@@ -397,10 +394,12 @@ describe('credit event replay', () => {
         status: 'repaid',
       },
     ];
-    const bank = events.reduce<BankState | undefined>(applyCreditDomainEvent, undefined);
-    if (bank === undefined) throw new Error('expected a bank state');
-    expect(bank.balance).toBe(4_000 - 2_000 + 1_020 - 1_000 + 1_010);
-    expect(bank.deposits).toEqual({ [depositorId]: 3_000 });
+    const bank = events.reduce(
+      applyCreditDomainEvent,
+      bankWith({ balance: 4_000, deposits: { [depositorId]: 4_000 } }),
+    );
+    expect(bank.balance).toBe(4_000 - 2_000 + 1_020 + 1_010);
+    expect(bank.deposits).toEqual({ [depositorId]: 4_000 });
     expect(bank.loans['loan-1']).toMatchObject({
       principal: 0,
       accruedInterest: 0,
@@ -494,14 +493,13 @@ function loan(overrides: Partial<LoanState> = {}): LoanState {
   };
 }
 
-describe('deceased-customer estate liquidation', () => {
+describe('what a death leaves on the book', () => {
   const deceasedId = asAgentId('deceased');
 
   function bankWithLoanAndDeposit(): BankState {
     // The deceased deposits 4,000 (bank cash 4,000), then borrows 2,000
     // (bank cash 2,000, deposit ledger still 4,000).
     return [
-      { type: 'DepositMade' as const, agentId: deceasedId, amount: 4_000 },
       {
         type: 'LoanIssued' as const,
         loanId: asLoanId('loan-1'),
@@ -511,67 +509,11 @@ describe('deceased-customer estate liquidation', () => {
         termDays: 30,
         issuedAt: 0,
       },
-    ].reduce<BankState | undefined>(applyCreditDomainEvent, undefined) as BankState;
+    ].reduce(
+      applyCreditDomainEvent,
+      bankWith({ balance: 4_000, deposits: { [deceasedId]: 4_000 } }),
+    );
   }
-
-  test('writes off active loans without moving bank cash', () => {
-    const decision = decideLiquidateDeceasedCustomer({
-      bank: bankWithLoanAndDeposit(),
-      agentId: deceasedId,
-      settledAt: 86_400_000,
-    });
-    expect(decision.status).toBe('accepted');
-    if (decision.status !== 'accepted') throw new Error('unreachable');
-    expect(decision.events).toEqual([
-      {
-        type: 'LoanWrittenOff',
-        loanId: asLoanId('loan-1'),
-        borrowerAgentId: deceasedId,
-        writtenOffAt: 86_400_000,
-        outstandingPrincipal: 2_000,
-        outstandingInterest: 0,
-      },
-      {
-        type: 'DepositForfeited',
-        agentId: deceasedId,
-        forfeitedAmount: 4_000,
-        forfeitedAt: 86_400_000,
-      },
-    ]);
-    const bank = decision.events.reduce(applyCreditDomainEvent, bankWithLoanAndDeposit());
-    // Pure book operations: cash untouched, loan marked written-off, deposit
-    // liability extinguished, credit history untouched (death is not default).
-    expect(bank.balance).toBe(2_000);
-    expect(bank.loans['loan-1']).toMatchObject({ status: 'written-off', principal: 2_000 });
-    expect(bank.deposits).toEqual({});
-    expect(bank.creditHistoryByAgent[deceasedId]).toEqual(undefined);
-  });
-
-  test('returns no events for a customer with no loans and no deposits', () => {
-    const decision = decideLiquidateDeceasedCustomer({
-      bank: bankWithLoanAndDeposit(),
-      agentId: asAgentId('stranger'),
-      settledAt: 1_000,
-    });
-    expect(decision).toEqual({ status: 'accepted', events: [] });
-  });
-
-  test('rejected without a bank and on invalid settledAt', () => {
-    expect(
-      decideLiquidateDeceasedCustomer({
-        bank: undefined,
-        agentId: borrowerId,
-        settledAt: 0,
-      }).status,
-    ).toBe('rejected');
-    expect(
-      decideLiquidateDeceasedCustomer({
-        bank: bankWithLoanAndDeposit(),
-        agentId: borrowerId,
-        settledAt: -1,
-      }).status,
-    ).toBe('rejected');
-  });
 
   test('replay rejects a write-off whose payload disagrees with the book', () => {
     const bank = bankWithLoanAndDeposit();
@@ -597,7 +539,6 @@ describe('deceased-customer estate liquidation', () => {
 
   test('replay refuses to settle a written-off loan again', () => {
     const bank = [
-      { type: 'DepositMade' as const, agentId: borrowerId, amount: 1_000 },
       {
         type: 'LoanIssued' as const,
         loanId: asLoanId('loan-2'),
@@ -615,7 +556,10 @@ describe('deceased-customer estate liquidation', () => {
         outstandingPrincipal: 500,
         outstandingInterest: 0,
       },
-    ].reduce<BankState | undefined>(applyCreditDomainEvent, undefined) as BankState;
+    ].reduce(
+      applyCreditDomainEvent,
+      bankWith({ balance: 1_000, deposits: { [borrowerId]: 1_000 } }),
+    );
     expect(() =>
       applyCreditDomainEvent(bank, {
         type: 'LoanWrittenOff',

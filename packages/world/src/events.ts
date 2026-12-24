@@ -46,7 +46,6 @@ import type { QualificationOrigin } from '@aivilization/society';
 import type { ResidentStudyConfiguration, ResidentStudyPayload } from './residentStudyModel';
 import type { ResidentLaborEnabledPayload, ResidentLaborPayload } from './residentLaborModel';
 import type { ResidentRestEvent, ResidentRestPolicy } from '@aivilization/society';
-import type { LaborPayPolicy } from '@aivilization/society';
 import type { ResidentCommercePayload } from './residentCommerce';
 import type {
   AccountingTransaction,
@@ -72,8 +71,6 @@ import type {
   EducationLevel,
   EducationTrack,
   PhysiologicalState,
-  PhysiologicalAxis,
-  PhysiologicalDistressState,
   RecruitmentApplicationResolutionStatus,
   RecruitmentResolutionReason,
   SocialRelationState,
@@ -82,7 +79,6 @@ import type {
   PublicBudgetPolicy,
   TaxPolicy,
 } from '@aivilization/society';
-import type { TownWeatherKind } from './weather';
 import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
@@ -102,10 +98,6 @@ import type {
 import type { TownGovernancePolicy } from '@aivilization/society';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
-
-export type RuntimeAgentCreatorIdentityRule =
-  | 'unverified-attribution-label'
-  | 'authenticated-principal-subject';
 
 export type AgentRegisteredPayload = {
   readonly registrationId: string;
@@ -193,32 +185,6 @@ export type PhysiologyChangedPayload = {
     readonly restSessionId?: string;
     readonly laborSessionId?: string;
   };
-};
-
-export type PhysiologicalDistressChangedPayload =
-  | {
-      readonly agentId: AgentId;
-      readonly status: 'active';
-      readonly state: PhysiologicalDistressState;
-      readonly evaluatedAt: number;
-      readonly reason: 'started' | 'updated';
-    }
-  | {
-      readonly agentId: AgentId;
-      readonly status: 'cleared';
-      readonly previousState: PhysiologicalDistressState;
-      readonly evaluatedAt: number;
-      readonly reason: 'recovered';
-    };
-
-export type SafetyNetGrantedPayload = {
-  readonly agentId: AgentId;
-  readonly policyVersion: string;
-  readonly grantedAt: number;
-  readonly distressDurationMs: number;
-  readonly lowAxes: readonly PhysiologicalAxis[];
-  readonly inventory: Inventory;
-  readonly reason: 'persistent-physiological-distress';
 };
 
 /**
@@ -318,16 +284,6 @@ export type EducationChangedPayload = {
   readonly reason: string;
 };
 
-export type EducationInvestmentPaidPayload = {
-  readonly agentId: AgentId;
-  readonly durationSeconds: number;
-  readonly currencyCost: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly consumedInventory: Inventory;
-  readonly reason: string;
-};
-
 /**
  * An agent advanced one discrete education level. Under education-system-v2
  * both automatic promotion inside the compulsory stage (0→1, 1→2) and admitted
@@ -340,22 +296,6 @@ export type EducationLevelChangedPayload = {
   readonly previousLevel: EducationLevel;
   readonly nextLevel: EducationLevel;
   readonly track?: EducationTrack;
-  readonly reason: string;
-};
-
-/**
- * Tuition settlement for one study session at a compulsory education level.
- * `coveredAmount` is paid by the public treasury (transfer treasury → public
- * education service; moneySupply unchanged, same treatment as PublicBudgetSpent);
- * `selfPaidAmount` is charged from the agent's balance and leaves circulation
- * (burn, same treatment as the legacy EducationInvestmentPaid).
- */
-export type EducationCompulsoryFeeCoveredPayload = {
-  readonly agentId: AgentId;
-  readonly level: EducationLevel;
-  readonly durationSeconds: number;
-  readonly coveredAmount: number;
-  readonly selfPaidAmount: number;
   readonly reason: string;
 };
 
@@ -450,22 +390,6 @@ export type AgentActivityTimeCommittedPayload = {
   readonly startedAt: number;
   readonly durationSeconds: number;
   readonly availableAt: number;
-};
-
-export type WagePaidPayload = {
-  readonly laborPayPolicy?: LaborPayPolicy;
-  readonly laborSeconds?: number;
-  readonly agentId: AgentId;
-  readonly occupationName: string;
-  readonly amount: number;
-  /**
-   * Funding source of the wage. 'mint' (or omitted, for legacy events) means the
-   * authority minted the wage and moneySupply increases; 'employer' means an
-   * enterprise account paid (transfer, supply unchanged); 'treasury' means the
-   * public treasury paid (transfer, supply unchanged).
-   */
-  readonly fundingSource?: 'mint' | 'employer' | 'treasury';
-  readonly enterpriseId?: string;
 };
 
 export type EnterpriseFoundedPayload = {
@@ -591,20 +515,6 @@ export type EnterpriseEmployeeLaidOffPayload = {
   readonly previousJob: string | null;
 };
 
-/**
- * Wage-arrears memo for an enterprise payroll that could not pay in full (or
- * repaid earlier arrears). Carries no money movement itself: the paid part is
- * settled by the companion WagePaid event, emitted only when paidAmount > 0.
- */
-export type EnterpriseWageArrearsUpdatedPayload = {
-  readonly enterpriseId: string;
-  readonly agentId: AgentId;
-  readonly wageAmount: number;
-  readonly paidAmount: number;
-  readonly previousArrears: number;
-  readonly nextArrears: number;
-};
-
 export type EnterpriseFundedPayload = {
   readonly enterpriseId: string;
   readonly funderAgentId: AgentId;
@@ -613,29 +523,6 @@ export type EnterpriseFundedPayload = {
   readonly funderNextBalance: number;
   readonly enterprisePreviousBalance: number;
   readonly enterpriseNextBalance: number;
-};
-
-export type EnterpriseInsolvencyStartedPayload = {
-  readonly enterpriseId: string;
-  readonly evaluatedAt: number;
-  readonly balance: number;
-  readonly minimumCashBalance: number;
-  readonly policyVersion: string;
-};
-
-export type EnterpriseSolvencyRestoredPayload = {
-  readonly enterpriseId: string;
-  readonly evaluatedAt: number;
-  readonly balance: number;
-  readonly policyVersion: string;
-};
-
-export type EnterpriseBankruptcyDeclaredPayload = {
-  readonly enterpriseId: string;
-  readonly declaredAt: number;
-  readonly balance: number;
-  readonly insolvencyStartedAt: number;
-  readonly policyVersion: string;
 };
 
 /** Who holds a firm changed, with the money and goods that went in and out of it for that. */
@@ -669,7 +556,7 @@ export type EnterpriseClosedPayload = {
   readonly returnedBalance: number;
   readonly returnedInventory: Inventory;
   readonly employeeAgentIds: readonly AgentId[];
-  readonly reason: 'owner-closed' | 'insolvent' | 'owner-departed';
+  readonly reason: 'owner-closed' | 'owner-departed';
   /**
    * Owner-departure closure only: the firm's cash burned out of the town
    * economy (the owner left; nobody inherits) and the inventory that
@@ -678,15 +565,6 @@ export type EnterpriseClosedPayload = {
    */
   readonly burnedBalance?: number;
   readonly burnedInventory?: Inventory;
-};
-
-export type IncomeTaxChargedPayload = {
-  readonly agentId: AgentId;
-  readonly occupationName: string;
-  readonly taxableAmount: number;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
 };
 
 /**
@@ -714,21 +592,6 @@ export type DividendTaxChargedPayload = {
   };
 };
 
-export type SubsidyPaidPayload = {
-  readonly agentId: AgentId;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly reason: string;
-  /**
-   * Funding source of the subsidy. 'mint' (or omitted, for legacy events) means
-   * the authority minted the subsidy and moneySupply increases; 'treasury'
-   * means the public treasury paid (transfer, supply unchanged, treasury
-   * debited by the same amount).
-   */
-  readonly fundingSource?: 'mint' | 'treasury';
-};
-
 export type PublicBudgetSpentPayload = {
   readonly policyVersion: string;
   readonly service: string;
@@ -737,32 +600,6 @@ export type PublicBudgetSpentPayload = {
   readonly nextTreasury: number;
   readonly settledAt: number;
   readonly fundingDestination: 'public-service-account';
-};
-
-/**
- * An agent deposits cash into the town bank (transfer agent → bank account;
- * moneySupply unchanged). The bank slice is created by the first credit event
- * when the scenario did not seed bank reserves.
- */
-export type DepositMadePayload = {
-  readonly agentId: AgentId;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly bankPreviousBalance: number;
-  readonly bankNextBalance: number;
-  readonly policyVersion: string;
-};
-
-/** An agent withdraws from its deposit ledger (transfer bank → agent). */
-export type WithdrawalMadePayload = {
-  readonly agentId: AgentId;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly bankPreviousBalance: number;
-  readonly bankNextBalance: number;
-  readonly policyVersion: string;
 };
 
 /** Loan approval is issuance (transfer bank → borrower of the principal). */
@@ -825,24 +662,6 @@ export type LoanDefaultedPayload = {
   readonly outstandingInterest: number;
   readonly borrowerPreviousBalance: number;
   readonly borrowerNextBalance: number;
-  readonly bankPreviousBalance: number;
-  readonly bankNextBalance: number;
-  readonly policyVersion: string;
-};
-
-/**
- * Daily deposit interest paid out of the bank cash account (transfers bank →
- * depositors), batched per accrual cadence. Deposit principal is unchanged.
- */
-export type DepositInterestPaidPayload = {
-  readonly collectionPolicyVersion?: 'credit-shared-borrower-cash-budget-v1';
-  readonly paidAt: number;
-  readonly payments: readonly {
-    readonly agentId: AgentId;
-    readonly amount: number;
-    readonly previousBalance: number;
-    readonly nextBalance: number;
-  }[];
   readonly bankPreviousBalance: number;
   readonly bankNextBalance: number;
   readonly policyVersion: string;
@@ -955,79 +774,6 @@ export type ResourceTransferredPayload = {
   readonly note?: string;
 };
 
-/**
- * Per-tick observability snapshot of the town's economic composition, recorded
- * by the worker market-metrics channel after agent actions settle. Purely a
- * read-model fact: every field is derived from authoritative projection state
- * at `recordedAt` and the event never changes economic state on replay.
- *
- * `composition` splits where currency sits: agents, enterprises, treasury,
- * town-bank cash, and public-service accounts sum to `moneySupply`;
- * `ammPoolCurrency` is the currency locked in AMM
- * pools and `ammPoolCommodityValue` the same pools' commodity reserves valued
- * at each pool's spot price; `externalNetInflow` is the cumulative net
- * currency the external market injected into domestic pools
- * (`externalMarket.currencyReserveNetImports`, 0 before any rebalance).
- *
- * `enterprises.bankruptTotal` is the cumulative count of enterprises ever
- * declared bankrupt (the projection keeps the tally because a closed
- * enterprise's status no longer records the reason). `gini` measures
- * inequality over agent net worth (balance + inventory valued at town-wide
- * spot prices); 0 when no agents exist. `deposits` and `loansOutstanding`
- * (principal + accrued interest of active loans) read the town bank, 0 when
- * no bank exists.
- */
-export type EconomicCompositionRecordedPayload = {
-  readonly recordedAt: number;
-  readonly moneySupply: number;
-  readonly composition: {
-    readonly agents: number;
-    readonly enterprises: number;
-    readonly treasury: number;
-    readonly bank: number;
-    readonly publicServices?: number;
-    /** Actual preserved personal cash; absent on legacy observations. */
-    readonly estates?: number;
-    readonly ammPoolCurrency: number;
-    readonly ammPoolCommodityValue: number;
-    readonly externalNetInflow: number;
-  };
-  readonly enterprises: {
-    readonly total: number;
-    readonly active: number;
-    readonly insolvent: number;
-    readonly bankruptTotal: number;
-  };
-  readonly gini: number;
-  readonly deposits: number;
-  readonly loansOutstanding: number;
-  /**
-   * Agent headcount per discrete education level ('0'..'5') at `recordedAt`,
-   * recorded by the worker market-metrics channel when an enabled
-   * education-system policy is available. Agents without a durable
-   * `educationLevel` (legacy registrations) fall back to deriving the level
-   * from `educationScore` via the policy thresholds, matching the E1
-   * fallback semantics. Optional so events recorded before the
-   * education-system observability stage stay replay-compatible.
-   */
-  readonly educationDistribution?: Readonly<Record<string, number>>;
-  /** Optional carrying-capacity observation; absent on legacy/non-survival runs. */
-  readonly survival?: {
-    readonly livingAgents: number;
-    readonly deathsByCause: Readonly<Record<string, number>>;
-    readonly emigrated: number;
-    readonly resources: readonly {
-      readonly regionId: string;
-      readonly commodityName: string;
-      readonly stock: number;
-      readonly carryingCapacity: number;
-      readonly stockRatio: number;
-      readonly cumulativeExtracted: number;
-      readonly scarcityRejections: number;
-    }[];
-  };
-};
-
 export type ExternalMarketRebalancedPayload = {
   readonly policyVersion: string;
   readonly commodityName: string;
@@ -1036,47 +782,6 @@ export type ExternalMarketRebalancedPayload = {
   readonly commodityReserveDelta: number;
   readonly currencyReserveDelta: number;
   readonly settledAt: number;
-};
-
-/** Who an external trade settled for: an agent's own account or an enterprise's. */
-export type ExternalTradeActor = { readonly agentId: AgentId } | { readonly enterpriseId: string };
-
-/**
- * One settled external trade with the external sector. An export credits the
- * trader from the external sector (injection: moneySupply rises by
- * `totalCurrency`) and ships the commodity out of the trader's inventory; an
- * import debits the trader into the external sector (burn: moneySupply falls)
- * and delivers the commodity. `balanceBefore`/`balanceAfter` carry the rolling
- * per-commodity net-export balance (positive = net exports) around the trade.
- */
-export type ExternalTradeExecutedPayload = {
-  readonly quantityResolution?: InventoryQuantityResolution;
-  readonly trader: ExternalTradeActor;
-  readonly direction: 'export' | 'import';
-  readonly commodityName: string;
-  readonly quantity: number;
-  readonly unitPrice: number;
-  readonly totalCurrency: number;
-  readonly balanceBefore: number;
-  readonly balanceAfter: number;
-  readonly spotPrice: number;
-  readonly policyVersion: string;
-  /** external-trade-v2: the anchored base price (spread applied) the batch was priced from. */
-  readonly referencePrice?: number;
-  /** external-trade-v2: which anchor set it. */
-  readonly referenceAnchor?: string;
-};
-
-/**
- * One decay cadence of every rolling external-trade balance
- * (`balance × (1 − decayRatio)`), settled by AdvanceSimulationTime at each
- * crossed policy cadence boundary. Pure state update: no funds or goods move.
- */
-export type ExternalTradeBalancesDecayedPayload = {
-  readonly policyVersion: string;
-  readonly balancesBefore: Readonly<Record<string, number>>;
-  readonly balancesAfter: Readonly<Record<string, number>>;
-  readonly decayedAt: number;
 };
 
 export type JobApplicationSubmittedPayload = {
@@ -1176,39 +881,6 @@ export type RegionalLandValueUpdatedPayload = {
   readonly reason: 'land-value-cadence';
 };
 
-/** Final regional public-service quality and its replay/audit inputs. */
-export type RegionalServiceQualityUpdatedPayload = {
-  readonly regionId: string;
-  readonly service: 'education' | 'healthcare';
-  readonly previousQuality: number | null;
-  readonly quality: number;
-  readonly fundedAmount: number;
-  readonly occupancy: number;
-  readonly capacity: number;
-  readonly budgetEfficiency: number;
-  readonly occupancyRatio: number;
-  readonly capacityEfficiency: number;
-  readonly landValueContribution: number;
-  readonly wellbeingContribution: number;
-  readonly policyVersion: string;
-  readonly settledAt: number;
-  readonly reason: 'service-quality-cadence';
-};
-
-export type ResidentialTierDowngradedPayload = {
-  readonly agentId: AgentId;
-  readonly previousResidentialTier: number;
-  readonly nextResidentialTier: number;
-  readonly arrearsCleared: number;
-  readonly reason: string;
-};
-
-export type AgentTimeEffectsSettledPayload = {
-  readonly agentId: AgentId;
-  readonly previousSettledAt: number;
-  readonly nextSettledAt: number;
-};
-
 export type MedicalTreatmentChargedPayload = {
   readonly agentId: AgentId;
   /**
@@ -1300,18 +972,6 @@ export type SimulationTimeAdvancedPayload = {
 };
 
 /**
- * Simulation-wide weather transition settled by the AdvanceSimulationTime
- * handler under the town-weather policy. `transitionedAt` is the simulation
- * time (not wall time) at which the new weather takes effect.
- */
-export type WeatherChangedPayload = {
-  readonly policyVersion: string;
-  readonly from: TownWeatherKind;
-  readonly to: TownWeatherKind;
-  readonly transitionedAt: number;
-};
-
-/**
  * A town-calendar day/night phase transition settled by the
  * AdvanceSimulationTime handler under the town-calendar policy. Phases are a
  * pure function of the simulation clock and the policy table, so the recorded
@@ -1326,61 +986,6 @@ export type TownDayPhaseChangedPayload = {
   readonly phase: string;
   readonly startedAtMs: number;
   readonly endsAtMs: number;
-};
-
-/**
- * A lifecycle stage transition settled by the AdvanceSimulationTime handler
- * under the versioned town-lifecycle policy. The stage is a pure
- * function of the agent's registration timestamp, the simulation clock, and
- * the policy thresholds; `ageDays` records the age at the transition so
- * replay needs no recomputation. 'child'/'teen' stages are reserved for a
- * future birth mechanism — every registered agent starts as 'adult'.
- */
-export type AgentAgedPayload = {
-  readonly agentId: AgentId;
-  readonly previousStage: 'child' | 'teen' | 'adult' | 'elderly';
-  readonly nextStage: 'child' | 'teen' | 'adult' | 'elderly';
-  readonly ageDays: number;
-  readonly changedAt: number;
-  readonly policyVersion: string;
-  readonly reason: 'aging';
-};
-
-/**
- * Forced retirement settled by the lifecycle block of AdvanceSimulationTime:
- * an elderly agent still holding a job stops working and starts accruing the
- * hourly pension. `retiredAtMs` is the settlement instant the projection
- * stores; the companion EnterpriseEmployeeLeft events (one per membership)
- * precede this event in the same batch.
- */
-export type AgentRetiredPayload = {
-  readonly agentId: AgentId;
-  readonly previousJob: string;
-  readonly retiredAtMs: number;
-  readonly ageDays: number;
-  readonly policyVersion: string;
-  readonly reason: 'forced-retirement';
-};
-
-/**
- * One pension accrual interval for a retired, living agent, paid from the
- * public treasury (a transfer between circulating accounts — supply
- * unchanged). When the projection carries no treasury slice the payment is
- * minted, mirroring the WagePaid/SubsidyPaid funding-source convention.
- * Retirement fires at the end of a settlement interval, so the first pension
- * covers the interval AFTER the retirement interval.
- */
-export type PensionPaidPayload = {
-  readonly agentId: AgentId;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly fundingSource: 'treasury' | 'mint';
-  readonly pensionPerHour: number;
-  readonly elapsedMs: number;
-  readonly settledAt: number;
-  readonly policyVersion: string;
-  readonly reason: 'retirement-pension';
 };
 
 /**
@@ -1560,48 +1165,35 @@ export type WorldEventPayloadByType = {
   readonly CommodityConsumed: CommodityConsumedPayload;
   readonly DurableGoodExpired: DurableGoodExpiredPayload;
   readonly ExternalMarketRebalanced: ExternalMarketRebalancedPayload;
-  readonly ExternalTradeExecuted: ExternalTradeExecutedPayload;
-  readonly ExternalTradeBalancesDecayed: ExternalTradeBalancesDecayedPayload;
   readonly JobApplicationSubmitted: JobApplicationSubmittedPayload;
   readonly JobApplicationResolved: JobApplicationResolvedPayload;
   readonly JobAssigned: JobAssignedPayload;
   readonly RecruitmentCycleCompleted: RecruitmentCycleCompletedPayload;
   readonly ResidentialTierUpgraded: ResidentialTierUpgradedPayload;
   readonly AgentResidenceChanged: AgentResidenceChangedPayload;
-  readonly ResidentialTierDowngraded: ResidentialTierDowngradedPayload;
   readonly ResidentialUpkeepCharged: ResidentialUpkeepChargedPayload;
   readonly ResidentialUpkeepArrearsUpdated: ResidentialUpkeepArrearsUpdatedPayload;
   readonly RegionalLandValueUpdated: RegionalLandValueUpdatedPayload;
-  readonly RegionalServiceQualityUpdated: RegionalServiceQualityUpdatedPayload;
-  readonly AgentTimeEffectsSettled: AgentTimeEffectsSettledPayload;
   readonly MedicalTreatmentCharged: MedicalTreatmentChargedPayload;
   readonly SocialInteractionCompleted: SocialInteractionCompletedPayload;
   readonly AgentTravelStarted: AgentTravelStartedPayload;
   readonly AgentLocationChanged: AgentLocationChangedPayload;
   readonly InventoryChanged: InventoryChangedPayload;
   readonly PhysiologyChanged: PhysiologyChangedPayload;
-  readonly PhysiologicalDistressChanged: PhysiologicalDistressChangedPayload;
-  readonly SafetyNetGranted: SafetyNetGrantedPayload;
   readonly WellbeingChanged: WellbeingChangedPayload;
   readonly MoodChanged: MoodChangedPayload;
   readonly ResidentIllnessChanged: ResidentIllnessChangedPayload;
   readonly ResidentMealRecorded: ResidentMealRecordedPayload;
-  readonly EducationInvestmentPaid: EducationInvestmentPaidPayload;
   readonly EducationChanged: EducationChangedPayload;
   readonly EducationLevelChanged: EducationLevelChangedPayload;
-  readonly EducationCompulsoryFeeCovered: EducationCompulsoryFeeCoveredPayload;
   readonly EducationExamApplicationSubmitted: EducationExamApplicationSubmittedPayload;
   readonly EducationExamResolved: EducationExamResolvedPayload;
   readonly EducationExamCycleCompleted: EducationExamCycleCompletedPayload;
   readonly AgentActivityTimeCommitted: AgentActivityTimeCommittedPayload;
-  readonly WagePaid: WagePaidPayload;
   readonly EnterpriseFounded: EnterpriseFoundedPayload;
   readonly EnterpriseMemberJoined: EnterpriseMemberJoinedPayload;
   readonly EnterpriseFunded: EnterpriseFundedPayload;
   readonly EnterprisePartnersChanged: EnterprisePartnersChangedPayload;
-  readonly EnterpriseInsolvencyStarted: EnterpriseInsolvencyStartedPayload;
-  readonly EnterpriseSolvencyRestored: EnterpriseSolvencyRestoredPayload;
-  readonly EnterpriseBankruptcyDeclared: EnterpriseBankruptcyDeclaredPayload;
   readonly EnterpriseDividendPaid: EnterpriseDividendPaidPayload;
   readonly EnterpriseClosed: EnterpriseClosedPayload;
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
@@ -1625,19 +1217,13 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;
-  readonly EnterpriseWageArrearsUpdated: EnterpriseWageArrearsUpdatedPayload;
   readonly StateOwnedSubsidySettled: StateOwnedSubsidySettledPayload;
   readonly PublicInfraUpgraded: PublicInfraUpgradedPayload;
-  readonly IncomeTaxCharged: IncomeTaxChargedPayload;
   readonly DividendTaxCharged: DividendTaxChargedPayload;
-  readonly SubsidyPaid: SubsidyPaidPayload;
   readonly PublicBudgetSpent: PublicBudgetSpentPayload;
-  readonly DepositMade: DepositMadePayload;
-  readonly WithdrawalMade: WithdrawalMadePayload;
   readonly LoanIssued: LoanIssuedPayload;
   readonly LoanRepaid: LoanRepaidPayload;
   readonly LoanDefaulted: LoanDefaultedPayload;
-  readonly DepositInterestPaid: DepositInterestPaidPayload;
   readonly TimeWeightedDepositAccrualStarted: TimeWeightedDepositAccrualStartedPayload;
   readonly TimedDepositMade: TimedDepositMadePayload;
   readonly TimedWithdrawalMade: TimedWithdrawalMadePayload;
@@ -1649,11 +1235,7 @@ export type WorldEventPayloadByType = {
   readonly ActionRejected: ActionRejectedPayload;
   readonly ShortTermMemoryRecorded: ShortTermMemoryRecordedPayload;
   readonly SimulationTimeAdvanced: SimulationTimeAdvancedPayload;
-  readonly WeatherChanged: WeatherChangedPayload;
   readonly TownDayPhaseChanged: TownDayPhaseChangedPayload;
-  readonly AgentAged: AgentAgedPayload;
-  readonly AgentRetired: AgentRetiredPayload;
-  readonly PensionPaid: PensionPaidPayload;
   readonly AgentDied: AgentDiedPayload;
   readonly AgentEmigrated: AgentEmigratedPayload;
   readonly LoanWrittenOff: LoanWrittenOffPayload;

@@ -243,8 +243,6 @@ export function runEnterpriseAutoRestock(
             `${slotIndex}:${firm.enterpriseId}:${commodity}:cash-reserve`,
           );
         } else {
-          const extPolicy =
-            working.townSafeguards?.policy.externalTrade ?? definition?.economy.externalTrade;
           const plan = planMarketProcurement({
             projection: working,
             buyerId: firm.enterpriseId,
@@ -257,7 +255,6 @@ export function runEnterpriseAutoRestock(
               : { maxUnitPriceByGood: { [commodity]: sku.maxBuyPriceCents } }),
             maxTotalCents: availableCash,
             ...(port === undefined ? {} : { port }),
-            ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
             at: boundary,
             // Filled up at the last look, it is short of what went since.
             stock: {
@@ -297,7 +294,6 @@ export function runEnterpriseAutoRestock(
               enterpriseId: firm.enterpriseId,
               allocations: plan.allocations,
               port,
-              ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
               definition,
               simulationId: manifest.simulationId,
               requestId: `${requestId}:restock:${slotIndex}:${firm.enterpriseId}:${commodity}`,

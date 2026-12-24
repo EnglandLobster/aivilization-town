@@ -92,13 +92,6 @@ function describeTownPulseEvent(
         detail: event.payload.cause,
       };
     }
-    case 'WeatherChanged':
-      return {
-        sequence: event.sequence,
-        occurredAt: event.occurredAt,
-        kind: 'weather-change',
-        detail: `${event.payload.from}->${event.payload.to}`,
-      };
     case 'EnterpriseFounded':
       return {
         sequence: event.sequence,

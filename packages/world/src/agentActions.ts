@@ -11,46 +11,32 @@ import type {
   ResidentMoodSocialInputs,
 } from '@aivilization/society';
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
-import type { OutsidePort, RenewableResourcePolicy } from '@aivilization/economy';
+import type { OutsidePort } from '@aivilization/economy';
 import type {
   EducationInvestmentPolicy,
   EducationSystemPolicy,
   LandValuePolicy,
   MedicalTreatmentCostPolicy,
   ClinicTerms,
-  PhysiologicalSafetyNetPolicy,
   RecruitmentCyclePolicy,
   ResidentialPhysiologyCapPolicy,
   ResidentialAssignmentPolicy,
   ResidentialTierUpgradePolicy,
   ResidentialUpkeepPolicy,
-  ServiceQualityPolicy,
-  SafetyNetSubsidyPolicy,
   SleepDeprivationHealthDecayPolicy,
-  StarvationHealthDecayPolicy,
   StochasticIllnessPolicy,
-  HousingConstructionPolicy,
   TownPublicService,
   TownCalendarPolicy,
-  TownConditionsPolicy,
   CollectiveActionPolicy,
-  LifecyclePolicy,
-  OutMigrationPolicy,
-  TownDiscoursePolicy,
-  TownGovernancePolicy,
-  WellbeingPolicy,
   ResidentMoodPolicy,
 } from '@aivilization/society';
 import type { TownBulletinPolicy } from './bulletin';
-import type { TownConflictPolicy } from './conflict';
 import type { CreditPolicy } from './credit';
 import type { WorldEconomicPolicies } from './economicPolicies';
 import type { SocialMattersPolicy } from './matters';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { populationEducationScores } from './policyReadViews';
-import type { TownWeatherPolicy } from './weather';
-import { resolveAgentServiceQuality } from './serviceQuality';
 import { handleAgentConsumeCommand } from './handlers/consumption';
 import {
   handleAgentDepositCommand,
@@ -75,13 +61,7 @@ import {
 } from './handlers/economic';
 import { handleAgentApplyEducationExamCommand } from './handlers/educationExam';
 import { handleAgentMoveToCommand } from './handlers/movement';
-import {
-  handleAgentEatCommand,
-  handleAgentSeeDoctorCommand,
-  handleAgentSleepCommand,
-  handleAgentStudyCommand,
-  handleAgentWorkCommand,
-} from './handlers/physiology';
+import { handleAgentEatCommand, handleAgentSeeDoctorCommand } from './handlers/physiology';
 import {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
@@ -135,13 +115,7 @@ export {
 } from './handlers/economic';
 export { handleAgentApplyEducationExamCommand } from './handlers/educationExam';
 export { handleAgentMoveToCommand, hasOwnedEbike, placeFull } from './handlers/movement';
-export {
-  handleAgentEatCommand,
-  handleAgentSeeDoctorCommand,
-  handleAgentSleepCommand,
-  handleAgentStudyCommand,
-  handleAgentWorkCommand,
-} from './handlers/physiology';
+export { handleAgentEatCommand, handleAgentSeeDoctorCommand } from './handlers/physiology';
 export {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
@@ -152,11 +126,7 @@ export { handleAgentChooseResidenceCommand } from './handlers/housing';
 export type WorldCommandPolicies = WorldEconomicPolicies & {
   /** The town's shops to let (town data); absent: any workplace is free to use. */
   readonly shopfronts?: readonly ShopfrontTerms[];
-  readonly governance?: TownGovernancePolicy;
   readonly randomSeed?: string;
-  readonly agentRegistration?: {
-    readonly maxAgentsPerCreator?: number;
-  };
   readonly satietyRecoveryByCommodity: Readonly<Record<string, number>>;
   readonly maxSatiety: number;
   readonly wageCalculator: (occupationName: string) => number;
@@ -226,23 +196,7 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
     readonly clinic?: ClinicTerms;
   };
   readonly sleepDeprivation?: SleepDeprivationHealthDecayPolicy;
-  /** Optional starvation pressure; omitted preserves legacy non-lethal hunger. */
-  readonly starvation?: StarvationHealthDecayPolicy;
   readonly stochasticIllness?: StochasticIllnessPolicy;
-  /**
-   * Optional finite regional stocks for primary production. The economy domain
-   * owns extraction/regeneration arithmetic; world records each factual stock
-   * transition beside the production event. Omitted preserves legacy infinite
-   * primary production.
-   */
-  readonly renewableResources?: RenewableResourcePolicy;
-  /**
-   * Optional town-weather policy. When
-   * present, AdvanceSimulationTime evaluates the Markov transition matrix once
-   * per cadence and emits WeatherChanged events. Omitted keeps the world free
-   * of any weather state or events, byte-for-byte identical to legacy runs.
-   */
-  readonly weather?: TownWeatherPolicy;
   /**
    * Optional town-calendar policy (town-calendar-v1). When present,
    * AdvanceSimulationTime emits one TownDayPhaseChanged per crossed phase
@@ -252,46 +206,12 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    */
   readonly calendar?: TownCalendarPolicy;
   /**
-   * Optional versioned town-lifecycle policy. When present, the
-   * lifecycle block of AdvanceSimulationTime settles aging (AgentAged),
-   * forced retirement with the treasury pension (AgentRetired/PensionPaid),
-   * and pre-rolled-lifespan or illness deaths with estate liquidation
-   * (EnterpriseEmployeeLeft + LoanWrittenOff/DepositForfeited +
-   * AgentDied). Omitted keeps the population static, byte-for-byte identical
-   * to legacy runs.
-   */
-  readonly lifecycle?: LifecyclePolicy;
-  /**
-   * Optional town-discourse policy (town-discourse-v1). When present,
-   * AgentStartConversation can additionally propagate one of the speaker's
-   * recent memories to the listener as a distorted hearsay copy. Omitted
-   * keeps conversations byte-for-byte identical to legacy runs.
-   */
-  readonly discourse?: TownDiscoursePolicy;
-  /**
    * Optional collective-action policy (collective-action-v1). When present,
    * AgentRaisePetition/AgentSignPetition settle petitions (aggregate →
    * threshold → town-wide event). Omitted rejects both commands and keeps
    * the world petition-free.
    */
   readonly collectiveAction?: CollectiveActionPolicy;
-  /**
-   * Optional migration policy (town-migration-v2+). Owner partitions settle
-   * departures; the simulation-wide authority settles v3 arrivals. When present, the
-   * population-turnover block of AdvanceSimulationTime additionally rolls
-   * the CS2 NotHappy departure per agent and cadence; departing agents
-   * liquidate through the shared estate path. Omitted keeps the population
-   * closed, byte-for-byte identical to legacy runs.
-   */
-  readonly migration?: OutMigrationPolicy;
-  /**
-   * Optional town-condition catalog.
-   * Read-path only: command handlers never consume it. When present, planning
-   * context builders derive per-agent conditions from durable physiology axes,
-   * the projection weather, and location exposure. Omitted keeps every read
-   * path condition-free, byte-for-byte identical to legacy runs.
-   */
-  readonly conditions?: TownConditionsPolicy;
   /**
    * Optional town-bulletin policy (town bulletin board slice). When present,
    * AgentPostBulletin/IssueTownBulletin settle onto the authoritative board;
@@ -305,12 +225,6 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * commitments exactly as before.
    */
   readonly socialMatters?: SocialMattersPolicy;
-  /**
-   * Optional town-conflict policy (conflict system slice). When present,
-   * confront/attack/intervene settle with world-adjudicated grievance, damage,
-   * and social fallout; omitted rejects all three commands.
-   */
-  readonly conflict?: TownConflictPolicy;
   readonly residentialUpkeep?: ResidentialUpkeepPolicy;
   /**
    * Optional regional land value policy. When present, AdvanceSimulationTime
@@ -320,8 +234,6 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * byte-for-byte.
    */
   readonly landValue?: LandValuePolicy;
-  /** Authority-scoped because service occupancy must be town-wide. */
-  readonly serviceQuality?: ServiceQualityPolicy;
   /**
    * Optional town-bank credit policy. When present, AgentDeposit,
    * AgentWithdraw and AgentRequestLoan settle against the bank aggregate and
@@ -331,46 +243,6 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * commands and keeps the world bank-free, byte-for-byte.
    */
   readonly credit?: CreditPolicy;
-  /**
-   * Optional per-agent time-settlement amortization. When present, the
-   * per-agent time effects (sleep deprivation, stochastic illness, residential
-   * upkeep, safety nets) settle only for the agent bucket
-   * `hash(agentId) % buckets == tickIndex % buckets`, and each settlement charges
-   * the elapsed time since the agent's previous settlement. Total charged per
-   * agent over time is unchanged; per-tick load is divided by `buckets`.
-   * Requires a uniform AdvanceSimulationTime cadence. Omitted keeps the legacy
-   * settle-every-agent-every-tick behavior byte-for-byte.
-   */
-  readonly timeSettlementAmortization?: {
-    readonly buckets: number;
-  };
-  /** Optional legacy balance-floor transfer; canonical AIvilization uses physiologicalSafetyNet. */
-  readonly safetyNetSubsidy?: SafetyNetSubsidyPolicy;
-  /**
-   * Optional tax policy. When present, AgentWork appends an IncomeTaxCharged
-   * transfer (progressive brackets over the wage) and sell-side AgentTrade
-   * appends a TradeTaxCharged transfer on the sale proceeds; both credit the
-   * projection treasury without moving moneySupply. When the projection
-   * carries a treasury, safety-net subsidies are funded from it instead of
-   * minted. Omitted keeps the world tax-free and mint-funded, byte-for-byte.
-   */
-  /**
-   * Optional lifestyle (wealth-tiered consumption) policy. Read-path only:
-   * command handlers never consume it. When present, planning context builders
-   * derive each agent's lifestyle tier from its net worth, and action-synthesis
-   * budgets cap struggling-tier non-survival spending. Omitted keeps every
-   * read path lifestyle-free, byte-for-byte identical to legacy runs.
-   */
-  readonly physiologicalSafetyNet?: PhysiologicalSafetyNetPolicy;
-  /**
-   * Optional town-wellbeing policy. When present,
-   * AdvanceSimulationTime settles the durable per-agent wellbeing scalar from
-   * the current tick's physiology, employment, housing, lifestyle, arrears,
-   * distress, and social relation factors, emitting WellbeingChanged whenever
-   * the value moves. Omitted keeps runs wellbeing-free, byte-for-byte
-   * identical to legacy runs.
-   */
-  readonly wellbeing?: WellbeingPolicy;
   /**
    * resident-mood-v1: private mood/stress, the efficiency multiplier applied to labour,
    * production and study, and the deterministic risk-driven illness. Omitted keeps every path
@@ -384,7 +256,6 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   };
   readonly residentialTierUpgrade?: ResidentialTierUpgradePolicy;
   readonly residentialAssignment?: ResidentialAssignmentPolicy;
-  readonly housingConstruction?: HousingConstructionPolicy;
 };
 
 export type DispatchWorldCommandInput = {
@@ -527,16 +398,10 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.policies.sleepDeprivation === undefined
           ? {}
           : { sleepDeprivation: input.policies.sleepDeprivation }),
-        ...(input.policies.starvation === undefined
-          ? {}
-          : { starvation: input.policies.starvation }),
         ...(input.policies.stochasticIllness === undefined
           ? {}
           : { stochasticIllness: input.policies.stochasticIllness }),
-        ...(input.policies.weather === undefined ? {} : { weather: input.policies.weather }),
         ...(input.policies.calendar === undefined ? {} : { calendar: input.policies.calendar }),
-        ...(input.policies.lifecycle === undefined ? {} : { lifecycle: input.policies.lifecycle }),
-        ...(input.policies.migration === undefined ? {} : { migration: input.policies.migration }),
         ...(input.policies.residentialUpkeep === undefined
           ? {}
           : { residentialUpkeep: input.policies.residentialUpkeep }),
@@ -544,20 +409,11 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
           ? {}
           : { residentialAssignment: input.policies.residentialAssignment }),
         ...(input.policies.landValue === undefined ? {} : { landValue: input.policies.landValue }),
-        ...(input.policies.serviceQuality === undefined
-          ? {}
-          : { serviceQuality: input.policies.serviceQuality }),
         ...(input.serviceQualityFundingBySettledAt === undefined
           ? {}
           : {
               serviceQualityFundingBySettledAt: input.serviceQualityFundingBySettledAt,
             }),
-        ...(input.policies.safetyNetSubsidy === undefined
-          ? {}
-          : { safetyNetSubsidy: input.policies.safetyNetSubsidy }),
-        ...(input.policies.physiologicalSafetyNet === undefined
-          ? {}
-          : { physiologicalSafetyNet: input.policies.physiologicalSafetyNet }),
         ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
         ...(input.policies.industryFactory === undefined
@@ -572,9 +428,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.bodyDecayExemptAgentIds === undefined
           ? {}
           : { bodyDecayExemptAgentIds: input.bodyDecayExemptAgentIds }),
-        ...(input.policies.timeSettlementAmortization === undefined
-          ? {}
-          : { timeSettlementAmortization: input.policies.timeSettlementAmortization }),
         ...(input.policies.jobApplication?.recruitmentCycle === undefined
           ? {}
           : { recruitmentCycle: input.policies.jobApplication.recruitmentCycle }),
@@ -584,9 +437,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.policies.externalMarket === undefined
           ? {}
           : { externalMarket: input.policies.externalMarket }),
-        ...(input.policies.externalTrade === undefined
-          ? {}
-          : { externalTrade: input.policies.externalTrade }),
         ...(input.policies.publicBudget === undefined
           ? {}
           : { publicBudget: input.policies.publicBudget }),
@@ -599,7 +449,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
           ? {}
           : { educationSystem: input.policies.educationSystem }),
         ...(input.policies.lifestyle === undefined ? {} : { lifestyle: input.policies.lifestyle }),
-        ...(input.policies.wellbeing === undefined ? {} : { wellbeing: input.policies.wellbeing }),
         nextSequence: input.nextSequence,
       });
     case 'AgentEat':
@@ -640,33 +489,10 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         nextSequence: input.nextSequence,
       });
     case 'AgentStudy': {
-      if (input.projection.residentStudy)
-        return handleElapsedStudy({
-          ...input,
-          command: input.command as CommandEnvelope<'AgentStudy', unknown>,
-          ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
-        });
-      const actor = input.projection.agents[input.command.actorId ?? ''];
-      const settledQuality =
-        actor === undefined
-          ? undefined
-          : resolveAgentServiceQuality({
-              projection: input.projection,
-              agent: actor,
-              service: 'education',
-            });
-      return handleAgentStudyCommand({
+      return handleElapsedStudy({
+        ...input,
         command: input.command as CommandEnvelope<'AgentStudy', unknown>,
-        projection: input.projection,
-        ...(input.policies.educationInvestment === undefined
-          ? {}
-          : { educationInvestment: input.policies.educationInvestment }),
-        ...(input.policies.educationSystem === undefined
-          ? {}
-          : { educationSystem: input.policies.educationSystem }),
         ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
-        ...(settledQuality === undefined ? {} : { serviceQuality: settledQuality.quality }),
-        nextSequence: input.nextSequence,
       });
     }
     case 'AgentStopRest':
@@ -683,7 +509,7 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       if (input.policies.sleep === undefined) {
         return rejectCommand(input, 'AgentSleep', 'missing sleep policy');
       }
-      return (input.projection.residentRest ? handleElapsedSleep : handleAgentSleepCommand)({
+      return handleElapsedSleep({
         command: input.command as CommandEnvelope<'AgentSleep', unknown>,
         projection: input.projection,
         energyRecoveryPerSecond: input.policies.sleep.energyRecoveryPerSecond,
@@ -700,15 +526,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       if (input.policies.seeDoctor === undefined) {
         return rejectCommand(input, 'AgentSeeDoctor', 'missing see doctor policy');
       }
-      const actor = input.projection.agents[input.command.actorId ?? ''];
-      const settledQuality =
-        actor === undefined
-          ? undefined
-          : resolveAgentServiceQuality({
-              projection: input.projection,
-              agent: actor,
-              service: 'healthcare',
-            });
       return handleAgentSeeDoctorCommand({
         command: input.command as CommandEnvelope<'AgentSeeDoctor', unknown>,
         projection: input.projection,
@@ -724,7 +541,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
           ? {}
           : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),
         ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
-        ...(settledQuality === undefined ? {} : { serviceQuality: settledQuality.quality }),
         nextSequence: input.nextSequence,
       });
     }
@@ -734,21 +550,9 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
           ...input,
           command: input.command as CommandEnvelope<'AgentWork', unknown>,
         });
-      if (input.projection.publicLabor)
-        return handlePublicLabor({
-          ...input,
-          command: input.command as CommandEnvelope<'AgentWork', unknown>,
-        });
-      return handleAgentWorkCommand({
+      return handlePublicLabor({
+        ...input,
         command: input.command as CommandEnvelope<'AgentWork', unknown>,
-        projection: input.projection,
-        wageCalculator: input.policies.wageCalculator,
-        ...(input.policies.laborPay === undefined ? {} : { laborPay: input.policies.laborPay }),
-        laborCost: input.policies.laborCost,
-        criticalThresholds: input.policies.criticalThresholds,
-        ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
-        ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
-        nextSequence: input.nextSequence,
       });
     case 'AgentStopWork': {
       const payload = input.command.payload as { id?: unknown } | null;
@@ -923,30 +727,16 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         nextSequence: input.nextSequence,
       });
     case 'AgentExportCommodity':
-      if (input.policies.externalTrade === undefined) {
-        return rejectCommand(input, 'AgentExportCommodity', 'missing external trade policy');
-      }
       return handleAgentExportCommodityCommand({
         command: input.command as CommandEnvelope<'AgentExportCommodity', unknown>,
         projection: input.projection,
-        policy: input.policies.externalTrade,
-        ...(input.policies.regionalMarkets === undefined
-          ? {}
-          : { regionalMarketsEnabled: input.policies.regionalMarkets.enabled }),
         ...(input.outsidePort === undefined ? {} : { outsidePort: input.outsidePort }),
         nextSequence: input.nextSequence,
       });
     case 'AgentImportCommodity':
-      if (input.policies.externalTrade === undefined) {
-        return rejectCommand(input, 'AgentImportCommodity', 'missing external trade policy');
-      }
       return handleAgentImportCommodityCommand({
         command: input.command as CommandEnvelope<'AgentImportCommodity', unknown>,
         projection: input.projection,
-        policy: input.policies.externalTrade,
-        ...(input.policies.regionalMarkets === undefined
-          ? {}
-          : { regionalMarketsEnabled: input.policies.regionalMarkets.enabled }),
         ...(input.outsidePort === undefined ? {} : { outsidePort: input.outsidePort }),
         nextSequence: input.nextSequence,
       });
@@ -985,7 +775,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         command: input.command as CommandEnvelope<'AgentApplyEducationExam', unknown>,
         projection: input.projection,
         policy: input.policies.educationSystem,
-        ...(input.policies.wellbeing === undefined ? {} : { wellbeing: input.policies.wellbeing }),
         nextSequence: input.nextSequence,
       });
     case 'AgentUpgradeResidentialTier':

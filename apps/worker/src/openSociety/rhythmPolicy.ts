@@ -66,7 +66,7 @@ export function applyResidentRhythm(
 }
 /**
  * resident-vitality-v1 (`world.residentVitality`): hunger harms, exhaustion and illness lose their
- * floor, work needs the policy's minimum health, and the free-food safety net is off. Absent, the
+ * floor, work needs the policy's minimum health. Absent, the
  * policies are unchanged.
  */
 export function applyResidentVitality(
@@ -77,10 +77,8 @@ export function applyResidentVitality(
   assertResidentVitalityPolicy(vitality);
   if (!base.sleepDeprivation || !base.stochasticIllness)
     throw Error('resident-vitality-requires-body-harm-policies');
-  const { physiologicalSafetyNet, ...policies } = base;
-  void physiologicalSafetyNet;
   return {
-    ...policies,
+    ...base,
     criticalThresholds: { ...base.criticalThresholds, health: vitality.workMinimumHealth },
     sleepDeprivation: {
       ...base.sleepDeprivation,

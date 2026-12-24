@@ -11,17 +11,15 @@ import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyEnterpriseDomainEvent,
   decideCloseEnterprise,
-  decideCloseEnterpriseOnOwnerDeparture,
   evaluateEnterpriseLifecycle,
   isStateOwnedEnterprise,
 } from '@aivilization/enterprise';
 import { publicParameterRevision } from '@aivilization/governance';
 import { applyWorldEvent, readStateOwnedState } from '@aivilization/world';
-import { createEconomicCompositionPayload } from '../marketMetrics';
+import { domesticMoney } from './townAudit';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import type { OpenSocietyState } from './types';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -30,21 +28,6 @@ const roots: string[] = [];
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
-
-function domesticCirculatingMoney(state: OpenSocietyState): number {
-  const { composition } = createEconomicCompositionPayload({
-    projection: state.world,
-    recordedAt: state.world.clock.now,
-  });
-  return (
-    composition.agents +
-    composition.enterprises +
-    composition.treasury +
-    composition.bank +
-    (composition.estates ?? 0) +
-    (composition.publicServices ?? 0)
-  );
-}
 
 function g2CountyTown(seed: string) {
   const root = mkdtempSync(join(tmpdir(), `state-owned-${seed}-`));
@@ -141,18 +124,11 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       expect(waterCounter!.shelf).toBeGreaterThanOrEqual(500);
       expect(waterCounter!.unitPrice).toBe(350);
 
-      // Domain-level invariants: state-owned cannot close, cannot close on departure, never auto-bankrupts.
+      // Domain-level invariants: state-owned cannot close, pays no dividend.
       expect(
         decideCloseEnterprise({
           enterprise: power!,
           actorAgentId: power!.ownerAgentId,
-          closedAt: 1_000,
-        }),
-      ).toEqual({ status: 'rejected', reason: 'state-owned-enterprise-cannot-close' });
-      expect(
-        decideCloseEnterpriseOnOwnerDeparture({
-          enterprise: power!,
-          ownerAgentId: power!.ownerAgentId,
           closedAt: 1_000,
         }),
       ).toEqual({ status: 'rejected', reason: 'state-owned-enterprise-cannot-close' });
@@ -164,11 +140,6 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
             policyVersion: 'test',
             minimumInitialCapital: 100,
             maximumInitialCapital: 100_000_000,
-            solvency: {
-              minimumCashBalance: 10_000,
-              evaluationCadenceMs: DAY_MS,
-              gracePeriodMs: DAY_MS,
-            },
             dividend: {
               payoutRatio: 0.5,
               minimumCashReserve: 0,
@@ -261,7 +232,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       expect(t.runtime.state.world.enterprises['power-station']?.status).toBe('active');
 
       // Money conservation exact to the cent.
-      expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+      expect(domesticMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
     } finally {
       t.runtime.close();
     }
@@ -274,7 +245,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       const t = g2CountyTown('two-day-loss');
       try {
         const startMoney = t.runtime.state.world.moneySupply;
-        expect(domesticCirculatingMoney(t.runtime.state)).toBe(startMoney);
+        expect(domesticMoney(t.runtime.state)).toBe(startMoney);
 
         const powerMgr = t.runtime.state.world.enterprises['power-station']!.ownerAgentId;
         // Pick a wealthy firm buyer to drain electricity off the substation counter each day
@@ -399,7 +370,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         expect(t.runtime.state.world.treasury!).toBeLessThan(startTreasury);
 
         // Strict money conservation & zero BoP residual to the exact cent.
-        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+        expect(domesticMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
         const bop = balanceOfPaymentsOfTown(t.root);
         expect(bop.reconciliation.reconciled).toBe(true);
         expect(bop.reconciliation.residual).toBe(0);
@@ -545,7 +516,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           .cumulativeSubsidyCents;
         expect(afterSub - beforeDrainSub).toBe(500_000);
 
-        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+        expect(domesticMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
       } finally {
         t.runtime.close();
       }
@@ -582,7 +553,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           [recipientId]: { ...recipient, balance: recipient.balance + drainTreasury },
         },
       };
-      expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+      expect(domesticMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
 
       // Advance past Day 1 boundary: power-station needs ~1,500,000 cents. The day boundary also
       // posts the daily superior grant (definition-transfers-v2), so the treasury holds that
@@ -611,7 +582,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
       // Zero overdraft, zero minted money.
-      expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+      expect(domesticMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
     } finally {
       t.runtime.close();
     }

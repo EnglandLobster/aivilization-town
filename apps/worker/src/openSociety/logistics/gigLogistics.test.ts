@@ -16,12 +16,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
 import { readOnlineTrade, type WorldProjection } from '@aivilization/world';
-import { createEconomicCompositionPayload } from '../../marketMetrics';
+import { domesticMoney } from '../townAudit';
 import type { AiToolOk } from '../aiNative';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import type { OpenSocietyState } from '../types';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -44,21 +43,6 @@ const adultActors = (runtime: OpenSocietyRuntime): string[] =>
   Object.keys(runtime.state.world.agents)
     .sort()
     .filter((id) => legalCapacityOf(runtime.state, id) === 'full');
-
-const domesticMoney = (state: OpenSocietyState): number => {
-  const { composition } = createEconomicCompositionPayload({
-    projection: state.world,
-    recordedAt: state.world.clock.now,
-  });
-  return (
-    composition.agents +
-    composition.enterprises +
-    composition.treasury +
-    composition.bank +
-    (composition.estates ?? 0) +
-    (composition.publicServices ?? 0)
-  );
-};
 
 const runTool = (
   runtime: OpenSocietyRuntime,

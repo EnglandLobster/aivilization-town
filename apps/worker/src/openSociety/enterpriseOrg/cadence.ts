@@ -91,7 +91,7 @@ export function settlePieceworkBonusesForEvents(input: {
     if (perBatchCents <= 0) return;
     const worker = working.agents[params.workerId];
     if (worker === undefined) return;
-    if (enterprise.status !== 'active' && enterprise.status !== 'insolvent') return;
+    if (enterprise.status !== 'active') return;
     // Owners capture residual profit rather than paying themselves piecework bonuses.
     if (String(enterprise.ownerAgentId) === params.workerId) return;
     if (seenSources === undefined) {

@@ -12,65 +12,27 @@
  * The version and the mechanism stay code.
  */
 import {
-  assertValidRenewableResourcePolicy,
-  type RenewableResourcePolicy,
-} from '@aivilization/economy';
-import {
-  assertTownConditionsPolicy,
   assertValidCollectiveActionPolicy,
-  assertValidHousingConstructionPolicy,
-  assertValidLifecyclePolicy,
-  assertValidOutMigrationPolicy,
-  assertValidServiceQualityPolicy,
-  assertValidStarvationHealthDecayPolicy,
-  assertValidTownCalendarPolicy,
-  assertValidTownDiscoursePolicy,
   assertValidTownGovernancePolicy,
-  assertValidWellbeingPolicy,
   type CollectiveActionPolicy,
-  type HousingConstructionPolicy,
-  type LifecyclePolicy,
-  type OutMigrationPolicy,
-  type ServiceQualityPolicy,
-  type StarvationHealthDecayPolicy,
-  type TownCalendarPolicy,
-  type TownConditionsPolicy,
-  type TownDiscoursePolicy,
   type TownGovernancePolicy,
-  type WellbeingPolicy,
 } from '@aivilization/society';
 import type { TownBulletinPolicy } from './bulletin';
-import type { TownConflictPolicy } from './conflict';
 import type { SocialMattersPolicy } from './matters';
-import { assertTownWeatherPolicy, type TownWeatherPolicy } from './weather';
 
 /** Where a calibrated value comes from (a benchmark, a statistic, a repository choice). */
 type Sourced = { readonly source: string };
 
 export type FeatureTerms = {
-  readonly townWeather?: TownWeatherPolicy & Sourced;
-  readonly townConditions?: TownConditionsPolicy & Sourced;
   readonly townBulletin?: TownBulletinPolicy & Sourced;
   readonly socialMatters?: SocialMattersPolicy & Sourced;
-  readonly townConflict?: TownConflictPolicy & Sourced;
-  readonly townWellbeing?: WellbeingPolicy & Sourced;
-  readonly townCalendar?: TownCalendarPolicy & Sourced;
-  readonly townLifecycle?: LifecyclePolicy & Sourced;
-  readonly townDiscourse?: TownDiscoursePolicy & Sourced;
   readonly townCollectiveAction?: CollectiveActionPolicy & Sourced;
-  readonly townMigration?: OutMigrationPolicy & Sourced;
-  readonly townServiceQuality?: ServiceQualityPolicy & Sourced;
   readonly townGovernance?: TownGovernancePolicy & Sourced;
-  readonly townSurvivalPressure?: StarvationHealthDecayPolicy & Sourced;
-  readonly townCarryingCapacity?: RenewableResourcePolicy & Sourced;
-  readonly townConstruction?: HousingConstructionPolicy & Sourced;
 };
 export type FeatureKey = keyof FeatureTerms;
 
 const VALIDATORS: { readonly [K in FeatureKey]-?: (terms: NonNullable<FeatureTerms[K]>) => void } =
   {
-    townWeather: assertTownWeatherPolicy,
-    townConditions: assertTownConditionsPolicy,
     townBulletin: (t) => {
       if (
         !Number.isFinite(t.highPriorityIntentionPriority) ||
@@ -83,32 +45,8 @@ const VALIDATORS: { readonly [K in FeatureKey]-?: (terms: NonNullable<FeatureTer
       if (!Number.isSafeInteger(t.defaultExpiryMs) || t.defaultExpiryMs <= 0)
         throw Error('invalid-social-matters-policy');
     },
-    townConflict: (t) => {
-      const numbers = [
-        t.grievanceRelationThreshold,
-        t.baseDamage,
-        t.attackerEnergyDamageFactor,
-        t.targetEnergyDefenseFactor,
-        t.minDamage,
-        t.maxDamage,
-        t.attackerEnergyCost,
-        t.minHealthAfterAttack,
-        t.witnessAttitudePenaltyScale,
-      ];
-      if (numbers.some((n) => !Number.isFinite(n)) || t.minDamage > t.maxDamage)
-        throw Error('invalid-town-conflict-policy');
-    },
-    townWellbeing: assertValidWellbeingPolicy,
-    townCalendar: assertValidTownCalendarPolicy,
-    townLifecycle: assertValidLifecyclePolicy,
-    townDiscourse: assertValidTownDiscoursePolicy,
     townCollectiveAction: assertValidCollectiveActionPolicy,
-    townMigration: assertValidOutMigrationPolicy,
-    townServiceQuality: assertValidServiceQualityPolicy,
     townGovernance: assertValidTownGovernancePolicy,
-    townSurvivalPressure: assertValidStarvationHealthDecayPolicy,
-    townCarryingCapacity: assertValidRenewableResourcePolicy,
-    townConstruction: assertValidHousingConstructionPolicy,
   };
 export const FEATURE_KEYS = Object.keys(VALIDATORS) as readonly FeatureKey[];
 

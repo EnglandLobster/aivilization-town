@@ -155,7 +155,7 @@ export function buildAssociativeRecallContext(
       : (state.world.locations[locationId]?.name ?? locationId));
   const activityStage =
     perception?.body.activityStage ?? residentActivityStage(state, actorId).stage;
-  const weatherKind = perception?.weather?.kind ?? state.world.weather?.current;
+  const weatherKind = perception?.weather?.kind;
   const herePeople =
     perception?.here.people.map((person) => person.id) ??
     visiblePeople(state, manifest, actorId).map((person) => person.id);
@@ -408,7 +408,6 @@ export function buildOpenResidentContext(
   });
   const self = {
     ...residentPresentSelf(state, actorId, policies),
-    ...(selfFragments.length === 0 || associativeOn ? {} : { encounterRecall: selfFragments }),
   };
   const activeTurn =
     resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];

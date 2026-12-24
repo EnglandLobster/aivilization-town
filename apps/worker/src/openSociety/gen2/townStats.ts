@@ -327,21 +327,6 @@ export function applyTownStatsWorldEvent(
       }
       break;
     }
-    case 'ExternalTradeExecuted': {
-      const total = Math.round(event.payload.totalCurrency);
-      const qty = event.payload.quantity;
-      if (event.payload.direction === 'export') {
-        exportsCents += total;
-        changed = true;
-      } else {
-        importsCents += total;
-        if ('enterpriseId' in event.payload.trader && qty > 0) {
-          producerByGood = addBucket(producerByGood, event.payload.commodityName, qty, total);
-        }
-        changed = true;
-      }
-      break;
-    }
     case 'PortTradeSettled': {
       const total = Math.round(event.payload.total);
       const qty = event.payload.quantity;

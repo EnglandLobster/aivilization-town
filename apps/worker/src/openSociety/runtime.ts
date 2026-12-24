@@ -821,9 +821,6 @@ export class OpenSocietyRuntime {
           ...(policies.mood?.version === undefined
             ? {}
             : { moodPolicyVersion: policies.mood.version }),
-          ...(policies.wellbeing?.policyVersion === undefined
-            ? {}
-            : { wellbeingPolicyVersion: policies.wellbeing.policyVersion }),
         });
         if (res.status !== 'accepted') {
           return explained(res.reason, this.dayLengthMs());

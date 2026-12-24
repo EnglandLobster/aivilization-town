@@ -36,8 +36,7 @@ export function evaluateLowCashReminder(input: {
   assertLowCashReminderPolicy(input.policy);
   if (input.policy.mode !== 'remind-only') return undefined;
   if (!Number.isSafeInteger(input.at) || input.at < 0) return undefined;
-  if (input.enterprise.status === 'bankrupt' || input.enterprise.status === 'closed')
-    return undefined;
+  if (input.enterprise.status === 'closed') return undefined;
   if (input.enterprise.balance >= input.policy.threshold) return undefined;
   if (input.lastRemindedAt !== undefined && input.at < input.lastRemindedAt + DAY_MS)
     return undefined;

@@ -94,13 +94,8 @@ import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
 import { recordStreetFootfall, type StreetFootfallState } from './streetFootfall';
 import type { MarketDayState } from './marketCalendar';
-import {
-  applyTownSafeguardsProjection,
-  observeTownSafeguardsTwap,
-  type TownSafeguardsState,
-} from './townSafeguards';
+import { applyTownSafeguardsProjection, type TownSafeguardsState } from './townSafeguards';
 import { assertWorldAreas, type AreaId, type WorldAreas, type WorldAreaState } from './areas';
-import type { WorldWeatherState } from './weather';
 import type { OnlineTradeState } from './onlineTrade';
 import { appendWorldTownPulseRecord, type WorldTownPulseRecord } from './townPulse';
 import { applyEnterpriseProjectionEvent } from './projectionReducers/enterprise';
@@ -115,21 +110,6 @@ import { applyRegisteredWorldEvent } from './worldAppliers';
 import type { PublicGovernanceState } from '@aivilization/governance';
 import type { TownGovernancePolicy } from '@aivilization/society';
 import { applyResidentPublicGovernanceProjection } from './projectionReducers/publicGovernance';
-
-export type WorldRegionalServiceQualityState = {
-  readonly service: 'education' | 'healthcare';
-  readonly quality: number;
-  readonly fundedAmount: number;
-  readonly occupancy: number;
-  readonly capacity: number;
-  readonly budgetEfficiency: number;
-  readonly occupancyRatio: number;
-  readonly capacityEfficiency: number;
-  readonly landValueContribution: number;
-  readonly wellbeingContribution: number;
-  readonly policyVersion: string;
-  readonly settledAt: number;
-};
 
 export type WorldGovernanceState = TownGovernanceState & {
   readonly lastChangedAt: number;
@@ -424,15 +404,6 @@ export type WorldCalendarState = {
   readonly since: number;
 };
 
-export type WorldRenewableResourceState = {
-  readonly commodityName: string;
-  readonly stock: number;
-  readonly carryingCapacity: number;
-  readonly lastRegenerationAt: number;
-  readonly policyVersion: string;
-  readonly updatedAt: number;
-};
-
 export type WorldSurvivalOutcomesState = {
   readonly deathsByCause: Readonly<Record<string, number>>;
   readonly emigrated: number;
@@ -507,40 +478,14 @@ export type WorldProjection = {
    */
   readonly areas?: WorldAreas;
   readonly marketPools: Readonly<Record<string, AmmPool>>;
-  /**
-   * Optional renewable-resource stocks, keyed by region then commodity.
-   * Absent on legacy snapshots and runs without the survival-resource policy.
-   */
-  readonly renewableResources?: Readonly<
-    Record<string, Readonly<Record<string, WorldRenewableResourceState>>>
-  >;
   /** Cumulative carrying-capacity experiment outcomes reconstructed from events. */
   readonly survivalOutcomes?: WorldSurvivalOutcomesState;
   readonly resourceFlowMetrics?: WorldResourceFlowMetricsState;
   readonly moneySupply: number;
   readonly marketPriceIndices: readonly WorldMarketPriceIndexState[];
-  /**
-   * Cumulative count of EnterpriseBankruptcyDeclared events applied. Tracked
-   * separately from enterprise status because a bankrupt enterprise is closed
-   * in the same settlement and its terminal `closed` status no longer records
-   * the reason; absent on legacy snapshots and treated as zero.
-   */
-  readonly bankruptEnterpriseTotal?: number;
   readonly externalMarket?: {
     readonly commodityReserveNetImports: Readonly<Record<string, number>>;
     readonly currencyReserveNetImports: number;
-  };
-  /**
-   * Optional external-trade slice: the rolling per-commodity net-export balance
-   * (positive = net exports) that prices trades against the external sector.
-   * Present only once the first ExternalTradeExecuted/ExternalTradeBalancesDecayed
-   * event exists; absent keeps legacy snapshots byte-for-byte compatible. Exports
-   * inject currency from the external sector and imports burn into it, so these
-   * trades move moneySupply with the `external` counterpart sector.
-   */
-  readonly externalTrade?: {
-    readonly balancesByCommodity: Readonly<Record<string, number>>;
-    readonly lastDecayAt: number;
   };
   readonly jobApplications: readonly WorldJobApplicationState[];
   readonly recruitmentCycles: readonly WorldRecruitmentCycleState[];
@@ -552,12 +497,6 @@ export type WorldProjection = {
   readonly socialCommitments: Readonly<Record<string, WorldSocialCommitmentState>>;
   readonly activityTimeByAgent: Readonly<Record<string, WorldAgentActivityTimeState>>;
   readonly transitByAgent?: Readonly<Record<string, WorldAgentTransitState>>;
-  /**
-   * Last simulation time each agent's per-agent time effects were settled.
-   * Present only when time-settlement amortization is enabled; absent on legacy
-   * projections (every agent settles every tick).
-   */
-  readonly timeSettlementByAgent?: Readonly<Record<string, number>>;
   /**
    * Public treasury balance funded by tax events and drained by
    * treasury-funded subsidies. Optional so legacy snapshots stay byte-for-byte
@@ -574,20 +513,6 @@ export type WorldProjection = {
    */
   readonly regionalLandValues?: Readonly<Record<string, number>>;
   /**
-   * Authority-delivered land-value boundaries whose simulation timestamps are
-   * ahead of this partition clock. The next local time advance consumes these
-   * exact facts for segmented upkeep pricing, then clears them. Optional for
-   * legacy snapshots and absent in single-writer/local-only runs.
-   */
-  readonly pendingRegionalLandValueUpdates?: readonly Extract<
-    WorldEvent,
-    { type: 'RegionalLandValueUpdated' }
-  >['payload'][];
-  /** Latest authoritative service-quality fact per region and service. */
-  readonly regionalServiceQualities?: Readonly<
-    Record<string, Partial<Record<'education' | 'healthcare', WorldRegionalServiceQualityState>>>
-  >;
-  /**
    * Optional town-bank slice (deposits, loan book, credit history and the bank
    * cash account). Present only once credit events exist or the scenario seeded
    * initial bank reserves; absent keeps legacy snapshots byte-for-byte
@@ -602,13 +527,6 @@ export type WorldProjection = {
   };
   /** Durable policy overrides enacted by the town governance aggregate. */
   readonly governance?: WorldGovernanceState;
-  /**
-   * Optional simulation-wide weather slice, present only when the town-weather
-   * policy has produced at least one WeatherChanged event (or the projection
-   * was created with an explicit initial weather). Omitted keeps legacy
-   * snapshots byte-for-byte compatible.
-   */
-  readonly weather?: WorldWeatherState;
   /**
    * Optional simulation-wide calendar slice (town-calendar-v1), present only
    * when the town-calendar policy has produced at least one TownDayPhaseChanged
@@ -681,7 +599,6 @@ export function createWorldProjection(input: {
   readonly conversationRecords?: readonly WorldConversationRecordState[];
   readonly socialCommitments?: readonly WorldSocialCommitmentState[];
   readonly socialRelations?: readonly SocialRelationState[];
-  readonly weather?: WorldWeatherState;
   readonly calendar?: WorldCalendarState;
   /**
    * Optional initial in-flight travel slice (per-agent transit state), used
@@ -838,7 +755,6 @@ export function createWorldProjection(input: {
     ),
     activityTimeByAgent: {},
     transitByAgent: {},
-    ...(input.weather === undefined ? {} : { weather: { ...input.weather } }),
     ...(input.transitByAgent === undefined
       ? {}
       : {
@@ -858,9 +774,6 @@ export function createWorldProjection(input: {
     ...(input.calendar === undefined ? {} : { calendar: { ...input.calendar } }),
     ...(input.treasury === undefined ? {} : { treasury: input.treasury }),
     ...(bank === undefined ? {} : { bank }),
-    ...(input.bankruptEnterpriseTotal === undefined
-      ? {}
-      : { bankruptEnterpriseTotal: input.bankruptEnterpriseTotal }),
     ...(input.governance === undefined
       ? {}
       : {
@@ -988,13 +901,7 @@ export function applyWorldEvent(
   if (safeguards) return safeguards;
   const autoConfirmed = applyResidentOrdersAutoConfirmedProjection(sourceProjection, event);
   if (autoConfirmed) return autoConfirmed;
-  // amm-twap-v1: every pool an event moved is observed after it (no events of its own).
-  const observed = observeTownSafeguardsTwap(
-    sourceProjection,
-    applyWorldEventUnobserved(sourceProjection, event),
-    event,
-  );
-  return recordStreetFootfall(observed, event);
+  return recordStreetFootfall(applyWorldEventUnobserved(sourceProjection, event), event);
 }
 function applyWorldEventUnobserved(
   sourceProjection: WorldProjection,
@@ -1098,112 +1005,6 @@ function applyWorldEventUnobserved(
           currencyReserveNetImports:
             (projection.externalMarket?.currencyReserveNetImports ?? 0) +
             event.payload.currencyReserveDelta,
-        },
-      };
-    }
-    case 'ExternalTradeExecuted': {
-      const trader = event.payload.trader;
-      const traderSector: EconomicAccountSector = 'agentId' in trader ? 'agent' : 'enterprise';
-      const traderId = 'agentId' in trader ? trader.agentId : trader.enterpriseId;
-      // Partition projections only contain aggregates owned by that partition.
-      // The net-export balance is a town-wide fact broadcast everywhere, while
-      // cash, money supply, and inventory change only where the trader exists.
-      const traderIsPresent =
-        'agentId' in trader
-          ? projection.agents[trader.agentId] !== undefined
-          : projection.enterprises[trader.enterpriseId] !== undefined;
-      // Export = injection from the external sector (supply rises); import =
-      // burn into the external sector (supply falls).
-      const settledProjection = traderIsPresent
-        ? applyMoneyTransferToSupply(projection, {
-            transactionId: event.id,
-            reason: `external-trade-${event.payload.direction}`,
-            ...(event.payload.direction === 'export'
-              ? {
-                  fromSector: 'external',
-                  fromId: 'external-market',
-                  toSector: traderSector,
-                  toId: traderId,
-                }
-              : {
-                  fromSector: traderSector,
-                  fromId: traderId,
-                  toSector: 'external',
-                  toId: 'external-market',
-                }),
-            amount: event.payload.totalCurrency,
-          })
-        : projection;
-      const balanceBefore =
-        projection.externalTrade?.balancesByCommodity[event.payload.commodityName] ?? 0;
-      const balanceAfter =
-        event.payload.direction === 'export'
-          ? balanceBefore + event.payload.quantity
-          : balanceBefore - event.payload.quantity;
-      assertExternalTradeBalanceTransition({
-        event,
-        balanceBefore,
-        balanceAfter,
-      });
-      const tradedProjection = {
-        ...settledProjection,
-        externalTrade: {
-          balancesByCommodity: {
-            ...(projection.externalTrade?.balancesByCommodity ?? {}),
-            [event.payload.commodityName]: balanceAfter,
-          },
-          lastDecayAt: projection.externalTrade?.lastDecayAt ?? 0,
-        },
-      };
-      if (!traderIsPresent) {
-        return tradedProjection;
-      }
-      if ('enterpriseId' in trader) {
-        return updateEnterprise(tradedProjection, trader.enterpriseId, (enterprise) =>
-          applyEnterpriseDomainEvent(
-            enterprise,
-            event.payload.direction === 'export'
-              ? {
-                  type: 'EnterpriseSaleRecorded',
-                  amount: event.payload.totalCurrency,
-                  commodityName: event.payload.commodityName,
-                  quantity: event.payload.quantity,
-                }
-              : {
-                  type: 'EnterprisePurchaseRecorded',
-                  amount: event.payload.totalCurrency,
-                  commodityName: event.payload.commodityName,
-                  quantity: event.payload.quantity,
-                },
-          ),
-        );
-      }
-      return updateAgent(tradedProjection, trader.agentId, (agent) => ({
-        ...agent,
-        balance:
-          event.payload.direction === 'export'
-            ? agent.balance + event.payload.totalCurrency
-            : agent.balance - event.payload.totalCurrency,
-        inventory:
-          event.payload.direction === 'export'
-            ? removeInventory(agent.inventory, event.payload.commodityName, event.payload.quantity)
-            : addInventory(agent.inventory, event.payload.commodityName, event.payload.quantity),
-      }));
-    }
-    case 'ExternalTradeBalancesDecayed': {
-      const current = projection.externalTrade?.balancesByCommodity ?? {};
-      for (const [commodityName, balance] of Object.entries(event.payload.balancesBefore)) {
-        if (Math.abs((current[commodityName] ?? 0) - balance) > 1e-9) {
-          throw new Error(
-            `external trade balance for ${commodityName} is ${current[commodityName] ?? 0}, cannot replay decay from ${balance}`,
-          );
-        }
-      }
-      return {
-        ...projection,
-        externalTrade: {
-          balancesByCommodity: { ...event.payload.balancesAfter },
-          lastDecayAt: event.payload.decayedAt,
         },
       };
     }
@@ -1466,29 +1267,11 @@ function applyWorldEventUnobserved(
         },
       );
     }
-    case 'ResidentialTierDowngraded':
-      return updateAgent(
-        advanceHousingChoiceRevision(projection, event.payload.agentId),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          residentialTier: event.payload.nextResidentialTier,
-          upkeepArrears: 0,
-        }),
-      );
     case 'ResidentialUpkeepArrearsUpdated':
       return updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,
         upkeepArrears: event.payload.nextArrears,
       }));
-    case 'AgentTimeEffectsSettled':
-      return {
-        ...projection,
-        timeSettlementByAgent: {
-          ...(projection.timeSettlementByAgent ?? {}),
-          [event.payload.agentId]: event.payload.nextSettledAt,
-        },
-      };
     case 'ResidentialUpkeepCharged': {
       const p = event.payload;
       const expected = residentialUpkeepAccountingTransaction({
@@ -1603,34 +1386,11 @@ function applyWorldEventUnobserved(
           ? { deathCause: 'old-age' as const }
           : {}),
       }));
-    case 'PhysiologicalDistressChanged':
-      return applyPhysiologicalDistressChange(projection, event);
-    case 'SafetyNetGranted':
-      return applySafetyNetGrant(projection, event);
     case 'WellbeingChanged':
       return updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,
         wellbeing: event.payload.next,
       }));
-    case 'EducationInvestmentPaid':
-      if (projection.residentStudy) throw Error('elapsed-study-requires-process-settlement');
-      return updateAgent(
-        applyMoneyTransferToSupply(projection, {
-          transactionId: event.id,
-          reason: 'education-investment',
-          fromSector: 'agent',
-          fromId: event.payload.agentId,
-          toSector: 'external',
-          toId: 'education-services',
-          amount: event.payload.currencyCost,
-        }),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          balance: event.payload.nextBalance,
-          inventory: applyInventoryChanges(agent.inventory, event.payload.consumedInventory, -1),
-        }),
-      );
     case 'EducationChanged':
       if (projection.residentStudy && event.payload.reason === 'study')
         throw Error('elapsed-study-requires-process-settlement');
@@ -1645,143 +1405,8 @@ function applyWorldEventUnobserved(
         educationLevel: event.payload.nextLevel,
         ...(event.payload.track === undefined ? {} : { educationTrack: event.payload.track }),
       }));
-    case 'EducationCompulsoryFeeCovered': {
-      if (projection.residentStudy) throw Error('elapsed-study-requires-process-settlement');
-      // Treasury-covered tuition follows the PublicBudgetSpent treatment: a
-      // transfer from the treasury into the public education service account
-      // that leaves moneySupply unchanged. The self-paid share follows the
-      // legacy education-investment treatment and leaves circulation.
-      const treasuryProjection =
-        event.payload.coveredAmount > 0
-          ? applyMoneyTransferToSupply(
-              {
-                ...projection,
-                treasury: (projection.treasury ?? 0) - event.payload.coveredAmount,
-                // The covered tuition lands in the public education service
-                // account, mirroring the PublicBudgetSpent treatment.
-                publicBudget: {
-                  cumulativeSpendingByService: {
-                    ...(projection.publicBudget?.cumulativeSpendingByService ?? {}),
-                  },
-                  serviceBalances: {
-                    ...(projection.publicBudget?.serviceBalances ?? {}),
-                    education:
-                      (projection.publicBudget?.serviceBalances['education'] ?? 0) +
-                      event.payload.coveredAmount,
-                  },
-                  lastSettledAt: projection.publicBudget?.lastSettledAt ?? event.occurredAt,
-                },
-              },
-              {
-                transactionId: event.id,
-                reason: 'compulsory-education-tuition',
-                fromSector: 'treasury',
-                fromId: 'public-treasury',
-                toSector: 'public-service',
-                toId: 'education',
-                amount: event.payload.coveredAmount,
-              },
-            )
-          : projection;
-      return updateAgent(
-        event.payload.selfPaidAmount === 0
-          ? treasuryProjection
-          : applyMoneyTransferToSupply(treasuryProjection, {
-              transactionId: `${event.id}:self-paid`,
-              reason: 'compulsory-education-self-payment',
-              fromSector: 'agent',
-              fromId: event.payload.agentId,
-              toSector: 'external',
-              toId: 'education-services',
-              amount: event.payload.selfPaidAmount,
-            }),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          balance: agent.balance - event.payload.selfPaidAmount,
-        }),
-      );
-    }
     case 'AgentActivityTimeCommitted':
       return applyAgentActivityTimeCommitment(projection, event);
-    case 'WagePaid': {
-      // Minted wages increase the money supply; employer/treasury-paid wages are
-      // transfers and leave the supply unchanged (the payer account is debited
-      // by its own companion event).
-      const fundingSource = event.payload.fundingSource ?? 'mint';
-      const fundedProjection =
-        fundingSource === 'mint'
-          ? applyMoneyTransferToSupply(projection, {
-              transactionId: event.id,
-              reason: 'minted-wage',
-              fromSector: 'monetary-authority',
-              fromId: 'system',
-              toSector: 'agent',
-              toId: event.payload.agentId,
-              amount: event.payload.amount,
-            })
-          : fundingSource === 'employer' && event.payload.enterpriseId !== undefined
-            ? updateEnterprise(
-                applyMoneyTransferToSupply(projection, {
-                  transactionId: event.id,
-                  reason: 'employer-payroll',
-                  fromSector: 'enterprise',
-                  fromId: event.payload.enterpriseId,
-                  toSector: 'agent',
-                  toId: event.payload.agentId,
-                  amount: event.payload.amount,
-                }),
-                event.payload.enterpriseId,
-                (enterprise) =>
-                  applyEnterpriseDomainEvent(enterprise, {
-                    type: 'EnterprisePayrollRecorded',
-                    amount: event.payload.amount,
-                  }),
-              )
-            : fundingSource === 'treasury'
-              ? applyMoneyTransferToSupply(
-                  { ...projection, treasury: (projection.treasury ?? 0) - event.payload.amount },
-                  {
-                    transactionId: event.id,
-                    reason: 'treasury-payroll',
-                    fromSector: 'treasury',
-                    fromId: 'public-treasury',
-                    toSector: 'agent',
-                    toId: event.payload.agentId,
-                    amount: event.payload.amount,
-                  },
-                )
-              : projection;
-      return updateAgent(fundedProjection, event.payload.agentId, (agent) => ({
-        ...agent,
-        balance: agent.balance + event.payload.amount,
-      }));
-    }
-    case 'IncomeTaxCharged':
-      // Taxes are transfers: the agent balance is debited and the treasury is
-      // credited by the same amount; moneySupply is unchanged.
-      return updateAgent(
-        applyMoneyTransferToSupply(
-          {
-            ...projection,
-            treasury: (projection.treasury ?? 0) + event.payload.amount,
-          },
-          {
-            transactionId: event.id,
-            reason: 'income-tax',
-            fromSector: 'agent',
-            fromId: event.payload.agentId,
-            toSector: 'treasury',
-            toId: 'public-treasury',
-            amount: event.payload.amount,
-          },
-        ),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          balance: event.payload.nextBalance,
-        }),
-      );
     case 'DividendTaxCharged':
       // Dividend tax is a transfer from the enterprise cash account into the
       // treasury; moneySupply is unchanged. The treasury delta is computed
@@ -1810,40 +1435,6 @@ function applyWorldEventUnobserved(
             amount: event.payload.amount,
           }),
       );
-    case 'SubsidyPaid': {
-      // Minted subsidies increase the money supply; treasury-funded subsidies
-      // are transfers from the treasury (supply unchanged).
-      const fundingSource = event.payload.fundingSource ?? 'mint';
-      return updateAgent(
-        fundingSource === 'treasury'
-          ? applyMoneyTransferToSupply(
-              { ...projection, treasury: (projection.treasury ?? 0) - event.payload.amount },
-              {
-                transactionId: event.id,
-                reason: 'treasury-subsidy',
-                fromSector: 'treasury',
-                fromId: 'public-treasury',
-                toSector: 'agent',
-                toId: event.payload.agentId,
-                amount: event.payload.amount,
-              },
-            )
-          : applyMoneyTransferToSupply(projection, {
-              transactionId: event.id,
-              reason: 'minted-subsidy',
-              fromSector: 'monetary-authority',
-              fromId: 'system',
-              toSector: 'agent',
-              toId: event.payload.agentId,
-              amount: event.payload.amount,
-            }),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          balance: event.payload.nextBalance,
-        }),
-      );
-    }
     case 'PublicBudgetSpent':
       return applyMoneyTransferToSupply(
         {
@@ -1895,13 +1486,6 @@ function applyWorldEventUnobserved(
       return {
         ...projection,
         clock: { ...event.payload.next },
-        ...(projection.pendingRegionalLandValueUpdates === undefined
-          ? {}
-          : {
-              pendingRegionalLandValueUpdates: projection.pendingRegionalLandValueUpdates.filter(
-                (update) => update.settledAt > event.payload.next.now,
-              ),
-            }),
         socialRelations: Object.fromEntries(
           Object.entries(projection.socialRelations).map(([key, relation]) => [
             key,
@@ -1928,14 +1512,6 @@ function applyWorldEventUnobserved(
               },
             }),
       };
-    case 'WeatherChanged':
-      return {
-        ...projection,
-        weather: {
-          current: event.payload.to,
-          since: event.payload.transitionedAt,
-        },
-      };
     case 'TownDayPhaseChanged':
       return {
         ...projection,
@@ -1945,50 +1521,6 @@ function applyWorldEventUnobserved(
           since: event.payload.startedAtMs,
         },
       };
-    case 'AgentAged':
-      return updateAgent(projection, event.payload.agentId, (agent) => ({
-        ...agent,
-        lifeStage: event.payload.nextStage,
-      }));
-    case 'AgentRetired':
-      return updateAgent(projection, event.payload.agentId, (agent) => ({
-        ...agent,
-        job: null,
-        retiredAtMs: event.payload.retiredAtMs,
-      }));
-    case 'PensionPaid':
-      // Treasury-funded pensions transfer between circulating accounts
-      // (supply unchanged); runs without a treasury slice mint instead,
-      // mirroring the WagePaid/SubsidyPaid funding-source convention.
-      return updateAgent(
-        event.payload.fundingSource === 'treasury'
-          ? applyMoneyTransferToSupply(
-              { ...projection, treasury: (projection.treasury ?? 0) - event.payload.amount },
-              {
-                transactionId: event.id,
-                reason: 'retirement-pension',
-                fromSector: 'treasury',
-                fromId: 'public-treasury',
-                toSector: 'agent',
-                toId: event.payload.agentId,
-                amount: event.payload.amount,
-              },
-            )
-          : applyMoneyTransferToSupply(projection, {
-              transactionId: event.id,
-              reason: 'minted-pension',
-              fromSector: 'monetary-authority',
-              fromId: 'system',
-              toSector: 'agent',
-              toId: event.payload.agentId,
-              amount: event.payload.amount,
-            }),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          balance: event.payload.nextBalance,
-        }),
-      );
     case 'AgentDied': {
       if (!!projection.residentExits !== !!event.payload.exitPreservation)
         throw Error('resident-exit-population-protocol-mismatch');
@@ -2209,121 +1741,6 @@ function clonePhysiologicalDistressState(
   return { ...state, lowAxes: [...state.lowAxes] };
 }
 
-function applyPhysiologicalDistressChange(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { readonly type: 'PhysiologicalDistressChanged' }>,
-): WorldProjection {
-  if (projection.agents[event.payload.agentId] === undefined) {
-    throw new Error(`unknown agent ${event.payload.agentId}`);
-  }
-  const current = projection.physiologicalDistressByAgent ?? {};
-  if (event.payload.status === 'active') {
-    if (event.payload.state.policyVersion.trim().length === 0) {
-      throw new Error('active physiological distress policyVersion must not be empty');
-    }
-    if (event.payload.state.lowAxes.length === 0) {
-      throw new Error('active physiological distress requires at least one low axis');
-    }
-    if (event.payload.state.distressStartedAt > event.payload.evaluatedAt) {
-      throw new Error('physiological distress cannot start after evaluation time');
-    }
-    if (
-      event.payload.state.lastGrantedAt !== null &&
-      (event.payload.state.lastGrantedAt < event.payload.state.distressStartedAt ||
-        event.payload.state.lastGrantedAt > event.payload.evaluatedAt)
-    ) {
-      throw new Error('physiological distress last grant must be within the active interval');
-    }
-    return {
-      ...projection,
-      physiologicalDistressByAgent: {
-        ...current,
-        [event.payload.agentId]: clonePhysiologicalDistressState(event.payload.state),
-      },
-    };
-  }
-
-  const activeState = current[event.payload.agentId];
-  if (activeState === undefined) {
-    throw new Error(`cannot clear missing physiological distress for ${event.payload.agentId}`);
-  }
-  if (!arePhysiologicalDistressStatesEqual(activeState, event.payload.previousState)) {
-    throw new Error(`physiological distress clear state does not match ${event.payload.agentId}`);
-  }
-  if (event.payload.evaluatedAt < activeState.distressStartedAt) {
-    throw new Error('physiological distress cannot clear before it starts');
-  }
-  const next = { ...current };
-  delete next[event.payload.agentId];
-  return { ...projection, physiologicalDistressByAgent: next };
-}
-
-function arePhysiologicalDistressStatesEqual(
-  left: PhysiologicalDistressState,
-  right: PhysiologicalDistressState,
-): boolean {
-  return (
-    left.policyVersion === right.policyVersion &&
-    left.distressStartedAt === right.distressStartedAt &&
-    left.lastGrantedAt === right.lastGrantedAt &&
-    left.lowAxes.length === right.lowAxes.length &&
-    left.lowAxes.every((axis, index) => axis === right.lowAxes[index])
-  );
-}
-
-function applySafetyNetGrant(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { readonly type: 'SafetyNetGranted' }>,
-): WorldProjection {
-  const distressStates = projection.physiologicalDistressByAgent ?? {};
-  const distressState = distressStates[event.payload.agentId];
-  if (distressState === undefined) {
-    throw new Error(`safety-net grant requires active distress for ${event.payload.agentId}`);
-  }
-  if (distressState.policyVersion !== event.payload.policyVersion) {
-    throw new Error(`safety-net grant policy does not match distress state`);
-  }
-  if (
-    event.payload.grantedAt < distressState.distressStartedAt ||
-    event.payload.distressDurationMs !== event.payload.grantedAt - distressState.distressStartedAt
-  ) {
-    throw new Error('safety-net grant duration does not match distress state');
-  }
-  if (
-    distressState.lowAxes.length !== event.payload.lowAxes.length ||
-    !distressState.lowAxes.every((axis, index) => axis === event.payload.lowAxes[index])
-  ) {
-    throw new Error('safety-net grant axes do not match distress state');
-  }
-  if (
-    distressState.lastGrantedAt !== null &&
-    event.payload.grantedAt < distressState.lastGrantedAt
-  ) {
-    throw new Error('safety-net grant time precedes the previous grant');
-  }
-  if (Object.keys(event.payload.inventory).length === 0) {
-    throw new Error('safety-net grant inventory must not be empty');
-  }
-
-  return updateAgent(
-    {
-      ...projection,
-      physiologicalDistressByAgent: {
-        ...distressStates,
-        [event.payload.agentId]: {
-          ...distressState,
-          lastGrantedAt: event.payload.grantedAt,
-        },
-      },
-    },
-    event.payload.agentId,
-    (agent) => ({
-      ...agent,
-      inventory: applyInventoryChanges(agent.inventory, event.payload.inventory, 1),
-    }),
-  );
-}
-
 function assertMatchingPendingJobApplication(
   projection: WorldProjection,
   payload: Extract<WorldEvent, { readonly type: 'JobApplicationResolved' }>['payload'],
@@ -2468,24 +1885,6 @@ function updateEnterprise(
   };
 }
 
-function assertExternalTradeBalanceTransition(input: {
-  readonly event: Extract<WorldEvent, { readonly type: 'ExternalTradeExecuted' }>;
-  readonly balanceBefore: number;
-  readonly balanceAfter: number;
-}): void {
-  const payload = input.event.payload;
-  if (Math.abs(payload.balanceBefore - input.balanceBefore) > 1e-9) {
-    throw new Error(
-      `external trade balanceBefore ${payload.balanceBefore} does not match projection balance ${input.balanceBefore} for ${payload.commodityName}`,
-    );
-  }
-  if (Math.abs(payload.balanceAfter - input.balanceAfter) > 1e-9) {
-    throw new Error(
-      `external trade balanceAfter ${payload.balanceAfter} does not match ${payload.direction} of ${payload.quantity} from ${input.balanceBefore} for ${payload.commodityName}`,
-    );
-  }
-}
-
 function applyMoneyTransferToSupply(
   projection: WorldProjection,
   input: {
@@ -2546,8 +1945,6 @@ function applyAgentDeparture(
   delete agents[agentId];
   const transitByAgent = { ...(projection.transitByAgent ?? {}) };
   delete transitByAgent[agentId];
-  const timeSettlementByAgent = { ...(projection.timeSettlementByAgent ?? {}) };
-  delete timeSettlementByAgent[agentId];
   const activityTimeByAgent = cowRecord('activityTimeByAgent', projection.activityTimeByAgent);
   delete activityTimeByAgent[agentId];
   const physiologicalDistressByAgent = cowRecord(
@@ -2561,7 +1958,6 @@ function applyAgentDeparture(
     ...projection,
     agents,
     transitByAgent,
-    timeSettlementByAgent,
     activityTimeByAgent,
     physiologicalDistressByAgent,
     ...(projection.moodByAgent === undefined ? {} : { moodByAgent }),

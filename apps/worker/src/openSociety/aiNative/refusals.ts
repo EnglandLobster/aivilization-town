@@ -946,7 +946,6 @@ const WORDS: Dictionary = {
     message: '你有逾期没还的贷款，还清以前不能再借。',
     next: '先还款：bank_account(action="repay", amount_yuan=<元>)。',
   },
-  'job-mismatch': ({ needed }) => ({ message: `你现在的工作不是「${needed}」。` }),
   'labor-effort-spent': {
     message: '你现在的精力或健康撑不下这么长的班。',
     next: '把 hours 改短，或先 sleep_or_rest(action="sleep")。',

@@ -125,33 +125,6 @@ export const bodyThresholdSource: InterruptSource = {
 };
 
 /**
- * `wage-unpaid`: an enterprise payroll did not pay the full wage and the arrears grew. The fact is
- * in the enterprise's arrears memo; no money moved in it. One signal per accrual step.
- */
-const wageUnpaidSource: InterruptSource = {
-  type: 'wage-unpaid',
-  urgency: 'next-checkpoint',
-  detect: (input: InterruptDetection) => {
-    const out = [];
-    for (const event of input.effects.worldEvents ?? []) {
-      if (event.type !== 'EnterpriseWageArrearsUpdated') continue;
-      const p = event.payload;
-      if (!(p.nextArrears > p.previousArrears)) continue;
-      out.push(
-        detected(
-          p.agentId,
-          input.at,
-          `claim:${p.enterpriseId}:${p.agentId}:${p.previousArrears}->${p.nextArrears}`,
-          `Your wage from enterprise ${p.enterpriseId} was short: ${p.wageAmount} due, ${p.paidAmount} paid, arrears now ${p.nextArrears}.`,
-          [p.enterpriseId],
-        ),
-      );
-    }
-    return out;
-  },
-};
-
-/**
  * `addressed`: an existing request that personally asks the resident for a response, under the
  * same `maxAddressees` and direct-message preference rules as the historical addressed wake. With
  * addressed wakes off, direct messages keep their own wake path in `informationTools`, so this
@@ -616,7 +589,6 @@ const leaseEndedSource: InterruptSource = {
 
 const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   bodyThresholdSource,
-  wageUnpaidSource,
   addressedSource,
   dailyReflectionSource,
   foodOutInterruptSource,

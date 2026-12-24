@@ -83,7 +83,7 @@ export function executePublicGovernanceTool(
       enacted: {
         tax: policies.tax ?? null,
         publicBudget: policies.publicBudget ?? null,
-        subsidy: policies.safetyNetSubsidy ?? null,
+        subsidy: null,
         ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
         // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
         ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),

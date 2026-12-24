@@ -4,7 +4,6 @@ import {
   quoteExternalTrade,
   type AmmPool,
 } from '@aivilization/economy';
-import { townExternalTradeAnchors } from '@aivilization/world';
 import { outsidePortOf } from '../outside';
 import type { QueryContext } from './queryContext';
 
@@ -28,25 +27,19 @@ export function portQuote(
 ): { readonly unitPrice: number; readonly total: number } | undefined {
   const spotPrice = getSpotPrice(pool);
   if (!(spotPrice > 0)) return undefined;
-  const policy = c.state.world.townSafeguards?.policy.externalTrade ?? c.policies.externalTrade;
+  const policy = c.policies.externalTrade;
   if (policy === undefined) {
     const q = { ask: spotPrice, bid: spotPrice };
     const unit = direction === 'import' ? q.ask : q.bid;
     return { unitPrice: unit, total: Math.round(unit * quantity) };
   }
-  const balanceBefore = c.state.world.externalTrade?.balancesByCommodity[pool.commodity] ?? 0;
-  const anchors =
-    policy.referenceAnchor !== undefined
-      ? townExternalTradeAnchors(c.state.world, pool.commodity, c.state.world.clock.now)
-      : {};
   try {
     const quote = quoteExternalTrade({
       direction,
       policy,
       spotPrice,
       quantity,
-      netExportBalance: balanceBefore,
-      ...anchors,
+      netExportBalance: 0,
     });
     return { unitPrice: quote.unitPrice, total: quote.total };
   } catch {

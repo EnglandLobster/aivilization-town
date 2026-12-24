@@ -13,7 +13,7 @@ import {
 } from '@aivilization/governance';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import type { TownDefinition, WorldProjection } from '@aivilization/world';
-import { createAivilizationTownGovernancePolicy } from '../experimentalFeatures';
+import { townGovernancePolicy } from '../featureTerms';
 import { requireInstitutionTerms } from '../townDefinitionTerms';
 
 /** Explicit initial institution. Residents may change this procedure through its own approved amendment. */
@@ -98,6 +98,6 @@ export function seedPublicGovernance(
           ...(options.officeNotice ? { notice: options.officeNotice } : {}),
         })
       : shipping,
-    institutionPolicy: createAivilizationTownGovernancePolicy(definition),
+    institutionPolicy: townGovernancePolicy(definition),
   };
 }

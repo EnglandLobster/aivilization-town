@@ -99,8 +99,6 @@ function orderFor(input: {
   const policy = firm.operatingPolicy;
   const owed = firm.earnedPayroll === undefined ? 0 : earnedPayrollArrears(firm.earnedPayroll);
   const cash = Math.max(0, Math.floor(firm.balance - owed - (policy?.cashReserveCents ?? 0)));
-  const externalTradePolicy =
-    world.townSafeguards?.policy.externalTrade ?? manifest.townDefinition?.economy.externalTrade;
   const caps = Object.fromEntries(
     Object.values(policy?.skus ?? {}).flatMap(({ commodity, maxBuyPriceCents }) =>
       maxBuyPriceCents === undefined ? [] : [[commodity, maxBuyPriceCents]],
@@ -127,7 +125,6 @@ function orderFor(input: {
       maxUnitPriceByGood: caps,
       maxTotalCents: Number.MAX_SAFE_INTEGER,
       ...(port === undefined ? {} : { port }),
-      ...(externalTradePolicy === undefined ? {} : { externalTradePolicy }),
       at,
       stock: Object.fromEntries(
         Object.entries(materialsForWork(site, HOUR_MS * hands)).map(([good, perHour]) => [
@@ -216,16 +213,12 @@ export function supplySite(input: {
     firm.operatingPolicy?.autoRestock === false
       ? { plan: undefined, moneyShort: false }
       : orderFor({ ...input, world: settled.projection });
-  const externalTradePolicy =
-    input.world.townSafeguards?.policy.externalTrade ??
-    manifest.townDefinition?.economy.externalTrade;
   const plan = order.plan;
   const bought = firmPurchaseEvents({
     projection: settled.projection,
     enterpriseId: firm.enterpriseId,
     allocations: plan === undefined ? [] : (plan.ok ? plan : plan.available).allocations,
     port: input.port,
-    ...(externalTradePolicy === undefined ? {} : { externalTradePolicy }),
     definition: manifest.townDefinition,
     simulationId: manifest.simulationId,
     requestId: `${requestId}:buy`,

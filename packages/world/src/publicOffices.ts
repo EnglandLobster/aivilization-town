@@ -97,10 +97,7 @@ export function applyPublicBankAction(
 }
 
 /** The policies a standing setting falls back to before any public change (from the town seed). */
-export type StandingPolicies = Pick<
-  WorldCommandPolicies,
-  'tax' | 'publicBudget' | 'safetyNetSubsidy'
->;
+export type StandingPolicies = Pick<WorldCommandPolicies, 'tax' | 'publicBudget'>;
 type Standing = { readonly revision: number; readonly action: PublicAction };
 const taxTerms = (t: TaxPolicy) => ({
   neutralRate: t.neutralRate,
@@ -142,7 +139,7 @@ export function standingSetting(
       return b && { revision, action: { kind, expectedRevision: revision, terms: budgetTerms(b) } };
     }
     case 'set-subsidy': {
-      const s = g?.subsidy ?? policies?.safetyNetSubsidy;
+      const s = g?.subsidy;
       return (
         s && { revision, action: { kind, expectedRevision: revision, terms: subsidyTerms(s) } }
       );

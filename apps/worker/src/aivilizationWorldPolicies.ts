@@ -1,16 +1,13 @@
-import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertValidResidentialAssignmentPolicy,
   residentialTierUpgradePolicy,
   type ConsumptionPolicy,
-  type EducationSystemPolicy,
   type OccupationCatalog,
   type ResidentialAssignmentPolicy,
 } from '@aivilization/society';
 import type { GoodsCatalog } from '@aivilization/economy';
 import {
   populationEducationScores,
-  type RuntimeAgentCreatorIdentityRule,
   type TownDefinition,
   type WorldCommandPolicies,
   industryUseSpaceConfigOf,
@@ -18,84 +15,35 @@ import {
   useSpaceSatietyRecovery,
 } from '@aivilization/world';
 import { CANONICAL_TRADE_ACTIVITY_DURATION_SECONDS } from './educationOpportunityCost';
-import { AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS } from './experimentalFeatures';
+import { commercePolicies } from './featureTerms';
 import type { WorldCommandPolicyResolver } from './worldCommandPolicySource';
 import { createProjectionBackedWorldCommandPolicies } from './wagePolicy';
-
-export type AivilizationAgentRegistrationPolicyInput = {
-  readonly maxAgentsPerCreator?: number;
-  readonly creatorIdentityRule?: RuntimeAgentCreatorIdentityRule;
-};
-
-/**
- * Opt-in experimental feature switches. All default to off so a run without
- * them keeps policies, settlement, and manifests identical to legacy runs.
- */
-export type AivilizationExperimentalPolicySwitches = {
-  /** Authority-scoped: accepted for symmetry but injected by the authority, not this factory. */
-  readonly townWeather?: boolean;
-  readonly townConditions?: boolean;
-  readonly townBulletin?: boolean;
-  readonly socialMatters?: boolean;
-  readonly townConflict?: boolean;
-  readonly townWellbeing?: boolean;
-  readonly townCalendar?: boolean;
-  readonly townLifecycle?: boolean;
-  readonly townDiscourse?: boolean;
-  readonly townCollectiveAction?: boolean;
-  readonly townMigration?: boolean;
-  /** Authority-scoped: global service occupancy cannot settle per partition. */
-  readonly townServiceQuality?: boolean;
-  readonly townGovernance?: boolean;
-  readonly townSurvivalPressure?: boolean;
-  readonly townCarryingCapacity?: boolean;
-  readonly townConstruction?: boolean;
-};
 
 /** final-consumption-v1 is the mechanism; which goods are final consumption goods is town data. */
 const FINAL_CONSUMPTION_POLICY_VERSION = 'final-consumption-v1';
 
-export type AivilizationWorldCommandPolicyOptions = {
-  /**
-   * When set, per-agent time effects (upkeep, safety nets, deprivation, illness)
-   * settle in `hash(agentId) % buckets` rotation, charging elapsed time since
-   * each agent's previous settlement. Total settlement per agent is unchanged;
-   * per-tick load is divided by the bucket count. Opt-in; omitted keeps the
-   * canonical settle-every-agent-every-tick cadence byte-for-byte.
-   */
-  readonly timeSettlementAmortizationBuckets?: number;
-  /**
-   * Optional education-system policy override (e.g. the paper-ablation profile
-   * pins `enabled: false` to keep the legacy continuous-score semantics).
-   * Omitted uses the canonical education-system-v4 defaults.
-   */
-  readonly educationSystem?: EducationSystemPolicy;
-};
-
-/**
- * The town's world command policies, assembled from its definition. `definition` defaults to v0
- * only as a convenience for tests: every runtime, manifest and canonical path passes the town's
- * definition explicitly (step 9 of the town-definition refactor decides whether to drop the
- * default).
- */
+/** The town's world command policies, assembled from its definition. */
 export function createAivilizationWorldCommandPolicies(
-  randomSeed?: string,
-  agentRegistration?: AivilizationAgentRegistrationPolicyInput,
-  experimental?: AivilizationExperimentalPolicySwitches,
-  options?: AivilizationWorldCommandPolicyOptions,
-  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
+  randomSeed: string,
+  commerce: boolean,
+  definition: TownDefinition,
 ): WorldCommandPolicyResolver {
   const wage = definition.society.wage;
-  // The snapshot depends on the projection only through the population's education scores, which
-  // it carries in `jobApplication`; everything else is built once per resolver inputs and shared.
-  const base = () =>
-    memoizedSnapshot(randomSeed, agentRegistration, experimental, options, definition);
   return (projection) => {
-    const basePolicies = withPopulationEducationScores(
-      base(),
-      // One array per agents record, shared by every resolve against the same world revision.
-      populationEducationScores(projection.agents),
-    );
+    // The snapshot depends on the projection only through the population's education scores, which
+    // it carries in `jobApplication`; everything else is built once per resolver inputs and shared.
+    const snapshot = memoizedSnapshot(randomSeed, commerce, definition);
+    const basePolicies =
+      snapshot.jobApplication === undefined
+        ? snapshot
+        : {
+            ...snapshot,
+            jobApplication: {
+              ...snapshot.jobApplication,
+              // One array per agents record, shared by every resolve against the same world revision.
+              populationEducationScores: populationEducationScores(projection.agents),
+            },
+          };
     return createProjectionBackedWorldCommandPolicies({
       basePolicies,
       projection,
@@ -109,59 +57,29 @@ export function createAivilizationWorldCommandPolicies(
 }
 
 /**
- * Snapshots without population scores, by definition (identity) and the plain inputs. Options and
- * agent registration are rare per-call objects, so a resolver given them builds its own once.
- * Shared snapshots are read-only like every `WorldCommandPolicies` (its type is readonly).
+ * Snapshots without population scores, by definition (identity) and the plain inputs. Shared
+ * snapshots are read-only like every `WorldCommandPolicies` (its type is readonly).
  */
 const snapshotsByDefinition = new WeakMap<TownDefinition, Map<string, WorldCommandPolicies>>();
 function memoizedSnapshot(
-  randomSeed: string | undefined,
-  agentRegistration: AivilizationAgentRegistrationPolicyInput | undefined,
-  experimental: AivilizationExperimentalPolicySwitches | undefined,
-  options: AivilizationWorldCommandPolicyOptions | undefined,
+  randomSeed: string,
+  commerce: boolean,
   definition: TownDefinition,
 ): WorldCommandPolicies {
-  const build = () =>
-    createAivilizationWorldCommandPoliciesSnapshot(
-      [],
-      randomSeed,
-      agentRegistration,
-      experimental,
-      options,
-      definition,
-    );
-  if (agentRegistration !== undefined || options !== undefined) return build();
   let byInputs = snapshotsByDefinition.get(definition);
   if (byInputs === undefined)
     snapshotsByDefinition.set(definition, (byInputs = new Map<string, WorldCommandPolicies>()));
-  const switches = Object.entries(experimental ?? {})
-    .filter(([, on]) => on === true)
-    .map(([key]) => key)
-    .sort();
-  const key = JSON.stringify([randomSeed ?? null, switches]);
+  const key = `${commerce}:${randomSeed}`;
   let snapshot = byInputs.get(key);
-  if (snapshot === undefined) byInputs.set(key, (snapshot = build()));
+  if (snapshot === undefined)
+    byInputs.set(key, (snapshot = policiesSnapshot(randomSeed, commerce, definition)));
   return snapshot;
 }
-/** The snapshot as `createAivilizationWorldCommandPoliciesSnapshot(scores, ...)` would build it. */
-function withPopulationEducationScores(
-  snapshot: WorldCommandPolicies,
-  populationEducationScores: readonly number[],
-): WorldCommandPolicies {
-  const jobApplication = snapshot.jobApplication;
-  return jobApplication === undefined
-    ? snapshot
-    : { ...snapshot, jobApplication: { ...jobApplication, populationEducationScores } };
-}
 
-export function createAivilizationWorldCommandPoliciesSnapshot(
-  populationEducationScores: readonly number[],
-  randomSeed?: string,
-  agentRegistration?: AivilizationAgentRegistrationPolicyInput,
-  experimental?: AivilizationExperimentalPolicySwitches,
-  options?: AivilizationWorldCommandPolicyOptions,
-  /** Defaults to v0 for tests only; see `createAivilizationWorldCommandPolicies`. */
-  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
+function policiesSnapshot(
+  randomSeed: string,
+  commerce: boolean,
+  definition: TownDefinition,
 ): WorldCommandPolicies {
   const { economy, enterprise, credit, society } = definition;
   const { physiology, survival } = society;
@@ -177,23 +95,9 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
           capacity: definition.w1.capacity,
         }
       : undefined;
-  const experimentalPolicies = AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS.reduce(
-    (policies, spec) =>
-      spec.withCommandPolicy !== undefined && experimental?.[spec.key] === true
-        ? spec.withCommandPolicy(policies, definition)
-        : policies,
-    {} as WorldCommandPolicies,
-  );
   return {
-    ...(randomSeed === undefined ? {} : { randomSeed }),
-    ...experimentalPolicies,
-    ...(agentRegistration?.maxAgentsPerCreator === undefined
-      ? {}
-      : {
-          agentRegistration: {
-            maxAgentsPerCreator: agentRegistration.maxAgentsPerCreator,
-          },
-        }),
+    randomSeed,
+    ...(commerce ? commercePolicies(definition) : {}),
     goods: economy.goods,
     ...(useSpace === undefined ? {} : { useSpace }),
     ...(industryFactory === undefined ? {} : { industryFactory }),
@@ -205,7 +109,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
         ...society.education.investment.inventoryCostsPerHour,
       },
     },
-    educationSystem: options?.educationSystem ?? structuredClone(society.education.system),
+    educationSystem: structuredClone(society.education.system),
     wageCalculator: occupationBaseWage(society.occupations),
     // The town's occupations: covered by the town-definition digest, not the world-policy one.
     occupations: society.occupations,
@@ -325,9 +229,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
       source: society.lifestyle.source,
     },
     consumption: createConsumptionPolicy(economy.goods, useSpace),
-    ...(experimental?.townCarryingCapacity === true
-      ? {}
-      : { externalMarket: { ...economy.externalMarket } }),
+    externalMarket: { ...economy.externalMarket },
     publicBudget: {
       ...society.publicBudget,
       allocations: society.publicBudget.allocations.map((allocation) => ({ ...allocation })),
@@ -336,7 +238,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     externalTrade: { ...economy.externalTrade },
     enterprise: structuredClone(enterprise.firms),
     jobApplication: {
-      populationEducationScores,
+      populationEducationScores: [],
       quotaByResidentialTier: [...society.jobApplication.applicationQuota.quotaByResidentialTier],
       recruitmentCycle: {
         policyVersion: society.jobApplication.recruitmentCycle.policyVersion,
@@ -395,48 +297,8 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
         ? {}
         : { liquiditySource: survival.landValue.liquiditySource }),
     },
-    ...(options?.timeSettlementAmortizationBuckets === undefined
-      ? {}
-      : {
-          timeSettlementAmortization: {
-            buckets: options.timeSettlementAmortizationBuckets,
-          },
-        }),
-    ...(experimental?.townCarryingCapacity === true
-      ? {}
-      : {
-          physiologicalSafetyNet: {
-            policyVersion: survival.physiologicalSafetyNet.policyVersion,
-            criticalThresholds: {
-              ...survival.physiologicalSafetyNet.criticalThresholds,
-            },
-            persistenceDurationMs: survival.physiologicalSafetyNet.persistenceDurationMs,
-            grantCooldownMs: survival.physiologicalSafetyNet.grantCooldownMs,
-            essentialInventoryTargets: {
-              ...survival.physiologicalSafetyNet.essentialInventoryTargets,
-            },
-          },
-        }),
   };
 }
-
-// The experimental feature policy builders live in experimentalFeatures.ts
-// next to the feature registry; re-exported here for API compatibility.
-export {
-  createAivilizationSocialMattersPolicy,
-  createAivilizationTownBulletinPolicy,
-  createAivilizationTownCalendarPolicy,
-  createAivilizationTownConditionsPolicy,
-  createAivilizationTownConflictPolicy,
-  createAivilizationCollectiveActionPolicy,
-  createAivilizationOutMigrationPolicy,
-  createAivilizationTownDiscoursePolicy,
-  createAivilizationTownLifecyclePolicy,
-  createAivilizationTownGovernancePolicy,
-  createAivilizationStarvationHealthDecayPolicy,
-  createAivilizationRenewableResourcePolicy,
-  createAivilizationTownWellbeingPolicy,
-} from './experimentalFeatures';
 
 /** The eat policy: what a unit of each edible good restores, derived from profiles when present. */
 function createSatietyRecoveryByCommodity(

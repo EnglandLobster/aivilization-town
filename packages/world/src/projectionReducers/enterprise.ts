@@ -129,14 +129,6 @@ export function applyEnterpriseProjectionEvent(
         event.payload.agentId,
         (agent) => (agent.job === event.payload.occupationName ? { ...agent, job: null } : agent),
       );
-    case 'EnterpriseWageArrearsUpdated':
-      // Arrears memo only; the paid part moved with the companion WagePaid.
-      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseWageArrearsUpdated',
-          nextArrears: event.payload.nextArrears,
-        }),
-      );
     case 'EnterpriseFunded':
       assertDomesticTransfer({
         transactionId: event.id,
@@ -186,35 +178,6 @@ export function applyEnterpriseProjectionEvent(
         });
       }
       return next;
-    }
-    case 'EnterpriseInsolvencyStarted':
-      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseInsolvencyStarted',
-          evaluatedAt: event.payload.evaluatedAt,
-        }),
-      );
-    case 'EnterpriseSolvencyRestored':
-      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseSolvencyRestored',
-          evaluatedAt: event.payload.evaluatedAt,
-        }),
-      );
-    case 'EnterpriseBankruptcyDeclared': {
-      const next = updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseBankruptcyDeclared',
-          declaredAt: event.payload.declaredAt,
-        }),
-      );
-      // Bankruptcy is always followed by an insolvent close in the same
-      // settlement, so the terminal `closed` status cannot report it; keep a
-      // cumulative tally for the economic-composition observation.
-      return {
-        ...next,
-        bankruptEnterpriseTotal: (projection.bankruptEnterpriseTotal ?? 0) + 1,
-      };
     }
     case 'EnterpriseDividendPaid': {
       const transaction = createAccountingTransaction({
@@ -400,8 +363,6 @@ function applyClosureByShares(
     p.employeeAgentIds.some((id) => !e.employeeAgentIds.includes(id))
   )
     throw Error('enterprise-capital-distribution-source-mismatch');
-  if (p.reason === 'insolvent' && e.status !== 'bankrupt')
-    throw Error('enterprise-bankruptcy-source-required');
   const closed = applyEnterpriseDomainEvent(e, {
     type: 'EnterpriseClosed',
     closedAt: event.occurredAt,

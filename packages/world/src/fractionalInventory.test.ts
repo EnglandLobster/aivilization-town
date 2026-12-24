@@ -14,20 +14,12 @@ const policies: WorldCommandPolicies = {
   wageCalculator: () => 0,
   laborCost: { energyCostPerHour: 0, satietyCostPerHour: 0 },
   criticalThresholds: { energy: 0, health: 0 },
-  externalTrade: {
-    policyVersion: 'external-trade-v1',
-    balanceDecayRatioPerCadence: 0.01,
-    cadenceMs: 1000,
-    priceImpactRatio: 0.2,
-    balanceScale: 50,
-    source: 'precision regression',
-  },
   consumption: {
     policyVersion: 'consumption-v1',
     rules: { 'Apple Pie': { kind: 'consumable', utilityPoints: 5 } },
   },
 };
-test.each(['AgentEat', 'AgentConsume', 'AgentGiveResource', 'AgentExportCommodity'] as const)(
+test.each(['AgentEat', 'AgentConsume', 'AgentGiveResource'] as const)(
   'actual sharing remainder can be used through %s without creating inventory',
   (type) => {
     const initial = createWorldProjection({
@@ -87,11 +79,6 @@ test.each(['AgentEat', 'AgentConsume', 'AgentGiveResource', 'AgentExportCommodit
     expect(world.agents.cook!.inventory).toEqual({});
     if (type === 'AgentEat') expect(world.agents.cook!.physiology.satiety).toBe(available * 10);
     if (type === 'AgentGiveResource') expect(world.agents.neighbor!.inventory['Apple Pie']).toBe(1);
-    if (type === 'AgentExportCommodity') {
-      const trade = events.find((e) => e.type === 'ExternalTradeExecuted')!;
-      expect(trade.payload.quantity).toBe(available);
-      expect(trade.payload.totalCurrency).toBe(2);
-    }
     const inventoryEvent = events.find((e) => e.type === 'InventoryChanged');
     if (inventoryEvent) {
       expect(inventoryEvent.payload.quantityResolution).toBeUndefined();

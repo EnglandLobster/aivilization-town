@@ -19,13 +19,7 @@
  * day-by-day stepping.
  */
 import type { AgreementEvent, Obligation } from '@aivilization/agreements';
-import {
-  createMoneyTransfer,
-  economicAccount,
-  getSpotPrice,
-  quoteExternalTrade,
-  portQuote,
-} from '@aivilization/economy';
+import { createMoneyTransfer, economicAccount, portQuote } from '@aivilization/economy';
 import {
   householdUtilityPeriodUsage,
   networkCapacityAt,
@@ -51,10 +45,8 @@ import {
   planUtilityPeriodInWorld,
   readStateOwnedState,
   readW3CityProjection,
-  resolveMarketPool,
   sectorTaxScheduleOf,
   stateOwnedSupplierForCarrier,
-  townExternalTradeAnchors,
   utilityNetworkLedgerOf,
   wastePileSources,
   type TownDefinition,
@@ -416,63 +408,6 @@ export function advanceFiscalCadences(input: {
         worldEvents.push(event);
         port = handled.port;
         return;
-      }
-      const extPolicy =
-        world.townSafeguards?.policy.externalTrade ?? definition.economy.externalTrade;
-      const pool = resolveMarketPool(world, {
-        regionId: undefined,
-        commodity,
-      });
-      if (extPolicy === undefined || pool === undefined) return;
-      const spotPrice = getSpotPrice(pool);
-      const balanceBefore = world.externalTrade?.balancesByCommodity[commodity] ?? 0;
-      const anchors =
-        extPolicy.referenceAnchor !== undefined
-          ? townExternalTradeAnchors(world, commodity, boundary)
-          : {};
-      const quoteFor = (qty: number) =>
-        quoteExternalTrade({
-          direction: 'import',
-          policy: extPolicy,
-          spotPrice,
-          quantity: qty,
-          netExportBalance: balanceBefore,
-          ...anchors,
-        });
-      const availableCash = Math.floor(Math.max(0, enterprise.balance));
-      let lo = 0;
-      let hi = deficit;
-      while (lo < hi) {
-        const mid = Math.ceil((lo + hi) / 2);
-        const q = quoteFor(mid);
-        if (q.total <= availableCash) lo = mid;
-        else hi = mid - 1;
-      }
-      if (lo > 0) {
-        const quote = quoteFor(lo);
-        emit(
-          'ExternalTradeExecuted',
-          {
-            trader: { enterpriseId },
-            direction: 'import' as const,
-            commodityName: commodity,
-            quantity: lo,
-            unitPrice: quote.unitPrice,
-            totalCurrency: quote.total,
-            balanceBefore,
-            balanceAfter: balanceBefore - lo,
-            spotPrice,
-            policyVersion: extPolicy.policyVersion,
-            ...(extPolicy.referenceAnchor !== undefined
-              ? {
-                  referencePrice: quote.referencePrice,
-                  referenceAnchor: extPolicy.referenceAnchor,
-                }
-              : {}),
-          },
-          boundary,
-          key,
-        );
       }
     };
 

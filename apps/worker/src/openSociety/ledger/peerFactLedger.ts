@@ -704,7 +704,7 @@ const employmentKey = (enterpriseId: string, a: string, b: string) =>
   `${enterpriseId}\u0000${a}\u0000${b}`;
 
 function isFirmOperating(status: string): boolean {
-  return status === 'active' || status === 'insolvent';
+  return status === 'active';
 }
 
 function addEmploymentChannel(

@@ -48,24 +48,20 @@ export type EnterpriseDomainEvent =
       /** Ownership class; absent means `'private'`. */
       readonly ownership?: EnterpriseOwnership;
     }
-  /** Town governance appoints or replaces the resident manager of a state-owned enterprise. */
   | {
       readonly type: 'EnterpriseManagerChanged';
       readonly managerAgentId: AgentId;
       readonly changedAt: number;
     }
-  /** firm-production-v1: the owner changes what the firm's work makes. */
   | {
       readonly type: 'EnterpriseProductionLineSet';
       readonly recipeId: string;
       readonly industryTag?: string;
     }
-  /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy. */
   | {
       readonly type: 'EnterpriseOperatingPolicyUpdated';
       readonly policy: EnterpriseOperatingPolicy;
     }
-  /** The firm moves into a place of business, or, without one, is out of the one it had. */
   | { readonly type: 'EnterprisePlaced'; readonly placeId?: string }
   | {
       readonly type: 'EnterpriseMemberJoined';
@@ -101,14 +97,6 @@ export type EnterpriseDomainEvent =
       readonly type: 'EnterpriseEmployeeLaidOff';
       readonly agentId: AgentId;
     }
-  | {
-      /** Wage-arrears memo update; carries no money movement of its own. */
-      readonly type: 'EnterpriseWageArrearsUpdated';
-      readonly nextArrears: number;
-    }
-  | { readonly type: 'EnterpriseInsolvencyStarted'; readonly evaluatedAt: number }
-  | { readonly type: 'EnterpriseSolvencyRestored'; readonly evaluatedAt: number }
-  | { readonly type: 'EnterpriseBankruptcyDeclared'; readonly declaredAt: number }
   | {
       readonly type: 'EnterpriseDividendPaid';
       readonly totalAmount: number;
@@ -363,40 +351,12 @@ export function decideLayoffEmployee(input: {
   });
 }
 
-/**
- * Payroll settlement under solvency constraints. The enterprise pays what its
- * cash allows: any unpaid wage accrues into arrears, and once cash exceeds
- * the contracted wage the surplus repays accumulated arrears first. Pins the
- * invariant `paid + nextArrears === wage + arrears` with `paid <= balance`,
- * so payroll can never overdraw the enterprise and arrears never go negative.
- */
-export function decidePayWage(input: {
-  readonly wage: number;
-  readonly balance: number;
-  readonly arrears: number;
-}): { readonly paid: number; readonly nextArrears: number } {
-  assertNonNegativeFinite(input.wage, 'wage');
-  assertNonNegativeFinite(input.balance, 'balance');
-  assertNonNegativeFinite(input.arrears, 'arrears');
-  if (input.balance >= input.wage) {
-    const arrearsRepayment = Math.min(input.balance - input.wage, input.arrears);
-    return { paid: input.wage + arrearsRepayment, nextArrears: input.arrears - arrearsRepayment };
-  }
-  return {
-    paid: input.balance,
-    nextArrears: input.arrears + (input.wage - input.balance),
-  };
-}
-
 export function decideFundEnterprise(input: {
   readonly enterprise: EnterpriseState;
   readonly amount: number;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
-  if (
-    (enterprise.status === 'bankrupt' && !enterprise.earnedPayroll) ||
-    enterprise.status === 'closed'
-  ) {
+  if (enterprise.status === 'closed') {
     return rejected(refusal('enterprise is bankrupt or closed'));
   }
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
@@ -432,34 +392,6 @@ export function decideCloseEnterprise(input: {
     type: 'EnterpriseClosed',
     closedAt: input.closedAt,
   });
-}
-
-/**
- * Owner-departure closure (death or out-migration): the owner permanently
- * left the town, so there is nobody to return the firm's assets to. The
- * enterprise closes with its cash and inventory burned out of the town
- * economy (the world adapter settles the burn); employees are released by
- * the closure itself. Not reachable through any agent command — only the
- * population-turnover settlement invokes it.
- */
-export function decideCloseEnterpriseOnOwnerDeparture(input: {
-  readonly enterprise: EnterpriseState;
-  readonly ownerAgentId: AgentId;
-  readonly closedAt: number;
-}): EnterpriseDecision {
-  const enterprise = normalizeAndValidate(input.enterprise);
-  if (enterprise.status === 'closed') {
-    return rejected(refusal('enterprise is already closed'));
-  }
-  if (isStateOwnedEnterprise(enterprise)) {
-    return rejected(refusal('state-owned-enterprise-cannot-close'));
-  }
-  if (enterprise.ownerAgentId !== input.ownerAgentId) {
-    return rejected('owner-departure closure requires the owning agent');
-  }
-  if (hasProtectedEarnedLabor(enterprise))
-    return rejected(refusal('enterprise-earned-obligations-require-settlement'));
-  return accepted({ type: 'EnterpriseClosed', closedAt: input.closedAt });
 }
 
 export function applyEnterpriseDomainEvent(
@@ -604,33 +536,6 @@ export function applyEnterpriseDomainEvent(
         ...current,
         employeeAgentIds: current.employeeAgentIds.filter((agentId) => agentId !== event.agentId),
       });
-    case 'EnterpriseWageArrearsUpdated':
-      if (current.earnedPayroll) throw Error('earned-payroll-requires-creditor-obligation');
-      if (!Number.isFinite(event.nextArrears) || event.nextArrears < 0) {
-        throw new Error('enterprise wage arrears must be non-negative finite');
-      }
-      return normalizeEnterpriseState({ ...current, wageArrears: event.nextArrears });
-    case 'EnterpriseInsolvencyStarted':
-      return normalizeEnterpriseState({
-        ...current,
-        status: 'insolvent',
-        insolvencyStartedAt: event.evaluatedAt,
-        lastSolvencyEvaluatedAt: event.evaluatedAt,
-      });
-    case 'EnterpriseSolvencyRestored':
-      return normalizeEnterpriseState(
-        withoutInsolvencyStartedAt({
-          ...current,
-          status: 'active',
-          lastSolvencyEvaluatedAt: event.evaluatedAt,
-        }),
-      );
-    case 'EnterpriseBankruptcyDeclared':
-      return normalizeEnterpriseState({
-        ...current,
-        status: 'bankrupt',
-        lastSolvencyEvaluatedAt: event.declaredAt,
-      });
     case 'EnterpriseDividendPaid':
       return applyDividendFact(current, event);
     case 'EnterpriseClosed':
@@ -660,12 +565,6 @@ function rejected(reason: RefusalReason): EnterpriseDecision {
   return { status: 'rejected', reason };
 }
 
-function assertNonNegativeFinite(value: number, name: string): void {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new Error(`${name} must be non-negative finite`);
-  }
-}
-
 function adjustInventory(inventory: Inventory, commodityName: string, delta: number): Inventory {
   const next = (inventory[commodityName] ?? 0) + delta;
   if (next < 0) {
@@ -675,12 +574,6 @@ function adjustInventory(inventory: Inventory, commodityName: string, delta: num
     return Object.fromEntries(Object.entries(inventory).filter(([name]) => name !== commodityName));
   }
   return { ...inventory, [commodityName]: next };
-}
-
-function withoutInsolvencyStartedAt(state: EnterpriseState): EnterpriseState {
-  const rest = { ...state };
-  delete rest.insolvencyStartedAt;
-  return rest;
 }
 
 export function ownershipPayments(input: {

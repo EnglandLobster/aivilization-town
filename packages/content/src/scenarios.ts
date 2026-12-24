@@ -1,8 +1,4 @@
-import {
-  TOWN_SERVICE_QUALITY_POLICY_VERSION,
-  type JobApplicationTerms,
-  type WageTerms,
-} from '@aivilization/society';
+import { type JobApplicationTerms, type WageTerms } from '@aivilization/society';
 
 export type MbtiType =
   | 'INTJ'
@@ -535,10 +531,6 @@ export const aivilizationSurvivalTimePolicyDefaults = {
     source: physiologicalSafetyNetPolicySource,
   },
 } as const satisfies ScenarioSurvivalTimePolicyDefaults;
-
-export const TOWN_WEATHER_POLICY_VERSION = 'town-weather-v2';
-/** Owned by society (its service-quality rule); re-exported here for existing importers. */
-export { TOWN_SERVICE_QUALITY_POLICY_VERSION };
 export const TOWN_GOVERNANCE_POLICY_VERSION = 'town-governance-v1';
 
 export const aivilizationTownGovernancePolicyDefaults = {
@@ -550,8 +542,6 @@ export const aivilizationTownGovernancePolicyDefaults = {
   maximumSubsidyPerCadence: 100_000_000,
   source: townGovernancePolicySource,
 } as const satisfies ScenarioTownGovernancePolicyConfig;
-
-export const TOWN_CONDITIONS_POLICY_VERSION = 'town-conditions-v1';
 
 export const TOWN_BULLETIN_POLICY_VERSION = 'town-bulletin-v1';
 
@@ -582,18 +572,6 @@ export const aivilizationSocialMattersPolicyDefaults = {
   defaultExpiryMs: 14_400_000,
   source: socialMattersPolicySource,
 } as const satisfies ScenarioSocialMattersPolicyConfig;
-
-export const TOWN_CONFLICT_POLICY_VERSION = 'town-conflict-v2';
-
-export const TOWN_WELLBEING_POLICY_VERSION = 'town-wellbeing-v2';
-
-export const TOWN_CALENDAR_POLICY_VERSION = 'town-calendar-v1';
-
-export const TOWN_LIFECYCLE_POLICY_VERSION = 'town-lifecycle-v2';
-
-export const TOWN_MIGRATION_POLICY_VERSION = 'town-migration-v3';
-
-export const TOWN_CONSTRUCTION_POLICY_VERSION = 'town-construction-v1';
 export const RESIDENTIAL_ASSIGNMENT_POLICY_VERSION = 'residential-assignment-v1';
 
 /** Shared by endogenous construction and migration so both use one vacancy truth. */
@@ -619,8 +597,6 @@ export const aivilizationCollectiveActionPolicyDefaults = {
   petitionExpiryMs: 3 * 86_400_000,
   source: collectiveActionPolicySource,
 } as const satisfies ScenarioCollectiveActionPolicyConfig;
-
-export const TOWN_DISCOURSE_POLICY_VERSION = 'town-discourse-v1';
 
 export const aivilizationHealthcarePolicyDefaults = {
   seeDoctorTreatmentCost: {

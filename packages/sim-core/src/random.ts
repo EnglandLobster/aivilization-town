@@ -20,22 +20,6 @@ export function createSeededRandom(seed: string): SeededRandom {
   };
 }
 
-export function rollProbabilityPercent(probabilityPercent: number, rng: SeededRandom): boolean {
-  if (!Number.isFinite(probabilityPercent) || probabilityPercent < 0 || probabilityPercent > 100) {
-    throw new Error(
-      `probabilityPercent must be a finite number between 0 and 100, received ${probabilityPercent}`,
-    );
-  }
-
-  if (probabilityPercent === 0) {
-    return false;
-  }
-  if (probabilityPercent === 100) {
-    return true;
-  }
-  return rng.nextFloat() < probabilityPercent / 100;
-}
-
 function hashSeed(seed: string): number {
   let hash = 2166136261;
   for (let index = 0; index < seed.length; index += 1) {

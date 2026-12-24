@@ -6,8 +6,6 @@
  * batches so splitting a trade never changes its total.
  */
 import { roundCents } from '@aivilization/sim-core';
-export const EXTERNAL_TRADE_REFERENCE_ANCHORS = ['outside-reference', 'twap', 'spot'] as const;
-export type ExternalTradeReferenceAnchor = (typeof EXTERNAL_TRADE_REFERENCE_ANCHORS)[number];
 export type ExternalTradeDirection = 'export' | 'import';
 
 export type ExternalTradePolicy = {
@@ -17,7 +15,6 @@ export type ExternalTradePolicy = {
   readonly priceImpactRatio: number;
   readonly balanceScale: number;
   readonly source: string;
-  readonly referenceAnchor?: ExternalTradeReferenceAnchor;
   readonly anchorBandRatio?: number;
 };
 
@@ -64,27 +61,11 @@ export function validateExternalTradePolicy(policy: ExternalTradePolicy): void {
     throw new Error('external trade source must not be empty');
   }
   if (
-    policy.referenceAnchor !== undefined &&
-    !(EXTERNAL_TRADE_REFERENCE_ANCHORS as readonly string[]).includes(policy.referenceAnchor)
-  ) {
-    throw new Error('external trade referenceAnchor is unknown');
-  }
-  if (
     policy.anchorBandRatio !== undefined &&
     (!Number.isFinite(policy.anchorBandRatio) || policy.anchorBandRatio < 0)
   ) {
     throw new Error('external trade anchorBandRatio must be a non-negative finite number');
   }
-}
-
-/** One decay cadence of the rolling balance: `balance × (1 − decayRatio)`. */
-export function decayExternalTradeBalance(input: {
-  readonly balance: number;
-  readonly policy: ExternalTradePolicy;
-}): number {
-  validateExternalTradePolicy(input.policy);
-  assertFinite(input.balance, 'balance');
-  return input.balance * (1 - input.policy.balanceDecayRatioPerCadence);
 }
 
 /**
@@ -126,7 +107,7 @@ export function resolveExternalTradeReferencePrice(input: {
 }): { readonly referencePrice: number; readonly anchorPrice: number } {
   validateExternalTradePolicy(input.policy);
   assertPositiveFinite(input.spotPrice, 'spotPrice');
-  const anchor = input.policy.referenceAnchor ?? 'spot';
+  const anchor = 'spot';
   const anchorPrice =
     anchor === 'spot'
       ? input.spotPrice

@@ -31,10 +31,7 @@ export function publicReliefWorldPolicies(
   w: WorldProjection,
   policies: WorldCommandPolicies,
 ): WorldCommandPolicies {
-  if (!w.publicRelief || !policies.physiologicalSafetyNet) return policies;
-  const { physiologicalSafetyNet: _free, ...rest } = policies;
-  void _free;
-  return rest;
+  return policies;
 }
 
 export function decideReliefAction(

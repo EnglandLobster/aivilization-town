@@ -20,7 +20,7 @@ import {
   type BoundaryFlowCategory,
   type BoundaryFlowDirection,
 } from '@aivilization/economy';
-import { readInterTownTradeState, type WorldProjection } from '@aivilization/world';
+import { type WorldProjection } from '@aivilization/world';
 import { accountingTransactions } from './moneyTrace';
 
 const EPSILON = 1e-9;
@@ -82,35 +82,6 @@ function residualFlow(input: {
     });
   const commodity = stringOf(payload, 'commodityName');
   switch (event.type) {
-    case 'ExternalTradeExecuted':
-      return flow(
-        'goods',
-        'external:external-market',
-        'external',
-        `external-trade-${stringOf(payload, 'direction') ?? 'unknown'}`,
-        commodity,
-      );
-    case 'WagePaid':
-      return flow(
-        'monetary-authority',
-        'monetary-authority:system',
-        'monetary-authority',
-        'minted-wage',
-      );
-    case 'SubsidyPaid':
-      return flow(
-        'monetary-authority',
-        'monetary-authority:system',
-        'monetary-authority',
-        'minted-subsidy',
-      );
-    case 'PensionPaid':
-      return flow(
-        'monetary-authority',
-        'monetary-authority:system',
-        'monetary-authority',
-        'minted-pension',
-      );
     case 'AgentDied':
     case 'AgentEmigrated':
       return flow(
@@ -130,15 +101,6 @@ function residualFlow(input: {
       return flow('services', 'external:housing-maintenance', 'external', 'residential-upkeep');
     case 'MedicalTreatmentCharged':
       return flow('services', 'external:medical-services', 'external', 'medical-treatment');
-    case 'EducationInvestmentPaid':
-      return flow('services', 'external:education-services', 'external', 'education-investment');
-    case 'EducationCompulsoryFeeCovered':
-      return flow(
-        'services',
-        'external:education-services',
-        'external',
-        'compulsory-education-self-payment',
-      );
     case 'ResidentialTierUpgraded':
       return flow(
         'services',
@@ -187,18 +149,16 @@ export function committedWorldEventFlows(input: {
       : undefined;
   };
   const commodity =
-    event.type === 'ExternalTradeExecuted'
-      ? stringOf(payload, 'commodityName')
-      : event.type === 'PortTradeSettled'
-        ? stringOf(payload, 'commodity')
-        : event.type === 'OnlineOrderPlaced' &&
-            order !== null &&
-            typeof order === 'object' &&
-            !Array.isArray(order)
-          ? stringOf(order as Record<string, unknown>, 'commodity')
-          : event.type === 'OnlineOrderReturned' || event.type === 'OnlineDeliveryCompleted'
-            ? stringOf(payload, 'commodity')
-            : undefined;
+    event.type === 'PortTradeSettled'
+      ? stringOf(payload, 'commodity')
+      : event.type === 'OnlineOrderPlaced' &&
+          order !== null &&
+          typeof order === 'object' &&
+          !Array.isArray(order)
+        ? stringOf(order as Record<string, unknown>, 'commodity')
+        : event.type === 'OnlineOrderReturned' || event.type === 'OnlineDeliveryCompleted'
+          ? stringOf(payload, 'commodity')
+          : undefined;
   const transactions = accountingTransactions(event.payload);
   const flows = transactions.flatMap((transaction) => {
     const item = commodity ?? saleCommodity(transaction.transactionId);

@@ -142,28 +142,10 @@ test('institutions and features: optional entries, each by its owner, nothing el
       ...v0,
       features: { ...v0.features, ...part },
     });
-  expect(() => features({ weather: v0.features.townWeather })).toThrow(
+  expect(() => features({ weather: v0.features.townBulletin })).toThrow(
     'invalid-town-definition:features:unknown:weather',
   );
   expect(() =>
-    features({ townConflict: { ...v0.features.townConflict!, minDamage: 50, maxDamage: 40 } }),
-  ).toThrow('invalid-town-definition:features:townConflict:');
-  expect(() =>
     features({ townBulletin: { ...v0.features.townBulletin!, source: undefined } }),
   ).toThrow('invalid-town-definition:features:townBulletin:source');
-  // Goods a feature names are the town's goods.
-  expect(() =>
-    features({
-      townConstruction: {
-        policyVersion: 'town-construction-v1',
-        minimumOccupancyRatio: 0.8,
-        capacityPerProject: 1,
-        maximumLocationCapacity: 10,
-        inventoryCosts: { Mooncake: 2 },
-        builderSelection: 'lowest-agent-id-with-materials-per-partition',
-        locationSelection: 'lowest-capacity-then-id',
-        source: 'test',
-      },
-    }),
-  ).toThrow('invalid-town-definition:unknown-good:construction-materials:Mooncake');
 });

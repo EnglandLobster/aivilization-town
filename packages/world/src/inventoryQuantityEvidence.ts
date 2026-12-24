@@ -25,16 +25,6 @@ export function assertInventoryQuantityEvidence(w: WorldProjection, event: World
     // A destination partition can only verify recorded source facts; the source validates its stock.
     available = source && getInventoryQuantity(source.inventory, event.payload.commodityName);
     settled = event.payload.quantity;
-  } else if (event.type === 'ExternalTradeExecuted') {
-    if (!event.payload.quantityResolution) return;
-    if (event.payload.direction !== 'export')
-      throw Error('quantity-resolution-requires-stock-outflow');
-    const source =
-      'enterpriseId' in event.payload.trader
-        ? w.enterprises[event.payload.trader.enterpriseId]
-        : w.agents[event.payload.trader.agentId];
-    available = getInventoryQuantity(source!.inventory, event.payload.commodityName);
-    settled = event.payload.quantity;
   } else return;
   const p = event.payload.quantityResolution;
   const expected = resolveInventoryRequest(p.available, p.requested)?.quantityResolution;

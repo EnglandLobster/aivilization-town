@@ -54,7 +54,6 @@ export {
   type StandingRole,
 } from './openSociety/standing/residentStanding';
 export * from './openSociety/roundSchedule';
-export { createEconomicCompositionPayload } from './marketMetrics';
 export { auditTown, domesticMoney } from './openSociety/townAudit';
 export {
   withStandingBuildings,
@@ -152,9 +151,8 @@ export {
   type TownDefinition,
   type W1Terms,
 } from '@aivilization/world';
-export * from './experimentalFeatures';
+export * from './featureTerms';
 export * from './educationOpportunityCost';
-export * from './marketMetrics';
 export * from './wagePolicy';
 export * from './worldCommandPolicySource';
 

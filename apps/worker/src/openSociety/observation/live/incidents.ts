@@ -126,17 +126,12 @@ export class IncidentIndex {
         case 'EnterpriseClosed':
           add(
             '人生',
-            (e.payload.reason === 'insolvent' ? '资不抵债关店' : '歇业') +
+            '歇业' +
               ' · ' +
               (w.enterprises[e.payload.enterpriseId]?.name ?? e.payload.enterpriseId),
             [e.payload.ownerAgentId, ...e.payload.employeeAgentIds],
           );
           break;
-        case 'EnterpriseBankruptcyDeclared': {
-          const firm = w.enterprises[e.payload.enterpriseId];
-          add('人生', '宣告破产 · ' + (firm?.name ?? e.payload.enterpriseId), [firm?.ownerAgentId]);
-          break;
-        }
         case 'PregnancyStarted':
           add('人生', '怀孕', [e.payload.carryingPartnerId]);
           break;

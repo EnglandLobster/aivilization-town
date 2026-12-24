@@ -171,9 +171,6 @@ function estimateProcurement(
   materials: Readonly<Record<string, number>>,
 ) {
   const port = outsidePortOf(state, manifest);
-  const extPolicy =
-    state.world.townSafeguards?.policy.externalTrade ??
-    manifest.townDefinition?.economy.externalTrade;
   return planMarketProcurement({
     projection: state.world,
     buyerId: 'treasury',
@@ -183,7 +180,6 @@ function estimateProcurement(
     buyFrom: 'town-first',
     maxTotalCents: Number.MAX_SAFE_INTEGER,
     ...(port === undefined ? {} : { port }),
-    ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
     at: state.world.clock.now,
   });
 }
@@ -339,8 +335,6 @@ export function planPublicInfraUpgrade(input: {
   // 4. Real material procurement via shared `planMarketProcurement` (local counters first).
   const materials = effectiveMaterialsForTown(state, manifest, spec);
   const port = outsidePortOf(state, manifest);
-  const extPolicy =
-    w.townSafeguards?.policy.externalTrade ?? manifest.townDefinition?.economy.externalTrade;
   const plan = planMarketProcurement({
     projection: w,
     buyerId: 'treasury',
@@ -350,7 +344,6 @@ export function planPublicInfraUpgrade(input: {
     buyFrom: 'town-first',
     maxTotalCents: Math.max(0, budgetCap),
     ...(port === undefined ? {} : { port }),
-    ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
     at: now,
   });
 
@@ -415,7 +408,7 @@ export function planPublicInfraUpgrade(input: {
         quantity: allocation.quantity,
         unitPriceCents: allocation.unitPriceCents,
         totalCents: allocation.totalCents,
-        mode: allocation.mode,
+        mode: 'port-v3',
       });
     }
   }

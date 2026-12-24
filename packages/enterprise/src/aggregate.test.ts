@@ -6,7 +6,6 @@ import {
   decideJoinEnterprise,
   decideLayoffEmployee,
   decideLeaveEnterprise,
-  decidePayWage,
   decideSetEnterpriseJobPosting,
 } from './aggregate';
 import { evaluateEnterpriseLifecycle } from './lifecycle';
@@ -19,11 +18,6 @@ const policy: EnterprisePolicy = {
   policyVersion: 'enterprise-v2',
   minimumInitialCapital: 100,
   maximumInitialCapital: 10_000,
-  solvency: {
-    evaluationCadenceMs: 1_000,
-    minimumCashBalance: 50,
-    gracePeriodMs: 2_000,
-  },
   dividend: {
     paymentCadenceMs: 1_000,
     minimumCashReserve: 100,
@@ -74,28 +68,6 @@ describe('enterprise aggregate', () => {
     expect(joined.status).toBe('accepted');
     if (joined.status !== 'accepted') return;
     expect(joined.events[0]).toMatchObject({ type: 'EnterpriseMemberJoined', wageOffer: 50 });
-  });
-
-  test('moves through insolvent, recovered, and bankrupt states by policy', () => {
-    const starting = enterprise({ balance: 40 });
-    const first = evaluateEnterpriseLifecycle({ enterprise: starting, evaluatedAt: 1_000, policy });
-    expect(first.events.map((event) => event.type)).toEqual(['EnterpriseInsolvencyStarted']);
-    const insolvent = first.events.reduce(applyEnterpriseDomainEvent, starting);
-    expect(insolvent).toMatchObject({ status: 'insolvent', insolvencyStartedAt: 1_000 });
-
-    const recovered = evaluateEnterpriseLifecycle({
-      enterprise: { ...insolvent, balance: 60 },
-      evaluatedAt: 2_000,
-      policy,
-    });
-    expect(recovered.events.map((event) => event.type)).toEqual(['EnterpriseSolvencyRestored']);
-
-    const bankruptcy = evaluateEnterpriseLifecycle({
-      enterprise: insolvent,
-      evaluatedAt: 3_000,
-      policy,
-    });
-    expect(bankruptcy.events.map((event) => event.type)).toEqual(['EnterpriseBankruptcyDeclared']);
   });
 
   test('pays dividends only from profit and cash above the reserve', () => {
@@ -231,73 +203,6 @@ describe('enterprise hiring decisions', () => {
     const afterLayoff = laidOff.events.reduce(applyEnterpriseDomainEvent, state);
     expect(afterLayoff.employeeAgentIds).toEqual([]);
     expect(afterLayoff.employeeWageOffers).toEqual({});
-  });
-});
-
-describe('decidePayWage', () => {
-  test('pays in full when cash covers the wage', () => {
-    expect(decidePayWage({ wage: 100, balance: 250, arrears: 0 })).toEqual({
-      paid: 100,
-      nextArrears: 0,
-    });
-  });
-
-  test('accrues arrears on partial pay and on a fully missed payroll', () => {
-    expect(decidePayWage({ wage: 100, balance: 40, arrears: 0 })).toEqual({
-      paid: 40,
-      nextArrears: 60,
-    });
-    expect(decidePayWage({ wage: 100, balance: 0, arrears: 60 })).toEqual({
-      paid: 0,
-      nextArrears: 160,
-    });
-  });
-
-  test('repays arrears from the surplus above the wage before anything else', () => {
-    expect(decidePayWage({ wage: 100, balance: 300, arrears: 160 })).toEqual({
-      paid: 260,
-      nextArrears: 0,
-    });
-    expect(decidePayWage({ wage: 100, balance: 180, arrears: 160 })).toEqual({
-      paid: 180,
-      nextArrears: 80,
-    });
-  });
-
-  test('pins paid + nextArrears === wage + arrears with non-negative arrears', () => {
-    const cases = [
-      { wage: 100, balance: 0, arrears: 0 },
-      { wage: 100, balance: 99.5, arrears: 10 },
-      { wage: 100, balance: 100, arrears: 5 },
-      { wage: 100, balance: 10_000, arrears: 3 },
-      { wage: 0, balance: 50, arrears: 20 },
-    ];
-    for (const input of cases) {
-      const { paid, nextArrears } = decidePayWage(input);
-      expect(paid).toBeGreaterThanOrEqual(0);
-      expect(paid).toBeLessThanOrEqual(input.balance);
-      expect(nextArrears).toBeGreaterThanOrEqual(0);
-      expect(paid + nextArrears).toBeCloseTo(input.wage + input.arrears);
-    }
-  });
-
-  test('rejects non-finite or negative inputs', () => {
-    expect(() => decidePayWage({ wage: -1, balance: 0, arrears: 0 })).toThrow();
-    expect(() => decidePayWage({ wage: 1, balance: Number.NaN, arrears: 0 })).toThrow();
-    expect(() => decidePayWage({ wage: 1, balance: 0, arrears: -5 })).toThrow();
-  });
-
-  test('replays the arrears memo through the aggregate', () => {
-    const state = enterprise({ balance: 40 });
-    const updated = applyEnterpriseDomainEvent(state, {
-      type: 'EnterpriseWageArrearsUpdated',
-      nextArrears: 60,
-    });
-    expect(updated.wageArrears).toBe(60);
-    expect(updated.balance).toBe(40);
-    expect(() =>
-      applyEnterpriseDomainEvent(state, { type: 'EnterpriseWageArrearsUpdated', nextArrears: -1 }),
-    ).toThrow();
   });
 });
 

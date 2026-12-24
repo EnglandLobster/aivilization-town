@@ -1,25 +1,14 @@
 import { refusal, reasonOfError } from '@aivilization/sim-core';
-import { enterpriseMayOperate, ownsAlone } from '@aivilization/enterprise';
-import {
-  formatYuan,
-  getInventoryQuantity,
-  getSpotPrice,
-  quoteExternalTrade,
-  resolveInventoryRequest,
-  type ExternalTradePolicy,
-  type OutsidePort,
-} from '@aivilization/economy';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { formatYuan, type OutsidePort } from '@aivilization/economy';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import { assertAgentExportCommodityPayload, assertAgentImportCommodityPayload } from '../commands';
-import type { ExternalTradeActor, WorldEvent } from '../events';
+import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
-import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
 import { stateOwnedExportRefusal } from '../stateOwned';
-import { townExternalTradeAnchors } from '../townSafeguards';
 import { handleAgentTradePortCommand } from './outsidePort';
 import {
-  makeEvent,
   makeMemoryEvent,
   parsePayload,
   rejectCommand,
@@ -27,20 +16,10 @@ import {
   type WorldCommandHandlerInput,
 } from './shared';
 
-/**
- * External-trade command handlers (town ↔ external sector). The world layer
- * owns identity, enterprise authorization, regional spot-price resolution and
- * the inventory/cash checks; the pricing rule (rolling net-export balance with
- * a saturating √balance impact) is pure domain math in `@aivilization/economy`.
- * Exports inject currency from the external sector (moneySupply rises) and
- * imports burn into it (moneySupply falls); no export tax is charged because
- * an export is an external injection, not domestic sale revenue.
- */
+/** What a resident or a firm sells to the outside or buys from it: the port settles it. */
 export function handleAgentExportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentExportCommodity', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: ExternalTradePolicy;
-  readonly regionalMarketsEnabled?: boolean;
   readonly outsidePort?: OutsidePort;
   readonly nextSequence: number;
 }): WorldEvent[] {
@@ -56,8 +35,6 @@ export function handleAgentExportCommodityCommand(input: {
 export function handleAgentImportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentImportCommodity', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: ExternalTradePolicy;
-  readonly regionalMarketsEnabled?: boolean;
   readonly outsidePort?: OutsidePort;
   readonly nextSequence: number;
 }): WorldEvent[] {
@@ -148,8 +125,6 @@ function settleOutsidePortTrade(
 
 function settleExternalTrade(
   input: WorldCommandHandlerInput & {
-    readonly policy: ExternalTradePolicy;
-    readonly regionalMarketsEnabled?: boolean;
     readonly outsidePort?: OutsidePort;
   },
   direction: 'export' | 'import',
@@ -174,149 +149,7 @@ function settleExternalTrade(
       return rejectCommand(input, commandType, refusal('enterprise-not-yours-to-trade'));
     }
   }
-  if (input.outsidePort !== undefined)
-    return settleOutsidePortTrade(input, direction, payload, input.outsidePort);
-
-  // The external sector quotes off the domestic spot price of the market the
-  // trader actually stands in — the same regional resolution as AgentTrade.
-  const regionalMarketsEnabled = input.regionalMarketsEnabled === true;
-  const agentRegionId = resolveAgentRegion({
-    projection: input.projection,
-    agentLocationId: agent.locationId,
-  });
-  const requestedRegionId = regionalMarketsEnabled ? agentRegionId : undefined;
-  const pool = resolveMarketPool(input.projection, {
-    regionId: requestedRegionId,
-    commodity: payload.commodityName,
-  });
-  if (pool === undefined) {
-    const regionHint =
-      regionalMarketsEnabled && requestedRegionId !== undefined
-        ? ` in region ${requestedRegionId}`
-        : '';
-    return rejectCommand(
-      input,
-      commandType,
-      `missing AMM pool for ${payload.commodityName}${regionHint}`,
-    );
-  }
-  const spotPrice = getSpotPrice(pool);
-  // external-trade-v2 (town safeguards, or a definition that names it): the base price is an
-  // anchor a resident cannot move by trading, the same for the whole town at this instant.
-  const policy = input.projection.townSafeguards?.policy.externalTrade ?? input.policy;
-  const anchors =
-    policy.referenceAnchor !== undefined
-      ? townExternalTradeAnchors(
-          input.projection,
-          payload.commodityName,
-          input.projection.clock.now,
-        )
-      : {};
-
-  const available = getInventoryQuantity(
-    enterprise?.inventory ?? agent.inventory,
-    payload.commodityName,
-  );
-  const resolved =
-    direction === 'export'
-      ? resolveInventoryRequest(available, payload.quantity)
-      : { quantity: payload.quantity };
-  if (!resolved)
-    return rejectCommand(
-      input,
-      commandType,
-      refusal('goods-short', {
-        commodity: payload.commodityName,
-        required: payload.quantity,
-        available: available,
-      }),
-    );
-  const quantity = resolved.quantity;
-  if (direction === 'export' && payload.asEnterpriseId !== undefined) {
-    const reserveRefusal = stateOwnedExportRefusal(
-      input.projection,
-      payload.asEnterpriseId,
-      payload.commodityName,
-      quantity,
-    );
-    if (reserveRefusal !== undefined) {
-      return rejectCommand(input, commandType, reserveRefusal);
-    }
-  }
-
-  const balanceBefore =
-    input.projection.externalTrade?.balancesByCommodity[payload.commodityName] ?? 0;
-  const quoteResult = parsePayload(() =>
-    quoteExternalTrade({
-      direction,
-      policy,
-      spotPrice,
-      quantity,
-      netExportBalance: balanceBefore,
-      ...anchors,
-    }),
-  );
-  if (quoteResult.status === 'invalid') {
-    return rejectCommand(input, commandType, quoteResult.reason);
-  }
-  const quote = quoteResult.payload;
-  const quotedPrice = quote.referencePrice;
-
-  if (direction === 'export') {
-    if (quote.total <= 0) {
-      return rejectCommand(
-        input,
-        commandType,
-        `external export price collapsed to zero at trade balance ${balanceBefore}`,
-      );
-    }
-  } else {
-    const availableBalance = enterprise?.balance ?? agent.balance;
-    if (availableBalance < quote.total) {
-      return rejectCommand(
-        input,
-        commandType,
-        refusal('balance-short', { requiredCents: quote.total, availableCents: availableBalance }),
-      );
-    }
-  }
-
-  const trader: ExternalTradeActor =
-    payload.asEnterpriseId === undefined
-      ? { agentId: agent.agentId }
-      : { enterpriseId: payload.asEnterpriseId };
-  const balanceAfter = direction === 'export' ? balanceBefore + quantity : balanceBefore - quantity;
-
-  return [
-    makeEvent(input, 0, 'ExternalTradeExecuted', {
-      trader,
-      direction,
-      commodityName: payload.commodityName,
-      quantity,
-      ...(resolved.quantityResolution ? { quantityResolution: resolved.quantityResolution } : {}),
-      unitPrice: quote.unitPrice,
-      totalCurrency: quote.total,
-      balanceBefore,
-      balanceAfter,
-      spotPrice,
-      policyVersion: policy.policyVersion,
-      ...(policy.referenceAnchor !== undefined
-        ? { referencePrice: quote.referencePrice, referenceAnchor: policy.referenceAnchor }
-        : {}),
-    }),
-    makeMemoryEvent(input, 1, {
-      summary:
-        direction === 'export'
-          ? `Exported ${quantity} ${payload.commodityName} to the external market for ${formatYuan(quote.total)}.`
-          : `Imported ${quantity} ${payload.commodityName} from the external market for ${formatYuan(quote.total)}.`,
-      status: 'succeeded',
-      sourceEventOffsets: [0],
-      tags: [
-        'external-trade',
-        direction,
-        payload.commodityName,
-        ...(payload.asEnterpriseId === undefined ? [] : [payload.asEnterpriseId]),
-      ],
-    }),
-  ];
+  if (input.outsidePort === undefined)
+    return rejectCommand(input, commandType, 'missing outside port');
+  return settleOutsidePortTrade(input, direction, payload, input.outsidePort);
 }

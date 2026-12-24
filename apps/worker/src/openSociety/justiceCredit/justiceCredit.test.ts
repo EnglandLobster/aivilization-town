@@ -26,7 +26,7 @@ import type { AgreementsState, Obligation } from '@aivilization/agreements';
 import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { type WorldProjection } from '@aivilization/world';
-import { createEconomicCompositionPayload } from '../../marketMetrics';
+import { domesticMoney } from '../townAudit';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
@@ -52,21 +52,6 @@ function freshCountyG2(count: 40 | 150 = 40) {
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);
   return { dir, runtime, manifest };
-}
-
-function domesticCirculatingMoney(runtime: OpenSocietyRuntime): number {
-  const { composition } = createEconomicCompositionPayload({
-    projection: runtime.state.world,
-    recordedAt: runtime.state.world.clock.now,
-  });
-  return (
-    composition.agents +
-    composition.enterprises +
-    composition.treasury +
-    composition.bank +
-    (composition.estates ?? 0) +
-    (composition.publicServices ?? 0)
-  );
 }
 
 function seedAgentCash(runtime: OpenSocietyRuntime, agentId: string, balanceCents: number): void {
@@ -173,7 +158,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       },
     };
     const supplyBefore = runtime.state.world.moneySupply;
-    expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
+    expect(domesticMoney(runtime.state)).toBe(supplyBefore);
 
     const defendantName =
       residentIdentity(runtime.state, runtime.manifest, defendant)?.displayName ?? defendant;
@@ -246,7 +231,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect(runtime.state.world.agents[defendant]!.balance).toBe(0);
     expect(runtime.state.world.agents[plaintiff]!.balance).toBe(50_000 - 2_000 + 10_000);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
-    expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
+    expect(domesticMoney(runtime.state)).toBe(supplyBefore);
 
     // 5. Objective fact-only credit record: zero synthetic score, exact facts!
     const facts = computeActorCreditFacts(runtime.state, defendant);
@@ -324,7 +309,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect(clearedFacts.unpaidJudgmentDebtCents).toBe(0);
     expect(clearedFacts.courtLostCount).toBe(1); // Historical loss stays a permanent fact.
     expect(runtime.state.world.moneySupply).toBe(supplyAfterTopup);
-    expect(domesticCirculatingMoney(runtime)).toBe(supplyAfterTopup);
+    expect(domesticMoney(runtime.state)).toBe(supplyAfterTopup);
   });
 
   test('earnedPayroll wage claim auto-binds, commercial inventory seizes with goods conservation, and partial sweep works', () => {
@@ -433,7 +418,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       (runtime.state.world.agents[plaintiff]!.inventory['Apple'] ?? 0);
     expect(applesAfter).toBe(applesBefore);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
-    expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
+    expect(domesticMoney(runtime.state)).toBe(supplyBefore);
 
     // Partial sweep test: create a fresh unpaid judgment obligation and give debtor partial cash.
     const facts = computeActorCreditFacts(runtime.state, defendant);
@@ -646,6 +631,6 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       1,
     );
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
-    expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
+    expect(domesticMoney(runtime.state)).toBe(supplyBefore);
   });
 });

@@ -1,4 +1,3 @@
-import type { ResourceControl } from '@aivilization/authority';
 import type { Inventory } from '@aivilization/economy';
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
 import {
@@ -7,7 +6,7 @@ import {
   type EarnedPayrollState,
 } from './earnedPayroll';
 
-export type EnterpriseStatus = 'active' | 'insolvent' | 'bankrupt' | 'closed';
+export type EnterpriseStatus = 'active' | 'closed';
 
 /**
  * Ownership class of an enterprise: private firms belong to their owners and may close or pay
@@ -169,7 +168,7 @@ export const nobodyActsAlone = (
 ): boolean => e.soloLimit === 0 && heldBySeveral(e);
 
 export function isEnterpriseOperational(state: EnterpriseState): boolean {
-  return state.status === 'active' || state.status === 'insolvent';
+  return state.status === 'active';
 }
 
 export function normalizeEnterpriseState(state: EnterpriseState): EnterpriseState {

@@ -23,7 +23,7 @@ import {
   w3PropertyStateOf,
   type WorldProjection,
 } from '@aivilization/world';
-import { createEconomicCompositionPayload } from '../../marketMetrics';
+import { domesticMoney } from '../townAudit';
 import { balanceOfPaymentsReportOf } from '../boundary/committed';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
@@ -49,21 +49,6 @@ function freshCountyG2(count: 40 | 150 = 40, seed?: string) {
   const runtime = new OpenSocietyRuntime(dir, manifest);
   runtimes.push(runtime);
   return { dir, runtime, manifest };
-}
-
-function domesticCirculatingMoney(runtime: OpenSocietyRuntime): number {
-  const { composition } = createEconomicCompositionPayload({
-    projection: runtime.state.world,
-    recordedAt: runtime.state.world.clock.now,
-  });
-  return (
-    composition.agents +
-    composition.enterprises +
-    composition.treasury +
-    composition.bank +
-    (composition.estates ?? 0) +
-    (composition.publicServices ?? 0)
-  );
 }
 
 function seedAgentCash(runtime: OpenSocietyRuntime, agentId: string, balanceCents: number): void {
@@ -189,7 +174,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // Money conservation: Tier 2 (15,000 yuan) + Tier 3 (35,000 yuan) = 50,000 yuan classified outflow.
     expect(runtime.state.world.moneySupply).toBe(startMoney - 5_000_000);
-    expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
+    expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
 
     // Spouse shares Tier 3 in query(property) and query(ledger).household.
     runtime.beginTurn(spouse);
@@ -280,7 +265,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(runtime.state.world.agents[head]!.balance).toBe(0);
     expect(runtime.state.world.agents[spouse]!.balance).toBe(300_000);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore - 1_500_000);
-    expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
+    expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
   });
 
   test('a repayment that is refused asks nothing of the spouse, one that is made says what they paid', () => {
@@ -320,7 +305,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     expect(spouseLeft).toBeGreaterThan(100_000 - 12_000);
     expect(spouseLeft).toBeLessThanOrEqual(100_000 - 9_000);
     expect(JSON.stringify(paid)).toContain('其中配偶');
-    expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
+    expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
   });
 
   test('mortgage full loop: 30% down -> land_grant -> mortgage borrow -> build 60㎡ -> lease -> repay & auto-release', () => {
@@ -420,7 +405,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     // Money supply MUST remain identical after loan disbursement.
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
-    expect(domesticCirculatingMoney(runtime)).toBe(supplyBefore);
+    expect(domesticMoney(runtime.state)).toBe(supplyBefore);
 
     // Property now carries a mortgage lien held by town-bank.
     const mortgagedRec = propertyRegistryOf(runtime.state.world).records[loanInfo.property_id]!;
@@ -522,7 +507,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
 
     const releasedRec = propertyRegistryOf(runtime.state.world).records[loanInfo.property_id]!;
     expect(releasedRec.liens).toEqual([]);
-    expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
+    expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
 
     // 6. Live event-sourced BoP has zero unclassified external flows and zero residual.
     if (runtime.state.balanceOfPayments !== undefined) {
@@ -531,7 +516,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
       expect(bop.reconciliation.residual).toBe(0);
       expect(bop.monetaryAuthority.net).toBe(0);
     }
-    expect(domesticCirculatingMoney(runtime)).toBe(runtime.state.world.moneySupply);
+    expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
     void dir;
   });
 

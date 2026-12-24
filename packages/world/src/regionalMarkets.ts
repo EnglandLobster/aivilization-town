@@ -86,19 +86,3 @@ export function resolveMarketPool(
 ): AmmPool | undefined {
   return projection.marketPools[resolveMarketPoolKey(input)];
 }
-
-/**
- * Iterate the pools that belong to a single region. With regional markets
- * disabled this yields every pool (since they all live in the default region).
- */
-export function* iterateMarketPoolsByRegion(
-  projection: WorldProjection,
-  regionId: string | undefined,
-): IterableIterator<AmmPool> {
-  const target = resolveRegionId(regionId);
-  for (const [poolKey, pool] of Object.entries(projection.marketPools)) {
-    if (regionIdFromPoolKey(poolKey) === target) {
-      yield pool;
-    }
-  }
-}

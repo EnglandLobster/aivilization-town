@@ -1,4 +1,3 @@
-import type { TownWeatherKind } from '@aivilization/world';
 import { residentActivityStage, STAGE_OF } from '../body/activityStage';
 import { familyOf } from '../household/family';
 import { householdContext } from '../household/householdContext';
@@ -18,16 +17,6 @@ const MAX_UNREAD = 6;
 const MAX_HERE_PEOPLE = 12;
 const MAX_HERE_ITEMS = 3;
 const PREVIEW_CHARS = 120;
-
-const WEATHER_LABEL: Readonly<Record<TownWeatherKind, string>> = {
-  sunny: '晴',
-  cloudy: '多云',
-  windy: '有风',
-  rainy: '下雨',
-  stormy: '暴风雨',
-  snowy: '下雪，天冷',
-  foggy: '有雾',
-};
 
 /**
  * Ranking of the natural perception items. This only orders and bounds what the resident sees;
@@ -144,18 +133,6 @@ export function residentPerceptionContext(
     }`,
     bodyCritical,
   );
-
-  // Weather is simulation-wide and visible to everyone.
-  const weatherState = state.world.weather;
-  const weather =
-    weatherState === undefined
-      ? undefined
-      : {
-          kind: weatherState.current,
-          label: WEATHER_LABEL[weatherState.current],
-          since: weatherState.since,
-        };
-  if (weather !== undefined) push('weather', `天气：${weather.label}`);
 
   // Place, people, public counters and public posts here.
   const nearbyView = nearbyContext(state, actorId);
@@ -299,7 +276,6 @@ export function residentPerceptionContext(
   return {
     version: 'resident-perception-v1',
     body,
-    ...(weather === undefined ? {} : { weather }),
     here,
     unread: { items: unreadItems, total: unread.length },
     ...(household === undefined ? {} : { household }),

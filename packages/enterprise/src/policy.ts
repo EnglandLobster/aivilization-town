@@ -1,9 +1,3 @@
-export type EnterpriseSolvencyPolicy = {
-  readonly evaluationCadenceMs: number;
-  readonly minimumCashBalance: number;
-  readonly gracePeriodMs: number;
-};
-
 export type EnterpriseDividendPolicy = {
   readonly paymentCadenceMs: number;
   readonly minimumCashReserve: number;
@@ -14,7 +8,6 @@ export type EnterprisePolicy = {
   readonly policyVersion: string;
   readonly minimumInitialCapital: number;
   readonly maximumInitialCapital: number;
-  readonly solvency?: EnterpriseSolvencyPolicy;
   readonly dividend?: EnterpriseDividendPolicy;
 };
 
@@ -26,11 +19,6 @@ export function assertValidEnterprisePolicy(policy: EnterprisePolicy): void {
   assertNonNegativeFinite(policy.maximumInitialCapital, 'maximumInitialCapital');
   if (policy.maximumInitialCapital < policy.minimumInitialCapital) {
     throw new Error('maximumInitialCapital must be at least minimumInitialCapital');
-  }
-  if (policy.solvency !== undefined) {
-    assertPositiveInteger(policy.solvency.evaluationCadenceMs, 'solvency evaluationCadenceMs');
-    assertNonNegativeFinite(policy.solvency.minimumCashBalance, 'minimumCashBalance');
-    assertNonNegativeFinite(policy.solvency.gracePeriodMs, 'gracePeriodMs');
   }
   if (policy.dividend !== undefined) {
     assertPositiveInteger(policy.dividend.paymentCadenceMs, 'dividend paymentCadenceMs');

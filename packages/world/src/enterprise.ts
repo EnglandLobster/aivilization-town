@@ -9,7 +9,6 @@ export {
   decideLayoffEmployee,
   decideLeaveEnterprise,
   decideMoveEnterprise,
-  decidePayWage,
   decideSetEnterpriseJobPosting,
   hiredAs,
   decideSetProductionLine,
@@ -27,7 +26,6 @@ export type {
   EnterpriseJobPosting,
   EnterpriseLifecycleDecision,
   EnterprisePolicy,
-  EnterpriseSolvencyPolicy,
   EnterpriseState as WorldEnterpriseState,
   EnterpriseStatus,
 } from '@aivilization/enterprise';

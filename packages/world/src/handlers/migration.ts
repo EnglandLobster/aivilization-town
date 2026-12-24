@@ -387,7 +387,7 @@ export function residentTownAbsenceEvents(input: {
   const state = input.projection.residentRest;
   const id = state?.activeByActor[input.actorId];
   const session = id ? state?.sessions[id] : undefined;
-  if (!state || !id || !session) return [];
+  if (!id || !session) return [];
   const stopped = interruptResidentRest({
     state,
     actorId: input.actorId,

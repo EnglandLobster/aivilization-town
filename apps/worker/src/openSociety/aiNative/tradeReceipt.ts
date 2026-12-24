@@ -137,35 +137,6 @@ export function tradeReceiptFromWorldEvents(input: {
         ...(input.currency === undefined ? {} : { currency: input.currency }),
       });
     }
-    if (event.type === 'ExternalTradeExecuted') {
-      const direction = payload.direction === 'export' ? 'sell' : 'buy';
-      const commodity = text(payload.commodityName);
-      const quantity = num(payload.quantity);
-      const unitPriceCents = num(payload.unitPrice);
-      const totalCents = num(payload.totalCurrency);
-      const trader = record(payload.trader);
-      if (
-        commodity === undefined ||
-        quantity === undefined ||
-        unitPriceCents === undefined ||
-        totalCents === undefined ||
-        trader === undefined
-      )
-        continue;
-      const enterpriseId = text(trader.enterpriseId);
-      const actorId = text(trader.agentId) ?? input.actorId;
-      return tradeReceipt({
-        market: 'outside-port',
-        direction,
-        commodity,
-        quantity,
-        unitPriceCents,
-        totalCents,
-        account: tradeAccountOf(input.state, input.manifest, actorId, enterpriseId),
-        reason: `external-trade-${String(payload.direction)}`,
-        ...(input.currency === undefined ? {} : { currency: input.currency }),
-      });
-    }
   }
   return undefined;
 }

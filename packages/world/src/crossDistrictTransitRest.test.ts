@@ -8,7 +8,6 @@ import {
 import { describe, expect, test } from 'vitest';
 import {
   RESIDENT_ACTIVITY_PROGRESS_VERSION,
-  applyWorldEvent,
   createWorldProjection,
   dispatchWorldCommand,
   planCrossDistrictDeparture,
@@ -254,69 +253,5 @@ describe('cross-district transit and rest', () => {
       type: 'ActionRejected',
       payload: { reason: 'agent-in-transit' },
     });
-  });
-
-  test('advancing a legacy journal closes stale rest before a completed ride arrival settles', () => {
-    const now = 300_000;
-    const projection = cityProjection({
-      now,
-      resting: true,
-      ride: ride({ departureAt: 200_000, bookedAt: 180_000 }),
-      transit: {
-        agentId: rider,
-        fromLocationId: gate,
-        toLocationId: market,
-        routeLocationIds: [gate, market],
-        spatialPolicyVersion: 'cross-district-transit-v1',
-        baseTravelDurationSeconds: 50,
-        congestionMultiplier: 1,
-        travelDurationSeconds: 50,
-        departedAt: 250_000,
-        arrivesAt: 350_000,
-        reason: 'cross-district-transit',
-      },
-    });
-    const command = createCommandEnvelope({
-      id: 'advance-legacy-conflict',
-      simulationId: 'sim-1',
-      source: 'system',
-      type: 'AdvanceSimulationTime',
-      payload: { deltaMs: 60_000 },
-      issuedAt: now,
-    });
-    const events = dispatchWorldCommand({
-      command,
-      projection,
-      policies,
-      nextSequence: 1,
-    });
-
-    expect(events[0]).toMatchObject({
-      type: 'ResidentRestSessionChanged',
-      payload: { session: { status: 'interrupted', settledAt: now } },
-    });
-    expect(events[1]?.type).toBe('SimulationTimeAdvanced');
-    expect(
-      events.some(
-        (event) =>
-          event.type === 'PhysiologyChanged' && event.payload.elapsed?.restSessionId === 'rest-1',
-      ),
-    ).toBe(false);
-
-    const replayed = events.reduce(applyWorldEvent, projection);
-    expect(replayed.clock.now).toBe(now + 60_000);
-    expect(replayed.agents[rider]?.locationId).toBe(market);
-    expect(replayed.transitByAgent?.[rider]).toBeUndefined();
-    expect(replayed.residentRest?.sessions['rest-1']).toMatchObject({
-      status: 'interrupted',
-      settledAt: now,
-      elapsedMs: now,
-    });
-    expect(replayed.activityTimeByAgent[rider]).toMatchObject({
-      availableAt: now,
-      durationSeconds: now / 1000,
-    });
-    expect(replayed.agents[rider]?.balance).toBe(projection.agents[rider]?.balance);
-    expect(() => events.reduce(applyWorldEvent, projection)).not.toThrow();
   });
 });

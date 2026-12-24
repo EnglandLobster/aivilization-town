@@ -1,12 +1,6 @@
 import { mortgagedTitleOf } from './handlers/property';
 import { estateTitleFacts, heirsOfTitles } from './residentEstateTitles';
 import {
-  effectiveController,
-  ESTATE_SETTLEMENT_SOURCE_VERSION,
-  type EstateSettlementSource,
-  type ResourcePrincipal,
-} from '@aivilization/authority';
-import {
   applyCommerceEvent,
   closeCommerceOfDeceased,
   closeCommerceOfEnterprise,
@@ -903,9 +897,7 @@ export function applyResidentEstateProjection(
     let bank = next.bank ?? fail(refusal('bank-unavailable'));
     for (const ev of p.bank) {
       const subjects: readonly string[] =
-        ev.type === 'WithdrawalMade' ||
-        ev.type === 'TimedWithdrawalMade' ||
-        ev.type === 'DepositForfeited'
+        ev.type === 'TimedWithdrawalMade' || ev.type === 'DepositForfeited'
           ? [ev.agentId]
           : ev.type === 'LoanRepaid' ||
               ev.type === 'LoanWrittenOff' ||

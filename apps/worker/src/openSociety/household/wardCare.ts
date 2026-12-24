@@ -497,12 +497,9 @@ function topUpFromTreasury(
     commandType: 'AgentImportCommodity',
     payload: { commodityName: food, quantity },
   });
-  const trade = probe.find(
-    (event) => event.type === 'ExternalTradeExecuted' || event.type === 'PortTradeSettled',
-  );
+  const trade = probe.find((event) => event.type === 'PortTradeSettled');
   if (trade === undefined) return false;
-  const total =
-    trade.type === 'ExternalTradeExecuted' ? trade.payload.totalCurrency : trade.payload.total;
+  const total = trade.payload.total;
   const short = Math.ceil(total) - ward.balance;
   if (short <= 0) return true;
   const paid = agreementSettlementEvent({

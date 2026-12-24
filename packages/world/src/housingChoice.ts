@@ -17,8 +17,6 @@ export function enableHousingChoiceEvent(
   input: Context & { policies: WorldCommandPolicies },
 ): WorldEvent {
   if (input.projection.housingChoice) throw Error('housing-choice-already-enabled');
-  if (input.policies.timeSettlementAmortization)
-    throw Error('housing-choice-requires-exact-time-settlement');
   const upkeep = input.policies.residentialUpkeep?.costs.map((c) => c.residentialTier) ?? [];
   const caps = input.policies.residentialPhysiologyCaps?.caps.map((c) => c.residentialTier);
   const availableTiers = [...new Set(upkeep.filter((t) => !caps || caps.includes(t)))].sort(

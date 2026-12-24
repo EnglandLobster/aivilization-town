@@ -1,10 +1,6 @@
-import {
-  applyEnterpriseDomainEvent,
-  ownershipPayments,
-  type EnterpriseDomainEvent,
-} from './aggregate';
+import { ownershipPayments, type EnterpriseDomainEvent } from './aggregate';
 import type { AgentId } from '@aivilization/sim-core';
-import { earnedPayrollArrears, hasProtectedEarnedLabor } from './earnedPayroll';
+import { hasProtectedEarnedLabor } from './earnedPayroll';
 import {
   isStateOwnedEnterprise,
   nobodyActsAlone,
@@ -27,49 +23,12 @@ export function evaluateEnterpriseLifecycle(input: {
   readonly policy: EnterprisePolicy;
 }): EnterpriseLifecycleDecision {
   assertValidEnterprisePolicy(input.policy);
-  let enterprise = normalizeEnterpriseState(input.enterprise);
+  const enterprise = normalizeEnterpriseState(input.enterprise);
   // State-owned enterprises cannot auto-bankrupt/close or distribute private dividends.
   if (isStateOwnedEnterprise(enterprise)) {
     return { events: [], dividendPayments: [] };
   }
   const events: EnterpriseDomainEvent[] = [];
-  const solvency = input.policy.solvency;
-  if (
-    solvency !== undefined &&
-    isCadenceDue(
-      enterprise.lastSolvencyEvaluatedAt ?? enterprise.foundedAt,
-      input.evaluatedAt,
-      solvency.evaluationCadenceMs,
-    )
-  ) {
-    const availableForSolvency =
-      enterprise.balance -
-      (enterprise.earnedPayroll ? earnedPayrollArrears(enterprise.earnedPayroll) : 0);
-    if (availableForSolvency < solvency.minimumCashBalance) {
-      if (enterprise.insolvencyStartedAt === undefined) {
-        const event: EnterpriseDomainEvent = {
-          type: 'EnterpriseInsolvencyStarted',
-          evaluatedAt: input.evaluatedAt,
-        };
-        events.push(event);
-        enterprise = applyEnterpriseDomainEvent(enterprise, event);
-      } else if (input.evaluatedAt - enterprise.insolvencyStartedAt >= solvency.gracePeriodMs) {
-        const event: EnterpriseDomainEvent = {
-          type: 'EnterpriseBankruptcyDeclared',
-          declaredAt: input.evaluatedAt,
-        };
-        events.push(event);
-        enterprise = applyEnterpriseDomainEvent(enterprise, event);
-      }
-    } else if (enterprise.status === 'insolvent') {
-      const event: EnterpriseDomainEvent = {
-        type: 'EnterpriseSolvencyRestored',
-        evaluatedAt: input.evaluatedAt,
-      };
-      events.push(event);
-      enterprise = applyEnterpriseDomainEvent(enterprise, event);
-    }
-  }
 
   const dividend = input.policy.dividend;
   if (

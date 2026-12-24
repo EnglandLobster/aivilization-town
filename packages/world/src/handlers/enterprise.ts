@@ -39,7 +39,6 @@ import {
 import { asAgentId, type AgentId, type CommandEnvelope } from '@aivilization/sim-core';
 import {
   evaluateDividendTax,
-  evaluateOccupationApplication,
   type EducationSystemPolicy,
   type OccupationCatalog,
   type TaxPolicy,
@@ -79,7 +78,6 @@ import {
 import type { EnterprisePartnersChangedPayload, WorldEvent } from '../events';
 import { industryStateOf, mayMakeRecipe } from '../industryProjection';
 import { applyWorldEvent, type WorldProjection } from '../projection';
-import { sortedPopulationEducationScores } from '../policyReadViews';
 import {
   makeEvent,
   makeMemoryEvent,
@@ -87,7 +85,6 @@ import {
   rejectCommand,
   resolveCommandAgent,
 } from './shared';
-import { resolveEffectiveApplicationEducationScore } from './occupationQualification';
 import { charterSuspendsActor } from './charterPorts';
 
 /**
@@ -159,11 +156,7 @@ export function fundEnterpriseRefusal(input: {
   readonly amount?: number;
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
-  if (
-    enterprise === undefined ||
-    (!isEnterpriseOperational(enterprise) &&
-      !(enterprise.status === 'bankrupt' && enterprise.earnedPayroll))
-  )
+  if (enterprise === undefined || !isEnterpriseOperational(enterprise))
     return refusal('enterprise-closed');
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
@@ -468,73 +461,14 @@ export function handleAgentJoinEnterpriseCommand(input: {
       refusal('already-employed', { job: String(agent.job) }),
     );
   }
-  // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and
-  // layoff), not a code-set housing tier, education threshold or prerequisite good. Otherwise a
-  // firm whose position is one of the town's occupations is gated by that occupation's terms.
-  const occupations = input.occupations;
-  if (!input.projection.openLabor && occupations === undefined) {
-    return rejectCommand(input, 'AgentJoinEnterprise', 'missing occupation catalog');
-  }
-  const gatedByOccupation =
-    occupations !== undefined &&
-    !input.projection.openLabor &&
-    occupations.occupations.some((o) => o.name === enterprise.occupationName);
-  let consumedInventory: Readonly<Record<string, number>> = {};
-  if (gatedByOccupation) {
-    const effectiveScoreResult = parsePayload(() =>
-      resolveEffectiveApplicationEducationScore({
-        agent,
-        occupationName: enterprise.occupationName,
-        catalog: occupations,
-        ...(input.educationSystem === undefined ? {} : { educationSystem: input.educationSystem }),
-      }),
-    );
-    if (effectiveScoreResult.status === 'invalid') {
-      return rejectCommand(input, 'AgentJoinEnterprise', effectiveScoreResult.reason);
-    }
-    const qualificationResult = parsePayload(() =>
-      evaluateOccupationApplication({
-        occupationName: enterprise.occupationName,
-        agent: {
-          residentialTier: agent.residentialTier,
-          educationScore: effectiveScoreResult.payload,
-          inventory: agent.inventory,
-        },
-        populationEducationScores: sortedPopulationEducationScores(input.populationEducationScores),
-        catalog: occupations,
-      }),
-    );
-    if (qualificationResult.status === 'invalid') {
-      return rejectCommand(input, 'AgentJoinEnterprise', qualificationResult.reason);
-    }
-    if (qualificationResult.payload.status === 'rejected') {
-      return rejectCommand(
-        input,
-        'AgentJoinEnterprise',
-        `${qualificationResult.payload.reason}: ${qualificationResult.payload.detail}`,
-      );
-    }
-    consumedInventory = qualificationResult.payload.consumedInventory;
-  }
+  // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and layoff).
   const decision = decideJoinEnterprise({ enterprise, agentId: agent.agentId });
   if (decision.status === 'rejected') {
     return rejectCommand(input, 'AgentJoinEnterprise', decision.reason);
   }
   const joined = decision.events.find((event) => event.type === 'EnterpriseMemberJoined');
-  const prerequisiteEvents = Object.entries(consumedInventory)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([itemName, quantity], index) =>
-      makeEvent(input, index, 'InventoryChanged', {
-        agentId: agent.agentId,
-        itemName,
-        delta: -quantity,
-        reason: 'enterprise-employment-prerequisite',
-      }),
-    );
-  const joinedOffset = prerequisiteEvents.length;
   return [
-    ...prerequisiteEvents,
-    makeEvent(input, joinedOffset, 'EnterpriseMemberJoined', {
+    makeEvent(input, 0, 'EnterpriseMemberJoined', {
       enterpriseId: enterprise.enterpriseId,
       agentId: agent.agentId,
       occupationName: hiredAs(enterprise),
@@ -543,7 +477,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
         ? { wageOffer: joined.wageOffer }
         : {}),
     }),
-    makeMemoryEvent(input, joinedOffset + 1, {
+    makeMemoryEvent(input, 1, {
       summary: `Joined ${enterprise.name} as ${hiredAs(enterprise)}.`,
       status: 'succeeded',
       tags: ['enterprise', 'joined', enterprise.enterpriseId, hiredAs(enterprise)],
@@ -972,11 +906,7 @@ export function handleAgentCloseEnterpriseCommand(input: {
           enterprise,
           dividendTaxRate: input.tax.dividendTaxRate,
           // Profit held as stock is profit still: the stock at the town's exogenous price.
-          inventoryValue: closureInventoryValue(
-            input.projection,
-            enterprise.inventory,
-            input.projection.clock.now,
-          ),
+          inventoryValue: closureInventoryValue(input.projection, enterprise.inventory),
           policy: closureTaxPolicy,
         })
       : undefined;

@@ -570,62 +570,6 @@ describe('town bank daily credit cadence', () => {
       },
     });
   });
-
-  test('amortized settlement matches the non-amortized run once all buckets caught up', () => {
-    // Buckets=2: hashAgentSettlementBucket('agent-a')%2==0, 'agent-b'%2==1.
-    const setup = () =>
-      createWorldProjection({
-        agents: [createAgent('agent-a', 2_000), createAgent('agent-b', 500)],
-        moneySupply: 12_500,
-        bank: createTimedBank(10_000),
-        clock: { now: 0, tickDurationMs: 1000 },
-      });
-    const runScript = (runPolicies: WorldCommandPolicies, days: number) => {
-      let projection = setup();
-      let nextSequence = 1;
-      const run = (command: Parameters<typeof dispatchWorldCommand>[0]['command']) => {
-        const events = dispatchWorldCommand({
-          command,
-          projection,
-          policies: runPolicies,
-          nextSequence,
-        });
-        projection = events.reduce(applyWorldEvent, projection);
-        nextSequence += events.length;
-      };
-      run(
-        makeCommand({
-          id: 'deposit-1',
-          actorId: 'agent-a',
-          type: 'AgentDeposit',
-          payload: { amount: 1_000 },
-          issuedAt: 0,
-        }),
-      );
-      run(
-        makeCommand({
-          id: 'loan-1',
-          actorId: 'agent-b',
-          type: 'AgentRequestLoan',
-          payload: { amount: 300 },
-          issuedAt: 0,
-        }),
-      );
-      for (const day of Array.from({ length: days }, (_, index) => index + 1)) {
-        run(makeTimeAdvance(`advance-day-${day}`, day));
-      }
-      return projection;
-    };
-
-    const reference = runScript(policies, 4);
-    const amortized = runScript({ ...policies, timeSettlementAmortization: { buckets: 2 } }, 4);
-    // The amortized run settles the same four accrual days per agent, just on
-    // alternating bucket ticks; after day 4 both agents caught up.
-    expect(amortized.bank).toEqual(reference.bank);
-    expect(amortized.agents['agent-a']?.balance).toBe(reference.agents['agent-a']?.balance);
-    expect(amortized.agents['agent-b']?.balance).toBe(reference.agents['agent-b']?.balance);
-    expect(amortized.moneySupply).toBe(reference.moneySupply);
-  });
 });
 
 describe('town bank replay safety', () => {

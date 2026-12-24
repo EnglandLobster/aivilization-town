@@ -11,6 +11,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from './index';
+import { appendEnterpriseLifecycleEvents } from './handlers/enterpriseLifecycle';
 
 /** A resident with the common defaults; each test states only what differs. */
 const agentState = (
@@ -42,55 +43,30 @@ const policies: WorldCommandPolicies = {
   },
 };
 
-describe('agent enterprises', () => {
-  test('enforces society qualifications for catalog occupations on enterprise hiring', () => {
-    const projection = createWorldProjection({
-      agents: [
-        agentState('owner', {
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 500,
-          residentialTier: 6,
-        }),
-        agentState('worker', { physiology: { energy: 100, satiety: 100, health: 100 } }),
-      ],
-      enterprises: [
-        {
-          enterpriseId: 'clinic',
-          name: 'Clinic',
-          ownerAgentId: asAgentId('owner'),
-          occupationName: 'Doctor',
-          balance: 1_000,
-          inventory: {},
-          employeeAgentIds: [],
-          status: 'active',
-          foundedAt: 0,
-          cumulativeSales: 100,
-          cumulativePurchases: 0,
-          cumulativeWages: 0,
-          jobPosting: { wageOffer: 429, openSlots: 1 },
-        },
-      ],
-    });
-    const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'join-unqualified-clinic',
-        simulationId: 'sim-enterprise',
-        source: 'agent-runtime',
-        actorId: 'worker',
-        type: 'AgentJoinEnterprise',
-        payload: { enterpriseId: 'clinic' },
-        issuedAt: 0,
-      }),
-      projection,
-      policies,
-      nextSequence: 1,
-    });
-
-    expect(events[0]?.type).toBe('ActionRejected');
-    const rejectionReason = events[0]?.type === 'ActionRejected' ? events[0].payload.reason : '';
-    expect(rejectionReason).toContain('residential-tier-too-low');
+/** What a firm's day of paying out settles, as the clock settles it. */
+function payOut(projection: WorldProjection, terms: WorldCommandPolicies): WorldEvent[] {
+  const events: WorldEvent[] = [];
+  appendEnterpriseLifecycleEvents({
+    command: createCommandEnvelope({
+      id: 'pay-out',
+      simulationId: 'sim-enterprise',
+      source: 'system',
+      type: 'AdvanceSimulationTime',
+      payload: { deltaMs: 1_000 },
+      issuedAt: 0,
+    }),
+    projection,
+    nextSequence: 1,
+    events,
+    previousSimulationTime: 0,
+    nextSimulationTime: 1_000,
+    ...(terms.enterprise === undefined ? {} : { policy: terms.enterprise }),
+    ...(terms.tax === undefined ? {} : { tax: terms.tax }),
   });
+  return events;
+}
 
+describe('agent enterprises', () => {
   test('pays policy-bounded dividends as a balanced enterprise-to-owner transfer', () => {
     const projection = createWorldProjection({
       agents: [
@@ -121,7 +97,6 @@ describe('agent enterprises', () => {
     });
     const dividendPolicies: WorldCommandPolicies = {
       ...policies,
-      safetyNetSubsidy: { minimumBalance: 100, maxSubsidy: 100 },
       enterprise: {
         ...policies.enterprise!,
         dividend: {
@@ -131,23 +106,8 @@ describe('agent enterprises', () => {
         },
       },
     };
-    const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'advance-dividend',
-        simulationId: 'sim-enterprise',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 1_000 },
-        issuedAt: 0,
-      }),
-      projection,
-      policies: dividendPolicies,
-      nextSequence: 1,
-    });
-    expect(events.map((event) => event.type)).toEqual([
-      'SimulationTimeAdvanced',
-      'EnterpriseDividendPaid',
-    ]);
+    const events = payOut(projection, dividendPolicies);
+    expect(events.map((event) => event.type)).toEqual(['EnterpriseDividendPaid']);
     const updated = events.reduce(applyWorldEvent, projection);
     expect(updated.enterprises['profitable-co']).toMatchObject({
       balance: 400,
@@ -155,103 +115,18 @@ describe('agent enterprises', () => {
       cumulativeDividends: 100,
     });
     expect(updated.agents.owner?.balance).toBe(150);
-    // The same-command dividend is visible to the later subsidy decision, so
-    // the owner does not also receive stale-balance welfare.
     expect(updated.treasury).toBe(100);
     expect(updated.moneySupply).toBe(650);
     // A holder who died (no body, no account): the dividend waits and the cash stays.
     const { owner, ...others } = projection.agents;
     expect(owner).toBeDefined();
     const ownerless = { ...projection, agents: others };
-    const waiting = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'advance-dividend-ownerless',
-        simulationId: 'sim-enterprise',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 1_000 },
-        issuedAt: 0,
-      }),
-      projection: ownerless,
-      policies: dividendPolicies,
-      nextSequence: 1,
-    });
-    expect(waiting.map((event) => event.type)).toEqual(['SimulationTimeAdvanced']);
+    const waiting = payOut(ownerless, dividendPolicies);
+    expect(waiting).toEqual([]);
     expect(waiting.reduce(applyWorldEvent, ownerless).enterprises['profitable-co']).toMatchObject({
       balance: 500,
       retainedEarnings: 200,
     });
-  });
-
-  test('marks persistent insolvency, declares bankruptcy, and liquidates atomically', () => {
-    let projection = createWorldProjection({
-      agents: [
-        agentState('owner', { physiology: { energy: 100, satiety: 100, health: 100 } }),
-        agentState('worker', {
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          job: 'Maker',
-        }),
-      ],
-      enterprises: [
-        {
-          enterpriseId: 'failed-co',
-          name: 'Failed Co',
-          ownerAgentId: asAgentId('owner'),
-          occupationName: 'Maker',
-          balance: 0,
-          inventory: { Apple: 2 },
-          employeeAgentIds: [asAgentId('worker')],
-          status: 'active',
-          foundedAt: 0,
-          cumulativeSales: 0,
-          cumulativePurchases: 0,
-          cumulativeWages: 0,
-        },
-      ],
-      moneySupply: 0,
-    });
-    const insolvencyPolicies: WorldCommandPolicies = {
-      ...policies,
-      enterprise: {
-        ...policies.enterprise!,
-        solvency: {
-          evaluationCadenceMs: 1_000,
-          minimumCashBalance: 1,
-          gracePeriodMs: 1_000,
-        },
-      },
-    };
-    const advance = (id: string) => {
-      const events = dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id,
-          simulationId: 'sim-enterprise',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: 1_000 },
-          issuedAt: projection.clock.now,
-        }),
-        projection,
-        policies: insolvencyPolicies,
-        nextSequence: 1,
-      });
-      projection = events.reduce(applyWorldEvent, projection);
-      return events;
-    };
-
-    expect(advance('insolvency').map((event) => event.type)).toEqual([
-      'SimulationTimeAdvanced',
-      'EnterpriseInsolvencyStarted',
-    ]);
-    expect(projection.enterprises['failed-co']?.status).toBe('insolvent');
-    expect(advance('bankruptcy').map((event) => event.type)).toEqual([
-      'SimulationTimeAdvanced',
-      'EnterpriseBankruptcyDeclared',
-      'EnterpriseClosed',
-    ]);
-    expect(projection.enterprises['failed-co']?.status).toBe('closed');
-    expect(projection.agents.worker?.job).toBeNull();
-    expect(projection.agents.owner?.inventory).toEqual({ Apple: 2 });
   });
 
   test('runs the hiring loop: posting-gated join, arrears, repayment, leave and layoff', () => {
@@ -350,80 +225,6 @@ describe('agent enterprises', () => {
     });
     expect(projection.agents.worker?.job).toBe('Worker');
 
-    // Payroll fully covered by cash: wage paid, no arrears memo.
-    const shortWork = dispatch({
-      id: 'work-short',
-      actorId: 'worker',
-      type: 'AgentWork',
-      payload: { occupationName: 'Worker', laborSeconds: 1, enterpriseId: 'workshop' },
-    });
-    expect(shortWork.map((event) => event.type)).toEqual([
-      'WagePaid',
-      'PhysiologyChanged',
-      'AgentActivityTimeCommitted',
-      'ShortTermMemoryRecorded',
-    ]);
-    expect(shortWork[0]).toMatchObject({
-      payload: { fundingSource: 'employer', amount: 100, enterpriseId: 'workshop' },
-    });
-    expect(projection.enterprises['workshop']?.wageArrears).toBe(0);
-    expect(projection.enterprises['workshop']?.balance).toBe(0);
-    expect(projection.agents.worker?.balance).toBe(100);
-
-    dispatch({ id: 'advance-1', type: 'AdvanceSimulationTime', payload: { deltaMs: 1_000 } });
-
-    // The enterprise is out of cash: work still settles, arrears accrue.
-    const missedWork = dispatch({
-      id: 'work-missed',
-      actorId: 'worker',
-      type: 'AgentWork',
-      payload: { occupationName: 'Worker', laborSeconds: 1, enterpriseId: 'workshop' },
-    });
-    expect(missedWork.map((event) => event.type)).toEqual([
-      'EnterpriseWageArrearsUpdated',
-      'PhysiologyChanged',
-      'AgentActivityTimeCommitted',
-      'ShortTermMemoryRecorded',
-      'ShortTermMemoryRecorded',
-    ]);
-    expect(missedWork[0]).toMatchObject({
-      payload: { wageAmount: 100, paidAmount: 0, previousArrears: 0, nextArrears: 100 },
-    });
-    expect(
-      missedWork.some(
-        (event) =>
-          event.type === 'ShortTermMemoryRecorded' &&
-          event.payload.record.tags.includes('wage-arrears'),
-      ),
-    ).toBe(true);
-    expect(projection.enterprises['workshop']?.wageArrears).toBe(100);
-    expect(projection.agents.worker?.balance).toBe(100);
-
-    // Refunding the enterprise lets the next payroll repay arrears first.
-    dispatch({
-      id: 'refund',
-      actorId: 'owner',
-      type: 'AgentFundEnterprise',
-      payload: { enterpriseId: 'workshop', amount: 200 },
-    });
-    dispatch({ id: 'advance-2', type: 'AdvanceSimulationTime', payload: { deltaMs: 1_000 } });
-    const catchUpWork = dispatch({
-      id: 'work-catch-up',
-      actorId: 'worker',
-      type: 'AgentWork',
-      payload: { occupationName: 'Worker', laborSeconds: 1, enterpriseId: 'workshop' },
-    });
-    expect(catchUpWork[0]).toMatchObject({
-      payload: { fundingSource: 'employer', amount: 200 },
-    });
-    expect(catchUpWork[1]).toMatchObject({
-      payload: { previousArrears: 100, nextArrears: 0 },
-    });
-    expect(projection.enterprises['workshop']?.wageArrears).toBe(0);
-    expect(projection.enterprises['workshop']?.balance).toBe(0);
-    expect(projection.agents.worker?.balance).toBe(300);
-    expect(projection.moneySupply).toBe(500);
-
     // Leave clears the job; re-joining is possible while a slot stays open.
     dispatch({ id: 'advance-3', type: 'AdvanceSimulationTime', payload: { deltaMs: 1_000 } });
     const leave = dispatch({
@@ -472,95 +273,6 @@ describe('agent enterprises', () => {
     expect(totalPrivateMoney(projection)).toBeCloseTo(projection.moneySupply);
   });
 
-  test('pays public wages from the treasury when present, discounted when short', () => {
-    let projection = createWorldProjection({
-      agents: [
-        agentState('public-worker', {
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          job: 'Cleaner',
-        }),
-      ],
-      moneySupply: 1_150,
-      treasury: 150,
-    });
-    let sequence = 1;
-    const advance = (id: string) => {
-      const events = dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id,
-          simulationId: 'sim-fiscal',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: 1_000 },
-          issuedAt: projection.clock.now,
-        }),
-        projection,
-        policies,
-        nextSequence: sequence,
-      });
-      sequence += events.length;
-      projection = events.reduce(applyWorldEvent, projection);
-    };
-    const work = (id: string) => {
-      const events = dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id,
-          simulationId: 'sim-fiscal',
-          source: 'agent-runtime',
-          actorId: 'public-worker',
-          type: 'AgentWork',
-          payload: { occupationName: 'Cleaner', laborSeconds: 1 },
-          issuedAt: projection.clock.now,
-        }),
-        projection,
-        policies,
-        nextSequence: sequence,
-      });
-      sequence += events.length;
-      projection = events.reduce(applyWorldEvent, projection);
-      return events;
-    };
-
-    const full = work('work-full');
-    expect(full[0]).toMatchObject({
-      type: 'WagePaid',
-      payload: { fundingSource: 'treasury', amount: 100 },
-    });
-    expect(projection.treasury).toBe(50);
-    expect(projection.agents['public-worker']?.balance).toBe(100);
-    // Treasury payroll is a transfer: the money supply does not move.
-    expect(projection.moneySupply).toBe(1_150);
-
-    advance('advance-1');
-    const discounted = work('work-discounted');
-    expect(discounted[0]).toMatchObject({
-      type: 'WagePaid',
-      payload: { fundingSource: 'treasury', amount: 50 },
-    });
-    expect(discounted.map((event) => event.type)).toContain('ShortTermMemoryRecorded');
-    expect(
-      discounted.some(
-        (event) =>
-          event.type === 'ShortTermMemoryRecorded' &&
-          event.payload.record.tags.includes('treasury-wage-discount'),
-      ),
-    ).toBe(true);
-    expect(projection.treasury).toBe(0);
-    expect(projection.moneySupply).toBe(1_150);
-
-    // An empty treasury pays nothing and emits no WagePaid; v1 records no public debt.
-    advance('advance-2');
-    const unpaid = work('work-unpaid');
-    expect(unpaid.map((event) => event.type)).toEqual([
-      'PhysiologyChanged',
-      'AgentActivityTimeCommitted',
-      'ShortTermMemoryRecorded',
-      'ShortTermMemoryRecorded',
-    ]);
-    expect(projection.agents['public-worker']?.balance).toBe(150);
-    expect(projection.moneySupply).toBe(1_150);
-  });
-
   test('charges dividend tax into the treasury as a balanced transfer', () => {
     const projection = createWorldProjection({
       agents: [
@@ -603,39 +315,19 @@ describe('agent enterprises', () => {
         dividendTaxRate: 0.1,
         source: 'test',
       },
-      publicBudget: {
-        policyVersion: 'budget-test-v1',
-        cadenceMs: 1_000,
-        minimumTreasuryReserve: 50,
-        allocations: [{ service: 'education', amountPerCadence: 50 }],
-      },
     };
-    const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'advance-dividend-tax',
-        simulationId: 'sim-enterprise',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 1_000 },
-        issuedAt: 0,
-      }),
-      projection,
-      policies: dividendTaxPolicies,
-      nextSequence: 1,
-    });
+    const events = payOut(projection, dividendTaxPolicies);
     expect(events.map((event) => event.type)).toEqual([
-      'SimulationTimeAdvanced',
-      'PublicBudgetSpent',
       'EnterpriseDividendPaid',
       'DividendTaxCharged',
     ]);
-    expect(events[3]).toMatchObject({
+    expect(events[1]).toMatchObject({
       payload: {
         enterpriseId: 'profitable-co',
         dividendAmount: 100,
         amount: 10,
-        previousTreasury: 50,
-        nextTreasury: 60,
+        previousTreasury: 100,
+        nextTreasury: 110,
       },
     });
     const updated = events.reduce(applyWorldEvent, projection);
@@ -644,7 +336,7 @@ describe('agent enterprises', () => {
       retainedEarnings: 90,
       cumulativeDividends: 100,
     });
-    expect(updated.treasury).toBe(60);
+    expect(updated.treasury).toBe(110);
     expect(updated.agents.owner?.balance).toBe(150);
     expect(updated.moneySupply).toBe(650);
   });
@@ -677,25 +369,13 @@ describe('agent enterprises', () => {
       projection: WorldProjection,
       tax: WorldCommandPolicies['tax'],
     ): [WorldEvent[], WorldProjection] => {
-      const events = dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: 'advance-tight',
-          simulationId: 'sim-enterprise',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: 1_000 },
-          issuedAt: 0,
-        }),
-        projection,
-        policies: {
-          ...policies,
-          enterprise: {
-            ...policies.enterprise!,
-            dividend: { paymentCadenceMs: 1_000, minimumCashReserve: 0, payoutRatio: 0.5 },
-          },
-          ...(tax === undefined ? {} : { tax }),
+      const events = payOut(projection, {
+        ...policies,
+        enterprise: {
+          ...policies.enterprise!,
+          dividend: { paymentCadenceMs: 1_000, minimumCashReserve: 0, payoutRatio: 0.5 },
         },
-        nextSequence: 1,
+        ...(tax === undefined ? {} : { tax }),
       });
       return [events, events.reduce(applyWorldEvent, projection)];
     };
@@ -710,10 +390,7 @@ describe('agent enterprises', () => {
       dividendTaxRate: 1,
       source: 'test',
     });
-    expect(skippedEvents.map((event) => event.type)).toEqual([
-      'SimulationTimeAdvanced',
-      'EnterpriseDividendPaid',
-    ]);
+    expect(skippedEvents.map((event) => event.type)).toEqual(['EnterpriseDividendPaid']);
     expect(skippedProjection.treasury).toBe(0);
     expect(skippedProjection.enterprises['tight-co']?.balance).toBe(0);
 
@@ -725,10 +402,7 @@ describe('agent enterprises', () => {
       tradeTaxRate: 0,
       source: 'test',
     });
-    expect(legacyEvents.map((event) => event.type)).toEqual([
-      'SimulationTimeAdvanced',
-      'EnterpriseDividendPaid',
-    ]);
+    expect(legacyEvents.map((event) => event.type)).toEqual(['EnterpriseDividendPaid']);
     expect(legacyProjection.treasury).toBe(0);
     expect(legacyProjection.enterprises['tight-co']?.balance).toBe(0);
     expect(legacyProjection.moneySupply).toBe(100);

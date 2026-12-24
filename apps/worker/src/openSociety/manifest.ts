@@ -170,8 +170,8 @@ import {
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
 import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
-import { requireFeatureTerms } from '../experimentalFeatures';
-import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';
+import { requireFeatureTerms } from '../featureTerms';
+import { openTownFeatures } from './openTownFeatures';
 import { AMM_EXECUTION_VERSION } from '@aivilization/economy';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
@@ -205,15 +205,7 @@ export function openWorldPolicies(
   assertEducationAuthorityState(world);
   const policies = applyResidentVitality(
     applyResidentRhythm(
-      createAivilizationWorldCommandPolicies(
-        seed,
-        undefined,
-        world.residentCommerce
-          ? Object.fromEntries(OPEN_TOWN_COMMERCE_FEATURES.map((key) => [key, true]))
-          : undefined,
-        undefined,
-        definition,
-      )(world),
+      createAivilizationWorldCommandPolicies(seed, !!world.residentCommerce, definition)(world),
       rhythm,
     ),
     world.residentVitality?.policy,
@@ -236,10 +228,6 @@ export function openWorldPolicies(
       ),
     ),
   );
-  // outside-market-trader-v1: the outside's own daily movement replaces the hourly reserve floors.
-  // A town that records its liquidity ratio on the directional fee (new phase B towns) still needs
-  // those floors, and the ratio is the fee's single source of truth. An older fee without that key
-  // keeps the historical shape: no externalMarket, so old manifests reopen byte-for-byte.
   return composed;
 }
 export function serializableWorldPolicy(
@@ -1210,9 +1198,9 @@ export function createOpenSocietyManifest(input: {
       background: founder.background,
       ...(founder.acquaintances === undefined ? {} : { acquaintances: founder.acquaintances }),
     })),
-    ...(recordsDefinition ? { townDefinition: definition } : {}),
+    townDefinition: definition,
     provenance: {
-      ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
+      townDefinition: townDefinitionReference(definition),
       ...(definition.w1?.port !== undefined
         ? { outsidePort: OUTSIDE_PORT_COMMANDS_PROVENANCE }
         : {}),
@@ -1291,15 +1279,7 @@ export function createOpenSocietyManifest(input: {
       ...(safeguards
         ? {
             townSafeguards: TOWN_SAFEGUARDS_VERSION,
-            ...(safeguards.twap ? { ammTwap: safeguards.twap.policyVersion } : {}),
-            ...(safeguards.externalTrade
-              ? {
-                  externalTrade: safeguards.externalTrade.policyVersion,
-                  externalTradeAnchor: safeguards.externalTrade.referenceAnchor,
-                }
-              : {}),
             ...(safeguards.ammExecution ? { ammExecution: safeguards.ammExecution } : {}),
-            ...(safeguards.priceIndex ? { priceIndex: safeguards.priceIndex.policyVersion } : {}),
             ...(safeguards.enterpriseClosureTax
               ? { enterpriseClosureTax: safeguards.enterpriseClosureTax.version }
               : {}),

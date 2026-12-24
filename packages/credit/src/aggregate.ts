@@ -8,7 +8,6 @@ import {
 import {
   activeLoansByBorrower,
   assertValidBankState,
-  createBankState,
   emptyCreditHistory,
   normalizeBankState,
   totalDeposits,
@@ -23,16 +22,6 @@ import { resolveCreditLimit, validateCreditPolicy, type CreditPolicy } from './p
  * layer maps these into durable integration events carrying the same facts.
  */
 export type CreditDomainEvent =
-  | {
-      readonly type: 'DepositMade';
-      readonly agentId: AgentId;
-      readonly amount: number;
-    }
-  | {
-      readonly type: 'WithdrawalMade';
-      readonly agentId: AgentId;
-      readonly amount: number;
-    }
   | {
       readonly type: 'LoanIssued';
       readonly loanId: LoanId;
@@ -78,19 +67,6 @@ export type CreditDomainEvent =
       readonly missedPayments: number;
       readonly outstandingPrincipal: number;
       readonly outstandingInterest: number;
-    }
-  | {
-      /**
-       * Daily deposit interest paid out of the bank cash account, batched per
-       * accrual cadence. Deposits themselves are unchanged: interest settles
-       * directly into depositor cash instead of compounding into the ledger.
-       */
-      readonly type: 'DepositInterestPaid';
-      readonly paidAt: number;
-      readonly payments: readonly {
-        readonly agentId: AgentId;
-        readonly amount: number;
-      }[];
     }
   | {
       /**
@@ -222,48 +198,6 @@ export function decideRepayLoan(input: {
   });
 }
 
-/**
- * Estate liquidation of a deceased customer: every active loan is written off
- * (the bank absorbs the loss; no cash moves) and any deposit is forfeited
- * (the liability is extinguished; no cash moves). Pure book operations, so
- * the money supply is untouched. Loans settle first in loanId order, then the
- * deposit forfeiture; an estate with neither yields no events.
- */
-export function decideLiquidateDeceasedCustomer(input: {
-  readonly bank: BankState | undefined;
-  readonly agentId: AgentId;
-  readonly settledAt: number;
-}): CreditDecision {
-  const bank = requireBank(input.bank);
-  if (bank.status === 'rejected') {
-    return bank;
-  }
-  if (!Number.isFinite(input.settledAt) || input.settledAt < 0) {
-    return rejected('liquidation settledAt must be non-negative finite');
-  }
-  const events: CreditDomainEvent[] = [];
-  for (const loan of activeLoansByBorrower(bank.bank, input.agentId)) {
-    events.push({
-      type: 'LoanWrittenOff',
-      loanId: loan.loanId,
-      borrowerAgentId: loan.borrowerAgentId,
-      writtenOffAt: input.settledAt,
-      outstandingPrincipal: loan.principal,
-      outstandingInterest: loan.accruedInterest,
-    });
-  }
-  const deposit = bank.bank.deposits[input.agentId] ?? 0;
-  if (deposit > 0) {
-    events.push({
-      type: 'DepositForfeited',
-      agentId: input.agentId,
-      forfeitedAmount: deposit,
-      forfeitedAt: input.settledAt,
-    });
-  }
-  return { status: 'accepted', events };
-}
-
 /** Interest-first, principal-second split shared by all repayment paths. */
 export function splitLoanPayment(
   loan: LoanState,
@@ -295,52 +229,11 @@ export function applyCreditDomainEvent(
   state: BankState | undefined,
   event: CreditDomainEvent,
 ): BankState {
-  if (event.type === 'DepositMade' && state === undefined) {
-    // The first deposit bootstraps the bank with zero own reserves.
-    return normalizeBankState(applyCreditDomainEvent(createBankState({ reserves: 0 }), event));
-  }
   if (state === undefined) {
     throw new Error(`cannot apply ${event.type} to a missing bank`);
   }
   const current = normalizeAndValidate(state);
-  if (
-    current.depositAccrual !== undefined &&
-    (event.type === 'DepositMade' ||
-      event.type === 'WithdrawalMade' ||
-      event.type === 'DepositInterestPaid')
-  ) {
-    // A credit-v2 bank weights balances by time; an untimed v1 deposit fact
-    // would silently corrupt the accumulators, so it fails closed.
-    throw new Error(`time-weighted bank cannot apply untimed ${event.type}`);
-  }
   switch (event.type) {
-    case 'DepositMade':
-      return normalizeBankState({
-        ...current,
-        balance: current.balance + event.amount,
-        deposits: {
-          ...current.deposits,
-          [event.agentId]: (current.deposits[event.agentId] ?? 0) + event.amount,
-        },
-      });
-    case 'WithdrawalMade': {
-      const deposit = current.deposits[event.agentId] ?? 0;
-      if (event.amount > deposit) {
-        throw new Error(`withdrawal exceeds deposit balance for ${event.agentId}`);
-      }
-      if (event.amount > current.balance) {
-        throw new Error('withdrawal exceeds bank cash');
-      }
-      const deposits = { ...current.deposits, [event.agentId]: deposit - event.amount };
-      if (deposits[event.agentId] === 0) {
-        delete deposits[event.agentId];
-      }
-      return normalizeBankState({
-        ...current,
-        balance: current.balance - event.amount,
-        deposits,
-      });
-    }
     case 'LoanIssued': {
       if (current.loans[event.loanId] !== undefined) {
         throw new Error(`cannot issue duplicate loan ${event.loanId}`);
@@ -429,13 +322,6 @@ export function applyCreditDomainEvent(
           'defaultedCount',
         ),
       });
-    }
-    case 'DepositInterestPaid': {
-      const total = event.payments.reduce((sum, payment) => sum + payment.amount, 0);
-      if (total > current.balance + 1e-9) {
-        throw new Error('deposit interest payout exceeds bank cash');
-      }
-      return normalizeBankState({ ...current, balance: current.balance - total });
     }
     case 'LoanWrittenOff': {
       const loan = requireActiveLoan(current, event.loanId);

@@ -34,7 +34,6 @@ export function enablePublicHousingEvent(input: {
     !p.residentialTierUpgrade
   )
     throw Error('public-housing-requires-public-authority-choice-and-policy');
-  if (p.timeSettlementAmortization) throw Error('public-housing-requires-exact-time-settlement');
   enablePublicHousingAuthority(w.publicGovernance.authority);
   const state = initialPublicHousing({
     at: w.clock.now,
@@ -118,8 +117,6 @@ export function publicHousingWorldPolicies(
   policies: WorldCommandPolicies,
 ): WorldCommandPolicies {
   if (!w.publicHousing) return policies;
-  if (policies.timeSettlementAmortization)
-    throw Error('public-housing-requires-exact-time-settlement');
   const current = publicHousingAt(w.publicHousing, w.clock.now);
   if (!current) throw Error('missing-active-public-housing-policy');
   const p = publicHousingPolicies(current);
@@ -135,8 +132,6 @@ export function publicHousingSource(w: WorldProjection): {
 }
 /** Validate recorded source versions, not a fresh decision under today's prices. */
 export function assertPublicHousingEventSource(w: WorldProjection, e: WorldEvent): void {
-  if (e.type === 'ResidentialTierDowngraded' && w.publicHousing)
-    throw Error('forced-housing-standard-change-disabled');
   if (
     e.type !== 'ResidentialTierUpgraded' &&
     e.type !== 'ResidentialUpkeepCharged' &&

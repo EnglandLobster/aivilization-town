@@ -1,11 +1,7 @@
-import { firmHasWorkUnderWay } from '../making';
-import { enterpriseCapitalDistributions } from '@aivilization/enterprise';
 import {
   applyEnterpriseDomainEvent,
   evaluateEnterpriseLifecycle,
-  heldBySeveral,
   normalizeEnterpriseState,
-  hasProtectedEarnedLabor,
   type EnterprisePolicy,
 } from '@aivilization/enterprise';
 import type { CommandEnvelope } from '@aivilization/sim-core';
@@ -30,15 +26,13 @@ export function appendEnterpriseLifecycleEvents(input: {
   readonly tax?: TaxPolicy;
 }): void {
   const policy = input.policy;
-  if (policy === undefined || (policy.solvency === undefined && policy.dividend === undefined)) {
+  if (policy === undefined || policy.dividend === undefined) {
     return;
   }
   const boundaryTimes = collectEnterpriseLifecycleBoundaryTimes({
     previousSimulationTime: input.previousSimulationTime,
     nextSimulationTime: input.nextSimulationTime,
-    cadences: [policy.solvency?.evaluationCadenceMs, policy.dividend?.paymentCadenceMs].filter(
-      (cadence): cadence is number => cadence !== undefined,
-    ),
+    cadenceMs: policy.dividend.paymentCadenceMs,
   });
   const enterprises = new Map(
     Object.entries(input.projection.enterprises).map(([enterpriseId, enterprise]) => [
@@ -51,51 +45,15 @@ export function appendEnterpriseLifecycleEvents(input: {
   let treasury = input.projection.treasury ?? 0;
   for (const evaluatedAt of boundaryTimes) {
     for (const [enterpriseId, initialEnterprise] of [...enterprises.entries()].sort(
-      ([left], [right]) =>
-        input.projection.residentLabor
-          ? left < right
-            ? -1
-            : left > right
-              ? 1
-              : 0
-          : left.localeCompare(right),
+      ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
     )) {
-      if (initialEnterprise.status === 'bankrupt' || initialEnterprise.status === 'closed') {
+      if (initialEnterprise.status === 'closed') {
         continue;
       }
       let enterprise = initialEnterprise;
       const decision = evaluateEnterpriseLifecycle({ enterprise, evaluatedAt, policy });
       for (const domainEvent of decision.events) {
-        if (domainEvent.type === 'EnterpriseInsolvencyStarted') {
-          input.events.push(
-            makeEvent(input, input.events.length, 'EnterpriseInsolvencyStarted', {
-              enterpriseId,
-              evaluatedAt,
-              balance: enterprise.balance,
-              minimumCashBalance: policy.solvency?.minimumCashBalance ?? 0,
-              policyVersion: policy.policyVersion,
-            }),
-          );
-        } else if (domainEvent.type === 'EnterpriseSolvencyRestored') {
-          input.events.push(
-            makeEvent(input, input.events.length, 'EnterpriseSolvencyRestored', {
-              enterpriseId,
-              evaluatedAt,
-              balance: enterprise.balance,
-              policyVersion: policy.policyVersion,
-            }),
-          );
-        } else if (domainEvent.type === 'EnterpriseBankruptcyDeclared') {
-          input.events.push(
-            makeEvent(input, input.events.length, 'EnterpriseBankruptcyDeclared', {
-              enterpriseId,
-              declaredAt: evaluatedAt,
-              balance: enterprise.balance,
-              insolvencyStartedAt: enterprise.insolvencyStartedAt ?? evaluatedAt,
-              policyVersion: policy.policyVersion,
-            }),
-          );
-        } else if (domainEvent.type === 'EnterpriseDividendPaid') {
+        if (domainEvent.type === 'EnterpriseDividendPaid') {
           // A holder who died has no account to pay into: like a closure distribution, the
           // dividend waits (the cash stays with the enterprise) while any holder has no body.
           if (decision.dividendPayments.some((p) => !input.projection.agents[p.agentId])) continue;
@@ -141,36 +99,7 @@ export function appendEnterpriseLifecycleEvents(input: {
               amount: dividendTax,
             });
           }
-          continue;
         }
-        enterprise = applyEnterpriseDomainEvent(enterprise, domainEvent);
-      }
-      if (
-        enterprise.status === 'bankrupt' &&
-        !firmHasWorkUnderWay(input.projection, enterpriseId) &&
-        (!heldBySeveral(enterprise) ||
-          enterpriseCapitalDistributions(enterprise).every(
-            (d) => !!input.projection.agents[d.agentId],
-          )) &&
-        !hasProtectedEarnedLabor(enterprise)
-      ) {
-        input.events.push(
-          makeEvent(input, input.events.length, 'EnterpriseClosed', {
-            ...(heldBySeveral(enterprise)
-              ? { capitalDistributions: enterpriseCapitalDistributions(enterprise) }
-              : {}),
-            enterpriseId,
-            ownerAgentId: enterprise.ownerAgentId,
-            returnedBalance: enterprise.balance,
-            returnedInventory: { ...enterprise.inventory },
-            employeeAgentIds: [...enterprise.employeeAgentIds],
-            reason: 'insolvent',
-          }),
-        );
-        enterprise = applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseClosed',
-          closedAt: evaluatedAt,
-        });
       }
       enterprises.set(enterpriseId, enterprise);
     }
@@ -180,17 +109,11 @@ export function appendEnterpriseLifecycleEvents(input: {
 function collectEnterpriseLifecycleBoundaryTimes(input: {
   readonly previousSimulationTime: number;
   readonly nextSimulationTime: number;
-  readonly cadences: readonly number[];
+  readonly cadenceMs: number;
 }): readonly number[] {
-  const times = new Set<number>();
-  for (const cadenceMs of input.cadences) {
-    for (const cycle of calculateCompletedRecruitmentCycleNumbers({
-      previousSimulationTime: input.previousSimulationTime,
-      nextSimulationTime: input.nextSimulationTime,
-      cycleDurationMs: cadenceMs,
-    })) {
-      times.add((cycle + 1) * cadenceMs);
-    }
-  }
-  return [...times].sort((left, right) => left - right);
+  return calculateCompletedRecruitmentCycleNumbers({
+    previousSimulationTime: input.previousSimulationTime,
+    nextSimulationTime: input.nextSimulationTime,
+    cycleDurationMs: input.cadenceMs,
+  }).map((cycle) => (cycle + 1) * input.cadenceMs);
 }

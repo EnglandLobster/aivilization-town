@@ -78,9 +78,6 @@ export function applyGen2StateEvent(
         lastReliefAt[payment.residentId] = event.occurredAt;
       }
     }
-  } else if (event.type === 'SubsidyPaid' && event.payload.amount > 0) {
-    lastReliefAt ??= { ...(state.lastReliefAt ?? {}) };
-    lastReliefAt[event.payload.agentId] = event.occurredAt;
   } else if (event.type === 'LossRecorded') {
     for (const injury of event.payload.loss.injuries) {
       lastInjuryAt ??= { ...(state.lastInjuryAt ?? {}) };

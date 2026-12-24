@@ -299,14 +299,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['market-reserves', endowmentGoods(definition.founding)],
     ['market-calendar', marketCalendarGoods(definition.gen2?.marketCalendar)],
     ['population', populationReferences(definition.founding.population).goods],
-    [
-      'construction-materials',
-      Object.keys(definition.features.townConstruction?.inventoryCosts ?? {}),
-    ],
-    [
-      'renewable-resources',
-      (definition.features.townCarryingCapacity?.resources ?? []).map((r) => r.commodityName),
-    ],
     ['w1', definition.w1 === undefined ? [] : w1NamedGoods(definition.w1)],
     ['w2', definition.w2 === undefined ? [] : w2NamedGoods(definition.w2)],
     ['w2b', definition.w2b === undefined ? [] : w2bNamedGoods(definition.w2b)],

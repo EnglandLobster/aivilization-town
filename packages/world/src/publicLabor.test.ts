@@ -257,19 +257,6 @@ test('actual exhaustion stops at the same millisecond across a large advance and
     'public-labor-stop-source-mismatch',
   );
 });
-test('legacy future-paid labor keeps its event meaning and cannot be reinterpreted while active', () => {
-  const t = fixture({ enabled: false });
-  t.start();
-  expect(t.w.agents.alice!.balance).toBeGreaterThan(0);
-  expect(() => enablePublicLaborEvent({ ...t.context(), policies: t.policies })).toThrow(
-    'public-labor-requires-period-pay-and-no-prepaid-activity',
-  );
-  t.time(3600000);
-  t.commit([enablePublicLaborEvent({ ...t.context(), policies: t.policies })]);
-  expect(t.w.publicLabor!.process.sessions).toEqual({});
-  t.replay();
-});
-
 const recruitment: NonNullable<WorldCommandPolicies['jobApplication']> = {
   populationEducationScores: [100],
   quotaByResidentialTier: [1, 1, 1, 1, 1, 1, 1],
@@ -318,67 +305,45 @@ test('whoever holds a public post is not taken on for another at a recruitment b
   expect(once.w.agents).toEqual(split.w.agents);
   expect(once.w.treasury).toBeCloseTo(split.w.treasury!, 8);
 });
-test.each(['retirement', 'departure'] as const)(
-  'public termination adapter can refund after a recorded %s without reviving people; full lifecycle activation remains guarded',
-  (kind) => {
-    const t = fixture();
-    t.start();
-    t.time(60000);
-    const terminal: WorldEvent =
-      kind === 'retirement'
-        ? createEventEnvelope({
-            id: 'terminal',
-            simulationId: 'sim',
-            sequence: t.events.length + 1,
-            occurredAt: 60000,
-            type: 'AgentRetired',
-            payload: {
-              agentId: asAgentId('alice'),
-              previousJob: 'Cleaner',
-              retiredAtMs: 60000,
-              ageDays: 90,
-              policyVersion: 'test-lifecycle',
-              reason: 'forced-retirement' as const,
-            },
-          })
-        : createEventEnvelope({
-            id: 'terminal',
-            simulationId: 'sim',
-            sequence: t.events.length + 1,
-            occurredAt: 60000,
-            type: 'AgentDied',
-            payload: {
-              agentId: asAgentId('alice'),
-              cause: 'old-age' as const,
-              diedAt: 60000,
-              ageDays: 90,
-              retired: false,
-              policyVersion: 'test-lifecycle',
-              estate: {
-                burnedCurrency: t.w.agents.alice!.balance,
-                inventoryByCommodity: {},
-                depositForfeited: 0,
-                writtenOffLoanIds: [],
-              },
-            },
-          });
-    t.commit([terminal]);
-    t.commit(stopUnavailablePublicLabor({ ...t.context(), at: 60000 }));
-    expect(t.session()).toMatchObject({
-      status: 'interrupted',
-      endReason: 'employment-ended',
-      elapsedMs: 60000,
-      earnedCents: 168,
-    });
-    expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(0);
-    if (kind === 'departure') {
-      expect(t.w.agents.alice).toBeUndefined();
-      expect(t.w.activityTimeByAgent.alice).toBeUndefined();
-    } else expect(t.w.agents.alice!.job).toBeNull();
-    t.time(120000);
-    t.replay();
-  },
-);
+test('public work is refunded after a recorded death without reviving anybody', () => {
+  const t = fixture();
+  t.start();
+  t.time(60000);
+  const terminal: WorldEvent = createEventEnvelope({
+    id: 'terminal',
+    simulationId: 'sim',
+    sequence: t.events.length + 1,
+    occurredAt: 60000,
+    type: 'AgentDied',
+    payload: {
+      agentId: asAgentId('alice'),
+      cause: 'old-age' as const,
+      diedAt: 60000,
+      ageDays: 90,
+      retired: false,
+      policyVersion: 'test-lifecycle',
+      estate: {
+        burnedCurrency: t.w.agents.alice!.balance,
+        inventoryByCommodity: {},
+        depositForfeited: 0,
+        writtenOffLoanIds: [],
+      },
+    },
+  });
+  t.commit([terminal]);
+  t.commit(stopUnavailablePublicLabor({ ...t.context(), at: 60000 }));
+  expect(t.session()).toMatchObject({
+    status: 'interrupted',
+    endReason: 'employment-ended',
+    elapsedMs: 60000,
+    earnedCents: 168,
+  });
+  expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(0);
+  expect(t.w.agents.alice).toBeUndefined();
+  expect(t.w.activityTimeByAgent.alice).toBeUndefined();
+  t.time(120000);
+  t.replay();
+});
 test('unversioned changes to shared body rates cannot silently change a public labor process', () => {
   const t = fixture();
   t.start();

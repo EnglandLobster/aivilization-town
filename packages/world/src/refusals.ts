@@ -37,7 +37,6 @@ declare module '@aivilization/sim-core' {
     'insufficient funds for outwork fare': null;
     'insufficient funds for return fare': null;
     'insufficient funds for return-to-work fare': null;
-    'job-mismatch': { readonly needed: string };
     'labor-effort-spent': null;
     'leave-town:goods-on-the-way': { readonly orderId: string };
     'leave-town:not-at-gate': { readonly placeId: string };

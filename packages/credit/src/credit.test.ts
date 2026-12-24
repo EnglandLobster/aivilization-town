@@ -1,25 +1,17 @@
-import {
-  asAgentId,
-  asLoanId,
-  type AgentId,
-  RefusedError,
-  refusalLine,
-} from '@aivilization/sim-core';
+import { asAgentId, asLoanId, type AgentId, refusalLine } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
-import { applyCreditDomainEvent, type CreditDecision } from './aggregate';
+import { type CreditDecision } from './aggregate';
 import {
   applyCreditEvent,
   assertCreditRiskPolicy,
   CREDIT_RISK_POLICY,
   decideTimedDeposit,
   decideIssueLoanChecked,
-  decideLiquidateCustomer,
   decideRecoverDefaultedLoan,
   decideStartTimeWeightedDepositAccrual,
   decideTimedWithdraw,
   delinquentDebt,
   evaluateDailyCreditAccrualTimed,
-  outstandingDebt,
   resolveCreditLimitForBank,
   unresolvedDefaultedDebt,
   withdrawableDepositBalance,
@@ -99,11 +91,9 @@ class Town {
       case 'LoanIssued':
         this.move(event.borrowerAgentId, event.principal);
         break;
-      case 'DepositMade':
       case 'TimedDepositMade':
         this.move(event.agentId, -event.amount);
         break;
-      case 'WithdrawalMade':
       case 'TimedWithdrawalMade':
         this.move(event.agentId, event.amount);
         break;
@@ -121,9 +111,6 @@ class Town {
       }
       case 'DefaultedLoanRecovered':
         this.move(event.borrowerAgentId, -event.paidAmount);
-        break;
-      case 'DepositInterestPaid':
-        for (const payment of event.payments) this.move(payment.agentId, payment.amount);
         break;
       case 'TimeWeightedDepositInterestPaid':
         for (const settlement of event.settlements) {
@@ -432,7 +419,6 @@ describe('credit-v2 closes the default loop', () => {
       ...createBankState({ reserves: 0 }),
       loans: { a: active, b: { ...recovered, principal: 5 }, c: writtenOff },
     });
-    expect(outstandingDebt(bank, borrower)).toBe(105);
     expect(delinquentDebt(bank, borrower)).toBe(5);
   });
 
@@ -553,10 +539,9 @@ describe('E-07: deposit interest on time-weighted balance', () => {
   });
 
   test('starting the ledger opens a period for existing depositors at the start time', () => {
-    const v1Bank = applyCreditDomainEvent(createBankState({ reserves: 1000 }), {
-      type: 'DepositMade',
-      agentId: saver,
-      amount: 10_000,
+    const v1Bank = normalizeBankState({
+      ...createBankState({ reserves: 11_000 }),
+      deposits: { [saver]: 10_000 },
     });
     const start = decideStartTimeWeightedDepositAccrual({
       bank: v1Bank,
@@ -603,17 +588,6 @@ describe('E-07: deposit interest on time-weighted balance', () => {
 });
 
 describe('credit-v2 guards and replay checks', () => {
-  test('untimed v1 deposit facts fail closed on a time-weighted bank', () => {
-    const town = v2Town(rich, 1000);
-    for (const event of [
-      { type: 'DepositMade', agentId: saver, amount: 1 },
-      { type: 'WithdrawalMade', agentId: saver, amount: 1 },
-      { type: 'DepositInterestPaid', paidAt: DAY, payments: [] },
-    ] as const) {
-      expect(() => applyCreditDomainEvent(town.bank, event)).toThrow(/untimed/);
-    }
-  });
-
   test('v1 deposit forfeiture drops the open interest period with the deposit', () => {
     const town = v2Town(rich, 1000);
     town.accept(
@@ -847,83 +821,3 @@ function loanFixture(
     loanId: asLoanId(overrides.loanId),
   };
 }
-
-describe('leaving the town with a time-weighted position', () => {
-  const started = (): BankState => {
-    let bank = normalizeBankState({ ...createBankState({ reserves: 10_000 }), depositAccrual: {} });
-    bank = applyCreditEvent(bank, {
-      type: 'TimedDepositMade',
-      agentId: shop,
-      amount: 50,
-      madeAt: 0,
-    });
-    // The shop empties its deposit: a zero-balance interest period stays open until a cadence.
-    bank = applyCreditEvent(bank, {
-      type: 'TimedWithdrawalMade',
-      agentId: shop,
-      amount: 50,
-      withdrawnAt: 1_000,
-    });
-    return bank;
-  };
-  const withDefault = (bank: BankState): BankState =>
-    normalizeBankState({
-      ...bank,
-      loans: {
-        d1: {
-          loanId: asLoanId('d1'),
-          borrowerAgentId: shop,
-          principal: 300,
-          dailyInterestRate: 0.01,
-          termDays: 30,
-          issuedAt: 0,
-          accruedInterest: 10,
-          lastAccrualAt: 0,
-          missedPayments: 3,
-          status: 'defaulted',
-        },
-      },
-    });
-
-  test('a leftover zero-balance period is closed, with nothing paid, and cannot linger', () => {
-    const bank = started();
-    expect(bank.depositAccrual![shop]).toBeDefined();
-    const decision = decideLiquidateCustomer({ bank, agentId: shop, settledAt: 5_000 });
-    expect(decision.status).toBe('accepted');
-    if (decision.status !== 'accepted') return;
-    expect(decision.events.map((e) => e.type)).toEqual(['TimeWeightedDepositInterestPaid']);
-    const settled = decision.events.reduce(applyCreditEvent, bank);
-    expect(settled.depositAccrual).toEqual({});
-    expect(settled.balance).toBe(bank.balance);
-    // An agent with a deposit keeps the v1 shape: forfeiture drops its period along with it.
-    const funded = applyCreditEvent(bank, {
-      type: 'TimedDepositMade',
-      agentId: saver,
-      amount: 80,
-      madeAt: 2_000,
-    });
-    const forfeit = decideLiquidateCustomer({
-      bank: funded,
-      agentId: saver,
-      settledAt: 5_000,
-    });
-    expect(forfeit.status === 'accepted' && forfeit.events.map((e) => e.type)).toEqual([
-      'DepositForfeited',
-    ]);
-  });
-
-  test('defaulted debt still on the book is written off too, so nothing stays blocked behind the dead', () => {
-    const bank = withDefault(started());
-    expect(unresolvedDefaultedDebt(bank, shop)).toBe(310);
-    const decision = decideLiquidateCustomer({ bank, agentId: shop, settledAt: 5_000 });
-    if (decision.status !== 'accepted') throw new RefusedError(decision.reason);
-    expect(decision.events.map((e) => e.type)).toEqual([
-      'DefaultedLoanWrittenOff',
-      'TimeWeightedDepositInterestPaid',
-    ]);
-    const settled = decision.events.reduce(applyCreditEvent, bank);
-    expect(settled.loans.d1).toMatchObject({ status: 'written-off' });
-    expect(unresolvedDefaultedDebt(settled, shop)).toBe(0);
-    expect(settled.depositAccrual).toEqual({});
-  });
-});

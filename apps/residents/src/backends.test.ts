@@ -147,7 +147,11 @@ test('a limited one is waited for where one is; only one that ended its use is l
       configure: (fetch) => ({
         kind: 'agent',
         model: name,
-        client: createChatCompletionClient({ endpoint: `http://${name}.test/v1`, fetch: fetch! }),
+        client: createChatCompletionClient({
+          endpoint: `http://${name}.test/v1`,
+          fetch: fetch!,
+          sleep: () => Promise.resolve(),
+        }),
       }),
     })),
     drain: (reason) => seen.push(`drain ${reason}`),

@@ -2,6 +2,7 @@
  * Executor of `court_case`.
  */
 import { executePlainCaseFile } from '../../justiceCredit';
+import type { forecloseMortgage } from '../../mortgage/arrears';
 import { readTime } from '../../units/humanUnits';
 import { aiErr, type AiToolResult, centsToYuan, dayLengthOfState } from '../selfHeal';
 import { type AiNativeCallFn, type ToolInput, wrapResult } from './shared';
@@ -48,6 +49,7 @@ function courtRemedy(
   const to = remedy.to_id ?? parties.to;
   switch (kind) {
     case 'dismiss':
+    case 'foreclose':
       return { remedy: { kind } };
     case 'discharge':
       return remedy.obligation_id === undefined
@@ -65,6 +67,8 @@ function courtRemedy(
         : { remedy: { kind, debtor: from, creditor: to, amount, due } };
   }
 }
+
+type House = ReturnType<typeof forecloseMortgage>['taken'];
 
 function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolResult {
   const caseId = input.args.case_id!;
@@ -98,11 +102,22 @@ function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolR
         `${enforcement.enterpriseCashSeizedCents > 0 ? `（含扣划企业现金 ${centsToYuan(enforcement.enterpriseCashSeizedCents)} 元）` : ''}` +
         `${enforcement.inventoryValueSeizedCents > 0 ? `（含查封抵债库存折价 ${centsToYuan(enforcement.inventoryValueSeizedCents)} 元）` : ''}` +
         `${enforcement.remainingJudgmentDebtCents > 0 ? `；尚余失信欠款 ${centsToYuan(enforcement.remainingJudgmentDebtCents)} 元已登记入征信失信账` : '；判决已全部履行完毕'}`;
+  const { houses = [], ...ruled } = (ruleRes.data ?? {}) as { readonly houses?: readonly House[] };
+  const effects = [
+    ...houses.map(
+      (one) =>
+        `${one.propertyId} 收归镇里，作价 ${one.worthYuan} 元抵掉房贷 ${one.debtYuan} 元，镇里付给银行 ${one.bankPaidYuan} 元` +
+        (one.owedToOwnerYuan > 0
+          ? `；多出来的 ${one.owedToOwnerYuan} 元归原房主，由镇里分期付`
+          : ''),
+    ),
+    ...(enforcementNote === undefined ? [] : [enforcementNote]),
+  ];
   const enrichedData =
-    enforcement === undefined || ruleRes.data === null || typeof ruleRes.data !== 'object'
-      ? ruleRes.data
+    enforcement === undefined
+      ? ruled
       : {
-          ...(ruleRes.data as Record<string, unknown>),
+          ...ruled,
           enforcement: {
             wageClaimedYuan: centsToYuan(enforcement.wageClaimedCents),
             enterpriseCashSeizedYuan: centsToYuan(enforcement.enterpriseCashSeizedCents),
@@ -115,6 +130,6 @@ function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolR
   return {
     ok: true,
     data: enrichedData,
-    ...(enforcementNote === undefined ? {} : { effects: [enforcementNote] }),
+    ...(effects.length === 0 ? {} : { effects }),
   };
 }

@@ -40,6 +40,7 @@ const MAJOR_SIGNAL_SOURCES = new Set([
   'building-finished',
   'building-stalled',
   'lease-ended',
+  'mortgage-short',
   'self-condition',
   // Forward-compatible names for the life-like triggers (they are ordinary until a source emits
   // them with these exact names).

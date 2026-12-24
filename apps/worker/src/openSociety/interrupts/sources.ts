@@ -13,6 +13,7 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
+import { shortInstalmentText } from '../mortgage/arrears';
 import { stallText } from '../property/buildingLines';
 import { materialsReach } from '../property/siteSupply';
 import { residentActivityStage } from '../body/activityStage';
@@ -579,6 +580,26 @@ const buildingStalledSource: InterruptSource = {
     }),
 };
 
+/** `mortgage-short`: an instalment of a house loan came up short; the house stands for it. */
+const mortgageShortSource: InterruptSource = {
+  type: 'mortgage-short',
+  urgency: 'next-checkpoint',
+  detect: ({ state, after, effects, at, manifest }) =>
+    (effects.worldEvents ?? []).flatMap((event) => {
+      if (event.type !== 'LoanInstallmentCollected' || event.payload.missedPayments === 0)
+        return [];
+      const { loanId, borrowerAgentId, missedPayments } = event.payload;
+      const text = shortInstalmentText(
+        (after ?? state).world,
+        manifest?.townDefinition?.credit.bank,
+        loanId,
+      );
+      return text === undefined
+        ? []
+        : [detected(borrowerAgentId, at, `${loanId}:${missedPayments}`, text, [loanId])];
+    }),
+};
+
 /** `lease-ended`: a firm is out of the building it rented; its owner hears of it. */
 const leaseEndedSource: InterruptSource = {
   type: 'lease-ended',
@@ -615,6 +636,7 @@ const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   enterpriseRestockAlertSource,
   buildingFinishedSource,
   buildingStalledSource,
+  mortgageShortSource,
   leaseEndedSource,
 ];
 

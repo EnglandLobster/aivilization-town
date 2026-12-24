@@ -17,6 +17,7 @@ declare module '@aivilization/sim-core' {
     'permit:unknown-permit': null;
     'property:lien-blocks-transfer': null;
     'property:not-held-in-shares': null;
+    'property:pledged-already': null;
     'property:seller-not-holder': null;
     'property:unknown-property': null;
     'land-grant:below-ask': { readonly askCents: number };

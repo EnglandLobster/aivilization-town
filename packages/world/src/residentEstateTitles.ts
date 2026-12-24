@@ -3,8 +3,8 @@
  * resident held pass on in the same estate settlement as their cash, in the
  * household order the town recorded: a partner, else a
  * registered relative (a house is not split: the first in ID order among those still living takes
- * it); with neither it passes to the public. A lien stays on the title: an heir inherits the
- * mortgage with the house. No money moves.
+ * it); with neither it passes to the public. A lien stays on the title, and what is left of a bank
+ * loan the house is pledged for goes with it (`LoanAssumed` in the settlement). No money moves.
  *
  * Pure planning over committed state; the `PropertyInherited` facts it returns are applied by the
  * block Ⅱ property applier.
@@ -29,6 +29,30 @@ export type PropertyInheritedPayload = {
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * Heirs of one rank inherit together, in equal shares (按份共有): all living partners, else all
+ * living registered relatives; with neither the titles pass to the public.
+ */
+export function heirsOfTitles(input: {
+  readonly projection: WorldProjection;
+  readonly householdSuccession?: HouseholdEstateSuccession;
+}): { readonly toIds: readonly string[]; readonly basis: PropertyInheritedPayload['basis'] } {
+  const household = input.householdSuccession;
+  const living = (id: string) =>
+    Object.hasOwn(input.projection.agents, id) && !(household?.excludedIds ?? []).includes(id);
+  for (const step of household?.order ?? []) {
+    if (step === 'partner') {
+      const partners = [...new Set(household!.partnerIds)].filter(living).sort(cmp);
+      if (partners.length > 0) return { toIds: partners, basis: 'partner' };
+    }
+    if (step === 'kin-equal') {
+      const kin = [...new Set(household!.kinIds)].filter(living).sort(cmp);
+      if (kin.length > 0) return { toIds: kin, basis: 'kin' };
+    }
+  }
+  return { toIds: ['public'], basis: 'public' };
+}
+
 export function estateTitleFacts(input: {
   readonly projection: WorldProjection;
   readonly residentId: string;
@@ -40,26 +64,8 @@ export function estateTitleFacts(input: {
     .filter((record) => propertyShareOf(record, input.residentId) > 0)
     .sort((a, b) => cmp(a.propertyId, b.propertyId));
   if (titles.length === 0) return [];
-  const household = input.householdSuccession;
-  const living = (id: string) =>
-    Object.hasOwn(w.agents, id) && !(household?.excludedIds ?? []).includes(id);
-  // Heirs of one rank inherit together, in equal shares (按份共有): all living partners, else all
-  // living registered relatives; with neither the share passes to the public.
-  const heirs = (): { toIds: readonly string[]; basis: PropertyInheritedPayload['basis'] } => {
-    for (const step of household?.order ?? []) {
-      if (step === 'partner') {
-        const partners = [...new Set(household!.partnerIds)].filter(living).sort(cmp);
-        if (partners.length > 0) return { toIds: partners, basis: 'partner' };
-      }
-      if (step === 'kin-equal') {
-        const kin = [...new Set(household!.kinIds)].filter(living).sort(cmp);
-        if (kin.length > 0) return { toIds: kin, basis: 'kin' };
-      }
-    }
-    return { toIds: ['public'], basis: 'public' };
-  };
   return titles.map((record) => {
-    const to = heirs();
+    const to = heirsOfTitles(input);
     const moved = withShareMoved(record, input.residentId, to.toIds, w.clock.now);
     // A lien on the dead resident's own share follows it to a single heir; shared among several
     // heirs it stays on the whole of what they inherited.

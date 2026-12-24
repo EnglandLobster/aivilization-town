@@ -235,17 +235,8 @@ export type CaseRemedy =
       readonly amountCents: number;
       readonly dueAt: number;
     }
-  /**
-   * A court-ordered buyout of a share of a property held in shares (按份共有): `to` pays `from`
-   * the amount and takes `from`'s whole share. Both are parties; it stands only if `to` can pay.
-   */
-  | {
-      readonly kind: 'share-transfer';
-      readonly propertyId: string;
-      readonly from: string;
-      readonly to: string;
-      readonly amountCents: number;
-    }
+  /** The house pledged for the bank loan the case is about goes for what is owed on it. */
+  | { readonly kind: 'foreclose' }
   /** Releases an open or defaulted obligation of the case's subject. */
   | { readonly kind: 'discharge'; readonly obligationId: string }
   | { readonly kind: 'dismiss' };
@@ -253,9 +244,9 @@ export type CaseRemedy =
 export type CaseSubject =
   | { readonly kind: 'agreement' | 'obligation'; readonly id: string }
   /**
-   * A wrong the respondent did the filer outside any agreement: a right infringed (a patent's
-   * committed infringing runs), a promise to the land broken, damage done. `refs` cite the right
-   * and the committed facts; the town's judge hears it.
+   * A wrong the respondent did the filer outside any agreement: a promise to the land broken,
+   * damage done, a bank loan not paid back (`loan:<id>`). `refs` cite the committed facts; the
+   * town's judge hears it.
    */
   | { readonly kind: 'wrong'; readonly respondentId: string; readonly refs: readonly string[] };
 

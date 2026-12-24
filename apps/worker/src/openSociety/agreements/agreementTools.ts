@@ -83,6 +83,7 @@ import {
   waitingForText,
   performedLine,
 } from './agreementViews';
+import { forecloseMortgage } from '../mortgage/arrears';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
@@ -95,7 +96,6 @@ import {
   type SettlementPorts,
 } from './settlement';
 import { applyOpenSocietyEffects } from '../state';
-import { courtShareTransferFact } from '@aivilization/world';
 import { townSpendable } from './townDebt';
 
 /** The party id `actorId` may act for: themselves, an enterprise they manage, or the town public account as its representative. */
@@ -238,28 +238,15 @@ function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[
           dueAt,
         };
       }
-      case 'share-transfer':
-        return {
-          kind: 'share-transfer',
-          propertyId: id('property'),
-          from: id('from'),
-          to: id('to'),
-          amountCents: cents(),
-        };
+      case 'foreclose':
+        return { kind: 'foreclose' };
       case 'discharge':
         return { kind: 'discharge', obligationId: id('obligation') };
       case 'dismiss':
         return { kind: 'dismiss' };
       default:
         throw new ToolRefusal(`${at}:kind`, {
-          kinds: [
-            'transfer',
-            'fine',
-            'judgment-obligation',
-            'discharge',
-            'dismiss',
-            'share-transfer',
-          ],
+          kinds: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss', 'foreclose'],
         });
     }
   });
@@ -763,22 +750,19 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           requestId,
           before: effects,
         });
-      // A court-ordered buyout: the share moves in the same commit as its price.
-      for (const [index, order] of d.shareOrders.entries()) {
-        const running = applyOpenSocietyEffects(state, effects);
-        const fact = courtShareTransferFact({
-          projection: running.world,
-          propertyId: order.propertyId,
-          fromId: order.from,
-          toId: order.to,
-          at,
+      const taken = d.foreclosed.map((loanId) => {
+        const foreclosed = forecloseMortgage({
+          state,
+          manifest,
+          policies: ports.policies,
+          loanId,
+          caseId: ref,
+          requestId: `${requestId}:${loanId}`,
+          before: effects,
         });
-        if (!fact.accepted) throw new ToolRefusal(fact.reason);
-        effects = mergeStepEffects(
-          effects,
-          propertyFactEffects(running, manifest, `${requestId}:share-${index}`, fact.facts),
-        );
-      }
+        effects = foreclosed.effects;
+        return foreclosed.taken;
+      });
       return {
         data: {
           ref,
@@ -787,7 +771,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             ? {}
             : { paid: transferLines(state, manifest, d.transfers, actorId) }),
           ...(d.fee === undefined ? {} : { fee: borneLine(state, manifest, d.fee, actorId) }),
-          ...(d.shareOrders.length === 0 ? {} : { shares: d.shareOrders }),
+          ...(taken.length === 0 ? {} : { houses: taken }),
         },
         effects,
       };

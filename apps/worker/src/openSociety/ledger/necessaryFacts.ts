@@ -76,8 +76,8 @@ function remedyLine(
       return `${displayNameOf(state, manifest, remedy.from)} 被罚 ${yuanText(remedy.amountCents)}`;
     case 'judgment-obligation':
       return `${displayNameOf(state, manifest, remedy.debtorId)} 应向 ${displayNameOf(state, manifest, remedy.creditorId)} 支付 ${yuanText(remedy.amountCents)}`;
-    case 'share-transfer':
-      return `${displayNameOf(state, manifest, remedy.to)} 以 ${yuanText(remedy.amountCents)} 取得 ${displayNameOf(state, manifest, remedy.from)} 的房产份额`;
+    case 'foreclose':
+      return '抵押的房子收来还贷';
     case 'discharge':
       return `解除义务 ${remedy.obligationId}`;
     case 'dismiss':

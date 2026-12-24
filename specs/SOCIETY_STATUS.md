@@ -218,7 +218,7 @@
 | 长活动切成有上限的检查点，打断和自省在检查点送到                                                                   | ●    | `--body`                                  | 脚本     | `checkpointIntervalMs` 切出安全点；`nextBodyBoundary` 把检查点、待送达信号、自省点与阈值穿越并入推进边界。证据：`interrupts.test.ts`、G5（班中私信不缩短班次）、`verify-body.mjs`                                                                                                                                                 |
 | 身体出事（生病、跌破阈值、断粮）当场打断，交回大脑                                                                 | ●    | `--body`                                  | 脚本     | `body-threshold`（immediate）与 `food-out`（immediate）在越过阈值时把活动意图交回；工资欠款/作废、self-condition 在下一检查点送达。证据：`interrupts.test.ts`、`routines.test.ts`                                                                                                                                                 |
 | 私信和点名事项按消息节奏叫醒，不打断进行中的活动                                                                   | ●    | `--addressed-wake` `--body`               | 脚本     | 有 `resident-interrupts-v1` 时 `messageWakeAt` 用 `nextCheckpointAt`：长活动中的私信在检查点送到，不中途打断。证据：`attention.test.ts`、`verify-body.mjs`（私信延迟 ≤ 检查点间隔 + 网格量子）                                                                                                                                    |
-| 钱上出事（欠薪、工资作废）、自设条件成立时，最迟在下一个检查点交回                                                 | ●    | `--body`                                  | 脚本     | `wage-unpaid`、`wage-voided`、`self-condition` 为 next-checkpoint 信号源，统一去重/节流/计算送达时刻。证据：`interrupts.test.ts`、`routines.test.ts`                                                                                                                                                                              |
+| 钱上出事（欠薪）、自设条件成立时，最迟在下一个检查点交回                                                           | ●    | `--body`                                  | 脚本     | `wage-unpaid`、`self-condition` 为 next-checkpoint 信号源，统一去重/节流/计算送达时刻。证据：`interrupts.test.ts`、`routines.test.ts`                                                                                                                                                                                             |
 | 居民自己约的醒来：空闲时的间隔、提醒、等到某个时刻                                                                 | ●    |                                           |          | `schedule.configure`、`schedule.remind`、`schedule.wait`                                                                                                                                                                                                                                                                          |
 | 每天一次的自省口（自选时段，长活动中在检查点照样醒，一句"照旧"即可）                                               | ●    | `--body`                                  | 脚本     | `daily-reflection` 每个模拟日一次，由检查点送达；`consumeDeliveredInterrupts` 记账已取。证据：`interrupts.test.ts`、`verify-body.mjs`（两日 `reflection.lastDay=1`）                                                                                                                                                              |
 | 停惯性和退出手头的事分开下、分开持久记下                                                                           | ●    | `--body`                                  | 脚本     | `routines.pause/cancel` 只改未来出勤；`body.stop/cancel` 只退出手头活动，经既有停止命令；两者都不触碰对方状态。证据：`routines.test.ts`、`body.test.ts`、G4/G6                                                                                                                                                                    |
@@ -2156,3 +2156,24 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 | 店欠了债                           | ●    | `firm-of-several` / 单测                | 散伙先发工钱、还欠款，不够的按份额各补；还不清的欠款按份额落到各人名下。一个人自己欠的债，法院不能划走合伙店的钱     |
 | 开局就有一家                       | ●    | `verify:loops`（`firm-of-several`）     | 陈记面馆两人六四分，管店的占六成                                                                                     |
 | 限制                               | ●    | 已知边界                                | 其余的人不肯签，留在镇上的人退不出来，只能去法院；共管的钱只能付钱，不能送货；一家最多 8 个人；人在别的镇时签不了字  |
+
+## 105. 断了头的机制清干净，房贷还不上有下文（2026-12-23）
+
+12-21 收掉居民的 `town feature` 命令树以后，很多机制没了入口。现在每一种要么接回来，要么连读它的那一头一起删了；`verify:orphans` 里“等着删”的清单已经空了。还没有真模型运行。
+
+| 代码让什么成立               | 状态 | 证据                                  | 说明                                                                                            |
+| ---------------------------- | ---- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 房贷少扣一期就告诉本人       | ●    | `verify:loops`（`house-loan-unpaid`） | 说清连着第几期、抵押的是哪处、下一期多少                                                        |
+| 连着 4 期不够，银行才起诉    | ●    | `verify:loops`（`house-loan-unpaid`） | 判之前还清就撤案；驳回或镇长撤案以后，30 天内不再告同一笔                                       |
+| 收不收房由法官定             | ●    | `verify:loops`（`house-loan-unpaid`） | 只能判收房（`foreclose`）或驳回。收房后房子归镇里，按估价抵贷款，多出来的归原房主，由镇里分期付 |
+| 镇里一次付不出给银行的全款   | ●    | `verify:loops`（`house-loan-unpaid`） | 能付多少付多少，其余是银行的损失；房主不再欠                                                    |
+| 按期还完，房子就解押         | ●    | `arrears.test.ts`                     | 从前只有自己动手还清才解押，自动扣完的一直押着，卖不掉                                          |
+| 人去世，剩下的房贷跟着房子走 | ●    | `arrears.test.ts`                     | 从前贷款一笔勾销，押却留在房子上                                                                |
+| 已有的房子算自己的本钱       | ●    | `verify:loops`（`house-loan-unpaid`） | 从前有房的人还要另有三成现金才借得到                                                            |
+| 一处房子只押给一个人         | ●    | `verify:loops`（`house-loan-unpaid`） | 第二个押主永远收不到                                                                            |
+| 欠债不够还，按数目分         | ●    | `justiceCredit.test.ts`               | 先发工钱，其余到期的债按欠款多少分，不看谁先告                                                  |
+| 法官案卷写的判法就是工具收的 | ●    | `justiceCredit.test.ts`               | 从前案卷写 `order_pay`、`enforce_obligation`，工具都不认                                        |
+| 租金押金写得成               | ●    | `verify:loops`（`signed-by-several`） | 一份约定两笔付款：先付，到期退回                                                                |
+| 无人继承的货不会锁死         | ●    | `workPutDown.test.ts`                 | 进国营店，没有国营店就清走                                                                      |
+
+删掉的：遗嘱、旧法院、旧的建房和生产流程、鱼塘和林地每天自己长、专利和配方授权、关注、评价回复。

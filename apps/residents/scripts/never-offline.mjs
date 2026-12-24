@@ -125,6 +125,8 @@ export const NEVER_OFFLINE = [
     why: '要借了钱到期还不上、拖过宽限，或者死时还欠着',
     sometimes: true,
     what: [
+      'EstateCashSettled',
+      'LoanAssumed',
       'DefaultedDebtSetOff',
       'DefaultedLoanRecovered',
       'DefaultedLoanWrittenOff',
@@ -264,22 +266,5 @@ export const NEVER_OFFLINE = [
   {
     why: '审计对账时从日志重算出来，镇上平时不带着',
     what: ['OpenSocietyState.balanceOfPayments'],
-  },
-  {
-    why: '没有人进得去，也不再需要：等着删，不许再加',
-    what: [
-      'AttestedReviewReplied',
-      'EstateCashClosed',
-      'EstateCashSettled',
-      'HouseholdDurableRepaired',
-      'InventionRegistered',
-      'KnowledgeLicenseGranted',
-      'KnowledgeTransferred',
-      'MessageRead',
-      'MeteredAccessLicensed',
-      'NetworkAssetChanged',
-      'OpenSocietyState.follow',
-      'PaymentRequestChanged',
-    ],
   },
 ];

@@ -1123,6 +1123,17 @@ function dischargeable(state: AgreementsState, subject: CaseSubject): ReadonlySe
   );
 }
 
+const LOAN_REF = 'loan:';
+export const loanRef = (loanId: string): string => `${LOAN_REF}${loanId}`;
+
+/** The loans the town's bank is suing over in this case, if it is one of its own. */
+export const bankLoansOf = (c: Case, townId: string | undefined): readonly string[] =>
+  c.subject.kind !== 'wrong' || c.filerId !== townId
+    ? []
+    : c.subject.refs.flatMap((ref) =>
+        ref.startsWith(LOAN_REF) ? [ref.slice(LOAN_REF.length)] : [],
+      );
+
 /** The side a ruling goes against: the one ordered to pay, else the one whose claim fell. */
 function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsState): string {
   const pays = remedies.flatMap((r) =>
@@ -1133,10 +1144,10 @@ function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsSt
         : [],
   );
   if (pays.length > 0) return pays.includes(c.respondentId) ? c.respondentId : c.filerId;
-  // Nobody pays: the filer got a share bought out, or was let off what they owed; else nothing.
+  // Nobody pays: the filer got the pledged house, or was let off what they owed; else nothing.
   const won = remedies.some(
     (r) =>
-      r.kind === 'share-transfer' ||
+      r.kind === 'foreclose' ||
       (r.kind === 'discharge' && state.obligations[r.obligationId]?.debtorId === c.filerId),
   );
   return won ? c.respondentId : c.filerId;
@@ -1169,12 +1180,8 @@ export function ruleCase(input: {
     readonly to?: string;
     readonly amountCents: number;
   }[];
-  /** Shares the ruling moves (court-ordered buyouts), for the caller to register. */
-  readonly shareOrders: readonly {
-    readonly propertyId: string;
-    readonly from: string;
-    readonly to: string;
-  }[];
+  /** The bank loans whose pledged house goes for them, for the caller to carry out. */
+  readonly foreclosed: readonly string[];
   /** Who bears the filing fee, when it is still to be paid (to the filer, or to the treasury). */
   readonly fee?: { readonly from: string; readonly to: string; readonly amountCents: number };
 }> {
@@ -1191,7 +1198,8 @@ export function ruleCase(input: {
   const canDischarge = dischargeable(input.state, c.subject);
   const events: AgreementEvent[] = [];
   const transfers: { from: string; to?: string; amountCents: number }[] = [];
-  const shareOrders: { propertyId: string; from: string; to: string }[] = [];
+  const foreclosed: string[] = [];
+  const loans = bankLoansOf(c, input.treasuryId);
   const held = new Map<string, number>();
   const take = (party: string, amount: number) => {
     const left = held.get(party) ?? Math.max(0, Math.floor(input.available(party)));
@@ -1220,6 +1228,10 @@ export function ruleCase(input: {
     return refuse(refusal('case:dismiss-stands-alone'));
   for (const remedy of input.remedies) {
     if (!allowed.has(remedy.kind)) return refuse(refusal('case:remedy-not-allowed'));
+    // The loan stands on the bank's books and the house stands for it: a sum ordered beside them
+    // would be owed twice.
+    if ((remedy.kind === 'foreclose') !== loans.length > 0 && remedy.kind !== 'dismiss')
+      return refuse(refusal('case:foreclose-is-for-bank-loans'));
     if (remedy.kind === 'transfer') {
       if (!parties.has(remedy.from) || !parties.has(remedy.to) || remedy.from === remedy.to)
         return refuse(refusal('case:transfer-parties'));
@@ -1245,15 +1257,8 @@ export function ruleCase(input: {
       if (!Number.isSafeInteger(remedy.dueAt) || remedy.dueAt < input.at)
         return refuse(refusal('case:judgment-due'));
       judgmentDebt(remedy.debtorId, remedy.creditorId, remedy.amountCents, remedy.dueAt);
-    } else if (remedy.kind === 'share-transfer') {
-      if (!parties.has(remedy.from) || !parties.has(remedy.to) || remedy.from === remedy.to)
-        return refuse(refusal('case:share-parties'));
-      if (!cents(remedy.amountCents)) return refuse(refusal('case:amount'));
-      // A buyout stands only when paid in full: the share and its price move together.
-      const paid = take(remedy.to, remedy.amountCents);
-      if (paid < remedy.amountCents) return refuse(refusal('case:share-buyer-cannot-pay'));
-      transfers.push({ from: remedy.to, to: remedy.from, amountCents: paid });
-      shareOrders.push({ propertyId: remedy.propertyId, from: remedy.from, to: remedy.to });
+    } else if (remedy.kind === 'foreclose') {
+      foreclosed.push(...loans);
     } else if (remedy.kind === 'discharge') {
       const o = input.state.obligations[remedy.obligationId];
       if (o === undefined || !canDischarge.has(o.id))
@@ -1319,7 +1324,7 @@ export function ruleCase(input: {
     ok: true,
     events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
     transfers,
-    shareOrders,
+    foreclosed,
     ...(fee === undefined ? {} : { fee }),
   };
 }

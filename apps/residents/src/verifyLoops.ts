@@ -1955,6 +1955,25 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         filed.respondentId === c && filed.subject.kind === 'obligation',
         'the claim is not on c',
       );
+
+      // A deposit is two payments in one agreement: there now, and back when the room is left.
+      await ctx.mustOk(a, 'propose_agreement', {
+        to_person: b,
+        template: 'joint',
+        text: '租房押金：先付 60 元，两天后退房时退回。',
+        payments: [
+          { from_person: b, to_person: a, amount_yuan: 60, due_time: '1 小时后' },
+          { from_person: a, to_person: b, amount_yuan: 60, due_time: '2 天后' },
+        ],
+      });
+      const deposit = last().id;
+      await answer(b, deposit, true);
+      const met = () => owedUnder(deposit).filter((one) => one.status === 'fulfilled').length;
+      ctx.advance(2 * HOUR_MS);
+      need(met() === 1, 'the deposit was not paid');
+      await ctx.fundFromRichest(a, 60);
+      ctx.advance(2 * DAY_MS);
+      need(met() === 2, 'the deposit did not come back');
     },
   },
   {
@@ -2536,6 +2555,136 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '判得公道。',
       });
       ctx.assertNoMoneyFromOutside(before, 'governance-and-court');
+    },
+  },
+  {
+    id: 'house-loan-unpaid',
+    domain: 'governance-court',
+    description:
+      'Two borrow on their houses and stop paying: told each time, then sued; one pays up and keeps the house, the other loses it by a ruling and gets back what it was worth beyond the debt',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const titles = () => Object.values(propertyRegistryOf(world()).records);
+      const loansOf = (id: string) =>
+        Object.values(world().bank!.loans).filter((loan) => loan.borrowerAgentId === id);
+      const suitOf = (id: string) =>
+        Object.values(runtime.state.agreements!.cases).find((c) => c.respondentId === id);
+      const judgeNow = () =>
+        world().publicGovernance!.authority.offices!.seats.judge!.holder!.residentId;
+      const { enterprises, agents } = world();
+      const employed = new Set(Object.values(enterprises).flatMap((one) => one.employeeAgentIds));
+      const isPaid = (id: string) => agents[id]?.job != null || employed.has(id as never);
+      const owners = [...new Set(titles().map((one) => one.holderId))].filter(
+        (id) => id !== judgeNow() && ctx.wakeableIds.includes(id),
+      );
+      // Nobody pays these two while the instalments fall due.
+      owners.sort((a, b) => Number(isPaid(a)) - Number(isPaid(b)));
+      const [keeps, loses] = owners as [string, string];
+      const friend = ctx.wakeableIds.find((id) => id !== judgeNow() && !owners.includes(id))!;
+      const houseOf = (id: string) => titles().find((one) => one.holderId === id)!;
+      const pledged = [keeps, loses].map((id) => houseOf(id).propertyId);
+      const meals = Object.values(world().residentCommerce!.offers)
+        .filter((o) => o.active && o.placeId !== undefined)
+        .filter((o) => ['大米', '挂面', '面粉'].includes(o.commodity))
+        .sort((a, b) => (b.shelf ?? b.maxQuantity) - (a.shelf ?? a.maxQuantity))[0]!;
+      await ctx.mustOk(keeps, 'go_to', { destination: meals.placeId! });
+      await ctx.goToAndArrive(loses, meals.placeId!);
+      for (const id of [keeps, loses])
+        await ctx.mustOk(id, 'market_buy', { item_or_offer_id: meals.id, quantity: 6 });
+      for (const id of [keeps, loses])
+        await ctx.goToAndArrive(id, world().agents[id]!.residenceLocationId!);
+      for (const [index, id] of [keeps, loses].entries()) {
+        const lend = 30_000;
+        const borrowed = await ctx.call(id, 'bank_account', {
+          action: 'borrow',
+          amount_yuan: lend,
+          collateral_id: pledged[index],
+        });
+        if (!borrowed.ok) throw new Error(`no loan on the house: ${borrowed.content}`);
+        const again = await ctx.call(id, 'bank_account', {
+          action: 'borrow',
+          amount_yuan: lend,
+          collateral_id: pledged[index],
+        });
+        if (again.ok) throw new Error('one house was pledged twice');
+      }
+      /** They eat and sleep, and whatever money they come by goes to the friend. */
+      const pennilessDay = async () => {
+        for (const id of [keeps, loses]) {
+          await ctx.call(id, 'eat_or_use', { item: meals.commodity, quantity: 1 });
+          const spare = Math.floor(ctx.balanceOf(id)) / 100;
+          if (spare > 0)
+            await ctx.mustOk(id, 'transfer_pay', {
+              to_account: friend,
+              amount_yuan: spare,
+              purpose: 'gift',
+            });
+          await ctx.call(id, 'sleep_or_rest', { action: 'sleep', hours: 8 });
+        }
+        ctx.advance(24 * HOUR_MS);
+      };
+      const told = () =>
+        [keeps, loses].map((id) => {
+          const { pending = [], delivered = [] } = runtime.state.residents[id]?.attention ?? {};
+          return (
+            pending.some((one) => one.type === 'mortgage-short') ||
+            delivered.some((one) => one.startsWith('mortgage-short:'))
+          );
+        });
+      await pennilessDay();
+      if (!told().every(Boolean)) throw new Error('nobody was told that an instalment fell short');
+      if (suitOf(loses) !== undefined) throw new Error('sued over the first missed instalment');
+      for (let day = 0; day < 5 && suitOf(loses) === undefined; day += 1) await pennilessDay();
+      const missed = loansOf(loses)[0]!.missedPayments;
+      const suit = suitOf(loses);
+      if (suit?.status !== 'open' || missed < 4)
+        throw new Error(`no suit after ${missed} missed instalments`);
+
+      await ctx.mustOk(friend, 'transfer_pay', {
+        to_account: keeps,
+        amount_yuan: 30_100,
+        purpose: 'gift',
+      });
+      await ctx.mustOk(keeps, 'bank_account', { action: 'repay', amount_yuan: 30_100 });
+      ctx.advance(HOUR_MS);
+      if (suitOf(keeps)?.status !== 'withdrawn' || houseOf(keeps).liens.length > 0)
+        throw new Error('who paid up is still sued, or their house still pledged');
+
+      const judge = judgeNow();
+      const table = (await ctx.mustOk(judge, 'query_table', { topic: 'gov' })).content;
+      if (!table.includes(suit.id)) throw new Error('the judge does not see the case');
+      const money = await ctx.call(judge, 'court_case', {
+        action: 'rule',
+        case_id: suit.id,
+        text: '还钱',
+        remedies: [{ kind: 'transfer', amount_yuan: 2_000 }],
+      });
+      if (money.ok) throw new Error('a sum was ordered beside the loan: owed twice');
+      const before = ctx.totalDomesticMoneyCents();
+      const ruled = await ctx.mustOk(judge, 'court_case', {
+        action: 'rule',
+        case_id: suit.id,
+        text: '四期没还，房子收来还贷',
+        remedies: [{ kind: 'foreclose' }],
+      });
+      ctx.assertNoMoneyFromOutside(before, 'house-loan-unpaid');
+      if (!ruled.content.includes('收归镇里'))
+        throw new Error(`the judge is not told what became of the house: ${ruled.content}`);
+      const house = propertyRegistryOf(world()).records[pledged[1]!]!;
+      if (house.holderId !== 'public' || house.liens.length > 0)
+        throw new Error('the ruling did not move the title');
+      if (loansOf(loses).some((loan) => loan.status === 'active' || loan.status === 'defaulted'))
+        throw new Error('the house is gone and the loan still stands');
+      const owed = () =>
+        Object.values(runtime.state.agreements!.obligations).find(
+          (o) => o.source.id === suit.id && o.creditorId === loses,
+        );
+      if (owed()?.debtorId !== 'public')
+        throw new Error('what the house was worth beyond the debt is not owed to its owner');
+      const had = ctx.balanceOf(loses);
+      ctx.advance(48 * HOUR_MS);
+      if (!(ctx.balanceOf(loses) > had)) throw new Error('the town pays nothing of it');
     },
   },
   {

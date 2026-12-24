@@ -239,7 +239,12 @@ export function sourcesOf(
   for (const firm of Object.values(world.enterprises)) {
     // An owner takes from their own shop for themselves, not for another firm.
     const own = !forFirm && firm.ownerAgentId === actorId && firm.status === 'active';
-    if (own && (firm.inventory[good] ?? 0) >= 1) sources.push([firm.enterpriseId, firm.name]);
+    if (own && (firm.inventory[good] ?? 0) >= 1)
+      sources.push([
+        ...(firm.placeId === undefined ? [] : [firm.placeId]),
+        firm.enterpriseId,
+        firm.name,
+      ]);
   }
   for (const offer of Object.values(world.residentCommerce?.offers ?? {})) {
     if (!offer.active || offer.commodity !== good || offer.sellerId === actorId) continue;

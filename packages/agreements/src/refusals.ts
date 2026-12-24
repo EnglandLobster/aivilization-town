@@ -37,6 +37,7 @@ declare module '@aivilization/sim-core' {
     'case:discharge-subject': null;
     'case:dismiss-stands-alone': null;
     'case:fine-party': null;
+    'case:foreclose-is-for-bank-loans': null;
     'case:judgment-due': null;
     'case:judgment-parties': null;
     'case:name-one-payment': null;
@@ -46,8 +47,6 @@ declare module '@aivilization/sim-core' {
     'case:not-the-respondent': null;
     'case:remedies': null;
     'case:remedy-not-allowed': null;
-    'case:share-buyer-cannot-pay': null;
-    'case:share-parties': null;
     'case:transfer-parties': null;
     'case:unknown': null;
     'case:unknown-agreement': null;

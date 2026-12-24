@@ -67,6 +67,8 @@ export type CreditHistory = {
 
 /** Account owner id of the town bank in the economy accounting model. */
 export const TOWN_BANK_ACCOUNT_OWNER_ID = 'town-bank';
+/** The pledge of a house for a loan of the town's bank, on the house's title. */
+export const mortgageLienIdFor = (loanId: string): string => `lien:mortgage:${loanId}`;
 
 /**
  * Tolerance for floating-point dust on aggregate money fields. Decision

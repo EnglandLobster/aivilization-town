@@ -11,6 +11,7 @@
  *
  * Also the shared result and money helpers of the other block Ⅱ handlers.
  */
+import { mortgageLienIdFor } from '@aivilization/credit';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   createAccountingTransaction,
@@ -97,6 +98,17 @@ export function balancedTransaction(
 
 export function propertyRegistryOf(projection: WorldProjection): PropertyRegistryState {
   return w3PropertyStateOf(projection).property ?? emptyPropertyRegistry();
+}
+
+/** The house pledged to the town's bank for a loan, by its title. */
+export function mortgagedTitleOf(
+  projection: WorldProjection,
+  loanId: string,
+): PropertyRecord | undefined {
+  const lienId = mortgageLienIdFor(loanId);
+  return Object.values(propertyRegistryOf(projection).records).find((record) =>
+    record.liens.some((lien) => lien.lienId === lienId),
+  );
 }
 
 /** The fee a sale pays the treasury, from the definition's basis points. */
@@ -300,35 +312,6 @@ export function handleSaleConsent(input: {
     ],
     { propertyId: input.propertyId, consented: { buyerId: input.buyerId, price } },
   );
-}
-
-/** A share the court ordered moved from one co-owner to another (its price paid by the ruling). */
-export function courtShareTransferFact(input: {
-  readonly projection: WorldProjection;
-  readonly propertyId: string;
-  readonly fromId: string;
-  readonly toId: string;
-  readonly at: number;
-}): W3PropertyHandlerResult {
-  const record = propertyRegistryOf(input.projection).records[input.propertyId];
-  if (record === undefined) return w3Refused(refusal('property:unknown-property'));
-  if (record.shares === undefined) return w3Refused(refusal('property:not-held-in-shares'));
-  if (propertyShareOf(record, input.fromId) === 0) return w3Refused('property:share-not-held');
-  if (record.liens.some((lien) => lien.shareOf === input.fromId))
-    return w3Refused('property:lien-blocks-share');
-  return w3Accepted([
-    {
-      type: 'PropertySharesChanged',
-      payload: {
-        propertyId: input.propertyId,
-        reason: 'court',
-        record: withShareMoved(record, input.fromId, [input.toId], input.at),
-        fromId: input.fromId,
-        toId: input.toId,
-        at: input.at,
-      },
-    },
-  ]);
 }
 
 /** A lien the holder grants (a pledge, or the security an agreement or a bank mortgage registers). */

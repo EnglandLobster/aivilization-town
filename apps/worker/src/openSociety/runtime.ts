@@ -3,6 +3,7 @@ import {
   buildHouseholdMutualAidEvents,
   decideTownBankLoanRepay,
   decideTownBankMortgageBorrow,
+  settleMortgages,
 } from './mortgage';
 import {
   isAttentionWake,
@@ -2546,6 +2547,7 @@ export class OpenSocietyRuntime {
     this.settleDepreciation();
     this.servePassersBy();
     this.settleOnlineSales();
+    this.settleMortgages();
     this.settleAgreements();
     this.settleServices();
     this.settleOrderConfirmations();
@@ -2873,6 +2875,7 @@ export class OpenSocietyRuntime {
     this.settleDepreciation();
     this.servePassersBy();
     this.settleOnlineSales();
+    this.settleMortgages();
     this.settleAgreements();
     this.settleServices();
     this.settleOrderConfirmations();
@@ -4022,6 +4025,20 @@ export class OpenSocietyRuntime {
       | { readonly dayLengthMs?: number }
       | undefined;
     return calendar?.dayLengthMs ?? 86_400_000;
+  }
+  /** What the bank does about house loans that are paid off, or are not being paid. */
+  private settleMortgages(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `mortgages-${now}-${this.state.revision}`;
+    const effects = settleMortgages({ state: this.state, manifest: this.manifest, requestId });
+    if (effects === undefined) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.mortgages',
+      withAddressedWakes(this.state, this.manifest.policy, effects, 'system', now),
+      { at: now },
+    );
   }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;

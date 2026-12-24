@@ -1,4 +1,5 @@
-import { estateTitleFacts } from './residentEstateTitles';
+import { mortgagedTitleOf } from './handlers/property';
+import { estateTitleFacts, heirsOfTitles } from './residentEstateTitles';
 import {
   effectiveController,
   ESTATE_SETTLEMENT_SOURCE_VERSION,
@@ -153,8 +154,8 @@ const holderKey = (h: EstateHolder) => ('id' in h ? `${h.kind}:${h.id}` : h.kind
  *
  * 1. open dealings close by their rule (`closeCommerceOfDeceased`), paying the estate or the living;
  * 2. the bank deposit is paid into the estate; bank loans are repaid from it, interest first; what
- *    the estate cannot pay, and the unpaid rest of the wages owed to it, are written off as the
- *    creditor's recorded loss;
+ *    the estate cannot pay goes with the house it is pledged on, else it is written off as the
+ *    creditor's recorded loss, as is the unpaid rest of the wages owed to it;
  * 3. an enterprise the dead resident wholly owned, with nobody employed and nothing owed, closes:
  *    its cash and goods join the estate (any other enterprise is kept, and reported);
  * 4. the rest passes to the heirs, else to the public, or leaves with whoever left.
@@ -370,6 +371,21 @@ function settlementPayload(
         if (split.status === 'repaid') continue;
         principal = split.nextPrincipal;
         interest = split.nextAccruedInterest;
+      }
+      // What is left of a loan a house is pledged for goes with the house, to whoever inherits it.
+      const heirs = heirsOfTitles({
+        projection: w,
+        ...(householdSuccession === undefined ? {} : { householdSuccession }),
+      });
+      if (heirs.basis !== 'public' && mortgagedTitleOf(w, loan.loanId) !== undefined) {
+        bank.push({
+          type: 'LoanAssumed',
+          loanId: asLoanId(loan.loanId),
+          borrowerAgentId: asAgentId(id),
+          heirAgentId: asAgentId(heirs.toIds[0]!),
+          assumedAt: at,
+        });
+        continue;
       }
       bank.push(
         defaulted
@@ -894,6 +910,7 @@ export function applyResidentEstateProjection(
           : ev.type === 'LoanRepaid' ||
               ev.type === 'LoanWrittenOff' ||
               ev.type === 'DefaultedLoanRecovered' ||
+              ev.type === 'LoanAssumed' ||
               ev.type === 'DefaultedLoanWrittenOff'
             ? [ev.borrowerAgentId]
             : // The dead's idle interest period closes with nothing paid.

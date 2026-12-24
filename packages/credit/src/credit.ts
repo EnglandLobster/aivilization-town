@@ -154,6 +154,14 @@ export type CreditExtendedDomainEvent =
       readonly outstandingInterest: number;
     }
   | {
+      /** Whoever inherits the house pledged for a loan owes what is left of it. */
+      readonly type: 'LoanAssumed';
+      readonly loanId: LoanId;
+      readonly borrowerAgentId: AgentId;
+      readonly heirAgentId: AgentId;
+      readonly assumedAt: number;
+    }
+  | {
       /**
        * Time-weighted deposit interest for every depositor settling this
        * cadence, zero amounts included (each listed period is closed and a new
@@ -748,6 +756,19 @@ export function applyCreditEvent(state: BankState | undefined, event: CreditEven
         loans: {
           ...current.loans,
           [event.loanId]: { ...loan, status: 'written-off', lastAccrualAt: event.writtenOffAt },
+        },
+      });
+    }
+    case 'LoanAssumed': {
+      const current = requireState(state, event.type);
+      const loan = current.loans[event.loanId];
+      if (loan === undefined || loan.borrowerAgentId !== event.borrowerAgentId)
+        throw new Error(`loan to assume is not on the book ${event.loanId}`);
+      return normalizeBankState({
+        ...current,
+        loans: {
+          ...current.loans,
+          [event.loanId]: { ...loan, borrowerAgentId: event.heirAgentId },
         },
       });
     }

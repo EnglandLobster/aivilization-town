@@ -208,6 +208,11 @@ export function decideLienRegistration(input: {
     return refuse('property:lien-kind');
   if (record.liens.some((lien) => lien.lienId === input.lien.lienId))
     return refuse('property:duplicate-lien');
+  // It answers for one debt at a time: whoever holds a second pledge could never take it.
+  if (
+    record.liens.some((lien) => lien.shareOf === undefined || lien.shareOf === input.lien.shareOf)
+  )
+    return refuse(refusal('property:pledged-already'));
   // A property held in shares is pledged share by share: each co-owner pledges only their own.
   if (record.shares !== undefined) {
     if (input.lien.shareOf === undefined) return refuse('property:co-owned-pledge-names-a-share');

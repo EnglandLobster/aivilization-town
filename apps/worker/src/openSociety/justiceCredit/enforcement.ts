@@ -4,13 +4,19 @@
  *
  * Invariants:
  * - Elected resident judges decide from the closed remedy list; NO LLM judge is ever invoked.
- * - Every cash transfer, inventory seizure, and mortgage foreclosure is balanced
- *   (`ResidentAgreementSettled` or `evaluateMortgageForeclosure`, `moneySupplyDelta === 0`).
+ * - Every cash transfer and inventory seizure is balanced (`ResidentAgreementSettled`); a pledged
+ *   house that goes for a bank loan is in `mortgage/arrears.ts`.
  * - Wages come first, then everybody whose debt is due, by its size (`takeForDebts`). What is not
  *   covered stays owed under the same number and is taken from what comes in later.
  */
 import { type RefusalReason } from '@aivilization/sim-core';
-import type { Case, Obligation, AgreementEvent } from '@aivilization/agreements';
+import {
+  bankLoansOf,
+  type AgreementEvent,
+  type Case,
+  type Obligation,
+} from '@aivilization/agreements';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
 import {
@@ -25,10 +31,7 @@ import {
 } from '@aivilization/world';
 import { localLowestCounterPriceCents, outsideAskCents } from '../aiNative/sourcing';
 import { mergeStepEffects } from '../agreements/settlement';
-import {
-  findMortgageLienForLoan,
-  MORTGAGE_FORECLOSURE_MISSED_THRESHOLD,
-} from '../mortgage/mortgage';
+import { mortgageAtStake } from '../mortgage/arrears';
 import { applyOpenSocietyEffects } from '../state';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { centsToYuan, formatTownTime, residentNameOf } from '../aiNative/selfHeal';
@@ -84,23 +87,21 @@ export function buildCaseJudgeDossier(input: {
       })),
     }));
 
-  const delinquentMortgages = Object.values(w.bank?.loans ?? {})
-    .filter(
-      (l) =>
-        l.borrowerAgentId === kase.respondentId &&
-        l.status !== 'repaid' &&
-        (isUnresolvedDefault(l) || l.missedPayments >= MORTGAGE_FORECLOSURE_MISSED_THRESHOLD),
-    )
-    .map((l) => {
-      const lien = findMortgageLienForLoan(w, l.loanId);
-      return {
-        loanId: l.loanId,
-        propertyId: lien?.propertyId ?? null,
-        outstandingYuan: centsToYuan(Math.ceil(outstandingLoanDebt(l))),
-        missedPayments: l.missedPayments,
-        unresolvedDefault: isUnresolvedDefault(l),
-      };
-    });
+  const bankLoans = bankLoansOf(kase, PUBLIC_CREDITOR).flatMap((loanId) => {
+    const stake = mortgageAtStake({ state, manifest, policies, loanId });
+    return stake === undefined
+      ? []
+      : [
+          {
+            loanId,
+            propertyId: stake.record.propertyId,
+            missedPayments: stake.loan.missedPayments,
+            debtYuan: centsToYuan(stake.debtCents),
+            houseWorthYuan: centsToYuan(stake.worthCents),
+            goesBackToOwnerYuan: centsToYuan(stake.overCents),
+          },
+        ];
+  });
 
   const judgmentDebts = Object.values(state.agreements?.obligations ?? {})
     .filter(
@@ -116,11 +117,11 @@ export function buildCaseJudgeDossier(input: {
       dueAt: formatTownTime(o.dueAt, dayMs),
     }));
 
-  const obligationForEnforce =
+  const discharged =
     kase.subject.kind === 'obligation'
-      ? state.agreements?.obligations[kase.subject.id]
+      ? kase.subject.id
       : evidence.obligations.length === 1
-        ? state.agreements?.obligations[evidence.obligations[0]!]
+        ? evidence.obligations[0]
         : undefined;
 
   return {
@@ -163,25 +164,20 @@ export function buildCaseJudgeDossier(input: {
       cashYuan: centsToYuan(respondentAgent?.balance ?? 0),
       enterprises: ownedEnts,
       properties: respondentProps,
-      ...(delinquentMortgages.length === 0 ? {} : { delinquentMortgages }),
     },
     ...(judgmentDebts.length === 0 ? {} : { judgmentDebts }),
-    closedRemedies: [
-      { kind: 'dismiss' },
-      { kind: 'order_pay', from: kase.respondentId, to: kase.filerId, amount: '<金额> 元' },
-      ...(obligationForEnforce === undefined
-        ? []
-        : [{ kind: 'enforce_obligation', obligation: obligationForEnforce.id }]),
-      {
-        kind: 'judgment-obligation',
-        debtor: kase.respondentId,
-        creditor: kase.filerId,
-        amount: '<金额> 元',
-        due: '3 天后',
-      },
-      { kind: 'fine', from: kase.respondentId, amount: '<金额> 元' },
-    ],
-    ...(policies.credit === undefined ? {} : { mortgageForeclosureSupported: true }),
+    ...(bankLoans.length === 0 ? {} : { bankLoans }),
+    // In the words of the court_case tool.
+    remedies:
+      bankLoans.length > 0
+        ? [{ kind: 'foreclose' }, { kind: 'dismiss' }]
+        : [
+            { kind: 'dismiss' },
+            { kind: 'transfer', amount_yuan: '<元>' },
+            { kind: 'judgment-obligation', amount_yuan: '<元>', due_time: '3 天后' },
+            ...(discharged === undefined ? [] : [{ kind: 'discharge', obligation_id: discharged }]),
+            { kind: 'fine', amount_yuan: '<元>' },
+          ],
   };
 }
 

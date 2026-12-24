@@ -241,7 +241,7 @@ export const CASE_REMEDY_KINDS = [
   'judgment-obligation',
   'discharge',
   'dismiss',
-  'share-transfer',
+  'foreclose',
 ] as const;
 export type CaseRemedyKind = (typeof CASE_REMEDY_KINDS)[number];
 

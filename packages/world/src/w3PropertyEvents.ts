@@ -138,7 +138,7 @@ export type ConstructionCompletedPayload = {
  */
 export type PropertySharesChangedPayload = {
   readonly propertyId: string;
-  readonly reason: 'share-sale' | 'sale-consent' | 'foreclosure' | 'court';
+  readonly reason: 'share-sale' | 'sale-consent' | 'foreclosure';
   readonly record: PropertyRecord;
   readonly fromId?: string;
   readonly toId?: string;

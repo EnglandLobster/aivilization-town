@@ -88,7 +88,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   }),
   tool(
     'cases.rule',
-    'As the judge of a case, rule with your reasons and remedies from the closed list: transfer {from, to, amount} (paid up to what the payer holds, the rest becomes a debt), fine {from, amount} (to the treasury), judgment-obligation {debtor, creditor, amount, due}, discharge {obligation}, or dismiss. The engine carries them out at once.',
+    'As the judge of a case, rule with your reasons and remedies from the closed list: transfer {from, to, amount} (paid up to what the payer holds, the rest becomes a debt), fine {from, amount} (to the treasury), judgment-obligation {debtor, creditor, amount, due}, discharge {obligation}, foreclose (a bank loan case: the pledged house goes for the loan), or dismiss. The engine carries them out at once.',
     true,
     {
       ref: ref('The case (C-id)'),

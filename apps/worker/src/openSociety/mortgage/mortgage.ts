@@ -1,6 +1,6 @@
 /**
  * Town-bank property mortgage origination, unified active/defaulted loan repayment with automatic
- * lien release, and overdue foreclosure evaluation (`mortgage/mortgage.ts`).
+ * lien release. What happens to a loan that is not paid is in `arrears.ts`.
  *
  * Money conservation & replay invariants:
  * - Every loan disbursement emits the canonical `LoanIssued` event (bank -> borrower, M untouched).
@@ -18,6 +18,7 @@ import {
   decideRecoverDefaultedLoan,
   decideRepayLoan,
   isUnresolvedDefault,
+  mortgageLienIdFor,
   outstandingLoanDebt,
   resolveCreditLimitForBank,
   totalDeposits,
@@ -74,9 +75,6 @@ export const MORTGAGE_DOWN_PAYMENT_RATIO = 0.3;
 export const MORTGAGE_MAX_LTV_RATIO = 0.7;
 export const MORTGAGE_RATE_MULTIPLIER = 0.75;
 export const MORTGAGE_TERM_MULTIPLIER = 2;
-export const MORTGAGE_FORECLOSURE_MISSED_THRESHOLD = 3;
-
-export const mortgageLienIdFor = (loanId: string): string => `lien:mortgage:${loanId}`;
 
 export type MortgagePlan = {
   readonly ref: string;
@@ -111,7 +109,11 @@ export function resolveHeldMortgageCollateral(
   );
 }
 
-/** Total basis value of a property (grant/sale price + estimated 60㎡ build value if unbuilt land). */
+/**
+ * What a property comes to: the land at its highest known price and a house on it at what building
+ * one costs now. Land to build on counts with a 60㎡ house, since the loan is what builds it;
+ * `asItStands` counts only a house that is there. A house that was sold is worth what it sold for.
+ */
 export function estimateCollateralValueCents(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -119,19 +121,29 @@ export function estimateCollateralValueCents(input: {
   readonly actorId: string;
   readonly record: PropertyRecord;
   readonly areaSqm?: number;
+  readonly asItStands?: true;
 }): number {
   const w = input.state.world;
   const registry = propertyRegistryOf(w);
   const p = w3PropertyStateOf(w);
   const lastPrice = registry.lastPrice[input.record.propertyId]?.price ?? 0;
+  if (input.record.rightKind === 'building-title' && lastPrice > 0) return lastPrice;
   const grantPrice = p.landGrants?.[input.record.parcelId]?.price ?? 0;
   const landTerm = input.manifest.townDefinition?.w3?.landGrant?.parcels?.find(
     (entry) => entry.parcelId === input.record.parcelId,
   );
   const floorPrice = landTerm?.floorPrice ?? 0;
   const landValue = Math.max(lastPrice, grantPrice, floorPrice);
-  const areaSqm = input.areaSqm ?? landTerm?.areaSqm ?? 60;
-  const buildEstimate = estimateBuildCents(input, Math.min(Math.max(areaSqm, 40), 100)) ?? 0;
+  const standing = Object.values(w.premises?.builtStock?.buildings ?? {}).find(
+    (building) => building.parcelId === input.record.parcelId,
+  );
+  if (input.asItStands && standing === undefined && input.record.rightKind !== 'building-title')
+    return Math.max(landValue, 1);
+  const areaSqm =
+    (input.asItStands
+      ? standing?.floors.reduce((sum, { areaM2 }) => sum + areaM2, 0)
+      : undefined) ?? Math.min(Math.max(input.areaSqm ?? landTerm?.areaSqm ?? 60, 40), 100);
+  const buildEstimate = estimateBuildCents(input, areaSqm) ?? 0;
   return Math.max(landValue + buildEstimate, 1);
 }
 
@@ -199,10 +211,7 @@ export function buildMortgagePlans(input: {
   // 1. Plans for properties/parcels the actor already holds.
   for (const record of Object.values(registry.records)) {
     if (record.holderId !== input.actorId) continue;
-    const landEquity = Math.max(
-      registry.lastPrice[record.propertyId]?.price ?? 0,
-      p.landGrants?.[record.parcelId]?.price ?? 0,
-    );
+    const ownCents = estimateCollateralValueCents({ ...input, record, asItStands: true });
     const areaSqm =
       input.manifest.townDefinition?.w3?.landGrant?.parcels?.find(
         (entry) => entry.parcelId === record.parcelId,
@@ -218,18 +227,18 @@ export function buildMortgagePlans(input: {
     const downRequiredCents = Math.ceil(totalCents * MORTGAGE_DOWN_PAYMENT_RATIO);
     const maxLtvCents = Math.floor(totalCents * MORTGAGE_MAX_LTV_RATIO);
     const maxLoanCents = Math.min(maxLtvCents, reserveCap);
-    const availableEquityCents = liquidCents + landEquity;
-    const hasLien = record.liens.some((l) => l.kind === 'mortgage');
+    const availableEquityCents = liquidCents + ownCents;
+    const hasLien = record.liens.length > 0;
     const reason = hasDefault
       ? '存在未结清违约贷款'
       : hasLien
-        ? '该不动产已存在按揭抵押'
+        ? '已经抵押出去了'
         : openCount >= policy.maxLoansPerAgent
           ? `已达贷款笔数上限（${policy.maxLoansPerAgent} 笔）`
           : maxLoanCents <= 0
             ? '镇银行可贷准备金不足'
             : availableEquityCents < downRequiredCents
-              ? `自有资金+土地净值不足 30% 首付（还差 ${centsToYuan(downRequiredCents - availableEquityCents)} 元）`
+              ? `自有资金加已有的地和房不足 30% 首付（还差 ${centsToYuan(downRequiredCents - availableEquityCents)} 元）`
               : null;
     plans.push({
       ref: record.parcelId,
@@ -379,21 +388,18 @@ export function decideTownBankMortgageBorrow(input: {
       message: `未在你名下找到地块或房产「${input.collateralRef}」。请先取得地块使用权后再申请抵押按揭。`,
     };
   }
-  if (record.liens.some((l) => l.kind === 'mortgage')) {
+  if (record.liens.length > 0) {
     return {
       ok: false,
       error: refusal('collateral-already-mortgaged'),
-      message: `不动产 ${record.propertyId} 已存在按揭抵押，无法重复抵押。`,
+      message: `${record.propertyId} 已经抵押出去了，不能再抵押一次。`,
     };
   }
 
-  // 3. LTV (<= 70%) & down-payment (>= 30% using cash + deposit + paid land equity).
+  // 3. LTV (<= 70%) & down-payment (>= 30%: cash, deposit and what the land and the house on it are worth).
   const registry = propertyRegistryOf(w);
   const p = w3PropertyStateOf(w);
-  const landEquity = Math.max(
-    registry.lastPrice[record.propertyId]?.price ?? 0,
-    p.landGrants?.[record.parcelId]?.price ?? 0,
-  );
+  const ownCents = estimateCollateralValueCents({ ...input, record, asItStands: true });
   const estimatedTotalCents = estimateCollateralValueCents({
     state,
     manifest,
@@ -403,12 +409,12 @@ export function decideTownBankMortgageBorrow(input: {
   });
   const requiredDownCents = Math.ceil(estimatedTotalCents * MORTGAGE_DOWN_PAYMENT_RATIO);
   const maxLtvCents = Math.floor(estimatedTotalCents * MORTGAGE_MAX_LTV_RATIO);
-  const availableEquity = agent.balance + (bank.deposits[actorId] ?? 0) + landEquity;
+  const availableEquity = agent.balance + (bank.deposits[actorId] ?? 0) + ownCents;
   if (availableEquity < requiredDownCents) {
     return {
       ok: false,
       error: refusal('insufficient-down-payment'),
-      message: `首付不足 30%：项目估算 ${centsToYuan(estimatedTotalCents)} 元，需自有资金+土地净值 ≥${centsToYuan(requiredDownCents)} 元，当前 ${centsToYuan(availableEquity)} 元。`,
+      message: `首付不足 30%：项目估算 ${centsToYuan(estimatedTotalCents)} 元，需自有资金加已有的地和房 ≥${centsToYuan(requiredDownCents)} 元，当前 ${centsToYuan(availableEquity)} 元。`,
     };
   }
   if (principalCents > maxLtvCents) {

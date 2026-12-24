@@ -30,6 +30,7 @@ declare module '@aivilization/sim-core' {
     'cannot-speak-to-self': null;
     'case:unknown-respondent': null;
     'collateral-already-mortgaged': null;
+    'case:loan-is-paid': null;
     'collateral-not-held': null;
     'construction:advance-below-price': null;
     'construction:own-firm': null;

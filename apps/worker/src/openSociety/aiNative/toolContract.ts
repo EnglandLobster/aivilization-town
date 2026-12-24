@@ -154,9 +154,9 @@ const REMEDY_ITEM = {
   properties: {
     kind: {
       type: 'string',
-      enum: ['dismiss', 'transfer', 'fine', 'judgment-obligation', 'discharge'],
+      enum: ['dismiss', 'transfer', 'fine', 'judgment-obligation', 'discharge', 'foreclose'],
       description:
-        'transfer: pay amount_yuan now. judgment-obligation: owe it until due_time. fine: pay it to the treasury. discharge: cancel obligation_id. dismiss: reject the claim',
+        'transfer: pay amount_yuan now. judgment-obligation: owe it until due_time. fine: pay it to the treasury. discharge: cancel obligation_id. dismiss: reject the claim. foreclose: the pledged house pays the bank loan',
     },
     from_id: { type: 'string', description: 'Payer (default: defendant)' },
     to_id: { type: 'string', description: 'Payee (default: plaintiff)' },

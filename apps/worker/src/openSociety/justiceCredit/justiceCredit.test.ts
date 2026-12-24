@@ -5,7 +5,7 @@
  *    - Enterprise name + unpaid `earnedPayroll` -> auto-binds `wage:<claimId>` + `enterprise:<id>`!
  *    - Unique open obligation between parties -> auto-binds obligation `ref`!
  * 2. Defendant answer (`gov.case_answer`) + resident-judge dossier in `query(gov).cases`
- *    (claim, answer, evidence, defendantAssets, closedRemedies).
+ *    (claim, answer, evidence, defendantAssets, remedies).
  * 3. Resident judge ruling (`gov.case_rule` with `transfer`):
  *    - Immediate personal cash transfer + enterprise cash sweep + non-essential inventory seizure
  *      (sparing at least 1 edible food item on personal inventory) with 100% money & goods
@@ -16,9 +16,7 @@
  *    - Surfaced in `query(bank)`, `query(gov).dishonestRegistry`, `query(people)`, and
  *      `query(agreements)`.
  *    - Blocks unsecured town-bank borrow (`dishonest-judgment-debt-block`) until cleared.
- * 5. Judicial mortgage foreclosure wrapper delegates cleanly to `evaluateMortgageForeclosure`
- *    (`PropertyLienReleased` + `PropertyTransferred`, exact money conservation).
- * 6. Cadence partial sweep automatically pays down judgment debts when debtor earns new cash.
+ * 5. Cadence partial sweep automatically pays down judgment debts when debtor earns new cash.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -221,7 +219,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     );
     expect(answerRes.ok).toBe(true);
 
-    // 3. Judge queries gov dossier and sees claim, answer, defendantAssets & closedRemedies.
+    // 3. Judge queries gov dossier and sees claim, answer, defendantAssets & remedies.
     const govQuery = invokeAi(
       runtime,
       judge,
@@ -236,7 +234,8 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect(dossier.id).toBe(caseId);
     expect(dossier.answer).toContain('100 元');
     expect((dossier.defendant_assets as { cash_yuan: number }).cash_yuan).toBe(100);
-    expect(Array.isArray(dossier.closed_remedies)).toBe(true);
+    // The remedies it lists are the ones the court tool takes, in its words.
+    expect(dossier.remedies).toContainEqual({ kind: 'transfer', amount_yuan: '<元>' });
 
     // 4. Judge rules transfer 500 Yuan -> engine immediately moves 100 Yuan cash and registers 400 Yuan judgment debt!
     const ruleRes = invokeAi(

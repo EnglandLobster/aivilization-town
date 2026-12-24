@@ -106,8 +106,6 @@ const WORDS: Dictionary = {
       'case:fine-party',
       'case:judgment-parties',
       'case:judgment-due',
-      'case:share-parties',
-      'case:share-buyer-cannot-pay',
       'case:discharge-subject',
     ],
     {
@@ -559,6 +557,12 @@ const WORDS: Dictionary = {
   ...same(['case:not-the-respondent', 'case:not-the-filer'], {
     message: '你不是这个案子里该办这件事的一方。',
   }),
+  'case:foreclose-is-for-bank-loans': {
+    message:
+      '银行告房贷的案子只能判 foreclose（房子收来还贷）或 dismiss（驳回）；别的案子不能判 foreclose。',
+  },
+  'case:loan-is-paid': { message: '这笔房贷已经还清，没有什么可收的。', next: '判 dismiss 驳回。' },
+  'property:pledged-already': { message: '这处房产（或这一份）已经抵押给别人了，不能再抵押一次。' },
   'case:not-the-judge': { message: '只有在任法官能判案，而且不能判自己是当事人的案子。' },
   'case:dismiss-stands-alone': { message: '驳回（dismiss）不能和别的判项一起下。' },
   ...same(

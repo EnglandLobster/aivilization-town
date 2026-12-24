@@ -39,7 +39,7 @@
 `resident-interrupts-v1` 是唯一能唤醒进行中活动的入口：
 
 - 信号源登记 `type + urgency(immediate | next-checkpoint)`；现有源：`body-threshold`、`wage-unpaid`、
-  `wage-voided`、`addressed`、`daily-reflection`、`food-out`、`self-condition`。
+  `addressed`、`daily-reflection`、`food-out`、`self-condition`。
 - 钩子负责去重、节流、持久化与计算送达时刻；immediate 不受每日检查点预算限制。
 - 长活动按 `checkpointIntervalMs` 切安全点；`nextBodyBoundary` 同时包含待送达信号、自省点、阈值穿越
   预测与惯性时刻，`advanceTime` 与 `planResidentRound` 都不会一步跨过。
@@ -112,7 +112,7 @@ resume/cancel/list/reflection`、`transit.cancel` 正式进入共享目录与命
 - **公交路线**：出行模式写入绑定条款并在整条腿中保持；上车前核对实际所在站，到站后核对实际落点，
   步行退路同样受 `maxWalkLegMs` 限制。
 - **检查点预算**：`maxPendingSignals` 只限制待看通知，immediate 信号保留独立容量；预算按实际
-  检查点唤醒/不同送达时刻计数，而不是每条通知；`wage-voided` 按会话稳定键合并累计损失。
+  检查点唤醒/不同送达时刻计数，而不是每条通知。
   默认 12 次/日足以在未拨款公共劳动班次下送达每日自省与私信。
 - **第二轮审查补充**：过期 pending 以 `stopIntent(...,'expired')` 提交真实 stopped 意图；raw 步按
   各命令权威参数名（如 `world.work.laborSeconds`）绑定；多腿意图维护规划起点，使

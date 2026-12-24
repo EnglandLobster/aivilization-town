@@ -6,6 +6,7 @@ import {
   FloatType,
   Matrix4,
   Mesh,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   NearestFilter,
   RepeatWrapping,
@@ -55,13 +56,16 @@ function paint(
   parts: readonly Primitive[],
   tinted: ReadonlySet<string>,
   windows: boolean,
+  /** Keeps where each corner lies on the picture baked for it. */
+  pictured = false,
 ): BufferGeometry {
   const position: number[] = [],
     normal: number[] = [],
     color: number[] = [],
     part: number[] = [],
     skinIndex: number[] = [],
-    skinWeight: number[] = [];
+    skinWeight: number[] = [],
+    uv: number[] = [];
   const v = new Vector3(),
     edge = new Vector3(),
     turn = new Matrix4(),
@@ -73,6 +77,7 @@ function paint(
       si = g.getAttribute('skinIndex'),
       sw = g.getAttribute('skinWeight'),
       shade = g.getAttribute('color'),
+      at = g.getAttribute('uv'),
       skinned = mesh instanceof SkinnedMesh;
     const index = g.getIndex(),
       count = index ? index.count : p.count;
@@ -103,6 +108,7 @@ function paint(
         }
         const [r, g2, b] = shade ? [shade.getX(k), shade.getY(k), shade.getZ(k)] : [1, 1, 1];
         color.push(tone.r * r * 65535, tone.g * g2 * 65535, tone.b * b * 65535, lit ? 65535 : 0);
+        uv.push(at ? at.getX(k) : 0, at ? at.getY(k) : 0);
         if (si && sw) {
           skinIndex.push(si.getX(k), si.getY(k), si.getZ(k), si.getW(k));
           skinWeight.push(sw.getX(k), sw.getY(k), sw.getZ(k), sw.getW(k));
@@ -148,6 +154,7 @@ function paint(
   geometry.setAttribute('normal', new BufferAttribute(new Int8Array(normal), 3, true));
   geometry.setAttribute('paint', new BufferAttribute(new Uint16Array(color), 4, true));
   geometry.setAttribute('part', new BufferAttribute(new Uint8Array(part), 3, true));
+  if (pictured) geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   if (skinIndex.length) {
     geometry.setAttribute('joints', new BufferAttribute(new Uint8Array(skinIndex), 4));
     geometry.setAttribute('weights', new BufferAttribute(new Float32Array(skinWeight), 4));
@@ -287,6 +294,7 @@ function surface(name: string, finish: Finish): MeshStandardMaterial {
     made = dress(
       new MeshStandardMaterial({
         map: picture(finish.map!, true),
+        color: lift,
         ...(finish.normalMap ? { normalMap: picture(finish.normalMap, false) } : {}),
         roughness: finish.roughness,
         metalness: Math.min(0.4, finish.metalness),
@@ -296,6 +304,8 @@ function surface(name: string, finish: Finish): MeshStandardMaterial {
   }
   return made;
 }
+/** The workshop's colours are mixed for its own strong lights; the town's evening is softer. */
+const lift = new Color(1.4, 1.4, 1.4);
 const pane = new MeshStandardMaterial({
   color: '#9fb4c8',
   transparent: true,
@@ -331,13 +341,21 @@ export function house(name: string): Promise<House | undefined> {
       const found = all.get(name);
       if (!found) return undefined;
       try {
-        const simple = await loader.loadAsync(`${root}${found.dir}/far.glb`);
-        const far = paint(primitives(simple.scene), none, true);
+        // From far a house is a bare shell with the detailed one baked onto it as a picture.
+        const [simple, map] = await Promise.all([
+          loader.loadAsync(`${root}${found.dir}/far.glb`),
+          pictures.loadAsync(`${root}${found.dir}/far_col.jpg`),
+        ]);
+        map.flipY = false;
+        map.colorSpace = SRGBColorSpace;
+        map.anisotropy = 4;
+        const far = paint(primitives(simple.scene), none, true, true);
+        const skin = dress(new MeshLambertMaterial({ map, color: lift }), { painted: true });
         far.computeBoundingBox();
         let near: Promise<{ parts: Part[]; sign: BufferGeometry | undefined }> | undefined;
         return {
           height: far.boundingBox!.max.y,
-          far: () => [{ geometry: share(far), material: paintwork }],
+          far: () => [{ geometry: share(far), material: skin }],
           near: () =>
             (near ??= detail(found.dir)).then(({ parts, sign }) => ({
               parts: parts.map((part) => ({ ...part, geometry: share(part.geometry) })),

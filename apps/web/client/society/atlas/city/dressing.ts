@@ -127,6 +127,12 @@ export function chalet(kind: number): BufferGeometry {
     });
   return s.build();
 }
+export function rink(): BufferGeometry {
+  const s = new Sculpt();
+  s.box('#e9edf2', 0, 0, 0, 17, 0.3, 12.5);
+  s.box('#9cc4dd', 0, 0.02, 0, 16.4, 0.3, 11.9);
+  return s.build();
+}
 export function bench(): BufferGeometry {
   const s = new Sculpt();
   for (const x of [-0.7, 0.7]) s.box('#232b33', x, 0, 0, 0.09, 0.45, 0.5);
@@ -137,25 +143,40 @@ export function bench(): BufferGeometry {
 }
 
 export type Dressing = {
-  readonly lamps: readonly Stand[];
+  /** Pieces of the street furniture pack, by their name there. */
+  readonly things: ReadonlyMap<string, readonly Stand[]>;
   readonly garlands: ReadonlyMap<number, readonly Stand[]>;
   readonly trees: readonly (readonly Stand[])[];
   readonly bare: readonly Stand[];
-  readonly benches: readonly Stand[];
-  readonly chalets: readonly (readonly Stand[])[];
   /** Cars, wagons and vans at the kerb. */
   readonly parked: readonly (readonly Stand[])[];
   readonly spill: readonly Lamp[];
 };
 
+const furniture = [
+  'bench',
+  'bench',
+  'trash_bin',
+  'planter',
+  'planter',
+  'mailbox',
+  'bike_rack',
+  'phone_booth',
+  'fire_hydrant',
+  'parking_sign',
+];
+
 /** What furnishes the streets. All of it is scenery. */
-export function furnish(plan: TownPlan, height: (x: number, z: number) => number): Dressing {
+export function furnish(
+  plan: TownPlan,
+  height: (x: number, z: number) => number,
+  stops: readonly string[],
+): Dressing {
   const rand = stream('dressing/' + plan.lots.length);
-  const lamps: Stand[] = [],
-    benches: Stand[] = [],
-    bare: Stand[] = [],
-    trees: Stand[][] = [[], [], []],
-    chalets: Stand[][] = [[], [], []];
+  const things = new Map<string, Stand[]>();
+  const put = (id: string, stand: Stand) => things.set(id, [...(things.get(id) ?? []), stand]);
+  const bare: Stand[] = [],
+    trees: Stand[][] = [[], [], []];
   const garlands = new Map<number, Stand[]>();
   const spill: Lamp[] = [];
   const glow: [number, number, number] = [1.5, 0.78, 0.3];
@@ -169,11 +190,31 @@ export function furnish(plan: TownPlan, height: (x: number, z: number) => number
       const off = side * (road / 2 + (walk ? 0.55 : 1.2));
       const p = street.line.sample(s, off);
       if (plan.river && plan.river.line.nearest(p).distance < plan.river.width / 2 + 4) continue;
-      lamps.push({ x: p.x, z: p.z, angle: Math.atan2(p.tx, p.tz) });
+      const along = Math.atan2(p.tx, p.tz);
+      put(street.kind === 'street' ? 'lamp_double' : 'lamp_classic', {
+        x: p.x,
+        z: p.z,
+        angle: along + Math.PI / 2,
+      });
       spill.push({ x: p.x, z: p.z, r: street.kind === 'street' ? 13.5 : 11.5, color: glow });
       if (walk > 3 && rand() < 0.6) {
         const q = street.line.sample(s + every / 4, off * 1.01);
         bare.push({ x: q.x, z: q.z, angle: rand() * 6, size: 1.35 + rand() * 0.5 });
+      } else if (walk && rand() < 0.75) {
+        // Between two lamps something useful stands at the kerb, facing the houses.
+        const q = street.line.sample(s + every / 4, side * (road / 2 + 0.8));
+        const inward = Math.atan2(-q.tz * side, q.tx * side);
+        const roll = Math.floor(rand() * furniture.length);
+        const id = furniture[roll]!;
+        put(id, { x: q.x, z: q.z, angle: inward, dye: coats[(roll * 3) % coats.length]! });
+      }
+      if (walk && rand() < 0.3) {
+        const q = street.line.sample(s + 2, side * (road / 2 + 0.2));
+        put('snow_pile', { x: q.x, z: q.z, angle: along, size: 0.45 + rand() * 0.35 });
+      }
+      if (walk && rand() < 0.2) {
+        const q = street.line.sample(s + 6, 0.9);
+        put('manhole', { x: q.x, y: 0.015, z: q.z, angle: along });
       }
     }
     if (street.kind === 'street')
@@ -216,24 +257,82 @@ export function furnish(plan: TownPlan, height: (x: number, z: number) => number
   }
   // The square: stalls round the tree.
   const { square, park } = plan;
+  const stalls = ['market_wine', 'market_bakery', 'market_toys', 'market_grill'];
   const places: [number, number, number][] = [];
-  for (let i = 0; i < 7; i++) places.push([(i - 3) * 6.1, -square.d / 2 + 4.4, 0]);
-  for (let i = 0; i < 6; i++)
-    if (i !== 2 && i !== 3) places.push([(i - 2.5) * 7.6, square.d / 2 - 4.6, Math.PI]);
-  places.push([-14, -1, Math.PI / 2], [14, -1, -Math.PI / 2]);
+  for (let i = 0; i < 8; i++) places.push([(i - 3.5) * 6.7, -square.d / 2 + 4, 0]);
+  for (const x of [-24, -17, 17, 24]) places.push([x, square.d / 2 - 4, Math.PI]);
   places.forEach(([x, z, a], i) => {
-    const p = within(square, x, z);
-    chalets[i % 3]!.push({ ...p, angle: square.angle + a, size: 1.1 });
-    const q = within(square, x + Math.sin(a) * 2, z + Math.cos(a) * 2);
+    put(stalls[i % stalls.length]!, {
+      ...within(square, x, z),
+      angle: square.angle + a,
+      dye: coats[(i * 5) % coats.length]!,
+    });
+    const q = within(square, x + Math.sin(a) * 2.4, z + Math.cos(a) * 2.4);
     spill.push({ ...q, r: 7.5, color: [1.9, 0.95, 0.36] });
   });
+  put('christmas_tree', { ...within(square, 0, 0), angle: 0, size: 1.3 });
+  put('carousel', { ...within(square, -16, 1), angle: 0 });
+  put('fountain', { ...within(square, 16, 1), angle: 0 });
   spill.push({ ...within(square, 0, 0), r: 19, color: [1.4, 0.8, 0.4] });
+  spill.push({ ...within(square, -16, 1), r: 13, color: [2, 0.95, 0.4] });
+  for (const x of [-8, 8])
+    for (const z of [-6, 7])
+      put('bench', { ...within(square, x, z), angle: square.angle + (z > 0 ? Math.PI : 0) });
+  // At a crossing with signals each arm has its own, on the right of who drives in.
+  for (const j of plan.junctions.values()) {
+    const signals = j.arms.length >= 4 && j.arms.some((a) => a.street.kind === 'street');
+    j.arms.forEach((arm, i) => {
+      const { road, walk } = profile[arm.street.kind];
+      if (!walk || arm.street.clear[arm.end] < 1) return;
+      const s = arm.street.clear[arm.end] + 4.4,
+        length = arm.street.line.length;
+      if (s > length / 2) return;
+      const p = arm.street.line.sample(
+        arm.end ? length - s : s,
+        (arm.end ? 1 : -1) * (road / 2 + 0.4),
+      );
+      if (signals) put('traffic_light', { x: p.x, z: p.z, angle: arm.angle });
+      else if (i === 0 && rand() < 0.5) put('street_sign', { x: p.x, z: p.z, angle: arm.angle });
+    });
+  }
+  // The stops of the town's own bus lines.
+  for (const stop of new Set(stops)) {
+    const lot = plan.places.get(stop);
+    if (!lot) continue;
+    const near = plan.streets
+      .map((street) => ({ street, ...street.line.nearest(lot.door) }))
+      .sort((a, b) => a.distance - b.distance)[0]!;
+    const { road } = profile[near.street.kind];
+    const q = near.street.line.sample(near.s);
+    const side = (lot.door.x - q.x) * -q.tz + (lot.door.z - q.z) * q.tx > 0 ? 1 : -1;
+    const p = near.street.line.sample(Math.max(4, near.s - 9), side * (road / 2 + 1.5));
+    put('bus_stop', { x: p.x, z: p.z, angle: Math.atan2(p.tz * side, -p.tx * side) });
+  }
+  if (plan.river) {
+    const { line, width } = plan.river;
+    for (let s = 0; s < line.length; s += 21) {
+      const side = rand() < 0.6 ? -1 : 1,
+        p = line.sample(s, side * (width / 2 - 2.2));
+      if (Math.abs(p.x) > plan.core.w / 2 || rand() < 0.45) continue;
+      if (plan.streets.some((street) => street.line.nearest(p).distance < 11)) continue;
+      put('boat', {
+        x: p.x,
+        y: -2.35,
+        z: p.z,
+        angle: Math.atan2(p.tx, p.tz) + (rand() - 0.5) * 0.3,
+        dye: coats[Math.floor(rand() * coats.length)]!,
+      });
+    }
+  }
   if (park) {
+    put('ice_rink', { x: park.x, z: park.z, angle: park.angle });
+    put('statue', { ...within(park, park.w * 0.36, park.d * 0.3), angle: 0 });
+    for (const x of [-0.3, 0.27, 0.4])
+      put('snowman', { ...within(park, park.w * x, park.d * 0.38), angle: x * 4 });
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       const p = within(park, Math.sin(a) * park.w * 0.31, Math.cos(a) * park.d * 0.31);
-      if (i % 2) lamps.push({ ...p, angle: a });
-      else benches.push({ ...p, angle: a + Math.PI });
+      put(i % 2 ? 'lamp_classic' : 'bench', { ...p, angle: a + Math.PI });
       if (i % 2) spill.push({ ...p, r: 11, color: glow });
     }
     for (let i = 0; i < 70; i++) {
@@ -295,7 +394,7 @@ export function furnish(plan: TownPlan, height: (x: number, z: number) => number
       color: shop ? [0.95, 0.5, 0.2] : [0.45, 0.24, 0.1],
     });
   }
-  return { lamps, garlands, trees, bare, benches, chalets, parked, spill };
+  return { things, garlands, trees, bare, parked, spill };
 }
 
 /** Fields under snow, quarries and pits: how the land around the town is used. */
@@ -368,7 +467,6 @@ export function landwork(plan: TownPlan): BufferGeometry {
       );
     ring(park.w * 0.36, park.d * 0.36, 0.04, '#8b8a8c');
     ring(park.w * 0.29, park.d * 0.29, 0.07, '#eef3fb');
-    ring(park.w * 0.26, park.d * 0.26, 0.1, '#9cc4dd');
   }
   return s.build();
 }

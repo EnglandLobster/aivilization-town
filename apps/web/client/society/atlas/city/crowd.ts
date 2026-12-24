@@ -1,7 +1,8 @@
-import { Color, Group } from 'three';
-import { Movers, person } from './figures';
+import { Color } from 'three';
+import type { Troupe } from './figures';
 import { profile, type Lot, type Street, type TownPlan } from './plan';
 import { stream, within, type P } from './shape';
+import type { View } from './stock';
 import { bustle } from './traffic';
 
 /** Passers-by, all of them scenery: along the pavements, over the crossings, in and out of doors. */
@@ -56,8 +57,6 @@ const dyes = coats.map((c) => {
 });
 
 export class Crowd {
-  readonly group = new Group();
-  private readonly pools: Movers[] = [];
   private readonly walkers: Walker[] = [];
   private readonly loiterers: Loiterer[] = [];
   private readonly rand = stream('crowd');
@@ -65,11 +64,6 @@ export class Crowd {
   private readonly streets: { street: Street; weight: number }[] = [];
   count = 0;
   constructor(private readonly plan: TownPlan) {
-    for (let kind = 0; kind < 3; kind++) {
-      const pool = new Movers(person(kind), 420, 'walker');
-      this.pools.push(pool);
-      this.group.add(pool.mesh);
-    }
     const centre = plan.square;
     for (const street of plan.streets) {
       if (!profile[street.kind].walk) continue;
@@ -104,15 +98,13 @@ export class Crowd {
             (this.rand() - 0.5) * (square.w - 8),
             (this.rand() - 0.5) * (square.d - 13),
           );
-        const a = this.rand() * Math.PI * 2,
-          r = Math.sqrt(this.rand()) * 0.24;
-        return within(park, Math.sin(a) * park.w * r, Math.cos(a) * park.d * r);
+        return within(park, (this.rand() - 0.5) * 14.5, (this.rand() - 0.5) * 10);
       };
       const home = spot();
       this.loiterers.push({
         ...home,
         angle: this.rand() * 6,
-        kind: i % 3,
+        kind: i,
         dye: dyes[i % dyes.length]!,
         phase: 0,
         home,
@@ -129,7 +121,7 @@ export class Crowd {
   private born(): Walker {
     const street = this.pickStreet();
     const w: Walker = {
-      kind: Math.floor(this.rand() * 3),
+      kind: Math.floor(this.rand() * 1000),
       dye: dyes[Math.floor(this.rand() * dyes.length)]!,
       pace: 1.05 + this.rand() * 0.7,
       size: 0.94 + this.rand() * 0.2,
@@ -145,7 +137,7 @@ export class Crowd {
       x: 0,
       z: 0,
       angle: 0,
-      phase: this.rand() * 6,
+      phase: this.rand(),
       stride: 1,
     };
     const p = this.pavement(w);
@@ -259,7 +251,7 @@ export class Crowd {
         const left = w.dir > 0 ? w.street.line.length - w.s : w.s;
         if (left < ends + 2.4) this.corner(w);
       }
-      w.phase += step * 4.6;
+      w.phase += step;
     }
     const out = Math.round(this.loiterers.length * Math.min(1, 0.12 + busy));
     this.loiterers.forEach((l, i) => {
@@ -281,7 +273,7 @@ export class Crowd {
       l.x += (dx / d) * v;
       l.z += (dz / d) * v;
       l.angle = Math.atan2(dx, dz);
-      l.phase += v * 4.6;
+      l.phase += v;
     });
     this.out = out;
   }
@@ -290,18 +282,18 @@ export class Crowd {
     const turn = Math.atan2(Math.sin(angle - w.angle), Math.cos(angle - w.angle));
     w.angle += turn * Math.min(1, dt * 8);
   }
-  draw() {
-    for (const pool of this.pools) pool.begin();
+  draw(troupe: Troupe, view: View) {
+    const seen = (p: P) => Math.hypot(p.x - view.x, p.z - view.z) < view.r + 6;
+    const close = view.scale > 13;
     for (let i = 0; i < this.count; i++) {
       const w = this.walkers[i]!;
-      if (w.inside && w.rest > 0) continue;
-      this.pools[w.kind]!.add(w.x, 0.02, w.z, w.angle, w.size, w.dye, 1, w.phase, w.stride);
+      if ((w.inside && w.rest > 0) || !seen(w)) continue;
+      troupe.add(w.kind, close, { ...w, walked: w.phase, walks: w.stride > 0 });
     }
     for (let i = 0; i < this.out; i++) {
       const l = this.loiterers[i]!;
-      this.pools[l.kind]!.add(l.x, 0.02, l.z, l.angle, 1, l.dye, 1, l.phase, l.wait > 0 ? 0 : 1);
+      if (seen(l)) troupe.add(l.kind, close, { ...l, walked: l.phase, walks: l.wait <= 0 });
     }
-    for (const pool of this.pools) pool.end();
   }
   /** Whether a passer-by stands at a point of the ground. */
   near(p: P): boolean {
@@ -309,8 +301,5 @@ export class Crowd {
     return (
       this.walkers.slice(0, this.count).some(close) || this.loiterers.slice(0, this.out).some(close)
     );
-  }
-  dispose() {
-    for (const pool of this.pools) pool.dispose();
   }
 }

@@ -1,39 +1,18 @@
 import {
   DynamicDrawUsage,
+  Group,
   InstancedBufferAttribute,
   InstancedMesh,
   MeshLambertMaterial,
   type BufferGeometry,
+  type DataTexture,
+  type Material,
 } from 'three';
+import { actors, frames, thing } from './assets';
 import { dress } from './light';
 import { Sculpt } from './sculpt';
 
 const snow = '#eef3fb';
-/** People walk in the shader: each limb swings about its joint by the walker's own phase. */
-const walking = dress(new MeshLambertMaterial(), {
-  painted: true,
-  vertexHead: 'attribute vec2 gait;',
-  vertex: `
-    float limb = floor(part.z * 4.0 + 0.5);
-    if (limb > 0.5) {
-      float side = (limb < 1.5 || limb > 3.5) ? 1.0 : -1.0;
-      float joint = limb < 2.5 ? 0.86 : 1.42;
-      float swing = side * gait.y * sin(gait.x) * (limb < 2.5 ? 0.62 : 0.5);
-      float dy = transformed.y - joint, dz = transformed.z;
-      transformed.y = joint + dy * cos(swing) - dz * sin(swing);
-      transformed.z = dy * sin(swing) + dz * cos(swing);
-    }
-    transformed.y += abs(sin(gait.x)) * 0.05 * gait.y;`,
-});
-/** The mark over a resident of the record shows through roofs and trees. */
-const marking = dress(
-  new MeshLambertMaterial({ depthTest: false, transparent: true, fog: false }),
-  {
-    painted: true,
-  },
-);
-const vehicle = dress(new MeshLambertMaterial(), { painted: true });
-
 export function person(kind: number): BufferGeometry {
   const s = new Sculpt();
   const skin = ['#e8b48c', '#d79a72', '#f0c8a4'][kind % 3]!,
@@ -80,8 +59,8 @@ export const lengths: Record<Vehicle, number> = {
   car: 4.3,
   wagon: 4.6,
   van: 5.4,
-  truck: 7.6,
-  bus: 10.8,
+  truck: 7.2,
+  bus: 11.8,
   bike: 1.8,
 };
 export function vehicleShape(kind: Vehicle): BufferGeometry {
@@ -199,65 +178,97 @@ export function vehicleShape(kind: Vehicle): BufferGeometry {
   return s.build();
 }
 
+/** Stand-in people walk by swinging whole limbs; `gait` is the metres walked and whether they walk. */
+const walking = dress(new MeshLambertMaterial(), {
+  painted: true,
+  vertexHead: 'attribute vec2 gait;',
+  vertex: `
+    float limb = floor(part.z * 4.0 + 0.5);
+    float phase = gait.x * 4.6;
+    if (limb > 0.5) {
+      float side = (limb < 1.5 || limb > 3.5) ? 1.0 : -1.0;
+      float joint = limb < 2.5 ? 0.86 : 1.42;
+      float swing = side * gait.y * sin(phase) * (limb < 2.5 ? 0.62 : 0.5);
+      float dy = transformed.y - joint, dz = transformed.z;
+      transformed.y = joint + dy * cos(swing) - dz * sin(swing);
+      transformed.z = dy * sin(swing) + dz * cos(swing);
+    }
+    transformed.y += abs(sin(phase)) * 0.05 * gait.y;`,
+});
+const vehicle = dress(new MeshLambertMaterial(), { painted: true });
+/** The mark over a resident of the record shows through roofs and trees. */
+const marking = dress(
+  new MeshLambertMaterial({ depthTest: false, transparent: true, fog: false }),
+  {
+    painted: true,
+  },
+);
+/** Delivered people carry their own bones; every pose of every frame lies ready in a texture. */
+const acting = (pose: DataTexture, stride: number) =>
+  dress(new MeshLambertMaterial(), {
+    painted: true,
+    uniforms: { poses: { value: pose }, stride: { value: stride } },
+    vertexHead: `attribute vec2 gait; attribute vec4 joints; attribute vec4 weights;
+      uniform highp sampler2D poses; uniform float stride; uniform float time;
+      mat4 bone(float j, int row) { int x = int(j + 0.5) * 4;
+        return mat4(texelFetch(poses, ivec2(x, row), 0), texelFetch(poses, ivec2(x + 1, row), 0), texelFetch(poses, ivec2(x + 2, row), 0), texelFetch(poses, ivec2(x + 3, row), 0)); }`,
+    normal: `
+      float turn = gait.y > 0.5 ? fract(gait.x / stride) : fract(time * 0.3 + dye.r * 7.0 + dye.b * 3.0);
+      int row = int(turn * ${frames.toFixed(1)}) + (gait.y > 0.5 ? 0 : ${frames});
+      mat4 skin = bone(joints.x, row) * weights.x;
+      if (weights.y > 0.01) skin += bone(joints.y, row) * weights.y;
+      if (weights.z > 0.01) skin += bone(joints.z, row) * weights.z;
+      objectNormal = mat3(skin) * objectNormal;`,
+    vertex: 'transformed = (skin * vec4(transformed, 1.0)).xyz;',
+  });
+
 /** A pool of one moving shape; whoever fills it writes the places straight into the buffers. */
-export class Movers {
+class Movers {
   readonly mesh: InstancedMesh;
-  readonly dye: InstancedBufferAttribute;
-  readonly gait: InstancedBufferAttribute | undefined;
+  private readonly dye: InstancedBufferAttribute;
+  private readonly gait: InstancedBufferAttribute;
   private n = 0;
   constructor(
     geometry: BufferGeometry,
+    material: Material,
     readonly most: number,
-    as: 'walker' | 'vehicle' | 'mark',
   ) {
-    this.mesh = new InstancedMesh(geometry, { walker: walking, vehicle, mark: marking }[as], most);
+    this.mesh = new InstancedMesh(geometry, material, most);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.dye = new InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(
       DynamicDrawUsage,
     );
+    this.gait = new InstancedBufferAttribute(new Float32Array(most * 2), 2).setUsage(
+      DynamicDrawUsage,
+    );
     geometry.setAttribute('dye', this.dye);
-    if (as === 'mark') this.mesh.renderOrder = 15;
-    if (as === 'walker') {
-      this.gait = new InstancedBufferAttribute(new Float32Array(most * 2), 2).setUsage(
-        DynamicDrawUsage,
-      );
-      geometry.setAttribute('gait', this.gait);
-    }
+    geometry.setAttribute('gait', this.gait);
   }
   begin() {
     this.n = 0;
   }
-  add(
-    x: number,
-    y: number,
-    z: number,
-    angle: number,
-    size: number,
-    dye: readonly number[],
-    on: number,
-    phase = 0,
-    stride = 0,
-  ) {
+  add(at: Pose) {
     if (this.n >= this.most) return;
     const i = this.n++,
-      c = Math.cos(angle) * size,
-      s = Math.sin(angle) * size;
+      size = at.size ?? 1,
+      c = Math.cos(at.angle) * size,
+      s = Math.sin(at.angle) * size;
     const m = this.mesh.instanceMatrix.array as Float32Array;
-    m.set([c, 0, -s, 0, 0, size, 0, 0, s, 0, c, 0, x, y, z, 1], i * 16);
-    (this.dye.array as Float32Array).set([dye[0]!, dye[1]!, dye[2]!, on], i * 4);
-    if (this.gait) (this.gait.array as Float32Array).set([phase, stride], i * 2);
+    m.set([c, 0, -s, 0, 0, size, 0, 0, s, 0, c, 0, at.x, at.y ?? 0.02, at.z, 1], i * 16);
+    (this.dye.array as Float32Array).set([at.dye[0]!, at.dye[1]!, at.dye[2]!, at.on ?? 1], i * 4);
+    (this.gait.array as Float32Array).set([at.walked ?? 0, at.walks ? 1 : 0], i * 2);
   }
   end() {
     const { mesh } = this;
     mesh.count = this.n;
+    mesh.visible = this.n > 0;
     for (const [attribute, size] of [
       [mesh.instanceMatrix, 16],
       [this.dye, 4],
       [this.gait, 2],
     ] as const) {
-      if (!attribute) continue;
       attribute.clearUpdateRanges();
       attribute.addUpdateRange(0, this.n * size);
       attribute.needsUpdate = true;
@@ -266,5 +277,120 @@ export class Movers {
   dispose() {
     this.mesh.geometry.dispose();
     this.mesh.dispose();
+    this.mesh.removeFromParent();
+  }
+}
+export type Pose = {
+  readonly x: number;
+  readonly y?: number;
+  readonly z: number;
+  readonly angle: number;
+  readonly size?: number;
+  readonly dye: readonly number[];
+  readonly on?: number;
+  readonly walked?: number;
+  readonly walks?: boolean;
+};
+
+/** Everything that moves, by kind; each kind has a shape for near and one for far. */
+class Pools {
+  readonly group = new Group();
+  protected readonly kinds: { near: Movers; far: Movers }[] = [];
+  constructor(private readonly most: number) {}
+  protected set(i: number, near: Movers, far: Movers) {
+    const had = this.kinds[i];
+    if (had) for (const pool of new Set([had.near, had.far])) pool.dispose();
+    this.kinds[i] = { near, far };
+    this.group.add(near.mesh, far.mesh);
+  }
+  protected pool(geometry: BufferGeometry, material: Material) {
+    return new Movers(geometry, material, this.most);
+  }
+  get count() {
+    return this.kinds.length;
+  }
+  begin() {
+    for (const { near, far } of this.kinds) {
+      near.begin();
+      far.begin();
+    }
+  }
+  add(kind: number, close: boolean, at: Pose) {
+    const pools = this.kinds[kind % this.kinds.length]!;
+    (close ? pools.near : pools.far).add(at);
+  }
+  end() {
+    for (const { near, far } of this.kinds) {
+      near.end();
+      if (far !== near) far.end();
+    }
+  }
+  dispose() {
+    for (const { near, far } of this.kinds) for (const pool of new Set([near, far])) pool.dispose();
+  }
+}
+export class Troupe extends Pools {
+  constructor(alive: () => boolean) {
+    super(420);
+    for (let kind = 0; kind < 3; kind++) {
+      const pool = this.pool(person(kind), walking);
+      this.set(kind, pool, pool);
+    }
+    void actors().then((cast) => {
+      if (!alive()) return;
+      cast.forEach((one, i) =>
+        this.set(
+          i,
+          this.pool(one.near, acting(one.nearPose, one.stride)),
+          this.pool(one.far, acting(one.farPose, one.stride)),
+        ),
+      );
+    });
+  }
+}
+/** Which delivered vehicles make up a family, the common ones more than once. */
+const garage: Record<Vehicle, readonly string[]> = {
+  car: ['car-sedan', 'car-hatch', 'car-coupe', 'taxi', 'car-vintage', 'police-car'],
+  wagon: ['car-wagon', 'car-suv'],
+  van: ['van', 'ambulance'],
+  truck: ['box-truck', 'flatbed-truck'],
+  bus: ['bus'],
+  bike: ['bicycle-rider', 'cargo-trike'],
+};
+const rare = new Set(['taxi', 'car-vintage', 'police-car', 'ambulance', 'cargo-trike']);
+const own = new Set(['taxi', 'police-car', 'ambulance']);
+export class Garage extends Pools {
+  private readonly first = new Map<Vehicle, { common: number[]; rare: number[] }>();
+  constructor(alive: () => boolean) {
+    super(260);
+    let i = 0;
+    for (const family of Object.keys(garage) as Vehicle[]) {
+      const at = { common: [] as number[], rare: [] as number[] };
+      for (const id of garage[family]) {
+        const kind = i++;
+        at[rare.has(id) ? 'rare' : 'common'].push(kind);
+        const pool = this.pool(vehicleShape(family), vehicle);
+        this.set(kind, pool, pool);
+        void thing('vehicles', id, !own.has(id)).then((pair) => {
+          if (pair && alive())
+            this.set(kind, this.pool(pair.near, vehicle), this.pool(pair.far, vehicle));
+        });
+      }
+      this.first.set(family, at);
+    }
+  }
+  /** One model of a family; `roll` in [0, 1) picks it, the rare ones seldom. */
+  pick(family: Vehicle, roll: number): number {
+    const { common, rare: seldom } = this.first.get(family)!;
+    const list = seldom.length && roll < 0.14 ? seldom : common;
+    return list[Math.floor(((roll * 7919) % 1) * list.length)]!;
+  }
+}
+export class Marks extends Pools {
+  constructor(shape: BufferGeometry) {
+    super(200);
+    const pool = this.pool(shape, marking);
+    pool.mesh.renderOrder = 15;
+    this.set(0, pool, pool);
   }
 }

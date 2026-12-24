@@ -203,6 +203,7 @@ const asphalt = () =>
       ...passes,
       color: `
         float u = vRoad.x, s = vRoad.y, len = vRoad.z, half_ = vRoad.w;
+        float soft = fwidth(u) + 1e-4;
         float grain = noise2(vSpot.xz * 3.1), wide = noise2(vSpot.xz * 0.16);
         vec3 tar = mix(vec3(0.085, 0.093, 0.11), vec3(0.125, 0.133, 0.15), wide) * (0.86 + 0.28 * grain);
         float edge = half_ - abs(u);
@@ -214,7 +215,7 @@ const asphalt = () =>
           float wheel = exp(-pow((abs(abs(u) - lane * 0.5) - 0.8) * 2.2, 2.0));
           tar *= 1.0 - 0.18 * wheel * open;
           slush = (1.0 - smoothstep(0.0, 0.9, edge - 0.5 * noise2(vSpot.xz * 0.7))) * 0.8;
-          slush = max(slush, (1.0 - wheel) * smoothstep(0.62, 0.9, noise2(vSpot.xz * 0.5)) * 0.22); slush *= mix(0.25, 1.0, open);
+          slush = max(slush, (1.0 - wheel) * smoothstep(0.62, 0.9, noise2(vSpot.xz * 0.5)) * 0.22); slush *= open;
           if (vKind.x < 1.5) {
             marks = line(u, 0.075) * step(fract(s / 6.0), 0.5) * inner;
             marks = max(marks, line(abs(u) - lane, 0.05) * inner * step(0.1, vKind.w) * 0.75);
@@ -224,7 +225,7 @@ const asphalt = () =>
           for (int i = 0; i < 2; i++) {
             float c = i == 0 ? vKind.y : vKind.z; float t = i == 0 ? s : len - s;
             if (c < 1.0) continue;
-            float zebra = span(t, c + 1.0, c + 3.7) * span(fract(u / 1.1), 0.22, 0.72) * step(abs(u), half_ - 0.35);
+            float zebra = span(t, c + 1.0, c + 3.7) * (1.0 - smoothstep(0.27 - soft, 0.27 + soft, abs(fract(u / 1.1) - 0.5) * 1.1)) * step(abs(u), half_ - 0.35);
             float side = i == 0 ? 1.0 : -1.0;
             marks = max(marks, zebra);
             marks = max(marks, span(t, c + 4.5, c + 4.95) * step(0.12, -u * side) * step(abs(u), half_ - 0.3));

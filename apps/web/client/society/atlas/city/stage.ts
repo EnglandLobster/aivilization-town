@@ -2,7 +2,6 @@ import {
   Color,
   DirectionalLight,
   Fog,
-  Group,
   HemisphereLight,
   Matrix4,
   Mesh,
@@ -13,13 +12,25 @@ import {
   Scene,
   Vector3,
   WebGLRenderer,
-  type InstancedMesh,
+  type BufferGeometry,
 } from 'three';
 import { smoke, snowfall } from './air';
 import type { Building } from './buildings';
 import { Crowd } from './crowd';
-import { bareTree, bench, chalet, furnish, garland, lampPost, landwork, spruce } from './dressing';
-import { Movers, person, vehicleShape } from './figures';
+import {
+  bareTree,
+  bench,
+  chalet,
+  furnish,
+  garland,
+  lampPost,
+  landwork,
+  rink,
+  spruce,
+  type Stand,
+} from './dressing';
+import { Garage, Marks, Troupe, vehicleShape } from './figures';
+import { house, thing, type House } from './assets';
 import { groundwork, riverworks } from './ground';
 import { GroundLight, shared, winterLight } from './light';
 import type { Lot, TownPlan } from './plan';
@@ -28,11 +39,15 @@ import type { Traveller } from './residents';
 import { Sculpt } from './sculpt';
 import { local, seed, smooth, type P } from './shape';
 import { emptyLot, festiveTree, standIn } from './standIn';
-import { clear, many, pose } from './stock';
+import { plain, pose, Scatter, type View } from './stock';
 import { Traffic } from './traffic';
 
 const pitch = 0.69;
 const lens = 24;
+/** All buildings of one kind, and what is known of their delivered model. */
+type Row = { scatter: Scatter; lots: Lot[]; model: House | undefined; asked: boolean };
+/** Metres from the middle of the view within which buildings are drawn in detail. */
+const detailed = 75;
 /** What is on a lot now: a building, or nothing yet. */
 export type Standing = { readonly building: Building | undefined; readonly real: boolean };
 
@@ -56,12 +71,15 @@ export class Stage {
   private readonly sky = new HemisphereLight('#fff', '#fff', 1);
   private readonly fog = new Fog('#000', 1, 2);
   private readonly ground: GroundLight;
-  private readonly town = new Group();
-  private readonly shapes = new Map<string, { mesh: InstancedMesh; lots: Lot[] }>();
+  private houses: Row[] = [];
+  private readonly still: Scatter[] = [];
+  private readonly troupe: Troupe;
+  private readonly garage: Garage;
+  private view: View = { x: 0, z: 0, r: 500, scale: 1 };
+  private alive = true;
   private readonly snow = snowfall();
   private haze: ReturnType<typeof smoke> | undefined;
-  private readonly real = [0, 1, 2].map((kind) => new Movers(person(kind), 160, 'walker'));
-  private readonly marks: Movers;
+  private readonly marks: Marks;
   private readonly frame: Mesh;
   private width = 1;
   private height = 1;
@@ -75,6 +93,8 @@ export class Stage {
   constructor(
     canvas: HTMLCanvasElement,
     readonly plan: TownPlan,
+    /** Places where the town's bus lines stop. */
+    stops: readonly string[],
   ) {
     this.renderer = new WebGLRenderer({
       canvas,
@@ -92,39 +112,59 @@ export class Stage {
     sun.shadow.normalBias = 0.25;
     sun.shadow.bias = -0.0004;
     scene.fog = this.fog;
-    scene.add(sun, sun.target, this.sky, this.town);
+    scene.add(sun, sun.target, this.sky);
 
     const { group, height } = groundwork(plan);
     scene.add(group);
     const works = riverworks(plan);
+    const whole: Stand[] = [{ x: 0, z: 0, angle: 0 }];
     for (const [geometry, cast] of [
       [works, true],
       [landwork(plan), false],
     ] as const)
-      if (geometry) scene.add(many(geometry, [{ x: 0, z: 0, angle: 0 }], { cast }));
-    const dressing = furnish(plan, height);
-    const still = new Group();
-    still.add(
-      many(lampPost(), dressing.lamps, { cast: false }),
-      many(bareTree(), dressing.bare),
-      many(bench(), dressing.benches, { cast: false }),
-      many(festiveTree(), [{ x: plan.square.x, z: plan.square.z, angle: 0 }]),
-      ...dressing.parked.map((list, i) =>
-        many(vehicleShape((['car', 'wagon', 'van'] as const)[i]!), list, { cast: false, on: 0 }),
-      ),
-      ...dressing.trees.map((list, i) => many(spruce(i), list)),
-      ...dressing.chalets.map((list, i) => many(chalet(i), list)),
-      ...[...dressing.garlands].map(([w, list]) => many(garland(w), list, { cast: false })),
-    );
-    scene.add(still);
+      if (geometry) this.stand(new Scatter(whole, [plain(geometry)], cast), true);
+    const dressing = furnish(plan, height, stops);
+    this.stand(new Scatter(dressing.bare, [plain(bareTree())]));
+    for (const [w, list] of dressing.garlands)
+      this.stand(new Scatter(list, [plain(garland(w))], false));
+    dressing.trees.forEach((list, i) => this.stand(new Scatter(list, [plain(spruce(i))])));
+    for (const [id, list] of dressing.things) {
+      const simple = simpler[id]?.();
+      const layer = this.stand(new Scatter(list, simple ? [plain(simple)] : [], !small.has(id)));
+      void thing('street-props', id, id === 'boat').then((pair) => {
+        if (!pair || !this.alive) return;
+        const far = simpler[id]?.();
+        layer.dress([
+          { ...plain(pair.near), from: grand.test(id) ? 4 : 13 },
+          { ...plain(pair.far), from: far ? 3.2 : 0 },
+          ...(far ? [plain(far)] : []),
+        ]);
+        this.shadowAt.x = 1e9;
+      });
+    }
+    (['car', 'wagon', 'van'] as const).forEach((family, k) => {
+      const ids = {
+        car: ['car-sedan', 'car-hatch', 'car-coupe'],
+        wagon: ['car-wagon', 'car-suv'],
+        van: ['van'],
+      }[family];
+      ids.forEach((id, i) => {
+        const list = dressing.parked[k]!.filter((_, n) => n % ids.length === i);
+        const layer = this.stand(new Scatter(list, [plain(vehicleShape(family))], false, 0));
+        void thing('vehicles', id).then((pair) => {
+          if (pair && this.alive) layer.dress([{ ...plain(pair.near), from: 10 }, plain(pair.far)]);
+        });
+      });
+    });
     this.ground = new GroundLight({ x: plan.core.w / 2 + 130, z: plan.core.d / 2 + 160 });
     this.ground.light(this.renderer, dressing.spill);
     this.ground.shadow(this.renderer, plan.lots);
 
-    this.traffic = new Traffic(plan);
+    this.troupe = new Troupe(() => this.alive);
+    this.garage = new Garage(() => this.alive);
+    this.traffic = new Traffic(plan, this.garage);
     this.crowd = new Crowd(plan);
-    scene.add(this.traffic.group, this.crowd.group, this.snow.points);
-    for (const pool of this.real) scene.add(pool.mesh);
+    scene.add(this.troupe.group, this.garage.group, this.snow.points);
     const mark = new Sculpt();
     mark.lathe('#fff', 0, 2.75, 0, 0, 0.34, 0.5, 6, { tint: true, glow: 0.75 });
     mark.lathe('#fff', 0, 3.25, 0, 0.34, 0, 0.36, 6, { tint: true, glow: 0.75 });
@@ -140,8 +180,8 @@ export class Stage {
         glow: 0.7,
       });
     }
-    this.marks = new Movers(mark.build(), 200, 'mark');
-    scene.add(this.marks.mesh);
+    this.marks = new Marks(mark.build());
+    scene.add(this.marks.group);
     this.frame = new Mesh(
       new RingGeometry(0.96, 1, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2),
       new MeshBasicMaterial({
@@ -156,10 +196,15 @@ export class Stage {
     scene.add(this.frame);
   }
 
+  private stand(layer: Scatter, always = false): Scatter {
+    if (always) layer.show({ x: 0, z: 0, r: 1e6, scale: 1 });
+    else this.still.push(layer);
+    this.scene.add(layer.group);
+    return layer;
+  }
   /** Puts up what stands on every lot; `fresh` ones grow out of the ground. */
   build(standing: (lot: Lot) => Standing, fresh: ReadonlySet<string>) {
-    clear(this.town);
-    this.shapes.clear();
+    for (const { scatter } of this.houses) scatter.dispose();
     this.heights.clear();
     const groups = new Map<string, { one: Building | undefined; variant: number; lots: Lot[] }>();
     for (const lot of this.plan.lots) {
@@ -171,20 +216,15 @@ export class Stage {
       groups.set(key, group);
     }
     const stacks: { x: number; y: number; z: number; size: number }[] = [];
-    for (const [key, { one, variant, lots }] of groups) {
+    this.houses = [...groups.values()].map(({ one, variant, lots }) => {
       const made = one
         ? standIn(one, variant)
         : { geometry: emptyLot(lots[0]!.w, lots[0]!.d), height: 1.5 };
-      const mesh = many(
-        made.geometry,
-        lots.map((lot) => ({
-          ...lot,
-          // A model made for a wider lot is drawn to fit the one it stands on.
-          size: one ? Math.min(1, lot.w / one.w, lot.d / one.d) : 1,
-        })),
+      const scatter = new Scatter(
+        lots.map((lot) => on(lot, one)),
+        [plain(made.geometry)],
       );
-      this.town.add(mesh);
-      this.shapes.set(key, { mesh, lots });
+      this.scene.add(scatter.group);
       for (const lot of lots) {
         this.heights.set(lot.id, made.height);
         if (one && made.height < 26 && seed(lot.id) % 4 === 0)
@@ -195,7 +235,19 @@ export class Stage {
             size: one.w > 24 ? 1.5 : 0.8,
           });
       }
-    }
+      const row: Row = { scatter, lots, model: undefined, asked: false };
+      if (one)
+        void house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : '')).then(
+          (model) => {
+            if (!model || !this.houses.includes(row)) return;
+            row.model = model;
+            for (const lot of lots) this.heights.set(lot.id, model.height);
+            scatter.dress([{ parts: model.far() }]);
+            this.shadowAt.x = 1e9;
+          },
+        );
+      return row;
+    });
     if (this.haze) {
       this.scene.remove(this.haze.mesh);
       this.haze.mesh.geometry.dispose();
@@ -206,13 +258,23 @@ export class Stage {
     this.rising = fresh.size ? { ids: fresh, since: performance.now() } : undefined;
     this.shadowAt.x = 1e9;
   }
+  /** The detailed model of a building is fetched when the view first comes close to one. */
+  private refine(row: Row) {
+    const { view } = this;
+    if (row.asked || !row.model || view.scale < 4.5) return;
+    if (!row.lots.some((lot) => Math.hypot(lot.x - view.x, lot.z - view.z) < detailed * 1.4))
+      return;
+    row.asked = true;
+    void row.model.near().then(({ parts }) => {
+      if (!this.houses.includes(row)) return;
+      row.scatter.dress([{ parts, from: 6, within: detailed }, { parts: row.model!.far() }]);
+      this.shadowAt.x = 1e9;
+    });
+  }
   /** How much of each building's light is on, 0 to 1. */
-  light(on: (lot: Lot) => number) {
-    for (const { mesh, lots } of this.shapes.values()) {
-      const dye = mesh.geometry.getAttribute('dye');
-      lots.forEach((lot, i) => dye.setW(i, on(lot)));
-      dye.needsUpdate = true;
-    }
+  light(share: (lot: Lot) => number) {
+    for (const { scatter, lots } of this.houses)
+      lots.forEach((lot, i) => scatter.light(i, share(lot)));
   }
   outline(lot: Lot | undefined) {
     this.frame.visible = !!lot;
@@ -257,6 +319,21 @@ export class Stage {
     );
     camera.updateMatrixWorld();
     this.scale = this.height / (2 * Math.tan((lens * Math.PI) / 360) * this.distance);
+    // The ground on the screen is a trapezium, wider at the far end.
+    const corners = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ].map(([x, y]) => this.floor(x! * this.width, y! * this.height));
+    const x = corners.reduce((sum, p) => sum + p.x, 0) / 4,
+      z = corners.reduce((sum, p) => sum + p.z, 0) / 4;
+    this.view = {
+      x,
+      z,
+      r: Math.max(...corners.map((p) => Math.hypot(p.x - x, p.z - z))),
+      scale: this.scale,
+    };
   }
   private readonly spot = new Vector3();
   project(p: P, y: number) {
@@ -363,11 +440,10 @@ export class Stage {
       k = 1 - 0.98 * (1 - t) ** 3;
     const m = new Matrix4(),
       tall = new Matrix4().makeScale(1, k, 1);
-    for (const { mesh, lots } of this.shapes.values())
+    for (const { scatter, lots } of this.houses)
       lots.forEach((lot, i) => {
-        if (!this.rising!.ids.has(lot.id)) return;
-        mesh.setMatrixAt(i, pose(m, lot).multiply(tall));
-        mesh.instanceMatrix.needsUpdate = true;
+        if (this.rising!.ids.has(lot.id))
+          scatter.place(i, pose(m, scatter.stands[i]!).multiply(tall));
       });
     if (t === 1) this.rising = undefined;
   }
@@ -385,45 +461,54 @@ export class Stage {
     const step = Math.min(dt, 0.1);
     this.traffic.step(step, this.hour);
     this.crowd.step(step, this.hour);
-    const buses = new Map<string, Traveller>();
-    for (const pool of this.real) pool.begin();
-    this.marks.begin();
+    const { view, troupe, garage, marks } = this;
+    for (const layer of this.still) layer.show(view);
+    for (const row of this.houses) {
+      this.refine(row);
+      row.scatter.show(view);
+    }
+    for (const pools of [troupe, garage, marks]) pools.begin();
+    const buses = new Set<string>();
     // The mark over a resident keeps its size on the screen from far away.
-    const size = Math.max(1, 5.5 / this.scale);
+    const size = Math.max(1, 5.5 / this.scale),
+      spin = shared.time.value * 1.2;
     for (const [id, p] of people) {
       const own = id === chosen;
       if (p.bus) {
-        if (!buses.has(p.bus)) this.marks.add(p.x, 1.6, p.z, 0, size * 1.2, gold, 1);
-        buses.set(p.bus, p);
+        if (!buses.has(p.bus)) {
+          garage.add(garage.pick('bus', 0), this.scale > 10, {
+            x: p.x,
+            z: p.z,
+            angle: p.angle,
+            dye: teal,
+          });
+          marks.add(0, true, { x: p.x, y: 1.6, z: p.z, angle: spin, size: size * 1.2, dye: gold });
+        }
+        buses.add(p.bus);
         continue;
       }
       const n = seed(id);
-      this.real[n % 3]!.add(
-        p.x,
-        0.02,
-        p.z,
-        p.angle,
-        1.12,
-        coats[n % coats.length]!,
-        1,
-        p.walked * 4.6,
-        p.walked ? 1 : 0,
-      );
-      this.marks.add(
-        p.x,
-        0,
-        p.z,
-        shared.time.value * 1.2,
-        size * (own ? 1.35 : 1),
-        own ? gold : mint,
-        1,
-      );
+      troupe.add(n, this.scale > 13, {
+        x: p.x,
+        z: p.z,
+        angle: p.angle,
+        size: 1.12,
+        dye: coats[n % coats.length]!,
+        walked: p.walked,
+        walks: p.walked > 0,
+      });
+      marks.add(0, true, {
+        x: p.x,
+        y: 0,
+        z: p.z,
+        angle: spin,
+        size: size * (own ? 1.35 : 1),
+        dye: own ? gold : mint,
+      });
     }
-    for (const pool of this.real) pool.end();
-    this.marks.end();
-    this.traffic.draw(shared.lamps.value, [...buses.values()]);
-    this.crowd.group.visible = this.scale > 1.1;
-    if (this.crowd.group.visible) this.crowd.draw();
+    this.traffic.draw(view, shared.lamps.value);
+    if (this.scale > 1.1) this.crowd.draw(troupe, view);
+    for (const pools of [troupe, garage, marks]) pools.end();
     this.snow.uniforms.centre.value.set(this.centre.x, 0, this.centre.z);
     this.snow.uniforms.size.value = Math.min(260, this.distance * 0.75);
     this.lens.look.time.value = shared.time.value % 10;
@@ -461,8 +546,8 @@ export class Stage {
     this.scene.traverse((o) => {
       if (o instanceof Mesh) (o.geometry as { dispose(): void }).dispose();
     });
-    this.traffic.dispose();
-    this.crowd.dispose();
+    this.alive = false;
+    for (const pools of [this.troupe, this.garage, this.marks]) pools.dispose();
     this.ground.dispose();
     this.lens.dispose();
     this.sun.shadow.dispose();
@@ -471,6 +556,41 @@ export class Stage {
 }
 const widest = 430;
 const tone = new Color();
+/** What stands in for a piece of street furniture, and for all of them from far away. */
+const simpler: Record<string, () => BufferGeometry> = {
+  lamp_classic: lampPost,
+  lamp_double: lampPost,
+  bench,
+  christmas_tree: festiveTree,
+  market_wine: () => chalet(0),
+  market_bakery: () => chalet(1),
+  market_toys: () => chalet(2),
+  market_grill: () => chalet(0),
+  ice_rink: rink,
+};
+/** Large enough to be seen in detail from high up. */
+const grand = /tree|carousel|fountain|market|rink|statue/u;
+const small = new Set([
+  'lamp_classic',
+  'lamp_double',
+  'bench',
+  'trash_bin',
+  'manhole',
+  'snow_pile',
+  'mailbox',
+  'fire_hydrant',
+  'parking_sign',
+  'street_sign',
+  'bike_rack',
+]);
+const on = (lot: Lot, one: Building | undefined): Stand => ({
+  x: lot.x,
+  z: lot.z,
+  angle: lot.angle,
+  // A model made for a wider lot is drawn to fit the one it stands on.
+  size: one ? Math.min(1, lot.w / one.w, lot.d / one.d) : 1,
+});
+const teal = [0.05, 0.5, 0.4] as const;
 const mint = [0.1, 1, 0.62] as const,
   gold = [1, 0.62, 0.08] as const;
 const coats = ['#d63029', '#255294', '#2e856c', '#dc7515', '#993674', '#50328a'].map((c) => {

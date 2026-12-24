@@ -1,7 +1,8 @@
-import { Color, Group } from 'three';
-import { lengths, Movers, vehicleShape, type Vehicle } from './figures';
+import { Color } from 'three';
+import { lengths, type Garage, type Vehicle } from './figures';
 import { profile, type Junction, type Street, type TownPlan } from './plan';
 import { Line, smooth, stream, type P } from './shape';
+import type { View } from './stock';
 
 /**
  * Background traffic, all of it scenery. Everyone keeps to the right-hand lane of the planned
@@ -26,6 +27,7 @@ type Turn = {
 };
 type Car = {
   readonly kind: Vehicle;
+  readonly model: number;
   readonly length: number;
   readonly dye: readonly number[];
   readonly pace: number;
@@ -74,15 +76,16 @@ export function bustle(hour: number): number {
 }
 
 export class Traffic {
-  readonly group = new Group();
   readonly cars: Car[] = [];
   private readonly lanes: Lane[] = [];
-  private readonly pools = new Map<Vehicle, Movers>();
   private readonly rand = stream('traffic');
   /** Which approach holds each junction, and until when. */
   private readonly holds = new Map<string, { cars: Set<Car>; phase: number }>();
   private clock = 0;
-  constructor(plan: TownPlan) {
+  constructor(
+    plan: TownPlan,
+    private readonly garage: Garage,
+  ) {
     const at = new Map<string, Lane[]>();
     for (const street of plan.streets) {
       const [c0, c1] = street.clear;
@@ -133,19 +136,6 @@ export class Traffic {
         );
         return { to, path: new Line(points), angle: from.angle, bend };
       });
-    }
-    for (const [kind, most] of [
-      ['car', 240],
-      ['wagon', 100],
-      ['van', 60],
-      ['truck', 40],
-      ['bus', 30],
-      ['bike', 60],
-    ] as const) {
-      const pool = new Movers(vehicleShape(kind), most, 'vehicle');
-      pool.mesh.castShadow = false;
-      this.pools.set(kind, pool);
-      this.group.add(pool.mesh);
     }
   }
   private spot(lane: Lane, s: number): P & { angle: number } {
@@ -199,6 +189,7 @@ export class Traffic {
       if (lane.cars.some((c) => Math.abs(c.s - s) < 12)) continue;
       const car: Car = {
         kind,
+        model: this.garage.pick(kind, this.rand()),
         length: lengths[kind],
         dye: kind === 'bus' ? fleet : colors[Math.floor(this.rand() * colors.length)]!,
         pace: kind === 'bike' ? 0.42 : 0.82 + this.rand() * 0.3,
@@ -327,17 +318,16 @@ export class Traffic {
     const turn = Math.atan2(Math.sin(angle - car.angle), Math.cos(angle - car.angle));
     car.angle = Math.abs(turn) > 2 ? angle : car.angle + turn * Math.min(1, dt * 9);
   }
-  draw(lamps: number, extra: readonly { x: number; z: number; angle: number }[]) {
-    for (const pool of this.pools.values()) pool.begin();
+  draw(view: View, lamps: number) {
+    const on = lamps > 0.05 ? 1 : 0.25;
     for (const car of this.cars)
-      this.pools
-        .get(car.kind)!
-        .add(car.x, 0.02, car.z, car.angle, 1, car.dye, lamps > 0.05 ? 1 : 0);
-    for (const bus of extra)
-      this.pools.get('bus')!.add(bus.x, 0.02, bus.z, bus.angle, 1.04, [0.05, 0.5, 0.4], 1);
-    for (const pool of this.pools.values()) pool.end();
-  }
-  dispose() {
-    for (const pool of this.pools.values()) pool.dispose();
+      if (Math.hypot(car.x - view.x, car.z - view.z) < view.r + 12)
+        this.garage.add(car.model, view.scale > 10, {
+          x: car.x,
+          z: car.z,
+          angle: car.angle,
+          dye: car.dye,
+          on,
+        });
   }
 }

@@ -14,7 +14,7 @@ import { shared } from '../city/light';
 import { Sculpt } from '../city/sculpt';
 import { stream } from '../city/shape';
 import { standIn } from '../city/standIn';
-import { clear, many } from '../city/stock';
+import { plain, Scatter } from '../city/stock';
 import { towns } from './model';
 import { route } from './routes';
 
@@ -62,7 +62,9 @@ function settlements() {
       }
     });
   }
-  return [...stands].map(([kind, list]) => many(standIn(building(kind), 0).geometry, list));
+  return [...stands].map(
+    ([kind, list]) => new Scatter(list, [plain(standIn(building(kind), 0).geometry)]),
+  );
 }
 
 function valley(roads: CountyAtlas['roads']) {
@@ -134,8 +136,8 @@ function valley(roads: CountyAtlas['roads']) {
       trees[i % 3]!.push({ x, z: depth(y), angle: rand() * 6, size: 15 + rand() * 19 });
   }
   return [
-    many(s.build(), [{ x: 0, z: 0, angle: 0 }]),
-    ...trees.map((list, i) => many(spruce(i), list)),
+    new Scatter([{ x: 0, z: 0, angle: 0 }], [plain(s.build())]),
+    ...trees.map((list, i) => new Scatter(list, [plain(spruce(i))])),
   ];
 }
 
@@ -161,11 +163,15 @@ export function countyScene(canvas: HTMLCanvasElement, roads: CountyAtlas['roads
   light.shadow.bias = -0.0004;
   scene.add(light, light.target, new HemisphereLight('#a9bdf0', '#6b6a94', 1.9));
   shared.lamps.value = 0.75;
-  for (const mesh of [...valley(roads), ...settlements()]) scene.add(mesh);
+  const layers = [...valley(roads), ...settlements()];
+  for (const layer of layers) {
+    layer.show({ x: 500, z: 400, r: 2000, scale: 1 });
+    scene.add(layer.group);
+  }
   renderer.render(scene, camera);
   return () => {
     light.shadow.dispose();
-    clear(scene);
+    for (const layer of layers) layer.dispose();
     renderer.dispose();
   };
 }

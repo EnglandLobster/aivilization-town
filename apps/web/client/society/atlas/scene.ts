@@ -433,7 +433,11 @@ export function winterScene(
         if (!plan || !stage || !journeys) {
           plan = townPlan(next.map, town);
           journeys = journeysOf(plan, next.map);
-          stage = new Stage(canvas, plan);
+          stage = new Stage(
+            canvas,
+            plan,
+            next.map.transitLines.flatMap((line) => line.stops),
+          );
           resize();
         }
         simulated = next.at;

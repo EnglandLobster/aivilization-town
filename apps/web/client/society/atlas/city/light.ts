@@ -14,6 +14,7 @@ import {
   ShaderMaterial,
   Vector4,
   WebGLRenderTarget,
+  type IUniform,
   type Material,
   type Texture,
   type WebGLRenderer,
@@ -33,24 +34,32 @@ export const shared = {
   area: { value: new Vector4(-1, -1, 1, 1) },
 };
 
-type Extra = { head?: string; vertexHead?: string; vertex?: string; color?: string };
+type Extra = {
+  head?: string;
+  vertexHead?: string;
+  /** Runs before the normal is used. */
+  normal?: string;
+  vertex?: string;
+  color?: string;
+  uniforms?: Record<string, IUniform>;
+};
 /** Adds painted colours, lit windows and the light of the street to one of three's own materials. */
 export function dress<T extends Material>(
   material: T,
   {
     painted = false,
-    crowd = false,
     head = '',
     vertexHead = '',
+    normal = '',
     vertex = '',
     color = '',
+    uniforms = {},
   }: Extra & {
     painted?: boolean;
-    crowd?: boolean;
   } = {},
 ): T {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared);
+    Object.assign(shader.uniforms, shared, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -59,6 +68,7 @@ export function dress<T extends Material>(
         ${painted ? 'attribute vec4 paint; attribute vec3 part; attribute vec4 dye; varying vec4 vPaint; varying float vOn;' : ''}
         ${vertexHead}`,
       )
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${normal}`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -110,7 +120,7 @@ export function dress<T extends Material>(
       );
   };
   material.customProgramCacheKey = () =>
-    [painted, crowd, head, vertexHead, vertex, color].join('|');
+    [painted, head, vertexHead, normal, vertex, color].join('|');
   return material;
 }
 

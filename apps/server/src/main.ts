@@ -7,6 +7,7 @@ import { createTownWebAssets } from '@aivilization/web';
 const { values } = parseArgs({
   options: {
     root: { type: 'string' },
+    models: { type: 'string' },
     port: { type: 'string', default: '4321' },
     'keyframe-interval': { type: 'string', default: '50' },
   },
@@ -27,5 +28,6 @@ const { url } = await startObserverServer({
   keyframeEveryCommits: Math.max(1, whole(values['keyframe-interval'], 1_000_000)),
   token,
   assets: createTownWebAssets(),
+  ...(values.models === undefined ? {} : { models: resolve(values.models) }),
 });
 console.log(JSON.stringify({ readOnly: true, ui: `${url}/ui/`, token }));

@@ -361,7 +361,7 @@ describe('a visit to another town', () => {
     const residence = home.residenceLocationId;
     buys(county, BUYER, counterId, BRICKS);
     await county.until(13);
-    const gone = county.call(BUYER, visitor, 'go_to', { destination: '岭口镇' });
+    const gone = county.call(BUYER, visitor, 'go_to', { destination: '岭口镇', mode: 'transit' });
     expect(gone, JSON.stringify(gone)).toMatchObject({ ok: true });
     let back: unknown;
     let letter: string | undefined;

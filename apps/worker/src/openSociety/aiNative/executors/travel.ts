@@ -193,7 +193,9 @@ function townMeant(input: ToolContext, written: string): string | undefined {
 function goToTown(input: ToolInput<'go_to'>, call: AiNativeCallFn, toTown: string): AiToolResult {
   const { state, actorId } = input;
   const { world } = state;
-  const { mode: how = 'auto', max_fare_yuan: maxFareYuan, cash_yuan: cashYuan } = input.args;
+  const { mode, max_fare_yuan: maxFareYuan, cash_yuan: cashYuan } = input.args;
+  // Asked for the bus, they mean the one between the towns; to the station any way will do.
+  const how = mode === undefined || mode === 'transit' ? 'auto' : mode;
   const { federation, sojourners } = readCivMigration(world)!;
   const dayMs = dayLengthOf(input);
   const refused = (reason: RefusalReason) => explained(reason, dayMs);

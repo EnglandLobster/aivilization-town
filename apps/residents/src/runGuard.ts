@@ -116,7 +116,8 @@ function statedRestMs(headers: Headers, now: number): number | undefined {
 }
 const withoutKey = (text: string, headers: Headers): string => {
   const key = headers.get('authorization')?.replace(/^Bearer /u, '');
-  return (key ? text.replaceAll(key, '[KEY]') : text)
+  // (A key of a few letters is no secret, and would cut words to pieces.)
+  return (key !== undefined && key.length >= 8 ? text.replaceAll(key, '[KEY]') : text)
     .replace(/\bsk-[\w-]{6,}/gu, '[KEY]')
     .slice(0, 500);
 };

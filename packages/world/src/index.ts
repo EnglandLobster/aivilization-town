@@ -24,7 +24,6 @@ export { countAgentsAtLocation, countTransitReservations } from './locationOccup
 export * from './townRoadNetwork';
 export * from './streetFootfall';
 export * from './townPulse';
-export * from './weather';
 
 export * from './accountingFacts';
 export * from './residentCommerce';

@@ -1145,27 +1145,6 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
     if (stockoutWake.kind === 'wake-llm')
       expect(stockoutWake.reasons).toContain('enterprise-alert');
 
-    //    4d. Fresh unpaid wage arrears signal
-    const wageWake = evaluateCalmHabitAutopilot({
-      state: makeCalmState({
-        pending: [
-          {
-            type: 'wage-unpaid',
-            key: 'w:1',
-            deliverAt: now - 10 * 60_000,
-            detectedAt: now - 10 * 60_000,
-          },
-        ],
-      }),
-      actorId: 'r-1',
-      now,
-      lastLlmWakeAt: now - HOUR,
-      wakeReason: 'free-activity',
-      config,
-    });
-    expect(wageWake.kind).toBe('wake-llm');
-    if (wageWake.kind === 'wake-llm') expect(wageWake.reasons).toContain('unemployment-or-wage');
-
     //    4e. Fresh non-suppressed directed in-person speech
     const speechWake = evaluateCalmHabitAutopilot({
       state: makeCalmState({

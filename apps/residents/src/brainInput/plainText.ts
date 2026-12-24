@@ -113,7 +113,6 @@ export function wakeReasonText(
     if (second === 'food-out') return '你饿了，手上和自己存货里没有吃的';
     if (second === 'daily-reflection') return '每天一次的自省时间';
     if (second === 'illness') return '你生病了';
-    if (second === 'wage-unpaid') return '有工资没付给你';
     if (second === 'governance-vote')
       return '有与你利害相关的提案或选举即将截止投票（投不投由你定）';
     if (second === 'firm-stockout') return '你名下的店铺有原料或货架用完了（进不进货由你定）';

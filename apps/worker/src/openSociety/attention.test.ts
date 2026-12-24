@@ -21,6 +21,7 @@ function town(messagePacing: boolean) {
     definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 2,
     continuity: true,
+    elapsedRest: true,
     messagePacing,
   });
   const r = new OpenSocietyRuntime(root, m);

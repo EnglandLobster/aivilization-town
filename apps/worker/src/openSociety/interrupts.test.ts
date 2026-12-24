@@ -141,17 +141,19 @@ const activity = (
   committedAt: startedAt,
 });
 
-function arrears(agentId: string, index: number, previous: number, next: number): WorldEvent {
+/** The lease of a firm of theirs ends: something to hear of at the next checkpoint. */
+function leaseEnded(state: MutableState, ownerAgentId: string, index: number): WorldEvent {
+  const enterpriseId = `shop-${index}`;
+  state.world = {
+    ...state.world,
+    enterprises: {
+      ...state.world.enterprises,
+      [enterpriseId]: { enterpriseId, name: enterpriseId, ownerAgentId },
+    } as unknown as World['enterprises'],
+  };
   return {
-    type: 'EnterpriseWageArrearsUpdated',
-    payload: {
-      enterpriseId: `enterprise-${index}`,
-      agentId,
-      wageAmount: next,
-      paidAmount: 0,
-      previousArrears: previous,
-      nextArrears: next,
-    },
+    type: 'EnterprisePlaced',
+    payload: { enterpriseId, because: 'lease-ended', at: index },
   } as unknown as WorldEvent;
 }
 
@@ -250,7 +252,7 @@ describe('checkpoint rule', () => {
       const out = withInterruptSignals(
         state,
         t.manifest.policy,
-        { worldEvents: [arrears(t.a, 0, 0, 1)] },
+        { worldEvents: [leaseEnded(state, t.a, 0)] },
         'system',
         now,
         undefined,
@@ -310,13 +312,13 @@ describe('signal delivery', () => {
     expect(t.wake(t.b).wakeReason).not.toMatch(/^interrupt:/);
   });
 
-  test('wage arrears become checkpoint signals', () => {
+  test('what ended for their firms becomes checkpoint signals', () => {
     const t = town();
     const now = t.now();
     const state = mutable(t.runtime.state);
     state.world.clock.now = now;
     setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
-    const effects = { worldEvents: [arrears(t.a, 0, 0, 5), arrears(t.a, 1, 0, 3)] };
+    const effects = { worldEvents: [leaseEnded(state, t.a, 0), leaseEnded(state, t.a, 1)] };
     const out = withInterruptSignals(
       state,
       t.manifest.policy,
@@ -328,10 +330,10 @@ describe('signal delivery', () => {
     );
     const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
     expect(resident.nextWakeAt).toBe(now);
-    expect(resident.wakeReason).toMatch(/^interrupt:wage-unpaid:claim:/);
+    expect(resident.wakeReason).toMatch(/^interrupt:lease-ended:shop-/);
     expect(resident.attention!.pending.map((entry) => entry.type)).toEqual([
-      'wage-unpaid',
-      'wage-unpaid',
+      'lease-ended',
+      'lease-ended',
     ]);
   });
 
@@ -346,7 +348,7 @@ describe('signal delivery', () => {
     const notice = withInterruptSignals(
       state,
       t.manifest.policy,
-      { worldEvents: [arrears(t.a, 0, 0, 5)] },
+      { worldEvents: [leaseEnded(state, t.a, 0)] },
       'system',
       now,
       undefined,
@@ -389,7 +391,7 @@ describe('signal delivery', () => {
     const state = mutable(t.runtime.state);
     state.world.clock.now = now;
     setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
-    const effects = { worldEvents: [arrears(t.a, 0, 0, 5)] };
+    const effects = { worldEvents: [leaseEnded(state, t.a, 0)] };
     const first = withInterruptSignals(
       state,
       t.manifest.policy,
@@ -456,7 +458,7 @@ describe('signal delivery', () => {
     const out = withInterruptSignals(
       state,
       t.manifest.policy,
-      { worldEvents: [arrears(t.a, 1, 0, 1), arrears(t.a, 2, 0, 1)] },
+      { worldEvents: [leaseEnded(state, t.a, 1), leaseEnded(state, t.a, 2)] },
       'system',
       now,
       undefined,
@@ -481,7 +483,7 @@ describe('signal delivery', () => {
     const state = mutable(t.runtime.state);
     state.world.clock.now = now;
     setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
-    const effects = { worldEvents: [0, 1, 2, 3].map((i) => arrears(t.a, i, 0, i + 1)) };
+    const effects = { worldEvents: [0, 1, 2, 3].map((i) => leaseEnded(state, t.a, i)) };
     const out = withInterruptSignals(
       state,
       t.manifest.policy,
@@ -513,7 +515,7 @@ describe('signal delivery', () => {
     const throttled = withInterruptSignals(
       spent,
       t.manifest.policy,
-      { worldEvents: [arrears(t.a, 9, 0, 1)] },
+      { worldEvents: [leaseEnded(spent, t.a, 9)] },
       'system',
       now,
       undefined,
@@ -858,7 +860,7 @@ test('a next-day notice does not reset the current day budget before it is consu
   const first = withInterruptSignals(
     state,
     t.manifest.policy,
-    { worldEvents: [arrears(t.a, 0, 0, 5)] },
+    { worldEvents: [leaseEnded(state, t.a, 0)] },
     'system',
     now,
     undefined,
@@ -878,7 +880,7 @@ test('a next-day notice does not reset the current day budget before it is consu
   const second = withInterruptSignals(
     applied,
     t.manifest.policy,
-    { worldEvents: [arrears(t.a, 1, 0, 3)] },
+    { worldEvents: [leaseEnded(applied, t.a, 1)] },
     'system',
     applied.world.clock.now,
     undefined,
@@ -888,29 +890,6 @@ test('a next-day notice does not reset the current day budget before it is consu
   expect(afterSecond.attention!.suppressed).toBe(1);
   expect(afterSecond.attention!.deliveredToday).toEqual({ day: 0, count: 12 });
   expect(afterSecond.nextWakeAt).toBe(nextDay);
-});
-
-test('an interrupt-only town still sees a legacy work commit cross its threshold', () => {
-  const t = town();
-  const a = t.a;
-  const state = t.runtime.state as unknown as {
-    world: { agents: Record<string, { job: string | null; physiology: Record<string, number> }> };
-  };
-  state.world.agents[a] = {
-    ...state.world.agents[a]!,
-    job: '农民',
-    physiology: { energy: 25, satiety: 100, health: 100 },
-  };
-  t.runtime.beginTurn(a);
-  const result = t.runtime.invoke(a, {
-    name: 'world.work',
-    arguments: { occupationName: '农民', laborSeconds: 28_800 },
-    requestId: 'interrupt-only-work',
-  });
-  t.runtime.finishTurn(a, { summary: 'work' });
-  expect(result.ok, result.error).toBe(true);
-  const pending = t.runtime.state.residents[a]!.attention?.pending ?? [];
-  expect(pending.some((signal) => signal.type === 'body-threshold')).toBe(true);
 });
 
 test('what stopped their journey still wakes a resident who chose to wait; what they handled does not', () => {

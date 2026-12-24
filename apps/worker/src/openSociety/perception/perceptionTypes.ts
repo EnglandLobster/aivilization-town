@@ -1,7 +1,5 @@
-import type { TownWeatherKind } from '@aivilization/world';
-
 export type PerceptionAttentionItem = {
-  readonly kind: 'body' | 'weather' | 'here' | 'message' | 'family' | 'business' | 'other';
+  readonly kind: 'body' | 'here' | 'message' | 'family' | 'business' | 'other';
   readonly text: string;
   /** Life-or-death own/ward fact, kept ahead of the budget cut. */
   readonly critical?: true;
@@ -19,11 +17,6 @@ export type ResidentPerception = {
     readonly mood?: number;
     readonly stress?: number;
     readonly illness?: string;
-  };
-  readonly weather?: {
-    readonly kind: TownWeatherKind;
-    readonly label: string;
-    readonly since: number;
   };
   readonly here: {
     readonly place?: { readonly id: string; readonly name: string };

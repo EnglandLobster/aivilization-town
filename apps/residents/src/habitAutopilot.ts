@@ -805,17 +805,6 @@ export function evaluateCalmHabitAutopilot(
   if (!hasJobOrFirm && isAdultEligibleVoter(state, actorId)) {
     add('unemployment-or-wage', 'no active job or owned enterprise');
   }
-  if (
-    pendingInterrupts.some(
-      (sig) =>
-        sig.type === 'wage-unpaid' &&
-        sig.deliverAt <= now &&
-        now - (sig.detectedAt ?? sig.deliverAt) <= config.staleOperationalSignalMs,
-    ) ||
-    (wakeReason !== undefined && wakeReason.includes('wage-unpaid'))
-  ) {
-    add('unemployment-or-wage', 'unpaid or voided wage signal');
-  }
 
   // 4. Health, cash, bills/loans, and elections/votes.
   if (

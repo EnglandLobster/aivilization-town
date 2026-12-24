@@ -63,7 +63,6 @@ function withFacts(
   const world = {
     ...baseWorld,
     clock: { ...baseWorld.clock, now },
-    weather: { current: 'rainy' as const, since: now - 5 * HOUR },
     agents: {
       ...baseWorld.agents,
       [t.a]: {
@@ -244,7 +243,7 @@ function withFacts(
 }
 
 describe('resident-perception-v1 projection', () => {
-  test('shows own body, weather, place, people, public post, own message, household and stakes', () => {
+  test('shows own body, place, people, public post, own message, household and stakes', () => {
     const t = setup();
     const { state, manifest, hereId } = withFacts(t);
     const perception = residentPerceptionContext(state, manifest, t.a)!;
@@ -255,7 +254,6 @@ describe('resident-perception-v1 projection', () => {
       health: 88,
       ill: false,
     });
-    expect(perception.weather).toEqual({ kind: 'rainy', label: '下雨', since: 5 * HOUR });
     expect(perception.here.place).toEqual({
       id: hereId,
       name: state.world.locations[hereId]!.name,

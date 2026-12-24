@@ -123,8 +123,8 @@ function visiblePeople(state: OpenSocietyState, manifest: OpenSocietyManifest, a
 }
 /**
  * `resident-associative-recall-v1` (memory P1): the bounded, read-only scene slice sent to a
- * resident's wake. It reuses the existing perception attention ranking / activity stage and
- * `state.world.weather`, the existing market calendar for season/festival/date, and the resident's
+ * resident's wake. It reuses the existing perception attention ranking / activity stage,
+ * the existing market calendar for season/festival/date, and the resident's
  * own encounter-recall fragments. It is built only when the switch is on; old towns get no key.
  */
 export function buildAssociativeRecallContext(
@@ -155,7 +155,6 @@ export function buildAssociativeRecallContext(
       : (state.world.locations[locationId]?.name ?? locationId));
   const activityStage =
     perception?.body.activityStage ?? residentActivityStage(state, actorId).stage;
-  const weatherKind = perception?.weather?.kind;
   const herePeople =
     perception?.here.people.map((person) => person.id) ??
     visiblePeople(state, manifest, actorId).map((person) => person.id);
@@ -244,7 +243,6 @@ export function buildAssociativeRecallContext(
     ...(options.spontaneousRecall === false ? { spontaneousRecall: false as const } : {}),
     scene: {
       at: state.world.clock.now,
-      ...(weatherKind === undefined ? {} : { weather: weatherKind }),
       ...(locationId === undefined
         ? {}
         : {

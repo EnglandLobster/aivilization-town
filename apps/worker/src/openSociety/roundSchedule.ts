@@ -98,7 +98,7 @@ function nextFinalDayBallotBoundary(
  * - pending court case / summons (`agreements.cases`)
  * - defaulted / overdue obligation or matured unpaid commercial loan
  * - unvoted eligible town election or proposal inside its final 24h window
- * - explicit illness / wage crisis wake reason
+ * - explicit illness wake reason
  */
 export function hasUrgentOutworkInflection(
   state: OpenSocietyState,
@@ -108,12 +108,7 @@ export function hasUrgentOutworkInflection(
   const resident = state.residents[actorId];
   if (resident === undefined) return false;
   const wr = (resident.wakeReason ?? '').toLowerCase();
-  if (
-    wr.includes('household-care') ||
-    wr.includes('court') ||
-    wr.includes('illness') ||
-    wr.includes('wage-unpaid')
-  ) {
+  if (wr.includes('household-care') || wr.includes('court') || wr.includes('illness')) {
     return true;
   }
   const pending = resident.attention?.pending ?? [];
@@ -122,9 +117,7 @@ export function hasUrgentOutworkInflection(
       (sig) =>
         sig.deliverAt <= now &&
         sig.budgetSuppressed !== true &&
-        ((sig.type === 'household-care' && sig.urgency === 'immediate') ||
-          sig.type === 'illness' ||
-          sig.type === 'wage-unpaid'),
+        ((sig.type === 'household-care' && sig.urgency === 'immediate') || sig.type === 'illness'),
     )
   ) {
     return true;

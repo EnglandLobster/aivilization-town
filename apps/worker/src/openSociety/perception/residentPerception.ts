@@ -22,11 +22,10 @@ const PREVIEW_CHARS = 120;
  * Ranking of the natural perception items. This only orders and bounds what the resident sees;
  * it never chooses a goal or recommends an action. Life-or-death facts stay first (critical),
  * then what changed here and now, own/family/business stakes, messages from others, appointments
- * and current concerns, and finally one's own ordinary state and the weather.
+ * and current concerns, and finally one's own ordinary state.
  */
 const ATTENTION_RANK: Readonly<Record<PerceptionAttentionItem['kind'], number>> = {
   body: 5,
-  weather: 6,
   here: 1,
   message: 3,
   family: 2,
@@ -75,7 +74,7 @@ function peopleHere(
 /**
  * `resident-perception-v1`: the bounded, natural perception projection a resident sees on waking
  * before any deliberate inquiry. Every field is either the resident's own fact or something
- * visible in public at this place: own body and mood, town weather, who and what is here, own
+ * visible in public at this place: own body and mood, who and what is here, own
  * unread messages, own appointments, own household membership, and the resident's own stakes
  * ledger. It never reads another resident's inventory, private thoughts, relationships, accounts
  * or enterprise stock, and it never chooses a goal or writes advice.

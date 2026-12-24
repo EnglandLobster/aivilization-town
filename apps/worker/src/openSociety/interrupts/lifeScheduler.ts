@@ -35,7 +35,6 @@ const LIFE_EMERGENCY_SOURCES = new Set(['body-threshold', 'food-out', 'illness',
  */
 const MAJOR_SIGNAL_SOURCES = new Set([
   ...LIFE_EMERGENCY_SOURCES,
-  'wage-unpaid',
   'firm-stockout',
   'building-finished',
   'building-stalled',

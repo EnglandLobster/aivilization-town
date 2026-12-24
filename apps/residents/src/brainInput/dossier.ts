@@ -310,9 +310,6 @@ export function perceptionLines(context: Readonly<Record<string, unknown>>): Lin
       const text = `身体：饱腹 ${txt(body.satiety)}，精力 ${txt(body.energy)}，健康 ${txt(body.health)}${body.ill === true ? '，生病了' : ''}`;
       lines.push(critical ? criticalLine(text) : text);
     }
-    const weather = isObject(perception.weather) ? perception.weather : undefined;
-    if (weather !== undefined && str(weather.label) !== undefined)
-      lines.push(`天气：${oneLine(str(weather.label)!)}`);
     const here = isObject(perception.here) ? perception.here : undefined;
     const place = here !== undefined && isObject(here.place) ? here.place : undefined;
     if (place !== undefined && str(place.name) !== undefined)

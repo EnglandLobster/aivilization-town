@@ -78,9 +78,15 @@ test.each([0, 30])(
               ? [
                   event('InterTownOrderPlaced', { order }),
                   event('InterTownOrderArrived', { orderId: 'a', at: 10 }),
-                  event('WagePaid', { agentId: 'lk:1', laborSeconds: 100 }),
+                  event('ResidentLaborCommitted', {
+                    actorId: 'lk:1',
+                    labor: { session: { elapsedMs: 100_000 } },
+                  }),
                   event('ResidentArrivedFromTown', { journey: trip, at: 20 }),
-                  event('WagePaid', { agentId: 'lk:1', laborSeconds }),
+                  event('ResidentLaborCommitted', {
+                    actorId: 'lk:1',
+                    labor: { session: { elapsedMs: laborSeconds * 1000 } },
+                  }),
                   event('ResidentDepartedForTown', { journey: back }),
                 ]
               : [];

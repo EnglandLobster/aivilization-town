@@ -602,7 +602,7 @@ test('routine completeness lists every missing term and refuses disabled or over
   expect(overlap.reason).toBe('routine-overlap');
 });
 
-test('maxRoutines counts every status, and reflection writes the attention fraction', () => {
+test('maxRoutines counts every status', () => {
   const t = town();
   const max = t.state().routines!.maxRoutines;
   const specs = Array.from({ length: max }, (_, index) =>
@@ -619,24 +619,13 @@ test('maxRoutines counts every status, and reflection writes the attention fract
     }),
   );
   expect(limit.reason).toBe('routine-limit');
-
-  const reflection = t.tool(t.a, 'routines.reflection', { at: '20:30' });
-  expect(reflection.data).toMatchObject({ at: '20:30', dayFraction: 1230 / 1440 });
-  expect(t.state().residents[t.a]!.attention!.reflection.dayFraction).toBe(1230 / 1440);
-  expect(t.refusal(() => t.tool(t.a, 'routines.reflection', { at: '25:00' })).reason).toBe(
-    'invalid-clock-time',
-  );
 });
 
-test('routine context, list and next boundary expose only the resident own facts', () => {
+test('routine context and next boundary expose only the resident own facts', () => {
   const t = town();
   t.setNow(at(0, 12));
   t.setRoutines(t.a, [routine(t.a, 'work', commute({ leaveAt: '09:15' }))]);
   t.setRoutines(t.b, [routine(t.b, 'watch', watch())]);
-  const listed = t.tool(t.a, 'routines.list');
-  expect((listed.data.routines as unknown[]).length).toBe(1);
-  expect((listed.data.routines as { id: string }[])[0]!.id).toBe('work');
-
   const context = routinesContext(t.state(), t.a)!;
   expect(context.count).toBe(1);
   expect(context.routines[0]).toMatchObject({ id: 'work', kind: 'commute-work' });

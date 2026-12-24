@@ -247,7 +247,7 @@ const ROUTES = {
 // ---------------------------------------------------------------------------------------------
 // Column 1: 此刻有关的事实
 
-const PERCEPTION_FACT_KINDS = new Set(['weather', 'family', 'business']);
+const PERCEPTION_FACT_KINDS = new Set(['family', 'business']);
 
 function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>): BriefLine[] {
   const { context } = input;
@@ -267,7 +267,7 @@ function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>):
     const text = lineText(entry).replace(/（simulationTime \d+）/u, '');
     push(isCritical(entry) || !stakes.has(oneLine(text)) ? 'critical' : 'context', text);
   }
-  // Body and place are in the status lines above; the perception adds weather, family and
+  // Body and place are in the status lines above; the perception adds family and
   // business facts the town put in view (critical ones kept), never a ranking.
   const perception = isObject(context.perception) ? context.perception : undefined;
   const attention =

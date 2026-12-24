@@ -2193,7 +2193,7 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 | 有效约定那一行写清上次办了什么、下次镇上几点自动办              | ●    | 旧日志重放                                           | 约文写“货到付款”，看不出钱由谁付                                                                                |
 | 房东和租客谁先提都是同一份租约，可以按月付                      | ●    | `verify:loops`（`letting`、`moving-in`）             | `propose_agreement(template="rent", my_side=…, every_days=…)`                                                   |
 | 镇上的房由镇长出面、租金直接进国库                              | ●    | `verify:loops`（`letting`）                          | 几家合租用 `joint`，`to_person="public"`；租出去的镇铺别人开不进来，到期店就搬出                                |
-| 自动交货先用仓库、再用柜台                                      | ●    | `deals.test.ts`、旧日志重放                          | 旧日志里四次交不出的豆腐，当时柜台上有 18 到 21 块                                                              |
+| 自动交货先用仓库、再用柜台                                      | ●    | `deals.test.ts`、旧日志重放                          | 旧日志里四次交不出的豆腐，当时柜台上有 5 到 21 块                                                               |
 | 外地客、网上、约定供货卖的钱都在店的销售、流水和计税里          | ●    | `verify:loops`（`market-day`）、`deals.test.ts`      | 城市账从前只认名叫 `transaction` 的字段                                                                         |
 | 集日逢一四七，每旬三次；日历直接给下几次的第几天                | ●    | `marketCalendar.test.ts`                             | 从前只有初一、初四、初七                                                                                        |
 | 一家人在家吃家里人有的饭，不用递                                | ●    | `verify:loops`（`family-meal`）、旧日志重放          | 人在外面时，只有自己做的、没挂出去卖的算留在家里；吃了谁的，那人会读到                                          |

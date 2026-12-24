@@ -13,8 +13,6 @@ import type { CivEnvelope } from './causalEnvelope';
 import { canonicalJsonDigest } from './canonicalJson';
 
 export const CIVILIZATION_LEDGER_VERSION = 'civilization-ledger-v1' as const;
-export const CIV_LEDGER_RECORD_KINDS = ['envelope', 'epoch'] as const;
-export type CivLedgerRecordKind = (typeof CIV_LEDGER_RECORD_KINDS)[number];
 
 /** The chain link every record carries: `hash = digest(record without hash)`. */
 export type CivLedgerLink = {

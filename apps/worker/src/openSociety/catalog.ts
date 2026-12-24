@@ -12,7 +12,7 @@ import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
 export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v112';
 
-import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
+import { text, number, integer, choice, strings, tool } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
 import { COMMUNICATION_TOOLS } from './communicationCatalog';
 import { withOptionalRevisions } from './mechanicalArguments';
@@ -33,36 +33,6 @@ const metadata = {
   ),
 };
 export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptionalRevisions([
-  tool(
-    'world.observe',
-    'Read your own state, location/people, public destinations, market, rules, running action, or fiscal tax/subsidy aggregates. Fiscal is a bounded historical subset, not a complete treasury ledger; use its cursor. Others private state is not visible.',
-    false,
-    {
-      view: choice([
-        'self',
-        'location',
-        'locations',
-        'market',
-        'rules',
-        'action',
-        'study',
-        'qualifications',
-        'labor',
-        'enterprises',
-        'fiscal',
-      ]),
-      section: text(
-        'Rule group (index lists names), your exact own session ID when view=study/labor, or a good (or service) when view=market to read its recent town prices',
-        200,
-      ),
-      cursor: text(
-        'Only view=fiscal: use its returned nextCursor for older facts; do not use section/offset/limit for this view.',
-        160,
-      ),
-      ...page,
-    },
-    ['view'],
-  ),
   tool(
     'files.create',
     'Create your own document in a space allowing you to contribute. Writing a claim does not execute an economic or physical action.',

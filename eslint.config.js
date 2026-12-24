@@ -16,29 +16,24 @@ import tseslint from 'typescript-eslint';
 const WORKSPACE_LAYERS = {
   // Foundation: no workspace dependencies.
   'packages/sim-core': [],
-  'packages/authority': ['sim-core'],
-  'packages/llm': ['sim-core'],
+  'packages/authority': [],
+  'packages/llm': [],
   // Domain packages: pure decisions and appliers.
   'packages/economy': ['sim-core'],
-  // W2a: credit and society reuse the authority agreement/charter kernel instead of mirroring its
-  // shape. Both edges point at the dependency-free foundation, so they cannot form a cycle.
-  'packages/credit': ['sim-core', 'authority'],
-  'packages/society': ['sim-core', 'economy', 'authority'],
+  'packages/credit': ['sim-core'],
+  'packages/society': ['sim-core', 'economy'],
   'packages/enterprise': ['sim-core', 'authority', 'economy'],
-  // Industry S0 leaves: use/transformation/product contracts and the unified service-order
-  // envelope. Both point downward only; commerce reads the use-requirement value object, and
-  // services reads the same requirement for state-changing work.
   'packages/industry': ['sim-core'],
-  'packages/services': ['industry'],
-  'packages/commerce': ['sim-core', 'authority', 'economy', 'industry', 'services'],
+  'packages/services': [],
+  'packages/commerce': ['sim-core', 'economy'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a leaf above the foundation.
   'packages/agreements': ['sim-core'],
   'packages/information': ['authority', 'sim-core'],
-  'packages/materials': ['sim-core', 'authority', 'economy', 'industry'],
-  'packages/premises': ['sim-core', 'authority', 'economy', 'materials', 'industry'],
+  'packages/materials': ['economy', 'industry'],
+  'packages/premises': ['sim-core', 'authority', 'economy', 'industry'],
   'packages/governance': ['authority', 'credit', 'society', 'sim-core'],
-  'packages/memory': ['sim-core', 'llm'],
-  'packages/observability': ['sim-core'],
+  'packages/memory': ['sim-core'],
+  'packages/observability': [],
   // Integration boundary over the domains.
   'packages/world': [
     'sim-core',
@@ -56,20 +51,11 @@ const WORKSPACE_LAYERS = {
     'services',
   ],
   // Data above the domains: the v0 definition and its tables (type imports from the domains).
-  'packages/content': [
-    'sim-core',
-    'economy',
-    'credit',
-    'enterprise',
-    'society',
-    'world',
-    'industry',
-  ],
+  'packages/content': ['sim-core', 'economy', 'enterprise', 'society', 'world', 'industry'],
   // Cognitive layer.
-  'packages/agent-runtime': ['sim-core', 'llm', 'memory', 'society'],
+  'packages/agent-runtime': ['sim-core', 'society'],
   // Apps: adapters and the composition root.
   'apps/web': ['observability'],
-  'apps/api': ['sim-core', 'observability'],
   'apps/worker': [
     'agreements',
     'sim-core',
@@ -90,22 +76,9 @@ const WORKSPACE_LAYERS = {
     'agent-runtime',
     'industry',
     'services',
-    'api',
   ],
   'apps/residents': ['sim-core', 'llm', 'memory', 'world', 'agent-runtime', 'worker'],
-  'apps/server': [
-    'sim-core',
-    'llm',
-    'memory',
-    'observability',
-    'world',
-    'content',
-    'agent-runtime',
-    'api',
-    'web',
-    'worker',
-    'residents',
-  ],
+  'apps/server': ['observability', 'web', 'worker', 'residents'],
 };
 /** @type {(text: string) => { dependencies?: object; devDependencies?: object; peerDependencies?: object }} */
 const readManifest = JSON.parse;
@@ -114,7 +87,7 @@ const TEST_FILES = ['**/*.test.ts', '**/*.test.tsx'];
 
 /**
  * The read side never flows back (AGENTS.md §3). The observer
- * ACLs (`observation/`) and the vitality analysis (`vitality/`) only read committed facts; a
+ * ACLs (`observation/`) only read committed facts; a
  * write-side or resident-side module that imported them could act on an observer's analysis, and a
  * resident-facing module could leak it into a context, a tool result, a signpost or "who is here".
  * The published language (`@aivilization/observability`) stays importable where the layer table
@@ -126,26 +99,18 @@ const READ_SIDE_IMPORT_PATTERNS = [
       '**/observation',
       '**/observation/**',
       '@aivilization/worker/observation',
-      '**/vitality',
-      '**/vitality/**',
-      '@aivilization/observability/vitality',
-      '@aivilization/observability/vitality/*',
       '**/observer/**',
     ],
     message:
-      'The read side never flows back (AGENTS.md §3): write-side and resident-side modules may not import observation/, vitality/ or the observer bridge. Read the published contracts from @aivilization/observability instead.',
+      'The read side never flows back (AGENTS.md §3): write-side and resident-side modules may not import observation/ or the observer bridge. Read the published contracts from @aivilization/observability instead.',
   },
 ];
-/** The adapter/composition seams allowed to reach the observer bridge, but not observation/vitality. */
+/** The adapter/composition seams allowed to reach the observer bridge, but not observation/. */
 const RESIDENT_ADAPTER_IMPORT_PATTERNS = READ_SIDE_IMPORT_PATTERNS.map((pattern) => ({
   ...pattern,
   group: pattern.group.filter((glob) => !glob.includes('observer')),
 }));
-const RESIDENT_ADAPTER_FILES = [
-  'apps/residents/src/server.ts',
-  'apps/residents/src/daemon.ts',
-  'apps/residents/src/index.ts',
-];
+const RESIDENT_ADAPTER_FILES = ['apps/residents/src/server.ts', 'apps/residents/src/index.ts'];
 /** Directories whose own files may import the read side. Excluded from the rule above. */
 /** @type {Record<string, readonly string[] | undefined>} */
 const READ_SIDE_DIRECTORIES = {
@@ -182,8 +147,6 @@ const PURE_LAYER = [
   'packages/industry',
   'packages/services',
 ];
-/** Adapter files inside a pure package that own its file I/O (named here, nowhere else). */
-const PURE_LAYER_IO_ADAPTERS = ['packages/memory/src/fileRepositories.ts'];
 const PURE_LAYER_MESSAGE =
   'The pure layer (domain packages, authority, world, content) must replay deterministically and do no I/O (AGENTS.md §4): take time, randomness and configuration as arguments; I/O belongs to the apps.';
 const PURE_LAYER_IO_MODULES = [
@@ -316,7 +279,6 @@ function workspaceLayerRules() {
             ...allowed.map((name) => `!@aivilization/${name}`),
             '!@aivilization/worker/observation',
             '!@aivilization/worker/test-fixtures',
-            '!@aivilization/observability/vitality',
             '!@aivilization/content/countyTown2024G2',
             '!@aivilization/content/civilization2024G2',
           ],
@@ -331,12 +293,11 @@ function workspaceLayerRules() {
             '@aivilization/*/*',
             '!@aivilization/worker/observation',
             '!@aivilization/worker/test-fixtures',
-            '!@aivilization/observability/vitality',
             '!@aivilization/content/countyTown2024G2',
             '!@aivilization/content/civilization2024G2',
           ],
           message:
-            'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side/test entry (`@aivilization/worker/observation`, `@aivilization/worker/test-fixtures`, `@aivilization/observability/vitality`).',
+            'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side/test entry (`@aivilization/worker/observation`, `@aivilization/worker/test-fixtures`).',
         },
         {
           group: ['**/apps/**', '**/packages/**'],
@@ -349,13 +310,12 @@ function workspaceLayerRules() {
   const layers = Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => {
     const readSideDirs = READ_SIDE_DIRECTORIES[dir] ?? [];
     const pure = PURE_LAYER.includes(dir);
-    const ioAdapters = PURE_LAYER_IO_ADAPTERS.filter((file) => file.startsWith(`${dir}/`));
     return [
       {
         // Every source file keeps the workspace layer table. Only non-read-side files also get the
         // read-side ban, so the ACLs cannot reach upward while still being able to read themselves.
         files: [`${dir}/{src,client}/**/*.{ts,tsx}`],
-        ignores: [...TEST_FILES, ...readSideDirs, ...ioAdapters],
+        ignores: [...TEST_FILES, ...readSideDirs],
         rules: {
           'no-restricted-imports': restriction(
             dir,
@@ -365,10 +325,6 @@ function workspaceLayerRules() {
           ),
         },
       },
-      ...ioAdapters.map((file) => ({
-        files: [file],
-        rules: { 'no-restricted-imports': restriction(dir, allowed) },
-      })),
       ...readSideDirs.map((glob) => ({
         files: [glob],
         ignores: [...TEST_FILES],

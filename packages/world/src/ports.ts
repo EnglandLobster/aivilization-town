@@ -37,29 +37,3 @@ export interface LienPort {
   /** `remainingValue` is the value the asset would keep after the move; absent means a full move. */
   mayMove(assetId: string, remainingValue?: number): LienDecision;
 }
-
-/** A deterministic in-memory lien register, for tests and for a context without a real asset store. */
-export function createInMemoryLienPort(initial: readonly ActiveLien[] = []): LienPort & {
-  register(lien: ActiveLien): void;
-  release(assetId: string): void;
-} {
-  const liens = new Map(initial.map((lien) => [lien.assetId, lien]));
-  return {
-    activeLien: (assetId) => liens.get(assetId),
-    mayMove: (assetId, remainingValue) => {
-      const lien = liens.get(assetId);
-      if (lien === undefined) return { allowed: true };
-      if (remainingValue === undefined)
-        return { allowed: false, reason: 'pledged', pledgeId: lien.pledgeId };
-      return remainingValue < lien.value
-        ? { allowed: false, reason: 'below-pledge-value', pledgeId: lien.pledgeId }
-        : { allowed: true };
-    },
-    register: (lien) => {
-      liens.set(lien.assetId, lien);
-    },
-    release: (assetId) => {
-      liens.delete(assetId);
-    },
-  };
-}

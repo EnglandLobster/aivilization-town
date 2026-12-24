@@ -176,15 +176,6 @@ const socialSignalRules: readonly SocialSignalRule[] = [
   },
 ] as const;
 
-/**
- * Canonical social signal taxonomy shared by the deterministic keyword adjudicator, the optional
- * LLM signal extractor prompt, and world-side validation of supplied per-turn signals.
- */
-export const SOCIAL_SIGNAL_TAXONOMY: readonly {
-  readonly signal: string;
-  readonly description: string;
-}[] = socialSignalRules.map((rule) => ({ signal: rule.signal, description: rule.description }));
-
 export function isSocialSignalName(value: string): boolean {
   return socialSignalRules.some((rule) => rule.signal === value);
 }
@@ -342,24 +333,6 @@ export function decaySocialRelation(
     attitudeScore,
     relationLabel: classifyRelation(relationScore),
   };
-}
-
-export function createSocialOutcomePolicyManifest() {
-  return {
-    outcomePolicyVersion: SOCIAL_OUTCOME_POLICY_VERSION,
-    suppliedSignalsOutcomePolicyVersion: SOCIAL_OUTCOME_SUPPLIED_SIGNALS_POLICY_VERSION,
-    severitySignalsOutcomePolicyVersion: SOCIAL_OUTCOME_SEVERITY_SIGNALS_POLICY_VERSION,
-    resourceTransferOutcomePolicyVersion: RESOURCE_TRANSFER_SOCIAL_OUTCOME_POLICY_VERSION,
-    decayPolicyVersion: SOCIAL_RELATION_DECAY_POLICY_VERSION,
-    authority: 'world-evaluates-transcript-agent-score-hints-ignored',
-    directionality: 'each-observer-evaluates-the-other-participants-turns',
-    maximumPositiveConversationDelta: MAX_POSITIVE_CONVERSATION_DELTA,
-    maximumNegativeConversationDelta: MAX_NEGATIVE_CONVERSATION_DELTA,
-    relationHalfLifeMs: SOCIAL_RELATION_HALF_LIFE_MS,
-    attitudeHalfLifeMs: SOCIAL_ATTITUDE_HALF_LIFE_MS,
-    signals: socialSignalRules.map((rule) => rule.signal),
-    signalTaxonomy: SOCIAL_SIGNAL_TAXONOMY.map((entry) => ({ ...entry })),
-  } as const;
 }
 
 export function evaluateResourceTransferSocialOutcome(input: {

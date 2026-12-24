@@ -12,15 +12,6 @@ import type {
   IndustryCatalogFreeze,
 } from '@aivilization/world';
 import type { InterruptFilterPreferences } from '@aivilization/society';
-import type { CanonicalRequestHistory } from '../canonicalRequestHistory';
-import type {
-  CanonicalCognitiveDocuments,
-  CanonicalCognitiveDocument,
-} from '../canonicalCognitiveDocuments';
-import type {
-  CanonicalMemoryContinuation,
-  CanonicalMemoryEntry,
-} from '../canonicalMemoryContinuation';
 import type { SocietyEffectOrder } from './effectOrder';
 import type { InterruptClock } from './interrupts/interruptTypes';
 import type { ResidentDeathCause, ResidentRhythmPolicy } from '@aivilization/society';
@@ -83,9 +74,6 @@ export type ResidentIdentity = {
 };
 
 export type OpenSocietyManifest = {
-  readonly canonicalRequestHistory?: CanonicalRequestHistory;
-  readonly canonicalCognitiveDocuments?: CanonicalCognitiveDocuments;
-  readonly canonicalMemoryContinuation?: CanonicalMemoryContinuation;
   /** public-registries-v1: official registers, wake signposts, only addressed group messages pushed. */
   readonly publicRegistriesPolicy?: PublicRegistriesPolicy;
   /** balance-of-payments-v1: the optional boundary-flow sub-projection; absent keeps old bytes. */
@@ -131,9 +119,7 @@ export type ResidentExperience = {
   readonly summary: string;
   readonly sourceIds: readonly string[];
   readonly people: readonly string[];
-  readonly provenance: 'firsthand' | 'message-claim' | 'self-belief' | 'legacy-record';
-  readonly canonicalSource?: CanonicalMemoryEntry;
-  readonly canonicalDocument?: CanonicalCognitiveDocument;
+  readonly provenance: 'firsthand' | 'message-claim' | 'self-belief';
   readonly occurredAt?: number;
   readonly locationIds?: readonly string[];
 };

@@ -38,7 +38,7 @@ afterAll(() => {
   runtime.close();
   rmSync(dir, { recursive: true, force: true });
 });
-const policies = openWorldPolicies(manifest.seed, opening, manifest.rhythm, undefined, definition);
+const policies = openWorldPolicies(manifest.seed, opening, manifest.rhythm, definition);
 const [GRAIN, GREENS] = ['大米', '蔬菜'] as const;
 
 const fold = (w: WorldProjection, events: readonly WorldEvent[]) =>

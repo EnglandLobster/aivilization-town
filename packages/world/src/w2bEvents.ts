@@ -11,21 +11,9 @@
  * default, so an old snapshot reading a newer journal never has to guess (AGENTS.md §4).
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
-import type { AccountingTransaction } from '@aivilization/economy';
 import type { StatisticsPublication } from '@aivilization/economy';
 import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
 import type { LossFact } from '@aivilization/materials';
-
-export type InsuranceBopFlow = {
-  readonly version: 'balance-of-payments-v3';
-  readonly category: 'insurance-premium' | 'insurance-claim';
-  readonly amount: number;
-  readonly fromId: string;
-  readonly toId: string;
-  readonly policyId: string;
-  readonly claimId?: string;
-  readonly at: number;
-};
 
 /** One publication of a method's monthly statistics. */
 export type StatisticsPublishedPayload = {

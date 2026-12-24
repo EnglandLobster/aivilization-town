@@ -19,7 +19,6 @@ describe('away at work', () => {
       manifest.seed,
       runtime.state.world,
       manifest.rhythm,
-      undefined,
       manifest.townDefinition,
     );
     const worker = Object.keys(runtime.state.world.agents)
@@ -162,7 +161,6 @@ describe('away at work', () => {
       manifest.seed,
       runtime.state.world,
       manifest.rhythm,
-      undefined,
       manifest.townDefinition,
     );
     const worker = Object.keys(runtime.state.world.agents)

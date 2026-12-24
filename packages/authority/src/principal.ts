@@ -71,13 +71,3 @@ export type PrincipalControl = {
   readonly authorization: PrincipalAuthorization<PrincipalRequest>;
   readonly offer?: PrincipalControlOffer;
 };
-const time = (n: number) => Number.isSafeInteger(n) && n >= 0;
-const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
-export const principalId = (s: string) =>
-  typeof s === 'string' &&
-  /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$/.test(s) &&
-  !['__proto__', 'constructor', 'prototype'].includes(s);
-const object = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
-const exact = (v: unknown, keys: readonly string[]) =>
-  object(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));

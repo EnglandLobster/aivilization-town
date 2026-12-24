@@ -1,13 +1,33 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createTownObserver } from '@aivilization/worker/observation';
-import { townFileDigests } from '../counterfactualFork';
 import { serveObserverRequest } from '../observer/routes';
 import { perspectives } from './perspectives';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
+
+const LOCK = 'writer.lock';
+
+/** Every file under a directory with its SHA-256, sorted by path; the lock file is not town data. */
+function townFileDigests(root: string): readonly (readonly [string, string])[] {
+  const files: [string, string][] = [];
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile() && !(directory === root && entry.name === LOCK))
+        files.push([
+          relative(root, path),
+          createHash('sha256').update(readFileSync(path)).digest('hex'),
+        ]);
+    }
+  };
+  walk(root);
+  return files.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+}
 
 test('pin by commit even for simultaneous wakes, never include another mailbox or unclosed trace', () => {
   const root = mkdtempSync(join(tmpdir(), 'lens-'));

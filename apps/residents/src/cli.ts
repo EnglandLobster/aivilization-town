@@ -12,19 +12,13 @@ import { parseWakeLocalityHotCohortSize } from './wakeLocality';
  * one command (which options a command owns, which combinations are contradictory), and dispatch
  * to the subcommand registry. Each subcommand lives in `operator/<name>.ts` with its own help and
  * its own option checks, so adding one touches one file and one registry line.
- *
- * W0.2 seam: this file used to hold every subcommand; the routing table is now
- * `operator/registry.ts` and the public behaviour (commands, flags, refusals, help text and exit
- * codes) is unchanged.
  */
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: OPERATOR_OPTIONS,
 });
 
-const roots = values.root;
-if (roots.length === 0) throw new Error('root-required');
-const root = resolve(roots[0]!);
+const root = resolve(values.root);
 
 /** Town-founding options: meaningful only for `init`, refused (never ignored) elsewhere. */
 const INIT_ONLY_OPTIONS = [
@@ -45,26 +39,8 @@ const INIT_ONLY_OPTIONS = [
   ...SAFEGUARD_FLAGS.map(([flag]) => flag),
 ] as const;
 
-/** Commands that write their result to `--out` (or, for `fork`/`fork-at`, create it). */
-const OUT_COMMANDS: readonly string[] = [
-  'vitality',
-  'diagnostics',
-  'scorecard',
-  'fork',
-  'fork-at',
-  'replay-bench',
-  'decision-trace',
-  'ablation-bench',
-  'memory-exam',
-  'diversity-report',
-  'feedback-report',
-  'story',
-  'associative-recompute',
-  'associative-compare',
-  'memory-arch-compare',
-  'memory-brief-compare',
-  'lab',
-];
+/** Commands that write their result to `--out`. */
+const OUT_COMMANDS: readonly string[] = ['fork-at', 'story', 'feedback-report'];
 
 function commandValue(key: keyof OperatorValues): boolean {
   return values[key] !== undefined;
@@ -80,10 +56,7 @@ async function main() {
   if (entry === undefined) throw new Error('unknown-command');
   const civSubcommand = command === 'civ' ? positionals[1] : undefined;
   // `civ run --mode clock` advances the towns with no resident wakes (deterministic, no model).
-  if (
-    !['free', 'verification'].includes(values.mode) &&
-    !(values.mode === 'clock' && civSubcommand === 'run')
-  )
+  if (values.mode !== 'free' && !(values.mode === 'clock' && civSubcommand === 'run'))
     throw new Error('invalid-mode');
   if (values['wake-locality'] !== undefined && !['off', 'mru'].includes(values['wake-locality']))
     throw new Error('invalid-wake-locality');
@@ -101,13 +74,7 @@ async function main() {
   if (
     (values['soft-compact-tokens'] !== undefined ||
       values['soft-compact-low-tokens'] !== undefined) &&
-    !(
-      command === 'run' ||
-      (command === 'civ' && civSubcommand === 'run') ||
-      command === 'memory-exam' ||
-      command === 'replay-bench' ||
-      command === 'ablation-bench'
-    )
+    !(command === 'run' || (command === 'civ' && civSubcommand === 'run'))
   )
     throw new Error('soft-compact-option-requires-run');
   if (values.preset !== undefined && civSubcommand !== 'init')
@@ -130,18 +97,7 @@ async function main() {
   const allowed = (key: string) =>
     civSubcommand === 'init' &&
     (key === 'count' || key === 'seed' || key === 'wake-lookahead-minutes');
-  // Offline sampling commands reuse the `--seed` flag for their deterministic sample/backtest seed;
-  // it is not a town-shape option there (the archived manifest keeps its own founding seed).
-  const samplingSeedCommand =
-    command === 'replay-bench' ||
-    command === 'associative-compare' ||
-    command === 'memory-arch-compare';
-  if (
-    command !== 'init' &&
-    INIT_ONLY_OPTIONS.some(
-      (key) => commandValue(key) && !allowed(key) && !(key === 'seed' && samplingSeedCommand),
-    )
-  )
+  if (command !== 'init' && INIT_ONLY_OPTIONS.some((key) => commandValue(key) && !allowed(key)))
     throw new Error('town-shape-options-require-init');
   if (
     (values.host || values['advertise-host'] || values['tls-key'] || values['tls-cert']) &&
@@ -149,25 +105,9 @@ async function main() {
   )
     throw Error('listener-options-require-serve');
   if (!!values['tls-key'] !== !!values['tls-cert']) throw Error('tls-key-and-cert-required');
-  if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
-    throw new Error(
-      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-diversity-report-feedback-report-story-associative-recompute-associative-compare-memory-arch-compare-memory-brief-compare-or-lab',
-    );
-  if (
-    (values.id || values['draw-seed'] || values.share || values.amount) &&
-    command !== 'intervene'
-  )
-    throw new Error('intervention-options-require-intervene');
-  if (
-    (values['compare-root'] !== undefined ||
-      values.residents !== undefined ||
-      values['out-md'] !== undefined ||
-      values['out-json'] !== undefined) &&
-    command !== 'milestone-brief'
-  )
-    throw new Error('milestone-brief-options-require-milestone-brief');
-  await entry.run({ values, positionals: positionals.slice(1), root, roots });
+    throw new Error('out-option-requires-fork-at-story-or-feedback-report');
+  await entry.run({ values, positionals: positionals.slice(1), root });
 }
 
 main().catch((error: unknown) => {

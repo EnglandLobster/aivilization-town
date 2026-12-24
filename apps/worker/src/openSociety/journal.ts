@@ -1,4 +1,3 @@
-import { canonicalHistoricalRequestIds } from '../canonicalRequestHistory';
 import { createHash, type Hash } from 'node:crypto';
 import {
   closeSync,
@@ -23,7 +22,6 @@ import { assertInformationPolicy } from '@aivilization/information';
 import {
   applyOpenSocietyCommit,
   CommitLineage,
-  initialExperiences,
   initialOpenSocietyState,
   normalizeOpenSocietyState,
 } from './state';
@@ -32,7 +30,6 @@ import {
   ResidentHistory,
   commitHistory,
   type HistoryCheckpoint,
-  type HistoryLines,
 } from './residentHistory';
 import {
   JOURNAL_GROUP_COMMIT_VERSION,
@@ -213,7 +210,6 @@ export class OpenSocietyJournal {
   private closed = false;
   private readonly replica: boolean;
   private lockReleased = false;
-  private historicalRequests: ReadonlySet<string> = new Set();
   /**
    * `journal-group-commit-v1` (RFC W2a D15(d)): commits made inside an open group are appended at
    * once and synced with the group's single fsync. A town without the manifest field keeps the
@@ -274,10 +270,6 @@ export class OpenSocietyJournal {
         options.engineSwitches,
       );
       this.lineage.enableWorldInPlace();
-      this.historicalRequests = canonicalHistoricalRequestIds(
-        this.manifest.canonicalRequestHistory,
-        this.manifest.simulationId,
-      );
       assertOpenAgentPolicy(this.manifest.policy);
       assertInformationPolicy(this.manifest.informationPolicy);
       this.manifestHash = digest(this.manifest);
@@ -318,7 +310,6 @@ export class OpenSocietyJournal {
       // to the snapshot if the files do not hold it), or empty at genesis; replay appends the rest.
       if (restored === undefined) {
         this.history.reset();
-        this.history.append(this.genesisHistory());
       } else if (!this.history.restore(restored.history)) this.rebuildHistory();
       const indexPath = join(rootDir, INDEX_FILE);
       if (existsSync(indexPath)) {
@@ -502,12 +493,6 @@ export class OpenSocietyJournal {
   get commits(): readonly OpenSocietyCommit[] {
     return this.readCommits(1, this.index.length);
   }
-  isHistoricalRequest(requestId: string): boolean {
-    return this.historicalRequests.has(requestId);
-  }
-  private assertCurrentRequest(requestId: string): void {
-    if (this.isHistoricalRequest(requestId)) throw new Error('historical-request-id');
-  }
   lookup(actorId: string, requestId: string): JournalRequestRecord | undefined {
     const commit = this.findRequest(requestKeyHash(actorId, requestId), actorId, requestId);
     return commit && { fingerprint: commit.fingerprint, result: commit.result };
@@ -522,7 +507,6 @@ export class OpenSocietyJournal {
   }): OpenToolResult {
     if (this.closed) throw new Error('journal-closed');
     if (this.replica) throw new Error('replica-cannot-decide');
-    this.assertCurrentRequest(input.requestId);
     const key = requestKeyHash(input.actorId, input.requestId);
     const previous = this.findRequest(key, input.actorId, input.requestId);
     if (previous !== undefined) {
@@ -548,7 +532,6 @@ export class OpenSocietyJournal {
   /** Trusted authority delivery only; never accepts resident-authored effects. */
   receive(input: OpenSocietyCommit): void {
     const record = structuredClone(input);
-    this.assertCurrentRequest(record.requestId);
     if (this.closed) throw new Error('journal-closed');
     if (!this.replica) throw new Error('authority-cannot-receive-replica-record');
     const { hash, ...body } = record;
@@ -587,7 +570,6 @@ export class OpenSocietyJournal {
     const snapshots = new Map(listSnapshots(this.rootDir).map((file) => [file.sequence, file]));
     const checked: { sequence: number; status: 'equal' | 'invalid-file' }[] = [];
     const history = new HistoryVerification(this.history);
-    history.next(this.genesisHistory());
     this.scan(0, this.indexedEnd, (line, offset, segment) => {
       const commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
       const { hash, ...body } = commit;
@@ -597,7 +579,6 @@ export class OpenSocietyJournal {
         hash !== digest(body)
       )
         throw new Error('invalid-open-society-journal-hash');
-      this.assertCurrentRequest(commit.requestId);
       state = applyOpenSocietyCommit(state, commit, {
         lineage,
         ...(this.engineV3 === undefined ? {} : { engine: this.engineV3 }),
@@ -659,17 +640,12 @@ export class OpenSocietyJournal {
     this.activeFd = this.indexFd = undefined;
     this.history.close();
   }
-  /** The manifest's historical records: the store's first lines. */
-  private genesisHistory(): HistoryLines {
-    return initialExperiences(this.manifest).map((e) => ['experience', e] as const);
-  }
   /**
    * Re-derives the history store from the manifest and every commit applied so far, read back
    * (and checked against the index) in bounded pages. Only for a store that is missing or damaged.
    */
   private rebuildHistory(): void {
     this.history.reset();
-    this.history.append(this.genesisHistory());
     for (let sequence = 1; sequence <= this.index.length; sequence += 256)
       for (const commit of this.readCommits(sequence, 256))
         this.history.append(commitHistory(commit));
@@ -774,7 +750,6 @@ export class OpenSocietyJournal {
       hash !== digest(body)
     )
       throw new Error('invalid-open-society-journal-hash');
-    this.assertCurrentRequest(commit.requestId);
     this.current = applyOpenSocietyCommit(this.current, commit, {
       lineage: this.lineage,
       ...(this.engineV3 === undefined ? {} : { engine: this.engineV3 }),

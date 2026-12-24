@@ -28,35 +28,6 @@ export type SpatialRoute = {
   readonly travelDurationSeconds: number;
 };
 
-export function createTownSpatialGraphPolicyManifest() {
-  return {
-    policyVersion: TOWN_SPATIAL_GRAPH_POLICY_VERSION,
-    provenance: 'repository-design-calibrated-to-canonical-pixel-map',
-    coordinateSystem: 'normalized-map-space-origin-top-left',
-    routing: 'minimum-edge-congestion-adjusted-travel-duration',
-    edgeSemantics: 'bidirectional-explicit-edges',
-    capacitySemantics: 'destination-occupancy-reserved-at-move-commit',
-    congestion: {
-      destination: {
-        basis: 'destination-occupancy-before-arrival-divided-by-capacity',
-        maximumDelayRatio: TOWN_SPATIAL_CONGESTION_MAX_DELAY_RATIO,
-      },
-      edgeFlow: {
-        accounting: 'each-active-transit-counts-on-every-directed-route-edge-until-arrival',
-        formula: '1+min(maxDelayRatio,delayFactor*(activeFlow/referenceFlow)^exponent)',
-        referenceFlow: TOWN_SPATIAL_EDGE_REFERENCE_FLOW,
-        delayFactor: TOWN_SPATIAL_EDGE_DELAY_FACTOR,
-        exponent: TOWN_SPATIAL_EDGE_DELAY_EXPONENT,
-        maximumDelayRatio: TOWN_SPATIAL_EDGE_MAX_DELAY_RATIO,
-      },
-    },
-    travelSettlement:
-      'origin-retained-during-transit-destination-capacity-reserved-at-commit-arrival-event-emitted-when-clock-crosses-arrivesAt',
-    unplacedAgentSemantics: 'first-placement-has-zero-travel-duration',
-    legacyLocationSemantics: 'locations-without-connections-retain-direct-zero-duration-movement',
-  } as const;
-}
-
 export function resolveSpatialRoute(input: {
   readonly locations: Readonly<Record<string, WorldLocationState>>;
   readonly fromLocationId: LocationId | null;

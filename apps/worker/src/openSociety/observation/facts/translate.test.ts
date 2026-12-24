@@ -189,8 +189,6 @@ describe('observation facts ACL', () => {
       'outside',
     ]);
     expect(first.stream.window.to).toBeGreaterThan(0);
-    expect(first.context.wealth.start.length).toBe(3);
-    expect(first.context.wealth.end.length).toBe(3);
     t.runtime.close();
   });
 

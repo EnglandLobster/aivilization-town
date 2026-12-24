@@ -1,24 +1,13 @@
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { lastFinishedTurn, residentIds, type OpenSocietyRuntime } from '@aivilization/worker';
 import { BACKENDS_FILE } from '../backends';
-import { MAX_RUN_CONCURRENCY } from '../experiment';
-import { verifyResidentChain } from '../report';
+import { MAX_RESIDENT_CONCURRENCY } from '../opportunityRunner';
 import { integer, print, type OperatorCommand } from './command';
 import { beginResidentRun, continuousUntil, openRunTown } from './residentRun';
 
-function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string {
-  if (lastFinishedTurn(runtime.state, actorId) !== undefined)
-    return '链路验收模式（不是自然涌现研究）：这是再次唤醒。请查询实际地点/活动，检索自己的经历和认知，读取收到的消息或已知公共文档，依据真实证据更新一条自己的认知，并向另一位居民发送简短真实反馈。可继续自己想做的事，最后使用等待工具交接。不得声称没有工具证据的结果。';
-  const others = residentIds(runtime.state).filter((id) => id !== actorId);
-  return `链路验收模式（不是自然涌现研究）：请用真实工具验证完整链路。先自主发现所需能力并观察世界；检索个人经历；创建一条自己的目标或认识；查询已有公共信息空间，若没有合适空间可创建允许大家投稿的公共空间，并写一篇你自己的文档（内容由你决定）；通过消息告知一位居民 ${others.join(' / ')} 这份文档的位置；发起前往一个可达地点的真实移动并确认工具返回的行程状态；最后使用等待工具等待到达并留下摘要。已有消息可阅读、回应。具体想法、地点和文字由你决定。动作失败时根据实际错误修正，不伪造成功。`;
-}
-
-/** `run` — drives residents' wakes (free or verification). */
+/** `run` — drives residents' wakes. */
 export const runCommand: OperatorCommand = {
   name: 'run',
   help: [
-    '  run     --root DIR --turns 4 --mode free|verification [--driver agent] [--model MODEL] [--concurrency N]',
+    '  run     --root DIR --turns 4 [--mode free] [--driver agent] [--model MODEL] [--concurrency N]',
     '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
     '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
     '          (or AIVILIZATION_LLM_API_KEY_FILE, a file holding it)',
@@ -53,7 +42,7 @@ export const runCommand: OperatorCommand = {
     '          [--population-limit N] (default half as many again as founded) how many people this run thinks for: from',
     '          there on nobody outside is asked whether they move here; the town is not told of it',
     '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
-    `          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): up to N residents due at the same simulated`,
+    `          free mode: --concurrency N (default 1, at most ${MAX_RESIDENT_CONCURRENCY}): up to N residents due at the same simulated`,
     '          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in',
     '          rounds of N); the clock moves only when nobody is running and nobody is due, except in a gen2 town',
     '          (wake-window-v1): there it moves while wakes run, at most the lookahead past the oldest running wake',
@@ -73,7 +62,6 @@ export const runCommand: OperatorCommand = {
     '          inflection, refusal or daily review window [--calm-autopilot-review-hours 24]',
     '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
-    '          verification modes: one resident at a time; the first provider failure ends the run',
     '          SIGINT/SIGTERM: no new wake starts, the running ones finish and the report is written; a second signal',
     '          aborts the running ones (their turns are finished, or handed back)',
     '          [--brain zi-u|zi-c|heuristic-v2 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v2, agent',
@@ -82,10 +70,6 @@ export const runCommand: OperatorCommand = {
   ],
   async run({ root, values }) {
     const run = beginResidentRun(root, values);
-    if (run.concurrency > 1 && values.mode !== 'free')
-      throw new Error('concurrency-is-only-for-free-mode');
-    if (values['target-opportunities'] !== undefined && values.mode !== 'free')
-      throw new Error('target-opportunities-is-only-for-free-mode');
     const turns = integer(values.turns, 1, 1000);
     try {
       const town = await openRunTown(run, root);
@@ -111,12 +95,6 @@ export const runCommand: OperatorCommand = {
             : untilMs === undefined
               ? { limit: { turns } }
               : {}),
-          ...(values.mode === 'verification'
-            ? {
-                task: (actorId: string) => verificationTask(runtime, actorId),
-                advanceToPendingArrival: true,
-              }
-            : {}),
         });
         if (status === 'stopped') print({ status, reason: run.stopReason() });
         if (status === 'until-reached')
@@ -125,14 +103,6 @@ export const runCommand: OperatorCommand = {
           process.exitCode = 1;
       } finally {
         run.end();
-        if (values.mode === 'verification') {
-          const verification = verifyResidentChain(runtime);
-          writeFileSync(join(root, 'verification.json'), JSON.stringify(verification, null, 2), {
-            mode: 0o600,
-          });
-          print(verification);
-          if (!verification.passed) process.exitCode = 1;
-        }
         await town.close();
       }
     } finally {

@@ -1,7 +1,7 @@
 import { HABIT_TOOLS } from './routines/routineCatalog';
 import { AGREEMENT_TOOLS } from './agreements/agreementCatalog';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import type { OpenSocietyEffects, OpenSocietyState } from './types';
+import type { OpenSocietyEffects } from './types';
 import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
@@ -54,15 +54,6 @@ type Declaration = Boundary & { readonly names: readonly string[] };
 const declare = (names: string, boundary: Boundary): Declaration => ({
   names: names.split(' '),
   ...boundary,
-});
-const query = (domain: string, feature: Feature, records: readonly Meaning[]): Boundary => ({
-  domain,
-  feature,
-  records,
-  effects: [],
-  participation: 'none',
-  changes: 'Authorized observation only; the runtime may record the actual reading separately.',
-  neverImplies: 'Visibility is not agreement, authority, truth of a claim, or permission to act.',
 });
 const claim = (domain: string, feature: Feature, effects: readonly EffectFamily[]): Boundary => ({
   domain,
@@ -181,7 +172,6 @@ const declarations: readonly Declaration[] = [
     neverImplies:
       'Holding an office grants no other power, no payment to oneself, no debt for the treasury and no change to physical rules; residents can invalidate the act or remove the holder.',
   }),
-  declare('world.observe', query('world', 'base', ['world-fact'])),
   declare(
     'files.create files.update files.delete',
     claim('information', 'base', ['informationEvents']),

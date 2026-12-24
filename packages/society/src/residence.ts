@@ -100,26 +100,6 @@ export function evaluateResidenceChange(input: {
   };
 }
 
-/** Deterministic vacancy choice used only for system-created migrant arrivals. */
-export function selectResidenceForArrival(input: {
-  readonly residences: readonly ResidentialOccupancy[];
-  readonly policy: ResidentialAssignmentPolicy;
-}): ResidentialOccupancy | null {
-  assertValidResidentialAssignmentPolicy(input.policy);
-  for (const residence of input.residences) assertValidResidentialOccupancy(residence);
-  return (
-    [...input.residences]
-      .filter((residence) => residence.capacity === null || residence.occupied < residence.capacity)
-      .sort((left, right) => {
-        const leftVacancies =
-          left.capacity === null ? Number.POSITIVE_INFINITY : left.capacity - left.occupied;
-        const rightVacancies =
-          right.capacity === null ? Number.POSITIVE_INFINITY : right.capacity - right.occupied;
-        return rightVacancies - leftVacancies || left.locationId.localeCompare(right.locationId);
-      })[0] ?? null
-  );
-}
-
 export function assertValidResidentialAssignmentPolicy(policy: ResidentialAssignmentPolicy): void {
   if (policy.policyVersion.trim().length === 0) {
     throw new Error('residential assignment policyVersion must not be empty');

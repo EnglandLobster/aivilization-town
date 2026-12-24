@@ -14,24 +14,16 @@
  */
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
-import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
-import { FIELD_DIFFUSION_SCALE } from '@aivilization/premises';
 import {
   leavingTownBlocker,
   planCrossDistrictRide,
-  readW3CityProjection,
   townDepartureEvents,
-  utilityNetworkLedgerOf,
-  type W3CityProjectionState,
 } from '@aivilization/world';
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
-  consentGate,
   envelopes,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
-import { readSubscriptionsFamily } from './city/cityState';
 import { dueDebtOf, effectsOfGoing } from './gone';
 import { depositsHeld, isBeforeAJudge } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
@@ -48,7 +40,6 @@ export function isW3CityFeatureOperation(name: string): name is W3CityFeatureOpe
 }
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
-const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
   effects: OpenSocietyEffects,
@@ -58,9 +49,6 @@ const commit = (
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 
-const cityOf = (context: FeatureOperationContext): W3CityProjectionState =>
-  readW3CityProjection(context.state.world) ?? {};
-
 const worldCommit = (
   context: FeatureOperationContext,
   capability: string,
@@ -68,17 +56,6 @@ const worldCommit = (
   data: unknown,
   extra: OpenSocietyEffects = {},
 ) => commit(capability, { ...extra, worldEvents: envelopes(context, facts) }, data);
-
-// --- transit ---------------------------------------------------------------------------------------
-
-function transitLines(context: FeatureOperationContext): FeatureOperationOutcome {
-  const transit = cityOf(context).transit;
-  if (transit === undefined) return refuse('transit:not-founded');
-  return read({
-    lines: Object.values(transit.lines).map((line) => ({ ...line })),
-    governedBy: context.definition.w3?.transit?.governingEmployerId ?? null,
-  });
-}
 
 function transitRide(context: FeatureOperationContext): FeatureOperationOutcome {
   const lineId = context.payload['lineId'];

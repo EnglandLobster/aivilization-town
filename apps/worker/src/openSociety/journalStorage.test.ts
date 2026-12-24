@@ -85,7 +85,12 @@ function town(storage = STORAGE, rounds = 18) {
   for (let round = 0; round < rounds; round++) {
     for (const [index, actorId] of ids.entries()) {
       r.beginTurn(actorId);
-      call(actorId, 'world.observe', { view: 'self' }, `observe-${round}`);
+      call(
+        actorId,
+        'schedule.remind',
+        { id: 'r', at: r.state.world.clock.now + 86_400_000, text: `round ${round}` },
+        `remind-${round}`,
+      );
       call(
         actorId,
         'messages.send',

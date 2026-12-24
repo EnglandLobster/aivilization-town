@@ -32,10 +32,6 @@ import {
   type ObservationSector,
   type SocietyMoneyFlowMatrix,
 } from '@aivilization/observability';
-import type {
-  VitalityEmploymentPoint,
-  VitalityWealthPoint,
-} from '@aivilization/observability/vitality';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
 import { committedWorldEventFlows } from '../../moneyBoundaryFlows';
 import { residentActivityStage } from '../../body/activityStage';
@@ -66,7 +62,7 @@ import { orderTradeInsideTown } from '../live/trades';
 
 type Bag = Record<string, number>;
 
-/** The read-only snapshot the vitality analysis and a live observer both need. */
+/** The read-only snapshot a live observer needs beside the facts. */
 export type ObservationTownContext = {
   readonly currency: string;
   readonly manifestDigest: string;
@@ -74,18 +70,6 @@ export type ObservationTownContext = {
   readonly initialMoneySupply: number;
   readonly finalMoneySupply: number;
   readonly moneyFlow: SocietyMoneyFlowMatrix;
-  readonly wealth: {
-    readonly start: readonly VitalityWealthPoint[];
-    readonly end: readonly VitalityWealthPoint[];
-  };
-  /** Cash + bank deposits by resident; the liquid denominator, separate from net worth. */
-  readonly liquidity: {
-    readonly start: readonly VitalityWealthPoint[];
-    readonly end: readonly VitalityWealthPoint[];
-  };
-  readonly employment: {
-    readonly initial: readonly VitalityEmploymentPoint[];
-  };
   readonly residentialLocationIds: readonly string[];
   readonly publicOccupationNames: readonly string[];
   readonly ignored: {
@@ -631,17 +615,6 @@ function translateJournal(
       initialMoneySupply: openingState.world.moneySupply,
       finalMoneySupply: closingState.world.moneySupply,
       moneyFlow,
-      wealth: {
-        start: wealthOf(openingState),
-        end: wealthOf(closingState),
-      },
-      liquidity: {
-        start: liquidityOf(openingState),
-        end: liquidityOf(closingState),
-      },
-      employment: {
-        initial: employmentOf(openingState, publicOccupations),
-      },
       residentialLocationIds: Object.values(closingState.world.locations)
         .filter((location) => location.kind === 'residence')
         .map((location) => location.locationId)
@@ -709,34 +682,6 @@ function indexPreWindow(commit: OpenSocietyCommit, publicApplications: Set<strin
   }
 }
 
-function wealthOf(state: OpenSocietyState): VitalityWealthPoint[] {
-  const deposits = state.world.bank?.deposits ?? {};
-  const debt = new Map<string, number>();
-  for (const loan of Object.values(state.world.bank?.loans ?? {})) {
-    if (loan.principal + loan.accruedInterest <= 0) continue;
-    debt.set(
-      loan.borrowerAgentId,
-      (debt.get(loan.borrowerAgentId) ?? 0) + loan.principal + loan.accruedInterest,
-    );
-  }
-  return Object.values(state.world.agents)
-    .map((agent) => ({
-      residentId: agent.agentId,
-      netWorth: agent.balance + (deposits[agent.agentId] ?? 0) - (debt.get(agent.agentId) ?? 0),
-    }))
-    .sort((a, b) => a.residentId.localeCompare(b.residentId));
-}
-
-function liquidityOf(state: OpenSocietyState): VitalityWealthPoint[] {
-  const deposits = state.world.bank?.deposits ?? {};
-  return Object.values(state.world.agents)
-    .map((agent) => ({
-      residentId: agent.agentId,
-      netWorth: agent.balance + (deposits[agent.agentId] ?? 0),
-    }))
-    .sort((a, b) => a.residentId.localeCompare(b.residentId));
-}
-
 /**
  * Residents who own or work for an open enterprise. Membership is the employment contract itself,
  * so it decides the sector before any occupation name does: a county may list a private trade
@@ -751,26 +696,6 @@ function privateEnterpriseMembers(state: OpenSocietyState): ReadonlySet<string> 
     for (const id of enterprise.employeeAgentIds) members.add(id);
   }
   return members;
-}
-
-function employmentOf(
-  state: OpenSocietyState,
-  publicOccupations: readonly string[],
-): VitalityEmploymentPoint[] {
-  const known = new Set(publicOccupations);
-  const privateMembers = privateEnterpriseMembers(state);
-  return Object.values(state.world.agents)
-    .filter((agent) => agent.job !== null)
-    .map(
-      (agent): VitalityEmploymentPoint => ({
-        residentId: agent.agentId,
-        sector:
-          !privateMembers.has(agent.agentId) && agent.job !== null && known.has(agent.job)
-            ? 'public'
-            : 'private',
-      }),
-    )
-    .sort((a, b) => a.residentId.localeCompare(b.residentId));
 }
 
 type TranslateContext = {

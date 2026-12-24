@@ -224,9 +224,6 @@ export function validSocialPolicies(policy: Pick<OpenAgentPolicy, 'socialNeed'>)
 }
 
 export const HETEROGENEOUS_BRAIN_POLICY_VERSION = 'heterogeneous-brain-v1';
-/** The three tiers (RFC W4 §4): A for office and organisational seats, C for quiet routines. */
-export const OPEN_AGENT_BRAIN_TIERS = ['A', 'B', 'C'] as const;
-export type OpenAgentBrainTier = (typeof OPEN_AGENT_BRAIN_TIERS)[number];
 export type OpenAgentBrainTiersPolicy = {
   readonly version: typeof HETEROGENEOUS_BRAIN_POLICY_VERSION;
   /** The largest share of residents on tier A; overflow runs the B model with A's wake rules. */
@@ -434,7 +431,6 @@ export type OpenAgentNearbyPolicy = {
  * further. Overwork is measured over a rolling window, never from wall time.
  */
 export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v3';
-export const RESIDENT_MOOD_V3_POLICY_VERSION = RESIDENT_MOOD_POLICY_VERSION;
 export type OpenAgentMoodDimension = 'mood' | 'stress';
 export type OpenAgentMoodPolicy = {
   readonly version: typeof RESIDENT_MOOD_POLICY_VERSION;
@@ -929,23 +925,6 @@ export type OpenToolRequest = {
    */
   readonly seenLines?: readonly string[];
 };
-/**
- * A required array without `minItems` may be left out by a caller: it means `[]`. Every adapter
- * (the `town` CLI, the native agent's function tools) fills them in with this before validating,
- * so the same call is accepted whichever way it arrives.
- */
-export function withOmittedArrays(
-  definition: OpenToolDefinition,
-  args: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  const filled: Record<string, unknown> = { ...args };
-  for (const name of definition.inputSchema.required) {
-    const property = definition.inputSchema.properties[name];
-    if (property?.type === 'array' && (property.minItems ?? 0) === 0 && filled[name] === undefined)
-      filled[name] = [];
-  }
-  return filled;
-}
 /** Reject unknown keys: runtime authority fields are never accepted from model payloads. */
 export function validateOpenToolArguments(
   definition: OpenToolDefinition,

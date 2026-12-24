@@ -46,91 +46,6 @@ export type InMigrationPolicy = {
   readonly jobDemandWeight: number;
 };
 
-export type InMigrationDemandDecision = {
-  readonly arrivalCount: number;
-  readonly housingVacancies: number;
-  readonly housingPressure: number;
-  readonly laborPressure: number;
-  readonly wellbeingAttractiveness: number;
-  readonly demandScore: number;
-  readonly fractionalArrivalProbability: number;
-};
-
-/**
- * Evaluate how many residents the town attracts at one migration cadence.
- * Housing is a hard capacity boundary. Jobs and wellbeing affect demand but
- * can never create an arrival when no residence slot exists.
- */
-export function evaluateInMigrationDemand(input: {
-  readonly population: number;
-  readonly residentialCapacity: number;
-  /** Concrete occupied residence slots; omitted preserves legacy population-based semantics. */
-  readonly occupiedResidentialCapacity?: number;
-  readonly openJobSlots: number;
-  readonly averageWellbeing: number;
-  /** Caller-seeded roll used only for the fractional remainder. */
-  readonly roll: number;
-  readonly policy: InMigrationPolicy;
-}): InMigrationDemandDecision {
-  assertValidInMigrationPolicy(input.policy);
-  assertNonNegativeInteger(input.population, 'population');
-  assertNonNegativeInteger(input.residentialCapacity, 'residentialCapacity');
-  if (input.occupiedResidentialCapacity !== undefined) {
-    assertNonNegativeInteger(input.occupiedResidentialCapacity, 'occupiedResidentialCapacity');
-    if (input.occupiedResidentialCapacity > input.residentialCapacity) {
-      throw new Error('in-migration occupiedResidentialCapacity exceeds residentialCapacity');
-    }
-  }
-  assertNonNegativeInteger(input.openJobSlots, 'openJobSlots');
-  if (
-    !Number.isFinite(input.averageWellbeing) ||
-    input.averageWellbeing < 0 ||
-    input.averageWellbeing > 100
-  ) {
-    throw new Error('in-migration averageWellbeing must be within [0, 100]');
-  }
-  if (!Number.isFinite(input.roll) || input.roll < 0 || input.roll >= 1) {
-    throw new Error('in-migration roll must be within [0, 1)');
-  }
-
-  const occupiedResidentialCapacity = input.occupiedResidentialCapacity ?? input.population;
-  const housingVacancies = Math.max(0, input.residentialCapacity - occupiedResidentialCapacity);
-  const housingPressure =
-    input.residentialCapacity === 0 ? 0 : housingVacancies / input.residentialCapacity;
-  const laborPressure = Math.min(1, input.openJobSlots / Math.max(1, input.population));
-  const wellbeingRange = 100 - input.policy.minimumAttractiveWellbeing;
-  const wellbeingAttractiveness = Math.max(
-    0,
-    Math.min(
-      1,
-      (input.averageWellbeing - input.policy.minimumAttractiveWellbeing) / wellbeingRange,
-    ),
-  );
-  const demandScore =
-    wellbeingAttractiveness *
-    (input.policy.housingDemandWeight * housingPressure +
-      input.policy.jobDemandWeight * laborPressure);
-  const unconstrainedArrivals = input.policy.maximumArrivalsPerCadence * demandScore;
-  const certainArrivals = Math.floor(unconstrainedArrivals);
-  const fractionalArrivalProbability = unconstrainedArrivals - certainArrivals;
-  const stochasticArrival = input.roll < fractionalArrivalProbability ? 1 : 0;
-  const arrivalCount = Math.min(
-    housingVacancies,
-    input.policy.maximumArrivalsPerCadence,
-    certainArrivals + stochasticArrival,
-  );
-
-  return {
-    arrivalCount,
-    housingVacancies,
-    housingPressure,
-    laborPressure,
-    wellbeingAttractiveness,
-    demandScore,
-    fractionalArrivalProbability,
-  };
-}
-
 export function evaluateOutMigrationProbabilityPercent(input: {
   readonly wellbeing: number;
   readonly elapsedMs: number;
@@ -219,12 +134,6 @@ export function assertValidInMigrationPolicy(policy: InMigrationPolicy): void {
 function assertNonNegativeFinite(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(`${name} must be non-negative finite`);
-  }
-}
-
-function assertNonNegativeInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`${name} must be a non-negative integer`);
   }
 }
 

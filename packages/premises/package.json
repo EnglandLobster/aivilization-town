@@ -20,7 +20,6 @@
     "@aivilization/authority": "workspace:*",
     "@aivilization/economy": "workspace:*",
     "@aivilization/industry": "workspace:*",
-    "@aivilization/materials": "workspace:*",
     "@aivilization/sim-core": "workspace:*"
   }
 }

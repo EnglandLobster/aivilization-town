@@ -11,7 +11,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalJsonDigest, type CivLedgerRecord } from '@aivilization/sim-core';
+import { type CivLedgerRecord } from '@aivilization/sim-core';
 import { journeyCashFailures, type MigrationJourney } from '@aivilization/society';
 import type { TownGazette } from '@aivilization/governance';
 import { forEachCommittedRecord } from '../../openSociety/journal';
@@ -412,9 +412,4 @@ export function observeCivilization(
       ],
     },
   };
-}
-
-/** The observation's own digest (content-addressed, so two reads of one directory compare). */
-export function civObservationDigest(observation: CivObservation): string {
-  return canonicalJsonDigest(observation);
 }

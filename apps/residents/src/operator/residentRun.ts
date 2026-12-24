@@ -6,7 +6,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OpenAiCompatibleFetch } from '@aivilization/llm';
-import { MAX_RUN_CONCURRENCY } from '../experiment';
 import { backendEnvironment, openBackends, parseBackends, type BackendPlan } from '../backends';
 import {
   CalmHabitAutopilotTracker,
@@ -23,6 +22,7 @@ import {
   runResidentOpportunities,
   type OpportunityEvent,
   type OpportunityRunnerOptions,
+  MAX_RESIDENT_CONCURRENCY,
 } from '../opportunityRunner';
 import { askOutsiders, modelAsks, populationLimitOf } from '../outsiders';
 import { residentReport, writeResidentReportJson } from '../report';
@@ -191,7 +191,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     : [
         {
           name: 'model',
-          concurrency: integer(values.concurrency, 1, MAX_RUN_CONCURRENCY),
+          concurrency: integer(values.concurrency, 1, MAX_RESIDENT_CONCURRENCY),
           share: 1,
           ...(values.brain !== undefined || !totalTokens
             ? {}
@@ -317,12 +317,7 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
   return {
     runtime,
     /** Every wake that is due, to the bound given. */
-    live: (
-      options: Pick<
-        OpportunityRunnerOptions,
-        'untilMs' | 'limit' | 'task' | 'advanceToPendingArrival'
-      >,
-    ) =>
+    live: (options: Pick<OpportunityRunnerOptions, 'untilMs' | 'limit'>) =>
       runResidentOpportunities({
         runtime,
         endpoint: server.url,

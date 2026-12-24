@@ -5,12 +5,7 @@
  * read it by name (AGENTS.md §8, RFC §5.5). Prices are 2024 central-China county monitoring values
  * rounded for calibration; they are a definition input, not a claim about one real town.
  */
-import type {
-  CommodityConfig,
-  CommodityPriceCategory,
-  CommodityTier,
-  GoodConsumption,
-} from '@aivilization/economy';
+import type { CommodityPriceCategory, CommodityTier, GoodConsumption } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
 
 export type CountyGoodRole =
@@ -51,9 +46,6 @@ export type CountyGoodSpec = {
   readonly shelfLifeDays?: number;
   readonly note: string;
 };
-
-const DAY_MS = 86_400_000;
-const source = 'county-town-2024-v1 calibration (2024 central-China county monitoring prices)';
 
 /**
  * Thirty goods: two physical chains (farm-food-catering, timber-building) plus the goods a county

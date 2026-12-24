@@ -85,6 +85,9 @@ function town(
   return { runtime, ids, call, turn };
 }
 
+/** A call that always goes through: the cheapest way to use one up. */
+const REMIND = ['schedule.remind', { id: 'r', at: 86_400_000 * 999, text: 'x' }] as const;
+
 describe('reply wake', () => {
   test('an awake listener gets a 3-step wake after the words take their time; silence is legal', () => {
     const t = town();
@@ -110,8 +113,8 @@ describe('reply wake', () => {
     // Every wake class uses the one guardrail (default 40), not the reply policy's old 3-step
     // reservation.
     expect(context.budget.maxCallsPerTurn).toBe(40);
-    for (let i = 0; i < 40; i++) expect(t.call(b, 'world.observe', { view: 'self' }).ok).toBe(true);
-    expect(t.call(b, 'world.observe', { view: 'self' }).error).toBe('turn-budget-exhausted');
+    for (let i = 0; i < 40; i++) expect(t.call(b, ...REMIND).ok).toBe(true);
+    expect(t.call(b, ...REMIND).error).toBe('turn-budget-exhausted');
     // Ending without a word is legal; the calls come out of the day's allowance.
     t.runtime.finishTurn(b, { summary: '' });
     expect(t.runtime.state.residents[b]!.attention?.replyWake?.steps).toBe(40);
@@ -122,8 +125,8 @@ describe('reply wake', () => {
     const [a] = t.ids as [string, string];
     const turn = t.runtime.beginTurn(a);
     expect(t.runtime.context(a).budget.maxCallsPerTurn).toBe(7);
-    for (let i = 0; i < 7; i++) expect(t.call(a, 'world.observe', { view: 'self' }).ok).toBe(true);
-    expect(t.call(a, 'world.observe', { view: 'self' }).error).toBe('turn-budget-exhausted');
+    for (let i = 0; i < 7; i++) expect(t.call(a, ...REMIND).ok).toBe(true);
+    expect(t.call(a, ...REMIND).error).toBe('turn-budget-exhausted');
     t.runtime.finishTurn(a, { summary: '' });
     expect(t.runtime.state.turns[turn.id]?.status).toBe('budget-exhausted');
   });
@@ -134,12 +137,12 @@ describe('reply wake', () => {
     t.runtime.beginTurn(a);
     t.runtime.finishTurn(a, {
       summary: '停了。',
-      loopStopped: { tool: 'world.observe', attempts: 3, error: 'unknown-place' },
+      loopStopped: { tool: 'world.move', attempts: 3, error: 'unknown-place' },
     });
     t.runtime.beginTurn(a);
     const context = t.runtime.context(a) as { previousWakeNote?: string };
     expect(context.previousWakeNote).toContain('连续 3 次');
-    expect(context.previousWakeNote).toContain('world.observe');
+    expect(context.previousWakeNote).toContain('world.move');
     expect(context.previousWakeNote).toContain('被护栏停下');
     t.runtime.finishTurn(a, { summary: '' });
   });

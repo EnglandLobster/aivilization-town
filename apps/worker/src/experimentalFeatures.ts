@@ -27,7 +27,6 @@ import {
   assertValidTownCalendarPolicy,
   assertValidTownDiscoursePolicy,
   assertValidWellbeingPolicy,
-  assertValidServiceQualityPolicy,
   assertValidTownGovernancePolicy,
   assertValidStarvationHealthDecayPolicy,
   type CollectiveActionPolicy,
@@ -37,7 +36,6 @@ import {
   type TownCalendarPolicy,
   type TownConditionsPolicy,
   type WellbeingPolicy,
-  type ServiceQualityPolicy,
   type TownGovernancePolicy,
   type StarvationHealthDecayPolicy,
   assertValidHousingConstructionPolicy,
@@ -46,14 +44,12 @@ import {
   type ResidentialAssignmentPolicy,
 } from '@aivilization/society';
 import {
-  assertTownWeatherPolicy,
   type FeatureKey,
   type FeatureTerms,
   type SocialMattersPolicy,
   type TownBulletinPolicy,
   type TownConflictPolicy,
   type TownDefinition,
-  type TownWeatherPolicy,
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { lacksTerms } from './townDefinitionTerms';
@@ -143,38 +139,6 @@ export type AivilizationExperimentalFeatureSpec = {
     definition: TownDefinition,
   ) => WorldCommandPolicies;
 };
-
-export function createAivilizationTownWeatherPolicy(
-  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
-): TownWeatherPolicy {
-  const d = requireFeatureTerms(definition, 'townWeather');
-  const policy: TownWeatherPolicy = {
-    policyVersion: d.policyVersion,
-    initialWeather: d.initialWeather,
-    transitionCadenceMs: d.transitionCadenceMs,
-    transitions: d.transitions,
-  };
-  assertTownWeatherPolicy(policy);
-  return policy;
-}
-
-export function createAivilizationTownServiceQualityPolicy(
-  definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
-): ServiceQualityPolicy {
-  const d = requireFeatureTerms(definition, 'townServiceQuality');
-  const policy: ServiceQualityPolicy = {
-    policyVersion: d.policyVersion,
-    cadenceMs: d.cadenceMs,
-    services: {
-      education: { ...d.services.education },
-      healthcare: { ...d.services.healthcare },
-    },
-    landValueWeight: d.landValueWeight,
-    wellbeingPenaltyAtZeroQuality: d.wellbeingPenaltyAtZeroQuality,
-  };
-  assertValidServiceQualityPolicy(policy);
-  return policy;
-}
 
 export function createAivilizationTownGovernancePolicy(
   definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,

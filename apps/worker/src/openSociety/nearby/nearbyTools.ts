@@ -1,6 +1,6 @@
 import { refusal } from '@aivilization/sim-core';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { page, text, tool } from '../capabilitySchema';
+import { text, tool } from '../capabilitySchema';
 import { digest } from '../journal';
 import { pageItems, stringArg, stringArrayArg, ToolRefusal } from '../arguments';
 import type { ToolExecution } from '../informationTools';

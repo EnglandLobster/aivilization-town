@@ -1,4 +1,4 @@
-import { tool, text, integer, page } from './capabilitySchema';
+import { tool, text, integer } from './capabilitySchema';
 export const HOUSING_OCCUPANCY_TOOLS = [
   tool(
     'housing.leave',

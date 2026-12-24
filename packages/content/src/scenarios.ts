@@ -1,17 +1,8 @@
 import {
-  asAgentId,
-  type AgentId,
-  type LocationId,
-  type SimulationClock,
-} from '@aivilization/sim-core';
-import {
   TOWN_SERVICE_QUALITY_POLICY_VERSION,
-  type ApplicationQuotaTerms,
   type JobApplicationTerms,
-  type RecruitmentCycleTerms,
   type WageTerms,
 } from '@aivilization/society';
-import { townLocations, type TownLocationConfig } from './locations';
 
 export type MbtiType =
   | 'INTJ'
@@ -344,44 +335,6 @@ export type ScenarioProductionPolicyDefaults = {
 
 export type ScenarioInventorySeed = Readonly<Record<string, number>>;
 
-export type ScenarioAgentProfileSeed = {
-  readonly personality: {
-    readonly mbti: MbtiType;
-  };
-  readonly source: string;
-};
-
-export type ScenarioAgentSeed = {
-  readonly agentId: AgentId;
-  readonly displayName: string;
-  readonly profile: ScenarioAgentProfileSeed;
-  readonly physiology: ScenarioPhysiologySeed;
-  readonly educationScore: number;
-  readonly balance: number;
-  readonly residentialTier: number;
-  readonly job: string | null;
-  readonly inventory: ScenarioInventorySeed;
-  readonly locationId: LocationId | null;
-  /** Durable home assignment; distinct from the Agent's current physical location. */
-  readonly residenceLocationId?: LocationId | null;
-  readonly source: string;
-  readonly tags: readonly string[];
-};
-
-export type ScenarioMarketPoolSeed = {
-  readonly commodity: string;
-  readonly commodityReserve: number;
-  readonly currencyReserve: number;
-  readonly source: string;
-  /**
-   * Optional regional market this seed belongs to. When the regional-markets
-   * switch is enabled, each region gets its own AMM pool per commodity so prices
-   * can diverge across the town. Omitted means the global/single-region pool and
-   * preserves the legacy seed shape.
-   */
-  readonly regionId?: string;
-};
-
 export type AivilizationScenarioDefaults = {
   readonly maxPhysiology: ScenarioPhysiologySeed;
   readonly ablationInitialPhysiology: ScenarioPhysiologySeed;
@@ -397,39 +350,8 @@ export type AivilizationScenarioDefaults = {
   };
 };
 
-export type ScenarioPreset = {
-  readonly id: string;
-  readonly name: string;
-  readonly description: string;
-  readonly clock: SimulationClock;
-  readonly timeScale: number;
-  readonly locations: readonly TownLocationConfig[];
-  readonly agentSeeds: readonly ScenarioAgentSeed[];
-  readonly source: string;
-};
-
-export type CreateAivilizationAblationAgentSeedsInput = {
-  readonly idPrefix?: string;
-  readonly startingIndex?: number;
-  readonly locationId?: LocationId | null;
-  readonly residenceLocationId?: LocationId | null;
-  readonly residentialTier?: number;
-  readonly source?: string;
-};
-
 const profileExampleSource = 'AIvilization v0 Appendix A Table 6';
 const ablationSetupSource = 'AIvilization v0 Section 5.1 Experimental Setup';
-/**
- * Citations the canonical scenario generators (worker `scenarioPopulation.ts`) record on the agent
- * and market seeds they make from this content.
- */
-export const aivilizationScenarioSources = {
-  profileExample: profileExampleSource,
-  activityTrade:
-    'AIvilization v0 Appendix B Table 8 trade excludes Gold Apple; reserves supplied by scenario caller',
-  runtimeScaleProfile:
-    'AIvilization v0 backend runtime scale profile for 25/100/1000 agent town modes',
-} as const;
 const residentialPhysiologyCapSource =
   'AIvilization v0 Section 3.1.1 residential-tier physiology bounds; Appendix A Table 6 shows tier 5 uses 500 caps';
 const survivalTimePolicySource =
@@ -892,75 +814,3 @@ export const aivilizationExternalTradePolicyDefaults = {
   balanceScale: 50,
   source: externalTradePolicySource,
 } as const satisfies ScenarioExternalTradePolicyConfig;
-
-export function createAivilizationAblationAgentSeeds(
-  input: CreateAivilizationAblationAgentSeedsInput = {},
-): ScenarioAgentSeed[] {
-  const idPrefix = input.idPrefix ?? 'ablation-agent';
-  const startingIndex = input.startingIndex ?? 1;
-  const residentialTier = input.residentialTier ?? 1;
-  const locationId = input.locationId === undefined ? null : input.locationId;
-  const residenceLocationId =
-    input.residenceLocationId === undefined
-      ? (townLocations.find((location) => location.kind === 'residence')?.locationId ?? null)
-      : input.residenceLocationId;
-  const source = input.source ?? ablationSetupSource;
-
-  assertNonEmptyString(idPrefix, 'idPrefix');
-  assertPositiveInteger(startingIndex, 'startingIndex');
-  assertPositiveInteger(residentialTier, 'residentialTier');
-  assertNonEmptyString(source, 'source');
-
-  return aivilizationScenarioDefaults.mbtiTypes.flatMap((mbti, typeIndex) =>
-    Array.from({ length: aivilizationScenarioDefaults.agentsPerMbtiType }, (_, cohortIndex) => {
-      const serial =
-        startingIndex + typeIndex * aivilizationScenarioDefaults.agentsPerMbtiType + cohortIndex;
-      return {
-        agentId: asAgentId(`${idPrefix}-${formatAgentSerial(serial)}`),
-        displayName: `Ablation Agent ${formatAgentSerial(serial)}`,
-        profile: {
-          personality: { mbti },
-          source: profileExampleSource,
-        },
-        physiology: { ...aivilizationScenarioDefaults.ablationInitialPhysiology },
-        educationScore: 0,
-        balance: 0,
-        residentialTier,
-        job: null,
-        inventory: {},
-        locationId,
-        residenceLocationId,
-        source,
-        tags: ['ablation', 'empty-profile'],
-      };
-    }),
-  );
-}
-
-export const aivilizationAblationScenarioPreset = {
-  id: 'aivilization-ablation-80-agent-cohort',
-  name: 'AIvilization Ablation Cohort',
-  description:
-    'Deterministic 80-agent cohort matching Section 5.1 initial state and MBTI distribution assumptions.',
-  clock: { now: 0, tickDurationMs: 1000 },
-  timeScale: aivilizationScenarioDefaults.ablationTimeScale,
-  locations: townLocations,
-  agentSeeds: createAivilizationAblationAgentSeeds(),
-  source: ablationSetupSource,
-} as const satisfies ScenarioPreset;
-
-function formatAgentSerial(value: number, digits = 3): string {
-  return String(value).padStart(digits, '0');
-}
-
-function assertNonEmptyString(value: string, name: string): void {
-  if (value.trim().length === 0) {
-    throw new Error(`${name} must not be empty`);
-  }
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`${name} must be a positive integer`);
-  }
-}

@@ -243,24 +243,6 @@ function subsidyRefused(input: W2aTranslateInput): W2aTranslateResult {
   };
 }
 
-function visitor(input: W2aTranslateInput, change: 'arrived' | 'departed'): W2aTranslateResult {
-  const { payload } = input;
-  const visitorId = str(payload.visitorId);
-  if (visitorId === undefined) return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'visitor',
-        visitorId,
-        change,
-        ...(str(payload.walletId) === undefined ? {} : { walletId: str(payload.walletId)! }),
-        ...(num(payload.leftover) === undefined ? {} : { leftover: num(payload.leftover)! }),
-      },
-    ],
-  };
-}
-
 function network(
   input: W2aTranslateInput,
   change:
@@ -451,26 +433,6 @@ function lowCash(input: W2aTranslateInput): W2aTranslateResult {
   return {
     recognized: true,
     facts: [{ kind: 'low-cash-reminder', enterpriseId, balance, threshold }],
-  };
-}
-
-function interrupt(input: W2aTranslateInput, change: 'batched' | 'woken'): W2aTranslateResult {
-  const { payload } = input;
-  const residentId = str(payload.residentId);
-  if (residentId === undefined) return missing(true);
-  const messageIds = stringList(payload.messageIds);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'interrupt',
-        residentId,
-        change,
-        ...(messageIds.length === 0 ? {} : { messageCount: messageIds.length }),
-        ...(str(payload.category) === undefined ? {} : { category: str(payload.category)! }),
-        ...(str(payload.senderId) === undefined ? {} : { senderId: str(payload.senderId)! }),
-      },
-    ],
   };
 }
 

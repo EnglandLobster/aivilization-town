@@ -14,7 +14,6 @@ import {
 } from '../memory/workingMemory';
 import { PROVENANCE_LABEL, type MemoryProvenance } from '../memory/provenance';
 import { INTENTION_HORIZON_LABELS, INTENTION_STATUS_LABELS } from '../memory/intentions';
-import { DECISION_TRACE_DISCLAIMER } from '../decisionTrace';
 
 type History = TownObserver['history'];
 type Records = ReturnType<History['commitsThrough']>;
@@ -82,7 +81,11 @@ function wake(directory: string | undefined, id: string, turn: string, end: Clos
     }
   }
   add('居民自述', '交接', end.summary);
-  add('旁观推断', '仅按时间串联', DECISION_TRACE_DISCLAIMER);
+  add(
+    '旁观推断',
+    '仅按时间串联',
+    '调取了某条记忆不能证明因果。本工具只呈现已提交事实、居民自述与时间相邻关系，不对居民决定打分或作好坏裁决。',
+  );
   return { id: turn, at: end.start, commit: end.commit, lines };
 }
 

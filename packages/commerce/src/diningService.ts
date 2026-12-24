@@ -10,7 +10,6 @@
  * Capacity arrives through a port shaped like the world's `ProcessSessionPort`, so this package
  * depends on no integration module and Track A's real session calendar can be supplied unchanged.
  */
-import { roundCents } from '@aivilization/economy';
 export const DINING_SERVICE_VERSION = 'dining-service-v1' as const;
 export type DiningServiceVersion = typeof DINING_SERVICE_VERSION;
 
@@ -33,37 +32,6 @@ export type DiningMealDefinition = {
 export type DiningServiceCatalog = {
   readonly version: DiningServiceVersion;
   readonly meals: readonly DiningMealDefinition[];
-};
-
-/** The written terms of one served meal. */
-export type DiningServiceTerms = {
-  readonly version: DiningServiceVersion;
-  readonly orderId: string;
-  readonly sellerId: string;
-  readonly customerId: string;
-  readonly chefId: string;
-  readonly processId: string;
-  readonly outputCommodity: string;
-  readonly quantity: number;
-  readonly unitPrice: number;
-  readonly seatStationId: string;
-  readonly seatSlot: number;
-  readonly kitchenStationId: string;
-  readonly stoveSlot: number;
-  readonly from: number;
-  readonly to: number;
-  readonly experience: DiningExperience;
-};
-
-/** A capacity request, structurally identical to the world's process-session request. */
-export type DiningCapacityRequest = {
-  readonly sessionId: string;
-  readonly processId: string;
-  readonly stationId: string;
-  readonly actorId: string;
-  readonly slot: number;
-  readonly from: number;
-  readonly to: number;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -103,26 +71,4 @@ export function assertDiningServiceCatalog(catalog: DiningServiceCatalog): void 
       throw new Error(`invalid-dining-service-catalog:duplicate:${meal.mealId}`);
     ids.add(meal.mealId);
   }
-}
-
-function reservation(terms: DiningServiceTerms, lane: 'seat' | 'kitchen'): DiningCapacityRequest {
-  return lane === 'seat'
-    ? {
-        sessionId: `${terms.orderId}:seat`,
-        processId: terms.processId,
-        stationId: terms.seatStationId,
-        actorId: terms.customerId,
-        slot: terms.seatSlot,
-        from: terms.from,
-        to: terms.to,
-      }
-    : {
-        sessionId: `${terms.orderId}:kitchen`,
-        processId: terms.processId,
-        stationId: terms.kitchenStationId,
-        actorId: terms.chefId,
-        slot: terms.stoveSlot,
-        from: terms.from,
-        to: terms.to,
-      };
 }

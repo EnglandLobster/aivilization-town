@@ -12,6 +12,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const step of cleanup.splice(0).reverse()) await step();
 });
+const REMIND = {
+  name: 'schedule.remind',
+  arguments: { id: 'r', at: 86_400_000 * 999, text: 'x' },
+};
 async function setup(options: { readonly ownsScheduling?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'admin-observation-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
@@ -35,10 +39,7 @@ async function setup(options: { readonly ownsScheduling?: boolean } = {}) {
   // A few commits to page through.
   runtime.beginTurn(a);
   for (let i = 0; i < 3; i++)
-    expect(
-      runtime.invoke(a, { name: 'world.observe', arguments: { view: 'self' }, requestId: `o${i}` })
-        .ok,
-    ).toBe(true);
+    expect(runtime.invoke(a, { ...REMIND, requestId: `o${i}` }).ok).toBe(true);
   runtime.finishTurn(a, { summary: 'looked' });
   return { runtime, a, b, credentials, get, post };
 }
@@ -137,11 +138,7 @@ test("a refused request is the caller's (4xx); a failure of the town itself is t
   const token = t.credentials.residents[t.b]!;
   t.runtime.beginTurn(t.b);
   const invoke = (requestId: string) =>
-    t.post(
-      '/invoke',
-      JSON.stringify({ name: 'world.observe', arguments: { view: 'self' }, requestId }),
-      token,
-    );
+    t.post('/invoke', JSON.stringify({ ...REMIND, requestId }), token);
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   const failWith = (error: unknown) =>
     vi.spyOn(t.runtime, 'invoke').mockImplementationOnce(() => {

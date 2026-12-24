@@ -1,5 +1,3 @@
-import type { PhysiologicalState } from './physiology';
-
 export type TownConditionKind = 'soaked' | 'cold' | 'overtired' | 'hungry' | 'stressed';
 
 export type TownConditionSeverity = 'mild' | 'moderate' | 'severe';
@@ -45,127 +43,12 @@ export type TownConditionsPolicy = {
   readonly stressed: TownPhysiologyConditionConfig;
 };
 
-export type DerivedAgentCondition = {
-  readonly kind: TownConditionKind;
-  readonly severity: TownConditionSeverity;
-  readonly need: TownConditionNeed;
-};
-
 export function assertTownConditionsPolicy(policy: TownConditionsPolicy): void {
   assertPhysiologyConditionConfig('overtired', policy.overtired);
   assertPhysiologyConditionConfig('hungry', policy.hungry);
   assertPhysiologyConditionConfig('stressed', policy.stressed);
   assertWeatherConditionConfig('soaked', policy.soaked);
   assertWeatherConditionConfig('cold', policy.cold);
-}
-
-/**
- * Derive the agent's current conditions from durable state. Pure and total:
- * same inputs always yield the same conditions, in canonical kind order.
- * Weather-exposure conditions only apply while the world carries a weather
- * state (the town-weather switch); without weather they never trigger.
- */
-export function deriveAgentConditions(input: {
-  readonly physiology: PhysiologicalState;
-  readonly residentialTier: number;
-  readonly outdoors: boolean;
-  readonly weather?: string;
-  readonly policy: TownConditionsPolicy;
-}): readonly DerivedAgentCondition[] {
-  assertTownConditionsPolicy(input.policy);
-  const conditions: DerivedAgentCondition[] = [];
-
-  const soaked = deriveWeatherExposureCondition({
-    kind: 'soaked',
-    config: input.policy.soaked,
-    outdoors: input.outdoors,
-    residentialTier: input.residentialTier,
-    weather: input.weather,
-  });
-  if (soaked !== undefined) {
-    conditions.push(soaked);
-  }
-
-  const cold = deriveWeatherExposureCondition({
-    kind: 'cold',
-    config: input.policy.cold,
-    outdoors: input.outdoors,
-    residentialTier: input.residentialTier,
-    weather: input.weather,
-  });
-  if (cold !== undefined) {
-    conditions.push(cold);
-  }
-
-  const overtired = derivePhysiologyCondition({
-    kind: 'overtired',
-    config: input.policy.overtired,
-    value: input.physiology.energy,
-  });
-  if (overtired !== undefined) {
-    conditions.push(overtired);
-  }
-
-  const hungry = derivePhysiologyCondition({
-    kind: 'hungry',
-    config: input.policy.hungry,
-    value: input.physiology.satiety,
-  });
-  if (hungry !== undefined) {
-    conditions.push(hungry);
-  }
-
-  const stressed = derivePhysiologyCondition({
-    kind: 'stressed',
-    config: input.policy.stressed,
-    value: input.physiology.health,
-  });
-  if (stressed !== undefined) {
-    conditions.push(stressed);
-  }
-
-  return conditions;
-}
-
-function derivePhysiologyCondition(input: {
-  readonly kind: TownConditionKind;
-  readonly config: TownPhysiologyConditionConfig;
-  readonly value: number;
-}): DerivedAgentCondition | undefined {
-  if (input.value < input.config.severeBelow) {
-    return { kind: input.kind, severity: 'severe', need: input.config.need };
-  }
-  if (input.value < input.config.triggerBelow) {
-    return { kind: input.kind, severity: 'moderate', need: input.config.need };
-  }
-  return undefined;
-}
-
-function deriveWeatherExposureCondition(input: {
-  readonly kind: TownConditionKind;
-  readonly config: TownWeatherConditionConfig;
-  readonly outdoors: boolean;
-  readonly residentialTier: number;
-  readonly weather: string | undefined;
-}): DerivedAgentCondition | undefined {
-  if (input.weather === undefined) {
-    return undefined;
-  }
-  const outdoorSeverity = input.config.outdoorSeverityByWeather[input.weather];
-  if (outdoorSeverity === undefined) {
-    return undefined;
-  }
-  if (input.outdoors) {
-    return { kind: input.kind, severity: outdoorSeverity, need: input.config.need };
-  }
-  if (
-    input.config.shelteredSeverity !== undefined &&
-    input.config.shelteredMaxResidentialTier !== undefined &&
-    input.residentialTier <= input.config.shelteredMaxResidentialTier
-  ) {
-    return { kind: input.kind, severity: input.config.shelteredSeverity, need: input.config.need };
-  }
-  return undefined;
 }
 
 function assertPhysiologyConditionConfig(

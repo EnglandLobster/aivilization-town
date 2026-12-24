@@ -158,15 +158,13 @@ export type OpenSocietyEconomyShape = {
 };
 /**
  * The world policies of an open town: assembled from its definition (`definition`), then shaped by
- * what the town has enabled in its world. A canonical continuation is a v0 town by construction
- * and assembles its own policies. `definition` defaults to v0 only as a convenience for tests:
- * the runtime, founding and canonical paths pass it explicitly.
+ * what the town has enabled in its world. `definition` has a default only as a convenience for
+ * tests: the runtime and founding pass it explicitly.
  */
 export function openWorldPolicies(
   seed: string,
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
-  _canonicalSource?: unknown,
   definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ) {
   assertEducationAuthorityState(world);
@@ -213,7 +211,6 @@ export function serializableWorldPolicy(
   seed: string,
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
-  canonicalSource?: unknown,
   /** Defaults to county-g2 for tests only, as in `openWorldPolicies`. */
   definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): Readonly<Record<string, unknown>> {
@@ -223,7 +220,7 @@ export function serializableWorldPolicy(
   // are not recorded here and towns recorded before they travelled on the policies keep their digest.
   // The currency's display name is definition data of the same kind.
   const policies = {
-    ...openWorldPolicies(seed, world, rhythm, canonicalSource, definition),
+    ...openWorldPolicies(seed, world, rhythm, definition),
     goods: undefined,
     occupations: undefined,
     firmRecipes: undefined,
@@ -562,7 +559,7 @@ export function createOpenSocietyManifest(input: {
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
   const rhythm = continuity ? RESIDENT_RHYTHM_POLICY : undefined;
   const policiesOf = (founded: WorldProjection) =>
-    openWorldPolicies(seed, founded, rhythm, undefined, definition);
+    openWorldPolicies(seed, founded, rhythm, definition);
   const cognitionVersion = CONTINUOUS_COGNITION_VERSION;
   const founders = foundingResidents(definition, layout, {
     seed,
@@ -1292,7 +1289,6 @@ export function createOpenSocietyManifest(input: {
       seed,
       JSON.parse(stableJson(world)) as WorldProjection,
       rhythm,
-      undefined,
       definition,
     ),
     initialWorld: world,

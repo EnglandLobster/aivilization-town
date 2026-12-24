@@ -3,8 +3,6 @@ import { appendAgreementEventHistory } from './agreementEventHistory';
 import { foundingHabitDrafts } from './routines/foundingHabits';
 import { foundingAgreementsState } from './gen2/openingObligations';
 import { openingWakeAt } from './scheduling/wakeWindow';
-import { canonicalCognitiveExperiences } from './canonicalCognition';
-import { canonicalMemoryExperiences } from './canonicalMemory';
 import {
   applyWorldEventPrecisely,
   createProjectionDraft,
@@ -74,18 +72,6 @@ import type {
 } from './types';
 import { namesOf } from './migration/people';
 
-/**
- * Historical records imported with the manifest, per resident in manifest order: the first entries
- * of the resident history store, never part of a commit.
- */
-export function initialExperiences(manifest: OpenSocietyManifest): ResidentExperience[] {
-  const canonicalMemories = canonicalMemoryExperiences(manifest);
-  const canonicalDocuments = canonicalCognitiveExperiences(manifest);
-  return manifest.residents.flatMap((r) => [
-    ...(canonicalMemories[r.id] ?? []),
-    ...(canonicalDocuments[r.id] ?? []),
-  ]);
-}
 /**
  * The authoritative interrupt clock: the same calendar and physiology facts `advanceTime` reads,
  * stored in the state so `planResidentRound` can never plan across a reflection or threshold with a
@@ -164,9 +150,6 @@ export function normalizeOpenSocietyState(
   return next === state ? state : next;
 }
 export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {
-  const historical = new Map<string, number>();
-  for (const { ownerId } of initialExperiences(manifest))
-    historical.set(ownerId, (historical.get(ownerId) ?? 0) + 1);
   // resident-nearby-v1: every resident starts at their initial place at the town's opening instant.
   // The index is derived from these records, never stored independently, so replay reproduces it.
   const initialResidents: Readonly<Record<string, ResidentRuntimeState>> = Object.fromEntries(
@@ -291,12 +274,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     information: emptyInformationState(),
     groups: {},
     cognition: {},
-    memories: Object.fromEntries(
-      [...historical].map(([ownerId, count]): [string, ResidentMemories] => [
-        ownerId,
-        { total: count, historical: count, recent: [] },
-      ]),
-    ),
+    memories: {},
     memoryWindow: manifest.policy.contextMemories,
     reminders: {},
     turns: {},
@@ -890,8 +868,7 @@ function referencedTurns(
   return { turns: changedTable(table, changes, lineage, writeTurnChanges), actedOpportunities };
 }
 /**
- * Counts each owner's new experiences and keeps the newest `memoryWindow` that are not historical
- * records. IDs must be unique per owner: this checks one commit's own experiences; the resident
+ * Counts each owner's new experiences and keeps the newest `memoryWindow`. IDs must be unique per owner: this checks one commit's own experiences; the resident
  * history store checks them against every earlier one before the journal accepts a commit.
  */
 function appendExperiences(
@@ -915,13 +892,12 @@ function appendExperiences(
   const changes: KeyChange<ResidentMemories>[] = [];
   for (const [ownerId, items] of byOwner) {
     const existing = current[ownerId];
-    const kept = items.filter((entry) => !entry.canonicalSource && !entry.canonicalDocument);
     changes.push({
       id: ownerId,
       value: {
         total: (existing?.total ?? 0) + items.length,
-        historical: (existing?.historical ?? 0) + items.length - kept.length,
-        recent: [...(existing?.recent ?? []), ...kept].slice(-state.memoryWindow),
+        historical: existing?.historical ?? 0,
+        recent: [...(existing?.recent ?? []), ...items].slice(-state.memoryWindow),
       },
     });
   }

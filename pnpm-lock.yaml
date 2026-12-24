@@ -33,18 +33,6 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@24.13.2)(@vitest/coverage-v8@4.1.12)(vite@8.4.1(@types/node@24.13.2)(esbuild@0.27.7))
 
-  apps/api:
-    dependencies:
-      '@aivilization/observability':
-        specifier: workspace:*
-        version: link:../../packages/observability
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../../packages/sim-core
-      jose:
-        specifier: ^6.2.4
-        version: 6.2.4
-
   apps/residents:
     dependencies:
       '@aivilization/agent-runtime':
@@ -69,39 +57,19 @@ importers:
 
   apps/server:
     dependencies:
-      '@aivilization/agent-runtime':
-        specifier: workspace:*
-        version: link:../../packages/agent-runtime
-      '@aivilization/api':
-        specifier: workspace:*
-        version: link:../api
-      '@aivilization/content':
-        specifier: workspace:*
-        version: link:../../packages/content
-      '@aivilization/llm':
-        specifier: workspace:*
-        version: link:../../packages/llm
-      '@aivilization/memory':
-        specifier: workspace:*
-        version: link:../../packages/memory
-      '@aivilization/observability':
-        specifier: workspace:*
-        version: link:../../packages/observability
       '@aivilization/residents':
         specifier: workspace:*
         version: link:../residents
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../../packages/sim-core
       '@aivilization/web':
         specifier: workspace:*
         version: link:../web
+    devDependencies:
+      '@aivilization/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@aivilization/worker':
         specifier: workspace:*
         version: link:../worker
-      '@aivilization/world':
-        specifier: workspace:*
-        version: link:../../packages/world
 
   apps/web:
     dependencies:
@@ -148,9 +116,6 @@ importers:
       '@aivilization/agreements':
         specifier: workspace:*
         version: link:../../packages/agreements
-      '@aivilization/api':
-        specifier: workspace:*
-        version: link:../api
       '@aivilization/authority':
         specifier: workspace:*
         version: link:../../packages/authority
@@ -205,12 +170,6 @@ importers:
 
   packages/agent-runtime:
     dependencies:
-      '@aivilization/llm':
-        specifier: workspace:*
-        version: link:../llm
-      '@aivilization/memory':
-        specifier: workspace:*
-        version: link:../memory
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
@@ -224,35 +183,19 @@ importers:
         specifier: workspace:*
         version: link:../sim-core
 
-  packages/authority:
-    dependencies:
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../sim-core
+  packages/authority: {}
 
   packages/commerce:
     dependencies:
-      '@aivilization/authority':
-        specifier: workspace:*
-        version: link:../authority
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
-      '@aivilization/industry':
-        specifier: workspace:*
-        version: link:../industry
-      '@aivilization/services':
-        specifier: workspace:*
-        version: link:../services
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
 
   packages/content:
     dependencies:
-      '@aivilization/credit':
-        specifier: workspace:*
-        version: link:../credit
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
@@ -274,9 +217,6 @@ importers:
 
   packages/credit:
     dependencies:
-      '@aivilization/authority':
-        specifier: workspace:*
-        version: link:../authority
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
@@ -329,41 +269,24 @@ importers:
         specifier: workspace:*
         version: link:../sim-core
 
-  packages/llm:
-    dependencies:
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../sim-core
+  packages/llm: {}
 
   packages/materials:
     dependencies:
-      '@aivilization/authority':
-        specifier: workspace:*
-        version: link:../authority
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
       '@aivilization/industry':
         specifier: workspace:*
         version: link:../industry
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../sim-core
 
   packages/memory:
     dependencies:
-      '@aivilization/llm':
-        specifier: workspace:*
-        version: link:../llm
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
 
-  packages/observability:
-    dependencies:
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../sim-core
+  packages/observability: {}
 
   packages/premises:
     dependencies:
@@ -376,26 +299,16 @@ importers:
       '@aivilization/industry':
         specifier: workspace:*
         version: link:../industry
-      '@aivilization/materials':
-        specifier: workspace:*
-        version: link:../materials
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
 
-  packages/services:
-    dependencies:
-      '@aivilization/industry':
-        specifier: workspace:*
-        version: link:../industry
+  packages/services: {}
 
   packages/sim-core: {}
 
   packages/society:
     dependencies:
-      '@aivilization/authority':
-        specifier: workspace:*
-        version: link:../authority
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
@@ -1387,9 +1300,6 @@ packages:
   istanbul-reports@3.2.0:
     resolution: {integrity: sha512-HGYWWS/ehqTV3xN10i23tkPkpH46MLCIMFNCaaKNavAXTF1RkqxawEPtnjnGZ6XKSInBKkiOA5BKS+aZiY3AvA==}
     engines: {node: '>=8'}
-
-  jose@6.2.4:
-    resolution: {integrity: sha512-N8acGzVsQy6M/fjFcxtysNc4Q379TcM5dM/qKkNtsHFji88yANnXTr7BLeP75iPnFwBfQzM/jg2BZ9+HZrHCZA==}
 
   joycon@3.1.1:
     resolution: {integrity: sha512-34wB/Y7MW7bzjKRjUKTa46I2Z7eV62Rkhva+KkopW7Qvv/OSWBqvkSY7vusOPrNuZcUG3tApvdVgNB8POj3SPw==}
@@ -2731,8 +2641,6 @@ snapshots:
       html-escaper: 2.0.2
       istanbul-lib-report: 3.0.1
     optional: true
-
-  jose@6.2.4: {}
 
   joycon@3.1.1: {}
 

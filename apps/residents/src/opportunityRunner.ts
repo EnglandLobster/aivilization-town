@@ -271,12 +271,6 @@ export type OpportunityRunnerOptions = {
   /** Stops new wakes and lets the running ones finish; the run then ends as `stopped`. */
   readonly drain?: AbortSignal;
   readonly onEvent?: (event: OpportunityEvent) => void;
-  /**
-   * Test orchestration for verification mode, not a resident decision: after every population's
-   * worth of opportunities the clock also moves to the earliest pending activity end, so
-   * journeys started under the prompted task complete. Needs concurrency 1.
-   */
-  readonly advanceToPendingArrival?: boolean;
   /** Wall-clock wait between outage probes (tests replace it). */
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly now?: () => number;
@@ -356,8 +350,6 @@ export async function runResidentOpportunities(
     options.concurrency > MAX_RESIDENT_CONCURRENCY
   )
     throw Error('invalid-runner-concurrency');
-  if (options.advanceToPendingArrival && options.concurrency !== 1)
-    throw Error('pending-arrival-orchestration-needs-concurrency-1');
   const rolling = runtime.manifest.policy.wakeGrid !== undefined;
   const outage =
     failure.kind === 'hand-back' ? new ProviderOutage(failure.outage, options.now) : undefined;
@@ -389,7 +381,6 @@ export async function runResidentOpportunities(
   let rejected: string | undefined;
   let fatal: { readonly error: unknown } | undefined;
   let finishedSinceDrain = false;
-  let arrivalDue = false;
   const stopped = () => signal?.aborted === true || options.drain?.aborted === true;
   const stopping = AbortSignal.any([signal, options.drain].filter((one) => one !== undefined));
   const result = (status: OpportunityRunResult['status']): OpportunityRunResult => ({
@@ -461,13 +452,6 @@ export async function runResidentOpportunities(
     await options.onTimePassed?.();
     // Let the town's HTTP server and stop handlers run between advances.
     await yieldToEventLoop();
-  };
-  const pendingArrivalMs = () => {
-    const now = runtime.state.world.clock.now;
-    const arrivals = Object.values(runtime.state.world.activityTimeByAgent)
-      .map((activity) => activity.availableAt)
-      .filter((at) => at > now);
-    return arrivals.length === 0 ? 0 : Math.min(...arrivals) - now;
   };
   const start = (actorId: string, due: number) => {
     const turnStartedAt = runtime.state.world.clock.now;
@@ -613,11 +597,6 @@ export async function runResidentOpportunities(
       if (outcome.status === 'provider-error' && outcome.rejected !== undefined)
         rejected ??= outcome.rejected;
       if (verdict.stop !== undefined) rejected ??= verdict.stop;
-      if (
-        options.advanceToPendingArrival &&
-        opportunity % Object.keys(runtime.state.residents).length === 0
-      )
-        arrivalDue = true;
     })()
       .catch((error: unknown) => {
         // The turn stays running if finishing it failed; the next start resumes it.
@@ -637,12 +616,10 @@ export async function runResidentOpportunities(
       if (inFlight.size === 0) {
         // Nobody is running: the only point where a round's cadence or the clock may move.
         if (finishedSinceDrain && !stopped() && !providerError && rejected === undefined) {
-          let deltaMs = postRoundAdvanceMs(runtime.manifest.policy) ?? 0;
-          if (arrivalDue) deltaMs = Math.max(deltaMs, pendingArrivalMs());
+          const deltaMs = postRoundAdvanceMs(runtime.manifest.policy) ?? 0;
           if (deltaMs > 0) await advance(deltaMs);
         }
         finishedSinceDrain = false;
-        arrivalDue = false;
         if (stopped()) return result('stopped');
         if (rejected !== undefined) {
           emit({ kind: 'provider-rejected', error: rejected });

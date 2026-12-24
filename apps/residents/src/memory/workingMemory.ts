@@ -1,4 +1,3 @@
-import { cutToTokens, estimateTokens } from '../brainInput/tokens';
 import { provenanceTag, staleNote, type MemoryProvenance } from './provenance';
 
 /**
@@ -367,9 +366,6 @@ export type IntentionEvent = {
   readonly action: IntentionAction;
   readonly intention: Intention;
 };
-
-/** resident-temperament-v1: the four natural-language temperament dimensions. */
-export const RESIDENT_TEMPERAMENT_VERSION = 'resident-temperament-v1';
 export const TEMPERAMENT_DIMENSIONS = ['risk', 'curiosity', 'material', 'competition'] as const;
 export type TemperamentDimension = (typeof TEMPERAMENT_DIMENSIONS)[number];
 /** A resident's own slow revision of one temperament phrase (natural language, no score). */
@@ -733,16 +729,6 @@ export function todayJotTexts(
     .slice(0, input.limit ?? 3)
     .map((jot) => jot.text);
 }
-
-/** Headings of a checkpoint, in order; a fold whose text lacks one is not kept. */
-export const CHECKPOINT_HEADINGS = [
-  '## 在做的事和打算',
-  '## 欠账与说好的事',
-  '## 对人的看法',
-  '## 摸清的门道',
-  '## 经过',
-  '## 拿不准的',
-] as const;
 export const EPISODE_TEXT_CHARS = 2_000;
 
 /** The budgets of one tier. */
@@ -816,61 +802,6 @@ export function episodeLine(
     })(),
   ];
   return parts.join('｜');
-}
-
-export type MemorySection = { readonly title: string; readonly lines: readonly string[] };
-
-/**
- * The sections as text within `budget` tokens, in their order. Each first gets up to its share
- * (the checkpoint 45%, related episodes 15%, recent episodes 40%); what one leaves unused goes to
- * the recent episodes, then the checkpoint, then the related ones. A section is cut from its tail;
- * a line longer than `lineTokens` is cut.
- */
-export function memoryText(
-  input: readonly MemorySection[],
-  budget: number,
-  lineTokens = 400,
-): string {
-  const sections = input.map((section) => ({
-    title: section.title,
-    lines: section.lines.map((line) => cutToTokens(line, lineTokens)),
-  }));
-  const kind = (title: string) =>
-    title.startsWith('【我整理过的记忆】') ? 0 : title.startsWith('【和这次') ? 1 : 2;
-  const SHARE = [0.45, 0.15, 0.4];
-  const costs = sections.map((section) => section.lines.map((line) => estimateTokens(line) + 1));
-  const base = sections.map((section) => estimateTokens(section.title) + 1);
-  const taken = sections.map(() => 0);
-  const grant = (index: number, cap: number) => {
-    let used = taken[index] === 0 ? base[index]! : 0;
-    for (const cost of costs[index]!.slice(taken[index])) {
-      if (used + cost > cap) break;
-      used += cost;
-      taken[index]!++;
-    }
-    return taken[index] === 0 ? 0 : used;
-  };
-  let left = budget;
-  for (const [index, section] of sections.entries())
-    left -= grant(index, Math.floor(budget * SHARE[kind(section.title)]!));
-  for (const wanted of [2, 0, 1])
-    for (const [index, section] of sections.entries())
-      if (kind(section.title) === wanted && left > 0) left -= grant(index, left);
-  return sections
-    .flatMap((section, index) =>
-      taken[index] === 0
-        ? []
-        : [
-            [
-              section.title,
-              ...section.lines.slice(0, taken[index]),
-              ...(taken[index]! < section.lines.length
-                ? [`（这一栏另有 ${section.lines.length - taken[index]!} 行没放下）`]
-                : []),
-            ].join('\n'),
-          ],
-    )
-    .join('\n\n');
 }
 
 /** A resident id as the towns write them: g2-r07, ctv2-r114, bl:ctv2-r052. */

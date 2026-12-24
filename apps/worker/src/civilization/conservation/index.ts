@@ -7,7 +7,6 @@
  * stops the run. Wave 0 registers the frame: both contributions are zero and no check is wired.
  */
 import { EMPTY_CIV_CUSTODY, type CivCustodySnapshot } from '@aivilization/sim-core';
-import type { CivConservationFailure, CivConservationInvariant } from '@aivilization/economy';
 import type { CivCustodyContributionPort, CivLedgerView } from '@aivilization/world';
 import { TRADE_CUSTODY } from './trade';
 import { MIGRATION_CUSTODY } from './migration';
@@ -34,11 +33,3 @@ export function civCustodyOf(ledger: CivLedgerView): CivCustodySnapshot {
   }
   return total;
 }
-
-/** One invariant's check at a checkpoint: named failures, empty when it holds. */
-export type CivConservationCheck<TInput> = (input: TInput) => readonly CivConservationFailure[];
-
-/** Which block wires each invariant's check (CV5 is the coordinator's replay and lint). */
-export const CIV_CONSERVATION_OWNERS: Readonly<
-  Record<CivConservationInvariant, 'trade' | 'migration' | 'coordinator'>
-> = { CV1: 'trade', CV2: 'trade', CV3: 'trade', CV4: 'migration', CV5: 'coordinator' };

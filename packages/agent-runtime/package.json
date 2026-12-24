@@ -17,8 +17,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aivilization/llm": "workspace:*",
-    "@aivilization/memory": "workspace:*",
     "@aivilization/sim-core": "workspace:*",
     "@aivilization/society": "workspace:*"
   }

@@ -2,7 +2,7 @@ import { refusal } from '@aivilization/sim-core';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { decideAttachReview } from '@aivilization/information';
 import { numberArg, stringArg, ToolRefusal } from '../arguments';
-import { choice, integer, page, text, tool } from '../capabilitySchema';
+import { choice, integer, text, tool } from '../capabilitySchema';
 import { FACT_REF_KINDS, projectFactRef, type FactRef, type FactRefKind } from '../facts/factRef';
 import { resolveReviewFact } from '../facts/factResolvers';
 import type { ToolExecution } from '../informationTools';

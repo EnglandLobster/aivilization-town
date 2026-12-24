@@ -10,46 +10,14 @@ import type { parseArgs } from 'node:util';
  * command module.
  */
 export const OPERATOR_OPTIONS = {
-  // `vitality` compares several towns; every other command refuses a repeated `--root`.
-  root: {
-    type: 'string',
-    multiple: true,
-    default: ['.local/open-residents'] as string[],
-  },
+  root: { type: 'string', default: '.local/open-residents' },
   out: { type: 'string' },
   // Defaults applied by init: with --definition, absent means "what the definition says".
   count: { type: 'string' },
   definition: { type: 'string' },
   seed: { type: 'string' },
-  // replay-bench: sample count and model interface; fork-at/ablation-bench: the simulated instant.
-  samples: { type: 'string', default: '300' },
-  'model-backend': { type: 'string', default: 'stub' },
-  // decision-trace: simulated time range; ablation-bench: one-variable condition and repeat pairing.
-  'from-ms': { type: 'string' },
-  'to-ms': { type: 'string' },
-  condition: { type: 'string' },
-  commodity: { type: 'string' },
-  'shock-ratio': { type: 'string' },
-  experience: { type: 'string' },
-  'related-actor': { type: 'string' },
-  relation: { type: 'string' },
-  repeats: { type: 'string' },
-  'ablation-seed': { type: 'string' },
-  // replay-bench: the resident memory policy the current code runs with.
-  memory: { type: 'string' },
-  'run-config': { type: 'string' },
-  // associative-compare/associative-recompute: wording variant (facts | thought).
-  variant: { type: 'string' },
+  // fork-at: the simulated instant.
   'at-ms': { type: 'string' },
-  // memory-exam: scenario selection; diversity-report: observation window in days.
-  scenario: { type: 'string' },
-  days: { type: 'string' },
-  // milestone-brief: baseline town, explicit resident ids, and separate output paths.
-  'compare-root': { type: 'string' },
-  residents: { type: 'string' },
-  'out-md': { type: 'string' },
-  'out-json': { type: 'string' },
-  'keep-work': { type: 'boolean' },
   digest: { type: 'boolean' },
   json: { type: 'boolean' },
   districts: { type: 'string' },
@@ -80,9 +48,6 @@ export const OPERATOR_OPTIONS = {
   brain: { type: 'string' },
   'brain-seed': { type: 'string' },
   'brain-steps': { type: 'string' },
-  // `lab run`: parallel arm × seed runs (each a child CLI), and the internal shard index.
-  jobs: { type: 'string' },
-  shard: { type: 'string' },
   // W5 `civ`: the civilization preset (`civ init`) and the pre-registered scorecard (`civ observe`).
   preset: { type: 'string' },
   'town-count': { type: 'string' },
@@ -93,12 +58,8 @@ export const OPERATOR_OPTIONS = {
   initialization: { type: 'string' },
   profile: { type: 'string' },
   source: { type: 'string' },
-  'material-endowment': { type: 'string' },
   'source-credentials': { type: 'string' },
   pages: { type: 'string', default: '16' },
-  'claim-id': { type: 'string' },
-  'max-opportunities': { type: 'string' },
-  'poll-ms': { type: 'string', default: '1000' },
   port: { type: 'string', default: '4320' },
   host: { type: 'string' },
   'advertise-host': { type: 'string' },
@@ -124,12 +85,6 @@ export const OPERATOR_OPTIONS = {
   args: { type: 'string', default: '{}' },
   delta: { type: 'string', default: '300000' },
   timeout: { type: 'string', default: '180000' },
-  file: { type: 'string' },
-  // counterfactual-lab-v1 `intervene`: the intervention's name, its draw seed, share and amount.
-  id: { type: 'string' },
-  'draw-seed': { type: 'string' },
-  share: { type: 'string' },
-  amount: { type: 'string' },
   help: { type: 'boolean' },
 } as const;
 

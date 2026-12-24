@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import { calculateCirculatingMoneyDelta, type SectorTaxSchedule } from '@aivilization/economy';
 import { createLandTenureLedger, type LandParcel } from '@aivilization/premises';
 import type { PublicAction, PublicProposal } from '@aivilization/governance';
-import { createInMemoryLienPort } from '../ports';
 import { decideLandTenureAction } from './landTenure';
 import { chargeSectorTax, decideSectorTaxAction, sectorTaxScheduleOf } from './sectorTax';
 

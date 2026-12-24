@@ -7,14 +7,11 @@
  */
 import type { TownDefinition } from '@aivilization/world';
 
-const DAY_MS = 86_400_000;
-
 export type CountyV2W1Terms = NonNullable<TownDefinition['w1']>;
 export type CountyV2W2Terms = NonNullable<TownDefinition['w2']>;
 export type CountyV2ProcessCatalog = CountyV2W1Terms['production'];
 export type CountyV2ProcessRecipe = CountyV2ProcessCatalog['recipes'][number];
 export type CountyV2ProcessSkillTier = CountyV2ProcessRecipe['skillRequirements'][number]['tier'];
-export type CountyV2PremisesTerms = TownDefinition['premises'];
 export type CountyV2CapacityTerms = CountyV2W1Terms['capacity'];
 export type CountyV2LandParcel = CountyV2W1Terms['land']['parcels'][number];
 export type CountyV2LeaseTerms = CountyV2W1Terms['land']['leases'][number];

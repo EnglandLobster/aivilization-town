@@ -100,6 +100,13 @@ import type { ServiceEventPayloadByType } from './serviceEvents';
 import type { FactoryEventPayloadByType } from './industryFactoryEvents';
 import type { OnlineTradeEventPayloadByType } from './onlineTrade';
 import type { InterTownEventPayloadByType } from './interTownEvents';
+import type {
+  PUBLIC_GOVERNANCE_POLICY,
+  PublicJurisdictionGrant,
+  PublicProcedure,
+  PublicGovernanceEvent,
+} from '@aivilization/governance';
+import type { TownGovernancePolicy } from '@aivilization/society';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
 export const RUNTIME_AGENT_REGISTRATION_MAX_POPULATION = 100_000;
@@ -115,44 +122,6 @@ export const RUNTIME_AGENT_REGISTRATION_INITIAL_PHYSIOLOGY = {
 export type RuntimeAgentCreatorIdentityRule =
   | 'unverified-attribution-label'
   | 'authenticated-principal-subject';
-
-export function createRuntimeAgentRegistrationPolicyManifest(
-  input: {
-    readonly creatorIdentityRule?: RuntimeAgentCreatorIdentityRule;
-    readonly maxAgentsPerCreator?: number;
-  } = {},
-) {
-  if (
-    input.maxAgentsPerCreator !== undefined &&
-    (!Number.isInteger(input.maxAgentsPerCreator) || input.maxAgentsPerCreator < 1)
-  ) {
-    throw new Error('maxAgentsPerCreator must be a positive integer');
-  }
-  return {
-    policyVersion: RUNTIME_AGENT_REGISTRATION_POLICY_VERSION,
-    identity: {
-      allocation: 'caller-selected-validated-id',
-      maximumLength: 128,
-      allowedPattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$',
-      duplicateRule: 'reject-with-authoritative-world-event',
-    },
-    maximumPopulationPerPartition: RUNTIME_AGENT_REGISTRATION_MAX_POPULATION,
-    maximumAgentsPerCreator: input.maxAgentsPerCreator ?? null,
-    creatorQuotaAuthority: 'world-command-replay',
-    initialState: {
-      locationId: null,
-      physiology: { ...RUNTIME_AGENT_REGISTRATION_INITIAL_PHYSIOLOGY },
-      educationScore: 0,
-      balance: RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE,
-      residentialTier: RUNTIME_AGENT_REGISTRATION_INITIAL_RESIDENTIAL_TIER,
-      job: null,
-      inventory: {},
-    },
-    moneySupplyRule: 'increase-by-initial-agent-balance',
-    provenanceRule: 'manifest-seeded-versus-post-bootstrap-command',
-    creatorIdentityRule: input.creatorIdentityRule ?? 'unverified-attribution-label',
-  } as const;
-}
 
 export type AgentRegisteredPayload = {
   readonly registrationId: string;
@@ -2191,10 +2160,3 @@ export type WorldEventOf<TType extends WorldEventType> = EventEnvelope<
 export type WorldEvent = {
   readonly [TType in WorldEventType]: WorldEventOf<TType>;
 }[WorldEventType];
-import type {
-  PUBLIC_GOVERNANCE_POLICY,
-  PublicJurisdictionGrant,
-  PublicProcedure,
-  PublicGovernanceEvent,
-} from '@aivilization/governance';
-import type { TownGovernancePolicy } from '@aivilization/society';

@@ -2,33 +2,17 @@ import type { OperatorCommand } from './command';
 import { advanceCommand } from './advance';
 import { callCommand } from './call';
 import { definitionCommand } from './definition';
-import { diagnosticsCommand } from './diagnostics';
-import { experimentCommand } from './experiment';
-import { forkCommand } from './fork';
-import { forkAtCommand } from './forkAt';
-import { interveneCommand } from './intervene';
-import { replayBenchCommand } from './replayBench';
-import { decisionTraceCommand } from './decisionTrace';
-import { ablationBenchCommand } from './ablationBench';
-import { memoryExamCommand } from './memoryExam';
-import { diversityReportCommand } from './diversityReport';
 import { feedbackReportCommand } from './feedbackReport';
-import { memoryBriefCompareCommand } from './memoryBriefCompare';
-import { milestoneBriefCommand } from './milestoneBrief';
-import { labCommand } from './lab';
+import { forkAtCommand } from './forkAt';
 import { initCommand } from './init';
-import { metricsCommand } from './metrics';
 import { recoverJournalCommand } from './recoverJournal';
 import { replicateCommand } from './replicate';
 import { reportCommand } from './report';
 import { runCommand } from './run';
-import { scorecardCommand } from './scorecard';
 import { serveCommand } from './serve';
 import { storyCommand } from './story';
-import { verifyCommand } from './verify';
 import { auditCommand } from './audit';
 import { verifyJournalCommand } from './verifyJournal';
-import { vitalityCommand } from './vitalityCommand';
 import { civCommand } from '../civilization/civCli';
 
 /**
@@ -43,33 +27,17 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   initCommand,
   serveCommand,
   runCommand,
-  experimentCommand,
   callCommand,
+  replicateCommand,
   advanceCommand,
   reportCommand,
   storyCommand,
-  metricsCommand,
   recoverJournalCommand,
   auditCommand,
   verifyJournalCommand,
-  replicateCommand,
-  verifyCommand,
   definitionCommand,
-  vitalityCommand,
-  diagnosticsCommand,
-  scorecardCommand,
-  forkCommand,
   forkAtCommand,
-  replayBenchCommand,
-  decisionTraceCommand,
-  ablationBenchCommand,
-  memoryExamCommand,
-  diversityReportCommand,
   feedbackReportCommand,
-  memoryBriefCompareCommand,
-  milestoneBriefCommand,
-  interveneCommand,
-  labCommand,
   civCommand,
 ];
 

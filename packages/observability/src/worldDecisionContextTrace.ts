@@ -25,15 +25,3 @@ export type WorldDecisionContextTrace = {
   readonly educationInvestmentDirectlyAffordable?: boolean;
   readonly educationInvestmentPreservesMinimumBalanceReserve?: boolean;
 };
-
-export function cloneWorldDecisionContextTrace(
-  trace: WorldDecisionContextTrace,
-): WorldDecisionContextTrace {
-  return {
-    ...trace,
-    ...(trace.visibleContextSections === undefined
-      ? {}
-      : { visibleContextSections: [...trace.visibleContextSections] }),
-    ...(trace.salienceKinds === undefined ? {} : { salienceKinds: [...trace.salienceKinds] }),
-  };
-}

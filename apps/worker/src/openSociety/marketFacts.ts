@@ -26,7 +26,6 @@ import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { yuanText } from './units/humanUnits';
 
 const DAY_MS = 86_400_000;
-const MARKET_WINDOW_DAYS = 7;
 const LIVING_WINDOW_DAYS = 30;
 
 export type MarketFactCategory =
@@ -276,9 +275,6 @@ const monthlyRentCents = (fact: MarketFact): number => {
     return fact.priceCents;
   return Math.round((fact.priceCents * 30) / fact.rentPeriodDays);
 };
-
-const recent = (fact: MarketFact, now: number): boolean =>
-  fact.at >= now - MARKET_WINDOW_DAYS * DAY_MS && fact.at <= now + 1;
 
 /** One compact line of real recent living costs: food, housing, utilities and transport. */
 export function livingCostLine(

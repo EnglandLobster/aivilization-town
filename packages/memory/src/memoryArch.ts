@@ -455,18 +455,6 @@ export type AuthorizedFactProjection = {
   readonly facts: readonly AuthorizedFact[];
 };
 
-export type AuthorizedFactsPresentationLimits = {
-  readonly maxPeers: number;
-  readonly factsPerPeer: number;
-};
-
-export type AuthorizedFactsPresentation = {
-  readonly presentation: AuthorizedFactProjection;
-  readonly totalFacts: number;
-  readonly omittedPeers: number;
-  readonly omittedFacts: number;
-};
-
 export type AuthorizedFactDetail = {
   readonly fact: AuthorizedFact;
   readonly access: 'full' | 'learned-only';
@@ -632,11 +620,6 @@ export const NOOP_NECESSARY_FACTS: NecessaryFactsEntry = new NoopNecessaryFactsE
 /** Stable scope key used by revocation maps. */
 export function permissionScopeKey(scope: FactPermissionScope): string {
   return `${scope.kind}:${scope.id}`;
-}
-
-/** Stable ref used by learned-before-revocation lists (always the `source.originalRef` form). */
-export function authorizedFactRef(fact: Pick<AuthorizedFact, 'source'>): string {
-  return fact.source.originalRef;
 }
 
 // ---------------------------------------------------------------------------------------------

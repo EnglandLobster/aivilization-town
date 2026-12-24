@@ -18,7 +18,6 @@ export const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({
   kind: 'refused',
   reason,
 });
-export const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
   effects: OpenSocietyEffects,

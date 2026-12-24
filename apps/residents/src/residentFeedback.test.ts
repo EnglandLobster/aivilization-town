@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
-import { benchConfig } from './benchDriver';
 import { episodeOf, recentTranscript } from './memory/memoryLog';
 import { OPERATOR_HELP } from './operator/help';
 import { operatorCommand } from './operator/registry';
@@ -66,7 +65,7 @@ describe('debug feedback switch and single-prefix contract', () => {
     ).toThrow(RESIDENT_FEEDBACK_ENV);
   });
 
-  test('resolveResidentDriver, describeResidentDriver, and benchConfig thread debugFeedback', () => {
+  test('resolveResidentDriver and describeResidentDriver thread debugFeedback', () => {
     const onCfg = resolveResidentDriver(
       { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
       { AIVILIZATION_LLM_API_KEY: 'k' },
@@ -84,10 +83,6 @@ describe('debug feedback switch and single-prefix contract', () => {
     expect(describeResidentDriver(offCfg)).toMatchObject({
       debugFeedback: false,
     });
-
-    const benchDir = makeTempDir('feedback-bench-');
-    writeFileSync(join(benchDir, 'run.json'), JSON.stringify({ debugFeedback: false }));
-    expect(benchConfig({}, benchDir, {}).debugFeedback).toBe(false);
   });
 });
 
@@ -505,9 +500,8 @@ describe('multi-town consensus aggregation and CLI command', () => {
     try {
       void cmd.run({
         root: civDir,
-        roots: [civDir],
         positionals: [],
-        values: { root: [civDir], out: outPath } as Parameters<typeof cmd.run>[0]['values'],
+        values: { root: civDir, out: outPath } as Parameters<typeof cmd.run>[0]['values'],
       });
     } finally {
       process.stdout.write = origWrite;

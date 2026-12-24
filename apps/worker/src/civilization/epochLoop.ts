@@ -322,24 +322,6 @@ function collectOutboxes(
   return sent;
 }
 
-/** Run epochs until the civilization clock reaches `until` (inclusive of the epoch ending there). */
-export async function runCivUntil(input: {
-  readonly clock: CivClock;
-  readonly towns: readonly CivTownHandle[];
-  readonly ledger: CivLedger;
-  readonly state: CivCoordinatorState;
-  readonly until: number;
-}): Promise<{ readonly state: CivCoordinatorState; readonly results: readonly CivEpochResult[] }> {
-  let state = input.state;
-  const results: CivEpochResult[] = [];
-  while (epochWindow(input.clock.startsAt, input.clock.epochMs, state.epoch).to <= input.until) {
-    const step = await runCivEpoch({ ...input, state });
-    results.push(step.result);
-    state = step.state;
-  }
-  return { state, results };
-}
-
 // --- verification (`civ verify`) ----------------------------------------------------------------
 
 /** Every envelope a town directory's journal committed (its whole outbox, read only). */

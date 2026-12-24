@@ -59,33 +59,6 @@ export function ceilCents(value: number): number {
 }
 
 /**
- * Rule 2: splits `totalCents` in proportion to `weights` (non-negative, not all zero). Each part is
- * the floor of its exact share; the cents left over go one each to the largest fractional parts
- * (ties to the earlier weight). The parts sum to `totalCents` exactly.
- */
-export function allocateCents(totalCents: number, weights: readonly number[]): number[] {
-  assertCents(totalCents, 'allocated total');
-  const sum = weights.reduce((acc, weight) => {
-    if (!Number.isFinite(weight) || weight < 0) throw new Error('allocation weights must be >= 0');
-    return acc + weight;
-  }, 0);
-  if (weights.length === 0 || sum <= 0) {
-    if (totalCents === 0) return weights.map(() => 0);
-    throw new Error('cannot allocate cents over zero weights');
-  }
-  const sign = totalCents < 0 ? -1 : 1;
-  const total = Math.abs(totalCents);
-  const exact = weights.map((weight) => (total * weight) / sum);
-  const parts = exact.map((share) => Math.floor(share));
-  let left = total - parts.reduce((acc, part) => acc + part, 0);
-  const order = exact
-    .map((share, index) => ({ index, fraction: share - Math.floor(share) }))
-    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
-  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) parts[order[k]!.index]! += 1;
-  return parts.map((part) => sign * part);
-}
-
-/**
  * Display boundary only: cents as yuan (a number with at most two decimals). Never feed the result
  * back into the world; residents' input is read back with `human-units-v1`.
  */

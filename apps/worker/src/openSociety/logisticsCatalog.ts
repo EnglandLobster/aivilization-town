@@ -1,4 +1,4 @@
-import { tool, text, number, integer, choice, page } from './capabilitySchema';
+import { tool, text, number, integer, choice } from './capabilitySchema';
 
 const tier = choice(['standard', 'express']);
 /** town-logistics-v1: the parcel network (pickup points at every place). */

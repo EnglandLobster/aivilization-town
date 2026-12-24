@@ -40,7 +40,3 @@ export function tool(
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
   };
 }
-export const page = {
-  offset: integer('Pagination offset'),
-  limit: { ...integer('Page size', 30), minimum: 1 },
-};

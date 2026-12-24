@@ -11,13 +11,9 @@ import { deepFreeze } from '../../deepFreeze';
 import type {
   CountyV2BuiltStockTerms,
   CountyV2CapacityTerms,
-  CountyV2PremisesTerms,
   CountyV2UtilityTerms,
   CountyV2WasteTerms,
 } from './types';
-
-const source =
-  'county-town-2024-v2 calibration (county construction, utility and sanitation survey)';
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;
 

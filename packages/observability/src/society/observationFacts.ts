@@ -149,7 +149,6 @@ export const OBSERVATION_FACT_KINDS = [
   'migration',
   'town-mail',
 ] as const;
-export type ObservationFactKind = (typeof OBSERVATION_FACT_KINDS)[number];
 
 /** The activity stages a body produces (observer's closed set). */
 export const OBSERVATION_ACTIVITY_STAGES = [
@@ -716,16 +715,6 @@ export type ObservationW3Fact = ObservationFactBase & {
   readonly readSideReclassification?: true;
 };
 
-export type ObservationBankSheet = {
-  readonly reservesCents?: number;
-  readonly demandDepositsCents?: number;
-  readonly termDepositsCents?: number;
-  readonly equityCents?: number;
-  readonly riskWeightedAssetsCents?: number;
-  readonly windowBalanceCents?: number;
-  readonly insuredDepositsCents?: number;
-};
-
 export type ObservationInterTownFact = ObservationFactBase & {
   readonly kind:
     | 'inter-town-contract'
@@ -804,16 +793,6 @@ export type ObservationFactStream = {
   readonly facts: readonly ObservationFact[];
   readonly untranslated: ObservationUntranslatedCounts;
 };
-
-const BANK_SHEET_FIELDS = [
-  'reservesCents',
-  'demandDepositsCents',
-  'termDepositsCents',
-  'equityCents',
-  'riskWeightedAssetsCents',
-  'windowBalanceCents',
-  'insuredDepositsCents',
-] as const;
 
 const W2B_TEXT_FIELDS = [
   'subjectId',

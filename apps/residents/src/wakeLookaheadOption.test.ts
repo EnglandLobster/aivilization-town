@@ -8,7 +8,7 @@ import { foundingManifest } from './operator/founding';
 import type { OperatorValues } from './operator/options';
 
 const values = (overrides: Record<string, unknown> = {}): OperatorValues =>
-  ({ root: ['.'], ...overrides }) as OperatorValues;
+  ({ root: '.', ...overrides }) as OperatorValues;
 
 const MINUTE = 60_000;
 
@@ -39,7 +39,7 @@ test('civ member towns pass the override through founding; invalid or unsupporte
     values({ profile: 'county-g2', count: '40' }),
   ).townDefinition!;
   const member = civMemberManifest('civilization-2024-g2', 'lingkou', definition, {
-    root: ['.'],
+    root: '.',
     seed: 's1',
     'wake-lookahead-minutes': '120',
   } as OperatorValues);

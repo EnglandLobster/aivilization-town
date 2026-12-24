@@ -177,14 +177,13 @@ import {
   OPEN_CAPABILITY_CATALOG_VERSION,
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
-import { buildOpenResidentContext, observeResidentWorld } from './context';
+import { buildOpenResidentContext } from './context';
 import {
   lifeSpineSourceEventsOfCommit,
   projectLifeSpine,
   type LifeSpineMilestone,
   type LifeSpineSourceEvent,
 } from './lifeSpine';
-import { readFiscalObservation } from './fiscalObservation';
 import { executeInformationTool, type ToolExecution } from './informationTools';
 import {
   digest,
@@ -205,12 +204,9 @@ import { advanceW3Cadences } from './w3Cadences';
 import { advanceDomainCadences, advanceEnterpriseRestockCadences } from './cadences/registry';
 import { advanceEnterpriseOrgCadences, buildDelegatedActionEvent } from './enterpriseOrg';
 import {
-  activePayrollReserveCents,
-  earnedPayrollArrears,
   ENTERPRISE_OPERATING_POLICY_VERSION,
   ownsAlone,
   isDelegatedManager,
-  unpaidEarnedCents,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
 } from '@aivilization/enterprise';
@@ -240,8 +236,7 @@ import { receiveFederationEnvelope } from './federation/receive';
 import { outboxOfCommits, type OutboxEntry } from './federation/outbox';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
-import { ToolRefusal, stringArg } from './arguments';
-import { publicMoneyView } from './publicMoney';
+import { ToolRefusal } from './arguments';
 import { settleMoodAfterAdvance } from './mood/moodHook';
 import type {
   OpenSocietyCommit,
@@ -256,6 +251,24 @@ import type {
 import { lastFinishedTurn, unreadSince } from './residentTurns';
 import { firstDeathInstant } from './deathInstant';
 import { RESIDENT_DEATH_HEALTH_TOLERANCE } from '@aivilization/society';
+import { executePublicGovernanceTool } from './publicGovernanceTools';
+import { appointPublicOffice, nextPublicOfficesBoundary } from '@aivilization/governance';
+import {
+  publicOfficesSettledEvent,
+  publicOfficeNoticesDueEvents,
+  publicTermsCatalogsOf,
+} from '@aivilization/world';
+import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
+import { publicOfficeAppointedEvent } from '@aivilization/world';
+import { pickAppointee, recalledFrom } from './gen2/townVoice';
+import { residentIdentity } from './residentIdentity';
+import {
+  nextOrderConfirmationBoundary,
+  residentOrdersAutoConfirmedEvent,
+} from '@aivilization/world';
+import { nextOnlineSaleBoundary } from '@aivilization/world';
+import { moodSocialByAgent } from './gen2/moodSocial';
+import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';
 
 /**
  * The first source of the record a resident's own call leaves in their memories, when the call is
@@ -1292,7 +1305,6 @@ export class OpenSocietyRuntime {
             storedManifest.seed,
             storedManifest.initialWorld,
             storedManifest.rhythm,
-            undefined,
             this.townDefinition,
           ),
         ) !== digest(storedManifest.worldPolicies)
@@ -1917,8 +1929,6 @@ export class OpenSocietyRuntime {
     this.drainRecoveredBody();
     this.requireResident(actorId);
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
-    if (this.journal.isHistoricalRequest(request.requestId))
-      return this.failure('historical-request-id');
     if (isTownTool(request.name)) {
       const turnId = this.state.residents[actorId]!.activeTurnId;
       if (!options.body && (turnId === undefined || this.state.turns[turnId]?.status !== 'running'))
@@ -2095,31 +2105,7 @@ export class OpenSocietyRuntime {
           args,
           request.requestId,
         );
-      else if (request.name === 'world.observe') {
-        if (args.cursor !== undefined && args.view !== 'fiscal')
-          throw new ToolRefusal('cursor-only-supported-for-fiscal-observation');
-        if (
-          args.view === 'fiscal' &&
-          ['section', 'offset', 'limit'].some((key) => request.arguments[key] !== undefined)
-        )
-          throw new ToolRefusal('fiscal-observation-use-cursor');
-        execution = {
-          data:
-            args.view === 'fiscal'
-              ? readFiscalObservation({
-                  treasury: this.state.world.treasury,
-                  revision: this.state.revision,
-                  commits: {
-                    length: this.journal.commitCount,
-                    at: (index) => this.journal.commitAt(index + 1),
-                  },
-                  ...(args.cursor === undefined ? {} : { cursor: stringArg(args, 'cursor') }),
-                  publicMoney: publicMoneyView(this.state.world),
-                })
-              : observeResidentWorld(this.state, this.manifest, actorId, this.policies(), args),
-          effects: {},
-        };
-      } else if (request.name.startsWith('world.')) {
+      else if (request.name.startsWith('world.')) {
         const act = (state: OpenSocietyState) =>
           executeOpenWorldTool({
             state,
@@ -2528,7 +2514,6 @@ export class OpenSocietyRuntime {
         ),
       );
     this.drainRecoveredBody();
-    if (this.journal.isHistoricalRequest(requestId)) return this.failure('historical-request-id');
     if (
       !Number.isSafeInteger(deltaMs) ||
       deltaMs < 1 ||
@@ -4672,7 +4657,6 @@ export class OpenSocietyRuntime {
         this.manifest.seed,
         world,
         this.manifest.rhythm,
-        undefined,
         this.townDefinition,
       );
       policies =
@@ -4756,21 +4740,3 @@ export class OpenSocietyRuntime {
     return committed;
   }
 }
-import { executePublicGovernanceTool } from './publicGovernanceTools';
-import { appointPublicOffice, nextPublicOfficesBoundary } from '@aivilization/governance';
-import {
-  publicOfficesSettledEvent,
-  publicOfficeNoticesDueEvents,
-  publicTermsCatalogsOf,
-} from '@aivilization/world';
-import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
-import { publicOfficeAppointedEvent } from '@aivilization/world';
-import { pickAppointee, recalledFrom } from './gen2/townVoice';
-import { residentIdentity } from './residentIdentity';
-import {
-  nextOrderConfirmationBoundary,
-  residentOrdersAutoConfirmedEvent,
-} from '@aivilization/world';
-import { nextOnlineSaleBoundary } from '@aivilization/world';
-import { moodSocialByAgent } from './gen2/moodSocial';
-import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';

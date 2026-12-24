@@ -21,7 +21,7 @@ afterEach(() => {
 const tool = (name: string) => OPEN_SOCIETY_TOOLS.find((t) => t.name === name)!;
 test('new and misclassified commands fail closed instead of inheriting a category default', () => {
   expect(() => validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS)).not.toThrow();
-  expect(() => capabilityBoundary({ ...tool('world.observe'), name: 'files.unreviewed' })).toThrow(
+  expect(() => capabilityBoundary({ ...tool('schedule.wait'), name: 'files.unreviewed' })).toThrow(
     'missing-capability-boundary',
   );
   expect(() => capabilityBoundary({ ...tool('files.create'), mutates: false })).toThrow(

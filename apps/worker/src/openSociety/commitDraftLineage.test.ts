@@ -70,7 +70,7 @@ function scriptedTown() {
       let calls = 0;
       const call = (name: string, args: Record<string, unknown>) =>
         r.invoke(actorId, { name, arguments: args, requestId: `t-${turn}-${(calls += 1)}` });
-      call('world.observe', { view: 'self' });
+      call('schedule.remind', { id: 'r', at: r.state.world.clock.now + 3_600_000, text: 'x' });
       if (turn % 3 === 0)
         call('messages.send', {
           recipientId: ids[(ids.indexOf(actorId) + 1) % ids.length],

@@ -1,4 +1,4 @@
-import { tool, text, integer, choice, page } from './capabilitySchema';
+import { tool, text, integer, choice } from './capabilitySchema';
 const id = text('Public proposal or objection ID', 160),
   expectedRevision = integer('Exact observed proposal revision');
 export const PUBLIC_GOVERNANCE_TOOLS = [

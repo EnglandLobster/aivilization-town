@@ -1,19 +1,14 @@
 import { w3PropertyHeldMoney } from '@aivilization/world';
 import { residentStudyEscrowBalance } from '@aivilization/world';
 import { logisticsBountyEscrowBalance } from '@aivilization/society';
-import { V0_GOODS } from '@aivilization/content';
 import { publicLaborEscrowBalance } from '@aivilization/society';
-import { townExternalTradeAnchors } from '@aivilization/world';
 import { estateCashBalance } from '@aivilization/economy';
 import { commerceEscrowBalance } from '@aivilization/commerce';
 import {
   calculateGiniCoefficient,
   calculateNetWorth,
-  calculatePriceIndices,
-  calculateWinsorizedPriceIndices,
   getSpotPrice,
   type AmmPool,
-  type CommodityPriceSnapshot,
 } from '@aivilization/economy';
 import {
   deriveEducationLevel,
@@ -21,21 +16,11 @@ import {
   type EducationSystemPolicy,
 } from '@aivilization/society';
 import {
-  applyWorldEvent,
   totalDeposits,
   type EconomicCompositionRecordedPayload,
   type WorldAgentState,
-  type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import {
-  createEventEnvelope,
-  type AppendToEventStreamResult,
-  type EventStore,
-  type EventStreamName,
-  type SimulationId,
-  type SimulationTimestamp,
-} from '@aivilization/sim-core';
 
 /**
  * A read-only pool override lets the metrics be derived from the unified
@@ -46,65 +31,6 @@ import {
 export type MarketMetricsPoolOverride = {
   readonly marketPools: Readonly<Record<string, AmmPool>>;
 };
-
-export type MarketMetricsSnapshotInput = {
-  readonly baselineProjection: WorldProjection;
-  readonly currentProjection: WorldProjection;
-  readonly baselineMarketOverride?: MarketMetricsPoolOverride;
-  readonly currentMarketOverride?: MarketMetricsPoolOverride;
-};
-
-export type RecordMarketMetricsInput = MarketMetricsSnapshotInput & {
-  readonly simulationId: SimulationId;
-  readonly baselineAt: SimulationTimestamp;
-  readonly issuedAt: SimulationTimestamp;
-  readonly eventStore: EventStore<WorldEvent>;
-  readonly streamName: EventStreamName;
-  readonly appendIdempotencyKey: string;
-  readonly expectedVersion?: number;
-  /**
-   * Enabled education-system policy used to record the per-level agent
-   * headcount on the composition event. Absent or disabled omits
-   * `educationDistribution`, keeping legacy runs byte-for-byte compatible.
-   */
-  readonly educationSystemPolicy?: EducationSystemPolicy;
-};
-
-export type RecordMarketMetricsResult = {
-  readonly events: readonly WorldEvent[];
-  readonly projection: WorldProjection;
-  readonly appendResult: AppendToEventStreamResult<WorldEvent>;
-};
-
-export function createMarketPriceSnapshotsFromProjections(
-  input: MarketMetricsSnapshotInput,
-): CommodityPriceSnapshot[] {
-  const currentPools =
-    input.currentMarketOverride?.marketPools ?? input.currentProjection.marketPools;
-  const baselinePools =
-    input.baselineMarketOverride?.marketPools ?? input.baselineProjection.marketPools;
-  const currentByCommodity = groupPoolsByCommodity(Object.values(currentPools));
-  const baselineByCommodity = groupPoolsByCommodity(Object.values(baselinePools));
-  const snapshots = [...currentByCommodity.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([commodity, currentCommodityPools]) => {
-      const baselineCommodityPools = baselineByCommodity.get(commodity);
-      if (baselineCommodityPools === undefined) {
-        throw new Error(`missing baseline AMM pool for ${commodity}`);
-      }
-      return {
-        commodity,
-        baselinePrice: calculateLiquidityWeightedSpotPrice(baselineCommodityPools),
-        currentPrice: calculateLiquidityWeightedSpotPrice(currentCommodityPools),
-      };
-    });
-
-  if (snapshots.length === 0) {
-    throw new Error('market price index requires at least one comparable AMM pool');
-  }
-
-  return snapshots;
-}
 
 /**
  * Economic-composition observation derived from the current (post-settlement)
@@ -243,95 +169,6 @@ function countAgentsByEducationLevel(
   return distribution;
 }
 
-/**
- * Append the tick's market-metric observation events (price index plus
- * economic composition) as one atomic stream append, then apply them onto the
- * current projection so downstream reads and checkpoints see the new state.
- */
-export function recordMarketMetricsToEventStream(
-  input: RecordMarketMetricsInput,
-): RecordMarketMetricsResult {
-  const expectedVersion =
-    input.expectedVersion ?? input.eventStore.getStreamVersion(input.streamName);
-  const snapshots = createMarketPriceSnapshotsFromProjections(input);
-  // price-index-winsorized-v1 (town safeguards, E-06): each commodity's ratio is bounded, and its
-  // current price is the town's geometric TWAP when the observer runs, so one pool pushed to an
-  // extreme for a moment cannot move the index without bound.
-  const winsor = input.currentProjection.townSafeguards?.policy.priceIndex;
-  let usedTwap = false;
-  const twapSnapshots = winsor
-    ? snapshots.map((snapshot) => {
-        const twap = townExternalTradeAnchors(
-          input.currentProjection,
-          snapshot.commodity,
-          input.currentProjection.clock.now,
-        ).twapPrice;
-        if (twap === undefined) return snapshot;
-        usedTwap = true;
-        return { ...snapshot, currentPrice: twap };
-      })
-    : snapshots;
-  const winsorized = winsor
-    ? calculateWinsorizedPriceIndices(twapSnapshots, V0_GOODS.goods, winsor)
-    : undefined;
-  const priceIndex = winsorized ?? calculatePriceIndices(snapshots, V0_GOODS.goods);
-  const priceIndexEvent = createEventEnvelope({
-    id: `${input.appendIdempotencyKey}:event:market-price-index`,
-    simulationId: input.simulationId,
-    type: 'MarketPriceIndexRecorded',
-    payload: {
-      baselineAt: input.baselineAt,
-      food: priceIndex.food,
-      nonFood: priceIndex.nonFood,
-      overall: priceIndex.overall,
-      foodCount: priceIndex.foodCount,
-      nonFoodCount: priceIndex.nonFoodCount,
-      ratios: priceIndex.ratios,
-      ...(winsorized
-        ? {
-            winsorPolicyVersion: winsorized.winsorPolicyVersion,
-            winsorizedRatios: winsorized.winsorizedRatios,
-            clampedCommodities: winsorized.clampedCommodities,
-            currentPriceSource: usedTwap ? ('twap-geometric' as const) : ('spot' as const),
-          }
-        : {}),
-    },
-    occurredAt: input.issuedAt,
-    sequence: expectedVersion + 1,
-  });
-  const compositionEvent = createEventEnvelope({
-    id: `${input.appendIdempotencyKey}:event:economic-composition`,
-    simulationId: input.simulationId,
-    type: 'EconomicCompositionRecorded',
-    payload: createEconomicCompositionPayload({
-      projection: input.currentProjection,
-      recordedAt: input.issuedAt,
-      ...(input.currentMarketOverride === undefined
-        ? {}
-        : { marketOverride: input.currentMarketOverride }),
-      ...(input.educationSystemPolicy === undefined
-        ? {}
-        : { educationSystemPolicy: input.educationSystemPolicy }),
-    }),
-    occurredAt: input.issuedAt,
-    sequence: expectedVersion + 2,
-  });
-  const events: WorldEvent[] = [priceIndexEvent, compositionEvent];
-  const appendResult = input.eventStore.appendToStream({
-    streamName: input.streamName,
-    expectedVersion,
-    idempotencyKey: input.appendIdempotencyKey,
-    events,
-  });
-  const projection = appendResult.appendedEvents.reduce(applyWorldEvent, input.currentProjection);
-
-  return {
-    events: appendResult.appendedEvents,
-    projection,
-    appendResult,
-  };
-}
-
 function groupPoolsByCommodity(pools: readonly AmmPool[]): Map<string, AmmPool[]> {
   const grouped = new Map<string, AmmPool[]>();
   for (const pool of pools) {
@@ -340,17 +177,6 @@ function groupPoolsByCommodity(pools: readonly AmmPool[]): Map<string, AmmPool[]
     grouped.set(pool.commodity, commodityPools);
   }
   return grouped;
-}
-
-/**
- * Town-wide price for a regional commodity. Summing reserves is equivalent to
- * weighting each regional spot price by its commodity-side market depth, so a
- * tiny illiquid region cannot dominate the aggregate index.
- */
-function calculateLiquidityWeightedSpotPrice(pools: readonly AmmPool[]): number {
-  const commodityReserve = pools.reduce((total, pool) => total + pool.commodityReserve, 0);
-  const currencyReserve = pools.reduce((total, pool) => total + pool.currencyReserve, 0);
-  return currencyReserve / commodityReserve;
 }
 
 /**

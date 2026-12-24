@@ -9,12 +9,6 @@ export type SimulationPartition = {
   readonly eventStreamName: string;
 };
 
-export type StreamPosition = {
-  readonly simulationId: SimulationId;
-  readonly partitionKey: PartitionKey;
-  readonly sequence: number;
-};
-
 export function createSimulationPartition(input: {
   readonly simulationId: string;
   readonly partitionKey: PartitionKey;

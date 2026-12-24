@@ -22,26 +22,6 @@ export const MEMORY_V2_TOTAL_TOKENS = 450;
 export const MEMORY_V2_RESIDENT_TOKENS = 150;
 export const MEMORY_V2_SCENE_TOKENS = 300;
 
-export type DossierBudget = {
-  /**
-   * The prompt tokens a wake's first request may carry (shared prefix included). That request is
-   * read cold: on a server whose prefix cache lives in one slot, its whole prompt is prefilled, so
-   * this is the cost that bounds throughput (2026-12-12 service measurement: about 5 s of prefill
-   * for 16k cold tokens). The dossier and the wake share what the prefix leaves.
-   */
-  readonly coldTokens: number;
-  /** The most prompt tokens any request of a wake may carry. */
-  readonly requestTokens: number;
-  /** The most the dossier part may take, within what the cold budget leaves. */
-  readonly dossierTokens: number;
-  /** The most the wake part may take, within what the cold budget leaves. */
-  readonly wakeTokens: number;
-  /** One tool result kept in the wake's own messages, in characters. */
-  readonly toolResultChars: number;
-  /** The town reference in the prefix: its topic index (`index`) or its full text (`full`). */
-  readonly reference: 'index' | 'full';
-};
-
 export type LineItem =
   | string
   | { readonly text: string; readonly priority?: 'critical' | 'normal' };

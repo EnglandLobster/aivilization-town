@@ -27,7 +27,6 @@ export const workspaceAliases = {
   '@aivilization/agent-runtime': fileURLToPath(
     new URL('packages/agent-runtime/src/index.ts', workspaceRoot),
   ),
-  '@aivilization/api': fileURLToPath(new URL('apps/api/src/index.ts', workspaceRoot)),
   '@aivilization/content/countyTown2024G2': fileURLToPath(
     new URL('packages/content/src/countyTown2024G2/index.ts', workspaceRoot),
   ),
@@ -45,9 +44,6 @@ export const workspaceAliases = {
   ),
   '@aivilization/llm': fileURLToPath(new URL('packages/llm/src/index.ts', workspaceRoot)),
   '@aivilization/memory': fileURLToPath(new URL('packages/memory/src/index.ts', workspaceRoot)),
-  '@aivilization/observability/vitality': fileURLToPath(
-    new URL('packages/observability/src/vitality/index.ts', workspaceRoot),
-  ),
   '@aivilization/observability': fileURLToPath(
     new URL('packages/observability/src/index.ts', workspaceRoot),
   ),

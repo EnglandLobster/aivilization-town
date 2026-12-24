@@ -23,7 +23,6 @@ test('civ run --mode free --brain uses the offline brain and each member town me
   roots.push(root);
   await civInit({
     root,
-    roots: [root],
     positionals: ['civ', 'init'],
     values: {
       preset: 'civilization-2024-g2',
@@ -38,7 +37,6 @@ test('civ run --mode free --brain uses the offline brain and each member town me
   });
   await civRun({
     root,
-    roots: [root],
     positionals: ['civ', 'run'],
     values: {
       mode: 'free',

@@ -15,11 +15,7 @@
 import { isTownAct } from '../residentAgentTools';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  forEachCommittedRecord,
-  type OpenSocietyCommit,
-  type OpenSocietyManifest,
-} from '@aivilization/worker';
+import { type OpenSocietyCommit, type OpenSocietyManifest } from '@aivilization/worker';
 
 export const BRAIN_LEDGER_VERSION = 'brain-ledger-v1';
 
@@ -242,22 +238,6 @@ function parseTrace(
     ...(str(raw.driver) === undefined ? {} : { driver: str(raw.driver)! }),
     ...(completions === undefined ? {} : { usageCompletions: completions }),
   };
-}
-
-/**
- * Read one town's operations metadata. Read-only: the journal is read with
- * `forEachCommittedRecord`, traces as bytes.
- */
-export function readBrainLedger(
-  root: string,
-  options: { readonly from?: number; readonly to?: number } = {},
-): BrainLedger {
-  const manifest = JSON.parse(
-    readFileSync(join(root, 'manifest.json'), 'utf8'),
-  ) as OpenSocietyManifest;
-  const commits: OpenSocietyCommit[] = [];
-  forEachCommittedRecord(root, (commit) => commits.push(commit));
-  return brainLedgerOfCommits(root, manifest, commits, options);
 }
 
 /** The same ledger from a commit list the caller already replayed (the live observer's target). */

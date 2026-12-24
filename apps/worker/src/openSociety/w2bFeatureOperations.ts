@@ -10,35 +10,21 @@
  * consent gate as the batch-4 acts: each side's call records its consent to the exact terms and the
  * second matching call performs the act.
  */
-import type { BundleItem, BundleParty, VenuePremisesHolding } from '@aivilization/commerce';
-import { createAccountingTransaction, roundCents } from '@aivilization/economy';
 import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   decidePostNotice,
   decideWithdrawNotice,
   type PlaceNoticesTerms,
 } from '@aivilization/information';
-import { asAgentId, refusal, type RefusalReason, refusalCodeOf } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
-  builtStockLedgerOf,
-  commerceFreedomStateOf,
-  handleBookCustomVenue,
-  handleBuyBundle,
-  handleBuyPrepaidCard,
   isAgentOnOutwork,
   outworkAway,
   marketCalendarScheduleOf,
   planMarketStallOpen,
-  handleOpenCustomVenue,
-  handlePublishBundle,
-  handleRedeemPrepaidCard,
-  handleRefundPrepaidCard,
-  type WorldEvent,
 } from '@aivilization/world';
 import {
-  consentGate,
   envelopes,
-  sequenced,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
@@ -63,7 +49,6 @@ export function isW2bFeatureOperation(name: string): name is W2bFeatureOperation
 }
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
-const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
   effects: OpenSocietyEffects,
@@ -72,18 +57,6 @@ const commit = (
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
-const names = (value: unknown): readonly string[] | undefined =>
-  value === undefined ? [] : Array.isArray(value) && value.every(isName) ? value : undefined;
-
-function command<T>(context: FeatureOperationContext, payload: T, actorId = context.actorId) {
-  return {
-    id: context.requestId,
-    simulationId: context.manifest.simulationId,
-    issuedAt: context.state.world.clock.now,
-    actorId,
-    payload,
-  };
-}
 
 const nextSequence = (context: FeatureOperationContext) => context.state.worldSequence + 1;
 

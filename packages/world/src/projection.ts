@@ -125,6 +125,9 @@ import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
 import { cowRecord, cowSet } from './projectionDraft';
 import { applyRegisteredWorldEvent } from './worldAppliers';
+import type { PublicGovernanceState } from '@aivilization/governance';
+import type { TownGovernancePolicy } from '@aivilization/society';
+import { applyResidentPublicGovernanceProjection } from './projectionReducers/publicGovernance';
 
 export type WorldRegionalServiceQualityState = {
   readonly service: 'education' | 'healthcare';
@@ -733,73 +736,7 @@ function appendRejectedAction(
         );
   return [...kept, rejection];
 }
-
-export const WORLD_PROJECTION_MEMORY_RETENTION_POLICY_VERSION =
-  'world-projection-memory-retention-v1';
 export const WORLD_PROJECTION_RECENT_MEMORY_RECORD_LIMIT = 256;
-
-export function createWorldProjectionMemoryRetentionPolicyManifest() {
-  return {
-    policyVersion: WORLD_PROJECTION_MEMORY_RETENTION_POLICY_VERSION,
-    provenance: 'repository-design',
-    projectionRole: 'bounded-recent-observability-cache-not-authoritative-memory',
-    recentRecordLimit: WORLD_PROJECTION_RECENT_MEMORY_RECORD_LIMIT,
-    authoritativeHistory: ['short-term-memory-ledger', 'world-event-stream'],
-    cognitionReadPath: 'short-term-memory-repository',
-    legacySnapshotHydration: 'retain-newest-records-to-current-limit',
-  } as const;
-}
-
-export function enforceWorldProjectionMemoryRetention(
-  projection: WorldProjection,
-): WorldProjection {
-  if (projection.memoryRecords.length <= WORLD_PROJECTION_RECENT_MEMORY_RECORD_LIMIT) {
-    return projection;
-  }
-  return {
-    ...projection,
-    memoryRecords: projection.memoryRecords.slice(-WORLD_PROJECTION_RECENT_MEMORY_RECORD_LIMIT),
-  };
-}
-
-/**
- * Fills the education-exam arrays introduced by education-system-v2 on legacy
- * snapshots that predate them. Checkpoint hydration deserializes the stored
- * projection verbatim, so a pre-exam snapshot would otherwise surface
- * `undefined` arrays to the 放榜 settlement, the per-cycle application dedupe
- * guard and the agent decision context.
- */
-export function normalizeLegacyWorldProjectionSnapshot(
-  projection: WorldProjection,
-): WorldProjection {
-  validateSpatialLocations(projection.locations);
-  assertWorldAreas(projection.areas, projection.locations);
-  assertResidentExitSnapshot(projection);
-  assertAgentLocationReferencesValid(projection.agents, projection.locations);
-  assertPhysicalLocationCapacityNotExceeded(projection.agents, projection.locations);
-  assertResidentialCapacityNotExceeded(projection.agents, projection.locations);
-  for (const enterprise of Object.values(projection.enterprises)) {
-    assertValidEnterpriseState(normalizeEnterpriseState(enterprise));
-  }
-  if (projection.bank !== undefined) {
-    assertValidBankState(normalizeBankState(projection.bank));
-  }
-  if (
-    projection.educationExamApplications !== undefined &&
-    projection.educationExamCycles !== undefined &&
-    projection.townPulse !== undefined
-  ) {
-    return projection;
-  }
-  return {
-    ...projection,
-    educationExamApplications: projection.educationExamApplications ?? [],
-    educationExamCycles: projection.educationExamCycles ?? [],
-    // Pre-ring snapshots carry no pulse; the ring then rebuilds from events
-    // replayed after the snapshot sequence.
-    townPulse: projection.townPulse ?? [],
-  };
-}
 
 export function createWorldProjection(input: {
   readonly agents: readonly WorldAgentStateInput[];
@@ -3147,26 +3084,6 @@ export function assertPhysicalLocationCapacityNotExceeded(
   }
 }
 
-function assertAgentLocationReferencesValid(
-  agents: Readonly<Record<string, WorldAgentState>>,
-  locations: Readonly<Record<string, WorldLocationState>>,
-): void {
-  for (const agent of Object.values(agents)) {
-    if (agent.locationId !== null && locations[agent.locationId] === undefined) {
-      throw new Error(
-        `agent ${agent.agentId} location ${agent.locationId} is not in projection locations`,
-      );
-    }
-    if (agent.residenceLocationId === undefined || agent.residenceLocationId === null) continue;
-    const residence = locations[agent.residenceLocationId];
-    if (residence === undefined || residence.kind !== 'residence') {
-      throw new Error(
-        `agent ${agent.agentId} residence ${agent.residenceLocationId} is not a residential location`,
-      );
-    }
-  }
-}
-
 function assertOwnershipCirculatingBalance(input: {
   readonly eventType: 'AgentOwnershipDeparted' | 'AgentOwnershipArrived';
   readonly agentBalance: number;
@@ -3191,17 +3108,6 @@ function assertOwnershipCirculatingBalance(input: {
   ) {
     throw new Error('AgentOwnershipDeparted circulating balance exceeds partition money supply');
   }
-}
-
-export function isAgentAvailableForWorldAction(
-  projection: WorldProjection,
-  agentId: AgentId,
-): boolean {
-  if (projection.agents[agentId] === undefined) {
-    throw new Error(`unknown agent ${agentId}`);
-  }
-  const activity = projection.activityTimeByAgent[agentId];
-  return activity === undefined || projection.clock.now >= activity.availableAt;
 }
 
 function applyAgentActivityTimeCommitment(
@@ -3814,6 +3720,3 @@ function withoutPendingApplicationsOf<
     (application) => application.agentId !== agentId || application.status !== 'pending',
   );
 }
-import type { PublicGovernanceState } from '@aivilization/governance';
-import type { TownGovernancePolicy } from '@aivilization/society';
-import { applyResidentPublicGovernanceProjection } from './projectionReducers/publicGovernance';

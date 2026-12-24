@@ -17,7 +17,6 @@ test('civ init --profile civilization-10town-g2 founds 10 differentiated towns w
   roots.push(root);
   await civInit({
     root,
-    roots: [root],
     positionals: ['civ', 'init'],
     values: {
       profile: 'civilization-10town-g2',

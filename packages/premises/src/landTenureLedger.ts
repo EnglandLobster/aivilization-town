@@ -14,16 +14,11 @@
  *
  * No I/O, no wall clock, no randomness: `at` is an argument and the ledger is plain state.
  */
-import {
-  assertDueSchedule,
-  type AgreementBreachFact,
-  type DueSchedule,
-} from '@aivilization/authority';
+import { type AgreementBreachFact, type DueSchedule } from '@aivilization/authority';
 import {
   assertLandParcel,
   assertLeaseTerms,
   assertSubleaseWithinParent,
-  LAND_TENURE_VERSION,
   type LandParcel,
   type LeaseTerms,
 } from './landTenure';
@@ -81,13 +76,6 @@ export type LandLeaseEvent =
       readonly amount: number;
       readonly at: number;
     };
-
-export type LandTenureRefusal = { readonly accepted: false; readonly reason: string };
-
-const refuse = (reason: string): LandTenureRefusal => ({ accepted: false, reason });
-
-const invalid = (error: unknown): LandTenureRefusal =>
-  refuse(`invalid:${error instanceof Error ? error.message : String(error)}`);
 
 /** The empty ledger for a set of parcels. A founding lease is applied through `applyLandLeaseEvent`. */
 export function createLandTenureLedger(

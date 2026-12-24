@@ -454,31 +454,6 @@ export function evaluateEffectiveEducationScoreForOccupation(input: {
 /** Level at which the vocational (中职) track exists and receives its job bonus. */
 export const EDUCATION_VOCATIONAL_TRACK_LEVEL = 3 as const satisfies EducationLevel;
 
-/**
- * Chinese-language stage label for decision contexts. Level 3 distinguishes
- * the academic (普高) and vocational (中职) tracks; the vocational track is
- * assigned by the exam-gated tracking stage and defaults to academic.
- */
-export function describeEducationStage(input: {
-  readonly level: EducationLevel;
-  readonly track?: EducationTrack;
-}): string {
-  switch (input.level) {
-    case 0:
-      return '未受教育';
-    case 1:
-      return '小学(义务教育)';
-    case 2:
-      return '初中(义务教育)';
-    case 3:
-      return input.track === 'vocational' ? '高中(中职)' : '高中(普高)';
-    case 4:
-      return '大学';
-    case 5:
-      return '研究生';
-  }
-}
-
 function isNonNegativeFinite(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }

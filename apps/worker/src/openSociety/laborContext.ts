@@ -1,5 +1,4 @@
-import { pageItems, ToolRefusal } from './arguments';
-import { publicLaborDetails, activePublicLaborContext } from './publicLaborContext';
+import { activePublicLaborContext } from './publicLaborContext';
 import type { WorldProjection } from '@aivilization/world';
 /** Own work/creditor facts only; the employer's other employees and their finances stay out of this preview. */
 export function ownLaborContext(world: WorldProjection, actorId: string) {
@@ -33,59 +32,4 @@ export function ownLaborContext(world: WorldProjection, actorId: string) {
       : (activePublicLaborContext(world, actorId) ?? null),
     ownUnpaid: unpaidCents,
   };
-}
-
-export function readOwnLabor(
-  world: WorldProjection,
-  actorId: string,
-  id: string,
-  args: Readonly<Record<string, unknown>>,
-) {
-  const labor = world.residentLabor;
-  if (!labor && !world.publicLabor) throw new ToolRefusal('resident-labor-not-enabled');
-  if (id) {
-    const s = labor?.process.sessions[id];
-    if (s?.actorId === actorId)
-      return {
-        session: s,
-        terms: labor!.termsBySession[s.id],
-        claim: world.enterprises[s.enterpriseId]?.earnedPayroll?.claims[s.id],
-        withheldCents: labor!.withheldCentsBySession[s.id] ?? 0,
-      };
-    const publicWork = publicLaborDetails(world, id);
-    if (publicWork?.session.actorId === actorId) return publicWork;
-    throw new ToolRefusal('own-labor-not-found');
-  }
-  const entries = [
-    ...Object.values(labor?.process.sessions ?? {})
-      .filter((s) => s.actorId === actorId)
-      .map((s) => ({
-        id: s.id,
-        revision: s.revision,
-        startedAt: s.startedAt,
-        status: s.status,
-        elapsedMs: s.elapsedMs,
-        enterpriseId: s.enterpriseId,
-        sourceKind: 'enterprise-work',
-      })),
-    ...Object.values(world.publicLabor?.process.sessions ?? {})
-      .filter((s) => s.actorId === actorId)
-      .map((s) => ({
-        id: s.id,
-        revision: s.revision,
-        startedAt: s.startedAt,
-        status: s.status,
-        elapsedMs: s.elapsedMs,
-        sourceKind: 'initial-public-employment-regime',
-      })),
-  ];
-  return pageItems(
-    entries
-      .sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .map(({ startedAt: _, ...entry }) => {
-        void _;
-        return { ...entry };
-      }),
-    args,
-  );
 }

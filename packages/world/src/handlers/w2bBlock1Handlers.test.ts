@@ -13,7 +13,6 @@ import {
   type HazardPhysicsTerms,
 } from '@aivilization/premises';
 import { lossConservation, type LossFact, type LossFactsTerms } from '@aivilization/materials';
-import type { InsuranceBopFlow } from '../w2bEvents';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { applyW2bLossEvent } from '../w2bLossApplier';

@@ -1,31 +1,16 @@
 import { advanceCommand } from './advance';
 import { callCommand } from './call';
 import { definitionCommand } from './definition';
-import { diagnosticsCommand } from './diagnostics';
-import { forkCommand } from './fork';
-import { forkAtCommand } from './forkAt';
-import { interveneCommand } from './intervene';
-import { replayBenchCommand } from './replayBench';
-import { decisionTraceCommand } from './decisionTrace';
-import { ablationBenchCommand } from './ablationBench';
-import { memoryExamCommand } from './memoryExam';
-import { diversityReportCommand } from './diversityReport';
 import { feedbackReportCommand } from './feedbackReport';
-import { milestoneBriefCommand } from './milestoneBrief';
-import { labCommand } from './lab';
-import { scorecardCommand } from './scorecard';
-import { experimentCommand } from './experiment';
+import { forkAtCommand } from './forkAt';
 import { initCommand } from './init';
-import { metricsCommand } from './metrics';
 import { recoverJournalCommand } from './recoverJournal';
 import { replicateCommand } from './replicate';
 import { reportCommand } from './report';
 import { runCommand } from './run';
 import { serveCommand } from './serve';
 import { storyCommand } from './story';
-import { verifyCommand } from './verify';
 import { verifyJournalCommand } from './verifyJournal';
-import { vitalityCommand } from './vitalityCommand';
 import { civCommand } from '../civilization/civCli';
 
 /**
@@ -41,30 +26,15 @@ export const OPERATOR_HELP =
     ...serveCommand.help,
     ...runCommand.help,
     ...callCommand.help,
-    ...advanceCommand.help,
     ...replicateCommand.help,
+    ...advanceCommand.help,
     ...recoverJournalCommand.help,
     ...verifyJournalCommand.help,
     ...reportCommand.help,
     ...storyCommand.help,
     ...definitionCommand.help,
-    ...metricsCommand.help,
-    ...vitalityCommand.help,
-    ...diagnosticsCommand.help,
-    ...scorecardCommand.help,
-    ...forkCommand.help,
     ...forkAtCommand.help,
-    ...replayBenchCommand.help,
-    ...decisionTraceCommand.help,
-    ...ablationBenchCommand.help,
-    ...memoryExamCommand.help,
-    ...diversityReportCommand.help,
     ...feedbackReportCommand.help,
-    ...milestoneBriefCommand.help,
-    ...interveneCommand.help,
-    ...labCommand.help,
-    ...experimentCommand.help,
-    ...verifyCommand.help,
     ...civCommand.help,
     'init creates a town; replicate creates or resumes a read replica. Other commands open an existing town. Stop serve before using another writer command.',
     'Credentials live in DIR/credentials.json; never put them into prompts or URLs.',

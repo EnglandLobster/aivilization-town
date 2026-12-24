@@ -2,7 +2,7 @@ import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourse/legalCapacity';
 import { ownStudyContext } from './studyContext';
-import { ownLaborContext, readOwnLabor } from './laborContext';
+import { ownLaborContext } from './laborContext';
 import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
@@ -11,17 +11,14 @@ import {
   residentPresentSelf,
   residentSelfContextFragments,
 } from './contextDelivery';
-import { asAgentId } from '@aivilization/sim-core';
 import { isDelegatedManager } from '@aivilization/enterprise';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { marketCalendarScheduleOf, marketDayFactsAt } from '@aivilization/world';
-import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
 import { homeTableLines } from './household/homeTable';
 import { affairsElsewhereLines } from './migration/affairsElsewhere';
 import { withoutHomeOrWorkLines } from './newcomers/withoutHomeOrWork';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
-import { pageItems, stringArg, ToolRefusal } from './arguments';
-import { nearestFirst, travelFromResident } from './nearby';
+import { ToolRefusal } from './arguments';
 import { residentIdentity } from './residentIdentity';
 import { residentStanding } from './standing/residentStanding';
 import { settledMoneyLines, stakesFor, stakesLines, stakesParties } from './gen2/stakes';
@@ -106,20 +103,6 @@ function whoseShop(
     : {};
 }
 
-export function residentWorldContext(
-  state: OpenSocietyState,
-  actorId: string,
-  policies: WorldCommandPolicies,
-) {
-  // Residents read places through world.observe; the canonical route table to every destination
-  // would grow with the cube of the town's places and is never shown to them.
-  return createWorldDecisionContextFromProjection({
-    projection: state.world,
-    agentId: asAgentId(actorId),
-    policies,
-    mobility: false,
-  });
-}
 function visiblePeople(state: OpenSocietyState, manifest: OpenSocietyManifest, actorId: string) {
   const agent = state.world.agents[actorId];
   if (state.world.transitByAgent?.[actorId] !== undefined) return [];
@@ -759,170 +742,4 @@ function unitsContext(state: OpenSocietyState, actorId: string, policies: WorldC
       note: 'Amounts of money and quantities of goods are plain numbers counted in these units.',
     },
   };
-}
-
-export function observeResidentWorld(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-  policies: WorldCommandPolicies,
-  args: Readonly<Record<string, unknown>>,
-): unknown {
-  const view = stringArg(args, 'view');
-  switch (view) {
-    case 'qualifications': {
-      const a = state.world.agents[actorId]!;
-      const personal = residentWorldContext(state, actorId, policies).agent;
-      return {
-        educationScore: a.educationScore,
-        educationLevel: personal.educationLevel,
-        ...(a.educationTrack === undefined ? {} : { educationTrack: a.educationTrack }),
-        authority: state.world.educationAuthority?.policyVersion ?? 'legacy-score-fallback',
-        origin: a.qualificationOrigin ?? null,
-        nextExam: personal.nextEducationExam ?? null,
-        ruleSource: policies.educationSystem?.source,
-        rulePolicyVersion: policies.educationSystem?.policyVersion,
-        compulsoryLevels: policies.educationSystem?.compulsoryLevels,
-        note: 'Learning, institution-recognized qualifications, and resident-authored certificates are separate facts. Initial qualifications do not assert a lived examination.',
-      };
-    }
-    case 'labor':
-      return readOwnLabor(state.world, actorId, stringArg(args, 'section'), args);
-    case 'study': {
-      const study = state.world.residentStudy;
-      if (!study) throw new ToolRefusal('resident-study-not-enabled');
-      const id = stringArg(args, 'section');
-      if (id) {
-        const s = study.process.sessions[id];
-        if (!s || s.actorId !== actorId) throw new ToolRefusal('own-study-not-found');
-        return s;
-      }
-      return pageItems(
-        Object.values(study.process.sessions)
-          .filter((s) => s.actorId === actorId)
-          .sort((a, b) => b.startedAt - a.startedAt || a.id.localeCompare(b.id))
-          .map((s) => ({
-            id: s.id,
-            revision: s.revision,
-            status: s.status,
-            elapsedMs: s.elapsedMs,
-            startedAt: s.startedAt,
-            until: s.until,
-          })),
-        args,
-      );
-    }
-    case 'self':
-      return { provenance: 'world-fact', ...residentWorldContext(state, actorId, policies).agent };
-    case 'action':
-      return {
-        activity: state.world.activityTimeByAgent[actorId] ?? null,
-        travel: state.world.transitByAgent?.[actorId] ?? null,
-        ...(state.world.residentRest ? { rest: ownRestContext(state.world, actorId) } : {}),
-        ...(state.world.residentStudy ? { study: ownStudyContext(state.world, actorId) } : {}),
-        ...(state.world.residentLabor || state.world.publicLabor
-          ? { labor: ownLaborContext(state.world, actorId) }
-          : {}),
-      };
-    case 'locations': {
-      const travel = travelFromResident(state.world, actorId);
-      return pageItems(
-        nearestFirst(state.world, actorId, Object.values(state.world.locations), (l) =>
-          String(l.locationId),
-        ).map((l) => ({
-          ...l,
-          travelSeconds: travel(l.locationId),
-        })),
-        args,
-      );
-    }
-    case 'location': {
-      const agent = state.world.agents[actorId]!;
-      return {
-        location:
-          agent.locationId === null ? null : { ...state.world.locations[agent.locationId]! },
-        people: pageItems(visiblePeople(state, manifest, actorId), args),
-      };
-    }
-    case 'market': {
-      const market = residentWorldContext(state, actorId, policies).market;
-      return market;
-    }
-    case 'enterprises':
-      return pageItems(
-        Object.values(state.world.enterprises).map((enterprise) => ({
-          enterpriseId: enterprise.enterpriseId,
-          name: enterprise.name,
-          ownerAgentId: enterprise.ownerAgentId,
-          occupationName: enterprise.occupationName,
-          status: enterprise.status,
-          employeeCount: enterprise.employeeAgentIds.length,
-          jobPosting: enterprise.jobPosting ?? null,
-          ...(enterprise.ownerAgentId === actorId ? { ownBusiness: enterprise } : {}),
-        })),
-        args,
-      );
-    case 'rules': {
-      if (args.section === 'living' && manifest.rhythm) return manifest.rhythm;
-      const baseRules = residentWorldContext(state, actorId, policies).rules;
-      const rules = {
-        ...baseRules,
-        ...(manifest.rhythm ? { living: manifest.rhythm } : {}),
-        ...(state.world.residentVitality
-          ? { vitality: residentVitalityContext(state, manifest, actorId, policies)?.rules }
-          : {}),
-        ...(policies.educationSystem
-          ? {
-              education: {
-                ...policies.educationSystem,
-                authority: state.world.educationAuthority?.policyVersion ?? 'legacy-score-fallback',
-              },
-            }
-          : {}),
-        ...(state.world.residentLabor || state.world.publicLabor
-          ? {
-              labor: {
-                ...state.world.residentLabor?.configuration,
-                ...(state.world.publicLabor
-                  ? {
-                      publicEmployment: {
-                        ...state.world.publicLabor.configuration,
-                        initialInstitution: true,
-                      },
-                    }
-                  : {}),
-                scope: state.world.publicLabor
-                  ? 'actual-private-and-prefunded-initial-public-work'
-                  : 'enterprise-employment-only-public-scenario-work-retains-its-recorded-policy',
-                source: 'employment-offer-or-declared-initial-wage-regime',
-                withholding: 'labor-reference-period-withholding-v1',
-              },
-            }
-          : {}),
-        ...(state.world.residentStudy
-          ? {
-              study: {
-                ...state.world.residentStudy.configuration,
-              },
-            }
-          : {}),
-      };
-      if (rules === undefined) return {};
-      const section = stringArg(args, 'section');
-      const entries = Object.entries(rules);
-      if (!section || section === 'index')
-        return {
-          sections: entries.map(([name, value]) => ({
-            name,
-            count: Array.isArray(value) ? value.length : 1,
-          })),
-          instruction: 'Use section to read one rule group.',
-        };
-      const match = entries.find(([name]) => name === section);
-      if (match === undefined) throw new ToolRefusal('unknown-rule-section');
-      return Array.isArray(match[1]) ? pageItems(match[1], args) : match[1];
-    }
-    default:
-      throw new ToolRefusal('unknown-observation');
-  }
 }

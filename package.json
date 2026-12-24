@@ -12,8 +12,6 @@
     "format:check": "prettier --check .",
     "lint": "eslint --max-warnings=0",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
-    "drill:runtime-recovery": "pnpm --filter @aivilization/server recovery-drill",
-    "regrade:runtime-resource-envelope": "node --enable-source-maps apps/server/dist/localRuntimeTownResourceEnvelopeCliMain.js",
     "test": "pnpm --filter @aivilization/web build:client && vitest run",
     "typecheck": "tsc -p tsconfig.typecheck.json --incremental --tsBuildInfoFile node_modules/.cache/typecheck.tsbuildinfo",
     "residents": "node apps/residents/dist/cli.js",

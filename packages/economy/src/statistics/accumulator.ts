@@ -98,12 +98,6 @@ function addCell(
   rows[key] = row;
 }
 
-/** Books one flow. */
-export const applyStatisticsFlow = (
-  accumulator: StatisticsAccumulator,
-  flow: StatisticsFlow,
-): StatisticsAccumulator => accumulatorOf([flow], accumulator);
-
 /** Books every flow in list order; the sum is order-independent because addition is associative. */
 export function accumulatorOf(
   flows: readonly StatisticsFlow[],

@@ -1,4 +1,4 @@
-import { tool, text, integer, number, choice, strings, page } from './capabilitySchema';
+import { tool, text, integer, number, choice, strings } from './capabilitySchema';
 const id = text('Record ID', 96),
   newId = text('New record ID; left out: one is made', 96),
   expectedRevision = integer('Current revision'),

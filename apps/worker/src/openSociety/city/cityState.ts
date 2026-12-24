@@ -18,7 +18,7 @@ import {
   type StatisticsReleaseBook,
   type StatisticsSector,
 } from '@aivilization/economy';
-import type { SubscriptionRecord, SubscriptionTerms } from '@aivilization/information';
+import type { SubscriptionRecord } from '@aivilization/information';
 import type { WorldEvent } from '@aivilization/world';
 import { accountingTransactions, type TracedTransaction } from '../moneyTrace';
 import type { W3FamilyState } from '../w3StateAppliers';
@@ -133,9 +133,6 @@ export function readCityLedgerFamily(state: W3FamilyState | undefined): CityLedg
     receipts: (state?.['receipts'] as CityLedgerFamily['receipts'] | undefined) ?? {},
   };
 }
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** The statistics sector of an accounting sector; `undefined` for market reserves (not a sector). */
 function statisticsSectorOf(sector: string): StatisticsSector | undefined {

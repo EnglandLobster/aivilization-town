@@ -33,13 +33,6 @@ export type WellbeingBandThresholds = {
   readonly thrivingBelow: number;
 };
 
-export const DEFAULT_WELLBEING_BAND_THRESHOLDS: WellbeingBandThresholds = {
-  distressedBelow: 20,
-  lowBelow: 40,
-  contentBelow: 60,
-  thrivingBelow: 80,
-};
-
 /**
  * Per-factor coefficients of the wellbeing target. Physiology axes are
  * normalized around 50 ((axis − 50) / 50) so a mid-range axis contributes
@@ -211,32 +204,6 @@ export function evaluateWellbeing(input: {
   // a fixed point and quiet agents stop emitting WellbeingChanged events.
   const next = Math.abs(gap) <= maxStep ? target : input.previous + Math.sign(gap) * maxStep;
   return { next, target, factorContributions };
-}
-
-/**
- * Derived band view over the durable value (mirrors how conditions.ts derives
- * severity buckets over durable physiology axes). Pure and total; the band is
- * never persisted, so threshold tweaks never invalidate event history.
- */
-export function describeWellbeingBand(
-  value: number,
-  thresholds: WellbeingBandThresholds = DEFAULT_WELLBEING_BAND_THRESHOLDS,
-): WellbeingBand {
-  assertFinite(value, 'value');
-  assertValidWellbeingBandThresholds(thresholds);
-  if (value < thresholds.distressedBelow) {
-    return 'distressed';
-  }
-  if (value < thresholds.lowBelow) {
-    return 'low';
-  }
-  if (value < thresholds.contentBelow) {
-    return 'steady';
-  }
-  if (value < thresholds.thrivingBelow) {
-    return 'content';
-  }
-  return 'thriving';
 }
 
 /**

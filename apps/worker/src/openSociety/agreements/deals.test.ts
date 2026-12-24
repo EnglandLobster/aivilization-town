@@ -130,7 +130,25 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
   const first = obligation(`${id}.1.1`);
   const kept = stock(buyer.enterpriseId);
 
-  setFirm(seller.enterpriseId, 25, 0);
+  // Three in store and the rest laid out on the counter: a firm's goods are one stock.
+  const shelf = (units?: number) => {
+    const { offers } = town.state.world.residentCommerce!;
+    if (units !== undefined)
+      Object.assign(offers, {
+        bricks: {
+          ...Object.values(offers).find((one) => one.counter === true)!,
+          id: 'bricks',
+          commodity: '砖',
+          sellerId,
+          sellerAccount: { kind: 'enterprise', id: seller.enterpriseId },
+          shelf: units,
+          active: true,
+        },
+      });
+    return offers['bricks']!.shelf;
+  };
+  setFirm(seller.enterpriseId, 3, 0);
+  shelf(22);
   setFirm(buyer.enterpriseId, kept, 6_000);
   until(first.dueAt);
   expect(first.priceCents).toBe(2_500);
@@ -138,14 +156,19 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
   expect(stock(buyer.enterpriseId)).toBe(kept + 10);
   expect(firm(buyer.enterpriseId).balance).toBe(3_500);
   expect(firm(seller.enterpriseId).balance).toBe(2_500);
+  expect([stock(seller.enterpriseId), shelf()]).toEqual([0, 15]);
+  // What it was paid for them is in its sales.
+  const books = act(sellerId, 'query_table', { topic: 'business', scope: 'mine' });
+  expect(JSON.stringify(books)).toContain('"sales_today_yuan":25');
 
   // No money, no goods: they stay with the seller, who did not default.
   setFirm(buyer.enterpriseId, kept, 1_000);
   until(first.dueAt + 48 * HOUR);
   expect(obligation(`${id}.1.2`)).toMatchObject({ status: 'discharged' });
-  expect(stock(seller.enterpriseId)).toBe(15);
+  expect(shelf()).toBe(15);
   // No goods: that is the seller's default, and nothing was paid.
   setFirm(seller.enterpriseId, 0, 2_500);
+  shelf(0);
   until(first.dueAt + 72 * HOUR);
   expect(obligation(`${id}.1.3`).status).toBe('defaulted');
   const paid = town.journal.commits

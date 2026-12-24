@@ -8,12 +8,11 @@ import {
   portDayOf,
   portGoodOf,
   portReferencePriceAt,
-  roundCents,
   supportOf,
   type OutsidePort,
 } from '@aivilization/economy';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
-import { goodsLeftOnSale, supportAfterDay, type WorldEvent } from '@aivilization/world';
+import { goodsLeftOnSale, servingOf, supportAfterDay, type WorldEvent } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { tradeDrainOn } from './balance';
 import { outsidePortOf } from './port';
@@ -115,8 +114,9 @@ function rescueEvent(input: Due, port: OutsidePort, at: number): WorldEvent | un
     bought.set(offer.id, (bought.get(offer.id) ?? 0) + 1);
   }
   if (bought.size === 0) return undefined;
+  const id = `${input.requestId}:outside-rescue:${at}`;
   return createEventEnvelope({
-    id: `${input.requestId}:outside-rescue:${at}`,
+    id,
     simulationId: input.manifest.simulationId,
     type: 'PassersByServed',
     sequence: input.state.worldSequence + 1,
@@ -124,11 +124,9 @@ function rescueEvent(input: Due, port: OutsidePort, at: number): WorldEvent | un
     payload: {
       at,
       rescue: true as const,
-      servings: [...bought].map(([offerId, quantity]) => {
-        const { revision, commodity, unitPrice } = commerce.offers[offerId]!;
-        const amount = roundCents(unitPrice * quantity);
-        return { offerId, offerRevision: revision, commodity, quantity, unitPrice, amount };
-      }),
+      servings: [...bought].map(([offerId, quantity]) =>
+        servingOf(commerce.offers[offerId]!, quantity, id),
+      ),
     },
   });
 }

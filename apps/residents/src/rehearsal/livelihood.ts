@@ -182,6 +182,7 @@ export class Livelihood {
           Math.floor(cash / 200),
         ),
         until_time: '30 天后',
+        every_days: 30,
         quantity: 1,
         text: '照镇上说的办。',
         max_budget_yuan: Math.floor(cash / 100),

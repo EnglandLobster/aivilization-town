@@ -428,6 +428,16 @@ function applyPassersByServed(
       s.amount !== roundCents(offer.unitPrice * s.quantity)
     )
       throw new Error('passers-by-serving-mismatch');
+    const [paidBy, paidTo] = s.transaction.entries;
+    assertMoneySupplyDelta({ transaction: s.transaction, moneySupplyDelta: s.amount });
+    if (
+      paidBy?.account.sector !== 'external' ||
+      paidTo?.account.accountId !==
+        (offer.sellerAccount?.kind === 'enterprise'
+          ? `enterprise:${offer.sellerAccount.id}`
+          : `agent:${offer.sellerId}`)
+    )
+      throw new Error('passers-by-payment-mismatch');
     const fromStall = offer.counter !== true;
     const remaining = offer.maxQuantity - s.quantity;
     // The revision names the terms, and the terms stay: the next visit finds the same offer.

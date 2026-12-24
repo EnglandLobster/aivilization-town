@@ -10,16 +10,17 @@
  */
 import {
   appendPublication,
-  applyStatisticsFlow,
+  accumulatorOf,
   emptyStatisticsAccumulator,
   emptyStatisticsReleaseBook,
-  type AccountingTransaction,
   type StatisticsAccumulator,
+  type StatisticsFlow,
   type StatisticsReleaseBook,
   type StatisticsSector,
 } from '@aivilization/economy';
 import type { SubscriptionRecord, SubscriptionTerms } from '@aivilization/information';
-import type { WorldEvent } from '@aivilization/world';
+import { AGREED_PRICE, type WorldEvent } from '@aivilization/world';
+import { accountingTransactions, type TracedTransaction } from '../moneyTrace';
 import type { W3FamilyState } from '../w3StateAppliers';
 
 const DAY_MS = 86_400_000;
@@ -158,31 +159,6 @@ export function readCityLedgerFamily(state: W3FamilyState | undefined): CityLedg
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function isTransaction(value: unknown): value is AccountingTransaction {
-  return (
-    isRecord(value) &&
-    typeof value['transactionId'] === 'string' &&
-    typeof value['reason'] === 'string' &&
-    Array.isArray(value['entries'])
-  );
-}
-
-/**
- * Every accounting transaction an event payload carries: the value of any `transaction` /
- * `transactions` key (bounded depth, keys in sorted order so the result is deterministic). Other
- * keys are not walked, so a large fact without money costs one key scan.
- */
-export function transactionsOf(payload: unknown, depth = 0): readonly AccountingTransaction[] {
-  if (depth > 3) return [];
-  if (isTransaction(payload)) return [payload];
-  if (Array.isArray(payload)) return payload.flatMap((item) => transactionsOf(item, depth + 1));
-  if (!isRecord(payload)) return [];
-  return Object.keys(payload)
-    .filter((key) => /transaction/iu.test(key) || key === 'settlement')
-    .sort()
-    .flatMap((key) => transactionsOf(payload[key], depth + 1));
-}
-
 /** The statistics sector of an accounting sector; `undefined` for market reserves (not a sector). */
 function statisticsSectorOf(sector: string): StatisticsSector | undefined {
   switch (sector) {
@@ -206,7 +182,7 @@ function statisticsSectorOf(sector: string): StatisticsSector | undefined {
 }
 
 /** One transaction as sector flows: each debit is matched to the credits in entry order. */
-function flowsOf(transaction: AccountingTransaction): readonly {
+function flowsOf(transaction: TracedTransaction): readonly {
   readonly amount: number;
   readonly from: { readonly sector: StatisticsSector; readonly accountId: string };
   readonly to: { readonly sector: StatisticsSector; readonly accountId: string };
@@ -243,6 +219,16 @@ function flowsOf(transaction: AccountingTransaction): readonly {
   );
 }
 
+/** Where a firm's money is what somebody paid for its goods or work: here, from outside, online. */
+const SOLD_IN: ReadonlySet<string> = new Set<WorldEvent['type']>([
+  'ResidentCommerceCommitted',
+  'ResidentOrdersAutoConfirmed',
+  'PassersByServed',
+  'PortTradeSettled',
+  'OnlineSalesSettled',
+  'InterTownSettlementReceived',
+]);
+
 /** Fold one committed event into the city ledger. */
 export function applyCityLedgerStateEvent(
   state: W3FamilyState,
@@ -254,23 +240,22 @@ export function applyCityLedgerStateEvent(
     if (family.book.releases[publication.releaseId] !== undefined) return undefined;
     return { ...family, book: appendPublication(family.book, publication) };
   }
-  const transactions = transactionsOf(event.payload);
+  const transactions = accountingTransactions(event.payload);
   if (transactions.length === 0) return undefined;
   const period = dayKey(Math.floor(event.occurredAt / DAY_MS));
-  let accumulator = family.accumulator;
+  const flows: StatisticsFlow[] = [];
   const receipts: Record<string, { sum: number; count: number }> = {
     ...(family.receipts[period] ?? {}),
   };
   let enterpriseSalesDay: Record<string, number> | undefined;
-  const isSaleEvent =
-    event.type === 'ResidentCommerceCommitted' || event.type === 'PortTradeSettled';
-  let index = 0;
+  const isSaleEvent = SOLD_IN.has(event.type);
   for (const transaction of transactions) {
     const isSaleTx =
-      isSaleEvent && !/(refund|fund|loan|subsidy|deposit|withdraw)/iu.test(transaction.reason);
+      (isSaleEvent && !/(refund|fund|loan|subsidy|deposit|withdraw)/iu.test(transaction.reason)) ||
+      transaction.reason === AGREED_PRICE;
     for (const flow of flowsOf(transaction)) {
-      accumulator = applyStatisticsFlow(accumulator, {
-        id: `${event.id}:${index++}`,
+      flows.push({
+        id: `${event.id}:${flows.length}`,
         period,
         amount: flow.amount,
         from: flow.from,
@@ -290,10 +275,10 @@ export function applyCityLedgerStateEvent(
       }
     }
   }
-  if (index === 0) return undefined;
+  if (flows.length === 0) return undefined;
   return {
     ...family,
-    accumulator,
+    accumulator: accumulatorOf(flows, family.accumulator),
     receipts: { ...family.receipts, [period]: receipts },
     ...(enterpriseSalesDay === undefined
       ? {}

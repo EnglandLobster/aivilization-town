@@ -2,8 +2,7 @@
  * The town's running balance with the outside.
  *
  * Uses the exact same `committedWorldEventFlows` extractor as the CI money-conservation gate so
- * every cent crossing the town's external boundary (including `PassersByServed`, which has no
- * embedded `AccountingTransaction`) is accounted for exactly once with zero drift:
+ * every cent crossing the town's external boundary is accounted for exactly once with zero drift:
  *   - Inflows: export, visitorSpend, rescueSpend, outworkRemittance, fiscalTransfer, other
  *   - Outflows: import (port, online, building material), public works, other
  *

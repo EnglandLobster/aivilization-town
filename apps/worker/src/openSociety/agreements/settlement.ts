@@ -74,7 +74,13 @@ export function mergeStepEffects(a: OpenSocietyEffects, b: OpenSocietyEffects): 
   return out;
 }
 
-type Transfer = { readonly from: string; readonly to?: string; readonly amountCents: number };
+type Transfer = {
+  readonly from: string;
+  readonly to?: string;
+  readonly amountCents: number;
+  /** What goods or work under the agreement cost, not a debt paid back or a gift. */
+  readonly isPrice?: true;
+};
 
 function settlementEffects(
   state: OpenSocietyState,
@@ -96,6 +102,7 @@ function settlementEffects(
       from: t.from,
       ...(t.to === undefined || t.to === PUBLIC_CREDITOR ? {} : { to: t.to }),
       amount: t.amountCents,
+      ...(t.isPrice === true ? { isPrice: true as const } : {}),
     })),
     ...(input.goods === undefined ? {} : { goods: input.goods }),
     requestId: input.requestId,
@@ -165,6 +172,8 @@ export function settleLegs(input: {
   readonly ports: SettlementPorts;
   readonly before: OpenSocietyEffects;
   readonly reason?: 'agreement-leg' | 'obligation';
+  /** The money is the price of work done, not a debt. */
+  readonly isPrice?: true;
   /** Every leg of the agreement (a property pledge's lien carries what it secures). */
   readonly agreementLegs?: readonly AgreementLeg[];
 }): {
@@ -187,6 +196,7 @@ export function settleLegs(input: {
             from: leg.from,
             ...(leg.to === PUBLIC_CREDITOR ? {} : { to: leg.to }),
             amountCents: leg.amountCents,
+            ...(input.isPrice === true ? { isPrice: true as const } : {}),
           },
         ]
       : [],
@@ -211,7 +221,9 @@ export function settleLegs(input: {
             settlementEffects(running, input.manifest, {
               ref: input.agreementId,
               reason: input.reason ?? 'agreement-leg',
-              transfers: [{ from: leg.to, to: leg.from, amountCents: leg.priceCents }],
+              transfers: [
+                { from: leg.to, to: leg.from, amountCents: leg.priceCents, isPrice: true },
+              ],
               requestId: `${input.requestId}:price-${index}`,
             }),
           );
@@ -378,6 +390,7 @@ export function performObligation(input: {
     throw new ToolRefusal(refusal('obligation:wages-are-settled-on-payday'));
   const settle = (legs: readonly AgreementLeg[], paid: boolean) =>
     settleLegs({
+      ...(content.kind === 'deed' ? { isPrice: true as const } : {}),
       state: input.state,
       manifest: input.manifest,
       legs,

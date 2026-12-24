@@ -47,6 +47,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       hours: 48,
       fills: {
         text: '租您家一张床，住十天，二十块。',
+        every_days: 5,
         amount_yuan: 20,
         quantity: 1,
         until_time: '10 天后',

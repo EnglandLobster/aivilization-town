@@ -35,7 +35,7 @@ function goodsMade(w: WorldProjection, firm: Firm): readonly string[] {
   ];
 }
 
-/** What visitors from outside pay goes into the firm's cash and is in no book by day: it is left out. */
+/** What it sold for, whoever bought: the same sum it is taxed on. */
 const salesOn = (state: OpenSocietyState, enterpriseId: string, day: number): number =>
   periodEnterpriseSales(readCityLedgerFamily(state.w3?.families['cityLedger']), day, day + 1)[
     enterpriseId
@@ -68,14 +68,21 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
     };
   });
   // At what the port asks for it today; what the port does not know, at the shop's own price.
-  const worth = Object.entries(firm.inventory)
-    .map(([commodity, held]) => {
+  const onCounters = Object.values(w.residentCommerce?.offers ?? {})
+    .filter((offer) => offer.counter === true && offer.sellerAccount?.id === firm.enterpriseId)
+    .map(({ commodity }) => commodity);
+  const worth = [...new Set([...Object.keys(firm.inventory), ...onCounters])]
+    .map((commodity) => {
       const { warehouse, counter } = firmStockOf(w, firm, commodity);
       const each =
         outsideAskCents(input, commodity) ??
         firm.operatingPolicy?.skus[commodity]?.retailPriceCents ??
         0;
-      return { commodity, quantity: round(held + counter), cents: (warehouse + counter) * each };
+      return {
+        commodity,
+        quantity: round(warehouse + counter),
+        cents: (warehouse + counter) * each,
+      };
     })
     .filter(({ cents }) => cents > 0)
     .sort((a, b) => b.cents - a.cents || a.commodity.localeCompare(b.commodity, 'zh'));
@@ -84,11 +91,9 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
     ...(day === 0
       ? {}
       : {
-          salesYesterdayWithoutVisitorsYuan: centsToYuan(
-            salesOn(state, firm.enterpriseId, day - 1),
-          ),
+          salesYesterdayYuan: centsToYuan(salesOn(state, firm.enterpriseId, day - 1)),
         }),
-    salesTodayWithoutVisitorsYuan: centsToYuan(salesOn(state, firm.enterpriseId, day)),
+    salesTodayYuan: centsToYuan(salesOn(state, firm.enterpriseId, day)),
     stockWorthYuan: centsToYuan(Math.round(worth.reduce((sum, one) => sum + one.cents, 0))),
     mostWorthInStock: worth.slice(0, 5).map(({ commodity, quantity, cents }) => ({
       commodity,

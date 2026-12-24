@@ -1341,10 +1341,36 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const { world } = ctx.runtime.state;
       const schedule = marketCalendarScheduleOf(ctx.runtime.manifest.townDefinition, world)!;
       const day = Math.floor(world.clock.now / DAY_MS);
+      // What people passing through pay a shop is in its books like any other sale.
+      ctx.advance(
+        (Math.floor(world.clock.now / DAY_MS) + 1) * DAY_MS - 3 * HOUR_MS - world.clock.now,
+      );
+      const paidByShop = new Map<string, number>();
+      for (const { worldEvents = [] } of ctx.runtime.journal.commits)
+        for (const event of worldEvents)
+          if (event.type === 'PassersByServed')
+            for (const { transaction, amount } of event.payload.servings) {
+              const [, firmId] =
+                /^enterprise:(.+)$/u.exec(transaction.entries[1]!.account.accountId) ?? [];
+              if (firmId !== undefined)
+                paidByShop.set(firmId, (paidByShop.get(firmId) ?? 0) + amount);
+            }
+      if (paidByShop.size === 0) throw new Error('visitors bought in no shop');
+      for (const [firmId, cents] of paidByShop) {
+        const owner = String(ctx.runtime.state.world.enterprises[firmId]!.ownerAgentId);
+        const { content } = await ctx.mustOk(owner, 'query_table', {
+          topic: 'business',
+          scope: 'mine',
+          filter: firmId,
+        });
+        const sold = /sales_today_yuan=([\d.]+)/u.exec(content)?.[1];
+        if (!(Number(sold) * 100 >= cents - 1))
+          throw new Error(`${firmId} took ${cents / 100} 元 from visitors and reads of ${sold}`);
+      }
       const away = Array.from({ length: 10 }, (_, i) => i + 1).find((i) =>
         isMarketDayIndex(schedule, day + i),
       )!;
-      ctx.advance((day + away) * DAY_MS + 6 * HOUR_MS - world.clock.now);
+      ctx.advance((day + away) * DAY_MS + 6 * HOUR_MS - ctx.runtime.state.world.clock.now);
       await ctx.goToAndArrive(seller, 'county-market');
       const held = () => ctx.runtime.state.world.agents[seller]!.inventory['蔬菜'] ?? 0;
       const goods = held();
@@ -1468,6 +1494,64 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       ctx.advance(3 * DAY_MS + HOUR_MS);
       once(other, '52 元。钱已经付过了，不用再付');
       once(cook, '52 元。钱已经收到了');
+    },
+  },
+  {
+    id: 'family-meal',
+    domain: 'daily-life',
+    description:
+      'What somebody cooked at home and left there feeds the family without being handed over, and they read who ate it',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const home = (id: string) => String(world().agents[id]!.residenceLocationId);
+      const isGrown = (id: string) => legalCapacityOf(runtime.state, id) === 'full';
+      const pair = Object.values(runtime.state.households!.kin)
+        .flatMap(({ memberIds }) =>
+          memberIds.flatMap((cook) => memberIds.map((child) => [cook, child] as const)),
+        )
+        .find(
+          ([cook, child]) =>
+            isGrown(cook) &&
+            !isGrown(child) &&
+            runtime.state.lifeCourse?.residents[child]?.brain !== 'none' &&
+            home(cook) === home(child),
+        );
+      if (pair === undefined) throw new Error('no family with a child who acts for themselves');
+      const [cook, child] = pair;
+      const stranger = Object.keys(world().agents).find(
+        (id) => isGrown(id) && home(id) !== home(cook),
+      )!;
+      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        action: 'import',
+        commodity: '大米',
+        quantity: 4,
+      });
+      await ctx.goToAndArrive(cook, home(cook));
+      await ctx.mustOk(cook, 'cook_or_craft', {
+        action: 'try',
+        method: 'mix',
+        recipe_name: '锅里的饭',
+        materials: [{ commodity: '大米', quantity: 4 }],
+      });
+      ctx.advance(world().activityTimeByAgent[cook]!.availableAt - world().clock.now + 60_000);
+      const pot = () =>
+        Object.entries(world().agents[cook]!.inventory).find(([good]) => good.includes('锅里的饭'));
+      const cooked = pot()?.[1] ?? 0;
+      if (!(cooked >= 2)) throw new Error(`the cook made ${cooked}`);
+      await ctx.goToAndArrive(cook, 'county-market');
+      await ctx.goToAndArrive(child, home(child));
+      const reads = ctx.brief(child);
+      if (!reads.includes('家里有能吃的') || !reads.includes('锅里的饭'))
+        throw new Error('the child does not read what there is to eat at home');
+      const { content } = await ctx.mustOk(child, 'eat_or_use', { item: '锅里的饭', quantity: 1 });
+      if (!content.includes('家里')) throw new Error(`whose meal it was is not said: ${content}`);
+      if (pot()?.[1] !== cooked - 1) throw new Error('the meal did not come out of the pot');
+      if (!ctx.brief(cook).includes('在家吃了你的锅里的饭 ×1'))
+        throw new Error('the cook does not read who ate it');
+      await ctx.goToAndArrive(stranger, home(cook));
+      if ((await ctx.call(stranger, 'eat_or_use', { item: '锅里的饭', quantity: 1 })).ok)
+        throw new Error('somebody who is not of the family ate from their pot');
     },
   },
   {

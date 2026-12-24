@@ -98,39 +98,43 @@ function addCell(
   rows[key] = row;
 }
 
-/**
- * Books one committed flow into both statements. The financial entry mirrors the real entry (a
- * closed town creates no net financial claim out of nothing), which makes the per-sector identity
- * exact rather than asserted after the fact.
- */
-export function applyStatisticsFlow(
+/** Books one flow. */
+export const applyStatisticsFlow = (
   accumulator: StatisticsAccumulator,
   flow: StatisticsFlow,
-): StatisticsAccumulator {
-  if (accumulator.version !== STATISTICS_ACCUMULATOR_VERSION)
-    throw new Error('invalid-statistics-accumulator:version');
-  assertFlow(flow);
-  const period = accumulator.periods[flow.period] ?? { rows: {} };
-  const rows: Record<string, Record<string, StatisticsCellState>> = Object.fromEntries(
-    Object.entries(period.rows).map(([key, cells]) => [key, { ...cells }]),
-  );
-  for (const statement of STATISTICS_STATEMENTS) {
-    const prefix = statement === 'financial' ? 'claim:' : '';
-    addCell(rows, flow.from.sector, statement, `${prefix}${flow.from.accountId}`, -flow.amount);
-    addCell(rows, flow.to.sector, statement, `${prefix}${flow.to.accountId}`, flow.amount);
-  }
-  return {
-    ...accumulator,
-    periods: { ...accumulator.periods, [flow.period]: { rows } },
-  };
-}
+): StatisticsAccumulator => accumulatorOf([flow], accumulator);
 
 /** Books every flow in list order; the sum is order-independent because addition is associative. */
 export function accumulatorOf(
   flows: readonly StatisticsFlow[],
   accumulator: StatisticsAccumulator = emptyStatisticsAccumulator(),
 ): StatisticsAccumulator {
-  return flows.reduce(applyStatisticsFlow, accumulator);
+  if (accumulator.version !== STATISTICS_ACCUMULATOR_VERSION)
+    throw new Error('invalid-statistics-accumulator:version');
+  if (flows.length === 0) return accumulator;
+  // Each touched period is copied once, however many flows an event brings.
+  const open: Record<string, Record<string, Record<string, StatisticsCellState>>> = {};
+  for (const flow of flows) {
+    assertFlow(flow);
+    const rows = (open[flow.period] ??= Object.fromEntries(
+      Object.entries(accumulator.periods[flow.period]?.rows ?? {}).map(([key, cells]) => [
+        key,
+        { ...cells },
+      ]),
+    ));
+    for (const statement of STATISTICS_STATEMENTS) {
+      const prefix = statement === 'financial' ? 'claim:' : '';
+      addCell(rows, flow.from.sector, statement, `${prefix}${flow.from.accountId}`, -flow.amount);
+      addCell(rows, flow.to.sector, statement, `${prefix}${flow.to.accountId}`, flow.amount);
+    }
+  }
+  return {
+    ...accumulator,
+    periods: {
+      ...accumulator.periods,
+      ...Object.fromEntries(Object.entries(open).map(([period, rows]) => [period, { rows }])),
+    },
+  };
 }
 
 function cellsOf(

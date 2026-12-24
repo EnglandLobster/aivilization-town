@@ -160,6 +160,8 @@ export function classifyBoundaryAccount(input: {
   if (reason.includes('burn') || reason.includes('departure-estate')) return 'monetary-authority';
   if (reason.includes('external-trade')) return 'goods';
   if (reason.includes('online-')) return 'goods';
+  // People passing through, who eat, sleep and shop here.
+  if (reason === 'passers-by-purchase') return 'services';
   // What crosses to and from a neighbour town (`interTownAccounting.ts` in the world package).
   if (reason === 'inter-town-goods') return 'goods';
   if (reason === 'inter-town-freight' || reason === 'inter-town-fare') return 'services';

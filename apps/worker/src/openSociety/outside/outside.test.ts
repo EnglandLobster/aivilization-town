@@ -149,7 +149,7 @@ describe('the outside', () => {
         'definition-transfer-superior-grant',
         'superior-government',
       );
-      // PassersByServed (no embedded transaction — folded directly from event facts!)
+      // PassersByServed
       const beforePassers = world;
       const afterPassers = { ...world, moneySupply: world.moneySupply + 25_000 };
       const passersEvent = createEventEnvelope({
@@ -168,6 +168,13 @@ describe('the outside', () => {
               quantity: 10,
               unitPrice: 2_500,
               amount: 25_000,
+              transaction: createMoneyTransfer({
+                transactionId: 'ev:passers:o1',
+                reason: 'passers-by-purchase',
+                from: economicAccount('external', 'passers-by'),
+                to: economicAccount('enterprise', 'noodle-shop'),
+                amount: 25_000,
+              }),
             },
           ],
         },

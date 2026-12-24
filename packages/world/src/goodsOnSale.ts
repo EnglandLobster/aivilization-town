@@ -1,5 +1,8 @@
 import type { Offer } from '@aivilization/commerce';
 import type { WorldProjection } from './projection';
+import type { PassersByServedPayload } from './events';
+import { OUTSIDER_FLOW_ACCOUNT } from './outsiderFlow';
+import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
 
 /** Whose stock a stall's goods come out of. */
 const holderOf = (w: WorldProjection, offer: Offer) =>
@@ -18,6 +21,33 @@ export function goodsOnSaleHere(w: WorldProjection, offer: Offer): number {
   if (offer.servedOnSite === true || (offer.deliveryMode ?? 'in-person') !== 'in-person') return 0;
   const held = holderOf(w, offer)?.inventory[offer.commodity] ?? 0;
   return Math.max(0, Math.floor(Math.min(offer.maxQuantity, held)));
+}
+
+/** What people from outside bought of one offer, and their money for it. */
+export function servingOf(
+  offer: Offer,
+  quantity: number,
+  eventId: string,
+): PassersByServedPayload['servings'][number] {
+  const amount = roundCents(offer.unitPrice * quantity);
+  return {
+    offerId: offer.id,
+    offerRevision: offer.revision,
+    commodity: offer.commodity,
+    quantity,
+    unitPrice: offer.unitPrice,
+    amount,
+    transaction: createMoneyTransfer({
+      transactionId: `${eventId}:${offer.id}`,
+      reason: 'passers-by-purchase',
+      from: { accountId: OUTSIDER_FLOW_ACCOUNT, sector: 'external' },
+      to:
+        offer.sellerAccount === undefined
+          ? economicAccount('agent', offer.sellerId)
+          : economicAccount('enterprise', offer.sellerAccount.id),
+      amount,
+    }),
+  };
 }
 
 /** What is left on sale while several buyers are served one after another. */

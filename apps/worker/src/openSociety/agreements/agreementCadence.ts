@@ -19,6 +19,7 @@ import {
 } from '@aivilization/agreements';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
 import {
+  firmStockOf,
   parseEnterprisePartyId,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -189,12 +190,13 @@ export function settleAgreementsNow(input: {
 function sellerCould(state: OpenSocietyState, o: Obligation): boolean {
   if (o.content.kind !== 'goods') return false;
   const { commodity, quantity } = o.content;
-  const firm = parseEnterprisePartyId(o.debtorId);
   const { agents, enterprises, publicInventory } = state.world;
-  const held =
-    firm !== undefined
-      ? enterprises[firm]?.inventory
-      : (agents[o.debtorId]?.inventory ?? publicInventory);
+  const firm = enterprises[parseEnterprisePartyId(o.debtorId) ?? ''];
+  if (firm !== undefined) {
+    const { warehouse, counter } = firmStockOf(state.world, firm, commodity);
+    return warehouse + counter + 1e-9 >= quantity;
+  }
+  const held = agents[o.debtorId]?.inventory ?? publicInventory;
   return (held?.[commodity] ?? 0) + 1e-9 >= quantity;
 }
 

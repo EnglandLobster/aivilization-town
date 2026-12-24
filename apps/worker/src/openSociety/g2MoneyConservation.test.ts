@@ -3,6 +3,7 @@
  * land values and transfers still run. Towns where residents act are audited the same way
  * (`auditTown`) at the end of every `verify:loops` loop and every `verify:rehearsal` run.
  */
+import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,6 +111,13 @@ describe('county-g2 money conservation', () => {
                   unitPrice: 1_200,
                   quantity: 12,
                   amount: 14_400,
+                  transaction: createMoneyTransfer({
+                    transactionId: 'passers:test:o1',
+                    reason: 'passers-by-purchase',
+                    from: economicAccount('external', 'passers-by'),
+                    to: economicAccount('enterprise', 'noodle-shop'),
+                    amount: 14_400,
+                  }),
                 },
               ],
             },

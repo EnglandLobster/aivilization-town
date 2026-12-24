@@ -9,12 +9,12 @@
  * the same buyers from the same counters.
  */
 import type { Offer } from '@aivilization/commerce';
-import { roundCents } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   goodsLeftOnSale,
   marketCalendarScheduleOf,
   outsiderFlowVisits,
+  servingOf,
   type MarketCalendarGood,
   type OutsiderFlowVisit,
   type TownDefinition,
@@ -131,17 +131,10 @@ export function passersByEffects(input: {
       for (const [offerId, quantity] of demandBought)
         bought.set(offerId, (bought.get(offerId) ?? 0) + quantity);
     }
-    const servings = [...bought].map(([offerId, quantity]) => {
-      const offer = commerce.offers[offerId]!;
-      return {
-        offerId,
-        offerRevision: offer.revision,
-        commodity: offer.commodity,
-        quantity,
-        unitPrice: offer.unitPrice,
-        amount: roundCents(offer.unitPrice * quantity),
-      };
-    });
+    const id = `${input.requestId}:passers-by:${visit.id}`;
+    const servings = [...bought].map(([offerId, quantity]) =>
+      servingOf(commerce.offers[offerId]!, quantity, id),
+    );
     const expectedBuyers = visit.demands.reduce((sum, demand) => sum + demand.buyers, 0);
     const fields = visit.marketDay
       ? {
@@ -162,7 +155,7 @@ export function passersByEffects(input: {
         : {};
     worldEvents.push(
       createEventEnvelope({
-        id: `${input.requestId}:passers-by:${visit.id}`,
+        id,
         simulationId: input.simulationId,
         type: 'PassersByServed',
         sequence: input.state.worldSequence + 1 + worldEvents.length,

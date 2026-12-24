@@ -229,6 +229,7 @@ export function purposeOfReason(reason: string, eventType: string): PaymentPurpo
   if (r.includes('obligation') || r.includes('case') || r.includes('loan')) return 'debt';
   if (
     r.includes('trade') ||
+    /purchase|sale|price/u.test(r) ||
     r.includes('order') ||
     r.includes('commerce') ||
     r.includes('goods') ||

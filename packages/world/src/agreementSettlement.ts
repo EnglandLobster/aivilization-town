@@ -23,6 +23,7 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
+import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -71,12 +72,47 @@ export type AgreementSettlementGoods = {
   readonly to: string;
   readonly commodity: string;
   readonly quantity: number;
+  /** How much of it a firm's store did not have and its counters gave, by offer. */
+  readonly fromCounters?: readonly { readonly offerId: string; readonly quantity: number }[];
 };
+
+/** What a transaction says when the money is the price of goods or work an agreement was about. */
+export const AGREED_PRICE = 'agreement-price';
 
 const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 const refused = (reason: RefusalReason) => ({ refused: reason });
 const firmClosed = (firm: { readonly name: string }) =>
   refusal('settlement:firm-closed', { firmName: firm.name });
+
+const isCounterOf = (offer: Offer, enterpriseId: string | undefined, commodity: string): boolean =>
+  enterpriseId !== undefined &&
+  offer.active &&
+  offer.counter === true &&
+  offer.commodity === commodity &&
+  offer.sellerAccount?.kind === 'enterprise' &&
+  offer.sellerAccount.id === enterpriseId;
+
+/** What a firm's store cannot give of a delivery comes off its counters, whole units, in order. */
+function withCounters(
+  w: WorldProjection,
+  goods: Omit<AgreementSettlementGoods, 'fromCounters'>,
+): AgreementSettlementGoods {
+  const firmId = parseEnterprisePartyId(goods.from);
+  let short = goods.quantity - (w.enterprises[firmId ?? '']?.inventory[goods.commodity] ?? 0);
+  if (firmId === undefined || short <= 1e-9) return goods;
+  const fromCounters: { offerId: string; quantity: number }[] = [];
+  for (const offer of Object.values(w.residentCommerce?.offers ?? {}).sort((a, b) =>
+    a.id.localeCompare(b.id, 'en'),
+  )) {
+    if (short <= 1e-9) break;
+    if (!isCounterOf(offer, firmId, goods.commodity)) continue;
+    const quantity = Math.min(offer.shelf ?? 0, Math.ceil(short - 1e-9));
+    if (quantity <= 0) continue;
+    fromCounters.push({ offerId: offer.id, quantity });
+    short -= quantity;
+  }
+  return fromCounters.length === 0 ? goods : { ...goods, fromCounters };
+}
 
 /** Balances (and holdings) after the transfers, or why they cannot all be made. */
 function settle(
@@ -89,12 +125,14 @@ function settle(
       readonly enterprises?: WorldProjection['enterprises'];
       readonly treasury?: number;
       readonly publicInventory?: Readonly<Record<string, number>>;
+      readonly residentCommerce?: NonNullable<WorldProjection['residentCommerce']>;
     }
   | { readonly refused: RefusalReason } {
   const agents = { ...w.agents };
   let enterprises: Record<string, WorldProjection['enterprises'][string]> | undefined;
   let treasury = w.treasury;
   let publicInventory: Record<string, number> | undefined;
+  let residentCommerce = w.residentCommerce;
   const enterpriseIdFor = (partyId: string): string | undefined => {
     const prefixed = parseEnterprisePartyId(partyId);
     if (prefixed !== undefined) return prefixed;
@@ -146,7 +184,26 @@ function settle(
   for (const g of goods) {
     if (g.from === g.to || !Number.isFinite(g.quantity) || g.quantity <= 0)
       return refused(g.from === g.to ? 'settlement-goods-parties' : 'settlement-goods-quantity');
-    const outgoing = adjustGoods(g.from, g.commodity, -g.quantity);
+    let inStore = g.quantity;
+    for (const { offerId, quantity } of g.fromCounters ?? []) {
+      const offer = residentCommerce?.offers[offerId];
+      if (
+        offer === undefined ||
+        !isCounterOf(offer, enterpriseIdFor(g.from), g.commodity) ||
+        !(quantity > 0) ||
+        (offer.shelf ?? 0) < quantity
+      )
+        return refused('settlement-goods-not-held');
+      residentCommerce = {
+        ...residentCommerce!,
+        offers: {
+          ...residentCommerce!.offers,
+          [offerId]: { ...offer, shelf: offer.shelf! - quantity },
+        },
+      };
+      inStore -= quantity;
+    }
+    const outgoing = inStore > 1e-9 ? adjustGoods(g.from, g.commodity, -inStore) : undefined;
     if (outgoing !== undefined) return refused(outgoing);
     const incoming = adjustGoods(g.to, g.commodity, g.quantity);
     if (incoming !== undefined) return refused(incoming);
@@ -199,6 +256,7 @@ function settle(
     ...(enterprises === undefined ? {} : { enterprises }),
     ...(treasury === undefined ? {} : { treasury }),
     ...(publicInventory === undefined ? {} : { publicInventory }),
+    ...(residentCommerce === undefined ? {} : { residentCommerce }),
   };
 }
 
@@ -211,15 +269,17 @@ export function agreementSettlementEvent(input: {
     readonly from: string;
     readonly to?: string;
     readonly amount: number;
+    readonly isPrice?: true;
   }[];
-  readonly goods?: readonly AgreementSettlementGoods[];
+  /** Goods of a firm are what it has in store and on its counters, the store first. */
+  readonly goods?: readonly Omit<AgreementSettlementGoods, 'fromCounters'>[];
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
 }):
   | { readonly accepted: true; readonly event: WorldEvent }
   | { readonly accepted: false; readonly reason: RefusalReason } {
-  const goods = input.goods ?? [];
+  const goods = (input.goods ?? []).map((one) => withCounters(input.projection, one));
   if (input.transfers.length === 0 && goods.length === 0) return no('settlement-empty');
   const outcome = settle(input.projection, input.transfers, goods);
   if ('refused' in outcome) return no(outcome.refused);
@@ -230,7 +290,7 @@ export function agreementSettlementEvent(input: {
     amount: t.amount,
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${index}`,
-      reason: `agreement-${input.reason}`,
+      reason: t.isPrice === true ? AGREED_PRICE : `agreement-${input.reason}`,
       from: (() => {
         if (t.from === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
         const entId = parseEnterprisePartyId(t.from);
@@ -307,6 +367,9 @@ export function applyAgreementSettlementProjection(
     ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),
     ...(outcome.treasury === undefined ? {} : { treasury: outcome.treasury }),
     ...(outcome.publicInventory === undefined ? {} : { publicInventory: outcome.publicInventory }),
+    ...(outcome.residentCommerce === undefined
+      ? {}
+      : { residentCommerce: outcome.residentCommerce }),
   };
 }
 

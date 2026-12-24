@@ -178,8 +178,13 @@ export function committedWorldEventFlows(input: {
   const payload = payloadOf(event);
   const order: unknown = payload['order'];
   const saleCommodity = (transactionId: string): string | undefined => {
-    const sales: unknown = payload['sales'];
-    if (event.type !== 'OnlineSalesSettled' || !Array.isArray(sales)) return undefined;
+    const sales: unknown =
+      event.type === 'OnlineSalesSettled'
+        ? payload['sales']
+        : event.type === 'PassersByServed'
+          ? payload['servings']
+          : undefined;
+    if (!Array.isArray(sales)) return undefined;
     const sale = (sales as readonly unknown[]).find((entry) => {
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
       const transaction = (entry as Record<string, unknown>)['transaction'];
@@ -257,33 +262,6 @@ export function committedWorldEventFlows(input: {
             }),
           );
         }
-  }
-  // passers-by-v1: outside travellers and seasonal visitors buy meals or lodging at town counters.
-  if (event.type === 'PassersByServed' && Array.isArray(payload.servings)) {
-    for (let i = 0; i < payload.servings.length; i += 1) {
-      const serving = payload.servings[i] as Record<string, unknown> | undefined;
-      if (
-        !serving ||
-        typeof serving.amount !== 'number' ||
-        !Number.isFinite(serving.amount) ||
-        serving.amount <= 0
-      )
-        continue;
-      const item = typeof serving.commodity === 'string' ? serving.commodity : undefined;
-      flows.push(
-        boundaryFlowOfAmount({
-          at: event.occurredAt,
-          transactionId: `${event.id}:serving:${i}`,
-          reason: 'passers-by-purchase',
-          direction: 'in',
-          category: 'services',
-          amount: serving.amount,
-          accountId: 'external:passers-by',
-          sector: 'external',
-          ...(item === undefined ? {} : { commodity: item }),
-        }),
-      );
-    }
   }
   const embeddedNet = flows.reduce(
     (sum, flow) => sum + (flow.direction === 'in' ? flow.amount : -flow.amount),

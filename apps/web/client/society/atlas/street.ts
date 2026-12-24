@@ -42,6 +42,7 @@ const reasons: Record<string, string> = {
   'agreement-filing-fee': '约定登记费',
   'agreement-agreement-leg': '按约定付款',
   'agreement-obligation': '按约定付款',
+  'agreement-price': '按约定付货款',
   'cross-district-transit-fare': '车费',
   'public-office-salary': '公职薪水',
   'land-lease-rent': '地租',

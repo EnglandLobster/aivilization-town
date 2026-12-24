@@ -223,6 +223,8 @@ export type InventoryChangedPayload = {
   readonly itemName: string;
   readonly delta: number;
   readonly reason: string;
+  /** At home one of the family ate it: who. */
+  readonly eatenById?: AgentId;
 };
 
 export type CommodityConsumedPayload = {
@@ -588,6 +590,8 @@ export type PassersByServedPayload = {
     readonly quantity: number;
     readonly unitPrice: number;
     readonly amount: number;
+    /** The money, from outside into the account of whoever sold: in every book that reads one. */
+    readonly transaction: AccountingTransaction;
   }[];
   /** market-calendar-v1: a market-day or festival outside-buyer event (absent: a meal time). */
   readonly channel?: MarketCrowdRecord['channel'];

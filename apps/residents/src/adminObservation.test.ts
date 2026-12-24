@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 const REMIND = {
   name: 'schedule.remind',
-  arguments: { id: 'r', at: 86_400_000 * 999, text: 'x' },
+  arguments: { at: 86_400_000 * 999, text: 'x' },
 };
 async function setup(options: { readonly ownsScheduling?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'admin-observation-'));

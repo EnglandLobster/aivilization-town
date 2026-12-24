@@ -86,7 +86,7 @@ function town(
 }
 
 /** A call that always goes through: the cheapest way to use one up. */
-const REMIND = ['schedule.remind', { id: 'r', at: 86_400_000 * 999, text: 'x' }] as const;
+const REMIND = ['schedule.remind', { at: 86_400_000 * 999, text: 'x' }] as const;
 
 describe('reply wake', () => {
   test('an awake listener gets a 3-step wake after the words take their time; silence is legal', () => {

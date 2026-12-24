@@ -38,7 +38,9 @@ been killed for memory. CI runs everything, side by side; here you run what your
 ## Pushing
 
 1. Commit in small steps.
-2. `pnpm check`. Only if you changed money, time, tools, or anything a resident reads: `pnpm build`, the
+2. `pnpm check`. It runs only the tests you changed; most red runs were a test elsewhere, and these take
+   under a minute: `pnpm exec vitest run --maxWorkers=2 packages/* apps/residents/src/toolHints.test.ts
+apps/residents/src/residentAgentTools.test.ts apps/worker/src/openSociety/aiNative`. Only if you changed money, time, tools, or anything a resident reads: `pnpm build`, the
    loops it touches (`pnpm verify:loops --loop ID,ID`) and one rehearsal (`verify:rehearsal --seeds a`).
    The whole lint, test suite, loops and rehearsals are CI's.
 3. `git fetch && git rebase origin/main`. Others push to main too: never force-push, never overwrite

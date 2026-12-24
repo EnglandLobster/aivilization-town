@@ -88,7 +88,7 @@ function town(storage = STORAGE, rounds = 18) {
       call(
         actorId,
         'schedule.remind',
-        { id: 'r', at: r.state.world.clock.now + 86_400_000, text: `round ${round}` },
+        { at: r.state.world.clock.now + 86_400_000, text: `round ${round}` },
         `remind-${round}`,
       );
       call(

@@ -15,17 +15,18 @@ import {
   isBetweenSeveral,
   unsignedIn,
   type CaseRemedy,
+  type Obligation,
 } from '@aivilization/agreements';
 import { NECESSARY_DECISION_CATEGORIES } from '@aivilization/memory';
 import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
 import type { OpenSocietyState } from '../types';
+import { agreementStandsAt, obligationText } from '../agreements/obligationWords';
 import { timeText, yuanText } from '../units/humanUnits';
 import {
   AGREEMENT_LABELS,
   buildAuthorizedFactProjection,
   dayLengthOfManifest,
   displayNameOf,
-  obligationWhatFull,
   partyIsViewer,
 } from './authorizedFacts';
 import {
@@ -273,20 +274,11 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         originalRef: fact.originalRef,
       });
     } else if (historyKind === 'obligation-change' && entry.type === 'ObligationChanged') {
-      // A default is carried by the latest obligation's breach-remedy item; history only adds
-      // non-default settlement/change events so the same fact is not duplicated.
-      if (entry.change === 'defaulted') continue;
+      // A default is carried by the latest obligation's breach-remedy item. What was done and paid
+      // is told once as a result (`toldResults.ts`), and stands in the line of its agreement.
+      if (entry.change === 'defaulted' || entry.change === 'fulfilled') continue;
       // Routine system support settlements are not negotiated commitments.
       if (entry.source.kind === 'support') continue;
-      // Recurring wage accruals mirror an accepted employment agreement; do not double count a
-      // routine fulfilled payroll row alongside the agreement/wage clause.
-      if (
-        entry.content.kind === 'wages' &&
-        entry.change === 'fulfilled' &&
-        entry.source.kind === 'agreement' &&
-        state.agreements?.agreements[entry.source.id]?.status === 'accepted'
-      )
-        continue;
       add({
         category: 'change-or-cancel',
         line: fact.summary,
@@ -308,6 +300,12 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
 
   const agreements = state.agreements;
   if (agreements !== undefined) {
+    const obligationsOf = new Map<string, Obligation[]>();
+    for (const obligation of Object.values(agreements.obligations)) {
+      if (obligation.source.kind !== 'agreement') continue;
+      const { id } = obligation.source;
+      obligationsOf.set(id, [...(obligationsOf.get(id) ?? []), obligation]);
+    }
     // Agreements: live contracts, awaiting replies, changes/cancellations.
     for (const agreement of Object.values(agreements.agreements)) {
       const viewerProposed = partyIsViewer(state, viewerId, agreement.proposerId);
@@ -326,7 +324,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
       if (agreement.status === 'accepted') {
         add({
           category: 'contract',
-          line: `有效约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}`,
+          line: `有效约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}${agreementStandsAt(state, manifest, obligationsOf.get(agreement.id) ?? [], viewerId, dayLength)}`,
           fact,
           originalRef: fact.originalRef,
           participantIds,
@@ -545,8 +543,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
       const otherPartyId = viewerCreditor ? obligation.debtorId : obligation.creditorId;
       const peerId = fact.peerId ?? (otherPartyId !== viewerId ? otherPartyId : undefined);
       const participantIds = [obligation.debtorId, obligation.creditorId];
-      const what = obligationWhatFull(state, obligation);
-      const dueText = `到期 ${timeText(obligation.dueAt, dayLength)}`;
+      const becomes = obligationText(state, manifest, obligation, viewerId, dayLength);
       const overdue = obligation.dueAt < now;
 
       if (obligation.status === 'open') {
@@ -554,7 +551,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         if (isMoney) {
           add({
             category: 'unsettled-money',
-            line: `未结款项 [${obligation.id}]：${fact.summary}（${what}，${dueText}${overdue ? '，已逾期' : ''}）`,
+            line: `未结款项 [${obligation.id}]${overdue ? '（已逾期）' : ''}：${becomes}`,
             fact,
             originalRef: fact.originalRef,
             participantIds,
@@ -567,7 +564,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
           add({
             category: overdue ? 'overdue' : 'due-soon',
             // A deed past its time is not late: it waits for the word of whoever it was done for.
-            line: `${!overdue ? '一日内到期' : obligation.content.kind !== 'deed' ? '已逾期' : viewerCreditor ? '已到期、等你确认的' : '已到期、等对方确认的'}约定 [${obligation.id}]：${fact.summary}（${what}，${dueText}）`,
+            line: `${!overdue ? '一日内到期' : obligation.content.kind !== 'deed' ? '已逾期' : viewerCreditor ? '已到期、等你确认的' : '已到期、等对方确认的'}约定 [${obligation.id}]：${becomes}`,
             fact,
             originalRef: fact.originalRef,
             participantIds,

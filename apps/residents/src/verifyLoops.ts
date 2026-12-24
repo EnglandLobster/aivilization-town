@@ -1409,7 +1409,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'told-results',
     domain: 'daily-life',
     description:
-      'A making and a payment at signing: whoever set it going reads what came of it once',
+      'A making, a payment at signing and one at its due time: each side reads what came of it once',
     async run(ctx) {
       const world = () => ctx.runtime.state.world;
       const [cook, other] = withHome(ctx.runtime.manifest) as [string, string];
@@ -1418,12 +1418,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           .brief(id)
           .split('\n')
           .filter((line) => line.startsWith('结果：'));
+      // What the town pays them (a pension) they are told as well; it is not what is asked about.
+      const about = (id: string, what: string) => results(id).filter((line) => line.includes(what));
       const once = (id: string, what: string) => {
-        const told = results(id);
-        if (told.length !== 1 || !told[0]!.includes(what))
-          throw new Error(`${id} should read of 「${what}」 once, read ${JSON.stringify(told)}`);
-        const again = results(id);
-        if (again.length > 0) throw new Error(`${id} was told twice: ${again.join('；')}`);
+        const told = about(id, what);
+        if (told.length !== 1) throw new Error(`${id} read ${told.length} times of 「${what}」`);
+        if (about(id, what).length > 0) throw new Error(`${id} was told twice of 「${what}」`);
       };
 
       await ctx.mustOk(cook, 'port_or_intertown_trade', {
@@ -1443,9 +1443,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const toldAt = (Number(hour) * 60 + Number(minute)) * 60_000;
       if (!(toldAt >= overAt % DAY_MS))
         throw new Error(`told it is over too early: ${hour}:${minute}`);
-      if (results(cook).length > 0) throw new Error('told of a making that is not over');
+      if (about(cook, '试一试').length > 0) throw new Error('told of a making that is not over');
       ctx.advance(overAt - world().clock.now + 60_000);
-      if (results(other).length > 0) throw new Error("read of somebody else's making");
+      if (about(other, '试一试').length > 0) throw new Error("read of somebody else's making");
       once(cook, '试一试');
 
       for (const id of [cook, other]) await ctx.goToAndArrive(id, 'county-market');
@@ -1460,7 +1460,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const ref = Object.values(ctx.runtime.state.agreements!.agreements).at(-1)!.id;
       await ctx.mustOk(other, 'respond_agreement', { ref_id: ref, answer: 'accept' });
       once(cook, '50 元');
-      if (results(other).length > 0) throw new Error('told what their own call did');
+      if (about(other, '50 元').length > 0) throw new Error('told what their own call did');
+
+      // What the clock pays at its due time, both sides read of once.
+      ctx.advance(3 * DAY_MS + HOUR_MS);
+      once(other, '52 元。钱已经付过了，不用再付');
+      once(cook, '52 元。钱已经收到了');
     },
   },
   {

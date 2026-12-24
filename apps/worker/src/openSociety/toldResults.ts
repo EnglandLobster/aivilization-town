@@ -5,9 +5,9 @@ import {
   civTownText,
   parseEnterprisePartyId,
   readInterTownTradeState,
-  type AgreementSettlementTransfer,
   type RecipeMakingEndedPayload,
 } from '@aivilization/world';
+import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
 import { makingEndText } from './industry/ownRecipes';
 import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types';
 
@@ -19,7 +19,8 @@ import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types'
  * wake, or before one the model never answered, is still to be told. Nobody is woken for it, and
  * nobody else reads it. What a resident did with their own call they have read in its receipt.
  *
- * What an obligation came to is told by the agreements' own history (`ledger/necessaryFacts.ts`).
+ * That a promise was broken, put off or let go is told by the agreements' own history
+ * (`ledger/necessaryFacts.ts`); what an agreement stands at is said in its own line there.
  */
 export type ToldResult = { readonly id: string; readonly at: number } & (
   | { readonly kind: 'making'; readonly end: RecipeMakingEndedPayload }
@@ -33,11 +34,16 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       /** Who got it instead. */
       readonly taken: readonly string[];
     }
-  | {
-      readonly kind: 'paid-at-signing';
-      readonly agreementId: string;
-      readonly transfers: readonly Pick<AgreementSettlementTransfer, 'from' | 'to' | 'amount'>[];
-    }
+  /** Paid by them or to them without their hand in it: at its due time, or as others signed. */
+  | (PaidTogether & {
+      readonly kind: 'paid';
+      /** When the first of it was; the last at `at`. */
+      readonly since: number;
+      /** What was handed over against it. */
+      readonly goods?: { readonly commodity: string; readonly quantity: number };
+      /** What of the debt it did not cover. */
+      readonly stillOwedCents?: number;
+    })
   /** Money or goods out of a firm that came to them, by whoever's hand. */
   | {
       readonly kind: 'from-firm';
@@ -239,38 +245,81 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         ];
       }
       case 'ResidentAgreementSettled': {
-        const { ref: agreementId, reason, transfers } = event.payload;
+        const { ref: firmId, reason, transfers } = event.payload;
         if (reason === 'firm-payment')
           return transfers.map(({ to, amount }) => ({
             residentId: personOf(state, to),
-            result: fromFirm(agreementId, 'payment', amount),
+            result: fromFirm(firmId, 'payment', amount),
           }));
-        if (reason !== 'agreement-leg' || transfers.length === 0) return [];
-        const people = new Set(
-          transfers.flatMap((one) => [personOf(state, one.from), personOf(state, one.to)]),
-        );
-        return [...people].map((residentId) => ({
-          residentId,
-          result: {
-            ...of,
-            kind: 'paid-at-signing',
-            agreementId,
-            transfers: transfers
-              .filter((one) =>
-                [one.from, one.to].some((party) => personOf(state, party) === residentId),
-              )
-              .map(({ from, to, amount }) => ({
-                from,
-                ...(to === undefined ? {} : { to }),
-                amount,
-              })),
-          },
-        }));
+        return [];
       }
       default:
         return [];
     }
   });
+}
+
+/** What was paid without their hand, for whoever paid it and whoever got it. */
+function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
+  const at = state.world.clock.now;
+  return paidWithoutTheirHand(commit).flatMap((together, index): readonly Told[] => {
+    const { ref, payments } = together;
+    const debt = ref === undefined ? undefined : state.agreements?.obligations[ref];
+    const goods = debt?.content.kind === 'goods' ? debt.content : undefined;
+    const partyOf = (id: string) => personOf(state, id);
+    return [...new Set(payments.flatMap(({ from, to }) => [partyOf(from), partyOf(to)]))]
+      .filter((id) => id !== undefined && state.residents[id] !== undefined)
+      .map((residentId) => ({
+        residentId,
+        result: {
+          ...together,
+          id: `${commit.requestId}:paid:${index}`,
+          at,
+          since: at,
+          kind: 'paid',
+          payments: addedUp(
+            payments.filter(({ from, to }) => [from, to].some((id) => partyOf(id) === residentId)),
+          ),
+          ...(goods === undefined
+            ? {}
+            : { goods: { commodity: goods.commodity, quantity: goods.quantity } }),
+          ...(debt?.content.kind === 'money' && debt.status !== 'fulfilled'
+            ? { stillOwedCents: debt.content.amountCents }
+            : {}),
+        },
+      }));
+  });
+}
+
+/**
+ * Wages come by the minute: what is paid again for the same thing before they have read of it is
+ * one result, with the sum. What they are reading of now is left as it is.
+ */
+function withResult(
+  waiting: readonly ToldResult[],
+  reading: readonly string[],
+  result: ToldResult,
+): readonly ToldResult[] {
+  if (result.kind !== 'paid') return [...waiting, result];
+  const firmOf = (one: PaidTogether) =>
+    one.payments.map(({ from }) => from).find((id) => parseEnterprisePartyId(id) !== undefined);
+  const index = waiting.findIndex(
+    (one) =>
+      one.kind === 'paid' &&
+      one.what === result.what &&
+      one.ref === result.ref &&
+      firmOf(one) === firmOf(result) &&
+      !reading.includes(one.id),
+  );
+  const before = waiting[index];
+  if (before?.kind !== 'paid') return [...waiting, result];
+  const sum = {
+    ...result,
+    id: before.id,
+    since: before.since,
+    payments: addedUp([...before.payments, ...result.payments]),
+  };
+  return waiting.map((one, at) => (at === index ? sum : one));
 }
 
 /** A wake that ended, and in which the resident read what it opened with. */
@@ -292,10 +341,20 @@ export function recordResultsToTell(
     else next[turn.actorId] = left;
     changed = true;
   }
-  for (const { residentId, result } of resultsOf(state, commit)) {
+  for (const { residentId, result } of [
+    ...paymentsOf(state, commit),
+    ...resultsOf(state, commit),
+  ]) {
     if (residentId === undefined || residentId === commit.actorId) continue;
-    if (state.residents[residentId] === undefined) continue;
-    next[residentId] = [...(next[residentId] ?? []), result];
+    const resident = state.residents[residentId];
+    if (resident === undefined) continue;
+    const turn =
+      resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
+    next[residentId] = withResult(
+      next[residentId] ?? [],
+      turn?.status === 'running' ? (turn.openedWithResultIds ?? []) : [],
+      result,
+    );
     changed = true;
   }
   return changed ? { ...state, resultsToTell: next } : state;
@@ -303,13 +362,24 @@ export function recordResultsToTell(
 
 /** What a resident is told in the wake they are in, or would be in the next one. */
 export function resultsToTell(state: OpenSocietyState, actorId: string): readonly ToldResult[] {
-  const waiting = state.resultsToTell?.[actorId] ?? [];
+  // Wages are paid as the work goes on: the sum is told when the shift is over.
+  const { residentLabor, publicLabor } = state.world;
+  const atWork = (id: string) =>
+    residentLabor?.process.activeByActor[id] !== undefined ||
+    publicLabor?.process.activeByActor[id] !== undefined;
+  const waiting = (state.resultsToTell?.[actorId] ?? []).filter(
+    (one) =>
+      one.kind !== 'paid' || one.purpose !== 'wages' || !one.payments.some(({ to }) => atWork(to)),
+  );
   const active = state.residents[actorId]?.activeTurnId;
   const turn = active === undefined ? undefined : state.turns[active];
   return turn?.status === 'running'
     ? waiting.filter((one) => turn.openedWithResultIds?.includes(one.id))
     : waiting;
 }
+
+const clip = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /** Why an order to a neighbour town was not filled, as the buyer hears it. */
 const NOT_SENT: Readonly<Record<string, string>> = {
@@ -331,6 +401,7 @@ export function resultText(
   const when = formatTownClock(result.at, dayMs).label;
   const who = (partyId: string | undefined) => {
     if (partyId === undefined || partyId === 'public') return '镇公共账户';
+    if (partyId === 'outside') return '镇外';
     const firmId = parseEnterprisePartyId(partyId);
     if (firmId !== undefined) {
       const firm = state.world.enterprises[firmId];
@@ -385,12 +456,57 @@ export function resultText(
         result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
       }，连运费 ${money} 退回${mine}`;
     }
-    case 'paid-at-signing':
-      return `${when} 约定 ${result.agreementId} 签成，钱当场就付了：${result.transfers
-        .map(
-          (one) =>
-            `${who(one.from)}付给${who(one.to)} ${yuanForDisplay(one.amount).toLocaleString('en-US')} 元`,
-        )
-        .join('；')}。这笔不用再付`;
+    case 'paid':
+      return paidText(state, actorId, result, dayMs, who);
   }
+}
+
+/** The agreement a firm hired somebody under, while it stands. */
+const hireOf = (state: OpenSocietyState, firmId: string | undefined, workerId: string) =>
+  Object.values(state.agreements?.agreements ?? {}).find(
+    ({ status, legs }) =>
+      status === 'accepted' &&
+      legs.some(
+        (leg) => leg.kind === 'employ' && leg.enterpriseId === firmId && leg.to === workerId,
+      ),
+  )?.id;
+
+function paidText(
+  state: OpenSocietyState,
+  actorId: string,
+  result: Extract<ToldResult, { kind: 'paid' }>,
+  dayMs: number,
+  who: (partyId: string | undefined) => string,
+): string {
+  const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
+  const clock = (at: number) => formatTownClock(at, dayMs).label;
+  const { purpose, ref, what } = result;
+  const [day, last] = clock(result.at).split(/ (?=\d\d:)/u) as [string, string];
+  const first = clock(result.since);
+  const when =
+    result.since === result.at
+      ? clock(result.at)
+      : `${first} 到 ${first.startsWith(`${day} `) ? last : clock(result.at)}`;
+  const debt = ref === undefined ? undefined : state.agreements?.obligations[ref];
+  const agreement =
+    state.agreements?.agreements[debt?.source.kind === 'agreement' ? debt.source.id : (ref ?? '')];
+  const words = agreement === undefined ? '' : `「${clip(agreement.text, 24)}」`;
+  const why = result.atSigning
+    ? `约定 ${ref}${words}签成，当场付的`
+    : agreement !== undefined
+      ? `按约定 ${agreement.id}${words}，${ref} 这一次`
+      : `${what}${ref === undefined ? '' : `（${ref}）`}`;
+  const paid = result.payments.map(({ from, to, cents }) => {
+    const hire = purpose === 'wages' ? hireOf(state, parseEnterprisePartyId(from), to) : undefined;
+    return `${who(from)}付给${who(to)} ${yuan(cents)}${hire === undefined ? '' : `（约定 ${hire}）`}`;
+  });
+  const goods =
+    result.goods === undefined
+      ? ''
+      : `${result.goods.commodity} ×${result.goods.quantity} 已经交到${who(debt?.creditorId)}，`;
+  const left = result.stillOwedCents === undefined ? '' : `，还欠 ${yuan(result.stillOwedCents)}`;
+  const done = result.payments.some(({ from }) => personOf(state, from) === actorId)
+    ? '钱已经付过了，不用再付'
+    : '钱已经收到了';
+  return `${when} ${why}：${goods}${paid.join('；')}${left}。${done}`;
 }

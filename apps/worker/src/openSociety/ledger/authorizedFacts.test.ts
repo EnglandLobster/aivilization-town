@@ -1043,9 +1043,8 @@ describe('authorized facts: complete history before presentation truncation', ()
     expect(changeLines.some((line) => line.includes('ag-withdrawn') && line.includes('撤回'))).toBe(
       true,
     );
-    expect(
-      changeLines.some((line) => line.includes('ob-ful') && line.includes('已履行/已结清')),
-    ).toBe(true);
+    // What was done and paid is told as a result and stands in its agreement's line.
+    expect(changeLines.some((line) => line.includes('ob-ful'))).toBe(false);
     expect(changeLines.some((line) => line.includes('ob-ext') && line.includes('展期'))).toBe(true);
     const caseItem = changes.find(
       (item) => item.line.includes('case-1') && item.line.includes('已裁决'),

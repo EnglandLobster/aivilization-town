@@ -38,34 +38,11 @@ import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
 import { practiceText } from '../workPractice';
 import { agreementRulesOf, caseJudgeOf, dayLengthOf, partyIdsFor } from './agreementPolicy';
+import { clip, dueText, namesOf, obligationWhat, type Names } from './obligationWords';
 import { settleLegs } from './settlement';
 import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
 import { sameShift } from '../routines/routineSpec';
-
-type Names = (id: string) => string;
-const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
-
-/** The parties as `viewer` reads them: themselves 你, a firm they run 你的「…」. */
-function namesOf(state: OpenSocietyState, manifest: OpenSocietyManifest, viewer: string): Names {
-  const run = new Set(partyIdsFor(state, viewer));
-  // Name and ID, as the dossier writes people: a name alone was taken for another resident's.
-  return (id) => {
-    if (id === viewer) return '你';
-    const entId = parseEnterprisePartyId(id);
-    if (entId !== undefined) {
-      const ent = state.world.enterprises[entId];
-      if (ent === undefined) return id;
-      return run.has(id) ? `你的「${ent.name}」` : `${ent.name}（${entId}）`;
-    }
-    if (id === PUBLIC_CREDITOR) return '镇公共账户（public）';
-    const firm = state.world.enterprises[id];
-    if (firm !== undefined) return `${firm.name}（${id}）`;
-    const display = residentIdentity(state, manifest, id)?.displayName;
-    return display === undefined || display === id ? id : `${display}（${id}）`;
-  };
-}
 
 /** What is rented, how much of it and until when; undefined: the act is something else. */
 function rentLine(
@@ -133,16 +110,6 @@ export function legLine(
 const placeNames = (state: OpenSocietyState) => (id: string) =>
   state.world.locations[id]?.name ?? id;
 
-function obligationWhat(o: Obligation, name: Names): string {
-  return o.content.kind === 'money'
-    ? yuanText(o.content.amountCents)
-    : o.content.kind === 'goods'
-      ? `${o.content.commodity} ${o.content.quantity}`
-      : o.content.kind === 'wages'
-        ? `${name(o.content.enterpriseId)}欠下的工钱`
-        : `「${clip(o.content.text, 40)}」`;
-}
-
 /** What the town knows of whether the one who promised a deed came to where it is done. */
 export function attendanceText(
   state: OpenSocietyState,
@@ -182,56 +149,7 @@ export function attended(
   return attendance === undefined ? {} : { attendance };
 }
 
-/** How the one who did the work, or is to be paid for it, goes on when nobody confirms it. */
-const pressFor = (o: Obligation, name: Names): string =>
-  `可以当面或发私信催${name(o.creditorId)}确认；说不通就请法官定：court_case(action="file", against="${o.id}", text="<做了什么、对方怎么说、要多少钱>")，立案费不用先交，谁输谁出；不要这笔钱了就 respond_agreement(ref_id="${o.id}", answer="forgive")`;
-
 const SOON_DAYS = 3;
-
-/**
- * What becomes of an obligation, from the debtor's or creditor's side: money and goods settle at
- * their due instant when they can, a deed when it is confirmed. Said wherever a resident sees one:
- * live run 2's only repeated payment was an accepted wage paid by the town at its due time and then
- * given three more times by a debtor who did not know.
- */
-export function dueText(
-  o: Obligation,
-  /** Whether the viewer is the one who owes it. */
-  owes: boolean,
-  name: Names,
-  day: number,
-  now: number,
-  /** Whether the viewer has the money for it now. */
-  canPay = false,
-): string {
-  const due = timeText(o.dueAt, day);
-  const debtor = name(o.debtorId);
-  const creditor = name(o.creditorId);
-  const price = o.priceCents === undefined ? undefined : yuanText(o.priceCents);
-  // Nobody's clock settles a deed: whoever it was promised to says whether it was done.
-  if (o.content.kind === 'deed') {
-    const over = o.dueAt <= now;
-    if (owes)
-      return over && price !== undefined
-        ? `${due} 已到期，${creditor}还没确认，所以 ${price}还没付；不会自动付，也没有作废。${pressFor(o, name)}`
-        : `${over ? `${due} 已到期，等${creditor}确认做到没有` : `${due} 前照说好的去做就行，不用另外办手续；做到没有由${creditor}确认`}${price === undefined ? '' : `，一确认 ${price}就付给你`}`;
-    return `${over ? `${due} 已到期，等你确认` : `${due} 到期；做完了你随时可以确认`}：做到了就 respond_agreement(ref_id="${o.id}", answer="confirm")${price === undefined ? '' : `，${price}当场付给${debtor}`}；没做到就跟${debtor}说清楚${price === undefined ? '' : '，镇上不会自动付这笔钱，对方不服可以请法官定'}`;
-  }
-  const what = obligationWhat(o, name);
-  if (o.content.kind === 'wages')
-    return owes
-      ? `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠${creditor}的工钱结清；店里钱不够就在宽限期里再试，过了宽限期记欠薪违约（对方可以讨薪、起诉）`
-      : `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠你的工钱结清；结不清过了宽限期记欠薪违约，你可以领欠薪 job_employment(action="claim_wage")，或起诉 court_case(action="file", against="${o.id}", text="<欠了多少、要法官怎么判>")`;
-  const accounts = parseEnterprisePartyId(o.debtorId) ?? parseEnterprisePartyId(o.creditorId);
-  if (o.content.kind === 'goods') {
-    const where = accounts === undefined ? '你们在同一处时' : '';
-    const money = price === undefined ? '' : `，同时${creditor}付 ${price}`;
-    return `${due} 到期${where}${debtor}自动交给${creditor} ${what}${money}，不用再办；${price === undefined ? '货不够' : '货或钱不够'}就在宽限期里再试${owes ? `，过了宽限期还没有货记你违约` : ''}`;
-  }
-  return owes
-    ? `${due} 到期时镇上自动从${accounts === undefined ? '你账上' : `${debtor}账上`}付 ${what} 给${creditor}，不用再给；钱不够就在宽限期里再试，过了宽限期记违约。${canPay ? `想提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}`
-    : `${due} 到期时镇上自动从${debtor}账上付给${creditor} ${what}`;
-}
 
 const canPayNow = (state: OpenSocietyState, actorId: string, o: Obligation): boolean =>
   o.content.kind === 'money' &&

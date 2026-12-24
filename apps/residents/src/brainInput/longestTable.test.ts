@@ -50,4 +50,4 @@ test('eight people and twenty-four rows fit in what each of them reads', () => {
     town.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+});

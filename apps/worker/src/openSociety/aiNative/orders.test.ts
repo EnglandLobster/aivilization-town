@@ -578,5 +578,5 @@ describe('orders', () => {
     expect(buyEffect).toContain('尚未进入随身库存');
     expect(buyEffect).toContain('柜台当面购买');
     expect(runtime.state.world.agents[buyer]!.inventory['挂面'] ?? 0).toBe(0);
-  }, 60_000);
+  });
 });

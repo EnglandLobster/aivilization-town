@@ -113,7 +113,7 @@ describe('moving to a neighbour town', () => {
     );
     expect(heard).toHaveLength(2);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 
   test('what they borrowed is paid when it falls due, and letters and money go both ways', async () => {
     const county = new County();
@@ -202,7 +202,7 @@ describe('moving to a neighbour town', () => {
     ).not.toContain('300 元');
     expect(inHand(county, BUYER, mover)).toBe(0);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 
   test('a bank loan runs on, paid a day at a time out of the purse they live on', async () => {
     const county = new County();
@@ -216,12 +216,16 @@ describe('moving to a neighbour town', () => {
       )!;
     const borrowed = loan().principal;
     await moves(county, mover);
-    await county.until(76);
+    // A day's payment falls due at midnight: the first and the second are alike.
+    await county.until(26);
+    const paid = borrowed - loan().principal;
+    expect(paid).toBeGreaterThan(0);
+    await county.until(50);
     expect(loan()).toMatchObject({ status: 'active', missedPayments: 0 });
-    expect(loan().principal).toBeLessThan(borrowed);
+    expect(borrowed - loan().principal).toBe(2 * paid);
     expect(inHand(county, BUYER, mover)).toBe(0);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 
   test('the children in their care come along when they say so', async () => {
     const county = new County();
@@ -244,7 +248,7 @@ describe('moving to a neighbour town', () => {
     }
     await county.until(30);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 
   test('whoever runs a firm alone is told what holds them', async () => {
     const county = new County();
@@ -255,5 +259,5 @@ describe('moving to a neighbour town', () => {
     expect(refused).toMatchObject({ ok: false });
     expect(JSON.stringify(refused)).toMatch(/企业|房产/u);
     expect(readCivPresence(runtime.state.world)?.residents[owner]).toBeUndefined();
-  }, 60_000);
+  });
 });

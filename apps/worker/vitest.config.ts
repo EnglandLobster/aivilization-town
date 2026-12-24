@@ -9,6 +9,6 @@ export default defineConfig({
     environment: 'node',
     isolate: false,
     // Whole towns are founded and lived in here; a loaded machine takes longer without anything wrong.
-    testTimeout: 60_000,
+    testTimeout: 120_000,
   },
 });

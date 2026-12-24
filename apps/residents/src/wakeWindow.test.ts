@@ -140,4 +140,4 @@ test('the clock moves under running wakes within the window; a place keeps time 
   } finally {
     replayed.close();
   }
-}, 60_000);
+});

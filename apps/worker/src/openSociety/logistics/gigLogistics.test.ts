@@ -445,7 +445,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(readOnlineTrade(runtime.state.world)!.orders[ordPickup.id]!.status).toBe('picked-up');
     expect(runtime.state.world.agents[buyer!]!.inventory[portCommodity]).toBe(buyerQtyBefore + 2);
     expect(runtime.state.world.moneySupply).toBe(afterOnlineBuyMoney);
-  }, 60_000);
+  });
 
   test('query(market) and query(business) clearly expose freightSupply for 运输服务', () => {
     const { runtime } = freshTown(150);

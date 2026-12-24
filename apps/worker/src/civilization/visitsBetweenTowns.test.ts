@@ -149,7 +149,7 @@ describe('a visit to another town', () => {
     });
     expect(JSON.stringify(short)).toContain('migration:fare-short');
     expect(runtime.state.residents[visitor]!.body?.intent?.status).not.toBe('active');
-  }, 60_000);
+  });
 });
 
 describe('families of the county', () => {

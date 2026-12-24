@@ -325,7 +325,7 @@ test('habit-v3 buys from the named supplier, conserves money and goods, replays 
       (signal) => signal.type === 'habit-exception',
     ),
   ).toBe(false);
-}, 60_000);
+});
 
 function replayCopy(sourceDir: string, expectedDigest: string, expectedSnapshot: string): void {
   const copy = mkdtempSync(join(tmpdir(), 'habit-v3-replay-'));
@@ -406,7 +406,7 @@ test('habit-v3 price rise stops, names the exception, wakes the resident, and a 
     t.shopId,
     order.total,
   );
-}, 60_000);
+});
 
 test('habit-v3 sold-out supplier shelf stops and hands back facts without buying', () => {
   const t = makeTown('habit-v3-stock');
@@ -430,7 +430,7 @@ test('habit-v3 sold-out supplier shelf stops and hands back facts without buying
     outcome: 'skipped',
     reason: 'out-of-stock',
   });
-}, 60_000);
+});
 
 test('habit-v3 short account stops and hands back instead of buying on credit', () => {
   const t = makeTown('habit-v3-funds');
@@ -482,4 +482,4 @@ test('habit-v3 short account stops and hands back instead of buying on credit', 
     outcome: 'skipped',
     reason: 'insufficient-funds',
   });
-}, 60_000);
+});

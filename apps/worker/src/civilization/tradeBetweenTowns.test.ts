@@ -67,7 +67,7 @@ describe('an order at a counter in another town', () => {
     const [, sold] = /"sold_for_yuan":([\d.]+)/u.exec(JSON.stringify(books))!;
     expect(Number(sold) * 100).toBeGreaterThanOrEqual(PRICE_CENTS);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 
   test('what the counter cannot serve any more comes back, freight and all', async () => {
     const { county } = await bricksOnTheCounter();
@@ -86,7 +86,7 @@ describe('an order at a counter in another town', () => {
     const fates = [BUYER, THIRD].map((town) => ordersOf(county, town)[0]!.status);
     expect(fates.filter((one) => one === 'refunded')).toHaveLength(1);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 
   test('a shop fills up there by itself when it lands cheaper than at the port', async () => {
     const { county } = await bricksOnTheCounter();
@@ -110,7 +110,7 @@ describe('an order at a counter in another town', () => {
     expect(orders().map((one) => one.quantity)).toEqual([BRICKS]);
     expect(stock()).toBe(HAS + BRICKS);
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 });
 
 describe('what a town has open to everybody', () => {
@@ -130,7 +130,7 @@ describe('what a town has open to everybody', () => {
     expect(read).toContain('网上说的砖');
     expect(read).not.toContain('墙上贴的砖');
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 });
 
 describe('a good somebody made', () => {
@@ -192,5 +192,5 @@ describe('a good somebody made', () => {
       '猪肉、蔬菜',
     );
     expect(audits(county)).toEqual([]);
-  }, 60_000);
+  });
 });

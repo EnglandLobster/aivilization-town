@@ -202,4 +202,4 @@ test('a long conversation is folded to the size of the backend it goes to, and c
   expect(asked.slice(start).map(({ name }) => name)).toEqual(['own', 'own']);
   expect(asked[start]!.size).toBeLessThan(15_000);
   expect(asked[start]!.text).toContain('走之前的话');
-}, 60_000);
+});

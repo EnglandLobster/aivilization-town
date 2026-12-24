@@ -129,7 +129,7 @@ describe('body travel planning facts', () => {
     expect(runtime.state.residents[actor]?.body?.intent?.status).toBe('completed');
     expect(runtime.state.residents[actor]?.body?.intent?.stop).toBeUndefined();
     expect(runtime.state.world.agents[actor]?.locationId).toBe(second);
-  }, 60_000);
+  });
 
   test('going to a person already on the road resolves to where they are going', () => {
     const runtime = makeRuntime();
@@ -147,7 +147,7 @@ describe('body travel planning facts', () => {
       kind: 'go',
       to: dest,
     });
-  }, 60_000);
+  });
 
   test('a body wake that falls due during an active turn is not swallowed by finishing it', () => {
     const runtime = makeRuntime();
@@ -176,5 +176,5 @@ describe('body travel planning facts', () => {
     expect(finished.nextWakeAt).toBe(owed);
     expect(runtime.state.residents[actor]?.wakeReason).toBe('body-completed:go');
     expect(runtime.state.residents[actor]?.nextWakeAt).toBe(owed);
-  }, 60_000);
+  });
 });

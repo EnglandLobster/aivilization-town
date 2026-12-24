@@ -105,4 +105,4 @@ test('every recall_memory call a brief writes finds what it stands for', async (
   }
   expect(followed).toBeGreaterThan(20);
   expect(empty).toEqual([]);
-}, 60_000);
+});

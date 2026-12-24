@@ -95,7 +95,7 @@ test('two at the stove share one number, stop at it, go on when some is gone, an
   );
   for (const said of ['made_yesterday', 'spoiled_yesterday', 'stock_worth_yuan'])
     expect(mine).toContain(said);
-}, 60_000);
+});
 
 test('an owner who keeps none has none made, and one who keeps many has them made at a loss', () => {
   const { runtime, cook, work, wait } = openShop(0);
@@ -107,4 +107,4 @@ test('an owner who keeps none has none made, and one who keeps many has them mad
   const many = openShop(500);
   many.work(many.cook);
   expect(had(many.runtime).underWay).toBeGreaterThan(50);
-}, 60_000);
+});

@@ -96,180 +96,176 @@ function g2CountyTown(seed: string) {
 }
 
 describe('state-owned utilities vs private enterprises (county-g2)', () => {
-  test(
-    '1. separates state-owned utilities from private firms, fixes power-station substation model, and blocks closure/private dividend/price abuse',
-    { timeout: 60_000 },
-    () => {
-      const t = g2CountyTown('separation');
-      try {
-        const w = t.runtime.state.world;
-        const power = w.enterprises['power-station'];
-        const water = w.enterprises['water-works'];
-        const barber = w.enterprises['barber'];
-        expect(power).toBeDefined();
-        expect(water).toBeDefined();
-        expect(barber).toBeDefined();
+  test('1. separates state-owned utilities from private firms, fixes power-station substation model, and blocks closure/private dividend/price abuse', () => {
+    const t = g2CountyTown('separation');
+    try {
+      const w = t.runtime.state.world;
+      const power = w.enterprises['power-station'];
+      const water = w.enterprises['water-works'];
+      const barber = w.enterprises['barber'];
+      expect(power).toBeDefined();
+      expect(water).toBeDefined();
+      expect(barber).toBeDefined();
 
-        // Ownership split at opening.
-        expect(isStateOwnedEnterprise(power!)).toBe(true);
-        expect(isStateOwnedEnterprise(water!)).toBe(true);
-        expect(isStateOwnedEnterprise(barber!)).toBe(false);
-        const stateOwnedIds = Object.values(w.enterprises)
-          .filter((e) => isStateOwnedEnterprise(e))
-          .map((e) => e.enterpriseId)
-          .sort();
-        expect(stateOwnedIds).toEqual(['power-station', 'water-works']);
+      // Ownership split at opening.
+      expect(isStateOwnedEnterprise(power!)).toBe(true);
+      expect(isStateOwnedEnterprise(water!)).toBe(true);
+      expect(isStateOwnedEnterprise(barber!)).toBe(false);
+      const stateOwnedIds = Object.values(w.enterprises)
+        .filter((e) => isStateOwnedEnterprise(e))
+        .map((e) => e.enterpriseId)
+        .sort();
+      expect(stateOwnedIds).toEqual(['power-station', 'water-works']);
 
-        // Root-cause power-station model fix: grid distribution by default (no forced diesel line),
-        // with opening electricity & water counters live from Day 0.
-        expect(power!.productionRecipeId).toBeUndefined();
-        const powerCounter = Object.values(w.residentCommerce?.offers ?? {}).find(
-          (o) =>
-            o.active &&
-            o.counter === true &&
-            o.sellerAccount?.id === 'power-station' &&
-            o.commodity === '电',
-        );
-        const waterCounter = Object.values(w.residentCommerce?.offers ?? {}).find(
-          (o) =>
-            o.active &&
-            o.counter === true &&
-            o.sellerAccount?.id === 'water-works' &&
-            o.commodity === '水',
-        );
-        expect(powerCounter).toBeDefined();
-        expect(powerCounter!.shelf).toBeGreaterThanOrEqual(1_000);
-        expect(powerCounter!.unitPrice).toBe(85);
-        expect(waterCounter).toBeDefined();
-        expect(waterCounter!.shelf).toBeGreaterThanOrEqual(500);
-        expect(waterCounter!.unitPrice).toBe(350);
+      // Root-cause power-station model fix: grid distribution by default (no forced diesel line),
+      // with opening electricity & water counters live from Day 0.
+      expect(power!.productionRecipeId).toBeUndefined();
+      const powerCounter = Object.values(w.residentCommerce?.offers ?? {}).find(
+        (o) =>
+          o.active &&
+          o.counter === true &&
+          o.sellerAccount?.id === 'power-station' &&
+          o.commodity === '电',
+      );
+      const waterCounter = Object.values(w.residentCommerce?.offers ?? {}).find(
+        (o) =>
+          o.active &&
+          o.counter === true &&
+          o.sellerAccount?.id === 'water-works' &&
+          o.commodity === '水',
+      );
+      expect(powerCounter).toBeDefined();
+      expect(powerCounter!.shelf).toBeGreaterThanOrEqual(1_000);
+      expect(powerCounter!.unitPrice).toBe(85);
+      expect(waterCounter).toBeDefined();
+      expect(waterCounter!.shelf).toBeGreaterThanOrEqual(500);
+      expect(waterCounter!.unitPrice).toBe(350);
 
-        // Domain-level invariants: state-owned cannot close, cannot close on departure, never auto-bankrupts.
-        expect(
-          decideCloseEnterprise({
-            enterprise: power!,
-            actorAgentId: power!.ownerAgentId,
-            closedAt: 1_000,
-          }),
-        ).toEqual({ status: 'rejected', reason: 'state-owned-enterprise-cannot-close' });
-        expect(
-          decideCloseEnterpriseOnOwnerDeparture({
-            enterprise: power!,
-            ownerAgentId: power!.ownerAgentId,
-            closedAt: 1_000,
-          }),
-        ).toEqual({ status: 'rejected', reason: 'state-owned-enterprise-cannot-close' });
-        expect(
-          evaluateEnterpriseLifecycle({
-            enterprise: { ...power!, balance: 0 },
-            evaluatedAt: DAY_MS,
-            policy: {
-              policyVersion: 'test',
-              minimumInitialCapital: 100,
-              maximumInitialCapital: 100_000_000,
-              solvency: {
-                minimumCashBalance: 10_000,
-                evaluationCadenceMs: DAY_MS,
-                gracePeriodMs: DAY_MS,
-              },
-              dividend: {
-                payoutRatio: 0.5,
-                minimumCashReserve: 0,
-                paymentCadenceMs: DAY_MS,
-              },
+      // Domain-level invariants: state-owned cannot close, cannot close on departure, never auto-bankrupts.
+      expect(
+        decideCloseEnterprise({
+          enterprise: power!,
+          actorAgentId: power!.ownerAgentId,
+          closedAt: 1_000,
+        }),
+      ).toEqual({ status: 'rejected', reason: 'state-owned-enterprise-cannot-close' });
+      expect(
+        decideCloseEnterpriseOnOwnerDeparture({
+          enterprise: power!,
+          ownerAgentId: power!.ownerAgentId,
+          closedAt: 1_000,
+        }),
+      ).toEqual({ status: 'rejected', reason: 'state-owned-enterprise-cannot-close' });
+      expect(
+        evaluateEnterpriseLifecycle({
+          enterprise: { ...power!, balance: 0 },
+          evaluatedAt: DAY_MS,
+          policy: {
+            policyVersion: 'test',
+            minimumInitialCapital: 100,
+            maximumInitialCapital: 100_000_000,
+            solvency: {
+              minimumCashBalance: 10_000,
+              evaluationCadenceMs: DAY_MS,
+              gracePeriodMs: DAY_MS,
             },
-          }),
-        ).toEqual({ events: [], dividendPayments: [] });
+            dividend: {
+              payoutRatio: 0.5,
+              minimumCashReserve: 0,
+              paymentCadenceMs: DAY_MS,
+            },
+          },
+        }),
+      ).toEqual({ events: [], dividendPayments: [] });
 
-        // Manager tries to close power-station or draw private dividend -> rejected.
-        const mgr = power!.ownerAgentId;
-        t.turn(mgr, () => {
-          const closeRes = t.invoke(mgr, 'manage_enterprise', {
-            action: 'close',
-            firm_id: 'power-station',
-          });
-          expect(closeRes.ok).toBe(false);
-          expect(String(closeRes.error ?? JSON.stringify(closeRes.data))).toContain(
-            'state-owned-enterprise-cannot-close',
-          );
-
-          const divRes = t.invoke(mgr, 'manage_enterprise', {
-            action: 'dividend',
-            firm_id: 'power-station',
-            amount_yuan: 100,
-          });
-          expect(divRes.ok).toBe(false);
-          expect(String(divRes.error ?? JSON.stringify(divRes.data))).toContain(
-            'state-owned-enterprise-no-private-dividend',
-          );
-
-          // Regulated price range enforced: 2.00 元 (200 cents) > max 1.20 元 rejected; 0.95 元 accepted.
-          const tooHigh = t.invoke(mgr, 'offers.reprice', {
-            id: powerCounter!.id,
-            expectedRevision: powerCounter!.revision,
-            unitPrice: 2.0,
-          });
-          expect(tooHigh.ok).toBe(false);
-          expect(String(tooHigh.error ?? JSON.stringify(tooHigh.data))).toContain(
-            'state-owned-price-out-of-range',
-          );
-
-          const withinRange = t.ok(mgr, 'offers.reprice', {
-            id: powerCounter!.id,
-            expectedRevision: powerCounter!.revision,
-            unitPrice: 0.95,
-          });
-          expect(withinRange.ok).toBe(true);
-
-          // Continuity reserve protected against dumping electricity outside town.
-          const dump = t.invoke(mgr, 'world.export', {
-            commodityName: '电',
-            quantity: 1_000,
-            asEnterpriseId: 'power-station',
-          });
-          // Warehouse has 1,000 + shelf 2,000 = 3,000 >= 1,000 so exporting 1,000 leaves 2,000 >= 1,000;
-          // exporting after shelf drops below reserve is blocked (verified below with a larger check).
-          expect(dump.ok).toBe(true);
-          const blocked = t.invoke(mgr, 'world.export', {
-            commodityName: '电',
-            quantity: 1_500,
-            asEnterpriseId: 'power-station',
-          });
-          expect(blocked.ok).toBe(false);
-          expect(String(blocked.error ?? JSON.stringify(blocked.data))).toContain(
-            'state-owned-utility-reserve-protected',
-          );
-          const closedByMgr = t.invoke(mgr, 'manage_enterprise', {
-            action: 'close',
-            firm_id: 'power-station',
-          });
-          expect(closedByMgr.ok).toBe(false);
-          const withdrawByMgr = t.invoke(mgr, 'world.withdraw_enterprise', {
-            enterpriseId: 'power-station',
-            amount: 100,
-          });
-          expect(withdrawByMgr.ok).toBe(false);
+      // Manager tries to close power-station or draw private dividend -> rejected.
+      const mgr = power!.ownerAgentId;
+      t.turn(mgr, () => {
+        const closeRes = t.invoke(mgr, 'manage_enterprise', {
+          action: 'close',
+          firm_id: 'power-station',
         });
+        expect(closeRes.ok).toBe(false);
+        expect(String(closeRes.error ?? JSON.stringify(closeRes.data))).toContain(
+          'state-owned-enterprise-cannot-close',
+        );
 
-        // Private firm (barber) can still close normally as before.
-        const barberOwner = barber!.ownerAgentId;
-        t.turn(barberOwner, () => {
-          const closed = t.ok(barberOwner, 'manage_enterprise', {
-            action: 'close',
-            firm_id: 'barber',
-          });
-          expect(closed.ok).toBe(true);
+        const divRes = t.invoke(mgr, 'manage_enterprise', {
+          action: 'dividend',
+          firm_id: 'power-station',
+          amount_yuan: 100,
         });
-        expect(t.runtime.state.world.enterprises['barber']?.status).toBe('closed');
-        expect(t.runtime.state.world.enterprises['power-station']?.status).toBe('active');
+        expect(divRes.ok).toBe(false);
+        expect(String(divRes.error ?? JSON.stringify(divRes.data))).toContain(
+          'state-owned-enterprise-no-private-dividend',
+        );
 
-        // Money conservation exact to the cent.
-        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
-      } finally {
-        t.runtime.close();
-      }
-    },
-  );
+        // Regulated price range enforced: 2.00 元 (200 cents) > max 1.20 元 rejected; 0.95 元 accepted.
+        const tooHigh = t.invoke(mgr, 'offers.reprice', {
+          id: powerCounter!.id,
+          expectedRevision: powerCounter!.revision,
+          unitPrice: 2.0,
+        });
+        expect(tooHigh.ok).toBe(false);
+        expect(String(tooHigh.error ?? JSON.stringify(tooHigh.data))).toContain(
+          'state-owned-price-out-of-range',
+        );
+
+        const withinRange = t.ok(mgr, 'offers.reprice', {
+          id: powerCounter!.id,
+          expectedRevision: powerCounter!.revision,
+          unitPrice: 0.95,
+        });
+        expect(withinRange.ok).toBe(true);
+
+        // Continuity reserve protected against dumping electricity outside town.
+        const dump = t.invoke(mgr, 'world.export', {
+          commodityName: '电',
+          quantity: 1_000,
+          asEnterpriseId: 'power-station',
+        });
+        // Warehouse has 1,000 + shelf 2,000 = 3,000 >= 1,000 so exporting 1,000 leaves 2,000 >= 1,000;
+        // exporting after shelf drops below reserve is blocked (verified below with a larger check).
+        expect(dump.ok).toBe(true);
+        const blocked = t.invoke(mgr, 'world.export', {
+          commodityName: '电',
+          quantity: 1_500,
+          asEnterpriseId: 'power-station',
+        });
+        expect(blocked.ok).toBe(false);
+        expect(String(blocked.error ?? JSON.stringify(blocked.data))).toContain(
+          'state-owned-utility-reserve-protected',
+        );
+        const closedByMgr = t.invoke(mgr, 'manage_enterprise', {
+          action: 'close',
+          firm_id: 'power-station',
+        });
+        expect(closedByMgr.ok).toBe(false);
+        const withdrawByMgr = t.invoke(mgr, 'world.withdraw_enterprise', {
+          enterpriseId: 'power-station',
+          amount: 100,
+        });
+        expect(withdrawByMgr.ok).toBe(false);
+      });
+
+      // Private firm (barber) can still close normally as before.
+      const barberOwner = barber!.ownerAgentId;
+      t.turn(barberOwner, () => {
+        const closed = t.ok(barberOwner, 'manage_enterprise', {
+          action: 'close',
+          firm_id: 'barber',
+        });
+        expect(closed.ok).toBe(true);
+      });
+      expect(t.runtime.state.world.enterprises['barber']?.status).toBe('closed');
+      expect(t.runtime.state.world.enterprises['power-station']?.status).toBe('active');
+
+      // Money conservation exact to the cent.
+      expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+    } finally {
+      t.runtime.close();
+    }
+  });
 
   test(
     '2. multi-day loss loop: state-owned power-station loses money 2 days straight, cannot close, treasury covers losses, power & water never run out, and money is conserved to the cent',
@@ -556,74 +552,70 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
     },
   );
 
-  test(
-    '4. treasury exhaustion: pays partial available balance without overdraft or minting, records unpaid shortfall visibly, and conserves money',
-    { timeout: 60_000 },
-    () => {
-      const t = g2CountyTown('empty-treasury');
-      try {
-        // Drain power-station cash below cashFloor using real outside industrial-goods imports,
-        // and reduce treasury to 50,000 cents (500 元) via a balanced treasury-to-agent test scenario.
-        const powerMgr = t.runtime.state.world.enterprises['power-station']!.ownerAgentId;
-        t.turn(powerMgr, () => {
-          const bal = t.runtime.state.world.enterprises['power-station']!.balance;
-          const qty = Math.floor((bal - 500_000) / 25000);
-          t.ok(powerMgr, 'world.import', {
-            commodityName: '外部工业品',
-            quantity: qty,
-            asEnterpriseId: 'power-station',
-          });
+  test('4. treasury exhaustion: pays partial available balance without overdraft or minting, records unpaid shortfall visibly, and conserves money', () => {
+    const t = g2CountyTown('empty-treasury');
+    try {
+      // Drain power-station cash below cashFloor using real outside industrial-goods imports,
+      // and reduce treasury to 50,000 cents (500 元) via a balanced treasury-to-agent test scenario.
+      const powerMgr = t.runtime.state.world.enterprises['power-station']!.ownerAgentId;
+      t.turn(powerMgr, () => {
+        const bal = t.runtime.state.world.enterprises['power-station']!.balance;
+        const qty = Math.floor((bal - 500_000) / 25000);
+        t.ok(powerMgr, 'world.import', {
+          commodityName: '外部工业品',
+          quantity: qty,
+          asEnterpriseId: 'power-station',
         });
+      });
 
-        // Move all but 50,000 cents from treasury to an agent in-memory to simulate an exhausted treasury
-        // while preserving exact domestic moneySupply.
-        const world = t.runtime.state.world;
-        const recipientId = Object.keys(world.agents).sort()[0]!;
-        const drainTreasury = (world.treasury ?? 0) - 50_000;
-        const recipient = world.agents[recipientId]!;
-        (t.runtime.state as { world: typeof world }).world = {
-          ...world,
-          treasury: 50_000,
-          agents: {
-            ...world.agents,
-            [recipientId]: { ...recipient, balance: recipient.balance + drainTreasury },
-          },
-        };
-        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+      // Move all but 50,000 cents from treasury to an agent in-memory to simulate an exhausted treasury
+      // while preserving exact domestic moneySupply.
+      const world = t.runtime.state.world;
+      const recipientId = Object.keys(world.agents).sort()[0]!;
+      const drainTreasury = (world.treasury ?? 0) - 50_000;
+      const recipient = world.agents[recipientId]!;
+      (t.runtime.state as { world: typeof world }).world = {
+        ...world,
+        treasury: 50_000,
+        agents: {
+          ...world.agents,
+          [recipientId]: { ...recipient, balance: recipient.balance + drainTreasury },
+        },
+      };
+      expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
 
-        // Advance past Day 1 boundary: power-station needs ~1,500,000 cents. The day boundary also
-        // posts the daily superior grant (definition-transfers-v2), so the treasury holds that
-        // grant plus the 50,000 cents before paying what it can.
-        t.advanceHours(24);
-        const dailyGrants = t.runtime.journal.commits
-          .flatMap((commit) => commit.worldEvents ?? [])
-          .filter(
-            (event) =>
-              event.type === 'DefinitionTransferPosted' &&
-              event.payload.ruleId === 'superior-grant-daily-v2',
-          )
-          .reduce(
-            (sum, event) =>
-              sum + (event.type === 'DefinitionTransferPosted' ? event.payload.amount : 0),
-            0,
-          );
-        expect(dailyGrants).toBeGreaterThan(0);
+      // Advance past Day 1 boundary: power-station needs ~1,500,000 cents. The day boundary also
+      // posts the daily superior grant (definition-transfers-v2), so the treasury holds that
+      // grant plus the 50,000 cents before paying what it can.
+      t.advanceHours(24);
+      const dailyGrants = t.runtime.journal.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .filter(
+          (event) =>
+            event.type === 'DefinitionTransferPosted' &&
+            event.payload.ruleId === 'superior-grant-daily-v2',
+        )
+        .reduce(
+          (sum, event) =>
+            sum + (event.type === 'DefinitionTransferPosted' ? event.payload.amount : 0),
+          0,
+        );
+      expect(dailyGrants).toBeGreaterThan(0);
 
-        expect(t.runtime.state.world.treasury).toBe(0);
-        const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
-        expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants);
-        expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
+      expect(t.runtime.state.world.treasury).toBe(0);
+      const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
+      expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants);
+      expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
-        // State-owned shortfall is recorded accurately on the utility ledger.
-        expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
+      // State-owned shortfall is recorded accurately on the utility ledger.
+      expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
-        // Zero overdraft, zero minted money.
-        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
-      } finally {
-        t.runtime.close();
-      }
-    },
-  );
+      // Zero overdraft, zero minted money.
+      expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+    } finally {
+      t.runtime.close();
+    }
+  });
 
   test('5. domain event EnterpriseManagerChanged applies only to state-owned enterprises and rejects private firms', () => {
     const t = g2CountyTown('manager-event');

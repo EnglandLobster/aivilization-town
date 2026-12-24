@@ -201,7 +201,7 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
     .flatMap((event) => (event.type === 'ResidentAgreementSettled' ? [event.payload.ref] : []))
     .filter((ref) => ref.startsWith(`${id}.`));
   expect(new Set(paid)).toEqual(new Set([`${id}.1.1`]));
-}, 60_000);
+});
 
 test('a job is paid when it is confirmed, never by the clock', () => {
   const { buyer, buyerId: boss, hand } = people();
@@ -251,7 +251,7 @@ test('a job is paid when it is confirmed, never by the clock', () => {
     creditorId: hand,
     content: { kind: 'money', amountCents: 8_000 },
   });
-}, 60_000);
+});
 
 test('an offer made while the other is thinking wakes them once they are done, whatever they wait for', () => {
   const { buyerId: boss, hand } = people();
@@ -325,7 +325,7 @@ test('pay nobody confirmed is claimed before the judge, who reads what the town 
   expect(refused(boss, 'respond_agreement', { ref_id: job.id, answer: 'confirm' })).toBe(
     'obligation:already-closed',
   );
-}, 60_000);
+});
 
 test('a case against the judge is heard by somebody else the county names', () => {
   const { sellerId: judge, hand } = people();
@@ -360,7 +360,7 @@ test('a case against the judge is heard by somebody else the county names', () =
   // What was won, and the fee the winner had advanced.
   expect(cash(hand) - had).toBe(7_000);
   expect(receipt).toBeDefined();
-}, 60_000);
+});
 
 test('a rented bed somebody else sleeps in: the tenant reads it, and a judge ends the lease', () => {
   const { sellerId: judge, hand } = people();
@@ -439,4 +439,4 @@ test('a rented bed somebody else sleeps in: the tenant reads it, and a judge end
   expect(owed).toEqual([]);
   expect(after - cash(hand)).toBeLessThan(15_000);
   expect(homeless(hand)).not.toContain(lease);
-}, 60_000);
+});

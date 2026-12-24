@@ -76,7 +76,7 @@ describe('the outside', () => {
       expect(again.state.w1!.port).toEqual(state.w1!.port);
       again.close();
     });
-  }, 60_000);
+  });
 
   test('balanceOfPayments fold classifies all 4 inflows + port/online/housing outflows with zero residual', () => {
     withTempTown(({ runtime }) => {

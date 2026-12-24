@@ -593,5 +593,5 @@ describe('wakeLocality ready-queue ordering', () => {
     expect(mru.outcome.status).toBe('until-reached');
     expect(mru.outcome.wakeLocality?.mode).toBe('mru');
     expect(mru.outcome.wakeLocality?.dispatched).toBeGreaterThan(0);
-  }, 60_000);
+  });
 });

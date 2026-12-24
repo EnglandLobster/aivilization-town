@@ -51,4 +51,4 @@ test('civ run --brain uses the offline brain and each member town memory default
     brain: { kind: 'heuristic-v2' },
   });
   expect(records.some((record) => record.status === 'until-reached')).toBe(true);
-}, 60_000);
+});

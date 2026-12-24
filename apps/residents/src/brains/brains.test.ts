@@ -121,7 +121,7 @@ test('random calls the contract allows are always answered in words', async () =
   );
   expect(broken).toEqual([]);
   expect(Object.fromEntries(unsaid)).toEqual({});
-}, 60_000);
+});
 
 test('the heuristic feeds, employs and rests a resident', async () => {
   const actorId = adults[14]!;
@@ -137,4 +137,4 @@ test('the heuristic feeds, employs and rests a resident', async () => {
   }
   expect([...done]).toEqual(expect.arrayContaining(['eat_or_use', 'work_shift']));
   expect(runtime.state.world.agents[actorId]!.physiology.satiety).toBeGreaterThan(0);
-}, 60_000);
+});

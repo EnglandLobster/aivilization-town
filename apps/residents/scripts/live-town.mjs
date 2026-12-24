@@ -29,7 +29,7 @@
 //   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
 // One that limits the rate rests, its residents wait, and limited often it is asked by one fewer at
 // once from then on; one that refuses the key or says its quota is spent is stopped and its residents
-// go to the others. Both stay so in later starts until it is released.
+// go to one with as large a share, and where there is none the run ends. Both stay so in later starts until it is released.
 // A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
@@ -271,10 +271,11 @@ async function start() {
   if (existsSync(town)) check();
   const backends = json(resolve(need('backends')));
   const stopped = (one) => lastingStop(used()[one.name]);
-  if (backends.every(stopped))
-    fail(
-      `停用着，没有可用的后端：${backends.map((one) => `${one.name} ${stopped(one).why}`).join('；')}`,
-    );
+  // Nobody who carries less takes its residents.
+  const lost = backends.find(
+    (one) => stopped(one) && !backends.some((other) => !stopped(other) && other.share >= one.share),
+  );
+  if (lost) fail(`${lost.name} 停用着（${stopped(lost).why}），没有份额不比它小的后端可以接手`);
   for (const one of backends) {
     accessSync(one.keyFile);
     if ((statSync(one.keyFile).mode & 0o077) !== 0)

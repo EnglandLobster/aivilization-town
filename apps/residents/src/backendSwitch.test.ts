@@ -1,7 +1,7 @@
 /**
  * A resident whose conversation grew on a backend with a large window waits there while it is limited.
- * When it has no quota left they are moved, in the middle of a wake or before one, to a backend that
- * keeps shorter ones: the conversation is folded to that one's size and the same request asked
+ * When it has no quota left they are moved, in the middle of a wake or before one, to one that carries
+ * as much and keeps shorter ones: the conversation is folded to that one's size and the same request asked
  * again. What was done stays done, once, and is remembered.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ test('a long conversation is folded to the size of the backend it goes to, and c
       plans: (['cloud', 'own'] as const).map((name) => ({
         name,
         concurrency: 1,
-        share: name === 'cloud' ? 9 : 1,
+        share: 1,
         servedModel: 'm',
         configure: (fetch) => ({
           kind: 'agent' as const,

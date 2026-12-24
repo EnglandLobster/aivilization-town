@@ -31,11 +31,11 @@ import {
  *   who carries the town is the operator's to say, not what a server could take.
  * - Each backend has its own guard (`runGuard.ts`): token limit, served model, refusals. One that
  *   refuses the key, has no quota left, answers as another model or reaches its limit takes no
- *   request any more; its residents go on on the others at once, the very request that was refused
- *   included: nothing had come of it. The run ends only when none is left.
+ *   request any more; its residents go on at once on another that carries as much or more, the very
+ *   request that was refused included: nothing had come of it. Where there is none the run ends: a
+ *   small one is never left to carry the town.
  * - One that limits the rate rests a while (`runGuard.ts`), and its residents wait where they are.
- * - One that does not answer is left only for another that carries as much or more: a small one
- *   does not get everybody because a large one is away for some minutes.
+ * - One that does not answer is left in the same way, and waited for where there is no such other.
  * - What refused or answered as another model stays stopped in later runs too, until `stopped` is
  *   taken out of the file (`live-town.mjs release`).
  */
@@ -169,9 +169,9 @@ type Kept = {
 export function openBackends(input: {
   readonly root: string;
   readonly plans: readonly BackendPlan[];
-  /** No backend takes a new wake any more. */
+  /** A backend takes no new wake any more, and nobody can take its residents. */
   readonly drain: (reason: string) => void;
-  /** No backend takes a request any more. */
+  /** A backend takes no request any more, and nobody can take its residents. */
   readonly stop: (reason: string) => void;
   readonly onStopped?: (name: string, reason: string) => void;
   /** Every refusal, in the server's words without the key. */
@@ -200,6 +200,11 @@ export function openBackends(input: {
   const guards = new Map<string, RunGuard>();
   /** It has not ended its use, whether or not it rests now. */
   const open = (name: string) => !stopped.has(name) && !full.has(name);
+  /** Who may take the residents of one that ended its use: those that carry as much or more. */
+  const heirs = (name: string) => {
+    const share = plans.find((one) => one.name === name)?.share ?? 0;
+    return plans.filter((one) => one.name !== name && one.share >= share && open(one.name));
+  };
   const rests = (name: string) => guards.get(name)?.restsUntil();
   const backends = plans.map((plan): Backend => {
     const { name, concurrency, share, maxTotalTokens, servedModel } = plan;
@@ -243,19 +248,17 @@ export function openBackends(input: {
         ),
       drain: (reason) => {
         full.add(name);
-        if (!plans.some((one) => open(one.name))) input.drain(reason);
+        if (heirs(name).length === 0) input.drain(reason);
       },
       stop: (reason) => {
         stopped.add(name);
         record({ stopped: { at: new Date(now()).toISOString(), why: reason } });
         input.onStopped?.(name, reason);
-        if (plans.every((one) => stopped.has(one.name))) input.stop(reason);
-        else if (!plans.some((one) => open(one.name))) input.drain(reason);
+        if (heirs(name).length === 0) input.stop(reason);
       },
       failing: (inARow) => {
-        const other = (one: BackendPlan) =>
-          one.name !== name && one.share >= share && open(one.name);
-        if (inARow >= SILENT_AFTER && plans.some(other)) guards.get(name)!.halt('not-answering');
+        if (inARow >= SILENT_AFTER && heirs(name).length > 0)
+          guards.get(name)!.halt('not-answering');
       },
       ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
     });
@@ -263,8 +266,8 @@ export function openBackends(input: {
     return { name, concurrency, share, config: plan.configure(guard.fetch) };
   });
 
-  if (plans.every(({ name }) => stopped.has(name)))
-    input.drain(`every backend is stopped: ${why(plans[0]!.name)}`);
+  const lost = plans.find(({ name }) => stopped.has(name) && heirs(name).length === 0);
+  if (lost !== undefined) input.drain(`${lost.name} is stopped: ${why(lost.name)}`);
 
   /** Where the residents of a backend that takes none any more think meanwhile. */
   const guests = new Map<string, string>();
@@ -275,6 +278,10 @@ export function openBackends(input: {
     return among.reduce((best, one) => (load(one) < load(best) ? one : best));
   };
   const byName = (name: string | undefined) => backends.find((one) => one.name === name);
+  const heirsOf = ({ name }: Backend) => {
+    const names = new Set(heirs(name).map((one) => one.name));
+    return backends.filter((one) => names.has(one.name));
+  };
   const settle = (residentId: string): Backend => {
     const able = backends.filter((one) => open(one.name));
     const home = least(able.length === 0 ? backends : able, Object.values(kept.homes));
@@ -288,7 +295,7 @@ export function openBackends(input: {
     if (open(home.name)) return asNow(home);
     const guest = byName(guests.get(residentId));
     if (guest !== undefined && open(guest.name)) return asNow(guest);
-    const others = backends.filter((one) => open(one.name));
+    const others = heirsOf(home);
     if (others.length === 0) return asNow(home);
     const next = least(others, [...Object.values(kept.homes), ...guests.values()]);
     guests.set(residentId, next.name);
@@ -315,7 +322,7 @@ export function openBackends(input: {
     /** Who takes this request from a backend that was stopped; undefined: nobody. */
     const instead = (request: ChatCompletionRequest) => {
       const size = estimateRequestTokens(request.messages, request.tools);
-      const others = backends.filter((one) => open(one.name));
+      const others = heirsOf(at);
       const roomy = others.filter((one) => size < limitsOf(one).hardLimitTokens);
       if (roomy.length > 0) return least(roomy, guests.values());
       if (others.length > 0 && !folded && request.admission?.priority !== 'background') {
@@ -354,7 +361,7 @@ export function openBackends(input: {
             // Limited: asked again here once it has rested.
             if (error instanceof ChatCompletionError && error.status === 429) continue;
             // Its own failure, or nobody is left to ask.
-            if (!stopped.has(at.name) || !backends.some((one) => open(one.name))) throw error;
+            if (!stopped.has(at.name) || heirsOf(at).length === 0) throw error;
           }
         }
       },

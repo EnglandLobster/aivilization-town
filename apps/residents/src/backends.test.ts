@@ -98,14 +98,37 @@ test('one that refuses is asked nothing more, in later runs neither, until it is
   expect(released.homes()).toEqual(before);
   await released.ask('cloud');
   released.answers.own = good('another');
+  // The one that carries more is gone: the smaller one does not get its people, the run ends.
   await expect(released.ask('own')).rejects.toThrow('model-mismatch:another');
-  released.answers.cloud = () => new Response('no', { status: 401 });
-  await expect(released.ask('cloud')).rejects.toThrow('provider-refused:401');
-  expect(released.told.at(-1)).toBe('stop provider-refused:401:access');
-  // Nobody left from the start: no wake begins.
+  expect(released.told).toEqual(['own model-mismatch:another', 'stop model-mismatch:another']);
+  // Nor in a later run: no wake begins.
   expect(pool({ own: 4, cloud: 3 }, first.root).told).toEqual([
-    expect.stringContaining('drain every backend is stopped') as string,
+    'drain own is stopped: model-mismatch:another',
   ]);
+});
+
+test('the one that carries the town ends the run at its quota and at its own limit', async () => {
+  const spent = pool({ cloud: 9, own: 1 });
+  spent.opened.settle(people);
+  const before = spent.homes();
+  spent.answers.cloud = () => new Response('quota has been exhausted', { status: 429 });
+  await expect(spent.ask('cloud')).rejects.toThrow('provider-refused:429:quota');
+  expect(spent.told.at(-1)).toBe('stop provider-refused:429:quota');
+  expect(spent.homes()).toEqual(before);
+
+  const near = pool({ cloud: 9, own: 1 });
+  near.opened.settle(people);
+  const were = near.homes();
+  for (let i = 0; i < 85; i++) await near.ask('cloud');
+  expect([...new Set(near.told)]).toEqual(['drain token-limit-near']);
+  expect(near.homes()).toEqual(were);
+  // The small one's people go to the large one.
+  const small = pool({ cloud: 9, own: 1 });
+  small.opened.settle(people);
+  small.answers.own = () => new Response('no', { status: 401 });
+  await expect(small.ask('own')).rejects.toThrow('provider-refused:401');
+  expect(small.told).toEqual(['own provider-refused:401:access']);
+  expect(count(small.homes(), 'cloud')).toBe(21);
 });
 
 test('a limited one is waited for where one is; only one that ended its use is left', async () => {

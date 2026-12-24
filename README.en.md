@@ -118,7 +118,7 @@ line on screen comes from committed records or the residents' own words.
 | Loop audit                                  | `verify:loops` drives scripted residents through life and business loops with the residents' own 26 tools on a real founded town, without a model. Each loop must complete, and each town is audited at the end: money to the cent, and the journal replays from its first commit to the same town.                         |
 | Feature switches and the wiring gate        | Features are versioned switches chosen when a town is founded; existing towns are never upgraded implicitly. `capabilityBoundaries.test.ts` and `kernel.test.ts` guard what each capability may change.                                                                                                                     |
 | Bounded contexts (DDD)                      | Domain packages (`economy`, `credit`, `agreements`, `industry`, `services`, `premises`, `governance` …) hold pure decisions and appliers. `packages/world` orchestrates across aggregates. ESLint enforces the dependency graph (`WORKSPACE_LAYERS`).                                                                       |
-| Town definition as data                     | Goods, recipes, occupations, map, opening population and every feature's calibration form one versioned, content-addressed `TownDefinition`. Any change to the content is a new definition ([`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)).                                                      |
+| Town definition as data                     | Goods, recipes, occupations, map, opening population and every feature's calibration form one versioned, content-addressed `TownDefinition`. Any change to the content is a new definition.                                                                                                                                 |
 | Validation tools                            | `verify:loops` plays every loop of town life through the residents' own tools and `verify:rehearsal` lives some days without a model; both end with the books and a replay from the first commit.                                                                                                                           |
 
 ## Architecture
@@ -168,7 +168,7 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 | Continuing conversation        | One conversation per resident; wakes add only what changed; three-level in-place compaction                          | on     |
 | Memory v2 (记忆)               | Episodes, notes, sleep consolidation, life timeline, bitemporal corrections, guesses, deterministic hybrid recall    | on     |
 | Per-person ledger (按人往来账) | Facts of every dealing with each person (money, loans, work, cases, messages, meetings), private to the resident     | on     |
-| Natural perception             | Own body, weather, who and what is here, messages, appointments, household and stakes before any query               | on     |
+| Natural perception             | Own body, who and what is here, messages, appointments, household and stakes before any query                        | on     |
 | Life-like scheduler            | Major events interrupt, ordinary ones wait for regular wakes, sleep is protected                                     | on     |
 | Temperament and intentions     | Seed-derived natural-language tendencies (no scores); multi-horizon intentions recalled by person, place or time cue | on     |
 | Mood and company               | Mood driven by debts, household finances, isolation and relative loss; company from face-to-face talk                | on     |
@@ -384,8 +384,8 @@ Tests are colocated `*.test.ts`, and cross-package imports resolve to source, so
 - `packages/sim-core`: append-only JSONL stores, deterministic RNG, replay,
   content-addressed IDs, integer money.
 - Domain packages (pure decisions and appliers): `economy`, `enterprise`, `credit`, `agreements`,
-  `society`, `commerce`, `collaboration`, `information`, `governance`, `industry`, `services`,
-  `materials`, `premises`, `knowledge`; `authority` for principals and resource-control handover.
+  `society`, `commerce`, `information`, `governance`, `industry`, `services`,
+  `materials`, `premises`; `authority` for principals and resource-control handover.
 - `packages/content`: data, not logic. It holds the town definitions, including
   `countyTown2024G2` and `civilization2024G2`.
 - `packages/world`: commands → events → projection; cross-aggregate orchestration.
@@ -400,7 +400,7 @@ Tests are colocated `*.test.ts`, and cross-package imports resolve to source, so
 
 The project began as a ground-up reconstruction of the mechanisms in _AIvilization v0: Toward
 Large-Scale Artificial Social Simulation with a Unified Agent Architecture and Adaptive Agent
-Profiles_ ([text](docs/Aivilization-paper/AIVILIZATION.md)). That runtime was removed on 2026-12-24;
+Profiles_. That runtime was removed on 2026-12-24;
 read it in the commits before. Its evidence-class discipline stays ([`AGENTS.md`](AGENTS.md) §1).
 
 ## Project documents

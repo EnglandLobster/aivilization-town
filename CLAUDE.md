@@ -39,11 +39,11 @@ been killed for memory. CI runs everything, side by side; here you run what your
 ## Pushing
 
 1. Commit in small steps.
-2. `pnpm check`. It runs only the tests you changed; most red runs were a test elsewhere, and these take
-   under a minute: `pnpm exec vitest run --maxWorkers=2 packages/* apps/residents/src/toolHints.test.ts
-apps/residents/src/residentAgentTools.test.ts apps/worker/src/openSociety/aiNative`. Only if you changed money, time, tools, or anything a resident reads: `pnpm build`, the
-   loops it touches (`pnpm verify:loops --loop ID,ID`) and one rehearsal (`verify:rehearsal --seeds a`).
-   The whole lint, test suite, loops and rehearsals are CI's.
+2. `pnpm check` runs only the tests you changed. Most red runs were a test elsewhere, and these take
+   under a minute: `pnpm exec vitest run --maxWorkers=2 packages/* apps/residents/src/toolHints.test.ts apps/residents/src/residentAgentTools.test.ts apps/worker/src/openSociety/aiNative`.
+   Only if you changed money, time, tools, or anything a resident reads: `pnpm build`, the loops it
+   touches (`pnpm verify:loops --loop ID,ID`) and one rehearsal (`verify:rehearsal --seeds a`). The
+   rest is CI's.
 3. `git fetch && git rebase origin/main`. Others push to main too: never force-push, never overwrite
    their changes.
 4. `git push origin HEAD:main HEAD:scale-foundation`, then `gh run watch` until CI is green. If it is
@@ -109,5 +109,5 @@ Easy to get wrong:
   made good's name in all a resident reads. `toolHints.test.ts` checks every call written in a hint.
 - **Prompt cache.** The system prompt and tool table are one fixed prefix, the same for every resident
   and wake. What changes goes into the brief.
-- **Experiment switches** are one row in `apps/worker/src/experimentalFeatures.ts`, plus their terms in
-  the town definition.
+- **No switches.** A town has every mechanism; what differs between towns is its definition. What no
+  town reaches is deleted with its tests and documents, not kept for later.

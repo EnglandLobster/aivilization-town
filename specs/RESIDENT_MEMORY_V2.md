@@ -343,7 +343,7 @@ tailMessages, keptHeldCalls }`。
 ## 12. 记忆架构第一阶段：拆开关、诊断无关状态与回放对照（2026-12-18）
 
 按 `/tmp/opencode/memory-arch-final.md` §2–7 的第一阶段与协调人确认（两个新开关默认关，`county-g2`
-默认字节不变，旧开关语义不变）实现；共享契约见 `specs/MEMORY_ARCH_PHASE1_CONTRACTS.md`，报告见
+默认字节不变，旧开关语义不变）实现；共享契约见 `packages/memory/src/memoryArch.ts`，报告见
 `/tmp/opencode/associative-memory-p1-report.md`。第一阶段仍为影子开关：旧镇与旧档不隐式升级，新路径
 不改写旧档案，不把新简报上线。未调真模型、未联网。
 

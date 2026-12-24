@@ -13,7 +13,7 @@ import { digest } from './jsonCommitments';
  * as its own (where a revision only guards against the caller's own stale read). A call that gives
  * them is untouched. What, how much, where, with whom, at what price and for how long stay the
  * resident's to say; a revision that is consent to someone else's exact terms stays required (the
- * classification is in specs/RESIDENT_AGENT_HARNESS_ROUND.md).
+ * classification is below).
  */
 type Args = Readonly<Record<string, unknown>>;
 /**

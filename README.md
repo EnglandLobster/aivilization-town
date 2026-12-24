@@ -64,7 +64,7 @@
 | 闭环审计                 | `verify:loops`（`apps/residents/src/verifyLoops.ts`）让脚本居民用唯一的 **30 个 `snake_case` 单职责 Coding-Agent-Native 工具**（调试态另带 `submit_feedback`）在一个真实开镇的镇子里走完生活和经营闭环，不用模型。它检查每条闭环都能走完，最后查账：钱一分不差，从第一条提交重放出同一个镇。 |
 | 功能开关和接线门禁       | 功能是开镇时选定的带版本开关，已有的镇不会被悄悄升级。`capabilityBoundaries.test.ts`、`kernel.test.ts` 与 `aiNative/aiNativeWorldConsistency.test.ts` 守住工具契约、世界一致性与能力边界；按 ROI 推迟的功能保持关闭。                                                                        |
 | 限界上下文（DDD）        | 领域包（`economy`、`credit`、`agreements`、`industry`、`services`、`premises`、`governance` …）只放纯决策和应用函数。`packages/world` 负责跨聚合编排。依赖图由 ESLint 强制（`WORKSPACE_LAYERS`）。                                                                                           |
-| 镇子定义即数据           | 商品、配方、职业、地图、开局人口和每个功能的校准，合成一份带版本、内容寻址的 `TownDefinition`。内容有任何改动都是一份新定义（[`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)）。                                                                                    |
+| 镇子定义即数据           | 商品、配方、职业、地图、开局人口和每个功能的校准，合成一份带版本、内容寻址的 `TownDefinition`。内容有任何改动都是一份新定义。                                                                                                                                                                |
 | 验证工具                 | `verify:loops` 让居民用自己的工具走一遍每条生活闭环，`verify:rehearsal` 不用模型住几天，两者最后都对账并从头重放。                                                                                                                                                                           |
 
 ## 架构
@@ -107,7 +107,7 @@ flowchart LR
 | 不断的对话     | 每个居民一段对话；醒来只补上变化；三级原地压缩                                                                           | 开   |
 | 记忆 v2        | 经历、笔记、睡眠整理、人生时间线、双时间更正、猜测、确定性混合检索                                                       | 开   |
 | 按人往来账     | 和每个人打过的每笔交道（钱、借贷、工作、官司、消息、见面），只有本人看得到                                               | 开   |
-| 自然感知       | 不用查询就知道自己的身体、天气、身边有谁有什么、消息、约定、家里情况和利害                                               | 开   |
+| 自然感知       | 不用查询就知道自己的身体、身边有谁有什么、消息、约定、家里情况和利害                                                     | 开   |
 | 像过日子的调度 | 大事会打断，平常事等到正常醒来再说，睡眠受保护                                                                           | 开   |
 | 气质和打算     | 由种子生成的自然语言倾向（不打分）；多种时间跨度的打算，碰到相关的人、地点或时间会想起来                                 | 开   |
 | 心情与陪伴     | 心情受欠债、家里财务、孤单和相对损失影响；陪伴来自当面交谈                                                               | 开   |
@@ -318,7 +318,7 @@ pnpm --filter @aivilization/residents verify:<feature>                      # �
 
 ## 由来
 
-这个项目最早是从零复现论文 _AIvilization v0: Toward Large-Scale Artificial Social Simulation with a Unified Agent Architecture and Adaptive Agent Profiles_（[原文](docs/Aivilization-paper/AIVILIZATION.md)）里的机制。那套运行时已在 2026-12-24 删掉，要看就看之前的提交；它对证据等级的要求留了下来（[`AGENTS.md`](AGENTS.md) §1）。
+这个项目最早是从零复现论文 *AIvilization v0: Toward Large-Scale Artificial Social Simulation with a Unified Agent Architecture and Adaptive Agent Profiles*里的机制。那套运行时已在 2026-12-24 删掉，要看就看之前的提交；它对证据等级的要求留了下来（[`AGENTS.md`](AGENTS.md) §1）。
 
 ## 项目文档
 

@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint';
  * Adding an edge is a decision: say why in the commit.
  *
  * "What this town is" reaches domain code as arguments, never as a module-global import of the
- * content tables (specs/TOWN_DEFINITION_REFACTOR.md). Only `content`'s consumers above the domain
+ * content tables. Only `content`'s consumers above the domain
  * layer list it; tests anywhere may import it (`TESTS_MAY_IMPORT`).
  */
 /** @type {Record<string, readonly string[]>} */
@@ -286,7 +286,7 @@ function workspaceLayerRules() {
             allowed.length === 0
               ? 'no workspace package'
               : allowed.map((n) => `@aivilization/${n}`).join(', ')
-          } (WORKSPACE_LAYERS in eslint.config.js; content reaches domain code as arguments, specs/TOWN_DEFINITION_REFACTOR.md).`,
+          } (WORKSPACE_LAYERS in eslint.config.js; content reaches domain code as arguments).`,
         },
         {
           group: [

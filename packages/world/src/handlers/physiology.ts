@@ -1,16 +1,6 @@
-import { enterpriseMayOperate, ownsAlone } from '@aivilization/enterprise';
 import { calculateLaborPay, type LaborPayPolicy } from '@aivilization/society';
-import {
-  formatYuan,
-  getInventoryQuantity,
-  planProduction,
-  resolveInventoryRequest,
-  type GoodsCatalog,
-  type ProductionEfficiencyPolicy,
-  type ProductionRecipeOverride,
-  type RenewableResourcePolicy,
-} from '@aivilization/economy';
-import { createSeededRandom, type CommandEnvelope, refusal } from '@aivilization/sim-core';
+import { formatYuan, getInventoryQuantity, resolveInventoryRequest } from '@aivilization/economy';
+import { type CommandEnvelope, refusal } from '@aivilization/sim-core';
 import { decidePayWage, isEnterpriseOperational } from '@aivilization/enterprise';
 import { satietyOf, type UseSpaceConfig } from '@aivilization/industry';
 import {
@@ -38,7 +28,6 @@ import {
 } from '@aivilization/society';
 import {
   assertAgentEatPayload,
-  assertAgentProducePayload,
   assertAgentSeeDoctorPayload,
   assertAgentSleepPayload,
   assertAgentStudyPayload,
@@ -49,8 +38,7 @@ import { goodCoordinates } from '../industryProjection';
 import { clinicFeePayload } from '../clinicCare';
 import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
-import { applyWorldEvent, resolveAgentResidenceLocationId } from '../projection';
-import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
+import { resolveAgentResidenceLocationId } from '../projection';
 import { agentMoodEfficiency } from '../mood';
 import { readOutworkByAgent } from '../outwork';
 import {
@@ -964,201 +952,4 @@ export function handleAgentWorkCommand(input: {
     );
   }
   return events;
-}
-
-export function handleAgentProduceCommand(input: {
-  readonly command: CommandEnvelope<'AgentProduce', unknown>;
-  readonly projection: WorldProjection;
-  readonly randomSeed?: string;
-  /** The town's goods catalog; without one nothing is producible. */
-  readonly goods?: GoodsCatalog;
-  readonly recipeOverrides?: readonly ProductionRecipeOverride[];
-  readonly productionEfficiency?: ProductionEfficiencyPolicy;
-  readonly renewableResources?: RenewableResourcePolicy;
-  readonly educationSystem?: EducationSystemPolicy;
-  readonly criticalThresholds?: {
-    readonly energy: number;
-    readonly health: number;
-  };
-  readonly nextSequence: number;
-}): WorldEvent[] {
-  const agent = resolveCommandAgent(input.projection, input.command);
-  const payloadResult = parsePayload(() => assertAgentProducePayload(input.command.payload));
-  if (payloadResult.status === 'invalid') {
-    return rejectCommand(input, 'AgentProduce', payloadResult.reason);
-  }
-
-  const payload = payloadResult.payload;
-  const enterprise =
-    payload.enterpriseId === undefined
-      ? undefined
-      : input.projection.enterprises[payload.enterpriseId];
-  if (payload.enterpriseId !== undefined) {
-    if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
-      return rejectCommand(input, 'AgentProduce', refusal('enterprise-closed'));
-    }
-    if (!enterpriseMayOperate(enterprise, agent.agentId, 'produce')) {
-      return rejectCommand(input, 'AgentProduce', refusal('enterprise-not-yours-to-trade'));
-    }
-  }
-  if (
-    input.criticalThresholds !== undefined &&
-    isIncapacitated({
-      energy: agent.physiology.energy,
-      health: agent.physiology.health,
-      energyCriticalThreshold: input.criticalThresholds.energy,
-      healthCriticalThreshold: input.criticalThresholds.health,
-    })
-  ) {
-    return rejectCommand(input, 'AgentProduce', 'agent is incapacitated');
-  }
-
-  // production-efficiency-v2: the education factor picks up the discrete-level
-  // multiplier only when the education system is enabled; legacy
-  // continuous-score runs (ablation pins it off) keep the un-multiplied factor.
-  const educationLevel =
-    input.educationSystem !== undefined && input.educationSystem.enabled
-      ? (agent.educationLevel ?? deriveEducationLevel(agent.educationScore, input.educationSystem))
-      : undefined;
-  if (input.goods === undefined) {
-    return rejectCommand(
-      input,
-      'AgentProduce',
-      'commodity-not-producible: town has no goods catalog',
-    );
-  }
-  const productionPlan = planProduction({
-    commodityName: payload.commodityName,
-    quantity: payload.quantity,
-    agent: {
-      residentialTier: agent.residentialTier,
-      energy: agent.physiology.energy,
-      satiety: agent.physiology.satiety,
-      health: agent.physiology.health,
-      availableLaborSeconds: payload.availableLaborSeconds,
-      inventory: enterprise?.inventory ?? agent.inventory,
-      educationScore: agent.educationScore,
-      ...(educationLevel === undefined ? {} : { educationLevel }),
-    },
-    rng: createSeededRandom(createProductionRewardSeed({ input, payload, agent })),
-    goods: input.goods,
-    ...(input.recipeOverrides === undefined ? {} : { recipeOverrides: input.recipeOverrides }),
-    ...(input.productionEfficiency === undefined
-      ? {}
-      : { productionEfficiency: input.productionEfficiency }),
-  });
-
-  if (productionPlan.status === 'rejected') {
-    return rejectCommand(
-      input,
-      'AgentProduce',
-      productionPlan.short === undefined
-        ? `${productionPlan.reason}: ${productionPlan.detail}`
-        : refusal('goods-short', productionPlan.short),
-    );
-  }
-
-  const resourceSettlement =
-    input.renewableResources === undefined
-      ? undefined
-      : evaluateWorldRenewableResourceProduction({
-          projection: input.projection,
-          agentLocationId: agent.locationId,
-          commodityName: payload.commodityName,
-          outputQuantity: productionPlan.produced[payload.commodityName] ?? payload.quantity,
-          policy: input.renewableResources,
-        });
-  if (resourceSettlement?.extraction.status === 'rejected') {
-    return rejectCommand(
-      input,
-      'AgentProduce',
-      `insufficient-renewable-resource: ${payload.commodityName} requires ${resourceSettlement.extraction.requiredStock}, available ${resourceSettlement.extraction.availableStock}`,
-    );
-  }
-
-  const events: WorldEvent[] = [];
-  if (resourceSettlement !== undefined && resourceSettlement.extraction.status === 'accepted') {
-    if (resourceSettlement.regeneration !== undefined) {
-      events.push(
-        makeEvent(input, events.length, 'RenewableResourceRegenerated', {
-          regionId: resourceSettlement.regionId,
-          commodityName: resourceSettlement.regeneration.commodityName,
-          previousStock: resourceSettlement.regeneration.previousStock,
-          nextStock: resourceSettlement.regeneration.nextStock,
-          regeneratedStock: resourceSettlement.regeneration.regeneratedStock,
-          carryingCapacity: resourceSettlement.regeneration.carryingCapacity,
-          cadenceCount: resourceSettlement.cadenceCount,
-          settledThrough: resourceSettlement.lastRegenerationAt,
-          policyVersion: resourceSettlement.regeneration.policyVersion,
-        }),
-      );
-    }
-    events.push(
-      makeEvent(input, events.length, 'RenewableResourceExtracted', {
-        regionId: resourceSettlement.regionId,
-        commodityName: resourceSettlement.extraction.commodityName,
-        producerAgentId: agent.agentId,
-        outputQuantity: resourceSettlement.extraction.outputQuantity,
-        extractedStock: resourceSettlement.extraction.extractedStock,
-        previousStock: resourceSettlement.extraction.previousStock,
-        nextStock: resourceSettlement.extraction.nextStock,
-        carryingCapacity: resourceSettlement.extraction.carryingCapacity,
-        lastRegenerationAt: resourceSettlement.lastRegenerationAt,
-        policyVersion: resourceSettlement.extraction.policyVersion,
-        ...(enterprise === undefined ? {} : { enterpriseId: enterprise.enterpriseId }),
-      }),
-    );
-  }
-  events.push(
-    makeEvent(input, events.length, 'CommodityProduced', {
-      agentId: agent.agentId,
-      produced: productionPlan.produced,
-      consumedInputs: productionPlan.consumedInputs,
-      energyCost: productionPlan.energyCost,
-      satietyCost: productionPlan.satietyCost,
-      laborSeconds: productionPlan.laborSeconds,
-      ...(productionPlan.productionEfficiency === undefined
-        ? {}
-        : { productionEfficiency: productionPlan.productionEfficiency }),
-      ...(enterprise === undefined ? {} : { enterpriseId: enterprise.enterpriseId }),
-    }),
-  );
-  events.push(
-    makeAgentActivityTimeCommittedEvent(input, events.length, {
-      agentId: agent.agentId,
-      activity: 'production',
-      commandType: 'AgentProduce',
-      durationSeconds: productionPlan.laborSeconds,
-    }),
-  );
-  events.push(
-    makeMemoryEvent(input, events.length, {
-      summary: `Produced ${payload.quantity} ${payload.commodityName}.`,
-      status: 'succeeded',
-      tags: ['produce', payload.commodityName],
-      consolidationHint: {
-        kind: 'habit',
-        patternKey: `produce:${payload.commodityName}`,
-        statement: `Produces ${payload.commodityName} when resources are available.`,
-      },
-    }),
-  );
-  return events;
-}
-
-function createProductionRewardSeed(input: {
-  readonly input: Parameters<typeof handleAgentProduceCommand>[0];
-  readonly payload: { readonly commodityName: string; readonly quantity: number };
-  readonly agent: WorldAgentState;
-}): string {
-  return [
-    'production-reward',
-    ...(input.input.randomSeed === undefined ? [] : [input.input.randomSeed]),
-    input.input.command.simulationId,
-    input.input.command.id,
-    input.input.projection.clock.now,
-    input.agent.agentId,
-    input.payload.commodityName,
-    input.payload.quantity,
-  ].join(':');
 }

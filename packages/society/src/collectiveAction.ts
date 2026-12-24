@@ -22,18 +22,6 @@ export type CollectiveActionPolicy = {
   readonly source?: string;
 };
 
-/** Threshold decision for one petition's current signature count. */
-export function evaluatePetitionThreshold(input: {
-  readonly signatureCount: number;
-  readonly policy: CollectiveActionPolicy;
-}): boolean {
-  assertValidCollectiveActionPolicy(input.policy);
-  if (!Number.isInteger(input.signatureCount) || input.signatureCount < 0) {
-    throw new Error('petition signatureCount must be a non-negative integer');
-  }
-  return input.signatureCount >= input.policy.petitionSignatureThreshold;
-}
-
 export function assertValidCollectiveActionPolicy(policy: CollectiveActionPolicy): void {
   if (policy.policyVersion.trim().length === 0) {
     throw new Error('collective action policyVersion must not be empty');

@@ -21,10 +21,6 @@ export function asLocationId(value: string): LocationId {
   return value as LocationId;
 }
 
-export function asConversationId(value: string): ConversationId {
-  return value as ConversationId;
-}
-
 export function asCommandId(value: string): CommandId {
   return value as CommandId;
 }

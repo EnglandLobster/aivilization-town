@@ -92,23 +92,6 @@ function describeTownPulseEvent(
         detail: event.payload.cause,
       };
     }
-    case 'AgentRegistered':
-      return {
-        sequence: event.sequence,
-        occurredAt: event.occurredAt,
-        kind: 'arrival',
-        subjectAgentId: event.payload.agentId,
-        ...(event.payload.displayName.length === 0
-          ? {}
-          : { subjectDisplayName: event.payload.displayName }),
-      };
-    case 'PetitionThresholdReached':
-      return {
-        sequence: event.sequence,
-        occurredAt: event.occurredAt,
-        kind: 'petition-threshold',
-        detail: event.payload.topic,
-      };
     case 'WeatherChanged':
       return {
         sequence: event.sequence,

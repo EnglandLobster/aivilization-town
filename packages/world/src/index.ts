@@ -20,7 +20,6 @@ export * from './projection';
 export * from './mood';
 export * from './policyReadViews';
 export * from './regionalMarkets';
-export * from './renewableResources';
 export * from './serviceQuality';
 export * from './spatial';
 export { countAgentsAtLocation, countTransitReservations } from './locationOccupancy';
@@ -196,7 +195,6 @@ export {
   workRoomAt,
 } from './townFacilities';
 export * from './shopfronts';
-export { townBankRepayDefaultedLoanRefusal } from './handlers/credit';
 export { resolveSleepRecoveryMultiplier } from './handlers/physiology';
 export * from './firmProduction';
 export * from './standingCrops';

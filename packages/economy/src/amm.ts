@@ -1,4 +1,4 @@
-import { assertCents, formatYuan } from '@aivilization/sim-core';
+import { assertCents } from '@aivilization/sim-core';
 
 export type AmmPool = {
   readonly commodity: string;
@@ -121,137 +121,6 @@ function leastCurrencyReserve(commodityReserve: number, before: AmmPool): number
  */
 export const AMM_EXECUTION_VERSION = 'amm-execution-v1';
 
-export type AmmExecutionRefusalReason =
-  | 'max-currency-in-exceeded'
-  | 'min-currency-out-not-met'
-  | 'min-commodity-out-not-met';
-
-export type AmmExecutionResult =
-  | { readonly status: 'filled'; readonly trade: AmmTradeResult }
-  | {
-      readonly status: 'refused';
-      readonly reason: AmmExecutionRefusalReason;
-      readonly message: string;
-      /** The limit the trader set. */
-      readonly limit: number;
-      /** What the pool would have done: the latest quote for the same request. */
-      readonly quote: AmmTradeResult;
-    };
-
-/** Buy `commodityAmount` units; refused when it would cost more than `maxCurrencyIn`. */
-export function executeAmmBuy(
-  pool: AmmPool,
-  commodityAmount: number,
-  options: { readonly maxCurrencyIn?: number } = {},
-): AmmExecutionResult {
-  assertPositiveFinite(commodityAmount, 'commodityAmount');
-  if (commodityAmount >= pool.commodityReserve) {
-    throw new Error('cannot buy entire pool reserve');
-  }
-  // The pool must not record more goods than it still holds.
-  const commodityReserveAfter = lowerWhile(
-    pool.commodityReserve - commodityAmount,
-    (reserve) => pool.commodityReserve - reserve < commodityAmount,
-  );
-  if (!(commodityReserveAfter < pool.commodityReserve)) {
-    throw new Error('buy is too small to cost anything after rounding');
-  }
-  const trade = buyAt(pool, commodityReserveAfter);
-  if (options.maxCurrencyIn !== undefined) {
-    assertNonNegativeFinite(options.maxCurrencyIn, 'maxCurrencyIn');
-    if (trade.currencyDelta > options.maxCurrencyIn) {
-      return refused('max-currency-in-exceeded', options.maxCurrencyIn, trade, 'cost', 'above');
-    }
-  }
-  return { status: 'filled', trade };
-}
-
-/** Sell `commodityAmount` units; refused when it would pay less than `minCurrencyOut`. */
-export function executeAmmSell(
-  pool: AmmPool,
-  commodityAmount: number,
-  options: { readonly minCurrencyOut?: number } = {},
-): AmmExecutionResult {
-  assertPositiveFinite(commodityAmount, 'commodityAmount');
-  // The pool must not record more goods than it received.
-  const commodityReserveAfter = lowerWhile(
-    pool.commodityReserve + commodityAmount,
-    (reserve) => reserve - pool.commodityReserve > commodityAmount,
-  );
-  if (!(commodityReserveAfter > pool.commodityReserve)) {
-    throw new Error('sell is too small to pay out a cent');
-  }
-  const trade = sellAt(pool, commodityReserveAfter);
-  if (options.minCurrencyOut !== undefined) {
-    assertNonNegativeFinite(options.minCurrencyOut, 'minCurrencyOut');
-    if (-trade.currencyDelta < options.minCurrencyOut) {
-      return refused('min-currency-out-not-met', options.minCurrencyOut, trade, 'pay', 'below');
-    }
-  }
-  return { status: 'filled', trade };
-}
-
-/**
- * Spend exactly `currencyBudget` cents on the pool's commodity: the pool takes the whole budget and
- * pays out `commodityReserve − k / (currencyReserve + budget)` units, rounded against the trader.
- * Refused when that is fewer than `minCommodityOut`.
- */
-export function buyWithCurrency(
-  pool: AmmPool,
-  currencyBudget: number,
-  options: { readonly minCommodityOut?: number } = {},
-): AmmExecutionResult {
-  assertPositiveFinite(currencyBudget, 'currencyBudget');
-  assertCents(currencyBudget, 'currencyBudget');
-  const currencyReserveAfter = pool.currencyReserve + currencyBudget;
-  const commodityReserveAfter = raiseUntilInvariant(
-    getInvariant(pool) / currencyReserveAfter,
-    currencyReserveAfter,
-    pool,
-  );
-  if (!(commodityReserveAfter < pool.commodityReserve)) {
-    throw new Error('currencyBudget is too small to buy any commodity');
-  }
-  const trade = tradeResult(pool, commodityReserveAfter, currencyReserveAfter);
-  if (options.minCommodityOut !== undefined) {
-    assertNonNegativeFinite(options.minCommodityOut, 'minCommodityOut');
-    if (-trade.commodityDelta < options.minCommodityOut) {
-      return refused(
-        'min-commodity-out-not-met',
-        options.minCommodityOut,
-        trade,
-        'deliver',
-        'below',
-      );
-    }
-  }
-  return { status: 'filled', trade };
-}
-
-function refused(
-  reason: AmmExecutionRefusalReason,
-  limit: number,
-  quote: AmmTradeResult,
-  verb: string,
-  side: 'above' | 'below',
-): AmmExecutionResult {
-  const actual =
-    reason === 'max-currency-in-exceeded'
-      ? quote.currencyDelta
-      : reason === 'min-currency-out-not-met'
-        ? -quote.currencyDelta
-        : -quote.commodityDelta;
-  // Money reads in yuan here: the message is what a trader is shown.
-  const shown = (value: number) => (verb === 'deliver' ? String(value) : formatYuan(value));
-  return {
-    status: 'refused',
-    reason,
-    message: `the pool would ${verb} ${shown(actual)}, ${side} the limit ${shown(limit)} (spot now ${formatYuan(quote.spotPriceBefore)})`,
-    limit,
-    quote,
-  };
-}
-
 /** A trade result from the pool before and the recorded reserves after (the deltas follow). */
 function tradeResult(
   pool: AmmPool,
@@ -283,23 +152,6 @@ function tradeResult(
   };
 }
 
-/**
- * Smallest `value' ≥ value` (in whole ulps) with `value' × other ≥ commodityReserve ×
- * currencyReserve` of the pool before, compared exactly (not after rounding the products).
- */
-function raiseUntilInvariant(value: number, other: number, before: AmmPool): number {
-  let raised = value;
-  for (
-    let step = 0;
-    !exactProductAtLeast(raised, other, before.commodityReserve, before.currencyReserve);
-    step++
-  ) {
-    if (step > 64) throw new Error('amm rounding did not converge');
-    raised = nextUp(raised);
-  }
-  return raised;
-}
-
 /** Whether `a × b ≥ c × d` in exact arithmetic (positive finite operands, no overflow). */
 function exactProductAtLeast(a: number, b: number, c: number, d: number): boolean {
   const [p1, e1] = twoProduct(a, b);
@@ -320,37 +172,6 @@ function split(a: number): readonly [number, number] {
   const c = 134_217_729 * a; // 2^27 + 1
   const hi = c - (c - a);
   return [hi, a - hi];
-}
-
-/** Steps a positive reserve down by whole ulps while `tooHigh` holds. */
-function lowerWhile(value: number, tooHigh: (value: number) => boolean): number {
-  let lowered = value;
-  for (let step = 0; tooHigh(lowered); step++) {
-    if (step > 64) throw new Error('amm rounding did not converge');
-    lowered = nextDown(lowered);
-  }
-  return lowered;
-}
-
-const ulpView = new DataView(new ArrayBuffer(8));
-/** The next representable double above a positive finite `value`. */
-function nextUp(value: number): number {
-  ulpView.setFloat64(0, value);
-  ulpView.setBigUint64(0, ulpView.getBigUint64(0) + 1n);
-  return ulpView.getFloat64(0);
-}
-
-/** The next representable double below a positive finite `value`. */
-function nextDown(value: number): number {
-  ulpView.setFloat64(0, value);
-  ulpView.setBigUint64(0, ulpView.getBigUint64(0) - 1n);
-  return ulpView.getFloat64(0);
-}
-
-function assertNonNegativeFinite(value: number, name: string): void {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new Error(`${name} must be a non-negative finite number`);
-  }
 }
 
 function assertPositiveFinite(value: number, name: string): void {

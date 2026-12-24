@@ -1,5 +1,5 @@
 import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
-import { sellToPool, evaluateExternalExportPrice } from '@aivilization/economy';
+import { evaluateExternalExportPrice } from '@aivilization/economy';
 import { expect, test } from 'vitest';
 import {
   applyWorldEvent,
@@ -28,13 +28,7 @@ const policies: WorldCommandPolicies = {
     rules: { 'Apple Pie': { kind: 'consumable', utilityPoints: 5 } },
   },
 };
-test.each([
-  'AgentEat',
-  'AgentConsume',
-  'AgentGiveResource',
-  'AgentTrade',
-  'AgentExportCommodity',
-] as const)(
+test.each(['AgentEat', 'AgentConsume', 'AgentGiveResource', 'AgentExportCommodity'] as const)(
   'actual sharing remainder can be used through %s without creating inventory',
   (type) => {
     const initial = createWorldProjection({
@@ -76,7 +70,6 @@ test.each([
           payload: {
             commodityName: 'Apple Pie',
             quantity,
-            ...(kind === 'AgentTrade' ? { side: 'sell' } : {}),
             ...(kind === 'AgentGiveResource' ? { targetAgentId: 'neighbor' } : {}),
           },
         }),
@@ -95,13 +88,6 @@ test.each([
     expect(world.agents.cook!.inventory).toEqual({});
     if (type === 'AgentEat') expect(world.agents.cook!.physiology.satiety).toBe(available * 10);
     if (type === 'AgentGiveResource') expect(world.agents.neighbor!.inventory['Apple Pie']).toBe(1);
-    if (type === 'AgentTrade') {
-      const trade = events.find((e) => e.type === 'TradeExecuted')!;
-      const expected = sellToPool(before.marketPools['Apple Pie']!, available);
-      expect(trade.payload.commodityQuantity).toBe(available);
-      expect(trade.payload.poolAfter).toEqual(expected.poolAfter);
-      expect(trade.payload.currencyQuantity).toBe(-expected.currencyDelta);
-    }
     if (type === 'AgentExportCommodity') {
       const trade = events.find((e) => e.type === 'ExternalTradeExecuted')!;
       const expected = evaluateExternalExportPrice({

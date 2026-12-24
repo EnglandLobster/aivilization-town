@@ -109,14 +109,6 @@ export function executeOpenWorldTool(input: {
   if (definition === undefined) throw new ToolRefusal('unknown-world-capability');
   const payload = {
     ...input.args,
-    ...(definition.commandType === 'AgentTrade' && input.policies.regionalMarkets?.enabled
-      ? {
-          regionId: resolveAgentRegion({
-            projection: input.state.world,
-            agentLocationId: input.state.world.agents[input.actorId]?.locationId ?? null,
-          }),
-        }
-      : {}),
     ...(definition.commandType === 'AgentEat' ? eatenAtHome(input) : {}),
     ...(definition.commandType === 'AgentStudy'
       ? { educationRatePerSecond: CANONICAL_EDUCATION_RATE_PER_SECOND }

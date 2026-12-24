@@ -1,23 +1,8 @@
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { publicHousingSource } from '../publicHousing';
 import { hasActiveFormalEmployment } from './enterprise';
-import { enterpriseMayOperate, ownsAlone } from '@aivilization/enterprise';
-import {
-  buyFromPool,
-  buyWithCurrency,
-  economicAccount,
-  executeAmmBuy,
-  executeAmmSell,
-  formatYuan,
-  getInventoryQuantity,
-  resolveInventoryRequest,
-  sellToPool,
-  type AmmExecutionResult,
-  type AmmTradeResult,
-  type InventoryQuantityResolution,
-} from '@aivilization/economy';
+import { getInventoryQuantity, resolveInventoryRequest } from '@aivilization/economy';
 import type { CommandEnvelope } from '@aivilization/sim-core';
-import { isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   publicEmploymentAtCycle,
   publicEmploymentQuota,
@@ -27,27 +12,21 @@ import {
   evaluateOccupationApplication,
   evaluateResourceTransferSocialOutcome,
   evaluateResidentialTierUpgrade,
-  evaluateTradeTax,
   type EducationSystemPolicy,
   type OccupationCatalog,
   type RecruitmentCyclePolicy,
   type ResidentialTierUpgradePolicy,
-  type TaxPolicy,
 } from '@aivilization/society';
 import {
   assertAgentApplyJobPayload,
   assertAgentGiveResourcePayload,
-  assertAgentTradePayload,
   assertAgentUpgradeResidentialTierPayload,
 } from '../commands';
 import type { WorldEvent } from '../events';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { sortedPopulationEducationScores } from '../policyReadViews';
-import { resolveAgentRegion, resolveMarketPool, resolveMarketPoolKey } from '../regionalMarkets';
 import type { SocialMattersPolicy } from '../matters';
-import { appendMatterFulfillmentEvents } from './matters';
 import {
-  makeAgentActivityTimeCommittedEvent,
   makeEvent,
   makeMemoryEvent,
   parsePayload,
@@ -60,7 +39,6 @@ import { resolveEffectiveApplicationEducationScore } from './occupationQualifica
 export function handleAgentGiveResourceCommand(input: {
   readonly command: CommandEnvelope<'AgentGiveResource', unknown>;
   readonly projection: WorldProjection;
-  readonly socialMatters?: SocialMattersPolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const sourceAgent = resolveCommandAgent(input.projection, input.command);
@@ -171,314 +149,6 @@ export function handleAgentGiveResourceCommand(input: {
   ];
   // World-verified fulfillment: the transfer itself counts as delivery
   // progress against any matching assigned matter (never self-report).
-  appendMatterFulfillmentEvents({
-    input,
-    events,
-    sourceAgentId: sourceAgent.agentId,
-    targetAgentId: targetAgent.agentId,
-    commodityName: payload.commodityName,
-    quantity: resolved.quantity,
-    transferEventId: `${input.command.id}:event:0`,
-    ...(input.socialMatters === undefined ? {} : { policy: input.socialMatters }),
-  });
-  return events;
-}
-
-export function handleAgentTradeCommand(input: {
-  readonly command: CommandEnvelope<'AgentTrade', unknown>;
-  readonly projection: WorldProjection;
-  readonly activityDurationSeconds?: number;
-  readonly regionalMarketsEnabled?: boolean;
-  readonly tax?: TaxPolicy;
-  readonly nextSequence: number;
-}): WorldEvent[] {
-  const agent = resolveCommandAgent(input.projection, input.command);
-  const payloadResult = parsePayload(() => assertAgentTradePayload(input.command.payload));
-  if (payloadResult.status === 'invalid') {
-    return rejectCommand(input, 'AgentTrade', payloadResult.reason);
-  }
-
-  const payload = payloadResult.payload;
-  const enterprise =
-    payload.enterpriseId === undefined
-      ? undefined
-      : input.projection.enterprises[payload.enterpriseId];
-  if (payload.enterpriseId !== undefined) {
-    if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
-      return rejectCommand(input, 'AgentTrade', refusal('enterprise-closed'));
-    }
-    if (!enterpriseMayOperate(enterprise, agent.agentId, 'trade')) {
-      return rejectCommand(input, 'AgentTrade', refusal('enterprise-not-yours-to-trade'));
-    }
-  }
-  const regionalMarketsEnabled = input.regionalMarketsEnabled === true;
-
-  // Resolve which regional pool the trade settles against. When regional
-  // markets are disabled this always resolves to the default region, so the
-  // pool key is the bare commodity name — identical to the legacy global lookup.
-  const agentRegionId = resolveAgentRegion({
-    projection: input.projection,
-    agentLocationId: agent.locationId,
-  });
-  const requestedRegionId = regionalMarketsEnabled
-    ? (payload.regionId ?? agentRegionId)
-    : undefined;
-
-  if (regionalMarketsEnabled) {
-    // Co-location gate: an agent may only trade against the region it currently
-    // stands in. This is the friction that makes regional price divergence
-    // durable — exploiting a cheaper foreign region requires physically moving
-    // there first. It mirrors the existing co-location gate used by conversation
-    // and resource transfer. A locationless agent is treated as standing in the
-    // default region and may still trade there.
-    if (
-      agent.locationId !== null &&
-      payload.regionId !== undefined &&
-      payload.regionId !== agentRegionId
-    ) {
-      return rejectCommand(
-        input,
-        'AgentTrade',
-        `trade-requires-regional-co-location: agent in region ${agentRegionId}, requested ${payload.regionId}`,
-      );
-    }
-  }
-
-  const pool = resolveMarketPool(input.projection, {
-    regionId: requestedRegionId,
-    commodity: payload.commodityName,
-  });
-  if (pool === undefined) {
-    const regionHint =
-      regionalMarketsEnabled && requestedRegionId !== undefined
-        ? ` in region ${requestedRegionId}`
-        : '';
-    return rejectCommand(
-      input,
-      'AgentTrade',
-      `missing AMM pool for ${payload.commodityName}${regionHint}`,
-    );
-  }
-  // amm-execution-v1 (town safeguards): rounding against the trader, slippage limits, budget buys.
-  const execution = input.projection.townSafeguards?.policy.ammExecution;
-  if (
-    !execution &&
-    (payload.maxCurrencyIn !== undefined ||
-      payload.minCurrencyOut !== undefined ||
-      payload.currencyBudget !== undefined)
-  )
-    return rejectCommand(input, 'AgentTrade', 'amm-execution-v1-not-enabled');
-  const executed = (
-    run: () => AmmExecutionResult,
-  ):
-    | { readonly trade: AmmTradeResult }
-    | { readonly refused: RefusalReason }
-    | { readonly invalid: RefusalReason } => {
-    const result = parsePayload(run);
-    if (result.status === 'invalid') return { invalid: result.reason };
-    if (result.payload.status === 'filled') return { trade: result.payload.trade };
-    const quote = result.payload.quote;
-    const { reason, message } = result.payload;
-    const limitCents = payload.side === 'buy' ? payload.maxCurrencyIn : payload.minCurrencyOut;
-    return {
-      refused:
-        limitCents !== undefined &&
-        (reason === 'max-currency-in-exceeded' || reason === 'min-currency-out-not-met')
-          ? refusal('price-limit-missed', {
-              side: payload.side,
-              limitCents,
-              quotedCents: Math.abs(quote.currencyDelta),
-            })
-          : `${reason}: ${message} (quote: ${Math.abs(quote.commodityDelta)} ${payload.commodityName} for ${formatYuan(Math.abs(quote.currencyDelta))}, spot after ${quote.spotPriceAfter})`,
-    };
-  };
-  if (payload.side === 'buy') {
-    let trade: AmmTradeResult;
-    if (execution) {
-      const outcome = executed(() =>
-        payload.currencyBudget !== undefined
-          ? buyWithCurrency(pool, payload.currencyBudget, { minCommodityOut: payload.quantity })
-          : executeAmmBuy(pool, payload.quantity, {
-              ...(payload.maxCurrencyIn === undefined
-                ? {}
-                : { maxCurrencyIn: payload.maxCurrencyIn }),
-            }),
-      );
-      if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
-      if ('refused' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refused);
-      trade = outcome.trade;
-    } else {
-      const tradeResult = parsePayload(() => buyFromPool(pool, payload.quantity));
-      if (tradeResult.status === 'invalid') {
-        return rejectCommand(input, 'AgentTrade', tradeResult.reason);
-      }
-      trade = tradeResult.payload;
-    }
-    const currencyRequired = trade.currencyDelta;
-    const required = currencyRequired;
-    const availableBalance = enterprise?.balance ?? agent.balance;
-    if (availableBalance < required) {
-      return rejectCommand(
-        input,
-        'AgentTrade',
-        refusal('balance-short', { requiredCents: required, availableCents: availableBalance }),
-      );
-    }
-
-    return createTradeEvents(
-      input,
-      payload.side,
-      payload.commodityName,
-      // A budget buy delivers what the budget bought; a sized buy exactly what was asked (the
-      // pool-favoring reserve never records more goods than it still holds).
-      payload.currencyBudget !== undefined ? -trade.commodityDelta : payload.quantity,
-      currencyRequired,
-      trade,
-      input.activityDurationSeconds,
-      requestedRegionId,
-      input.tax,
-      payload.enterpriseId,
-      undefined,
-    );
-  }
-
-  const available = getInventoryQuantity(
-    enterprise?.inventory ?? agent.inventory,
-    payload.commodityName,
-  );
-  const resolved = resolveInventoryRequest(available, payload.quantity);
-  if (!resolved) {
-    return rejectCommand(
-      input,
-      'AgentTrade',
-      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}${
-        enterprise === undefined
-          ? heldStockHint(input.projection, agent.agentId, payload.commodityName)
-          : ''
-      }`,
-    );
-  }
-
-  let trade: AmmTradeResult;
-  if (execution) {
-    const outcome = executed(() =>
-      executeAmmSell(pool, resolved.quantity, {
-        ...(payload.minCurrencyOut === undefined ? {} : { minCurrencyOut: payload.minCurrencyOut }),
-      }),
-    );
-    if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
-    if ('refused' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refused);
-    trade = outcome.trade;
-  } else {
-    const tradeResult = parsePayload(() => sellToPool(pool, resolved.quantity));
-    if (tradeResult.status === 'invalid') {
-      return rejectCommand(input, 'AgentTrade', tradeResult.reason);
-    }
-    trade = tradeResult.payload;
-  }
-
-  const poolProceeds = -trade.currencyDelta;
-  if (poolProceeds <= 0)
-    return rejectCommand(input, 'AgentTrade', 'trade-net-proceeds-non-positive');
-  return createTradeEvents(
-    input,
-    payload.side,
-    payload.commodityName,
-    resolved.quantity,
-    poolProceeds,
-    trade,
-    input.activityDurationSeconds,
-    requestedRegionId,
-    input.tax,
-    payload.enterpriseId,
-    resolved.quantityResolution,
-  );
-}
-
-/**
- * P1-9: a seller short of goods in hand may hold them in a stock of their own (a workshop's, a
- * storehouse's). Points at each such open stock holding the commodity: where it is, its id, how
- * much it holds, and the command that takes the goods out. Empty when there is none. Reads only.
- */
-function heldStockHint(w: WorldProjection, agentId: string, commodity: string): string {
-  return '';
-}
-
-function createTradeEvents(
-  input: {
-    readonly command: CommandEnvelope<'AgentTrade', unknown>;
-    readonly projection: WorldProjection;
-    readonly nextSequence: number;
-  },
-  side: 'buy' | 'sell',
-  commodityName: string,
-  commodityQuantity: number,
-  currencyQuantity: number,
-  tradeResult: AmmTradeResult,
-  activityDurationSeconds: number | undefined,
-  regionId: string | undefined,
-  tax: TaxPolicy | undefined,
-  enterpriseId: string | undefined,
-  quantityResolution?: InventoryQuantityResolution,
-): WorldEvent[] {
-  const agent = resolveCommandAgent(input.projection, input.command);
-  const enterprise =
-    enterpriseId === undefined ? undefined : input.projection.enterprises[enterpriseId];
-  const tradeTax =
-    side === 'sell' && tax !== undefined
-      ? evaluateTradeTax({ saleProceeds: currencyQuantity, policy: tax })
-      : 0;
-
-  const events: WorldEvent[] = [
-    makeEvent(input, 0, 'TradeExecuted', {
-      agentId: agent.agentId,
-      side,
-      commodityName,
-      commodityQuantity,
-      ...(quantityResolution ? { quantityResolution } : {}),
-      currencyQuantity,
-      poolAfter: tradeResult.poolAfter,
-      moneySupplyDelta: tradeResult.moneySupplyDelta,
-      effectivePrice: tradeResult.effectivePrice,
-      spotPriceBefore: tradeResult.spotPriceBefore,
-      spotPriceAfter: tradeResult.spotPriceAfter,
-      slippageRatio: tradeResult.slippageRatio,
-      invariantBefore: tradeResult.invariantBefore,
-      invariantAfter: tradeResult.invariantAfter,
-      ...(regionId === undefined ? {} : { regionId }),
-      ...(enterpriseId === undefined ? {} : { enterpriseId }),
-    }),
-  ];
-  if (activityDurationSeconds !== undefined) {
-    events.push(
-      makeAgentActivityTimeCommittedEvent(input, events.length, {
-        agentId: agent.agentId,
-        activity: 'trade',
-        commandType: 'AgentTrade',
-        durationSeconds: activityDurationSeconds,
-      }),
-    );
-  }
-  if (tradeTax > 0) {
-    events.push(
-      makeEvent(input, events.length, 'TradeTaxCharged', {
-        agentId: agent.agentId,
-        commodityName,
-        saleProceeds: currencyQuantity,
-        amount: tradeTax,
-        previousBalance: (enterprise?.balance ?? agent.balance) + currencyQuantity,
-        nextBalance: (enterprise?.balance ?? agent.balance) + currencyQuantity - tradeTax,
-        ...(enterpriseId === undefined ? {} : { enterpriseId }),
-      }),
-    );
-  }
-  events.push(
-    makeMemoryEvent(input, events.length, {
-      summary: `${side === 'buy' ? 'Bought' : 'Sold'} ${commodityQuantity} ${commodityName}.`,
-      status: 'succeeded',
-      tags: ['trade', side, commodityName],
-    }),
-  );
   return events;
 }
 

@@ -1,4 +1,4 @@
-import { differenceIndex, registerTableIndex, type LocationId } from '@aivilization/sim-core';
+import { differenceIndex, type LocationId } from '@aivilization/sim-core';
 
 import type { WorldAgentState, WorldAgentTransitState } from './projection';
 
@@ -12,36 +12,6 @@ import type { WorldAgentState, WorldAgentTransitState } from './projection';
 
 type AgentsRecord = Readonly<Record<string, WorldAgentState>>;
 type TransitRecord = Readonly<Record<string, WorldAgentTransitState>>;
-
-const NO_AGENTS: readonly WorldAgentState[] = [];
-
-const occupantsByAgents = registerTableIndex(
-  new WeakMap<AgentsRecord, ReadonlyMap<LocationId, WorldAgentState[]>>(),
-);
-
-/**
- * Agents whose current location is `locationId`, in projection order (the order
- * of `Object.values(agents)`), so filters and stable sorts over the result match
- * a full scan exactly.
- */
-export function listAgentsAtLocation(
-  agents: AgentsRecord,
-  locationId: LocationId,
-): readonly WorldAgentState[] {
-  let index = occupantsByAgents.get(agents);
-  if (index === undefined) {
-    const occupants = new Map<LocationId, WorldAgentState[]>();
-    for (const agent of Object.values(agents)) {
-      if (agent.locationId === null) continue;
-      const present = occupants.get(agent.locationId);
-      if (present === undefined) occupants.set(agent.locationId, [agent]);
-      else present.push(agent);
-    }
-    occupantsByAgents.set(agents, occupants);
-    index = occupants;
-  }
-  return index.get(locationId) ?? NO_AGENTS;
-}
 
 /**
  * In-flight travels, kept current by difference (W5.F, RFC W5 §7.1 E5): the per-destination

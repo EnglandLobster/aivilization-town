@@ -1,12 +1,11 @@
 import { refusal, type CommandEnvelope } from '@aivilization/sim-core';
-import { assertAgentMoveToPayload, assertAgentObserveLocationPayload } from '../commands';
+import { assertAgentMoveToPayload } from '../commands';
 import type { WorldEvent } from '../events';
 import { standingRoomOf, type WorldProjection } from '../projection';
 import {
   activeTransitFlows,
   countAgentsAtLocation,
   countTransitReservations,
-  listAgentsAtLocation,
 } from '../locationOccupancy';
 import { resolveSpatialRoute, TOWN_SPATIAL_GRAPH_POLICY_VERSION } from '../spatial';
 import { TOWN_WALKING_SPEED_M_PER_SECOND } from '../townRoadNetwork';
@@ -19,7 +18,6 @@ import {
   parsePayload,
   rejectCommand,
   resolveCommandAgent,
-  stableUnique,
 } from './shared';
 
 /**
@@ -226,65 +224,6 @@ export function handleAgentMoveToCommand(input: {
     }),
   );
   return events;
-}
-
-export function handleAgentObserveLocationCommand(input: {
-  readonly command: CommandEnvelope<'AgentObserveLocation', unknown>;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-}): WorldEvent[] {
-  const agent = resolveCommandAgent(input.projection, input.command);
-  const payloadResult = parsePayload(() =>
-    assertAgentObserveLocationPayload(input.command.payload),
-  );
-  if (payloadResult.status === 'invalid') {
-    return rejectCommand(input, 'AgentObserveLocation', payloadResult.reason);
-  }
-
-  if (agent.locationId === null) {
-    return rejectCommand(input, 'AgentObserveLocation', 'agent location is unknown');
-  }
-  const location = input.projection.locations[agent.locationId];
-  if (location === undefined) {
-    return rejectCommand(
-      input,
-      'AgentObserveLocation',
-      `unknown current location ${agent.locationId}`,
-    );
-  }
-
-  const observedAgentIds = listAgentsAtLocation(input.projection.agents, agent.locationId)
-    .filter((candidate) => candidate.agentId !== agent.agentId)
-    .map((candidate) => candidate.agentId)
-    .sort((left, right) => left.localeCompare(right));
-  const focus = payloadResult.payload.focus;
-  const nearbySummary =
-    observedAgentIds.length === 0 ? 'no agents nearby' : `${observedAgentIds.join(', ')} nearby`;
-
-  return [
-    makeEvent(input, 0, 'LocationObserved', {
-      agentId: agent.agentId,
-      locationId: location.locationId,
-      locationName: location.name,
-      observedAgentIds,
-      activityAffinities: [...location.activityAffinities],
-      ...(focus === undefined ? {} : { focus }),
-    }),
-    makeMemoryEvent(input, 1, {
-      kind: 'observation',
-      summary: `Observed ${location.name} with ${nearbySummary}.${
-        focus === undefined ? '' : ` Focus: ${focus}.`
-      }`,
-      status: 'observed',
-      tags: stableUnique([
-        'observe',
-        location.locationId,
-        location.kind,
-        ...location.activityAffinities,
-        ...observedAgentIds,
-      ]),
-    }),
-  ];
 }
 
 export function appendCompletedTravelArrivals(input: {

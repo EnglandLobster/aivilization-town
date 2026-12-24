@@ -1,27 +1,6 @@
 import type { LifestyleTier } from './lifestyle';
 
 /**
- * Agent wellbeing (幸福感): a durable, authoritative scalar state variable per
- * agent, inspired by the Cities: Skylines II citizen Happiness system, where an
- * aggregated well-being value feeds citizen behavior and is itself fed by
- * health, wealth, employment, housing, and social factors. Here the value is
- * authoritative simulation state: the world settles it during time advancement
- * and persists every change as a WellbeingChanged event, so replays stay
- * deterministic.
- *
- * The evaluator is a pure function: previous value + factor snapshot + policy
- * -> next value. The instantaneous target is the policy baseline plus the sum
- * of per-factor contributions, clamped to [minValue, maxValue]; the durable
- * value converges toward that target by at most `convergencePerHour` per hour
- * of elapsed simulation time, snapping onto the target once the remaining gap
- * fits inside one step (so a settled agent reaches a fixed point and stops
- * emitting events instead of asymptotically approaching forever).
- */
-
-/** Derived wellbeing band view for decision contexts; never stored. */
-export type WellbeingBand = 'distressed' | 'low' | 'steady' | 'content' | 'thriving';
-
-/**
  * Band cut points, strictly increasing: value < distressedBelow → 'distressed',
  * < lowBelow → 'low', < contentBelow → 'steady', < thrivingBelow → 'content',
  * otherwise 'thriving'.

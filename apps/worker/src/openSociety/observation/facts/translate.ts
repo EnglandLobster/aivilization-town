@@ -151,12 +151,10 @@ const IGNORED_WORLD_EVENTS = new Set([
   'AgentResidenceChanged',
   'AgentRetired',
   'CommodityConsumed',
-  'CommodityProduced',
   'DocumentCreated',
   'DocumentDeleted',
   'DocumentUpdated',
   'DurableGoodExpired',
-  'EconomicCompositionRecorded',
   'EducationChanged',
   'EducationCompulsoryFeeCovered',
   'EducationExamApplicationSubmitted',
@@ -169,13 +167,10 @@ const IGNORED_WORLD_EVENTS = new Set([
   'EnterpriseEquipmentValued',
   'ExternalMarketRebalanced',
   'ExternalTradeBalancesDecayed',
-  'HousingCapacityExpanded',
   'IncomeTaxCharged',
   'InventoryChanged',
   'JobApplicationResolved',
   'JobApplicationSubmitted',
-  'LocationObserved',
-  'MarketPriceIndexRecorded',
   'MedicalTreatmentCharged',
   'MoodChanged',
   // Activities carry no money or goods by themselves; whatever they cost is linked through
@@ -193,10 +188,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   // shelf inventory leaves with the buyer; the channel/day fields don't add a money/goods fact.
   'PassersByServed',
   'PersonalCognitionUpdated',
-  'PetitionExpired',
-  'PetitionRaised',
-  'PetitionSigned',
-  'PetitionThresholdReached',
   'PhysiologicalDistressChanged',
   'PhysiologyChanged',
   'PublicBudgetSpent',
@@ -208,8 +199,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'RecruitmentCycleCompleted',
   'RegionalLandValueUpdated',
   'RegionalServiceQualityUpdated',
-  'RenewableResourceExtracted',
-  'RenewableResourceRegenerated',
   // Agreement steps (filing fees, obligation and court transfers) are balanced domestic transfers
   // already carried by their accounting transactions into the money-flow matrix; the v7 contract
   // has no neutral agreement-settlement fact family.
@@ -244,7 +233,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'SocialInteractionCompleted',
   'SubsidyPaid',
   'TownDayPhaseChanged',
-  'TradeTaxCharged',
   'WeatherChanged',
   'WagePaid',
   'PensionPaid',
@@ -272,20 +260,7 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentLogisticsCommitted',
   'ResidentRestSessionChanged',
   'ResidentPublicGovernanceCommitted',
-  'AgentRegistrationRejected',
   'ActionRejected',
-  'BulletinScheduled',
-  'BulletinPosted',
-  'MatterRaised',
-  'MatterResponded',
-  'MatterAssigned',
-  'MatterProgressed',
-  'MatterClosed',
-  'ConfrontationRecorded',
-  'AttackRecorded',
-  'InterventionRecorded',
-  'AgentOwnershipDeparted',
-  'AgentOwnershipArrived',
 ]);
 
 const IGNORED_INFORMATION_EVENTS = new Set([
@@ -856,9 +831,7 @@ function gapClassification(commit: OpenSocietyCommit): {
       counterparty: category === 'monetary-authority' ? 'monetary-authority' : 'outside',
     } as const;
   };
-  if (types.has('TradeExecuted')) return pick('market', 'trade');
   if (types.has('ExternalTradeExecuted')) return pick('external', 'external-trade');
-  if (types.has('AgentRegistered')) return pick('monetary-authority', 'runtime-agent-registration');
   if (
     types.has('WagePaid') ||
     types.has('SubsidyPaid') ||
@@ -871,8 +844,6 @@ function gapClassification(commit: OpenSocietyCommit): {
   if (types.has('ResidentStudyCommitted')) return pick('external', 'resident-study');
   if (types.has('MedicalTreatmentCharged') || types.has('PublicCareCharged'))
     return pick('external', 'medical-treatment');
-  if (types.has('AgentOwnershipArrived') || types.has('AgentOwnershipDeparted'))
-    return pick('external', 'partition-arrival');
   return pick('external', `unrecorded:${[...types].sort().join(',')}`);
 }
 
@@ -891,8 +862,6 @@ function translatedWorldType(type: string): boolean {
     case 'EnterpriseBankruptcyDeclared':
     case 'EnterpriseClosed':
     case 'AgentLocationChanged':
-    case 'AgentRegistered':
-    case 'TradeExecuted':
     case 'ExternalTradeExecuted':
     case 'JobAssigned':
     case 'ResidentPublicGovernanceCommitted':
@@ -1143,22 +1112,6 @@ function translateWorldEvent(
       });
       break;
     }
-    case 'AgentRegistered': {
-      const residentId = str(payload.agentId);
-      const to = after.world.agents[residentId ?? '']?.locationId;
-      if (residentId === undefined || to === null || to === undefined) break;
-      writer.emit({
-        kind: 'movement-arrival',
-        residentId,
-        toLocationId: to,
-        travelMode: 'other',
-        origin,
-      });
-      break;
-    }
-    case 'TradeExecuted':
-      translateAmmTrade(context, payload, origin);
-      break;
     case 'ExternalTradeExecuted':
       translateExternalTrade(context, payload, origin);
       break;
@@ -1194,40 +1147,6 @@ function translateWorldEvent(
       break;
   }
   return undefined;
-}
-
-function translateAmmTrade(
-  context: TranslateContext,
-  payload: Record<string, unknown>,
-  origin: { eventIndex: number; eventType: string },
-): void {
-  const agentId = str(payload.agentId);
-  if (agentId === undefined) return;
-  const enterpriseId = str(payload.enterpriseId);
-  const side = str(payload.side);
-  const commodity = str(payload.commodityName) ?? 'unknown';
-  const quantity = num(payload.commodityQuantity);
-  const total = num(payload.currencyQuantity);
-  const town =
-    enterpriseId === undefined
-      ? partyOf(context.after, agentId)
-      : { sector: 'enterprise' as const, id: enterpriseId };
-  const buyer = side === 'sell' ? { sector: 'outside' as const } : town;
-  const seller = side === 'sell' ? town : { sector: 'outside' as const };
-  const locationId = context.after.world.agents[agentId]?.locationId;
-  context.writer.emit({
-    kind: 'trade',
-    buyer,
-    seller,
-    commodity,
-    quantity,
-    total,
-    currency: context.currency,
-    insideTown: false,
-    venue: 'market',
-    ...(locationId === undefined || locationId === null ? {} : { locationId: String(locationId) }),
-    origin,
-  });
 }
 
 function translateExternalTrade(
@@ -1665,8 +1584,7 @@ function boundaryCounterpartyOf(
     str(payload.agentId) ??
     str(payload.ownerAgentId) ??
     str(trader.agentId) ??
-    str(trader.enterpriseId) ??
-    (event.type === 'AgentRegistered' ? str(payload.agentId) : undefined);
+    str(trader.enterpriseId);
   if (id === undefined) return 'residual';
   return sectorOfId(context.after, id);
 }
@@ -1687,7 +1605,7 @@ function domesticImplicitMovements(
   type: string,
   payload: Record<string, unknown>,
 ): MoneyMovement[] {
-  if (type === 'IncomeTaxCharged' || type === 'TradeTaxCharged') {
+  if (type === 'IncomeTaxCharged') {
     const amount = num(payload.amount);
     if (amount <= 0) return [];
     return [{ from: taxDebitSectorOf(context.after, payload), to: 'treasury', amount }];

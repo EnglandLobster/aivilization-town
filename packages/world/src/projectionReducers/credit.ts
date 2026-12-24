@@ -37,18 +37,6 @@ function applyCreditProjectionEventUnchecked(
   )
     throw Error('credit-explicit-shared-budget-source-required');
   switch (event.type) {
-    case 'TownBankSnapshotRecorded': {
-      const bank = normalizeBankState(event.payload.bank);
-      assertValidBankState(bank);
-      return { ...projection, bank };
-    }
-    case 'BankInterestCredited': {
-      assertBankTransfer(event, 'bank', event.payload.agentId, event.payload.amount);
-      return updateAgent(projection, event.payload.agentId, (agent) => ({
-        ...agent,
-        balance: event.payload.nextBalance,
-      }));
-    }
     case 'DepositMade': {
       assertBankTransfer(event, 'agent', event.payload.agentId, event.payload.amount);
       return updateAgent(

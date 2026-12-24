@@ -47,12 +47,6 @@ export function evaluateIncomeTax(input: { wageAmount: number; policy: TaxPolicy
   return roundCents(tax);
 }
 
-export function evaluateTradeTax(input: { saleProceeds: number; policy: TaxPolicy }): number {
-  assertNonNegativeFinite(input.saleProceeds, 'saleProceeds');
-  assertValidTaxPolicy(input.policy);
-  return roundCents(input.saleProceeds * input.policy.tradeTaxRate);
-}
-
 export function evaluateDividendTax(input: { amount: number; policy: TaxPolicy }): number {
   assertNonNegativeFinite(input.amount, 'amount');
   assertValidTaxPolicy(input.policy);

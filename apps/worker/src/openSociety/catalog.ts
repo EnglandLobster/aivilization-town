@@ -169,29 +169,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     },
   ),
   world(
-    'trade',
-    'AgentTrade',
-    'Buy or sell in your currently accessible market. Prices, slippage, inventory and balance are checked by the world. With amm-execution-v1 a trade may carry a price limit, and a buy may spend an exact budget.',
-    {
-      ...commodity,
-      side: choice(['buy', 'sell']),
-      enterpriseId: enterprise.enterpriseId,
-      maxCurrencyIn: number(
-        'amm-execution-v1, buy: refuse if the market would charge more than this (the outside spread, when it runs, is on top)',
-        0.000001,
-      ),
-      minCurrencyOut: number(
-        'amm-execution-v1, sell: refuse if the market would pay less than this',
-        0.000001,
-      ),
-      currencyBudget: number(
-        'amm-execution-v1, buy: spend exactly this; quantity is then the fewest units you accept',
-        0.000001,
-      ),
-    },
-    ['commodityName', 'quantity', 'side'],
-  ),
-  world(
     'work',
     'AgentWork',
     'Work in an occupation you hold. Explicit enterprise-labor mode earns wages and spends effort only over actual time, retains personal unpaid claims and permits early exit. Initial public work retains its recorded policy; inspect town city observe --view rules --section labor.',

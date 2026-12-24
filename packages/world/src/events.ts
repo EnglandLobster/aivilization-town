@@ -54,12 +54,10 @@ import type {
   Inventory,
   InventoryQuantityResolution,
 } from '@aivilization/economy';
-import type { BankState } from '@aivilization/credit';
 import type { ShortTermMemoryRecord } from '@aivilization/memory';
 import type {
   AgentId,
   CommandSource,
-  ConversationId,
   CoreCommandType,
   EventEnvelope,
   HumanCommandAttribution,
@@ -80,16 +78,11 @@ import type {
   RecruitmentResolutionReason,
   SocialRelationState,
   GovernanceChangeAuthority,
-  GovernanceChangeRejectionReason,
   GovernedSubsidyPolicy,
   PublicBudgetPolicy,
   TaxPolicy,
 } from '@aivilization/society';
 import type { TownWeatherKind } from './weather';
-import type { TownBulletin } from './bulletin';
-import type { WorldSocialMatterState } from './matters';
-import type { WorldPetitionState } from './petition';
-import type { ConflictGrievance, WorldConflictRecord } from './conflict';
 import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
@@ -109,15 +102,8 @@ import type {
 import type { TownGovernancePolicy } from '@aivilization/society';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
-export const RUNTIME_AGENT_REGISTRATION_MAX_POPULATION = 100_000;
 /** Initial cash balance for runtime-registered and in-migrating agents (whole cents: 100 元). */
 export const RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE = 10_000;
-export const RUNTIME_AGENT_REGISTRATION_INITIAL_RESIDENTIAL_TIER = 1;
-export const RUNTIME_AGENT_REGISTRATION_INITIAL_PHYSIOLOGY = {
-  energy: 100,
-  satiety: 100,
-  health: 100,
-} as const;
 
 export type RuntimeAgentCreatorIdentityRule =
   | 'unverified-attribution-label'
@@ -162,27 +148,6 @@ export type AgentRegisteredPayload = {
     readonly occupiedResidentialCapacity?: number;
     readonly residentialAssignmentPolicyVersion?: string;
   };
-  readonly humanAttribution?: HumanCommandAttribution;
-};
-
-export type AgentRegistrationRejectedPayload = {
-  readonly registrationId: string;
-  readonly policyVersion:
-    | 'runtime-agent-registration-v1'
-    | 'runtime-agent-registration-v2'
-    | typeof RUNTIME_AGENT_REGISTRATION_POLICY_VERSION;
-  readonly creatorId: string;
-  readonly source: CommandSource;
-  readonly displayName: string;
-  readonly agentId: AgentId;
-  readonly reason:
-    | 'agent-id-already-exists'
-    | 'population-capacity-reached'
-    | 'agent-id-permanently-reserved'
-    | 'resident-exit-capacity-unreserved'
-    | 'creator-agent-quota-reached'
-    | 'invalid-registration-payload';
-  readonly detail?: string;
   readonly humanAttribution?: HumanCommandAttribution;
 };
 
@@ -726,16 +691,6 @@ export type IncomeTaxChargedPayload = {
   readonly nextBalance: number;
 };
 
-export type TradeTaxChargedPayload = {
-  readonly agentId: AgentId;
-  readonly commodityName: string;
-  readonly saleProceeds: number;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly enterpriseId?: string;
-};
-
 /**
  * Flat tax on an enterprise dividend payout, charged from the enterprise cash
  * account into the treasury (transfer; moneySupply unchanged). Emitted right
@@ -993,89 +948,6 @@ export type TimeWeightedDepositInterestPaidPayload = {
   readonly riskPolicyVersion: 'credit-v2';
 };
 
-/** Owner-partition cash reflection derived from one authoritative interest batch. */
-export type BankInterestCreditedPayload = {
-  readonly agentId: AgentId;
-  readonly amount: number;
-  readonly previousBalance: number;
-  readonly nextBalance: number;
-  readonly paidAt: number;
-  readonly policyVersion: string;
-};
-
-/**
- * Integration snapshot of the single town-bank aggregate. Authority fanout
- * uses this after credit settlement so every partition reads the same deposit,
- * loan, history, and reserve state without re-deciding any banking rule.
- */
-export type TownBankSnapshotRecordedPayload = {
-  readonly bank: BankState;
-  readonly recordedAt: number;
-  readonly reason: 'credit-command' | 'credit-accrual' | 'customer-departure';
-  readonly policyVersion: string;
-};
-
-export type CommodityProducedPayload = {
-  readonly agentId: AgentId;
-  readonly produced: Inventory;
-  readonly consumedInputs: Inventory;
-  readonly energyCost: number;
-  readonly satietyCost: number;
-  readonly laborSeconds: number;
-  readonly productionEfficiency?: number;
-  readonly enterpriseId?: string;
-};
-
-export type RenewableResourceRegeneratedPayload = {
-  readonly regionId: string;
-  readonly commodityName: string;
-  readonly previousStock: number;
-  readonly nextStock: number;
-  readonly regeneratedStock: number;
-  readonly carryingCapacity: number;
-  readonly cadenceCount: number;
-  readonly settledThrough: number;
-  readonly policyVersion: string;
-};
-
-export type RenewableResourceExtractedPayload = {
-  readonly regionId: string;
-  readonly commodityName: string;
-  readonly producerAgentId: AgentId;
-  readonly outputQuantity: number;
-  readonly extractedStock: number;
-  readonly previousStock: number;
-  readonly nextStock: number;
-  readonly carryingCapacity: number;
-  readonly lastRegenerationAt: number;
-  readonly policyVersion: string;
-  readonly enterpriseId?: string;
-};
-
-export type TradeExecutedPayload = {
-  readonly quantityResolution?: InventoryQuantityResolution;
-  readonly agentId: AgentId;
-  readonly side: 'buy' | 'sell';
-  readonly commodityName: string;
-  readonly commodityQuantity: number;
-  readonly currencyQuantity: number;
-  readonly poolAfter: AmmPool;
-  readonly moneySupplyDelta: number;
-  readonly effectivePrice?: number;
-  readonly spotPriceBefore?: number;
-  readonly spotPriceAfter?: number;
-  readonly slippageRatio?: number;
-  readonly invariantBefore?: number;
-  readonly invariantAfter?: number;
-  /**
-   * Regional market this trade settled against. Only present when the
-   * regional-markets switch is enabled; omitted keeps the legacy event shape
-   * replayable against the single global pool.
-   */
-  readonly regionId?: string;
-  readonly enterpriseId?: string;
-};
-
 export type ResourceTransferredPayload = {
   readonly quantityResolution?: InventoryQuantityResolution;
   readonly sourceAgentId: AgentId;
@@ -1083,22 +955,6 @@ export type ResourceTransferredPayload = {
   readonly commodityName: string;
   readonly quantity: number;
   readonly note?: string;
-};
-
-export type MarketPriceIndexRecordedPayload = {
-  readonly baselineAt: number;
-  readonly food: number;
-  readonly nonFood: number;
-  readonly overall: number;
-  readonly foodCount: number;
-  readonly nonFoodCount: number;
-  readonly ratios: Readonly<Record<string, number>>;
-  /** price-index-winsorized-v1: the bounded ratios that entered the means. */
-  readonly winsorPolicyVersion?: string;
-  readonly winsorizedRatios?: Readonly<Record<string, number>>;
-  readonly clampedCommodities?: readonly string[];
-  /** Whether current prices were the pools' spots or their town-wide geometric TWAPs. */
-  readonly currentPriceSource?: 'spot' | 'twap-geometric';
 };
 
 /**
@@ -1280,19 +1136,6 @@ export type ResidentialTierUpgradedPayload = {
   readonly consumedInventory: Inventory;
 };
 
-export type HousingCapacityExpandedPayload = {
-  readonly builderAgentId: AgentId;
-  readonly locationId: LocationId;
-  readonly previousCapacity: number;
-  readonly nextCapacity: number;
-  readonly addedCapacity: number;
-  readonly populationAtDecision: number;
-  readonly townResidentialCapacityAtDecision: number;
-  readonly occupancyRatioAtDecision: number;
-  readonly consumedInventory: Inventory;
-  readonly policyVersion: string;
-};
-
 export type ResidentialUpkeepChargedPayload = {
   readonly publicHousingRevision?: number;
   readonly agentId: AgentId;
@@ -1433,31 +1276,6 @@ export type AgentTravelStartedPayload = {
   readonly departedAt: number;
   readonly arrivesAt: number;
   readonly reason: string;
-};
-
-export type LocationObservedPayload = {
-  readonly agentId: AgentId;
-  readonly locationId: LocationId;
-  readonly locationName: string;
-  readonly observedAgentIds: readonly AgentId[];
-  readonly activityAffinities: readonly string[];
-  readonly focus?: string;
-};
-
-export type ConversationTurnPayload = {
-  readonly turnIndex: number;
-  readonly speakerAgentId: AgentId;
-  readonly utterance: string;
-  readonly intent?: string;
-};
-
-export type ConversationRecordedPayload = {
-  readonly conversationId: ConversationId;
-  readonly initiatorAgentId: AgentId;
-  readonly participantAgentIds: readonly AgentId[];
-  readonly locationId: LocationId;
-  readonly topic: string;
-  readonly turns: readonly ConversationTurnPayload[];
 };
 
 export type ActionRejectedPayload = {
@@ -1658,38 +1476,6 @@ export type DepositForfeitedPayload = {
 };
 
 /**
- * A petition raised by one resident (collective-action-v1). The payload
- * carries the full petition snapshot; the raiser's signature is included.
- */
-export type PetitionRaisedPayload = {
-  readonly petition: WorldPetitionState;
-  readonly policyVersion: string;
-};
-
-/** One signature on an open petition. */
-export type PetitionSignedPayload = {
-  readonly petitionId: string;
-  readonly agentId: AgentId;
-  readonly previousSignatureCount: number;
-  readonly signatureCount: number;
-};
-
-/**
- * The petition crossed the policy threshold: a town-wide observable fact,
- * consumed by observability today and reserved as the governance input for
- * the town-level policy commands (roadmap P6). Fired at most once per
- * petition, immediately after the crossing PetitionSigned event.
- */
-export type PetitionThresholdReachedPayload = {
-  readonly petitionId: string;
-  readonly topic: string;
-  readonly signatureCount: number;
-  readonly threshold: number;
-  readonly reachedAt: number;
-  readonly policyVersion: string;
-};
-
-/**
  * A town governance aggregate accepted one policy change. The complete final
  * policy is recorded so replay never consults current defaults or re-runs the
  * governance decision. `governanceRevision` is the aggregate revision, not
@@ -1705,239 +1491,6 @@ export type GovernancePolicyChangedPayload = {
   readonly publicBudgetPolicy?: PublicBudgetPolicy;
   readonly subsidyPolicy?: GovernedSubsidyPolicy;
   readonly changedAt: number;
-};
-
-/** Stable, durable rejection for town-level commands, including actorless operators. */
-export type GovernanceChangeRejectedPayload = {
-  readonly commandType: 'SetTaxPolicy' | 'SetPublicBudget' | 'SetSubsidyPolicy';
-  readonly governancePolicyVersion: string;
-  readonly reason:
-    | GovernanceChangeRejectionReason
-    | 'missing-governance-policy'
-    | 'invalid-command-payload'
-    | 'governance-authorization-rejected';
-  readonly detail: string;
-  readonly actorAgentId?: AgentId;
-  readonly humanAttribution?: HumanCommandAttribution;
-  readonly rejectedAt: number;
-};
-
-/** An open petition expired without reaching its threshold. */
-export type PetitionExpiredPayload = {
-  readonly petitionId: string;
-  readonly expiredAt: number;
-};
-
-/**
- * A bulletin accepted for the town board but not yet effective: residents
- * become aware of it (BulletinPosted) once simulation time reaches
- * bulletin.effectiveAt.
- */
-export type BulletinScheduledPayload = {
-  readonly bulletin: TownBulletin;
-  readonly humanAttribution?: HumanCommandAttribution;
-};
-
-/**
- * A bulletin effective on the town board. Emitted either directly by the
- * post/issue command (immediate bulletins) or by AdvanceSimulationTime when
- * the clock crosses a scheduled bulletin's effectiveAt.
- */
-export type BulletinPostedPayload = {
-  readonly bulletin: TownBulletin;
-  readonly humanAttribution?: HumanCommandAttribution;
-};
-
-/** A social matter enters the board (help-request: open; commitment: latent). */
-export type MatterRaisedPayload = {
-  readonly matter: WorldSocialMatterState;
-};
-
-export type MatterRespondedPayload = {
-  readonly matterId: string;
-  readonly responderAgentId: AgentId;
-  readonly decision: 'accept' | 'reject' | 'defer' | 'withdraw';
-  readonly respondedAt: number;
-};
-
-export type MatterAssignedPayload = {
-  readonly matterId: string;
-  readonly assigneeAgentId: AgentId;
-  readonly assignedAt: number;
-};
-
-/** World-verified partial fulfillment progress (e.g. a partial delivery). */
-export type MatterProgressedPayload = {
-  readonly matterId: string;
-  readonly deliveredQuantity: number;
-  readonly transferEventId: string;
-};
-
-export type MatterClosedPayload = {
-  readonly matterId: string;
-  readonly closure: 'fulfilled' | 'breached' | 'expired' | 'withdrawn';
-  readonly closedAt: number;
-  readonly fulfillmentEventId?: string;
-};
-
-/** A co-located verbal confrontation (town-conflict switch). */
-export type ConfrontationRecordedPayload = {
-  readonly conflictId: string;
-  readonly initiatorAgentId: AgentId;
-  readonly targetAgentId: AgentId;
-  readonly locationId: LocationId;
-  readonly statement: string;
-  readonly witnessAgentIds: readonly AgentId[];
-  readonly recordedAt: number;
-};
-
-/** A world-adjudicated attack: grievance, hit, and damage are all rule-based. */
-export type AttackRecordedPayload = {
-  readonly conflictId: string;
-  readonly attackerAgentId: AgentId;
-  readonly targetAgentId: AgentId;
-  readonly locationId: LocationId;
-  readonly grievance: ConflictGrievance;
-  readonly damage: number;
-  readonly targetPreviousHealth: number;
-  readonly targetNextHealth: number;
-  readonly attackerEnergyCost: number;
-  readonly witnessAgentIds: readonly AgentId[];
-  readonly recordedAt: number;
-};
-
-/** A third party mediating a conflict pair (town-conflict switch). */
-export type InterventionRecordedPayload = {
-  readonly conflictId: string;
-  readonly intervenerAgentId: AgentId;
-  readonly attackerAgentId: AgentId;
-  readonly targetAgentId: AgentId;
-  readonly locationId: LocationId;
-  readonly statement: string;
-  readonly witnessAgentIds: readonly AgentId[];
-  readonly recordedAt: number;
-};
-
-/**
- * An Agent whose durable ownership moved to another execution partition. In the
- * departing partition's stream this event ends the Agent's local presence: the
- * projection stops tracking it, while the durable cognitive history stays for
- * audit and replay. Emitted by simulation-wide authority settlement, never by a
- * partition-local command.
- */
-export type AgentOwnershipDepartedPayload = {
-  readonly agentId: AgentId;
-  readonly toPartitionKey: string;
-  readonly transferOperationId: string;
-  /**
-   * Circulating Agent-account balance whose shard ownership moves with the
-   * Agent. Optional for replay compatibility with ownership-transfer-v1.
-   */
-  readonly circulatingBalanceTransferred?: number;
-};
-
-/**
- * An Agent whose durable ownership arrived from another execution partition,
- * carrying its authoritative world state at transfer time. In the receiving
- * partition's stream this event begins the Agent's local presence; the matching
- * cognitive state (memory, profile, objectives, plans) is hydrated by the
- * runtime materializer from the authority-held snapshot.
- */
-export type AgentOwnershipArrivedPayload = {
-  readonly agentId: AgentId;
-  readonly fromPartitionKey: string;
-  readonly transferOperationId: string;
-  /** Matching shard allocation moved out by AgentOwnershipDeparted. */
-  readonly circulatingBalanceTransferred?: number;
-  readonly agentState: {
-    readonly locationId: LocationId | null;
-    /** Durable home assignment; absent on ownership arrivals recorded before residence-v1. */
-    readonly residenceLocationId?: LocationId | null;
-    readonly physiology: PhysiologicalState;
-    readonly educationScore: number;
-    readonly balance: number;
-    readonly residentialTier: number;
-    readonly job: string | null;
-    readonly inventory: Inventory;
-    /** Owned durable-good lots; absent on arrivals recorded before this field existed. */
-    readonly durableGoods?: readonly {
-      readonly lotId: string;
-      readonly commodityName: string;
-      readonly quantity: number;
-      readonly utilityPoints: number;
-      readonly acquiredAt: number;
-      readonly expiresAt: number;
-    }[];
-    /** Unpaid residential upkeep carried across execution partitions. */
-    readonly upkeepArrears?: number;
-    /**
-     * Durable wellbeing scalar at transfer time. Optional so pre-wellbeing
-     * arrival events stay replayable; absent means the policy initialValue.
-     */
-    readonly wellbeing?: number;
-    /** Durable lifecycle stage at transfer time; absent means 'adult' (legacy). */
-    readonly lifeStage?: 'child' | 'teen' | 'adult' | 'elderly';
-    /** Retirement timestamp at transfer time; absent means not retired. */
-    readonly retiredAtMs?: number;
-    /**
-     * Registration-time anchor at transfer (the full registration record does
-     * not travel). Absent on legacy arrivals: the migrant then counts age from
-     * simulation time zero, matching scenario-seeded agents.
-     */
-    readonly registeredAtMs?: number;
-    /**
-     * Education aggregate state at transfer time. Optional so pre-education
-     * arrival events stay replayable; absent means the destination derives
-     * the level from educationScore (the same fallback every read path uses).
-     */
-    readonly educationLevel?: EducationLevel;
-    readonly educationTrack?: EducationTrack;
-    readonly examAttempts?: number;
-    /**
-     * Full runtime-registration provenance. This remains optional for legacy
-     * arrival events, but new transfers preserve creator authorization,
-     * display name, quota accounting, and participant-access ownership.
-     */
-    readonly registration?: {
-      readonly registrationId: string;
-      readonly policyVersion: string;
-      readonly creatorId: string;
-      readonly source: string;
-      readonly displayName: string;
-      readonly registeredAt: number;
-      readonly provenance: 'post-bootstrap-command';
-      readonly humanAttribution?: HumanCommandAttribution;
-    };
-  };
-  /**
-   * Owner-scoped runtime facts travel with the Agent so a partition handoff
-   * cannot reset action availability, physiology cadence, or safety-net
-   * duration. Optional fields keep older arrival events replayable.
-   */
-  readonly activityTime?: AgentActivityTimeCommittedPayload & {
-    readonly committedAt: number;
-  };
-  readonly lastTimeSettledAt?: number;
-  readonly physiologicalDistress?: PhysiologicalDistressState;
-  /**
-   * Authoritative social read state involving the migrant. Conversations and
-   * conflicts are normally delivered only to then-current owner partitions;
-   * carrying these slices prevents a new owner from forgetting long-lived
-   * relationships, promises, or grievances. Optional for legacy arrivals.
-   */
-  readonly socialRelations?: readonly SocialRelationState[];
-  readonly socialCommitments?: readonly {
-    readonly commitmentId: string;
-    readonly promisorAgentId: AgentId;
-    readonly beneficiaryAgentId: AgentId;
-    readonly topic: string;
-    readonly statement: string;
-    readonly status: 'open' | 'fulfilled' | 'breached';
-    readonly createdAt: number;
-    readonly resolvedAt?: number;
-    readonly resolutionConversationId?: ConversationId;
-  }[];
-  readonly conflictRecords?: readonly WorldConflictRecord[];
 };
 
 export type AgentResidenceChangedPayload = {
@@ -2005,17 +1558,9 @@ export type WorldEventPayloadByType = {
   readonly ResidentCommerceCommitted: ResidentCommercePayload;
   /** town-logistics-v1: a parcel sent or collected. */
   readonly ResidentLogisticsCommitted: ResidentLogisticsPayload;
-  readonly AgentRegistered: AgentRegisteredPayload;
-  readonly AgentRegistrationRejected: AgentRegistrationRejectedPayload;
-  readonly RenewableResourceRegenerated: RenewableResourceRegeneratedPayload;
-  readonly RenewableResourceExtracted: RenewableResourceExtractedPayload;
-  readonly CommodityProduced: CommodityProducedPayload;
-  readonly TradeExecuted: TradeExecutedPayload;
   readonly ResourceTransferred: ResourceTransferredPayload;
   readonly CommodityConsumed: CommodityConsumedPayload;
   readonly DurableGoodExpired: DurableGoodExpiredPayload;
-  readonly MarketPriceIndexRecorded: MarketPriceIndexRecordedPayload;
-  readonly EconomicCompositionRecorded: EconomicCompositionRecordedPayload;
   readonly ExternalMarketRebalanced: ExternalMarketRebalancedPayload;
   readonly ExternalTradeExecuted: ExternalTradeExecutedPayload;
   readonly ExternalTradeBalancesDecayed: ExternalTradeBalancesDecayedPayload;
@@ -2025,7 +1570,6 @@ export type WorldEventPayloadByType = {
   readonly RecruitmentCycleCompleted: RecruitmentCycleCompletedPayload;
   readonly ResidentialTierUpgraded: ResidentialTierUpgradedPayload;
   readonly AgentResidenceChanged: AgentResidenceChangedPayload;
-  readonly HousingCapacityExpanded: HousingCapacityExpandedPayload;
   readonly ResidentialTierDowngraded: ResidentialTierDowngradedPayload;
   readonly ResidentialUpkeepCharged: ResidentialUpkeepChargedPayload;
   readonly ResidentialUpkeepArrearsUpdated: ResidentialUpkeepArrearsUpdatedPayload;
@@ -2036,8 +1580,6 @@ export type WorldEventPayloadByType = {
   readonly SocialInteractionCompleted: SocialInteractionCompletedPayload;
   readonly AgentTravelStarted: AgentTravelStartedPayload;
   readonly AgentLocationChanged: AgentLocationChangedPayload;
-  readonly LocationObserved: LocationObservedPayload;
-  readonly ConversationRecorded: ConversationRecordedPayload;
   readonly InventoryChanged: InventoryChangedPayload;
   readonly PhysiologyChanged: PhysiologyChangedPayload;
   readonly PhysiologicalDistressChanged: PhysiologicalDistressChangedPayload;
@@ -2089,7 +1631,6 @@ export type WorldEventPayloadByType = {
   readonly StateOwnedSubsidySettled: StateOwnedSubsidySettledPayload;
   readonly PublicInfraUpgraded: PublicInfraUpgradedPayload;
   readonly IncomeTaxCharged: IncomeTaxChargedPayload;
-  readonly TradeTaxCharged: TradeTaxChargedPayload;
   readonly DividendTaxCharged: DividendTaxChargedPayload;
   readonly SubsidyPaid: SubsidyPaidPayload;
   readonly PublicBudgetSpent: PublicBudgetSpentPayload;
@@ -2107,8 +1648,6 @@ export type WorldEventPayloadByType = {
   readonly DefaultedLoanRecovered: DefaultedLoanRecoveredPayload;
   readonly DefaultedLoanWrittenOff: DefaultedLoanWrittenOffPayload;
   readonly TimeWeightedDepositInterestPaid: TimeWeightedDepositInterestPaidPayload;
-  readonly BankInterestCredited: BankInterestCreditedPayload;
-  readonly TownBankSnapshotRecorded: TownBankSnapshotRecordedPayload;
   readonly ActionRejected: ActionRejectedPayload;
   readonly ShortTermMemoryRecorded: ShortTermMemoryRecordedPayload;
   readonly SimulationTimeAdvanced: SimulationTimeAdvancedPayload;
@@ -2121,24 +1660,6 @@ export type WorldEventPayloadByType = {
   readonly AgentEmigrated: AgentEmigratedPayload;
   readonly LoanWrittenOff: LoanWrittenOffPayload;
   readonly DepositForfeited: DepositForfeitedPayload;
-  readonly PetitionRaised: PetitionRaisedPayload;
-  readonly PetitionSigned: PetitionSignedPayload;
-  readonly PetitionThresholdReached: PetitionThresholdReachedPayload;
-  readonly PetitionExpired: PetitionExpiredPayload;
-  readonly GovernancePolicyChanged: GovernancePolicyChangedPayload;
-  readonly GovernanceChangeRejected: GovernanceChangeRejectedPayload;
-  readonly BulletinScheduled: BulletinScheduledPayload;
-  readonly BulletinPosted: BulletinPostedPayload;
-  readonly MatterRaised: MatterRaisedPayload;
-  readonly MatterResponded: MatterRespondedPayload;
-  readonly MatterAssigned: MatterAssignedPayload;
-  readonly MatterProgressed: MatterProgressedPayload;
-  readonly MatterClosed: MatterClosedPayload;
-  readonly ConfrontationRecorded: ConfrontationRecordedPayload;
-  readonly AttackRecorded: AttackRecordedPayload;
-  readonly InterventionRecorded: InterventionRecordedPayload;
-  readonly AgentOwnershipDeparted: AgentOwnershipDepartedPayload;
-  readonly AgentOwnershipArrived: AgentOwnershipArrivedPayload;
 } & W1EventPayloadByType &
   W2AEventPayloadByType &
   W2BEventPayloadByType &

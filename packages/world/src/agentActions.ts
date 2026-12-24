@@ -51,24 +51,9 @@ import type { WorldProjection } from './projection';
 import { populationEducationScores } from './policyReadViews';
 import type { TownWeatherPolicy } from './weather';
 import { resolveAgentServiceQuality } from './serviceQuality';
-import {
-  handleAgentConfrontCommand,
-  handleAgentAttackCommand,
-  handleAgentInterveneCommand,
-} from './handlers/conflict';
-import {
-  handleAgentPostBulletinCommand,
-  handleIssueTownBulletinCommand,
-} from './handlers/bulletin';
-import {
-  handleAgentRaisePetitionCommand,
-  handleAgentSignPetitionCommand,
-} from './handlers/petition';
-import { handleAgentStartConversationCommand } from './handlers/conversation';
 import { handleAgentConsumeCommand } from './handlers/consumption';
 import {
   handleAgentDepositCommand,
-  handleAgentRepayDefaultedLoanCommand,
   handleAgentRequestLoanCommand,
   handleAgentWithdrawCommand,
 } from './handlers/credit';
@@ -86,20 +71,12 @@ import {
 import {
   handleAgentApplyJobCommand,
   handleAgentGiveResourceCommand,
-  handleAgentTradeCommand,
   handleAgentUpgradeResidentialTierCommand,
 } from './handlers/economic';
 import { handleAgentApplyEducationExamCommand } from './handlers/educationExam';
-import {
-  handleAgentAssignMatterCommand,
-  handleAgentCloseMatterCommand,
-  handleAgentRaiseMatterCommand,
-  handleAgentRespondMatterCommand,
-} from './handlers/matters';
-import { handleAgentMoveToCommand, handleAgentObserveLocationCommand } from './handlers/movement';
+import { handleAgentMoveToCommand } from './handlers/movement';
 import {
   handleAgentEatCommand,
-  handleAgentProduceCommand,
   handleAgentSeeDoctorCommand,
   handleAgentSleepCommand,
   handleAgentStudyCommand,
@@ -109,17 +86,8 @@ import {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
 } from './handlers/externalTrade';
-import { handleRegisterAgentCommand } from './handlers/registration';
 import { handleAdvanceSimulationTimeCommand } from './handlers/timeAdvance';
-import {
-  handleSetPublicBudgetCommand,
-  handleSetSubsidyPolicyCommand,
-  handleSetTaxPolicyCommand,
-} from './handlers/governance';
-import {
-  handleAgentBuildHousingCommand,
-  handleAgentChooseResidenceCommand,
-} from './handlers/housing';
+import { handleAgentChooseResidenceCommand } from './handlers/housing';
 import type { ResidencePermitPort } from './residencePermit';
 import {
   handleAgentOutworkCommand,
@@ -145,23 +113,9 @@ const NOT_OF_THE_BODY: ReadonlySet<string> = new Set([
   'AgentJoinEnterprise',
   'AgentSetEnterpriseJobPosting',
 ]);
-
-// The command handlers live in ./handlers by domain. They are re-exported here
-// so the public @aivilization/world API is unchanged by the split.
-export {
-  handleAgentConfrontCommand,
-  handleAgentAttackCommand,
-  handleAgentInterveneCommand,
-} from './handlers/conflict';
-export {
-  handleAgentPostBulletinCommand,
-  handleIssueTownBulletinCommand,
-} from './handlers/bulletin';
-export { handleAgentStartConversationCommand } from './handlers/conversation';
 export { handleAgentConsumeCommand } from './handlers/consumption';
 export {
   handleAgentDepositCommand,
-  handleAgentRepayDefaultedLoanCommand,
   handleAgentRequestLoanCommand,
   handleAgentWithdrawCommand,
 } from './handlers/credit';
@@ -177,24 +131,12 @@ export {
 export {
   handleAgentApplyJobCommand,
   handleAgentGiveResourceCommand,
-  handleAgentTradeCommand,
   handleAgentUpgradeResidentialTierCommand,
 } from './handlers/economic';
 export { handleAgentApplyEducationExamCommand } from './handlers/educationExam';
-export {
-  handleAgentAssignMatterCommand,
-  handleAgentCloseMatterCommand,
-  handleAgentRaiseMatterCommand,
-  handleAgentRespondMatterCommand,
-} from './handlers/matters';
-export {
-  handleAgentMoveToCommand,
-  handleAgentObserveLocationCommand,
-  hasOwnedEbike,
-} from './handlers/movement';
+export { handleAgentMoveToCommand, hasOwnedEbike } from './handlers/movement';
 export {
   handleAgentEatCommand,
-  handleAgentProduceCommand,
   handleAgentSeeDoctorCommand,
   handleAgentSleepCommand,
   handleAgentStudyCommand,
@@ -204,17 +146,8 @@ export {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
 } from './handlers/externalTrade';
-export { handleRegisterAgentCommand } from './handlers/registration';
 export { handleAdvanceSimulationTimeCommand } from './handlers/timeAdvance';
-export {
-  handleSetPublicBudgetCommand,
-  handleSetSubsidyPolicyCommand,
-  handleSetTaxPolicyCommand,
-} from './handlers/governance';
-export {
-  handleAgentBuildHousingCommand,
-  handleAgentChooseResidenceCommand,
-} from './handlers/housing';
+export { handleAgentChooseResidenceCommand } from './handlers/housing';
 
 export type WorldCommandPolicies = WorldEconomicPolicies & {
   /** The town's shops to let (town data); absent: any workplace is free to use. */
@@ -584,39 +517,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
   }
 
   switch (input.command.type) {
-    case 'ResidentServiceWork':
-      return rejectCommand(
-        input,
-        'ResidentServiceWork',
-        'resident-service-application-port-required',
-      );
-    case 'ResidentConstructionWork':
-      return rejectCommand(
-        input,
-        'ResidentConstructionWork',
-        'use-personal-construction-application-port',
-      );
-    case 'ResidentMaterialWork':
-      return rejectCommand(input, 'ResidentMaterialWork', 'use-personal-material-application-port');
-    case 'ResidentParticipate':
-      return rejectCommand(
-        input,
-        'ResidentParticipate',
-        'participation requires an accepted booking or care agreement',
-      );
-    case 'ResidentTransitRide':
-      return rejectCommand(input, 'ResidentTransitRide', 'use-public-transit-application-port');
-    case 'RegisterAgent':
-      return handleRegisterAgentCommand({
-        command: input.command as CommandEnvelope<'RegisterAgent', unknown>,
-        projection: input.projection,
-        ...(input.policies.agentRegistration?.maxAgentsPerCreator === undefined
-          ? {}
-          : {
-              maxAgentsPerCreator: input.policies.agentRegistration.maxAgentsPerCreator,
-            }),
-        nextSequence: input.nextSequence,
-      });
     case 'AdvanceSimulationTime':
       return handleAdvanceSimulationTimeCommand({
         command: input.command as CommandEnvelope<'AdvanceSimulationTime', unknown>,
@@ -702,123 +602,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.policies.wellbeing === undefined ? {} : { wellbeing: input.policies.wellbeing }),
         nextSequence: input.nextSequence,
       });
-    case 'AgentRaisePetition':
-      return handleAgentRaisePetitionCommand({
-        command: input.command as CommandEnvelope<'AgentRaisePetition', unknown>,
-        projection: input.projection,
-        ...(input.policies.collectiveAction === undefined
-          ? {}
-          : { collectiveAction: input.policies.collectiveAction }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentSignPetition':
-      return handleAgentSignPetitionCommand({
-        command: input.command as CommandEnvelope<'AgentSignPetition', unknown>,
-        projection: input.projection,
-        ...(input.policies.collectiveAction === undefined
-          ? {}
-          : { collectiveAction: input.policies.collectiveAction }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentPostBulletin':
-      return handleAgentPostBulletinCommand({
-        command: input.command as CommandEnvelope<'AgentPostBulletin', unknown>,
-        projection: input.projection,
-        ...(input.policies.bulletin === undefined ? {} : { bulletin: input.policies.bulletin }),
-        nextSequence: input.nextSequence,
-      });
-    case 'IssueTownBulletin':
-      return handleIssueTownBulletinCommand({
-        command: input.command as CommandEnvelope<'IssueTownBulletin', unknown>,
-        projection: input.projection,
-        ...(input.policies.bulletin === undefined ? {} : { bulletin: input.policies.bulletin }),
-        nextSequence: input.nextSequence,
-      });
-    case 'SetTaxPolicy':
-      return handleSetTaxPolicyCommand({
-        command: input.command as CommandEnvelope<'SetTaxPolicy', unknown>,
-        projection: input.projection,
-        ...(input.policies.governance === undefined
-          ? {}
-          : { governance: input.policies.governance }),
-        nextSequence: input.nextSequence,
-      });
-    case 'SetPublicBudget':
-      return handleSetPublicBudgetCommand({
-        command: input.command as CommandEnvelope<'SetPublicBudget', unknown>,
-        projection: input.projection,
-        ...(input.policies.governance === undefined
-          ? {}
-          : { governance: input.policies.governance }),
-        nextSequence: input.nextSequence,
-      });
-    case 'SetSubsidyPolicy':
-      return handleSetSubsidyPolicyCommand({
-        command: input.command as CommandEnvelope<'SetSubsidyPolicy', unknown>,
-        projection: input.projection,
-        ...(input.policies.governance === undefined
-          ? {}
-          : { governance: input.policies.governance }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentRaiseMatter':
-      return handleAgentRaiseMatterCommand({
-        command: input.command as CommandEnvelope<'AgentRaiseMatter', unknown>,
-        projection: input.projection,
-        ...(input.policies.socialMatters === undefined
-          ? {}
-          : { socialMatters: input.policies.socialMatters }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentRespondMatter':
-      return handleAgentRespondMatterCommand({
-        command: input.command as CommandEnvelope<'AgentRespondMatter', unknown>,
-        projection: input.projection,
-        ...(input.policies.socialMatters === undefined
-          ? {}
-          : { socialMatters: input.policies.socialMatters }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentAssignMatter':
-      return handleAgentAssignMatterCommand({
-        command: input.command as CommandEnvelope<'AgentAssignMatter', unknown>,
-        projection: input.projection,
-        ...(input.policies.socialMatters === undefined
-          ? {}
-          : { socialMatters: input.policies.socialMatters }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentCloseMatter':
-      return handleAgentCloseMatterCommand({
-        command: input.command as CommandEnvelope<'AgentCloseMatter', unknown>,
-        projection: input.projection,
-        ...(input.policies.socialMatters === undefined
-          ? {}
-          : { socialMatters: input.policies.socialMatters }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentConfront':
-      return handleAgentConfrontCommand({
-        command: input.command as CommandEnvelope<'AgentConfront', unknown>,
-        projection: input.projection,
-        ...(input.policies.conflict === undefined ? {} : { conflict: input.policies.conflict }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentAttack':
-      return handleAgentAttackCommand({
-        command: input.command as CommandEnvelope<'AgentAttack', unknown>,
-        projection: input.projection,
-        ...(input.policies.conflict === undefined ? {} : { conflict: input.policies.conflict }),
-        ...(input.policies.wellbeing === undefined ? {} : { wellbeing: input.policies.wellbeing }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentIntervene':
-      return handleAgentInterveneCommand({
-        command: input.command as CommandEnvelope<'AgentIntervene', unknown>,
-        projection: input.projection,
-        ...(input.policies.conflict === undefined ? {} : { conflict: input.policies.conflict }),
-        nextSequence: input.nextSequence,
-      });
     case 'AgentEat':
       return handleAgentEatCommand({
         command: input.command as CommandEnvelope<'AgentEat', unknown>,
@@ -854,22 +637,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         command: input.command as CommandEnvelope<'AgentMoveTo', unknown>,
         projection: input.projection,
         ...(input.policies.ebike === undefined ? {} : { ebike: input.policies.ebike }),
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentObserveLocation':
-      return handleAgentObserveLocationCommand({
-        command: input.command as CommandEnvelope<'AgentObserveLocation', unknown>,
-        projection: input.projection,
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentStartConversation':
-      return handleAgentStartConversationCommand({
-        command: input.command as CommandEnvelope<'AgentStartConversation', unknown>,
-        projection: input.projection,
-        ...(input.policies.socialMatters === undefined
-          ? {}
-          : { socialMatters: input.policies.socialMatters }),
-        ...(input.policies.discourse === undefined ? {} : { discourse: input.policies.discourse }),
         nextSequence: input.nextSequence,
       });
     case 'AgentStudy': {
@@ -1155,12 +922,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         policy: input.policies.credit,
         nextSequence: input.nextSequence,
       });
-    case 'AgentRepayDefaultedLoan':
-      return handleAgentRepayDefaultedLoanCommand({
-        command: input.command as CommandEnvelope<'AgentRepayDefaultedLoan', unknown>,
-        projection: input.projection,
-        nextSequence: input.nextSequence,
-      });
     case 'AgentExportCommodity':
       if (input.policies.externalTrade === undefined) {
         return rejectCommand(input, 'AgentExportCommodity', 'missing external trade policy');
@@ -1189,49 +950,10 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.outsidePort === undefined ? {} : { outsidePort: input.outsidePort }),
         nextSequence: input.nextSequence,
       });
-    case 'AgentProduce':
-      return handleAgentProduceCommand({
-        command: input.command as CommandEnvelope<'AgentProduce', unknown>,
-        projection: input.projection,
-        ...(input.policies.randomSeed === undefined
-          ? {}
-          : { randomSeed: input.policies.randomSeed }),
-        ...(input.policies.goods === undefined ? {} : { goods: input.policies.goods }),
-        ...(input.policies.production?.recipeOverrides === undefined
-          ? {}
-          : { recipeOverrides: input.policies.production.recipeOverrides }),
-        ...(input.policies.production?.efficiency === undefined
-          ? {}
-          : { productionEfficiency: input.policies.production.efficiency }),
-        ...(input.policies.renewableResources === undefined
-          ? {}
-          : { renewableResources: input.policies.renewableResources }),
-        ...(input.policies.educationSystem === undefined
-          ? {}
-          : { educationSystem: input.policies.educationSystem }),
-        criticalThresholds: input.policies.criticalThresholds,
-        nextSequence: input.nextSequence,
-      });
-    case 'AgentTrade':
-      return handleAgentTradeCommand({
-        command: input.command as CommandEnvelope<'AgentTrade', unknown>,
-        projection: input.projection,
-        ...(input.policies.tradeActivity === undefined
-          ? {}
-          : { activityDurationSeconds: input.policies.tradeActivity.durationSeconds }),
-        ...(input.policies.regionalMarkets === undefined
-          ? {}
-          : { regionalMarketsEnabled: input.policies.regionalMarkets.enabled }),
-        ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
-        nextSequence: input.nextSequence,
-      });
     case 'AgentGiveResource':
       return handleAgentGiveResourceCommand({
         command: input.command as CommandEnvelope<'AgentGiveResource', unknown>,
         projection: input.projection,
-        ...(input.policies.socialMatters === undefined
-          ? {}
-          : { socialMatters: input.policies.socialMatters }),
         nextSequence: input.nextSequence,
       });
     case 'AgentApplyJob':
@@ -1295,19 +1017,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         nextSequence: input.nextSequence,
         ...(input.residencePermit === undefined ? {} : { residencePermit: input.residencePermit }),
         ...(input.bedFor === undefined ? {} : { bedFor: input.bedFor }),
-      });
-    case 'AgentBuildHousing':
-      if (input.policies.housingConstruction === undefined) {
-        return rejectCommand(input, 'AgentBuildHousing', 'missing housing construction policy');
-      }
-      return handleAgentBuildHousingCommand({
-        command: input.command as CommandEnvelope<'AgentBuildHousing', unknown>,
-        projection: input.projection,
-        policy: input.policies.housingConstruction,
-        ...(input.housingPopulation === undefined
-          ? {}
-          : { housingPopulation: input.housingPopulation }),
-        nextSequence: input.nextSequence,
       });
     default:
       throw new Error(`unsupported world command ${input.command.type}`);

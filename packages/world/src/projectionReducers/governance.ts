@@ -3,21 +3,10 @@ import {
   createInitialTownGovernanceState,
   type GovernancePolicyChangedDomainEvent,
 } from '@aivilization/society';
-import type { WorldEvent, GovernancePolicyChangedPayload } from '../events';
+import type { GovernancePolicyChangedPayload } from '../events';
 import type { WorldGovernanceState, WorldProjection } from '../projection';
 
-/** Replays complete enacted-policy facts; no current default or formula is consulted. */
-export function applyGovernanceProjectionEvent(
-  projection: WorldProjection,
-  event: WorldEvent,
-): WorldProjection | undefined {
-  if (event.type !== 'GovernancePolicyChanged') return undefined;
-  if (projection.publicGovernance && event.payload.authority.kind !== 'operator')
-    throw Error('exact-public-procedure-composite-event-required');
-  return applyEnactedGovernancePolicy(projection, event.payload);
-}
-
-/** Shared enacted-state applier for legacy and atomically authorized public procedure events. */
+/** The enacted state of an atomically authorized public procedure event. */
 export function applyEnactedGovernancePolicy(
   projection: WorldProjection,
   payload: GovernancePolicyChangedPayload,

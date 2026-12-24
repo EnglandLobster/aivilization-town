@@ -385,18 +385,6 @@ function milestoneOfEvent(
       const leaseId = str(payload.leaseId) ?? '';
       return [make('contract', `租约${leaseId === '' ? '' : ` ${leaseId} `}违约`, [])];
     }
-    case 'HousingCapacityExpanded': {
-      if (str(payload.builderAgentId) !== actorId) return [];
-      const place = str(payload.locationId) ?? '';
-      const added = num(payload.addedCapacity);
-      return [
-        make(
-          'residence',
-          `在${place === '' ? '镇上' : place}盖了新住房${added === undefined ? '' : `（新增 ${added} 个床位）`}`,
-          [],
-        ),
-      ];
-    }
     case 'ResidentHousingVacated': {
       if (str(payload.actorId) !== actorId) return [];
       const previous = str(payload.previousResidenceId) ?? '原住处';
@@ -616,7 +604,6 @@ export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'LeaseSigned',
   'LeaseTransferred',
   'LeaseBreached',
-  'HousingCapacityExpanded',
   'ResidentHousingVacated',
   'HousingPurchased',
   'ResidencePurchased',

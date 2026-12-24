@@ -16,7 +16,6 @@ import {
   applySocialInteraction,
   createDirectedSocialRelationKey,
   resolveResidentialPhysiologyCap,
-  resolveSocialSignalDeltas,
   type ResidentialPhysiologyCapPolicy,
 } from '@aivilization/society';
 import {
@@ -37,17 +36,6 @@ export type WorldCommandHandlerInput = {
   readonly projection: WorldProjection;
   readonly nextSequence: number;
 };
-
-export function copyHumanAttribution(command: CommandEnvelope) {
-  return command.humanAttribution === undefined
-    ? {}
-    : {
-        humanAttribution: {
-          ...command.humanAttribution,
-          principalRoles: [...command.humanAttribution.principalRoles],
-        },
-      };
-}
 
 export function planSocialInteractionEvent(input: {
   readonly projection: WorldProjection;
@@ -260,10 +248,6 @@ function createMemorySourceEventIds(input: {
   return sourceEventOffsets.map((offset) => asEventId(`${input.commandId}:event:${offset}`));
 }
 
-export function stableUnique<TValue>(values: readonly TValue[]): readonly TValue[] {
-  return [...new Set(values)];
-}
-
 export function resolveRecoveryMaximum(input: {
   readonly agent: WorldAgentState;
   readonly policy: ResidentialPhysiologyCapPolicy | undefined;
@@ -343,17 +327,6 @@ export function makeAgentActivityTimeCommittedEvent(
     startedAt: input.projection.clock.now,
     availableAt,
   });
-}
-
-export function requireSignalDeltas(signal: string): {
-  readonly relationDelta: number;
-  readonly attitudeDelta: number;
-} {
-  const deltas = resolveSocialSignalDeltas(signal);
-  if (deltas === undefined) {
-    throw new Error(`unknown social signal ${signal}`);
-  }
-  return deltas;
 }
 
 /** Witnesses saw the conflict with their own eyes: firsthand observations. */

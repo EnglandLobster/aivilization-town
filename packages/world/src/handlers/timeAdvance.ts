@@ -150,12 +150,9 @@ import {
   sampleTownWeatherTransition,
   type TownWeatherPolicy,
 } from '../weather';
-import { appendDueBulletinEvents } from './bulletin';
-import { appendMatterClosureWithSocialOutcome } from './matters';
 import { appendCompletedTravelArrivals } from './movement';
 import { appendEnterpriseLifecycleEvents } from './enterpriseLifecycle';
 import { appendCreditAccrualEvents } from './creditLifecycle';
-import { isMatterExpiryWithoutBreach } from '../matters';
 import { resolveRegionalServiceQualitySummary } from '../serviceQuality';
 import { makeEvent, makeMemoryEvent } from './shared';
 import {
@@ -381,9 +378,6 @@ function handleAdvanceSimulationTimeInterval(
     }),
   );
   appendCompletedTravelArrivals({ input, events, nextSimulationTime: next.now });
-  appendDueBulletinEvents({ input, events, nextSimulationTime: next.now });
-  appendPetitionExpiryEvents({ input, events, nextSimulationTime: next.now });
-  appendMatterExpiryEvents({ input, events, nextSimulationTime: next.now });
   appendWeatherTransitionEvent({
     input,
     events,
@@ -2296,15 +2290,6 @@ function appendLifecycleSettlementEvents(input: {
   readonly retiredAgentIds: Set<AgentId>;
 }): BankState | undefined {
   const { projection } = input;
-  // Matters already closed earlier in THIS batch (e.g. the pre-loop expiry
-  // settlement, or a previous departure in the same advance): the settlement
-  // projection lags those events, but the reducer rejects a second close, so
-  // the departure voiding must skip them explicitly.
-  const closedMatterIds = new Set(
-    input.events
-      .filter((event) => event.type === 'MatterClosed')
-      .map((event) => event.payload.matterId),
-  );
   let bank = input.bank;
   // Running treasury across the pensions of this interval (the projection
   // slice is only folded after the whole block), mirroring the safety net.
@@ -2336,8 +2321,7 @@ function appendLifecycleSettlementEvents(input: {
 
   // Shared departure liquidation (death and out-migration): release enterprise
   // memberships, settle bank positions through the credit aggregate (pure
-  // book operations), void open social matters with the neutral closure, and
-  // report the estate summary for the terminal event. The circulating
+  // book operations), and report the estate summary for the terminal event. The circulating
   // balance burns with the terminal event's reducer (out of the town
   // economy, AGENTS.md §5 category 3).
   const emitDepartureLiquidation = (
@@ -2457,28 +2441,6 @@ function appendLifecycleSettlementEvents(input: {
         }
         bank = applyCreditEvent(bank, domainEvent);
       }
-    }
-    // Open social matters die with either party: a later expiry or
-    // fulfillment would emit memory events for the departed and crash the
-    // settlement, so the departure voids the matter with the neutral
-    // 'expired' closure (no betrayal outcome — leaving is not betraying).
-    for (const matter of Object.values(projection.socialMatters ?? {})
-      .filter(
-        (candidate) =>
-          candidate.status !== 'closed' &&
-          !closedMatterIds.has(candidate.matterId) &&
-          (candidate.assigneeAgentId === agent.agentId ||
-            candidate.initiatorAgentId === agent.agentId),
-      )
-      .sort((left, right) => left.matterId.localeCompare(right.matterId))) {
-      input.events.push(
-        makeEvent(input.handlerInput, input.events.length, 'MatterClosed', {
-          matterId: matter.matterId,
-          closure: 'expired',
-          closedAt: settledAt,
-        }),
-      );
-      closedMatterIds.add(matter.matterId);
     }
     return {
       burnedCurrency: getCurrentBalance(input.balanceByAgent, agent),
@@ -3855,65 +3817,6 @@ function appendTownDayPhaseChangedEvents(input: {
       }),
     );
     currentPhase = start.phase;
-  }
-}
-
-/** Open petitions that expired within this advance; no policy, no-op without the slice. */
-function appendPetitionExpiryEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly nextSimulationTime: number;
-}): void {
-  const due = (input.input.projection.petitions ?? [])
-    .filter(
-      (petition) => petition.status === 'open' && petition.expiresAt <= input.nextSimulationTime,
-    )
-    .sort(
-      (left, right) =>
-        left.expiresAt - right.expiresAt || left.petitionId.localeCompare(right.petitionId),
-    );
-  for (const petition of due) {
-    input.events.push(
-      makeEvent(input.input, input.events.length, 'PetitionExpired', {
-        petitionId: petition.petitionId,
-        expiredAt: petition.expiresAt,
-      }),
-    );
-  }
-}
-
-/** Expiry settlement during time advance (data-driven; no-op on legacy runs). */
-function appendMatterExpiryEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly nextSimulationTime: number;
-}): void {
-  const due = Object.values(input.input.projection.socialMatters ?? {})
-    .filter((matter) => matter.status !== 'closed' && matter.expiresAt <= input.nextSimulationTime)
-    .sort(
-      (left, right) =>
-        left.expiresAt - right.expiresAt || left.matterId.localeCompare(right.matterId),
-    );
-  for (const matter of due) {
-    if (isMatterExpiryWithoutBreach(matter.status)) {
-      input.events.push(
-        makeEvent(input.input, input.events.length, 'MatterClosed', {
-          matterId: matter.matterId,
-          closure: 'expired',
-          closedAt: input.input.command.issuedAt,
-        }),
-      );
-      continue;
-    }
-    // assigned/executing matters expired: the assignee defaulted — breach with
-    // the canonical betrayal outcome.
-    appendMatterClosureWithSocialOutcome({
-      input: input.input,
-      events: input.events,
-      matter,
-      closure: 'breached',
-      signal: 'betrayal',
-    });
   }
 }
 

@@ -16,94 +16,6 @@ export type HousingConstructionPolicy = {
   readonly locationSelection: 'lowest-capacity-then-id';
 };
 
-export type HousingConstructionDecision =
-  | {
-      readonly status: 'accepted';
-      readonly previousCapacity: number;
-      readonly nextCapacity: number;
-      readonly addedCapacity: number;
-      readonly population: number;
-      readonly totalResidentialCapacity: number;
-      readonly occupancyRatio: number;
-      readonly consumedInventory: HousingConstructionInventory;
-      readonly policyVersion: string;
-    }
-  | {
-      readonly status: 'rejected';
-      readonly reason:
-        | 'policy-invalid'
-        | 'demand-too-low'
-        | 'capacity-limit-reached'
-        | 'insufficient-inventory';
-      readonly detail: string;
-    };
-
-export function evaluateHousingConstruction(input: {
-  readonly locationCapacity: number;
-  readonly totalResidentialCapacity: number;
-  readonly population: number;
-  readonly builderInventory: HousingConstructionInventory;
-  readonly policy: HousingConstructionPolicy;
-}): HousingConstructionDecision {
-  try {
-    assertValidHousingConstructionPolicy(input.policy);
-  } catch (error) {
-    return reject('policy-invalid', error instanceof Error ? error.message : String(error));
-  }
-  if (!isPositiveInteger(input.locationCapacity)) {
-    return reject('policy-invalid', 'locationCapacity must be a positive integer');
-  }
-  if (!isPositiveInteger(input.totalResidentialCapacity)) {
-    return reject('policy-invalid', 'totalResidentialCapacity must be a positive integer');
-  }
-  if (!isNonNegativeInteger(input.population)) {
-    return reject('policy-invalid', 'population must be a non-negative integer');
-  }
-  if (input.locationCapacity > input.totalResidentialCapacity) {
-    return reject('policy-invalid', 'locationCapacity must not exceed totalResidentialCapacity');
-  }
-
-  const occupancyRatio = Math.min(1, input.population / input.totalResidentialCapacity);
-  if (occupancyRatio < input.policy.minimumOccupancyRatio) {
-    return reject(
-      'demand-too-low',
-      `occupancy ratio requires ${input.policy.minimumOccupancyRatio}, available ${occupancyRatio}`,
-    );
-  }
-  if (input.locationCapacity >= input.policy.maximumLocationCapacity) {
-    return reject(
-      'capacity-limit-reached',
-      `capacity has reached maximum ${input.policy.maximumLocationCapacity}`,
-    );
-  }
-
-  for (const [itemName, requiredQuantity] of sortedEntries(input.policy.inventoryCosts)) {
-    const availableQuantity = input.builderInventory[itemName] ?? 0;
-    if (availableQuantity < requiredQuantity) {
-      return reject(
-        'insufficient-inventory',
-        `${itemName} requires ${requiredQuantity}, available ${availableQuantity}`,
-      );
-    }
-  }
-
-  const addedCapacity = Math.min(
-    input.policy.capacityPerProject,
-    input.policy.maximumLocationCapacity - input.locationCapacity,
-  );
-  return {
-    status: 'accepted',
-    previousCapacity: input.locationCapacity,
-    nextCapacity: input.locationCapacity + addedCapacity,
-    addedCapacity,
-    population: input.population,
-    totalResidentialCapacity: input.totalResidentialCapacity,
-    occupancyRatio,
-    consumedInventory: Object.fromEntries(sortedEntries(input.policy.inventoryCosts)),
-    policyVersion: input.policy.policyVersion,
-  };
-}
-
 export function assertValidHousingConstructionPolicy(policy: HousingConstructionPolicy): void {
   if (typeof policy.policyVersion !== 'string' || policy.policyVersion.trim().length === 0) {
     throw new Error('housing construction policyVersion must not be empty');
@@ -143,19 +55,8 @@ export function assertValidHousingConstructionPolicy(policy: HousingConstruction
   }
 }
 
-function reject(
-  reason: Extract<HousingConstructionDecision, { readonly status: 'rejected' }>['reason'],
-  detail: string,
-): HousingConstructionDecision {
-  return { status: 'rejected', reason, detail };
-}
-
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value > 0;
-}
-
-function isNonNegativeInteger(value: number): boolean {
-  return Number.isInteger(value) && value >= 0;
 }
 
 function sortedEntries(record: HousingConstructionInventory): readonly [string, number][] {

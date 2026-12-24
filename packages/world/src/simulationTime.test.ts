@@ -3276,47 +3276,6 @@ describe('town lifecycle settlement', () => {
     expect(settled.bank?.balance).toBe(1000);
   });
 
-  test("a matter expiring in the same advance as its assignee's death closes exactly once", () => {
-    // Regression: the pre-loop expiry settlement and the death voiding both
-    // targeted the matter from the stale projection; the reducer rejects the
-    // second close and the whole batch stopped replaying.
-    const deathPolicy: LifecyclePolicy = {
-      ...lifecyclePolicy,
-      stageThresholdsDays: { teen: 15, adult: 21, elderly: 40 },
-      minLifespanDays: 22,
-      maxLifespanDays: 22,
-    };
-    const projection = createWorldProjection({
-      agents: [lifecycleAgent({ balance: 10 })],
-      socialMatters: [
-        {
-          matterId: 'matter-dying',
-          kind: 'help-request',
-          status: 'open',
-          initiatorAgentId: asAgentId('agent-citizen'),
-          topic: 'firewood',
-          statement: 'Needs firewood before winter.',
-          responses: [],
-          createdAt: 0,
-          // Expires inside this very advance — the expiry settlement fires
-          // first, the death voiding must skip the already-closed matter.
-          expiresAt: Math.floor(DAY_MS / 2),
-        },
-      ],
-      clock: { now: 0, tickDurationMs: DAY_MS },
-    });
-
-    const events = advance(projection, 1, { ...policies, lifecycle: deathPolicy });
-    const matterClosures = events.filter((event) => event.type === 'MatterClosed');
-    expect(events.some((event) => event.type === 'AgentDied')).toBe(true);
-    expect(matterClosures).toHaveLength(1);
-    expect(matterClosures[0]).toMatchObject({
-      payload: { matterId: 'matter-dying', closure: 'expired' },
-    });
-    // The whole batch replays cleanly onto the original projection.
-    expect(() => events.reduce(applyWorldEvent, projection)).not.toThrow();
-  });
-
   test('a merged multi-cadence advance settles lifecycle per cadence, matching step-by-step', () => {
     // Retirement at day 1, pension for days 2 and 3, old-age death at day 3:
     // one three-day advance must emit the same lifecycle event sequence as

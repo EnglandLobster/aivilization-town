@@ -1,27 +1,15 @@
 import { formatYuan } from '@aivilization/economy';
-import {
-  asAgentId,
-  asLoanId,
-  type CommandEnvelope,
-  refusal,
-  type RefusalReason,
-} from '@aivilization/sim-core';
+import { asLoanId, type CommandEnvelope, refusal } from '@aivilization/sim-core';
 import {
   assertAgentDepositPayload,
-  assertAgentRepayDefaultedLoanPayload,
   assertAgentRequestLoanPayload,
   assertAgentWithdrawPayload,
 } from '../commands';
 import {
-  countedLoansByBorrower,
   CREDIT_RISK_POLICY,
   decideTimedDeposit,
   decideIssueLoanChecked,
-  decideRecoverDefaultedLoan,
   decideTimedWithdraw,
-  isUnresolvedDefault,
-  resolveCreditLimitForBank,
-  withdrawableDepositBalance,
   type CreditPolicy,
 } from '@aivilization/credit';
 import type { WorldEvent } from '../events';
@@ -33,26 +21,6 @@ import {
   rejectCommand,
   resolveCommandAgent,
 } from './shared';
-
-export function townBankRepayDefaultedLoanRefusal(input: {
-  readonly projection: WorldProjection;
-  readonly agentId: string;
-  readonly loanId: string;
-  readonly amount?: number;
-}): RefusalReason | undefined {
-  const bank = input.projection.bank;
-  if (bank === undefined) return 'bank is unavailable';
-  const agent = input.projection.agents[input.agentId];
-  if (agent === undefined) return 'agent is missing';
-  const loan = bank.loans[input.loanId];
-  if (loan === undefined || loan.borrowerAgentId !== agent.agentId)
-    return `not your loan: ${input.loanId}`;
-  if (!isUnresolvedDefault(loan)) return `loan is not in unresolved default: ${input.loanId}`;
-  const available =
-    input.amount === undefined ? agent.balance : Math.min(input.amount, agent.balance);
-  if (!(available > 0)) return refusal('insufficient-balance');
-  return undefined;
-}
 
 /**
  * Town-bank command handlers. The world layer owns identity and the
@@ -202,70 +170,6 @@ export function handleAgentRequestLoanCommand(input: {
       summary: `Borrowed ${formatYuan(payload.amount)} from the town bank at a daily interest rate of ${input.policy.loanDailyInterestRate} over ${input.policy.loanTermDays} days.`,
       status: 'succeeded',
       tags: ['bank', 'loan', loanId],
-      sourceEventOffsets: [0],
-    }),
-  ];
-}
-
-/**
- * credit-v2: a borrower repays defaulted debt in cash (interest first), which lifts the new-loan
- * block once the debt is gone. Only on a time-weighted bank; v1 towns keep their default rules.
- */
-export function handleAgentRepayDefaultedLoanCommand(input: {
-  readonly command: CommandEnvelope<'AgentRepayDefaultedLoan', unknown>;
-  readonly projection: WorldProjection;
-  readonly nextSequence: number;
-}): WorldEvent[] {
-  const agent = resolveCommandAgent(input.projection, input.command);
-  const payloadResult = parsePayload(() =>
-    assertAgentRepayDefaultedLoanPayload(input.command.payload),
-  );
-  if (payloadResult.status === 'invalid') {
-    return rejectCommand(input, 'AgentRepayDefaultedLoan', payloadResult.reason);
-  }
-  const payload = payloadResult.payload;
-  const bank = input.projection.bank;
-  const refusal = townBankRepayDefaultedLoanRefusal({
-    projection: input.projection,
-    agentId: agent.agentId,
-    loanId: payload.loanId,
-    amount: payload.amount,
-  });
-  if (refusal !== undefined) {
-    return rejectCommand(input, 'AgentRepayDefaultedLoan', refusal);
-  }
-  const amount = Math.min(payload.amount, agent.balance);
-  const decision = decideRecoverDefaultedLoan({
-    bank,
-    loanId: asLoanId(payload.loanId),
-    amount,
-    recoveredAt: input.projection.clock.now,
-    riskPolicy: CREDIT_RISK_POLICY,
-  });
-  if (decision.status === 'rejected')
-    return rejectCommand(input, 'AgentRepayDefaultedLoan', decision.reason);
-  const event = decision.events[0];
-  if (event?.type !== 'DefaultedLoanRecovered')
-    return rejectCommand(input, 'AgentRepayDefaultedLoan', 'unexpected-credit-decision');
-  const bankPreviousBalance = bank?.balance ?? 0;
-  return [
-    makeEvent(input, 0, 'DefaultedLoanRecovered', {
-      loanId: event.loanId,
-      borrowerAgentId: event.borrowerAgentId,
-      recoveredAt: event.recoveredAt,
-      paidAmount: event.paidAmount,
-      interestPaid: event.interestPaid,
-      principalPaid: event.principalPaid,
-      borrowerPreviousBalance: agent.balance,
-      borrowerNextBalance: agent.balance - event.paidAmount,
-      bankPreviousBalance,
-      bankNextBalance: bankPreviousBalance + event.paidAmount,
-      riskPolicyVersion: CREDIT_RISK_POLICY.version,
-    }),
-    makeMemoryEvent(input, 1, {
-      summary: `Repaid ${formatYuan(event.paidAmount)} of defaulted loan ${event.loanId} to the town bank.`,
-      status: 'succeeded',
-      tags: ['bank', 'loan', event.loanId],
       sourceEventOffsets: [0],
     }),
   ];

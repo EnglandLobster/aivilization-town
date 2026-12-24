@@ -82,8 +82,6 @@ function residualFlow(input: {
     });
   const commodity = stringOf(payload, 'commodityName');
   switch (event.type) {
-    case 'TradeExecuted':
-      return flow('goods', `market:${commodity ?? 'unknown'}`, 'market', 'trade', commodity);
     case 'ExternalTradeExecuted':
       return flow(
         'goods',
@@ -91,13 +89,6 @@ function residualFlow(input: {
         'external',
         `external-trade-${stringOf(payload, 'direction') ?? 'unknown'}`,
         commodity,
-      );
-    case 'AgentRegistered':
-      return flow(
-        'monetary-authority',
-        'monetary-authority:runtime-registration',
-        'monetary-authority',
-        'runtime-agent-registration',
       );
     case 'WagePaid':
       return flow(
@@ -135,10 +126,6 @@ function residualFlow(input: {
         'external',
         'enterprise-owner-departure-burned',
       );
-    case 'AgentOwnershipArrived':
-      return flow('transfers', 'external:partition', 'external', 'partition-arrival');
-    case 'AgentOwnershipDeparted':
-      return flow('transfers', 'external:partition', 'external', 'partition-departure');
     case 'ResidentialUpkeepCharged':
       return flow('services', 'external:housing-maintenance', 'external', 'residential-upkeep');
     case 'MedicalTreatmentCharged':
@@ -200,7 +187,7 @@ export function committedWorldEventFlows(input: {
       : undefined;
   };
   const commodity =
-    event.type === 'TradeExecuted' || event.type === 'ExternalTradeExecuted'
+    event.type === 'ExternalTradeExecuted'
       ? stringOf(payload, 'commodityName')
       : event.type === 'PortTradeSettled'
         ? stringOf(payload, 'commodity')

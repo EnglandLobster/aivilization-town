@@ -246,7 +246,7 @@ const declarations: readonly Declaration[] = [
     physical('world/society/economy', 'base', ['worldEvents', 'residents']),
   ),
   declare(
-    'world.claim_wage world.trade world.apply_job world.join_enterprise world.leave_enterprise world.leave_public_job world.layoff_employee world.fund_enterprise world.set_production_line world.outwork world.online_trade world.post_job world.deposit world.withdraw world.borrow world.export world.import world.upgrade_home world.apply_exam',
+    'world.claim_wage world.apply_job world.join_enterprise world.leave_enterprise world.leave_public_job world.layoff_employee world.fund_enterprise world.set_production_line world.outwork world.online_trade world.post_job world.deposit world.withdraw world.borrow world.export world.import world.upgrade_home world.apply_exam',
     {
       ...resource('world/economy/enterprise/credit/society', 'base'),
       effects: ['worldEvents', 'residents'],

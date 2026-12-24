@@ -156,22 +156,6 @@ describe('money accounting invariants', () => {
         occurredAt: 1,
         sequence: 1,
       }),
-      // transfer −4: trade tax on sale proceeds
-      createEventEnvelope({
-        id: 'event-trade-tax',
-        simulationId: 'sim-1',
-        type: 'TradeTaxCharged',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          commodityName: 'Apple',
-          saleProceeds: 80,
-          amount: 4,
-          previousBalance: 60,
-          nextBalance: 56,
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
       // transfer +10: a treasury-funded subsidy drains the treasury without minting
       createEventEnvelope({
         id: 'event-subsidy-treasury',
@@ -180,19 +164,19 @@ describe('money accounting invariants', () => {
         payload: {
           agentId: asAgentId('agent-1'),
           amount: 10,
-          previousBalance: 56,
-          nextBalance: 66,
+          previousBalance: 60,
+          nextBalance: 70,
           reason: 'safety-net',
           fundingSource: 'treasury' as const,
         },
-        occurredAt: 3,
-        sequence: 3,
+        occurredAt: 2,
+        sequence: 2,
       }),
     ];
 
     const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(66);
-    expect(projection.treasury).toBe(40 + 4 - 10);
+    expect(projection.agents['agent-1']?.balance).toBe(70);
+    expect(projection.treasury).toBe(40 - 10);
     // Taxes and treasury-funded subsidies never move the money supply.
     expect(projection.moneySupply).toBe(1000);
   });

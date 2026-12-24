@@ -1,16 +1,14 @@
 /**
  * Committed-trade classification shared by the observer's overview counters and fact ACL.
  *
- * The town records three kinds of trade: an AMM crossing (`TradeExecuted`), an outside trade
- * (`ExternalTradeExecuted`), and a completed order in a commerce commit. Only an order whose two
- * parties are both in town is an intra-town trade; a market-maker crossing and an outside trade are
- * boundary flows. Keeping this in one place is what stopped the overview from counting every AMM
- * trade as domestic while the fact stream counted it as outside.
+ * The town records two kinds of trade: an outside trade (`ExternalTradeExecuted`,
+ * `PortTradeSettled`) and a completed order in a commerce commit. Only an order whose two parties
+ * are both in town is an intra-town trade; an outside trade is a boundary flow.
  */
 import type { OpenSocietyCommit, OpenSocietyState } from '../../types';
 
 type CommittedTradeRecord = {
-  readonly kind: 'amm' | 'external' | 'order';
+  readonly kind: 'external' | 'order';
   readonly insideTown: boolean;
   readonly orderId?: string;
 };
@@ -55,10 +53,6 @@ export function committedTradeRecords(
 ): CommittedTradeRecord[] {
   const trades: CommittedTradeRecord[] = [];
   for (const event of commit.worldEvents ?? []) {
-    if (event.type === 'TradeExecuted') {
-      trades.push({ kind: 'amm', insideTown: false });
-      continue;
-    }
     if (event.type === 'ExternalTradeExecuted' || event.type === 'PortTradeSettled') {
       trades.push({ kind: 'external', insideTown: false });
       continue;

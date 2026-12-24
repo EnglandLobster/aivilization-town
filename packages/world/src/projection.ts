@@ -28,7 +28,6 @@ import type { PublicLaborWorldState } from './publicLaborModel';
 import { applyPublicLaborProjection } from './projectionReducers/publicLabor';
 import { assertInventoryQuantityEvidence } from './inventoryQuantityEvidence';
 import {
-  educationAuthorityFactsEqual,
   applyEducationAuthorityProjection,
   assertFormalPromotion,
   type EducationAuthorityState,
@@ -52,13 +51,9 @@ import type { CommerceState } from '@aivilization/commerce';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import {
   addInventory,
-  assertMoneySupplyDelta,
-  buyWithCurrency,
   calculateCirculatingMoneyDelta,
   createMoneyTransfer,
   economicAccount,
-  executeAmmBuy,
-  executeAmmSell,
   removeInventory,
   type AmmPool,
   type EconomicAccountSector,
@@ -68,8 +63,6 @@ import type { ShortTermMemoryRecord } from '@aivilization/memory';
 import type { AgentId, ConversationId, LocationId, SimulationClock } from '@aivilization/sim-core';
 import type { HumanCommandAttribution } from '@aivilization/sim-core';
 import {
-  recognizeInitialQualification,
-  classifySocialCommitmentIntent,
   createDirectedSocialRelationKey,
   decaySocialRelation,
   type EducationLevel,
@@ -96,7 +89,6 @@ import type {
   AgentRegisteredPayload,
   AgentActivityKind,
   AgentActivityTimeCommittedPayload,
-  EconomicCompositionRecordedPayload,
 } from './events';
 import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
@@ -109,12 +101,8 @@ import {
 } from './townSafeguards';
 import { assertWorldAreas, type AreaId, type WorldAreas, type WorldAreaState } from './areas';
 import type { WorldWeatherState } from './weather';
-import { cloneTownBulletin, type WorldBulletinState } from './bulletin';
-import type { WorldPetitionState } from './petition';
 import type { OnlineTradeState } from './onlineTrade';
 import { appendWorldTownPulseRecord, type WorldTownPulseRecord } from './townPulse';
-import { cloneSocialMatter, type WorldSocialMatterState } from './matters';
-import type { WorldConflictRecord } from './conflict';
 import { applyEnterpriseProjectionEvent } from './projectionReducers/enterprise';
 import { applyCreditProjectionEvent } from './projectionReducers/credit';
 import { applyPublicOfficesSettledProjection } from './publicOffices';
@@ -122,7 +110,6 @@ import { applyPublicReliefSettledProjection } from './publicRelief';
 import { applyResidentLogisticsProjection } from './residentLogistics';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
-import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
 import { cowRecord, cowSet } from './projectionDraft';
 import { applyRegisteredWorldEvent } from './worldAppliers';
 import type { PublicGovernanceState } from '@aivilization/governance';
@@ -351,44 +338,6 @@ export type WorldMarketPriceIndexState = {
   readonly ratios: Readonly<Record<string, number>>;
 };
 
-/**
- * Latest recorded economic-composition observation. The projection keeps only
- * the newest entry (replaced, not appended, by each EconomicCompositionRecorded)
- * so the slice stays bounded; the durable series lives in the event stream.
- */
-export type WorldEconomicCompositionState = {
-  readonly recordedAt: number;
-  readonly moneySupply: number;
-  readonly composition: {
-    readonly agents: number;
-    readonly enterprises: number;
-    readonly treasury: number;
-    readonly bank: number;
-    readonly publicServices?: number;
-    /** Actual preserved personal cash; absent on legacy observations. */
-    readonly estates?: number;
-    readonly ammPoolCurrency: number;
-    readonly ammPoolCommodityValue: number;
-    readonly externalNetInflow: number;
-  };
-  readonly enterprises: {
-    readonly total: number;
-    readonly active: number;
-    readonly insolvent: number;
-    readonly bankruptTotal: number;
-  };
-  readonly gini: number;
-  readonly deposits: number;
-  readonly loansOutstanding: number;
-  /**
-   * Agent headcount per discrete education level ('0'..'5'); optional so
-   * legacy snapshots and events recorded before the education-system
-   * observability stage stay byte-for-byte compatible.
-   */
-  readonly educationDistribution?: Readonly<Record<string, number>>;
-  readonly survival?: EconomicCompositionRecordedPayload['survival'];
-};
-
 export type WorldLocationObservationState = {
   readonly agentId: AgentId;
   readonly locationId: LocationId;
@@ -571,12 +520,6 @@ export type WorldProjection = {
   readonly moneySupply: number;
   readonly marketPriceIndices: readonly WorldMarketPriceIndexState[];
   /**
-   * Newest economic-composition observation from the worker market-metrics
-   * channel. Optional so legacy snapshots stay byte-for-byte compatible;
-   * absent means no EconomicCompositionRecorded has been applied yet.
-   */
-  readonly economicComposition?: WorldEconomicCompositionState;
-  /**
    * Cumulative count of EnterpriseBankruptcyDeclared events applied. Tracked
    * separately from enterprise status because a bankrupt enterprise is closed
    * in the same settlement and its terminal `closed` status no longer records
@@ -675,27 +618,6 @@ export type WorldProjection = {
    */
   readonly calendar?: WorldCalendarState;
   /**
-   * Optional town-bulletin board state (opt-in town-bulletin switch). Absent
-   * on legacy projections; present (possibly empty) once the board is used.
-   */
-  readonly bulletins?: readonly WorldBulletinState[];
-  /**
-   * Optional town petition slice (collective-action switch). Absent on legacy
-   * projections; present (possibly empty) once petitions are used.
-   */
-  readonly petitions?: readonly WorldPetitionState[];
-  /**
-   * Optional social-matter board state (opt-in social-matters switch), keyed
-   * by matterId. Absent on legacy projections.
-   */
-  readonly socialMatters?: Readonly<Record<string, WorldSocialMatterState>>;
-  /**
-   * Optional town-conflict log (opt-in town-conflict switch), one entry per
-   * confrontation/attack/intervention, append-only in event order. Absent on
-   * legacy projections.
-   */
-  readonly conflictRecords?: readonly WorldConflictRecord[];
-  /**
    * Bounded town-pulse ring (read model, world-decision-context-view v3):
    * the most recent town-wide occurrences (death/emigration/arrival/petition
    * threshold/weather/enterprise lifecycle), newest last, capped at
@@ -774,17 +696,8 @@ export function createWorldProjection(input: {
    * first credit event bootstraps it.
    */
   readonly bank?: WorldBankState;
-  /**
-   * Optional seed for the latest economic-composition observation and the
-   * cumulative bankruptcy tally; omitted keeps constructed projections
-   * byte-for-byte identical to legacy ones until the events apply.
-   */
-  readonly economicComposition?: WorldEconomicCompositionState;
   readonly bankruptEnterpriseTotal?: number;
-  readonly bulletins?: readonly WorldBulletinState[];
-  readonly petitions?: readonly WorldPetitionState[];
   readonly governance?: WorldGovernanceState;
-  readonly socialMatters?: readonly WorldSocialMatterState[];
   /**
    * Optional initial town-pulse ring (snapshot hydration); omitted starts
    * empty and the ring rebuilds deterministically from replayed events.
@@ -945,25 +858,9 @@ export function createWorldProjection(input: {
     ...(input.calendar === undefined ? {} : { calendar: { ...input.calendar } }),
     ...(input.treasury === undefined ? {} : { treasury: input.treasury }),
     ...(bank === undefined ? {} : { bank }),
-    ...(input.economicComposition === undefined
-      ? {}
-      : { economicComposition: cloneEconomicComposition(input.economicComposition) }),
     ...(input.bankruptEnterpriseTotal === undefined
       ? {}
       : { bankruptEnterpriseTotal: input.bankruptEnterpriseTotal }),
-    ...(input.bulletins === undefined
-      ? {}
-      : {
-          bulletins: input.bulletins.map((bulletin) => ({ ...bulletin })),
-        }),
-    ...(input.petitions === undefined
-      ? {}
-      : {
-          petitions: input.petitions.map((petition) => ({
-            ...petition,
-            signatureAgentIds: [...petition.signatureAgentIds],
-          })),
-        }),
     ...(input.governance === undefined
       ? {}
       : {
@@ -995,13 +892,6 @@ export function createWorldProjection(input: {
             consumedPetitionIds: [...input.governance.consumedPetitionIds],
             lastChangedBy: { ...input.governance.lastChangedBy },
           },
-        }),
-    ...(input.socialMatters === undefined
-      ? {}
-      : {
-          socialMatters: Object.fromEntries(
-            input.socialMatters.map((matter) => [matter.matterId, cloneSocialMatter(matter)]),
-          ),
         }),
     townPulse: input.townPulse?.map((record) => ({ ...record })) ?? [],
     socialRelations,
@@ -1182,290 +1072,7 @@ function applyWorldEventUnobserved(
   if (serviceQualityProjection !== undefined) {
     return serviceQualityProjection;
   }
-  const governanceProjection = applyGovernanceProjectionEvent(projection, event);
-  if (governanceProjection !== undefined) {
-    return governanceProjection;
-  }
   switch (event.type) {
-    case 'AgentRegistered': {
-      if (projection.residentExits?.records[event.payload.agentId])
-        throw Error('agent-id-permanently-reserved');
-      if (projection.agents[event.payload.agentId] !== undefined) {
-        throw new Error(`cannot replay duplicate agent registration ${event.payload.agentId}`);
-      }
-      const initialState = event.payload.initialState;
-      if (projection.educationAuthority) {
-        const origin = recognizeInitialQualification({
-          educationScore: initialState.educationScore,
-          ...(initialState.educationLevel === undefined
-            ? {}
-            : { educationLevel: initialState.educationLevel }),
-          at: event.occurredAt,
-          mode: 'registration',
-          policy: projection.educationAuthority.institution,
-        });
-        if (
-          initialState.educationLevel !== 0 ||
-          !educationAuthorityFactsEqual(initialState.qualificationOrigin, origin)
-        )
-          throw Error('registration-requires-recorded-qualification');
-      }
-      if (
-        initialState.residenceLocationId !== undefined &&
-        initialState.residenceLocationId !== null
-      ) {
-        const residence = projection.locations[initialState.residenceLocationId];
-        if (residence === undefined || residence.kind !== 'residence') {
-          throw new Error(
-            `registered agent ${event.payload.agentId} has invalid residence ${initialState.residenceLocationId}`,
-          );
-        }
-        const occupied = resolveResidentialOccupancy(projection, initialState.residenceLocationId);
-        if (residence.capacity !== null && occupied >= residence.capacity) {
-          throw new Error(
-            `registered agent ${event.payload.agentId} exceeds residence ${residence.locationId} capacity`,
-          );
-        }
-      }
-      const agents = cowRecord('agents', projection.agents);
-      agents[event.payload.agentId] = {
-        agentId: event.payload.agentId,
-        ...initialState,
-        physiology: { ...initialState.physiology },
-        inventory: { ...initialState.inventory },
-        registration: {
-          registrationId: event.payload.registrationId,
-          policyVersion: event.payload.policyVersion,
-          creatorId: event.payload.creatorId,
-          source: event.payload.source,
-          displayName: event.payload.displayName,
-          registeredAt: event.occurredAt,
-          provenance: 'post-bootstrap-command',
-          ...(event.payload.migrationArrival === undefined
-            ? {}
-            : { migrationArrival: { ...event.payload.migrationArrival } }),
-          ...(event.payload.humanAttribution === undefined
-            ? {}
-            : {
-                humanAttribution: {
-                  ...event.payload.humanAttribution,
-                  principalRoles: [...event.payload.humanAttribution.principalRoles],
-                },
-              }),
-        },
-      };
-      return applyMoneyTransferToSupply(
-        {
-          ...projection,
-          agents,
-        },
-        {
-          transactionId: event.id,
-          reason: 'runtime-agent-registration',
-          fromSector: 'monetary-authority',
-          fromId: 'runtime-registration',
-          toSector: 'agent',
-          toId: event.payload.agentId,
-          amount: event.payload.moneySupplyDelta,
-        },
-      );
-    }
-    case 'AgentRegistrationRejected':
-      return {
-        ...projection,
-        rejectedActions: appendRejectedAction(projection, {
-          agentId: event.payload.agentId,
-          commandType: 'RegisterAgent',
-          reason: event.payload.reason,
-        }),
-      };
-    case 'RenewableResourceRegenerated':
-      return updateRenewableResource(projection, {
-        regionId: event.payload.regionId,
-        commodityName: event.payload.commodityName,
-        stock: event.payload.nextStock,
-        carryingCapacity: event.payload.carryingCapacity,
-        lastRegenerationAt: event.payload.settledThrough,
-        policyVersion: event.payload.policyVersion,
-        updatedAt: event.payload.settledThrough,
-      });
-    case 'RenewableResourceExtracted':
-      return {
-        ...updateRenewableResource(projection, {
-          regionId: event.payload.regionId,
-          commodityName: event.payload.commodityName,
-          stock: event.payload.nextStock,
-          carryingCapacity: event.payload.carryingCapacity,
-          lastRegenerationAt: event.payload.lastRegenerationAt,
-          policyVersion: event.payload.policyVersion,
-          updatedAt: event.occurredAt,
-        }),
-        resourceFlowMetrics: {
-          cumulativeExtractedByCommodity: incrementMetric(
-            projection.resourceFlowMetrics?.cumulativeExtractedByCommodity,
-            event.payload.commodityName,
-            event.payload.extractedStock,
-          ),
-          scarcityRejectionsByCommodity: {
-            ...projection.resourceFlowMetrics?.scarcityRejectionsByCommodity,
-          },
-        },
-      };
-    case 'CommodityProduced':
-      return updateAgent(
-        event.payload.enterpriseId === undefined
-          ? projection
-          : updateEnterprise(projection, event.payload.enterpriseId, (enterprise) => ({
-              ...enterprise,
-              inventory: applyInventoryChanges(
-                applyInventoryChanges(enterprise.inventory, event.payload.consumedInputs, -1),
-                event.payload.produced,
-                1,
-              ),
-            })),
-        event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          ...(event.payload.enterpriseId === undefined
-            ? {
-                inventory: applyInventoryChanges(
-                  applyInventoryChanges(agent.inventory, event.payload.consumedInputs, -1),
-                  event.payload.produced,
-                  1,
-                ),
-              }
-            : {}),
-          physiology: {
-            ...agent.physiology,
-            energy: Math.max(0, agent.physiology.energy - event.payload.energyCost),
-            satiety: Math.max(0, agent.physiology.satiety - event.payload.satietyCost),
-          },
-        }),
-      );
-    case 'TradeExecuted': {
-      const actorSector: EconomicAccountSector =
-        event.payload.enterpriseId === undefined ? 'agent' : 'enterprise';
-      const actorId = event.payload.enterpriseId ?? event.payload.agentId;
-      const tradePoolKey = resolveMarketPoolKey({
-        regionId: event.payload.regionId,
-        commodity: event.payload.commodityName,
-      });
-      const beforePool = projection.marketPools[tradePoolKey];
-      const afterPool = event.payload.poolAfter;
-      const near = (a: number, b: number) =>
-        Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-      const buy = event.payload.side === 'buy';
-      // A pool keeps its commodity and region: a valid trade never relabels the pool it moved.
-      if (
-        beforePool !== undefined &&
-        (afterPool.commodity !== beforePool.commodity || afterPool.regionId !== beforePool.regionId)
-      )
-        throw Error('invalid-trade-pool-identity');
-      const execution = projection.townSafeguards?.policy.ammExecution !== undefined;
-      if (execution) {
-        if (beforePool === undefined) throw Error('invalid-trade-amm-execution');
-        const matches = (trade: {
-          readonly currencyDelta: number;
-          readonly commodityDelta: number;
-          readonly poolAfter: AmmPool;
-        }) =>
-          near(trade.currencyDelta * (buy ? 1 : -1), event.payload.currencyQuantity) &&
-          near(Math.abs(trade.commodityDelta), event.payload.commodityQuantity) &&
-          near(trade.poolAfter.commodityReserve, afterPool.commodityReserve) &&
-          near(trade.poolAfter.currencyReserve, afterPool.currencyReserve);
-        let valid = false;
-        if (buy) {
-          try {
-            const sized = executeAmmBuy(beforePool, event.payload.commodityQuantity);
-            valid = sized.status === 'filled' && matches(sized.trade);
-          } catch {
-            valid = false;
-          }
-          if (!valid) {
-            try {
-              // A budget buy records the currency spent, so replay it from that side too.
-              const budget = buyWithCurrency(beforePool, event.payload.currencyQuantity, {
-                minCommodityOut: event.payload.commodityQuantity,
-              });
-              valid = budget.status === 'filled' && matches(budget.trade);
-            } catch {
-              valid = false;
-            }
-          }
-        } else {
-          const sized = executeAmmSell(beforePool, event.payload.commodityQuantity);
-          valid = sized.status === 'filled' && matches(sized.trade);
-        }
-        if (!valid) throw Error('invalid-trade-amm-execution');
-      }
-      const marketAccount = economicAccount('market', tradePoolKey);
-      const transaction = createMoneyTransfer({
-        transactionId: event.id,
-        reason: `trade-${event.payload.side}`,
-        from: event.payload.side === 'buy' ? economicAccount(actorSector, actorId) : marketAccount,
-        to: event.payload.side === 'buy' ? marketAccount : economicAccount(actorSector, actorId),
-        amount: event.payload.currencyQuantity,
-      });
-      // Legacy trade events used zero as an unspecified accounting delta.
-      // Preserve replay compatibility; all versioned/non-zero deltas are
-      // checked against the double-entry transaction.
-      if (event.payload.moneySupplyDelta !== 0) {
-        assertMoneySupplyDelta({
-          transaction,
-          moneySupplyDelta: event.payload.moneySupplyDelta,
-        });
-      }
-      const marketProjection = {
-        ...projection,
-        marketPools: {
-          ...projection.marketPools,
-          [resolveMarketPoolKey({
-            regionId: event.payload.regionId,
-            commodity: event.payload.commodityName,
-          })]: event.payload.poolAfter,
-        },
-        moneySupply: projection.moneySupply + event.payload.moneySupplyDelta,
-      };
-      if (event.payload.enterpriseId !== undefined) {
-        return updateEnterprise(marketProjection, event.payload.enterpriseId, (enterprise) =>
-          applyEnterpriseDomainEvent(
-            enterprise,
-            event.payload.side === 'sell'
-              ? {
-                  type: 'EnterpriseSaleRecorded',
-                  amount: event.payload.currencyQuantity,
-                  commodityName: event.payload.commodityName,
-                  quantity: event.payload.commodityQuantity,
-                }
-              : {
-                  type: 'EnterprisePurchaseRecorded',
-                  amount: event.payload.currencyQuantity,
-                  commodityName: event.payload.commodityName,
-                  quantity: event.payload.commodityQuantity,
-                },
-          ),
-        );
-      }
-      return updateAgent(marketProjection, event.payload.agentId, (agent) => ({
-        ...agent,
-        balance:
-          event.payload.side === 'buy'
-            ? agent.balance - event.payload.currencyQuantity
-            : agent.balance + event.payload.currencyQuantity,
-        inventory:
-          event.payload.side === 'buy'
-            ? addInventory(
-                agent.inventory,
-                event.payload.commodityName,
-                event.payload.commodityQuantity,
-              )
-            : removeInventory(
-                agent.inventory,
-                event.payload.commodityName,
-                event.payload.commodityQuantity,
-              ),
-      }));
-    }
     case 'ExternalMarketRebalanced': {
       const poolKey = resolveMarketPoolKey({
         regionId: event.payload.regionId,
@@ -1662,29 +1269,6 @@ function applyWorldEventUnobserved(
         ...agent,
         durableGoods: (agent.durableGoods ?? []).filter((lot) => lot.lotId !== event.payload.lotId),
       }));
-    case 'MarketPriceIndexRecorded':
-      return {
-        ...projection,
-        marketPriceIndices: [
-          ...projection.marketPriceIndices,
-          cloneMarketPriceIndex({
-            baselineAt: event.payload.baselineAt,
-            recordedAt: event.occurredAt,
-            food: event.payload.food,
-            nonFood: event.payload.nonFood,
-            overall: event.payload.overall,
-            foodCount: event.payload.foodCount,
-            nonFoodCount: event.payload.nonFoodCount,
-            ratios: event.payload.ratios,
-          }),
-        ],
-      };
-    case 'EconomicCompositionRecorded':
-      // Read-model fact only: replace the latest observation, never recompute it.
-      return {
-        ...projection,
-        economicComposition: cloneEconomicComposition(event.payload),
-      };
     case 'JobApplicationSubmitted':
       return {
         ...projection,
@@ -1882,36 +1466,6 @@ function applyWorldEventUnobserved(
         },
       );
     }
-    case 'HousingCapacityExpanded': {
-      const location = projection.locations[event.payload.locationId];
-      if (location === undefined) {
-        throw new Error(`unknown housing location ${event.payload.locationId}`);
-      }
-      if (location.kind !== 'residence' || location.capacity === null) {
-        throw new Error(`location ${location.locationId} is not finite residential capacity`);
-      }
-      if (location.capacity !== event.payload.previousCapacity) {
-        throw new Error(
-          `housing capacity for ${location.locationId} expected ${event.payload.previousCapacity}, available ${location.capacity}`,
-        );
-      }
-      if (
-        event.payload.addedCapacity <= 0 ||
-        event.payload.nextCapacity !== event.payload.previousCapacity + event.payload.addedCapacity
-      ) {
-        throw new Error(`invalid housing capacity expansion for ${location.locationId}`);
-      }
-      return {
-        ...projection,
-        locations: {
-          ...projection.locations,
-          [location.locationId]: {
-            ...location,
-            capacity: event.payload.nextCapacity,
-          },
-        },
-      };
-    }
     case 'ResidentialTierDowngraded':
       return updateAgent(
         advanceHousingChoiceRevision(projection, event.payload.agentId),
@@ -2029,39 +1583,6 @@ function applyWorldEventUnobserved(
             ([agentId]) => agentId !== event.payload.agentId,
           ),
         ),
-      };
-    case 'LocationObserved':
-      return {
-        ...projection,
-        locationObservations: [
-          ...projection.locationObservations,
-          {
-            agentId: event.payload.agentId,
-            locationId: event.payload.locationId,
-            locationName: event.payload.locationName,
-            observedAgentIds: [...event.payload.observedAgentIds],
-            activityAffinities: [...event.payload.activityAffinities],
-            observedAt: event.occurredAt,
-            ...(event.payload.focus === undefined ? {} : { focus: event.payload.focus }),
-          },
-        ],
-      };
-    case 'ConversationRecorded':
-      return {
-        ...projection,
-        conversationRecords: [
-          ...projection.conversationRecords,
-          cloneConversationRecord({
-            conversationId: event.payload.conversationId,
-            initiatorAgentId: event.payload.initiatorAgentId,
-            participantAgentIds: event.payload.participantAgentIds,
-            locationId: event.payload.locationId,
-            topic: event.payload.topic,
-            turns: event.payload.turns,
-            recordedAt: event.occurredAt,
-          }),
-        ],
-        socialCommitments: applyConversationCommitmentChanges(projection, event),
       };
     case 'InventoryChanged': {
       return updateAgent(projection, event.payload.agentId, (agent) => ({
@@ -2261,51 +1782,6 @@ function applyWorldEventUnobserved(
           balance: event.payload.nextBalance,
         }),
       );
-    case 'TradeTaxCharged':
-      if (event.payload.enterpriseId !== undefined) {
-        return updateEnterprise(
-          applyMoneyTransferToSupply(
-            {
-              ...projection,
-              treasury: (projection.treasury ?? 0) + event.payload.amount,
-            },
-            {
-              transactionId: event.id,
-              reason: 'enterprise-trade-tax',
-              fromSector: 'enterprise',
-              fromId: event.payload.enterpriseId,
-              toSector: 'treasury',
-              toId: 'public-treasury',
-              amount: event.payload.amount,
-            },
-          ),
-          event.payload.enterpriseId,
-          (enterprise) =>
-            applyEnterpriseDomainEvent(enterprise, {
-              type: 'EnterpriseTaxRecorded',
-              amount: event.payload.amount,
-            }),
-        );
-      }
-      return updateAgent(
-        applyMoneyTransferToSupply(
-          {
-            ...projection,
-            treasury: (projection.treasury ?? 0) + event.payload.amount,
-          },
-          {
-            transactionId: event.id,
-            reason: 'trade-tax',
-            fromSector: 'agent',
-            fromId: event.payload.agentId,
-            toSector: 'treasury',
-            toId: 'public-treasury',
-            amount: event.payload.amount,
-          },
-        ),
-        event.payload.agentId,
-        (agent) => ({ ...agent, balance: event.payload.nextBalance }),
-      );
     case 'DividendTaxCharged':
       // Dividend tax is a transfer from the enterprise cash account into the
       // treasury; moneySupply is unchanged. The treasury delta is computed
@@ -2452,8 +1928,6 @@ function applyWorldEventUnobserved(
               },
             }),
       };
-    case 'GovernanceChangeRejected':
-      return projection;
     case 'WeatherChanged':
       return {
         ...projection,
@@ -2575,442 +2049,6 @@ function applyWorldEventUnobserved(
       assertResidentExitSnapshot(departed);
       return departed;
     }
-    case 'BulletinScheduled': {
-      const bulletins = projection.bulletins ?? [];
-      if (bulletins.some((bulletin) => bulletin.bulletinId === event.payload.bulletin.bulletinId)) {
-        throw new Error(`cannot replay duplicate bulletin ${event.payload.bulletin.bulletinId}`);
-      }
-      return {
-        ...projection,
-        bulletins: [
-          ...bulletins,
-          { ...cloneTownBulletin(event.payload.bulletin), status: 'scheduled' },
-        ],
-      };
-    }
-
-    case 'PetitionRaised': {
-      if (
-        (projection.petitions ?? []).some(
-          (petition) => petition.petitionId === event.payload.petition.petitionId,
-        )
-      ) {
-        throw new Error(`cannot replay duplicate petition ${event.payload.petition.petitionId}`);
-      }
-      return {
-        ...projection,
-        petitions: [
-          ...(projection.petitions ?? []),
-          {
-            ...event.payload.petition,
-            signatureAgentIds: [...event.payload.petition.signatureAgentIds],
-          },
-        ],
-      };
-    }
-    case 'PetitionSigned': {
-      const petition = requirePetition(projection, event.payload.petitionId);
-      if (petition.status !== 'open') {
-        throw new Error(`cannot sign ${petition.status} petition ${petition.petitionId}`);
-      }
-      if (petition.signatureAgentIds.includes(event.payload.agentId)) {
-        throw new Error(
-          `agent ${event.payload.agentId} already signed petition ${petition.petitionId}`,
-        );
-      }
-      if (petition.signatureAgentIds.length + 1 !== event.payload.signatureCount) {
-        throw new Error(
-          `petition signature count disagrees with the book for ${petition.petitionId}`,
-        );
-      }
-      return {
-        ...projection,
-        petitions: (projection.petitions ?? []).map((candidate) =>
-          candidate.petitionId === petition.petitionId
-            ? {
-                ...candidate,
-                signatureAgentIds: [...candidate.signatureAgentIds, event.payload.agentId],
-              }
-            : candidate,
-        ),
-      };
-    }
-    case 'PetitionThresholdReached': {
-      const petition = requirePetition(projection, event.payload.petitionId);
-      if (petition.status !== 'open') {
-        throw new Error(
-          `petition ${petition.petitionId} is ${petition.status}, cannot reach threshold`,
-        );
-      }
-      if (event.payload.signatureCount !== petition.signatureAgentIds.length) {
-        throw new Error(
-          `petition threshold count disagrees with the book for ${petition.petitionId}`,
-        );
-      }
-      return {
-        ...projection,
-        petitions: (projection.petitions ?? []).map((candidate) =>
-          candidate.petitionId === petition.petitionId
-            ? {
-                ...candidate,
-                status: 'threshold-reached' as const,
-                thresholdReachedAt: event.payload.reachedAt,
-              }
-            : candidate,
-        ),
-      };
-    }
-    case 'PetitionExpired': {
-      const petition = requirePetition(projection, event.payload.petitionId);
-      if (petition.status !== 'open') {
-        throw new Error(`petition ${petition.petitionId} is ${petition.status}, cannot expire`);
-      }
-      return {
-        ...projection,
-        petitions: (projection.petitions ?? []).map((candidate) =>
-          candidate.petitionId === petition.petitionId
-            ? { ...candidate, status: 'expired' as const }
-            : candidate,
-        ),
-      };
-    }
-    case 'BulletinPosted': {
-      const bulletins = projection.bulletins ?? [];
-      const bulletinId = event.payload.bulletin.bulletinId;
-      if (bulletins.some((bulletin) => bulletin.bulletinId === bulletinId)) {
-        // Activation of a previously scheduled bulletin.
-        return {
-          ...projection,
-          bulletins: bulletins.map((bulletin) =>
-            bulletin.bulletinId === bulletinId
-              ? { ...cloneTownBulletin(event.payload.bulletin), status: 'effective' }
-              : bulletin,
-          ),
-        };
-      }
-      return {
-        ...projection,
-        bulletins: [
-          ...bulletins,
-          { ...cloneTownBulletin(event.payload.bulletin), status: 'effective' },
-        ],
-      };
-    }
-    case 'MatterRaised': {
-      const matters = projection.socialMatters ?? {};
-      const matter = event.payload.matter;
-      if (matters[matter.matterId] !== undefined) {
-        throw new Error(`cannot replay duplicate social matter ${matter.matterId}`);
-      }
-      return {
-        ...projection,
-        socialMatters: { ...matters, [matter.matterId]: cloneSocialMatter(matter) },
-      };
-    }
-    case 'MatterResponded': {
-      const matter = requireSocialMatter(projection, event.payload.matterId);
-      if (matter.status !== 'open' && matter.status !== 'collecting') {
-        throw new Error(`social matter ${matter.matterId} is not open for responses`);
-      }
-      const retained = matter.responses.filter(
-        (response) => response.responderAgentId !== event.payload.responderAgentId,
-      );
-      const responses =
-        event.payload.decision === 'withdraw'
-          ? retained
-          : [
-              ...retained,
-              {
-                responderAgentId: event.payload.responderAgentId,
-                decision: event.payload.decision,
-                respondedAt: event.payload.respondedAt,
-              },
-            ];
-      return {
-        ...projection,
-        socialMatters: {
-          ...projection.socialMatters,
-          [matter.matterId]: {
-            ...cloneSocialMatter(matter),
-            responses,
-            status: responses.some((response) => response.decision === 'accept')
-              ? 'collecting'
-              : 'open',
-          },
-        },
-      };
-    }
-    case 'MatterAssigned': {
-      const matter = requireSocialMatter(projection, event.payload.matterId);
-      if (matter.status !== 'open' && matter.status !== 'collecting') {
-        throw new Error(`social matter ${matter.matterId} is not assignable`);
-      }
-      return {
-        ...projection,
-        socialMatters: {
-          ...projection.socialMatters,
-          [matter.matterId]: {
-            ...cloneSocialMatter(matter),
-            status: 'assigned',
-            assigneeAgentId: event.payload.assigneeAgentId,
-            assignedAt: event.payload.assignedAt,
-          },
-        },
-      };
-    }
-    case 'MatterProgressed': {
-      const matter = requireSocialMatter(projection, event.payload.matterId);
-      if (matter.status !== 'assigned' && matter.status !== 'executing') {
-        throw new Error(`social matter ${matter.matterId} is not in progress`);
-      }
-      return {
-        ...projection,
-        socialMatters: {
-          ...projection.socialMatters,
-          [matter.matterId]: {
-            ...cloneSocialMatter(matter),
-            status: 'executing',
-            deliveredQuantity: event.payload.deliveredQuantity,
-          },
-        },
-      };
-    }
-    case 'MatterClosed': {
-      const matter = requireSocialMatter(projection, event.payload.matterId);
-      if (matter.status === 'closed') {
-        throw new Error(`social matter ${matter.matterId} is already closed`);
-      }
-      return {
-        ...projection,
-        socialMatters: {
-          ...projection.socialMatters,
-          [matter.matterId]: {
-            ...cloneSocialMatter(matter),
-            status: 'closed',
-            closure: event.payload.closure,
-            closedAt: event.payload.closedAt,
-            ...(event.payload.fulfillmentEventId === undefined
-              ? {}
-              : { fulfillmentEventId: event.payload.fulfillmentEventId }),
-          },
-        },
-      };
-    }
-    case 'ConfrontationRecorded':
-      return {
-        ...projection,
-        conflictRecords: [
-          ...(projection.conflictRecords ?? []),
-          {
-            conflictId: event.payload.conflictId,
-            kind: 'confrontation',
-            actorAgentId: event.payload.initiatorAgentId,
-            targetAgentId: event.payload.targetAgentId,
-            locationId: event.payload.locationId,
-            summary: event.payload.statement,
-            recordedAt: event.payload.recordedAt,
-          },
-        ],
-      };
-    case 'AttackRecorded':
-      return {
-        ...projection,
-        conflictRecords: [
-          ...(projection.conflictRecords ?? []),
-          {
-            conflictId: event.payload.conflictId,
-            kind: 'attack',
-            actorAgentId: event.payload.attackerAgentId,
-            targetAgentId: event.payload.targetAgentId,
-            locationId: event.payload.locationId,
-            damage: event.payload.damage,
-            summary: `Attack on ${event.payload.targetAgentId} for ${event.payload.damage} damage`,
-            recordedAt: event.payload.recordedAt,
-          },
-        ],
-      };
-    case 'InterventionRecorded':
-      return {
-        ...projection,
-        conflictRecords: [
-          ...(projection.conflictRecords ?? []),
-          {
-            conflictId: event.payload.conflictId,
-            kind: 'intervention',
-            actorAgentId: event.payload.intervenerAgentId,
-            targetAgentId: event.payload.targetAgentId,
-            counterpartyAgentId: event.payload.attackerAgentId,
-            locationId: event.payload.locationId,
-            summary: event.payload.statement,
-            recordedAt: event.payload.recordedAt,
-          },
-        ],
-      };
-    case 'AgentOwnershipDeparted': {
-      const agent = projection.agents[event.payload.agentId];
-      if (agent === undefined) {
-        throw new Error(
-          `cannot replay ownership departure for unknown agent ${event.payload.agentId}`,
-        );
-      }
-      const agents = cowRecord('agents', projection.agents);
-      delete agents[event.payload.agentId];
-      const transitByAgent = { ...(projection.transitByAgent ?? {}) };
-      delete transitByAgent[event.payload.agentId];
-      const activityTimeByAgent = cowRecord('activityTimeByAgent', projection.activityTimeByAgent);
-      delete activityTimeByAgent[event.payload.agentId];
-      const timeSettlementByAgent = { ...(projection.timeSettlementByAgent ?? {}) };
-      delete timeSettlementByAgent[event.payload.agentId];
-      const physiologicalDistressByAgent = cowRecord(
-        'physiologicalDistressByAgent',
-        projection.physiologicalDistressByAgent,
-      );
-      delete physiologicalDistressByAgent[event.payload.agentId];
-      const circulatingBalanceTransferred = event.payload.circulatingBalanceTransferred ?? 0;
-      assertOwnershipCirculatingBalance({
-        eventType: event.type,
-        agentBalance: agent.balance,
-        circulatingBalanceTransferred,
-        currentMoneySupply: projection.moneySupply,
-      });
-      return {
-        ...projection,
-        moneySupply: projection.moneySupply - circulatingBalanceTransferred,
-        agents,
-        transitByAgent,
-        activityTimeByAgent,
-        timeSettlementByAgent,
-        physiologicalDistressByAgent,
-        // Departure cancels the migrant's pending applications in the source
-        // projection: the later recruitment/exam cycles of THIS partition must
-        // never resolve an application for an agent that now lives elsewhere
-        // (the memory-event lookup would crash the whole advance). The
-        // migrant re-applies on the destination partition next cycle.
-        jobApplications: withoutPendingApplicationsOf(
-          projection.jobApplications,
-          event.payload.agentId,
-        ),
-        educationExamApplications: withoutPendingApplicationsOf(
-          projection.educationExamApplications,
-          event.payload.agentId,
-        ),
-      };
-    }
-    case 'AgentOwnershipArrived': {
-      if (projection.residentExits?.records[event.payload.agentId])
-        throw Error('agent-id-permanently-reserved');
-      if (projection.educationAuthority)
-        throw Error('education-authority-partition-migration-not-supported');
-      if (projection.agents[event.payload.agentId] !== undefined) {
-        throw new Error(
-          `cannot replay duplicate ownership arrival for agent ${event.payload.agentId}`,
-        );
-      }
-      const state = event.payload.agentState;
-      const circulatingBalanceTransferred = event.payload.circulatingBalanceTransferred ?? 0;
-      assertOwnershipCirculatingBalance({
-        eventType: event.type,
-        agentBalance: state.balance,
-        circulatingBalanceTransferred,
-        currentMoneySupply: projection.moneySupply,
-      });
-      const socialRelations = { ...projection.socialRelations };
-      for (const relation of event.payload.socialRelations ?? []) {
-        socialRelations[createDirectedSocialRelationKey(relation)] = { ...relation };
-      }
-      const socialCommitments = { ...projection.socialCommitments };
-      for (const commitment of event.payload.socialCommitments ?? []) {
-        socialCommitments[commitment.commitmentId] = { ...commitment };
-      }
-      const incomingConflictIds = new Set(
-        (projection.conflictRecords ?? []).map((record) => record.conflictId),
-      );
-      const conflictRecords = [
-        ...(projection.conflictRecords ?? []),
-        ...(event.payload.conflictRecords ?? [])
-          .filter((record) => !incomingConflictIds.has(record.conflictId))
-          .map((record) => ({ ...record })),
-      ];
-      return {
-        ...projection,
-        moneySupply: projection.moneySupply + circulatingBalanceTransferred,
-        socialRelations,
-        socialCommitments,
-        ...(projection.conflictRecords === undefined && event.payload.conflictRecords === undefined
-          ? {}
-          : { conflictRecords }),
-        agents: cowSet('agents', projection.agents, event.payload.agentId, {
-          agentId: event.payload.agentId,
-          locationId: state.locationId,
-          ...(state.residenceLocationId === undefined
-            ? {}
-            : { residenceLocationId: state.residenceLocationId }),
-          physiology: { ...state.physiology },
-          educationScore: state.educationScore,
-          balance: state.balance,
-          residentialTier: state.residentialTier,
-          job: state.job,
-          inventory: { ...state.inventory },
-          ...(state.durableGoods === undefined
-            ? {}
-            : { durableGoods: state.durableGoods.map((lot) => ({ ...lot })) }),
-          ...(state.upkeepArrears === undefined ? {} : { upkeepArrears: state.upkeepArrears }),
-          ...(state.wellbeing === undefined ? {} : { wellbeing: state.wellbeing }),
-          ...(state.lifeStage === undefined ? {} : { lifeStage: state.lifeStage }),
-          ...(state.retiredAtMs === undefined ? {} : { retiredAtMs: state.retiredAtMs }),
-          ...(state.registeredAtMs === undefined ? {} : { registeredAtMs: state.registeredAtMs }),
-          ...(state.educationLevel === undefined ? {} : { educationLevel: state.educationLevel }),
-          ...(state.educationTrack === undefined ? {} : { educationTrack: state.educationTrack }),
-          ...(state.examAttempts === undefined ? {} : { examAttempts: state.examAttempts }),
-          ...(state.registration === undefined
-            ? {}
-            : {
-                registration: {
-                  ...state.registration,
-                  ...(state.registration.humanAttribution === undefined
-                    ? {}
-                    : {
-                        humanAttribution: {
-                          ...state.registration.humanAttribution,
-                          principalRoles: [...state.registration.humanAttribution.principalRoles],
-                        },
-                      }),
-                },
-              }),
-        }),
-        ...(event.payload.activityTime === undefined
-          ? {}
-          : {
-              activityTimeByAgent: cowSet(
-                'activityTimeByAgent',
-                projection.activityTimeByAgent,
-                event.payload.agentId,
-                { ...event.payload.activityTime },
-              ),
-            }),
-        ...(event.payload.lastTimeSettledAt === undefined
-          ? {}
-          : {
-              timeSettlementByAgent: {
-                ...(projection.timeSettlementByAgent ?? {}),
-                [event.payload.agentId]: event.payload.lastTimeSettledAt,
-              },
-            }),
-        ...(event.payload.physiologicalDistress === undefined
-          ? {}
-          : {
-              physiologicalDistressByAgent: cowSet(
-                'physiologicalDistressByAgent',
-                projection.physiologicalDistressByAgent,
-                event.payload.agentId,
-                {
-                  ...event.payload.physiologicalDistress,
-                  lowAxes: [...event.payload.physiologicalDistress.lowAxes],
-                },
-              ),
-            }),
-      };
-    }
   }
   throw new Error(`unhandled world event ${event.type}`);
 }
@@ -3084,32 +2122,6 @@ export function assertPhysicalLocationCapacityNotExceeded(
   }
 }
 
-function assertOwnershipCirculatingBalance(input: {
-  readonly eventType: 'AgentOwnershipDeparted' | 'AgentOwnershipArrived';
-  readonly agentBalance: number;
-  readonly circulatingBalanceTransferred: number;
-  readonly currentMoneySupply: number;
-}): void {
-  if (
-    !Number.isFinite(input.circulatingBalanceTransferred) ||
-    input.circulatingBalanceTransferred < 0
-  ) {
-    throw new Error(`${input.eventType} circulating balance must be finite and non-negative`);
-  }
-  if (
-    input.circulatingBalanceTransferred !== 0 &&
-    input.circulatingBalanceTransferred !== input.agentBalance
-  ) {
-    throw new Error(`${input.eventType} circulating balance must equal the Agent balance`);
-  }
-  if (
-    input.eventType === 'AgentOwnershipDeparted' &&
-    input.circulatingBalanceTransferred > input.currentMoneySupply
-  ) {
-    throw new Error('AgentOwnershipDeparted circulating balance exceeds partition money supply');
-  }
-}
-
 function applyAgentActivityTimeCommitment(
   projection: WorldProjection,
   event: Extract<WorldEvent, { readonly type: 'AgentActivityTimeCommitted' }>,
@@ -3178,88 +2190,6 @@ function cloneConversationRecord(
     participantAgentIds: [...record.participantAgentIds],
     turns: record.turns.map((turn) => ({ ...turn })),
   };
-}
-
-function applyConversationCommitmentChanges(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { readonly type: 'ConversationRecorded' }>,
-): Readonly<Record<string, WorldSocialCommitmentState>> {
-  const commitments: Record<string, WorldSocialCommitmentState> = Object.fromEntries(
-    Object.entries(projection.socialCommitments).map(([id, commitment]) => [id, { ...commitment }]),
-  );
-  const participantIds = event.payload.participantAgentIds;
-
-  for (const turn of event.payload.turns) {
-    const intent = classifySocialCommitmentIntent(turn.intent);
-    if (intent !== 'fulfilled' && intent !== 'breached') {
-      continue;
-    }
-    const openCommitment = Object.values(commitments)
-      .filter(
-        (commitment) =>
-          commitment.status === 'open' &&
-          commitment.promisorAgentId === turn.speakerAgentId &&
-          commitment.topic === event.payload.topic &&
-          participantIds.includes(commitment.beneficiaryAgentId),
-      )
-      .sort((left, right) =>
-        left.createdAt === right.createdAt
-          ? left.commitmentId.localeCompare(right.commitmentId)
-          : left.createdAt - right.createdAt,
-      )[0];
-    if (openCommitment !== undefined) {
-      commitments[openCommitment.commitmentId] = {
-        ...openCommitment,
-        status: intent,
-        resolvedAt: event.occurredAt,
-        resolutionConversationId: event.payload.conversationId,
-      };
-    }
-  }
-
-  for (const turn of event.payload.turns) {
-    if (classifySocialCommitmentIntent(turn.intent) !== 'created') {
-      continue;
-    }
-    const beneficiaryAgentId = participantIds.find(
-      (participantAgentId) => participantAgentId !== turn.speakerAgentId,
-    );
-    if (beneficiaryAgentId === undefined) {
-      continue;
-    }
-    const commitmentId = `${event.payload.conversationId}:${turn.turnIndex}`;
-    commitments[commitmentId] = {
-      commitmentId,
-      promisorAgentId: turn.speakerAgentId,
-      beneficiaryAgentId,
-      topic: event.payload.topic,
-      statement: turn.utterance,
-      status: 'open',
-      createdAt: event.occurredAt,
-    };
-  }
-  return commitments;
-}
-
-function requirePetition(projection: WorldProjection, petitionId: string): WorldPetitionState {
-  const petition = (projection.petitions ?? []).find(
-    (candidate) => candidate.petitionId === petitionId,
-  );
-  if (petition === undefined) {
-    throw new Error(`unknown petition ${petitionId}`);
-  }
-  return petition;
-}
-
-function requireSocialMatter(
-  projection: WorldProjection,
-  matterId: string,
-): WorldSocialMatterState {
-  const matter = projection.socialMatters?.[matterId];
-  if (matter === undefined) {
-    throw new Error(`cannot replay social matter event for unknown matter ${matterId}`);
-  }
-  return matter;
 }
 
 function clonePhysiologicalDistressByAgent(
@@ -3494,28 +2424,6 @@ function cloneMarketPriceIndex(index: WorldMarketPriceIndexState): WorldMarketPr
   };
 }
 
-function cloneEconomicComposition(
-  composition: WorldEconomicCompositionState,
-): WorldEconomicCompositionState {
-  return {
-    ...composition,
-    composition: { ...composition.composition },
-    enterprises: { ...composition.enterprises },
-    ...(composition.educationDistribution === undefined
-      ? {}
-      : { educationDistribution: { ...composition.educationDistribution } }),
-    ...(composition.survival === undefined
-      ? {}
-      : {
-          survival: {
-            ...composition.survival,
-            deathsByCause: { ...composition.survival.deathsByCause },
-            resources: composition.survival.resources.map((resource) => ({ ...resource })),
-          },
-        }),
-  };
-}
-
 function incrementMetric(
   current: Readonly<Record<string, number>> | undefined,
   key: string,
@@ -3527,41 +2435,6 @@ function incrementMetric(
 function resolveScarcityRejectionCommodity(reason: string): string | undefined {
   const match = /^insufficient-renewable-resource: (.+?) requires /u.exec(reason);
   return match?.[1];
-}
-
-function updateRenewableResource(
-  projection: WorldProjection,
-  input: { readonly regionId: string } & WorldRenewableResourceState,
-): WorldProjection {
-  if (
-    !Number.isFinite(input.stock) ||
-    input.stock < 0 ||
-    !Number.isFinite(input.carryingCapacity) ||
-    input.carryingCapacity <= 0 ||
-    input.stock > input.carryingCapacity
-  ) {
-    throw new Error(
-      `invalid renewable resource stock for ${input.regionId}/${input.commodityName}`,
-    );
-  }
-  const region = projection.renewableResources?.[input.regionId] ?? {};
-  return {
-    ...projection,
-    renewableResources: {
-      ...projection.renewableResources,
-      [input.regionId]: {
-        ...region,
-        [input.commodityName]: {
-          commodityName: input.commodityName,
-          stock: input.stock,
-          carryingCapacity: input.carryingCapacity,
-          lastRegenerationAt: input.lastRegenerationAt,
-          policyVersion: input.policyVersion,
-          updatedAt: input.updatedAt,
-        },
-      },
-    },
-  };
 }
 
 function updateAgent(

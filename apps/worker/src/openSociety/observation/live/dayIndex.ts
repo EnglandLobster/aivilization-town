@@ -250,18 +250,6 @@ export class DayIndex {
             });
           break;
         }
-        case 'TradeExecuted': {
-          const p = e.payload;
-          if (!p.enterpriseId)
-            add(ref, {
-              kind: p.side,
-              resident: p.agentId,
-              item: p.commodityName,
-              quantity: p.commodityQuantity,
-              amount: p.currencyQuantity,
-            });
-          break;
-        }
         case 'ResidentArrivedFromTown':
         case 'ResidentDepartedForTown': {
           const j = e.payload.journey;

@@ -2403,6 +2403,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,
         template: 'rent',
+        deposit_yuan: 20,
         my_side: 'pay',
         text: '租您家一张床，住十天，先付二十元。',
         place_id: placeId,
@@ -2413,7 +2414,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       const before = ctx.balanceOf(landlordId);
       await accept(id, landlordId);
-      need(ctx.balanceOf(landlordId) === before + 2_000, 'the rent did not reach the landlord');
+      need(
+        ctx.balanceOf(landlordId) === before + 4_000,
+        'rent and deposit are not with the landlord',
+      );
       const freeBeds = async () => {
         const table = (await ctx.mustOk(id, 'query_table', { topic: 'property' })).content;
         const [head, ...rows] = table.split('homes_with_room')[1]!.split('\n').slice(1);
@@ -2539,9 +2543,14 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       await ctx.goToAndArrive(id, 'county-gate');
       const [taken, all] = [ctx.balanceOf(id), ctx.totalDomesticMoneyCents()];
+      const theirs = ctx.balanceOf(landlordId);
       await ctx.mustOk(id, 'leave_town', { action: 'leave_for_good' });
       need(world().agents[id] === undefined, 'they left and are still here');
-      need(ctx.totalDomesticMoneyCents() === all - taken, 'the money they took is still counted');
+      need(ctx.balanceOf(landlordId) === theirs - 2_000, 'the landlord kept the deposit');
+      need(
+        ctx.totalDomesticMoneyCents() === all - taken - 2_000,
+        'the money they took is still counted',
+      );
       need(
         !Object.values(world().enterprises).some((one) =>
           one.employeeAgentIds.map(String).includes(id),

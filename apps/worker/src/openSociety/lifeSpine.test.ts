@@ -185,7 +185,7 @@ test('lifeSpine projects milestones deterministically and ignores daily noise', 
   expect(lease).toMatchObject({ category: 'contract', peerIds: ['r3'] });
   expect(before.find((entry) => entry.eventId === 'ev-breach')?.category).toBe('contract');
   expect(before.find((entry) => entry.eventId === 'ev-ill')?.category).toBe('health');
-  expect(before.find((entry) => entry.eventId === 'ev-ill-end')?.text).toContain('好转');
+  expect(before.find((entry) => entry.eventId === 'ev-ill-end')?.text).toContain('看好了病');
   const court = before.find((entry) => entry.eventId === 'ev-court');
   expect(court?.category).toBe('court');
   expect(court?.text).toContain('判付 30 元');

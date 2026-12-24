@@ -1,4 +1,4 @@
-import { refusal } from '@aivilization/sim-core';
+import { refusal, roundCents } from '@aivilization/sim-core';
 import type { EnterpriseDomainEvent } from './aggregate';
 import {
   assertValidEnterpriseState,
@@ -46,7 +46,7 @@ export type EnterpriseClosureDividendTaxAssessment = {
   readonly inventoryValue: number;
   /** min(max(0, retainedEarnings), closingBalance + inventoryValue). */
   readonly taxableProfit: number;
-  /** taxableProfit × dividendTaxRate, before the cash cap. */
+  /** taxableProfit × dividendTaxRate in whole cents, before the cash cap. */
   readonly taxDue: number;
   /** The part of taxDue the firm's cash pays (≤ closingBalance). */
   readonly tax: number;
@@ -98,7 +98,8 @@ export function assessEnterpriseClosureDividendTax(input: {
     Math.max(0, enterprise.retainedEarnings ?? 0),
     closingBalance + inventoryValue,
   );
-  const taxDue = taxableProfit * input.dividendTaxRate;
+  // Money is whole cents, and so is a tax.
+  const taxDue = roundCents(taxableProfit * input.dividendTaxRate);
   const tax = Math.min(taxDue, closingBalance);
   return {
     policyVersion: input.policy.version,

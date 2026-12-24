@@ -33,6 +33,12 @@ import {
 } from './featureOperations';
 import { readSubscriptionsFamily } from './city/cityState';
 import { dueDebtOf, effectsOfGoing } from './gone';
+import { depositsHeld, isBeforeAJudge } from '@aivilization/agreements';
+import { agreementRulesOf } from './agreements/agreementPolicy';
+import { mergeStepEffects, performObligation } from './agreements/settlement';
+import { ToolRefusal } from './arguments';
+import { tenanciesInForce } from './housing/residencePermit';
+import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects } from './types';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
@@ -98,6 +104,40 @@ function transitRide(context: FeatureOperationContext): FeatureOperationOutcome 
 
 // --- leaving the town ------------------------------------------------------------------------------
 
+/** Whoever leaves for good gives up what they rent: their deposits come back before they go. */
+function depositsBack(context: FeatureOperationContext): OpenSocietyEffects {
+  const { state, manifest, definition, policies, actorId, requestId } = context;
+  let effects: OpenSocietyEffects = {};
+  let running = state;
+  for (const { agreementId } of tenanciesInForce(state, actorId))
+    for (const obligation of depositsHeld(state.agreements!, agreementId)) {
+      if (obligation.creditorId !== actorId || isBeforeAJudge(state.agreements!, obligation))
+        continue;
+      try {
+        const step = performObligation({
+          state: running,
+          manifest,
+          obligation,
+          by: 'auto',
+          graceMs: agreementRulesOf(definition, policies).graceMs,
+          requestId: `${requestId}:${obligation.id}`,
+          ports: {
+            policies,
+            performAct: () => {
+              throw new ToolRefusal('no-act-in-an-obligation');
+            },
+          },
+        }).effects;
+        effects = mergeStepEffects(effects, step);
+        running = applyOpenSocietyEffects(running, step);
+      } catch (error) {
+        // The landlord has not got it: they leave without it, as without any other debt of the town.
+        if (!(error instanceof ToolRefusal)) throw error;
+      }
+    }
+  return effects;
+}
+
 function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
   const { state, manifest, actorId, requestId } = context;
   const terms = context.definition.w3?.outsideCandidates;
@@ -116,11 +156,13 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
   const debt = dueDebtOf(state, actorId);
   if (debt !== undefined && debt.amountCents <= (state.world.agents[actorId]?.balance ?? 0))
     return refuse(refusal('leave-town:debt-due', { obligationId: debt.id }));
+  const given = depositsBack(context);
+  const without = applyOpenSocietyEffects(state, given);
   const worldEvents = townDepartureEvents({
-    projection: state.world,
+    projection: without.world,
     simulationId: manifest.simulationId,
     requestId,
-    nextSequence: state.worldSequence + 1,
+    nextSequence: without.worldSequence + 1,
     residentId: actorId,
   });
   const settled = worldEvents.find((event) => event.type === 'ResidentEstateSettled');
@@ -128,13 +170,16 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
   return {
     kind: 'commit',
     capability: 'feature.town-leave',
-    effects: effectsOfGoing({
-      state,
-      manifest,
-      requestId,
-      going: [{ residentId: actorId, cause: 'left-town' }],
-      worldEvents,
-    }),
+    effects: mergeStepEffects(
+      given,
+      effectsOfGoing({
+        state: without,
+        manifest,
+        requestId,
+        going: [{ residentId: actorId, cause: 'left-town' }],
+        worldEvents,
+      }),
+    ),
     data: {
       takenCents: taken?.entries.find((entry) => entry.amount > 0)?.amount ?? 0,
     },

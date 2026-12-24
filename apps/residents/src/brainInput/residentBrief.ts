@@ -77,7 +77,7 @@ const COLUMN_ORDER: readonly ResidentBriefColumnId[] = ['facts', 'self', 'flash'
 export const RESIDENT_BRIEF_BUDGET = {
   totalTokens: 2_400,
   factsTarget: 800,
-  identityTokens: 150,
+  identityTokens: 180,
   selfOptionalTokens: 150,
   flashTokens: 60,
   sceneTarget: 1_000,

@@ -442,7 +442,7 @@ export function execHealthOrStudy(
           ? ''
           : `，${formatTownTime((Math.floor(now / year) + 1) * year, dayLengthOf(input))} 放榜，照样上课就是`;
       const result = call('world.apply_exam', { targetLevel: level });
-      const stands = schoolingText(input.state.world, input.actorId, input.policies);
+      const stands = schoolingText(input.state.world, input.actorId, input.policies, true);
       if (refusedFor(result, 'exam-score-short') !== undefined && stands !== undefined)
         return enrichRefusal(result, {
           nextHint: `${stands}；学校见 query_table(topic="places")。`,
@@ -523,7 +523,7 @@ function study(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): AiToo
       result,
       goToSchool(`${placeNameOf(state, here ?? undefined)}不是上课的地方。`),
     );
-  const stands = schoolingText(state.world, actorId, input.policies);
+  const stands = schoolingText(state.world, actorId, input.policies, true);
   return wrapResult(
     result,
     `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时${stands === undefined ? '' : `。开课时${stands}`}`,

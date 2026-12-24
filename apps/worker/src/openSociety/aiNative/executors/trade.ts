@@ -264,7 +264,7 @@ function payMoney(
     if (elsewhere !== undefined)
       return tellTrade(
         featureCall(call, 'affair.pay', { affairId: elsewhere.affair.id }),
-        `把欠 ${payee.name} 的 ${amountYuan} 元汇去${civTownText(input.state.world, elsewhere.townId)}，到了就结清 ${elsewhere.affair.id}`,
+        `把欠 ${payee.name} 的 ${amountYuan} 元汇去${civTownText(input.state.world, elsewhere.townId)}，到了这笔债就结清`,
       );
     const owed = Object.values(input.state.agreements?.obligations ?? {}).filter(
       (o) =>

@@ -118,7 +118,7 @@ export function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
     .sort((a, b) => b.postedAt - a.postedAt)
     .map((post) => ({
       town: post.town,
-      spaceId: post.boardId,
+      board: info.spaces[post.boardId]?.title ?? null,
       title: post.title,
       authorName: post.authorName,
       content: post.text,

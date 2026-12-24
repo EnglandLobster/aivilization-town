@@ -18,6 +18,7 @@ import { assertValidTownGovernancePolicy } from '@aivilization/society';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent, GovernancePolicyChangedPayload } from '../events';
 import { publicPolicyCommand } from '../publicPolicyAction';
+import { mayVote } from '../handlers/townArrival';
 import { applyEnactedGovernancePolicy } from './governance';
 import { applyPublicEmploymentActivation, applyApprovedEmployment } from '../publicEmployment';
 import { applyPublicPayment } from '../publicPayment';
@@ -102,10 +103,8 @@ export function applyResidentPublicGovernanceProjection(
       if (!proposal || !rule) return;
       const living = { yes: 0, no: 0, abstain: 0 };
       for (const vote of Object.values(proposal.votes))
-        if (Object.hasOwn(w.agents, vote.actorId)) living[vote.choice]++;
-      const electorate = proposal.procedure.electorate.filter((id) =>
-        Object.hasOwn(w.agents, id),
-      ).length;
+        if (mayVote(w, vote.actorId)) living[vote.choice]++;
+      const electorate = proposal.procedure.electorate.filter((id) => mayVote(w, id)).length;
       const turnout = living.yes + living.no + living.abstain;
       const approved =
         turnout >= liveThreshold(rule.turnoutShare, electorate) &&

@@ -19,6 +19,7 @@ import {
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { livesInTown } from '../civPresence';
+import { readCivMigration } from './migration';
 import { withPractice } from '../workPractice';
 import { applyCityTransaction, readW3CityProjection, writeW3CityProjection } from './districts';
 
@@ -218,10 +219,11 @@ export function newcomersOf(projection: WorldProjection): Readonly<Record<string
   return readW3CityProjection(projection)?.newcomers ?? {};
 }
 
-/** Whether a resident in town has the vote (and may stand). */
+/** Whether a resident in town has the vote (and may stand): a guest votes at home. */
 export function mayVote(projection: WorldProjection, residentId: string): boolean {
   if (!Object.hasOwn(projection.agents, residentId)) return false;
   if (livesInTown(projection, residentId) !== undefined) return false;
+  if (readCivMigration(projection)?.sojourners[residentId] !== undefined) return false;
   const newcomer = newcomersOf(projection)[residentId];
   return newcomer === undefined || newcomer.votesSince !== undefined;
 }

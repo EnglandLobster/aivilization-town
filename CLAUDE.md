@@ -28,6 +28,7 @@ pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by
 # The two below run the compiled code: pnpm build first.
 pnpm verify:loops                                           # --loop ID, --show prints every call
 pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end; --towns 3 plays towns that trade
+pnpm --filter @aivilization/residents verify:chaos          # by hand, not in CI: many short random lives held to a few laws; --seed b --lives 40; --play FILE lives one again
 pnpm --filter @aivilization/residents verify:orphans        # after those two: what no offline town ever did (never-offline.mjs says why)
 ```
 
@@ -48,7 +49,8 @@ apps/residents/src/residentAgentTools.test.ts apps/worker/src/openSociety/aiNati
 4. `git push origin HEAD:main HEAD:scale-foundation`, then `gh run watch` until CI is green. If it is
    red, fix it at once: a short red costs less than a full check here.
 
-Before a real-model run, rehearse longer on new seeds: `verify:rehearsal --seeds s,t --hours 72`.
+Before a real-model run, on new seeds: `verify:chaos --seed s` (a few minutes), then
+`verify:rehearsal --seeds s,t --hours 72`.
 
 ## Running the town
 
@@ -92,7 +94,7 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 - `packages/agent-runtime`, `memory`, `llm`: tool contract, memory, model clients and gateway.
 - `packages/observability`: the published read-side types.
 - `apps/worker`: the runtime; `src/openSociety/` is the resident society.
-- `apps/residents`: resident agent, CLI, the loop check and the rehearsal.
+- `apps/residents`: resident agent, CLI, the loop check, the rehearsal and the chaos run (`src/chaos`).
 - `apps/web`: the page of three towns. `apps/server`: serves it with what it reads.
 
 Easy to get wrong:

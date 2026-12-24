@@ -5,23 +5,11 @@
  * over there, and some people go: one for good, owing a relative who stays, another by bus for half
  * a day and back. At the end every town is looked over by itself and the ledger between them whole.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
-  civHistoryFailures,
-  civilizationPaths,
-  civilizationPreset,
-  civLedgerGenesisHash,
   canMessage,
   familyOf,
   legalCapacityOf,
-  openCivLedger,
-  OpenSocietyRuntime,
-  openSocietyTownHandle,
-  recoverCivCoordinator,
-  runCivEpoch,
-  townOutboxFromJournal,
+  type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import {
   countersNextDoor,
@@ -32,7 +20,7 @@ import {
   settlingElsewhereBlocker,
   type InterTownTradeState,
 } from '@aivilization/world';
-import { civMemberManifest } from '../civilization/civInit';
+import { County, HOUR_MS } from '../county';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
 import { isAt, type Deal, type Step } from './dealers';
 import {
@@ -42,7 +30,6 @@ import {
   type TownPlayer,
 } from './rehearsal';
 
-const HOUR_MS = 3_600_000;
 /** A day of trade and wages first: there is something to settle by then. */
 const MOVING_FROM_HOUR = 26;
 const STAY_HOURS = 12;
@@ -64,81 +51,36 @@ export async function rehearseTowns(
   options: RehearsalOptions & { readonly towns: number },
 ): Promise<TownsReport> {
   const started = Date.now();
-  const root = mkdtempSync(join(tmpdir(), 'rehearsal-towns-'));
-  const paths = civilizationPaths(root);
-  const preset = civilizationPreset(
-    options.towns === 3 ? 'civilization-2024-g2' : 'civilization-ntown-g2',
-    {
-      count: options.residents ?? 40,
-      seed: options.seed,
-      ...(options.towns === 3 ? {} : { townCount: options.towns }),
-    },
-  );
-  const { definition } = preset;
-  const runtimes: Record<string, OpenSocietyRuntime> = {};
-  const players: Record<string, TownPlayer> = {};
-  const moves: string[] = [];
+  const { seed, towns, residents = 40, hours } = options;
+  const county = County.found({ seed, towns, residents, opening: (manifest) => manifest });
+  const each = <T>(what: (runtime: OpenSocietyRuntime, town: string) => T): Record<string, T> =>
+    Object.fromEntries(county.names.map((town) => [town, what(county.town(town), town)]));
   try {
-    for (const [townId, town] of Object.entries(preset.towns)) {
-      const runtime = new OpenSocietyRuntime(
-        paths.town(townId),
-        civMemberManifest(definition.id, townId, town, options.seed),
-      );
-      runtimes[townId] = runtime;
-      players[townId] = playerOf(runtime, paths.town(townId), options, [moversOf(runtime)]);
-    }
-    const ledger = openCivLedger({
-      genesisHash: civLedgerGenesisHash(preset.digest),
-      path: paths.ledger,
-    });
-    const handles = Object.entries(runtimes).map(([townId, runtime]) =>
-      openSocietyTownHandle({
-        townId,
-        runtime,
-        drive: (_town, untilMs) => players[townId]!.live(untilMs / HOUR_MS),
-      }),
+    const players = each((runtime, town) =>
+      playerOf(runtime, county.directory(town), options, [moversOf(runtime)]),
     );
-    let state = recoverCivCoordinator(ledger.records(), Object.keys(runtimes));
-    const clock = { startsAt: definition.startsAt, epochMs: definition.epochMs };
-    while ((state.epoch + 1) * clock.epochMs <= options.hours * HOUR_MS) {
-      const step = await runCivEpoch({ clock, towns: handles, ledger, state });
-      state = step.state;
-    }
-    for (const [townId, { state: town }] of Object.entries(runtimes))
-      for (const { journey, status } of Object.values(readCivMigration(town.world)?.journeys ?? {}))
-        moves.push(
-          `${townId}: ${journey.actorId} ${journey.fromTown}→${journey.toTown} ${journey.returning ? 'return' : journey.mode} ${status}, ${journey.cashCents / 100} yuan`,
-        );
+    await county.until(hours, (town, untilMs) => players[town]!.live(untilMs / HOUR_MS));
+    const moves = each(({ state }, town) =>
+      Object.values(readCivMigration(state.world)?.journeys ?? {}).map(
+        ({ journey, status }) =>
+          `${town}: ${journey.actorId} ${journey.fromTown}→${journey.toTown} ${journey.returning ? 'return' : journey.mode} ${status}, ${journey.cashCents / 100} yuan`,
+      ),
+    );
+    const debts = each(({ state }, town) => debtsLeftBehind(state).map((one) => `${town}: ${one}`));
     return {
-      towns: Object.fromEntries(
-        Object.entries(players).map(([townId, player]) => [townId, player.report(started)]),
-      ),
-      trade: Object.fromEntries(
-        Object.entries(runtimes).map(([townId, { state: town }]) => {
-          const { flows, refused } = readInterTownTradeState(town.world)!;
-          return [townId, { flows, refused }];
-        }),
-      ),
-      moves,
-      debts: Object.entries(runtimes).flatMap(([townId, { state: town }]) =>
-        debtsLeftBehind(town).map((one) => `${townId}: ${one}`),
-      ),
-      ledgerFaults: civHistoryFailures({
-        epochMs: clock.epochMs,
-        records: ledger.records(),
-        townOutboxes: Object.fromEntries(
-          Object.keys(runtimes).map((townId) => [
-            townId,
-            townOutboxFromJournal(paths.town(townId)),
-          ]),
-        ),
+      towns: each((_runtime, town) => players[town]!.report(started)),
+      trade: each(({ state }) => {
+        const { flows, refused } = readInterTownTradeState(state.world)!;
+        return { flows, refused };
       }),
+      moves: Object.values(moves).flat(),
+      debts: Object.values(debts).flat(),
+      ledgerFaults: county.ledgerFaults(),
       elapsedMs: Date.now() - started,
     };
   } finally {
     await waitForPendingConsolidations();
-    for (const runtime of Object.values(runtimes)) runtime.close();
-    rmSync(root, { recursive: true, force: true });
+    county.close();
   }
 }
 

@@ -19,6 +19,7 @@
     "verify:loops": "node --max-old-space-size=4096 scripts/verify-loops.mjs",
     "verify:orphans": "node scripts/verify-orphans.mjs",
     "verify:rehearsal": "node --max-old-space-size=4096 scripts/rehearse.mjs",
+    "verify:chaos": "node --max-old-space-size=4096 scripts/chaos.mjs",
     "verify:town-definition": "node scripts/verify-town-definition.mjs",
     "verify:commit-delivery": "node scripts/verify-commit-delivery.mjs",
     "verify:journal-recovery": "node scripts/verify-journal-recovery.mjs"

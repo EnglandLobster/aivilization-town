@@ -1,24 +1,17 @@
 import { refusal } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
-import type {
-  OpenAgentRoutinesPolicy,
-  OpenAgentInterruptsPolicy,
-} from '@aivilization/agent-runtime';
+import type { OpenAgentRoutinesPolicy } from '@aivilization/agent-runtime';
 import { stringArg, ToolRefusal } from '../arguments';
 import { digest } from '../journal';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
-import type { ResidentAttentionState } from '../interrupts/interruptTypes';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { townSettlementCount } from '../townSettlements';
 import { walkMsBetween } from '../body/bodyRoute';
 import { residentIdentity } from '../residentIdentity';
 import {
   buildRoutineSpec,
-  clockMinutesToDayFraction,
   commuteWindowsOverlap,
-  dayIndexAt,
-  parseClockMinutes,
   routineDayLength,
   routineSpecExample,
   routineSpecProblems,
@@ -305,23 +298,6 @@ function save(
   return { residents: [{ ...resident, routines }] };
 }
 
-function attentionFor(
-  resident: ResidentRuntimeState,
-  policy: OpenAgentInterruptsPolicy,
-  now: number,
-  dayLengthMs: number,
-): ResidentAttentionState {
-  return (
-    resident.attention ?? {
-      pending: [],
-      suppressed: 0,
-      deliveredToday: { day: dayIndexAt(now, dayLengthMs), count: 0 },
-      delivered: [],
-      reflection: { dayFraction: policy.reflectionDayFraction },
-    }
-  );
-}
-
 export function executeRoutineTool(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -338,48 +314,6 @@ export function executeRoutineTool(
   const at = state.world.clock.now;
   const routines = ownRoutines(resident);
   const dayLengthMs = routineDayLength(manifest);
-
-  if (name === 'routines.list') {
-    return {
-      data: {
-        routines: routines.map(routineData),
-        count: routines.length,
-        maxRoutines: policy.maxRoutines,
-        kinds: policy.kinds,
-        listWith: 'routines.list',
-      },
-      effects: {},
-    };
-  }
-
-  if (name === 'routines.reflection') {
-    const interrupts = state.interrupts;
-    if (interrupts === undefined) throw new ToolRefusal('interrupts-not-enabled');
-    const clock = stringArg(args, 'at');
-    const minutes = parseClockMinutes(clock);
-    if (minutes === undefined)
-      throw new ToolRefusal(refusal('invalid-clock-time'), { value: clock, format: 'HH:MM' });
-    const attention = attentionFor(resident, interrupts, at, dayLengthMs);
-    const dayFraction = clockMinutesToDayFraction(minutes);
-    const next: ResidentAttentionState = {
-      ...attention,
-      reflection: {
-        ...attention.reflection,
-        dayFraction,
-      },
-    };
-    return {
-      data: {
-        at: clock,
-        dayFraction,
-        previous: attention.reflection.dayFraction,
-        note: '每天到这个时间会提醒你。',
-      },
-      effects: {
-        residents: [{ ...resident, attention: next }],
-      },
-    };
-  }
 
   if (name === 'routines.set') {
     const id = stringArg(args, 'id');

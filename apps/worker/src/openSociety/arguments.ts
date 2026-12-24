@@ -27,19 +27,6 @@ export function stringArrayArg(args: Readonly<Record<string, unknown>>, name: st
     throw new ToolRefusal(`invalid-array:${name}`);
   return value as string[];
 }
-export function pageItems<T>(
-  items: readonly T[],
-  args: Readonly<Record<string, unknown>>,
-  maximum = 30,
-) {
-  const offset = numberArg(args, 'offset');
-  const limit = Math.min(numberArg(args, 'limit', 10), maximum);
-  return {
-    items: items.slice(offset, offset + limit),
-    total: items.length,
-    nextOffset: offset + limit < items.length ? offset + limit : null,
-  };
-}
 /**
  * What a refusal shows beside its reason (the state it was refused in): facts only. What it means
  * and what to do instead is said in one place, `aiNative/refusals.ts`, by its code.

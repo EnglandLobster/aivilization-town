@@ -1,5 +1,4 @@
 export * from './model';
-export * from './documentIndex';
 export * from './aggregate';
 export * from './groups';
 export * from './reviews';

@@ -551,16 +551,6 @@ export function commitHistory(effects: {
     ...(effects.cognitiveEvents ?? []).map((e) => ['cognition', e.entry] as const),
   ];
 }
-/** Each record of the stream as it is now, in the order its ID first appeared. */
-export function latestVersions<S extends 'reminder' | 'cognition'>(
-  history: HistoryReader,
-  stream: S,
-  ownerId: string,
-): StreamRecord[S][] {
-  const latest = new Map<string, StreamRecord[S]>();
-  for (const version of history.records(stream, ownerId)) latest.set(recordId(version), version);
-  return [...latest.values()];
-}
 
 /**
  * `verify-journal`: feeds the lines a replay from genesis produces and checks that the store holds

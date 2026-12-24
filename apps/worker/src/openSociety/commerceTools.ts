@@ -1,7 +1,6 @@
 import { refusal } from '@aivilization/sim-core';
 import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
 import {
-  enterpriseMayOperate,
   isStateOwnedEnterprise,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
@@ -12,19 +11,11 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
 } from '@aivilization/world';
-import {
-  booleanArg,
-  stringArg,
-  stringArrayArg,
-  numberArg,
-  pageItems,
-  ToolRefusal,
-} from './arguments';
+import { booleanArg, stringArg, numberArg, ToolRefusal } from './arguments';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
-import { executeRegistryTool } from './publicRegistries';
 import { dispatchOpenWorldCommand } from './worldTools';
 import { executeUnifiedOrderReview } from './reviews/reviewBridge';
 export function executeCommerceTool(
@@ -44,7 +35,6 @@ export function executeCommerceTool(
   const id = stringArg(args, 'id'),
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });
-  if (name === 'orders.registry') return executeRegistryTool(state, actorId, name, args);
   const [group, operation] = name.split('.');
   // A payment matching a money obligation that fell due and was auto-settled at this same instant
   // must not be debited a second time (lr30: manual give at the exact due tick doubled A308.1).

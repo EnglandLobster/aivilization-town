@@ -235,24 +235,12 @@ export class ObservationHistory {
     return this.state.world.clock.now;
   }
 
-  get foundingTime(): number {
-    return this.times[0] ?? 0;
-  }
-
   get currentState(): OpenSocietyState {
     return this.state;
   }
 
-  get counterValues(): ObservationCounters {
-    return this.counters;
-  }
-
   countersAt(commit: number): ObservationCounters {
     return this.counterHistory[this.clampCommit(commit)] ?? this.counters;
-  }
-
-  get openingMoneySupply(): number {
-    return this.foundingMoneySupply;
   }
 
   day(
@@ -276,11 +264,6 @@ export class ObservationHistory {
     const frames = this.atlasFrames.filter((f) => f.commit <= commit);
     if (frames.at(-1)?.commit !== commit) frames.push({ commit, at: this.times[commit]! });
     return frames;
-  }
-
-  keyframesThrough(commit: number): readonly ObservationKeyframe[] {
-    const target = this.clampCommit(commit);
-    return this.keyframes.filter((keyframe) => keyframe.commit <= target);
   }
 
   commitsThrough(commit: number): readonly OpenSocietyCommit[] {

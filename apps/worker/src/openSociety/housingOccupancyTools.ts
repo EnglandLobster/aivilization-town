@@ -1,9 +1,4 @@
-import { housingOccupancyRevision } from '@aivilization/society';
-import {
-  leaveResidentHousing,
-  residentHousingOccupancyFacts,
-  residentPhysicalRestSource,
-} from '@aivilization/world';
+import { leaveResidentHousing } from '@aivilization/world';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { numberArg, stringArg, ToolRefusal } from './arguments';
@@ -19,29 +14,6 @@ export function executeHousingOccupancyTool(
 ): ToolExecution {
   const state = s.world.housingOccupancy;
   if (!state) throw new ToolRefusal('housing-occupancy-not-enabled');
-  if (name === 'housing.occupancy') {
-    const facts = residentHousingOccupancyFacts(s.world, actorId);
-    return {
-      data: {
-        policyVersion: state.policy.version,
-        revision: housingOccupancyRevision(state, actorId),
-        ...facts,
-        ...(s.world.physicalHousingRest
-          ? {
-              physicalRest: {
-                policy: s.world.physicalHousingRest,
-                source: residentPhysicalRestSource(s.world, actorId),
-                limits:
-                  'Actual location and structure determine elapsed recovery; permission, registration, rent and legacy service caps remain separate.',
-              },
-            }
-          : {}),
-        limits:
-          'Actual location, registered residence, use permission, title and private contracts are distinct. Expired rights do not teleport you or erase belongings. Leaving registration does not settle contracts or make the building yours.',
-      },
-      effects: {},
-    };
-  }
   if (name !== 'housing.leave') throw new ToolRefusal('unknown-housing-occupancy-command');
   const d = leaveResidentHousing({
     projection: s.world,

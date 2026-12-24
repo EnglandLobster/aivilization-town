@@ -2,11 +2,11 @@ import { refusal } from '@aivilization/sim-core';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { text, tool } from '../capabilitySchema';
 import { digest } from '../journal';
-import { pageItems, stringArg, stringArrayArg, ToolRefusal } from '../arguments';
+import { stringArg, stringArrayArg, ToolRefusal } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
-import { emptyInPersonState, type InPersonState, type InPersonStatement } from './nearbyTypes';
-import { nearbyAt, presentResidentIdsAt } from './nearbyIndex';
+import { type InPersonStatement } from './nearbyTypes';
+import { presentResidentIdsAt } from './nearbyIndex';
 import type {
   OpenAgentInterruptsPolicy,
   OpenAgentOverhearingPolicy,
@@ -16,7 +16,6 @@ import { residentActivityStage } from '../body/activityStage';
 import { interruptPreferencesOf } from '../interrupts/interruptFilter';
 import { decideReplyWake } from '../interrupts/replyWake';
 import { holdsAnyRole } from '../standing/residentStanding';
-import { yourPagesAbout } from '../standing/personCards';
 
 /**
  * Stage 2 presence tools (`resident-nearby-v1`): a bounded public look, a face-to-face statement
@@ -66,23 +65,6 @@ function standingAt(state: OpenSocietyState, actorId: string): string {
   return agent.locationId;
 }
 
-const inPersonTable = (state: OpenSocietyState): InPersonState =>
-  state.inPerson ?? emptyInPersonState();
-
-const participates = (statement: InPersonStatement, actorId: string): boolean =>
-  statement.speakerId === actorId || statement.recipientIds.includes(actorId);
-/** overhearing-v1: what a bystander may read of a statement they stood beside. */
-const overheardBy = (statement: InPersonStatement, actorId: string): boolean =>
-  statement.overheardBy?.includes(actorId) === true;
-const asHeardBy = (statement: InPersonStatement, actorId: string): InPersonStatement =>
-  participates(statement, actorId) || statement.whisper !== true
-    ? statement
-    : { ...statement, content: '', chars: 0 };
-
-/** Newest first; ties by statement ID ascending (the town's one deterministic order). */
-const byNewest = (a: InPersonStatement, b: InPersonStatement): number =>
-  b.at - a.at || a.id.localeCompare(b.id, 'en');
-
 /** reply-wake-v1 terms a speaker's receipt reads, so it says when each listener will hear. */
 export type NearbyReplyTerms = {
   readonly policy: OpenAgentReplyWakePolicy;
@@ -102,30 +84,6 @@ export function executeNearbyTool(
 ): ToolExecution {
   if (state.nearby === undefined) throw new ToolRefusal('nearby-not-enabled');
   const locationId = standingAt(state, actorId);
-  if (name === 'nearby.look') {
-    const view = nearbyAt(state, locationId, actorId);
-    if (view === undefined) throw new ToolRefusal(refusal('not-at-a-place'));
-    // person-cards-v1: the caller's own pages about the people here, when they wrote any.
-    const pages = yourPagesAbout(
-      state,
-      actorId,
-      view.people.map((person) => person.residentId),
-    );
-    return { data: { ...view, ...pages }, effects: {} };
-  }
-  if (name === 'nearby.speech') {
-    const statements = Object.values(inPersonTable(state).statements)
-      .filter((statement) => participates(statement, actorId) || overheardBy(statement, actorId))
-      .sort(byNewest)
-      .map((statement) => asHeardBy(statement, actorId));
-    const id = stringArg(args, 'id');
-    if (id.length > 0) {
-      const statement = statements.find((entry) => entry.id === id);
-      if (statement === undefined) throw new ToolRefusal('statement-not-found');
-      return { data: statement, effects: {} };
-    }
-    return { data: pageItems(statements, args, 50), effects: {} };
-  }
   if (name !== 'nearby.speak') throw new ToolRefusal('unknown-nearby-tool');
   const policy = state.nearby;
   // Left out means "the people here": the first `maxSpeakingTo` of them in arrival order, awake

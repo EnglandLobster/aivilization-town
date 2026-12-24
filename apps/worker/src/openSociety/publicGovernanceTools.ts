@@ -1,12 +1,9 @@
 import { refusal } from '@aivilization/sim-core';
-import { publicHousingQuery } from './publicHousingQuery';
-import { publicEmploymentQuery } from './publicEmploymentQuery';
 import {
   assertPublicAction,
   assertPublicActionForTown,
   publicActionNeedsCatalogs,
   type PublicAction,
-  type PublicProcedure,
 } from '@aivilization/governance';
 import {
   publicTermsCatalogsOf,
@@ -14,35 +11,13 @@ import {
   type ResidentPublicGovernanceCommand,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { officeNotFound, officeStepAdvice, publicOfficesQuery } from './publicOfficesView';
+import { officeNotFound, officeStepAdvice } from './publicOfficesView';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
-import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
+import { stringArg, numberArg, ToolRefusal } from './arguments';
 import { digest } from './journal';
-import { publicMoneyView } from './publicMoney';
-import { placeReadEffects } from './publicRegistries';
 import { householdVoting, officeRefusal } from './gen2/townVoice';
 import { residentIdentity } from './residentIdentity';
-
-/** Resident lists longer than this are previewed in reads; the recorded state keeps every member. */
-const MEMBER_PREVIEW = 100;
-function members(ids: readonly string[], actorId: string) {
-  return ids.length <= MEMBER_PREVIEW
-    ? ids
-    : {
-        count: ids.length,
-        includesYou: ids.includes(actorId),
-        preview: ids.slice(0, MEMBER_PREVIEW),
-        truncated: true,
-      };
-}
-function procedureView(p: PublicProcedure, actorId: string) {
-  return {
-    ...p,
-    electorate: members(p.electorate, actorId),
-    executors: p.executors === 'electorate' ? p.executors : members(p.executors, actorId),
-  };
-}
 export function executePublicGovernanceTool(
   s: OpenSocietyState,
   m: OpenSocietyManifest,
@@ -57,73 +32,6 @@ export function executePublicGovernanceTool(
   const a = state.authority,
     at = s.world.clock.now,
     result = (data: unknown): ToolExecution => ({ data, effects: {} });
-  if (name === 'governance.housing') return result(publicHousingQuery(s.world, args));
-  if (name === 'governance.offices')
-    return {
-      data: publicOfficesQuery(s.world, actorId, args),
-      effects: args.section === 'acts' ? placeReadEffects(s, actorId, 'office-acts') : {},
-    };
-  if (name === 'governance.employment')
-    return result(publicEmploymentQuery(s.world, actorId, args));
-  if (name === 'governance.status') {
-    const publicMoney = publicMoneyView(s.world);
-    return result({
-      policy: a.policy,
-      grant: { ...a.grant, residents: members(a.grant.residents, actorId) },
-      procedure: procedureView(a.procedure, actorId),
-      procedureRevision: a.procedureRevision,
-      // public-electorate-live-v1: the rule and who it counts now (the snapshot stays per proposal).
-      liveElectorate: a.procedure.electorateRule ?? null,
-      residentsInTown: members(Object.keys(s.world.agents).sort(), actorId),
-      institutionLimits: state.institutionPolicy,
-      housing: a.grant.housing ? { grant: a.grant.housing } : null,
-      employment: a.grant.employment ? { grant: a.grant.employment } : null,
-      currentPolicyRevision: s.world.governance?.revision ?? 0,
-      ...(publicMoney === undefined ? {} : { publicMoney }),
-      enacted: {
-        tax: policies.tax ?? null,
-        publicBudget: policies.publicBudget ?? null,
-        subsidy: null,
-        ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
-        // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
-        ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),
-        // town-logistics-v1: the parcel network's terms in force and their source.
-        ...(s.world.residentLogistics
-          ? {
-              logistics: {
-                policy: s.world.residentLogistics.policy,
-                current: s.world.residentLogistics.current,
-              },
-            }
-          : {}),
-      },
-      notes: [
-        'Only an explicitly granted initial institution; not resident-created authority.',
-        'Procedure changes use the current rules and invalidate unused authority under superseded procedures.',
-        'Tax and other effects preserve existing economic rules. Public approval does not invent money or change physical laws.',
-      ],
-    });
-  }
-  if (name === 'governance.list')
-    return {
-      data: pageItems(
-        Object.values(a.proposals)
-          .sort((l, r) => r.createdAt - l.createdAt || l.id.localeCompare(r.id, 'en'))
-          .map((p) => ({
-            id: p.id,
-            authorId: p.authorId,
-            revision: p.revision,
-            status: p.status,
-            kind: p.action.kind,
-            closesAt: p.closesAt,
-            expiresAt: p.expiresAt,
-            executionExpired: at >= p.expiresAt,
-            procedureSuperseded: p.procedureRevision !== a.procedureRevision,
-          })),
-        args,
-      ),
-      effects: placeReadEffects(s, actorId, 'decisions'),
-    };
   const id = stringArg(args, 'id');
   let command: ResidentPublicGovernanceCommand;
   // town-voice-v1: one ballot per household. A household's vote, proposal or execution is made in

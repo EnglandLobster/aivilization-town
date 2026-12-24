@@ -24,7 +24,6 @@ import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 export const PERSON_CARDS = 5;
 /** Characters of a page shown in a card, and in a tool result's `yourPages`. */
 export const PERSON_PAGE_CHARS = 400;
-export const TOOL_PAGE_CHARS = 300;
 const FACTS = 5;
 const FACT_CHARS = 140;
 
@@ -47,25 +46,6 @@ export function personPage(
     revision: entry.revision,
     updatedAt: entry.updatedAt,
   };
-}
-
-/**
- * The caller's own pages about the people a tool result names (nearby.look, messages.read), for
- * those they have one about; empty when none. Never anyone else's pages.
- */
-export function yourPagesAbout(
-  state: OpenSocietyState,
-  actorId: string,
-  personIds: readonly string[],
-): { readonly yourPages?: readonly Record<string, unknown>[] } {
-  const pages = [...new Set(personIds)]
-    .filter((id) => id !== actorId)
-    .flatMap((id) => {
-      const page = personPage(state, actorId, id, TOOL_PAGE_CHARS);
-      return page === undefined ? [] : [{ personId: id, ...page }];
-    })
-    .slice(0, PERSON_CARDS);
-  return pages.length === 0 ? {} : { yourPages: pages };
 }
 
 type Sightings = Readonly<

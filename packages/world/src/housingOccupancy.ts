@@ -7,7 +7,7 @@ import {
   recordHousingOccupancyChange,
 } from '@aivilization/society';
 import type { WorldProjection } from './projection';
-import { resolveAgentResidenceLocationId, resolveResidentialOccupancy } from './projection';
+import { resolveAgentResidenceLocationId } from './projection';
 import type { WorldEvent } from './events';
 type Context = {
   projection: WorldProjection;
@@ -92,23 +92,4 @@ export function advanceHousingOccupancyRevision(
   return w.housingOccupancy
     ? { ...w, housingOccupancy: recordHousingOccupancyChange(w.housingOccupancy, actorId) }
     : w;
-}
-/** Read current permission separately from retained occupation; do not treat continued presence as a new right. */
-export function residentHousingOccupancyFacts(w: WorldProjection, actorId: string) {
-  const actor = w.agents[actorId];
-  if (!actor) throw Error('unknown-housing-resident');
-  const residenceId = resolveAgentResidenceLocationId(w, actor),
-    location = residenceId ? w.locations[residenceId] : undefined;
-  const physicallyAvailable = !!location;
-  const currentPermission = !!residenceId;
-  return {
-    residenceId,
-    locationId: actor.locationId,
-    physicallyAvailable,
-    currentPermission,
-    source: residenceId ? 'initial-world-residence' : 'none',
-    capacity: location?.capacity ?? null,
-    registeredOccupants: location ? resolveResidentialOccupancy(w, location.locationId) : 0,
-    requiresRightsResolution: !!residenceId && (!currentPermission || !physicallyAvailable),
-  };
 }

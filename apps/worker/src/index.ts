@@ -38,7 +38,6 @@ export * from './openSociety/lifeSpine';
 export { resolvePlaceWritten, placesMeant } from './openSociety/body/bodyIntent';
 export type { WrittenPlaceMatch, PlaceResident } from './openSociety/body/bodyIntent';
 export { readCents, readQuantity, readTime, yuanText } from './openSociety/units/humanUnits';
-export * from './openSociety/counterfactual/intervention';
 export {
   enabledFeatureOperations,
   manifestEnabledFeatures,
@@ -72,7 +71,6 @@ export { readWriterLock, writerLockHolderAlive } from './openSociety/writerLock'
 export {
   ResidentHistory,
   commitHistory,
-  latestVersions,
   type HistoryReader,
   type HistoryStream,
 } from './openSociety/residentHistory';

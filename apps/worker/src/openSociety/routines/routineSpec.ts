@@ -36,11 +36,6 @@ export function parseClockMinutes(text: string): number | undefined {
   return parseTownClock(input, MINUTES_PER_DAY, 0)?.minuteOfDay;
 }
 
-/** Minutes since midnight as a fraction of the day in [0, 1). */
-export function clockMinutesToDayFraction(minutes: number): number {
-  return minutes / MINUTES_PER_DAY;
-}
-
 /** Milliseconds into a day for a `"HH:MM"` time; day length may not divide 1,440. */
 function clockOffsetMs(dayLengthMs: number, minutes: number): number {
   const hour = Math.floor(minutes / 60);

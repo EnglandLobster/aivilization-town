@@ -91,11 +91,6 @@ export function compareReviews(
   return b.at - a.at || reviewNumber(a.id) - reviewNumber(b.id) || a.id.localeCompare(b.id);
 }
 
-/** Per-band counts only (D5/D6): the shape any app may render; no average is computable here. */
-export type ReviewBandCounts = Readonly<Record<ReviewStarBand, number>> & {
-  readonly total: number;
-};
-
 /** The bands a review may cite; `0` or `6` are refused by the domain, not clamped here. */
 export function isReviewStarBand(value: unknown): value is ReviewStarBand {
   return typeof value === 'number' && (REVIEW_STAR_BANDS as readonly number[]).includes(value);

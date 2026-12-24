@@ -1,10 +1,6 @@
-import { refusal } from '@aivilization/sim-core';
 import {
   canReadSpace,
   decideInformationCommand,
-  documentKey,
-  indexInformationDocuments,
-  DOCUMENT_INDEX_VERSION,
   type InformationCommand,
   type InformationMessage,
 } from '@aivilization/information';
@@ -14,14 +10,13 @@ import type {
   OpenSocietyState,
   ResidentExperience,
 } from './types';
-import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
+import { numberArg, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { isInTown, readCivMigration, townMailSentEvent } from '@aivilization/world';
 import { digest } from './journal';
 import { introduced } from './migration/people';
 import { messageWakeAt } from './attention';
 import { assertDirectMessageReachable } from './communicationTools';
 import { remoteMessagesUseInterruptHook } from './interrupts/socialPolicy';
-import { placeReadEffects } from './publicRegistries';
 
 export type ToolExecution = { readonly data: unknown; readonly effects: OpenSocietyEffects };
 /**
@@ -45,83 +40,6 @@ export function executeInformationTool(input: {
     const space = info.spaces[spaceId];
     return space !== undefined && canReadSpace(space, actorId);
   };
-  if (name === 'files.index') {
-    const filter: Record<string, string> = {};
-    for (const key of ['spaceId', 'prefix', 'authorId', 'tag', 'relatedTo', 'query'])
-      if (args[key] !== undefined) filter[key] = stringArg(args, key);
-    if (filter.spaceId !== undefined && !visible(filter.spaceId))
-      throw new ToolRefusal(refusal('not-found'));
-    return {
-      data: {
-        indexVersion: DOCUMENT_INDEX_VERSION,
-        ...pageItems(indexInformationDocuments(info, actorId, filter), args),
-      },
-      effects: placeReadEffects(state, actorId, 'posts'),
-    };
-  }
-  if (name === 'spaces.list') {
-    const query = stringArg(args, 'query').toLocaleLowerCase();
-    return result(
-      pageItems(
-        Object.values(info.spaces).filter(
-          (space) =>
-            canReadSpace(space, actorId) &&
-            `${space.id} ${space.title}`.toLocaleLowerCase().includes(query),
-        ),
-        args,
-      ),
-    );
-  }
-  if (name === 'files.read' || name === 'files.history') {
-    const spaceId = stringArg(args, 'spaceId');
-    if (!visible(spaceId)) throw new ToolRefusal(refusal('not-found'));
-    const id = documentKey(spaceId, stringArg(args, 'path'));
-    const document = info.documents[id];
-    if (document === undefined || (document.deleted && name === 'files.read'))
-      throw new ToolRefusal(refusal('not-found'));
-    return result(name === 'files.history' ? pageItems(info.history[id] ?? [], args) : document);
-  }
-  if (name === 'files.list' || name === 'files.search') {
-    const spaceId = stringArg(args, 'spaceId');
-    if (spaceId && !visible(spaceId)) throw new ToolRefusal(refusal('not-found'));
-    const query = stringArg(args, 'query').toLocaleLowerCase();
-    const documents = Object.values(info.documents).filter(
-      (doc) =>
-        !doc.deleted &&
-        visible(doc.spaceId) &&
-        (!spaceId || doc.spaceId === spaceId) &&
-        `${doc.path} ${doc.content}`.toLocaleLowerCase().includes(query),
-    );
-    return result(
-      pageItems(
-        documents.map((doc) => ({
-          ...doc,
-          content: doc.content.slice(0, 400),
-          expandedBy: 'files.read',
-        })),
-        args,
-      ),
-    );
-  }
-  if (name === 'messages.list') {
-    const direction = stringArg(args, 'direction', 'both');
-    const messages = Object.values(info.messages).filter(
-      (message) =>
-        (direction !== 'outgoing' && message.recipientId === actorId) ||
-        (direction !== 'incoming' && message.senderId === actorId),
-    );
-    return result(
-      pageItems(
-        [...messages].reverse().map((message) => ({
-          ...message,
-          content: message.content.slice(0, 400),
-          provenance: 'message-claim',
-          expandedBy: 'messages.read',
-        })),
-        args,
-      ),
-    );
-  }
   let command: InformationCommand;
   const commonDocument = { spaceId: stringArg(args, 'spaceId'), path: stringArg(args, 'path') };
   const metadata = {

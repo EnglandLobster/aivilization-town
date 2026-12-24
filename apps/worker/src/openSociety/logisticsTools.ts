@@ -1,16 +1,11 @@
 import {
-  idleAt,
-  isPickupPoint,
-  pickupTravelSeconds,
   residentLogisticsEvent,
   type ResidentLogisticsCommand,
   type WorldEvent,
 } from '@aivilization/world';
 import {
   LOGISTICS_TIERS,
-  logisticsCapacity,
   parcelWaitsFor,
-  quoteParcel,
   type LogisticsTier,
   type Parcel,
   type TownLogisticsState,
@@ -62,62 +57,6 @@ const tierArg = (args: Readonly<Record<string, unknown>>): LogisticsTier => {
   return t as LogisticsTier;
 };
 
-function quote(state: OpenSocietyState, actorId: string, args: Readonly<Record<string, unknown>>) {
-  const s = logistics(state);
-  const w = state.world;
-  const to = stringArg(args, 'pickupPointId');
-  const from = stringArg(args, 'fromId') || w.agents[actorId]?.locationId || '';
-  if (!from) throw new ToolRefusal('origin-unknown:give-from-id');
-  for (const id of [from, to])
-    if (!isPickupPoint(w, id)) throw new ToolRefusal(`not-a-pickup-point:${id}`);
-  const travelSeconds = pickupTravelSeconds(w, from, to);
-  if (travelSeconds === undefined) throw new ToolRefusal('logistics-destination-unreachable');
-  const quantity = numberArg(args, 'quantity');
-  const at = w.clock.now;
-  const tiers = args.tier === undefined ? LOGISTICS_TIERS : [tierArg(args)];
-  return {
-    fromId: from,
-    pickupPointId: to,
-    travelSeconds,
-    quantity,
-    termsRevision: s.current.revision,
-    tiers: tiers.map((tier) => {
-      const q = quoteParcel(s.current.terms, tier, travelSeconds, quantity);
-      return {
-        tier,
-        fee: q.fee,
-        transitSeconds: q.transitMs / 1000,
-        arrivesAtIfSentNow: at + q.transitMs,
-        waitsUntilIfSentNow: at + q.transitMs + s.current.terms.holdingMs,
-        capacityToday: logisticsCapacity(s, at, tier),
-      };
-    }),
-    note: 'A quote, not a booking: terms and capacity are those in force now. The sender pays the fee to the treasury; the recipient collects at the pickup point.',
-  };
-}
-
-function list(state: OpenSocietyState, actorId: string, args: Readonly<Record<string, unknown>>) {
-  const s = logistics(state);
-  const role = stringArg(args, 'role');
-  const open = args.open === true;
-  const ids = (open ? s.open[actorId] : s.byResident[actorId]) ?? [];
-  const offset = numberArg(args, 'offset');
-  const limit = Math.min(numberArg(args, 'limit', 10), 30);
-  const matching: Parcel[] = [];
-  for (let i = ids.length - 1; i >= 0; i--) {
-    const p = s.parcels[ids[i]!]!;
-    if (role === 'sender' && p.senderId !== actorId) continue;
-    if (role === 'recipient' && p.recipientId !== actorId) continue;
-    matching.push(p);
-  }
-  return {
-    items: matching.slice(offset, offset + limit).map((p) => parcelView(p, state.world.clock.now)),
-    total: matching.length,
-    nextOffset: offset + limit < matching.length ? offset + limit : null,
-    note: 'Newest first. A parcel waits for its recipient at its pickup point until holdUntil, then goes back free and waits at its origin for its sender (returnsAt). Collect it there, while idle.',
-  };
-}
-
 export function executeLogisticsTool(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -127,8 +66,6 @@ export function executeLogisticsTool(
   requestId: string,
 ): ToolExecution {
   logistics(state);
-  if (name === 'parcels.quote') return { data: quote(state, actorId, args), effects: {} };
-  if (name === 'parcels.list') return { data: list(state, actorId, args), effects: {} };
   let command: ResidentLogisticsCommand;
   const before = state;
   let worldEvents: WorldEvent[] = [];

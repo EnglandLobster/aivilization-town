@@ -344,41 +344,6 @@ export function leftAtHome(
 }
 
 /**
- * `city.mine` (`town mine`): every role the caller holds, with what it governs, its entries and
- * the operations each entry holds for that role (mechanism operations gated to the role kind,
- * then the role's static groups). The same operation for everyone; the answer is the caller's.
- */
-export function residentMine(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-  policies: WorldCommandPolicies,
-) {
-  const roles = residentRoles(
-    state,
-    manifest,
-    actorId,
-    policies.calendar?.dayLengthMs ?? DEFAULT_DAY_MS,
-  );
-  const operations = enabledFeatureOperations(manifestEnabledFeatures(manifest));
-  return {
-    version: RESIDENT_STANDING_VERSION,
-    roles: roles.map((entry) => ({
-      ...entry,
-      operations: operations
-        .filter((operation) => featureGateOf(operation.description)?.kind === entry.kind)
-        .map(
-          (operation) => `${featureGroupOf(operation.name)?.key ?? 'feature'} ${operation.name}`,
-        ),
-    })),
-    note:
-      roles.length === 0
-        ? 'You hold no seat, office, bank seat, grant or enterprise beyond an ordinary resident. Operations that need a role are listed in their groups with what they need.'
-        : 'Your roles from committed facts, each with what it governs and its town groups. List a group to see its operations: town {"command": "<group>"}.',
-  };
-}
-
-/**
  * Who holds a role kind now, for a refusal that says who has the power the caller lacks: the
  * officers of the named bank (or every bank), the sitting judge, the public seat holders, a
  * district's office holders. Undefined for a kind the world keeps per record (an administrator,

@@ -7,7 +7,6 @@ import { FACT_REF_KINDS, projectFactRef, type FactRef, type FactRefKind } from '
 import { resolveReviewFact } from '../facts/factResolvers';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
-import { reviewList, reviewableFacts } from './reviewAdapters';
 
 /**
  * Stage 2 unified review tools (`attested-reviews-v1`). `REVIEW_TOOLS` stays empty so
@@ -64,8 +63,6 @@ export function executeReviewTool(
   const store = state.reviews;
   if (!store || state.attestedReviews === undefined)
     throw new ToolRefusal('attested-reviews-not-enabled');
-  if (name === 'reviews.list') return { data: reviewList(state, actorId, args), effects: {} };
-  if (name === 'reviews.facts') return { data: reviewableFacts(state, actorId, args), effects: {} };
   if (name === 'reviews.attach') {
     const fact = reviewFactRef(args);
     const resolution = resolveReviewFact(state, fact, actorId);

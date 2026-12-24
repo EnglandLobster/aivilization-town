@@ -2,9 +2,9 @@ import { refusal } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
-import { latestVersions, type HistoryReader } from './residentHistory';
+import { type HistoryReader } from './residentHistory';
 import { isAttentionWake, isEventWake, residentBusyUntil } from './attention';
-import { numberArg, pageItems, stringArg, ToolRefusal } from './arguments';
+import { stringArg, ToolRefusal } from './arguments';
 import { parseTownClock } from '@aivilization/society';
 import { readableRefusalData } from './readableTime';
 
@@ -45,21 +45,6 @@ export function executeScheduleTool(
 ): ToolExecution {
   const resident = state.residents[actorId]!;
   const at = state.world.clock.now;
-  if (name === 'schedule.configure') {
-    const interval = numberArg(args, 'freeActivityIntervalMs');
-    if (!Number.isSafeInteger(interval) || interval < 60_000 || interval > 86_400_000)
-      throw new ToolRefusal('invalid-free-activity-interval');
-    return {
-      data: { freeActivityIntervalMs: interval },
-      effects: { residents: [{ ...resident, freeActivityIntervalMs: interval }] },
-    };
-  }
-  if (name === 'schedule.list')
-    // Every reminder in the order it was set, each as it is now; done ones are only in history.
-    return {
-      data: pageItems(latestVersions(history, 'reminder', actorId), args),
-      effects: {},
-    };
   if (name === 'schedule.wait') {
     const dayLength = state.readableTime === undefined ? undefined : manifest.rhythm?.dayLengthMs;
     const asked = scheduleTime(args, 'until', 'untilTime', at, dayLength);
@@ -96,19 +81,10 @@ export function executeScheduleTool(
   // Receipts and lists expose the durable owner-qualified ID. Accept it only for
   // that owner's cancellation, while preserving the existing local-ID interface.
   const prefix = `${actorId}:`;
-  const id =
-    name === 'schedule.cancel' && suppliedId.startsWith(prefix)
-      ? suppliedId.slice(prefix.length)
-      : suppliedId;
+  const id = suppliedId;
   if (!validInformationId(id)) throw new ToolRefusal('invalid-reminder-id');
   const key = `${actorId}:${id}`;
   const existing = state.reminders[key] ?? history.latest('reminder', actorId, key);
-  if (name === 'schedule.cancel') {
-    if (existing === undefined || existing.ownerId !== actorId)
-      throw new ToolRefusal(refusal('not-found'));
-    const reminder = { ...existing, done: true };
-    return { data: reminder, effects: { reminders: [reminder] } };
-  }
   if (name !== 'schedule.remind') throw new ToolRefusal('unknown-schedule-tool');
   const dayLength = state.readableTime === undefined ? undefined : manifest.rhythm?.dayLengthMs;
   const due = scheduleTime(args, 'at', 'atTime', at, dayLength);

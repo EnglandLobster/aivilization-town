@@ -64,16 +64,11 @@ import {
   residentMoneyView,
 } from './units/residentMoney';
 import { executeNearbyTool } from './nearby/nearbyTools';
-import { residentMine, residentRoles, roleHolders } from './standing/residentStanding';
+import { residentRoles, roleHolders } from './standing/residentStanding';
 import { featureGateOf, featureGroupOf } from './featureGroups';
 import { chargeReplyWake, replyWakeSpeaker } from './interrupts/replyWake';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
-import {
-  INTERVENTION_CAPABILITY,
-  planWindfall,
-  type WindfallInput,
-} from './counterfactual/intervention';
 import { reconcileStartedEffects } from './body/bodyContract';
 import {
   isBatch4FeatureOperation,
@@ -165,11 +160,7 @@ import { buildPostRulingEnforcementEffects } from './justiceCredit';
 import { executeGroupTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { prepareCityChannelInstallation } from './cityChannels';
-import {
-  OPEN_SOCIETY_TOOLS,
-  OPEN_SOCIETY_TOOLS_BY_NAME,
-  OPEN_CAPABILITY_CATALOG_VERSION,
-} from './catalog';
+import { OPEN_SOCIETY_TOOLS, OPEN_SOCIETY_TOOLS_BY_NAME } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext } from './context';
 import {
@@ -1327,10 +1318,6 @@ export class OpenSocietyRuntime {
   get w1(): OpenSocietyW1State | undefined {
     return this.state.w1;
   }
-  /** Whether this town explicitly enabled any W1 feature in its manifest/definition. */
-  get w1Enabled(): boolean {
-    return this.manifest.townDefinition?.w1 !== undefined;
-  }
   /** Every definition-transfer boundary in `(from, now]`, each paid once, in order. */
   private w1TransferEffects(
     working: OpenSocietyState,
@@ -1369,17 +1356,6 @@ export class OpenSocietyRuntime {
   /** Every experience of the resident, oldest first (what `memory.search` searches). */
   experiences(actorId: string): ResidentExperience[] {
     return this.journal.history.records('experience', actorId);
-  }
-  /**
-   * Every turn ever, each in its latest version, in the order they began (the state keeps only
-   * the ones residents still refer to). Reads the whole journal: for reports, scripts and tests.
-   */
-  turnHistory(): ResidentTurn[] {
-    const turns = new Map<string, ResidentTurn>();
-    for (let sequence = 1; sequence <= this.journal.commitCount; sequence += 512)
-      for (const commit of this.journal.readCommits(sequence, 512))
-        for (const turn of commit.turns ?? []) turns.set(turn.id, turn);
-    return [...turns.values()];
   }
   close() {
     this.journal.close();
@@ -1452,9 +1428,6 @@ export class OpenSocietyRuntime {
       currency: this.townDefinition.currencyUnit ?? '元',
     }) as typeof context;
     return inPeoplesWords(this.state.world, actorId, view);
-  }
-  private get capabilityCatalogVersion(): string {
-    return OPEN_CAPABILITY_CATALOG_VERSION;
   }
   beginTurn(actorId: string, reason?: string): ResidentTurn {
     this.drainRecoveredBody();
@@ -2157,11 +2130,6 @@ export class OpenSocietyRuntime {
       // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
       else if (request.name.startsWith('reviews.'))
         execution = executeReviewTool(this.state, actorId, request.name, args);
-      else if (request.name === 'city.mine')
-        execution = {
-          data: residentMine(this.state, this.manifest, actorId, this.policies()),
-          effects: {},
-        };
       else
         execution = executeInformationTool({
           state: this.state,
@@ -2360,35 +2328,6 @@ export class OpenSocietyRuntime {
     return events.length === 0
       ? effects
       : { ...effects, householdEvents: [...(effects.householdEvents ?? []), ...events] };
-  }
-  /**
-   * `counterfactual-lab-v1`: an operator's windfall on this arm (see `counterfactual/intervention.ts`).
-   * Idempotent by its id: the same id again returns the first result, another input under it is a
-   * conflict. Never reachable by a resident.
-   */
-  postIntervention(input: WindfallInput): OpenToolResult {
-    this.drainRecoveredBody();
-    const requestId = `intervention:${input.interventionId}`;
-    const fingerprint = digest({ capability: INTERVENTION_CAPABILITY, input });
-    const cached = this.journal.lookup('system', requestId);
-    if (cached !== undefined)
-      return cached.fingerprint === fingerprint
-        ? cached.result
-        : this.failure('request-id-conflict');
-    let planned: ReturnType<typeof planWindfall>;
-    try {
-      planned = planWindfall(this.state, this.manifest, input);
-    } catch (error) {
-      return this.failure(reasonOfError(error));
-    }
-    return this.systemCommit(
-      'system',
-      requestId,
-      INTERVENTION_CAPABILITY,
-      { worldEvents: planned.events },
-      planned.record,
-      fingerprint,
-    );
   }
   /**
    * W5 (Wave 0 seam, RFC W5 §6 S11): receive envelopes the civilization coordinator delivers, each
@@ -4510,7 +4449,7 @@ export class OpenSocietyRuntime {
     if (
       request.name.startsWith('world.') ||
       request.name.startsWith('messages.') ||
-      (!definition?.mutates && request.name !== 'files.read')
+      !definition?.mutates
     )
       return [];
     const data = execution.data;
@@ -4519,10 +4458,7 @@ export class OpenSocietyRuntime {
         ? data
         : undefined;
     // Re-reading an unchanged document does not manufacture another experience.
-    const source =
-      request.name === 'files.read' && document !== undefined
-        ? `document-${digest([document.id, document.revision])}`
-        : toolCallRecordSource(actorId, request.requestId);
+    const source = toolCallRecordSource(actorId, request.requestId);
     const id = `experience-${source}-${actorId}`;
     if (this.history.has('experience', actorId, id)) return [];
     return [

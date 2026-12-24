@@ -133,7 +133,7 @@ export class Trial {
         if (one.has(this.state)) left.delete(one);
         else if (this.isFree(one.who)) {
           const { words, done } = this.attempt(one);
-          if (one.has(this.state) || (done && one.asked === true)) left.delete(one);
+          if (done || one.has(this.state)) left.delete(one);
           else if (words !== undefined) left.set(one, words);
         }
       }
@@ -146,7 +146,7 @@ export class Trial {
     return isFree(this.state, who);
   }
   /** Asks, and does what a refusal says to do first, a few steps deep. */
-  private attempt({ who, wants, asked }: Pursuit): {
+  private attempt({ who, wants, has, asked }: Pursuit): {
     readonly words: string | undefined;
     readonly done: boolean;
   } {
@@ -156,7 +156,7 @@ export class Trial {
       if (wish === undefined) return { words, done: false };
       const answer = this.ask(who, () => wish);
       words = `${wish.name}(${JSON.stringify(wish.args)})\n${answer.text}`;
-      if (answer.ok && asked === true) return { words, done: true };
+      if (answer.ok && (asked === true || has(this.state))) return { words, done: true };
       if (answer.ok) continue;
       const [advice] = writtenCalls(nextOf(answer.text) ?? '').filter(
         ({ name }) => name !== 'query_table',
@@ -556,7 +556,7 @@ const goodsMove: Reckoning = async (trial, rng) => {
             '吃不了',
             {
               who: buyer,
-              has: () => held(buyer, good) <= had || fed() > before,
+              has: () => held(buyer, good) < 1 || fed() > before,
               wants: () => ({ name: 'eat_or_use', args: { item: name, quantity: 1 } }),
             },
           ],

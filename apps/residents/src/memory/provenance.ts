@@ -259,7 +259,7 @@ export function detectNature(text: string, acts: readonly string[] = []): string
     /(送礼|送[^。；\n]{0,3}礼|随礼|礼物|礼金|份子|帮忙|帮过|帮了|帮助|照顾|请客|借|还钱|欠|赠|买|卖|付款|收款|交易|元|工钱)/u.test(
       text,
     ) ||
-    /〔(?:transfer_pay|market_buy|market_sell|port_or_intertown_trade|fulfill_order|bank_account)\b/u.test(
+    /〔(?:transfer_pay|market_buy|market_sell|port_trade|fulfill_order|bank_account)\b/u.test(
       joined,
     )
   )

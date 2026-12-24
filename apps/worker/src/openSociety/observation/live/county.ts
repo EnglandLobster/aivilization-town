@@ -28,30 +28,29 @@ function worker(event: WorldEvent) {
   return undefined;
 }
 
-type Contract = Extract<WorldEvent, { type: 'InterTownContractAccepted' }>['payload']['contract'];
+type Order = Extract<WorldEvent, { type: 'InterTownOrderPlaced' }>['payload']['order'];
 type Names = Map<string, string>;
 
 /** Scope employment evidence to one visit at the host. A refused arrival is never a visit. */
 class CountyArrivals {
-  private readonly purchases = new Map<string, Contract>();
+  private readonly purchases = new Map<string, Order>();
   private readonly guests = new Map<string, { home: string; worked: boolean }>();
   readonly turnedBack = new Set<string>();
   readonly workedReturns = new Set<string>();
   readonly visits: (CountyVisit & { journey: string })[] = [];
-  readonly deliveries: { commit: number; at: number; order: Contract }[] = [];
+  readonly deliveries: { commit: number; at: number; order: Order }[] = [];
 
   record(event: WorldEvent, commit: number) {
     switch (event.type) {
-      case 'InterTownContractAccepted':
-        if (event.payload.side === 'buyer')
-          this.purchases.set(event.payload.contract.contractId, event.payload.contract);
+      case 'InterTownOrderPlaced':
+        this.purchases.set(event.payload.order.orderId, event.payload.order);
         break;
-      case 'InterTownShipmentArrived': {
-        const { contractId, at } = event.payload;
-        const order = this.purchases.get(contractId);
-        if (!order) throw new Error('county-shipment-without-contract');
+      case 'InterTownOrderArrived': {
+        const { orderId, at } = event.payload;
+        const order = this.purchases.get(orderId);
+        if (!order) throw new Error('county-shipment-without-order');
         this.deliveries.push({ order, at, commit });
-        this.purchases.delete(contractId);
+        this.purchases.delete(orderId);
         break;
       }
       case 'ResidentArrivedFromTown': {
@@ -240,8 +239,8 @@ export function createCountyReader(root: string) {
           buyer: party(o.buyerTown, o.buyerEnterpriseId, o.buyerId),
           commodity: o.commodity,
           quantity: o.quantity,
-          cents: o.escrowCents,
-          freight: o.freightCents ?? 0,
+          cents: o.goodsCents,
+          freight: o.freightCents,
         });
     }
     return {

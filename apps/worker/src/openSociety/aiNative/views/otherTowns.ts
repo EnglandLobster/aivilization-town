@@ -47,7 +47,13 @@ export function otherTownsView(world: WorldProjection, dayMs: number) {
     };
   });
   const station = readCivMigration(world)?.federation?.passengerStationId;
-  return towns.length === 0 ? {} : { busStationId: station, otherTowns: towns };
+  return towns.length === 0
+    ? {}
+    : {
+        busStationId: station,
+        otherTowns: towns,
+        otherTownsNote: '坐班车去：go_to(destination="<镇名>")，自己走到客运站等车；回来一样。',
+      };
 }
 
 /** For the `jobs` table: who takes people in the towns nearby, as their bulletins say. */

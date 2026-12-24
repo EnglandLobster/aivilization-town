@@ -228,7 +228,7 @@ export class Livelihood {
         args: { item_or_offer_id: offer.id, quantity: 2 },
       }));
     return once(`import food:${hour}`, () => ({
-      name: 'port_or_intertown_trade',
+      name: 'port_trade',
       args: { action: 'import', commodity: '大米', quantity: 2 },
     }));
   }
@@ -255,7 +255,7 @@ export class Livelihood {
       args: { firm_id: id, ...args },
     });
     const trade = (action: string, commodity: string, quantity: number): Call => ({
-      name: 'port_or_intertown_trade',
+      name: 'port_trade',
       args: { action, commodity, quantity, as_enterprise_id: id },
     });
     if (firm.balance < 3 * wage * Math.max(1, hands) && ownCash > 300_000) {
@@ -311,21 +311,9 @@ export class Livelihood {
       );
       const wanted = Math.min(batches, 400) * days;
       const kept = THUMB.shelf * 3;
-      // What a neighbour town may still want is offered there first. Where the shelves are full all
-      // the same, the rest goes to the port before more is made.
-      const idle = Object.keys(firm.inventory).filter(
-        (good) =>
-          this.priceOf(good) > 0 &&
-          recipe.inputs[good] === undefined &&
-          recipe.outputs[good] === undefined,
-      );
-      for (const good of [...Object.keys(recipe.outputs), ...idle]) {
-        const offered = once(`offer:${id}:${good}`, () =>
-          this.offerToTowns(firm, good, idle.includes(good) ? 0 : THUMB.shelf),
-        );
-        if (offered !== undefined) return offered;
-        if (idle.includes(good)) continue;
-        const spare = Math.floor((firm.inventory[good] ?? 0) - kept - this.offered(id, good));
+      // Where the shelves are full, the rest goes to the port before more is made.
+      for (const good of Object.keys(recipe.outputs)) {
+        const spare = Math.floor((firm.inventory[good] ?? 0) - kept);
         if (spare < 1) continue;
         const sold = once(`export:${id}:${good}`, () => trade('export', good, spare));
         if (sold !== undefined) return sold;
@@ -376,34 +364,6 @@ export class Livelihood {
       name: 'work_shift',
       args: { action: 'start', firm_id: id, hours: 8 },
     }));
-  }
-
-  /** What a firm has on offer to the neighbour towns. */
-  private offered(firmId: string, good: string): number {
-    return Object.values(readInterTownTradeState(this.runtime.state.world)?.offers ?? {})
-      .filter(({ offer }) => offer.sellerEnterpriseId === firmId && offer.commodity === good)
-      .reduce((sum, { left }) => sum + left, 0);
-  }
-
-  /** What a shelf does not need goes on offer to the neighbour towns. */
-  private offerToTowns(
-    { enterpriseId: firmId, inventory }: EnterpriseState,
-    good: string,
-    keeps: number,
-  ): Call | undefined {
-    const trade = readInterTownTradeState(this.runtime.state.world);
-    const quantity = Math.floor((inventory[good] ?? 0) - keeps);
-    if (trade === undefined || this.offered(firmId, good) > 0 || quantity < 1) return undefined;
-    return {
-      name: 'port_or_intertown_trade',
-      args: {
-        action: 'intertown_sell',
-        commodity: good,
-        quantity,
-        unit_price_yuan: Math.max(1, Math.round(this.priceOf(good))) / 100,
-        as_enterprise_id: firmId,
-      },
-    };
   }
 
   /** With savings: a shop of their own in an empty shop of the town's, or a building. */

@@ -334,6 +334,12 @@ export function reconcileStartedEffects(
   };
 }
 
+/** When the bus they wait for takes people on, while that is what they do now. */
+export function boardingAt(intent: BodyIntent | undefined): number | undefined {
+  const leg = intent?.status === 'active' ? intent.legs[intent.leg] : undefined;
+  return leg?.kind === 'board' ? leg.boardsAt : undefined;
+}
+
 /** When the chain can next act: the end of the activity in hand, bounded by its expiry. */
 function nextBodyActionAt(
   state: OpenSocietyState,
@@ -342,11 +348,14 @@ function nextBodyActionAt(
 ): number | undefined {
   if (intent.status !== 'active') return undefined;
   const now = state.world.clock.now;
-  return Math.min(Math.max(now, residentBusyUntil(state, actorId)), intent.validUntil);
+  const free = Math.max(now, residentBusyUntil(state, actorId), boardingAt(intent) ?? 0);
+  return Math.min(free, intent.validUntil);
 }
 
 type NextStep =
   | { readonly ok: true; readonly done: true }
+  /** Nothing to do before this instant: the bus takes nobody on yet. */
+  | { readonly ok: true; readonly waitUntil: number }
   | { readonly ok: true; readonly plan: BodyStepPlan }
   | BodyRefusal;
 
@@ -354,6 +363,8 @@ const stepStage = (leg: BodyIntent['legs'][number]): ActivityStage => {
   switch (leg.kind) {
     case 'go':
       return 'walking';
+    case 'board':
+      return 'waiting-transit';
     case 'buy-counter':
       return 'trading';
     case 'eat':
@@ -397,6 +408,7 @@ export function nextBodyStep(
     return { ok: true, done: true };
   }
   if (intent.step > 0) return { ok: true, done: true };
+  if (leg.kind === 'board' && now < leg.boardsAt) return { ok: true, waitUntil: leg.boardsAt };
   const guard: LegCheck = checkLegTerms(
     state,
     actorId,
@@ -448,6 +460,17 @@ function requestFor(
   switch (leg.kind) {
     case 'go':
       return missing(refusal('route-unavailable'), { to: leg.to });
+    case 'board': {
+      const { toTown, cashCents } = leg;
+      return {
+        ok: true,
+        name: 'feature.invoke',
+        arguments: {
+          operation: 'bus.ride',
+          payload: JSON.stringify({ toTown, ...(cashCents === undefined ? {} : { cashCents }) }),
+        },
+      };
+    }
     case 'buy-counter':
       return {
         ok: true,

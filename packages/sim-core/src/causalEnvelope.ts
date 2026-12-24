@@ -8,19 +8,18 @@
  * watermark plus a sparse set per channel, so every envelope is received exactly once. Channels are
  * not FIFO: causality comes from `deliverAt > sentAt` and each journal being monotone in time.
  *
- * The kind set is closed: block Ⅰ owns the `trade.*` kinds, block Ⅱ the
+ * The kind set is closed: trade owns `town.public` and the `trade.*` kinds, migration the
  * gazette and the journey (a return is a `migration.journey` with `returning: true`).
  */
 
 export const CIV_ENVELOPE_VERSION = 'civ-envelope-v1' as const;
 
 export const CIV_TRADE_ENVELOPE_KINDS = [
-  'trade.offer',
-  'trade.offer-changed',
-  'trade.accept',
+  // What is open to everybody there: the counters and the boards.
+  'town.public',
+  'trade.order',
   'trade.refused',
   'trade.shipment',
-  'trade.settlement',
 ] as const;
 export const CIV_MIGRATION_ENVELOPE_KINDS = ['gazette.issue', 'migration.journey'] as const;
 /** What passes about people: money for them, a letter, what they left open, that they are gone. */

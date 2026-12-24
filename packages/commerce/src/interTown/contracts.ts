@@ -1,49 +1,41 @@
-/** The seller's town: accepted → dispatched → settled; the buyer's: accepted → arrived or refunded. */
-export const INTER_TOWN_CONTRACT_STATUSES = [
-  'accepted',
-  'dispatched',
-  'arrived',
-  'settled',
-  'refunded',
-] as const;
-export type InterTownContractStatus = (typeof INTER_TOWN_CONTRACT_STATUSES)[number];
+/**
+ * An order from one town at a counter of another. The buyer's town: ordered → arrived, or refunded
+ * when the counter could not serve it. The seller's town knows an order only once it has sent it.
+ */
+export const INTER_TOWN_ORDER_STATUSES = ['ordered', 'sent', 'arrived', 'refunded'] as const;
+export type InterTownOrderStatus = (typeof INTER_TOWN_ORDER_STATUSES)[number];
 
-export type InterTownOffer = {
+/** A counter of another town as that town last told of it. */
+export type CounterElsewhere = {
   readonly offerId: string;
-  readonly sellerId: string;
-  readonly sellerTown: string;
-  /** The towns the offer was sent to (one `trade.offer` envelope each). */
-  readonly toTowns: readonly string[];
   readonly commodity: string;
-  readonly quantity: number;
   readonly unitPriceCents: number;
-  readonly postedAt: number;
-  readonly expiresAt?: number;
-  /** Trade v2: the enterprise whose stock/money this offer represents; absent: the seller's own. */
-  readonly sellerEnterpriseId?: string;
+  /** On the shelf when they wrote. */
+  readonly left: number;
+  readonly sellerId: string;
+  /** The firm whose counter it is; absent: the seller's own. */
+  readonly enterpriseId?: string;
+  readonly sellerName: string;
 };
 
-export type InterTownContract = {
-  readonly contractId: string;
+export type InterTownOrder = {
+  readonly orderId: string;
   readonly offerId: string;
-  readonly sellerId: string;
   readonly sellerTown: string;
-  readonly buyerId: string;
+  readonly sellerId: string;
+  readonly sellerEnterpriseId?: string;
   readonly buyerTown: string;
+  readonly buyerId: string;
+  readonly buyerEnterpriseId?: string;
   readonly commodity: string;
   readonly quantity: number;
+  /** The price on the counter when they ordered; the goods cost `quantity × unitPriceCents`. */
   readonly unitPriceCents: number;
-  /** `quantity × unitPriceCents`, exactly the escrow. */
-  readonly escrowCents: number;
-  readonly acceptedAt: number;
-  readonly status: InterTownContractStatus;
-  readonly shipmentId?: string;
-  /** Trade v2: landed price (goods + freight) paid by the buyer, and the enterprise sides. */
-  readonly freightCents?: number;
-  readonly totalCents?: number;
-  readonly buyerEnterpriseId?: string;
-  readonly sellerEnterpriseId?: string;
+  readonly goodsCents: number;
+  readonly freightCents: number;
+  readonly orderedAt: number;
+  readonly status: InterTownOrderStatus;
 };
 
-// Block Ⅰ: the state machine and its pure decisions live beside this contract.
-export * from './contract';
+// The state machine lives beside this contract.
+export * from './order';

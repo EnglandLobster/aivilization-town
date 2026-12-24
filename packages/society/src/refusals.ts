@@ -6,15 +6,14 @@ declare module '@aivilization/sim-core' {
     'already-resident': null;
     /** Whoever moves has to say whether the children in their care come along. */
     'migration:children': { readonly wardIds: readonly string[] };
-    'migration:dependents': null;
-    'migration:fare-short': { readonly fareCents: number };
+    'migration:dependents': { readonly wardIds: readonly string[] };
+    'migration:fare-short': { readonly fareCents: number; readonly cashCents: number };
     'migration:in-journey': null;
     'migration:invalid-request': null;
     'migration:no-route': null;
     'migration:not-at-station': { readonly placeId: string };
-    'migration:not-away': null;
     'migration:office-held': null;
-    'migration:sojourning': null;
+    'migration:sojourning': { readonly homeTown: string };
     'parcel-already-collected': null;
     'parcel-not-found': null;
     'residence-full': null;

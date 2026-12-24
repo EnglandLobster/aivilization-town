@@ -54,7 +54,7 @@ export type ValidatedBodyIntent =
       readonly data?: Readonly<Record<string, unknown>>;
     };
 
-const LEG_KINDS = ['go', 'buy-counter', 'eat', 'sleep', 'work', 'study'] as const;
+const LEG_KINDS = ['go', 'board', 'buy-counter', 'eat', 'sleep', 'work', 'study'] as const;
 type LegKind = (typeof LEG_KINDS)[number];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -170,6 +170,12 @@ function inspect(leg: Record<string, unknown>, index: number, structure: Structu
       }
       break;
     }
+    case 'board':
+      needString('toTown');
+      needPositive('boardsAt');
+      needPositive('departsAt');
+      if ('cashCents' in leg && !isRevision(leg.cashCents)) invalid('cashCents');
+      break;
     case 'buy-counter':
       needString('offerId');
       needRevision('offerRevision');
@@ -473,14 +479,14 @@ export function resolvePlaceWritten(
       note: `「${raw}」可能是这几个地方，写清其中一个地点 ID 或全名：${matches.slice(0, 6).map(label).join('、')}`,
     };
   const appHint: Readonly<Record<string, string>> = {
-    外地: '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_or_intertown_trade。',
+    外地: '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_trade。',
     银行: '「银行」不是物理地点：请用 query_table(topic="bank") 或 bank_account。',
     bank: '「银行」不是物理地点：请用 query_table(topic="bank") 或 bank_account。',
     countybank: '「银行」不是物理地点：请用 query_table(topic="bank") 或 bank_account。',
     outside:
-      '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_or_intertown_trade。',
+      '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_trade。',
     outsidemarket:
-      '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_or_intertown_trade。',
+      '「外地」是做镇外买卖的渠道，不是地点：请用 query_table(topic="market") 或 port_trade。',
     职场: '「职场」不是物理地点：请用 query_table(topic="jobs") 或 job_employment。',
     政务: '「政务」不是物理地点：请用 query_table(topic="gov")；镇人民政府（county-office）在政务大厅。',
     组织: '「组织」不是物理地点：请用 query_table(topic="business", scope="mine") 查看你的企业。',

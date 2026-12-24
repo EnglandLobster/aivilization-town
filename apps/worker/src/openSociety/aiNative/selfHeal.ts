@@ -132,6 +132,8 @@ function isResidentInTransitNow(state: OpenSocietyState, residentId: string): bo
   if (
     intent !== undefined &&
     intent.status === 'active' &&
+    // Whoever waits for the bus to another town stands at the station.
+    intent.legs[intent.leg]?.kind !== 'board' &&
     (intent.stage === 'leaving' ||
       intent.stage === 'walking' ||
       intent.stage === 'waiting-transit' ||

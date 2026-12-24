@@ -1,9 +1,7 @@
 /**
- * W5 block Ⅰ's envelope handler (RFC W5 §5, §6 S11): `federation/receive.ts` dispatches the seven
- * `trade.*` kinds here. Each produces only the facts its envelope carries (CA2), as one `system`
- * commit at the envelope's `deliverAt`; a repeat is refused by the town's own watermark (CA3). The
- * handler reads the federation clause the town copied into its sidecar at founding, so a town
- * founded without the trade sidecar has no kind wired.
+ * Trade mail reaching this town (`federation/receive.ts` hands it here): each piece produces only
+ * the facts it carries (CA2), as one `system` commit at its `deliverAt`; a repeat is refused by the
+ * town's own watermark (CA3). A town founded without the trade sidecar has no kind wired.
  */
 import {
   CIV_TRADE_ENVELOPE_KINDS,
@@ -12,7 +10,7 @@ import {
 } from '@aivilization/sim-core';
 import {
   readInterTownTradeState,
-  receiveInterTownV2Envelope,
+  receiveTradeEnvelope,
   type EnvelopeHandlerPort,
   type EnvelopeHandlerResult,
 } from '@aivilization/world';
@@ -38,7 +36,7 @@ export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenS
       nextSequence: state.worldSequence + 1,
     };
     if (definition === undefined) return { refused: `envelope-kind-not-wired:${kind}` };
-    const result = receiveInterTownV2Envelope({
+    const result = receiveTradeEnvelope({
       command,
       projection: state.world,
       envelope,

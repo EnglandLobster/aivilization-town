@@ -6,6 +6,7 @@
 import {
   isAgentOnOutwork,
   publicPostApplications,
+  readCivMigration,
   resolveAgentResidenceLocationId,
   serviceStateOf,
   type WorldCommandPolicies,
@@ -40,6 +41,9 @@ export function withoutHomeOrWorkLines(input: {
     [...list].sort((a, b) => minutes(a.placeId) - minutes(b.placeId))[0];
   const who = (id: string) => `${residentNameOf(state, id, manifest)}（${id}）`;
   const lines: string[] = [];
+  // A visitor has both, at home; what they may want here is a bed for the night.
+  const visiting = readCivMigration(world)?.sojourners[actorId] !== undefined;
+  const noHome = visiting ? '你在这个镇没有床' : '你没有住处';
 
   if (resolveAgentResidenceLocationId(world, me) === null) {
     const now = world.clock.now;
@@ -63,7 +67,7 @@ export function withoutHomeOrWorkLines(input: {
             ? `你租下了这里，还没搬进来：manage_property(action="home_move", place_id="${mine.locationId}")`
             : `你租下了${name}，还没搬进去：go_to(destination="${mine.locationId}")，到了再搬`,
       );
-    } else if (home === undefined) lines.push('你没有住处，镇上现在也没有空床可租');
+    } else if (home === undefined) lines.push(`${noHome}，镇上现在也没有空床可租`);
     else {
       const here = home.holderIds.find((id) => isHere(input, id));
       const ask = here ?? home.holderIds[0]!;
@@ -72,7 +76,7 @@ export function withoutHomeOrWorkLines(input: {
           ? `go_to(destination="${ask}")`
           : `propose_agreement(template="rent", my_side="pay", to_person="${ask}", place_id="${home.placeId}", quantity=<租几张床>, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
       lines.push(
-        `你没有住处。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），空着 ${home.beds} 张床，${lastRentText(home)}。全镇有 ${homes.length} 处：query_table(topic="property")`,
+        `${noHome}。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），空着 ${home.beds} 张床，${lastRentText(home)}。全镇有 ${homes.length} 处：query_table(topic="property")`,
         here === undefined
           ? `那里的房主${home.holderIds.map(who).join('、')}，要租就找到对方当面提：${call}`
           : `房主${who(ask)}就在你身边，要租就提：${call}`,
@@ -89,7 +93,7 @@ export function withoutHomeOrWorkLines(input: {
     (firm) => firm.status === 'active' && String(firm.ownerAgentId) === actorId,
   );
   const retired = state.lifeCourse?.retirements[actorId] !== undefined;
-  if (me.job === null && !owner && !retired) {
+  if (me.job === null && !owner && !retired && !visiting) {
     // What they applied for already is not news to them.
     const applied = new Set(
       world.jobApplications

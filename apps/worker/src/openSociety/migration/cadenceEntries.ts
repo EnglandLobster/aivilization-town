@@ -8,6 +8,7 @@
 import { civDayOf, readCivMigration, townGazettePublishedEvent } from '@aivilization/world';
 import type { WorldEvent } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
+import { publicSentNow } from '../trade/publicSent';
 import { townMailDueNow } from './mail';
 import type { DomainCadenceEntry, DomainCadenceInput } from '../cadences/registry';
 import { publishedGazetteValues, publishedOpenings } from './gazetteValues';
@@ -31,7 +32,16 @@ export function advanceMigrationCadences(input: DomainCadenceInput): readonly Wo
     gazette.length === 0
       ? input.state
       : applyOpenSocietyEffects(input.state, { worldEvents: gazette });
-  return [...gazette, ...townMailDueNow({ state, manifest, requestId, policies: policies() })];
+  const mail = townMailDueNow({ state, manifest, requestId, policies: policies() });
+  return [
+    ...gazette,
+    ...mail,
+    ...publicSentNow({
+      state: mail.length === 0 ? state : applyOpenSocietyEffects(state, { worldEvents: mail }),
+      manifest,
+      requestId,
+    }),
+  ];
 }
 
 function gazetteDue(input: DomainCadenceInput): readonly WorldEvent[] {

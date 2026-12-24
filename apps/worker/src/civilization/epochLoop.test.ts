@@ -143,13 +143,13 @@ function sellerTown(): CivTownHandle & {
         received.push({ envelope: entry, at: now });
         if (sequence === 0) {
           const reply = envelope({
-            kind: 'trade.offer',
+            kind: 'town.public',
             fromTown: SELLER,
             toTown: BUYER,
             channelSeq: 1,
             sentAt: now,
             deliverAt: now + HOUR,
-            payload: { offer: { offerId: 'reply' } },
+            payload: { counters: [], countersGone: ['reply'], posts: [], postsGone: [] },
           });
           sequence += 1;
           outbox.push({ sequence, envelope: reply });
@@ -168,9 +168,25 @@ function sellerTown(): CivTownHandle & {
           present: 1,
           sojourning: 0,
         },
-        money: { townId: SELLER, m0Cents: 0, openingM0Cents: 0, worldNetCents: 0 },
+        // The price comes with the order.
+        money: {
+          townId: SELLER,
+          m0Cents: received.length * ESCROW_CENTS,
+          openingM0Cents: 0,
+          worldNetCents: 0,
+        },
         goods: [],
-        bilateral: [],
+        bilateral: [
+          {
+            townId: SELLER,
+            counterparty: BUYER,
+            dispatched: {},
+            arrived: {},
+            escrowPaidCents: 0,
+            refundsCents: 0,
+            settlementsCents: received.length * ESCROW_CENTS,
+          },
+        ],
       };
     },
   };
@@ -178,13 +194,13 @@ function sellerTown(): CivTownHandle & {
 
 function acceptance(deliverAt: number): CivEnvelope {
   return envelope({
-    kind: 'trade.accept',
+    kind: 'trade.order',
     fromTown: BUYER,
     toTown: SELLER,
     channelSeq: 102_675,
     sentAt: T,
     deliverAt,
-    payload: { contract: { contractId: 'lingkou:contract:102675' }, escrowCents: ESCROW_CENTS },
+    payload: { order: { orderId: 'lingkou:order:102675', goodsCents: ESCROW_CENTS } },
   });
 }
 
@@ -205,9 +221,9 @@ describe('civilization epoch boundary deliveries', () => {
       endsAt: TO,
       delivered: 1,
       sent: 2,
-      interTownTradeVolumeCents: 0,
+      interTownTradeVolumeCents: ESCROW_CENTS,
       externalTradeVolumeCents: 0,
-      internalCirculationShare: null,
+      internalCirculationShare: 1,
     });
     expect(seller.received).toHaveLength(1);
     expect(seller.received[0]!.at).toBe(TO);
@@ -219,7 +235,7 @@ describe('civilization epoch boundary deliveries', () => {
       accept.envelopeId,
       `${CIV}:${SELLER}>${BUYER}:1`,
     ]);
-    expect(step.checkpoint.custody.escrowCents).toBe(ESCROW_CENTS);
+    expect(step.checkpoint.custody.escrowCents).toBe(0);
     expect(step.checkpoint.towns[BUYER]?.outboxCursor).toBe(1);
     expect(step.checkpoint.towns[SELLER]?.outboxCursor).toBe(1);
     expect(step.state.cursors).toEqual({ [BUYER]: 1, [SELLER]: 1 });
@@ -274,9 +290,9 @@ describe('civilization epoch boundary deliveries', () => {
       endsAt: TO,
       delivered: 1,
       sent: 2,
-      interTownTradeVolumeCents: 0,
+      interTownTradeVolumeCents: ESCROW_CENTS,
       externalTradeVolumeCents: 0,
-      internalCirculationShare: null,
+      internalCirculationShare: 1,
     });
     expect(seller.received).toHaveLength(1);
     expect(seller.received[0]!.at).toBe(TO);

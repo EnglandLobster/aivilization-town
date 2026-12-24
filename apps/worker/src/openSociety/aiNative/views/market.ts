@@ -5,8 +5,7 @@ import { portQuote as portQuoteOf, type PortQuote } from '@aivilization/economy'
 import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
   civTownText,
-  interTownV2BoardView,
-  interTownV2ContractsView,
+  countersNextDoor,
   publicInfraAddedCapacityOf,
   readInterTownTradeState,
 } from '@aivilization/world';
@@ -198,117 +197,103 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     }
   }
 
-  // Inter-town v2 trade offers (multi-town growth trunk). Zero bytes added for single towns.
+  // The counters of the other towns, as they last wrote, each with what it costs landed here.
   const definition = manifest.townDefinition;
-  const interTownState = readInterTownTradeState(w);
-  const interTownEnabled =
-    definition?.civ?.trade?.trade !== undefined && interTownState !== undefined;
-  let interTownSummary: Record<string, unknown> | undefined;
-  if (interTownEnabled) {
-    const board = interTownV2BoardView({
-      projection: w,
-      definition,
-      townId: interTownState.townId,
-      limit: Number.MAX_SAFE_INTEGER,
-    });
-    if (sideFilter !== 'sell') {
-      for (const entry of board) {
-        const offer = entry.offer;
-        if (
-          args.filter !== undefined &&
-          !matchesText(offer.commodity, args.filter) &&
-          offer.offerId !== args.filter
-        )
-          continue;
-        const isMine = offer.sellerId === actorId;
-        if (mineOnly && !isMine) continue;
-        rows.push({
-          channel: 'intertown',
-          offerId: offer.offerId,
-          fromTown: civTownText(w, offer.sellerTown),
-          commodity: offer.commodity,
-          quantity: entry.left,
-          sellerId: offer.sellerId,
-          side: 'sell',
-          unitPriceYuan: centsToYuan(offer.unitPriceCents),
-          ...(offer.expiresAt === undefined
-            ? {}
-            : { expiresAt: formatTownTime(offer.expiresAt, dayMs) }),
-          ...(entry.quote === undefined
-            ? {}
-            : {
-                freightYuan: centsToYuan(entry.quote.freightCents),
-                goodsYuan: centsToYuan(entry.quote.goodsCents),
-                totalYuan: centsToYuan(entry.quote.totalCents),
-                landedUnitPriceYuan: centsToYuan(entry.quote.landedUnitPriceCents),
-                weightKg: Math.round(entry.quote.unitWeightKg * entry.quote.quantity * 1000) / 1000,
-                distanceKm: entry.quote.distanceKm,
-                dailyCapacityKg: entry.quote.dailyCapacityKg,
-              }),
-          isMine,
-        });
-      }
+  const elsewhere = readInterTownTradeState(w);
+  const nextDoor =
+    definition === undefined || mineOnly || args.place_id !== undefined
+      ? []
+      : countersNextDoor({ projection: w, definition }).filter(
+          ({ id, counter }) =>
+            args.filter === undefined ||
+            matchesText(counter.commodity, args.filter) ||
+            id === args.filter,
+        );
+  if (sideFilter !== 'sell')
+    for (const { id, town, counter, left, quote } of nextDoor) {
+      const one = quote(1);
+      rows.push({
+        channel: 'neighbour',
+        offerId: id,
+        commodity: counter.commodity,
+        sellerId:
+          counter.enterpriseId === undefined
+            ? counter.sellerId
+            : `enterprise:${counter.enterpriseId}`,
+        sellerName: counter.sellerName,
+        town: civTownText(w, town),
+        side: 'sell',
+        unitPriceYuan: centsToYuan(counter.unitPriceCents),
+        freightYuan: centsToYuan(one.freightCents),
+        landedYuan: centsToYuan(one.totalCents),
+        arrivesAt: formatTownTime(one.arrivesAt, dayMs),
+        available: left,
+        ...madeGoodFacts(w, input.policies, counter.commodity),
+        isMine: false,
+      });
     }
-    const fed = interTownState.federation;
-    const serviceDay = Math.floor((now - fed.startsAt) / fed.dayLengthMs);
-    const addedRoadCapKg = publicInfraAddedCapacityOf(w, 'road');
-    const routes = fed.routes.map((route) => {
-      const toTown = route.towns.find((t) => t !== interTownState.townId) ?? '';
-      const usedKg = interTownState.freightUsedKg[`${route.routeId}:${serviceDay}`] ?? 0;
-      const effectiveCapKg = route.freight.dailyCapacityKg + addedRoadCapKg;
-      return {
-        routeId: route.routeId,
-        toTown: civTownText(w, toTown),
-        distanceKm: route.distanceKm,
-        dailyCapacityKg: effectiveCapKg,
-        freightUsedTodayKg: Math.round(usedKg * 1000) / 1000,
-        freightRemainingTodayKg: Math.round(Math.max(0, effectiveCapKg - usedKg) * 1000) / 1000,
-        freightYuanPerKg: Math.round(route.freight.feePerKgKm * route.distanceKm) / 100,
-        messageLatencyMinutes: Math.max(1, Math.round(route.messageLatencyMs / 60_000)),
-      };
-    });
-    const myOffers = Object.values(interTownState.offers)
-      .filter(
-        (rec) =>
-          rec.offer.sellerId === actorId &&
-          (args.filter === undefined ||
-            matchesText(rec.offer.commodity, args.filter) ||
-            rec.offer.offerId === args.filter),
-      )
-      .sort((a, b) => b.offer.postedAt - a.offer.postedAt)
-      .map((rec) => ({
-        offerId: rec.offer.offerId,
-        status: rec.withdrawn === true ? 'withdrawn' : rec.left > 0 ? 'open' : 'sold',
-        commodity: rec.offer.commodity,
-        quantity: rec.offer.quantity,
-        left: rec.left,
-        unitPriceYuan: centsToYuan(rec.offer.unitPriceCents),
-        toTowns: rec.offer.toTowns.map((town) => civTownText(w, town)),
-        postedAt: formatTownTime(rec.offer.postedAt, dayMs),
-        ...(rec.offer.expiresAt === undefined
-          ? {}
-          : { expiresAt: formatTownTime(rec.offer.expiresAt, dayMs) }),
-      }));
-    const myContracts = interTownV2ContractsView(w, actorId).map((ct) => ({
-      contractId: ct.contractId,
-      offerId: ct.offerId,
-      status: ct.status,
-      sellerTown: civTownText(w, ct.sellerTown),
-      buyerTown: civTownText(w, ct.buyerTown),
-      commodity: ct.commodity,
-      quantity: ct.quantity,
-      unitPriceYuan: centsToYuan(ct.unitPriceCents),
-      escrowYuan: centsToYuan(ct.escrowCents),
-      ...(ct.freightCents === undefined ? {} : { freightYuan: centsToYuan(ct.freightCents) }),
-      ...(ct.totalCents === undefined ? {} : { totalYuan: centsToYuan(ct.totalCents) }),
-    }));
-    interTownSummary = {
-      town: civTownText(w, interTownState.townId),
-      routes,
-      myOffers,
-      myContracts,
+  // Whoever wants to sell a good reads what the others ask for it, here and next door.
+  const othersAsk =
+    sideFilter !== 'sell' || args.filter === undefined || mineOnly
+      ? []
+      : [
+          ...offers
+            .filter(
+              (offer) =>
+                offer.sellerId !== actorId &&
+                matchesText(offer.commodity, args.filter!) &&
+                liveOfferAvailable(state, offer) > 0,
+            )
+            .map((offer) => ({
+              commodity: offer.commodity,
+              sellerName:
+                offer.sellerAccount === undefined
+                  ? residentNameOf(state, offer.sellerId, manifest)
+                  : (w.enterprises[offer.sellerAccount.id]?.name ?? offer.sellerAccount.id),
+              unitPriceYuan: centsToYuan(offer.unitPrice),
+            })),
+          ...nextDoor.map(({ town, counter }) => ({
+            commodity: counter.commodity,
+            sellerName: counter.sellerName,
+            town: civTownText(w, town),
+            unitPriceYuan: centsToYuan(counter.unitPriceCents),
+          })),
+        ].slice(0, 12);
+  const roads = elsewhere?.federation.routes.map((route) => {
+    const day = Math.floor(
+      (now - elsewhere.federation.startsAt) / elsewhere.federation.dayLengthMs,
+    );
+    const capKg = route.freight.dailyCapacityKg + publicInfraAddedCapacityOf(w, 'road');
+    const usedKg = elsewhere.freightUsedKg[`${route.routeId}:${day}`] ?? 0;
+    return {
+      toTown: civTownText(w, route.towns.find((town) => town !== elsewhere.townId)!),
+      distanceKm: route.distanceKm,
+      freightYuanPerKg: Math.round(route.freight.feePerKgKm * route.distanceKm) / 100,
+      freightRemainingTodayKg: Math.round(Math.max(0, capKg - usedKg)),
     };
-  }
+  });
+  // Whose the order is: the resident's, or a firm's they run.
+  const coming = Object.values(elsewhere?.orders ?? {}).flatMap((order) =>
+    order.side === 'buyer' &&
+    order.status === 'ordered' &&
+    (order.buyerId === actorId ||
+      (order.buyerEnterpriseId !== undefined &&
+        w.enterprises[order.buyerEnterpriseId] !== undefined &&
+        isEnterpriseOwnerOrManager(w.enterprises[order.buyerEnterpriseId]!, actorId)))
+      ? [
+          {
+            orderId: order.orderId,
+            fromTown: civTownText(w, order.sellerTown),
+            commodity: order.commodity,
+            quantity: order.quantity,
+            paidYuan: centsToYuan(order.goodsCents + order.freightCents),
+            ...(order.buyerEnterpriseId === undefined
+              ? {}
+              : { forFirm: w.enterprises[order.buyerEnterpriseId]?.name }),
+          },
+        ]
+      : [],
+  );
 
   const openOrders = openOrderRowsFor(input, {
     ...(args.filter === undefined ? {} : { target: args.filter }),
@@ -353,6 +338,15 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     ...(prepaidCards.length === 0 ? {} : { prepaidCards }),
     ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
     ...(freightSupply === undefined ? {} : { freightSupply }),
-    ...(interTownSummary === undefined ? {} : { interTown: interTownSummary }),
+    ...(othersAsk.length === 0 ? {} : { othersAsk }),
+    ...(roads === undefined
+      ? {}
+      : {
+          otherTowns: {
+            roads,
+            comingToMe: coming,
+            note: '柜台上的货，邻镇的人也能买，运费他们付。',
+          },
+        }),
   };
 }

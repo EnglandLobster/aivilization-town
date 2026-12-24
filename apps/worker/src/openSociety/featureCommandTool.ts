@@ -67,7 +67,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   ...W3_FEATURE_OPERATIONS,
   ...INDUSTRY_FEATURE_OPERATIONS,
   ...RENTING_OPERATIONS,
-  // W5 (Wave 0 seam): the 13 domain-registry names, listed only where the manifest enabled their keys.
+  // Between towns, listed only where the manifest enabled their keys.
   ...INTER_TOWN_FEATURE_OPERATIONS,
 ];
 

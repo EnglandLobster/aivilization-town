@@ -4,17 +4,13 @@ Evidence class of everything below: **scripted fixture** (`apps/worker/src/civil
 `apps/worker/src/openSociety/banking/capitalDistribution.test.ts`). Nothing here has run in a real
 town or with a model; no scale claim.
 
-Frozen at Wave 0 (read the code, not this page): the 7 W5 keys (all default-off), the 13 operation
-names, the 16 event types, the 9 envelope kinds and the founding checks CF1–CF6
-(`apps/worker/src/openSociety/w5Seams.test.ts` pins them).
-
 ## 1. What block Ⅰ implements
 
-| Key                            | Where                                                                                                                                              | What it does                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `civilization-federation-v1`   | `apps/worker/src/civilization/`                                                                                                                    | The coordinator: 1 h conservative epochs, the hash-chained ledger, recovery, `civ status` / `civ verify` |
-| `inter-town-trade-v1`          | `commerce/interTown/contract.ts`, `world/handlers/{federation,interTownTrade}.ts`, `world/interTownTradeApplier.ts`, `worker/openSociety/trade/**` | 7 operations, 7 envelope kinds, 11 event types, the ship-by cadence                                      |
-| `bank-capital-distribution-v1` | `credit/commercialBank/distribution.ts`, `world/handlers/banking.ts`                                                                               | A dividend only out of retained earnings, still meeting BC3                                              |
+| Key                            | Where                                                                                                                                 | What it does                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `civilization-federation-v1`   | `apps/worker/src/civilization/`                                                                                                       | The coordinator: 1 h conservative epochs, the hash-chained ledger, recovery, `civ status` / `civ verify` |
+| `inter-town-trade-v2`          | `commerce/interTown/`, `world/handlers/{federation,interTownTrade}.ts`, `world/interTownTradeApplier.ts`, `worker/openSociety/trade/` | Buying at the counters of the other towns, and what each has open told to the others                     |
+| `bank-capital-distribution-v1` | `credit/commercialBank/distribution.ts`, `world/handlers/banking.ts`                                                                  | A dividend only out of retained earnings, still meeting BC3                                              |
 
 ## 2. The coordinator (D1–D4)
 
@@ -50,9 +46,9 @@ linked from `genesis:<civilization definition digest>`; opening a broken file is
 checkpoint's custody against the fold of the records before it, and the ledger against each town's
 own journal (CV5a: the ledger is rebuildable from the towns).
 
-**Custody fold** (`economy/interTown/custody.ts`, read as of the view's last checkpoint): an
-acceptance puts its escrow in custody when sent; a settlement, refusal or default takes it out when
-delivered. A shipment is in transit from dispatch to delivery.
+**Custody fold** (`economy/interTown/custody.ts`, read as of the view's last checkpoint): the
+price of an order is in custody while the order is on its way, and again while a refusal is. A
+shipment is in transit from dispatch to delivery.
 
 ## 3. Envelopes (`civ-envelope-v1`)
 
@@ -62,47 +58,32 @@ channel without a shared counter; a fact sending to several towns uses the same 
 channel. Receivers keep a low watermark plus a sparse set per sending town in their own state
 (CA3), in addition to the runtime's request-id check.
 
-| Kind                    | Sent by                                        | Payload                                                                                              | Latency                                   |
-| ----------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `trade.offer`           | seller town, `trade.offer`                     | `{ offer }`                                                                                          | `messageLatencyMs`                        |
-| `trade.offer-withdrawn` | seller town, `trade.withdraw`                  | `{ offerId, sellerId }`                                                                              | message                                   |
-| `trade.accept`          | buyer town, `trade.accept`                     | `{ contract, escrowCents }`                                                                          | message                                   |
-| `trade.refused`         | seller town, on an acceptance it cannot honour | `{ contractId, offerId, buyerId, amountCents, reason }`                                              | message                                   |
-| `trade.shipment`        | seller town, `trade.ship`                      | `{ contractId, shipmentId, sellerId, buyerId, commodity, quantity, weightKg, departsAt, arrivesAt }` | next freight departure + distance / speed |
-| `trade.settlement`      | buyer town, on arrival                         | `{ contractId, sellerId, amountCents }`                                                              | message                                   |
-| `trade.default`         | seller town, ship-by cadence                   | `{ contractId, buyerId, amountCents, shipBy }`                                                       | message                                   |
+| Kind             | Sent by                                                 | Payload                                                | Latency                                   |
+| ---------------- | ------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------- |
+| `town.public`    | every town, at most once an hour when something changed | `{ counters, countersGone, posts, postsGone, made? }`  | `messageLatencyMs`                        |
+| `trade.order`    | buyer town, `counter.order`                             | `{ order }`: the price goes with it                    | message                                   |
+| `trade.refused`  | seller town, when the counter cannot serve it           | `{ orderId, goodsCents, reason }`: the money goes back | message                                   |
+| `trade.shipment` | seller town, when the counter served it                 | `{ orderId, commodity, quantity, weightKg }`           | next freight departure + distance / speed |
 
-## 4. Inter-town trade (D7, D8)
+## 4. Buying at the counters next door
 
-- **Offer**: whole units, integer unit price, `shipWithinHours`, to every neighbour (or the listed
-  ones, each needing a line). A good must have a unit weight (port table first, else the trade
-  clause's optional `unitWeightsKg`) or it is `trade:commodity-unweighable`. No matching, pricing or
-  whitelist.
-- **Accept** (buyer town): the whole escrow `quantity × unitPriceCents` leaves the buyer's cash and
-  the town's money supply (CA1). `shipBy = acceptance delivered at seller + shipWithin`. One offer is
-  taken whole by one buyer (v1); a second buyer in the same town is `trade:offer-taken`.
-- **Seller town receives the acceptance**: an open, matching offer becomes a contract; a withdrawn,
-  taken, expired or mismatched one is refused and a `trade.refused` returns the escrow.
-- **Ship**: the seller, standing at the town's freight station, with the goods and the freight
-  cash, before `shipBy`, within the line's daily capacity **in this direction** (a town cannot see
-  its neighbour's dispatches). Freight = weight × km × yuan/kg·km, paid to the outside carrier
-  (BoP v5 services, `world`).
-- **Arrival** (buyer town): goods to the buyer at the buyer town's freight station; the same fact
-  sends the settlement. **Settlement** (seller town): escrow to the seller.
-- **Default**: at each midnight the seller town defaults every contract still unshipped past
-  `shipBy`; the `trade.default` envelope refunds the buyer.
+- **What is known.** A town tells its neighbours what stands on its counters and what people post on
+  its online boards, as changes since it last wrote. Notices on a wall go nowhere. What a town knows of
+  another is therefore up to two hours old. There are no separate offers to other towns: what is on a
+  counter is for sale to everybody.
+- **What it costs.** `countersNextDoor` is the one calculation: goods + weight × km × yuan/kg·km, and
+  when the lorry is there. The market table, a shop's restocking (`procurement.ts`) and an order all
+  read it. A counter shows no more than its shelf by the last letter, less what has been ordered from
+  here since, and no more than the road takes in a day.
+- **Order** (`market_buy` with the counter's id): the buyer pays goods and freight at once.
+- **The seller's town** serves it like any customer from outside (`soldToOutsiders`): off the shelf,
+  the money into the till, in the shop's books and taxes, and on the next lorry. An empty or short
+  shelf, a price that went up or a full lorry sends all of it back, freight included.
+- **Arrival**: into the stock of the firm that ordered, or the hands of the person.
 
-Named refusals (append-only `INTER_TOWN_TRADE_REFUSAL_REASONS`): `trade:offer-unknown`,
-`trade:offer-withdrawn`, `trade:offer-taken`, `trade:offer-expired`, `trade:not-the-seller`,
-`trade:not-the-buyer`, `trade:escrow-insufficient`, `trade:over-capacity`,
-`trade:already-dispatched`, `trade:not-at-freight-station`, `trade:stock-short`,
-`trade:deadline-passed`, `trade:route-unknown`, `trade:commodity-unweighable`,
-`trade:freight-unaffordable`, `trade:payload`.
-
-**State**: one `interTownTrade` sidecar per trading town (founded empty, carrying a copy of the
-town's federation clause so receipts and cadences read only their own state): own offers, the board,
-contracts by side, refused acceptances, receipt watermarks, freight used by `<route>:<service day>`,
-cumulative flows by neighbour (its side of CV3), freight paid.
+**State**: one `interTownTrade` sidecar per trading town: what it has told, what it has heard by town,
+orders by side, refused orders, receipt watermarks, freight used by `<route>:<service day>`, and
+cumulative flows by neighbour (its side of CV3).
 
 ## 5. Conservation (CV1–CV3), BoP v5 and v7
 
@@ -110,8 +91,8 @@ cumulative flows by neighbour (its side of CV3), freight paid.
   BoP v5 (`interTownTradeBopV5Flows`: prices, refunds and settlements are `goods` with
   `town:<id>`, freight is `services` with `world`).
 - **CV2** per commodity `Σ stock + transit = Σ opening + Σ local net` (no loss on the line in v1).
-- **CV3** per ordered pair: seller's dispatches = buyer's arrivals + transit; buyer's escrow paid −
-  refunds = seller's settlements + escrow. At a quiet ledger A's net export is B's net import.
+- **CV3** per ordered pair: seller's dispatches = buyer's arrivals + transit; buyer's money paid −
+  refunds = what the seller's counters took + what is on its way. At a quiet ledger A's net export is B's net import.
 - **v7**: every trade fact translates to `federation` / `inter-town-*` facts naming the counterpart
   town; a malformed payload stays counted as untranslated.
 

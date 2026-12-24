@@ -397,40 +397,32 @@ export function applyResidentCommerceProjection(
 }
 
 /**
- * passers-by-v1: each serving takes its portions off a counter's shelf, or off a stall out of the
- * seller's stock, at the price asked; the money comes from outside into the seller's account (a firm's, as its sales, or the resident's),
- * so the money supply grows by what they paid.
+ * What people from outside the town bought, each serving off a counter's shelf or off a stall out of
+ * the seller's stock, never under the price asked. The money comes from outside into the seller's
+ * account (a firm's, as its sales, or the resident's), so the money supply grows by what they paid.
  */
-function applyPassersByServed(
+export function soldToOutsiders(
   w: WorldProjection,
-  e: Extract<WorldEvent, { type: 'PassersByServed' }>,
+  servings: Extract<WorldEvent, { type: 'PassersByServed' }>['payload']['servings'],
 ): WorldProjection {
   const state = w.residentCommerce;
   if (state === undefined) throw new Error('passers-by-without-commerce');
-  const p = e.payload;
-  if (
-    !Number.isSafeInteger(p.at) ||
-    p.at < 0 ||
-    p.at > w.clock.now ||
-    (state.passersByServedAt !== undefined && p.at < state.passersByServedAt)
-  )
-    throw new Error('passers-by-instant');
   const offers: Record<string, Offer> = { ...state.offers };
   const agents = cowRecord('agents', w.agents);
   const enterprises = cowRecord('enterprises', w.enterprises);
   let total = 0;
-  for (const s of p.servings) {
+  for (const s of servings) {
     const offer = offers[s.offerId];
     if (
       offer === undefined ||
       !offer.active ||
       offer.revision !== s.offerRevision ||
       offer.commodity !== s.commodity ||
-      offer.unitPrice !== s.unitPrice ||
+      !(s.unitPrice >= offer.unitPrice) ||
       !Number.isSafeInteger(s.quantity) ||
       s.quantity < 1 ||
       goodsOnSaleHere({ ...w, agents, enterprises }, offer) < s.quantity ||
-      s.amount !== roundCents(offer.unitPrice * s.quantity)
+      s.amount !== roundCents(s.unitPrice * s.quantity)
     )
       throw new Error('passers-by-serving-mismatch');
     const [paidBy, paidTo] = s.transaction.entries;
@@ -469,6 +461,30 @@ function applyPassersByServed(
     }
     total += s.amount;
   }
+  return {
+    ...w,
+    agents,
+    enterprises,
+    moneySupply: w.moneySupply + total,
+    residentCommerce: { ...state, offers },
+  };
+}
+
+/** passers-by-v1: whoever came by at one meal time, market day or festival. */
+function applyPassersByServed(
+  w: WorldProjection,
+  e: Extract<WorldEvent, { type: 'PassersByServed' }>,
+): WorldProjection {
+  const state = w.residentCommerce;
+  if (state === undefined) throw new Error('passers-by-without-commerce');
+  const p = e.payload;
+  if (
+    !Number.isSafeInteger(p.at) ||
+    p.at < 0 ||
+    p.at > w.clock.now ||
+    (state.passersByServedAt !== undefined && p.at < state.passersByServedAt)
+  )
+    throw new Error('passers-by-instant');
   if (p.channel !== undefined) {
     if (
       (p.channel !== 'market-day' && p.channel !== 'festival') ||
@@ -491,14 +507,11 @@ function applyPassersByServed(
   ) {
     throw new Error('passers-by-market-fields-without-channel');
   }
+  const sold = soldToOutsiders(w, p.servings);
   let projected: WorldProjection = {
-    ...w,
-    agents,
-    enterprises,
-    moneySupply: w.moneySupply + total,
+    ...sold,
     residentCommerce: {
-      ...state,
-      offers,
+      ...sold.residentCommerce!,
       passersByServedAt: p.at,
       passersByRecent: [
         ...(state.passersByRecent ?? []).filter((sale) => sale.at > p.at - 7 * 86_400_000),

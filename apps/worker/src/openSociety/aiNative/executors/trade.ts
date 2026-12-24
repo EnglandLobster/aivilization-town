@@ -1,6 +1,6 @@
 /**
  * Executors of the money-and-goods tools: `transfer_pay`, `market_buy`, `market_sell`,
- * `port_or_intertown_trade` and `fulfill_order`.
+ * `port_trade` and `fulfill_order`.
  *
  * The rules live in `packages/commerce`; an executor finds what the resident named, holds the
  * price limit they set, and says what happened:
@@ -18,8 +18,8 @@ import {
   civTownText,
   livesInTown,
   commerceFreedomStateOf,
-  interTownV2BoardView,
-  readInterTownTradeState,
+  countersNextDoor,
+  type CounterNextDoor,
   resolveEnterpriseTradingPlaceId,
   serviceStateOf,
 } from '@aivilization/world';
@@ -365,6 +365,10 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     );
   }
 
+  const nextDoor = countersOfOtherTowns(input);
+  const elsewhere = nextDoor.find(({ id }) => id === item);
+  if (elsewhere !== undefined) return buyNextDoor(input, call, elsewhere, quantity, asEnterpriseId);
+
   const special =
     ownMoneyOnly(input, item, asEnterpriseId) ??
     buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
@@ -451,6 +455,15 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       kind: o.counter === true ? 'counter' : 'secondhand',
       detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${availableOf(o)} 份${o.counter === true || o.deliveryMode === 'in-person' ? ` · 需到 ${o.placeId}` : ''}`,
     }));
+    const otherTowns = nextDoor
+      .filter(({ counter }) => counter.commodity === fallbackQuery)
+      .slice(0, 4)
+      .map((one) => ({
+        id: one.id,
+        name: `${fallbackQuery} @ ${one.counter.sellerName}（${civTownText(input.state.world, one.town)}）`,
+        kind: 'neighbour',
+        detail: `运到这里每份 ${centsToYuan(one.quote(1).totalCents)} 元 · 剩 ${one.left} 份 · ${formatTownTime(one.quote(1).arrivesAt, dayLengthOfState(input.state))} 到`,
+      }));
     const whereText =
       placeIdFilter === undefined ? '当前市场' : `${placeNameOf(input.state, placeIdFilter)}`;
     const message =
@@ -476,7 +489,9 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
           : outsideAskCents(input, fallbackQuery) === undefined
             ? `没有叫「${fallbackQuery}」的商品，口岸也不卖。这里卖什么见 query_table(topic="market", place_id="${placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? ''}")；要填表里的商品名。`
             : fromThePort(input, fallbackQuery, quantity),
-      altCandidates.length > 0 ? { candidates: altCandidates } : undefined,
+      altCandidates.length + otherTowns.length > 0
+        ? { candidates: [...altCandidates, ...otherTowns] }
+        : undefined,
     );
   }
   const best = candidates[0]!;
@@ -560,7 +575,49 @@ function fromThePort(input: ToolContext, commodity: string, quantity: number): s
     return `镇上现在没有现货；口岸今天也只剩 ${Math.floor(left)} 份的额度，明天再看。`;
   return total > cash
     ? `镇上现在没有现货；从口岸买 ${quantity} 份约要 ${centsToYuan(total)} 元，你现在只有 ${centsToYuan(cash)} 元。`
-    : `镇上现在没有现货；可以从口岸买：port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity})。`;
+    : `镇上现在没有现货；可以从口岸买：port_trade(action="import", commodity="${commodity}", quantity=${quantity})。`;
+}
+
+/** The counters of the other towns this one has heard of. */
+const countersOfOtherTowns = (input: ToolContext): readonly CounterNextDoor[] =>
+  input.manifest.townDefinition === undefined
+    ? []
+    : countersNextDoor({
+        projection: input.state.world,
+        definition: input.manifest.townDefinition,
+      });
+
+/** From a counter in another town: paid now, on the next lorry, or the money back. */
+function buyNextDoor(
+  input: ToolInput<'market_buy'>,
+  call: AiNativeCallFn,
+  found: CounterNextDoor,
+  quantity: number,
+  asEnterpriseId: string | undefined,
+): AiToolResult {
+  const { counter, town, left } = found;
+  const { max_price_yuan: maxPriceYuan } = input.args;
+  const quote = found.quote(quantity);
+  const each = quote.totalCents / quantity;
+  if (legalCapacityOf(input.state, input.actorId) !== 'full')
+    return aiErr('no-legal-capacity', '从别的镇订货要大人来办；没有下单。', '可以托家里的大人。');
+  if (maxPriceYuan !== undefined && each > yuanToCents(maxPriceYuan)!)
+    return aiErr(
+      'price-above-cap',
+      `${counter.commodity}运到这里每份 ${centsToYuan(each)} 元（货 ${centsToYuan(counter.unitPriceCents)} 元，其余是运费），高于你的上限 ${maxPriceYuan} 元，没有买。`,
+      `接受就把 max_price_yuan 改成 ${centsToYuan(Math.ceil(each))}。`,
+    );
+  if (quantity > left)
+    return explained(refusal('trade:counter-short', { left }), dayLengthOfState(input.state));
+  const name = civTownText(input.state.world, town);
+  return tellTrade(
+    featureCall(call, 'counter.order', {
+      counterId: found.id,
+      quantity,
+      ...asFirm(asEnterpriseId),
+    }),
+    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到那边时柜台上不够，就全数退回`,
+  );
 }
 
 function takeFromOwnShop(
@@ -698,18 +755,6 @@ export function execMarketSell(
     case 'reprice':
     case 'withdraw': {
       const offer = offers[args.offer_id!];
-      const toTowns = readInterTownTradeState(input.state.world)?.offers[args.offer_id!]?.offer;
-      if (toTowns !== undefined && args.action === 'withdraw')
-        return tellTrade(
-          featureCall(call, 'trade.v2.withdraw', { offerId: toTowns.offerId }),
-          `撤下向邻镇挂的 ${toTowns.commodity}（${toTowns.offerId}）`,
-        );
-      if (toTowns !== undefined)
-        return aiErr(
-          'intertown-offer-keeps-its-price',
-          '向邻镇挂的单改不了价。',
-          `先撤下再按新价挂：market_sell(action="withdraw", offer_id="${toTowns.offerId}")，然后 port_or_intertown_trade(action="intertown_sell", commodity="${toTowns.commodity}", quantity=<数量>, unit_price_yuan=<新价>)。`,
-        );
       if (offer === undefined)
         return aiErr(
           'offer-not-found',
@@ -906,10 +951,7 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
   );
 }
 
-export function execPortOrIntertownTrade(
-  input: ToolInput<'port_or_intertown_trade'>,
-  call: AiNativeCallFn,
-): AiToolResult {
+export function execPortTrade(input: ToolInput<'port_trade'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
   const firm = firmActedFor(input, args.as_enterprise_id);
   if (!firm.ok) return firm.err;
@@ -918,26 +960,11 @@ export function execPortOrIntertownTrade(
       return importFromPort(input, call, firm.id);
     case 'export':
       return exportToPort(input, call, firm.id);
-    case 'intertown_buy':
-      return buyFromTown(input, call, firm.id);
-    case 'intertown_sell': {
-      const closed = intertownClosed(input);
-      if (closed !== undefined) return closed;
-      return tellTrade(
-        featureCall(call, 'trade.v2.offer', {
-          commodity: args.commodity,
-          quantity: args.quantity,
-          unitPrice: args.unit_price_yuan,
-          ...asFirm(firm.id),
-        }),
-        `向邻镇挂出 ${args.commodity} ×${args.quantity}（${args.unit_price_yuan} 元/份）`,
-      );
-    }
   }
 }
 
 function importFromPort(
-  input: ToolInput<'port_or_intertown_trade'>,
+  input: ToolInput<'port_trade'>,
   call: AiNativeCallFn,
   firmId: string | undefined,
 ): AiToolResult {
@@ -945,7 +972,7 @@ function importFromPort(
   const quantity = input.args.quantity!;
   const refused = outsidePriceRefusal(
     input,
-    'port_or_intertown_trade',
+    'port_trade',
     'import',
     commodity,
     input.args.unit_price_yuan,
@@ -972,7 +999,7 @@ function importFromPort(
 }
 
 function exportToPort(
-  input: ToolInput<'port_or_intertown_trade'>,
+  input: ToolInput<'port_trade'>,
   call: AiNativeCallFn,
   firmId: string | undefined,
 ): AiToolResult {
@@ -980,7 +1007,7 @@ function exportToPort(
   const quantity = input.args.quantity!;
   const refused = outsidePriceRefusal(
     input,
-    'port_or_intertown_trade',
+    'port_trade',
     'export',
     commodity,
     input.args.unit_price_yuan,
@@ -1014,85 +1041,6 @@ function exportToPort(
   return tellTrade(
     result,
     `口岸出口 ${commodity} ×${quantity}${sellerName === undefined ? '' : `（「${sellerName}」的货，货款入企业账户）`}`,
-  );
-}
-
-const intertownClosed = (input: ToolContext): AiToolErr | undefined =>
-  input.manifest.townDefinition?.civ?.trade?.trade !== undefined &&
-  readInterTownTradeState(input.state.world) !== undefined
-    ? undefined
-    : aiErr(
-        'intertown-not-enabled',
-        '本镇还没有和别的镇通商。',
-        '和外地做买卖走口岸：进货用 import，出货用 export；能买卖什么见 query_table(topic="market")。',
-      );
-
-function buyFromTown(
-  input: ToolInput<'port_or_intertown_trade'>,
-  call: AiNativeCallFn,
-  asEnterpriseId: string | undefined,
-): AiToolResult {
-  const closed = intertownClosed(input);
-  if (closed !== undefined) return closed;
-  const sidecar = readInterTownTradeState(input.state.world)!;
-  const definition = input.manifest.townDefinition!;
-  const board = interTownV2BoardView({
-    projection: input.state.world,
-    definition,
-    townId: sidecar.townId,
-    limit: Number.MAX_SAFE_INTEGER,
-  });
-  const { offer_id: offerId, commodity, unit_price_yuan: limitYuan } = input.args;
-  const matches = board.filter(({ offer }) =>
-    offerId === undefined
-      ? commodity === undefined || offer.commodity === commodity
-      : offer.offerId === offerId,
-  );
-  const entry = matches.length === 1 ? matches[0]! : undefined;
-  if (entry === undefined) {
-    const shown = matches.length > 0 ? matches : board;
-    return aiErr(
-      matches.length > 0 ? 'ambiguous-intertown-offer' : 'intertown-offer-not-found',
-      matches.length > 0
-        ? `邻镇有 ${matches.length} 笔挂单，请选一笔。`
-        : `没有找到${offerId === undefined ? `「${commodity ?? ''}」的` : `「${offerId}」这笔`}跨镇挂单（挂单要过一段路程时间才传到本镇）。`,
-      shown.length > 0
-        ? '从下方 candidates 选一个 ID 作为 offer_id 重试；quantity 写要几份，不写就全买。'
-        : `可以先从口岸进货：port_or_intertown_trade(action="import", commodity="${commodity ?? '大米'}", quantity=10)。`,
-      {
-        candidates: shown.slice(0, 8).map(({ offer, left, quote }) => ({
-          id: offer.offerId,
-          name: `${offer.commodity} ×${left}（来自${civTownText(input.state.world, offer.sellerTown)}）`,
-          kind: 'intertown-offer',
-          detail: `${centsToYuan(offer.unitPriceCents)} 元/份${quote === undefined ? '' : ` · 含运费每份 ${centsToYuan(quote.landedUnitPriceCents)} 元`}`,
-        })),
-      },
-    );
-  }
-  const { offer, left } = entry;
-  const { quantity = left } = input.args;
-  if (limitYuan !== undefined && offer.unitPriceCents > yuanToCents(limitYuan)!)
-    return aiErr(
-      'price-above-cap',
-      `这笔 ${offer.commodity} 单价 ${centsToYuan(offer.unitPriceCents)} 元，高于你的限价 ${limitYuan} 元，没有成交。`,
-      `接受现价就把 unit_price_yuan 改成 ${centsToYuan(offer.unitPriceCents)}。`,
-    );
-  const bought = featureCall(call, 'trade.v2.buy', {
-    offerId: offer.offerId,
-    quantity,
-    ...asFirm(asEnterpriseId),
-  });
-  const { goodsArriveAt, totalCents } = (bought.data ?? {}) as {
-    readonly goodsArriveAt?: number;
-    readonly totalCents?: number;
-  };
-  return tellTrade(
-    bought,
-    `跨镇买入 ${offer.commodity} ×${quantity}（来自${civTownText(input.state.world, offer.sellerTown)}${totalCents === undefined ? '' : `，含运费共 ${centsToYuan(totalCents)} 元`}）${
-      goodsArriveAt === undefined
-        ? ''
-        : `，对方有货的话 ${formatTownTime(goodsArriveAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}，没货就退款`
-    }`,
   );
 }
 

@@ -349,7 +349,7 @@ export function capacityRefusal(
 
 /** Town tools that are an adult's altogether; what the others do is judged act by act. */
 const ADULT_TOOLS: ReadonlySet<string> = new Set([
-  'port_or_intertown_trade',
+  'port_trade',
   'manage_enterprise',
   'set_shop_policy',
   'build_on_land',
@@ -370,7 +370,7 @@ const IN_TOWN_TOOLS: ReadonlySet<string> = new Set([
   'health_or_study',
   'market_buy',
   'market_sell',
-  'port_or_intertown_trade',
+  'port_trade',
   'manage_enterprise',
   'build_on_land',
   'manage_property',

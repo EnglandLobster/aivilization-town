@@ -1,9 +1,9 @@
 /**
  * Several towns of a civilization rehearsed side by side: each played as `rehearsal.ts` plays one,
  * all under the coordinator of `civ run`. Beyond their own living their people have two things to
- * do with the neighbours: firms offer what they can spare and restock where it lands cheapest
- * (`livelihood.ts`), and some people move: one for good, owing a relative who stays, another for
- * half a day and back. At the end every town is looked over by itself and the ledger between them whole.
+ * do with the neighbours: shops restock where it lands cheapest and somebody orders from a counter
+ * over there, and some people go: one for good, owing a relative who stays, another by bus for half
+ * a day and back. At the end every town is looked over by itself and the ledger between them whole.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,6 +24,7 @@ import {
   townOutboxFromJournal,
 } from '@aivilization/worker';
 import {
+  countersNextDoor,
   isResidentPresent,
   livesInTown,
   readCivMigration,
@@ -156,6 +157,15 @@ const debtsLeftBehind = ({ world, agreements }: OpenSocietyRuntime['state']): re
 function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
   const { federation, townId } = readInterTownTradeState(runtime.state.world)!;
   const station = federation.passengerStationId;
+  /** The bus there is one call; whoever goes home comes back the same way. */
+  const ride = (who: string, brings: string, town: string): Step[] => [
+    {
+      who,
+      brings,
+      reached: (state) => !isResidentPresent(state.world, who),
+      call: () => ({ name: 'go_to', args: { destination: federation.townNames[town]! } }),
+    },
+  ];
   const [toTown] = federation.routes.flatMap(({ towns }) => towns.filter((one) => one !== townId));
   const leave = (who: string, brings: string, args: Readonly<Record<string, unknown>>): Step[] => [
     {
@@ -201,7 +211,7 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
       );
     const settler = free.find((id) => staysWith(id) !== undefined);
     const relative = settler === undefined ? undefined : staysWith(settler);
-    // Nobody leaves children behind for half a day.
+    // Whoever has children needs somebody to look after them: this one has none.
     const visitor = free.find(
       (id) =>
         id !== settler &&
@@ -222,14 +232,14 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
     if (now < MOVING_FROM_HOUR * HOUR_MS) return [];
     movers ??= chosen();
     const { settler, relative, visitor } = movers;
-    for (const [id, { since, journeyId }] of Object.entries(
+    for (const [id, { since, journeyId, homeTown }] of Object.entries(
       readCivMigration(state.world)?.sojourners ?? {},
     ))
       if (now >= since + STAY_HOURS * HOUR_MS)
         deal(`home:${journeyId}`, () => ({
-          name: '暂住的人回家',
+          name: '出门的人回家',
           hours: since / HOUR_MS + STAY_HOURS + 30,
-          steps: leave(id, '启程回家', { move_kind: 'return', amount_yuan: 50 }),
+          steps: ride(id, '坐车回家', homeTown),
         }));
     for (const { journey, status, at } of Object.values(
       readCivMigration(state.world)?.journeys ?? {},
@@ -297,7 +307,6 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
               new RegExp(`ref_id="${lentBy(relative, current)?.id}", answer="accept"`, 'u'),
           },
           ...leave(settler, '迁走', {
-            move_kind: 'settle',
             to_town_id: toTown,
             with_children: true,
           }),
@@ -305,13 +314,35 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
       }));
     if (visitor !== undefined)
       deal('visit', () => ({
-        name: '去邻镇暂住',
+        name: '坐车去邻镇',
         hours,
-        steps: leave(visitor, '去暂住', {
-          move_kind: 'sojourn',
-          to_town_id: toTown,
-          amount_yuan: 100,
-        }),
+        steps: ride(visitor, '坐上去邻镇的车', toTown!),
+      }));
+    // Somebody who stays wants what a counter over there has.
+    const ordersOf = (current: OpenSocietyRuntime['state'], who: string) =>
+      Object.values(readInterTownTradeState(current.world)?.orders ?? {}).filter(
+        (one) => one.side === 'buyer' && one.buyerId === who && one.buyerEnterpriseId === undefined,
+      );
+    if (relative !== undefined)
+      deal('order', () => ({
+        name: '买邻镇柜台上的货',
+        hours,
+        steps: [
+          {
+            who: relative,
+            brings: '订了邻镇柜台上的货',
+            reached: (current) => ordersOf(current, relative).length > 0,
+            call: (current) => {
+              const [cheapest] = countersNextDoor({
+                projection: current.world,
+                definition: runtime.townDefinition,
+              });
+              return cheapest === undefined
+                ? { name: 'query_table', args: { topic: 'market' } }
+                : { name: 'market_buy', args: { item_or_offer_id: cheapest.id, quantity: 1 } };
+            },
+          },
+        ],
       }));
     return [...known.values()];
   };

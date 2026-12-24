@@ -266,7 +266,7 @@ function dealsFor(
     brings: `进了${commodity}`,
     reached: (now) => (firmAt(now, place(now))?.inventory[commodity] ?? 0) > 0,
     call: (now) => ({
-      name: 'port_or_intertown_trade',
+      name: 'port_trade',
       args: {
         action: 'import',
         commodity,

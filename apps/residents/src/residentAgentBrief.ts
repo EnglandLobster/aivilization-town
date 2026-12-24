@@ -86,6 +86,12 @@ export function roleLine(role: StandingRole): string {
 }
 
 function roleLines(standing: ResidentStanding): string[] {
+  const { visiting } = standing;
+  if (visiting !== undefined && visiting.roles.length > 0)
+    return [
+      `你是来做客的，在${visiting.homeTown}你照旧是：${visiting.roles.join('；')}`,
+      ...standing.roles.map((role) => roleLine(role)),
+    ];
   if (standing.rolesTotal === 0)
     return ['职权：普通居民，没有额外职权（可随时用 query_table(topic="gov") 查看）'];
   const more = standing.rolesTotal - standing.roles.length;
@@ -95,13 +101,40 @@ function roleLines(standing: ResidentStanding): string[] {
   ];
 }
 
-function jobText(standing: ResidentStanding): string {
+/** Where somebody lives; a visitor's home is in the town they come from. */
+export function residenceText(standing: ResidentStanding, none: string): string {
+  const here = standing.residence === null ? undefined : place(standing.residence);
+  const { visiting } = standing;
+  if (visiting === undefined) return here ?? none;
+  const home = `${visiting.residence ?? '家'}（在${visiting.homeTown}，照旧是你的）`;
+  return here === undefined ? home : `${home}；在这里住${here}`;
+}
+
+export function jobText(standing: ResidentStanding): string {
   const job = standing.job;
+  const { visiting } = standing;
+  if (job === null && visiting?.job !== undefined)
+    return `${visiting.job}（在${visiting.homeTown}，照旧）`;
   if (job === null) return '无受雇岗位';
   const employer =
     job.employer === undefined ? '' : `，受雇于${job.employer.name}（${job.employer.id}）`;
   return `${job.occupation ?? '受雇'}${employer}`;
 }
+
+/** How they come to be in this town. */
+export const sinceText = ({ visiting, inTownSince }: ResidentStanding): string =>
+  visiting !== undefined
+    ? `家在${visiting.homeTown}，来这里做客`
+    : inTownSince === 'founding'
+      ? '从开镇起住在这里'
+      : '开镇后迁来这里';
+
+export const noRolesText = ({ visiting }: ResidentStanding): string =>
+  visiting === undefined
+    ? '没有公职、银行席位、章程授权，名下也没有企业。'
+    : visiting.roles.length === 0
+      ? '没有公职，名下也没有企业。'
+      : `在${visiting.homeTown}照旧是：${visiting.roles.join('；')}。`;
 
 /** The hours they have really worked, by trade. */
 const practisedText = ({ practised }: ResidentStanding): string =>
@@ -186,7 +219,7 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
       : place(standing.place);
   const owLine = outworkLine(standing);
   return [
-    `时间：${standing.now}；地点：${placeText}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
+    `时间：${standing.now}；地点：${placeText}；住处：${residenceText(standing, '没有住处')}`,
     `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${illness}${moodText}；${accounts.join('，')}`,
     ...(owLine === undefined ? [] : [owLine]),
     ...(social === undefined ? [] : [social]),
@@ -299,11 +332,10 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
         ? `，${LIFE_STAGE[standing.lifeStage] ?? standing.lifeStage}`
         : '';
   const capacity = life === undefined ? undefined : CAPACITY_TEXT[life.capacity];
-  const since =
-    standing.inTownSince === 'founding' ? '你从开镇起就住在这个镇上' : '你是开镇后迁入这个镇的';
+  const since = `你${sinceText(standing)}`;
   const roles =
     standing.rolesTotal === 0
-      ? '你没有公职、银行席位、章程授权，名下也没有企业。'
+      ? `你${noRolesText(standing)}`
       : `你现在的职权：${standing.roles.map((role) => role.title).join('；')}${standing.rolesTotal > standing.roles.length ? `，另有 ${standing.rolesTotal - standing.roles.length} 项` : ''}。`;
   const debt =
     'debt' in standing && standing.debt !== undefined ? `，欠款 ${money(standing.debt, unit)}` : '';
@@ -312,7 +344,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
     `你叫${standing.name}${stage}。${since}，今天是第 ${standing.day} 天。${background}`,
     ...('town' in standing && standing.town !== undefined ? [`${standing.town}。`] : []),
     ...(capacity === undefined ? [] : [capacity]),
-    `住处：${standing.residence === null ? '暂无' : place(standing.residence)}。工作：${jobText(standing)}${practisedText(standing)}。`,
+    `住处：${residenceText(standing, '暂无')}。工作：${jobText(standing)}${practisedText(standing)}。`,
     roles,
     `${standing.schooling}。现金 ${money(standing.balance, unit)}${debt}。`,
     standing.householdTotal === 0
@@ -341,6 +373,13 @@ export function standingChanges(
   const oldRoles = new Map(old.roles.map((role) => [key(role), role]));
   const newRoles = new Map(now.roles.map((role) => [key(role), role]));
   const lines: string[] = [];
+  // Out of town or home again: what they have there never changed.
+  if (old.visiting?.homeTown !== now.visiting?.homeTown)
+    return [
+      now.visiting === undefined
+        ? '= 回到了自己的镇，家、工作和名下的东西都在'
+        : `= 人到了别的镇做客；家、工作和名下的东西都还在${now.visiting.homeTown}，照旧`,
+    ];
   for (const [id, role] of newRoles)
     if (!oldRoles.has(id))
       lines.push(

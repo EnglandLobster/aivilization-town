@@ -215,17 +215,21 @@ export const TOWN_TOOLS = [
   {
     name: 'go_to',
     description:
-      'Travel to a place, a firm or wherever a resident is now. It takes time; act there after you arrive.',
+      'Travel to a place, a firm, wherever a resident is now, or another town and back. It takes time; act there after you arrive.',
     parameters: {
       type: 'object',
       properties: {
-        destination: { type: 'string', description: 'ID or name of a place, firm or resident' },
+        destination: {
+          type: 'string',
+          description: 'ID or name of a place, firm, resident or town',
+        },
         mode: {
           type: 'string',
           enum: ['auto', 'walk', 'ebike', 'transit'],
           description: 'Default auto: ebike if you own one, else walk up to 30 min, else bus',
         },
         max_fare_yuan: { type: 'number', minimum: 0, description: 'Bus fare cap' },
+        cash_yuan: { ...YUAN, description: 'Cash to take to another town (default: all)' },
       },
       required: ['destination'],
       additionalProperties: false,
@@ -347,7 +351,7 @@ export const TOWN_TOOLS = [
   {
     name: 'leave_town',
     description:
-      'Work elsewhere for some days, move to another town, or go away for good. Wages from away arrive by themselves: just wait_until.',
+      'Work elsewhere for some days, move your home to another town, or go away for good. To visit a town: go_to. Wages from away arrive by themselves: just wait_until.',
     parameters: {
       type: 'object',
       properties: {
@@ -359,14 +363,8 @@ export const TOWN_TOOLS = [
         },
         destination_id: { type: 'string', description: 'Where to work (work_away; see jobs)' },
         days: { ...COUNT, maximum: 365, description: 'Days to work away (default 30)' },
-        move_kind: {
-          type: 'string',
-          enum: ['settle', 'sojourn', 'return'],
-          description: 'For good, a while, or back where you came from (migrate)',
-        },
         to_town_id: { type: 'string', description: 'Town to move to (migrate)' },
-        amount_yuan: { ...YUAN, description: 'Cash to take (sojourn, return)' },
-        with_children: { type: 'boolean', description: 'Take wards (settle)' },
+        with_children: { type: 'boolean', description: 'Take wards (migrate)' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -509,13 +507,13 @@ export const TOWN_TOOLS = [
   {
     name: 'market_buy',
     description:
-      'Buy from a counter, stall or posted offer in town, book a service on offer, or order online. For the port or another town: port_or_intertown_trade.',
+      'Buy from a counter, stall or posted offer in town or from a counter in another town, book a service on offer, or order online. For the port: port_trade.',
     parameters: {
       type: 'object',
       properties: {
         item_or_offer_id: {
           type: 'string',
-          description: 'Commodity name (cheapest in stock is chosen) or an exact offer ID',
+          description: 'Commodity name (cheapest in town is chosen) or an exact offer ID',
         },
         quantity: { ...COUNT, description: 'Default 1' },
         max_price_yuan: { ...YUAN, description: 'Unit price cap; nothing is bought above it' },
@@ -566,15 +564,14 @@ export const TOWN_TOOLS = [
     },
   },
   {
-    name: 'port_or_intertown_trade',
-    description:
-      'Import or export goods at the outside port at its quoted price, or trade with a partner town.',
+    name: 'port_trade',
+    description: 'Import or export goods at the outside port at its quoted price.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['import', 'export', 'intertown_buy', 'intertown_sell'],
+          enum: ['import', 'export'],
         },
         commodity: COMMODITY,
         quantity: UNITS,
@@ -582,7 +579,6 @@ export const TOWN_TOOLS = [
           ...YUAN,
           description: 'Most you pay or least you take for one (default: as quoted)',
         },
-        offer_id: { type: 'string', description: 'Offer (intertown_buy)' },
         as_enterprise_id: AS_FIRM,
       },
       required: ['action'],
@@ -1169,10 +1165,7 @@ export const TOOL_ACTIONS: ActionTable = {
       work_away: { required: ['destination_id'], optional: ['days'] },
       home_leave: {},
       return: {},
-      migrate: {
-        required: ['move_kind'],
-        optional: ['to_town_id', 'amount_yuan', 'with_children'],
-      },
+      migrate: { required: ['to_town_id'], optional: ['with_children'] },
       leave_for_good: {},
     },
   },
@@ -1233,7 +1226,7 @@ export const TOOL_ACTIONS: ActionTable = {
       },
     },
   },
-  port_or_intertown_trade: {
+  port_trade: {
     by: 'action',
     actions: {
       import: {
@@ -1243,13 +1236,6 @@ export const TOOL_ACTIONS: ActionTable = {
       export: {
         required: ['commodity', 'quantity'],
         optional: ['unit_price_yuan', 'as_enterprise_id'],
-      },
-      intertown_buy: {
-        optional: ['offer_id', 'commodity', 'quantity', 'unit_price_yuan', 'as_enterprise_id'],
-      },
-      intertown_sell: {
-        required: ['commodity', 'quantity', 'unit_price_yuan'],
-        optional: ['as_enterprise_id'],
       },
     },
   },

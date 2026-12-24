@@ -31,6 +31,7 @@ import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 
 const KIND_FIELDS = {
   go: ['to', 'travel'],
+  board: ['toTown', 'boardsAt', 'departsAt', 'cashCents'],
   'buy-counter': [
     'offerId',
     'offerRevision',
@@ -63,6 +64,7 @@ const SIGNATURES: Readonly<Record<string, NormalKind>> = {
 /** One canonical leg per kind (N4 `example`): the shape only, with placeholders for terms. */
 const EXAMPLE_LEGS: Readonly<Record<NormalKind, Readonly<Record<string, unknown>>>> = {
   go: { kind: 'go', to: '<place id>', travel: { mode: 'walk' } },
+  board: { kind: 'board', toTown: '<town id>', boardsAt: 0, departsAt: 0 },
   'buy-counter': {
     kind: 'buy-counter',
     offerId: '<offer id>',

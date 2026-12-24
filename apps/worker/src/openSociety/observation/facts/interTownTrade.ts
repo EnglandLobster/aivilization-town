@@ -1,11 +1,10 @@
 /**
  * W5 block Ⅰ's v7 translator (RFC W5 §5, §6 S14): the trade types become
- * `inter-town-offer`, `inter-town-contract`, `inter-town-shipment` and
- * `inter-town-settlement` facts. Each fact is this town's own record and names the counterpart town
+ * `inter-town-contract`, `inter-town-shipment` and `inter-town-settlement` facts. Each fact is this town's own record and names the counterpart town
  * (D11); money is integer cents. A fact whose payload lacks what its kind needs is not guessed at:
  * it stays counted as untranslated, which the v7 gate (`untranslatedCount === 0`) reports.
  */
-import { INTER_TOWN_TRADE_EVENT_TYPES, interTownEnvelopeChannel } from '@aivilization/world';
+import { INTER_TOWN_TRADE_EVENT_TYPES } from '@aivilization/world';
 import type {
   InterTownFactInput,
   InterTownTranslateInput,
@@ -43,172 +42,99 @@ const nested = (record: Record_, field: string): Record_ => {
   if (value === null || typeof value !== 'object') throw new Missing(field);
   return value as Record_;
 };
-const envelopes = (record: Record_): readonly Record_[] => {
-  const value = record['envelopes'];
-  if (!Array.isArray(value)) throw new Missing('envelopes');
-  return value as Record_[];
-};
-const fromTownOf = (envelopeId: string): string => {
-  try {
-    return interTownEnvelopeChannel(envelopeId).fromTown;
-  } catch {
-    throw new Missing('envelopeId');
-  }
-};
 
 function factsOf(input: InterTownTranslateInput): InterTownFactInput[] {
   const p = input.payload;
   const origin = { eventIndex: input.eventIndex, eventType: input.type };
   const base = { origin };
+  const order = (value: Record_) => ({
+    contractId: text(value, 'orderId'),
+    offerId: text(value, 'offerId'),
+    commodity: text(value, 'commodity'),
+    quantity: amount(value, 'quantity'),
+  });
   switch (input.type) {
-    case 'InterTownOfferPosted': {
-      const offer = nested(p, 'offer');
-      return envelopes(p).map((envelope) => ({
-        ...base,
-        kind: 'inter-town-offer',
-        change: 'posted',
-        counterpartTown: text(envelope, 'toTown'),
-        envelopeId: text(envelope, 'envelopeId'),
-        offerId: text(offer, 'offerId'),
-        residentId: text(offer, 'sellerId'),
-        commodity: text(offer, 'commodity'),
-        quantity: amount(offer, 'quantity'),
-        amountCents: whole(offer, 'unitPriceCents') * amount(offer, 'quantity'),
-      }));
-    }
-    case 'InterTownOfferChanged': {
-      const common = {
-        ...base,
-        kind: 'inter-town-offer' as const,
-        change: p['withdrawn'] === true ? 'withdrawn' : 'left',
-        quantity: amount(p, 'left'),
-        offerId: text(p, 'offerId'),
-        residentId: text(p, 'sellerId'),
-      };
-      if (p['envelopeId'] !== undefined) {
-        const envelopeId = text(p, 'envelopeId');
-        return [{ ...common, envelopeId, counterpartTown: fromTownOf(envelopeId) }];
-      }
-      return envelopes(p).map((envelope) => ({
-        ...common,
-        envelopeId: text(envelope, 'envelopeId'),
-        counterpartTown: text(envelope, 'toTown'),
-      }));
-    }
-    case 'InterTownOfferReceived': {
-      const offer = nested(p, 'offer');
-      return [
-        {
-          ...base,
-          kind: 'inter-town-offer',
-          change: 'received',
-          envelopeId: text(p, 'envelopeId'),
-          counterpartTown: text(offer, 'sellerTown'),
-          offerId: text(offer, 'offerId'),
-          residentId: text(offer, 'sellerId'),
-          commodity: text(offer, 'commodity'),
-          quantity: amount(offer, 'quantity'),
-          amountCents: whole(offer, 'unitPriceCents') * amount(offer, 'quantity'),
-        },
-      ];
-    }
-    case 'InterTownContractAccepted': {
-      const contract = nested(p, 'contract');
-      const buyer = text(p, 'side') === 'buyer';
+    // What is open to everybody there: nothing changes hands.
+    case 'TownPublicSent':
+    case 'TownPublicCame':
+      return [];
+    case 'InterTownOrderPlaced': {
+      const placed = nested(p, 'order');
       return [
         {
           ...base,
           kind: 'inter-town-contract',
           change: 'accepted',
-          status: buyer ? 'buyer' : 'seller',
-          contractId: text(contract, 'contractId'),
-          offerId: text(contract, 'offerId'),
-          residentId: text(contract, buyer ? 'buyerId' : 'sellerId'),
-          counterpartTown: text(contract, buyer ? 'sellerTown' : 'buyerTown'),
-          commodity: text(contract, 'commodity'),
-          quantity: amount(contract, 'quantity'),
-          amountCents: whole(contract, 'escrowCents'),
+          status: 'buyer',
+          ...order(placed),
+          residentId: text(placed, 'buyerId'),
+          counterpartTown: text(placed, 'sellerTown'),
+          amountCents: whole(placed, 'goodsCents'),
         },
       ];
     }
-    case 'InterTownContractRefused': {
-      const envelope = nested(p, 'envelope');
+    case 'InterTownOrderRefused':
       return [
         {
           ...base,
           kind: 'inter-town-contract',
           change: 'refused',
           status: text(p, 'reason'),
-          contractId: text(p, 'contractId'),
+          contractId: text(p, 'orderId'),
           offerId: text(p, 'offerId'),
           envelopeId: text(p, 'envelopeId'),
-          counterpartTown: text(envelope, 'toTown'),
+          counterpartTown: text(nested(p, 'envelope'), 'toTown'),
         },
       ];
-    }
-    case 'InterTownShipmentDispatched': {
-      const envelope = nested(p, 'envelope');
+    case 'InterTownOrderSent': {
+      const sent = nested(p, 'order');
+      const counterpartTown = text(sent, 'buyerTown');
+      const residentId = text(sent, 'sellerId');
       return [
         {
           ...base,
           kind: 'inter-town-shipment',
           change: 'dispatched',
-          contractId: text(p, 'contractId'),
-          shipmentId: text(p, 'shipmentId'),
-          residentId: text(p, 'sellerId'),
-          counterpartTown: text(envelope, 'toTown'),
-          commodity: text(p, 'commodity'),
-          quantity: amount(p, 'quantity'),
+          ...order(sent),
+          residentId,
+          counterpartTown,
+        },
+        {
+          ...base,
+          kind: 'inter-town-settlement',
+          change: 'settled',
+          envelopeId: text(p, 'envelopeId'),
+          contractId: text(sent, 'orderId'),
+          residentId,
+          counterpartTown,
+          amountCents: whole(sent, 'goodsCents'),
         },
       ];
     }
-    case 'InterTownShipmentArrived': {
-      const envelopeId = text(p, 'envelopeId');
+    case 'InterTownOrderArrived':
       return [
         {
           ...base,
           kind: 'inter-town-shipment',
           change: 'arrived',
-          envelopeId,
-          contractId: text(p, 'contractId'),
-          shipmentId: text(p, 'shipmentId'),
-          residentId: text(p, 'buyerId'),
-          counterpartTown: fromTownOf(envelopeId),
+          envelopeId: text(p, 'envelopeId'),
+          contractId: text(p, 'orderId'),
+          counterpartTown: text(p, 'fromTown'),
           commodity: text(p, 'commodity'),
           quantity: amount(p, 'quantity'),
         },
       ];
-    }
-    case 'InterTownSettlementReceived': {
-      const envelopeId = text(p, 'envelopeId');
-      return [
-        {
-          ...base,
-          kind: 'inter-town-settlement',
-          change: 'settled',
-          envelopeId,
-          contractId: text(p, 'contractId'),
-          residentId: text(p, 'sellerId'),
-          counterpartTown: fromTownOf(envelopeId),
-          amountCents: whole(p, 'amountCents'),
-        },
-      ];
-    }
-    case 'InterTownEscrowRefunded': {
-      const envelopeId = text(p, 'envelopeId');
+    case 'InterTownOrderRefunded':
       return [
         {
           ...base,
           kind: 'inter-town-settlement',
           change: 'refunded',
-          envelopeId,
-          contractId: text(p, 'contractId'),
-          residentId: text(p, 'buyerId'),
-          counterpartTown: fromTownOf(envelopeId),
-          amountCents: whole(p, 'amountCents'),
+          envelopeId: text(p, 'envelopeId'),
+          contractId: text(p, 'orderId'),
+          counterpartTown: text(p, 'fromTown'),
         },
       ];
-    }
     default:
       throw new Missing('type');
   }

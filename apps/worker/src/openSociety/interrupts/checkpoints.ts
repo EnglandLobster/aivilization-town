@@ -7,6 +7,7 @@ import type { InterruptClock } from './interruptTypes';
 import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant';
 import { nextRoutineBoundary } from '../routines/routineBoundary';
 import { residentActivityStage } from '../body/activityStage';
+import { boardingAt } from '../body/bodyContract';
 import { bodyEatThresholdOf } from '../body/bodySurvival';
 import { sleepBelowEnergy } from '../body/bodySleep';
 import { CRITICAL_WARD_SATIETY } from '../household/wardCare';
@@ -272,6 +273,8 @@ export function nextBodyBoundary(
     // resident-routines-v1: a written sleep/commute boundary is also a point time must stop at,
     // so a long advance cannot skip the occurrence the routine asked for.
     consider(nextRoutineBoundary(state, id, effective.dayLengthMs));
+    // The bus they wait for leaves on time.
+    consider(boardingAt(state.residents[id]?.body?.intent), false);
   }
   // Open governance proposal or election pre-deadline wake boundary (when a vote or election with
   // candidates is active): stop before closing so unvoted residents get their notice in time.

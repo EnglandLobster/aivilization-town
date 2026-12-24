@@ -1,14 +1,21 @@
 /**
  * Executors of going somewhere: `go_to` in town, `leave_town` out of it.
  */
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
+import { boardingFrom, migrationFareCents, timetabledTrip } from '@aivilization/society';
 import { endTimeText } from '../../units/humanUnits';
 import {
+  civRouteTo,
   civTownText,
+  isInTown,
   outworkAccruedProgress,
   outworkPhaseEtaAt,
+  readCivMigration,
   readOutworkByAgent,
 } from '@aivilization/world';
 import { propertyName } from '../../housing/homeNames';
+import { bodyPlanningLocation } from '../../body/bodyRoute';
+import { wardsLeftAlone } from '../../migration/operations';
 import { onTheWay } from '../../nearby/nearbyIndex';
 import {
   aiErr,
@@ -17,6 +24,7 @@ import {
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
+  explained,
   formatTownTime,
   placeNameOf,
   refusedFor,
@@ -38,6 +46,8 @@ import {
 
 export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToolResult {
   const toRaw = input.args.destination;
+  const town = townMeant(input, toRaw);
+  if (town !== undefined) return goToTown(input, call, town);
   let targetPlaceId: string | undefined;
   const placeMatch = resolvePlace(input.state, toRaw);
   if (placeMatch.ok) {
@@ -86,7 +96,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
   const inTransit = input.state.world.transitByAgent?.[input.actorId] !== undefined;
   if (actorLoc === targetPlaceId && !inTransit) {
     return aiOk({ alreadyHere: true, placeId: targetPlaceId, placeName: targetName }, [
-      `你已经在 ${targetName} 了，无需再走。`,
+      `你已经在 ${targetName} 了，无需再走${busNote(input, targetPlaceId)}。`,
     ]);
   }
 
@@ -137,7 +147,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
       return wrapResult(
         res,
         // The body sets off when this wake ends; until then they are still standing here.
-        `去 ${place}：你一收尾就动身${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，现在走约 ${endTimeText(departsAt + minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾`,
+        `去 ${place}：你一收尾就动身${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，现在走约 ${endTimeText(departsAt + minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾${busNote(input, targetPlaceId)}`,
       );
     }
     return wrapResult(res, `出发前往 ${targetName}（${how}）`);
@@ -150,6 +160,124 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
     );
   const res = call('world.move', { targetLocationId: targetPlaceId });
   return wrapResult(res, `前往 ${targetName}`);
+}
+
+/** At the passenger station nobody gets on by standing there. */
+const busNote = (input: ToolContext, placeId: string): string =>
+  readCivMigration(input.state.world)?.federation?.passengerStationId === placeId
+    ? '。光到车站不会上车：要坐车去哪个镇，就 go_to(destination="<镇名>")，等车、上车都在里面'
+    : '';
+
+/** The other town a destination names: the town itself, or whoever is there now. */
+function townMeant(input: ToolContext, written: string): string | undefined {
+  const { world } = input.state;
+  const federation = readCivMigration(world)?.federation;
+  if (federation === undefined) return undefined;
+  const name = written.trim();
+  const town = Object.entries(federation.townNames).find(
+    ([id, called]) => id !== federation.townId && [id, called, `${called}（${id}）`].includes(name),
+  );
+  if (town !== undefined) return town[0];
+  const person = resolveResident(input.state, name, {
+    excludeGone: true,
+    elsewhereToo: true,
+    manifest: input.manifest,
+  });
+  return person.ok ? isInTown(world, person.id) : undefined;
+}
+
+/**
+ * The bus to another town, as one trip: to the passenger station, wait there, get on. What it costs,
+ * when it leaves and when it is there is said before they set off.
+ */
+function goToTown(input: ToolInput<'go_to'>, call: AiNativeCallFn, toTown: string): AiToolResult {
+  const { state, actorId } = input;
+  const { world } = state;
+  const { mode: how = 'auto', max_fare_yuan: maxFareYuan, cash_yuan: cashYuan } = input.args;
+  const { federation, sojourners } = readCivMigration(world)!;
+  const dayMs = dayLengthOf(input);
+  const refused = (reason: RefusalReason) => explained(reason, dayMs);
+  const homeTown = sojourners[actorId]?.homeTown;
+  const route = civRouteTo(federation!, toTown);
+  if (homeTown !== undefined && homeTown !== toTown)
+    return refused(refusal('migration:sojourning', { homeTown: civTownText(world, homeTown) }));
+  if (route === undefined) return refused(refusal('migration:no-route'));
+  const alone =
+    homeTown === undefined
+      ? wardsLeftAlone({ state, definition: input.manifest.townDefinition!, actorId })
+      : [];
+  if (alone.length > 0) return refused(refusal('migration:dependents', { wardIds: alone }));
+  const fareCents = migrationFareCents(route.distanceKm, route.passenger.farePerKm);
+  if (maxFareYuan !== undefined && fareCents > yuanToCents(maxFareYuan, { allowZero: true })!)
+    return aiErr(
+      'price-above-cap',
+      `去${civTownText(world, toTown)}的车票是 ${centsToYuan(fareCents)} 元，高于你的上限 ${maxFareYuan} 元，没有动身。`,
+      `接受票价就把 max_fare_yuan 改成 ${centsToYuan(fareCents)}，或去掉它。`,
+    );
+  const inHand = Math.floor(world.agents[actorId]?.balance ?? 0);
+  const cashCents =
+    cashYuan === undefined ? undefined : yuanToCents(cashYuan, { allowZero: true })!;
+  if (inHand < fareCents + (cashCents ?? 0))
+    return refused(refusal('migration:fare-short', { fareCents, cashCents: cashCents ?? 0 }));
+  const station = federation!.passengerStationId;
+  const now = world.clock.now;
+  const setsOffAt = Math.max(now, world.activityTimeByAgent[actorId]?.availableAt ?? 0);
+  const here = bodyPlanningLocation(state, actorId);
+  const minutes = here === station ? 0 : (journeyMinutes(input, station, how) ?? 0);
+  const { startsAt, dayLengthMs } = federation!;
+  const busFrom = (at: number) =>
+    timetabledTrip({
+      now: at,
+      startsAt,
+      dayLengthMs,
+      departures: route.passenger.departures,
+      distanceKm: route.distanceKm,
+      speedKmPerHour: route.passenger.speedKmPerHour,
+    });
+  const { departsAt, arrivesAt } = busFrom(setsOffAt + minutes * 60_000);
+  const when = (at: number) => formatTownTime(at, dayMs);
+  const dayOf = (at: number) => Math.floor((at - startsAt) / dayLengthMs);
+  const name = civTownText(world, toTown);
+  if (dayOf(departsAt) !== dayOf(now))
+    return aiErr(
+      'last-bus-gone',
+      `今天去${name}的末班车赶不上了：到客运站要 ${minutes} 分钟${setsOffAt > now ? `，你手头的事 ${when(setsOffAt)} 才完` : ''}。没有动身。`,
+      `下一班 ${when(departsAt)} 开，${when(arrivesAt)} 到；到时候再调用 go_to(destination="${toTown}")。`,
+    );
+  const planned = call('body.plan', {
+    note: `去${name}`,
+    validUntil: departsAt + 60_000,
+    legs: [
+      ...(here === station
+        ? []
+        : [
+            {
+              kind: 'go',
+              to: station,
+              travel: buildBodyTravelRule(state, actorId, how, undefined),
+            },
+          ]),
+      {
+        kind: 'board',
+        toTown,
+        boardsAt: boardingFrom(departsAt),
+        departsAt,
+        ...(cashCents === undefined ? {} : { cashCents }),
+      },
+    ],
+    replace: true,
+  });
+  const takes = cashCents ?? inHand - fareCents;
+  return wrapResult(
+    planned,
+    `${homeTown === undefined ? '去' : '回'}${name}：${
+      here === station ? '在客运站等车' : `到客运站约 ${minutes} 分钟`
+    }，坐 ${when(departsAt)} 的班车，${when(arrivesAt)} 到。车票 ${centsToYuan(fareCents)} 元上车时付，身上带 ${centsToYuan(takes)} 元${
+      homeTown === undefined
+        ? `${cashCents === undefined ? '，是你手里全部的现金' : ''}；东西和存款留在家里，工作和住处都在，这边到期的账从留下的现金里扣。回来也是 go_to(destination="${federation!.townId}")，车票一样价`
+        : '，在这里得的东西一起带回去'
+    }。开车前改主意，再 go_to 别处就行；现在用 wait_until 收尾，到了会叫醒你`,
+  );
 }
 
 export function execLeaveTown(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolResult {
@@ -168,33 +296,9 @@ export function execLeaveTown(input: ToolInput<'leave_town'>, call: AiNativeCall
 }
 
 function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolResult {
-  const {
-    amount_yuan: cash,
-    move_kind: kind,
-    to_town_id: toTown,
-    with_children: withChildren,
-  } = input.args;
-  const cashCents = cash === undefined ? 0 : yuanToCents(cash)!;
-  if (kind === 'return')
-    return wrapResult(featureCall(call, 'migrate.return', { cashCents }), '启程回原来的镇');
-  if (toTown === undefined)
-    return aiErr(
-      'missing-argument',
-      '没有说要去哪个镇。',
-      '补上 to_town_id；有车去的镇见 query_table(topic="places")。',
-    );
-  // Where nobody can move away, that is the answer, not how to ask for it.
-  const canMove = input.manifest.townDefinition?.civ?.migration?.migration !== undefined;
-  if (canMove && kind === 'settle' && cash !== undefined)
-    return aiErr(
-      'settling-takes-everything',
-      '迁走是把手里的钱和东西全部带走，不用填 amount_yuan。',
-      `leave_town(action="migrate", move_kind="settle", to_town_id="${toTown}")；只带一部分钱出去一阵，用 move_kind="sojourn"。`,
-    );
+  const { to_town_id: toTown, with_children: withChildren } = input.args;
   const left = featureCall(call, 'migrate.depart', {
     toTown,
-    mode: kind,
-    cashCents,
     ...(withChildren === undefined ? {} : { withChildren }),
   });
   const {
@@ -208,11 +312,13 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
   };
   return wrapResult(
     left,
-    `${kind === 'settle' ? '迁往' : '去暂住'}${civTownText(input.state.world, toTown)}，随身带 ${centsToYuan(carried)} 元${
-      kind === 'settle'
-        ? `和手里的东西${children.length === 0 ? '' : `，带着 ${children.join('、')}`}；本镇的工作结束了，没到期的欠账照旧，到期自动从你手里汇过来`
-        : ''
-    }${arrivesAt === undefined ? '' : `，${formatTownTime(arrivesAt, dayLengthOfState(input.state))} 到`}`,
+    `迁往${civTownText(input.state.world, toTown!)}，随身带 ${centsToYuan(carried)} 元和手里的东西${
+      children.length === 0 ? '' : `，带着 ${children.join('、')}`
+    }；本镇的工作结束了，没到期的欠账照旧，到期自动从你手里汇过来${
+      arrivesAt === undefined
+        ? ''
+        : `，${formatTownTime(arrivesAt, dayLengthOfState(input.state))} 到`
+    }`,
   );
 }
 

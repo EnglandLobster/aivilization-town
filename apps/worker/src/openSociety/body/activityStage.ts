@@ -103,6 +103,8 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
     case 'go':
       if (world.agents[actorId]?.locationId === leg.to) return view('arrived', leg.to);
       return view(intent.step > 0 || intent.leg > 0 ? 'walking' : 'leaving', leg.to);
+    case 'board':
+      return view('waiting-transit', leg.toTown);
     case 'buy-counter':
       return view('trading', leg.offerId);
     case 'eat':

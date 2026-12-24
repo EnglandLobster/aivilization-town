@@ -1,19 +1,17 @@
 import type { AffairElsewhere, KnownPerson } from './people';
 
-/** `settle` moves registration; `sojourn` keeps it and works away, free to return. */
+/** `settle` moves their home; `sojourn` is a visit, however long: the home stays where it was. */
 export const MIGRATION_MODES = ['settle', 'sojourn'] as const;
 export type MigrationMode = (typeof MIGRATION_MODES)[number];
 
-/** Named refusals (append-only). */
+/** Named refusals. */
 export const MIGRATION_REFUSAL_REASONS = [
   'migration:dependents',
   'migration:office-held',
   'migration:not-at-station',
   'migration:no-route',
   'migration:fare-short',
-  'migration:not-away',
   'migration:in-journey',
-  // Block Ⅱ appends (append-only):
   'migration:sojourning',
   'migration:invalid-request',
 ] as const;
@@ -104,6 +102,15 @@ export type MigrantPerson = {
   readonly affairs?: Readonly<Record<string, readonly AffairElsewhere[]>>;
   /** A child: who takes care of them and travels with them. */
   readonly guardianId?: string;
+  /** A visitor: what goes on being theirs at home. */
+  readonly atHome?: AtHome;
+};
+
+/** What a visitor has at home, in the words of their town: it is all there while they are out. */
+export type AtHome = {
+  readonly residence?: string;
+  readonly job?: string;
+  readonly roles: readonly string[];
 };
 
 // Block Ⅱ's pure rules (eligibility, the portable bundle, the quota ruling, CV4) live beside this file.

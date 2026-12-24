@@ -105,7 +105,7 @@ export function departureExperience(
     ? `我动身回${town}的家`
     : journey.mode === 'settle'
       ? `我动身搬去${town}`
-      : `我动身去${town}暂住，户口留在本镇`;
+      : `我坐车去${town}，家还在这里`;
   return {
     id: `experience-departure-${journey.journeyId}`,
     ownerId: journey.actorId,
@@ -114,7 +114,7 @@ export function departureExperience(
     summary: `${what}，随身带了 ${yuan(journey.cashCents)} 元，车费 ${yuan(journey.fareCents)} 元。${
       journey.mode === 'settle' && !journey.returning
         ? '手里的东西都带上了，这边的工作辞了。这边没了结的欠账照旧：我欠的到期从我手里汇过去，欠我的还了会汇来。'
-        : '名下的东西、欠账和工作都原样留着。'
+        : '别的东西、欠账和工作都原样留着。'
     }`,
     sourceIds: [requestId],
     people: [],
@@ -157,7 +157,7 @@ export function arrivalEffects(input: {
   );
   const summary = journey.returning
     ? `我从${from}回到了${here}，随身有 ${yuan(journey.cashCents)} 元。`
-    : `我从${from}到了${here}，随身有 ${yuan(journey.cashCents)} 元${journey.mode === 'sojourn' ? `，户口还在${from}` : ''}。`;
+    : `我从${from}到了${here}，随身有 ${yuan(journey.cashCents)} 元${journey.mode === 'sojourn' ? `，家还在${from}；回去就 go_to(destination="${journey.fromTown}")` : ''}。`;
   const memory = journey.memorySummary.length > 0 ? `我还记得：${journey.memorySummary}` : '';
   const experience: ResidentExperience = {
     id: `experience-arrival-${journey.journeyId}`,

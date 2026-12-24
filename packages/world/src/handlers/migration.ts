@@ -25,6 +25,7 @@ import {
   timetabledTrip,
   portableDigest,
   type AffairElsewhere,
+  type AtHome,
   type MigrantNotebookPage,
   type MigrantPerson,
   type MigrationJourney,
@@ -61,7 +62,12 @@ export type CivMigrationSlice = {
   readonly sojourners: Readonly<
     Record<
       string,
-      { readonly homeTown: string; readonly since: number; readonly journeyId: string }
+      {
+        readonly homeTown: string;
+        readonly since: number;
+        readonly journeyId: string;
+        readonly atHome?: AtHome;
+      }
     >
   >;
   /** What passes about people between this town and others (`townMail.ts`); absent: nothing yet. */
@@ -228,9 +234,8 @@ export type MigrationDecision =
   | { readonly kind: 'refused'; readonly reason: RefusalReason };
 
 /**
- * `migrate.depart` / `migrate.return`: the departure fact, or the first refusal. A return is a
- * departure of a sojourner towards their home town (`returning: true`); everyone else departs by
- * `migrate.depart` and a sojourner may not.
+ * The departure fact, or the first refusal. A visitor to this town only goes home (`returning`);
+ * from there they may go on. An office holds nobody from a visit, only from moving away.
  */
 export function residentDepartureEvent(
   input: EventContext & {
@@ -256,14 +261,12 @@ export function residentDepartureEvent(
   if (agent === undefined) return { kind: 'refused', reason: refusal('migration:invalid-request') };
   const route = civRouteTo(federation, input.toTown);
   const sojourn = readCivMigration(w)?.sojourners[input.actorId];
-  if (input.returning && (sojourn === undefined || !isResidentPresent(w, input.actorId)))
-    return { kind: 'refused', reason: refusal('migration:not-away') };
   const { fareCents } = input;
   const decision = decideDeparture({
     present: isResidentPresent(w, input.actorId),
-    sojourning: !input.returning && sojourn !== undefined,
+    visitingFrom: input.returning ? undefined : sojourn?.homeTown,
     dependentIds: input.dependentIds,
-    officesHeld: officesHeldBy(w, input.actorId),
+    officesHeld: input.mode === 'settle' ? officesHeldBy(w, input.actorId) : [],
     atStation: input.escorted === true || agent.locationId === federation.passengerStationId,
     routeKnown: route !== undefined && input.toTown !== federation.townId,
     mode: input.mode,
@@ -278,8 +281,12 @@ export function residentDepartureEvent(
         decision.reason === 'migration:not-at-station'
           ? refusal(decision.reason, { placeId: federation.passengerStationId })
           : decision.reason === 'migration:fare-short'
-            ? refusal(decision.reason, { fareCents })
-            : refusal(decision.reason),
+            ? refusal(decision.reason, { fareCents, cashCents: input.cashCents })
+            : decision.reason === 'migration:dependents'
+              ? refusal(decision.reason, { wardIds: input.dependentIds })
+              : decision.reason === 'migration:sojourning'
+                ? refusal(decision.reason, { homeTown: civTownText(w, sojourn!.homeTown) })
+                : refusal(decision.reason),
     };
   const times = timetabledTrip({
     now: w.clock.now,

@@ -57,11 +57,12 @@ Pure rules in `@aivilization/society` (`migration/rules.ts`); world orchestratio
 `world/handlers/migration.ts`; the one applier `world/interTownMigrationApplier.ts`; operations,
 receipt and founding slice in `worker/openSociety/migration/`.
 
-- **Departure** (`migrate.depart {toTown, mode, cashCents}`), refused by name in this order:
-  `migration:in-journey` (not present here), `migration:sojourning` (a sojourner leaves only by
-  `migrate.return`), `migration:legal-hold` (an accepted insolvency stay), `migration:dependents`
-  (statutory guardian of a minor, life-course register), `migration:office-held` (a public seat or
-  an active charter grant, e.g. a bank officer), `migration:not-at-station`, `migration:no-route`,
+- **Departure**: a visit is the bus (`go_to` a town, `bus.ride {toTown, cashCents?}`: walk to the
+  station, wait, get on; the same back), a move is `migrate.depart {toTown, withChildren?}`. Refused by
+  name in this order: `migration:in-journey` (not present here), `migration:sojourning` (a visitor
+  only goes home), `migration:dependents` (a visit: a child nobody in town would look after),
+  `migration:office-held` (a move: a public seat or an active charter grant),
+  `migration:not-at-station`, `migration:no-route`,
   `migration:invalid-request`, `migration:fare-short` (cash + fare above the purse).
 - **Journey.** The next passenger departure at or after now; arrival after distance / speed; fare
   `distanceKm × farePerKm`, paid to the outside carrier. One fact, `ResidentDepartedForTown`, carries

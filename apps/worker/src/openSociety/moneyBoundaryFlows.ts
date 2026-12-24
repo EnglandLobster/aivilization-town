@@ -181,7 +181,7 @@ export function committedWorldEventFlows(input: {
     const sales: unknown =
       event.type === 'OnlineSalesSettled'
         ? payload['sales']
-        : event.type === 'PassersByServed'
+        : event.type === 'PassersByServed' || event.type === 'InterTownOrderSent'
           ? payload['servings']
           : undefined;
     if (!Array.isArray(sales)) return undefined;

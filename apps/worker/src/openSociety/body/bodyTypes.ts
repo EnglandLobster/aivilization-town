@@ -34,6 +34,18 @@ export type TravelRule =
 
 export type BodyLeg =
   | { readonly kind: 'go'; readonly to: string; readonly travel: TravelRule }
+  /**
+   * The bus to another town, from the passenger station the preceding `go` leads to: they wait there
+   * until it takes people on, and are on it from `boardsAt`.
+   */
+  | {
+      readonly kind: 'board';
+      readonly toTown: string;
+      readonly boardsAt: number;
+      readonly departsAt: number;
+      /** What they take along; absent: all they have in hand after the fare. */
+      readonly cashCents?: number;
+    }
   | {
       readonly kind: 'buy-counter';
       readonly offerId: string;
@@ -98,6 +110,7 @@ export type BodyStopReason =
   | 'seats-full'
   | 'service-suspended'
   | 'departure-cancelled'
+  | 'bus-missed'
   | 'out-of-stock'
   | 'insufficient-funds'
   | 'state-drifted'

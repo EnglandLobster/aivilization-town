@@ -139,8 +139,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     // W5 Wave 0: listed only in a town whose manifest enabled a W5 key (none does by default).
     key: 'intertown',
-    plain:
-      '邻镇往来：干线与城际买卖（要约、接受、发运、合同）、迁往邻镇（落户、暂住、返回）与邻镇公报',
+    plain: '邻镇往来：买邻镇柜台上的货、坐班车来去、搬去邻镇，与邻镇公报',
     members: ['trade.*', 'civ.*', 'migrate.*'],
   },
 ];

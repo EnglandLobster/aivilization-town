@@ -4,13 +4,13 @@
  * paid for, freight, a fare and what a traveller carries are four different reasons, so a town's
  * own audit can say what every cent that left or came was for.
  */
-import { isEnterpriseOperational } from '@aivilization/enterprise';
+import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   createMoneyTransfer,
   economicAccount,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import type { InterTownContract } from '@aivilization/commerce';
+import type { InterTownOrder } from '@aivilization/commerce';
 import type { MigrationJourney } from '@aivilization/society';
 import type { WorldProjection } from './projection';
 
@@ -28,26 +28,37 @@ type Transfer = Parameters<typeof createMoneyTransfer>[0];
 const transfers = (list: readonly Transfer[]): AccountingTransaction[] =>
   list.filter(({ amount }) => amount > 0).map(createMoneyTransfer);
 
-/** Who holds what a party of a contract pays or is due. */
+/** Whose stock and purse goods from another town are for. */
 export type InterTownParty = { readonly kind: 'agent' | 'enterprise'; readonly id: string };
 
+/** The purse an order is paid from, when the resident may use it. */
+export function interTownBuyerAccount(
+  projection: WorldProjection,
+  actorId: string,
+  enterpriseId: string | undefined,
+): { readonly balance: number } | undefined {
+  if (enterpriseId === undefined) return projection.agents[actorId];
+  const firm = projection.enterprises[enterpriseId];
+  return firm !== undefined &&
+    isEnterpriseOperational(firm) &&
+    enterpriseMayOperate(firm, actorId, 'trade')
+    ? firm
+    : undefined;
+}
+
 /**
- * Whose hands take it when money or goods come: the firm that dealt, while it is open; the person
- * who dealt, while they are in town; nobody.
+ * Whose hands take it when goods or money back come: the firm that ordered, while it is open; the
+ * person who ordered, while they are known here; nobody.
  */
 export function interTownReceiver(
   projection: WorldProjection,
-  contract: InterTownContract,
-  side: 'buyer' | 'seller',
+  { buyerId, buyerEnterpriseId }: InterTownOrder,
 ): InterTownParty | undefined {
-  const [personId, firmId] =
-    side === 'buyer'
-      ? [contract.buyerId, contract.buyerEnterpriseId]
-      : [contract.sellerId, contract.sellerEnterpriseId];
-  const firm = firmId === undefined ? undefined : projection.enterprises[firmId];
+  const firm =
+    buyerEnterpriseId === undefined ? undefined : projection.enterprises[buyerEnterpriseId];
   if (firm !== undefined && isEnterpriseOperational(firm))
-    return { kind: 'enterprise', id: firmId! };
-  return projection.agents[personId] === undefined ? undefined : { kind: 'agent', id: personId };
+    return { kind: 'enterprise', id: buyerEnterpriseId! };
+  return projection.agents[buyerId] === undefined ? undefined : { kind: 'agent', id: buyerId };
 }
 
 /** Money that finds nobody goes where the money of the dead goes: to the town. */
@@ -56,27 +67,27 @@ const purseOf = (receiver: InterTownParty | undefined) =>
     ? economicAccount('treasury', 'town')
     : economicAccount(receiver.kind, receiver.id);
 
-/** The buyer pays: the price to the seller's town, the freight to the carrier. */
-export function interTownPurchase(contract: InterTownContract): readonly AccountingTransaction[] {
+/** The buyer pays: the price goes with the order to the seller's town, the freight to the carrier. */
+export function interTownPurchase(order: InterTownOrder): readonly AccountingTransaction[] {
   const buyer = purseOf(
-    contract.buyerEnterpriseId === undefined
-      ? { kind: 'agent', id: contract.buyerId }
-      : { kind: 'enterprise', id: contract.buyerEnterpriseId },
+    order.buyerEnterpriseId === undefined
+      ? { kind: 'agent', id: order.buyerId }
+      : { kind: 'enterprise', id: order.buyerEnterpriseId },
   );
   return transfers([
     {
-      transactionId: `${contract.contractId}:goods`,
+      transactionId: `${order.orderId}:goods`,
       reason: REASON.goods,
       from: buyer,
-      to: neighbour(contract.sellerTown),
-      amount: contract.escrowCents,
+      to: neighbour(order.sellerTown),
+      amount: order.goodsCents,
     },
     {
-      transactionId: `${contract.contractId}:freight`,
+      transactionId: `${order.orderId}:freight`,
       reason: REASON.freight,
       from: buyer,
       to: CARRIER,
-      amount: contract.freightCents ?? 0,
+      amount: order.freightCents,
     },
   ]);
 }
@@ -84,39 +95,23 @@ export function interTownPurchase(contract: InterTownContract): readonly Account
 /** Nothing was sent: both come back. */
 export function interTownRefund(
   projection: WorldProjection,
-  contract: InterTownContract,
+  order: InterTownOrder,
 ): readonly AccountingTransaction[] {
-  const buyer = purseOf(interTownReceiver(projection, contract, 'buyer'));
+  const buyer = purseOf(interTownReceiver(projection, order));
   return transfers([
     {
-      transactionId: `${contract.contractId}:goods-refund`,
+      transactionId: `${order.orderId}:goods-refund`,
       reason: REASON.goods,
-      from: neighbour(contract.sellerTown),
+      from: neighbour(order.sellerTown),
       to: buyer,
-      amount: contract.escrowCents,
+      amount: order.goodsCents,
     },
     {
-      transactionId: `${contract.contractId}:freight-refund`,
+      transactionId: `${order.orderId}:freight-refund`,
       reason: REASON.freight,
       from: CARRIER,
       to: buyer,
-      amount: contract.freightCents ?? 0,
-    },
-  ]);
-}
-
-/** The goods arrived there, and the price comes to the seller. */
-export function interTownSettlement(
-  projection: WorldProjection,
-  contract: InterTownContract,
-): readonly AccountingTransaction[] {
-  return transfers([
-    {
-      transactionId: `${contract.contractId}:settled`,
-      reason: REASON.goods,
-      from: neighbour(contract.buyerTown),
-      to: purseOf(interTownReceiver(projection, contract, 'seller')),
-      amount: contract.escrowCents,
+      amount: order.freightCents,
     },
   ]);
 }

@@ -1,12 +1,11 @@
 /**
- * Going to live in another town of the county, for a while or for good, and paying there what was
- * left open. Each act commits one batch that carries its mail (D4); the rules that refuse a journey
- * are `@aivilization/society`'s, named and in a fixed order.
+ * Between two towns of the county: riding the bus there and back, moving there for good, and paying
+ * there what was left open. Each act commits one batch that carries its mail (D4); the rules that
+ * refuse a journey are `@aivilization/society`'s, named and in a fixed order.
  */
 import { withdrawableDepositBalance } from '@aivilization/credit';
 import { asAgentId, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
-  MIGRATION_MODES,
   migrationFareCents,
   type MigrationJourney,
   type MigrationMode,
@@ -22,6 +21,7 @@ import {
   residentTownAbsenceEvents,
   settlingElsewhereBlocker,
   settlingElsewhereEvents,
+  TOWN_PARTY,
   townMailSentEvent,
   type CivFederationTerms,
   type WorldEvent,
@@ -36,6 +36,7 @@ import type { FeatureOperationContext, FeatureOperationOutcome } from '../featur
 import { effectsOfGoing } from '../gone';
 import { guardianOfWard, guardianshipEvent } from '../household/wardCare';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { leftAtHome } from '../standing/residentStanding';
 import { applyOpenSocietyEffects } from '../state';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { departureExperience, memorySummaryOf, notebookOf } from './handoff';
@@ -51,7 +52,7 @@ function federationOf(context: FeatureOperationContext): CivFederationTerms | un
 }
 
 /** The children who live here in the actor's care, on record or as their family's next adult. */
-function dependentsOf({ state, definition, actorId }: FeatureOperationContext): string[] {
+function wardsOf({ state, definition, actorId }: FeatureOperationContext): string[] {
   return Object.keys(state.lifeCourse?.residents ?? {})
     .filter(
       (id) =>
@@ -63,53 +64,52 @@ function dependentsOf({ state, definition, actorId }: FeatureOperationContext): 
     .sort();
 }
 
-type DepartRequest = {
+/** Of those, the ones nobody in town would look after while the actor is out for a while. */
+export function wardsLeftAlone(
+  context: Pick<FeatureOperationContext, 'state' | 'definition' | 'actorId'>,
+): string[] {
+  const { state, definition, actorId } = context;
+  const away = new Set([
+    actorId,
+    ...Object.keys(state.world.agents).filter((id) => !isResidentPresent(state.world, id)),
+  ]);
+  return wardsOf(context as FeatureOperationContext).filter(
+    (id) => guardianOfWard(state, definition, id, away)?.guardianId === TOWN_PARTY,
+  );
+}
+
+type Trip = {
   readonly toTown: string;
   readonly mode: MigrationMode;
-  readonly cashCents: number;
-  /** Whether the children in their care come along; absent: they have not said. */
+  /** Going home from a town they are visiting. */
+  readonly returning: boolean;
+  /** What a visitor takes along; absent: all they have in hand. */
+  readonly cashCents?: number;
+  /** A mover's children: whether they come along; absent: they have not said. */
   readonly withChildren?: boolean;
 };
 
-function parseDepart(payload: Readonly<Record<string, unknown>>): DepartRequest | string {
-  if (!isName(payload['toTown'])) return 'invalid-migration-request:toTown';
-  if (!(MIGRATION_MODES as readonly unknown[]).includes(payload['mode']))
-    return 'invalid-migration-request:mode';
-  const cash = payload['cashCents'] ?? 0;
-  if (!Number.isSafeInteger(cash) || (cash as number) < 0)
-    return 'invalid-migration-request:cashCents';
-  return {
-    toTown: payload['toTown'],
-    mode: payload['mode'] as MigrationMode,
-    cashCents: cash as number,
-    ...(typeof payload['withChildren'] === 'boolean'
-      ? { withChildren: payload['withChildren'] }
-      : {}),
-  };
-}
-
-function departure(
+function depart(
   context: FeatureOperationContext,
-  request: DepartRequest,
-  returning: boolean,
+  capability: MigrationOperationName,
+  trip: Trip,
 ): FeatureOperationOutcome {
   const { state, manifest, actorId, requestId } = context;
+  const { toTown, mode, returning } = trip;
   const federation = federationOf(context);
   if (federation === undefined) return refuse(refusal('feature-not-enabled'));
   if (state.world.agents[actorId] === undefined) return refuse('unknown-resident');
   // Whoever moves for good takes what they have in hand and what they saved, and the children they
-  // say; what they owe and are owed stands. Whoever goes for a while leaves all of it as it is.
-  const settles = !returning && request.mode === 'settle';
-  const wards = dependentsOf(context);
+  // say; what they owe and are owed stands. Whoever goes for a while leaves all but their purse.
+  const settles = mode === 'settle';
+  const wards = settles ? wardsOf(context) : [];
   if (settles) {
     const blocked = settlingElsewhereBlocker({ projection: state.world, residentId: actorId });
     if (blocked !== undefined) return refuse(blocked);
-    if (wards.length > 0 && request.withChildren === undefined)
+    if (wards.length > 0 && trip.withChildren === undefined)
       return refuse(refusal('migration:children', { wardIds: wards }));
   }
-  const children = settles && request.withChildren === true ? wards : [];
-  const left =
-    settles && request.withChildren === false ? wards : returning || settles ? [] : wards;
+  const children = trip.withChildren === true ? wards : [];
   const { policies } = context;
   const { credit } = policies;
   let world = state.world;
@@ -146,7 +146,7 @@ function departure(
         if (!events.some((event) => event.type === 'ActionRejected')) add(events);
       }
     }
-  for (const wardId of settles ? left : []) {
+  for (const wardId of trip.withChildren === false ? wards : []) {
     const { guardianId, succeeds } = guardianOfWard(
       state,
       context.definition,
@@ -165,7 +165,7 @@ function departure(
       }),
     ]);
   }
-  const route = civRouteTo(federation, request.toTown);
+  const route = civRouteTo(federation, toTown);
   // One fare a head, all out of the purse of whoever decides.
   const fareCents =
     route === undefined
@@ -183,18 +183,20 @@ function departure(
       requestId: mine ? requestId : `${requestId}:${id}`,
       nextSequence: nextSequence(),
       actorId: id,
-      toTown: request.toTown,
-      mode: request.mode,
-      cashCents: settles ? Math.max(0, Math.floor(own.balance) - fare) : request.cashCents,
+      toTown,
+      mode,
+      cashCents: trip.cashCents ?? Math.max(0, Math.floor(own.balance) - fare),
       fareCents: fare,
-      ...(settles ? { goods: own.inventory } : {}),
+      // A visitor's things stay at home; what they got while out comes home with them.
+      ...(settles || returning ? { goods: own.inventory } : {}),
       returning,
       escorted: !mine,
-      dependentIds: mine && !settles ? left : [],
+      dependentIds: settles || returning ? [] : wardsLeftAlone(context),
       memorySummary: memorySummaryOf(state, id),
       person: {
-        ...migrantPersonOf({ state, manifest, credit, toTown: request.toTown }, id),
+        ...migrantPersonOf({ state, manifest, credit, toTown }, id),
         ...(mine ? {} : { guardianId: actorId }),
+        ...(settles || returning ? {} : { atHome: leftAtHome(state, manifest, actorId, policies) }),
       },
       notebook: notebookOf(state, id),
     });
@@ -211,7 +213,7 @@ function departure(
       }),
     );
   }
-  const [journey] = journeys;
+  const journey = journeys[0]!;
   const at = state.world.clock.now;
   const resident = state.residents[actorId];
   const intent = resident?.body?.intent;
@@ -224,10 +226,10 @@ function departure(
           },
         ]
       : [];
-  const experiences = [departureExperience(state.world, journey!, requestId, at)];
+  const experiences = [departureExperience(state.world, journey, requestId, at)];
   return {
     kind: 'commit',
-    capability: returning ? 'migrate.return' : 'migrate.depart',
+    capability,
     effects: settles
       ? {
           ...effectsOfGoing({
@@ -248,16 +250,16 @@ function departure(
           experiences,
         },
     data: {
-      journeyId: journey!.journeyId,
-      toTown: journey!.toTown,
-      mode: journey!.mode,
-      returning: journey!.returning,
-      cashCents: journey!.cashCents,
-      fareCents: journey!.fareCents,
-      departsAt: journey!.departsAt,
-      arrivesAt: journey!.arrivesAt,
+      journeyId: journey.journeyId,
+      toTown: journey.toTown,
+      mode: journey.mode,
+      returning: journey.returning,
+      cashCents: journey.cashCents,
+      fareCents: journey.fareCents,
+      departsAt: journey.departsAt,
+      arrivesAt: journey.arrivesAt,
       ...(children.length === 0 ? {} : { children }),
-      ...(journey!.goods === undefined ? {} : { goods: journey!.goods }),
+      ...(journey.goods === undefined ? {} : { goods: journey.goods }),
     },
   };
 }
@@ -298,31 +300,37 @@ function affairPay(context: FeatureOperationContext): FeatureOperationOutcome {
   };
 }
 
-function migrateDepart(context: FeatureOperationContext): FeatureOperationOutcome {
-  const request = parseDepart(context.payload);
-  if (typeof request === 'string') return refuse(request);
-  return departure(context, request, false);
+/** The bus to another town, or home from the one they are visiting. */
+function busRide(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { toTown, cashCents } = context.payload;
+  if (!isName(toTown)) return refuse('invalid-migration-request:toTown');
+  if (cashCents !== undefined && !(Number.isSafeInteger(cashCents) && (cashCents as number) >= 0))
+    return refuse('invalid-migration-request:cashCents');
+  const visit = readCivMigration(context.state.world)?.sojourners[context.actorId];
+  return depart(context, 'bus.ride', {
+    toTown,
+    mode: 'sojourn',
+    returning: visit?.homeTown === toTown,
+    ...(cashCents === undefined ? {} : { cashCents: cashCents as number }),
+  });
 }
 
-function migrateReturn(context: FeatureOperationContext): FeatureOperationOutcome {
-  const sojourn = readCivMigration(context.state.world)?.sojourners[context.actorId];
-  if (sojourn === undefined || !isResidentPresent(context.state.world, context.actorId))
-    return refuse(refusal('migration:not-away'));
-  const cash = context.payload['cashCents'] ?? 0;
-  if (!Number.isSafeInteger(cash) || (cash as number) < 0)
-    return refuse('invalid-migration-request:cashCents');
-  return departure(
-    context,
-    { toTown: sojourn.homeTown, mode: 'sojourn', cashCents: cash as number },
-    true,
-  );
+function migrateDepart(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { toTown, withChildren } = context.payload;
+  if (!isName(toTown)) return refuse('invalid-migration-request:toTown');
+  return depart(context, 'migrate.depart', {
+    toTown,
+    mode: 'settle',
+    returning: false,
+    ...(typeof withChildren === 'boolean' ? { withChildren } : {}),
+  });
 }
 
 const RUNNERS: Readonly<
   Record<MigrationOperationName, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
+  'bus.ride': busRide,
   'migrate.depart': migrateDepart,
-  'migrate.return': migrateReturn,
   'affair.pay': affairPay,
 };
 

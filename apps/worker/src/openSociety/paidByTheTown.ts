@@ -28,8 +28,8 @@ export type PaidTogether = {
 const AGREED: ReadonlySet<string | undefined> = new Set(['agreement-leg', 'obligation']);
 
 /**
- * Trade at a counter, a port or by order, and moving in: nothing that fell due. What goes between
- * towns is told where it is told that it came (`toldResults.ts`).
+ * Trade at a counter, a port or by order, moving in, and one's own purse on the way with one:
+ * nothing that fell due. What goes between towns is told where it is told that it came (`toldResults.ts`).
  */
 const NOT_DUE: ReadonlySet<string> = new Set<WorldEvent['type']>([
   'ResidentCommerceCommitted',
@@ -39,6 +39,12 @@ const NOT_DUE: ReadonlySet<string> = new Set<WorldEvent['type']>([
   'PortTradeSettled',
   'OnlineOrderPlaced',
   'ResidentMovedIn',
+  'InterTownOrderSent',
+  'InterTownOrderRefunded',
+  'ResidentDepartedForTown',
+  'ResidentArrivedFromTown',
+  'TownMailSent',
+  'TownMailCame',
 ]);
 
 function partyOf(accountId: string, sector: string): string {

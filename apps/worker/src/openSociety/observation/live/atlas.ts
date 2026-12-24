@@ -373,7 +373,7 @@ export function atlasMoment(
       (e) =>
         e.type === 'ResidentArrivedFromTown' ||
         e.type === 'ResidentDepartedForTown' ||
-        e.type === 'InterTownShipmentArrived' ||
+        e.type === 'InterTownOrderArrived' ||
         e.type === 'AgentEmigrated' ||
         e.type === 'BuiltStockDemolished',
     ) ||

@@ -102,7 +102,7 @@ const CROSSINGS: readonly (readonly [Crossing['kind'], string])[] = [
   ['trade', '买卖'],
   ['letter', '信'],
   ['money', '汇款'],
-  ['move', '搬家和暂住'],
+  ['move', '来往和搬家'],
 ];
 
 /** One town, or every town of a civilization and a page on what passed between them. */

@@ -333,6 +333,8 @@ export function bindLegTerms(
         },
       };
     }
+    case 'board':
+      return { ok: true, terms: null };
     case 'eat':
       return {
         ok: true,
@@ -572,6 +574,10 @@ export function checkLegTerms(
         });
       return { ok: true, fill: { offerRevision: offer.revision } };
     }
+    case 'board':
+      return now > leg.departsAt
+        ? fail('bus-missed', { toTown: leg.toTown, departsAt: leg.departsAt })
+        : { ok: true, fill: {} };
     case 'eat': {
       const changed = changedFields(exact ?? {}, {
         commodity: leg.commodity,

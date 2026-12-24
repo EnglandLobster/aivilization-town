@@ -10,6 +10,8 @@ import { CIVILIZATION_2024_G2_ID, civilizationOf } from '@aivilization/content/c
 import { holdersOf } from '@aivilization/enterprise';
 import {
   firmBookOf,
+  isResidentPresent,
+  readCivMigration,
   readCivPresence,
   readInterTownTradeState,
   settlingElsewhereBlocker,
@@ -24,6 +26,7 @@ import { legalCapacityOf } from '../openSociety/lifeCourse/legalCapacity';
 import { affairsElsewhereLines } from '../openSociety/migration/affairsElsewhere';
 import { createTownManifest, townLifeFeatures } from '../openSociety/runProfile';
 import { OpenSocietyRuntime } from '../openSociety/runtime';
+import { residentStanding } from '../openSociety/standing/residentStanding';
 import { auditTown } from '../openSociety/townAudit';
 import { resultsToTell } from '../openSociety/toldResults';
 import { civLedgerEnvelopes, openCivLedger, type CivLedger } from './civLedger';
@@ -41,6 +44,7 @@ const BUYER = 'chengguan';
 /** Thousands of bricks, two and a half tonnes each. */
 const BRICKS = 4;
 const PRICE_CENTS = BRICKS * 1_000;
+const SHELF = 20;
 const { definition, towns } = civilizationOf(CIVILIZATION_2024_G2_ID, {
   seed: 'd',
   residentsPerTown: 40,
@@ -134,70 +138,62 @@ class County {
 const boss = (runtime: OpenSocietyRuntime, firm: string) =>
   String(runtime.state.world.enterprises[firm]!.ownerAgentId);
 
-/** The brickworks offers bricks; a day's first hours later the grocer over there buys them. */
-async function ordered(quantity?: number): Promise<{ county: County; contractId: string }> {
+/** The brickworks asks ten yuan for a brick over its counter, and the others have heard of it. */
+async function bricksOnTheCounter(): Promise<{ county: County; counterId: string }> {
   const county = new County();
   await county.until(9);
-  const offered = county.call(
-    SELLER,
-    boss(county.town(SELLER), 'brickworks'),
-    'port_or_intertown_trade',
-    {
-      action: 'intertown_sell',
-      commodity: '砖',
-      quantity: BRICKS,
-      unit_price_yuan: 10,
-      as_enterprise_id: 'brickworks',
-    },
+  const priced = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'set_shop_policy', {
+    firm_id: 'brickworks',
+    skus: [{ commodity: '砖', retail_price_yuan: 10, target_shelf: SHELF }],
+  });
+  expect(priced, JSON.stringify(priced)).toMatchObject({ ok: true });
+  await county.until(12);
+  const [counter] = Object.values(county.trade(BUYER).elsewhere[SELLER]!.counters).filter(
+    (one) => one.commodity === '砖',
   );
-  expect(offered, JSON.stringify(offered)).toMatchObject({ ok: true });
-  await county.until(11);
-  const bought = county.call(
-    BUYER,
-    boss(county.town(BUYER), 'grocery'),
-    'port_or_intertown_trade',
-    {
-      action: 'intertown_buy',
-      commodity: '砖',
-      ...(quantity === undefined ? {} : { quantity }),
-      as_enterprise_id: 'grocery',
-    },
-  );
-  expect(bought, JSON.stringify(bought)).toMatchObject({ ok: true });
-  const [contractId] = Object.keys(county.trade(BUYER).contracts);
-  return { county, contractId: contractId! };
+  expect(counter).toMatchObject({ unitPriceCents: 1_000, left: SHELF });
+  return { county, counterId: `${SELLER}/${counter!.offerId}` };
 }
+const buys = (county: County, town: string, counterId: string, quantity: number) => {
+  const bought = county.call(town, boss(county.town(town), 'grocery'), 'market_buy', {
+    item_or_offer_id: counterId,
+    quantity,
+    as_enterprise_id: 'grocery',
+  });
+  expect(bought, JSON.stringify(bought)).toMatchObject({ ok: true });
+};
+const ordersOf = (county: County, town: string) => Object.values(county.trade(town).orders);
 const audits = (county: County) =>
   Object.keys(towns).flatMap((id) => auditTown(county.town(id), join(county.root, id)));
 
-describe('an order between two towns', () => {
-  test('pays price and freight once, takes the road its time, and closes every town’s books', async () => {
-    const { county, contractId } = await ordered();
+describe('an order at a counter in another town', () => {
+  const THIRD = Object.keys(towns).find((id) => id !== SELLER && id !== BUYER)!;
+
+  test('pays price and freight once, is a sale like any other there, and takes the road its time', async () => {
+    const { county, counterId } = await bricksOnTheCounter();
+    buys(county, BUYER, counterId, BRICKS);
     const route = definition.routes.find(({ towns: ends }) =>
       [SELLER, BUYER].every((town) => ends.includes(town)),
     )!;
-    const contract = county.trade(BUYER).contracts[contractId]!;
+    const [order] = ordersOf(county, BUYER);
     const kg = towns[SELLER]!.w1!.port.goods.find((good) => good.commodity === '砖')!.unitWeightKg;
-    expect(contract.escrowCents).toBe(PRICE_CENTS);
-    expect(contract.freightCents).toBe(
-      Math.round(BRICKS * kg * route.distanceKm * route.freight.feePerKgKm),
-    );
-    // Ordered at 11, heard of at 12, on the lorry of 14:00, there at the road's own speed.
+    expect(order).toMatchObject({
+      goodsCents: PRICE_CENTS,
+      freightCents: Math.round(BRICKS * kg * route.distanceKm * route.freight.feePerKgKm),
+    });
+    // Ordered at 12, heard of at 13, on the lorry of 14:00, there at the road's own speed.
     const drive = (route.distanceKm / route.freight.speedKmPerHour) * HOUR;
     const bricks = () =>
       county.town(BUYER).state.world.enterprises['grocery']!.inventory['砖'] ?? 0;
+    const before = county.town(SELLER).state.world.enterprises['brickworks']!.balance;
     await county.until(14);
-    expect(bricks()).toBe(0);
+    expect(
+      county.town(SELLER).state.world.enterprises['brickworks']!.balance - before,
+    ).toBeGreaterThanOrEqual(PRICE_CENTS);
     await county.until(Math.floor((14 * HOUR + drive) / HOUR));
     expect(bricks()).toBe(0);
-    const paidBefore = county.town(SELLER).state.world.enterprises['brickworks']!.balance;
     await county.until(Math.ceil((14 * HOUR + drive) / HOUR));
     expect(bricks()).toBe(BRICKS);
-    await county.until(county.state.epoch + 2);
-    expect(county.trade(SELLER).contracts[contractId]!.status).toBe('settled');
-    expect(
-      county.town(SELLER).state.world.enterprises['brickworks']!.balance - paidBefore,
-    ).toBeGreaterThanOrEqual(contract.escrowCents);
     // Both hear of it, once each.
     const told = (town: string, firm: string) =>
       resultsToTell(county.town(town).state, boss(county.town(town), firm)).filter(
@@ -205,80 +201,37 @@ describe('an order between two towns', () => {
       );
     expect(told(BUYER, 'grocery')).toMatchObject([{ came: 'goods', quantity: BRICKS }]);
     expect(told(SELLER, 'brickworks')).toMatchObject([{ came: 'money', cents: PRICE_CENTS }]);
+    // Its books have it beside what it sold at home.
+    const books = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'query_table', {
+      topic: 'business',
+      filter: 'brickworks',
+    });
+    const [, sold] = /"sold_for_yuan":([\d.]+)/u.exec(JSON.stringify(books))!;
+    expect(Number(sold) * 100).toBeGreaterThanOrEqual(PRICE_CENTS);
     expect(audits(county)).toEqual([]);
   }, 60_000);
 
-  test('a stop before the checkpoint and mail sent again settle nothing twice', async () => {
-    const { county, contractId } = await ordered();
-    while (county.trade(SELLER).contracts[contractId]?.status !== 'settled') {
-      expect(county.state.epoch).toBeLessThan(24);
-      await county.stopsBeforeCheckpoint();
-      await county.until(county.state.epoch + 1);
-    }
-    const before = Object.values(county.runtimes).map(({ journal }) => journal.headHash);
-    for (const envelope of civLedgerEnvelopes(county.ledger.records()).filter(
-      ({ deliverAt }) => deliverAt <= county.now(),
-    ))
-      for (const receipt of county.town(envelope.toTown).receiveFederationEnvelopes([envelope]))
-        expect(receipt).toMatchObject({
-          ok: false,
-          error: expect.stringContaining('civ-envelope-duplicate') as string,
-        });
-    expect(Object.values(county.runtimes).map(({ journal }) => journal.headHash)).toEqual(before);
-    expect(county.trade(BUYER).flows[SELLER]).toMatchObject({
-      arrived: { 砖: BRICKS },
-      escrowPaidCents: PRICE_CENTS,
-      refundsCents: 0,
-    });
-    expect(county.trade(SELLER).flows[BUYER]).toMatchObject({
-      dispatched: { 砖: BRICKS },
-      settlementsCents: PRICE_CENTS,
-    });
-    expect(audits(county)).toEqual([]);
-  }, 60_000);
-});
-
-describe('an offer to other towns', () => {
-  const THIRD = Object.keys(towns).find((id) => id !== SELLER && id !== BUYER)!;
-  const trade = (county: County, town: string, firm: string, args: Record<string, unknown>) =>
-    county.call(town, boss(county.town(town), firm), 'port_or_intertown_trade', args);
-
-  test('is sold by the piece, and every town hears what is left', async () => {
-    const { county, contractId } = await ordered(1);
-    const [offerId] = Object.keys(county.trade(SELLER).offers);
-    const left = (town: string) => county.trade(town).board[offerId!]!.left;
-    expect(left(BUYER)).toBe(BRICKS - 1);
-    expect(left(THIRD)).toBe(BRICKS);
-    // The third town wants all of them before the news is there: what is not left comes back.
-    const greedy = trade(county, THIRD, 'grocery', { action: 'intertown_buy', commodity: '砖' });
-    expect(greedy, JSON.stringify(greedy)).toMatchObject({ ok: true });
-    await county.until(county.state.epoch + 4);
-    expect(county.trade(SELLER).contracts[contractId]!.status).toBe('dispatched');
-    expect(Object.values(county.trade(THIRD).contracts)).toMatchObject([{ status: 'refunded' }]);
-    expect(left(THIRD)).toBe(BRICKS - 1);
-    // Taken back, there is nothing left anywhere.
-    const back = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'market_sell', {
-      action: 'withdraw',
-      offer_id: offerId,
-    });
-    expect(back, JSON.stringify(back)).toMatchObject({ ok: true });
-    await county.until(county.state.epoch + 2);
-    expect([left(BUYER), left(THIRD)]).toEqual([0, 0]);
+  test('what the counter cannot serve any more comes back, freight and all', async () => {
+    const { county } = await bricksOnTheCounter();
+    const heard = Object.values(county.trade(BUYER).elsewhere[SELLER]!.counters).find(
+      (one) => one.commodity === '五金件',
+    )!;
+    const counterId = `${SELLER}/${heard.offerId}`;
+    const most = heard.left;
+    const purse = () => county.town(THIRD).state.world.enterprises['grocery']!.balance;
+    // Both want all of them before either town can hear of the other.
+    buys(county, BUYER, counterId, most);
+    const had = purse();
+    buys(county, THIRD, counterId, most);
+    expect(purse()).toBeLessThan(had);
+    await county.until(16);
+    const fates = [BUYER, THIRD].map((town) => ordersOf(county, town)[0]!.status);
+    expect(fates.filter((one) => one === 'refunded')).toHaveLength(1);
     expect(audits(county)).toEqual([]);
   }, 60_000);
 
   test('a shop fills up there by itself when it lands cheaper than at the port', async () => {
-    const county = new County();
-    await county.until(9);
-    const offered = trade(county, SELLER, 'brickworks', {
-      action: 'intertown_sell',
-      commodity: '砖',
-      quantity: BRICKS,
-      unit_price_yuan: 10,
-      as_enterprise_id: 'brickworks',
-    });
-    expect(offered, JSON.stringify(offered)).toMatchObject({ ok: true });
-    await county.until(11);
+    const { county } = await bricksOnTheCounter();
     const HAS = 8;
     const keep = (units: number) =>
       county.call(BUYER, boss(county.town(BUYER), 'grocery'), 'set_shop_policy', {
@@ -287,25 +240,43 @@ describe('an offer to other towns', () => {
         buy_from: 'cheapest',
         skus: [{ commodity: '砖', retail_price_yuan: 900, target_shelf: 0, target_stock: units }],
       });
+    const orders = () => ordersOf(county, BUYER).filter((one) => one.commodity === '砖');
     const stock = () => county.town(BUYER).state.world.enterprises['grocery']!.inventory['砖'] ?? 0;
-    const orders = () => Object.values(county.trade(BUYER).contracts);
-    // An empty shelf is filled where goods are at hand, but for what it sells after the lorry came.
+    // An empty shelf is filled where goods are at hand.
     expect(keep(HAS)).toMatchObject({ ok: true });
-    await county.until(13);
-    expect([stock(), orders().map((one) => one.quantity)]).toEqual([HAS - 1, [1]]);
+    await county.until(19);
+    expect([stock(), orders()]).toEqual([HAS, []]);
     // What it is short of later can wait for the lorry; once ordered it is not ordered again.
-    expect(keep(HAS + BRICKS - 1)).toMatchObject({ ok: true });
-    await county.until(36);
-    expect([stock(), orders().map((one) => one.quantity)]).toEqual([
-      HAS + BRICKS - 1,
-      [1, BRICKS - 1],
-    ]);
+    expect(keep(HAS + BRICKS)).toMatchObject({ ok: true });
+    await county.until(48);
+    expect(orders().map((one) => one.quantity)).toEqual([BRICKS]);
+    expect(stock()).toBe(HAS + BRICKS);
+    expect(audits(county)).toEqual([]);
+  }, 60_000);
+});
+
+describe('what a town has open to everybody', () => {
+  test('a post is read next door, a notice on a wall is not', async () => {
+    const county = new County();
+    await county.until(9);
+    const writer = boss(county.town(SELLER), 'brickworks');
+    for (const args of [
+      { action: 'post', board_id: 'app-shops', title: '卖砖', text: '网上说的砖' },
+      { action: 'notice', text: '墙上贴的砖' },
+    ])
+      expect(county.call(SELLER, writer, 'post_public', args)).toMatchObject({ ok: true });
+    await county.until(12);
+    const read = JSON.stringify(
+      county.call(BUYER, boss(county.town(BUYER), 'grocery'), 'query_table', { topic: 'board' }),
+    );
+    expect(read).toContain('网上说的砖');
+    expect(read).not.toContain('墙上贴的砖');
     expect(audits(county)).toEqual([]);
   }, 60_000);
 });
 
 describe('a good somebody made', () => {
-  test('is offered, bought and known by its name in a town that never saw it', async () => {
+  test('is bought and known by its name in a town that never saw it', async () => {
     const county = new County();
     await county.until(9);
     const cook = boss(county.town(SELLER), 'noodle-shop');
@@ -333,18 +304,17 @@ describe('a good somebody made', () => {
     const page = firmBookOf(county.town(SELLER).state.world, 'noodle-shop')!.today;
     const [sauce] = Object.keys(page.made).filter((one) => one.startsWith('肉酱'));
     expect(page.opened[sauce!]).toBe(0);
-    does(SELLER, cook, 'port_or_intertown_trade', {
-      action: 'intertown_sell',
-      commodity: '肉酱',
-      quantity: 2,
-      unit_price_yuan: 20,
-      as_enterprise_id: 'noodle-shop',
+    does(SELLER, cook, 'set_shop_policy', {
+      firm_id: 'noodle-shop',
+      skus: [{ commodity: '肉酱', retail_price_yuan: 20, target_shelf: 2 }],
     });
-    await county.until(16);
+    await county.until(17);
     const buyer = boss(county.town(BUYER), 'grocery');
-    does(BUYER, buyer, 'port_or_intertown_trade', {
-      action: 'intertown_buy',
-      commodity: '肉酱',
+    const heard = Object.values(county.trade(BUYER).elsewhere[SELLER]!.counters).find((one) =>
+      one.commodity.startsWith('肉酱'),
+    )!;
+    does(BUYER, buyer, 'market_buy', {
+      item_or_offer_id: `${SELLER}/${heard.offerId}`,
       quantity: 2,
       as_enterprise_id: 'grocery',
     });
@@ -364,6 +334,114 @@ describe('a good somebody made', () => {
       '猪肉、蔬菜',
     );
     expect(audits(county)).toEqual([]);
+  }, 60_000);
+});
+
+describe('a visit to another town', () => {
+  const adultsAlone = ({ state }: OpenSocietyRuntime) =>
+    Object.keys(state.world.agents)
+      .sort()
+      .filter(
+        (id) =>
+          legalCapacityOf(state, id) === 'full' &&
+          familyOf(state, id).every((one) => legalCapacityOf(state, one.id) === 'full') &&
+          state.world.agents[id]!.balance > 50_000,
+      );
+  const isThere = (county: County, town: string, id: string) =>
+    county.town(town).state.residents[id] !== undefined &&
+    isResidentPresent(county.town(town).state.world, id);
+  const placeOf = (county: County, town: string, id: string) =>
+    readCivPresence(county.town(town).state.world)?.residents[id]?.status ?? 'present';
+
+  test('there and back by go_to, with an order on the road, through twenty-five power cuts', async () => {
+    const { county, counterId } = await bricksOnTheCounter();
+    const [visitor] = adultsAlone(county.town(BUYER)) as [string];
+    const home = county.town(BUYER).state.world.agents[visitor]!;
+    const total = home.balance;
+    const residence = home.residenceLocationId;
+    buys(county, BUYER, counterId, BRICKS);
+    await county.until(13);
+    const gone = county.call(BUYER, visitor, 'go_to', { destination: '岭口镇' });
+    expect(gone, JSON.stringify(gone)).toMatchObject({ ok: true });
+    let back: unknown;
+    for (let cuts = 0; cuts < 25; cuts += 1) {
+      await county.stopsBeforeCheckpoint();
+      await county.until(county.state.epoch + 1);
+      if (back === undefined && isThere(county, SELLER, visitor)) {
+        expect(placeOf(county, BUYER, visitor)).toBe('away');
+        // They read of what they have at home as theirs still, not as lost.
+        const there = county.town(SELLER);
+        const { visiting } = residentStanding(
+          there.state,
+          there.manifest,
+          visitor,
+          there['policies'](),
+        );
+        expect(visiting).toMatchObject({
+          homeTown: '城关镇（chengguan）',
+          residence: county.town(BUYER).state.world.locations[residence!]!.name,
+        });
+        expect(resultsToTell(there.state, visitor)).toEqual([]);
+        const answer = county.call(SELLER, visitor, 'go_to', { destination: '城关镇' });
+        // After the last bus it says when the next one goes, and they stay.
+        if (answer.ok) back = answer;
+        else expect(JSON.stringify(answer)).toContain('下一班');
+      }
+    }
+    expect(back).toBeDefined();
+    await county.until(county.state.epoch + 6);
+    expect(placeOf(county, BUYER, visitor)).toBe('present');
+    const { fares, returned } = Object.values(
+      readCivMigration(county.town(BUYER).state.world)!.journeys,
+    ).reduce(
+      (sum, { journey, status }) => ({
+        fares: sum.fares + journey.fareCents,
+        returned: sum.returned + (journey.returning && status === 'arrived' ? 1 : 0),
+      }),
+      { fares: 0, returned: 0 },
+    );
+    expect(returned).toBe(1);
+    expect(fares).toBeGreaterThan(0);
+    const now = county.town(BUYER).state.world.agents[visitor]!;
+    expect(now.residenceLocationId).toBe(residence);
+    expect(now.balance).toBeLessThanOrEqual(total);
+    expect(county.trade(BUYER).flows[SELLER]).toMatchObject({
+      arrived: { 砖: BRICKS },
+      escrowPaidCents: PRICE_CENTS,
+      refundsCents: 0,
+    });
+    expect(county.trade(SELLER).flows[BUYER]).toMatchObject({
+      dispatched: { 砖: BRICKS },
+      settlementsCents: PRICE_CENTS,
+    });
+    // Mail that comes again settles nothing twice.
+    const heads = Object.values(county.runtimes).map(({ journal }) => journal.headHash);
+    for (const envelope of civLedgerEnvelopes(county.ledger.records()).filter(
+      ({ deliverAt }) => deliverAt <= county.now(),
+    ))
+      for (const receipt of county.town(envelope.toTown).receiveFederationEnvelopes([envelope]))
+        expect(receipt).toMatchObject({
+          ok: false,
+          error: expect.stringContaining('civ-envelope-duplicate') as string,
+        });
+    expect(Object.values(county.runtimes).map(({ journal }) => journal.headHash)).toEqual(heads);
+    expect(audits(county)).toEqual([]);
+  }, 120_000);
+
+  test('what stands in the way is said before they set off', async () => {
+    const county = new County();
+    await county.until(19);
+    const runtime = county.town(BUYER);
+    const [visitor] = adultsAlone(runtime) as [string];
+    const late = county.call(BUYER, visitor, 'go_to', { destination: 'lingkou' });
+    expect(JSON.stringify(late)).toMatch(/last-bus-gone.*第 2 天 07:30/u);
+    await county.until(31);
+    const short = county.call(BUYER, visitor, 'go_to', {
+      destination: 'lingkou',
+      cash_yuan: 10_000_000,
+    });
+    expect(JSON.stringify(short)).toContain('migration:fare-short');
+    expect(runtime.state.residents[visitor]!.body?.intent?.status).not.toBe('active');
   }, 60_000);
 });
 
@@ -422,7 +500,7 @@ describe('moving to a neighbour town', () => {
         wardsOf(runtime, id).length === 0 &&
         tradesOf(runtime.state.world, id).length > 0,
     )!;
-  const settle = { action: 'migrate', move_kind: 'settle', to_town_id: SELLER };
+  const settle = { action: 'migrate', to_town_id: SELLER };
 
   /** The partner is at the station and sets off for good. */
   async function moves(county: County, mover: string, more: Record<string, unknown> = {}) {

@@ -422,7 +422,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       const importRes = callAi(
         rt,
         ownerId,
-        'port_or_intertown_trade',
+        'port_trade',
         { action: 'import', commodity: '大米', quantity: 5 },
         'b4-bundle-seed-import',
       );

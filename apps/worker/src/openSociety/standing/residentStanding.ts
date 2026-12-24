@@ -16,13 +16,20 @@
 import { whereTheTownLies } from '../aiNative/views/otherTowns';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { asAgentId } from '@aivilization/sim-core';
-import { formatTownClock, residentAgeDays, residentStage } from '@aivilization/society';
+import {
+  formatTownClock,
+  residentAgeDays,
+  residentStage,
+  type AtHome,
+} from '@aivilization/society';
 import {
   activeLoansByBorrower,
   charterProjectionOf,
+  civTownText,
   isAgentOnOutwork,
   outworkFareShort,
   outworkPhaseEtaAt,
+  readCivMigration,
   readOutworkByAgent,
   resolveAgentResidenceLocationId,
   type WorldCommandPolicies,
@@ -231,6 +238,7 @@ export function residentStanding(
   const outworkEtaAt = outworkRec === undefined ? undefined : outworkPhaseEtaAt(outworkRec);
   const awayOnOutwork = isAgentOnOutwork(w, actorId);
   const town = whereTheTownLies(w);
+  const visit = readCivMigration(w)?.sojourners[actorId];
   return {
     version: RESIDENT_STANDING_VERSION,
     name: identity?.displayName ?? actorId,
@@ -307,6 +315,10 @@ export function residentStanding(
       state.arrivedResidents !== undefined && Object.hasOwn(state.arrivedResidents, actorId)
         ? 'arrived'
         : 'founding',
+    /** They are out of their own town: where home is, and what is theirs there. */
+    ...(visit === undefined
+      ? {}
+      : { visiting: { homeTown: civTownText(w, visit.homeTown), roles: [], ...visit.atHome } }),
     acquaintances: acquaintances
       .slice(0, 8)
       .map((id) => ({ id, name: nameOf(state, manifest, id), relation: '开镇时就认识' })),
@@ -315,6 +327,21 @@ export function residentStanding(
   };
 }
 export type ResidentStanding = ReturnType<typeof residentStanding>;
+
+/** What stays theirs in town while they are out of it for a while, as they read of it there. */
+export function leftAtHome(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  policies: WorldCommandPolicies,
+): AtHome {
+  const { residence, job, roles } = residentStanding(state, manifest, actorId, policies);
+  return {
+    ...(residence === null ? {} : { residence: residence.name }),
+    ...(job === null ? {} : { job: job.occupation ?? '受雇' }),
+    roles: roles.map(({ title }) => title),
+  };
+}
 
 /**
  * `city.mine` (`town mine`): every role the caller holds, with what it governs, its entries and

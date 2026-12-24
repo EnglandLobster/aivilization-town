@@ -27,14 +27,14 @@ const trip = {
 };
 const back = { ...trip, fromTown: 'hewan', toTown: 'lingkou', returning: true, journeyId: 'back' };
 const order = {
-  contractId: 'a',
+  orderId: 'a',
   buyerTown: 'hewan',
   buyerEnterpriseId: 'shop',
   sellerTown: 'lingkou',
   sellerEnterpriseId: 'shop',
   commodity: '米',
   quantity: 3,
-  escrowCents: 450,
+  goodsCents: 450,
   freightCents: 30,
 };
 const event = (type: string, payload: object) => ({ type, payload });
@@ -68,7 +68,7 @@ test.each([0, 30])(
         const events =
           id === 'lingkou'
             ? [
-                event('InterTownContractAccepted', { side: 'seller', contract: order }),
+                event('InterTownOrderSent', { order }),
                 event('ResidentDepartedForTown', { journey: trip }),
                 event('ResidentArrivedFromTown', { journey: back, at: 30 }),
                 event('TownGazettePublished', { gazette: { values: { population: 1 }, asOf: 31 } }),
@@ -76,8 +76,8 @@ test.each([0, 30])(
               ]
             : id === 'hewan'
               ? [
-                  event('InterTownContractAccepted', { side: 'buyer', contract: order }),
-                  event('InterTownShipmentArrived', { contractId: 'a', at: 10 }),
+                  event('InterTownOrderPlaced', { order }),
+                  event('InterTownOrderArrived', { orderId: 'a', at: 10 }),
                   event('WagePaid', { agentId: 'lk:1', laborSeconds: 100 }),
                   event('ResidentArrivedFromTown', { journey: trip, at: 20 }),
                   event('WagePaid', { agentId: 'lk:1', laborSeconds }),

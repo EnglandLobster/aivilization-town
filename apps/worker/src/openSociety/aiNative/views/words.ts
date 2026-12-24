@@ -2,6 +2,7 @@
  * The `messages` and `board` tables.
  */
 import { canReadSpace, sayings } from '@aivilization/information';
+import { civTownText, readInterTownTradeState } from '@aivilization/world';
 import { buildSellerReputationIndex } from '../../marketReputation/view';
 import { formatTownTime, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
@@ -101,6 +102,28 @@ export function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
       content: d.content,
       updatedAt: formatTownTime(d.updatedAt, dayMs),
     }));
+  // The boards are online: what people in the other towns post is read here too.
+  const otherTownsPosts = Object.entries(readInterTownTradeState(state.world)?.elsewhere ?? {})
+    .flatMap(([town, heard]) =>
+      Object.values(heard.posts).map((post) => ({ ...post, town: civTownText(state.world, town) })),
+    )
+    .filter(
+      (post) =>
+        spaceIds.has(post.boardId) ||
+        (args.filter !== undefined &&
+          (matchesText(post.title, args.filter) ||
+            matchesText(post.text, args.filter) ||
+            matchesText(post.town, args.filter))),
+    )
+    .sort((a, b) => b.postedAt - a.postedAt)
+    .map((post) => ({
+      town: post.town,
+      spaceId: post.boardId,
+      title: post.title,
+      authorName: post.authorName,
+      content: post.text,
+      updatedAt: formatTownTime(post.postedAt, dayMs),
+    }));
   return {
     topic: 'board',
     asOf: formatTownTime(state.world.clock.now, dayMs),
@@ -108,5 +131,6 @@ export function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
     merchantHighlights: reputationIndex.merchantHighlights,
     spaces,
     posts,
+    ...(otherTownsPosts.length === 0 ? {} : { otherTownsPosts }),
   };
 }

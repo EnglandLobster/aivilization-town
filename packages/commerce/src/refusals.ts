@@ -34,16 +34,12 @@ declare module '@aivilization/sim-core' {
     'stay-too-long': null;
     'stock-short': { readonly commodity: string };
     'trade:commodity-unweighable': null;
-    'trade:escrow-insufficient': null;
-    'trade:offer-expired': null;
-    /** Fewer are left than asked for. */
-    'trade:offer-short': { readonly left: number };
-    'trade:offer-taken': null;
-    'trade:offer-unknown': null;
-    'trade:offer-withdrawn': null;
+    'trade:counter-empty': null;
+    /** Fewer are on the counter than asked for. */
+    'trade:counter-short': { readonly left: number };
     'trade:over-capacity': null;
+    'trade:price-went-up': null;
     'trade:route-unknown': null;
-    'trade:stock-short': null;
     'venue-full': null;
     'wait-for-seller-delivery': null;
     'offer-not-yours': null;

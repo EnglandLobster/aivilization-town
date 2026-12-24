@@ -20,6 +20,7 @@ import { guardianOf } from '@aivilization/society';
 import {
   agreementSettlementEvent,
   isAgentOnOutwork,
+  isResidentPresent,
   TOWN_PARTY,
   type TownDefinition,
   type WorldCommandPolicies,
@@ -130,7 +131,8 @@ export function guardianOfWard(
   if (recorded === TOWN_PARTY) return { guardianId: recorded, recorded: true };
   const adult = (id: string) =>
     id !== wardId && !gone.has(id) && living(state, id) && legalCapacityOf(state, id) === 'full';
-  const here = (id: string) => !isAgentOnOutwork(state.world, id);
+  const here = (id: string) =>
+    !isAgentOnOutwork(state.world, id) && isResidentPresent(state.world, id);
   const household = wardHousehold(state, definition, wardId);
   const familyOrder = [
     ...(household === undefined
@@ -138,11 +140,11 @@ export function guardianOfWard(
       : [...(household.partnerIds ?? []), ...[...household.memberIds].sort()]),
     ...(state.households === undefined ? [] : [...kinIdsOf(state.households, wardId)].sort()),
   ];
-  // The family's first adult in its order: one at home first, else one away on outwork.
+  // The family's first adult in its order: one at home first, else one who is out.
   const family = familyOrder.filter(adult);
   const next = family.find(here) ?? family[0];
   if (recorded !== undefined && living(state, recorded) && !gone.has(recorded))
-    // Away on outwork the guardianship stays theirs; the family's next adult at home feeds the
+    // Out of town for a while the guardianship stays theirs; the family's next adult at home feeds the
     // child meanwhile, writing no new record.
     return here(recorded)
       ? { guardianId: recorded, recorded: true }

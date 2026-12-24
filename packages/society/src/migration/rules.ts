@@ -2,6 +2,7 @@
  * `inter-town-migration-v1` pure rules (W5 block Ⅱ, RFC W5 D6, D9, D10, CV4). No clock, no state:
  * every input is a number or a list the caller read from committed facts.
  *
+ * - `boardingFrom`: from when a bus takes people on.
  * - `decideDeparture`: who may leave, in a fixed order of named refusals. The rule never weighs
  *   why someone leaves or where they go; it only checks the physical and legal facts (at the
  *   passenger station, not held by a court or an insolvency stay, no minor ward, no office or
@@ -24,8 +25,8 @@ import type {
 export type DepartureFacts = {
   /** Present in this town now (not travelling, not departed). */
   readonly present: boolean;
-  /** Here on a sojourn: they leave only by `migrate.return`. */
-  readonly sojourning: boolean;
+  /** The home of somebody visiting this town who is not on the way there. */
+  readonly visitingFrom?: string | undefined;
   /** Minor wards left with nobody. */
   readonly dependentIds: readonly string[];
   /** Public seats and active officer grants they hold. */
@@ -46,7 +47,7 @@ export type DepartureDecision =
 export function decideDeparture(facts: DepartureFacts): DepartureDecision {
   const refuse = (reason: MigrationRefusalReason): DepartureDecision => ({ ok: false, reason });
   if (!facts.present) return refuse('migration:in-journey');
-  if (facts.sojourning) return refuse('migration:sojourning');
+  if (facts.visitingFrom !== undefined) return refuse('migration:sojourning');
   if (facts.dependentIds.length > 0) return refuse('migration:dependents');
   if (facts.officesHeld.length > 0) return refuse('migration:office-held');
   if (!facts.atStation) return refuse('migration:not-at-station');
@@ -96,6 +97,9 @@ export function timetabledTrip(input: {
   const travelMs = Math.ceil((input.distanceKm / input.speedKmPerHour) * 3_600_000);
   return { departsAt: departsAt!, arrivesAt: departsAt! + travelMs };
 }
+
+/** A bus takes people on for the last ten minutes before it leaves. */
+export const boardingFrom = (departsAt: number): number => departsAt - 600_000;
 
 /** The portable bundle's digest: the same bundle gives the same digest in every town. */
 export function portableDigest(portable: PortableQualifications): string {

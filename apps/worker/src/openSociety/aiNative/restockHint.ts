@@ -20,7 +20,7 @@ export function restockHint(
   // The price shown is rounded to a cent, what is paid is not.
   const affordable = Math.min(quantity, Math.floor(balance / (ask + 0.5)));
   if (affordable >= 1)
-    return `port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${affordable}, as_enterprise_id="${id}")${affordable < quantity ? `，店里的钱 ${yuanText(balance)} 只够买这么多` : ''}`;
+    return `port_trade(action="import", commodity="${commodity}", quantity=${affordable}, as_enterprise_id="${id}")${affordable < quantity ? `，店里的钱 ${yuanText(balance)} 只够买这么多` : ''}`;
   const short = `店里只有 ${yuanText(balance)}，买不起一份${commodity}（口岸现价 ${yuanText(ask)}）`;
   if (String(firm.ownerAgentId) !== c.actorId) return `${short}，要等老板往店里加钱`;
   const own = c.state.world.agents[c.actorId]?.balance ?? 0;

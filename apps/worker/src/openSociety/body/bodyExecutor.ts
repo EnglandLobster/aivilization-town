@@ -116,12 +116,12 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
         );
         return;
       }
-      if ('done' in checked || !sameRequest(checked.plan, pending)) {
+      if (!('plan' in checked) || !sameRequest(checked.plan, pending)) {
         const reason = 'terms-changed' as const;
         const stopped = stopIntent(intent, reason, now, {
           step: pending.request.name,
           pending: pending.request.arguments,
-          recomputed: 'done' in checked ? null : checked.plan.arguments,
+          recomputed: 'plan' in checked ? checked.plan.arguments : null,
         });
         commitFinal(ports, actorId, stopped, pending.request.requestId, 'stopped', reason, now);
         return;
@@ -178,6 +178,7 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
       );
       return;
     }
+    if ('waitUntil' in next) return;
     if ('done' in next) {
       if (intent.leg + 1 >= intent.legs.length) {
         const completed = finishIntent(intent, 'completed', now);

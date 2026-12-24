@@ -325,7 +325,7 @@ export function buildFreightSupplyView(state: OpenSocietyState): FreightSupplyVi
       ? `本镇现货在售「运输服务」共 ${totalShelfStock} 份；跨镇/出口或企业生产可直接向运输队采购。`
       : totalWarehouseStock > 0
         ? `本镇运输队仓库有 ${totalWarehouseStock} 份「运输服务」待上架；店主上架后可供全镇购买。`
-        : '本镇「运输服务」库存不足；可前往运输队应聘/排班（haul-freight），或暂用 port_or_intertown_trade(action="import", commodity= "运输服务", quantity= ...) 应急。';
+        : '本镇「运输服务」库存不足；可前往运输队应聘/排班（haul-freight），或暂用 port_trade(action="import", commodity= "运输服务", quantity= ...) 应急。';
 
   return {
     commodity: '运输服务',

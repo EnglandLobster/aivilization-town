@@ -118,7 +118,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const importRes = runTool(
       runtime,
       seller!,
-      'port_or_intertown_trade',
+      'port_trade',
       { action: 'import', commodity: '大米', quantity: 5 },
       'gig-seed-rice',
     );

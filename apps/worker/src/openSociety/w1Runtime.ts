@@ -174,10 +174,12 @@ function portTradesOf(event: WorldEvent): readonly PortTrade[] {
         .filter(({ mode }) => mode === 'port-v3')
         .map(({ commodity, quantity }) => ({ commodity, direction: 'import', quantity, at }));
     }
-    case 'InterTownShipmentArrived':
+    case 'InterTownOrderArrived':
       return [{ ...event.payload, direction: 'fromTowns' }];
-    case 'InterTownShipmentDispatched':
-      return [{ ...event.payload, direction: 'toTowns' }];
+    case 'InterTownOrderSent': {
+      const { order, at } = event.payload;
+      return [{ commodity: order.commodity, quantity: order.quantity, at, direction: 'toTowns' }];
+    }
     default:
       return [];
   }

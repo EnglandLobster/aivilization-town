@@ -365,7 +365,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         [GRAIN, 16],
         [GREENS, 12],
       ] as const)
-        await ctx.mustOk(cook, 'port_or_intertown_trade', {
+        await ctx.mustOk(cook, 'port_trade', {
           action: 'import',
           commodity,
           quantity,
@@ -608,13 +608,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         `the shift does not add up: ${JSON.stringify(world().enterprises[firmId]!.inventory)}`,
       );
       // A shift stopped half way: the batches done are there, the materials of the others back.
-      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+      await ctx.mustOk(cook, 'port_trade', {
         action: 'import',
         commodity: GRAIN,
         quantity: 6,
         as_enterprise_id: firmId,
       });
-      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+      await ctx.mustOk(cook, 'port_trade', {
         action: 'import',
         commodity: GREENS,
         quantity: 4,
@@ -648,7 +648,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const cold = await tryOut({ ...cooked, recipe_name: '丁', firm_id: firmId });
       need(!cold.ok && cold.content.includes('电'), `heated without power: ${cold.content}`);
       const uncooked = held(cook, GRAIN);
-      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+      await ctx.mustOk(cook, 'port_trade', {
         action: 'import',
         commodity: GRAIN,
         quantity: 2,
@@ -674,7 +674,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         [GRAIN, 8],
         [GREENS, 5],
       ] as const)
-        await ctx.mustOk(eater, 'port_or_intertown_trade', {
+        await ctx.mustOk(eater, 'port_trade', {
           action: 'import',
           commodity,
           quantity,
@@ -805,7 +805,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         );
       }
 
-      await ctx.mustOk(founder, 'port_or_intertown_trade', {
+      await ctx.mustOk(founder, 'port_trade', {
         action: 'import',
         commodity: '大米',
         quantity: 2,
@@ -924,13 +924,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         ({ placeId }) => !taken.has(placeId),
       )!;
       await manage(a, { action: 'move', firm_id: firmId, place_id: empty.placeId });
-      await ctx.mustOk(a, 'port_or_intertown_trade', {
+      await ctx.mustOk(a, 'port_trade', {
         action: 'import',
         commodity: '大米',
         quantity: 10,
         as_enterprise_id: firmId,
       });
-      const outsider = await ctx.call(b, 'port_or_intertown_trade', {
+      const outsider = await ctx.call(b, 'port_trade', {
         action: 'import',
         commodity: '大米',
         quantity: 1,
@@ -988,7 +988,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       need(last().status === 'open', 'whoever runs it paid a partner on their own word');
       await answer(c, last().id, false);
-      const wholesale = await ctx.call(a, 'port_or_intertown_trade', {
+      const wholesale = await ctx.call(a, 'port_trade', {
         action: 'import',
         commodity: '大米',
         quantity: 200,
@@ -1116,7 +1116,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // Whatever way one of them tries it alone, nothing moves.
       for (const [tool, args] of [
         [
-          'port_or_intertown_trade',
+          'port_trade',
           { action: 'import', commodity: '大米', quantity: 1, as_enterprise_id: purseId },
         ],
         [
@@ -1464,7 +1464,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         if (about(id, what).length > 0) throw new Error(`${id} was told twice of 「${what}」`);
       };
 
-      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+      await ctx.mustOk(cook, 'port_trade', {
         action: 'import',
         commodity: '大米',
         quantity: 4,
@@ -1532,7 +1532,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const stranger = Object.keys(world().agents).find(
         (id) => isGrown(id) && home(id) !== home(cook),
       )!;
-      await ctx.mustOk(cook, 'port_or_intertown_trade', {
+      await ctx.mustOk(cook, 'port_trade', {
         action: 'import',
         commodity: '大米',
         quantity: 4,

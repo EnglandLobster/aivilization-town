@@ -1,142 +1,117 @@
 /**
- * W5 block Ⅰ's event vocabulary: inter-town trade (RFC W5 §5).
- *
- * The one applier is
- * `interTownTradeApplier.ts`. An outbound fact carries its whole envelope(s), committed with the act
- * itself (D4: the outbox is the town's journal); an inbound fact names the envelope it received and
- * carries every fact a replay needs, so a town replays without any other town's files (D5).
- * Money is integer cents.
- *
- * Types and frozen constants only.
+ * What passes between towns in public: what each has open (its counters and its boards), and the
+ * orders people place at the counters of another town. The one applier is `interTownTradeApplier.ts`.
+ * An outbound fact carries its whole envelope(s), committed with the act itself (the outbox is the
+ * town's journal); an inbound fact names the envelope it received and carries every fact a replay
+ * needs, so a town replays without any other town's files. Money is integer cents.
  */
-import type { CivEnvelope, EventEnvelope } from '@aivilization/sim-core';
-import type { InterTownContract, InterTownOffer } from '@aivilization/commerce';
+import type { CivEnvelope } from '@aivilization/sim-core';
+import type { CounterElsewhere, InterTownOrder } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { MadeGood } from './industryProjection';
 import type { InterTownParty } from './interTownAccounting';
+import type { PassersByServedPayload } from './events';
 
-export type InterTownOfferPostedPayload = {
-  readonly offer: InterTownOffer;
+/** A post on one of a town's online boards, as it stood when that town told of it. */
+export type PostElsewhere = {
+  readonly postId: string;
+  readonly boardId: string;
+  readonly title: string;
+  readonly text: string;
+  readonly authorId: string;
+  readonly authorName: string;
+  readonly postedAt: number;
+};
+
+/** What changed in what a town has open to everybody, since it last told. */
+export type TownPublicChange = {
+  readonly counters: readonly CounterElsewhere[];
+  /** Counters that sell nothing now. */
+  readonly countersGone: readonly string[];
+  readonly posts: readonly PostElsewhere[];
+  readonly postsGone: readonly string[];
+};
+
+export type TownPublicSentPayload = TownPublicChange & {
   readonly envelopes: readonly CivEnvelope[];
   readonly at: number;
 };
-/** Fewer are left of an offer, or none: some were sold, or the seller took it back. */
-export type InterTownOfferChangedPayload = {
-  readonly offerId: string;
-  readonly sellerId: string;
-  readonly left: number;
-  /** The seller took it back. */
-  readonly withdrawn?: true;
-  /** Seller side: one `trade.offer-changed` per town that has not heard yet; receiver side: none. */
-  readonly envelopes: readonly CivEnvelope[];
-  /** Receiver side: the envelope that brought the news. */
-  readonly envelopeId?: string;
-  readonly at: number;
-};
-export type InterTownOfferReceivedPayload = {
+export type TownPublicCamePayload = TownPublicChange & {
   readonly envelopeId: string;
-  readonly offer: InterTownOffer;
-  /** What it is, when somebody there made it: this town knows the good from now on. */
+  readonly fromTown: string;
+  /** When they wrote it. */
+  readonly saidAt: number;
+  /** What the goods are, when somebody there made them: this town knows them from now on. */
   readonly made?: readonly MadeGood[];
   readonly at: number;
 };
-export type InterTownContractAcceptedPayload = {
-  /** `buyer`: the price left the buyer for escrow; `seller`: the acceptance arrived. */
-  readonly side: 'buyer' | 'seller';
-  readonly contract: InterTownContract;
-  /** Buyer side: the price and the freight leaving the buyer (`interTownAccounting.ts`). */
-  readonly transactions?: readonly AccountingTransaction[];
-  readonly envelopeId?: string;
-  readonly envelope?: CivEnvelope;
+/** Buyer's town: the price goes along with the order, the freight to the carrier. */
+export type InterTownOrderPlacedPayload = {
+  readonly order: InterTownOrder;
+  readonly transactions: readonly AccountingTransaction[];
+  readonly envelope: CivEnvelope;
   readonly at: number;
 };
-export type InterTownContractRefusedPayload = {
-  readonly contractId: string;
-  readonly offerId: string;
-  readonly reason: string;
-  readonly envelopeId?: string;
-  readonly envelope?: CivEnvelope;
-  readonly at: number;
-};
-export type InterTownShipmentDispatchedPayload = {
-  readonly contractId: string;
-  readonly shipmentId: string;
-  readonly sellerId: string;
-  readonly commodity: string;
-  readonly quantity: number;
+/** Seller's town: served at the counter like anybody from outside, and sent with the next lorry. */
+export type InterTownOrderSentPayload = {
+  readonly order: InterTownOrder;
+  readonly servings: PassersByServedPayload['servings'];
   readonly weightKg: number;
   readonly routeId: string;
-  /** When the lorry that takes it leaves, and when it is there. */
   readonly departsAt: number;
   readonly arrivesAt: number;
+  /** The road it uses, `<routeId>:<service day of the departure>`. */
+  readonly capacityKey: string;
+  readonly envelopeId: string;
   readonly envelope: CivEnvelope;
-  /** Block Ⅰ (optional): the capacity it uses, `<routeId>:<service day of the departure>`. */
-  readonly capacityKey?: string;
   readonly at: number;
 };
-export type InterTownShipmentArrivedPayload = {
+/** Seller's town: the counter could not serve it; the money goes back. */
+export type InterTownOrderRefusedPayload = {
+  readonly orderId: string;
+  readonly offerId: string;
+  readonly reason: string;
   readonly envelopeId: string;
-  readonly contractId: string;
-  readonly shipmentId: string;
-  readonly buyerId: string;
+  readonly envelope: CivEnvelope;
+  readonly at: number;
+};
+export type InterTownOrderArrivedPayload = {
+  readonly envelopeId: string;
+  readonly orderId: string;
+  readonly fromTown: string;
   readonly commodity: string;
   readonly quantity: number;
   /** Whose stock it goes to; absent: neither the firm nor the person that bought it is here. */
   readonly receiver?: InterTownParty;
-  /** This town's freight station. */
   readonly stationId: string;
-  /** The `trade.settlement` envelope releasing escrow to the seller. */
-  readonly envelope?: CivEnvelope;
-  /** Block Ⅰ (optional): the seller's town. */
-  readonly counterpartyTown?: string;
   readonly at: number;
 };
-export type InterTownSettlementReceivedPayload = {
+export type InterTownOrderRefundedPayload = {
   readonly envelopeId: string;
-  readonly contractId: string;
-  readonly sellerId: string;
-  readonly amountCents: number;
+  readonly orderId: string;
+  readonly fromTown: string;
+  /** Why the counter could not serve it (a refusal code). */
+  readonly why: string;
   readonly transactions: readonly AccountingTransaction[];
-  /** Block Ⅰ (optional): the buyer's town the settlement came from (BoP v5 counterparty). */
-  readonly counterpartyTown?: string;
   readonly at: number;
 };
-export type InterTownEscrowRefundedPayload = {
-  readonly envelopeId: string;
-  readonly contractId: string;
-  readonly buyerId: string;
-  readonly amountCents: number;
-  /** Why the seller's town would not send it (a refusal code). */
-  readonly why?: string;
-  /** How many are left of the offer, by the seller's town. */
-  readonly offerLeft: number;
-  readonly transactions: readonly AccountingTransaction[];
-  /** Block Ⅰ (optional): the seller's town the refund came from (BoP v5 counterparty). */
-  readonly counterpartyTown?: string;
-  readonly at: number;
-};
-
-export const INTER_TOWN_TRADE_EVENT_TYPES = [
-  'InterTownOfferPosted',
-  'InterTownOfferChanged',
-  'InterTownOfferReceived',
-  'InterTownContractAccepted',
-  'InterTownContractRefused',
-  'InterTownShipmentDispatched',
-  'InterTownShipmentArrived',
-  'InterTownSettlementReceived',
-  'InterTownEscrowRefunded',
-] as const;
-export type InterTownTradeEventType = (typeof INTER_TOWN_TRADE_EVENT_TYPES)[number];
 
 export type InterTownTradeEventPayloadByType = {
-  readonly InterTownOfferPosted: InterTownOfferPostedPayload;
-  readonly InterTownOfferChanged: InterTownOfferChangedPayload;
-  readonly InterTownOfferReceived: InterTownOfferReceivedPayload;
-  readonly InterTownContractAccepted: InterTownContractAcceptedPayload;
-  readonly InterTownContractRefused: InterTownContractRefusedPayload;
-  readonly InterTownShipmentDispatched: InterTownShipmentDispatchedPayload;
-  readonly InterTownShipmentArrived: InterTownShipmentArrivedPayload;
-  readonly InterTownSettlementReceived: InterTownSettlementReceivedPayload;
-  readonly InterTownEscrowRefunded: InterTownEscrowRefundedPayload;
+  readonly TownPublicSent: TownPublicSentPayload;
+  readonly TownPublicCame: TownPublicCamePayload;
+  readonly InterTownOrderPlaced: InterTownOrderPlacedPayload;
+  readonly InterTownOrderSent: InterTownOrderSentPayload;
+  readonly InterTownOrderRefused: InterTownOrderRefusedPayload;
+  readonly InterTownOrderArrived: InterTownOrderArrivedPayload;
+  readonly InterTownOrderRefunded: InterTownOrderRefundedPayload;
 };
+export const INTER_TOWN_TRADE_EVENT_TYPES = [
+  'TownPublicSent',
+  'TownPublicCame',
+  'InterTownOrderPlaced',
+  'InterTownOrderSent',
+  'InterTownOrderRefused',
+  'InterTownOrderArrived',
+  'InterTownOrderRefunded',
+] as const satisfies readonly (keyof InterTownTradeEventPayloadByType)[];
+export type InterTownTradeEventType = (typeof INTER_TOWN_TRADE_EVENT_TYPES)[number];

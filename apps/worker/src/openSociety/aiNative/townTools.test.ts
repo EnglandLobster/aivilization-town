@@ -322,7 +322,7 @@ describe('trade', () => {
   });
 
   test('port trade honours the price limit before anything is ordered', () => {
-    const over = run('port_or_intertown_trade', {
+    const over = run('port_trade', {
       action: 'import',
       commodity: '茶叶',
       quantity: 1,
@@ -330,7 +330,7 @@ describe('trade', () => {
     });
     expect(refused(over).error).toBe('price-above-cap');
     expect(over.calls).toEqual([]);
-    const { calls } = run('port_or_intertown_trade', {
+    const { calls } = run('port_trade', {
       action: 'import',
       commodity: '茶叶',
       quantity: 10,

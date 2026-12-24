@@ -248,6 +248,7 @@ export function applyInterTownMigrationEvent(
           homeTown: journey.fromTown,
           since: at,
           journeyId: journey.journeyId,
+          ...(person.atHome === undefined ? {} : { atHome: person.atHome }),
         };
       else delete sojourners[journey.actorId];
       const arrived = moveMoney(

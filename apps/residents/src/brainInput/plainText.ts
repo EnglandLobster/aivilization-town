@@ -47,6 +47,7 @@ const BODY_STOP: Readonly<Record<string, string>> = {
   'seats-full': '：车坐满了',
   'service-suspended': '：车停运了',
   'departure-cancelled': '：班次取消了',
+  'bus-missed': '：班车已经开走了，要坐就再 go_to 一次，等下一班',
   'out-of-stock': '：没有货了',
   'insufficient-funds': '：钱不够',
   'state-drifted': '：情况变了',

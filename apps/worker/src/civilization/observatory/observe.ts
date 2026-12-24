@@ -155,12 +155,8 @@ function observeTown(townId: string, root: string): TownRead {
   for (const commit of commits)
     for (const event of commit.worldEvents ?? []) {
       const payload = event.payload as Record<string, unknown>;
-      if (event.type === 'InterTownSettlementReceived') {
-        const amt = payload['amountCents'];
-        if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0) {
-          interTownTradeVolumeCents += Math.round(amt);
-        }
-      }
+      if (event.type === 'InterTownOrderSent')
+        interTownTradeVolumeCents += event.payload.order.goodsCents;
       if (event.type === 'PassersByServed') {
         const servings = payload['servings'];
         if (Array.isArray(servings)) {

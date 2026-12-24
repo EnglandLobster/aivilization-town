@@ -2,7 +2,7 @@
  * What passed between a town and the others, told from the town's own committed events: goods bought
  * and sold, letters, money sent, people who came and went. For the story only (`story.ts`).
  */
-import type { InterTownContractAcceptedPayload, WorldEvent } from '@aivilization/world';
+import type { InterTownOrderPlacedPayload, WorldEvent } from '@aivilization/world';
 
 export type Crossing = {
   readonly at: number;
@@ -13,7 +13,7 @@ export type Crossing = {
   /** Told once of the two towns that saw it, when all of them are told together. */
   readonly told: boolean;
 };
-type Contract = InterTownContractAcceptedPayload['contract'];
+type Order = InterTownOrderPlacedPayload['order'];
 type Journey = Extract<WorldEvent, { type: 'ResidentDepartedForTown' }>['payload']['journey'];
 type Letter = {
   readonly personId: string;
@@ -40,12 +40,12 @@ export function crossingsIn(
   names: { readonly who: (id: string) => string; readonly town: (id: string) => string },
 ): readonly Crossing[] {
   const { who, town } = names;
-  const contracts = new Map<string, Contract & { readonly side: 'buyer' | 'seller' }>();
-  const goods = ({ commodity, quantity }: Contract) => `${commodity} ×${quantity}`;
-  const buyer = (one: Contract) => who(one.buyerEnterpriseId ?? one.buyerId);
+  const orders = new Map<string, Order>();
+  const goods = ({ commodity, quantity }: Order) => `${commodity} ×${quantity}`;
+  const buyer = (one: Order) => who(one.buyerEnterpriseId ?? one.buyerId);
   const moved = ({ actorId, fromTown, toTown, mode, returning, cashCents }: Journey) => ({
     who: who(actorId),
-    how: returning ? '回家' : mode === 'settle' ? '搬家' : '去暂住',
+    how: returning ? '回家' : mode === 'settle' ? '搬家' : '出门',
     road: `从${town(fromTown)}到${town(toTown)}`,
     cash: yuan(cashCents),
   });
@@ -53,57 +53,42 @@ export function crossingsIn(
   for (const { at, event } of events) {
     const tell = (kind: Crossing['kind'], people: readonly string[], text: string, told: boolean) =>
       out.push({ at, kind, people, text, told });
-    const trade = (contractId: string, text: (one: Contract) => string) => {
-      const one = contracts.get(contractId);
-      if (one !== undefined)
-        tell(
-          'trade',
-          [one.side === 'buyer' ? one.buyerId : one.sellerId],
-          text(one),
-          one.side === 'buyer',
-        );
+    /** Told by the buyer's town, which sees an order from beginning to end. */
+    const bought = (orderId: string, text: (one: Order) => string) => {
+      const one = orders.get(orderId);
+      if (one !== undefined) tell('trade', [one.buyerId], text(one), true);
     };
     switch (event.type) {
-      case 'InterTownOfferPosted': {
-        const { offer } = event.payload;
-        tell(
-          'trade',
-          [offer.sellerId],
-          `${who(offer.sellerEnterpriseId ?? offer.sellerId)} 向别的镇挂出 ${offer.commodity} ×${offer.quantity}，每份 ${yuan(offer.unitPriceCents)}`,
-          true,
+      case 'InterTownOrderPlaced': {
+        const { order } = event.payload;
+        orders.set(order.orderId, order);
+        bought(
+          order.orderId,
+          (one) =>
+            `${buyer(one)} 向${town(one.sellerTown)}的 ${who(one.sellerEnterpriseId ?? one.sellerId)} 订了 ${goods(one)}，货款 ${yuan(one.goodsCents)}，运费 ${yuan(one.freightCents)}`,
         );
         break;
       }
-      case 'InterTownContractAccepted': {
-        const { contract, side } = event.payload;
-        contracts.set(contract.contractId, { ...contract, side });
-        if (side === 'buyer')
-          trade(
-            contract.contractId,
-            (one) =>
-              `${buyer(one)} 向${town(one.sellerTown)}订了 ${goods(one)}，货款 ${yuan(one.escrowCents)}`,
-          );
+      case 'InterTownOrderSent': {
+        const { order } = event.payload;
+        tell(
+          'trade',
+          [order.sellerId],
+          `卖给${town(order.buyerTown)}的 ${goods(order)} 从柜台发走，货款 ${yuan(order.goodsCents)}`,
+          false,
+        );
         break;
       }
-      case 'InterTownShipmentDispatched':
-        trade(event.payload.contractId, (one) => `${goods(one)} 发往${town(one.buyerTown)}`);
-        break;
-      case 'InterTownShipmentArrived':
-        trade(
-          event.payload.contractId,
+      case 'InterTownOrderArrived':
+        bought(
+          event.payload.orderId,
           (one) => `${buyer(one)} 从${town(one.sellerTown)}买的 ${goods(one)} 到了`,
         );
         break;
-      case 'InterTownSettlementReceived':
-        trade(
-          event.payload.contractId,
-          (one) => `卖给${town(one.buyerTown)}的 ${goods(one)} 收到货款 ${yuan(one.escrowCents)}`,
-        );
-        break;
-      case 'InterTownEscrowRefunded':
-        trade(
-          event.payload.contractId,
-          (one) => `${buyer(one)} 向${town(one.sellerTown)}订的 ${goods(one)} 没有货，钱退回来了`,
+      case 'InterTownOrderRefunded':
+        bought(
+          event.payload.orderId,
+          (one) => `${buyer(one)} 向${town(one.sellerTown)}订的 ${goods(one)} 没买成，钱退回来了`,
         );
         break;
       case 'TownMailSent': {

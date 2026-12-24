@@ -60,17 +60,15 @@ function heldHereBlocker(input: {
   if (title !== undefined)
     return refusal('leave-town:owns-property', { propertyId: title.propertyId });
   // A firm's own dealings with other towns go on without them.
-  const underWay = Object.values(readInterTownTradeState(w)?.contracts ?? {}).find((contract) =>
-    contract.side === 'buyer'
-      ? contract.buyerId === id &&
-        contract.buyerEnterpriseId === undefined &&
-        contract.status === 'accepted'
-      : contract.sellerId === id &&
-        contract.sellerEnterpriseId === undefined &&
-        contract.status === 'dispatched',
+  const underWay = Object.values(readInterTownTradeState(w)?.orders ?? {}).find(
+    (order) =>
+      order.side === 'buyer' &&
+      order.buyerId === id &&
+      order.buyerEnterpriseId === undefined &&
+      order.status === 'ordered',
   );
   if (underWay !== undefined)
-    return refusal('leave-town:goods-on-the-way', { contractId: underWay.contractId });
+    return refusal('leave-town:goods-on-the-way', { orderId: underWay.orderId });
   return undefined;
 }
 

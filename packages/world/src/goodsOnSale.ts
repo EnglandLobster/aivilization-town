@@ -28,6 +28,10 @@ export function servingOf(
   offer: Offer,
   quantity: number,
   eventId: string,
+  from: { readonly accountId: string; readonly reason: string } = {
+    accountId: OUTSIDER_FLOW_ACCOUNT,
+    reason: 'passers-by-purchase',
+  },
 ): PassersByServedPayload['servings'][number] {
   const amount = roundCents(offer.unitPrice * quantity);
   return {
@@ -39,8 +43,8 @@ export function servingOf(
     amount,
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${offer.id}`,
-      reason: 'passers-by-purchase',
-      from: { accountId: OUTSIDER_FLOW_ACCOUNT, sector: 'external' },
+      reason: from.reason,
+      from: { accountId: from.accountId, sector: 'external' },
       to:
         offer.sellerAccount === undefined
           ? economicAccount('agent', offer.sellerId)

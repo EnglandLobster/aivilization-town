@@ -27,7 +27,7 @@ import {
   execFulfillOrder,
   execMarketBuy,
   execMarketSell,
-  execPortOrIntertownTrade,
+  execPortTrade,
   execTransferPay,
 } from './executors/trade';
 import { execGoTo, execLeaveTown } from './executors/travel';
@@ -62,7 +62,7 @@ const EXECUTORS: Executors = {
   transfer_pay: execTransferPay,
   market_buy: execMarketBuy,
   market_sell: execMarketSell,
-  port_or_intertown_trade: execPortOrIntertownTrade,
+  port_trade: execPortTrade,
   fulfill_order: execFulfillOrder,
   job_employment: execJobEmployment,
   manage_enterprise: execManageEnterprise,

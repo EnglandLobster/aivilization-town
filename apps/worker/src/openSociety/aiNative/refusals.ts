@@ -447,24 +447,23 @@ const WORDS: Dictionary = {
     next: '先结婚：propose_agreement(template="marriage", to_person="<对方>", text="…")。',
   },
   'couple:relatives': { message: '你们是近亲，不能结婚。' },
-  'leave-town:goods-on-the-way': ({ contractId }) => ({
-    message: `你和邻镇的一笔买卖 ${contractId} 还在路上，货到款清以后才能走。`,
+  'leave-town:goods-on-the-way': ({ orderId }) => ({
+    message: `你在邻镇买的货 ${orderId} 还在路上，到了以后才能走。`,
   }),
-  'migration:dependents': {
-    message: '你监护着未成年的孩子，不能丢下孩子出去暂住。',
-    next: '要带孩子一起走，就迁过去：leave_town(action="migrate", move_kind="settle", to_town_id="<镇>", with_children=true)。',
-  },
+  'migration:dependents': ({ wardIds }) => ({
+    message: `你走了，${wardIds.join('、')} 在镇上没有大人照看，不能丢下孩子出门；没有动身。`,
+    next: '家里有别的大人在镇上时再去。',
+  }),
   'migration:children': ({ wardIds }) => ({
     message: `你监护着 ${wardIds.join('、')}，迁走前要说孩子跟不跟你走；还没有动身。`,
     next: '带走填 with_children=true（车票按人头算）；填 false 就留给家里别的大人，没有大人就由镇上照看。',
   }),
   'migration:office-held': { message: '你还担任公职，任期内不能去别的镇。' },
-  'migration:sojourning': {
-    message: '你是来本镇暂住的，户口在老家；要先回老家，再从那里去别的镇。',
-    next: 'leave_town(action="migrate", move_kind="return")。',
-  },
+  'migration:sojourning': ({ homeTown }) => ({
+    message: `你的家在${homeTown}，从这里只能坐车回去，到了家再去别的镇。`,
+    next: `go_to(destination="${/（(.+)）/u.exec(homeTown)?.[1] ?? homeTown}")。`,
+  }),
   'migration:in-journey': { message: '你正在路上，到了才能再动身。' },
-  'migration:not-away': { message: '你不是暂住在这里的人，没有要回的老家。' },
   'migration:no-route': {
     message: '本镇没有去那个镇的路线。',
     next: '有车去的镇和它们的 ID 见 query_table(topic="places")。',
@@ -473,8 +472,9 @@ const WORDS: Dictionary = {
     message: '去别的镇要在客运站上车，你不在那里。',
     next: `先调用 go_to(destination="${placeId}")。`,
   }),
-  'migration:fare-short': ({ fareCents }, { yuan }) => ({
-    message: `钱不够：车费 ${yuan(fareCents)}，要在随身带的钱以外另付。`,
+  'migration:fare-short': ({ fareCents, cashCents }, { yuan }) => ({
+    message: `钱不够：车票 ${yuan(fareCents)}${cashCents > 0 ? `，加上你要带的 ${yuan(cashCents)}` : ''}，手里的现金不够；没有动身。`,
+    next: MONEY,
   }),
   'migration:invalid-request': { message: '没有说清去哪个镇、带多少钱。' },
   'leave-town:not-at-gate': ({ placeId }) => ({
@@ -584,15 +584,11 @@ const WORDS: Dictionary = {
     next: '不想卖了就用 market_sell(action="withdraw", offer_id="<挂单ID>") 撤回来。',
   },
   ...same(['invalid-stay', 'stay-too-long'], { message: '停留时间太长了，少待一会儿。' }),
-  'trade:offer-short': ({ left }) => ({ message: `那笔挂单只剩 ${left} 份了。` }),
+  'trade:counter-short': ({ left }) => ({ message: `那个柜台上只剩 ${left} 份了。` }),
   'trade:commodity-unweighable': { message: '这种商品走不了跨镇货运。' },
   'trade:route-unknown': { message: '还没有通往那个镇的货运线路。' },
-  ...same(
-    ['trade:offer-unknown', 'trade:offer-withdrawn', 'trade:offer-taken', 'trade:offer-expired'],
-    { message: '这笔跨镇挂单已经不在了。', next: MARKET },
-  ),
-  'trade:escrow-insufficient': { message: '余额不够付货款加运费。', next: MONEY },
-  'trade:stock-short': { message: '库存不够挂这么多。' },
+  'trade:counter-empty': { message: '邻镇那个柜台现在没有货。', next: MARKET },
+  'trade:price-went-up': { message: '邻镇那个柜台涨价了。', next: MARKET },
   'trade:over-capacity': { message: '跨镇货运今天没有运力了，明天再试。' },
   'order-not-found': {
     message: '没有这张单，或它不是你的买卖。',
@@ -1014,7 +1010,7 @@ const WORDS: Dictionary = {
     BUSY[activity]?.(endTime(until)) ?? BUSY_AT_WORK(endTime(until)),
   'firm-lacks-inputs': ({ commodities }) => ({
     message: `企业缺原料，没有开工${commodities.length === 0 ? '。' : `：${commodities.join('、')}。`}`,
-    next: '用 port_or_intertown_trade(action="import", commodity="<原料>", quantity=<数量>, as_enterprise_id="<企业ID>") 或 market_buy 进货后再来。',
+    next: '用 port_trade(action="import", commodity="<原料>", quantity=<数量>, as_enterprise_id="<企业ID>") 或 market_buy 进货后再来。',
   }),
   'online-order-waits-at': ({ placeId }) => ({
     message: '包裹到了，要到取件点拿。',

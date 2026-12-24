@@ -186,6 +186,12 @@ async function prepare() {
     execFileSync('git', ['-C', package_, ...args], { encoding: 'utf8' }).trim();
   if (git('status', '--porcelain') !== '') fail('the working tree has changes: commit them first');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // The one piece is made of what the packages were last built to: built now, it is this commit.
+  // Started from anywhere: both builds put their files by the directory they run in.
+  process.chdir(package_);
+  execFileSync('pnpm', ['--filter', '@aivilization/residents...', 'build'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
   const { build } = await import('tsup');
   await build({
     config: false,

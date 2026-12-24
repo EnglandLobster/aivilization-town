@@ -488,7 +488,7 @@ export const TOWN_TOOLS = [
   {
     name: 'transfer_pay',
     description:
-      'Give someone money or goods, one way: nothing comes back. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement(sale).',
+      'Give someone money or goods, one way: nothing comes back. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement, sale.',
     parameters: {
       type: 'object',
       properties: {
@@ -927,7 +927,7 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_property',
     description:
-      'Move, leave or upgrade your home, connect utilities, sell or pledge property. To rent: propose_agreement(rent).',
+      'Move, leave or upgrade your home, connect utilities, sell or pledge property. To rent: propose_agreement, rent.',
     parameters: {
       type: 'object',
       properties: {

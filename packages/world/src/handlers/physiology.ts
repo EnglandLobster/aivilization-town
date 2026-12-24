@@ -49,7 +49,7 @@ import { goodCoordinates } from '../industryProjection';
 import { clinicFeePayload } from '../clinicCare';
 import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
-import { applyWorldEvent } from '../projection';
+import { applyWorldEvent, resolveAgentResidenceLocationId } from '../projection';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
 import { agentMoodEfficiency } from '../mood';
 import { readOutworkByAgent } from '../outwork';
@@ -107,7 +107,15 @@ export function handleAgentEatCommand(input: {
   }
 
   const payload = payloadResult.payload;
-  const available = getInventoryQuantity(agent.inventory, payload.commodityName);
+  const { fromAgentId } = payload;
+  const holder = fromAgentId === undefined ? agent : input.projection.agents[fromAgentId];
+  const homeOf = (one: WorldAgentState) => resolveAgentResidenceLocationId(input.projection, one);
+  if (
+    holder === undefined ||
+    (holder !== agent && (homeOf(agent) !== agent.locationId || homeOf(holder) !== homeOf(agent)))
+  )
+    return rejectCommand(input, 'AgentEat', 'meal-not-of-this-home');
+  const available = getInventoryQuantity(holder.inventory, payload.commodityName);
   const resolved = resolveInventoryRequest(available, payload.quantity);
   if (!resolved) {
     return rejectCommand(
@@ -153,11 +161,12 @@ export function handleAgentEatCommand(input: {
 
   return [
     makeEvent(input, 0, 'InventoryChanged', {
-      agentId: agent.agentId,
+      agentId: holder.agentId,
       itemName: payload.commodityName,
       delta: -resolved.quantity,
       ...(resolved.quantityResolution ? { quantityResolution: resolved.quantityResolution } : {}),
       reason: 'eat',
+      ...(holder === agent ? {} : { eatenById: agent.agentId }),
     }),
     makeEvent(input, 1, 'PhysiologyChanged', {
       agentId: agent.agentId,
@@ -166,7 +175,7 @@ export function handleAgentEatCommand(input: {
       reason: 'eat',
     }),
     makeMemoryEvent(input, 2, {
-      summary: `Ate ${resolved.quantity} ${payload.commodityName}.`,
+      summary: `Ate ${resolved.quantity} ${payload.commodityName}${holder === agent ? '' : ` of ${holder.agentId}'s at home`}.`,
       status: 'succeeded',
       tags: ['eat', payload.commodityName],
     }),

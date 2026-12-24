@@ -18,6 +18,7 @@ import {
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
+import { foodOfTheHome } from '../household/homeTable';
 import { buyFromLocalFoodCounter } from './localFoodPurchase';
 
 export const DEFAULT_BODY_EAT_SATIETY = 40;
@@ -172,6 +173,10 @@ export function bodyEatForResident(input: {
   let boughtSellerId: string | undefined;
   let boughtSellerEnterpriseId: string | undefined;
 
+  // Nothing of their own: at home there may be what the family has.
+  const family = chosen === undefined ? foodOfTheHome(input, residentId)[0] : undefined;
+  chosen ??= family?.commodity;
+
   if (chosen === undefined) {
     // No edible food on hand: buy from a stocked local town counter first (cheapest per satiety,
     // then nearest). Import from the outside market ONLY when no local seller in town has any food.
@@ -236,7 +241,7 @@ export function bodyEatForResident(input: {
 
   if (chosen === undefined) return { outcome: 'no-food', effects: {}, state: run.state };
 
-  const available = run.state.world.agents[residentId]?.inventory[chosen] ?? 0;
+  const available = family?.quantity ?? run.state.world.agents[residentId]?.inventory[chosen] ?? 0;
   const portions = available >= 1 ? Math.min(neededFor(chosen), Math.floor(available)) : available;
   if (!(portions > 0)) return { outcome: 'no-food', effects: run.effects, state: run.state };
 
@@ -246,7 +251,11 @@ export function bodyEatForResident(input: {
     actorId: residentId,
     requestId: `${input.requestId}:eat`,
     commandType: 'AgentEat',
-    payload: { commodityName: chosen, quantity: portions },
+    payload: {
+      commodityName: chosen,
+      quantity: portions,
+      ...(family === undefined ? {} : { fromAgentId: family.holderId }),
+    },
   });
   return ate
     ? {

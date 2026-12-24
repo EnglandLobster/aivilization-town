@@ -9,6 +9,7 @@ import {
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
 import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
+import { labelOfGood } from './industry/goodNames';
 import { makingEndText } from './industry/ownRecipes';
 import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types';
 
@@ -34,6 +35,13 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly employed: boolean;
       /** Who got it instead. */
       readonly taken: readonly string[];
+    }
+  /** Somebody of the family ate at home of what is theirs. */
+  | {
+      readonly kind: 'eaten';
+      readonly byId: string;
+      readonly commodity: string;
+      readonly quantity: number;
     }
   /** Paid by them or to them without their hand in it: at its due time, or as others signed. */
   | (PaidTogether & {
@@ -139,6 +147,23 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             result: { ...of, at: event.payload.at, kind: 'making', end: event.payload },
           },
         ];
+      case 'InventoryChanged': {
+        const { agentId, eatenById, itemName, delta } = event.payload;
+        return eatenById === undefined
+          ? []
+          : [
+              {
+                residentId: agentId,
+                result: {
+                  ...of,
+                  kind: 'eaten',
+                  byId: eatenById,
+                  commodity: itemName,
+                  quantity: -delta,
+                },
+              },
+            ];
+      }
       case 'EducationExamResolved':
         return [
           {
@@ -458,6 +483,10 @@ export function resultText(
       return `${when} 从${result.town}买的 ${goods} 没有发货${
         result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
       }，连运费 ${money} 退回${mine}`;
+    }
+    case 'eaten': {
+      const left = state.world.agents[actorId]?.inventory[result.commodity] ?? 0;
+      return `${when} ${who(result.byId)}在家吃了你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;
     }
     case 'paid':
       return paidText(state, actorId, result, dayMs, who);

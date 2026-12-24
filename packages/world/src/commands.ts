@@ -11,6 +11,8 @@ export type RegisterAgentPayload = {
 export type AgentEatPayload = {
   readonly commodityName: string;
   readonly quantity: number;
+  /** Whose food it is, of the family they are at home with; absent: their own. */
+  readonly fromAgentId?: string;
 };
 
 export type AgentConsumePayload = {
@@ -662,10 +664,14 @@ export function assertAgentEatPayload(payload: unknown): AgentEatPayload {
     throw new Error('AgentEat commodityName must not be empty');
   }
   assertPositiveFinite(quantity, 'AgentEat quantity');
+  const { fromAgentId } = payload;
+  if (fromAgentId !== undefined)
+    assertBoundedNonEmptyString(fromAgentId, 'AgentEat fromAgentId', 128);
 
   return {
     commodityName,
     quantity,
+    ...(fromAgentId === undefined ? {} : { fromAgentId }),
   };
 }
 

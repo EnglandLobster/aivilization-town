@@ -16,6 +16,7 @@ import { isDelegatedManager } from '@aivilization/enterprise';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { marketCalendarScheduleOf, marketDayFactsAt } from '@aivilization/world';
 import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
+import { homeTableLines } from './household/homeTable';
 import { affairsElsewhereLines } from './migration/affairsElsewhere';
 import { withoutHomeOrWorkLines } from './newcomers/withoutHomeOrWork';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
@@ -401,6 +402,7 @@ export function buildOpenResidentContext(
   const without = [
     ...withoutHomeOrWorkLines({ state, manifest, policies, actorId }),
     ...affairsElsewhereLines(state, actorId, manifest.rhythm?.dayLengthMs ?? 86_400_000),
+    ...homeTableLines({ state, policies }, actorId, nameOf),
   ];
   const townMoney =
     ledger === undefined

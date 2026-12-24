@@ -6,6 +6,7 @@ import {
   commoditySatietyRecovery,
   residentStudyPlace,
 } from '@aivilization/world';
+import { foodOfTheHome, mealFromFamily } from '../../household/homeTable';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyState } from '../../types';
 import {
@@ -17,6 +18,7 @@ import {
   formatTownTime,
   placeNameOf,
   refusedFor,
+  residentNameOf,
   resolvePlace,
 } from '../selfHeal';
 import { outsideAskCents } from '../sourcing';
@@ -277,7 +279,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
       : hasLiteralTarget
         ? target
         : isGenericTarget
-          ? firstEdibleInInventory(input)
+          ? (firstEdibleInInventory(input) ?? foodOfTheHome(input, input.actorId)[0]?.commodity)
           : target;
   if (commodityName === undefined) {
     const hereFood = foodOffersHere(input);
@@ -292,6 +294,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     return executeConsume(input, call, commodityName, quantity, agent);
   }
   const eatQty = resolveEatOrConsumeQuantity(myInv[commodityName] ?? 0, quantity, true);
+  const family = mealFromFamily(input, input.actorId, commodityName, eatQty);
   if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
     return aiErr(
       'raw-ingredient-cook-at-home',
@@ -365,7 +368,12 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
       : atHome && RAW_COOKING_STAPLES.has(commodityName)
         ? `在家用 ${commodityName} ×${displayEatQty} 简易做饭进食`
         : `进食 ${commodityName} ×${displayEatQty}`;
-  return wrapResult(res, effectLine);
+  return wrapResult(
+    res,
+    family === undefined
+      ? effectLine
+      : `${effectLine}（家里${residentNameOf(input.state, family.holderId, input.manifest)}的）`,
+  );
 }
 
 export function execSleepOrRest(

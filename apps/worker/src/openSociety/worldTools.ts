@@ -1,3 +1,4 @@
+import { mealFromFamily } from './household/homeTable';
 import { homeBedsOf } from './housing/homeBeds';
 import { residencePermitPort } from './housing/residencePermit';
 import { ownStudyContext } from './studyContext';
@@ -83,6 +84,18 @@ export function dispatchOpenWorldCommand(input: {
     nextSequence: input.state.worldSequence + 1 + events.length,
   });
 }
+/** A meal somebody has not the food for themselves is, at home, the family's. */
+function eatenAtHome(input: {
+  readonly state: OpenSocietyState;
+  readonly policies: WorldCommandPolicies;
+  readonly actorId: string;
+  readonly args: Readonly<Record<string, unknown>>;
+}): { readonly fromAgentId?: string } {
+  const { commodityName, quantity } = input.args;
+  if (typeof commodityName !== 'string' || typeof quantity !== 'number') return {};
+  const food = mealFromFamily(input, input.actorId, commodityName, quantity);
+  return food === undefined ? {} : { fromAgentId: food.holderId };
+}
 export function executeOpenWorldTool(input: {
   state: OpenSocietyState;
   manifest: OpenSocietyManifest;
@@ -104,6 +117,7 @@ export function executeOpenWorldTool(input: {
           }),
         }
       : {}),
+    ...(definition.commandType === 'AgentEat' ? eatenAtHome(input) : {}),
     ...(definition.commandType === 'AgentStudy'
       ? { educationRatePerSecond: CANONICAL_EDUCATION_RATE_PER_SECOND }
       : {}),

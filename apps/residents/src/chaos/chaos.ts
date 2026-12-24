@@ -18,6 +18,7 @@ import { goodsAsked, receiptAgainstChange, townTime, wantOfGoods } from '../rehe
 import { writtenCalls, type WrittenCall } from '../rehearsal/writtenCalls';
 import { County, HOUR_MS } from '../county';
 import {
+  codeIn,
   goHome,
   LAWS,
   onlyForAbsence,
@@ -69,9 +70,9 @@ export type Life = {
 export type Broken = { readonly fault: Fault; readonly life: Life };
 
 const FIRST_REFUSED = /argument|unknown-tool/u;
-/** What they are at, whom they look after, what they have no strength or money for is their own. */
+/** What they are at, whom they look after, what they have no strength, money or room for: true. */
 const THEIR_OWN =
-  /^(?:agent-busy|outwork-away|in-transit.*|labor-effort-spent|migration:dependents)$|balance|funds|(?:fare|payer)-short/u;
+  /^(?:agent-busy|outwork-away|in-transit.*|labor-effort-spent|migration:dependents|place-full)$|balance|funds|(?:fare|payer)-short/u;
 const CAST = { alone: 8, amongTowns: 6 };
 
 const opened =
@@ -288,7 +289,8 @@ class Living {
         };
         const left = await tried(this.county, town, (trial) => trial.pursue([asks], 24, 3));
         for (const words of left.values())
-          fault('told', `叫人 ${written}，照做一天也办不成：${code}`, text, words);
+          if (!THEIR_OWN.test(codeIn(words)))
+            fault('told', `叫人 ${written}，照做一天也办不成：${code}`, text, words);
       }
     }
     this.read = { who, text };
@@ -299,6 +301,8 @@ class Living {
       tool === 'go_to' &&
       body?.status === 'stopped' &&
       body.stop?.at === this.county.now &&
+      // The journey this call began, not a habit that set off just then.
+      body.createdRevision >= before.revision &&
       body.stop.reason !== 'interrupted'
     )
       fault(

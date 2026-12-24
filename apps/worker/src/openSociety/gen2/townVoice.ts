@@ -14,6 +14,7 @@
  * - A seat with no holder (a death, or the opening) gets a temporary acting holder from the county
  *   (`pickAppointee`) until the next vote.
  */
+import { sitsHere } from '../agreements/agreementPolicy';
 import { createHash } from 'node:crypto';
 import { publicReliefOn } from '@aivilization/society';
 import type { PublicProposal } from '@aivilization/governance';
@@ -105,7 +106,7 @@ function actingScore(
   id: string,
   rule: AppointmentRule,
 ): number | undefined {
-  if (officeRefusal(state, id) !== undefined) return undefined;
+  if (officeRefusal(state, id) !== undefined || !sitsHere(state.world, id)) return undefined;
   const agent = state.world.agents[id]!;
   const ownsFirm = Object.values(state.world.enterprises).some(
     (e) => e.ownerAgentId === id && e.status !== 'closed',

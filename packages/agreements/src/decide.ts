@@ -573,7 +573,8 @@ export const offersWithoutParty = (
 /**
  * A party is gone from the town (dead, or left for good): offers they are in lapse, their
  * agreements with one other end (nothing more falls due), what was owed to them is released, and
- * what they still owe is broken, a fact the creditor sees. What several others signed with them
+ * what they still owe is broken, a fact the creditor sees. A case they were a side of is over:
+ * nobody could be paid by it or made to pay. What several others signed with them
  * goes on between those others.
  */
 export function agreementsWithoutParty(
@@ -600,7 +601,13 @@ export function agreementsWithoutParty(
       ];
     return one.debtorId === partyId && one.status === 'open' ? [obligationDefaulted(one, at)] : [];
   });
-  return [...ended, ...owed];
+  const sued = state.openCases.flatMap((id): AgreementEvent[] => {
+    const one = state.cases[id]!;
+    return one.filerId === partyId || one.respondentId === partyId
+      ? [{ type: 'CaseChanged', change: 'withdrawn', case: { ...one, status: 'withdrawn' } }]
+      : [];
+  });
+  return [...ended, ...owed, ...sued];
 }
 
 const endedWithoutParty = (

@@ -1410,12 +1410,18 @@ function refundOrder(input: ToolInput<'fulfill_order'>, call: AiNativeCallFn): A
     );
   }
   const unrefunded = order.paid - order.refunded;
+  if (unrefunded <= 0)
+    return aiErr(
+      'nothing-to-refund',
+      `订单 ${order.id} 没有可退的钱：${order.paid > 0 ? '付过的都退了' : '没有付过钱'}。`,
+      '不用再退。',
+    );
   const refundYuan = input.args.refund_yuan ?? centsToYuan(unrefunded);
   return tellTrade(
     call('orders.refund', {
       id: order.id,
       expectedRevision: order.revision,
-      ...(refundYuan > 0 ? { amount: refundYuan } : {}),
+      amount: refundYuan,
     }),
     `订单 ${order.id} 退款 ${refundYuan} 元`,
   );

@@ -20,7 +20,7 @@ import { holdingsOf, townTime, type Holdings } from '../rehearsal/truth';
 import { writtenCalls } from '../rehearsal/writtenCalls';
 import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
 import { HOUR_MS, type County } from '../county';
-import { adultsIn, canAct, carriedOut, isFree } from './moves';
+import { adultsIn, canAct, carriedOut, homeOf, isFree } from './moves';
 
 type State = OpenSocietyRuntime['state'];
 
@@ -220,7 +220,9 @@ const homes: Reckoning = async (trial, rng) => {
   }
   return found;
 };
-const codeIn = (words: string): string => /Error \[([^\]]*)\]/u.exec(words)?.[1] ?? '没有被拒绝';
+/** The code of the refusal in somebody's last words. */
+export const codeIn = (words: string): string =>
+  /Error \[([^\]]*)\]/u.exec(words)?.[1] ?? '没有被拒绝';
 
 /** Something that goes on binding somebody: what it is, who is in it, and whether it still does. */
 type Bond = {
@@ -259,12 +261,14 @@ export function bondsOf(state: State): readonly Bond[] {
                 dueAt > now.world.clock.now &&
                 !(content.kind === 'money' && content.deposit === true),
             ) ||
-            Object.values(serviceStateOf(now.world).useRights).some(
-              (right) =>
-                right.agreementId === one.id &&
-                right.status === 'active' &&
-                right.to > now.world.clock.now,
-            ),
+            // With one of the two dead nothing is owed any more: whoever is there may go.
+            (now.agreements?.agreements[one.id]?.status === 'accepted' &&
+              Object.values(serviceStateOf(now.world).useRights).some(
+                (right) =>
+                  right.agreementId === one.id &&
+                  right.status === 'active' &&
+                  right.to > now.world.clock.now,
+              )),
       leave: (who) =>
         job?.kind !== 'employ'
           ? sue(one.id)
@@ -334,7 +338,9 @@ const waysOut: Reckoning = async (trial, rng) => {
   const suing = new Set<string>();
   const pursued = [...kinds.values()].flatMap((bonds) => {
     const bond = rng.pick(bonds)!;
-    const adults = adultsIn(trial.state).filter((id) => !suing.has(id));
+    const adults = adultsIn(trial.state)
+      .filter((id) => !suing.has(id))
+      .filter((id) => !isAgentOnOutwork(trial.state.world, id));
     const who = rng.pick(bond.parties.filter((id) => adults.includes(id)));
     if (who === undefined) return [];
     suing.add(who);
@@ -346,20 +352,30 @@ const waysOut: Reckoning = async (trial, rng) => {
   const casesOver = ({ id: bondId }: Bond, who: string) =>
     Object.values(trial.state.agreements?.cases ?? {}).filter(
       ({ id, filerId, subject }) =>
-        (filerId === who && !sooner.has(id)) || (subject.kind !== 'wrong' && subject.id === bondId),
+        (filerId === who && !sooner.has(id)) ||
+        (subject.kind !== 'wrong' && `${subject.id}.`.startsWith(`${bondId}.`)),
     );
+  /** The judge rules whatever is before them: for whoever wants out, and nothing for the rest. */
   const inCourt = () => {
-    for (const { bond, who } of pursued)
-      for (const { id, status } of casesOver(bond, who)) {
-        const judge = status === 'open' ? judgeOf(trial.state, id) : undefined;
-        if (judge === undefined || judged.has(id) || !trial.isFree(judge)) continue;
-        const remedies = [{ kind: 'discharge', obligation_id: bond.id }];
-        const { text } = trial.ask(judge, () => ({
-          name: 'court_case',
-          args: { action: 'rule', case_id: id, text: '准许了结。', remedies },
-        }));
-        judged.set(id, text);
-      }
+    const wanted = new Map(
+      pursued
+        // A job ends as jobs do, not in court.
+        .filter(({ bond, who }) => bond.leave(who).name === 'court_case')
+        .flatMap(({ bond, who }) => casesOver(bond, who).map(({ id }) => [id, bond.id] as const)),
+    );
+    for (const { id, status } of Object.values(trial.state.agreements?.cases ?? {})) {
+      const judge = status === 'open' ? judgeOf(trial.state, id) : undefined;
+      if (judge === undefined || judged.has(id) || !trial.isFree(judge)) continue;
+      const bondId = wanted.get(id);
+      const remedies = [
+        bondId === undefined ? { kind: 'dismiss' } : { kind: 'discharge', obligation_id: bondId },
+      ];
+      const { text } = trial.ask(judge, () => ({
+        name: 'court_case',
+        args: { action: 'rule', case_id: id, text: '就这样判。', remedies },
+      }));
+      judged.set(id, text);
+    }
   };
   const left = await trial.pursue(
     pursued.map(({ bond, who }) => ({
@@ -475,14 +491,26 @@ const goodsMove: Reckoning = async (trial, rng) => {
     const kinds = [...new Set(goods.map(({ good }) => good))].filter((good) => !tried.has(good));
     const kind = rng.pick(kinds);
     const one = rng.pick(goods.filter(({ good }) => good === kind));
-    const buyer = richest.find((id) => id !== one?.seller && trial.isFree(id));
+    const buyer = richest.find(
+      (id) =>
+        id !== one?.seller &&
+        trial.isFree(id) &&
+        // Raw food is cooked at home.
+        homeOf(trial.state, id) !== undefined &&
+        trial.state.world.agents[id]!.balance > 10_00,
+    );
     if (one === undefined || buyer === undefined) break;
     const { seller, good } = one;
     tried.add(good);
     const name = nameOf(good);
     const offer = () =>
       Object.values(trial.state.world.residentCommerce?.offers ?? {}).find(
-        (each) => each.active && each.sellerId === seller && each.commodity === good,
+        (each) =>
+          each.active &&
+          each.sellerId === seller &&
+          // What they have in hand, not what a shop of theirs sells.
+          each.sellerAccount === undefined &&
+          each.commodity === good,
       );
     const had = held(buyer, good);
     const fed = () => trial.state.world.agents[buyer]?.physiology.satiety ?? 0;
@@ -536,6 +564,8 @@ const goodsMove: Reckoning = async (trial, rng) => {
     for (const [what, pursuit] of [...steps, ...uses]) {
       const [words] = (await trial.pursue([pursuit], 12, 1)).values();
       if (words === undefined) continue;
+      // Nobody else moves in a trial: a shop that is full stays full.
+      if (codeIn(words) === 'place-full') break;
       if (canAct(trial.state, pursuit.who))
         found.push({
           law: 'goods',

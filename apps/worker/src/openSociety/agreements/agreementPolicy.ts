@@ -1,6 +1,8 @@
 import { caseJudgeNow, type AgreementRules, type Case } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
+  isAgentOnOutwork,
+  isResidentPresent,
   parseEnterprisePartyId,
   type TownDefinition,
   type WorldCommandPolicies,
@@ -46,9 +48,13 @@ export const personOfParty = (world: WorldProjection, partyId: string): string =
   (partyId === PUBLIC_CREDITOR ? townRepresentativeOf(world) : undefined) ??
   String(world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.ownerAgentId ?? partyId);
 
+/** Whether somebody is in town to sit in court: not away at work, nor in another town. */
+export const sitsHere = (world: WorldProjection, id: string): boolean =>
+  world.agents[id] !== undefined && isResidentPresent(world, id) && !isAgentOnOutwork(world, id);
+
 /**
  * The town's judge now: the holder of an office that may rule cases (town-courts), not one of
- * `parties`. Undefined when the seat is empty or the town has no court.
+ * `parties`. Undefined when the seat is empty, its holder is away, or the town has no court.
  */
 export function courtJudgeOf(
   world: WorldProjection,
@@ -59,7 +65,11 @@ export function courtJudgeOf(
     if (!office.actions.includes('rule-case')) continue;
     const holder = offices!.seats[office.id]?.holder?.residentId;
     // Whoever runs a firm is a party to its case.
-    if (holder !== undefined && !parties.some((id) => personOfParty(world, id) === holder))
+    if (
+      holder !== undefined &&
+      sitsHere(world, holder) &&
+      !parties.some((id) => personOfParty(world, id) === holder)
+    )
       return holder;
   }
   return undefined;

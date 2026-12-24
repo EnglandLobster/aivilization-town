@@ -207,7 +207,10 @@ export function arrivalEffects(input: {
     state.lifeCourse !== undefined &&
     state.lifeCourse.pregnancies[expecting.pregnancyId] === undefined
   )
-    worldEvents.push(fact('PregnancyStarted', { ...expecting, at }));
+    // Due while they were on the road, it is born as soon as they are here.
+    worldEvents.push(
+      fact('PregnancyStarted', { ...expecting, at, dueAt: Math.max(expecting.dueAt, at + 1) }),
+    );
   if (person.guardianId !== undefined && state.lifeCourse !== undefined)
     worldEvents.push(
       fact('GuardianshipEstablished', {

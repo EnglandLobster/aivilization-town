@@ -25,12 +25,12 @@ const DAY = 24 * HOUR;
  * Evidence level: `脚本` (scripted tests), like every stage 1 deliverable.
  */
 export const TOWN_BODY_TERMS = {
-  /** One intent holds at most twelve legs and stays valid for two days; a walk leg may not exceed one checkpoint. */
+  /** One intent holds at most twelve legs and stays valid for two days; two hours on foot reach any place of a county town, bus or no bus. */
   body: {
     version: 'resident-body-v1',
     maxLegs: 12,
     maxIntentLifetimeMs: 2 * DAY,
-    maxWalkLegMs: HOUR,
+    maxWalkLegMs: 2 * HOUR,
   } satisfies OpenAgentBodyPolicy,
   /** Eight routines, six legs each; `open-shop` is reserved and refused in v1. */
   routines: {

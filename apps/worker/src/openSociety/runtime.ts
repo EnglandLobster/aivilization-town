@@ -55,7 +55,7 @@ import { outsiderAnswerEffects, outsiderBrief, outsidersToday } from './newcomer
 import { nextVotingCount, votingStandings } from './newcomers/votingStandings';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
-import { caseJudgeOf, dayLengthOf, personOfParty } from './agreements/agreementPolicy';
+import { caseJudgeOf, dayLengthOf, personOfParty, sitsHere } from './agreements/agreementPolicy';
 import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs } from './units/humanUnits';
 import {
@@ -3595,9 +3595,10 @@ export class OpenSocietyRuntime {
     this.settleRecusals();
   }
   /**
-   * A judge does not hear a case they are a party to, or that of a firm they run: the county names
-   * somebody else for that one case, by the same rule it fills an empty seat with. Without this
-   * such a case waited for another judge, whom no vote or appointment has to bring.
+   * A judge does not hear a case they are a party to, that of a firm they run, or any while they
+   * are away: the county names somebody else for that one case, by the same rule it fills an empty
+   * seat with. Without this such a case waited for another judge, whom no vote or appointment has
+   * to bring.
    */
   private settleRecusals(): void {
     const { agreements } = this.state;
@@ -3612,7 +3613,7 @@ export class OpenSocietyRuntime {
     for (const id of agreements.openCases) {
       const kase = agreements.cases[id]!;
       const judge = caseJudgeOf(this.state.world, kase);
-      if (kase.judgeKind !== 'court' || (judge !== undefined && this.state.world.agents[judge]))
+      if (kase.judgeKind !== 'court' || (judge !== undefined && sitsHere(this.state.world, judge)))
         continue;
       const acting = pickAppointee(
         this.state,

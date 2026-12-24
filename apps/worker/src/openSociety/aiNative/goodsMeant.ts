@@ -7,7 +7,12 @@
  * from. A name nothing answers to goes on as typed, and the tool says what it finds.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { industryStateOf, isTownsOwnGood } from '@aivilization/world';
+import {
+  civTownText,
+  industryStateOf,
+  isTownsOwnGood,
+  readInterTownTradeState,
+} from '@aivilization/world';
 import { labelOfGood } from '../industry/goodNames';
 import { madeGoodFacts } from '../industry/ownRecipes';
 import { liveOfferAvailable, type ToolContext } from './executors/shared';
@@ -100,6 +105,17 @@ function onSale(context: ToolContext, placeRef: unknown): readonly Shelf[] {
   return [at(state.world.agents[context.actorId]?.locationId), at(undefined)];
 }
 
+/** What other towns offer to this one. */
+const offeredByOtherTowns = ({ state: { world } }: ToolContext): Shelf =>
+  new Map(
+    Object.values(readInterTownTradeState(world)?.board ?? {})
+      .filter(({ left }) => left > 0)
+      .map(({ offer }) => [
+        offer.commodity,
+        `${civTownText(world, offer.sellerTown)} ${centsToYuan(offer.unitPriceCents)} 元/份`,
+      ]),
+  );
+
 function whereToLook(context: ToolContext, name: TownToolName, args: Args): Search | undefined {
   const mine = (firmRef?: unknown): Search => ({
     shelves: holdingsOf(context, context.actorId, firmRef),
@@ -121,7 +137,9 @@ function whereToLook(context: ToolContext, name: TownToolName, args: Args): Sear
     case 'port_or_intertown_trade':
       return args['action'] === 'export' || args['action'] === 'intertown_sell'
         ? mine(args['as_enterprise_id'])
-        : undefined;
+        : args['action'] === 'intertown_buy'
+          ? { shelves: [offeredByOtherTowns(context)] }
+          : undefined;
     case 'cook_or_craft':
       return mine(args['firm_id']);
     case 'set_shop_policy': {

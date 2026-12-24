@@ -2,7 +2,12 @@
  * Executors of going somewhere: `go_to` in town, `leave_town` out of it.
  */
 import { endTimeText } from '../../units/humanUnits';
-import { outworkAccruedProgress, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
+import {
+  civTownText,
+  outworkAccruedProgress,
+  outworkPhaseEtaAt,
+  readOutworkByAgent,
+} from '@aivilization/world';
 import { onTheWay } from '../../nearby/nearbyIndex';
 import {
   aiErr,
@@ -172,7 +177,7 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
     return aiErr(
       'missing-argument',
       '没有说要去哪个镇。',
-      '补上 to_town_id；有路的邻镇见 query_table(topic="market")。',
+      '补上 to_town_id；有车去的镇见 query_table(topic="places")。',
     );
   if (kind === 'settle' && cash !== undefined)
     return aiErr(
@@ -197,7 +202,7 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
   };
   return wrapResult(
     left,
-    `${kind === 'settle' ? '迁往' : '去暂住'} ${toTown}，随身带 ${centsToYuan(carried)} 元${
+    `${kind === 'settle' ? '迁往' : '去暂住'}${civTownText(input.state.world, toTown)}，随身带 ${centsToYuan(carried)} 元${
       kind === 'settle'
         ? `和手里的东西${children.length === 0 ? '' : `，带着 ${children.join('、')}`}；本镇的工作结束了，没到期的欠账照旧，到期自动从你手里汇过来`
         : ''

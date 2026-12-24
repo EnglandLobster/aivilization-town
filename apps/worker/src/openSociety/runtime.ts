@@ -117,6 +117,7 @@ import {
   readAgentLaborCapacity,
   residentCommerceEvent,
   planPensionTransfer,
+  readInterTownTradeState,
 } from '@aivilization/world';
 import { decideInformationCommand } from '@aivilization/information';
 import { mergeEffectsInOrder } from './mergeEffects';
@@ -384,6 +385,21 @@ const refusedResult = (
   const { reason: error, refusal: stated } = recordedRefusal(refused);
   return { error, ...(stated === undefined ? {} : { refusal: stated }) };
 };
+
+/** What the shop does by itself from now on to stay stocked. */
+function restockText(
+  { autoRestock, buyFrom }: Pick<EnterpriseOperatingPolicy, 'autoRestock' | 'buyFrom'>,
+  hasNeighbours: boolean,
+): string {
+  if (!autoRestock) return '自动补货关';
+  const outside = hasNeighbours ? '邻镇和口岸' : '口岸';
+  const from = {
+    cheapest: `本镇柜台、${outside}里谁到手便宜向谁买`,
+    'town-first': `先买本镇柜台上的，不够再向${outside}${hasNeighbours ? '里到手便宜的' : ''}买`,
+    'port-only': '只向口岸买',
+  }[buyFrom];
+  return `自动补货开：每 6 小时补到常备量，${from}`;
+}
 
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
@@ -766,7 +782,7 @@ export class OpenSocietyRuntime {
             ...(openedVenue === undefined ? {} : { venueId: openedVenue.venueId }),
           },
           [
-            `「${firm?.name ?? enterpriseId}」现在经营：${goods === '' ? '暂无商品' : goods}；自动补货${handled.policy.autoRestock ? '开' : '关'}`,
+            `「${firm?.name ?? enterpriseId}」现在经营：${goods === '' ? '暂无商品' : goods}；${restockText(handled.policy, readInterTownTradeState(working) !== undefined)}`,
             ...(shelfSynced.shelved.length === 0
               ? []
               : [

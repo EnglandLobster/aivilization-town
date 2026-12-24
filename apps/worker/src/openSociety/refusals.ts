@@ -74,7 +74,6 @@ declare module '@aivilization/sim-core' {
     'no-legal-capacity': null;
     'no-contact-from-away': null;
     'no-one-nearby': null;
-    'not-enough-money': null;
     'notice:no-contact-on-it': null;
     'notice:not-present': null;
     'notice:unknown': null;

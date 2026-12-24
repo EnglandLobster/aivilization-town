@@ -61,10 +61,12 @@ pnpm residents serve --root .local/open-residents/my-town --port 4320
 pnpm residents --help
 ```
 
-A real-model run of some days goes through `apps/residents/scripts/live-town.mjs` (`prepare`, `start`,
-`status`, `stop`, `archive`; usage at its top): program without `node_modules`, a list of one or more
-model backends (key by file, own concurrency, compaction and token limit), a day limit. A backend that
-refuses or answers as another model is left; with none left the run ends. Walk it without a
+A real-model run of some days goes through `apps/residents/scripts/live-town.mjs` (`start` prepares
+and runs, `status`, `stop`, `archive`; usage at its top): one town or several that trade (`--towns 3`),
+program without `node_modules`, a list of one or more model backends (key by file, own concurrency,
+compaction and token limit), a day limit. At each day's end it checks the books, the replay and the
+ledger between towns and writes the story. A backend that refuses or answers as another model is left;
+with none left the run ends. Walk it without a
 model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 

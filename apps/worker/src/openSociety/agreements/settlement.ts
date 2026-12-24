@@ -102,10 +102,7 @@ function settlementEffects(
     simulationId: manifest.simulationId,
     nextSequence: state.worldSequence + 1,
   });
-  if (!decided.accepted)
-    throw new ToolRefusal(
-      decided.reason === 'insufficient-balance' ? refusal('not-enough-money') : decided.reason,
-    );
+  if (!decided.accepted) throw new ToolRefusal(decided.reason);
   return { worldEvents: [decided.event] };
 }
 
@@ -219,7 +216,7 @@ export function settleLegs(input: {
             }),
           );
         } catch (error) {
-          if (error instanceof ToolRefusal && error.reason === 'not-enough-money')
+          if (error instanceof ToolRefusal && error.reason === 'settlement:payer-short')
             throw new ToolRefusal(refusal('buyer-short-of-money', { cents: leg.priceCents }));
           throw error;
         }
@@ -413,7 +410,7 @@ export function performObligation(input: {
       paid: true,
     };
   } catch (error) {
-    if (!(error instanceof ToolRefusal) || error.reason !== 'not-enough-money') throw error;
+    if (!(error instanceof ToolRefusal) || error.reason !== 'settlement:payer-short') throw error;
     return { effects: settle([], false), paid: false };
   }
 }

@@ -14,6 +14,7 @@ import {
   type HouseholdPartnership,
   type HouseholdRegistryState,
 } from './householdTypes';
+import { lineageOfKnown } from './family';
 
 export function openingHouseholdRegistry(
   definition: TownDefinition | undefined,
@@ -56,16 +57,21 @@ export function openingHouseholdRegistry(
     if (kin[id] !== undefined) continue;
     kin[id] = { id, memberIds: pair, registeredAt: at };
   }
-  const lineage = Object.fromEntries(
-    opening.residents.map(({ id, gender }) => [
+  const { people = [], parentsOf = {} } = definition.civ?.migration?.relatives ?? {};
+  const lineage = Object.fromEntries([
+    ...Object.entries(lineageOfKnown(people)),
+    ...opening.residents.map(({ id, gender }) => [
       id,
       {
         gender,
-        parentIds: opening.relationships
-          .filter((relation) => relation.kind === 'parent' && relation.toId === id)
-          .map((relation) => relation.fromId),
+        parentIds: [
+          ...opening.relationships
+            .filter((relation) => relation.kind === 'parent' && relation.toId === id)
+            .map((relation) => relation.fromId),
+          ...(parentsOf[id] ?? []),
+        ],
       },
     ]),
-  );
+  ]);
   return { ...empty, partnerships, kin, lineage };
 }

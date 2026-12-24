@@ -10,7 +10,7 @@ import {
   type RefusalReason,
 } from '@aivilization/sim-core';
 import { enterpriseRoleLabel } from '@aivilization/enterprise';
-import { isAgentOnOutwork, livesInTown } from '@aivilization/world';
+import { civTownText, isAgentOnOutwork, livesInTown } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { residentIdentity } from '../residentIdentity';
 import { timeText } from '../units/humanUnits';
@@ -238,7 +238,7 @@ export function resolveResident(
       ok: false,
       err: aiErr(
         'person-lives-elsewhere',
-        `${residentNameOf(state, away, options.manifest)}（${away}）住在 ${livesInTown(state.world, away)}，不在本镇。`,
+        `${residentNameOf(state, away, options.manifest)}（${away}）住在${civTownText(state.world, livesInTown(state.world, away)!)}，不在本镇。`,
         `写信用 talk(to_person="${away}", text="<要说的话>")，汇钱用 transfer_pay(to_account="${away}", amount_yuan=<元>)。`,
       ),
     };

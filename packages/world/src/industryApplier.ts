@@ -224,10 +224,13 @@ function applyMakingEnded(
     !closeRecord(returned, payload.returned)
   )
     throw new Error('industry-making-outcome-mismatch');
-  let next = projection;
+  // Written in the firm's book before it is in its stock: what there was is not what was made.
+  let next =
+    making.ownerKind === 'enterprise'
+      ? withGoodsMade(projection, making.ownerId, made)
+      : projection;
   for (const [good, quantity] of [...Object.entries(returned), ...Object.entries(made)])
     next = adjustInventory(next, making.ownerId, making.ownerKind, good, quantity);
-  if (making.ownerKind === 'enterprise') next = withGoodsMade(next, making.ownerId, made);
   const busy = next.activityTimeByAgent[making.actorId];
   if (busy !== undefined && busy.startedAt === making.at && busy.availableAt > payload.at)
     next = {

@@ -10,7 +10,7 @@ import type { WorldEvent } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
 import { townMailDueNow } from './mail';
 import type { DomainCadenceEntry, DomainCadenceInput } from '../cadences/registry';
-import { publishedGazetteValues } from './gazetteValues';
+import { publishedGazetteValues, publishedOpenings } from './gazetteValues';
 
 export const MIGRATION_CADENCE_ENTRIES: readonly DomainCadenceEntry[] = [
   {
@@ -57,6 +57,7 @@ function gazetteDue(input: DomainCadenceInput): readonly WorldEvent[] {
       state: input.state,
       definition: input.manifest.townDefinition,
     }),
+    openings: publishedOpenings(input.state.world),
   });
   return event === undefined ? [] : [event];
 }

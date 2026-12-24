@@ -156,7 +156,8 @@ function settle(
     if (t.from === TOWN_PARTY) {
       // The town pays from its treasury, never past what the treasury holds.
       if (treasury === undefined) return refused('settlement-no-treasury');
-      if (treasury < t.amount) return refused(refusal('insufficient-balance'));
+      if (treasury < t.amount)
+        return refused(refusal('settlement:payer-short', { payerId: t.from }));
       if (t.to === undefined) return refused('settlement-unknown-payee');
       treasury -= t.amount;
     } else {
@@ -165,13 +166,15 @@ function settle(
         const current = (enterprises ?? w.enterprises)[fromEnterprise];
         if (current === undefined) return refused('settlement-unknown-payer');
         if (current.status === 'closed') return refused(firmClosed(current));
-        if (current.balance < t.amount) return refused(refusal('insufficient-balance'));
+        if (current.balance < t.amount)
+          return refused(refusal('settlement:payer-short', { payerId: t.from }));
         enterprises ??= { ...w.enterprises };
         enterprises[fromEnterprise] = applyEnterpriseCommerceCash(current, -t.amount, 'purchase');
       } else {
         const from = agents[t.from];
         if (from === undefined) return refused('settlement-unknown-payer');
-        if (from.balance < t.amount) return refused(refusal('insufficient-balance'));
+        if (from.balance < t.amount)
+          return refused(refusal('settlement:payer-short', { payerId: t.from }));
         agents[t.from] = { ...from, balance: from.balance - t.amount };
       }
     }

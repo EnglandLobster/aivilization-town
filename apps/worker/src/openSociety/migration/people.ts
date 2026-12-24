@@ -25,6 +25,7 @@ import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 type Town = { readonly state: OpenSocietyState; readonly manifest: OpenSocietyManifest };
 
@@ -39,15 +40,17 @@ const contactIdsOf = ({ w2b }: OpenSocietyState, id: string): readonly string[] 
     .map((one) => one.contactId);
 
 function knownPerson({ state, manifest }: Town, id: string, townId: string): KnownPerson {
-  const { genderOf, parentsOf } = lineageOf(state);
+  const { genderOf, parentsOf, ageDaysOf } = lineageOf(state);
   const gender = genderOf(id);
   const parentIds = parentsOf(id);
+  const ageDays = ageDaysOf(id);
   return {
     id,
     displayName: residentIdentity(state, manifest, id)?.displayName ?? id,
     townId: isInTown(state.world, id) ?? townId,
     ...(gender === undefined ? {} : { gender }),
     ...(parentIds.length === 0 ? {} : { parentIds }),
+    ...(ageDays === undefined ? {} : { bornAt: state.world.clock.now - ageDays * DAY_MS }),
   };
 }
 
@@ -224,14 +227,19 @@ export function peopleKnownEffects(
   });
   return {
     worldEvents: [event],
-    arrivals: strangers.map(({ id, displayName }) => ({ id, displayName, background: '' })),
-    residents: strangers.map(({ id }) => ({
-      actorId: id,
-      lastTurnOrdinal: 0,
-      nextWakeAt: at,
-      wakeReason: 'lives-elsewhere',
-      unreadMessageIds: [],
-      gone: { at, cause: 'lives-elsewhere' as const },
-    })),
+    ...namesOf(strangers, at),
   };
 }
+
+/** The identities and records of people who live elsewhere. */
+export const namesOf = (people: readonly KnownPerson[], at: number) => ({
+  arrivals: people.map(({ id, displayName }) => ({ id, displayName, background: '' })),
+  residents: people.map(({ id }) => ({
+    actorId: id,
+    lastTurnOrdinal: 0,
+    nextWakeAt: at,
+    wakeReason: 'lives-elsewhere',
+    unreadMessageIds: [],
+    gone: { at, cause: 'lives-elsewhere' as const },
+  })),
+});

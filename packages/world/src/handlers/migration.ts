@@ -32,6 +32,7 @@ import {
   type PortableQualifications,
 } from '@aivilization/society';
 import type { WorldEvent } from '../events';
+import { madeGoodsAmong, type MadeGood } from '../industryProjection';
 import type { WorldProjection } from '../projection';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 import { isResidentPresent } from '../civPresence';
@@ -131,6 +132,12 @@ export function civRouteTo(
   );
 }
 
+/** A town as it is written for people: what they call it and, for a call, its id. */
+export function civTownText(projection: WorldProjection, townId: string): string {
+  const name = readCivMigration(projection)?.federation?.townNames[townId];
+  return name === undefined ? townId : `${name}（${townId}）`;
+}
+
 /** The neighbours this town has a line to, ascending. */
 export function civNeighbours(federation: CivFederationTerms): string[] {
   return [
@@ -194,8 +201,9 @@ type EventContext = {
 function journeyEnvelope(
   context: EventContext,
   journey: MigrationJourney,
-): CivEnvelope<{ readonly journey: MigrationJourney }> {
+): CivEnvelope<{ readonly journey: MigrationJourney; readonly made?: readonly MadeGood[] }> {
   const { federation } = context;
+  const made = madeGoodsAmong(context.projection, Object.keys(journey.goods ?? {}));
   return {
     version: CIV_ENVELOPE_VERSION,
     envelopeId: civEnvelopeId(
@@ -211,7 +219,7 @@ function journeyEnvelope(
     channelSeq: context.nextSequence,
     sentAt: context.projection.clock.now,
     deliverAt: journey.arrivesAt,
-    payload: { journey },
+    payload: { journey, ...(made.length === 0 ? {} : { made }) },
   };
 }
 
@@ -328,7 +336,10 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
   readonly journey: MigrationJourney;
 } {
   const { projection: w, federation, envelope } = input;
-  const { journey } = envelope.payload as { readonly journey: MigrationJourney };
+  const { journey, made } = envelope.payload as {
+    readonly journey: MigrationJourney;
+    readonly made?: readonly MadeGood[];
+  };
   if (journey === undefined || journey.toTown !== federation.townId)
     throw new Error('migration-journey-misaddressed');
   if (journey.portableDigest !== portableDigest(journey.portable))
@@ -344,6 +355,7 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
     payload: {
       envelopeId: envelope.envelopeId,
       journey,
+      ...(made === undefined ? {} : { made }),
       transactions: interTownArrival(journey),
       at,
       locationId: federation.passengerStationId,

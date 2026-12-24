@@ -12,6 +12,7 @@ import {
 } from '@aivilization/world';
 import { isHere } from '../aiNative/executors/talk';
 import { travelMinutesFrom } from '../aiNative/travelFacts';
+import { hiringElsewhere } from '../aiNative/views/otherTowns';
 import { formatTownTime, placeNameOf, residentNameOf } from '../aiNative/selfHeal';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -102,8 +103,13 @@ export function withoutHomeOrWorkLines(input: {
       (one) => one.ownerId !== undefined || (mayApply && !applied.has(one.name)),
     );
     const job = nearest(jobs);
+    const elsewhere = hiringElsewhere(world);
+    const nearby =
+      elsewhere === 0
+        ? ''
+        : `。邻近的镇登出来招人的有 ${elsewhere} 处${job === undefined ? '：query_table(topic="jobs", scope="open")' : '，在同一张表里'}`;
     lines.push(
-      job === undefined
+      (job === undefined
         ? applied.size > 0
           ? `你没有工作，申请了「${[...applied].join('」「')}」，还没出结果`
           : '你没有工作，镇上现在也没有公开招人的'
@@ -111,7 +117,7 @@ export function withoutHomeOrWorkLines(input: {
             job.ownerId === undefined
               ? `公家岗位「${job.name}」，${job.forHours} 小时 ${yuanText(job.wageCents)}${job.asks === undefined ? '' : `，${job.asks}`}：job_employment(action="apply", public_post="${job.name}")`
               : `「${job.name}」，一天 ${yuanText(job.wageCents)}，老板${who(job.ownerId)}：job_employment(action="apply", firm_id="${job.enterpriseId}")`
-          }`,
+          }`) + nearby,
     );
   }
   return lines;

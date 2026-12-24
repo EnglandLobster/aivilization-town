@@ -12,6 +12,7 @@
 import type { CivEnvelope, EventEnvelope } from '@aivilization/sim-core';
 import type { InterTownContract, InterTownOffer } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
+import type { MadeGood } from './industryProjection';
 import type { InterTownParty } from './interTownAccounting';
 
 export type InterTownOfferPostedPayload = {
@@ -35,6 +36,8 @@ export type InterTownOfferChangedPayload = {
 export type InterTownOfferReceivedPayload = {
   readonly envelopeId: string;
   readonly offer: InterTownOffer;
+  /** What it is, when somebody there made it: this town knows the good from now on. */
+  readonly made?: readonly MadeGood[];
   readonly at: number;
 };
 export type InterTownContractAcceptedPayload = {

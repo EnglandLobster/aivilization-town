@@ -11,6 +11,7 @@
 import type { CivEnvelope, EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { TownGazette } from '@aivilization/governance';
+import type { MadeGood } from './industryProjection';
 import type { KnownPerson, MigrationJourney, TownMailKind } from '@aivilization/society';
 
 export type TownGazettePublishedPayload = {
@@ -33,6 +34,8 @@ export type ResidentDepartedForTownPayload = {
 export type ResidentArrivedFromTownPayload = {
   readonly envelopeId: string;
   readonly journey: MigrationJourney;
+  /** What the goods they carry are, those that somebody made. */
+  readonly made?: readonly MadeGood[];
   /** The cash carried, reaching the traveller here. */
   readonly transactions: readonly AccountingTransaction[];
   readonly at: number;

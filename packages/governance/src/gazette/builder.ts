@@ -11,6 +11,7 @@ import {
   GAZETTE_FIELDS,
   TOWN_GAZETTE_VERSION,
   type GazetteField,
+  type GazetteOpening,
   type TownGazette,
 } from './contracts';
 
@@ -23,6 +24,7 @@ export function buildTownGazette(input: {
   readonly day: number;
   readonly asOf: number;
   readonly published: Readonly<Partial<Record<string, number | undefined>>>;
+  readonly openings: readonly GazetteOpening[];
 }): TownGazette {
   for (const field of Object.keys(input.published))
     if (!(GAZETTE_FIELDS as readonly string[]).includes(field))
@@ -40,6 +42,7 @@ export function buildTownGazette(input: {
     day: input.day,
     asOf: input.asOf,
     values,
+    openings: input.openings,
   };
 }
 
@@ -55,4 +58,6 @@ export function assertTownGazette(gazette: TownGazette): void {
   for (const [field, value] of Object.entries(gazette.values ?? {}))
     if (!(GAZETTE_FIELDS as readonly string[]).includes(field) || !Number.isFinite(value))
       throw new Error(`invalid-town-gazette:field:${field}`);
+  if (!Array.isArray(gazette.openings) || gazette.openings.some((one) => !(one.open > 0)))
+    throw new Error('invalid-town-gazette:openings');
 }

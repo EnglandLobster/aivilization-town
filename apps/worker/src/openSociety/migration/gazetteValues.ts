@@ -5,19 +5,19 @@
  *
  * - `population`: people present here (the public register; sojourners are present).
  * - `medianWageCents`: the median base wage of the town's published occupation pay table.
- * - `medianRentCents`: not yet published by any v1 source, so always `no-data`.
  * - `cpiIndex`: the price index of the latest public-statistics release.
  * - `personalTaxScale` / `businessTaxScale`: the published top income-tax rate and the trade-tax
  *   rate, in basis points (the law, not a model of it).
  * - `postedDepositRateBps` / `postedLoanRateBps`: the best rates commercial banks posted (any
  *   product named for deposits or loans); without a posting, the public bank's terms, annualised.
  * - `immigrationVacancies`: beds a newcomer could rent now.
- * - `openJobs`: not yet published by any v1 source, so always `no-data`.
+ *
+ * Beside them, who takes people: the same posts and firms the town's own job table lists.
  */
-import type { GazetteField } from '@aivilization/governance';
+import type { GazetteField, GazetteOpening } from '@aivilization/governance';
 import { civPopulationOf, type TownDefinition, type WorldProjection } from '@aivilization/world';
 import { readCityLedgerFamily } from '../city/cityState';
-import { homesWithRoom } from '../newcomers/townOpenings';
+import { homesWithRoom, openPositions } from '../newcomers/townOpenings';
 import type { OpenSocietyState } from '../types';
 
 const median = (values: readonly number[]): number | undefined => {
@@ -64,3 +64,13 @@ export function publishedGazetteValues(input: {
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
+
+/** Who takes people here now, as anybody in town can read it. */
+export const publishedOpenings = (world: WorldProjection): readonly GazetteOpening[] =>
+  openPositions(world).map(({ name, open, wageCents, forHours, asks }) => ({
+    name,
+    open,
+    wageCents,
+    ...(forHours === undefined ? {} : { forHours }),
+    ...(asks === undefined ? {} : { asks }),
+  }));

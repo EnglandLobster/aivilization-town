@@ -224,7 +224,7 @@ function departure(
           },
         ]
       : [];
-  const experiences = [departureExperience(journey!, requestId, at)];
+  const experiences = [departureExperience(state.world, journey!, requestId, at)];
   return {
     kind: 'commit',
     capability: returning ? 'migrate.return' : 'migrate.depart',

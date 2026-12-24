@@ -172,7 +172,16 @@ function householdsOf(n: number): (readonly Member[])[] {
 /** The people and families of a town of `n`, each family in its home. */
 export function g2Population(
   n: number,
-  { idPrefix, rng }: { readonly idPrefix: string; readonly rng: Random },
+  {
+    idPrefix,
+    rng,
+    surnames: inherited = {},
+  }: {
+    readonly idPrefix: string;
+    readonly rng: Random;
+    /** Surnames that come from parents elsewhere, by role. */
+    readonly surnames?: Readonly<Record<string, string>>;
+  },
 ): TownPopulation {
   if (!isG2TownSize(n)) throw new Error(`county-g2-unsupported-size:${String(n)}`);
   const households = householdsOf(n);
@@ -226,9 +235,10 @@ export function g2Population(
   const nameOf = new Map<string, string>();
   for (const person of people) {
     const family = people.find(({ role }) => person.parents?.includes(role)) ?? person;
-    let surname = /\.(mother|wife|grandmother)(#|$)/u.test(person.role)
+    const drawn = /\.(mother|wife|grandmother)(#|$)/u.test(person.role)
       ? surnames[own++ % surnames.length]!
       : surnames[family.household % surnames.length]!;
+    let surname = inherited[person.role] ?? drawn;
     const pool = given[person.gender];
     let next = pool.findIndex((name) => !taken.has(surname + name));
     if (next < 0) {

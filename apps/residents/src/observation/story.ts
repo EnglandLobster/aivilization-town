@@ -6,8 +6,14 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { residentIdentity, timeText } from '@aivilization/worker';
+import {
+  civilizationPaths,
+  readCivilizationManifest,
+  residentIdentity,
+  timeText,
+} from '@aivilization/worker';
 import { createTownObserver, observerDayLengthMs, sayings } from '@aivilization/worker/observation';
+import { crossingsIn, type Crossing } from './betweenTowns';
 
 type Commit = ReturnType<
   ReturnType<typeof createTownObserver>['history']['commitsThrough']
@@ -92,7 +98,53 @@ export type StoryResult = {
   readonly days: number;
 };
 
-export function writeStory(input: { readonly root: string; readonly out: string }): StoryResult {
+const CROSSINGS: readonly (readonly [Crossing['kind'], string])[] = [
+  ['trade', '买卖'],
+  ['letter', '信'],
+  ['money', '汇款'],
+  ['move', '搬家和暂住'],
+];
+
+/** One town, or every town of a civilization and a page on what passed between them. */
+export function writeStory(input: {
+  readonly root: string;
+  readonly out: string;
+}): StoryResult | Readonly<Record<string, StoryResult>> {
+  const { root, out } = input;
+  const { manifest } = civilizationPaths(root);
+  if (!existsSync(manifest)) return writeTownStory(input).result;
+  const results: Record<string, StoryResult> = {};
+  const crossings: (Crossing & { readonly time: string })[] = [];
+  const towns: string[] = [];
+  for (const townId of Object.keys(readCivilizationManifest(root).towns).sort()) {
+    const { result, name, passed } = writeTownStory({
+      root: civilizationPaths(root).town(townId),
+      out: join(out, townId),
+    });
+    results[townId] = result;
+    towns.push(
+      `- [${name}](${townId}/目录.md)：${result.people} 人的页，${result.matters} 件事，${result.pairs} 对来往`,
+    );
+    crossings.push(...passed.filter(({ told }) => told));
+  }
+  crossings.sort((a, b) => a.at - b.at);
+  writeFileSync(
+    join(out, '目录.md'),
+    [
+      `# ${towns.length} 个镇`,
+      towns.join('\n'),
+      '## 镇与镇之间',
+      ...CROSSINGS.map(([kind, title]) => {
+        const own = crossings.filter((one) => one.kind === kind);
+        return `### ${title}\n\n${own.map(({ time, text }) => `- ${time} ${text}`).join('\n') || '没有。'}`;
+      }),
+    ].join('\n\n') + '\n',
+    { mode: 0o600 },
+  );
+  return results;
+}
+
+function writeTownStory(input: { readonly root: string; readonly out: string }) {
   const { root, out } = input;
   const observer = createTownObserver({ root });
   observer.refresh();
@@ -261,6 +313,14 @@ export function writeStory(input: { readonly root: string; readonly out: string 
               `${who(one.receipt.fromId)} 付给 ${who(one.receipt.toId)} ${yuan(one.receipt.amount)}${one.receipt.note ? `（${oneLine(one.receipt.note, 80)}）` : ''}`,
             );
   }
+  const federation = manifest.townDefinition?.civ?.trade?.federation;
+  const town = (id: string) => federation?.townNames[id] ?? id;
+  const passed = crossingsIn(
+    commits.flatMap(({ at, worldEvents = [] }) => worldEvents.map((event) => ({ at, event }))),
+    { who, town },
+  ).map((one) => ({ ...one, time: time(one.at) }));
+  // Letters are told where they were written, like any other message.
+  for (const one of passed) if (one.kind !== 'letter') fact(one.at, one.people, one.text);
   const milestones = [...history.incidents.recent(history.revision, Number.MAX_SAFE_INTEGER)]
     .reverse()
     .filter((one) => !['买卖', '驿站', '案件'].includes(one.topic));
@@ -490,10 +550,14 @@ export function writeStory(input: { readonly root: string; readonly out: string 
     { mode: 0o600 },
   );
   return {
-    people: index.people.length,
-    matters: index.matters.length,
-    pairs: index.pairs.length,
-    days,
+    name: federation === undefined ? '镇' : town(federation.townId),
+    passed,
+    result: {
+      people: index.people.length,
+      matters: index.matters.length,
+      pairs: index.pairs.length,
+      days,
+    } satisfies StoryResult,
   };
 }
 

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { CIVILIZATION_2024_G2_ID, civilizationOf } from '@aivilization/content/civilization2024G2';
 import { holdersOf } from '@aivilization/enterprise';
 import {
+  firmBookOf,
   readCivPresence,
   readInterTownTradeState,
   settlingElsewhereBlocker,
@@ -301,6 +302,92 @@ describe('an offer to other towns', () => {
     ]);
     expect(audits(county)).toEqual([]);
   }, 60_000);
+});
+
+describe('a good somebody made', () => {
+  test('is offered, bought and known by its name in a town that never saw it', async () => {
+    const county = new County();
+    await county.until(9);
+    const cook = boss(county.town(SELLER), 'noodle-shop');
+    const does = (town: string, who: string, name: string, args: Record<string, unknown>) => {
+      const answer = county.call(town, who, name, args);
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      return JSON.stringify(answer);
+    };
+    const { placeId } = county.town(SELLER).state.world.enterprises['noodle-shop']!;
+    if (county.town(SELLER).state.world.agents[cook]!.locationId !== placeId)
+      does(SELLER, cook, 'go_to', { destination: placeId });
+    await county.until(10);
+    does(SELLER, cook, 'cook_or_craft', {
+      action: 'try',
+      recipe_name: '肉酱',
+      method: 'heat',
+      materials: [
+        { commodity: '猪肉', quantity: 4 },
+        { commodity: '蔬菜', quantity: 2 },
+      ],
+      firm_id: 'noodle-shop',
+    });
+    await county.until(14);
+    // The shop's book has it as made, not as there before.
+    const page = firmBookOf(county.town(SELLER).state.world, 'noodle-shop')!.today;
+    const [sauce] = Object.keys(page.made).filter((one) => one.startsWith('肉酱'));
+    expect(page.opened[sauce!]).toBe(0);
+    does(SELLER, cook, 'port_or_intertown_trade', {
+      action: 'intertown_sell',
+      commodity: '肉酱',
+      quantity: 2,
+      unit_price_yuan: 20,
+      as_enterprise_id: 'noodle-shop',
+    });
+    await county.until(16);
+    const buyer = boss(county.town(BUYER), 'grocery');
+    does(BUYER, buyer, 'port_or_intertown_trade', {
+      action: 'intertown_buy',
+      commodity: '肉酱',
+      quantity: 2,
+      as_enterprise_id: 'grocery',
+    });
+    await county.until(30);
+    const { inventory } = county.town(BUYER).state.world.enterprises['grocery']!;
+    const [good] = Object.keys(inventory).filter((one) => one.startsWith('肉酱'));
+    expect(inventory[good!]).toBe(2);
+    // It is sold on by the name people call it, and what it was made of is told with it.
+    does(BUYER, buyer, 'market_sell', {
+      action: 'list',
+      commodity: '肉酱',
+      quantity: 2,
+      unit_price_yuan: 30,
+      as_enterprise_id: 'grocery',
+    });
+    expect(does(BUYER, buyer, 'query_table', { topic: 'market', filter: '肉酱' })).toContain(
+      '猪肉、蔬菜',
+    );
+    expect(audits(county)).toEqual([]);
+  }, 60_000);
+});
+
+describe('families of the county', () => {
+  test('are known, called what they are, and in reach in both towns from the start', () => {
+    const county = new County();
+    for (const [id, town] of Object.entries(towns)) {
+      const { state } = county.town(id);
+      const { people, parentsOf } = town.civ!.migration!.relatives!;
+      expect(Object.keys(parentsOf)).toHaveLength(2);
+      for (const [child, parents] of Object.entries(parentsOf))
+        for (const parent of parents) {
+          const there = county.town(people.find((one) => one.id === parent)!.townId).state;
+          const relation = (of: typeof state, from: string, to: string) =>
+            familyOf(of, from).find((one) => one.id === to)?.relation;
+          expect(relation(state, child, parent)).toMatch(/^(父亲|母亲)，\d+ 岁，住在/u);
+          expect(relation(there, parent, child)).toMatch(/^(儿子|女儿)，\d+ 岁，住在/u);
+          expect([canMessage(state, child, parent), canMessage(there, parent, child)]).toEqual([
+            true,
+            true,
+          ]);
+        }
+    }
+  });
 });
 
 describe('moving to a neighbour town', () => {

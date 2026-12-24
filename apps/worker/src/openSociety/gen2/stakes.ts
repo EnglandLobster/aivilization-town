@@ -68,7 +68,8 @@ export type StakesLedger = {
   readonly declined: readonly StakesAgreement[];
   /** childhood-v1: the children without a mind this resident is guardian of, and how fed they are. */
   readonly children: readonly (StakesParty & {
-    readonly satiety: number;
+    /** Absent where children's bodies are not lived through: they never go hungry. */
+    readonly satiety?: number;
     readonly hungry: boolean;
     readonly locationId?: string;
     readonly locationName?: string;
@@ -221,7 +222,9 @@ export function stakesFor(
           locId === undefined ? undefined : (state.world.locations[locId]?.name ?? locId);
         return {
           ...party(id),
-          satiety: Math.round(agent.physiology.satiety),
+          ...(state.childhood?.dependentBodies === 'not-simulated'
+            ? {}
+            : { satiety: Math.round(agent.physiology.satiety) }),
           hungry: visiblyHungry(state, id),
           ...(locId === undefined ? {} : { locationId: locId }),
           ...(locName === undefined ? {} : { locationName: locName }),
@@ -380,7 +383,9 @@ export function stakesLines(
               ? `${child.locationName}（${child.locationId}）`
               : child.locationId
           }`;
-    return `家：你照看的孩子 ${who(child)}${where} 饱腹 ${child.satiety}${child.hungry ? '，饿得直哭' : ''}（孩子饿了，你在身边、家里有吃的或你有钱买，就由你喂；你不在身边或家里没吃的也没钱，就喂不上）`;
+    if (child.satiety === undefined)
+      return `家：你照看的孩子 ${who(child)}${where}，平日吃喝不用另外张罗`;
+    return `家：你照看的孩子 ${who(child)}${where} 饱腹 ${child.satiety}${child.hungry ? '，饿得直哭' : ''}（等孩子饿的时候，你在身边、家里有吃的或你有钱买，就由你喂；你不在身边或家里没吃的也没钱，就喂不上）`;
   };
   const hungryChildren = ledger.children.filter((child) => child.hungry);
   const fedChildren = ledger.children.filter((child) => !child.hungry);

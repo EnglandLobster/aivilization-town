@@ -14,6 +14,8 @@ export type KnownPerson = {
   readonly townId: string;
   readonly gender?: 'female' | 'male';
   readonly parentIds?: readonly string[];
+  /** On the county's clock; before it began for whoever was there when the towns opened. */
+  readonly bornAt?: number;
 };
 
 /** Something not yet settled in a town somebody has moved away from. */

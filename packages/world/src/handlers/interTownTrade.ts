@@ -22,6 +22,7 @@ import { publicInfraAddedCapacityOf } from '../publicInfra';
  */
 import type { InterTownContract, InterTownOffer } from '@aivilization/commerce';
 import type { CivEnvelope, CivReceiptWatermark, RefusalReason } from '@aivilization/sim-core';
+import { madeGoodsAmong, type MadeGood } from '../industryProjection';
 import type { WorldProjection } from '../projection';
 import {
   interTownPurchase,
@@ -229,7 +230,7 @@ export function interTownV2BoardView(input: {
     if (!(entry.left > 0)) continue;
     if (entry.offer.expiresAt !== undefined && entry.offer.expiresAt < now) continue;
     const route = interTownRouteTo(state.federation, entry.offer.sellerTown);
-    const weight = interTownUnitWeightKg(input.definition, entry.offer.commodity);
+    const weight = interTownUnitWeightKg(input.projection, input.definition, entry.offer.commodity);
     const quote =
       route === undefined || weight === undefined
         ? undefined
@@ -336,7 +337,7 @@ export function handleInterTownV2OfferCommand(
   if (!isWhole(input.unitPriceCents)) return rejected('trade:payload');
   if (input.expiresInMs !== undefined && !isPositive(input.expiresInMs))
     return rejected('trade:payload');
-  const unitWeight = interTownUnitWeightKg(input.definition, input.commodity);
+  const unitWeight = interTownUnitWeightKg(input.projection, input.definition, input.commodity);
   if (unitWeight === undefined || !(unitWeight > 0))
     return rejected(refusal('trade:commodity-unweighable'));
   const account = accountOf(input.projection, input.command.actorId, input.asEnterpriseId, 'trade');
@@ -362,6 +363,8 @@ export function handleInterTownV2OfferCommand(
     ...(input.asEnterpriseId === undefined ? {} : { sellerEnterpriseId: input.asEnterpriseId }),
     ...(input.expiresInMs === undefined ? {} : { expiresAt: at + input.expiresInMs }),
   };
+  // Something made here is new to the others: the offer says what it is.
+  const made = madeGoodsAmong(input.projection, [input.commodity]);
   const envelopes = toTowns.map((toTown) =>
     interTownEnvelope({
       federation,
@@ -370,7 +373,7 @@ export function handleInterTownV2OfferCommand(
       channelSeq: sequence,
       sentAt: at,
       deliverAt: at + interTownRouteTo(federation, toTown)!.messageLatencyMs,
-      payload: { offer },
+      payload: { offer, ...(made.length === 0 ? {} : { made }) },
     }),
   );
   builder.push('InterTownOfferPosted', { offer, envelopes, at });
@@ -413,7 +416,11 @@ export function handleInterTownV2BuyCommand(
     return rejected(refusal('trade:offer-short', { left: entry.left }));
   const route = interTownRouteTo(federation, entry.offer.sellerTown);
   if (route === undefined) return rejected(refusal('trade:route-unknown'));
-  const unitWeight = interTownUnitWeightKg(input.definition, entry.offer.commodity);
+  const unitWeight = interTownUnitWeightKg(
+    input.projection,
+    input.definition,
+    entry.offer.commodity,
+  );
   if (unitWeight === undefined) return rejected(refusal('trade:commodity-unweighable'));
   const quote = interTownV2Quote({ offer: entry.offer, route, unitWeightKg: unitWeight, quantity });
   if (quote === undefined) return rejected('trade:payload');
@@ -634,7 +641,13 @@ export function receiveInterTownV2Envelope(input: {
       const offer = payload['offer'] as InterTownOffer | undefined;
       if (offer === undefined || offer.sellerTown !== envelope.fromTown)
         return rejected('trade:payload');
-      builder.push('InterTownOfferReceived', { envelopeId, offer, at });
+      const made = payload['made'] as readonly MadeGood[] | undefined;
+      builder.push('InterTownOfferReceived', {
+        envelopeId,
+        offer,
+        ...(made === undefined ? {} : { made }),
+        at,
+      });
       break;
     }
     case 'trade.offer-changed': {
@@ -678,7 +691,11 @@ export function receiveInterTownV2Envelope(input: {
           return refusal('trade:offer-expired');
         const routeSeller = interTownRouteTo(federation, contract.buyerTown);
         if (routeSeller === undefined) return refusal('trade:route-unknown');
-        const weight = interTownUnitWeightKg(input.definition, contract.commodity);
+        const weight = interTownUnitWeightKg(
+          input.projection,
+          input.definition,
+          contract.commodity,
+        );
         if (weight === undefined) return refusal('trade:commodity-unweighable');
         const seller = accountOf(
           input.projection,
@@ -743,7 +760,8 @@ export function receiveInterTownV2Envelope(input: {
         at,
       });
       const sellerRoute = interTownRouteTo(federation, contract.buyerTown)!;
-      const unitWeight = interTownUnitWeightKg(input.definition, contract.commodity) ?? 1;
+      const unitWeight =
+        interTownUnitWeightKg(input.projection, input.definition, contract.commodity) ?? 1;
       const weightKg = Math.round(unitWeight * contract.quantity * 1000) / 1000;
       const sequence = input.command.nextSequence + builder.events.length;
       const shipmentId = `${federation.townId}:shipment:${sequence}`;

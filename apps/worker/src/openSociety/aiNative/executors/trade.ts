@@ -15,6 +15,7 @@ import { parcelPhase } from '@aivilization/society';
 import {
   affairsElsewhereOf,
   isInTown,
+  civTownText,
   livesInTown,
   commerceFreedomStateOf,
   interTownV2BoardView,
@@ -264,7 +265,7 @@ function payMoney(
     if (elsewhere !== undefined)
       return tellTrade(
         featureCall(call, 'affair.pay', { affairId: elsewhere.affair.id }),
-        `把欠 ${payee.name} 的 ${amountYuan} 元汇去 ${elsewhere.townId}，到了就结清 ${elsewhere.affair.id}`,
+        `把欠 ${payee.name} 的 ${amountYuan} 元汇去${civTownText(input.state.world, elsewhere.townId)}，到了就结清 ${elsewhere.affair.id}`,
       );
     const owed = Object.values(input.state.agreements?.obligations ?? {}).filter(
       (o) =>
@@ -295,7 +296,7 @@ function payMoney(
     }),
     `实付 ${amountYuan} 元 → ${payee.name}${
       payee.kind === 'resident' && livesInTown(input.state.world, payee.id) !== undefined
-        ? `，汇到 ${livesInTown(input.state.world, payee.id)}，路上要些时间`
+        ? `，汇到${civTownText(input.state.world, livesInTown(input.state.world, payee.id)!)}，路上要些时间`
         : ''
     }`,
   );
@@ -1062,7 +1063,7 @@ function buyFromTown(
       {
         candidates: shown.slice(0, 8).map(({ offer, left, quote }) => ({
           id: offer.offerId,
-          name: `${offer.commodity} ×${left}（来自 ${offer.sellerTown}）`,
+          name: `${offer.commodity} ×${left}（来自${civTownText(input.state.world, offer.sellerTown)}）`,
           kind: 'intertown-offer',
           detail: `${centsToYuan(offer.unitPriceCents)} 元/份${quote === undefined ? '' : ` · 含运费每份 ${centsToYuan(quote.landedUnitPriceCents)} 元`}`,
         })),
@@ -1088,7 +1089,7 @@ function buyFromTown(
   };
   return tellTrade(
     bought,
-    `跨镇买入 ${offer.commodity} ×${quantity}（来自 ${offer.sellerTown}${totalCents === undefined ? '' : `，含运费共 ${centsToYuan(totalCents)} 元`}）${
+    `跨镇买入 ${offer.commodity} ×${quantity}（来自${civTownText(input.state.world, offer.sellerTown)}${totalCents === undefined ? '' : `，含运费共 ${centsToYuan(totalCents)} 元`}）${
       goodsArriveAt === undefined
         ? ''
         : `，对方有货的话 ${formatTownTime(goodsArriveAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}，没货就退款`

@@ -18,6 +18,7 @@ import { buildDeliveryGigs } from '../../logistics/view';
 import { publicPostDecision, recruitmentCycleNow } from '../../publicPostDecision';
 import { tradesText } from '../../workPractice';
 import { centsToYuan, formatTownTime, placeNameOf } from '../selfHeal';
+import { otherTownsHiring } from './otherTowns';
 import {
   type AiQueryArgs,
   type AiQueryInput,
@@ -234,6 +235,7 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     publicPosts,
     enterpriseJobs,
     outworkJobs,
+    ...(args.scope === 'mine' ? {} : otherTownsHiring(w, dayMs)),
     deliveryGigs,
   };
 }

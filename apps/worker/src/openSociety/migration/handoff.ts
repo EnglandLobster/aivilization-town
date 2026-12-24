@@ -8,7 +8,14 @@
 import type { CognitiveEvent } from '@aivilization/memory';
 import type { MigrantNotebookPage, MigrationJourney } from '@aivilization/society';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { applyWorldEvent, type TownMailContext, type WorldEvent } from '@aivilization/world';
+import {
+  applyWorldEvent,
+  civTownText,
+  type TownMailContext,
+  type WorldEvent,
+  type WorldProjection,
+} from '@aivilization/world';
+import { lineageOfKnown } from '../household/family';
 import { peopleKnownEffects } from './people';
 import type {
   OpenSocietyEffects,
@@ -88,22 +95,26 @@ function notebookEvents(
 }
 
 export function departureExperience(
+  world: WorldProjection,
   journey: MigrationJourney,
   requestId: string,
   at: number,
 ): ResidentExperience {
+  const town = civTownText(world, journey.toTown);
   const what = journey.returning
-    ? `You set off home to ${journey.toTown}`
-    : `You left for ${journey.toTown} to ${journey.mode === 'settle' ? 'settle there' : 'work there for a while (your registration stays here)'}`;
+    ? `我动身回${town}的家`
+    : journey.mode === 'settle'
+      ? `我动身搬去${town}`
+      : `我动身去${town}暂住，户口留在本镇`;
   return {
     id: `experience-departure-${journey.journeyId}`,
     ownerId: journey.actorId,
     at,
     kind: 'action',
-    summary: `${what}, carrying ${yuan(journey.cashCents)} yuan in cash; the fare was ${yuan(journey.fareCents)} yuan. ${
+    summary: `${what}，随身带了 ${yuan(journey.cashCents)} 元，车费 ${yuan(journey.fareCents)} 元。${
       journey.mode === 'settle' && !journey.returning
-        ? 'You took the goods you had with you and left your job behind. What you owe and are owed there still stands: money for it is sent from your purse when it falls due, and money that comes for you there is sent on.'
-        : 'What you own, owe and work at stays where it is.'
+        ? '手里的东西都带上了，这边的工作辞了。这边没了结的欠账照旧：我欠的到期从我手里汇过去，欠我的还了会汇来。'
+        : '名下的东西、欠账和工作都原样留着。'
     }`,
     sourceIds: [requestId],
     people: [],
@@ -141,11 +152,13 @@ export function arrivalEffects(input: {
           unreadMessageIds: [],
         }
       : { ...backInTown(recorded), nextWakeAt: at, wakeReason: 'arrived-from-town' };
+  const [from, here] = [journey.fromTown, journey.toTown].map((town) =>
+    civTownText(state.world, town),
+  );
   const summary = journey.returning
-    ? `You are back in ${journey.toTown} from ${journey.fromTown} with ${yuan(journey.cashCents)} yuan in cash.`
-    : `You arrived in ${journey.toTown} from ${journey.fromTown} with ${yuan(journey.cashCents)} yuan in cash${journey.mode === 'sojourn' ? `; your registration stays in ${journey.fromTown}` : ''}.`;
-  const memory =
-    journey.memorySummary.length > 0 ? ` What you remember: ${journey.memorySummary}` : '';
+    ? `我从${from}回到了${here}，随身有 ${yuan(journey.cashCents)} 元。`
+    : `我从${from}到了${here}，随身有 ${yuan(journey.cashCents)} 元${journey.mode === 'sojourn' ? `，户口还在${from}` : ''}。`;
+  const memory = journey.memorySummary.length > 0 ? `我还记得：${journey.memorySummary}` : '';
   const experience: ResidentExperience = {
     id: `experience-arrival-${journey.journeyId}`,
     ownerId: actorId,
@@ -198,11 +211,12 @@ export function arrivalEffects(input: {
         ...succeededGuardian(state, actorId),
       }),
     );
-  const lineage = Object.fromEntries(
-    [{ id: actorId, gender, parentIds }, ...knows].flatMap(({ id, gender: sex, parentIds: of }) =>
-      sex === undefined ? [] : [[id, { gender: sex, parentIds: of ?? [] }]],
-    ),
-  );
+  const { displayName } = person;
+  const me = { id: actorId, displayName, townId: journey.toTown, parentIds };
+  const lineage = lineageOfKnown([
+    { ...me, ...(gender === undefined ? {} : { gender }) },
+    ...knows,
+  ]);
   return {
     worldEvents,
     residents: [runtime, ...(known.residents ?? [])],

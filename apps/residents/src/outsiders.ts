@@ -8,6 +8,7 @@
  */
 import type { ChatCompletionClient } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { civPopulationOf } from '@aivilization/world';
 
 const QUESTION = [
   '你就是下面说的这个人，自己决定要不要搬去这个镇生活。搬不搬都可以，按你自己的情况想。',
@@ -41,7 +42,7 @@ export async function askOutsiders(input: {
 }): Promise<readonly OutsiderOutcome[]> {
   const { runtime } = input;
   const outcomes: OutsiderOutcome[] = [];
-  const room = () => Object.keys(runtime.state.world.agents).length < input.populationLimit;
+  const room = () => civPopulationOf(runtime.state.world).present.length < input.populationLimit;
   if (!room()) return outcomes;
   for (const candidate of runtime.outsidersToday()) {
     if (input.signal?.aborted || !room()) break;

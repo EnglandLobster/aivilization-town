@@ -24,6 +24,7 @@ import {
   portableDigest,
   recognizeInitialQualification,
   type EducationLevel,
+  type KnownPerson,
   type MigrationJourney,
   type TownMailPayload,
 } from '@aivilization/society';
@@ -38,6 +39,7 @@ import {
   writeCivPresence,
   type CivPresenceRecord,
 } from './civPresence';
+import { withGoodsFromElsewhere } from './industryProjection';
 import { withInterTownReceipt } from './handlers/federation';
 import { debtKey } from './handlers/townMail';
 import { practiceHoursOf, withPractice } from './workPractice';
@@ -248,7 +250,11 @@ export function applyInterTownMigrationEvent(
           journeyId: journey.journeyId,
         };
       else delete sojourners[journey.actorId];
-      const arrived = moveMoney({ ...projection, agents }, payload.transactions, event.type);
+      const arrived = moveMoney(
+        { ...withGoodsFromElsewhere(projection, payload.made), agents },
+        payload.transactions,
+        event.type,
+      );
       const { practiceMs, affairs: open = {} } = person;
       const practised = Object.entries(practiceMs ?? {}).reduce(
         (next, [trade, ms]) => withPracticeOf(next, journey.actorId, trade, ms),
@@ -269,18 +275,7 @@ export function applyInterTownMigrationEvent(
       });
     }
     case 'PeopleElsewhereKnown':
-      return event.payload.people.reduce(
-        (next, { id, townId }) =>
-          presenceWith(
-            {
-              ...next,
-              agents: { ...next.agents, [id]: nameOnly(next, id, event.payload.at) },
-            },
-            id,
-            { status: 'departed', townId, since: event.payload.at },
-          ),
-        projection,
-      );
+      return withPeopleElsewhere(projection, event.payload.people, event.payload.at);
     case 'TownMailSent': {
       const { envelope, transactions, settles, at } = event.payload;
       const people = slice.people ?? NOBODY_ELSEWHERE;
@@ -359,6 +354,22 @@ export function applyInterTownMigrationEvent(
       return undefined;
   }
 }
+
+/** The town with a name and a purse for each of these people, who live in other towns. */
+export const withPeopleElsewhere = (
+  projection: WorldProjection,
+  people: readonly KnownPerson[],
+  at: number,
+): WorldProjection =>
+  people.reduce(
+    (next, { id, townId }) =>
+      presenceWith({ ...next, agents: { ...next.agents, [id]: nameOnly(next, id, at) } }, id, {
+        status: 'departed',
+        townId,
+        since: at,
+      }),
+    projection,
+  );
 
 /** Dead, or out of the county: in no town. */
 const GONE: CivPresenceRecord = { status: 'departed', since: 0 };

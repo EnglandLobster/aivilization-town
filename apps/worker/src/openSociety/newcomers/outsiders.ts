@@ -5,7 +5,12 @@
  * resident like any other, in one commit.
  */
 import type { OutsideCandidate } from '@aivilization/society';
-import { movedInPayload, outsidersToAsk, type OutsiderAnsweredPayload } from '@aivilization/world';
+import {
+  civPopulationOf,
+  movedInPayload,
+  outsidersToAsk,
+  type OutsiderAnsweredPayload,
+} from '@aivilization/world';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { placeNameOf, residentNameOf } from '../aiNative/selfHeal';
 import { livingCostLine } from '../marketFacts';
@@ -64,7 +69,7 @@ export function outsiderBrief(town: Town, candidate: OutsideCandidate): string {
     );
   const living = livingCostLine(state, manifest);
   return [
-    `你叫${candidate.displayName}，${Math.floor(candidate.ageDays / 365)} 岁，干的是${candidate.occupation}，有积蓄 ${yuanText(candidate.savings)}。你现在住在外地，听说了一个镇子，镇上有 ${Object.keys(world.agents).length} 个人。`,
+    `你叫${candidate.displayName}，${Math.floor(candidate.ageDays / 365)} 岁，干的是${candidate.occupation}，有积蓄 ${yuanText(candidate.savings)}。你现在住在外地，听说了一个镇子，镇上有 ${civPopulationOf(world).present.length} 个人。`,
     '搬过去的话，你带着积蓄到镇口，在那里还没有住处，也没有工作；以后要走也可以走。',
     listed('镇上现在招人的', jobs, '没有'),
     listed('镇上现在有空的住处', homes, '没有'),

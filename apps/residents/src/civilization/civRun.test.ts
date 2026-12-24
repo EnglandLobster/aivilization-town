@@ -54,7 +54,7 @@ test('civ run --mode free --brain uses the offline brain and each member town me
     } as unknown as OperatorValues,
   });
   const records = chunks.map((chunk) => JSON.parse(chunk) as Record<string, unknown>);
-  expect(records[0]?.driver).toMatchObject({
+  expect(records[0]).toMatchObject({
     model: 'brain:heuristic-v2',
     memory: 'resident-memory-v2',
     brain: { kind: 'heuristic-v2', seed: 'civ-run-brain-test' },

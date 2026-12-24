@@ -35,7 +35,11 @@ const freshDefaultCountyG2 = (count: 40 | 150 = 150) => {
 const adultActor = (runtime: OpenSocietyRuntime): string =>
   Object.keys(runtime.state.world.agents)
     .sort()
-    .find((id) => legalCapacityOf(runtime.state, id) === 'full')!;
+    .find(
+      (id) =>
+        runtime.state.residents[id]?.gone === undefined &&
+        legalCapacityOf(runtime.state, id) === 'full',
+    )!;
 
 describe('AI-Native Wave 3 end-to-end cutover', () => {
   test('default county-g2 (150) boots with ai-native + experience-graph, zero handles, zero truncation', () => {

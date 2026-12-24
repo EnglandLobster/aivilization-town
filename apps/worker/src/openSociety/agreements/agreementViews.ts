@@ -425,7 +425,12 @@ const handOverBlocked = (cause: RefusalReason): string => {
   return '现在没法当面交货';
 };
 
-const acceptBlockedFromRefusal = (error: ToolRefusal, dayMs: number): string => {
+const acceptBlockedFromRefusal = (
+  error: ToolRefusal,
+  dayMs: number,
+  /** What the resident calls a party; themselves and their firms are 你. */
+  name: (partyId: string) => string,
+): string => {
   const data = error.data ?? {};
   const { refused } = error;
   if (typeof refused !== 'string' && refused.code === 'goods-not-handed-over')
@@ -450,8 +455,8 @@ const acceptBlockedFromRefusal = (error: ToolRefusal, dayMs: number): string => 
     const max = typeof data.maxHabits === 'number' ? `（最多 ${data.maxHabits} 条）` : '';
     return `你的习惯数已到上限${max}，先停用或取消一条再答应`;
   }
-  if (error.reason === 'not-enough-money' || error.reason === 'insufficient-balance')
-    return '你手头的钱不够当场付清';
+  if (typeof refused !== 'string' && refused.code === 'settlement:payer-short')
+    return `${name(refused.facts.payerId)}手头的钱不够当场付清`;
   return `现在答应办不成：${explainRefusal(refused, dayMs).message}`;
 };
 
@@ -506,7 +511,11 @@ export function agreementAcceptBlockedReason(input: {
     return undefined;
   } catch (error) {
     if (error instanceof ToolRefusal)
-      return acceptBlockedFromRefusal(error, dayLengthOfState(input.state));
+      return acceptBlockedFromRefusal(
+        error,
+        dayLengthOfState(input.state),
+        namesOf(state, manifest, actorId),
+      );
     throw error;
   }
 }

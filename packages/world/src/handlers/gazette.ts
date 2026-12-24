@@ -13,7 +13,12 @@ import {
   createEventEnvelope,
   type CivEnvelope,
 } from '@aivilization/sim-core';
-import { assertTownGazette, buildTownGazette, type TownGazette } from '@aivilization/governance';
+import {
+  assertTownGazette,
+  buildTownGazette,
+  type GazetteOpening,
+  type TownGazette,
+} from '@aivilization/governance';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import type { CivFederationTerms } from '../interTownTradeTerms';
@@ -29,7 +34,10 @@ type EventContext = {
 
 /** Today's gazette and its envelopes, or `undefined` when today's is already published. */
 export function townGazettePublishedEvent(
-  input: EventContext & { readonly published: Readonly<Partial<Record<string, number>>> },
+  input: EventContext & {
+    readonly published: Readonly<Partial<Record<string, number>>>;
+    readonly openings: readonly GazetteOpening[];
+  },
 ): WorldEvent | undefined {
   const { projection: w, federation } = input;
   const at = w.clock.now;
@@ -40,6 +48,7 @@ export function townGazettePublishedEvent(
     day,
     asOf: at,
     published: input.published,
+    openings: input.openings,
   });
   const envelopes: CivEnvelope<{ readonly gazette: TownGazette }>[] = civNeighbours(federation).map(
     (toTown) => ({

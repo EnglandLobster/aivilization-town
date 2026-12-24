@@ -303,6 +303,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
   const temperament = temperamentBrief(context);
   return [
     `你叫${standing.name}${stage}。${since}，今天是第 ${standing.day} 天。${background}`,
+    ...('town' in standing && standing.town !== undefined ? [`${standing.town}。`] : []),
     ...(capacity === undefined ? [] : [capacity]),
     `住处：${standing.residence === null ? '暂无' : place(standing.residence)}。工作：${jobText(standing)}${practisedText(standing)}。`,
     roles,

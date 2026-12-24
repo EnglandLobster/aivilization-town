@@ -40,6 +40,8 @@ export type CivFederationTerms = {
   readonly version: typeof CIVILIZATION_FEDERATION_VERSION;
   readonly civilizationId: string;
   readonly townId: string;
+  /** What people call each town there is, by its id. */
+  readonly townNames: Readonly<Record<string, string>>;
   /** The id prefix of everything this town founds (`qs:`), disjoint across members (CF3). */
   readonly namespacePrefix: string;
   readonly epochMs: number;
@@ -145,12 +147,17 @@ export function assertInterTownTradeTerms(terms: InterTownTradeTerms): void {
         throw new Error(`invalid-inter-town-trade-terms:federation:${field}`);
     if (!Number.isSafeInteger(federation.startsAt) || federation.startsAt < 0)
       throw new Error('invalid-inter-town-trade-terms:federation:startsAt');
+    if (!isRecord(federation.townNames) || !isName(federation.townNames[federation.townId]))
+      throw new Error('invalid-inter-town-trade-terms:federation:townNames');
     const routes: readonly InterTownRouteTerms[] = federation.routes;
     if (!Array.isArray(routes)) throw new Error('invalid-inter-town-trade-terms:federation:routes');
     for (const route of federation.routes) {
       assertInterTownRoute(route);
       if (!route.towns.includes(federation.townId))
         throw new Error(`invalid-inter-town-trade-terms:federation:foreign-route:${route.routeId}`);
+      for (const townId of route.towns)
+        if (!isName(federation.townNames[townId]))
+          throw new Error(`invalid-inter-town-trade-terms:federation:townNames:${townId}`);
     }
   }
   if (terms.trade !== undefined) {

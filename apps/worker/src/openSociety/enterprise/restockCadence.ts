@@ -178,11 +178,12 @@ export function runEnterpriseAutoRestock(
       const counterBefore = findActiveCounter(working, firm.enterpriseId, commodity);
       const shelfBefore = counterBefore?.shelf ?? 0;
       const warehouseBefore = Math.floor(firm.inventory[commodity] ?? 0);
-      // What a private firm's own trade makes is made up to the owner's number, never bought.
+      // The number a maker works up to (`keptStock.ts`): who gave none keeps what the counter holds.
+      // What a private firm's own trade makes is made up to it, never bought.
       const targetStock =
         soRecord === undefined && makesInItsTrade(working, firm, commodity)
           ? 0
-          : Math.max(0, Math.floor(sku.targetStock ?? 0));
+          : Math.max(0, Math.floor(sku.targetStock ?? sku.targetShelf ?? 0));
       const targetShelf = Math.max(0, Math.floor(sku.targetShelf ?? sku.targetStock ?? 0));
 
       // Step 1: Clamp retail price for state-owned utilities.

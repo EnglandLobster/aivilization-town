@@ -41,6 +41,7 @@ import {
 } from './handlers/interTownTrade';
 import { withInterTownReceipt } from './handlers/federation';
 import { applyCityTransaction } from './handlers/districts';
+import { withGoodsFromElsewhere } from './industryProjection';
 import type { InterTownParty } from './interTownAccounting';
 
 const TYPES: ReadonlySet<string> = new Set(INTER_TOWN_TRADE_EVENT_TYPES);
@@ -188,7 +189,7 @@ export function applyInterTownTradeEvent(
       const p = raw as Payload<'InterTownOfferReceived'>;
       const next = received(state, p.envelopeId);
       if (next.board[p.offer.offerId] !== undefined) fail(`duplicate-board:${p.offer.offerId}`);
-      return writeInterTownTradeState(projection, {
+      return writeInterTownTradeState(withGoodsFromElsewhere(projection, p.made), {
         ...next,
         board: {
           ...next.board,

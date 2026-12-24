@@ -4,10 +4,10 @@
 import { portQuote as portQuoteOf, type PortQuote } from '@aivilization/economy';
 import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
+  civTownText,
   interTownV2BoardView,
   interTownV2ContractsView,
   publicInfraAddedCapacityOf,
-  readCivMigration,
   readInterTownTradeState,
 } from '@aivilization/world';
 import { madeGoodFacts } from '../../industry/ownRecipes';
@@ -39,6 +39,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const now = w.clock.now;
   const dayMs = dayMsOf(input.policies);
   const rows: Record<string, unknown>[] = [];
+  // What the asker wants to do: buy, from whoever sells; or sell, to whoever buys.
   const sideFilter = args.side ?? 'all';
   const mineOnly = args.scope === 'mine';
   const reputationIndex = buildSellerReputationIndex(state, manifest, actorId, input.policies);
@@ -67,7 +68,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           return ent !== undefined && isEnterpriseOwnerOrManager(ent, actorId);
         })());
     if (mineOnly && !isMine) continue;
-    if (sideFilter === 'buy') continue;
+    if (sideFilter === 'sell') continue;
     const channel =
       offer.counter === true
         ? 'counter'
@@ -111,7 +112,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
 
   // Online import quotes (when online-trade-v1 enabled and not mineOnly).
   const onlineTerms = manifest.townDefinition?.gen2?.onlineTrade;
-  if (!mineOnly && onlineTerms !== undefined && sideFilter !== 'buy') {
+  if (!mineOnly && onlineTerms !== undefined && sideFilter !== 'sell') {
     const port = outsidePortOf(state, manifest);
     if (port !== undefined) {
       const commodities =
@@ -158,9 +159,9 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       };
       for (const { commodity } of port.terms.goods) {
         if (args.filter !== undefined && !matchesText(commodity, args.filter)) continue;
-        if (sideFilter !== 'buy')
-          row(portQuoteOf(port, commodity, 'import', w.clock.now), 'buy_from_port');
         if (sideFilter !== 'sell')
+          row(portQuoteOf(port, commodity, 'import', w.clock.now), 'buy_from_port');
+        if (sideFilter !== 'buy')
           row(portQuoteOf(port, commodity, 'export', w.clock.now), 'sell_to_port');
       }
     } else {
@@ -171,7 +172,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         if (args.filter !== undefined && !matchesText(commodity, args.filter)) continue;
         const pool = outsidePoolForCommodity(c, commodity);
         if (pool === undefined) continue;
-        if (sideFilter === 'all' || sideFilter === 'sell') {
+        if (sideFilter === 'all' || sideFilter === 'buy') {
           const imp = portQuote(c, pool, 'import', 1);
           if (imp !== undefined) {
             rows.push({
@@ -182,7 +183,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
             });
           }
         }
-        if (sideFilter === 'all' || sideFilter === 'buy') {
+        if (sideFilter === 'all' || sideFilter === 'sell') {
           const exp = portQuote(c, pool, 'export', 1);
           if (exp !== undefined) {
             rows.push({
@@ -210,7 +211,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       townId: interTownState.townId,
       limit: Number.MAX_SAFE_INTEGER,
     });
-    if (sideFilter !== 'buy') {
+    if (sideFilter !== 'sell') {
       for (const entry of board) {
         const offer = entry.offer;
         if (
@@ -224,7 +225,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         rows.push({
           channel: 'intertown',
           offerId: offer.offerId,
-          fromTown: offer.sellerTown,
+          fromTown: civTownText(w, offer.sellerTown),
           commodity: offer.commodity,
           quantity: entry.left,
           sellerId: offer.sellerId,
@@ -242,7 +243,6 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
                 landedUnitPriceYuan: centsToYuan(entry.quote.landedUnitPriceCents),
                 weightKg: Math.round(entry.quote.unitWeightKg * entry.quote.quantity * 1000) / 1000,
                 distanceKm: entry.quote.distanceKm,
-                freightYuanPerKgKm: entry.quote.freightPerKgKm,
                 dailyCapacityKg: entry.quote.dailyCapacityKg,
               }),
           isMine,
@@ -258,12 +258,12 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       const effectiveCapKg = route.freight.dailyCapacityKg + addedRoadCapKg;
       return {
         routeId: route.routeId,
-        toTown,
+        toTown: civTownText(w, toTown),
         distanceKm: route.distanceKm,
         dailyCapacityKg: effectiveCapKg,
         freightUsedTodayKg: Math.round(usedKg * 1000) / 1000,
         freightRemainingTodayKg: Math.round(Math.max(0, effectiveCapKg - usedKg) * 1000) / 1000,
-        freightYuanPerKgKm: route.freight.feePerKgKm,
+        freightYuanPerKg: Math.round(route.freight.feePerKgKm * route.distanceKm) / 100,
         messageLatencyMinutes: Math.max(1, Math.round(route.messageLatencyMs / 60_000)),
       };
     });
@@ -283,7 +283,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         quantity: rec.offer.quantity,
         left: rec.left,
         unitPriceYuan: centsToYuan(rec.offer.unitPriceCents),
-        toTowns: rec.offer.toTowns,
+        toTowns: rec.offer.toTowns.map((town) => civTownText(w, town)),
         postedAt: formatTownTime(rec.offer.postedAt, dayMs),
         ...(rec.offer.expiresAt === undefined
           ? {}
@@ -293,8 +293,8 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       contractId: ct.contractId,
       offerId: ct.offerId,
       status: ct.status,
-      sellerTown: ct.sellerTown,
-      buyerTown: ct.buyerTown,
+      sellerTown: civTownText(w, ct.sellerTown),
+      buyerTown: civTownText(w, ct.buyerTown),
       commodity: ct.commodity,
       quantity: ct.quantity,
       unitPriceYuan: centsToYuan(ct.unitPriceCents),
@@ -302,38 +302,11 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       ...(ct.freightCents === undefined ? {} : { freightYuan: centsToYuan(ct.freightCents) }),
       ...(ct.totalCents === undefined ? {} : { totalYuan: centsToYuan(ct.totalCents) }),
     }));
-    const gazetteReceived = readCivMigration(w)?.gazettes.received ?? {};
-    const gazettes = Object.entries(gazetteReceived)
-      .map(([townId, byDay]) => {
-        const latest = Object.values(byDay).sort((a, b) => b.day - a.day)[0];
-        if (latest === undefined) return undefined;
-        return {
-          townId,
-          day: latest.day,
-          ...(latest.values.population === undefined
-            ? {}
-            : { population: latest.values.population }),
-          ...(latest.values.medianWageCents === undefined
-            ? {}
-            : { medianWageYuan: centsToYuan(latest.values.medianWageCents) }),
-          ...(latest.values.medianRentCents === undefined
-            ? {}
-            : { medianRentYuan: centsToYuan(latest.values.medianRentCents) }),
-          ...(latest.values.cpiIndex === undefined ? {} : { cpiIndex: latest.values.cpiIndex }),
-          ...(latest.values.openJobs === undefined ? {} : { openJobs: latest.values.openJobs }),
-          ...(latest.values.immigrationVacancies === undefined
-            ? {}
-            : { immigrationVacancies: latest.values.immigrationVacancies }),
-        };
-      })
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
-      .sort((a, b) => a.townId.localeCompare(b.townId, 'en'));
     interTownSummary = {
-      townId: interTownState.townId,
+      town: civTownText(w, interTownState.townId),
       routes,
       myOffers,
       myContracts,
-      ...(gazettes.length === 0 ? {} : { gazettes }),
     };
   }
 
@@ -346,7 +319,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       ? buildFreightSupplyView(state)
       : undefined;
   const customVenues =
-    sideFilter === 'buy'
+    sideFilter === 'sell'
       ? []
       : buildCustomVenueRows({
           state,
@@ -358,7 +331,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           ...(args.place_id === undefined ? {} : { place: args.place_id }),
         });
   const { bundles, prepaidCards } =
-    sideFilter === 'buy'
+    sideFilter === 'sell'
       ? { bundles: [], prepaidCards: [] }
       : buildBundleAndCardViews({
           state,

@@ -1,5 +1,5 @@
 /** What somebody reads of what they have not settled in the towns they come from. */
-import { affairsElsewhereOf } from '@aivilization/world';
+import { affairsElsewhereOf, civTownText } from '@aivilization/world';
 import { formatTownTime } from '../aiNative/selfHeal';
 import type { OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
@@ -33,14 +33,15 @@ export function affairsElsewhereLines(
   );
   return shown.map(({ townId, affair, moneySent }) => {
     const { withName } = affair;
+    const town = civTownText(state.world, townId);
     if (affair.kind === 'case')
-      return `你在 ${townId} 有官司 ${affair.id}：${
+      return `你在${town}有官司 ${affair.id}：${
         affair.role === 'filer' ? `你告 ${withName}` : `${withName} 告你`
       }，「${affair.claim}」，在那边审`;
     const due = `${yuanText(affair.amountCents)}，${formatTownTime(affair.dueAt, dayMs)} 到期`;
-    if (affair.kind === 'claim') return `${townId} 的 ${withName} 欠你 ${due}，还了会汇给你`;
+    if (affair.kind === 'claim') return `${town}的 ${withName} 欠你 ${due}，还了会汇给你`;
     const more = next.get(`${townId}|${affair.withId ?? withName}`)?.more ?? 0;
-    const owes = `你在 ${townId} 欠 ${withName} ${due}${
+    const owes = `你在${town}欠 ${withName} ${due}${
       affair.defaulted === true || more === 0 ? '' : `，后面还有 ${more} 笔没到期`
     }`;
     if (moneySent) return `${owes}，钱已经汇出`;

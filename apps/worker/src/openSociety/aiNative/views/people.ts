@@ -9,6 +9,7 @@ import { onTheWay, presentAtPlace } from '../../nearby/nearbyIndex';
 import { tradesText } from '../../workPractice';
 import { formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { travelMinutesFrom } from '../travelFacts';
+import { otherTownsView } from './otherTowns';
 import {
   type AiQueryArgs,
   type AiQueryInput,
@@ -117,5 +118,6 @@ export function queryPlaces(input: AiQueryInput, args: AiQueryArgs) {
     asOf: formatTownTime(w.clock.now, dayMsOf(input.policies)),
     total: places.length,
     places,
+    ...otherTownsView(w, dayMsOf(input.policies)),
   };
 }

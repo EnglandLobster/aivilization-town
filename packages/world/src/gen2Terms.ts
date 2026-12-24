@@ -572,6 +572,8 @@ export type CountyOpeningTerms = {
   readonly endowment: string;
   /** What the ids of its people and homes begin with. */
   readonly idPrefix: string;
+  /** The surname somebody has from parents in another town, by their role in `households.ts`. */
+  readonly surnames?: Readonly<Record<string, string>>;
 };
 
 export const CHILDHOOD_VERSION = 'childhood-v1';

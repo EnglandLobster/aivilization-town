@@ -341,6 +341,7 @@ function identityLines(context: Readonly<Record<string, unknown>>): BriefLine[] 
     push(
       `我叫${standing.name}${stage}，${since}，今天是第 ${standing.day} 天。${background === undefined ? '' : `开镇记录写的背景：${background}。`}`,
     ),
+    ...('town' in standing && standing.town !== undefined ? [push(`${standing.town}。`)] : []),
     ...(capacity === undefined ? [] : [push(capacity.replace(/^你/u, '我'))]),
     push(
       standing.rolesTotal === 0

@@ -307,7 +307,10 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   /** Who could build it: people without a job here, and what those with one are paid. */
   const buildHands = {
     peopleWithoutJob: Object.keys(w.agents).filter(
-      (id) => legalCapacityOf(state, id) === 'full' && !hasActiveFormalEmployment(w, id),
+      (id) =>
+        state.residents[id]?.gone === undefined &&
+        legalCapacityOf(state, id) === 'full' &&
+        !hasActiveFormalEmployment(w, id),
     ).length,
     goingDailyWageYuan: cents(goingDailyWageCents(w)),
   };

@@ -52,7 +52,8 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
     const kept = keptOf(firm, commodity);
     return {
       commodity,
-      ...(closed === undefined
+      // A good that had no page yesterday: nothing is known of it, which is not nothing sold.
+      ...(closed === undefined || closed.opened[commodity] === undefined
         ? {}
         : {
             madeYesterday: round(closed.made[commodity] ?? 0),

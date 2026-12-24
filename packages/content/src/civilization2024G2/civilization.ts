@@ -12,10 +12,14 @@ import {
   townDefinitionDigest,
   type CivilizationDefinition,
   type CivFederationTerms,
+  type CountyOpeningTerms,
   type TownDefinition,
 } from '@aivilization/world';
+import type { KnownPerson } from '@aivilization/society';
 import { deepFreeze } from '../deepFreeze';
 import { g2TownDefinition } from '../countyTown2024G2/definition';
+import type { TownPerson } from '../countyTown2024G2/households';
+import { endowedTownPeople } from '../countyTown2024G2/townOpening';
 import { namedTownsMap, ringMap, type CivilizationMap, type TownNode } from './map';
 
 /** 岭口, 河湾 and 城关: building materials, timber and furniture, trade and food. */
@@ -99,17 +103,100 @@ function withStations(definition: TownDefinition, federation: CivFederationTerms
   }
 }
 
+type Size = { readonly size: number; readonly seed: string };
+
+/**
+ * Families of the county are not all of one town. A wife comes from a town down the road, where her
+ * parents and brothers live, and a man has left his mother in another; by role in `households.ts`.
+ * No parents have more than one child who left.
+ */
+const PARENTS_ELSEWHERE = [
+  { child: 'h05.wife', parents: ['h10.husband', 'h10.wife'], fathersName: true },
+  { child: 'h16.man', parents: ['h14.widow'], fathersName: false },
+] as const;
+
+type OpeningOfMember = Omit<CountyOpeningTerms, 'version'>;
+
+/** What each town opens with, and who of its people has whom in which other town. */
+function familiesOf(map: CivilizationMap, { size, seed }: Size) {
+  const openings = new Map<string, OpeningOfMember>(
+    map.nodes.map(({ townId, endowment, namespacePrefix: idPrefix }) => [
+      townId,
+      { size, seed, endowment, idPrefix },
+    ]),
+  );
+  const taken = new Set<string>();
+  const ties = map.nodes.flatMap(({ townId: from }, at) => {
+    // The towns with a road from here, in the order they come after this one.
+    const roads = [...map.nodes.slice(at + 1), ...map.nodes.slice(0, at)]
+      .map(({ townId }) => townId)
+      .filter((to) => map.routes.some(({ towns }) => towns.includes(from) && towns.includes(to)));
+    return PARENTS_ELSEWHERE.flatMap((tie, index) => {
+      const free = roads.filter((to) => !taken.has(`${tie.child} ${to}`));
+      const to = index === 0 ? free[0] : free.at(-1);
+      if (to === undefined) return [];
+      taken.add(`${tie.child} ${to}`);
+      return [{ ...tie, from, to }];
+    });
+  });
+  const personOf = (townId: string, role: string) =>
+    endowedTownPeople(openings.get(townId)!).find((one) => one.role === role)!;
+  // A father's surname does not hang on anybody else's: the towns can be named in any order.
+  for (const { child, parents, fathersName, from, to } of ties)
+    if (fathersName)
+      openings.set(from, {
+        ...openings.get(from)!,
+        surnames: { [child]: personOf(to, parents[0]).displayName.slice(0, 1) },
+      });
+  const people = new Map(
+    [...openings].map(([townId, opening]) => [townId, endowedTownPeople(opening)]),
+  );
+  const relatives = new Map(
+    map.nodes.map(({ townId }) => [
+      townId,
+      { people: new Map<string, KnownPerson>(), parentsOf: {} as Record<string, string[]> },
+    ]),
+  );
+  const parentsOf = new Map<string, readonly string[]>();
+  for (const { child, parents, from, to } of ties) {
+    const [there, here] = [people.get(to)!, people.get(from)!];
+    const one = here.find(({ role }) => role === child)!;
+    const theirs = parents.map((role) => there.find((other) => other.role === role)!);
+    const ids = theirs.map(({ id }) => id);
+    parentsOf.set(one.id, ids);
+    const known = (
+      { id, displayName, gender, parentIds, ageDays }: TownPerson,
+      townId: string,
+    ) => ({
+      id,
+      displayName,
+      townId,
+      gender,
+      parentIds: parentsOf.get(id) ?? parentIds,
+      bornAt: -ageDays * CIV_G2_DAY_MS,
+    });
+    relatives.get(from)!.parentsOf[one.id] = ids;
+    for (const other of there)
+      if (ids.includes(other.id) || other.parentIds.some((id) => ids.includes(id)))
+        relatives.get(from)!.people.set(other.id, known(other, to));
+    relatives.get(to)!.people.set(one.id, known(one, from));
+  }
+  return { openings, relatives };
+}
+
 function memberTown(
   civilizationId: string,
   node: TownNode,
   map: CivilizationMap,
-  { size, seed }: { readonly size: number; readonly seed: string },
+  { size, seed }: Size,
+  { openings, relatives }: ReturnType<typeof familiesOf>,
 ): TownDefinition {
   const id = `${civilizationId}/${node.townId}:n${size}:${seed}`;
   const federation: CivFederationTerms = {
     version: CIVILIZATION_FEDERATION_VERSION,
     civilizationId,
     townId: node.townId,
+    townNames: Object.fromEntries(map.nodes.map(({ townId, name }) => [townId, name])),
     namespacePrefix: node.namespacePrefix,
     epochMs: CIV_G2_EPOCH_MS,
     dayLengthMs: CIV_G2_DAY_MS,
@@ -124,14 +211,12 @@ function memberTown(
   const town = withStations(
     g2TownDefinition(id, {
       version: COUNTY_OPENING_VERSION,
-      size,
-      seed,
-      endowment: node.endowment,
-      idPrefix: node.namespacePrefix,
+      ...openings.get(node.townId)!,
     }),
     federation,
   );
   if (town.w1 === undefined) throw new Error('civ-g2-town-without-port');
+  const elsewhere = relatives.get(node.townId)!;
   return deepFreeze({
     ...town,
     w1: { ...town.w1, port: { ...town.w1.port, portDistanceKm: node.borderDistanceKm } },
@@ -140,6 +225,7 @@ function memberTown(
       migration: {
         migration: { version: 'inter-town-migration-v1' },
         gazette: { version: 'town-gazette-v1', publishMinute: 0 },
+        relatives: { people: [...elsewhere.people.values()], parentsOf: elsewhere.parentsOf },
       },
     },
   });
@@ -170,8 +256,9 @@ export function civilizationOf(
       ? namedTownsMap(['chengguan', 'hewan', 'lingkou'])
       : namedTownsMap();
   const id = ring ? `${preset}-n${map.nodes.length}` : preset;
+  const families = familiesOf(map, { size, seed });
   const towns = Object.fromEntries(
-    map.nodes.map((node) => [node.townId, memberTown(id, node, map, { size, seed })]),
+    map.nodes.map((node) => [node.townId, memberTown(id, node, map, { size, seed }, families)]),
   );
   return {
     towns,

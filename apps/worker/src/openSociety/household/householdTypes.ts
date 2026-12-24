@@ -26,7 +26,15 @@ export type HouseholdRegistryState = {
    * other relation follows from these and the couples; it never ends with a registration.
    */
   readonly lineage?: Readonly<
-    Record<string, { readonly gender: 'female' | 'male'; readonly parentIds: readonly string[] }>
+    Record<
+      string,
+      {
+        readonly gender: 'female' | 'male';
+        readonly parentIds: readonly string[];
+        /** For whoever lives in another town: this one's own register has the age of its people. */
+        readonly bornAt?: number;
+      }
+    >
   >;
   readonly partnerships: Readonly<Record<string, HouseholdPartnership>>;
   readonly kin: Readonly<Record<string, HouseholdKin>>;

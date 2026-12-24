@@ -13,6 +13,7 @@
  *
  * It is the caller's own context only; another resident never reads it.
  */
+import { whereTheTownLies } from '../aiNative/views/otherTowns';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { asAgentId } from '@aivilization/sim-core';
 import { formatTownClock, residentAgeDays, residentStage } from '@aivilization/society';
@@ -228,6 +229,7 @@ export function residentStanding(
   const outworkRec = readOutworkByAgent(w)?.[actorId];
   const outworkEtaAt = outworkRec === undefined ? undefined : outworkPhaseEtaAt(outworkRec);
   const awayOnOutwork = isAgentOnOutwork(w, actorId);
+  const town = whereTheTownLies(w);
   return {
     version: RESIDENT_STANDING_VERSION,
     name: identity?.displayName ?? actorId,
@@ -299,6 +301,8 @@ export function residentStanding(
     householdTotal: household.length,
     educationScore: round(agent.educationScore, 1),
     ...(agent.educationLevel === undefined ? {} : { educationLevel: agent.educationLevel }),
+    /** The town's name and the towns it has a bus to; absent in a town that stands alone. */
+    ...(town === undefined ? {} : { town }),
     inTownSince:
       state.arrivedResidents !== undefined && Object.hasOwn(state.arrivedResidents, actorId)
         ? 'arrived'

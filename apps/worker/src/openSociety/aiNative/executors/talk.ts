@@ -1,7 +1,13 @@
 /**
  * Executors of words: `talk` to people, `post_public` for everybody to read.
  */
-import { civRouteTo, isAgentOnOutwork, isInTown, readCivMigration } from '@aivilization/world';
+import {
+  civRouteTo,
+  civTownText,
+  isAgentOnOutwork,
+  isInTown,
+  readCivMigration,
+} from '@aivilization/world';
 import { resolveReviewFact } from '../../facts/factResolvers';
 import { freshId } from '../../mechanicalArguments';
 import { presentAtPlace } from '../../nearby/nearbyIndex';
@@ -133,7 +139,7 @@ function letterText({ state }: Words, person: Person): string {
       : civRouteTo(readCivMigration(state.world)!.federation!, town)?.messageLatencyMs;
   return route === undefined
     ? `私信 ${person.name}`
-    : `写信给 ${town} 的 ${person.name}，${formatTownTime(state.world.clock.now + route, dayLengthOfState(state))} 到`;
+    : `写信给${civTownText(state.world, town!)}的 ${person.name}，${formatTownTime(state.world.clock.now + route, dayLengthOfState(state))} 到`;
 }
 
 /** Speaks in a group, new or old, with whoever is named added to it first. */

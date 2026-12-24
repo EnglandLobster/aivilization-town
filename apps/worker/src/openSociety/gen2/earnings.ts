@@ -7,7 +7,7 @@ import type { OpenSocietyManifest } from '../types';
  * committed money movements (the same balanced transactions the money trace reads). A resident's
  * earnings are what reaches their own account from someone else: wages, sales, transfers and
  * pensions. Credit (a loan's principal, a repayment received), their own savings moving
- * (also into the town, when they move here) and refunds are not earnings. Present only in a town whose definition carries `gen2.stakes` or
+ * (also what they bring when they come from another town) and refunds are not earnings. Present only in a town whose definition carries `gen2.stakes` or
  * `gen2.mood`, so every other town's state bytes are unchanged.
  *
  * Read by the stakes ledger and mood v2 (relative income against one's own reference): never by a
@@ -45,6 +45,8 @@ export function applyGen2StateEvent(
   state: OpenSocietyGen2State,
   event: WorldEvent,
 ): OpenSocietyGen2State {
+  // What somebody has on them when they get off the bus was theirs before.
+  if (event.type === 'ResidentArrivedFromTown') return state;
   let earnings: Record<string, readonly ResidentEarningsDay[]> | undefined;
   const day = Math.floor(event.occurredAt / DAY_MS);
   for (const transaction of accountingTransactions(event.payload)) {

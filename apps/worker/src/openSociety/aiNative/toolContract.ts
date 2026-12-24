@@ -200,7 +200,11 @@ export const TOWN_TOOLS = [
           enum: ['all', 'mine', 'open'],
           description: 'mine = your records; open = what can be acted on now',
         },
-        side: { type: 'string', enum: ['all', 'buy', 'sell'], description: 'Market side (market)' },
+        side: {
+          type: 'string',
+          enum: ['all', 'buy', 'sell'],
+          description: 'What you want to do (market)',
+        },
         place_id: { ...PLACE, description: 'Only rows at this place' },
         filter: { type: 'string', description: 'Only rows matching this commodity, name or ID' },
       },

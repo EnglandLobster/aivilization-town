@@ -12,7 +12,6 @@ export const MAX_CIVILIZATION_TOWNS = 100;
 export const MIN_CORRIDOR_DISTANCE_KM = 42;
 
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
 
 export type TownNode = {
   readonly townId: string;
@@ -35,15 +34,15 @@ type NamedTown = TownNode & { readonly townId: NamedTownId };
 export const NAMED_TOWNS: readonly NamedTown[] = (
   [
     ['chengguan', 'cg-', '城关镇', 0, 0, 65],
-    ['qingxi', 'qx-', '清溪水电镇', -42, 36, 95],
-    ['pingchuan', 'pc-', '平川粮仓镇', 48, 28, 85],
-    ['liuhe', 'lh-', '柳河菜蔬农牧镇', 38, -32, 78],
-    ['hewan', 'hw-', '河湾林竹镇', -76, 12, 105],
-    ['lingkou', 'lk-', '岭口矿建材镇', -82, -34, 115],
-    ['jinxi', 'jx-', '锦溪纺纱镇', 24, 56, 72],
-    ['tieshan', 'ts-', '铁山五金镇', -48, -18, 100],
-    ['xinqiao', 'xq-', '新桥家电工业镇', 10, -44, 58],
-    ['nandu', 'nd-', '南渡口岸集散镇', 30, -84, 8],
+    ['qingxi', 'qx-', '清溪镇', -42, 36, 95],
+    ['pingchuan', 'pc-', '平川镇', 48, 28, 85],
+    ['liuhe', 'lh-', '柳河镇', 38, -32, 78],
+    ['hewan', 'hw-', '河湾镇', -76, 12, 105],
+    ['lingkou', 'lk-', '岭口镇', -82, -34, 115],
+    ['jinxi', 'jx-', '锦溪镇', 24, 56, 72],
+    ['tieshan', 'ts-', '铁山镇', -48, -18, 100],
+    ['xinqiao', 'xq-', '新桥镇', 10, -44, 58],
+    ['nandu', 'nd-', '南渡镇', 30, -84, 8],
   ] as const
 ).map(([townId, namespacePrefix, name, xKm, yKm, borderDistanceKm]) => ({
   townId,
@@ -110,7 +109,8 @@ function makeRoute(a: TownNode, b: TownNode, windingFactor: number): InterTownRo
       farePerKm: 40,
     },
     messageLatencyMs: HOUR_MS,
-    gazetteLatencyMs: DAY_MS,
+    // Each town puts its bulletin on the net: a neighbour has it as soon as a letter.
+    gazetteLatencyMs: HOUR_MS,
   };
 }
 
@@ -155,7 +155,7 @@ export function ringMap(townCount: number, seed: string): CivilizationMap {
     {
       townId: 'chengguan',
       namespacePrefix: 't00-',
-      name: '城关总枢镇',
+      name: '城关镇',
       endowment: 'chengguan',
       coordinatesKm: { xKm: 0, yKm: 0 },
       borderDistanceKm: 65,

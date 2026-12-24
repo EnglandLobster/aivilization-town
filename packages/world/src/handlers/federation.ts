@@ -21,6 +21,8 @@ import {
   type CivReceiptWatermark,
 } from '@aivilization/sim-core';
 import { timetabledTrip } from '@aivilization/society';
+import { industryStateOf } from '../industryProjection';
+import type { WorldProjection } from '../projection';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 
@@ -44,14 +46,21 @@ export function interTownNeighbours(federation: CivFederationTerms): string[] {
   ].sort();
 }
 
-/** The unit weight of a good: the port table first (CF4), then the trade clause's own table. */
+/**
+ * The unit weight of a good: the port table first (CF4), then the trade clause's own table; of a good
+ * somebody made, what its making put in it.
+ */
 export function interTownUnitWeightKg(
+  projection: WorldProjection,
   definition: TownDefinition,
   commodity: string,
 ): number | undefined {
   const port = definition.w1?.port.goods.find((good) => good.commodity === commodity);
   if (port !== undefined) return port.unitWeightKg;
-  return definition.civ?.trade?.trade?.unitWeightsKg?.[commodity];
+  return (
+    definition.civ?.trade?.trade?.unitWeightsKg?.[commodity] ??
+    industryStateOf(projection).goods[commodity]?.coordinates['mass']
+  );
 }
 
 /** The next lorry on the line at or after `at`, and when it gets there at the road's speed. */

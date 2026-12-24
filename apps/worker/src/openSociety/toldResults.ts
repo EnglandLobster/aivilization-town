@@ -2,6 +2,7 @@ import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock, type PaidBy, type TownMailPayload } from '@aivilization/society';
 import {
   affairsElsewhereOf,
+  civTownText,
   parseEnterprisePartyId,
   readInterTownTradeState,
   type AgreementSettlementTransfer,
@@ -96,7 +97,7 @@ function withTown(
       result: {
         ...came,
         kind: 'with-town',
-        town: bought ? contract.sellerTown : contract.buyerTown,
+        town: civTownText(state.world, bought ? contract.sellerTown : contract.buyerTown),
         commodity: contract.commodity,
         quantity: contract.quantity,
         cents: came.came === 'refund' ? contract.totalCents! : contract.escrowCents,
@@ -210,7 +211,7 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             result: {
               ...of,
               kind: 'purse-elsewhere',
-              town: event.payload.fromTown,
+              town: civTownText(state.world, event.payload.fromTown),
               cents: mail.amountCents,
               ...(mail.paidBy === undefined ? {} : { paidBy: mail.paidBy }),
             },
@@ -230,9 +231,9 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             result: {
               ...of,
               kind: 'purse-elsewhere',
-              town: envelope.toTown,
+              town: civTownText(state.world, envelope.toTown),
               cents: mail.amountCents,
-              paidTo: debt?.withName ?? envelope.toTown,
+              paidTo: debt?.withName ?? civTownText(state.world, envelope.toTown),
             },
           },
         ];
@@ -366,21 +367,21 @@ export function resultText(
     case 'purse-elsewhere': {
       const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;
       if (result.paidTo !== undefined)
-        return `${when} 从你手里汇了 ${money}去 ${result.town}，还你欠 ${result.paidTo} 的钱`;
+        return `${when} 从你手里汇了 ${money}去${result.town}，还你欠 ${result.paidTo} 的钱`;
       const from = (result.paidBy ?? []).map(
         (one) =>
           `${one.displayName}（${one.id}）${yuanForDisplay(one.amountCents).toLocaleString('en-US')} 元「${one.note}」`,
       );
-      return `${when} 从 ${result.town} 汇来 ${money}，在你手里${from.length === 0 ? '' : `：${from.join('、')}`}`;
+      return `${when} 从${result.town}汇来 ${money}，在你手里${from.length === 0 ? '' : `：${from.join('、')}`}`;
     }
     case 'with-town': {
       const goods = `${result.commodity} ×${result.quantity}`;
       const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;
       const mine = result.firmName === undefined ? '你手里' : `「${result.firmName}」`;
-      if (result.came === 'goods') return `${when} 从 ${result.town} 买的 ${goods} 到了，在${mine}`;
+      if (result.came === 'goods') return `${when} 从${result.town}买的 ${goods} 到了，在${mine}`;
       if (result.came === 'money')
-        return `${when} 卖给 ${result.town} 的 ${goods} 对方收到了，货款 ${money} 进了${mine}`;
-      return `${when} 从 ${result.town} 买的 ${goods} 没有发货${
+        return `${when} 卖给${result.town}的 ${goods} 对方收到了，货款 ${money} 进了${mine}`;
+      return `${when} 从${result.town}买的 ${goods} 没有发货${
         result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
       }，连运费 ${money} 退回${mine}`;
     }

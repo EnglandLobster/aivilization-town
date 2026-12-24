@@ -523,9 +523,12 @@ function cropsAt(n: number): CountyV2StandingCrop[] {
     [
       ['稻谷', 48_000, 210, 42_000],
       ['小麦', 30_000, 200, 24_000],
-      ['蔬菜', 16_000, 40, 14_000],
+      // Vegetables are sown bed after bed, so that there is something to cut every week.
+      ...[2, 9, 16, 23, 30, 37].map(
+        (day) => ['蔬菜', 16_000 / 6, day, 14_000 / 6] as [string, number, number, number],
+      ),
       ['大豆', 10_000, 190, 3_600],
-    ] as const
+    ] as [string, number, number, number][]
   ).map(([crop, areaSqm, expectedHarvestDay, expectedQuantity]) => ({
     parcelId: 'parcel-e-farm-coop',
     crop,
@@ -575,24 +578,36 @@ function pregnanciesAt(n: number, { people, households }: TownPopulation): Count
     }));
 }
 
-/**
- * The opening of a town of `size` with an endowment. The same arguments always give the same
- * bytes; another seed gives other people in the same trades.
- */
-export function endowedTownOpening({
-  size: n,
-  seed,
-  endowment: endowmentId = COUNTY_ENDOWMENT_ID,
-  idPrefix,
-}: {
+type EndowedTown = {
   readonly size: number;
   readonly seed: string;
   readonly endowment?: string;
   readonly idPrefix: string;
-}): CountyOpening {
+  readonly surnames?: Readonly<Record<string, string>>;
+};
+
+function peopled({ size, seed, endowment = COUNTY_ENDOWMENT_ID, idPrefix, surnames }: EndowedTown) {
   if (seed.trim() === '') throw new Error('county-g2-seed-required');
-  const rng = createSeededRandom(`county-town-2024-g2:${endowmentId}:${idPrefix}:n${n}:${seed}`);
-  const population = g2Population(n, { idPrefix, rng });
+  const rng = createSeededRandom(`county-town-2024-g2:${endowment}:${idPrefix}:n${size}:${seed}`);
+  const population = g2Population(size, {
+    idPrefix,
+    rng,
+    ...(surnames === undefined ? {} : { surnames }),
+  });
+  return { population, rng };
+}
+
+/** Who lives in the town `endowedTownOpening` opens. */
+export const endowedTownPeople = (terms: EndowedTown): readonly TownPerson[] =>
+  peopled(terms).population.people;
+
+/**
+ * The opening of a town of `size` with an endowment. The same arguments always give the same
+ * bytes; another seed gives other people in the same trades.
+ */
+export function endowedTownOpening(terms: EndowedTown): CountyOpening {
+  const { size: n, seed, endowment: endowmentId = COUNTY_ENDOWMENT_ID, idPrefix } = terms;
+  const { population, rng } = peopled(terms);
   const adults = shuffled(
     population.people.filter(isOfWorkingAge).map(({ id }) => id),
     rng,

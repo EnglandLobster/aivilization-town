@@ -72,6 +72,7 @@ import type {
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
+import { namesOf } from './migration/people';
 
 /**
  * Historical records imported with the manifest, per resident in manifest order: the first entries
@@ -212,7 +213,12 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       ];
     }),
   );
+  const elsewhere = manifest.townDefinition?.civ?.migration?.relatives?.people ?? [];
+  const names = namesOf(elsewhere, manifest.initialWorld.clock.now);
   return {
+    ...(elsewhere.length === 0
+      ? {}
+      : { arrivedResidents: Object.fromEntries(names.arrivals.map((one) => [one.id, one])) }),
     ...(manifest.policy.body ? { body: manifest.policy.body } : {}),
     ...(manifest.policy.routines ? { routines: manifest.policy.routines } : {}),
     ...(manifest.policy.interrupts ? { interrupts: manifest.policy.interrupts } : {}),
@@ -295,7 +301,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     reminders: {},
     turns: {},
     actedOpportunities: 0,
-    residents: initialResidents,
+    residents: {
+      ...initialResidents,
+      ...Object.fromEntries(names.residents.map((one) => [one.actorId, one])),
+    },
   };
 }
 /**

@@ -182,6 +182,42 @@ export function goodsMadeBy(making: {
     }));
 }
 
+/**
+ * What people elsewhere need to be told of these goods to know them: each that somebody made, and
+ * whatever it was made of that was made too.
+ */
+export function madeGoodsAmong(
+  projection: WorldProjection,
+  commodities: readonly string[],
+): readonly MadeGood[] {
+  const { goods } = industryStateOf(projection);
+  const found = new Map<string, MadeGood>();
+  const add = (commodity: string) => {
+    const good = goods[commodity];
+    if (good === undefined || found.has(commodity)) return;
+    found.set(commodity, good);
+    good.madeOf.forEach(add);
+  };
+  commodities.forEach(add);
+  return [...found.values()];
+}
+
+/** The town with these goods, made in another, known here. */
+export function withGoodsFromElsewhere(
+  projection: WorldProjection,
+  made: readonly MadeGood[] = [],
+): WorldProjection {
+  if (made.length === 0) return projection;
+  const industry = industryStateOf(projection);
+  const goods = withMadeGoods(
+    industry.goods,
+    made.map((good) => ({ good })),
+  );
+  return goods === industry.goods
+    ? projection
+    : writeIndustryProjection(projection, { ...industry, goods });
+}
+
 /** The table with these goods in it; a good already known is the same good. */
 export const withMadeGoods = (
   goods: Readonly<Record<string, MadeGood>>,

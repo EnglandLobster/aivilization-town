@@ -1252,7 +1252,7 @@ export function renderReplayBenchReport(result: Omit<ReplayBenchResult, 'reportM
     'routine-overlap',
     'routine-spec-incomplete',
     'routine-limit',
-    'not-enough-money',
+    'settlement:payer-short',
     'counter-restock-above-max-shelf',
     'factory-inputs-missing',
     'public-proposal-revision-conflict',

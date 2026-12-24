@@ -140,6 +140,8 @@ declare module '@aivilization/sim-core' {
     'residence-beds-let': null;
     /** Money or goods for (or from) a firm that has closed. */
     'settlement:firm-closed': { readonly firmName: string };
+    /** Whoever pays in a settlement, a person, a firm or the town, has not that much. */
+    'settlement:payer-short': { readonly payerId: string };
     'property:unknown-lien': null;
     'transit:unknown-rider': null;
     'transit:rider-travelling': null;

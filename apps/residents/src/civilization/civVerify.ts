@@ -1,10 +1,11 @@
 /**
  * `civ status` and `civ verify` (RFC W5 §6 S13, §4 CV5). Block Ⅰ owns this file. Both read a
- * stopped civilization directory and write nothing.
+ * stopped civilization directory and commit nothing.
  *
  * - `status`: the manifest, the ledger head, envelope counts by kind, the last checkpoint (each
  *   town's world sequence and chain head, the custody).
- * - `verify`: opens the ledger (the hash chain is checked from `genesis:<definition digest>`), then
+ * - `verify`: audits each town by itself (`operator/audit.ts`: books and replay), opens the ledger
+ *   (the hash chain is checked from `genesis:<definition digest>`), then
  *   checks every envelope (CF1 latency, CV5b), every checkpoint's custody against the fold before
  *   it, and the ledger against each town's own journal (CV5a). Exits 1 on any failure.
  */
@@ -19,6 +20,7 @@ import {
   townOutboxFromJournal,
   type CivilizationManifest,
 } from '@aivilization/worker';
+import { auditAt } from '../operator/audit';
 import { print } from '../operator/command';
 import type { CivSubcommand } from './civCli';
 
@@ -60,22 +62,23 @@ export const civStatus: CivSubcommand = ({ root }) => {
 
 export const civVerify: CivSubcommand = ({ root }) => {
   const { paths, manifest, ledger } = openCivilization(root);
-  const townOutboxes = Object.fromEntries(
-    Object.keys(manifest.towns)
-      .sort()
-      .filter((townId) => existsSync(paths.town(townId)))
-      .map((townId) => [townId, townOutboxFromJournal(paths.town(townId))]),
-  );
-  const failures = civHistoryFailures({
-    epochMs: manifest.epochMs,
-    records: ledger.records(),
-    townOutboxes,
-  });
+  const townIds = Object.keys(manifest.towns).sort();
+  const towns = Object.fromEntries(townIds.map((townId) => [townId, auditAt(paths.town(townId))]));
+  const failures = [
+    ...townIds.flatMap((townId) => towns[townId]!.faults.map((fault) => `${townId}: ${fault}`)),
+    ...civHistoryFailures({
+      epochMs: manifest.epochMs,
+      records: ledger.records(),
+      townOutboxes: Object.fromEntries(
+        townIds.map((townId) => [townId, townOutboxFromJournal(paths.town(townId))]),
+      ),
+    }),
+  ];
   print({
     ok: failures.length === 0,
     records: ledger.records().length,
     head: ledger.head(),
-    townsChecked: Object.keys(townOutboxes),
+    towns,
     failures,
   });
   if (failures.length > 0) process.exitCode = 1;

@@ -654,7 +654,7 @@ describe('orders', () => {
       (r) => r.channel === 'intertown' && r.offer_id === offerId1,
     );
     expect(itRow).toBeDefined();
-    expect(itRow!.from_town).toBe(fedA.townId);
+    expect(itRow!.from_town).toContain(fedA.townId);
     expect(itRow!.unit_price_yuan).toBe(10);
     expect(typeof itRow!.freight_yuan).toBe('number');
     expect(typeof itRow!.total_yuan).toBe('number');

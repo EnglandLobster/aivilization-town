@@ -4,11 +4,27 @@ import {
   apparentAgeText,
   kinshipWord,
   residentAgeDays,
+  type KnownPerson,
   type Lineage,
 } from '@aivilization/society';
-import { livesInTown } from '@aivilization/world';
+import { civTownText, livesInTown } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { activePartnersOf, kinIdsOf } from './householdRegistry';
+import type { HouseholdLineage } from './householdTypes';
+
+const DAY_MS = 86_400_000;
+
+/** What the register keeps of people known from another town. */
+export const lineageOfKnown = (
+  people: readonly KnownPerson[],
+): Readonly<Record<string, HouseholdLineage>> =>
+  Object.fromEntries(
+    people.flatMap(({ id, gender, parentIds = [], bornAt }) =>
+      gender === undefined
+        ? []
+        : [[id, { gender, parentIds, ...(bornAt === undefined ? {} : { bornAt }) }]],
+    ),
+  );
 
 export function lineageOf(state: OpenSocietyState): Lineage {
   const recorded = state.households?.lineage ?? {};
@@ -27,10 +43,13 @@ export function lineageOf(state: OpenSocietyState): Lineage {
   };
 }
 
-const ageDaysNow = (state: OpenSocietyState, id: string): number | undefined =>
-  state.lifeCourse?.residents[id] === undefined
-    ? undefined
-    : residentAgeDays(state.lifeCourse, id, state.world.clock.now);
+function ageDaysNow(state: OpenSocietyState, id: string): number | undefined {
+  const { now } = state.world.clock;
+  if (state.lifeCourse?.residents[id] !== undefined)
+    return residentAgeDays(state.lifeCourse, id, now);
+  const bornAt = state.households?.lineage?.[id]?.bornAt;
+  return bornAt === undefined ? undefined : Math.floor((now - bornAt) / DAY_MS);
+}
 
 /** Parents, children, brothers and sisters: by birth, whatever is registered. */
 export function bloodRelativesOf(state: OpenSocietyState, id: string): readonly string[] {
@@ -67,7 +86,7 @@ export function familyOf(
       relation: [
         word,
         ...(age === undefined ? [] : [ageText(age)]),
-        ...(town === undefined ? [] : [`住在 ${town}`]),
+        ...(town === undefined ? [] : [`住在${civTownText(state.world, town)}`]),
       ].join('，'),
     };
   });

@@ -17,7 +17,7 @@ import {
   TOWN_REPLY_WAKE,
 } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
-import { continuousUntil } from './operator/run';
+import { continuousUntil } from './operator/residentRun';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const roots: string[] = [];

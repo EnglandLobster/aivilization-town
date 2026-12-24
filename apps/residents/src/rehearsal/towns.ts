@@ -46,6 +46,7 @@ const HOUR_MS = 3_600_000;
 /** A day of trade and wages first: there is something to settle by then. */
 const MOVING_FROM_HOUR = 26;
 const STAY_HOURS = 12;
+const LOAN_YUAN = 200;
 
 export type TownsReport = {
   readonly towns: Readonly<Record<string, RehearsalReport>>;
@@ -192,7 +193,11 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
     const family = (id: string) => familyOf(state, id).map((one) => one.id);
     const staysWith = (id: string) =>
       family(id).find(
-        (one) => legalCapacityOf(state, one) === 'full' && canMessage(state, one, id),
+        (one) =>
+          legalCapacityOf(state, one) === 'full' &&
+          canMessage(state, one, id) &&
+          // They lend what they have in hand.
+          state.world.agents[one]!.balance >= LOAN_YUAN * 100,
       );
     const settler = free.find((id) => staysWith(id) !== undefined);
     const relative = settler === undefined ? undefined : staysWith(settler);
@@ -278,8 +283,8 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
                 template: 'loan',
                 to_person: settler,
                 text: '借你两百做路费，明天还我。',
-                amount_yuan: 200,
-                repay_yuan: 200,
+                amount_yuan: LOAN_YUAN,
+                repay_yuan: LOAN_YUAN,
                 due_time: '1 天后',
               },
             }),

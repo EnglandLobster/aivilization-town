@@ -31,6 +31,21 @@ export function initialW2bState(manifest: OpenSocietyManifest): OpenSocietyW2bSt
           sourceFactId: 'opening:household',
           at,
         });
+  // Family in another town: a letter reaches them.
+  const { people = [], parentsOf = {} } = manifest.townDefinition?.civ?.migration?.relatives ?? {};
+  for (const { id, parentIds = [] } of people)
+    for (const own of residents)
+      if (
+        parentIds.includes(own) ||
+        parentsOf[own]?.some((one) => [id, ...parentIds].includes(one))
+      )
+        relations.push({
+          ownerId: own,
+          contactId: id,
+          source: 'family',
+          sourceFactId: 'opening:household',
+          at,
+        });
   const clause = manifest.townDefinition?.w2b?.information?.['contact-book-v1'] as
     | { readonly openingRelations?: readonly OpeningRelation[] }
     | undefined;

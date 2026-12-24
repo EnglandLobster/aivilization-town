@@ -26,6 +26,7 @@ import { scorecardCommand } from './scorecard';
 import { serveCommand } from './serve';
 import { storyCommand } from './story';
 import { verifyCommand } from './verify';
+import { auditCommand } from './audit';
 import { verifyJournalCommand } from './verifyJournal';
 import { vitalityCommand } from './vitalityCommand';
 import { civCommand } from '../civilization/civCli';
@@ -49,6 +50,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   storyCommand,
   metricsCommand,
   recoverJournalCommand,
+  auditCommand,
   verifyJournalCommand,
   replicateCommand,
   verifyCommand,

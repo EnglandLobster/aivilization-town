@@ -4,6 +4,6 @@
  * `index.ts` exports this file once; block Ⅱ adds its world exports (handlers, presence writes)
  * here and nowhere else, so the shared index never changes during W5.
  */
-export { applyInterTownMigrationEvent } from './interTownMigrationApplier';
+export { applyInterTownMigrationEvent, withPeopleElsewhere } from './interTownMigrationApplier';
 export * from './handlers/migration';
 export * from './handlers/gazette';

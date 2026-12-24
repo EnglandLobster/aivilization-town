@@ -22,6 +22,7 @@
  * Every resident/enterprise table write goes through `cowSet`: a payload spread here would break
  * the commit draft's table identity and roll an earlier event's debit back (RFC W1 D15).
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import {
   calculateCirculatingMoneyDelta,
   type AccountingTransaction,
@@ -87,10 +88,12 @@ function creditAccount(
       throw new Error(`w1-enterprise-overdrawn:${eventType}:${ownerId}`);
     return {
       ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, ownerId, {
-        ...enterprise,
-        balance: enterprise.balance + amount,
-      }),
+      enterprises: cowSet(
+        'enterprises',
+        projection.enterprises,
+        ownerId,
+        applyEnterpriseCommerceCash(enterprise, amount, 'running'),
+      ),
     };
   }
   throw new Error(`w1-transaction-sector-unsupported:${eventType}:${sector}`);

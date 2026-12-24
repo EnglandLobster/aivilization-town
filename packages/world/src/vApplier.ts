@@ -8,6 +8,7 @@
  * `projection.ts` is never edited for a new family (RFC §8). Every slice is optional and is created
  * only by this family's events, so a legacy town's snapshot and bytes are untouched.
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import { assertMoneySupplyDelta, calculateCirculatingMoneyDelta } from '@aivilization/economy';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
@@ -87,7 +88,7 @@ function creditDomestic(
       ...projection,
       enterprises: {
         ...projection.enterprises,
-        [id]: { ...enterprise, balance: enterprise.balance + amount },
+        [id]: applyEnterpriseCommerceCash(enterprise, amount, 'running'),
       },
     };
   }

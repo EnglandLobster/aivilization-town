@@ -18,6 +18,7 @@
  * records the fee, the stall pass and what outside buyers actually bought from open counters.
  * Old towns without the clause have none of these facts and replay byte for byte.
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
@@ -1373,7 +1374,7 @@ export function applyMarketDayEvent(
       : {
           enterprises: {
             ...projection.enterprises,
-            [firm.enterpriseId]: { ...firm, balance: firm.balance - stall.feeCents },
+            [firm.enterpriseId]: applyEnterpriseCommerceCash(firm, -stall.feeCents, 'running'),
           },
         }),
     ...(stall.feeCents > 0 ? { treasury: (projection.treasury ?? 0) + stall.feeCents } : {}),

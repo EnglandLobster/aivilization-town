@@ -6,6 +6,7 @@
  * command carries a command identity, never a claim. All postings of a period are built before
  * any event is returned, and the applier credits exactly the account the event names.
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import {
   assertMoneySupplyDelta,
   definitionTransferBoundariesBetween,
@@ -150,10 +151,12 @@ function credit(
     if (enterprise === undefined) throw new Error('definition-transfer-unknown-account');
     return {
       ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, id, {
-        ...enterprise,
-        balance: enterprise.balance + payload.amount,
-      }),
+      enterprises: cowSet(
+        'enterprises',
+        projection.enterprises,
+        id,
+        applyEnterpriseCommerceCash(enterprise, payload.amount, 'running'),
+      ),
     };
   }
   throw new Error('definition-transfer-unknown-account');

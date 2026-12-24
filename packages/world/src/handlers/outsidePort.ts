@@ -27,7 +27,7 @@ import {
 } from '@aivilization/sim-core';
 import type { W1EventOf } from '../w1Events';
 import { type LienPort } from '../ports';
-import { ownsAlone } from '@aivilization/enterprise';
+import { applyEnterpriseCommerceCash, ownsAlone } from '@aivilization/enterprise';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 
@@ -264,8 +264,11 @@ export function applyPortTradeSettled(
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
     if (enterprise === undefined) throw new Error('port-trade-unknown-enterprise');
-    const balance = enterprise.balance + delta;
-    if (balance < 0) throw new Error('port-trade-negative-enterprise-balance');
+    const paid = applyEnterpriseCommerceCash(
+      enterprise,
+      delta,
+      payload.direction === 'import' ? 'purchase' : 'sale',
+    );
     const inventory =
       payload.direction === 'import'
         ? addInventory(enterprise.inventory, payload.commodity, payload.quantity)
@@ -274,8 +277,7 @@ export function applyPortTradeSettled(
       ...projection,
       moneySupply: projection.moneySupply + delta,
       enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
-        ...enterprise,
-        balance,
+        ...paid,
         inventory,
       }),
     };

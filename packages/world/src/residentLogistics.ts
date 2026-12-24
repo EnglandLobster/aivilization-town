@@ -13,7 +13,7 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { publicEqual, type PublicProposal } from '@aivilization/governance';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { applyEnterpriseCommerceCash, enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   createEventEnvelope,
   type LocationId,
@@ -522,12 +522,11 @@ export function applyResidentLogisticsProjection(
       if (parcel.senderAccount) {
         const enterprise = enterprises[parcel.senderAccount.id];
         if (!enterprise) throw Error('logistics-enterprise-sender-unknown');
-        enterprises[parcel.senderAccount.id] = {
-          ...enterprise,
-          balance: enterprise.balance - charged,
-          // The fee/bounty is an expense: keep retained earnings in step with the balance.
-          retainedEarnings: (enterprise.retainedEarnings ?? 0) - charged,
-        };
+        enterprises[parcel.senderAccount.id] = applyEnterpriseCommerceCash(
+          enterprise,
+          -charged,
+          'running',
+        );
         enterprisesChanged = true;
       } else {
         const sender = agents[parcel.senderId]!;
@@ -586,9 +585,7 @@ export function applyResidentLogisticsProjection(
         const enterprise = enterprises[parcel.senderAccount.id];
         if (!enterprise) throw Error('logistics-enterprise-sender-unknown');
         enterprises[parcel.senderAccount.id] = {
-          ...enterprise,
-          balance: enterprise.balance + bounty,
-          ...(bounty > 0 ? { retainedEarnings: (enterprise.retainedEarnings ?? 0) + bounty } : {}),
+          ...applyEnterpriseCommerceCash(enterprise, bounty, 'running'),
           inventory: addInventory(enterprise.inventory, parcel.commodity, parcel.quantity),
         };
         enterprisesChanged = true;
@@ -597,11 +594,11 @@ export function applyResidentLogisticsProjection(
           if (parcel.senderAccount) {
             const enterprise = enterprises[parcel.senderAccount.id];
             if (!enterprise) throw Error('logistics-enterprise-sender-unknown');
-            enterprises[parcel.senderAccount.id] = {
-              ...enterprise,
-              balance: enterprise.balance + bounty,
-              retainedEarnings: (enterprise.retainedEarnings ?? 0) + bounty,
-            };
+            enterprises[parcel.senderAccount.id] = applyEnterpriseCommerceCash(
+              enterprise,
+              bounty,
+              'running',
+            );
             enterprisesChanged = true;
           } else {
             const sender = agents[parcel.senderId]!;

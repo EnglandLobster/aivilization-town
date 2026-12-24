@@ -45,8 +45,19 @@ describe('county-g2 money conservation', () => {
         });
         runtime = new OpenSocietyRuntime(dir, manifest);
         expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
+        // What its holders have in each firm. Nobody puts any in or takes any out in this week, so
+        // whatever moved a firm's cash (stock, visitors, rent, bills, grants) is in its profit.
+        const capital = () =>
+          Object.values(runtime!.state.world.enterprises).map((firm) => [
+            firm.enterpriseId,
+            Math.round(
+              firm.balance - (firm.retainedEarnings ?? 0) - (firm.equipmentDepreciation ?? 0),
+            ),
+          ]);
+        const putIn = capital();
         advanceIdleHours(runtime, 7 * 24);
         expect(auditTown(runtime, dir)).toEqual([]);
+        expect(capital()).toEqual(putIn);
 
         // Idle, the only services money spent outside is the prenatal care of expecting mothers.
         let prenatal = 0;

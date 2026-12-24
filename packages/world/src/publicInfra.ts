@@ -21,6 +21,7 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import {
+  applyEnterpriseCommerceCash,
   applyEnterpriseDomainEvent,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
@@ -341,10 +342,12 @@ export function applyPublicInfraUpgradedEvent(
       }
       next = {
         ...next,
-        enterprises: cowSet('enterprises', next.enterprises, lp.sellerAccount.id, {
-          ...firm,
-          balance: firm.balance + lp.totalCents,
-        }),
+        enterprises: cowSet(
+          'enterprises',
+          next.enterprises,
+          lp.sellerAccount.id,
+          applyEnterpriseCommerceCash(firm, lp.totalCents),
+        ),
       };
     } else {
       const agent = next.agents[lp.sellerAccount.id];

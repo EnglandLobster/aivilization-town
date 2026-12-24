@@ -7,6 +7,7 @@
  * replay digest are unchanged. Every number here is definition data or a committed fact; there is
  * no land-price score and no formula that decides for a resident.
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import { movePublicServiceBalance } from '../publicServices';
 import {
   calculateCirculatingMoneyDelta,
@@ -258,10 +259,12 @@ function creditAccount(
       throw new Error(`w3-city-enterprise-overdrawn:${eventType}:${ownerId}`);
     return {
       ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, ownerId, {
-        ...enterprise,
-        balance: enterprise.balance + amount,
-      }),
+      enterprises: cowSet(
+        'enterprises',
+        projection.enterprises,
+        ownerId,
+        applyEnterpriseCommerceCash(enterprise, amount, 'running'),
+      ),
     };
   }
   if (sector === 'public-service')

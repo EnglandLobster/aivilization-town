@@ -692,14 +692,16 @@ export function ownershipPayments(input: {
 /**
  * Commerce cash into (+) or out of (-) an enterprise: the balance, retained earnings and its
  * books move together, so closing tax and dividends see the same profit. As a seller (`sale`)
- * cash in is gross sales; as a buyer (`purchase`, a firm buying stock in town) cash out is a
- * purchase and cash back (a refund) takes it back. Legacy states without `retainedEarnings` are
+ * cash in is gross sales; as a buyer (`purchase`, a firm buying stock) cash out is a purchase and
+ * cash back (a refund) takes it back; `running` is what it costs or brings to be open: rent, fees,
+ * bills, grants. Every movement of a firm's cash that is no capital goes through here, or an owner
+ * reads a profit that is none. Legacy states without `retainedEarnings` are
  * normalized by the usual rule first.
  */
 export function applyEnterpriseCommerceCash(
   enterprise: EnterpriseState,
   amount: number,
-  role: 'sale' | 'purchase' = 'sale',
+  role: 'sale' | 'purchase' | 'running' = 'sale',
 ): EnterpriseState {
   if (!Number.isFinite(amount)) throw Error('invalid-enterprise-commerce-cash');
   const normalized = normalizeEnterpriseState(enterprise);
@@ -710,7 +712,7 @@ export function applyEnterpriseCommerceCash(
     retainedEarnings: (normalized.retainedEarnings ?? 0) + amount,
     ...(role === 'purchase'
       ? { cumulativePurchases: normalized.cumulativePurchases - amount }
-      : amount > 0
+      : role === 'sale' && amount > 0
         ? { cumulativeSales: normalized.cumulativeSales + amount }
         : {}),
   });

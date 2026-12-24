@@ -6,6 +6,7 @@
  * supply is a defect, not a fact. The arithmetic mirrors the W1 applier so the same journal
  * produces the same balances.
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import { calculateCirculatingMoneyDelta, type AccountingTransaction } from '@aivilization/economy';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
@@ -69,10 +70,12 @@ function creditW2bAccount(
       throw new Error(`w2b-enterprise-overdrawn:${eventType}:${ownerId}`);
     return {
       ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, ownerId, {
-        ...enterprise,
-        balance: enterprise.balance + amount,
-      }),
+      enterprises: cowSet(
+        'enterprises',
+        projection.enterprises,
+        ownerId,
+        applyEnterpriseCommerceCash(enterprise, amount, 'running'),
+      ),
     };
   }
   throw new Error(`w2b-transfer-unsupported-sector:${eventType}:${sector}`);

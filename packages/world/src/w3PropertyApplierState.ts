@@ -9,6 +9,7 @@
  * enterprises, the treasury, and the dedicated land fund (a `public-service` account inside the
  * money supply whose balance lives in this slice). No branch mints or destroys money.
  */
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import {
   calculateCirculatingMoneyDelta,
   normalizeInventoryQuantity,
@@ -136,10 +137,12 @@ function creditAccount(
       throw new Error(`w3-property-enterprise-overdrawn:${eventType}:${ownerId}`);
     return {
       ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, ownerId, {
-        ...enterprise,
-        balance: enterprise.balance + amount,
-      }),
+      enterprises: cowSet(
+        'enterprises',
+        projection.enterprises,
+        ownerId,
+        applyEnterpriseCommerceCash(enterprise, amount, 'running'),
+      ),
     };
   }
   throw new Error(`w3-property-unsupported-sector:${eventType}:${sector}`);

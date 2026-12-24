@@ -36,7 +36,11 @@ import {
   type OutsidePort,
   type PortGoodTerms,
 } from '@aivilization/economy';
-import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
+import {
+  applyEnterpriseCommerceCash,
+  enterpriseMayOperate,
+  isEnterpriseOperational,
+} from '@aivilization/enterprise';
 import {
   asLocationId,
   createEventEnvelope,
@@ -682,7 +686,13 @@ function withOrderParty(
   if (firm === undefined) throw new Error('online-order-firm-missing');
   return {
     ...projection,
-    enterprises: { ...projection.enterprises, [party.asEnterpriseId]: moved(firm) },
+    enterprises: {
+      ...projection.enterprises,
+      [party.asEnterpriseId]: {
+        ...applyEnterpriseCommerceCash(firm, cents, 'purchase'),
+        inventory: moved(firm).inventory,
+      },
+    },
   };
 }
 
@@ -695,7 +705,7 @@ function withFee(
   const station = stationId === undefined ? undefined : enterprises[stationId];
   return stationId === undefined || station === undefined || cents === 0
     ? enterprises
-    : { ...enterprises, [stationId]: { ...station, balance: station.balance + cents } };
+    : { ...enterprises, [stationId]: applyEnterpriseCommerceCash(station, cents) };
 }
 
 export function handleAgentOnlineTradeCommand(input: {
@@ -1748,10 +1758,7 @@ export function applyOnlineTradeEvent(
           if (enterprise === undefined) throw new Error('online-sale-enterprise-missing');
           enterprises = {
             ...enterprises,
-            [sale.asEnterpriseId]: {
-              ...enterprise,
-              balance: enterprise.balance + sale.netProceeds,
-            } satisfies WorldEnterpriseState,
+            [sale.asEnterpriseId]: applyEnterpriseCommerceCash(enterprise, sale.netProceeds),
           };
         }
         moneySupply += delta;

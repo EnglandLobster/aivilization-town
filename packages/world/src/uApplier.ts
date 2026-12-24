@@ -70,10 +70,12 @@ function payDomestic(
         throw new Error(`utility-enterprise-overdrawn:${accountId}`);
       next = {
         ...next,
-        enterprises: cowSet('enterprises', next.enterprises, accountId, {
-          ...enterprise,
-          balance: enterprise.balance - amount,
-        }),
+        enterprises: cowSet(
+          'enterprises',
+          next.enterprises,
+          accountId,
+          applyEnterpriseCommerceCash(enterprise, -amount, 'running'),
+        ),
       };
     } else {
       throw new Error(`utility-unknown-payer:${accountId}`);

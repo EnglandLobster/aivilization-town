@@ -652,7 +652,7 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_enterprise',
     description:
-      'Found a firm or a common purse, alone or with partners; change its partners, close it, move it, set what it makes, put money in, take profit out. What takes every partner is offered to them to sign.',
+      'Found a firm or a common purse, alone or with partners; change its partners, close it, move it, set what it makes, put money in, take it out. What takes every partner is offered to them to sign.',
     parameters: {
       type: 'object',
       properties: {
@@ -676,7 +676,8 @@ export const TOWN_TOOLS = [
         recipe_id: { type: 'string', description: 'Recipe of the trade, or your own (set_line)' },
         amount_yuan: {
           ...YUAN,
-          description: 'Your capital (found), money put in (fund) or shared out (dividend)',
+          description:
+            'Your capital (found), money put in (fund) or taken out by shares (dividend)',
         },
         partners: {
           type: 'array',

@@ -85,6 +85,8 @@ export type EnterpriseDomainEvent =
       readonly amount: number;
       readonly commodityName: string;
       readonly quantity: number;
+      /** What it opens with: its holders' capital in goods, not a cost its sales must make up. */
+      readonly openingStock?: true;
     }
   | { readonly type: 'EnterprisePayrollRecorded'; readonly amount: number }
   | { readonly type: 'EnterpriseTaxRecorded'; readonly amount: number }
@@ -110,6 +112,8 @@ export type EnterpriseDomainEvent =
   | {
       readonly type: 'EnterpriseDividendPaid';
       readonly totalAmount: number;
+      /** How much of it was no profit but what had been put in. */
+      readonly returnedCapital?: number;
       readonly paidAt: number;
     }
   | {
@@ -537,8 +541,12 @@ export function applyEnterpriseDomainEvent(
       return normalizeEnterpriseState({
         ...current,
         balance: current.balance - event.amount,
-        cumulativePurchases: current.cumulativePurchases + event.amount,
-        retainedEarnings: (current.retainedEarnings ?? 0) - event.amount,
+        ...(event.openingStock === true
+          ? {}
+          : {
+              cumulativePurchases: current.cumulativePurchases + event.amount,
+              retainedEarnings: (current.retainedEarnings ?? 0) - event.amount,
+            }),
         inventory: adjustInventory(current.inventory, event.commodityName, event.quantity),
       });
     case 'EnterprisePayrollRecorded':
@@ -710,8 +718,9 @@ export function applyEnterpriseCommerceCash(
 
 function applyDividendFact(
   current: EnterpriseState,
-  event: { totalAmount: number; paidAt: number },
+  event: { totalAmount: number; returnedCapital?: number; paidAt: number },
 ): EnterpriseState {
+  const profit = event.totalAmount - (event.returnedCapital ?? 0);
   if (current.earnedPayroll !== undefined) {
     if (earnedPayrollArrears(current.earnedPayroll) > 0)
       throw Error('enterprise-earned-obligations-block-dividend');
@@ -721,8 +730,8 @@ function applyDividendFact(
   return normalizeEnterpriseState({
     ...current,
     balance: current.balance - event.totalAmount,
-    retainedEarnings: (current.retainedEarnings ?? 0) - event.totalAmount,
-    cumulativeDividends: (current.cumulativeDividends ?? 0) + event.totalAmount,
+    retainedEarnings: (current.retainedEarnings ?? 0) - profit,
+    cumulativeDividends: (current.cumulativeDividends ?? 0) + profit,
     lastDividendPaidAt: event.paidAt,
   });
 }

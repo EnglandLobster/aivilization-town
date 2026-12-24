@@ -10,6 +10,7 @@ import {
   percentOf,
   sharesOf,
   type PartnerChange,
+  profitIn,
 } from '@aivilization/enterprise';
 import { parseEnterprisePartyId } from '@aivilization/world';
 import { FIRM_DECISION, type FirmDecision } from '../../enterprise/firmDecision';
@@ -272,10 +273,17 @@ export function payFromFirm(
 }
 
 export function dividendTerms(input: ToolContext, firm: Firm, cents: number): string {
-  if (!heldBySeveral(firm)) return `分红 ${yuan(cents)}`;
+  const profit = profitIn(firm, cents);
+  const what =
+    profit === cents
+      ? `分红 ${yuan(cents)}`
+      : profit === 0
+        ? `拿回本钱 ${yuan(cents)}（店里卖的钱到现在还没盖过进货和工钱，这不是分红，不收分红税）`
+        : `拿出 ${yuan(cents)}：其中 ${yuan(profit)} 是赚的，算分红；${yuan(cents - profit)} 是本钱，不收分红税`;
+  if (!heldBySeveral(firm)) return what;
   const who = whoIn(input);
   const each = dividedBy(cents, sharesOf(firm));
-  return `「${firm.name}」分红 ${yuan(cents)}，按份额：${each.map(({ id, amount }) => `${who(id)} ${yuan(amount)}`).join('，')}`;
+  return `「${firm.name}」${what}，按份额：${each.map(({ id, amount }) => `${who(id)} ${yuan(amount)}`).join('，')}`;
 }
 
 export function closingTerms(input: ToolContext, firm: Firm): string {

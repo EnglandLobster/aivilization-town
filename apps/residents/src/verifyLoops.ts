@@ -935,9 +935,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       need(!outsider.ok, 'a partner who does not run it trades for it');
       before = cash();
+      // It has made nothing yet: what is taken out is what they put in, and that takes them all.
+      const treasury = ctx.runtime.state.world.treasury;
       await manage(a, { action: 'dividend', firm_id: firmId, amount_yuan: 100.01 });
+      moved(before, {});
+      await answer(b, last().id);
       moved(before, { [a]: 6_001, [b]: 4_000 });
-      need(ctx.brief(b).includes('分红，你收到 40 元'), 'b is not told of the dividend');
+      need(ctx.runtime.state.world.treasury === treasury, 'capital was taxed as a dividend');
 
       // A third comes in with money for a fifth of it; the two keep their proportion.
       before = cash();
@@ -1022,6 +1026,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // Its last hand has worked for wages its cash does not cover any more: at the end the holders
       // make them up by their shares, and what is left is shared the same way.
       await manage(a, { action: 'dividend', firm_id: firmId, amount_yuan: 400 });
+      await answer(c, last().id);
       await ctx.mustOk(a, 'job_employment', {
         action: 'hire',
         firm_id: firmId,
@@ -1363,9 +1368,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           scope: 'mine',
           filter: firmId,
         });
-        const sold = /sales_today_yuan=([\d.]+)/u.exec(content)?.[1];
+        const sold = /when=今天 sold_for_yuan=([\d.]+)/u.exec(content)?.[1];
         if (!(Number(sold) * 100 >= cents - 1))
-          throw new Error(`${firmId} took ${cents / 100} 元 from visitors and reads of ${sold}`);
+          throw new Error(
+            `${firmId} took ${cents / 100} 元 from visitors and reads of ${sold}: ${content.slice(0, 1500)}`,
+          );
       }
       const away = Array.from({ length: 10 }, (_, i) => i + 1).find((i) =>
         isMarketDayIndex(schedule, day + i),

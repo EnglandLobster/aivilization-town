@@ -57,7 +57,7 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
   | {
       readonly kind: 'from-firm';
       readonly firmName: string;
-      readonly why: 'dividend' | 'closed' | 'payment' | 'partners';
+      readonly why: 'dividend' | 'capital' | 'closed' | 'payment' | 'partners';
       readonly cents: number;
       readonly goods?: Readonly<Record<string, number>>;
     }
@@ -204,7 +204,11 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
       case 'EnterpriseDividendPaid':
         return event.payload.payments.map(({ agentId, amount }) => ({
           residentId: agentId,
-          result: fromFirm(event.payload.enterpriseId, 'dividend', amount),
+          result: fromFirm(
+            event.payload.enterpriseId,
+            event.payload.returnedCapital === undefined ? 'dividend' : 'capital',
+            amount,
+          ),
         }));
       case 'EnterpriseClosed':
         return (event.payload.capitalDistributions ?? []).map(
@@ -457,6 +461,7 @@ export function resultText(
       ].join('、');
       const why = {
         dividend: '分红',
+        capital: '往外拿本钱',
         closed: '散伙关门',
         payment: '付款',
         partners: '退股或改份额',

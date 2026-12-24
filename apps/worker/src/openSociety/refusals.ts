@@ -60,6 +60,7 @@ declare module '@aivilization/sim-core' {
     /** What was signed was for other holders, or another firm, than there are now. */
     'firm-changed-since': null;
     'firm-profit-goes-by-dividend': null;
+    'firm-owes-first': { readonly owedCents: number; readonly cashCents: number };
     'insufficient-down-payment': null;
     'insufficient-funds': null;
     'invalid-routine-id': null;

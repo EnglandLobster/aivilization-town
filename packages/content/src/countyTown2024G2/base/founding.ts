@@ -188,6 +188,7 @@ export function applyCountyFounding(opening: CountyOpening): CountyV2FoundingRes
         amount,
         commodityName,
         quantity,
+        openingStock: true as const,
       };
       state = applyEnterpriseDomainEvent(state, event);
       events.push(event);

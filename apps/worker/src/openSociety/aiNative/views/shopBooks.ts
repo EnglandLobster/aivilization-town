@@ -1,6 +1,6 @@
 /**
- * What whoever runs a firm reads of its goods: what was made, went and spoiled yesterday, how much
- * is kept, and where the money lies. Facts only: whether it pays to go on is for them to say.
+ * What whoever runs a firm reads of its trade: what was made, went and spoiled yesterday, how much is
+ * kept, what it sold for beside its wages and purchases, and where the money lies. Facts only: whether it pays to go on is for them to say.
  */
 import {
   batchesToKept,
@@ -12,6 +12,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { periodEnterpriseSales, readCityLedgerFamily } from '../../city/cityState';
+import { ledgerMoneyViewsFor } from '../../ledger/ledger';
 import type { OpenSocietyState } from '../../types';
 import { centsToYuan } from '../selfHeal';
 import { outsideAskCents } from '../sourcing';
@@ -36,10 +37,40 @@ function goodsMade(w: WorldProjection, firm: Firm): readonly string[] {
 }
 
 /** What it sold for, whoever bought: the same sum it is taxed on. */
-const salesOn = (state: OpenSocietyState, enterpriseId: string, day: number): number =>
-  periodEnterpriseSales(readCityLedgerFamily(state.w3?.families['cityLedger']), day, day + 1)[
+const salesIn = (state: OpenSocietyState, enterpriseId: string, from: number, to: number): number =>
+  periodEnterpriseSales(readCityLedgerFamily(state.w3?.families['cityLedger']), from, to)[
     enterpriseId
   ] ?? 0;
+
+/**
+ * What came in for its goods and what went out for them, day beside day: what it sold for against
+ * the wages and the goods it bought. The week so far says what one good market day hides.
+ */
+function moneyByDay(state: OpenSocietyState, firm: Firm, today: number) {
+  const account = `enterprise:${firm.enterpriseId}`;
+  const paid = ledgerMoneyViewsFor(state, String(firm.ownerAgentId)).filter(
+    ({ accountId, direction }) => accountId === account && direction === 'out',
+  );
+  const row = (when: string, from: number, to: number) => {
+    const out = paid.filter(({ at }) => at >= from * DAY_MS && at < to * DAY_MS);
+    const sum = (rows: typeof out) =>
+      centsToYuan(Math.round(rows.reduce((all, { amountCents }) => all + amountCents, 0)));
+    const isMain = (purpose: string) => purpose === 'wages' || purpose === 'goods';
+    return {
+      when,
+      soldForYuan: centsToYuan(salesIn(state, firm.enterpriseId, from, to)),
+      wagesYuan: sum(out.filter(({ purpose }) => purpose === 'wages')),
+      goodsBoughtYuan: sum(out.filter(({ purpose }) => purpose === 'goods')),
+      otherPaidYuan: sum(out.filter(({ purpose }) => !isMain(purpose))),
+    };
+  };
+  const from = Math.max(0, today - 6);
+  return [
+    row('今天', today, today + 1),
+    ...(today === 0 ? [] : [row('昨天', today - 1, today)]),
+    ...(today < 2 ? [] : [row(`最近 ${today - from + 1} 天`, from, today + 1)]),
+  ];
+}
 
 export function shopBooks(input: AiQueryInput, firm: Firm) {
   const { state } = input;
@@ -88,12 +119,7 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
     .sort((a, b) => b.cents - a.cents || a.commodity.localeCompare(b.commodity, 'zh'));
   return {
     ...(goods.length === 0 ? {} : { goodsWeMake: goods }),
-    ...(day === 0
-      ? {}
-      : {
-          salesYesterdayYuan: centsToYuan(salesOn(state, firm.enterpriseId, day - 1)),
-        }),
-    salesTodayYuan: centsToYuan(salesOn(state, firm.enterpriseId, day)),
+    money: moneyByDay(state, firm, day),
     stockWorthYuan: centsToYuan(Math.round(worth.reduce((sum, one) => sum + one.cents, 0))),
     mostWorthInStock: worth.slice(0, 5).map(({ commodity, quantity, cents }) => ({
       commodity,

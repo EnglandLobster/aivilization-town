@@ -1,6 +1,7 @@
 /**
  * The `business` table.
  */
+import { firmDuesCents } from '../../enterprise/firmDues';
 import {
   activeDelegatedManagerIds,
   activePayrollReserveCents,
@@ -131,7 +132,9 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       const earnedPayrollArrearsCents =
         firm.earnedPayroll === undefined ? 0 : earnedPayrollArrears(firm.earnedPayroll);
       const activePayrollReserve = activePayrollReserveCents(firm);
-      const maxDividendYuan = centsToYuan(maxDividendCashCents(firm));
+      const maxDividendYuan = centsToYuan(
+        Math.max(0, maxDividendCashCents(firm) - firmDuesCents(state, firm.enterpriseId)),
+      );
       const unpaidEarnedWorkers =
         firm.earnedPayroll === undefined
           ? []
@@ -231,6 +234,9 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         earnedPayrollYuan: centsToYuan(earnedPayrollArrearsCents),
         activeShiftPayrollReserveYuan: centsToYuan(activePayrollReserve),
         maxDividendYuan,
+        // Sales less purchases, wages and what was shared out. Below nothing it is a loss so far, and
+        // what is taken out is what was put in.
+        profitSoFarYuan: centsToYuan(Math.round(firm.retainedEarnings ?? 0)),
         ...(unpaidEarnedWorkers.length === 0 ? {} : { unpaidEarnedWorkers }),
         inventory: firm.inventory,
         ...(myRole !== 'employee' && myRole !== 'visitor' ? { books: shopBooks(input, firm) } : {}),

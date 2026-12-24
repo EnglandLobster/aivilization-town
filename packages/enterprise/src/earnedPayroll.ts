@@ -365,6 +365,13 @@ export function activePayrollReserveCents(e: EnterpriseState): number {
   return reserve;
 }
 
+/**
+ * What of the money its holders take out is profit, a dividend; the rest is what they put in, which
+ * is theirs without being income: a firm that has made nothing so far has no profit to share.
+ */
+export const profitIn = (e: EnterpriseState, cents: number): number =>
+  Math.min(cents, Math.max(0, Math.floor(e.retainedEarnings ?? 0)));
+
 export function maxDividendCashCents(e: EnterpriseState): number {
   if (e.earnedPayroll !== undefined && earnedPayrollArrears(e.earnedPayroll) > 0) return 0;
   return Math.max(0, e.balance - activePayrollReserveCents(e));

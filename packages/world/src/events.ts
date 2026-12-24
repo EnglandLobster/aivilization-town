@@ -716,6 +716,8 @@ export type EnterprisePartnersChangedPayload = Omit<EnterprisePartnersChanged, '
 export type EnterpriseDividendPaidPayload = {
   readonly enterpriseId: string;
   readonly totalAmount: number;
+  /** How much of it was no profit but what had been put in: no dividend, and not taxed as one. */
+  readonly returnedCapital?: number;
   readonly payments: readonly {
     readonly agentId: AgentId;
     readonly amount: number;

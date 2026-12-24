@@ -12,6 +12,7 @@ import {
   holdersOf,
   sharesOf,
   unpaidEarnedCents,
+  profitIn,
 } from '@aivilization/enterprise';
 import {
   createEventEnvelope,
@@ -37,6 +38,7 @@ import { FIRM_DECISION, type FirmDecision } from './firmDecision';
 import { mergeStepEffects, performObligation } from '../agreements/settlement';
 import { stableJson } from '../jsonCommitments';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { firmDuesCents } from './firmDues';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand, worldExperiences } from '../worldTools';
@@ -54,8 +56,11 @@ export function signersFor(
   if (decision.act === 'found') return others(named);
   const enterprise = state.world.enterprises[decision.enterpriseId];
   if (enterprise === undefined) return { refused: refusal('enterprise-closed') };
-  // Money to one of them is never one's own word: whoever runs it would pay themselves.
-  const toHolder = decision.act === 'pay' && holdersOf(enterprise).includes(decision.to);
+  // Money to one of them, or what they all put in, is never one's own word: whoever runs it would
+  // pay themselves.
+  const toHolder =
+    (decision.act === 'pay' && holdersOf(enterprise).includes(decision.to)) ||
+    (decision.act === 'dividend' && profitIn(enterprise, decision.cents) < decision.cents);
   const problem = decisionProblem({
     enterprise,
     actorId,
@@ -202,8 +207,12 @@ const ACTS: Acts = {
 
   pay(steps, { enterpriseId, to, cents }) {
     const firm = steps.firm(enterpriseId);
-    // The firm's profit reaches its holders by its shares, and is taxed as that.
-    if (holdersOf(firm).includes(to) && (firm.retainedEarnings ?? 0) > 0)
+    // The firm's profit reaches its holders by its shares, and is taxed as that; what somebody takes
+    // out of a firm of their own is that or what they put in, never a payment.
+    if (
+      holdersOf(firm).includes(to) &&
+      ((firm.retainedEarnings ?? 0) > 0 || holdersOf(firm).length === 1)
+    )
       throw new ToolRefusal(refusal('firm-profit-goes-by-dividend'));
     if (cents > firm.balance)
       throw new ToolRefusal(refusal('dividend-above-cash', { cashCents: firm.balance }));
@@ -229,8 +238,18 @@ const ACTS: Acts = {
 
   dividend(steps, { enterpriseId, cents }, signedBy) {
     const wagesCents = payWagesOwed(steps, enterpriseId);
+    const before = steps.firm(enterpriseId);
+    const owedCents = firmDuesCents(steps.state, enterpriseId);
     steps.run(steps.context.actorId, 'AgentPayDividend', { enterpriseId, amount: cents, signedBy });
-    return wagesCents === 0 ? {} : { wagesPaidFirstCents: wagesCents };
+    // Its creditors come before its holders: what has fallen due can still be paid afterwards.
+    if (owedCents > 0 && steps.firm(enterpriseId).balance < owedCents)
+      throw new ToolRefusal(refusal('firm-owes-first', { owedCents, cashCents: before.balance }));
+    const profitCents = profitIn(before, cents);
+    return {
+      profitCents,
+      capitalCents: cents - profitCents,
+      ...(wagesCents === 0 ? {} : { wagesPaidFirstCents: wagesCents }),
+    };
   },
 
   /** What it owes first, from its cash; what is missing, by shares; what is left, by shares. */

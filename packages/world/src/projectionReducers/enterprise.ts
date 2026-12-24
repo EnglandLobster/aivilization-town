@@ -236,6 +236,9 @@ export function applyEnterpriseProjectionEvent(
         applyEnterpriseDomainEvent(enterprise, {
           type: 'EnterpriseDividendPaid',
           totalAmount: event.payload.totalAmount,
+          ...(event.payload.returnedCapital === undefined
+            ? {}
+            : { returnedCapital: event.payload.returnedCapital }),
           paidAt: event.payload.paidAt,
         }),
       );

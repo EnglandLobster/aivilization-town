@@ -1073,9 +1073,13 @@ const WORDS: Dictionary = {
     next: '照现在的情况重新提：query_table(topic="business", scope="mine") 看各人的份额。',
   },
   'firm-profit-goes-by-dividend': {
-    message: '店里赚的钱要按份额分给合伙人，不能直接付给其中一个。',
-    next: '用 manage_enterprise(action="dividend", amount_yuan=<元>)。',
+    message: '店里的钱到老板、合伙人手里，不走付款：赚的按份额分，本钱按份额拿回。',
+    next: '用 manage_enterprise(action="dividend", amount_yuan=<元>)，镇上会算清哪些是赚的、哪些是本钱。',
   },
+  'firm-owes-first': ({ owedCents, cashCents }, { yuan }) => ({
+    message: `店里有 ${yuan(cashCents)}，已经到期还没付的货款和欠款有 ${yuan(owedCents)}，拿走以后就付不出了，没有办。`,
+    next: `最多能拿到只剩 ${yuan(owedCents)}；到期的是哪几笔见 query_table(topic="agreements", scope="open")。`,
+  }),
   'partner-short-of-money': ({ personId }) => ({
     message: `${personId} 手上的钱不够出自己那一份，没有办成，谁的钱都没动。`,
     next: '先跟对方商量，改个数再提。',

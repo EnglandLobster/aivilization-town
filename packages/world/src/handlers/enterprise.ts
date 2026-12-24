@@ -8,6 +8,7 @@ import {
   decisionProblem,
   decideSetEnterpriseOperatingPolicy,
   earnedPayrollArrears,
+  profitIn,
   heldBySeveral,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
@@ -199,7 +200,8 @@ export function payDividendRefusal(input: {
     enterprise,
     actorId: input.actorId,
     ...(input.signedBy === undefined ? {} : { signedBy: input.signedBy }),
-    outCents: total,
+    // What was put in together is taken out together, however little it is.
+    ...(profitIn(enterprise, total) < total ? {} : { outCents: total }),
   });
   if (problem !== undefined) return problem;
   const owedCents =
@@ -889,25 +891,27 @@ export function handleAgentPayDividendCommand(input: {
   if (refusal !== undefined) return reject(refusal);
   const enterprise = input.projection.enterprises[enterpriseId]!;
   const total = Math.round(amount);
+  const profit = profitIn(enterprise, total);
   const payments = ownershipPayments({ enterprise, totalAmount: total });
   const now = input.projection.clock.now;
   const events: WorldEvent[] = [
     makeEvent(input, 0, 'EnterpriseDividendPaid', {
       enterpriseId,
       totalAmount: total,
+      ...(profit === total ? {} : { returnedCapital: total - profit }),
       payments,
       previousBalance: enterprise.balance,
       nextBalance: enterprise.balance - total,
       previousRetainedEarnings: enterprise.retainedEarnings ?? 0,
-      nextRetainedEarnings: (enterprise.retainedEarnings ?? 0) - total,
+      nextRetainedEarnings: (enterprise.retainedEarnings ?? 0) - profit,
       paidAt: now,
       policyVersion: input.policy.policyVersion,
     }),
   ];
   const tax =
-    input.tax?.dividendTaxRate === undefined
+    input.tax?.dividendTaxRate === undefined || profit === 0
       ? 0
-      : evaluateDividendTax({ amount: total, policy: input.tax });
+      : evaluateDividendTax({ amount: profit, policy: input.tax });
   const after = enterprise.balance - total;
   const reserve = activePayrollReserveCents(enterprise);
   if (tax > 0 && input.tax !== undefined && after - reserve >= tax) {
@@ -915,7 +919,7 @@ export function handleAgentPayDividendCommand(input: {
     events.push(
       makeEvent(input, 1, 'DividendTaxCharged', {
         enterpriseId,
-        dividendAmount: total,
+        dividendAmount: profit,
         amount: tax,
         enterprisePreviousBalance: after,
         enterpriseNextBalance: after - tax,

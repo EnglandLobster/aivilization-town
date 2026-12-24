@@ -138,7 +138,7 @@ const PAYMENT_ITEM = {
   type: 'object',
   properties: {
     from_person: PERSON,
-    to_person: PERSON,
+    to_person: { ...PERSON, description: 'Resident, or public: the town, if the mayor signs' },
     amount_yuan: YUAN,
     due_time: { type: 'string', description: 'When (of several: the first)' },
     every_days: { ...COUNT, description: 'Again every N days' },
@@ -770,7 +770,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: you rent their place. promise: you do something unpaid. joint: who pays whom among several. marriage, child, divorce: you two marry, have a child, part',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. promise: you do something unpaid. joint: who pays whom among several. marriage, child, divorce: you two marry, have a child, part',
         },
         to_person: {
           type: 'string',
@@ -785,11 +785,11 @@ export const TOWN_TOOLS = [
         my_side: {
           type: 'string',
           enum: ['provide', 'pay'],
-          description: 'supply/paid_task: you deliver or do it, or you pay for it',
+          description: 'supply/paid_task/rent: you deliver, do or let it, or you pay for it',
         },
         amount_yuan: {
           ...YUAN,
-          description: 'loan: lent. payment/paid_task: each time. rent: the whole rent',
+          description: 'loan: lent. payment/paid_task/rent: each time',
         },
         repay_yuan: { ...YUAN, description: 'Total to pay back' },
         commodity: { type: 'string', description: 'sale/supply: goods' },
@@ -1315,8 +1315,8 @@ export const TOOL_ACTIONS: ActionTable = {
         optional: ['task', 'due_time', ...AGAIN, 'place_id', ...OFFER],
       },
       rent: {
-        required: ['place_id', 'amount_yuan', 'due_time', 'until_time'],
-        optional: ['quantity'],
+        required: ['my_side', 'place_id', 'amount_yuan', 'due_time', 'until_time'],
+        optional: ['quantity', 'every_days'],
       },
       meet: { required: ['task', 'due_time'], optional: OFFER },
       promise: { required: ['task', 'due_time'], optional: OFFER },

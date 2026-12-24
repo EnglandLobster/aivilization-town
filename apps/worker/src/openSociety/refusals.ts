@@ -95,6 +95,8 @@ declare module '@aivilization/sim-core' {
     'routine-revision-conflict': null;
     /** `beds`: how many of them somebody has; 0: they have the whole place. */
     'service:already-let': { readonly until: number; readonly beds: number };
+    /** Whoever lets a place holds it, runs the firm in it, or is the mayor for the town's. */
+    'rent:not-theirs-to-let': { readonly landlordId: string; readonly byYou: boolean };
     'service:beds-short': { readonly free: number; readonly wanted: number };
     'service:beds-whole-number': null;
     'service:not-let-by-bed': null;
@@ -104,7 +106,7 @@ declare module '@aivilization/sim-core' {
     'utility:connection-not-yours': null;
     'walk-leg-exceeds-checkpoint-bound': null;
     'ward-cannot-spend-money': null;
-    'service:asset-not-providers': null;
+
     'in-transit': null;
     'routine-spec-incomplete': null;
     'habit-tolerance-above-cap': null;

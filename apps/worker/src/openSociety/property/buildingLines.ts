@@ -183,7 +183,7 @@ export function buildingLines(
       ...(homes === 0 || lived || rents !== undefined
         ? []
         : [
-            `能住 ${homes} 人：自己住，到了那里用 manage_property(action="home_move", place_id="${placeId}")；想出租就告诉人家，由租客来提租约（template="rent"，place_id="${placeId}"，quantity=几张床，不写就是整处），你答应`,
+            `能住 ${homes} 人：自己住，到了那里用 manage_property(action="home_move", place_id="${placeId}")；想出租就跟人提租约：propose_agreement(template="rent", my_side="provide", place_id="${placeId}", …)，quantity 写几张床，不写就是整处`,
           ]),
       ...(!mayTrade
         ? []

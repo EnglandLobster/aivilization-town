@@ -9,7 +9,7 @@
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
-import { agreementRulesOf } from './agreements/agreementPolicy';
+import { agreementRulesOf, townActor } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
 import {
   createEventEnvelope,
@@ -289,6 +289,7 @@ export function consentGate(
       { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
       ...extraLegs,
     ],
+    ...townActor(context.state),
   });
   if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
   return {

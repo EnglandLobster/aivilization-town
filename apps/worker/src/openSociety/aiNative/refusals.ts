@@ -699,7 +699,7 @@ const WORDS: Dictionary = {
   'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here':
     {
       message: '你不能登记住在那里：没有房产、租约，也没有家人住在那儿。',
-      next: '想租就用 propose_agreement(template="rent", …) 跟房主谈。',
+      next: '想租就用 propose_agreement(template="rent", my_side="pay", …) 跟房主提。',
     },
   'trade:not-authorized': { message: '你不能用这个账户做跨镇买卖。' },
   'land-grant:grantee-cannot-pay': { message: '你的钱不够付这块地的价款。', next: MONEY },
@@ -1211,7 +1211,12 @@ const WORDS: Dictionary = {
     message: '说好的租期已经过去了，这份提议作不得数了。',
     next: '还想租就让对方按新的日期重新提。',
   },
-  'service:asset-not-providers': { message: '提供的一方没有能拿来做这件事的产业或场所。' },
+  'rent:not-theirs-to-let': ({ byYou }) => ({
+    message: byYou
+      ? '这个地方不是你的，也没有空着归你管，你租不出去。'
+      : '这个地方不是对方的，对方租不给你。',
+    next: '哪处归谁、哪处空着见 query_table(topic="property")；镇上的空房由镇长出面租。',
+  }),
   'in-transit': ON_THE_ROAD,
   'agent-in-transit': ON_THE_ROAD,
   'routine-spec-incomplete': {

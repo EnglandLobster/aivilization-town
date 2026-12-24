@@ -3,7 +3,8 @@
  *
  * - a building a resident put up: whoever holds it, or rents it for as long as the lease runs;
  * - an empty shop of the town's: anybody, on a lease from the town by the month, the first month
- *   paid when it is signed. The lease ends when the firm closes or moves;
+ *   paid when it is signed. The lease ends when the firm closes or moves. The mayor may let one to
+ *   somebody in the town's name for a time: then it is theirs as a resident's building would be;
  * - the town's facilities (clinic, schools, offices, utilities, the market) are nobody's shop.
  *
  * Pure reads and plans; the leases themselves are the land-tenure ledger's.
@@ -35,17 +36,20 @@ const isParty = (firm: { readonly enterpriseId: string; readonly ownerAgentId: s
   return (id: string) => names.has(id);
 };
 
-/** The lease of a whole place in force at an instant: a lodger has a bed there, not the place. */
-export const tenancyAt = (w: WorldProjection, placeId: string, at: number) =>
-  Object.values(serviceStateOf(w).useRights).find(
-    (grant) =>
-      grant.status === 'active' &&
-      grant.locationId === placeId &&
-      !isLetByNumber(grant) &&
-      useRightCoversInstant(grant, at),
+/** The leases of a whole place that are not closed: a lodger has a bed there, not the place. */
+const leasesOfTheWhole = (w: WorldProjection, placeId: string) =>
+  Object.values(serviceStateOf(w).useRights).filter(
+    (grant) => grant.status === 'active' && grant.locationId === placeId && !isLetByNumber(grant),
   );
 
-/** Whether a firm may be in a building a resident put up: undefined for the town's own places. */
+/** The one of them in force at an instant. */
+export const tenancyAt = (w: WorldProjection, placeId: string, at: number) =>
+  leasesOfTheWhole(w, placeId).find((grant) => useRightCoversInstant(grant, at));
+
+/**
+ * Whether a firm may be in a place somebody has let it or may let: undefined for the town's own places
+ * nobody has rented, which a firm takes on a lease from the town.
+ */
 export function mayUseBuilding(
   w: WorldProjection,
   firm: { readonly enterpriseId: string; readonly ownerAgentId: string },
@@ -53,9 +57,15 @@ export function mayUseBuilding(
   at: number,
 ): boolean | undefined {
   const built = builtPlaces(w).find((one) => one.locationId === placeId);
-  if (built === undefined) return undefined;
   const isTheirs = isParty(firm);
   const tenancy = tenancyAt(w, placeId, at);
+  if (built === undefined) {
+    const lets = leasesOfTheWhole(w, placeId);
+    if (lets.some((one) => one.to > at))
+      return lets.some((one) => one.to > at && isTheirs(one.customerId));
+    // Out of time just now, and in it on nothing else.
+    return lets.some((one) => isTheirs(one.customerId)) ? false : undefined;
+  }
   if (tenancy !== undefined && isTheirs(tenancy.customerId)) return true;
   // Who lets a shop is out of it; above a shop, a tenant only has the home.
   if (tenancy !== undefined && w.locations[placeId]?.kind !== 'residence') return false;
@@ -66,12 +76,16 @@ export function mayUseBuilding(
 export const firmAt = (w: WorldProjection, placeId: string): EnterpriseState | undefined =>
   Object.values(w.enterprises).find((firm) => firm.status !== 'closed' && firm.placeId === placeId);
 
-/** The town's shops nobody is in. */
+/** The town's shops nobody is in and nobody has rented. */
 export const vacantShopfronts = (
   w: WorldProjection,
   shopfronts: readonly ShopfrontTerms[],
 ): readonly ShopfrontTerms[] =>
-  shopfronts.filter(({ placeId }) => firmAt(w, placeId) === undefined);
+  shopfronts.filter(
+    ({ placeId }) =>
+      firmAt(w, placeId) === undefined &&
+      leasesOfTheWhole(w, placeId).every(({ to }) => to <= w.clock.now),
+  );
 
 export type PlacePlan =
   | { readonly accepted: false; readonly reason: RefusalReason }
@@ -113,7 +127,7 @@ export function planPlace(input: {
   const holds = workRoomAt(w, placeId);
   if (holds !== undefined && firm.hands > holds)
     return refuse(refusal('workplace-too-small', { holds }));
-  if (shopfront === undefined) return { accepted: true };
+  if (shopfront === undefined || theirs === true) return { accepted: true };
   const { parcelId, rentPerPeriod } = shopfront;
   if (firm.balance < rentPerPeriod)
     return refuse(

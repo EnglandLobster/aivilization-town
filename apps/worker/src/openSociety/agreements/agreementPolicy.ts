@@ -33,8 +33,17 @@ export function agreementRulesOf(
   };
 }
 
-/** Whoever answers for a party: a resident for themselves, an owner for their firm. */
+/** The same, as an agreement's proposal takes it. */
+export function townActor(state: Pick<OpenSocietyState, 'world'>): {
+  readonly townActorId?: string;
+} {
+  const townActorId = townRepresentativeOf(state.world);
+  return townActorId === undefined ? {} : { townActorId };
+}
+
+/** Whoever answers for a party: a resident for themselves, an owner for their firm, the mayor for the town. */
 export const personOfParty = (world: WorldProjection, partyId: string): string =>
+  (partyId === PUBLIC_CREDITOR ? townRepresentativeOf(world) : undefined) ??
   String(world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.ownerAgentId ?? partyId);
 
 /**

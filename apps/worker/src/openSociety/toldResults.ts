@@ -7,6 +7,7 @@ import {
   readInterTownTradeState,
   type RecipeMakingEndedPayload,
 } from '@aivilization/world';
+import { personOfParty } from './agreements/agreementPolicy';
 import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
 import { makingEndText } from './industry/ownRecipes';
 import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types';
@@ -266,7 +267,9 @@ function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonl
     const { ref, payments } = together;
     const debt = ref === undefined ? undefined : state.agreements?.obligations[ref];
     const goods = debt?.content.kind === 'goods' ? debt.content : undefined;
-    const partyOf = (id: string) => personOf(state, id);
+    // What an agreement pays the town, the mayor signed for.
+    const agreed = debt !== undefined || state.agreements?.agreements[ref ?? ''] !== undefined;
+    const partyOf = (id: string) => (agreed ? personOfParty(state.world, id) : personOf(state, id));
     return [...new Set(payments.flatMap(({ from, to }) => [partyOf(from), partyOf(to)]))]
       .filter((id) => id !== undefined && state.residents[id] !== undefined)
       .map((residentId) => ({

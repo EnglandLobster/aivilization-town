@@ -44,19 +44,20 @@ import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
 import { sameShift } from '../routines/routineSpec';
 
-/** What is rented, how much of it and until when; undefined: the act is something else. */
+/** Who rents what, how much of it and until when; undefined: the act is something else. */
 function rentLine(
   leg: Extract<AgreementLeg, { kind: 'act' }>,
+  name: Names,
   day: number,
   place: (id: string) => string,
 ): string | undefined {
   if (leg.operation !== RENT_A_PLACE) return undefined;
-  const { asset, from, to, beds } = leg.payload as unknown as RentRequest;
+  const { asset, from, to, beds, tenantId } = leg.payload as unknown as RentRequest;
   const what =
     asset.kind === 'space'
       ? place(asset.id)
       : `${asset.kind === 'property' ? '房产' : ''} ${asset.id}`;
-  return `租用${what}${beds === undefined ? '（整处，租期内不能再租给别人）' : `的 ${beds} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
+  return `${name(tenantId)}租用${what}${beds === undefined ? '（整处，租期内不能再租给别人）' : `的 ${beds} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
 }
 
 /** What the habit is, its place by name: an ID cut short is no place at all. */
@@ -73,7 +74,7 @@ export function legLine(
   day: number,
   place: (id: string) => string,
 ): string {
-  if (leg.kind === 'act') return `办理：${rentLine(leg, day, place) ?? leg.summary}`;
+  if (leg.kind === 'act') return `办理：${rentLine(leg, name, day, place) ?? leg.summary}`;
   const who = name(leg.from);
   const whom = name(leg.to);
   if (leg.kind === 'habit') return `${who}从此按习惯：${clip(habitText(leg, place), 60)}`;
@@ -181,7 +182,8 @@ export function termsText(
     parties.some((other) => other !== id && alone(other) === alone(id)) ? full(id) : alone(id);
   const day = dayLengthOf(policies);
   const rows = legs.map((leg) => legLine(leg, name, day, placeNames(state)));
-  const totals = paymentTotals(legs, parties).map(
+  const paysTown = legs.some((leg) => leg.kind === 'pay' && leg.to === PUBLIC_CREDITOR);
+  const totals = paymentTotals(legs, paysTown ? [...parties, PUBLIC_CREDITOR] : parties).map(
     ({ id, pays, receives }) => `${name(id)}共付 ${yuanText(pays)}、共收 ${yuanText(receives)}`,
   );
   return `签约的人：${parties.map(full).join('、')}。付款表：${rows.join('；')}。镇上算的合计：${totals.join('；')}。到期镇上只照这张表自动划账，不垫钱，谁拿不出就是谁欠着收钱的人；没写进表的话，镇上不会自动执行`;

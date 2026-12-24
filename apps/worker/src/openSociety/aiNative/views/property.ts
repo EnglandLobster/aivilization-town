@@ -21,6 +21,7 @@ import {
   workRoomAt,
   type WorldProjection,
 } from '@aivilization/world';
+import { townRepresentativeOf } from '../../agreements/agreementPolicy';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
 import { homesWithRoom } from '../../newcomers/townOpenings';
@@ -40,6 +41,7 @@ const hasTenant = (w: WorldProjection, placeId: string): boolean =>
 /** Shops nobody is in: the town's, at their rent, and residents' buildings, by agreement. */
 function shopsToLet(c: QueryContext) {
   const w = c.state.world;
+  const mayorId = townRepresentativeOf(w);
   const row = (placeId: string) => ({
     placeId,
     placeName: placeNameOf(c.state, placeId),
@@ -69,7 +71,10 @@ function shopsToLet(c: QueryContext) {
     ...vacantShopfronts(w, c.policies.shopfronts ?? []).map(({ placeId, rentPerPeriod }) => ({
       ...row(placeId),
       landlordId: 'public',
-      landlordName: '镇上',
+      landlordName:
+        mayorId === undefined
+          ? '镇上'
+          : `镇上，镇长 ${residentNameOf(c.state, mayorId, c.manifest)}（${mayorId}）代签`,
       monthlyRentYuan: centsToYuan(rentPerPeriod),
     })),
   ];

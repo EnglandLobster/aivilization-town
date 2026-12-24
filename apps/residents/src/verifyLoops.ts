@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   auditTown,
+  legalCapacityOf,
   OpenSocietyRuntime,
   withStandingBuildings,
   type OpenSocietyManifest,
@@ -29,6 +30,7 @@ import {
   propertyRegistryOf,
   sharesOf,
   siteOnParcel,
+  vacantShopfronts,
 } from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
 import { foundingManifest } from './operator/founding';
@@ -1982,6 +1984,142 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'letting',
+    domain: 'household-property-bank',
+    description:
+      "A landlord lets a bed by the day and the mayor a shop of the town: one lease, each rent paid once, the town's into the treasury",
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const last = () => Object.values(runtime.state.agreements!.agreements).at(-1)!;
+      const book = runtime.townDefinition.society.housing.assignment.permit!.homes;
+      const mayor = Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
+        ({ officeId, holder }) =>
+          officeId === 'mayor' && holder !== undefined ? [holder.residentId] : [],
+      )[0]!;
+      const table = (await ctx.mustOk(mayor, 'query_table', { topic: 'property' })).content;
+      const placeId = /^(county-home-\d+)\t/mu.exec(table.split('homes_with_room')[1] ?? '')?.[1];
+      need(placeId !== undefined && book.length > 0, 'no home has room');
+      const people = Object.values(world().agents).filter(
+        (one) => legalCapacityOf(runtime.state, String(one.agentId)) === 'full',
+      );
+      const landlord = String(
+        people.find((one) => one.residenceLocationId === placeId && table.includes(one.agentId))!
+          .agentId,
+      );
+      const [tenant, other] = people
+        .filter((one) => ![landlord, mayor].includes(one.agentId) && one.balance > 20_000)
+        .filter((one) => one.residenceLocationId !== placeId)
+        .map((one) => String(one.agentId)) as [string, string];
+      for (const id of [landlord, tenant, other, mayor]) await ctx.goToAndArrive(id, 'county-gate');
+
+      const paid = (ref: string, to: string) =>
+        runtime.journal.commits
+          .flatMap(({ worldEvents }) => worldEvents ?? [])
+          .flatMap((event) => (event.type === 'ResidentAgreementSettled' ? [event.payload] : []))
+          .filter((one) => one.ref.startsWith(ref))
+          .flatMap(({ transfers }) => transfers)
+          .filter((one) => one.from === tenant && (one.to ?? 'public') === to)
+          .map(({ amount }) => amount);
+      const lets = {
+        to_person: tenant,
+        template: 'rent',
+        my_side: 'provide',
+        text: '租你一张床，一天十块。',
+        place_id: placeId,
+        quantity: 1,
+        amount_yuan: 10,
+        every_days: 1,
+        due_time: '1 分钟后',
+        until_time: '4 天后',
+      };
+      const { content } = await ctx.call(other, 'propose_agreement', {
+        ...lets,
+        my_side: 'provide',
+      });
+      need(content.includes('not-theirs-to-let'), `somebody let a home of others: ${content}`);
+      await ctx.mustOk(landlord, 'propose_agreement', lets);
+      const bed = last().id;
+      await ctx.mustOk(tenant, 'respond_agreement', { ref_id: bed, answer: 'accept' });
+      need(paid(bed, landlord).join() === '1000', 'the first rent was not paid once');
+      await ctx.goToAndArrive(tenant, placeId);
+      await ctx.mustOk(tenant, 'manage_property', { action: 'home_move', place_id: placeId });
+      need(world().agents[tenant]!.residenceLocationId === placeId, 'they did not move in');
+
+      await ctx.goToAndArrive(tenant, 'county-gate');
+      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
+      const [cash, treasury] = [ctx.balanceOf(mayor), world().treasury!];
+      const shopLease = {
+        ...lets,
+        text: '镇上的空铺租给你四天，一共三十块。',
+        place_id: shop.placeId,
+        quantity: undefined,
+        every_days: undefined,
+        amount_yuan: 30,
+      };
+      await ctx.mustOk(mayor, 'propose_agreement', JSON.parse(JSON.stringify(shopLease)));
+      const lease = last().id;
+      await ctx.mustOk(tenant, 'respond_agreement', { ref_id: lease, answer: 'accept' });
+      need(paid(lease, 'public').join() === '3000', 'the rent of the town is not in its treasury');
+      need(world().treasury === treasury + 3_000, 'the treasury did not take the rent');
+      need(ctx.balanceOf(mayor) === cash, "the town's rent went through the mayor's pocket");
+      need(
+        !vacantShopfronts(world(), [shop]).length,
+        'a shop somebody has rented is still offered as empty',
+      );
+      const taken = await ctx.call(other, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '抢铺子',
+        amount_yuan: 100,
+        place_id: shop.placeId,
+      });
+      need(!taken.ok, 'somebody opened in a shop that another has rented');
+
+      // Who rents it opens in it without another lease, and is out when the time is.
+      await ctx.fundFromRichest(tenant, 1_100);
+      await ctx.goToAndArrive(tenant, shop.placeId);
+      await ctx.mustOk(tenant, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '四天铺子',
+        amount_yuan: 1_000,
+        place_id: shop.placeId,
+      });
+      const opened = () =>
+        Object.values(world().enterprises).find(({ name }) => name === '四天铺子')!;
+      need(opened().placeId === shop.placeId, 'who rented the shop is not in it');
+      need(world().treasury === treasury + 3_000, 'the town took its rent twice');
+      await ctx.goToAndArrive(tenant, 'county-gate');
+
+      // Several who share a place of the town's pay the town, not whoever signs for it.
+      await ctx.mustOk(mayor, 'propose_agreement', {
+        to_person: `${tenant}、${other}`,
+        template: 'joint',
+        text: '合租镇上的铺子，每家八块，交镇上。',
+        payments: [tenant, other].map((from_person) => ({
+          from_person,
+          to_person: 'public',
+          amount_yuan: 8,
+          due_time: '1 小时后',
+        })),
+      });
+      const shared = last().id;
+      for (const id of [tenant, other])
+        await ctx.mustOk(id, 'respond_agreement', { ref_id: shared, answer: 'accept' });
+      ctx.advance(2 * HOUR_MS);
+      need(paid(shared, 'public').join() === '800', 'a share did not reach the treasury');
+
+      ctx.advance(4 * DAY_MS);
+      need(opened().placeId === undefined, 'the firm stayed on after the lease');
+      need(
+        paid(bed, landlord).join() === '1000,1000,1000,1000',
+        `four days are four rents, not ${paid(bed, landlord).join()}`,
+      );
+    },
+  },
+  {
     id: 'outwork-trip',
     domain: 'outwork',
     description: 'Depart for real outwork destination, advance time, and return with settlement',
@@ -2135,6 +2273,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,
         template: 'rent',
+        my_side: 'pay',
         text: '租您家一张床，住十天，先付二十元。',
         place_id: placeId,
         quantity: 1,
@@ -2177,6 +2316,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const lease = {
         to_person: landlordId,
         template: 'rent',
+        my_side: 'pay',
         text: '也租您家的床，住十天。',
         place_id: placeId,
         amount_yuan: 20,

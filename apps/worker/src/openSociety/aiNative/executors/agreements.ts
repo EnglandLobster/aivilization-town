@@ -6,6 +6,7 @@ import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { propertyRegistryOf } from '@aivilization/world';
 import { ToolRefusal } from '../../arguments';
 import { assertDirectMessageReachable } from '../../communicationTools';
+import { PUBLIC_CREDITOR } from '../../housing/publicRent';
 import { readTime } from '../../units/humanUnits';
 import { explainRefusal } from '../refusals';
 import {
@@ -128,7 +129,10 @@ function offerToSeveral(
   for (const row of args.payments!) {
     const from = resolveResident(input.state, row.from_person, { manifest: input.manifest });
     if (!from.ok) return from.err;
-    const to = resolveResident(input.state, row.to_person, { manifest: input.manifest });
+    const to =
+      row.to_person.trim() === PUBLIC_CREDITOR
+        ? { ok: true as const, id: PUBLIC_CREDITOR }
+        : resolveResident(input.state, row.to_person, { manifest: input.manifest });
     if (!to.ok) return to.err;
     payments.push({
       from: from.id,
@@ -271,7 +275,7 @@ export function proposeTemplate(
   );
 }
 
-/** Asks the holder of a place or property for the right to use it over a period, for a price. */
+/** The lease of a place, or of some beds of a home, for a time: to them, or from them. */
 function offerToRent(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
@@ -292,19 +296,23 @@ function offerToRent(
       `租期「${args.due_time}」到「${args.until_time}」读不懂，或结束不晚于开始。`,
       '例如 due_time="明天 08:00", until_time="第 30 天 08:00"。',
     );
-  const beds = args.quantity;
+  const { quantity: beds, every_days: everyDays } = args;
+  const lets = args.my_side === 'provide';
+  const what = place === undefined ? wanted : placeNameOf(state, place.id);
   return wrapResult(
     featureCall(call, 'place.rent', {
       counterpartyId: to.id,
+      tenantId: lets ? to.id : input.actorId,
       note: args.text,
       asset:
         place === undefined ? { kind: 'property', id: wanted } : { kind: 'space', id: place.id },
       from,
       to: until,
       price: args.amount_yuan,
+      ...(everyDays === undefined ? {} : { everyMs: Math.round(everyDays * dayMs) }),
       ...(beds === undefined ? {} : { beds }),
     }),
-    `向 ${to.name} 提出租用 ${place === undefined ? wanted : placeNameOf(state, place.id)}${beds === undefined ? '（整处，租期内别人租不了）' : `的 ${beds} 张床`}，租金共 ${args.amount_yuan} 元`,
+    `向 ${to.name} 提出${lets ? '把' : '租用'} ${what}${beds === undefined ? '（整处，租期内别人租不了）' : `的 ${beds} 张床`}${lets ? '租给对方' : ''}，租金${everyDays === undefined ? `共 ${args.amount_yuan} 元，签成就付` : `每 ${everyDays} 天 ${args.amount_yuan} 元，签成就付第一次，以后到期镇上自动划`}`,
   );
 }
 

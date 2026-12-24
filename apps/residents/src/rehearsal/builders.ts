@@ -441,6 +441,7 @@ function dealsFor(
             args: {
               to_person: landlord!,
               template: 'rent',
+              my_side: 'pay',
               text: '租您新房一间，一个月二十块。',
               amount_yuan: 20,
               due_time: '1 小时后',

@@ -52,6 +52,7 @@ import {
   partyIdsFor,
   townHasCourt,
   townRepresentativeOf,
+  townActor,
 } from './agreementPolicy';
 
 /** Who hears a filed case: its judge, or that it waits for the court's seat to be filled. */
@@ -439,6 +440,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           counterpartyIds: others,
           text: str(args, 'text'),
           legs,
+          ...townActor(state),
           ...(canonicalTemplateId === undefined ? {} : { templateId: canonicalTemplateId }),
           ...(expiresAt === undefined ? {} : { expiresAt }),
           ...(arbitratorId === undefined ? {} : { arbitratorId }),

@@ -1,8 +1,11 @@
 /**
- * `place.rent`: the right to use somebody's place, or some of a home's beds, over a period. The
- * holder agrees through the consent gate of `agreements-v1`; the rent is a payment in the same
- * agreement. Breach and disputes stay with agreements and cases.
+ * `place.rent`: the right to use somebody's place, or some of a home's beds, over a period. Either
+ * of the two may offer it, whoever has the place to let or whoever wants it: it is the same lease.
+ * The other one agrees through the consent gate of `agreements-v1`; the rent is a payment in the same
+ * agreement, to whoever holds the place: a resident, their firm, or the town, whose places the mayor
+ * lets and whose rent goes to the treasury. Breach and disputes stay with agreements and cases.
  */
+import type { AgreementLeg } from '@aivilization/agreements';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   conflictingUseRight,
@@ -12,10 +15,10 @@ import {
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   builtPlaces,
-  parseEnterprisePartyId,
+  enterprisePartyId,
   propertyRegistryOf,
   serviceStateOf,
-  type WorldProjection,
+  vacantShopfronts,
 } from '@aivilization/world';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import type { FeatureOperation } from '../featureCommandTool';
@@ -26,6 +29,7 @@ import {
   type FeatureOperationOutcome,
 } from '../featureOperations';
 import { homeBedsOf } from './homeBeds';
+import { PUBLIC_CREDITOR } from './publicRent';
 
 export const RENT_A_PLACE = 'place.rent';
 export const RENTING_OPERATIONS: readonly FeatureOperation[] = [
@@ -33,9 +37,9 @@ export const RENTING_OPERATIONS: readonly FeatureOperation[] = [
     name: RENT_A_PLACE,
     feature: 'service-orders-v1',
     description:
-      'Rent a place, or some beds of a home, from whoever holds it; the rent is paid on acceptance.',
+      'Let your place, or some beds of a home, to somebody, or rent theirs; the first rent is paid on acceptance.',
     payload:
-      '{"counterpartyId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "price": yuan, "beds"?: number, "note"?: text}',
+      '{"counterpartyId": text, "tenantId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "price": yuan, "everyMs"?: number, "beds"?: number, "note"?: text}',
   },
 ];
 
@@ -43,163 +47,142 @@ const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'ref
 const isTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-function enterpriseIdOfParty(world: WorldProjection, id: string): string | undefined {
-  const prefixed = parseEnterprisePartyId(id);
-  if (prefixed !== undefined)
-    return world.enterprises[prefixed] !== undefined ? prefixed : undefined;
-  return world.agents[id] === undefined && world.enterprises[id] !== undefined ? id : undefined;
-}
+/** Something to let: whose it is, as the account its rent goes to, and where on the map. */
+type Holding = { readonly holderId: string; readonly locationId?: string };
 
-function partyExists(world: WorldProjection, id: string): boolean {
-  return (
-    world.agents[id] !== undefined ||
-    id === 'public' ||
-    enterpriseIdOfParty(world, id) !== undefined
-  );
-}
-
-function actsFor(world: WorldProjection, actorId: string, partyId: string): boolean {
-  if (partyId === actorId) return true;
-  if (partyId === 'public') return townRepresentativeOf(world) === actorId;
-  const enterpriseId = enterpriseIdOfParty(world, partyId);
-  if (enterpriseId === undefined) return false;
-  const enterprise = world.enterprises[enterpriseId];
-  return (
-    enterprise !== undefined &&
-    enterprise.status === 'active' &&
-    enterpriseMayOperate(enterprise, actorId, 'trade')
-  );
-}
-
-function controlsHolding(world: WorldProjection, holderId: string, partyId: string): boolean {
-  if (holderId === partyId) return true;
-  if (holderId === 'public') return partyId === 'public' || actsFor(world, partyId, 'public');
-  const holderEnterprise = enterpriseIdOfParty(world, holderId);
-  if (holderEnterprise !== undefined) {
-    const enterprise = world.enterprises[holderEnterprise];
-    if (enterprise === undefined) return false;
-    if (partyId === enterprise.ownerAgentId) return true;
-    const partyEnterprise = enterpriseIdOfParty(world, partyId);
-    if (partyEnterprise === holderEnterprise) return true;
-    if (partyEnterprise !== undefined)
-      return world.enterprises[partyEnterprise]?.ownerAgentId === enterprise.ownerAgentId;
-    return (
-      world.agents[partyId] !== undefined && enterpriseMayOperate(enterprise, partyId, 'trade')
-    );
-  }
-  const partyEnterprise = enterpriseIdOfParty(world, partyId);
-  return (
-    partyEnterprise !== undefined && world.enterprises[partyEnterprise]?.ownerAgentId === holderId
-  );
-}
-
-/** The places that stand on a parcel: the opening's homes, and what residents have built. */
-const parcelPlaces = (
-  context: FeatureOperationContext,
-): readonly { readonly parcelId: string; readonly locationId: string }[] => [
-  ...(context.definition.society.housing.assignment.permit?.homes ?? []),
-  ...builtPlaces(context.state.world),
-];
-
-function propertyAssetLocation(
-  context: FeatureOperationContext,
-  providerId: string,
-  asset: ServiceAssetRef,
-): { readonly locationId?: string } | undefined {
-  const world = context.state.world;
-  const registry = propertyRegistryOf(world);
-  const places = parcelPlaces(context);
-  const locationOfProperty = (parcelId: string) =>
-    places.find((place) => place.parcelId === parcelId)?.locationId;
-  const holder = (recordHolder: string) => controlsHolding(world, recordHolder, providerId);
-  for (const home of places) {
-    if (asset.id !== home.locationId && asset.id !== home.parcelId) continue;
-    const record = Object.values(registry.records).find(
-      (entry) =>
-        entry.parcelId === home.parcelId &&
-        entry.rightKind === 'building-title' &&
-        holder(entry.holderId),
-    );
-    if (record !== undefined) return { locationId: home.locationId };
-  }
-  const direct = registry.records[asset.id];
-  if (direct !== undefined && holder(direct.holderId)) {
-    const locationId = locationOfProperty(direct.parcelId);
-    return locationId === undefined ? {} : { locationId };
-  }
-  const byParcel = Object.values(registry.records).find(
-    (entry) => entry.parcelId === asset.id && holder(entry.holderId),
-  );
-  if (byParcel !== undefined) {
-    const locationId = locationOfProperty(byParcel.parcelId);
-    return locationId === undefined ? {} : { locationId };
-  }
-  return undefined;
-}
-
-/** Where the asset is, when it is the landlord's to let. */
-function lettable(
+/** What somebody may let of an asset: what is theirs, their firm's, or, for the mayor, the town's. */
+function holdingOf(
   context: FeatureOperationContext,
   landlordId: string,
   asset: ServiceAssetRef,
-): { readonly locationId?: string } | undefined {
-  const world = context.state.world;
-  if (asset.kind === 'space') {
-    const firm = Object.values(world.enterprises).find(
-      (one) =>
-        one.status === 'active' &&
-        one.placeId === asset.id &&
-        controlsHolding(world, one.enterpriseId, landlordId),
-    );
-    if (firm !== undefined) return { locationId: asset.id };
-    const leases = context.state.w1?.leases;
-    const leaseId = leases?.currentLeaseByParcel[asset.id];
-    const lease = leaseId === undefined ? undefined : leases?.leases[leaseId];
-    if (lease !== undefined && controlsHolding(world, lease.lesseeId, landlordId)) return {};
+): Holding | undefined {
+  const { state, definition } = context;
+  const { world } = state;
+  /** The account behind a holder's name in a register, if this person answers for it. */
+  const accountOf = (holderId: string): string | undefined => {
+    if (holderId === landlordId) return holderId;
+    if (holderId === PUBLIC_CREDITOR)
+      return townRepresentativeOf(world) === landlordId ? holderId : undefined;
+    const firm = world.enterprises[holderId];
+    return firm !== undefined &&
+      firm.status === 'active' &&
+      (firm.ownerAgentId === landlordId || enterpriseMayOperate(firm, landlordId, 'trade'))
+      ? enterprisePartyId(firm.enterpriseId)
+      : undefined;
+  };
+  const places = [
+    ...(definition.society.housing.assignment.permit?.homes ?? []),
+    ...builtPlaces(world),
+  ];
+  const place = places.find((one) => asset.id === one.locationId || asset.id === one.parcelId);
+  const records = propertyRegistryOf(world).records;
+  const titles = Object.values(records)
+    .filter(
+      (record) =>
+        record.propertyId === asset.id ||
+        (record.parcelId === (place?.parcelId ?? asset.id) &&
+          record.rightKind === 'building-title'),
+    )
+    .flatMap((record) => {
+      const holderId = accountOf(record.holderId);
+      if (holderId === undefined) return [];
+      const locationId = places.find((one) => one.parcelId === record.parcelId)?.locationId;
+      return [{ holderId, ...(locationId === undefined ? {} : { locationId }) }];
+    });
+  if (titles[0] !== undefined) return titles[0];
+  if (asset.kind !== 'space') return undefined;
+  const firm = Object.values(world.enterprises).find(
+    (one) => one.status === 'active' && one.placeId === asset.id,
+  );
+  if (firm !== undefined) {
+    const holderId = accountOf(firm.enterpriseId);
+    return holderId === undefined ? undefined : { holderId, locationId: asset.id };
   }
-  return propertyAssetLocation(context, landlordId, asset);
+  const leases = state.w1?.leases;
+  const lease = leases?.leases[leases.currentLeaseByParcel[asset.id] ?? ''];
+  if (lease !== undefined) {
+    const holderId = accountOf(lease.lesseeId);
+    return holderId === undefined ? undefined : { holderId };
+  }
+  // A shop of the town's that nobody is in and nobody has rented.
+  const holderId = accountOf(PUBLIC_CREDITOR);
+  return holderId !== undefined &&
+    vacantShopfronts(world, context.policies.shopfronts ?? []).some(
+      ({ placeId }) => placeId === asset.id,
+    )
+    ? { holderId, locationId: asset.id }
+    : undefined;
 }
 
-/** What is asked for, as the tenant wrote it. */
+/** A lease as either side offers it. */
 export type RentRequest = {
+  /** Who is asked: the landlord by a tenant, a tenant by the landlord. */
   readonly counterpartyId: string;
+  readonly tenantId: string;
   readonly asset: ServiceAssetRef;
   readonly from: number;
   readonly to: number;
+  /** For the whole time, or each time when there is an `everyMs`. */
   readonly price: number;
+  readonly everyMs?: number;
   readonly beds?: number;
   readonly note?: string;
 };
 
+/** The payments a lease comes to: the first when it is signed, the others as its time goes on. */
+function rentLegs(
+  { from, to, price, everyMs, tenantId }: RentRequest,
+  holderId: string,
+): readonly AgreementLeg[] {
+  if (price === 0) return [];
+  const pay = { kind: 'pay' as const, from: tenantId, to: holderId, amountCents: price };
+  const more = everyMs === undefined ? 0 : Math.ceil((to - from) / everyMs) - 1;
+  if (everyMs === undefined || more < 1) return [pay];
+  const due = from + everyMs;
+  return [pay, { ...pay, due, ...(more === 1 ? {} : { repeat: { everyMs, count: more } }) }];
+}
+
 export function rentPlace(context: FeatureOperationContext): FeatureOperationOutcome {
-  const { counterpartyId, asset, from, to, price, beds } = context.payload as Partial<RentRequest>;
+  const request = context.payload as RentRequest;
+  const { counterpartyId, tenantId, asset, from, to, price, everyMs, beds } = request;
   const world = context.state.world;
   const now = world.clock.now;
-  if (typeof counterpartyId !== 'string' || !partyExists(world, counterpartyId))
-    return refuse('rent:unknown-landlord');
+  if (world.agents[counterpartyId] === undefined) return refuse('rent:unknown-party');
+  if (tenantId !== context.actorId && tenantId !== counterpartyId) return refuse('rent:tenant');
   if (asset === undefined || !['space', 'property'].includes(asset.kind) || !asset.id)
     return refuse('rent:asset');
   if (!isTime(from) || !isTime(to) || to <= from) return refuse('rent:window');
   if (!isTime(price)) return refuse('rent:price');
-  const customerId = context.actorId;
-  const landlordId = enterpriseIdOfParty(world, counterpartyId) ?? counterpartyId;
-  if (customerId === landlordId) return refuse(refusal('with-yourself'));
+  if (everyMs !== undefined && !(isTime(everyMs) && everyMs > 0)) return refuse('rent:period');
+  if (context.actorId === counterpartyId) return refuse(refusal('with-yourself'));
+  const landlordId = tenantId === context.actorId ? counterpartyId : context.actorId;
+  if (to <= now) return refuse(refusal('service:use-right-window-past'));
+  const holding = holdingOf(context, landlordId, asset);
+  if (holding === undefined)
+    return refuse(
+      refusal('rent:not-theirs-to-let', { landlordId, byYou: tenantId !== context.actorId }),
+    );
+  const { holderId, locationId } = holding;
+  const legs = rentLegs(request, holderId);
 
   const gate = consentGate(
     context,
     RENT_A_PLACE,
     counterpartyId,
-    { customerId, counterpartyId, asset, from, to, price, ...(beds === undefined ? {} : { beds }) },
-    price > 0
-      ? [{ kind: 'pay' as const, from: customerId, to: counterpartyId, amountCents: price }]
-      : [],
+    {
+      tenantId,
+      counterpartyId,
+      asset,
+      from,
+      to,
+      price,
+      ...(everyMs === undefined ? {} : { everyMs }),
+      ...(beds === undefined ? {} : { beds }),
+    },
+    legs,
   );
   if (!gate.ready) return gate.outcome;
 
-  if (to <= now) return refuse(refusal('service:use-right-window-past'));
-  const place = lettable(context, landlordId, asset);
-  if (place === undefined) return refuse(refusal('service:asset-not-providers'));
-  const { locationId } = place;
   const isHome = locationId !== undefined && world.locations[locationId]?.kind === 'residence';
   if (beds !== undefined) {
     if (!isHome) return refuse(refusal('service:not-let-by-bed'));
@@ -225,17 +208,20 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
     // The whole of a home with a shop in it is worth renting without a bed.
     const needed =
       beds ?? (world.locations[locationId]!.activityAffinities.includes('work') ? 0 : 1);
-    const free = homeBedsOf(context.state, context.definition).free(locationId, wanted, customerId);
+    const free = homeBedsOf(context.state, context.definition).free(locationId, wanted, tenantId);
     if (free < needed) return refuse(refusal('service:beds-short', { free, wanted: needed }));
   }
   const agreementId = context.agreementId ?? 'trial';
   const grant: ServiceUseRightGrant = {
     grantId: `let:${agreementId === 'trial' ? context.requestId : agreementId}`,
     agreementId,
-    customerId,
-    providerId: landlordId,
+    customerId: tenantId,
+    providerId: holderId,
     ...wanted,
-    priceCents: price,
+    priceCents: legs.reduce(
+      (sum, leg) => (leg.kind === 'pay' ? sum + leg.amountCents * (leg.repeat?.count ?? 1) : sum),
+      0,
+    ),
     grantedAt: now,
     status: 'active',
     ...(locationId === undefined ? {} : { locationId }),

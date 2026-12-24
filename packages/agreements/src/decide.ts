@@ -49,6 +49,11 @@ const paymentsOf = (leg: Extract<AgreementLeg, { kind: 'pay' }>): readonly numbe
     (_, n) => leg.due! + n * (leg.repeat?.everyMs ?? 0),
   );
 
+const TOWN = 'public';
+/** The town's account takes money by an agreement that whoever acts for the town signs. */
+const isTownsBy = (partyId: string, forTownId: string | undefined): boolean =>
+  partyId === TOWN && forTownId !== undefined;
+
 /**
  * Why several people cannot sign these legs, or undefined. They agree on dated payments between
  * each other, each with a part in them, or on one act of an institution.
@@ -57,6 +62,8 @@ function tableProblem(
   legs: readonly AgreementLeg[],
   parties: readonly string[],
   at: number,
+  /** Which of them signs for the town: what is paid to its account is paid to them for it. */
+  forTownId: string | undefined,
 ): RefusalReason | undefined {
   if (legs.every((leg) => leg.kind === 'act')) return undefined;
   if (parties.length > MAX_SIGNERS)
@@ -65,7 +72,7 @@ function tableProblem(
   for (const leg of legs) {
     if (leg.kind !== 'pay') return 'agreement:several-sign-payments-only';
     for (const personId of [leg.from, leg.to])
-      if (!parties.includes(personId))
+      if (!parties.includes(personId) && !(personId === leg.to && isTownsBy(personId, forTownId)))
         return refusal('agreement:payment-between-others', { personId });
     if (leg.due === undefined) return refusal('agreement:payment-needs-a-date');
     if (leg.due <= at) return refusal('agreement:date-passed', { at: leg.due });
@@ -79,7 +86,11 @@ function tableProblem(
     }
   }
   const idle = parties.find((id) =>
-    legs.every((leg) => leg.kind !== 'pay' || (leg.from !== id && leg.to !== id)),
+    legs.every(
+      (leg) =>
+        leg.kind !== 'pay' ||
+        (leg.from !== id && leg.to !== id && !(id === forTownId && leg.to === TOWN)),
+    ),
   );
   return idle === undefined
     ? undefined
@@ -91,6 +102,7 @@ export function legProblem(
   legs: readonly AgreementLeg[],
   signers: readonly string[],
   at: number,
+  forTownId?: string,
 ): RefusalReason | undefined {
   const several = signers.length > 2;
   if (legs.length === 0) return 'agreement:no-legs';
@@ -98,7 +110,7 @@ export function legProblem(
     return several
       ? refusal('agreement:payments-too-many', { max: MAX_TABLE_PAYMENTS })
       : 'agreement:too-many-legs';
-  const problem = several ? tableProblem(legs, signers, at) : undefined;
+  const problem = several ? tableProblem(legs, signers, at, forTownId) : undefined;
   if (problem !== undefined) return problem;
   const [proposerId] = signers;
   const parties = new Set(signers);
@@ -119,7 +131,11 @@ export function legProblem(
       if (payer === other) return refusal('agreement:same-account');
       if (!isText(other, 200)) return `${at_}:parties`;
       for (const personId of [payer, other])
-        if (!parties.has(personId) && (personId === payer || !personId.startsWith('enterprise:')))
+        if (
+          !parties.has(personId) &&
+          (personId === payer ||
+            !(personId.startsWith('enterprise:') || isTownsBy(personId, forTownId)))
+        )
           return refusal('agreement:payment-between-others', { personId });
     } else if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
@@ -193,6 +209,8 @@ export function proposeAgreement(input: {
   readonly expiresAt?: number;
   readonly arbitratorId?: string;
   readonly counterOf?: string;
+  /** Who acts for the town now (the mayor), if anybody does. */
+  readonly townActorId?: string;
 }): Decision<{ readonly agreement: Agreement }> {
   const { state, rules, at } = input;
   if (state.agreements[input.id] !== undefined) return refuse('agreement:id-taken');
@@ -204,7 +222,8 @@ export function proposeAgreement(input: {
   if (twice !== undefined)
     return refuse(refusal('agreement:person-named-twice', { personId: twice }));
   if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('agreement:text');
-  const problem = legProblem(input.legs, signers, at);
+  const forTownId = signers.find((id) => id === input.townActorId);
+  const problem = legProblem(input.legs, signers, at, forTownId);
   if (problem !== undefined) return refuse(problem);
   if (input.arbitratorId !== undefined && signers.includes(input.arbitratorId))
     return refuse('agreement:arbitrator-is-a-party');

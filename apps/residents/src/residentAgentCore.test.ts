@@ -305,8 +305,7 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
       softDeadlinePassed: undefined,
       now: () => 0,
       maxSteps: 10,
-      compactTokens: 1_000_000,
-      hardLimitTokens: 1_000_000,
+      limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
     },
     messages,
   );
@@ -352,8 +351,7 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
       softDeadlinePassed: undefined,
       now: () => 0,
       maxSteps: 5,
-      compactTokens: 1_000_000,
-      hardLimitTokens: 1_000_000,
+      limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
     },
     cutMsgs,
   );

@@ -62,6 +62,7 @@ import { traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
 import {
   DEFAULT_WAKE_STEP_GUARDRAIL,
   runResidentAgentWake,
+  type WakeLimits,
   type WakeOutcome,
 } from './residentAgentWake';
 import {
@@ -213,6 +214,8 @@ export type ResidentAgentDriverOptions = {
   readonly compactTokens?: number;
   /** Level-3 hard limit in prompt tokens; a wake reaching it is closed safely at once (default 220,000). */
   readonly hardLimitTokens?: number;
+  /** The two above as they are now, for a client that may go on on another backend mid-wake. */
+  readonly limitsNow?: () => WakeLimits;
   /** Model context window in tokens; `hardLimitTokens` may not exceed it (default 1,000,000). */
   readonly contextWindowTokens?: number;
   /** Level-1 in-place tool-result compaction watermark in prompt tokens (default 75% of compactTokens). */
@@ -439,6 +442,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   // the emergency target at the hard limit; otherwise it must not exceed the soft watermark.
   if (softCompactTokens > 0 && softCompactLowTokens > softCompactTokens)
     throw new Error('softCompactLowTokens must not exceed softCompactTokens');
+  const limits = options.limitsNow ?? (() => ({ compactTokens, hardLimitTokens }));
   const softMode = softCompactLevel1Mode(softCompactTokens, compactTokens);
   const tailTokens = options.tailTokens ?? options.memoryBudget?.tailTokens ?? DEFAULT_TAIL_TOKENS;
   const toolSoftCompactChars = options.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS;
@@ -491,6 +495,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       };
       const savedConversation = saved;
       const plan = planConversation(savedConversation, conversationKey, {
+        // With the memory graph a long conversation is folded below, not left.
+        folds: associativeMode.strategy === 'split' && associativeOn && memoryHook !== undefined,
         contextWindowTokens,
         hardLimitTokens,
         softCompactTokens,
@@ -680,7 +686,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const kept = completedPrefix(messages, end);
         return kept === undefined
           ? undefined
-          : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens, calls);
+          : holding(kept, sizeTokens, sizeTokens >= limits().hardLimitTokens, calls);
       };
 
       let wake: WakeOutcome;
@@ -782,8 +788,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             now,
             maxSteps,
             maxCalls: maxSteps,
-            compactTokens,
-            hardLimitTokens,
+            limits,
             balanceOfPayments: balanceOfPaymentsFromContext(context),
             tools: toolsStatic,
             ...(debugFeedback ? { debugFeedback: true } : {}),
@@ -808,12 +813,30 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               ? {
                   deterministicCompaction: true,
                   initialRequestClass,
+                  // It grew where more fits: here it is folded before anything is asked. What the
+                  // file says of its size may be of a wake that was cut off.
+                  foldFirst:
+                    continued !== undefined &&
+                    Math.max(
+                      continued.sizeTokens ?? 0,
+                      estimateRequestTokens(continued.messages, toolsStatic),
+                    ) >= compactTokens,
                   recoverOverflow: (history: readonly ChatMessage[]) => {
+                    // The newest steps of earlier wakes stay word for word, as in any folding.
+                    const earlier = selectVerbatimTail(history, {
+                      fromIndex: 2,
+                      endIndex: startIndex,
+                      tailTokens,
+                      dialogueOnly: true,
+                    }).messages;
                     const openingText =
                       splitBriefSources !== undefined
                         ? residentAgentBrief({
-                            context: splitBaseContext,
-                            mode: 'recovery',
+                            context: withPreviousHandoffOf(
+                              splitBaseContext,
+                              earlier.length > 0 ? undefined : previousHandoffString(context),
+                            ),
+                            mode: earlier.length > 0 ? 'compacted' : 'recovery',
                             sources: splitBriefSources,
                             ...(options.task === undefined ? {} : { task: options.task }),
                             notes,
@@ -826,13 +849,21 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                             compacted: true,
                           });
                     // Keep every current-wake call and receipt paired, dropping prior turns.
-                    const tail = history.slice(Math.max(2, startIndex + 1));
+                    // After earlier steps this wake begins with its own message, as it did.
+                    const tail = history.slice(
+                      Math.max(2, earlier.length > 0 ? startIndex : startIndex + 1),
+                    );
                     softCompactOldToolResults(tail, {
                       startIndex: 0,
                       keepLastStep: false,
                       thresholdChars: toolSoftCompactChars,
                     });
-                    return [history[0]!, { role: 'user', content: openingText }, ...tail];
+                    return [
+                      history[0]!,
+                      { role: 'user', content: openingText },
+                      ...earlier,
+                      ...tail,
+                    ];
                   },
                 }
               : {}),

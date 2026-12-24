@@ -201,8 +201,8 @@ type WakeInput = {
   readonly now: () => number;
   /** The one wake guardrail (default 40), not a per-turn budget. */
   readonly maxSteps: number;
-  readonly compactTokens: number;
-  readonly hardLimitTokens: number;
+  /** Of the backend that answers now: a wake may go on on a smaller one (`backends.ts`). */
+  readonly limits: () => WakeLimits;
   /** Called after each completed tool step the wake goes on from, so the caller can save it. */
   readonly onStep?: (step: WakeStep) => void;
   /** The town explicitly enabled the read-only balance-of-payments view. */
@@ -236,11 +236,15 @@ type WakeInput = {
   readonly initialRequestClass?: RequestClass;
   /** Rebuild only the wire view. Original messages stay intact for checkpoints and memory. */
   readonly recoverOverflow?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
+  /** The conversation is longer than this backend keeps one: rebuilt before the first request. */
+  readonly foldFirst?: boolean;
   /** Debug-phase local `feedback` tool enabled for this wake (`ai-native`). */
   readonly debugFeedback?: boolean;
   /** Per-wake local side-channel session for `feedback` calls. */
   readonly feedback?: ResidentFeedbackSession;
 };
+/** From where on a conversation is folded, and where a wake ends for it. */
+export type WakeLimits = { readonly compactTokens: number; readonly hardLimitTokens: number };
 export type WakeOutcome = {
   readonly end: WakeEnd;
   readonly error: string | undefined;
@@ -469,6 +473,13 @@ export async function runResidentAgentWake(
   let resumeAt = 0;
   const briefingIndex = messages.length - 1;
   const deterministic = input.deterministicCompaction === true;
+  const rebuild = (recover: NonNullable<WakeInput['recoverOverflow']>) => {
+    recovered = recover(messages);
+    resumeAt = messages.length;
+    overflowRebuilds++;
+    requestClass = 'compaction-rebuild';
+  };
+  if (input.foldFirst === true && input.recoverOverflow) rebuild(input.recoverOverflow);
   const complete = async () => {
     for (;;) {
       const sent =
@@ -511,10 +522,7 @@ export async function runResidentAgentWake(
             }),
           );
         if (overflow && input.recoverOverflow && !recovered && !input.signal.aborted) {
-          recovered = input.recoverOverflow(messages);
-          resumeAt = messages.length;
-          overflowRebuilds++;
-          requestClass = 'compaction-rebuild';
+          rebuild(input.recoverOverflow);
           continue;
         }
         throw new ProviderFailure(failure);
@@ -722,7 +730,7 @@ export async function runResidentAgentWake(
         commands,
         heldCalls: [...heldCalls],
       });
-      if (sizeTokens >= input.hardLimitTokens) {
+      if (sizeTokens >= input.limits().hardLimitTokens) {
         if (deterministic) {
           // Split new policy: rebuild the conversation deterministically from raw material at
           // the hard limit; never send a closing request with tool_choice none or rewrite old
@@ -762,7 +770,7 @@ export async function runResidentAgentWake(
     if (closing === 'conversation-full') handoff = 'written';
     else if (
       compaction === undefined &&
-      (recovered !== undefined || sizeTokens >= input.compactTokens)
+      (recovered !== undefined || sizeTokens >= input.limits().compactTokens)
     ) {
       // Over the threshold: the resident writes the handoff/memory flush the next conversation
       // opens with, or (unified pipeline) the compaction that continues this conversation in place.

@@ -9,6 +9,7 @@ import {
 import { replaceFileDurably } from './durableFile';
 import { sleepUnlessAborted } from './opportunityRunner';
 import type { ResidentDriverConfig } from './residentDriver';
+import { DEFAULT_COMPACT_TOKENS, DEFAULT_HARD_LIMIT_TOKENS } from './residentAgent';
 import { estimateRequestTokens } from './softCompaction';
 import {
   createRunGuard,
@@ -290,29 +291,44 @@ export function openBackends(input: {
     concurrency: guards.get(one.name)?.slots() ?? one.concurrency,
   });
   /**
-   * The client of one wake: it stays where it began, and goes elsewhere with the very request a
-   * backend would not answer. Where nobody else can take the request it waits for the rest to end,
-   * off the wake's time.
+   * The client of one wake, and the limits of the backend it is on: it stays where it began, and
+   * goes elsewhere with the very request a backend would not answer. What is too long for the
+   * others is answered once as too long, so that the wake folds its conversation to their size and
+   * asks again; where nobody else is, it waits for the rest to end, off the wake's time.
    */
-  const clientFrom = (began: Backend): ChatCompletionClient => {
+  const wakeOn = (began: Backend): Pick<ResidentDriverConfig, 'client' | 'limitsNow'> => {
     let at = began;
+    let folded = false;
     const usable = (one: Backend) => !stopped.has(one.name) && rests(one.name) === undefined;
-    /** Who can take this request instead, and when; undefined: nobody. */
+    const limitsOf = ({ config }: Backend) => ({
+      compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
+      hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
+    });
+    /** Who takes this request instead, and when; undefined: nobody. */
     const instead = (request: ChatCompletionRequest) => {
       const size = estimateRequestTokens(request.messages, request.tools);
-      const able = backends.filter(
-        (one) =>
-          open(one.name) &&
-          (one.name === at.name || size < (one.config.hardLimitTokens ?? Number.POSITIVE_INFINITY)),
-      );
-      const awake = able.filter((one) => rests(one.name) === undefined);
-      if (awake.length > 0) return { one: least(awake, guests.values()), waitMs: 0 };
-      const [soonest] = able
+      const awake = backends.filter((one) => takes(one.name));
+      const roomy = awake.filter((one) => size < limitsOf(one).hardLimitTokens);
+      if (roomy.length > 0) return { one: least(roomy, guests.values()), waitMs: 0 };
+      if (awake.length > 0 && !folded && request.admission?.priority !== 'background') {
+        folded = true;
+        throw new ChatCompletionError(
+          `too long for ${awake.map(({ name }) => name).join(', ')}: about ${size} tokens`,
+          false,
+          undefined,
+          1,
+          true,
+        );
+      }
+      const resting = backends
+        .filter((one) => open(one.name) && rests(one.name) !== undefined)
+        .filter((one) => one.name === at.name || size < limitsOf(one).hardLimitTokens)
         .map((one) => ({ one, waitMs: rests(one.name)! - now() }))
         .sort((a, b) => a.waitMs - b.waitMs);
-      return soonest;
+      // Past its line, but better asked than lost; the wake ends on it.
+      return resting[0] ?? (awake[0] === undefined ? undefined : { one: awake[0], waitMs: 0 });
     };
-    return {
+    const client: ChatCompletionClient = {
       url: began.config.client.url,
       complete: async (request) => {
         for (;;) {
@@ -328,19 +344,19 @@ export function openBackends(input: {
             request.signal?.throwIfAborted();
             continue;
           }
-          const { client, model } = at.config;
           try {
-            return await client.complete({ ...request, model });
+            return await at.config.client.complete({ ...request, model: at.config.model });
           } catch (error) {
             if (request.signal?.aborted) throw error;
             // Limited: asked again, elsewhere or here once it has rested.
             if (error instanceof ChatCompletionError && error.status === 429) continue;
             // Its own failure, or nobody is left to ask.
-            if (usable(at) || instead(request) === undefined) throw error;
+            if (usable(at) || !backends.some((one) => open(one.name))) throw error;
           }
         }
       },
     };
+    return { client, limitsNow: () => limitsOf(at) };
   };
 
   return {
@@ -368,7 +384,7 @@ export function openBackends(input: {
     /** The settings of a resident's next wake. */
     configOf: (residentId: string): ResidentDriverConfig => {
       const began = of(residentId);
-      return guards.size === 0 ? began.config : { ...began.config, client: clientFrom(began) };
+      return guards.size === 0 ? began.config : { ...began.config, ...wakeOn(began) };
     },
     /** For questions no resident asks. */
     any: (): Backend => backends.find((one) => takes(one.name)) ?? backends[0]!,

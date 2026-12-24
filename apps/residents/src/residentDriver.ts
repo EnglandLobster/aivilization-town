@@ -1,3 +1,4 @@
+import type { WakeLimits } from './residentAgentWake';
 import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -53,6 +54,8 @@ export type ResidentDriverConfig = {
   readonly compactTokens?: number;
   /** Level-3 hard limit in prompt tokens; the driver's default otherwise. */
   readonly hardLimitTokens?: number;
+  /** Both as they are now, where `client` may go on on another backend within a wake. */
+  readonly limitsNow?: () => WakeLimits;
   /** Model context window in tokens; the driver's default (1M) otherwise. */
   readonly contextWindowTokens?: number;
   /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
@@ -456,6 +459,7 @@ export function createResidentDriver(
     ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
     ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
     ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
+    ...(config.limitsNow === undefined ? {} : { limitsNow: config.limitsNow }),
     ...(config.contextWindowTokens === undefined
       ? {}
       : { contextWindowTokens: config.contextWindowTokens }),

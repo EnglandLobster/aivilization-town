@@ -298,8 +298,7 @@ describe('a wake', () => {
         softDeadlinePassed: undefined,
         now: () => 0,
         maxSteps: 12,
-        compactTokens: 100_000,
-        hardLimitTokens: 120_000,
+        limits: () => ({ compactTokens: 100_000, hardLimitTokens: 120_000 }),
       },
       messages,
     );

@@ -188,6 +188,8 @@ export function conversationOpenReason(
 
 /** Context-window limits of the driver a wake is about to run on. */
 export type ConversationLimits = {
+  /** One too long for this backend is folded by the caller; else it is left for a new one. */
+  readonly folds?: boolean;
   readonly hardLimitTokens: number;
   readonly contextWindowTokens: number;
   /** Level-1 trigger the new driver starts from; a model switch drops the old debounce. */
@@ -328,7 +330,18 @@ export function planConversation(
     };
   }
   if (saved === undefined) return {};
-  if (switching === undefined) return { continued: saved };
+  const sizeTokens = saved.sizeTokens ?? 0;
+  const tooLong =
+    limits.folds !== true &&
+    (sizeTokens >= limits.hardLimitTokens || sizeTokens >= limits.contextWindowTokens);
+  if (switching === undefined)
+    return tooLong
+      ? {
+          openReason: 'context-overflow',
+          resetReason: 'window-shrink',
+          resetNote: MODEL_SWITCH_WINDOW_REOPENED_NOTE,
+        }
+      : { continued: saved };
   const standardized = standardizeConversationMessages(saved.messages, {
     stripProviderPrivateFields: true,
   });
@@ -346,8 +359,7 @@ export function planConversation(
       },
     };
   }
-  const sizeTokens = saved.sizeTokens ?? 0;
-  if (sizeTokens >= limits.hardLimitTokens || sizeTokens >= limits.contextWindowTokens) {
+  if (tooLong) {
     return {
       openReason: 'model-changed',
       resetReason: 'window-shrink',

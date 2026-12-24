@@ -160,9 +160,14 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       status: act.status,
       effectiveAt: act.tookEffectAt ?? act.effectiveAt ?? act.at,
     }));
+  // The rule counts lunar days; whoever reads it lives by the town's.
+  const calendar = queryCalendar(input);
   const policies = publicPolicies(input).map(({ key, name, value, unit, allowed, changedBy }) => ({
     policyKey: key,
-    name,
+    name:
+      key === 'market.days' && calendar.nextMarketDays !== undefined
+        ? `${name}，不是镇上第几天；今天${calendar.isMarketDay ? '是' : '不是'}集日，下几次：${calendar.nextMarketDays}`
+        : name,
     value,
     unit,
     allowed,

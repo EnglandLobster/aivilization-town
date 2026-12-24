@@ -41,6 +41,10 @@ describe('public life', () => {
       requestId: 'gov-query-1',
     });
     expect(govQuery.ok).toBe(true);
+    // Its market days are lunar days: the row says which days of the town those are.
+    expect(JSON.stringify(govQuery)).toMatch(
+      /集日（农历逢几），不是镇上第几天；.*下几次：第 \d+ 天/u,
+    );
     const govData = (govQuery as unknown as AiToolOk<Record<string, unknown>>).data;
     expect(govData.treasury_balance_yuan).toBe(100_000);
     expect((govData.public_spend as Record<string, unknown>).enabled).toBe(true);

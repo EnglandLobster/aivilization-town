@@ -69,7 +69,7 @@ external resources; the built bundle is scanned when present).
 
 ```sh
 pnpm --filter @aivilization/server... --sort build
-node apps/server/dist/localRuntimeTownCliMain.js society-observe --root .local/my-town --port 4321
+node apps/server/dist/main.js --root .local/my-town --port 4321
 ```
 
 打开 `http://127.0.0.1:4321/ui/society?view=town`，在页面粘贴本次启动打印的观察 token。

@@ -67,8 +67,8 @@ export type GovernanceChangeCommand =
       readonly expectedRevision?: number;
     };
 
-export type GovernancePolicyChangedDomainEvent = {
-  readonly type: 'GovernancePolicyChanged';
+/** One policy as it was enacted, with every final value replay needs. */
+export type EnactedTownPolicy = {
   readonly policyKind: 'tax' | 'public-budget' | 'subsidy';
   readonly governancePolicyVersion: string;
   readonly governanceRevision: number;
@@ -88,7 +88,7 @@ export type GovernanceChangeRejectionReason =
 export type GovernanceChangeDecision =
   | {
       readonly status: 'accepted';
-      readonly event: GovernancePolicyChangedDomainEvent;
+      readonly event: EnactedTownPolicy;
     }
   | {
       readonly status: 'rejected';
@@ -165,13 +165,12 @@ export function decideGovernanceChange(input: {
   }
 
   const common = {
-    type: 'GovernancePolicyChanged' as const,
     governancePolicyVersion: input.policy.policyVersion,
     governanceRevision: input.state.revision + 1,
     reason: input.command.reason.trim(),
     authority: cloneAuthority(input.command.authority),
   };
-  const event: GovernancePolicyChangedDomainEvent =
+  const event: EnactedTownPolicy =
     input.command.type === 'SetTaxPolicy'
       ? {
           ...common,
@@ -194,7 +193,7 @@ export function decideGovernanceChange(input: {
 
 export function applyGovernanceDomainEvent(
   state: TownGovernanceState,
-  event: GovernancePolicyChangedDomainEvent,
+  event: EnactedTownPolicy,
 ): TownGovernanceState {
   if (event.governanceRevision !== state.revision + 1) {
     throw new Error(

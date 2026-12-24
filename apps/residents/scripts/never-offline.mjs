@@ -1,8 +1,7 @@
 // What the code declares and the offline towns do not do, each with why (`verify-orphans.mjs`).
-// Three reasons are good ones: it was written at the founding; only the paper-era town
-// (`apps/server`) does it; a resident can come to it, but not surely in the days and by the hands of
-// the offline checks (`sometimes`: it is no fault when one does). The last list is of what has no
-// way in and is to be deleted: it only ever gets shorter.
+// Three reasons are good ones: it was written at the founding; the shared clock and handlers can do
+// it, but under terms this town does not have; a resident can come to it, but not surely in the days
+// and by the hands of the offline checks (`sometimes`: it is no fault when one does).
 export const NEVER_OFFLINE = [
   {
     why: '开镇时一次写进初始世界，日志从那以后才开始',
@@ -28,7 +27,7 @@ export const NEVER_OFFLINE = [
     ],
   },
   {
-    why: '只有论文时期那座镇（apps/server）的命令和时钟才写；居民镇不走那条路',
+    why: '时钟和处理器里还有这条路，只在没开居民镇那些条款时才走；居民镇各有自己的做法',
     what: [
       'AgentAged',
       'AgentRetired',

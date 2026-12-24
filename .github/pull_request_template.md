@@ -5,7 +5,7 @@
 ## Evidence class
 
 <!-- mechanism verification / pipeline verification / empirical reproduction /
-     scale validation — see docs/PAPER_ALIGNMENT_MATRIX.md. Do not claim a
+     scale validation — see AGENTS.md §1. Do not claim a
      higher class than the PR establishes. -->
 
 ## Invariants

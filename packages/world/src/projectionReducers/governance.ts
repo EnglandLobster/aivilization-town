@@ -1,7 +1,7 @@
 import {
   applyGovernanceDomainEvent,
   createInitialTownGovernanceState,
-  type GovernancePolicyChangedDomainEvent,
+  type EnactedTownPolicy,
 } from '@aivilization/society';
 import type { GovernancePolicyChangedPayload } from '../events';
 import type { WorldGovernanceState, WorldProjection } from '../projection';
@@ -12,8 +12,7 @@ export function applyEnactedGovernancePolicy(
   payload: GovernancePolicyChangedPayload,
 ): WorldProjection {
   const event = { payload };
-  const domainEvent: GovernancePolicyChangedDomainEvent = {
-    type: 'GovernancePolicyChanged',
+  const domainEvent: EnactedTownPolicy = {
     policyKind: event.payload.policyKind,
     governancePolicyVersion: event.payload.governancePolicyVersion,
     governanceRevision: event.payload.governanceRevision,

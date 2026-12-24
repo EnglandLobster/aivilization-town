@@ -5,6 +5,9 @@
 //
 // --show prints every call and the receipt the resident read.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { runVerifyLoops, seenJson, VERIFY_LOOP_DEFINITIONS } from '../dist/index.js';
 import { leaveSeen } from './seen.mjs';
 
@@ -19,6 +22,28 @@ const readFlag = (prefix) => {
 const shardRaw = readFlag('--shard');
 const seed = readFlag('--seed') ?? 'verify-loops-v1';
 const loopId = readFlag('--loop');
+
+// The loops have nothing to do with each other: on CI's own machine they are played side by side.
+// The shared development machine has no room for several towns at once.
+const SIDE_BY_SIDE = 4;
+if (process.env.CI && argv.length === 0) {
+  const run = promisify(execFile);
+  const parts = Array.from({ length: SIDE_BY_SIDE }, (_, index) =>
+    run(
+      process.execPath,
+      [...process.execArgv, fileURLToPath(import.meta.url), `--shard=${index + 1}/${SIDE_BY_SIDE}`],
+      { maxBuffer: 1 << 28 },
+    ).catch((error) => {
+      process.exitCode = 1;
+      return error;
+    }),
+  );
+  for (const { stdout, stderr } of await Promise.all(parts)) {
+    process.stdout.write(stdout ?? '');
+    process.stderr.write(stderr ?? '');
+  }
+  process.exit();
+}
 
 let loopIds;
 if (loopId !== undefined) {

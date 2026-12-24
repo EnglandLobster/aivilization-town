@@ -1,5 +1,9 @@
 # Frontend system
 
+`/ui/society` is the viewer of the resident society; its own README is
+`apps/web/client/society/README.md`. The workspaces described below read the paper-era server, which
+is gone since 2026-12-24: that part of the client is kept only until the viewer is redone.
+
 ## Responsibility and authority
 
 `apps/web` is an input/output adapter for the server-authoritative town. It owns presentation,

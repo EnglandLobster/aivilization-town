@@ -11,8 +11,7 @@ simulation's invariants instead of eroding them.
    evidence runs declare which switches were on.
 2. **Evidence honesty.** Mechanism verification, pipeline verification,
    empirical reproduction, and scale validation are distinct evidence
-   classes (defined in `docs/PAPER_ALIGNMENT_MATRIX.md`, our 0→1 milestone
-   record whose discipline still governs). PRs and docs must not promote a
+   classes (`AGENTS.md` §1). PRs and docs must not promote a
    claim to a higher class than the evidence supports.
 3. **Determinism, replay, idempotency.** Every world state transition must
    be deterministic, replayable from the event log, and idempotent under
@@ -32,8 +31,7 @@ pnpm build
 
 Node.js 22 or newer (CI runs on 24) and pnpm 10 (via corepack) are required.
 No LLM API key is needed for development: the tests, the loop check and the rehearsal
-run without a model, and the canonical town can be
-started with `--llm-mode deterministic`.
+run without a model.
 
 ## How to change things safely
 

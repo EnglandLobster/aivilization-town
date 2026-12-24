@@ -246,9 +246,7 @@ function decidePublicEffects(
       policy: state.institutionPolicy,
     });
     if (d.status === 'rejected') return no(d.reason);
-    const { type, ...fact } = d.event;
-    void type;
-    effects.policyChange = { ...fact, changedAt: at };
+    effects.policyChange = { ...d.event, changedAt: at };
   }
   return { accepted: true, effects };
 }

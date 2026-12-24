@@ -22,7 +22,7 @@ Node.js 22+, pnpm 10.12.4 (`corepack enable`, then `pnpm install`).
 pnpm check        # what you changed: lint, type check, changed tests. Before every push
 pnpm build        # every package and app
 pnpm fix          # prettier --write and eslint --fix (the pre-commit hook does this for staged files)
-pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one test file; no build needed
+pnpm --filter @aivilization/worker exec vitest run src/openSociety/ebike.test.ts   # one test file; no build needed
 pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by test name
 
 # The two below run the compiled code: pnpm build first.
@@ -75,24 +75,23 @@ people to read.
 One writer per town directory: stop `serve` before another command writes. The directory holds
 credentials and private records and is git-ignored.
 
-The earlier paper-era town is in `apps/server`: `pnpm --filter @aivilization/server dev` (port 3000,
-no model); options in `start -- --help` and `apps/server/README.md`.
+Watch a town in the browser, read-only, while it runs or after: `apps/server/README.md`. What a run reads from its environment: `deploy/runtime.env.example`.
 
 ## Where things are
 
 Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exact graph.
 
-- `packages/sim-core`: event stores, snapshots, deterministic random numbers, replay, refusals.
+- `packages/sim-core`: ids, commands, events, deterministic random numbers, money, refusals.
 - Domain packages (pure decisions and appliers): `authority`, `economy`, `enterprise`, `credit`,
   `agreements`, `society`, `commerce`, `information`, `governance`, `industry`,
   `services`, `materials`, `premises`.
 - `packages/world`: commands → events → projection; orchestration in `handlers/`.
 - `packages/content`: town definitions, data only. The current town is `countyTown2024G2`.
-- `packages/agent-runtime`, `memory`, `llm`: planning, memory, model clients and gateway.
-- `packages/observability`: traces, metrics, the published read-side types.
+- `packages/agent-runtime`, `memory`, `llm`: tool contract, memory, model clients and gateway.
+- `packages/observability`: the published read-side types.
 - `apps/worker`: the runtime; `src/openSociety/` is the resident society.
 - `apps/residents`: resident agent, CLI, HTTP, the loop check and the rehearsal.
-- `apps/web`: the viewer (`docs/FRONTEND_SYSTEM.md`). `apps/api`, `apps/server`: HTTP and composition.
+- `apps/web`: the viewer (`docs/FRONTEND_SYSTEM.md`). `apps/server`: serves it with the observer API.
 
 Easy to get wrong:
 
@@ -106,8 +105,5 @@ Easy to get wrong:
   made good's name in all a resident reads. `toolHints.test.ts` checks every call written in a hint.
 - **Prompt cache.** The system prompt and tool table are one fixed prefix, the same for every resident
   and wake. What changes goes into the brief.
-- **Two persistence paths.** The resident society writes its own single-writer journal. The
-  simulation-wide authority (`apps/worker/src/simulationWideAuthority.ts`) belongs to the paper-era
-  town; read `docs/PAPER_ALIGNMENT_MATRIX.md` before touching it.
 - **Experiment switches** are one row in `apps/worker/src/experimentalFeatures.ts`, plus their terms in
-  the town definition and a line in `deploy/systemd/runtime.env.example`.
+  the town definition.

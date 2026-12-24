@@ -29,7 +29,7 @@ and evidence class are in [`specs/SOCIETY_STATUS.md`](specs/SOCIETY_STATUS.md).
 > **Evidence boundary.** Most mechanisms below are proven by scripted residents and tests, which
 > shows they are reachable and correct. That is not the same as real model residents choosing to use
 > them. `SOCIETY_STATUS.md` keeps the two evidence classes apart, and only committed events establish
-> that something happened ([`docs/SCIENTIFIC_LIMITATIONS.md`](docs/SCIENTIFIC_LIMITATIONS.md)).
+> that something happened.
 
 ## See the town
 
@@ -111,16 +111,15 @@ line on screen comes from committed records or the residents' own words.
 
 ## A solid foundation
 
-| Foundation                                  | What it guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Event-sourced journal, deterministic replay | Every change is a committed event in an append-only, hash-chained journal with snapshots, a deterministic RNG and content-addressed IDs. `verify-journal` replays a town from genesis and checks the hash chain, index, snapshots and state. Text never creates facts: posts and messages cannot move money, goods or people.                                                                                                                                     |
-| Integer-cent ledger, conservation           | Every amount is integer cents (`money-cents-v1`), with double entries, one rounding policy and exact money-supply checks with no tolerance.                                                                                                                                                                                                                                                                                                                       |
-| Loop audit                                  | `verify:loops` drives scripted residents through life and business loops with the residents' own 26 tools on a real founded town, without a model. Each loop must complete, and each town is audited at the end: money to the cent, and the journal replays from its first commit to the same town.                                                                                                                                                               |
-| Feature switches and the wiring gate        | Features are versioned switches chosen when a town is founded; existing towns are never upgraded implicitly. `capabilityBoundaries.test.ts` and `kernel.test.ts` guard what each capability may change.                                                                                                                                                                                                                                                           |
-| Bounded contexts (DDD)                      | Domain packages (`economy`, `credit`, `agreements`, `industry`, `services`, `premises`, `governance` …) hold pure decisions and appliers. `packages/world` orchestrates across aggregates. ESLint enforces the dependency graph (`WORKSPACE_LAYERS`).                                                                                                                                                                                                             |
-| Town definition as data                     | Goods, recipes, occupations, map, opening population and every feature's calibration form one versioned, content-addressed `TownDefinition`. Any change to the content is a new definition ([`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)).                                                                                                                                                                                            |
-| Scale headroom                              | Scripted-resident benchmarks (real runtime and journal, no model) cover one town at 150–1,000 residents and civilizations of 3×100 and 10×100 towns ([`specs/SCALE_CAPACITY_BUDGET_2026-12.md`](specs/SCALE_CAPACITY_BUDGET_2026-12.md)). These are engine numbers, not real-model society evidence.                                                                                                                                                              |
-| Validation tools                            | `replay-bench` re-runs sampled real wakes from an archive with current code. `fork` / `fork-at` branch a stopped town or an archive at a moment. `ablation-bench` changes one variable at a time. `memory-exam-v2` runs decision scenarios against memory. `decision-trace`, `diversity-report`, `milestone-brief`, `scorecard` and `vitality` are read-only reports, and `lab` runs pre-registered arms over paired seeds. None of them changes the source town. |
+| Foundation                                  | What it guarantees                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Event-sourced journal, deterministic replay | Every change is a committed event in an append-only, hash-chained journal with snapshots, a deterministic RNG and content-addressed IDs. `verify-journal` replays a town from genesis and checks the hash chain, index, snapshots and state. Text never creates facts: posts and messages cannot move money, goods or people. |
+| Integer-cent ledger, conservation           | Every amount is integer cents (`money-cents-v1`), with double entries, one rounding policy and exact money-supply checks with no tolerance.                                                                                                                                                                                   |
+| Loop audit                                  | `verify:loops` drives scripted residents through life and business loops with the residents' own 26 tools on a real founded town, without a model. Each loop must complete, and each town is audited at the end: money to the cent, and the journal replays from its first commit to the same town.                           |
+| Feature switches and the wiring gate        | Features are versioned switches chosen when a town is founded; existing towns are never upgraded implicitly. `capabilityBoundaries.test.ts` and `kernel.test.ts` guard what each capability may change.                                                                                                                       |
+| Bounded contexts (DDD)                      | Domain packages (`economy`, `credit`, `agreements`, `industry`, `services`, `premises`, `governance` …) hold pure decisions and appliers. `packages/world` orchestrates across aggregates. ESLint enforces the dependency graph (`WORKSPACE_LAYERS`).                                                                         |
+| Town definition as data                     | Goods, recipes, occupations, map, opening population and every feature's calibration form one versioned, content-addressed `TownDefinition`. Any change to the content is a new definition ([`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)).                                                        |
+| Validation tools                            | `verify:loops` plays every loop of town life through the residents' own tools and `verify:rehearsal` lives some days without a model; both end with the books and a replay from the first commit. `fork-at` branches a stopped town at a moment and leaves the source as it was.                                              |
 
 ## Architecture
 
@@ -298,12 +297,12 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 ### Operations and tools (运行与工具)
 
-| Mechanism     | What it does                                                                                                                                                                                          | Status |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Wake window   | Scheduler moves the clock while wakes run, with opening spread and same-instant ordering                                                                                                              | on     |
-| Model gateway | One slot pool per process, adaptive concurrency, RPM limits, hedged requests, several weighted endpoints                                                                                              | on     |
-| Journal tools | `verify-journal`, `recover-journal`, `replicate` (read replica)                                                                                                                                       | on     |
-| Lab           | `fork`, `fork-at`, `replay-bench`, `ablation-bench`, `memory-exam-v2`, `decision-trace`, `diversity-report`, `milestone-brief`, `scorecard`, `vitality`, `metrics`, `diagnostics`, `lab`, `intervene` | on     |
+| Mechanism     | What it does                                                                                             | Status |
+| ------------- | -------------------------------------------------------------------------------------------------------- | ------ |
+| Wake window   | Scheduler moves the clock while wakes run, with opening spread and same-instant ordering                 | on     |
+| Model gateway | One slot pool per process, adaptive concurrency, RPM limits, hedged requests, several weighted endpoints | on     |
+| Journal tools | `verify-journal`, `recover-journal`, `replicate` (read replica)                                          | on     |
+| Fork          | `fork-at`: another town from one simulated moment of this one                                            | on     |
 
 ### Known gaps
 
@@ -343,7 +342,7 @@ pnpm residents run  --root .local/open-residents/fishbowl --mode free --turns 6
 
 # watch it (read-only; prints a one-time observer token), then open http://127.0.0.1:4321/ui/society
 pnpm --filter @aivilization/server... build
-node apps/server/dist/localRuntimeTownCliMain.js society-observe --root .local/open-residents/fishbowl
+node apps/server/dist/main.js --root .local/open-residents/fishbowl
 
 pnpm residents --help          # every operator command and flag
 ```
@@ -355,17 +354,13 @@ pnpm residents --help          # every operator command and flag
   `init --definition my-town.json`. Features are chosen when a town is founded.
 - Per-turn traces (messages, tool calls, token usage, timings) are written under `DIR/agent/<id>/`.
   They show what the model saw and wrote; only committed events establish what happened.
-  `--mode free` (no scenario goals) and `--mode verification` (prompted acceptance) are different
-  evidence.
 - Gateway options: `AIVILIZATION_LLM_MAX_CONCURRENCY`, `_MIN_CONCURRENCY`, `_TARGET_LATENCY_MS`,
   `_MAX_RPM`, `_HEDGE_QUANTILE`, `_HEDGE_MIN_SAMPLES`, `_MAX_ATTEMPTS`, `_TIMEOUT_MS`, `_EXTRA_BODY`
   (JSON), `_SESSION_FIELD`, `_SESSION_HEADER`, `_MAX_BACKPRESSURE_MS`,
   `AIVILIZATION_LLM_BACKENDS` (a JSON file of several backends, each with its endpoint, key file,
   concurrency, compaction and token limit; a resident lives on one). Compaction
   thresholds are `AIVILIZATION_RESIDENT_*` (see `run` in `--help`).
-- One writer per town directory: stop `serve` or the daemon
-  (`node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`) before
-  another CLI writer. The directory holds credentials and private resident records and is ignored by
+- One writer per town directory: stop `serve` before another CLI writer. The directory holds credentials and private resident records and is ignored by
   Git; never give the admin token in `credentials.json` to a resident.
 - `node apps/residents/scripts/town-throughput.mjs` estimates wall time per simulated day from a
   model's latency or token rates.
@@ -378,7 +373,7 @@ pnpm verify:residents   # build the residents CLI and run the generation-2 loop 
 pnpm build              # every package and app, topologically sorted
 pnpm fix                # prettier --write + eslint --fix
 
-pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one file
+pnpm --filter @aivilization/worker exec vitest run src/openSociety/ebike.test.ts   # one file
 pnpm --filter @aivilization/residents verify:<feature>                      # compiled-CLI acceptance scripts
 ```
 
@@ -388,7 +383,7 @@ Tests are colocated `*.test.ts`, and cross-package imports resolve to source, so
 
 ## Repository map
 
-- `packages/sim-core`: append-only JSONL stores, snapshots, checkpoints, deterministic RNG, replay,
+- `packages/sim-core`: append-only JSONL stores, deterministic RNG, replay,
   content-addressed IDs, integer money.
 - Domain packages (pure decisions and appliers): `economy`, `enterprise`, `credit`, `agreements`,
   `society`, `commerce`, `collaboration`, `information`, `governance`, `industry`, `services`,
@@ -396,28 +391,19 @@ Tests are colocated `*.test.ts`, and cross-package imports resolve to source, so
 - `packages/content`: data, not logic. It holds the town definitions, including
   `countyTown2024G2` and `civilization2024G2`.
 - `packages/world`: commands → events → projection; cross-aggregate orchestration.
-- `packages/agent-runtime`, `memory`, `llm`: the planning cycle, memory and model clients (including
-  the model gateway).
-- `packages/observability`: traces, validation, metrics, the read-side published language.
+- `packages/agent-runtime`, `memory`, `llm`: the resident tools' contract, memory and model clients
+  (including the model gateway).
+- `packages/observability`: the read-side published language.
 - `apps/worker`: runtime engine; `src/openSociety/` is the open-resident society. `apps/residents`:
-  resident agent, HTTP/CLI adapter, lab tools. `apps/web`: observatory and the `/ui/society` viewer.
-  `apps/api`, `apps/server`: HTTP/SSE and the composition root.
+  resident agent, HTTP/CLI adapter, the loop check and the rehearsal. `apps/web`: the `/ui/society`
+  viewer. `apps/server`: serves the viewer with the read-only observer API.
 
-## Origins: the paper-era runtime
+## Origins
 
 The project began as a ground-up reconstruction of the mechanisms in _AIvilization v0: Toward
 Large-Scale Artificial Social Simulation with a Unified Agent Architecture and Adaptive Agent
-Profiles_ (hierarchical planning, dual-process memory, AMM market, survival town). That canonical
-runtime still ships in `apps/server` with its observatory, access control, soak and paper-evidence
-pipelines. Reproducing the paper's numbers is no longer a goal, but its evidence-class discipline
-still governs all claims.
-
-- [`apps/server/README.md`](apps/server/README.md): running the canonical town, access
-  control, provenance, soak evidence, market datasets and planner ablations (moved from this README).
-- [`docs/PAPER_ALIGNMENT_MATRIX.md`](docs/PAPER_ALIGNMENT_MATRIX.md): the bootstrap milestone record
-  and the four evidence classes.
-- [`docs/SURVIVAL_TOWN_EXPERIMENT.md`](docs/SURVIVAL_TOWN_EXPERIMENT.md),
-  [`docs/Aivilization-paper/AIVILIZATION.md`](docs/Aivilization-paper/AIVILIZATION.md).
+Profiles_ ([text](docs/Aivilization-paper/AIVILIZATION.md)). That runtime was removed on 2026-12-24;
+read it in the commits before. Its evidence-class discipline stays ([`AGENTS.md`](AGENTS.md) §1).
 
 ## Project documents
 
@@ -428,10 +414,7 @@ still governs all claims.
   definition; [`specs/README.md`](specs/README.md) lists every live spec.
 - [`docs/CITY_MECHANISM_GAP_ANALYSIS.md`](docs/CITY_MECHANISM_GAP_ANALYSIS.md): the roadmap toward a
   Cities: Skylines-class simulation.
-- [`docs/SCIENTIFIC_LIMITATIONS.md`](docs/SCIENTIFIC_LIMITATIONS.md): evidence, causality, compute and
-  scaling boundaries.
-- [`docs/FRONTEND_SYSTEM.md`](docs/FRONTEND_SYSTEM.md), [`docs/OPERATIONS_SLOS.md`](docs/OPERATIONS_SLOS.md),
-  [`docs/DEPLOYMENT_AND_RECOVERY.md`](docs/DEPLOYMENT_AND_RECOVERY.md).
+- [`docs/FRONTEND_SYSTEM.md`](docs/FRONTEND_SYSTEM.md): the viewer.
 
 ## Contributing
 

@@ -110,8 +110,8 @@ function parameters<K extends FeatureKey>(
  * the resolved-run-manifest policy declaration, the provenance registry, and
  * the command-policies factory are all driven from this table — adding a
  * feature means adding one row here (plus its terms in the town definition's
- * `features` part, typed and validated by the owning context; its settlement
- * wiring; and a runtime.env.example comment). The policy version and the
+ * `features` part, typed and validated by the owning context, and its settlement
+ * wiring). The policy version and the
  * mechanism are code; the feature's calibration is the town's definition.
  */
 export type AivilizationExperimentalFeatureSpec = {
